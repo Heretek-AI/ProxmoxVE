@@ -11,8 +11,12 @@ permissions:
 jobs:
   upstream-files:
     name: Upstream files untouched
-    # The sync pull request is the one place upstream files are meant to change.
-    if: github.head_ref != 'upstream-sync'
+    # The sync pull requests are the places upstream files are meant to change:
+    # upstream-sync merges upstream, and chore/sync-org-standards is the
+    # automated fleet standardization sync (reviewed in Heretek-AI/.github).
+    # Fleet sync only adds Heretek-owned files and the .gitignore skills
+    # negation; it never rewrites upstream content.
+    if: github.head_ref != 'upstream-sync' && github.head_ref != 'chore/sync-org-standards'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5

@@ -1,9 +1,10 @@
-# How this fork works
+# How this mirror works
 
-Heretek-AI/ProxmoxVE is a fork of
-[community-scripts/ProxmoxVE](https://github.com/community-scripts/ProxmoxVE).
-It carries upstream's full catalogue plus the Heretek scripts, a frontend and
-these docs.
+Heretek-AI/ProxmoxVE tracks
+[community-scripts/ProxmoxVE](https://github.com/community-scripts/ProxmoxVE)
+— detached from GitHub's fork network, merged daily — plus the Heretek
+scripts, a frontend and these docs. The one rule below is unchanged: Heretek
+changes live only in files upstream doesn't have.
 
 ## The one rule
 

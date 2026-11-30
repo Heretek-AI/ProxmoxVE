@@ -25,11 +25,12 @@ class NetworkContractTests(ContractCase):
     def test_loopback_is_default_and_env_port_match_service(self):
         self.release()
         unit = self.unit().read_text(encoding="utf-8")
-        self.assertIn("127.0.0.1", unit)
-        self.assertIn("8091", unit)
-        self.assertIn("${LIBOSMOS_BIND", unit)
-        self.assertIn("${LIBOSMOS_PORT", unit)
-        self.assertIn("${LIBOSMOS_PACK", unit)
+        self.assertIn("${LIBOSMOS_BIND}", unit)
+        self.assertIn("${LIBOSMOS_PORT}", unit)
+        self.assertIn("${LIBOSMOS_PACK}", unit)
+        self.assertNotIn("${LIBOSMOS_BIND:-", unit)
+        self.assertNotIn("${LIBOSMOS_PORT:-", unit)
+        self.assertNotIn("${LIBOSMOS_PACK:-", unit)
         env = (
             self.sandbox / "container" / "opt" / "libosmos" / "libosmos.env"
         ).read_text(encoding="utf-8")
@@ -55,11 +56,12 @@ class NetworkContractTests(ContractCase):
         )
         self.assertEqual(prod_result.returncode, 0, prod_result.output())
         prod_unit = self.unit().read_text(encoding="utf-8")
-        self.assertIn("127.0.0.1", prod_unit)
-        self.assertIn("8091", prod_unit)
-        self.assertIn("${LIBOSMOS_BIND", prod_unit)
-        self.assertIn("${LIBOSMOS_PORT", prod_unit)
-        self.assertIn("${LIBOSMOS_PACK", prod_unit)
+        self.assertIn("${LIBOSMOS_BIND}", prod_unit)
+        self.assertIn("${LIBOSMOS_PORT}", prod_unit)
+        self.assertIn("${LIBOSMOS_PACK}", prod_unit)
+        self.assertNotIn("${LIBOSMOS_BIND:-", prod_unit)
+        self.assertNotIn("${LIBOSMOS_PORT:-", prod_unit)
+        self.assertNotIn("${LIBOSMOS_PACK:-", prod_unit)
         self.assertNotIn("0.0.0.0", prod_unit)
         prod_env_text = (
             self.sandbox / "container" / "opt" / "libosmos" / "libosmos.env"

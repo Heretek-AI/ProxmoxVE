@@ -246,8 +246,10 @@ class UpdateContractTests(ContractCase):
         self.assertEqual(self.snapshot(), before)
         self.assertTrue(self.previous.is_dir())
         self.assertTrue((self.base / "models" / PROTECTED_BASENAME).is_file())
-        starts = [call for call in self.calls("systemctl") if "start" in call["argv"]]
-        self.assertTrue(starts, "previous service was not started again")
+        restarts = [
+            call for call in self.calls("systemctl") if "restart" in call["argv"]
+        ]
+        self.assertTrue(restarts, "previous service was not restarted again")
         self.assertRegex(result.output().lower(), r"(rollback|previous|restored)")
 
     def test_absolute_current_link_rollback_restores_raw_identity(self):
@@ -284,7 +286,7 @@ class UpdateContractTests(ContractCase):
         self.assertTrue(self.previous.is_dir())
         self.assertTrue(
             any(
-                call["command"] == "systemctl" and "start" in call["argv"]
+                call["command"] == "systemctl" and "restart" in call["argv"]
                 for call in self.events()
             )
         )

@@ -86,9 +86,9 @@ trusted network; a LAN bind is unauthenticated.
 
 ## Update
 
-Inside the LXC, `/usr/bin/update` calls `update_script()` in
-`ct/libosmos.sh`, which runs `/usr/local/bin/libosmos-update` directly
-inside the LXC (no `pct exec`, no second lock).
+Inside the LXC, run `/usr/local/bin/libosmos-update` (installed by the
+installer with mode 0755). `update_script()` in `ct/libosmos.sh` invokes the
+same helper directly inside the LXC (no `pct exec`, no second lock).
 
 ```sh
 # Inside the LXC:

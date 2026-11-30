@@ -286,19 +286,16 @@ class InstallContractTests(ContractCase):
             "TimeoutStopSec=300",
             "LimitNOFILE=65535",
             "Restart=on-failure",
-            "${LIBOSMOS_PACK:-osmos1.7b}",
-            "${LIBOSMOS_BIND:-127.0.0.1}",
-            "${LIBOSMOS_PORT:-8091}",
-            "127.0.0.1",
-            "8091",
-            "osmos1.7b",
+            "${LIBOSMOS_PACK}",
+            "${LIBOSMOS_BIND}",
+            "${LIBOSMOS_PORT}",
         ):
             self.assertIn(fragment, unit)
         self.assertIn("--host", unit)
         self.assertIn("--port", unit)
-        self.assertIn("${LIBOSMOS_BIND", unit)
-        self.assertIn("${LIBOSMOS_PORT", unit)
-        self.assertIn("${LIBOSMOS_PACK", unit)
+        self.assertNotIn("${LIBOSMOS_PACK:-", unit)
+        self.assertNotIn("${LIBOSMOS_BIND:-", unit)
+        self.assertNotIn("${LIBOSMOS_PORT:-", unit)
         self.assertNotIn("--serve", unit)
         self.assertNotIn("--upgrade", unit)
         self.assertNotIn("/home/john/", unit)

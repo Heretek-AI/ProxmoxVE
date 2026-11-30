@@ -432,14 +432,24 @@ class MockSandbox(unittest.TestCase):
             device.mkdir()
             (device / "vendor").write_text("0x1002\n", encoding="utf-8")
             (device / "device").write_text("0x1586\n", encoding="utf-8")
+            (device / "class").write_text("0x030000\n", encoding="utf-8")
             pci_lines.append(
                 "84:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] gfx1151 [1002:1586] (rev 00)\n"
+            )
+            audio = sysfs / "0000:84:00.2"
+            audio.mkdir(exist_ok=True)
+            (audio / "vendor").write_text("0x1002\n", encoding="utf-8")
+            (audio / "device").write_text("0x1640\n", encoding="utf-8")
+            (audio / "class").write_text("0x040300\n", encoding="utf-8")
+            pci_lines.append(
+                "84:00.2 Audio device [0403]: Advanced Micro Devices, Inc. [AMD/ATI] Device [1002:1640] (rev 00)\n"
             )
         if extra_gfx1151:
             device = sysfs / "0000:84:00.1"
             device.mkdir()
             (device / "vendor").write_text("0x1002\n", encoding="utf-8")
             (device / "device").write_text("0x1586\n", encoding="utf-8")
+            (device / "class").write_text("0x030000\n", encoding="utf-8")
             pci_lines.append(
                 "84:00.1 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] gfx1151 [1002:1586] (rev 00)\n"
             )
@@ -448,6 +458,7 @@ class MockSandbox(unittest.TestCase):
             device.mkdir()
             (device / "vendor").write_text("0x1002\n", encoding="utf-8")
             (device / "device").write_text("0x164e\n", encoding="utf-8")
+            (device / "class").write_text("0x038000\n", encoding="utf-8")
             pci_lines.append(
                 "85:00.0 Display controller [0380]: Advanced Micro Devices, Inc. [AMD/ATI] Device [1002:164e]\n"
             )
@@ -634,6 +645,7 @@ class MockSandbox(unittest.TestCase):
             "MOCK_ARCHIVED_LIBEVT_COMMIT": LIBEVT_COMMIT,
             "LIBOSMOS_TEST_PACKS_MANIFEST": str(self.sandbox / "packs.json"),
             "LIBOSMOS_TEST_VERSION_PINS": str(pin_map),
+            "LIBOSMOS_TEST_UPDATE_SCRIPT": str(UPDATE_SCRIPT),
             "MOCK_CHECKSUM_RESULTS": json.dumps(
                 {
                     ROCM_SHA256: "ok",
@@ -933,7 +945,7 @@ class MockSandbox(unittest.TestCase):
         unit.write_text(
             "[Unit]\nDescription=libosmos inference (gfx1151)\nAfter=network-online.target\n"
             "[Service]\nType=simple\nEnvironmentFile=/opt/libosmos/libosmos.env\n"
-            "ExecStart=/opt/libosmos/current/bin/osmos-api --config /opt/libosmos/current/configs/${LIBOSMOS_PACK:-osmos1.7b}.json --host ${LIBOSMOS_BIND:-127.0.0.1} --port ${LIBOSMOS_PORT:-8091}\n"
+            "ExecStart=/opt/libosmos/current/bin/osmos-api --config /opt/libosmos/current/configs/${LIBOSMOS_PACK}.json --host ${LIBOSMOS_BIND} --port ${LIBOSMOS_PORT}\n"
             "KillMode=mixed\nTimeoutStopSec=300\nLimitNOFILE=65535\nLimitMEMLOCK=infinity\nRestart=on-failure\n"
             "[Install]\nWantedBy=multi-user.target\n",
             encoding="utf-8",
@@ -1167,8 +1179,19 @@ elif action == "copy-download":
         destination.parent.mkdir(parents=True, exist_ok=True)
         url = next((arg for arg in argv if arg.startswith("https://") or arg.startswith("http://")), "")
         fixtures = sandbox / "fixtures"
-        source = fixtures / ("rocm.tar.gz" if "therock" in url else "libosmos.tar.gz")
-        destination.write_bytes(source.read_bytes())
+        if "therock" in url:
+            source = fixtures / "rocm.tar.gz"
+            destination.write_bytes(source.read_bytes())
+        elif "libosmos-update.sh" in url:
+            update_src = Path(os.environ.get("LIBOSMOS_TEST_UPDATE_SCRIPT", ""))
+            if update_src.is_file():
+                destination.write_bytes(update_src.read_bytes())
+            else:
+                sys.stderr.write("mock copy-download: missing LIBOSMOS_TEST_UPDATE_SCRIPT for updater URL\n")
+                raise SystemExit(1)
+        else:
+            source = fixtures / "libosmos.tar.gz"
+            destination.write_bytes(source.read_bytes())
 elif action == "extract-archive":
     if exit_code == 0:
         destination = Path(argv[argv.index("-C") + 1]) if "-C" in argv else cwd

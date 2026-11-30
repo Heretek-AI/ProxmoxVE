@@ -13,7 +13,7 @@ libosmos_validate_ipv4() {
 
 libosmos_validate_inputs() {
   # shellcheck disable=SC2120
-  local version="${LIBOSMOS_VERSION:-v0.20.2}"
+  local version="${LIBOSMOS_VERSION:-v0.20.1}"
   local pack="${LIBOSMOS_PACK:-osmos1.7b}"
   local bind="${LIBOSMOS_BIND:-127.0.0.1}"
   local port="${LIBOSMOS_PORT:-8091}"
@@ -45,8 +45,9 @@ libosmos_validate_inputs() {
     return 1
   fi
   local container_root="${LIBOSMOS_CONTAINER_ROOT:-/}"
-  local root="${LIBOSMOS_ROOT:-$container_root/opt/libosmos}"
-  local expected_root="$container_root/opt/libosmos"
+  local container_prefix="${container_root%/}"
+  local root="${LIBOSMOS_ROOT:-$container_prefix/opt/libosmos}"
+  local expected_root="$container_prefix/opt/libosmos"
   if [[ "$container_root" != /* || "$root" != /* ]]; then
     printf 'ERROR: invalid LIBOSMOS_ROOT (%s)\n' "$root" >&2
     return 1
@@ -108,10 +109,12 @@ if [[ -z "${LIBOSMOS_TEST_STUB_FUNCTIONS:-}" ]]; then
   if [[ -n "${1:-}" ]]; then
     version="${1:-}"
   else
-    version="${LIBOSMOS_VERSION:-v0.20.2}"
+    version="${LIBOSMOS_VERSION:-v0.20.1}"
   fi
+  export LIBOSMOS_VERSION="$version"
   container="${LIBOSMOS_CONTAINER_ROOT:-/}"
-  root="${LIBOSMOS_ROOT:-$container/opt/libosmos}"
+  container_prefix="${container%/}"
+  root="${LIBOSMOS_ROOT:-$container_prefix/opt/libosmos}"
   release="$root/releases/$version"
   archive="$root/downloads/osmos-${version#v}.tar.gz"
   libevt_commit="${LIBEVT_COMMIT:-32988ad4a8545b8f8b70874173ea80d137cb7252}"
@@ -310,7 +313,7 @@ After=network-online.target
 [Service]
 Type=simple
 EnvironmentFile=/opt/libosmos/libosmos.env
-ExecStart=/opt/libosmos/current/bin/osmos-api --config /opt/libosmos/current/configs/\${LIBOSMOS_PACK:-$pack}.json --host \${LIBOSMOS_BIND:-$bind} --port \${LIBOSMOS_PORT:-$port}
+ExecStart=/opt/libosmos/current/bin/osmos-api --config /opt/libosmos/current/configs/\${LIBOSMOS_PACK}.json --host \${LIBOSMOS_BIND} --port \${LIBOSMOS_PORT}
 KillMode=mixed
 TimeoutStopSec=300
 LimitNOFILE=65535
@@ -335,12 +338,13 @@ EOF
   }
 
   rollback() {
-    activate "$old_target"
+    activate "$old_target" || true
     cp "$root/.libosmos.env.previous" "$root/libosmos.env"
     if [[ -f "$root/.libosmos.service.previous" ]]; then
       cp "$root/.libosmos.service.previous" "$container/etc/systemd/system/libosmos.service"
     fi
-    systemctl start libosmos.service
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    systemctl restart libosmos.service
   }
 
   if ! activate "releases/$version"; then

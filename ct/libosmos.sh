@@ -200,15 +200,20 @@ libosmos_preflight() {
     libosmos_fail "libosmos: PCI sysfs not found under $sysfs"
     return 1
   }
-  local matches=0 amd_other=0 entry vendor device
+  local matches=0 amd_other=0 entry vendor device class
   for entry in "$sysfs"/*; do
     [[ -f "$entry/vendor" && -f "$entry/device" ]] || continue
     vendor=$(cat "$entry/vendor" 2>/dev/null || true)
     device=$(cat "$entry/device" 2>/dev/null || true)
     if [[ "$vendor" == "0x1002" && "$device" == "0x1586" ]]; then
       matches=$((matches + 1))
-    elif [[ "$vendor" == "0x1002" ]]; then
-      amd_other=1
+      continue
+    fi
+    if [[ "$vendor" == "0x1002" ]]; then
+      class=$(cat "$entry/class" 2>/dev/null || true)
+      if [[ -z "$class" || "$class" == 0x03* ]]; then
+        amd_other=1
+      fi
     fi
   done
   ((matches == 1)) || {

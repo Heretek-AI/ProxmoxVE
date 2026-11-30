@@ -71,8 +71,9 @@ libosmos_validate_inputs() {
     fi
   fi
   local container_root="${LIBOSMOS_CONTAINER_ROOT:-/}"
-  local root="${LIBOSMOS_ROOT:-$container_root/opt/libosmos}"
-  local expected_root="$container_root/opt/libosmos"
+  local container_prefix="${container_root%/}"
+  local root="${LIBOSMOS_ROOT:-$container_prefix/opt/libosmos}"
+  local expected_root="$container_prefix/opt/libosmos"
   if [[ "$container_root" != /* || "$root" != /* ]]; then
     printf 'ERROR: invalid LIBOSMOS_ROOT (%s)\n' "$root" >&2
     return 1
@@ -113,6 +114,15 @@ libosmos_validate_inputs() {
   return 0
 }
 
+libosmos_abort_activation() {
+  local current_path="${1:-${root:-/opt/libosmos}/current}"
+  systemctl stop libosmos.service >/dev/null 2>&1 || true
+  systemctl disable libosmos.service >/dev/null 2>&1 || true
+  rm -f "$current_path"
+  printf 'ERROR: activation failed; no release is active\n' >&2
+  return 1
+}
+
 if [[ -z "${LIBOSMOS_TEST_STUB_FUNCTIONS:-}" ]]; then
   LIBOSMOS_BIND="${LIBOSMOS_BIND:-127.0.0.1}"
   LIBOSMOS_PORT="${LIBOSMOS_PORT:-8091}"
@@ -121,7 +131,8 @@ if [[ -z "${LIBOSMOS_TEST_STUB_FUNCTIONS:-}" ]]; then
   bind="${LIBOSMOS_BIND:-127.0.0.1}"
   port="${LIBOSMOS_PORT:-8091}"
   container="${LIBOSMOS_CONTAINER_ROOT:-/}"
-  root="${LIBOSMOS_ROOT:-$container/opt/libosmos}"
+  container_prefix="${container%/}"
+  root="${LIBOSMOS_ROOT:-$container_prefix/opt/libosmos}"
   rocm_dir="${ROCM_DIR:-/opt/rocm-7.14.1}"
   rocm_version="${ROCM_VERSION:-7.14.1}"
   rocm_sha="${ROCM_SHA256:-c40e8f2bd6630a7d11557c762b99c6fa8afb04c9bd0e51ed1675ee1ca24afb00}"
@@ -202,7 +213,7 @@ PY
   python3 -m venv "$root/.venv"
   export VIRTUAL_ENV="$root/.venv"
   export PATH="$root/.venv/bin:$PATH"
-  "$root/.venv/bin/pip" install huggingface_hub
+  "$root/.venv/bin/pip" install "huggingface_hub==2.5.0"
 
   curl -fsSL -o "$rocm_archive" "${ROCM_TARBALL_URL:-https://github.com/RadeonOpenCompute/TheRock/releases/download/gfx1151-${rocm_version}/therock-dist-linux-gfx1151-${rocm_version}.tar.gz}"
   printf '%s  %s\n' "$rocm_sha" "$rocm_archive" | sha256sum --check
@@ -254,7 +265,7 @@ After=network-online.target
 [Service]
 Type=simple
 EnvironmentFile=/opt/libosmos/libosmos.env
-ExecStart=/opt/libosmos/current/bin/osmos-api --config /opt/libosmos/current/configs/\${LIBOSMOS_PACK:-$pack}.json --host \${LIBOSMOS_BIND:-$bind} --port \${LIBOSMOS_PORT:-$port}
+ExecStart=/opt/libosmos/current/bin/osmos-api --config /opt/libosmos/current/configs/\${LIBOSMOS_PACK}.json --host \${LIBOSMOS_BIND} --port \${LIBOSMOS_PORT}
 KillMode=mixed
 TimeoutStopSec=300
 LimitNOFILE=65535
@@ -264,33 +275,33 @@ Restart=on-failure
 WantedBy=multi-user.target
 EOF
   mkdir -p "$container/usr/local/bin"
-  curl -fsSL -o "$container/usr/local/bin/libosmos-update" "${LIBOSMOS_UPDATE_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main/install/libosmos-update.sh}"
+  libosmos_update_url="${LIBOSMOS_UPDATE_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main/install/libosmos-update.sh}"
+  libosmos_update_sha="${LIBOSMOS_UPDATE_SHA256:-f07df8caf2024adb5383992d3fc9400057d0d316dfc250aa8427e6cb1bc767cf}"
+  if [[ -n "${LIBOSMOS_UPDATE_URL+x}" && -z "${LIBOSMOS_UPDATE_SHA256+x}" ]]; then
+    printf 'ERROR: LIBOSMOS_UPDATE_URL override requires LIBOSMOS_UPDATE_SHA256\n' >&2
+    exit 1
+  fi
+  curl -fsSL -o "$container/usr/local/bin/libosmos-update" "$libosmos_update_url"
+  printf '%s  %s\n' "$libosmos_update_sha" "$container/usr/local/bin/libosmos-update" | sha256sum --check
   chmod 0755 "$container/usr/local/bin/libosmos-update"
   ln -s "releases/$version" "$root/.current.new"
   mv -Tf "$root/.current.new" "$root/current"
   if ! systemctl daemon-reload; then
-    rm -f "$root/current"
-    printf 'ERROR: activation failed; no release is active\n' >&2
-    exit 1
+    libosmos_abort_activation "$root/current" || exit 1
   fi
   if ! systemctl enable libosmos.service; then
-    rm -f "$root/current"
-    printf 'ERROR: activation failed; no release is active\n' >&2
-    exit 1
+    libosmos_abort_activation "$root/current" || exit 1
   fi
   if ! systemctl start libosmos.service; then
-    rm -f "$root/current"
-    printf 'ERROR: activation failed; no release is active\n' >&2
-    exit 1
+    libosmos_abort_activation "$root/current" || exit 1
   fi
   libosmos_health_url="http://${bind}:${port}/health"
   libosmos_health_attempt=0
   while ! curl -fsSL --max-time 5 "$libosmos_health_url" >/dev/null 2>&1; do
     libosmos_health_attempt=$((libosmos_health_attempt + 1))
     if ((libosmos_health_attempt >= 30)); then
-      rm -f "$root/current"
       printf 'ERROR: health check failed; no release is active\n' >&2
-      exit 1
+      libosmos_abort_activation "$root/current" || exit 1
     fi
     sleep 2
   done

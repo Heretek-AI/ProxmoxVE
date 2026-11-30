@@ -11,6 +11,9 @@ export function LastChange({ path }: { path: string }) {
   const { data, isError, isLoading } = useQuery({
     queryKey: ["last-change", path],
     queryFn: async () => {
+      if (!/^[\w./-]+$/.test(path) || path.split("/").includes("..")) {
+        throw new Error("invalid path");
+      }
       const res = await fetch(`https://api.github.com/repos/${REPO}/commits?path=${encodeURIComponent(path)}&per_page=1`);
       if (!res.ok)
         throw new Error(String(res.status));

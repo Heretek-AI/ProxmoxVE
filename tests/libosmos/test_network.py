@@ -27,6 +27,9 @@ class NetworkContractTests(ContractCase):
         unit = self.unit().read_text(encoding="utf-8")
         self.assertIn("127.0.0.1", unit)
         self.assertIn("8091", unit)
+        self.assertIn("${LIBOSMOS_BIND", unit)
+        self.assertIn("${LIBOSMOS_PORT", unit)
+        self.assertIn("${LIBOSMOS_PACK", unit)
         env = (
             self.sandbox / "container" / "opt" / "libosmos" / "libosmos.env"
         ).read_text(encoding="utf-8")
@@ -40,6 +43,9 @@ class NetworkContractTests(ContractCase):
         source = INSTALL_SCRIPT.read_text(encoding="utf-8")
         self.assertIn('LIBOSMOS_BIND="${LIBOSMOS_BIND:-127.0.0.1}"', source)
         self.assertIn('LIBOSMOS_PORT="${LIBOSMOS_PORT:-8091}"', source)
+        self.assertIn("${LIBOSMOS_BIND:-", source)
+        self.assertIn("${LIBOSMOS_PORT:-", source)
+        self.assertIn("${LIBOSMOS_PACK:-", source)
         prod_env = self.install_fixture()
         prod_result = self.sandbox_run(
             ["/bin/bash", str(INSTALL_SCRIPT)],
@@ -51,6 +57,9 @@ class NetworkContractTests(ContractCase):
         prod_unit = self.unit().read_text(encoding="utf-8")
         self.assertIn("127.0.0.1", prod_unit)
         self.assertIn("8091", prod_unit)
+        self.assertIn("${LIBOSMOS_BIND", prod_unit)
+        self.assertIn("${LIBOSMOS_PORT", prod_unit)
+        self.assertIn("${LIBOSMOS_PACK", prod_unit)
         self.assertNotIn("0.0.0.0", prod_unit)
         prod_env_text = (
             self.sandbox / "container" / "opt" / "libosmos" / "libosmos.env"

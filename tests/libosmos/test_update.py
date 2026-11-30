@@ -272,10 +272,10 @@ class UpdateContractTests(ContractCase):
         self.update_fixture()
         before = self.snapshot()
         self.rule(
-            "systemctl",
-            argv=["is-active", "libosmos.service"],
-            exit=3,
-            stderr="inactive\n",
+            "curl",
+            contains=["/health"],
+            exit=22,
+            stderr="mock health unavailable\n",
             repeat=True,
         )
         result = self.run_update()

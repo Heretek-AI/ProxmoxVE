@@ -103,9 +103,10 @@ The helper:
   concurrent updates refuse with a lock message.
 - Fetches and verifies the release archive, builds side-by-side, verifies
   both binaries, refreshes the pack config, and atomically swaps `current`.
-- Restarts with `systemctl restart libosmos` and checks
-  `systemctl is-active libosmos`; on failure it rolls back the previous
-  raw symlink, config, and service and exits non-zero.
+- Restarts with `systemctl restart libosmos` and polls the configured
+  `/health` endpoint with a bounded timeout; if health is not confirmed it
+  rolls back the previous raw symlink, config, unit, and service and exits
+  non-zero.
 
 ## Rollback
 
@@ -113,7 +114,8 @@ The helper:
   retained; no failure path deletes the only known-good release.
 - Rollback restores the raw `readlink` identity (relative or absolute),
   restores `/opt/libosmos/libosmos.env` from
-  `/opt/libosmos/.libosmos.env.previous`, and runs
+  `/opt/libosmos/.libosmos.env.previous`, restores the systemd unit from
+  `/opt/libosmos/.libosmos.service.previous` when present, and runs
   `systemctl start libosmos`.
 - Logs live in `journalctl -fu libosmos`; each refusal prints an `ERROR`
   with an exit code (use `echo $?` / check `exit code`).

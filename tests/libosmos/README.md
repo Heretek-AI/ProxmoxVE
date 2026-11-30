@@ -77,7 +77,9 @@ remains a dispatcher mock so checksum failures and stdin can be observed.
 The loopback HTTP fixture is the sole documented network-namespace exception:
 its persistent Bubblewrap driver keeps host loopback available only while a
 stdlib responder answers `/health` and `/v1/models`, then shuts it down. No
-external endpoint is contacted.
+external endpoint is contacted. Private-netns isolation with in-namespace
+loopback requires CAP_NET_ADMIN to bring `lo` up and cannot be verified
+without root, so it remains a follow-up.
 
 ## Checksum stdin contract
 

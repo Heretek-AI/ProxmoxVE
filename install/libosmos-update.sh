@@ -284,7 +284,7 @@ PY
 
   (
     cd "$release"
-    python3 tools/install/osmos_install.py --no-build --models "$root/models" "$pack"
+    PATH="$root/.venv/bin:$PATH" VIRTUAL_ENV="$root/.venv" "$root/.venv/bin/python3" tools/install/osmos_install.py --no-build --models "$root/models" "$pack"
   )
   mkdir -p "$release/configs"
   printf '{"model":"%s","max_tokens":4096}\n' "$pack" >"$release/configs/$pack.json"
@@ -297,6 +297,27 @@ LIBOSMOS_PACK=$pack
 LIBOSMOS_BIND=$bind
 LIBOSMOS_PORT=$port
 LIBOSMOS_RESOURCES=$resources
+EOF
+  unit_path="$container/etc/systemd/system/libosmos.service"
+  if [[ -f "$unit_path" ]]; then
+    cp "$unit_path" "$root/.libosmos.service.previous"
+  fi
+  mkdir -p "$(dirname "$unit_path")"
+  cat >"$unit_path" <<EOF
+[Unit]
+Description=libosmos inference (gfx1151)
+After=network-online.target
+[Service]
+Type=simple
+EnvironmentFile=/opt/libosmos/libosmos.env
+ExecStart=/opt/libosmos/current/bin/osmos-api --config /opt/libosmos/current/configs/\${LIBOSMOS_PACK:-$pack}.json --host \${LIBOSMOS_BIND:-$bind} --port \${LIBOSMOS_PORT:-$port}
+KillMode=mixed
+TimeoutStopSec=300
+LimitNOFILE=65535
+LimitMEMLOCK=infinity
+Restart=on-failure
+[Install]
+WantedBy=multi-user.target
 EOF
 
   activate() {
@@ -316,12 +337,18 @@ EOF
   rollback() {
     activate "$old_target"
     cp "$root/.libosmos.env.previous" "$root/libosmos.env"
+    if [[ -f "$root/.libosmos.service.previous" ]]; then
+      cp "$root/.libosmos.service.previous" "$container/etc/systemd/system/libosmos.service"
+    fi
     systemctl start libosmos.service
   }
 
   if ! activate "releases/$version"; then
     rm -f "$root"/.current.new*
     cp "$root/.libosmos.env.previous" "$root/libosmos.env"
+    if [[ -f "$root/.libosmos.service.previous" ]]; then
+      cp "$root/.libosmos.service.previous" "$container/etc/systemd/system/libosmos.service"
+    fi
     printf 'ERROR: activation failed publishing current; restored environment\n' >&2
     exit 1
   fi
@@ -330,9 +357,15 @@ EOF
     rollback
     exit 1
   fi
-  if ! systemctl is-active libosmos.service; then
-    printf 'ERROR: health check failed; restoring previous release and service (rollback)\n' >&2
-    rollback
-    exit 1
-  fi
+  libosmos_health_url="http://${bind}:${port}/health"
+  libosmos_health_attempt=0
+  while ! curl -fsSL --max-time 5 "$libosmos_health_url" >/dev/null 2>&1; do
+    libosmos_health_attempt=$((libosmos_health_attempt + 1))
+    if ((libosmos_health_attempt >= 30)); then
+      printf 'ERROR: health check failed; restoring previous release and service (rollback)\n' >&2
+      rollback
+      exit 1
+    fi
+    sleep 2
+  done
 fi

@@ -199,7 +199,10 @@ PY
 
   apt-get update
   apt install -y python3 python3-venv build-essential git cmake
-  pip install huggingface_hub
+  python3 -m venv "$root/.venv"
+  export VIRTUAL_ENV="$root/.venv"
+  export PATH="$root/.venv/bin:$PATH"
+  "$root/.venv/bin/pip" install huggingface_hub
 
   curl -fsSL -o "$rocm_archive" "${ROCM_TARBALL_URL:-https://github.com/RadeonOpenCompute/TheRock/releases/download/gfx1151-${rocm_version}/therock-dist-linux-gfx1151-${rocm_version}.tar.gz}"
   printf '%s  %s\n' "$rocm_sha" "$rocm_archive" | sha256sum --check
@@ -229,7 +232,7 @@ PY
 
   (
     cd "$staging"
-    python3 tools/install/osmos_install.py --no-build --models "$root/models" "$pack"
+    PATH="$root/.venv/bin:$PATH" VIRTUAL_ENV="$root/.venv" "$root/.venv/bin/python3" tools/install/osmos_install.py --no-build --models "$root/models" "$pack"
   )
 
   mkdir -p "$release/lib" "$release/bin" "$release/configs"
@@ -251,7 +254,7 @@ After=network-online.target
 [Service]
 Type=simple
 EnvironmentFile=/opt/libosmos/libosmos.env
-ExecStart=/opt/libosmos/current/bin/osmos-api --config /opt/libosmos/current/configs/$pack.json --host $bind --port $port
+ExecStart=/opt/libosmos/current/bin/osmos-api --config /opt/libosmos/current/configs/\${LIBOSMOS_PACK:-$pack}.json --host \${LIBOSMOS_BIND:-$bind} --port \${LIBOSMOS_PORT:-$port}
 KillMode=mixed
 TimeoutStopSec=300
 LimitNOFILE=65535
@@ -280,4 +283,15 @@ EOF
     printf 'ERROR: activation failed; no release is active\n' >&2
     exit 1
   fi
+  libosmos_health_url="http://${bind}:${port}/health"
+  libosmos_health_attempt=0
+  while ! curl -fsSL --max-time 5 "$libosmos_health_url" >/dev/null 2>&1; do
+    libosmos_health_attempt=$((libosmos_health_attempt + 1))
+    if ((libosmos_health_attempt >= 30)); then
+      rm -f "$root/current"
+      printf 'ERROR: health check failed; no release is active\n' >&2
+      exit 1
+    fi
+    sleep 2
+  done
 fi

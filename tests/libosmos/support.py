@@ -665,6 +665,8 @@ class MockSandbox(unittest.TestCase):
         self.rule("tar", contains=["-xzf"], action="extract-archive", repeat=True)
         self.rule("make", contains=["-j"], action="build", repeat=True)
         self.rule("python3", action="execute-last", repeat=True)
+        self.rule("python3", contains=["-m", "venv"], action="create-venv", repeat=True)
+        self.rule("curl", contains=["/health"], stdout='{"status":"ok"}', repeat=True)
         self.rule("systemctl", stdout="", repeat=True)
         return self.install_environment(**extra)
 
@@ -929,10 +931,27 @@ class MockSandbox(unittest.TestCase):
         )
         unit.parent.mkdir(parents=True, exist_ok=True)
         unit.write_text(
-            "[Service]\nExecStart=/opt/libosmos/current/bin/osmos-api --config /opt/libosmos/current/configs/osmos1.7b.json --host 127.0.0.1 --port 8091\n"
-            "TimeoutStopSec=300\nLimitNOFILE=65535\nRestart=on-failure\n",
+            "[Unit]\nDescription=libosmos inference (gfx1151)\nAfter=network-online.target\n"
+            "[Service]\nType=simple\nEnvironmentFile=/opt/libosmos/libosmos.env\n"
+            "ExecStart=/opt/libosmos/current/bin/osmos-api --config /opt/libosmos/current/configs/${LIBOSMOS_PACK:-osmos1.7b}.json --host ${LIBOSMOS_BIND:-127.0.0.1} --port ${LIBOSMOS_PORT:-8091}\n"
+            "KillMode=mixed\nTimeoutStopSec=300\nLimitNOFILE=65535\nLimitMEMLOCK=infinity\nRestart=on-failure\n"
+            "[Install]\nWantedBy=multi-user.target\n",
             encoding="utf-8",
         )
+        venv_bin = base / ".venv" / "bin"
+        venv_bin.mkdir(parents=True, exist_ok=True)
+        stub = self.mock_bin / "_libosmos_mock.py"
+        for exe in ("pip", "pip3", "python", "python3"):
+            link = venv_bin / exe
+            try:
+                if link.is_symlink() or link.exists():
+                    link.unlink()
+            except FileNotFoundError:
+                pass
+            try:
+                link.symlink_to(stub)
+            except FileExistsError:
+                pass
         if not (base / "current").exists():
             atomic_swap(base / "current", release)
         self.rule(
@@ -1030,6 +1049,15 @@ entry = {
     "stdin_sha256": hashlib.sha256(stdin_data).hexdigest(),
     "stdin_preview": stdin_text[:8192],
 }
+if name == "systemctl" and "start" in argv:
+    try:
+        container_root = os.environ.get("LIBOSMOS_CONTAINER_ROOT", "")
+        if container_root:
+            cur = Path(container_root) / "opt" / "libosmos" / "current"
+            if cur.is_symlink():
+                entry["current_target"] = os.readlink(cur)
+    except OSError:
+        pass
 with log_path.open("a", encoding="utf-8") as handle:
     handle.write(json.dumps(entry, sort_keys=True) + "\n")
 (sandbox / "call.json").write_text(json.dumps(entry, indent=2), encoding="utf-8")
@@ -1238,6 +1266,31 @@ elif action == "odirect-probe":
     if exit_code == 0:
         result = subprocess.run(["/usr/bin/python3", *argv], env=dict(os.environ), cwd=cwd)
         raise SystemExit(result.returncode)
+elif action == "create-venv":
+    venv_candidates = [a for a in argv if not a.startswith("-") and a not in {"-m", "venv"}]
+    if venv_candidates:
+        venv_dir = Path(venv_candidates[-1])
+        if not venv_dir.is_absolute():
+            venv_dir = cwd / venv_dir
+        bin_dir = venv_dir / "bin"
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        mock_bin_dir = Path(os.environ.get("MOCK_BIN", ""))
+        stub = mock_bin_dir / "_libosmos_mock.py"
+        for exe in ("pip", "pip3", "python", "python3"):
+            link = bin_dir / exe
+            try:
+                if link.is_symlink() or link.exists():
+                    link.unlink()
+            except FileNotFoundError:
+                pass
+            try:
+                if stub.is_file():
+                    link.symlink_to(stub)
+                else:
+                    link.write_text("#!/usr/bin/env bash\nexit 0\n")
+                    link.chmod(0o755)
+            except FileExistsError:
+                pass
 
 if name in {"pct", "pvesh", "pvesm", "lxc-attach", "apt", "apt-get", "systemctl", "curl", "wget", "git", "pip", "pip3", "hf", "huggingface-cli", "make", "cmake", "ninja", "ip", "ping"} and rule is state.get("default", {}):
     # An absent rule is not consent to run a privileged/network command or a

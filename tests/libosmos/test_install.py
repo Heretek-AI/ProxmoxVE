@@ -62,11 +62,28 @@ class InstallContractTests(ContractCase):
         apt_args = self.calls("apt")[0]["argv"]
         for package in ("python3", "python3-venv", "build-essential", "git", "cmake"):
             self.assertTrue(any(package in arg for arg in apt_args), apt_args)
+        venv_creations = [
+            call
+            for call in self.calls("python3")
+            if "-m" in call["argv"] and "venv" in call["argv"]
+        ]
+        self.assertTrue(venv_creations, "venv was never created")
         self.assertTrue(
-            any(
-                "huggingface_hub" in " ".join(call["argv"])
-                for call in self.calls("pip") + self.calls("pip3")
-            )
+            any(".venv" in arg for call in venv_creations for arg in call["argv"]),
+            venv_creations,
+        )
+        venv_dir = self.sandbox / "container" / "opt" / "libosmos" / ".venv"
+        self.assertTrue((venv_dir / "bin" / "pip").exists(), "venv pip missing")
+        self.assertTrue((venv_dir / "bin" / "python3").exists(), "venv python missing")
+        pip_calls = self.calls("pip") + self.calls("pip3")
+        self.assertTrue(pip_calls, "no pip call was recorded")
+        venv_index = self.command_names().index("python3")
+        pip_index = min(
+            i for i, name in enumerate(self.command_names()) if name in {"pip", "pip3"}
+        )
+        self.assertLess(venv_index, pip_index, "pip ran before venv creation")
+        self.assertTrue(
+            any("huggingface_hub" in " ".join(call["argv"]) for call in pip_calls)
         )
         downloads = self.calls("curl")
         self.assertTrue(
@@ -126,6 +143,8 @@ class InstallContractTests(ContractCase):
         self.assertIn("--no-build", pack_argv)
         self.assertIn("--models", pack_argv)
         self.assertIn("osmos1.7b", pack_argv)
+        self.assertIn(".venv", pack_calls[0]["env"].get("VIRTUAL_ENV", ""))
+        self.assertIn(".venv/bin", pack_calls[0]["env"].get("PATH", ""))
         self.assertTrue(
             any(
                 call["command"] == "systemctl"
@@ -263,18 +282,27 @@ class InstallContractTests(ContractCase):
             "[Install]",
             "WantedBy=multi-user.target",
             "ExecStart=/opt/libosmos/current/bin/osmos-api",
-            "/opt/libosmos/current/configs/osmos1.7b.json",
             "EnvironmentFile=/opt/libosmos/libosmos.env",
             "TimeoutStopSec=300",
             "LimitNOFILE=65535",
             "Restart=on-failure",
+            "${LIBOSMOS_PACK:-osmos1.7b}",
+            "${LIBOSMOS_BIND:-127.0.0.1}",
+            "${LIBOSMOS_PORT:-8091}",
+            "127.0.0.1",
+            "8091",
+            "osmos1.7b",
         ):
             self.assertIn(fragment, unit)
-        self.assertIn("--host 127.0.0.1", unit)
-        self.assertIn("--port 8091", unit)
+        self.assertIn("--host", unit)
+        self.assertIn("--port", unit)
+        self.assertIn("${LIBOSMOS_BIND", unit)
+        self.assertIn("${LIBOSMOS_PORT", unit)
+        self.assertIn("${LIBOSMOS_PACK", unit)
         self.assertNotIn("--serve", unit)
         self.assertNotIn("--upgrade", unit)
         self.assertNotIn("/home/john/", unit)
+        self.assertNotIn("0.0.0.0", unit)
         env = (
             self.sandbox / "container" / "opt" / "libosmos" / "libosmos.env"
         ).read_text(encoding="utf-8")

@@ -244,3 +244,7 @@ class FakeUpdaterFlowTests(ContractCase):
             starts_after, "previous service was not started again after restart failure"
         )
         self.assertEqual(release_target(self.current), self.previous)
+        self.assertTrue(
+            any(call.get("current_target") == before[0] for call in starts_after),
+            "service mock did not record raw current target identifying previous release at start",
+        )

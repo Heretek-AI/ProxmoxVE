@@ -26,7 +26,11 @@ libosmos_test_validate_bind() {
 libosmos_test_validate_port() {
   local value="${1:-}"
   [[ "$value" =~ ^[0-9]+$ ]] || return 1
-  ((10#$value >= 1 && 10#$value <= 65535))
+  local stripped
+  stripped="$(printf '%s' "$value" | sed 's/^0*//')"
+  [[ -z "$stripped" ]] && stripped="0"
+  ((${#stripped} > 5)) && return 1
+  ((10#"$stripped" >= 1 && 10#"$stripped" <= 65535))
 }
 
 libosmos_test_validate_positive_integer() {
@@ -38,5 +42,6 @@ libosmos_test_validate_positive_integer() {
 libosmos_test_validate_root() {
   local value="${1:-}" root="${2:-}"
   [[ -n "$value" && "$value" == "$root" ]] || return 1
+  [[ "$value" == /* && "$root" == /* ]] || return 1
   [[ "$value" != *".."* && "$value" != *$'\n'* && "$value" != *$'\r'* ]]
 }

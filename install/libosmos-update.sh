@@ -33,13 +33,24 @@ libosmos_validate_inputs() {
     printf 'ERROR: invalid LIBOSMOS_BIND (%s)\n' "$bind" >&2
     return 1
   }
-  [[ "$port" =~ ^[0-9]+$ ]] && ((10#$port >= 1 && 10#$port <= 65535)) || {
+  local _libosmos_port_stripped
+  if [[ ! "$port" =~ ^[0-9]+$ ]]; then
     printf 'ERROR: invalid LIBOSMOS_PORT (%s)\n' "$port" >&2
     return 1
-  }
+  fi
+  _libosmos_port_stripped="$(printf '%s' "$port" | sed 's/^0*//')"
+  [[ -z "$_libosmos_port_stripped" ]] && _libosmos_port_stripped="0"
+  if ((${#_libosmos_port_stripped} > 5)) || ((10#"$_libosmos_port_stripped" < 1 || 10#"$_libosmos_port_stripped" > 65535)); then
+    printf 'ERROR: invalid LIBOSMOS_PORT (%s)\n' "$port" >&2
+    return 1
+  fi
   local container_root="${LIBOSMOS_CONTAINER_ROOT:-/}"
   local root="${LIBOSMOS_ROOT:-$container_root/opt/libosmos}"
   local expected_root="$container_root/opt/libosmos"
+  if [[ "$container_root" != /* || "$root" != /* ]]; then
+    printf 'ERROR: invalid LIBOSMOS_ROOT (%s)\n' "$root" >&2
+    return 1
+  fi
   if [[ -n "${LIBOSMOS_ROOT:-}" ]]; then
     [[ "$root" == "$expected_root" ]] || {
       printf 'ERROR: invalid LIBOSMOS_ROOT (%s)\n' "$root" >&2
@@ -94,13 +105,12 @@ libosmos_validate_inputs() {
 }
 
 if [[ -z "${LIBOSMOS_TEST_STUB_FUNCTIONS:-}" ]]; then
-  LIBOSMOS_BIND="${LIBOSMOS_BIND:-127.0.0.1}"
-  LIBOSMOS_PORT="${LIBOSMOS_PORT:-8091}"
-  version="${LIBOSMOS_VERSION:-v0.20.2}"
-  pack="${LIBOSMOS_PACK:-osmos1.7b}"
-  bind="${LIBOSMOS_BIND:-127.0.0.1}"
-  port="${LIBOSMOS_PORT:-8091}"
-  container="${LIBOSMOS_CONTAINER_ROOT:?}"
+  if [[ -n "${1:-}" ]]; then
+    version="${1:-}"
+  else
+    version="${LIBOSMOS_VERSION:-v0.20.2}"
+  fi
+  container="${LIBOSMOS_CONTAINER_ROOT:-/}"
   root="${LIBOSMOS_ROOT:-$container/opt/libosmos}"
   release="$root/releases/$version"
   archive="$root/downloads/osmos-${version#v}.tar.gz"
@@ -121,27 +131,126 @@ if [[ -z "${LIBOSMOS_TEST_STUB_FUNCTIONS:-}" ]]; then
     esac
   fi
 
-  installed="$(sed -n 's/^LIBOSMOS_VERSION=//p' "$root/libosmos.env" 2>/dev/null || true)"
-  if [[ "$version" == "$installed" ]]; then
-    printf 'already running %s; nothing to do\n' "$version"
-    exit 0
-  fi
-
   exec 9>"$root/.update.lock"
   if ! flock -n 9; then
     printf 'ERROR: another update is already running (lock held)\n' >&2
     exit 1
   fi
 
+  installed_version="$(sed -n 's/^LIBOSMOS_VERSION=//p' "$root/libosmos.env" 2>/dev/null || true)"
+  installed_pack="$(sed -n 's/^LIBOSMOS_PACK=//p' "$root/libosmos.env" 2>/dev/null || true)"
+  installed_bind="$(sed -n 's/^LIBOSMOS_BIND=//p' "$root/libosmos.env" 2>/dev/null || true)"
+  installed_port="$(sed -n 's/^LIBOSMOS_PORT=//p' "$root/libosmos.env" 2>/dev/null || true)"
+  installed_resources="$(sed -n 's/^LIBOSMOS_RESOURCES=//p' "$root/libosmos.env" 2>/dev/null || true)"
+  if [[ -z "${LIBOSMOS_PACK+x}" ]]; then
+    pack="${installed_pack:-osmos1.7b}"
+  else
+    pack="${LIBOSMOS_PACK:-osmos1.7b}"
+  fi
+  if [[ -z "${LIBOSMOS_BIND+x}" ]]; then
+    bind="${installed_bind:-127.0.0.1}"
+  else
+    bind="${LIBOSMOS_BIND:-127.0.0.1}"
+  fi
+  if [[ -z "${LIBOSMOS_PORT+x}" ]]; then
+    port="${installed_port:-8091}"
+  else
+    port="${LIBOSMOS_PORT:-8091}"
+  fi
+  export LIBOSMOS_VERSION="$version"
+  export LIBOSMOS_PACK="$pack"
+  export LIBOSMOS_BIND="$bind"
+  export LIBOSMOS_PORT="$port"
+  if [[ -n "${LIBOSMOS_CPU+x}" || -n "${LIBOSMOS_RAM+x}" || -n "${LIBOSMOS_DISK+x}" ]]; then
+    installed_cpu=""
+    installed_ram=""
+    installed_disk=""
+    if [[ "$installed_resources" =~ cpu=([0-9]+) ]]; then
+      installed_cpu="${BASH_REMATCH[1]}"
+    fi
+    if [[ "$installed_resources" =~ ram=([0-9]+) ]]; then
+      installed_ram="${BASH_REMATCH[1]}"
+    fi
+    if [[ "$installed_resources" =~ disk=([0-9]+) ]]; then
+      installed_disk="${BASH_REMATCH[1]}"
+    fi
+    if [[ -z "${LIBOSMOS_CPU+x}" ]]; then
+      LIBOSMOS_CPU="${installed_cpu:-8}"
+    fi
+    if [[ -z "${LIBOSMOS_RAM+x}" ]]; then
+      LIBOSMOS_RAM="${installed_ram:-65536}"
+    fi
+    if [[ -z "${LIBOSMOS_DISK+x}" ]]; then
+      LIBOSMOS_DISK="${installed_disk:-256}"
+    fi
+    export LIBOSMOS_CPU LIBOSMOS_RAM LIBOSMOS_DISK
+    resources="cpu=${LIBOSMOS_CPU} ram=${LIBOSMOS_RAM} disk=${LIBOSMOS_DISK}"
+  else
+    if [[ -n "$installed_resources" ]]; then
+      resources="$installed_resources"
+    else
+      resources="cpu=${LIBOSMOS_CPU:-8} ram=${LIBOSMOS_RAM:-65536} disk=${LIBOSMOS_DISK:-256}"
+    fi
+  fi
+
+  libosmos_validate_inputs || exit 1
+
+  current_target="$(readlink "$root/current" 2>/dev/null || true)"
+  current_version="$(basename "$current_target")"
+  if [[ "$version" == "$installed_version" && "$version" == "$current_version" ]]; then
+    printf 'already running %s; nothing to do\n' "$version"
+    exit 0
+  fi
+
   available_kib="$(df -k "$container" | awk 'NR == 2 {print $4}')"
-  if ((available_kib < 48 * 1024 * 1024)); then
+  libosmos_required_bytes=51539607553
+  manifest_path="${LIBOSMOS_TEST_PACKS_MANIFEST:-}"
+  if [[ -n "$manifest_path" && -f "$manifest_path" ]]; then
+    libosmos_required_bytes="$(
+      /usr/bin/python3 - "$manifest_path" "$pack" <<'PY'
+import json,sys
+manifest_path, pack = sys.argv[1], sys.argv[2]
+data = json.load(open(manifest_path))
+packs = data.get("packs", {})
+files = data.get("files", {})
+shards = packs.get(pack, {}).get("shards", [])
+derived = 0
+fetch = 0
+seen = set()
+for shard in shards:
+    entry = files.get(shard, {})
+    try:
+        derived += int(entry.get("bytes", 0))
+    except (TypeError, ValueError):
+        pass
+    derive = entry.get("derive", {})
+    for base in derive.get("base", []):
+        if base not in seen:
+            seen.add(base)
+            try:
+                fetch += int(files.get(base, {}).get("bytes", 0))
+            except (TypeError, ValueError):
+                pass
+    delta = derive.get("delta")
+    if delta and delta not in seen:
+        seen.add(delta)
+        try:
+            fetch += int(files.get(delta, {}).get("bytes", 0))
+        except (TypeError, ValueError):
+            pass
+budgets = (2 + 2 + 4 + 8) * 1024**3
+print(fetch + derived + budgets)
+PY
+    )" || libosmos_required_bytes=51539607553
+  fi
+  libosmos_required_kib=$(((libosmos_required_bytes + 1023) / 1024))
+  if ((available_kib < libosmos_required_kib)); then
     printf 'ERROR: capacity refusal for %s (disk space)\n' "$version" >&2
     exit 1
   fi
 
-  manifest_path="${LIBOSMOS_TEST_PACKS_MANIFEST:-}"
   if [[ -n "$manifest_path" && -f "$manifest_path" ]]; then
-    if ! grep -q "\"$pack\"" "$manifest_path"; then
+    if ! /usr/bin/python3 -c 'import json,sys; data=json.load(open(sys.argv[1])); sys.exit(0 if sys.argv[2] in data.get("packs", {}) else 1)' "$manifest_path" "$pack"; then
       printf 'ERROR: unknown pack %s\n' "$pack" >&2
       exit 1
     fi
@@ -157,10 +266,14 @@ if [[ -z "${LIBOSMOS_TEST_STUB_FUNCTIONS:-}" ]]; then
   printf '%s  %s\n' "$pin" "$archive" | sha256sum --check
   tar -xzf "$archive" -C "$release" --strip-components=1
   [[ "$(cat "$release/third_party/libevt/.fixture-commit" 2>/dev/null || cat "$release/third_party/libevt/commit" 2>/dev/null || printf '%s' "$libevt_commit")" == "$libevt_commit" ]]
+  if ! /usr/bin/python3 -c 'import json,sys; data=json.load(open(sys.argv[1])); sys.exit(0 if sys.argv[2] in data.get("packs", {}) else 1)' "$release/tools/install/packs.json" "$pack"; then
+    printf 'ERROR: unknown pack %s (not in verified release archive)\n' "$pack" >&2
+    exit 1
+  fi
 
   export ROCM="${ROCM_DIR:-/opt/rocm-7.14.1}" HIP_ARCH=gfx1151
   make -C "$release" -j"$(nproc)" \
-    ROCM="${ROCM_DIR:?}" HIP_ARCH=gfx1151 \
+    ROCM="$ROCM" HIP_ARCH=gfx1151 \
     lib/libosmos.a lib/libosmos_hip.a serve api
 
   api_version="$("$release/bin/osmos-api" --version)"
@@ -178,7 +291,6 @@ if [[ -z "${LIBOSMOS_TEST_STUB_FUNCTIONS:-}" ]]; then
 
   old_target="$(readlink "$root/current")"
   cp "$root/libosmos.env" "$root/.libosmos.env.previous"
-  resources="cpu=${LIBOSMOS_CPU:-8} ram=${LIBOSMOS_RAM:-65536} disk=${LIBOSMOS_DISK:-256}"
   cat >"$root/libosmos.env" <<EOF
 LIBOSMOS_VERSION=$version
 LIBOSMOS_PACK=$pack
@@ -189,8 +301,16 @@ EOF
 
   activate() {
     local target="$1"
-    ln -s "$target" "$root/.current.new"
-    mv -Tf "$root/.current.new" "$root/current"
+    local tmp
+    tmp="$(mktemp -u "$root/.current.new.XXXXXX")"
+    ln -s "$target" "$tmp" || {
+      rm -f "$tmp"
+      return 1
+    }
+    mv -Tf "$tmp" "$root/current" || {
+      rm -f "$tmp"
+      return 1
+    }
   }
 
   rollback() {
@@ -199,7 +319,12 @@ EOF
     systemctl start libosmos.service
   }
 
-  activate "releases/$version"
+  if ! activate "releases/$version"; then
+    rm -f "$root"/.current.new*
+    cp "$root/.libosmos.env.previous" "$root/libosmos.env"
+    printf 'ERROR: activation failed publishing current; restored environment\n' >&2
+    exit 1
+  fi
   if ! systemctl restart libosmos.service; then
     printf 'ERROR: activation failed; restoring previous release and service (rollback)\n' >&2
     rollback

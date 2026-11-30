@@ -76,6 +76,8 @@ class FakeInstallerFlowTests(ContractCase):
         )
         result = self.run_fake_install(env)
         self.assertNotEqual(result.returncode, 0, result.output())
+        self.assertTrue(self.calls("sha256sum"))
+        self.assertIn("fixture checksum mismatch", result.output())
         self.assertFalse(self.calls("make"))
         self.assertFalse(self.calls("systemctl"))
         self.assertFalse(
@@ -94,6 +96,8 @@ class FakeInstallerFlowTests(ContractCase):
         )
         result = self.run_fake_install(env)
         self.assertNotEqual(result.returncode, 0, result.output())
+        self.assertTrue(self.calls("make"))
+        self.assertIn("fixture compile failure", result.output())
         self.assertFalse((self.sandbox / "pack-installed").exists())
         self.assertFalse(self.calls("systemctl"))
         self.assertFalse(
@@ -111,6 +115,8 @@ class FakeInstallerFlowTests(ContractCase):
         )
         result = self.run_fake_install(env)
         self.assertNotEqual(result.returncode, 0, result.output())
+        self.assertTrue(self.calls("systemctl"))
+        self.assertIn("fixture activation failure", result.output())
         self.assertFalse(
             (self.sandbox / "container" / "opt" / "libosmos" / "current").exists()
         )
@@ -164,6 +170,8 @@ class FakeUpdaterFlowTests(ContractCase):
         )
         result = self.run_fake_update()
         self.assertNotEqual(result.returncode, 0, result.output())
+        self.assertTrue(self.calls("sha256sum"))
+        self.assertIn("fixture checksum mismatch", result.output())
         self.assertEqual(self.snapshot(), before)
         self.assertFalse(self.calls("make"))
         self.assertFalse(
@@ -189,6 +197,8 @@ class FakeUpdaterFlowTests(ContractCase):
         )
         result = self.run_fake_update()
         self.assertNotEqual(result.returncode, 0, result.output())
+        self.assertTrue(self.calls("make"))
+        self.assertIn("fixture compile failure", result.output())
         self.assertEqual(self.snapshot(), before)
         self.assertFalse(
             any(
@@ -212,11 +222,25 @@ class FakeUpdaterFlowTests(ContractCase):
         )
         result = self.run_fake_update()
         self.assertNotEqual(result.returncode, 0, result.output())
+        self.assertIn("fixture activation failure", result.output())
         self.assertEqual(self.snapshot(), before)
         self.assertTrue(self.previous.is_dir())
+        events = self.events()
+        restart_indices = [
+            i
+            for i, call in enumerate(events)
+            if call["command"] == "systemctl"
+            and call["argv"] == ["restart", "libosmos.service"]
+        ]
+        self.assertTrue(restart_indices)
+        starts_after = [
+            call
+            for i, call in enumerate(events)
+            if i > restart_indices[0]
+            and call["command"] == "systemctl"
+            and "start" in call["argv"]
+        ]
         self.assertTrue(
-            any(
-                call["command"] == "systemctl" and "start" in call["argv"]
-                for call in self.events()
-            )
+            starts_after, "previous service was not started again after restart failure"
         )
+        self.assertEqual(release_target(self.current), self.previous)

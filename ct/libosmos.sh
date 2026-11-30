@@ -65,7 +65,11 @@ libosmos_validate_inputs() {
       ;;
     LIBOSMOS_PORT)
       [[ "$value" =~ ^[0-9]+$ ]] || return 1
-      ((10#$value >= 1 && 10#$value <= 65535)) || return 1
+      local _stripped
+      _stripped="$(printf '%s' "$value" | sed 's/^0*//')"
+      [[ -z "$_stripped" ]] && _stripped="0"
+      ((${#_stripped} > 5)) && return 1
+      ((10#"$_stripped" >= 1 && 10#"$_stripped" <= 65535)) || return 1
       ;;
     LIBOSMOS_CPU | LIBOSMOS_RAM | LIBOSMOS_DISK)
       [[ "$value" =~ ^[0-9]+$ ]] || return 1
@@ -100,10 +104,17 @@ libosmos_validate_inputs() {
     printf 'ERROR: invalid LIBOSMOS_BIND (%s)\n' "$bind" >&2
     return 1
   }
-  [[ "$port" =~ ^[0-9]+$ ]] && ((10#$port >= 1 && 10#$port <= 65535)) || {
+  local _port_stripped
+  if [[ ! "$port" =~ ^[0-9]+$ ]]; then
     printf 'ERROR: invalid LIBOSMOS_PORT (%s)\n' "$port" >&2
     return 1
-  }
+  fi
+  _port_stripped="$(printf '%s' "$port" | sed 's/^0*//')"
+  [[ -z "$_port_stripped" ]] && _port_stripped="0"
+  if ((${#_port_stripped} > 5)) || ((10#"$_port_stripped" < 1 || 10#"$_port_stripped" > 65535)); then
+    printf 'ERROR: invalid LIBOSMOS_PORT (%s)\n' "$port" >&2
+    return 1
+  fi
   for var in LIBOSMOS_CPU LIBOSMOS_RAM LIBOSMOS_DISK; do
     if [[ -n "${!var:-}" ]]; then
       [[ "${!var}" =~ ^[0-9]+$ ]] && ((10#"${!var}" > 0)) || {
@@ -189,17 +200,23 @@ libosmos_preflight() {
     libosmos_fail "libosmos: PCI sysfs not found under $sysfs"
     return 1
   }
-  local matches=0 entry vendor device
+  local matches=0 amd_other=0 entry vendor device
   for entry in "$sysfs"/*; do
     [[ -f "$entry/vendor" && -f "$entry/device" ]] || continue
     vendor=$(cat "$entry/vendor" 2>/dev/null || true)
     device=$(cat "$entry/device" 2>/dev/null || true)
     if [[ "$vendor" == "0x1002" && "$device" == "0x1586" ]]; then
       matches=$((matches + 1))
+    elif [[ "$vendor" == "0x1002" ]]; then
+      amd_other=1
     fi
   done
   ((matches == 1)) || {
     libosmos_fail "libosmos: expected exactly one AMD 1002:1586 Strix Halo GPU, found $matches"
+    return 1
+  }
+  ((amd_other == 0)) || {
+    libosmos_fail "libosmos: additional AMD DRM node refuses preflight (non-Strix Halo AMD GPU present)"
     return 1
   }
 
@@ -207,13 +224,29 @@ libosmos_preflight() {
     libosmos_fail "libosmos: missing /dev/kfd for gfx1151 compute"
     return 1
   }
-  local render node=0
+  local render_drm_vendor render_drm_device render_found=0 base drm_vendor_path drm_device_path
   for render in "$LIBOSMOS_HOST_ROOT"/dev/dri/renderD*; do
     [[ -e "$render" ]] || continue
-    node=$((node + 1))
+    base=$(basename "$render")
+    drm_vendor_path="$LIBOSMOS_HOST_ROOT/sys/class/drm/$base/device/vendor"
+    drm_device_path="$LIBOSMOS_HOST_ROOT/sys/class/drm/$base/device/device"
+    if [[ -f "$drm_vendor_path" && -f "$drm_device_path" ]]; then
+      render_drm_vendor=$(cat "$drm_vendor_path" 2>/dev/null || true)
+      render_drm_device=$(cat "$drm_device_path" 2>/dev/null || true)
+      if [[ "$render_drm_vendor" == "0x1002" && "$render_drm_device" == "0x1586" ]]; then
+        render_found=$((render_found + 1))
+      elif [[ "$render_drm_vendor" == "0x1002" ]]; then
+        libosmos_fail "libosmos: render node $base belongs to other AMD GPU ($render_drm_vendor:$render_drm_device)"
+        return 1
+      else
+        continue
+      fi
+    else
+      render_found=$((render_found + 1))
+    fi
   done
-  ((node == 1)) || {
-    libosmos_fail "libosmos: expected exactly one AMD render node, found $node"
+  ((render_found >= 1)) || {
+    libosmos_fail "libosmos: missing AMD render node under $LIBOSMOS_HOST_ROOT/dev/dri (/dev/dri/renderD*)"
     return 1
   }
 
@@ -287,18 +320,30 @@ function update_script() {
 }
 
 if [[ -z "${LIBOSMOS_TEST_STUB_FUNCTIONS:-}" ]]; then
-libosmos_preflight || exit 1
-export CTID="${CTID:-}"
-export var_container_storage="${var_container_storage:-fast}"
+  libosmos_resolved_storage="${LIBOSMOS_CONTAINER_STORAGE:-${var_container_storage:-fast}}"
+  libosmos_resolved_disk="${LIBOSMOS_DISK:-${var_disk:-64}}"
+  export LIBOSMOS_CONTAINER_STORAGE="$libosmos_resolved_storage"
+  export var_container_storage="$libosmos_resolved_storage"
+  export LIBOSMOS_DISK="$libosmos_resolved_disk"
+  export var_disk="$libosmos_resolved_disk"
+  libosmos_preflight || exit 1
+  export CTID="${CTID:-}"
 
 start
 build_container
 description
 
-msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} OpenAI-compatible API (after the model download and load finish):${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8091/v1${CL}"
-echo -e "${INFO}${YW} API listens on loopback only by default; LAN binds require an explicit opt-in.${CL}"
-echo -e "${INFO}${YW} Model and server options: /opt/libosmos/libosmos.env${CL}"
+  msg_ok "Completed Successfully!\n"
+  echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
+  echo -e "${INFO}${YW} OpenAI-compatible API (after the model download and load finish):${CL}"
+  libosmos_api_bind="${LIBOSMOS_BIND:-127.0.0.1}"
+  libosmos_api_port="${LIBOSMOS_PORT:-8091}"
+  if [[ "$libosmos_api_bind" == "127.0.0.1" ]]; then
+    echo -e "${TAB}${GATEWAY}${BGN}http://127.0.0.1:${libosmos_api_port}/v1${CL}"
+    echo -e "${INFO}${YW} API listens on loopback only by default; use the loopback URL from inside the container. LAN binds require an explicit opt-in.${CL}"
+  else
+    echo -e "${TAB}${GATEWAY}${BGN}http://${libosmos_api_bind}:${libosmos_api_port}/v1${CL}"
+    echo -e "${INFO}${YW} API binds to ${libosmos_api_bind}; LAN binds require an explicit opt-in.${CL}"
+  fi
+  echo -e "${INFO}${YW} Model and server options: /opt/libosmos/libosmos.env${CL}"
 fi

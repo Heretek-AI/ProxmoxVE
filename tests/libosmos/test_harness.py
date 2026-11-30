@@ -164,6 +164,7 @@ class HarnessContractTests(ContractCase):
         self.assertIn(f"{archive}: OK", result.stdout)
 
         pinned = "a" * 64
+        (self.sandbox / "pinned-fixture.tar.gz").write_bytes(b"pinned fixture bytes\n")
         env = dict(self.base_env, MOCK_CHECKSUM_RESULTS=json.dumps({pinned: "ok"}))
         result = self.sandbox_run(
             [str(self.mock_bin / "sha256sum"), "--check"],

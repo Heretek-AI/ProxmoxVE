@@ -1,10 +1,15 @@
 # libosmos behavioral contract
 
-This directory is the Heretek-owned, stdlib-only contract for the future
+This directory is the Heretek-owned, stdlib-only contract for
 `ct/libosmos.sh`, `install/libosmos-install.sh`, and
-`install/libosmos-update.sh`. It is intentionally red while production
-integration is absent. **Do not weaken an absent-production assertion to make the
-baseline green.** Implement the contract, then run the same commands again.
+`install/libosmos-update.sh`. Historical checkpoint: the contract was
+intentionally red while production integration was absent
+(**Do not weaken an absent-production assertion to make the baseline green.**
+Implement the contract, then run the same commands again).
+Production scripts now exist, so full test discovery is expected to be green;
+only real-host Strix Halo + Proxmox E2E remains outside this gate (see
+`TEST_READY.md` requirement below). Keep the separate real-host evidence
+requirement for `TEST_READY.md`.
 
 The independent `review/libosmos` checkout is not a runtime input. Fixtures use
 recorded pins and temporary paths only; runtime scripts must never contain the
@@ -16,7 +21,9 @@ From the repository root:
 
 ```sh
 python3 -B -m py_compile tests/libosmos/*.py
-bash -n tests/libosmos/*.sh tests/libosmos/fakes/*.sh
+# Historical single-invocation form (only checked the first file):
+# bash -n tests/libosmos/*.sh tests/libosmos/fakes/*.sh
+for f in tests/libosmos/*.sh tests/libosmos/fakes/*.sh; do bash -n "$f" || exit 1; done
 shellcheck --severity=warning --exclude=SC1090 tests/libosmos/*.sh tests/libosmos/fakes/*.sh
 python3 -B -m unittest discover -s tests/libosmos -p 'test_harness.py' -v
 python3 -B -m unittest discover -s tests/libosmos -p 'test_fake_flows.py' -v
@@ -34,9 +41,10 @@ python3 -B -m unittest discover -s tests/libosmos -p 'test_validation.py' -v
 python3 -B -m unittest discover -s tests/libosmos -p 'test_metadata.py' -v
 ```
 
-The full discovery command is the regression gate. At the contract-task
-checkpoint, `test_harness.py` and `test_fake_flows.py` must be green and the full
-suite must have zero errors. Every remaining failure must name only an absent
+The full discovery command is the regression gate. Production scripts now exist,
+so the full suite is expected to be green. Historical checkpoint (when production
+integration was absent): `test_harness.py` and `test_fake_flows.py` were required
+green with zero errors and every remaining failure naming only an absent
 production file: `ct/libosmos.sh`, `install/libosmos-install.sh`,
 `install/libosmos-update.sh`, `frontend/public/json/libosmos.json`, or
 `docs/guides/libosmos.md`.

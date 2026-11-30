@@ -33,10 +33,17 @@ libosmos_validate_inputs() {
     printf 'ERROR: invalid LIBOSMOS_BIND (%s)\n' "$bind" >&2
     return 1
   }
-  [[ "$port" =~ ^[0-9]+$ ]] && ((10#$port >= 1 && 10#$port <= 65535)) || {
+  local _libosmos_port_stripped
+  if [[ ! "$port" =~ ^[0-9]+$ ]]; then
     printf 'ERROR: invalid LIBOSMOS_PORT (%s)\n' "$port" >&2
     return 1
-  }
+  fi
+  _libosmos_port_stripped="$(printf '%s' "$port" | sed 's/^0*//')"
+  [[ -z "$_libosmos_port_stripped" ]] && _libosmos_port_stripped="0"
+  if ((${#_libosmos_port_stripped} > 5)) || ((10#"$_libosmos_port_stripped" < 1 || 10#"$_libosmos_port_stripped" > 65535)); then
+    printf 'ERROR: invalid LIBOSMOS_PORT (%s)\n' "$port" >&2
+    return 1
+  fi
   local cpu="${LIBOSMOS_CPU:-8}" ram="${LIBOSMOS_RAM:-65536}" disk="${LIBOSMOS_DISK:-256}"
   if [[ -n "${LIBOSMOS_CPU:-}" ]]; then
     [[ "$cpu" =~ ^[0-9]+$ ]] && ((10#$cpu > 0)) || {
@@ -66,6 +73,10 @@ libosmos_validate_inputs() {
   local container_root="${LIBOSMOS_CONTAINER_ROOT:-/}"
   local root="${LIBOSMOS_ROOT:-$container_root/opt/libosmos}"
   local expected_root="$container_root/opt/libosmos"
+  if [[ "$container_root" != /* || "$root" != /* ]]; then
+    printf 'ERROR: invalid LIBOSMOS_ROOT (%s)\n' "$root" >&2
+    return 1
+  fi
   if [[ -n "${LIBOSMOS_ROOT:-}" ]]; then
     [[ "$root" == "$expected_root" ]] || {
       printf 'ERROR: invalid LIBOSMOS_ROOT (%s)\n' "$root" >&2
@@ -109,7 +120,7 @@ if [[ -z "${LIBOSMOS_TEST_STUB_FUNCTIONS:-}" ]]; then
   pack="${LIBOSMOS_PACK:-osmos1.7b}"
   bind="${LIBOSMOS_BIND:-127.0.0.1}"
   port="${LIBOSMOS_PORT:-8091}"
-  container="${LIBOSMOS_CONTAINER_ROOT:?}"
+  container="${LIBOSMOS_CONTAINER_ROOT:-/}"
   root="${LIBOSMOS_ROOT:-$container/opt/libosmos}"
   rocm_dir="${ROCM_DIR:-/opt/rocm-7.14.1}"
   rocm_version="${ROCM_VERSION:-7.14.1}"
@@ -127,7 +138,7 @@ if [[ -z "${LIBOSMOS_TEST_STUB_FUNCTIONS:-}" ]]; then
   # Selected release manifest schema: tools/install/packs.json lists valid packs.
   manifest_path="${LIBOSMOS_TEST_PACKS_MANIFEST:-}"
   if [[ -n "$manifest_path" && -f "$manifest_path" ]]; then
-    if ! grep -q "\"$pack\"" "$manifest_path"; then
+    if ! /usr/bin/python3 -c 'import json,sys; data=json.load(open(sys.argv[1])); sys.exit(0 if sys.argv[2] in data.get("packs", {}) else 1)' "$manifest_path" "$pack"; then
       printf 'ERROR: unknown pack %s (not in %s)\n' "$pack" "$manifest_path" >&2
       exit 1
     fi
@@ -141,7 +152,47 @@ if [[ -z "${LIBOSMOS_TEST_STUB_FUNCTIONS:-}" ]]; then
 
   mkdir -p "$root/downloads" "$root/models" "$container/etc/systemd/system"
   available_kib="$(df -k "$container" | awk 'NR == 2 {print $4}')"
-  if ((available_kib < 48 * 1024 * 1024)); then
+  libosmos_required_bytes=51539607553
+  if [[ -n "${manifest_path:-}" && -f "${manifest_path:-}" ]]; then
+    libosmos_required_bytes="$(
+      /usr/bin/python3 - "$manifest_path" "$pack" <<'PY'
+import json,sys
+manifest_path, pack = sys.argv[1], sys.argv[2]
+data = json.load(open(manifest_path))
+packs = data.get("packs", {})
+files = data.get("files", {})
+shards = packs.get(pack, {}).get("shards", [])
+derived = 0
+fetch = 0
+seen = set()
+for shard in shards:
+    entry = files.get(shard, {})
+    try:
+        derived += int(entry.get("bytes", 0))
+    except (TypeError, ValueError):
+        pass
+    derive = entry.get("derive", {})
+    for base in derive.get("base", []):
+        if base not in seen:
+            seen.add(base)
+            try:
+                fetch += int(files.get(base, {}).get("bytes", 0))
+            except (TypeError, ValueError):
+                pass
+    delta = derive.get("delta")
+    if delta and delta not in seen:
+        seen.add(delta)
+        try:
+            fetch += int(files.get(delta, {}).get("bytes", 0))
+        except (TypeError, ValueError):
+            pass
+budgets = (2 + 2 + 4 + 8) * 1024**3
+print(fetch + derived + budgets)
+PY
+    )" || libosmos_required_bytes=51539607553
+  fi
+  libosmos_required_kib=$(((libosmos_required_bytes + 1023) / 1024))
+  if ((available_kib < libosmos_required_kib)); then
     printf 'ERROR: capacity refusal: %s needs fetch, derived, ROCm, source, build, and headroom (disk space)\n' "$pack" >&2
     exit 1
   fi
@@ -160,6 +211,10 @@ if [[ -z "${LIBOSMOS_TEST_STUB_FUNCTIONS:-}" ]]; then
   mkdir -p "$staging"
   tar -xzf "$source_archive" -C "$staging" --strip-components=1
   [[ "$(cat "$staging/third_party/libevt/.fixture-commit" 2>/dev/null || cat "$staging/third_party/libevt/commit" 2>/dev/null || printf '%s' "$libevt_commit")" == "$libevt_commit" ]]
+  if ! /usr/bin/python3 -c 'import json,sys; data=json.load(open(sys.argv[1])); sys.exit(0 if sys.argv[2] in data.get("packs", {}) else 1)' "$staging/tools/install/packs.json" "$pack"; then
+    printf 'ERROR: unknown pack %s (not in verified release archive)\n' "$pack" >&2
+    exit 1
+  fi
 
   export ROCM="$rocm_dir" HIP_ARCH=gfx1151
   make -C "$staging" -j"$(nproc)" \
@@ -205,10 +260,21 @@ Restart=on-failure
 [Install]
 WantedBy=multi-user.target
 EOF
+  mkdir -p "$container/usr/local/bin"
+  curl -fsSL -o "$container/usr/local/bin/libosmos-update" "${LIBOSMOS_UPDATE_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main/install/libosmos-update.sh}"
+  chmod 0755 "$container/usr/local/bin/libosmos-update"
   ln -s "releases/$version" "$root/.current.new"
   mv -Tf "$root/.current.new" "$root/current"
-  systemctl daemon-reload
-  systemctl enable libosmos.service
+  if ! systemctl daemon-reload; then
+    rm -f "$root/current"
+    printf 'ERROR: activation failed; no release is active\n' >&2
+    exit 1
+  fi
+  if ! systemctl enable libosmos.service; then
+    rm -f "$root/current"
+    printf 'ERROR: activation failed; no release is active\n' >&2
+    exit 1
+  fi
   if ! systemctl start libosmos.service; then
     rm -f "$root/current"
     printf 'ERROR: activation failed; no release is active\n' >&2

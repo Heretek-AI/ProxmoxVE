@@ -40,6 +40,23 @@ class NetworkContractTests(ContractCase):
         source = INSTALL_SCRIPT.read_text(encoding="utf-8")
         self.assertIn('LIBOSMOS_BIND="${LIBOSMOS_BIND:-127.0.0.1}"', source)
         self.assertIn('LIBOSMOS_PORT="${LIBOSMOS_PORT:-8091}"', source)
+        prod_env = self.install_fixture()
+        prod_result = self.sandbox_run(
+            ["/bin/bash", str(INSTALL_SCRIPT)],
+            env=prod_env,
+            cwd=self.sandbox,
+            timeout=45,
+        )
+        self.assertEqual(prod_result.returncode, 0, prod_result.output())
+        prod_unit = self.unit().read_text(encoding="utf-8")
+        self.assertIn("127.0.0.1", prod_unit)
+        self.assertIn("8091", prod_unit)
+        self.assertNotIn("0.0.0.0", prod_unit)
+        prod_env_text = (
+            self.sandbox / "container" / "opt" / "libosmos" / "libosmos.env"
+        ).read_text(encoding="utf-8")
+        self.assertIn("LIBOSMOS_BIND=127.0.0.1", prod_env_text)
+        self.assertIn("LIBOSMOS_PORT=8091", prod_env_text)
 
     def test_loopback_health_and_models_endpoints_are_mocked_not_real_network(self):
         self.release()

@@ -1239,7 +1239,7 @@ elif action == "odirect-probe":
         result = subprocess.run(["/usr/bin/python3", *argv], env=dict(os.environ), cwd=cwd)
         raise SystemExit(result.returncode)
 
-if name in {"pct", "pvesh", "pvesm", "lxc-attach", "apt", "apt-get", "systemctl", "curl", "wget", "git", "pip", "pip3", "hf", "huggingface-cli", "make", "cmake", "ninja"} and rule is state.get("default", {}):
+if name in {"pct", "pvesh", "pvesm", "lxc-attach", "apt", "apt-get", "systemctl", "curl", "wget", "git", "pip", "pip3", "hf", "huggingface-cli", "make", "cmake", "ninja", "ip", "ping"} and rule is state.get("default", {}):
     # An absent rule is not consent to run a privileged/network command or a
     # successful no-op. Fixtures must declare the exact expected interaction.
     stderr = f"mock refusal: no fixture rule for {name} {' '.join(argv)}\n"
@@ -1269,13 +1269,13 @@ if name == "sha256sum" and rule is state.get("default", {}):
             raise SystemExit(1)
         failed = False
         for expected, filename in parsed:
+            path = Path(filename)
+            if not path.is_file():
+                sys.stderr.write(f"sha256sum: {filename}: No such file\n")
+                failed = True
+                continue
             status = overrides.get(expected)
             if status is None:
-                path = Path(filename)
-                if not path.is_file():
-                    sys.stderr.write(f"sha256sum: {filename}: No such file\n")
-                    failed = True
-                    continue
                 actual = hashlib.sha256(path.read_bytes()).hexdigest()
                 status = "ok" if actual == expected else "failed"
             if status not in {"ok", "failed"}:

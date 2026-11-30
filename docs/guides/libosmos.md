@@ -86,13 +86,13 @@ trusted network; a LAN bind is unauthenticated.
 
 ## Update
 
-On the Proxmox host, `/usr/bin/update` calls `update_script()` in
+Inside the LXC, `/usr/bin/update` calls `update_script()` in
 `ct/libosmos.sh`, which runs `/usr/local/bin/libosmos-update` directly
 inside the LXC (no `pct exec`, no second lock).
 
 ```sh
 # Inside the LXC:
-/usr/local/bin/libosmos-update v0.20.2
+/usr/local/bin/libosmos-update v0.20.1
 ```
 
 The helper:

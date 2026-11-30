@@ -14,6 +14,9 @@ export function Releases({ repo, installed }: { repo: string; installed: string 
   const { data, isLoading, isError } = useQuery({
     queryKey: ["releases", repo],
     queryFn: async () => {
+      if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) {
+        throw new Error("invalid repo");
+      }
       const res = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=6`, { headers: { Accept: "application/vnd.github+json" } });
       if (!res.ok)
         throw new Error(String(res.status));
@@ -63,8 +66,9 @@ export function Releases({ repo, installed }: { repo: string; installed: string 
 function ReleaseItem({ release, latest, installed }: { release: Release; latest: boolean; installed: boolean }) {
   const [open, setOpen] = useState(false);
   // Release notes are Markdown; show them as readable plain text.
+  // The trailing ($ alternative) also strips an unterminated comment opener.
   const body = (release.body ?? "")
-    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<!--[\s\S]*?(-->|$)/g, "")
     .replace(/^#{1,6}\s*/gm, "")
     .replace(/^\s*[*-]\s+/gm, "• ")
     .replace(/\*\*([^*]+)\*\*/g, "$1")

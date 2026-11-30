@@ -1,0 +1,56 @@
+{
+  "name": "libosmos",
+  "slug": "libosmos",
+  "categories": [
+    20
+  ],
+  "date_created": "2026-11-30",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8091,
+  "documentation": "https://github.com/mrsirg97-rgb/libosmos",
+  "website": "https://github.com/mrsirg97-rgb/libosmos",
+  "logo": null,
+  "config_path": "/opt/libosmos/libosmos.env",
+  "description": "libosmos is an inference engine for AMD Strix Halo (gfx1151) that serves the osmos1.7b pack through an OpenAI-compatible API on loopback 127.0.0.1:8091 by default. The installer verifies pinned ROCm 7.14.1 and osmos 0.20.1 archives, proves O_DIRECT-capable dir/btrfs storage, and builds from source; the API has no API key (unauthenticated) so keep it on loopback or a trusted network.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/libosmos.sh",
+      "resources": {
+        "cpu": 8,
+        "ram": 65536,
+        "hdd": 64,
+        "os": "ubuntu",
+        "version": "24.04"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Requires AMD Strix Halo gfx1151 (exactly one 1002:1586 device), /dev/kfd and one AMD render node. The host preflight refuses non-amd64, missing KFD, extra DRM nodes, and unsupported storage.",
+      "type": "warning"
+    },
+    {
+      "text": "Storage must be a dir or btrfs rootdir with O_DIRECT support and enough free space for the selected pack (osmos1.7b needs about 48 GiB fetch plus derived, ROCm, source, build and headroom). LVM-thin, ZFS and network storage fail closed.",
+      "type": "warning"
+    },
+    {
+      "text": "Build from source takes about 30 minutes; the first start then downloads the osmos1.7b models. Follow it with: systemctl status libosmos and journalctl -fu libosmos.",
+      "type": "info"
+    },
+    {
+      "text": "OpenAI-compatible API defaults to loopback http://127.0.0.1:8091/v1 with no API key (unauthenticated, without authentication). LAN binds require explicit LIBOSMOS_ALLOW_LAN=yes and emit a warning; CORS is not authentication.",
+      "type": "warning"
+    },
+    {
+      "text": "Change pack, bind, port or resources in /opt/libosmos/libosmos.env, then run: systemctl restart libosmos. The unit reads pack, bind, and port from the environment file at start. Configs live under /opt/libosmos/current/configs.",
+      "type": "info"
+    }
+  ]
+}

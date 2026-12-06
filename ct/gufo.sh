@@ -8,9 +8,9 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 
 APP="Gufo"
 var_tags="${var_tags:-ai;llm;inference;rocm}"
-var_cpu="${var_cpu:-8}"
-var_ram="${var_ram:-32768}"
-var_disk="${var_disk:-80}"
+var_cpu="${var_cpu:-16}"
+var_ram="${var_ram:-49152}"
+var_disk="${var_disk:-120}"
 var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
@@ -25,6 +25,21 @@ function update_script() {
   header_info
   check_container_storage
   check_container_resources
+
+  if [[ -x /home/linuxbrew/.linuxbrew/bin/brew ]]; then
+    msg_info "Updating ${APP} via Homebrew"
+    su - linuxbrew -c "HOMEBREW_NO_AUTO_UPDATE=0 /home/linuxbrew/.linuxbrew/bin/brew update && /home/linuxbrew/.linuxbrew/bin/brew upgrade heretek-ai/tap/gufo" || true
+    if /home/linuxbrew/.linuxbrew/bin/brew list heretek-ai/tap/gufo-ds41 &>/dev/null; then
+      su - linuxbrew -c "/home/linuxbrew/.linuxbrew/bin/brew upgrade heretek-ai/tap/gufo-ds41" || true
+    fi
+    msg_ok "Updated ${APP}"
+
+    msg_info "Restarting Service"
+    systemctl restart gufo
+    msg_ok "Restarted Service"
+    msg_ok "Updated successfully!"
+    exit
+  fi
 
   if [[ ! -x /usr/local/bin/gufo-build ]]; then
     msg_error "No ${APP} Installation Found!"

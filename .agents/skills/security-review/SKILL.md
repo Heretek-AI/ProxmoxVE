@@ -36,6 +36,7 @@ Conducts a disciplined, evidence-backed security review modeled on a threat-mode
 3. **Trace untrusted sources to dangerous sinks.**
    Check each changed or targeted component for:
    - **Injection:** shell/command (`exec`, `spawn`, `subprocess`, `eval`, template injection in GitHub Actions `run:` blocks), SQL, path traversal (`../`), SSRF, regex DoS.
+   - **Path containment & symlink safety:** check for `existsSync` returning early before `lstatSync` (dangling-symlink write escape), lexical `path.resolve()` fallbacks on `ENOENT`, bare `!rel.startsWith("..")` rejecting valid `..foo` siblings (require `rel !== "" && rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel)`), file opens/writes missing `O_NOFOLLOW` + `fstatSync`, and cross-OS canonicalization missing `realpathSync.native` (Windows 8.3 short paths / macOS `/var` -> `/private/var`).
    - **AuthN/AuthZ:** missing permission checks, IDOR, default-allow fallbacks, weak token comparison, overly broad `GITHUB_TOKEN` permissions.
    - **Secrets & data exposure:** hardcoded keys, secrets logged to stdout/stderr, unredacted error traces, `persist-credentials: true` on untrusted checkouts.
    - **Supply chain & deserialization:** unpinned third-party actions or downloads, unsafe YAML/pickle/JSON deserialization, prototype pollution.

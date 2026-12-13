@@ -13,15 +13,15 @@
   "website": "https://github.com/gufo-org/gufo",
   "logo": "https://raw.githubusercontent.com/gufo-org/gufo/main/assets/gufo-logo.jpg",
   "config_path": "/opt/gufo/gufo.env",
-  "description": "Gufo is an open source local inference engine built and tuned for AMD Strix Halo (Ryzen AI MAX+ 395, Radeon 8060S gfx1151). It serves Qwen3.8, DeepSeek V4 Flash, speech, embedding, image and video models through an OpenAI-compatible API, with speculative decoding, concurrent requests and prompt caching. The script installs the official release build through Nix, using prebuilt ROCm from the Gufo binary cache.",
+  "description": "Gufo is an open source local inference engine built and tuned for AMD Strix Halo (Ryzen AI MAX+ 395, Radeon 8060S gfx1151). It serves Qwen4 35B-A3B, DeepSeek V4.1 Flash, speech, embedding, image and video models through an OpenAI-compatible API, with speculative decoding, concurrent requests and prompt caching. The script installs the official Debian package from the AMD ROCm and Gufo apt repositories.",
   "install_methods": [
     {
       "type": "default",
       "script": "ct/gufo.sh",
       "resources": {
         "cpu": 8,
-        "ram": 32768,
-        "hdd": 80,
+        "ram": 49152,
+        "hdd": 120,
         "os": "debian",
         "version": "13"
       }
@@ -37,15 +37,19 @@
       "type": "warning"
     },
     {
-      "text": "The install runs the official Nix installer from nixos.org and asks before it does. Set var_external_installer=yes for unattended installs.",
+      "text": "The install adds the AMD ROCm 10.1 and Gufo apt repositories and installs the gufo package with apt. Set var_external_installer=yes for unattended installs.",
       "type": "info"
     },
     {
-      "text": "The first start downloads Qwen3.8 27B Q4_K_XL (about 17 GB). Follow it with: journalctl -fu gufo",
+      "text": "The first start downloads Qwen4-35B-A3B UD-Q4_K_XL (about 36 GB, two shards). Follow it with: journalctl -fu gufo",
       "type": "info"
     },
     {
-      "text": "The API requires a key, generated at install. Find it inside the container with: cat ~/gufo.creds. Clients send it as a Bearer token.",
+      "text": "Large profile: set GUFO_PROFILE=ds41 before running ct/gufo.sh for DeepSeek V4.1 Flash (114688 MB RAM, 320 GB disk, streamed experts).",
+      "type": "info"
+    },
+    {
+      "text": "The API key is generated at install. Find it inside the container with: cat ~/gufo.creds. Clients send it as a Bearer token.",
       "type": "info"
     },
     {
@@ -58,10 +62,6 @@
     },
     {
       "text": "Check the GPU from inside the container with: gufo diagnose",
-      "type": "info"
-    },
-    {
-      "text": "If a release is not in the Gufo binary cache yet, installing or updating compiles it locally and takes much longer.",
       "type": "info"
     }
   ]

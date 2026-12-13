@@ -9,8 +9,13 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 APP="Gufo"
 var_tags="${var_tags:-ai;llm;inference;rocm}"
 var_cpu="${var_cpu:-8}"
-var_ram="${var_ram:-32768}"
-var_disk="${var_disk:-80}"
+if [[ "${GUFO_PROFILE:-}" == "ds41" ]]; then
+  var_ram="${var_ram:-114688}"
+  var_disk="${var_disk:-320}"
+else
+  var_ram="${var_ram:-49152}"
+  var_disk="${var_disk:-120}"
+fi
 var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
@@ -26,25 +31,56 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -x /usr/local/bin/gufo-build ]]; then
-    msg_error "No ${APP} Installation Found!"
+  if dpkg-query -W -f='${Status}' gufo >/dev/null 2>&1 && [[ ! -x /usr/local/bin/gufo-build ]]; then
+    # Package install: upgrade through apt and restart the service.
+    if check_for_gh_release "gufo" "gufo-org/gufo"; then
+      msg_info "Updating ${APP}"
+      apt_update_safe
+      $STD apt-get install -y --only-upgrade gufo
+      RELEASE=$(dpkg-query -W -f='${Version}' gufo 2>/dev/null || true)
+      [[ -n "$RELEASE" ]] && echo "${RELEASE}" >"${HOME:-/root}/.gufo"
+      systemctl restart gufo
+      msg_ok "Updated ${APP} to ${RELEASE:-latest version}"
+    fi
+    msg_ok "Updated successfully!"
     exit
   fi
 
-  if check_for_gh_release "gufo" "gufo-org/gufo"; then
-    msg_info "Building ${APP} ${CHECK_UPDATE_RELEASE} (can take a while if not cached)"
-    $STD /usr/local/bin/gufo-build "$CHECK_UPDATE_RELEASE"
-    msg_ok "Built ${APP} ${CHECK_UPDATE_RELEASE}"
-
-    msg_info "Restarting Service"
+  if [[ -x /usr/local/bin/gufo-build ]]; then
+    # Legacy Nix install: migrate to the upstream Debian package. The
+    # existing environment file and downloaded models stay in place.
+    msg_info "Migrating ${APP} from the Nix build to the Debian package"
+    confirm_external_installer "https://apt.gufo.blog/" "https://apt.gufo.blog/gufo-archive-keyring.deb"
+    $STD apt-get install -y ca-certificates curl gnupg jq
+    install -m 0755 -d /etc/apt/keyrings
+    curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 \
+      https://stable.repo.amd.com/rocm/gpg/packages.gpg | gpg --dearmor -o /etc/apt/keyrings/amdrocm.gpg
+    chmod a+r /etc/apt/keyrings/amdrocm.gpg
+    printf 'deb [arch=amd64 signed-by=/etc/apt/keyrings/amdrocm.gpg] https://stable.repo.amd.com/rocm/core/packages/debian13/ stable main\n' \
+      >/etc/apt/sources.list.d/amdrocm.list
+    GUFO_KEYRING_TMP=$(mktemp)
+    curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 \
+      -o "$GUFO_KEYRING_TMP" https://apt.gufo.blog/gufo-archive-keyring.deb
+    $STD apt-get install -y "$GUFO_KEYRING_TMP"
+    rm -f "$GUFO_KEYRING_TMP"
+    apt_update_safe
+    $STD apt-get install -y gufo
+    rm -f /usr/local/bin/gufo-build
+    rm -f /opt/gufo/result
+    if [[ -f /etc/systemd/system/gufo.service ]]; then
+      sed -i 's|^ExecStart=.*|ExecStart=/usr/bin/gufo serve --host ${GUFO_HOST} --port ${GUFO_PORT} $GUFO_SERVER_ARGS $GUFO_MODALITY --model ${GUFO_MODEL} $GUFO_ARGS|' /etc/systemd/system/gufo.service
+      grep -q '^LimitMEMLOCK=' /etc/systemd/system/gufo.service || sed -i '/^LimitNOFILE=/a LimitMEMLOCK=infinity' /etc/systemd/system/gufo.service
+      systemctl daemon-reload
+    fi
+    RELEASE=$(dpkg-query -W -f='${Version}' gufo 2>/dev/null || true)
+    [[ -n "$RELEASE" ]] && echo "${RELEASE}" >"${HOME:-/root}/.gufo"
     systemctl restart gufo
-    msg_ok "Restarted Service"
-
-    msg_info "Removing Old Builds"
-    $STD /nix/var/nix/profiles/default/bin/nix-collect-garbage -d
-    msg_ok "Removed Old Builds"
+    msg_ok "Migrated ${APP} to the Debian package${RELEASE:+ ${RELEASE}}"
     msg_ok "Updated successfully!"
+    exit
   fi
+
+  msg_error "No ${APP} Installation Found!"
   exit
 }
 
@@ -58,3 +94,6 @@ echo -e "${INFO}${YW} OpenAI-compatible API (after the model download finishes):
 echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8080/v1${CL}"
 echo -e "${INFO}${YW} API key (inside the container): cat ~/gufo.creds${CL}"
 echo -e "${INFO}${YW} Model and server options: /opt/gufo/gufo.env${CL}"
+if [[ "${GUFO_PROFILE:-}" == "ds41" ]]; then
+  echo -e "${INFO}${YW} Profile: ds41 (DeepSeek V4.1 Flash with streamed experts; see /opt/gufo/gufo.env)${CL}"
+fi

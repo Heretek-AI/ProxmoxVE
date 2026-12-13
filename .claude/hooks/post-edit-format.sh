@@ -34,11 +34,21 @@ case "$target" in
       uv run --quiet ruff format --quiet "$target" 2>/dev/null || true
     fi
     ;;
+  *.php)
+    if command -v mago >/dev/null 2>&1; then
+      mago format "$target" >/dev/null 2>&1 || true
+    fi
+    if command -v php >/dev/null 2>&1; then
+      php -l "$target" >/dev/null || true
+    fi
+    ;;
   *.js | *.jsx | *.ts | *.tsx | *.mjs | *.cjs | *.json | *.jsonc | *.css)
     if command -v biome >/dev/null 2>&1; then
       biome check --write --no-errors-on-unmatched "$target" >/dev/null 2>&1 || true
     elif command -v bunx >/dev/null 2>&1 && { [ -f "${CLAUDE_PROJECT_DIR:-.}/biome.jsonc" ] || [ -f "${CLAUDE_PROJECT_DIR:-.}/biome.json" ]; }; then
       bunx --bun @biomejs/biome check --write --no-errors-on-unmatched "$target" >/dev/null 2>&1 || true
+    elif command -v oxlint >/dev/null 2>&1 && [[ "$target" != *.json && "$target" != *.jsonc && "$target" != *.css ]]; then
+      oxlint "$target" >&2 || true
     elif command -v node >/dev/null 2>&1; then
       if [[ "$target" == *.json || "$target" == *.jsonc ]]; then
         node -e "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))" "$target" >/dev/null 2>&1 || true

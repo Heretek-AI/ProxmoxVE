@@ -1,0 +1,60 @@
+{
+  "name": "OpenAEV",
+  "slug": "openaev",
+  "categories": [
+    6
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8081,
+  "documentation": "https://github.com/OpenAEV-Platform/openaev",
+  "website": "https://openaev.io",
+  "logo": null,
+  "config_path": "/opt/openaev/.env",
+  "description": "OpenAEV (Adversarial Exposure Validation) is an open-source breach and attack simulation platform that turns OpenCTI threat intelligence into attack scenarios, runs them against real endpoints, and scores prevention and detection. The platform needs PostgreSQL, Elasticsearch, RabbitMQ and S3-compatible storage, so this script deploys a trimmed OpenAEV-only Docker Compose stack (platform plus shared services, no XTM One/OpenCTI/OpenCRQ) inside an unprivileged LXC, following upstream's canonical Docker deployment. Docker is installed inside the container.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/openaev.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 8192,
+        "hdd": 50,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin@openaev.local",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Access the Web UI at http://<IP>:8081 (Elasticsearch needs vm.max_map_count >= 262144 on the Proxmox host)",
+      "type": "info"
+    },
+    {
+      "text": "Minimum 4 CPU / 8 GB RAM / 50 GB disk; collectors and injectors are amd64-only upstream images and enable automatically on x86_64",
+      "type": "info"
+    },
+    {
+      "text": "Configuration and generated secrets: /opt/openaev/.env (mode 600); credentials also written to /opt/openaev/CREDENTIALS.txt",
+      "type": "info"
+    },
+    {
+      "text": "Change the generated admin password after first login",
+      "type": "warning"
+    },
+    {
+      "text": "Standalone install: XTM One, OpenCTI and OpenCRQ integrations are disabled; connect them later via /opt/openaev/docker-compose.yml if needed",
+      "type": "info"
+    },
+    {
+      "text": "RabbitMQ management UI is published on port 15672; keep it behind your own firewall or reverse proxy",
+      "type": "warning"
+    }
+  ]
+}

@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
+_cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
+source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
+# Author: Heretek-AI
+# License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
+# Source: https://github.com/OpenAEV-Platform/openaev
+
+APP="OpenAEV"
+var_tags="${var_tags:-security;bas;validation}"
+var_cpu="${var_cpu:-4}"
+var_ram="${var_ram:-8192}"
+var_disk="${var_disk:-50}"
+var_os="${var_os:-debian}"
+var_version="${var_version:-13}"
+var_unprivileged="${var_unprivileged:-1}"
+
+header_info "$APP"
+variables
+color
+catch_errors
+
+function update_script() {
+  header_info
+  check_container_storage
+  check_container_resources
+
+  if [[ ! -f /opt/openaev/docker-compose.yml || ! -f /opt/openaev/.env ]]; then
+    msg_error "No ${APP} Installation Found!"
+    exit
+  fi
+
+  if check_for_gh_release "openaev" "OpenAEV-Platform/openaev"; then
+    msg_info "Stopping ${APP} Services"
+    systemctl stop openaev
+    msg_ok "Stopped ${APP} Services"
+
+    msg_info "Updating ${APP} Release"
+    sed -i "s/^OPENAEV_VERSION=.*/OPENAEV_VERSION=$(get_gh_release_from_repo openaev OpenAEV-Platform/openaev)/" /opt/openaev/.env
+    msg_ok "Updated ${APP} Release"
+
+    msg_info "Pulling ${APP} Images"
+    cd /opt/openaev || exit
+    $STD docker compose pull
+    msg_ok "Pulled ${APP} Images"
+
+    msg_info "Starting ${APP} Services"
+    systemctl start openaev
+    msg_ok "Started ${APP} Services"
+    msg_ok "Updated successfully!"
+  fi
+  exit
+}
+
+start
+build_container
+description
+
+msg_ok "Completed Successfully!\n"
+echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
+echo -e "${INFO}${YW} Access it using the following URL:${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8081${CL}"
+echo -e "${INFO}${YW} Credentials are stored in /opt/openaev/CREDENTIALS.txt${CL}"

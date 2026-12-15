@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -144,6 +145,45 @@ class NatsTests(unittest.TestCase):
         parse = self.update.index("monitor_port[[:space:]]*:")
         restart = self.update.index("systemctl restart nats-server")
         self.assertLess(parse, restart)
+
+    def test_monitor_port_parse_block_behavior(self) -> None:
+        # Execute the extracted parse block against sample configs:
+        # default 8222, operator 9222 (plain and quoted), commented-out
+        # and out-of-range values ignored, last scalar wins.
+        start = self.update.index('local NATS_MONITOR_PORT="8222"')
+        end_marker = 'NATS_MONITOR_PORT="$_parsed_port"\n    fi\n  fi'
+        end = self.update.index(end_marker, start) + len(end_marker)
+        block = self.update[start:end]
+        cases = [
+            ("", "8222"),
+            ("monitor_port: 9222\n", "9222"),
+            ('monitor_port: "9222"\n', "9222"),
+            ("# monitor_port: 9222\n", "8222"),
+            ("monitor_port: 9222 # ops\n", "9222"),
+            ("monitor_port: 99999\n", "8222"),
+            ("monitor_port: 8222\nmonitor_port: 9222\n", "9222"),
+        ]
+        for conf_text, expected in cases:
+            with self.subTest(conf=conf_text):
+                with tempfile.TemporaryDirectory() as tmp:
+                    conf = Path(tmp) / "nats.conf"
+                    conf.write_text(conf_text, encoding="utf-8")
+                    body = block.replace("/etc/nats/nats.conf", str(conf))
+                    script = (
+                        "f() {\n"
+                        + body
+                        + "\nprintf '%s' \"$NATS_MONITOR_PORT\"\n}\nf\n"
+                    )
+                    result = subprocess.run(
+                        ["bash", "-c", script],
+                        capture_output=True,
+                        text=True,
+                        timeout=30,
+                    )
+                    self.assertEqual(
+                        result.returncode, 0, result.stdout + result.stderr
+                    )
+                    self.assertEqual(result.stdout.strip(), expected)
 
     def test_install_preserves_core_exit_trap(self) -> None:
         self.assertNotIn("trap '", self.install)

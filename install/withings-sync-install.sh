@@ -81,10 +81,7 @@ cat <<'EOF2' >"${APP_DIR}/withings-sync.env"
 # must be loaded into the environment first (the systemd service does this
 # via EnvironmentFile; interactively, source it as below):
 #   pct exec <CTID> -- runuser -u withings -- bash -c \
-#     'set -a; . /opt/withings-sync/withings-sync.env; set +a; \
-#      cd /opt/withings-sync/config; \
-#      exec env HOME=/opt/withings-sync \
-#      /opt/withings-sync/venv/bin/withings-sync --config-folder /opt/withings-sync/config'
+#     'set -a; . /opt/withings-sync/withings-sync.env && set +a && cd /opt/withings-sync/config && exec env HOME=/opt/withings-sync /opt/withings-sync/venv/bin/withings-sync --config-folder /opt/withings-sync/config'
 # (cd into the config dir first: --output <basename> writes relative to
 # the cwd inherited from pct exec, which the withings user may not be
 # able to write; the systemd service sets WorkingDirectory instead.)
@@ -93,6 +90,10 @@ cat <<'EOF2' >"${APP_DIR}/withings-sync.env"
 # EnvironmentFile
 # loader keeps them literal, so unquoted secrets would reach the CLI
 # differently on the two paths.
+# If a value contains an apostrophe, single-quoting alone breaks: close
+# the quote, add the apostrophe in double quotes, and reopen it, e.g.
+# GARMIN_PASSWORD='pa'"'"'ss$HOME' keeps the apostrophe and the literal
+# $HOME intact for both loaders.
 #GARMIN_USERNAME=''
 #GARMIN_PASSWORD=''
 #TRAINERROAD_USERNAME=''

@@ -110,6 +110,6 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} One-time interactive authorization is required before scheduling:${CL}"
-echo -e "${TAB}pct exec ${CTID} -- runuser -u withings -- bash -c 'set -a; . /opt/withings-sync/withings-sync.env; set +a; cd /opt/withings-sync/config; exec env HOME=/opt/withings-sync /opt/withings-sync/venv/bin/withings-sync --config-folder /opt/withings-sync/config'${CL}"
+echo -e "${TAB}pct exec ${CTID} -- runuser -u withings -- bash -c 'set -a; . /opt/withings-sync/withings-sync.env && set +a && cd /opt/withings-sync/config && exec env HOME=/opt/withings-sync /opt/withings-sync/venv/bin/withings-sync --config-folder /opt/withings-sync/config'${CL}"
 echo -e "${INFO}${YW} Then enable the periodic sync timer:${CL}"
 echo -e "${TAB}pct exec ${CTID} -- systemctl enable --now withings-sync.timer${CL}"

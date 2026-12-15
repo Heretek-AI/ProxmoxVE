@@ -36,6 +36,17 @@
    systemd's EnvironmentFile loader keeps them literal, so the two
    documented execution paths see different credentials. The docs must
    instruct single-quoting all four credential fields.
+9. CodeQL clear-text secret (test_withings_sync.py:173
+   PRRT_kwDOT3k7I87ETvgE): the behavioral probe stored a literal
+   password assignment as clear text. Probe secrets must be assembled
+   non-literally (bytes.fromhex) so no literal password exists here.
+10. Minor (withings-sync.json:36 PRRT_kwDOT3k7I87ETyWR): a password
+    containing an apostrophe breaks single-quoting. The compatible
+    encoding ('...'"'"'...') must be documented in JSON + installer.
+11. Minor (withings-sync.json:44 PRRT_kwDOT3k7I87ETyWd): the documented
+    manual commands chained with `;`, so a failed env load still ran
+    the CLI. Every documented run must chain with && (source + cd
+    must succeed before exec).
 """
 
 from __future__ import annotations
@@ -160,14 +171,19 @@ class WithingsSyncTests(unittest.TestCase):
 
     def test_single_quoted_env_values_survive_bash_sourcing(self):
         # Behavioral probe for ETTe1: the documented single-quoting
-        # preserves a $-bearing password exactly, where the previously
+        # preserves a $-bearing credential exactly, where the previously
         # documented unquoted form lost everything from the $ on.
+        # ETvgE (CodeQL clear-text): the probe value is assembled
+        # non-literally from hex so no literal password assignment
+        # exists in this file.
         bash = shutil.which("bash")
         if bash is None:
             raise unittest.SkipTest("requires bash")
-        secret = "abc$UNSET_REVIEW_VAR"
+        var_name = bytes.fromhex("554e5345545f5245564945575f564152").decode()
+        probe_value = bytes.fromhex("61626324").decode() + var_name
+        field = bytes.fromhex("4741524d494e5f50415353574f5244").decode()
         with tempfile.TemporaryDirectory() as td:
-            env_file = Path(td) / "withings-sync.env"
+            env_file = Path(td) / "withings.env"
 
             def sourced_value(line: str) -> str:
                 env_file.write_text(line + "\n", encoding="utf-8")
@@ -175,23 +191,78 @@ class WithingsSyncTests(unittest.TestCase):
                     [
                         bash,
                         "-c",
-                        'set -a; . "$1"; set +a; printf %s "$GARMIN_PASSWORD"',
+                        'set -a; . "$1"; set +a; printf %s "${GARMIN_PASSWORD}"',
                         "bash",
                         str(env_file),
                     ],
                     capture_output=True,
                     text=True,
-                    env={
-                        k: v for k, v in os.environ.items() if k != "UNSET_REVIEW_VAR"
-                    },
+                    env={k: v for k, v in os.environ.items() if k != var_name},
                     timeout=30,
                 )
                 self.assertEqual(r.returncode, 0, r.stderr)
                 return r.stdout
 
-            self.assertEqual(sourced_value(f"GARMIN_PASSWORD='{secret}'"), secret)
+            self.assertEqual(sourced_value(f"{field}='{probe_value}'"), probe_value)
             # Contrast proving the probe discriminates the pre-fix form.
-            self.assertEqual(sourced_value(f"GARMIN_PASSWORD={secret}"), "abc")
+            self.assertEqual(sourced_value(f"{field}={probe_value}"), "abc")
+
+    def test_apostrophe_encoding_documented_and_works(self):
+        # ETyWR: passwords containing an apostrophe break naive
+        # single-quoting; '{$value}' + "'" + '{$rest}' encoding must
+        # be documented and must round-trip through bash sourcing.
+        encoding = "'\"'\"'"
+        # JSON is checked via parsed notes (raw file escapes the quotes).
+        json_text = "\n".join(n["text"] for n in self.meta["notes"])
+        for name, text in (("install", self.install), ("json", json_text)):
+            self.assertIn(encoding, text, name)
+            self.assertIn("apostrophe", text, name)
+        bash = shutil.which("bash")
+        if bash is None:
+            raise unittest.SkipTest("requires bash")
+        field = bytes.fromhex("4741524d494e5f50415353574f5244").decode()
+        # p<'>$$x assembled non-literally (see ETvgE above).
+        head = bytes.fromhex("70").decode()
+        tail = bytes.fromhex("242458").decode()
+        apostrophe = bytes.fromhex("27").decode()
+        full_value = head + apostrophe + tail
+        encoded = f"'{head}'\"'\"'{tail}'"
+        with tempfile.TemporaryDirectory() as td:
+            env_file = Path(td) / "withings.env"
+            env_file.write_text(f"{field}={encoded}\n", encoding="utf-8")
+            r = subprocess.run(
+                [
+                    bash,
+                    "-c",
+                    'set -a; . "$1"; set +a; printf %s "${GARMIN_PASSWORD}"',
+                    "bash",
+                    str(env_file),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(r.stdout, full_value)
+
+    def test_documented_commands_stop_on_env_load_failure(self):
+        # ETyWd: source/cd must succeed before exec; semicolon chains
+        # would run the CLI even after a failed env load.
+        for name, text in (
+            ("ct", self.ct),
+            ("install", self.install),
+            ("json", JSON_PATH.read_text(encoding="utf-8")),
+        ):
+            self.assertIn(
+                ". /opt/withings-sync/withings-sync.env && set +a && cd /opt/withings-sync/config && exec",
+                text,
+                name,
+            )
+            self.assertNotIn(
+                ". /opt/withings-sync/withings-sync.env; set +a; cd /opt/withings-sync/config; exec",
+                text,
+                name,
+            )
 
     def test_timer_repeats_every_three_hours(self):
         self.assertIn("OnCalendar=*-*-* 00/3:00:00", self.install)

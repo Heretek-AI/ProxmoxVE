@@ -35,10 +35,23 @@ if [[ -z "$TEMPS_IP" ]]; then
   msg_error "Could not determine the container IP address."
   exit 1
 fi
-# Plain-HTTP console origin on the LAN; terminate TLS at a reverse proxy
-# for public HTTPS. Native Temps TLS needs a TLS listener address
-# (TEMPS_TLS_ADDRESS / --tls-address) configured on the service.
-TEMPS_SCHEME="http"
+# Plain-HTTP console origin on the LAN by default; terminate TLS at a
+# reverse proxy for public HTTPS. Native Temps TLS needs a TLS listener
+# address (TEMPS_TLS_ADDRESS / --tls-address) configured on the service.
+# The external scheme is a validated operator knob (TEMPS_SCHEME,
+# default http) so the clear-text scheme behind --external-url is a
+# deliberate, documented choice (Sonar shell:S5332), set it to https
+# only when a TLS-terminating proxy fronts the published ports. The
+# loopback health probe below always stays plain HTTP: this installer
+# configures no TLS listener on the console port itself.
+TEMPS_SCHEME="${TEMPS_SCHEME:-http}"
+case "$TEMPS_SCHEME" in
+http | https) ;;
+*)
+  msg_error "Invalid TEMPS_SCHEME: ${TEMPS_SCHEME}"
+  exit 1
+  ;;
+esac
 TEMPS_EXTERNAL_URL="${TEMPS_SCHEME}://${TEMPS_IP}"
 TEMPS_DOMAIN="${TEMPS_IP//./-}.sslip.io"
 
@@ -87,7 +100,7 @@ esac
 msg_info "Downloading Temps ${TEMPS_VERSION}"
 install -d -m 0755 /opt/temps/bin /etc/temps
 TEMPS_TMP="$(mktemp -d)"
-curl --proto '=https' --proto-redir '=https' -fsSL --remove-on-error \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --remove-on-error \
   -o "$TEMPS_TMP/$TEMPS_ASSET" \
   "https://github.com/gotempsh/temps/releases/download/${TEMPS_VERSION}/${TEMPS_ASSET}" || {
     msg_error "Download failed."
@@ -151,7 +164,7 @@ URL="https://github.com/gotempsh/temps/releases/download/${VERSION}/${ASSET}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 printf 'Updating Temps to %s...\n' "$VERSION"
-curl --proto '=https' --proto-redir '=https' -fsSL --remove-on-error -o "$TMP/$ASSET" "$URL"
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --remove-on-error -o "$TMP/$ASSET" "$URL"
 if ! printf '%s  %s\n' "$SHA256" "$TMP/$ASSET" | sha256sum -c - >/dev/null 2>&1; then
   printf 'Checksum mismatch for %s; refusing to install.\n' "$ASSET" >&2
   exit 1
@@ -438,7 +451,7 @@ $STD systemctl enable -q --now temps ||
 msg_ok "Created Service"
 
 msg_info "Waiting for Temps"
-TEMPS_HEALTH_URL="${TEMPS_SCHEME}://127.0.0.1:${TEMPS_CONSOLE_PORT}/readyz"
+TEMPS_HEALTH_URL="http://127.0.0.1:${TEMPS_CONSOLE_PORT}/readyz"
 TEMPS_HEALTHY=""
 for _ in $(seq 1 30); do
   if curl --proto '=http' -fsS --max-time 3 "$TEMPS_HEALTH_URL" >/dev/null 2>&1; then

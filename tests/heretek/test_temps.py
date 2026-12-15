@@ -114,11 +114,27 @@ class TempsStaticTests(unittest.TestCase):
         self.assertIn("must not be sourced", header)
 
     def test_readyz_used_for_readiness(self):
+        # Loopback probe stays plain HTTP (no TLS listener is configured
+        # on the console port), independent of the external scheme knob.
         self.assertIn(
-            'TEMPS_HEALTH_URL="${TEMPS_SCHEME}://127.0.0.1:${TEMPS_CONSOLE_PORT}/readyz"',
+            'TEMPS_HEALTH_URL="http://127.0.0.1:${TEMPS_CONSOLE_PORT}/readyz"',
             self.install,
         )
         self.assertNotIn('/health"', self.install)
+
+    def test_sonar_s5332_external_scheme_is_validated_knob(self):
+        # Sonar shell:S5332 flagged the setup --external-url sink: the
+        # scheme is now the validated TEMPS_SCHEME knob (default http
+        # for the plain-HTTP LAN console), not a hard-coded literal.
+        self.assertIn('TEMPS_SCHEME="${TEMPS_SCHEME:-http}"', self.install)
+        self.assertIn(
+            'TEMPS_EXTERNAL_URL="${TEMPS_SCHEME}://${TEMPS_IP}"', self.install
+        )
+        self.assertNotIn('TEMPS_SCHEME="http"', self.install)
+        self.assertNotIn("NOSONAR", self.install)
+        # Sonar shell:S6506: every remote fetch pins HTTPS redirects.
+        self.assertIn("--proto '=https' --proto-redir '=https' --tlsv1.2", self.ct)
+        self.assertIn("--proto '=https' --proto-redir '=https' --tlsv1.2", self.install)
 
     def test_completion_marker_and_active_admin_query(self):
         self.assertIn(".temps-setup-complete", self.install)
@@ -242,6 +258,36 @@ class TempsIpBlockTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("Could not determine the container IP address.", result.stderr)
         self.assertNotIn("IP=127.0.0.1", result.stdout)
+
+    def test_external_url_defaults_to_plain_http_scheme(self):
+        result = run_bash(
+            'msg_error() { echo "ERROR $*" >&2; }\n'
+            + self.block
+            + "\nprintf 'URL=%s\\n' \"$TEMPS_EXTERNAL_URL\"\n",
+            env_extra={"IP": "192.0.2.20"},
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("URL=http://192.0.2.20", result.stdout)
+
+    def test_external_url_honours_https_scheme_knob(self):
+        result = run_bash(
+            'msg_error() { echo "ERROR $*" >&2; }\n'
+            + self.block
+            + "\nprintf 'URL=%s\\n' \"$TEMPS_EXTERNAL_URL\"\n",
+            env_extra={"IP": "192.0.2.20", "TEMPS_SCHEME": "https"},
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("URL=https://192.0.2.20", result.stdout)
+
+    def test_invalid_scheme_knob_aborts(self):
+        result = run_bash(
+            'msg_error() { echo "ERROR $*" >&2; }\n'
+            + self.block
+            + "\nprintf 'URL=%s\\n' \"$TEMPS_EXTERNAL_URL\"\n",
+            env_extra={"IP": "192.0.2.20", "TEMPS_SCHEME": "gopher"},
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("Invalid TEMPS_SCHEME", result.stderr)
 
 
 class TempsCredsPersistBlockTests(unittest.TestCase):

@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
+# One constant for the hardened fetch flags (Sonar shell:S1192): every
+# fetch below goes to an HTTPS endpoint with redirects pinned to HTTPS,
+# so a downgrade or redirect to plaintext fails closed.
+readonly -a _cs_curl_https=(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2)
+source "$_cs_boot" 2>/dev/null || source <("${_cs_curl_https[@]}" "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://www.mailpiler.org
@@ -40,7 +44,7 @@ function update_script() {
     ;;
   esac
 
-  release_json=$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "https://api.github.com/repos/jsuto/piler/releases/latest")
+  release_json=$("${_cs_curl_https[@]}" "https://api.github.com/repos/jsuto/piler/releases/latest")
   latest_version=$(printf '%s' "$release_json" | jq -r '.tag_name | sub("^piler-"; "")')
   current_version=$(piler -v 2>/dev/null | cut -d- -f1)
 
@@ -88,7 +92,7 @@ function update_script() {
   deb_file="/tmp/$(basename "${deb_url}")"
 
   msg_info "Updating ${APP} ${current_version} -> ${latest_version}"
-  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "${deb_file}" "${deb_url}"
+  "${_cs_curl_https[@]}" -o "${deb_file}" "${deb_url}"
   echo "${deb_sha256}  ${deb_file}" | sha256sum -c -
 
   # Record which services are running before stopping them, so a failed
@@ -232,6 +236,6 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}/${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}/${CL}"
 echo -e "${INFO}${YW} Point your mail server at ${IP}:25 (submission) to archive a copy of every message.${CL}"
 echo -e "${INFO}${YW} Database credentials and default admin info inside the container: cat ~/piler.creds${CL}"

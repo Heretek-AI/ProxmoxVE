@@ -160,22 +160,42 @@ version_output="$("${tmpdir}/${asset}" version 2>/dev/null || true)"
 
 # Download, verification and smoke test are complete and the running
 # service is untouched until here. Preserve the previously installed
-# binary (and its version markers) until the new binary has started
-# successfully: any failure after the stop restores the previous binary
-# and restarts it (EXIT trap), and the version markers are written only
-# after a successful start, so a failed update is retried next run
-# instead of being reported as already up to date.
+# binary (and its version markers) until the new binary has passed a
+# readiness check: any failure after the stop restores the previous
+# binary and restarts it (EXIT trap), and the version markers are
+# written only after readiness passes, so a failed update is retried
+# next run instead of being reported as already up to date.
 service_stopped=0
+was_active=0
 swapped=0
 had_previous=0
 previous_dir=""
 restore_on_failure() {
   local rc=$?
   trap - EXIT
+  local restore_failed=0
+  local staged_restore=""
   if [[ "${rc}" -ne 0 && "${swapped}" -eq 1 && "${had_previous}" -eq 1 ]]; then
     echo "ERROR: update failed after the binary swap; restoring previous ownCloud Infinite Scale binary" >&2
+    # Stop the candidate before restoring: copying over a running
+    # executable fails with ETXTBSY (and the failure was suppressed,
+    # leaving the candidate running beside restored old markers,
+    # after which cleanup deleted the backup). Restore via a staged
+    # rename on the same filesystem instead of overwriting the live
+    # path, and restart the restored service only if it was active
+    # before the update (was_active).
+    systemctl stop ocis 2>/dev/null || true
     if [[ -f "${previous_dir}/ocis" ]]; then
-      cp -a "${previous_dir}/ocis" /opt/ocis/ocis 2>/dev/null || true
+      staged_restore="/opt/ocis/.ocis.restore.$$"
+      if cp -a "${previous_dir}/ocis" "${staged_restore}" 2>/dev/null && chmod 0755 "${staged_restore}" 2>/dev/null && mv -f "${staged_restore}" /opt/ocis/ocis 2>/dev/null; then
+        :
+      else
+        restore_failed=1
+        rm -f "${staged_restore}" 2>/dev/null || true
+        echo "ERROR: failed to restore previous ownCloud Infinite Scale binary; backup retained at ${previous_dir}" >&2
+      fi
+    else
+      restore_failed=1
     fi
     if [[ -f "${previous_dir}/VERSION" ]]; then
       cp -a "${previous_dir}/VERSION" /opt/ocis/VERSION 2>/dev/null || true
@@ -192,18 +212,31 @@ restore_on_failure() {
     else
       rm -f "${HOME:-/root}/.ocis.release" 2>/dev/null || true
     fi
+    if [[ "${restore_failed}" -eq 0 ]]; then
+      service_stopped="${was_active}"
+    else
+      # Restoration failed: leave the service stopped and retain the
+      # backup below instead of deleting the only copy of the
+      # previous release.
+      service_stopped=0
+    fi
   fi
   if [[ "${service_stopped}" -eq 1 ]]; then
     systemctl start ocis 2>/dev/null || true
   fi
   rm -rf "${tmpdir}" 2>/dev/null || true
-  [[ -n "${previous_dir}" ]] && rm -rf "${previous_dir}" 2>/dev/null || true
+  if [[ "${restore_failed}" -eq 0 && -n "${previous_dir}" ]]; then
+    rm -rf "${previous_dir}" 2>/dev/null || true
+  elif [[ -n "${previous_dir}" ]]; then
+    echo "ERROR: previous ownCloud Infinite Scale backup retained at ${previous_dir}; restore manually with: cp -a ${previous_dir}/ocis /opt/ocis/ocis && systemctl start ocis" >&2
+  fi
   exit "${rc}"
 }
 trap restore_on_failure EXIT
 
 mkdir -p /opt/ocis
 if systemctl is-active --quiet ocis 2>/dev/null; then
+  was_active=1
   service_stopped=1
   systemctl stop ocis
 fi
@@ -217,14 +250,28 @@ if [[ -e /opt/ocis/ocis || -L /opt/ocis/ocis ]]; then
     exit 1
   }
 fi
+# Marker backups must succeed before the swap: a suppressed failure
+# (e.g. temporary storage full) leaves no backup, and rollback would
+# then treat the missing backup as proof the marker did not exist
+# and delete the installed marker. Only genuinely absent markers
+# skip the copy.
 if [[ -f /opt/ocis/VERSION ]]; then
-  cp -a /opt/ocis/VERSION "${previous_dir}/VERSION" || true
+  cp -a /opt/ocis/VERSION "${previous_dir}/VERSION" || {
+    echo "ERROR: failed to preserve VERSION marker for rollback" >&2
+    exit 1
+  }
 fi
 if [[ -f "${HOME:-/root}/.ocis" ]]; then
-  cp -a "${HOME:-/root}/.ocis" "${previous_dir}/.ocis" || true
+  cp -a "${HOME:-/root}/.ocis" "${previous_dir}/.ocis" || {
+    echo "ERROR: failed to preserve .ocis marker for rollback" >&2
+    exit 1
+  }
 fi
 if [[ -f "${HOME:-/root}/.ocis.release" ]]; then
-  cp -a "${HOME:-/root}/.ocis.release" "${previous_dir}/.ocis.release" || true
+  cp -a "${HOME:-/root}/.ocis.release" "${previous_dir}/.ocis.release" || {
+    echo "ERROR: failed to preserve .ocis.release marker for rollback" >&2
+    exit 1
+  }
 fi
 install -m 0755 "${tmpdir}/${asset}" /opt/ocis/ocis.new
 mv -f /opt/ocis/ocis.new /opt/ocis/ocis
@@ -235,9 +282,51 @@ if [[ "${service_stopped}" -eq 1 ]]; then
     exit 1
   fi
   service_stopped=0
+  # The unit is Type=simple: `systemctl start` can succeed before the
+  # executable finishes initializing, so it does not prove `ocis
+  # server` is serving. Require a bounded readiness probe of the
+  # configured bind before committing the version markers or
+  # discarding the backup; on failure the EXIT trap stops the
+  # candidate and restores (and restarts) the previous release.
+  # The initial-install path never reaches here (no unit exists yet,
+  # so the service was not active and this block is skipped).
+  probe_bind="127.0.0.1:9200"
+  if [[ -r /etc/ocis/ocis.env ]]; then
+    env_bind="$(awk -F= '/^PROXY_HTTP_ADDR=/{print substr($0, index($0, "=") + 1); exit}' /etc/ocis/ocis.env)"
+    if [[ -n "${env_bind}" ]]; then
+      probe_bind="${env_bind}"
+    fi
+  fi
+  probe_host="${probe_bind%:*}"
+  probe_port="${probe_bind##*:}"
+  case "${probe_host}" in
+  "" | 0.0.0.0 | "[::]" | "::") probe_host="127.0.0.1" ;;
+  "["*"]")
+    probe_host="${probe_host#[}"
+    probe_host="${probe_host%]}"
+    ;;
+  esac
+  if [[ "${probe_host}" == *:* ]]; then
+    probe_url="https://[${probe_host}]:${probe_port}/"
+  else
+    probe_url="https://${probe_host}:${probe_port}/"
+  fi
+  ready=0
+  for _ in $(seq 1 30); do
+    if curl -kfsS --max-time 5 "${probe_url}" >/dev/null 2>&1; then
+      ready=1
+      break
+    fi
+    sleep 2
+  done
+  if [[ "${ready}" != "1" ]]; then
+    echo "ERROR: ownCloud Infinite Scale ${tag} did not become ready at ${probe_url}; restoring previous binary" >&2
+    exit 1
+  fi
 fi
-# Startup succeeded: only now record the new version, so a failed update
-# is retried instead of being mistaken for an already-current install.
+# Startup succeeded and readiness passed: only now record the new
+# version, so a failed update is retried instead of being mistaken
+# for an already-current install.
 echo "${version}" >/opt/ocis/VERSION
 echo "${version}" >"${HOME:-/root}/.ocis"
 printf 'v%s' "${version}" >"${HOME:-/root}/.ocis.release"

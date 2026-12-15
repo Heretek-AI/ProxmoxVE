@@ -30,6 +30,17 @@ cat <<'EOF' >/usr/local/bin/albyhub-update
 # Usage: albyhub-update [latest | vX.Y.Z]
 set -euo pipefail
 
+# Serialize concurrent updater invocations before any staging writes:
+# two runs would otherwise overwrite the shared *.new/*.prev files and
+# could install one release while recording another. Hold the lock on
+# fd 9 through backup, swap, startup validation, version recording and
+# EXIT cleanup; the EXIT trap releases it implicitly at process exit.
+exec 9>/var/lock/albyhub-update.lock
+if ! flock -n 9; then
+  echo "ERROR: another albyhub-update is already running" >&2
+  exit 1
+fi
+
 requested="${1:-latest}"
 if [[ "${requested}" == "latest" ]]; then
   tag="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
@@ -109,6 +120,7 @@ rollback_on_failure() {
   fi
   rm -f /opt/albyhub/bin/albyhub.new /opt/albyhub/lib/libldk_node.so.new
   rm -rf "${tmpdir}"
+  rm -f /var/lock/albyhub-update.lock
 }
 trap rollback_on_failure EXIT
 
@@ -121,9 +133,29 @@ fi
 swapped=1
 mv -f /opt/albyhub/bin/albyhub.new /opt/albyhub/bin/albyhub
 mv -f /opt/albyhub/lib/libldk_node.so.new /opt/albyhub/lib/libldk_node.so
+# Keep rollback enabled until the replacement is confirmed running:
+# Type=simple can let `systemctl start` succeed before a broken new
+# binary exits, so a bounded is-active poll must pass before swapped
+# is cleared, the backups are deleted, or the new version is recorded.
+# On failure the EXIT trap (swapped=1) restores both previous files.
 if [[ "${was_active}" -eq 1 ]]; then
   systemctl start albyhub
   service_stopped=0
+  startup_deadline=$((SECONDS + 30))
+  started=0
+  while ((SECONDS < startup_deadline)); do
+    if systemctl is-active --quiet albyhub; then
+      started=1
+      break
+    fi
+    sleep 1
+  done
+  if [[ "${started}" -ne 1 ]]; then
+    echo "ERROR: Alby Hub ${tag} did not stay running after startup; rolling back" >&2
+    systemctl stop albyhub 2>/dev/null || true
+    service_stopped=1
+    exit 1
+  fi
 fi
 swapped=0
 if [[ "${have_prev}" -eq 1 ]]; then
@@ -162,7 +194,7 @@ msg_info "Creating Alby Hub Config"
 # installer start.sh. AUTO_UNLOCK_PASSWORD is deliberately not set:
 # unlock the hub with its password after every (re)start.
 if [[ ! -e /etc/albyhub/albyhub.env ]]; then
-  setup_code="$(LC_ALL=C tr -dc 'a-z0-9' </dev/urandom | head -c 16)"
+  setup_code="$(LC_ALL=C od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
   cat >/etc/albyhub/albyhub.env <<EOF
 WORK_DIR=/var/lib/albyhub
 DATABASE_URI=/var/lib/albyhub/nwc.db

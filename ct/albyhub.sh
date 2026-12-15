@@ -47,18 +47,28 @@ function update_script() {
 
   if check_for_gh_release "albyhub" "getAlby/hub" "${pinned}"; then
     msg_info "Updating ${APP} to ${CHECK_UPDATE_RELEASE}"
+    # Preserve an intentionally stopped service: record the pre-update
+    # state so an admin-stopped hub stays stopped after the update
+    # (albyhub-update itself already only restarts a previously active
+    # service; the start/is-active check below must not resurrect one).
+    local was_active=0
+    if systemctl is-active --quiet albyhub; then
+      was_active=1
+    fi
     # albyhub-update downloads and verifies the release before stopping
     # the service for the binary swap, and restarts it on failure.
     $STD /usr/local/bin/albyhub-update "${CHECK_UPDATE_RELEASE}"
     msg_ok "Updated ${APP}"
 
-    msg_info "Starting Service"
-    systemctl start albyhub
-    if ! systemctl is-active --quiet albyhub; then
-      msg_error "${APP} did not start after update; check: journalctl -u albyhub"
-      exit 1
+    if [[ "${was_active}" -eq 1 ]]; then
+      msg_info "Starting Service"
+      systemctl start albyhub
+      if ! systemctl is-active --quiet albyhub; then
+        msg_error "${APP} did not start after update; check: journalctl -u albyhub"
+        exit 1
+      fi
+      msg_ok "Started Service"
     fi
-    msg_ok "Started Service"
     msg_ok "Updated successfully!"
   fi
   exit

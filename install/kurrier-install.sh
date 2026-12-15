@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
@@ -89,6 +90,14 @@ garage_rpc_secret="$(openssl rand -hex 32)"
 garage_access_key="$(openssl rand -hex 16)"
 garage_secret_key="$(b64url 32)"
 baikal_password="$(b64url 24)"
+# Baikal's web-admin credential is separate from its database
+# password: upstream ships a fixed system.admin_passwordhash in
+# baikal.yaml (every install would share it). Generate a distinct
+# admin password and store Baikal's hash of it —
+# sha256("admin:<auth_realm>:<password>") per BaikalAdmin Auth —
+# in both config copies; the plaintext is kept only in a mode-0600
+# file next to .env so the operator can sign in.
+baikal_admin_password="$(b64url 32)"
 
 [[ "$postgres_password" =~ ^[A-Za-z0-9_-]{32}$ ]] || {
   msg_error "Generated Postgres password has an unexpected shape"; exit 1
@@ -116,6 +125,19 @@ baikal_password="$(b64url 24)"
 }
 [[ "$baikal_password" =~ ^[A-Za-z0-9_-]{32}$ ]] || {
   msg_error "Generated Baikal password has an unexpected shape"; exit 1
+}
+[[ "$baikal_admin_password" =~ ^[A-Za-z0-9_-]{43}$ ]] || {
+  msg_error "Generated Baikal admin password has an unexpected shape"; exit 1
+}
+baikal_auth_realm="$(sed -n 's/^[[:space:]]*auth_realm:[[:space:]]*//p' dav_config/baikal.yaml | head -n 1 | tr -d '\r' | sed 's/^"//; s/"$//; s/^'\''//; s/'\''$//')"
+[[ -n "$baikal_auth_realm" ]] || baikal_auth_realm="BaikalDAV"
+baikal_admin_hash="$(printf 'admin:%s:%s' "$baikal_auth_realm" "$baikal_admin_password" | sha256sum | cut -d' ' -f1)"
+[[ "$baikal_admin_hash" =~ ^[0-9a-f]{64}$ ]] || {
+  msg_error "Generated Baikal admin hash has an unexpected shape"; exit 1
+}
+# The shipped upstream admin hash must never survive into an install.
+[[ "$baikal_admin_hash" != "076a5dd63e16744771d73feb0a067fa2098d10d2d279a2ad1b1dbd364ecb1be4" ]] || {
+  msg_error "Baikal admin hash unexpectedly equals the shipped default"; exit 1
 }
 
 set_env_var() {
@@ -154,6 +176,12 @@ set_env_var .env WEB_URL "${web_scheme}://${LOCAL_IP}:3000"
 # upstream's shared placeholders in every copy (the `cp -a init/. ./`
 # docs step leaves both trees next to docker-compose.yml).
 $STD sed -i "s/strong_baikal_password/${baikal_password}/g" docker-compose.yml dav_config/baikal.yaml init/dav_config/baikal.yaml
+$STD sed -i "s/076a5dd63e16744771d73feb0a067fa2098d10d2d279a2ad1b1dbd364ecb1be4/${baikal_admin_hash}/g" dav_config/baikal.yaml init/dav_config/baikal.yaml
+if grep -q "076a5dd63e16744771d73feb0a067fa2098d10d2d279a2ad1b1dbd364ecb1be4" dav_config/baikal.yaml init/dav_config/baikal.yaml; then
+  msg_error "Shipped Baikal admin password hash survived replacement; refusing to continue"
+  exit 1
+fi
+printf 'BAIKAL_ADMIN_PASSWORD=%s\n' "$baikal_admin_password" | install -m 0600 /dev/stdin "$KURRIER_DIR/baikal-admin-password"
 $STD sed -i "s/replace_with_your_password/${postgres_password}/g" init.sql init/init.sql migrations/001_migration.sql init/migrations/001_migration.sql
 
 # Upstream's v4.4.1 tag still pins v4.4.0 images in db/docker-compose.yml
@@ -179,6 +207,16 @@ set -o pipefail
 KURRIER_DIR="${KURRIER_DIR:-/opt/kurrier}"
 candidate="${KURRIER_DIR}.candidate"
 backup_dir="${KURRIER_DIR}.update-backup"
+prior_dir="${KURRIER_DIR}.update-prior"
+
+# Serialize updates. Reject a second run before it touches shared
+# paths: the fixed candidate/backup paths would otherwise corrupt a
+# concurrent run mid-sync.
+exec 9>"${KURRIER_DIR}.update.lock"
+flock -n 9 || {
+  echo "Another Kurrier update is already running" >&2
+  exit 1
+}
 
 cleanup() {
   rm -rf "$candidate"
@@ -186,17 +224,31 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Validate a completed backup copy: the compose file must exist and
+# be non-empty, and a backed-up init/ must mirror the live tree file
+# count. An incomplete backup must never be restored over live files.
+validate_backup() {
+  local dir="$1"
+  [[ -s "${dir}/docker-compose.yml" ]] || return 1
+  if [[ -d "${KURRIER_DIR}/init" ]]; then
+    [[ -d "${dir}/init" ]] || return 1
+    [[ "$(find "${dir}/init" -type f | wc -l)" -eq "$(find "${KURRIER_DIR}/init" -type f | wc -l)" ]] || return 1
+  fi
+}
+
 rollback() {
   echo "Rolling back Kurrier deployment files" >&2
   systemctl stop kurrier || true
-  if [[ -f "${backup_dir}/docker-compose.yml" ]]; then
-    cp "${backup_dir}/docker-compose.yml" "$KURRIER_DIR/docker-compose.yml" || exit 1
+  if ! validate_backup "$backup_dir"; then
+    echo "Refusing to roll back from an incomplete backup at ${backup_dir}; live deployment left untouched" >&2
+    exit 1
   fi
+  cp "${backup_dir}/docker-compose.yml" "$KURRIER_DIR/docker-compose.yml" || exit 1
   if [[ -d "${backup_dir}/init" ]]; then
     rm -rf "$KURRIER_DIR/init"
     cp -a "${backup_dir}/init" "$KURRIER_DIR/init" || exit 1
   fi
-  rm -rf "$backup_dir"
+  rm -rf "$backup_dir" "$prior_dir"
   systemctl start kurrier || exit 1
   exit 1
 }
@@ -239,16 +291,32 @@ sed -i "s/strong_baikal_password/${baikal_password}/g" "$candidate_compose" || e
 sed -i -E "s#(ghcr.io/kurrier-org/kurrier-(web|worker)):v[0-9]+\.[0-9]+\.[0-9]+#\1:${latest_tag}#g" "$candidate_compose" || exit 1
 sed -i "s/replace_with_your_password/${postgres_password}/g" "$candidate/db/init/init.sql" "$candidate/db/init/migrations/001_migration.sql" || exit 1
 
-# Point of no return: stop the stack, snapshot the files being replaced,
-# then sync. Data directories, .env and dav_config/ are never touched.
-systemctl stop kurrier || exit 1
-
-rm -rf "$backup_dir"
-mkdir -p "$backup_dir"
-cp "$KURRIER_DIR/docker-compose.yml" "${backup_dir}/docker-compose.yml" || rollback
-if [[ -d "$KURRIER_DIR/init" ]]; then
-  cp -a "$KURRIER_DIR/init" "${backup_dir}/init" || rollback
+# Create and validate the COMPLETE backup before stopping or
+# changing the live deployment. Staging into prior_dir, then moving
+# it into place only once complete, means a failed copy discards
+# just the incomplete staging copy: rollback() is never invoked with
+# a partial backup, so intact live files cannot be overwritten by
+# one. Data directories, .env and dav_config/ are never touched.
+rm -rf "$prior_dir"
+mkdir -p "$prior_dir"
+backup_ok=1
+cp "$KURRIER_DIR/docker-compose.yml" "${prior_dir}/docker-compose.yml" || backup_ok=0
+if [[ "$backup_ok" -eq 1 && -d "$KURRIER_DIR/init" ]]; then
+  cp -a "$KURRIER_DIR/init" "${prior_dir}/init" || backup_ok=0
 fi
+if [[ "$backup_ok" -eq 1 ]] && ! validate_backup "$prior_dir"; then
+  backup_ok=0
+fi
+if [[ "$backup_ok" -ne 1 ]]; then
+  rm -rf "$prior_dir"
+  echo "Failed to create a complete Kurrier backup; live deployment left untouched" >&2
+  exit 1
+fi
+rm -rf "$backup_dir"
+mv "$prior_dir" "$backup_dir"
+
+# Point of no return: stop the stack, then sync over the validated backup.
+systemctl stop kurrier || exit 1
 
 cp "$candidate_compose" "$KURRIER_DIR/docker-compose.yml" || rollback
 rm -rf "$KURRIER_DIR/init"
@@ -270,6 +338,24 @@ until curl -fsS --max-time 5 --connect-timeout 3 127.0.0.1:3000/ >/dev/null 2>&1
   fi
   sleep 5
 done
+
+# The landing page answers without a migrated schema (web starts on
+# postgres health alone), so require the migrate service to have
+# completed successfully before reporting the update done; a partial
+# migration is retried by the bootstrap on the next run because it
+# records each migration only after its SQL finishes.
+migrate_ok=""
+for _ in $(seq 1 90); do
+  if docker compose -f "$KURRIER_DIR/docker-compose.yml" run --rm migrate >/dev/null 2>&1; then
+    migrate_ok="yes"
+    break
+  fi
+  sleep 5
+done
+if [[ -z "$migrate_ok" ]]; then
+  echo "Kurrier database migration did not complete after update" >&2
+  rollback
+fi
 
 rm -rf "$backup_dir"
 echo "Kurrier updated to $latest_tag"
@@ -307,6 +393,22 @@ systemctl start kurrier || {
   msg_error "Failed to start Kurrier; inspect: journalctl -u kurrier -n 100 --no-pager"
   exit 1
 }
+# The landing page answers without a migrated schema (web starts on
+# postgres health alone), so require the migrate service to complete
+# successfully before reporting readiness; the HTTP poll below is an
+# additional check, not migration evidence.
+KURRIER_MIGRATE_OK=""
+for _ in $(seq 1 72); do
+  if docker compose -f "$KURRIER_DIR/docker-compose.yml" run --rm migrate >/dev/null 2>&1; then
+    KURRIER_MIGRATE_OK="yes"
+    break
+  fi
+  sleep 5
+done
+if [[ -z "$KURRIER_MIGRATE_OK" ]]; then
+  msg_error "Kurrier database migration did not complete; inspect: journalctl -u kurrier -n 100 --no-pager"
+  exit 1
+fi
 # First start pulls every image and runs the database migrations, so
 # allow several minutes before warning. Loopback poll only: curl
 # implies http when no scheme is given, so no clear-text endpoint is
@@ -336,6 +438,7 @@ echo "Create the first account in the browser to finish setup."
 echo "Then connect an email provider under Settings (IMAP/SMTP, SES, SendGrid, Mailgun, Postmark)."
 echo ""
 echo "Secrets are generated per-install in ${KURRIER_DIR}/.env (mode 600)."
+echo "The Baikal DAV admin password is in ${KURRIER_DIR}/baikal-admin-password (mode 600); use it at <IP>:5232/admin/."
 echo "For production, point WEB_URL and DAV_URL at a public domain in that file,"
 echo "serve the web UI over HTTPS, and restart with: systemctl restart kurrier"
 echo "=========================================="

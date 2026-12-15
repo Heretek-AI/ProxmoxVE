@@ -38,7 +38,7 @@
       "type": "info"
     },
     {
-      "text": "All secrets (PostgreSQL, Redis, Typesense, JWT, app encryption key, Garage S3 keys, Baikal DAV password) are generated per-install in upstream's own secret shapes and stored in /opt/kurrier/.env (mode 600). Upstream's shipped example secrets and shared placeholder passwords are never kept. Back up .env together with the database before major upgrades.",
+      "text": "All secrets (PostgreSQL, Redis, Typesense, JWT, app encryption key, Garage S3 keys, Baikal DAV database password) are generated per-install in upstream's own secret shapes and stored in /opt/kurrier/.env (mode 600); Baikal's separate web-admin password is stored in /opt/kurrier/baikal-admin-password (mode 600) for signing in at <IP>:5232/admin/. Upstream's shipped example secrets, shared placeholder passwords and shipped Baikal admin hash are never kept. Back up .env together with the database before major upgrades.",
       "type": "warning"
     },
     {

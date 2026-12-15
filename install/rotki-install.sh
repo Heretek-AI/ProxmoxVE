@@ -240,12 +240,14 @@ requested="${1:-latest}"
 version="${requested#v}"
 compose_file="/opt/rotki/docker-compose.yml"
 env_file="/opt/rotki/.env"
+version_re='^[0-9]+\.[0-9]+\.[0-9]+$'
+digest_re='^sha256:[0-9a-f]{64}$'
 [[ -f "${compose_file}" && -f "${env_file}" ]] || {
   echo "ERROR: no Rotki Compose installation found under /opt/rotki" >&2
   exit 1
 }
 current="$(sed -n 's/^ROTKI_VERSION=//p' "${env_file}" | head -n 1)"
-[[ "${current}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+[[ "${current}" =~ ${version_re} ]] || {
   echo "ERROR: cannot read the installed Rotki version from ${env_file}; refusing to update blind" >&2
   exit 1
 }
@@ -259,10 +261,10 @@ compose() {
 }
 
 wait_for_login() {
-  local _attempt _code
-  for _attempt in {1..90}; do
-    _code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 http://127.0.0.1:8084/ 2>/dev/null || true)"
-    case "${_code}" in
+  local attempt code
+  for attempt in {1..90}; do
+    code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 http://127.0.0.1:8084/ 2>/dev/null || true)"
+    case "${code}" in
     2* | 3*)
       return 0
       ;;
@@ -287,7 +289,7 @@ resolve_digest() {
     -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json' \
     "https://registry-1.docker.io/v2/rotki/rotki/manifests/v${target}" |
     grep -i '^docker-content-digest:' | head -n 1 | awk '{print $2}' | tr -d '\r')" || return 1
-  [[ "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]] || return 1
+  [[ "${digest}" =~ ${digest_re} ]] || return 1
   printf '%s\n' "${digest}"
 }
 
@@ -298,7 +300,7 @@ resolve_latest_version() {
     https://api.github.com/repos/rotki/rotki/releases/latest 2>/dev/null |
     jq -r '.tag_name // empty' 2>/dev/null)" || resolved=""
   resolved="${resolved#v}"
-  if [[ "${resolved}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  if [[ "${resolved}" =~ ${version_re} ]]; then
     printf '%s\n' "${resolved}"
     return 0
   fi
@@ -309,7 +311,7 @@ resolve_latest_version() {
     --retry 3 --connect-timeout 30 --max-time 60 \
     https://hub.docker.com/v2/repositories/rotki/rotki/tags/latest |
     jq -r '.digest // empty')" || return 1
-  [[ "${latest_digest}" =~ ^sha256:[0-9a-f]{64}$ ]] || return 1
+  [[ "${latest_digest}" =~ ${digest_re} ]] || return 1
   resolved="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
     --retry 3 --connect-timeout 30 --max-time 60 \
     'https://hub.docker.com/v2/repositories/rotki/rotki/tags?page_size=100&ordering=last_updated' |
@@ -317,7 +319,7 @@ resolve_latest_version() {
     '.results[]? | select(.digest == $digest) | .name' |
     grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)" || return 1
   resolved="${resolved#v}"
-  [[ "${resolved}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+  [[ "${resolved}" =~ ${version_re} ]] || return 1
   printf '%s\n' "${resolved}"
 }
 
@@ -359,7 +361,7 @@ if [[ "${requested}" == "latest" ]]; then
     exit 1
   }
 fi
-[[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+[[ "${version}" =~ ${version_re} ]] || {
   echo "ERROR: could not resolve a Rotki release version from '${requested}'; refusing to update" >&2
   exit 1
 }

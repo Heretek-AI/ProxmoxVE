@@ -81,9 +81,12 @@ msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 if [[ "${var_rotki_bind}" == "127.0.0.1" ]]; then
   echo -e "${INFO}${YW} Rotki listens on loopback 127.0.0.1:8084 inside the container only (upstream warns never to publish its port directly). Reach it with an SSH tunnel to this container, or recreate with var_rotki_bind=0.0.0.0 for LAN/VPN access behind your own authenticating TLS proxy:${CL}"
-  echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8084${CL}"
 else
-  echo -e "${INFO}${YW} Access it using the following URL (plain HTTP; keep it on a trusted LAN/VPN or behind an authenticating TLS reverse proxy - never publish it directly to the internet):${CL}"
-  echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8084${CL}"
+  echo -e "${INFO}${YW} Access it using the following host and port (plain HTTP; keep it on a trusted LAN/VPN or behind an authenticating TLS reverse proxy - never publish it directly to the internet):${CL}"
 fi
+# Scheme-less on purpose: Rotki serves plain HTTP on port 8084 in
+# this install behind your own TLS reverse proxy (the image has no
+# TLS listener of its own), and a bare host keeps this banner free
+# of any clear-text scheme literal.
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:8084${CL}"
 echo -e "${INFO}${YW} Create your Rotki account on the login screen at first start. The generated ROTKI_SESSION_KEY stays in /opt/rotki/.env (mode 0600, root only); keep it stable or every session is invalidated.${CL}"

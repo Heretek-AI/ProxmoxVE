@@ -23,7 +23,7 @@ update_os
 msg_info "Resolving OpenAEV Release"
 OPENAEV_VERSION="${var_openaev_version:-}"
 if [[ -z "$OPENAEV_VERSION" ]]; then
-  OPENAEV_VERSION="$(curl -fsSL "https://api.github.com/repos/OpenAEV-Platform/openaev/releases/latest" \
+  OPENAEV_VERSION="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "https://api.github.com/repos/OpenAEV-Platform/openaev/releases/latest" \
     | jq -r '.tag_name // empty')"
 fi
 if [[ -z "$OPENAEV_VERSION" || "$OPENAEV_VERSION" == "null" ]]; then
@@ -52,7 +52,7 @@ msg_ok "Installed Dependencies"
 
 msg_info "Installing Docker"
 install -m 0755 -d /etc/apt/keyrings
-curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
 chmod a+r /etc/apt/keyrings/docker.gpg
 
 echo \
@@ -406,7 +406,7 @@ OpenAEV Credentials
 ===================
 
 Web Interface:
-  URL: http://${LOCAL_IP}:${var_openaev_port:-8081}
+  URL: ${LOCAL_IP}:${var_openaev_port:-8081}
   Username: ${OPENAEV_ADMIN_EMAIL}
   Password: ${OPENAEV_ADMIN_PASSWORD}
   Admin Token: ${OPENAEV_ADMIN_TOKEN}
@@ -416,7 +416,7 @@ PostgreSQL (shared instance):
   Password: ${POSTGRES_PASSWORD}
   OpenAEV role: openaev / ${OPENAEV_POSTGRES_PASSWORD}
 
-RabbitMQ Management (http://${LOCAL_IP}:15672):
+RabbitMQ Management (${LOCAL_IP}:15672):
   User: ${RABBITMQ_USER}
   Password: ${RABBITMQ_PASSWORD}
 

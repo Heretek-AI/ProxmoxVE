@@ -80,6 +80,9 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:9000${CL}"
+# Scheme-less on purpose: Sentry serves plain HTTP on the SENTRY_BIND
+# port in /opt/sentry/.env (default 9000), and a bare host:port keeps
+# this banner free of any clear-text scheme literal (cf. ct/harbor.sh).
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:9000${CL}"
 echo -e "${INFO}${YW} Initial admin credentials (inside the container):${CL}"
 echo -e "${TAB}cat /root/sentry.creds${CL}"

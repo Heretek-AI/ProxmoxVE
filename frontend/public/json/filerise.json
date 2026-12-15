@@ -1,0 +1,60 @@
+{
+  "name": "FileRise",
+  "slug": "filerise",
+  "categories": [
+    11
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://github.com/error311/FileRise/wiki/install-setup",
+  "website": "https://filerise.net",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/filerise.webp",
+  "config_path": "/var/www/filerise/config/config.php",
+  "description": "FileRise is a lightweight, self-hosted web file manager and storage hub built with PHP (no database required). It offers drag-and-drop multi-file and resumable uploads, batch operations (copy, move, zip, extract), per-folder ACLs, folder/file sharing, tags, search, trash, a built-in editor and ACL-aware WebDAV.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/filerise.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First run: open http://<IP>/ and create the initial admin account in the browser. The installer creates no default user.",
+      "type": "info"
+    },
+    {
+      "text": "Native (non-Docker) upstream path: the signed-by-digest release ZIP (FileRise-v<version>.zip + published .sha256, verified on install and update) is unpacked to /var/www/filerise and served by Apache/mod_php (PHP 8.4 on Debian 13, port 80) with DocumentRoot /var/www/filerise/public. PHP extensions installed: curl, zip, mbstring, gd, xml (json/opcache/sodium come with Debian's PHP 8.4 packages). No database is used.",
+      "type": "info"
+    },
+    {
+      "text": "User data lives outside the DocumentRoot in /var/www/uploads, /var/www/users and /var/www/metadata (the defaults in config/config.php), sessions in /var/www/sessions. Back up uploads + users + metadata together — including metadata/persistent_tokens.key, which FileRise generates on first request: keep that key stable for the life of the instance (losing/rotating it logs out remembered sessions). Treat these directories as trusted application storage only; the vhost also denies direct /uploads, /users and /metadata URLs.",
+      "type": "warning"
+    },
+    {
+      "text": "Upload limit is 5G to match upstream: it is set in /etc/php/8.4/apache2/conf.d/99-filerise.ini (upload_max_filesize/post_max_size) and TOTAL_UPLOAD_SIZE in /var/www/filerise/config/config.php. Change both consistently, then run: systemctl restart apache2. Uploaded files consume this container's disk (10 GiB by default) — enlarge the LXC or repoint UPLOAD_DIR in config.php before filling it.",
+      "type": "info"
+    },
+    {
+      "text": "Updates (/usr/bin/update) run filerise-update: download the latest release ZIP + .sha256, verify the digest, swap the code in /var/www/filerise and restart Apache. Your config/config.php customizations are preserved across updates and the data directories are never touched; take a backup before hand-editing config.",
+      "type": "info"
+    },
+    {
+      "text": "Serving is plain HTTP on port 80 (upstream default for a direct LXC install). Front it with a TLS reverse proxy before exposing it beyond a trusted LAN, and then set SECURE=true for FileRise (see the upstream installation wiki for proxy/subpath settings). WebDAV (/webdav.php), ONLYOFFICE and folder encryption at rest are off/optional upstream features configured in the Admin panel; optional tools such as ffmpeg and ClamAV are not installed by this script.",
+      "type": "warning"
+    }
+  ]
+}

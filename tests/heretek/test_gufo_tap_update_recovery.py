@@ -75,29 +75,42 @@ UPDATE_STUB = (
 SYSTEMCTL_STUB = (
     "#!/bin/sh\n"
     'printf \'%s\\n\' "$*" >>"$SYSTEMCTL_LOG"\n'
-    'if [[ "$1" == "restart" && "${RESTART_FAIL:-0}" == "1" ]]; then exit 1; fi\n'
+    'if [ "$1" = "restart" ] && [ "${RESTART_FAIL:-0}" = "1" ]; then exit 1; fi\n'
+    'if [ "$1" = "is-active" ]; then\n'
+    '  if [ "${IS_ACTIVE_MODE:-active}" = "inactive" ]; then exit 3; fi\n'
+    "  exit 0\n"
+    "fi\n"
     "exit 0\n"
 )
 
 
 def _tap_segment(ct_text: str) -> str:
-    """The tap-update segment: from the container lock (or, on the
-    pre-fix script, the snapshot) through the common failure exit."""
+    """The tap-update segment: from the container-lock acquisition through
+    the common failure exit. On the pre-fix script (lock inside the gate
+    that checked `-x` first) this starts at the snapshot; on the fixed
+    script it starts at `gufo_tap_update_active=0` so the extracted text
+    is a balanced program (lock, gate, update)."""
     lines = ct_text.splitlines()
-    start = next(
-        (
-            i
-            for i, ln in enumerate(lines)
-            if 'exec 8>"${TAP_ROOT}/.gufo-update.lock"' in ln
-        ),
-        next(
+    anchored = any("gufo_tap_update_active=0" in ln for ln in lines)
+    if anchored:
+        start = next(
+            i for i, ln in enumerate(lines) if "gufo_tap_update_active=0" in ln
+        )
+    else:
+        start = next(
             i
             for i, ln in enumerate(lines)
             if ln.strip().startswith("gufo_saved_target=")
-        ),
-    )
+        )
     end = next(i for i, ln in enumerate(lines) if 'msg_error "Tap update failed' in ln)
-    return "\n".join(lines[start : end + 2]).replace("/usr/local/bin/gufo", "$LINK")
+    # Anchored at the lock acquisition, the segment also opens the
+    # `gufo_tap_update_active` if whose `fi` follows the failure exit.
+    stop = end + 3 if anchored else end + 2
+    return (
+        "\n".join(lines[start:stop])
+        .replace("/usr/local/bin/gufo", "$LINK")
+        .replace("/usr/local/lib/heretek/tap-pkg.func", "$TAP_FUNC")
+    )
 
 
 class GufoTapUpdateRecoveryTests(unittest.TestCase):
@@ -116,11 +129,36 @@ class GufoTapUpdateRecoveryTests(unittest.TestCase):
         self.root_file = self.root / "gufo-tap-root"
         self.stub_dir = self.root / "stubbin"
         self.stub_dir.mkdir()
-        for name, body in (("ldd", LDD_STUB), ("systemctl", SYSTEMCTL_STUB)):
+        # cp stub: when RESTORE_FAIL_HIT names a file, a copy whose
+        # destination directory is that file's directory fails after a
+        # partial write (the rollback-restore shape: cp -a backup/. dest/).
+        # Other copies (snapshot, ROCm merge) target different dirs.
+        cp_stub_body = (
+            "#!/bin/sh\n"
+            'if [ -n "${RESTORE_FAIL_HIT:-}" ]; then\n'
+            '  hit_dir="$(dirname "$RESTORE_FAIL_HIT")"\n'
+            '  for a in "$@"; do\n'
+            '    case "$a" in\n'
+            '      "$hit_dir"|"$hit_dir"/) printf \'partial\' > "$RESTORE_FAIL_HIT"; exit 1 ;;\n'
+            "    esac\n"
+            "  done\n"
+            "fi\n"
+            'exec /bin/cp "$@"\n'
+        )
+        for name, body in (
+            ("ldd", LDD_STUB),
+            ("systemctl", SYSTEMCTL_STUB),
+            ("cp", cp_stub_body),
+            # No-op sleep: the bounded startup probe polls with sleep 2;
+            # tests stub the clock instead of waiting it out.
+            ("sleep", "#!/bin/sh\nexit 0\n"),
+        ):
             stub = self.stub_dir / name
             stub.write_text(body, encoding="utf-8")
             stub.chmod(0o755)
         self.systemctl_log = self.root / "systemctl.log"
+        self.tap_func = self.root / "tap-pkg.func"
+        self.tap_func.write_text("# stub tap-pkg.func\n", encoding="utf-8")
         self.reset_tree()
         self.link.symlink_to(self.tap_root / "gufo/current/bin/gufo")
 
@@ -147,8 +185,14 @@ class GufoTapUpdateRecoveryTests(unittest.TestCase):
             (self.tap_root / pkg / ".previous").write_text(
                 "v0-x86_64\n", encoding="utf-8"
             )
-        self.root_file.parent.mkdir(parents=True, exist_ok=True)
-        self.root_file.write_text(f"{self.tap_root}\n", encoding="utf-8")
+        # A test may redirect root_file to an unwritable path (metadata
+        # write failure); reset_tree must not resurrect it as a file.
+        try:
+            self.root_file.parent.mkdir(parents=True, exist_ok=True)
+            if not self.root_file.is_dir():
+                self.root_file.write_text(f"{self.tap_root}\n", encoding="utf-8")
+        except OSError:
+            pass
 
     def run_scenario(
         self, mode: str = "clean", *, drop_rocm_v2_lib: bool = False, **env_extra: str
@@ -171,10 +215,11 @@ class GufoTapUpdateRecoveryTests(unittest.TestCase):
             'msg_ok() { echo "MSG_OK: $*"; }\n'
             'msg_error() { echo "MSG_ERROR: $*" >&2; }\n'
             f"{UPDATE_STUB}"
+            f'TAP_FUNC="{self.tap_func}"\n'
             f'TAP_ROOT="{self.tap_root}"\nAPP=Gufo\n'
             f'gufo_tap_root_file="{self.root_file}"\n'
             f'gufo_tap_bin="{self.tap_root}/gufo/current/bin/gufo"\n'
-            f'LINK="{self.link}"\nHOME="{self.root}"\n'
+            f'LINK="{self.link}"\nTAP_FUNC="{self.tap_func}"\nHOME="{self.root}"\n'
         )
         env = {
             **os.environ,
@@ -233,6 +278,8 @@ class GufoTapUpdateRecoveryTests(unittest.TestCase):
         self.assertEqual(accepted_lib, "GUFO-V1-LIB\n")
         self.assertEqual(self.systemctl_calls(), "")
 
+    # CP_STUB is injected by run_scenario when RESTORE_FAIL_HIT is set.
+
     def test_failed_restart_restores_previous_and_reports_failure(self):
         # ldd passes, the swap commits, then `systemctl restart` fails:
         # restore the accepted selection, attempt to start it again, and
@@ -245,10 +292,16 @@ class GufoTapUpdateRecoveryTests(unittest.TestCase):
         for pkg in ("gufo", "rocm-runtime"):
             self.assertEqual(self.current_target(pkg), "versions/v1-x86_64")
             self.assertEqual(self.previous_content(pkg), "v0-x86_64\n")
-        calls = self.systemctl_calls()
-        self.assertIn("restart gufo", calls)
-        self.assertIn("start gufo", calls)
-        self.assertLess(calls.index("restart gufo"), calls.index("start gufo"))
+        # Exact line-sequence match (PR #59 thread): the substring
+        # "start gufo" also occurs inside "restart gufo", so substring
+        # assertions alone would pass even if the recovery start were
+        # deleted. is-active lookups (startup probe) are filtered out.
+        calls = [
+            ln
+            for ln in self.systemctl_calls().splitlines()
+            if not ln.startswith("is-active")
+        ]
+        self.assertEqual(calls, ["restart gufo", "start gufo"])
         accepted_lib = (
             self.tap_root / "gufo/versions/v1-x86_64/lib/libamdhip64.so"
         ).read_text(encoding="utf-8")
@@ -261,7 +314,8 @@ class GufoTapUpdateRecoveryTests(unittest.TestCase):
         self.assertIn(".gufo-update.lock", self.ct)
         self.assertIn("flock -n 8", self.ct)
         lock_path = self.tap_root / ".gufo-update.lock"
-        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o644)
+        # 0o600: CodeQL py/overly-permissive-file-permissions (world-read)
+        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         try:
             r = self.run_scenario("clean")
@@ -274,6 +328,74 @@ class GufoTapUpdateRecoveryTests(unittest.TestCase):
         for pkg in ("gufo", "rocm-runtime"):
             self.assertEqual(self.current_target(pkg), "versions/v1-x86_64")
         self.assertEqual(self.systemctl_calls(), "")
+
+    def test_startup_failure_after_restart_restores_previous(self):
+        # Type=simple: `systemctl restart` returns once the process forks,
+        # before execve. A candidate can pass ldd yet exit during startup.
+        # The backup must only be discarded after a bounded is-active
+        # probe confirms the service is up; an inactive exit restores the
+        # accepted selection and reports failure (never success).
+        r = self.run_scenario("clean", IS_ACTIVE_MODE="inactive")
+        out = r.stdout + r.stderr
+        self.assertEqual(r.returncode, 1, out)
+        self.assertNotIn("Updated successfully", out)
+        self.assertIn("did not stay active", out)
+        for pkg in ("gufo", "rocm-runtime"):
+            self.assertEqual(self.current_target(pkg), "versions/v1-x86_64")
+            self.assertEqual(self.previous_content(pkg), "v0-x86_64\n")
+        # The failure path restores + retries the start; the pre-existing
+        # link still resolves through the (restored) current symlink.
+        calls = [
+            ln
+            for ln in self.systemctl_calls().splitlines()
+            if not ln.startswith("is-active")
+        ]
+        self.assertEqual(calls, ["restart gufo", "start gufo"])
+        accepted_lib = (
+            self.tap_root / "gufo/versions/v1-x86_64/lib/libamdhip64.so"
+        ).read_text(encoding="utf-8")
+        self.assertEqual(accepted_lib, "GUFO-V1-LIB\n")
+
+    def test_metadata_write_failure_stays_in_rollback_path(self):
+        # Both package selections have already switched when the tap
+        # markers are written. A failed write (e.g. disk full) must not
+        # abort via errexit outside the rollback path: the previous
+        # version is restored and the update reports failure.
+        # Point the marker at a directory: the write fails with
+        # Is-a-directory deterministically (reset_tree recreates files
+        # under a missing parent, so a nonexistent path would succeed).
+        self.root_file = self.root
+        r = self.run_scenario("clean")
+        out = r.stdout + r.stderr
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn("Tap update failed", out)
+        for pkg in ("gufo", "rocm-runtime"):
+            self.assertEqual(self.current_target(pkg), "versions/v1-x86_64")
+            self.assertEqual(self.previous_content(pkg), "v0-x86_64\n")
+        self.assertEqual(self.systemctl_calls(), "")
+
+    def test_restore_failure_retains_lib_backup(self):
+        # If the rollback lib restore fails (partial copy), the backup
+        # dir must be retained and reported for manual recovery instead
+        # of being deleted by common cleanup.
+        self.restore_fail_dir = (
+            self.tap_root / "gufo/versions/v1-x86_64/lib/libamdhip64.so"
+        )
+        r = self.run_scenario(
+            "missing", GUFO_KEEP="1", RESTORE_FAIL_HIT=str(self.restore_fail_dir)
+        )
+        out = r.stdout + r.stderr
+        self.assertEqual(r.returncode, 1, out)
+        self.assertIn("backup retained at", out)
+        backups = sorted(self.root.glob("scratch-tmp/gufo-lib-backup.*"))
+        self.assertTrue(
+            backups,
+            f"no retained backup under scratch-tmp: {list(self.root.glob('scratch-tmp/*'))}",
+        )
+        self.assertEqual(
+            (backups[0] / "libamdhip64.so").read_text(encoding="utf-8"),
+            "GUFO-V1-LIB\n",
+        )
 
     def test_homebrew_branch_requires_active_brew_binary(self):
         # Extract the real legacy-branch condition from ct/gufo.sh and

@@ -105,7 +105,11 @@ if [[ -s /usr/local/lib/heretek/tap-pkg.func ]]; then
   fi
 fi
 
-GUFO_BIN=/usr/bin/gufo
+# The service unit template names the stable /usr/local/bin/gufo path;
+# only the Debian package binary (/usr/bin/gufo) needs the final rewrite.
+# Tap/Nix/Brew installs all create /usr/local/bin/gufo, so they must keep
+# GUFO_BIN there or the rewrite would point ExecStart at a missing binary.
+GUFO_BIN=/usr/local/bin/gufo
 GUFO_INSTALLED=0
 if [[ "$GUFO_TAP_OK" != "1" ]]; then
   # Debian package fallback (preserved from the #51 line): install the
@@ -116,24 +120,46 @@ if [[ "$GUFO_TAP_OK" != "1" ]]; then
   confirm_external_installer "https://apt.gufo.blog/" "https://apt.gufo.blog/gufo-archive-keyring.deb"
 
   msg_info "Configuring Gufo Apt Repository"
-  install -m 0755 -d /etc/apt/keyrings
-  curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 \
-    https://stable.repo.amd.com/rocm/gpg/packages.gpg | gpg --batch --yes --dearmor -o /etc/apt/keyrings/amdrocm.gpg
-  chmod a+r /etc/apt/keyrings/amdrocm.gpg
-  printf 'deb [arch=amd64 signed-by=/etc/apt/keyrings/amdrocm.gpg] https://stable.repo.amd.com/rocm/core/packages/debian13/ stable main\n' \
-    >/etc/apt/sources.list.d/amdrocm.list
-  GUFO_KEYRING_TMP=$(mktemp --suffix=.deb)
-  curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 \
-    -o "$GUFO_KEYRING_TMP" https://apt.gufo.blog/gufo-archive-keyring.deb
-  $STD apt-get install -y "$GUFO_KEYRING_TMP"
-  rm -f "$GUFO_KEYRING_TMP"
-  $STD apt-get update
-  msg_ok "Configured Gufo Apt Repository"
+  # Every repository-setup step is checked explicitly: under errexit a
+  # failed keyring download / AMD key import / apt-get update would abort
+  # before the final install guard and never reach the Homebrew/Nix
+  # fallbacks below. On any failure skip straight to those fallbacks.
+  GUFO_DEB_REPO_OK=1
+  install -m 0755 -d /etc/apt/keyrings || GUFO_DEB_REPO_OK=0
+  if [[ "$GUFO_DEB_REPO_OK" == "1" ]]; then
+    curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 \
+      https://stable.repo.amd.com/rocm/gpg/packages.gpg | gpg --batch --yes --dearmor -o /etc/apt/keyrings/amdrocm.gpg || GUFO_DEB_REPO_OK=0
+  fi
+  if [[ "$GUFO_DEB_REPO_OK" == "1" ]]; then
+    chmod a+r /etc/apt/keyrings/amdrocm.gpg || GUFO_DEB_REPO_OK=0
+    printf 'deb [arch=amd64 signed-by=/etc/apt/keyrings/amdrocm.gpg] https://stable.repo.amd.com/rocm/core/packages/debian13/ stable main\n' \
+      >/etc/apt/sources.list.d/amdrocm.list || GUFO_DEB_REPO_OK=0
+  fi
+  if [[ "$GUFO_DEB_REPO_OK" == "1" ]]; then
+    GUFO_KEYRING_TMP=$(mktemp --suffix=.deb) || GUFO_DEB_REPO_OK=0
+  fi
+  if [[ "$GUFO_DEB_REPO_OK" == "1" ]]; then
+    curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 \
+      -o "$GUFO_KEYRING_TMP" https://apt.gufo.blog/gufo-archive-keyring.deb || GUFO_DEB_REPO_OK=0
+  fi
+  if [[ "$GUFO_DEB_REPO_OK" == "1" ]]; then
+    $STD apt-get install -y "$GUFO_KEYRING_TMP" || GUFO_DEB_REPO_OK=0
+  fi
+  rm -f "${GUFO_KEYRING_TMP:-}"
+  if [[ "$GUFO_DEB_REPO_OK" == "1" ]]; then
+    $STD apt-get update || GUFO_DEB_REPO_OK=0
+  fi
+  if [[ "$GUFO_DEB_REPO_OK" == "1" ]]; then
+    msg_ok "Configured Gufo Apt Repository"
+  else
+    msg_error "Gufo Debian repository setup failed; falling back to Homebrew"
+  fi
 
   msg_info "Installing Gufo"
-  if $STD apt-get install -y gufo && [[ -x /usr/bin/gufo ]]; then
+  if [[ "$GUFO_DEB_REPO_OK" == "1" ]] && $STD apt-get install -y gufo && [[ -x /usr/bin/gufo ]]; then
     GUFO_INSTALLED=1
     GUFO_VERSION=$(dpkg-query -W -f='${Version}' gufo 2>/dev/null || true)
+    GUFO_BIN=/usr/bin/gufo
     msg_ok "Installed Gufo${GUFO_VERSION:+ ${GUFO_VERSION}}"
     # Seed the release marker with the upstream version (strip the Debian
     # revision) so check_for_gh_release compares 0.42.0 == 0.42.0 on update.

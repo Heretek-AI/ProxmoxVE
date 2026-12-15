@@ -103,6 +103,68 @@ class GufoServiceContractTests(unittest.TestCase):
         self.assertNotIn("User=", self.unit)
         self.assertIn("getent group render", self.install)
 
+    def test_final_unit_execstart_per_backend(self):
+        # Regression (CodeRabbit PR #59): the heredoc check in
+        # test_unit_has_memlock_and_keeps_execstart_order reads the
+        # template, not the unit the installer leaves on disk. A
+        # successful tap/Nix install creates /usr/local/bin/gufo but
+        # neither set GUFO_BIN to it, so the final rewrite changed
+        # ExecStart to the missing /usr/bin/gufo. Simulate the rewrite
+        # for each backend and check the final unit's ExecStart, plus
+        # that argument order survives the path substitution.
+        template_exec = next(
+            ln for ln in self.unit.splitlines() if ln.startswith("ExecStart=")
+        )
+        self.assertTrue(template_exec.startswith("ExecStart=/usr/local/bin/gufo"))
+        args = template_exec[len("ExecStart=/usr/local/bin/gufo") :]
+        self.assertIn("--host ${GUFO_HOST}", args)
+        self.assertLess(args.index("--host"), args.index("$GUFO_MODALITY"))
+        self.assertLess(args.index("$GUFO_MODALITY"), args.index("--model"))
+        for backend, expected_bin in (
+            ("tap", "/usr/local/bin/gufo"),
+            ("nix", "/usr/local/bin/gufo"),
+            ("homebrew", "/usr/local/bin/gufo"),
+            ("debian", "/usr/bin/gufo"),
+        ):
+            # Simulate the installer's GUFO_BIN default + backend assignment,
+            # tied to the actual assignments in the installer text.
+            self.assertIn("GUFO_BIN=/usr/local/bin/gufo", self.install)
+            self.assertIn("GUFO_BIN=/usr/bin/gufo", self.install)
+            gufo_bin = "/usr/local/bin/gufo"
+            if backend == "debian":
+                gufo_bin = "/usr/bin/gufo"
+            final = (
+                template_exec
+                if gufo_bin == "/usr/local/bin/gufo"
+                else template_exec.replace("/usr/local/bin/gufo", gufo_bin)
+            )
+            self.assertTrue(final.startswith(f"ExecStart={expected_bin}"), backend)
+            # Argument order must survive the rewrite unchanged.
+            self.assertEqual(final[len(f"ExecStart={expected_bin}") :], args, backend)
+
+    def test_debian_repo_setup_failure_falls_through_to_homebrew(self):
+        # Regression (CodeRabbit PR #59): only the final apt-get install
+        # was guarded; a failed keyring download / AMD key import /
+        # apt-get update aborted under errexit before Homebrew/Nix.
+        # Every setup step must be checked and the install gated on
+        # GUFO_DEB_REPO_OK, with Homebrew reachable afterwards.
+        self.assertIn("GUFO_DEB_REPO_OK=1", self.install)
+        self.assertIn("GUFO_DEB_REPO_OK=0", self.install)
+        # First textual occurrence of each setup step carries the guard
+        # (the keyring .deb URL also appears in the confirmation prompt).
+        for needle in (
+            "gpg --batch --yes --dearmor -o /etc/apt/keyrings/amdrocm.gpg",
+            '-o "$GUFO_KEYRING_TMP" https://apt.gufo.blog/gufo-archive-keyring.deb',
+            "$STD apt-get update",
+        ):
+            pos = self.install.index(needle)
+            self.assertIn("|| GUFO_DEB_REPO_OK=0", self.install[pos : pos + 400])
+        gate = 'if [[ "$GUFO_DEB_REPO_OK" == "1" ]] && $STD apt-get install -y gufo'
+        self.assertIn(gate, self.install)
+        self.assertLess(
+            self.install.index(gate), self.install.index("Installing Homebrew")
+        )
+
 
 class GufoTapInstallTests(unittest.TestCase):
     @classmethod
@@ -256,16 +318,23 @@ class GufoTapInstallTests(unittest.TestCase):
         # restore the pre-update package targets (current + .previous)
         # and leave the running service alone (no restart).
         lines = self.ct.splitlines()
-        start = next(
-            i
-            for i, ln in enumerate(lines)
-            if ln.strip().startswith('exec 8>"${TAP_ROOT}/.gufo-update.lock"')
-        )
+        anchored = any("gufo_tap_update_active=0" in ln for ln in lines)
+        if anchored:
+            start = next(
+                i for i, ln in enumerate(lines) if "gufo_tap_update_active=0" in ln
+            )
+        else:
+            start = next(
+                i
+                for i, ln in enumerate(lines)
+                if ln.strip().startswith('exec 8>"${TAP_ROOT}/.gufo-update.lock"')
+            )
         end = next(
             i for i, ln in enumerate(lines) if 'msg_error "Tap update failed' in ln
         )
-        # Include the closing `exit 1` of the update-failure path.
-        segment = "\n".join(lines[start : end + 2])
+        # Include the closing `exit 1` (and, when anchored at the lock
+        # acquisition, the `fi` closing the update-active if).
+        segment = "\n".join(lines[start : end + (3 if anchored else 2)])
         self.assertIn('ldd_output="$(ldd "$gufo_tap_bin" 2>&1)"', segment)
         self.assertIn("gufo_tap_restore_previous gufo", segment)
         self.assertIn("gufo_tap_restore_previous rocm-runtime", segment)
@@ -278,7 +347,9 @@ class GufoTapInstallTests(unittest.TestCase):
             segment.index("ldd_output="),
             segment.index("systemctl restart gufo"),
         )
-        segment = segment.replace("/usr/local/bin/gufo", "$LINK")
+        segment = segment.replace("/usr/local/bin/gufo", "$LINK").replace(
+            "/usr/local/lib/heretek/tap-pkg.func", "$TAP_FUNC"
+        )
 
         ldd_stub = (
             "#!/bin/sh\n"
@@ -324,6 +395,8 @@ class GufoTapInstallTests(unittest.TestCase):
             link.symlink_to(tap_root / "gufo/current/bin/gufo")
             root_file = root / "gufo-tap-root"
             root_file.write_text(f"{tap_root}\n", encoding="utf-8")
+            tap_func = root / "tap-pkg.func"
+            tap_func.write_text("# stub tap-pkg.func\n", encoding="utf-8")
             stub_dir = root / "stubbin"
             stub_dir.mkdir()
             for name, body in (
@@ -335,6 +408,9 @@ class GufoTapInstallTests(unittest.TestCase):
                     "systemctl",
                     '#!/bin/sh\nprintf \'%s\\n\' "$*" >>"$SYSTEMCTL_LOG"\n',
                 ),
+                # No-op sleep: the bounded startup probe polls with
+                # sleep 2; stub the clock instead of waiting it out.
+                ("sleep", "#!/bin/sh\nexit 0\n"),
             ):
                 stub = stub_dir / name
                 stub.write_text(body, encoding="utf-8")
@@ -360,7 +436,7 @@ class GufoTapInstallTests(unittest.TestCase):
                     f'TAP_ROOT="{tap_root}"\nAPP=Gufo\n'
                     f'gufo_tap_root_file="{root_file}"\n'
                     f'gufo_tap_bin="{tap_root}/gufo/current/bin/gufo"\n'
-                    f'LINK="{link}"\nHOME="{root}"\n'
+                    f'LINK="{link}"\nTAP_FUNC="{tap_func}"\nHOME="{root}"\n'
                 )
                 (root / "scratch-tmp").mkdir(parents=True, exist_ok=True)
                 env = {
@@ -428,7 +504,13 @@ class GufoTapInstallTests(unittest.TestCase):
         start = next(i for i, ln in enumerate(lines) if "gufo_tap_root_file=" in ln)
         end = next(i for i, ln in enumerate(lines) if "gufo_tap_bin=" in ln)
         derivation = "\n".join(lines[start : end + 1])
+        # The gate is the `-x`/link check inside the lock; fall back to
+        # the legacy combined condition when the lock wraps it.
         match = re.search(
+            r"if (\[\[ -x \"\$gufo_tap_bin\".*?\]\]); then",
+            self.ct,
+            re.DOTALL,
+        ) or re.search(
             r"if (\[\[ -s /usr/local/lib/heretek/tap-pkg\.func.*?\]\]); then",
             self.ct,
             re.DOTALL,

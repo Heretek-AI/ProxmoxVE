@@ -156,9 +156,17 @@ env = json.load(sys.stdin).get("services", {}).get("postgres", {}).get("environm
 if isinstance(env, dict):
     print(env.get("POSTGRES_PASSWORD", ""))
 else:
-    print(next((e.split("=", 1)[1] for e in env if e.startswith("POSTGRES_PASSWORD=")), ""))' 2>/dev/null || true)"
+    print(next((e.split("=", 1)[1] for e in env if e.startswith("POSTGRES_PASSWORD=")), ""))' 2>/dev/null)"
 POSTGRES_VOLUME="$(docker compose --profile tunnel config --format json 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin).get("volumes", {}).get("postgres_data", {}).get("name", ""))' 2>/dev/null || true)"
 if [[ -n "$POSTGRES_VOLUME" ]] && docker volume inspect "$POSTGRES_VOLUME" >/dev/null 2>&1; then
+  # Never sync an empty password into an existing volume: that would
+  # clear the postgres role password while the API keeps using .env.
+  # (A successful retry with a readable password restores it; this run
+  # does not recover automatically.)
+  if [[ -z "$POSTGRES_PASSWORD" ]]; then
+    printf 'Resolved POSTGRES_PASSWORD is empty; refusing to sync it into the existing postgres volume.\n' >&2
+    exit 1
+  fi
   docker compose --profile tunnel up -d postgres >/dev/null
   for _ in $(seq 1 20); do
     docker compose --profile tunnel exec -T postgres pg_isready -U postgres >/dev/null 2>&1 && break

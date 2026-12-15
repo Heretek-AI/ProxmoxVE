@@ -1,0 +1,64 @@
+{
+  "name": "OpenVAS (GVM)",
+  "slug": "openvas",
+  "categories": [
+    6
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": true,
+  "interface_port": 9392,
+  "documentation": "https://greenbone.github.io/docs/latest/22.4/kali/index.html",
+  "website": "https://www.greenbone.net/en/community-edition/",
+  "logo": null,
+  "config_path": "/etc/gvm",
+  "description": "OpenVAS is the scanning engine of the Greenbone Vulnerability Manager (GVM) framework. This privileged Kali LXC installs the full Greenbone Community Edition from Kali's native packages (apt install gvm): OpenVAS scanner, gvmd, GSA web interface (gsad) on port 9392, ospd-openvas, PostgreSQL and Redis, configured with gvm-setup including the community feed synchronization. Debian stable does not carry the full stack, so the documented Kali package path is used.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/openvas.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 20,
+        "os": "kali",
+        "version": "current"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Access the GSA web interface at https://<IP>:9392. gsad is reconfigured to listen on 0.0.0.0 (upstream default is 127.0.0.1 only).",
+      "type": "info"
+    },
+    {
+      "text": "gvm-setup generates a random admin password and prints it during install; it is saved inside the guest at /opt/openvas/credentials.txt (mode 600), with the full setup log at /opt/openvas/gvm-setup.log. Change the password after first login.",
+      "type": "info"
+    },
+    {
+      "text": "Privileged LXC by default: the scanner uses raw sockets and promiscuous-mode packet capture (alive detection), which unprivileged containers cannot provide reliably. Only run this where that trust level is acceptable.",
+      "type": "warning"
+    },
+    {
+      "text": "First install synchronizes the vulnerability feeds and can take minutes to hours. Before the first scan, check Administration > Feed Status in GSA and wait until the feeds report as loaded.",
+      "type": "warning"
+    },
+    {
+      "text": "Only scan networks and systems you are authorized to assess.",
+      "type": "danger"
+    },
+    {
+      "text": "Start and stop the stack with gvm-start / gvm-stop. Keep feeds current with greenbone-feed-sync or the LXC update script. Config lives in /etc/gvm and /etc/openvas, logs in /var/log/gvm.",
+      "type": "info"
+    },
+    {
+      "text": "Alternatives upstream: the Greenbone Community Containers (Docker Compose, vendor docs say test-only, not production) and the from-source build. This script uses the documented Kali native-package path; Greenbone does not maintain the Kali packaging, Offensive Security does.",
+      "type": "info"
+    }
+  ]
+}

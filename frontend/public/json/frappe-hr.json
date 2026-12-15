@@ -1,0 +1,56 @@
+{
+  "name": "Frappe HR",
+  "slug": "frappe-hr",
+  "categories": [
+    25
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://docs.frappe.io/hr",
+  "website": "https://frappe.io/hr",
+  "logo": null,
+  "config_path": "/opt/frappe-bench/sites/site1.local/site_config.json",
+  "description": "Frappe HR (frappe/hrms) is open-source HR and payroll software (employee lifecycle, leave and attendance, expense claims, performance, payroll and taxation) built on the Frappe Framework. Upstream hrms v16 declares required_apps=[frappe/erpnext], so this script installs a full Frappe bench production site on Debian 13 (Frappe + ERPNext + HRMS, version-16 branches, MariaDB utf8mb4, Redis, Node 24, Python 3.14 via uv) under supervisor/nginx on port 80.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/frappe-hr.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 8192,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "Administrator",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "ERPNext is a required dependency, not an optional extra: hrms/hooks.py on version-16 sets required_apps=[frappe/erpnext] and pyproject.toml requires erpnext >=16.50,<17, so the same site also contains ERPNext (accounting/manufacturing/etc.). The installer follows the upstream HRMS local setup order (bench get-app erpnext, bench get-app hrms, install erpnext on the new site, then install-app hrms) in bench production mode, mirroring Heretek's upstream ERPNext LXC pattern.",
+      "type": "warning"
+    },
+    {
+      "text": "First login: open http://<container-ip> (nginx, port 80) and sign in as Administrator. The generated admin and MariaDB root passwords are in ~/frappe-hr.creds inside the container (mode 0600); change the Administrator password after first login and complete the HR setup wizard. Back up that file or store the passwords in a password manager.",
+      "type": "info"
+    },
+    {
+      "text": "Sensitive data: HR and payroll records are highly sensitive. Keep this container on a trusted LAN or VPN only, never expose it directly to the public internet, and put it behind an HTTPS reverse proxy with access restrictions of your own. The frappe bench user is granted passwordless sudo (required by bench setup production, same as the upstream ERPNext script), so treat shell access to the container as admin-equivalent.",
+      "type": "warning"
+    },
+    {
+      "text": "Heavy install: bench init clones Frappe, ERPNext and HRMS and builds frontend assets; the first run can take a long time and needs the default 4 CPU / 8 GiB RAM / 20 GiB disk (or more). Site and bench files live in /opt/frappe-bench; MariaDB data is in the container's MariaDB data directory.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run via /usr/bin/update inside the container: it takes a site backup (bench --site <site> backup), then runs bench update --reset and bench restart, which updates Frappe, ERPNext and HRMS together (they are version-locked upstream). Logs are in /opt/frappe-bench/logs and via supervisorctl.",
+      "type": "info"
+    }
+  ]
+}

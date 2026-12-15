@@ -1,0 +1,52 @@
+{
+  "name": "Artlite",
+  "slug": "artlite",
+  "categories": [
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://github.com/artlite-project/artlite/blob/main/docs/server.md",
+  "website": "https://github.com/artlite-project/artlite",
+  "logo": null,
+  "config_path": "/opt/artlite/artlite.env",
+  "description": "Artlite is an inference engine for the AMD XDNA 2 NPU (Strix Point, Krackan Point, Strix Halo) that serves embeddings, reranking, decision models, and speech through an OpenAI-compatible API in router mode on loopback 127.0.0.1:8080 by default. No model downloads by default; models load on demand from /opt/artlite/models. The API has no API key (unauthenticated), so keep it on loopback or a trusted network.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/artlite.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 16384,
+        "hdd": 32,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Requires an AMD XDNA 2 NPU with the amdxdna driver loaded on the host (modprobe amdxdna). Passthrough is a manual host step, not applied by this script: add 'dev0: /dev/accel/accel0,gid=992' to /etc/pve/lxc/<CTID>.conf, then run pct reboot <CTID> on the host (pct has no restart command). Host preflight fails before creating a container when the device node is absent.",
+      "type": "warning"
+    },
+    {
+      "text": "Router mode loads models on demand from /opt/artlite/models; no models are downloaded by default. Opt-in seeding with ARTLITE_SEED_MODELS=yes downloads Qwen3-Embedding-0.6B-GGUF, Qwen3-Reranker-4B-GGUF, vllm-sr/Decision-2.0-Kai-0.6B, and LFM3-Audio-2B-GGUF explicitly. A model needs about its file size of RAM plus its KV cache.",
+      "type": "info"
+    },
+    {
+      "text": "OpenAI-compatible API defaults to loopback http://127.0.0.1:8080/v1 with no API key (unauthenticated, without authentication). LAN binds require explicit ARTLITE_ALLOW_LAN=yes and emit a warning; CORS is not authentication. The opt-in is enforced at install time and re-checked at every service start (ExecStartPre via /usr/local/bin/artlite-check-bind), so editing a non-loopback bind into /opt/artlite/artlite.env without also setting ARTLITE_ALLOW_LAN=yes there prevents the service from starting. Change bind, port, or models dir in /opt/artlite/artlite.env, then run: systemctl restart artlite-npu.",
+      "type": "warning"
+    },
+    {
+      "text": "Install path: uses the Heretek tap package when Heretek-AI/homebrew-tap publishes an artlite entry (tap-pkg.func), otherwise a pinned source install with uv sync --no-dev under /opt/artlite. The systemd unit sets LimitMEMLOCK=infinity and SupplementaryGroups=render for /dev/accel/accel0 access. LimitMEMLOCK does not guarantee unlimited locked memory in LXC: the container's hard RLIMIT_MEMLOCK is inherited from the host config and silently caps it. To raise it, set 'lxc.prlimit.memlock: unlimited' in /etc/pve/lxc/<CTID>.conf and run pct reboot <CTID>. Follow it with: systemctl status artlite-npu and journalctl -fu artlite-npu.",
+      "type": "info"
+    }
+  ]
+}

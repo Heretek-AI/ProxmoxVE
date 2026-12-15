@@ -1,0 +1,66 @@
+{
+  "name": "Tuwunel",
+  "slug": "tuwunel",
+  "categories": [
+    18,
+    22,
+    6
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8008,
+  "documentation": "https://matrix-construct.github.io/tuwunel/",
+  "website": "https://github.com/matrix-construct/tuwunel",
+  "logo": null,
+  "config_path": "/etc/tuwunel/tuwunel.toml",
+  "description": "Tuwunel is a high-performance Matrix homeserver written in Rust, a successor to conduwuit and Conduit. It fully implements the Matrix specification for clients, bridges and bots, with federation support. The script installs the official static binary release, verified against its SHA256SUMS.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/tuwunel.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "app_vars": [
+    {
+      "name": "var_server_name",
+      "label": "Matrix Server Name",
+      "type": "text",
+      "default": ""
+    }
+  ],
+  "notes": [
+    {
+      "text": "Federation needs a public hostname: remote homeservers dial port 8448 on your server_name, or follow /.well-known/matrix/server delegation. Put a TLS reverse proxy (for example Caddy) in front of http://<IP>:8008 and answer 8448 there, and set a public DNS name for the server_name you pick at install - it cannot be changed after first start.",
+      "type": "warning"
+    },
+    {
+      "text": "Set var_server_name (for example var_server_name=matrix.example.com) before running the script, or answer the prompt during install. The first account to register becomes the server admin.",
+      "type": "info"
+    },
+    {
+      "text": "Registration is token-gated by default: the install generates a token in /etc/tuwunel/.registration_token (mode 600). Share it only with people you want to register, or edit [global.registration] in /etc/tuwunel/tuwunel.toml to change the policy.",
+      "type": "info"
+    },
+    {
+      "text": "Client API: http://<IP>:8008 (put TLS in front). Config: /etc/tuwunel/tuwunel.toml. Data: /var/lib/tuwunel. Binary: /opt/tuwunel/tuwunel.",
+      "type": "info"
+    },
+    {
+      "text": "Updates re-download the latest release, verify it against SHA256SUMS, and restart the service. Config and data are untouched.",
+      "type": "info"
+    }
+  ]
+}

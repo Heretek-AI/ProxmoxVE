@@ -1,0 +1,65 @@
+{
+  "name": "Sentry",
+  "slug": "sentry",
+  "categories": [
+    9,
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 9000,
+  "documentation": "https://develop.sentry.dev/self-hosted/",
+  "website": "https://sentry.io/",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/sentry.webp",
+  "config_path": "/opt/sentry/.env",
+  "description": "Sentry self-hosted (open-source error tracking and monitoring) deployed exactly as upstream ships it: the getsentry/self-hosted 26.11.0 release tarball (SHA-256-verified against a recorded pin) unpacked to /opt/sentry, its full feature-complete Docker Compose stack (53 services: web, consumers/workers, postgres+pgbouncer, redis, kafka, clickhouse, snuba, relay, symbolicator, taskbroker, vroom, seaweedfs, nginx) installed by upstream's own ./install.sh unattended and managed by the sentry systemd service. Upstream hard floors: 4 CPU cores and 14000 MB RAM available to Docker (16 GB host RAM); this LXC defaults to 4 CPU / 16 GB / 60 GB. Per-install generated secrets live in /opt/sentry/.env (mode 600): the shipped placeholder LAUNCHPAD_RPC_SHARED_SECRET is replaced and SENTRY_SYSTEM_SECRET_KEY is set before first start. Web UI on port 9000 (SENTRY_BIND).",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/sentry.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 16384,
+        "hdd": 60,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin@localhost",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Initial administrator (generated per install, never a factory default): email admin@localhost with a random password stored in /root/sentry.creds (mode 600) inside the container - the installer prints the email, and the file holds the password. Change it after first sign-in and delete /root/sentry.creds. Upstream's installer is run with --skip-user-creation, so no interactive prompt is needed: the admin is created non-interactively (sentry createuser --superuser --no-input, the same flow upstream's own integration harness uses) once the web stack answers. Sentry mails password-reset/verification links through its smtp service; configure a real mailrelay (SENTRY_MAIL_HOST in /opt/sentry/.env and the mail section of sentry/config.yml) before relying on e-mail flows.",
+      "type": "info"
+    },
+    {
+      "text": "Sizing is upstream's, not trimmed: FULL feature-complete profile (all 53 services), 4 CPU / 16 GB RAM / 60 GB disk defaults. Upstream's install/_min-requirements.sh hard floors are 4 CPU cores and 14000 MB RAM available to Docker - below that, upstream's installer refuses to run (errors-only mode would lower the floor to 2 CPU / 7000 MB but drops feature-complete services and is not used here). Disk grows with event retention/volume (clickhouse, kafka, postgres external data volumes): 60 GB is a starting point for low-volume use, not a ceiling. If the host cannot give this LXC 16 GB, run Sentry in a VM from the backup instead of shrinking the container under upstream's floor.",
+      "type": "warning"
+    },
+    {
+      "text": "Ports and TLS: the upstream nginx service publishes SENTRY_BIND (default 9000) on this container; set var_sentry_bind=<ip:port-or-port> at create time to change it, and set system.url-prefix in /opt/sentry/sentry/config.yml to the public URL Sentry is reached at (links, webhooks) - the default is derived for the bind address. The stack serves plain HTTP on that port: put it behind a TLS reverse proxy on a trusted network before any non-LAN use. Relay ingest goes through the same nginx port (the /api/<project>/store and envelope endpoints), so SDKs point at http://<sentry-host>:9000.",
+      "type": "info"
+    },
+    {
+      "text": "Secrets and telemetry choices are made for unattended install: /opt/sentry/.env (mode 0600) holds the generated LAUNCHPAD_RPC_SHARED_SECRET and SENTRY_SYSTEM_SECRET_KEY (replacing upstream's shipped insecure defaults - losing SENTRY_SYSTEM_SECRET_KEY invalidates sessions and signed tokens), and the installer runs upstream's ./install.sh with --no-report-self-hosted-issues --apply-automatic-config-updates --skip-user-creation --skip-commit-check, so no error/performance telemetry is opted in and no config-migration prompt blocks the run. Volumes hold all state: sentry-data, sentry-postgres, sentry-redis, sentry-kafka, sentry-clickhouse, sentry-seaweedfs - back up /opt/sentry (including .env) plus these volumes together (see upstream backup docs) before every update.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: sentry-update resolves the newest self-hosted release (or var_sentry_version), downloads and SHA-256-verifies that tarball BEFORE stopping anything, carries only the live secrets/bind from the installed .env into the new tree, swaps the tree (previous tree preserved at /opt/sentry.before-<version>), runs upstream's ./install.sh (database migrations included) and restarts the stack, verifying that the web port answers. Once migrations have run an older release cannot read the migrated database - on failure the new tree stays live with recovery instructions instead of a silent downgrade, so the backup above is your rollback. First boot and upgrades of this 53-service stack take minutes, not seconds.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this unprivileged LXC (installed by the installer; nesting and keyctl are enabled by this script - the same requirement every Docker-in-LXC script here has). Upstream's installer checks Docker/Compose versions, CPU/RAM floors and (on x86_64) AVX2 for ClickHouse itself and fails closed below them. If a future Proxmox update breaks nested Docker, move the instance to a VM with the /opt/sentry tree and the named volumes.",
+      "type": "warning"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), far below upstream's 4 CPU / 14000 MB hard floors for a 53-service stack, and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). Upstream's own installer would refuse to run under those caps on the RAM/CPU floors alone, so the CI E2E for this script is expected to fail or time out on resources alone; see the PR body.",
+      "type": "warning"
+    }
+  ]
+}

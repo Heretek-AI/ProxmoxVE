@@ -1,0 +1,61 @@
+{
+  "name": "UltimateTab",
+  "slug": "ultimatetab",
+  "categories": [
+    13,
+    24
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3000,
+  "documentation": "https://github.com/mikemikk/UltimateTab#readme",
+  "website": "https://ultimate-tab.com/",
+  "logo": "https://avatars.githubusercontent.com/u/5524426?v=4",
+  "config_path": "/etc/ultimatetab/ultimatetab.env",
+  "description": "UltimateTab (upstream mikemikk/UltimateTab, MIT, site https://ultimate-tab.com/) is an ads-free, fast, responsive web interface to browse guitar tabs scraped in real time from Ultimate Guitar: search, chord diagrams, transposer, autoscroll and font-size controls, YouTube backing tracks, and favourites stored in the browser local storage (no accounts). This script pins upstream main commit 6ba692c (2025-03-08; upstream publishes no release tags) into /opt/ultimatetab, installs the locked production dependencies (npm ci --omit=dev), runs the documented production build (next build), and serves it with next start on port 3000 as a hardened ultimatetab systemd service on Node.js 24. The app is stateless server-side - there is no database - so the code tree is the whole install and updates swap it atomically.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/ultimatetab.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "No login exists: open <IP>:3000 and search. Favourites are stored per-browser in local storage, not on the server, so they do not sync between devices and are lost if the browser profile is cleared. There is nothing secret to rotate; the optional server keys below live only in /etc/ultimatetab/ultimatetab.env (mode 600, root-owned), which the installer seeds with empty placeholders - no key is invented or fetched for you.",
+      "type": "info"
+    },
+    {
+      "text": "Plain HTTP on the LAN, no authentication: the Next.js server binds 0.0.0.0:3000 inside the container and anyone who can reach it can use it. Keep this container on a trusted LAN only and front it with an HTTPS (TLS) reverse proxy before any wider exposure; never port-forward 3000 to the internet. In-app HTTPS is not enabled by this installer.",
+      "type": "warning"
+    },
+    {
+      "text": "Live scraping, honestly: every search/tab fetch is scraped server-side from ultimate-guitar.com in real time (puppeteer-real-browser / rebrowser headless Chrome) - nothing is cached in a local tab library, so outbound internet access to ultimate-guitar.com is required and results depend on that site being reachable and not rate-limiting or bot-blocking this container's IP. The tab/APi routes use a headless browser when one is available; the built UI and static pages always serve, but search/tab content can degrade if Ultimate Guitar blocks the scraper. Respect Ultimate Guitar's terms and copyright: tabs are third-party content fetched for personal browsing, not redistributed or archived by this installer.",
+      "type": "warning"
+    },
+    {
+      "text": "Optional upstream keys (all empty by default, in /etc/ultimatetab/ultimatetab.env, then systemctl restart ultimatetab): YOUTUBE_API_KEY (comma-separated YouTube Data API v3 keys) enables the backing-track player (upstream src/pages/api/backingtrack.ts) - without it that one feature stays off and everything else works. SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET / SPOTIFY_REFRESH_TOKEN enable upstream's Spotify playback helper (src/lib/api/spotify.ts); provide your own Spotify app credentials or leave them empty. The core search/browse/transpose features need none of these.",
+      "type": "info"
+    },
+    {
+      "text": "Upstream maintenance, honestly: mikemikk/UltimateTab has 14 stars and its newest commit is the pinned 6ba692c (2025-03-08, a hotfix merge); there are no release tags, no Dockerfile, and README documents only the native Node path (clone, install, build, start on port 3000), which is exactly what this script follows - no Docker-in-LXC, and no next dev server in production. Verified against that pinned tree with Node 24: npm ci --omit=dev and next build succeed, the home page serves its Ultimate Tab title, and /api/search returns live results scraped from ultimate-guitar.com.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run through /usr/bin/update inside the container: the newest upstream main commit is built as a sibling tree (npm ci + next build) and smoke-tested on a scratch port, and only then is the service stopped, the tree swapped, and a bounded web-UI probe required - otherwise the previous tree is restored. If the service was stopped, the update leaves it stopped. State to back up: /opt/ultimatetab (code + .next build + VERSION marker) and /etc/ultimatetab/ultimatetab.env if you filled in keys; /var/lib/ultimatetab is the service HOME (browser profile cache) and holds nothing irreplaceable. Logs: journalctl -u ultimatetab -f.",
+      "type": "info"
+    }
+  ]
+}

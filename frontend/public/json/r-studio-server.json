@@ -57,7 +57,7 @@
       "type": "info"
     },
     {
-      "text": "Update with /usr/bin/update inside the container. To pin a release: var_rstudio_version=2026.11.1-204 /usr/bin/update. The updater downloads the .deb over HTTPS, checks Debian package integrity, and only then installs it; a failed download leaves the running service untouched.",
+      "text": "Update with /usr/bin/update inside the container. To pin a release: var_rstudio_version=2026.11.1-204 /usr/bin/update. The updater downloads the .deb over HTTPS, sanity-checks that it is a well-formed Debian archive (dpkg-deb payload/metadata checks -- not a digest or signature verification; Posit publishes none for this asset), and only then installs it; a failed download leaves the running service untouched.",
       "type": "info"
     },
     {

@@ -12,11 +12,15 @@ Covers the contracts a reviewer would break by accident:
   instead of reporting success.
 * The install script refuses non-amd64 hosts (upstream publishes no
   arm64 .deb), installs ``r-base``, and downloads the official
-  jammy/amd64 .deb over HTTPS with temp cleanup and Debian package
-  integrity checks *before* any apt install mutates the system.
+  jammy/amd64 .deb over HTTPS with temp cleanup and Debian archive-
+  format checks (payload/metadata only -- NOT digest/signature
+  verification, which Posit does not publish for this asset) *before*
+  any apt install mutates the system.
 * The extracted updater behaves against fake ``curl``/``apt-get``/
-  ``systemctl``: a failed download or integrity check installs
-  nothing, and a bad revision is rejected before any download.
+  ``systemctl``: a failed download or archive check installs
+  nothing, a bad revision is rejected before any download, an
+  explicitly pinned older revision is allowed (``--allow-downgrades``),
+  and a retry with the same revision starts a service left inactive.
 """
 
 from __future__ import annotations
@@ -82,7 +86,7 @@ esac
 """
 
 FAKE_DPKG_DEB = """#!/bin/sh
-# --fsys-tarfile is the integrity gate's first probe; --info the second.
+# --fsys-tarfile is the archive-format gate's first probe; --info the second.
 case "${1:-}" in
   --fsys-tarfile|--info)
     last=""
@@ -97,13 +101,23 @@ esac
 FAKE_APT_GET = """#!/bin/sh
 echo "apt-get $*" >> "${FAKE_LOG:-/dev/null}"
 # Installing the .deb simulates the postinst starting the service.
+# FAKE_APT_SKIP_POSTINST=1 simulates a same-revision retry: apt sees the
+# identical local .deb as already-newest and skips the postinst, so the
+# service state is unchanged by the package step.
 case " $* " in
-  *".deb "*) touch "${FAKE_LOG:-/dev/null}.active" ;;
+  *".deb "*)
+    if [ "${FAKE_APT_SKIP_POSTINST:-0}" != "1" ]; then
+      touch "${FAKE_LOG:-/dev/null}.active"
+    fi
+    ;;
 esac
 exit 0
 """
 
 FAKE_SYSTEMCTL = """#!/bin/sh
+if [ "${1:-}" = "start" ]; then
+  touch "${FAKE_LOG:-/dev/null}.active"
+fi
 if [ "${1:-}" = "is-active" ]; then
   if [ "${FAKE_SERVICE_ACTIVE:-0}" = "1" ]; then exit 0; fi
   if [ -e "${FAKE_LOG:-/dev/null}.active" ]; then exit 0; fi
@@ -173,7 +187,21 @@ class RStudioStaticTest(unittest.TestCase):
         self.assertIn("r-base", self.install)
         self.assertIn("ca-certificates", self.install)
 
-    def test_updater_integrity_checks_precede_apt_install(self) -> None:
+    def test_updater_archive_checks_are_not_described_as_digest_verification(
+        self,
+    ) -> None:
+        updater = extract_updater(self.install)
+        self.assertIn("NOT digest/signature verification", updater)
+        self.assertNotIn("control.tar.gz (plus data.tar.*) digests", updater)
+        self.assertNotIn("Debian package integrity check failed", updater)
+        self.assertNotIn(
+            "Debian package integrity", updater.split("set -euo pipefail")[1]
+        )
+        notes = "\n".join(n["text"] for n in self.json_data["notes"])
+        self.assertIn("not a digest or signature verification", notes)
+        self.assertNotIn("checks Debian package integrity", notes)
+
+    def test_updater_archive_checks_precede_apt_install(self) -> None:
         updater = extract_updater(self.install)
         self.assertIn(UPDATER_URL, updater)
         self.assertIn(UPDATER_DOCS, updater)
@@ -183,6 +211,16 @@ class RStudioStaticTest(unittest.TestCase):
         fsys_at = updater.index("dpkg-deb --fsys-tarfile")
         apt_at = updater.index("apt-get install -y")
         self.assertLess(fsys_at, apt_at)
+        # Explicitly pinned older revisions must be installable.
+        self.assertIn("--allow-downgrades", updater)
+        # Retry with the same revision: start whenever inactive after the
+        # package step, regardless of prior state (no was_active gate).
+        self.assertNotIn("was_active", updater)
+        self.assertIn(
+            "if ! systemctl is-active --quiet rstudio-server; then\n"
+            "  systemctl start rstudio-server",
+            updater,
+        )
         # Revision shape is validated before any download URL is built.
         self.assertIn(r"^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$", updater)
         self.assertLess(
@@ -276,6 +314,16 @@ class RStudioUpdaterFlowTest(unittest.TestCase):
         proc = self._run("../../etc/passwd")
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("invalid RStudio Server revision", proc.stderr)
+
+    def test_same_revision_retry_starts_inactive_service(self) -> None:
+        # First run left the package configured but the service inactive;
+        # apt skips the identical .deb (no postinst), so the updater must
+        # start the service itself rather than failing the final check.
+        proc = self._run("2026.11.1-204", env_extra={"FAKE_APT_SKIP_POSTINST": "1"})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("Installed RStudio Server 2026.11.1-204", proc.stdout)
+        calls = self.log.read_text(encoding="utf-8") if self.log.exists() else ""
+        self.assertIn("systemctl start rstudio-server", calls)
 
 
 if __name__ == "__main__":

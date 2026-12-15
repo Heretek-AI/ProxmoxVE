@@ -35,13 +35,17 @@ msg_info "Creating RStudio Server Updater"
 cat <<'EOF' >/usr/local/bin/rstudio-server-update
 #!/usr/bin/env bash
 # Downloads the official RStudio Server .deb (the jammy/amd64 build,
-# which Posit documents for Ubuntu 22/24/26 and Debian 13), verifies
-# its Debian package integrity, and installs it with apt so the
-# package dependencies resolve. Usage:
+# which Posit documents for Ubuntu 22/24/26 and Debian 13), sanity-
+# checks that it is a well-formed Debian archive, and installs it
+# with apt so the package dependencies resolve. Usage:
 #   rstudio-server-update [latest | X.Y.Z-N]
 # "latest" resolves the current revision from Posit's download docs;
-# the package is installed only after the download and integrity
+# the package is installed only after the download and archive-format
 # checks pass, so a failed update leaves the running service intact.
+# NOTE: these are archive-format checks only -- dpkg-deb decompresses
+# the payload and reads metadata; neither compares the file against an
+# expected upstream digest or signature (Posit publishes none for this
+# asset), so authenticity rests on the HTTPS download alone.
 set -euo pipefail
 
 requested="${1:-latest}"
@@ -66,13 +70,16 @@ trap 'rm -rf "${tmpdir}"' EXIT
 curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 900 \
   "${rstudio_base_url}/${asset}" -o "${tmpdir}/${asset}"
 
-# Debian package integrity: control.tar.gz (plus data.tar.*) digests.
+# Archive-format checks (NOT digest/signature verification):
+# --fsys-tarfile decompresses the payload archive and --info reads the
+# package metadata. Neither compares the package against an expected
+# digest or signature; see the header note above.
 dpkg-deb --fsys-tarfile "${tmpdir}/${asset}" >/dev/null 2>&1 || {
   echo "ERROR: downloaded file is not a valid Debian package: ${asset}" >&2
   exit 1
 }
 dpkg-deb --info "${tmpdir}/${asset}" >/dev/null 2>&1 || {
-  echo "ERROR: Debian package integrity check failed for ${asset}" >&2
+  echo "ERROR: Debian package metadata check failed for ${asset}" >&2
   exit 1
 }
 
@@ -80,15 +87,17 @@ dpkg-deb --info "${tmpdir}/${asset}" >/dev/null 2>&1 || {
 # the rstudio-server dependencies and runs the package postinst,
 # which (re)installs /etc/systemd/system/rstudio-server.service,
 # enables it, and starts it via the rstudio-server admin script.
-# If the service was running, restart it so the new build serves.
-was_active=0
-if systemctl is-active --quiet rstudio-server 2>/dev/null; then
-  was_active=1
-fi
-DEBIAN_FRONTEND=noninteractive apt-get install -y "${tmpdir}/${asset}"
+# --allow-downgrades: an explicitly requested older revision (pinning
+# an older valid X.Y.Z-N) must apply even when a newer build is
+# installed; apt otherwise rejects the downgrade under -y.
+# Start the service whenever it is inactive after the package step
+# (not only when it was active before): a retry with the same revision
+# is skipped by apt as already-newest, so the postinst does not run
+# and nothing else starts a service a previous run left inactive.
+DEBIAN_FRONTEND=noninteractive apt-get install -y --allow-downgrades "${tmpdir}/${asset}"
 apt-get install -yf
 dpkg --configure -a
-if [[ "${was_active}" -eq 1 ]] && ! systemctl is-active --quiet rstudio-server; then
+if ! systemctl is-active --quiet rstudio-server; then
   systemctl start rstudio-server
 fi
 if ! systemctl is-active --quiet rstudio-server; then

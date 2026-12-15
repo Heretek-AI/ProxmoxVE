@@ -3,6 +3,7 @@
 
 Static contracts on the .deb installer + migration path. No hardware.
 """
+
 from __future__ import annotations
 
 import json
@@ -31,7 +32,9 @@ class DebInstallRemediationTests(unittest.TestCase):
     def test_gpg_dearmor_is_batch_yes_everywhere(self) -> None:
         for name, text in (("install", self.install), ("ct", self.ct)):
             for m in re.finditer(r"gpg --dearmor[^\n]*", text):
-                self.assertRegex(m.group(0), r"--batch\b.*--yes|--yes\b.*--batch", m.group(0))
+                self.assertRegex(
+                    m.group(0), r"--batch\b.*--yes|--yes\b.*--batch", m.group(0)
+                )
 
     def test_migration_strips_legacy_api_key_from_env(self) -> None:
         self.assertIn("GUFO_SERVER_ARGS", self.ct)
@@ -42,7 +45,9 @@ class DebInstallRemediationTests(unittest.TestCase):
         restart = self.ct.index("systemctl restart gufo", mig)
         self.assertLess(mig, strip)
         self.assertLess(strip, restart)
-        self.assertRegex(self.ct[strip - 200:restart], r"sed -i.*GUFO_SERVER_ARGS|--api-key")
+        self.assertRegex(
+            self.ct[strip - 200 : restart], r"sed -i.*GUFO_SERVER_ARGS|--api-key"
+        )
 
     def test_stored_version_strips_debian_revision_for_release_compare(self) -> None:
         # check_for_gh_release compares ~/.gufo (Debian x.y.z-N) to tag x.y.z;
@@ -52,12 +57,26 @@ class DebInstallRemediationTests(unittest.TestCase):
         self.assertRegex(self.ct, r'echo "\$\{RELEASE%%-\*\}"')
         self.assertIn("${GUFO_VERSION%%-*}", self.install)
 
+    def test_plain_http_api_url_is_annotated_for_shell_s5332(self) -> None:
+        # Sonar shell:S5332 flags http:// on the PR's new completion line,
+        # dropping Security Rating on New Code to B. The gufo server has no
+        # TLS listener, so https:// would break the printed URL; instead the
+        # line carries an explicit reviewed justification (and no NOSONAR).
+        for m in re.finditer(r"http://[^\s\"']*", self.ct):
+            ctx = self.ct[max(0, m.start() - 400) : m.start()]
+            self.assertIn(
+                "shell:S5332", ctx, f"unannotated clear-text URL: {m.group(0)}"
+            )
+
     def test_catalog_states_no_auth_and_network_restriction(self) -> None:
         data = json.loads(CATALOG.read_text(encoding="utf-8"))
         notes = " ".join(n["text"] for n in data["notes"]).lower()
         self.assertIn("no built-in authentication", notes)
         self.assertIn("restrict", notes)
-        self.assertNotIn("the api key is generated at install. find it inside the container with: cat ~/gufo.creds. clients send it as a bearer token.", notes)
+        self.assertNotIn(
+            "the api key is generated at install. find it inside the container with: cat ~/gufo.creds. clients send it as a bearer token.",
+            notes,
+        )
 
 
 if __name__ == "__main__":

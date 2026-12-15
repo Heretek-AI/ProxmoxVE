@@ -22,8 +22,11 @@ Pins the five unresolved threads on #737:
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -74,18 +77,84 @@ class ZurgTests(unittest.TestCase):
         code = _code_lines(self.install)
         self.assertIsNone(re.search(r"(?m)^\s*trap\b[^\n]*\bEXIT\b", code))
 
+    def _cleanup_zurg_tmp_body(self) -> str:
+        # Executable code only (comments stripped): the old assertion
+        # indexed the raw text, which matches the comment mentioning
+        # on_exit — deleting the real call still passed.
+        code = _code_lines(self.ct)
+        start = code.index("cleanup_zurg_tmp() {")
+        end = code.index("\n    }", start)
+        return code[start:end]
+
     def test_update_exit_trap_delegates_to_on_exit_with_status(self) -> None:
-        self.assertIn("cleanup_zurg_tmp() {", self.update)
-        self.assertIn("local rc=$?", self.update)
+        body = self._cleanup_zurg_tmp_body()
+        self.assertIn("local rc=$?", body)
         self.assertIn("trap cleanup_zurg_tmp EXIT", self.update)
-        self.assertLess(
-            self.update.index("cleanup_zurg_tmp() {"),
-            self.update.index("trap cleanup_zurg_tmp EXIT"),
+        # An executable on_exit call inside the function body itself.
+        self.assertRegex(body, r"(?m)^\s*\(exit \"\$rc\"\)\s*\|\|\s*on_exit\b")
+        self.assertRegex(body, r"(?m)^\s*on_exit\b")
+        # The bare restoration must be gone: under set -Ee it aborts
+        # cleanup before on_exit for nonzero statuses.
+        self.assertNotRegex(body, r"(?m)^\s*\(exit \"\$rc\"\)\s*$")
+
+    def test_cleanup_hands_off_to_on_exit_for_zero_and_nonzero(self) -> None:
+        # Behavioral probe (PRRT...EVRiF/EVRiP): run the extracted
+        # cleanup function under core-like set -Ee with a recording
+        # on_exit; both rc=0 and rc=7 must reach on_exit with the
+        # original status intact and the temp dir removed. The pre-fix
+        # bare `(exit "$rc")` skipped on_exit for rc=7.
+        if shutil.which("bash") is None:
+            self.skipTest("bash not available")
+        body = self._cleanup_zurg_tmp_body()
+        func_lines = body.splitlines()
+        func = "\n".join(func_lines[1:])  # drop the definition line
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            mark = root / "mark"
+            script = root / "probe.sh"
+            script.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -Ee -o pipefail\n"
+                "trap 'echo ERR >>\"$MARK\"' ERR\n"
+                'on_exit() { local ec=$?; echo "on_exit:$ec" >>"$MARK"; exit "$ec"; }\n'
+                'ZURG_TMP="$(mktemp -d)"\n'
+                "cleanup_zurg_tmp() {\n" + func + "\n}\n"
+                'trap cleanup_zurg_tmp EXIT\nprintf \'%s\' "$ZURG_TMP" >"${MARK}.tmpdir"\n'
+                'exit "$1"\n',
+                encoding="utf-8",
+            )
+            for rc in (0, 7):
+                mark.write_text("", encoding="utf-8")
+                env = dict(os.environ, MARK=str(mark))
+                r = subprocess.run(
+                    ["bash", str(script), str(rc)],
+                    capture_output=True,
+                    text=True,
+                    env=env,
+                )
+                self.assertEqual(r.returncode, rc, r.stderr)
+                self.assertEqual(
+                    mark.read_text(encoding="utf-8").strip(), f"on_exit:{rc}"
+                )
+                tmpdir = Path((root / "mark.tmpdir").read_text(encoding="utf-8"))
+                self.assertFalse(tmpdir.exists())
+
+    def test_update_passes_pinned_version_to_release_check(self) -> None:
+        # PRRT...EVRh_: without the pin, an up-to-date $HOME/.zurg marker
+        # makes check_for_gh_release return false before ZURG_VERSION is
+        # read, so a different pinned release could never be selected.
+        self.assertIn(
+            'check_for_gh_release "zurg" "debridmediamanager/zurg-public" "${ZURG_VERSION:-}"',
+            _code_lines(self.ct),
         )
-        self.assertLess(
-            self.update.index("on_exit"),
-            self.update.index("trap cleanup_zurg_tmp EXIT"),
-        )
+
+    def test_rclone_example_uses_obscured_password(self) -> None:
+        # PRRT...EVRiI: rclone treats `pass` as obscured (obscure.Reveal);
+        # the plaintext config.yml password pasted verbatim decodes to a
+        # different password and WebDAV auth fails.
+        self.assertIn("rclone obscure", self.install)
+        self.assertNotIn("pass = <password from config.yml>", self.install)
+        self.assertNotIn("add pass = <password from config.yml>", self.install)
 
     # --- PRRT...UMbG: default config must not expose token unauthenticated ---
     def test_default_config_binds_loopback_with_credentials(self) -> None:

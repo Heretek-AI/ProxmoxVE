@@ -187,15 +187,21 @@ fi
 
 # Example rclone remote for mounting this LXC's WebDAV endpoint from
 # the same host (loopback). For a remote Plex/Jellyfin host, point url at
-# this container's IP, add pass = <password from config.yml>, change the
-# config.yml bind from 127.0.0.1, and restart zurg.
+# this container's IP, change the config.yml bind from 127.0.0.1, and
+# restart zurg. rclone's `pass` is NOT the plaintext password: the WebDAV
+# backend treats it as an obscured value (obscure.Reveal), so the
+# generated hex password pasted verbatim would decode to a different
+# password and authentication would fail. Replace the pass placeholder
+# below with the output of `rclone obscure "<password from config.yml>"`
+# (or configure the remote interactively via `rclone config`); keep the
+# original plaintext password in config.yml itself.
 cat <<'EOF' >/opt/zurg/rclone.conf.example
 [zurg]
 type = webdav
 url = http://127.0.0.1:9999/dav/
 vendor = other
 user = <username from config.yml>
-pass = <password from config.yml>
+pass = <output of: rclone obscure "<password from config.yml>">
 pacer_min_sleep = 0
 EOF
 chmod 644 /opt/zurg/rclone.conf.example

@@ -33,7 +33,7 @@ function update_script() {
     exit
   fi
 
-  if check_for_gh_release "zurg" "debridmediamanager/zurg-public"; then
+  if check_for_gh_release "zurg" "debridmediamanager/zurg-public" "${ZURG_VERSION:-}"; then
     # Resolve the upstream release (latest by default; override with
     # ZURG_VERSION) and verify the asset SHA256 from the release's own
     # digest metadata before replacing anything.
@@ -83,7 +83,13 @@ function update_script() {
     cleanup_zurg_tmp() {
       local rc=$?
       rm -rf "${ZURG_TMP}"
-      (exit "$rc")
+      # `(exit "$rc")` as a bare command fails under core's set -Ee for a
+      # nonzero rc: the ERR handler/errexit would terminate cleanup before
+      # on_exit runs (verified probe: rc=7 skipped on_exit). As the left
+      # side of || it is exempt from errexit, and on_exit — which reads $?
+      # on entry — still sees rc. For rc=0 the subshell succeeds, the ||
+      # short-circuits, and the bare on_exit below runs with $?=0.
+      (exit "$rc") || on_exit
       on_exit
     }
     trap cleanup_zurg_tmp EXIT

@@ -22,6 +22,13 @@ no additions) and the ``mkcert`` check tokenizes the whole invocation
 (up to the command boundary), so ``-install`` is rejected wherever it
 appears in it. Synthetic mutations prove both predicates reject what
 the round-4 versions accepted.
+
+Round 6 (PR #686 follow-up thread): the ``mkcert`` check used
+``re.search``, so it only evaluated the first invocation — a clean
+generation command followed by ``... mkcert -install`` passed. It now
+uses ``re.finditer`` and checks every invocation separately, with a
+two-invocation mutation proving the second is caught while generation
+alone (and a separate ``echo -install``) stays allowed.
 """
 
 from __future__ import annotations
@@ -51,22 +58,24 @@ def _sudoers_format_is_exact(grant_line: str) -> bool:
 
 
 def _mkcert_invocation_has_install(flat_text: str) -> bool:
-    # Extract the whole ``runuser -u ddev -- [env K=V ...] mkcert ...``
-    # invocation up to the command boundary (newline/;/&/|) and check
-    # its argument tokens, so ``-install`` is caught after other mkcert
-    # options (e.g. -key-file) too, not only immediately after mkcert.
-    match = re.search(
+    # Extract every ``runuser -u ddev -- [env K=V ...] mkcert ...``
+    # invocation up to its command boundary (newline/;/&/|) and check
+    # each one's argument tokens, so ``-install`` is caught after other
+    # mkcert options (e.g. -key-file) too, not only immediately after
+    # mkcert — and in a second invocation even when a clean generation
+    # command precedes it (``re.search`` only saw the first match).
+    for match in re.finditer(
         r"runuser\s+-u\s+ddev\s+--\s+"
         r"(?:env\s+(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*)?"
         r"mkcert\b([^\n;&|]*)",
         flat_text,
-    )
-    if match is None:
-        return False
-    return any(
-        token == "-install" or token.startswith("-install=")
-        for token in match.group(1).split()
-    )
+    ):
+        if any(
+            token == "-install" or token.startswith("-install=")
+            for token in match.group(1).split()
+        ):
+            return True
+    return False
 
 
 class DdevCrRemediationTests(unittest.TestCase):
@@ -169,6 +178,18 @@ class DdevCrRemediationTests(unittest.TestCase):
             ),
             "-install in a separate later command must not be attributed "
             "to the mkcert invocation",
+        )
+        # A clean generation invocation followed by a second invocation
+        # carrying -install must still be rejected: every matching
+        # invocation is checked, not only the first (re.search missed
+        # this mutation and the round-5 assertions passed on it).
+        self.assertTrue(
+            _mkcert_invocation_has_install(
+                "runuser -u ddev -- env CAROOT=/x mkcert -cert-file a.pem "
+                "-key-file b.pem localhost\n"
+                "runuser -u ddev -- env CAROOT=/x mkcert -install"
+            ),
+            "token check must reject -install in a second invocation",
         )
         # The current certificate-generation invocation stays allowed:
         # env CAROOT=... mkcert -cert-file ... (no -install).

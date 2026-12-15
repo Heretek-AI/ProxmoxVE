@@ -1,0 +1,61 @@
+{
+  "name": "Puter",
+  "slug": "puter",
+  "categories": [
+    10,
+    11
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://github.com/HeyPuter/puter/blob/main/doc/self-hosting.md",
+  "website": "https://puter.com/",
+  "logo": null,
+  "config_path": "/opt/puter/puter/config/config.json",
+  "description": "Puter is an open-source, self-hostable internet computer (files, apps, office suite, AI and developer services in one web desktop). Upstream self-hosting (doc/self-hosting.md) is a Docker Compose stack -- Caddy reverse proxy, the puter app (ghcr.io/heyputer/puter on internal port 4100), MariaDB 11, Valkey 8, DynamoDB-local and RustFS S3 storage -- so this LXC installs Docker inside the container and runs that stack under Compose with a systemd wrapper (puter.service), every image pinned by digest (app 26.11). Only Caddy publishes a port (8080); all backing services stay on the internal compose network, with state under /opt/puter/puter/data/.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/puter.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "A domain is required for full function: Puter routes entirely on the Host header (api., site., app., dev., host. and s3. subdomains of the configured domain), so wildcard DNS for the domain must point at this container. The installer defaults the domain to puter.localhost -- add matching /etc/hosts entries (puter.localhost plus api./site./app./dev./host./s3. subdomains -> container IP) and open http://puter.localhost:8080, or edit domain, the subdomain fields, s3 publicEndpoint and pub_port in /opt/puter/puter/config/config.json for a real domain (and HTTP_PORT in /opt/puter/.env to match), then run: systemctl restart puter. Opening http://<container-ip>:8080 directly serves the desktop shell (upstream accepts any Host by default), but API and signed S3 URLs are built from the configured domain, not the IP.",
+      "type": "warning"
+    },
+    {
+      "text": "First-boot admin login is user 'admin' with a temporary password generated on every boot and printed in the puter container logs until changed: docker compose -f /opt/puter/docker-compose.yml logs puter | grep 'password for admin'. Change it in Settings immediately after first login.",
+      "type": "warning"
+    },
+    {
+      "text": "Secrets are generated at install and never committed: /opt/puter/.env and /opt/puter/puter/config/config.json (both mode 0600) hold the MariaDB root/user passwords, S3 secret and Puter JWT/url-signing secrets -- back them up with the data, as Puter cannot log in to MariaDB if the pair drifts. State lives in /opt/puter/puter/data/<service>/ (one directory is the whole backup; the compose file, Caddyfile, .env and config.json sit beside it in /opt/puter). TLS is not terminated by default (plain HTTP on 8080): drop a wildcard fullchain.pem/privkey.pem into /opt/puter/puter/tls/, uncomment the :443 block in /opt/puter/caddy/Caddyfile and the 443 port mapping, and set protocol https / pub_port 443 in config.json per upstream's self-hosting guide -- or front the container with your own TLS reverse proxy that preserves the Host header.",
+      "type": "info"
+    },
+    {
+      "text": "Updates (/usr/bin/update) resolve the newest HeyPuter/puter GitHub release and its GHCR digest, pull the new app image, snapshot MariaDB into /opt/puter/backups/ (0600, never auto-restored), swap only the PUTER_VERSION/PUTER_DIGEST pin in /opt/puter/.env, and roll back to the previous pin if the new release never answers on port 8080. The supporting images (Caddy, MariaDB, Valkey, DynamoDB-local, RustFS, aws-cli) stay on their installer pins; bump them deliberately in /opt/puter/docker-compose.yml. The optional upstream ai (Ollama) and smtp (inbound mail) compose profiles are not deployed. Logs: journalctl -u puter and docker compose -f /opt/puter/docker-compose.yml logs puter.",
+      "type": "info"
+    },
+    {
+      "text": "Upstream community-scripts still lists a disabled native puter script under the same slug, and core's status guard keys purely on the slug -- so ct/puter.sh defaults var_ignore_disable=1 (core's documented bypass) to keep this distinct Heretek Docker-stack implementation installable and updatable. Operators can override it by exporting var_ignore_disable before running the script.",
+      "type": "info"
+    },
+    {
+      "text": "Puter is licensed AGPL-3.0 upstream. This installer only deploys upstream's published images and configuration; it does not redistribute Puter itself. Anyone who can reach port 8080 can attempt sign-in as admin or register an account, so keep this container on a trusted network or behind an authenticating TLS reverse proxy before exposing it beyond your LAN.",
+      "type": "warning"
+    }
+  ]
+}

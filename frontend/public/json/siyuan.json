@@ -1,0 +1,56 @@
+{
+  "name": "SiYuan",
+  "slug": "siyuan",
+  "categories": [
+    12
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 6806,
+  "documentation": "https://github.com/siyuan-note/siyuan#docker-hosting",
+  "website": "https://github.com/siyuan-note/siyuan",
+  "logo": null,
+  "config_path": "/opt/siyuan/siyuan.env",
+  "description": "SiYuan is a privacy-first personal knowledge management system supporting fine-grained block-level references and Markdown WYSIWYG. The script installs the official SiYuan kernel (pinned v3.9.0, SHA-256 verified) as a systemd service serving the web UI on port 6806; only the headless kernel resources are deployed, not the Electron desktop shell.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/siyuan.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "A random lock-screen access code is generated at install into /opt/siyuan/siyuan.env (mode 600, key SIYUAN_ACCESS_AUTH_CODE). Read it with: pct exec <CTID> -- cat /opt/siyuan/siyuan.env — then open http://<IP>:6806 and enter it. To rotate it, edit that file and run: systemctl restart siyuan. This code is distinct from the kernel API token stored in the workspace conf.",
+      "type": "info"
+    },
+    {
+      "text": "Put SiYuan behind a TLS reverse proxy before exposing it beyond your trusted network. Upstream notes for HTTP proxies: proxy WebSockets on /ws, preserve the original Host header including the port, set X-Forwarded-For to the real client address, and set SIYUAN_TRUSTED_PROXY_IPS to the proxy IP if the proxy connects from a non-loopback address.",
+      "type": "warning"
+    },
+    {
+      "text": "Browser server mode only: like upstream's Docker hosting, this deployment does not support desktop/mobile app connections, PDF/HTML/Word export, or Markdown import — those need the Electron desktop app.",
+      "type": "info"
+    },
+    {
+      "text": "Workspace: /opt/siyuan/workspace (the complete workspace, one writer only — never run two instances against it). Back it up whole after stopping the service (systemctl stop siyuan); it contains the notes database, TLS keys and API token in conf/. App: /opt/siyuan/current (symlink into versions/).",
+      "type": "info"
+    },
+    {
+      "text": "Updates re-download the latest stable release, verify it against the digest published with the GitHub release, swap the versioned app directory and restart the service, keeping the previous version for rollback. The workspace and access code are untouched.",
+      "type": "info"
+    }
+  ]
+}

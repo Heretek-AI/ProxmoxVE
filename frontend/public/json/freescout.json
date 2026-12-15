@@ -1,0 +1,52 @@
+{
+    "name": "FreeScout",
+    "slug": "freescout",
+    "categories": [
+        25
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 80,
+    "documentation": "https://github.com/freescout-help-desk/freescout/wiki/Installation-Guide",
+    "website": "https://freescout.net/",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/freescout.webp",
+    "config_path": "/opt/freescout/.env",
+    "description": "Free, open-source help desk and shared inbox (HelpScout/Zendesk alternative) in PHP/Laravel: shared mailbox, email fetching, ticket workflows and user roles in one web interface. Self-hosted on nginx + PHP-FPM + MariaDB; no default admin is created — you create the first account yourself.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/freescout.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 10,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "No admin account is created by the installer. Inside the container run: cd /opt/freescout && php artisan freescout:create-user (interactive — sets role, name, email and password), then sign in at http://<container-ip>/ .",
+            "type": "warning"
+        },
+        {
+            "text": "MariaDB credentials are stored in /root/freescout.creds inside the container; the app's /opt/freescout/.env (database password + APP_KEY) is chmod 0600, owned by www-data.",
+            "type": "info"
+        },
+        {
+            "text": "Runs on nginx + PHP 8.4-FPM + MariaDB with a cron.d entry running 'artisan schedule:run' every minute for mailbox fetching and background jobs. Point a mailbox (IMAP/SMTP) at it from the FreeScout UI after first sign-in. Put it behind TLS (reverse proxy or your own certificate) before exposing it beyond a trusted LAN, and set APP_URL in .env to your public URL.",
+            "type": "info"
+        },
+        {
+            "text": "Updates download the pinned upstream release tarball (SHA256-verified on install; version cross-checked in config/app.php on update), preserve .env, run artisan migrations, and restart nginx/php-fpm — services are restored on failure. After updating, run 'php /opt/freescout/artisan freescout:check-requirements' inside the container if anything behaves unexpectedly.",
+            "type": "info"
+        }
+    ]
+}

@@ -89,6 +89,39 @@ export function osLabel(script: Script) {
   return null;
 }
 
+// Catalog facets must compare OS labels case-insensitively: the JSON
+// metadata is free-form, so older entries say "debian 13" while newer
+// ones (and the JSON editor's exact lookup) say "Debian 13". Display
+// keeps osLabel() unchanged; only the facet key is normalized.
+export function osFacetKey(script: Script) {
+  const label = osLabel(script);
+  return label ? label.trim().toLowerCase() : null;
+}
+
+export function osFacetOptions(scripts: Script[]): { key: string; label: string }[] {
+  const groups = new Map<string, Map<string, number>>();
+  for (const s of scripts) {
+    const label = osLabel(s);
+    const key = osFacetKey(s);
+    if (!label || !key)
+      continue;
+    const variants = groups.get(key) ?? new Map<string, number>();
+    variants.set(label, (variants.get(label) ?? 0) + 1);
+    groups.set(key, variants);
+  }
+  const capitalized = (l: string) => /^[A-Z]/.test(l);
+  return Array.from(groups.entries())
+    .map(([key, variants]) => {
+      // Canonical display label: most frequent variant, then a
+      // capitalized one, then alphabetical - deterministic either way.
+      const variantsByFrequency = Array.from(variants.entries())
+        .sort((a, b) => b[1] - a[1] || Number(capitalized(b[0])) - Number(capitalized(a[0])) || a[0].localeCompare(b[0]));
+      const label = variantsByFrequency[0][0];
+      return { key, label };
+    })
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
+
 export function scriptHref(slug: string) {
   return `/scripts/${slug}`;
 }

@@ -27,6 +27,32 @@ var_install="${NSAPP}-install"
 color
 catch_errors
 
+function keto_config_port() {
+  # $1 = endpoint (read|write), $2 = default port. Prints serve.$1.port
+  # parsed from the effective config (/etc/keto/keto.yml), or the
+  # default when the config omits it or the value is not a usable port:
+  # an operator who sets serve.read.port=14466 gets a healthy Keto on
+  # that port, and probing the hard-coded 4466 would fail every retry.
+  local _port
+  _port="$(awk -v target="$1" '
+    /^serve:[[:space:]]*$/ {section="serve"; next}
+    /^  read:[[:space:]]*$/ {section="read"; next}
+    /^  write:[[:space:]]*$/ {section="write"; next}
+    /^[^[:space:]]/ {section=""}
+    section == target && /^[[:space:]]*port[[:space:]]*:/ {
+      line=$0
+      sub(/^[[:space:]]*port[[:space:]]*:[[:space:]]*/, "", line)
+      sub(/[^0-9].*/, "", line)
+      print line
+      exit
+    }' /etc/keto/keto.yml 2>/dev/null)"
+  if [[ "$_port" =~ ^[0-9]+$ ]] && ((_port >= 1 && _port <= 65535)); then
+    printf '%s' "$_port"
+  else
+    printf '%s' "$2"
+  fi
+}
+
 function keto_migrate_and_start() {
   # $1 = pending-update marker file. Migrates, starts Keto, verifies
   # readiness (/health/ready), and only then clears the marker. On any
@@ -40,16 +66,20 @@ function keto_migrate_and_start() {
   fi
   msg_ok "Ran Database Migrations"
 
-  local _keto_ready=0 _keto_deadline=$(($(date +%s) + 30))
+  local _keto_ready=0 _keto_deadline=0
+  local _keto_read_port _keto_write_port
+  _keto_read_port="$(keto_config_port read 4466)"
+  _keto_write_port="$(keto_config_port write 4467)"
   # Startup is verified by an overall deadline, not an attempt count:
   # if Keto accepts a connection but never responds, only a per-request
-  # timeout keeps the probe bounded. Both APIs are checked: Keto v26.2.0
-  # can report read-API readiness while the write listener failed to
-  # bind, so clearing the pending marker on 4466 alone would report a
-  # partially started service as updated.
+  # timeout keeps the probe bounded. Both APIs are checked on the
+  # ports from the effective config: Keto v26.2.0 can report read-API
+  # readiness while the write listener failed to bind, so clearing the
+  # pending marker on the read API alone would report a partially
+  # started service as updated.
   keto_ready() {
-    curl -fsS --max-time 2 --connect-timeout 2 http://127.0.0.1:4466/health/ready >/dev/null 2>&1 &&
-      curl -fsS --max-time 2 --connect-timeout 2 http://127.0.0.1:4467/health/ready >/dev/null 2>&1
+    curl -fsS --max-time 2 --connect-timeout 2 "http://127.0.0.1:${_keto_read_port}/health/ready" >/dev/null 2>&1 &&
+      curl -fsS --max-time 2 --connect-timeout 2 "http://127.0.0.1:${_keto_write_port}/health/ready" >/dev/null 2>&1
   }
   for _ in $(seq 1 2); do
     msg_info "Starting Service"
@@ -60,7 +90,9 @@ function keto_migrate_and_start() {
     # Type=simple reports active before application initialization
     # finishes, so is-active alone does not prove startup. Probe both
     # APIs until the deadline; keep the pending marker unless both
-    # actually become ready.
+    # actually become ready. The deadline is reset per attempt so the
+    # restart below gets a full probing window of its own.
+    _keto_deadline=$(($(date +%s) + 30))
     while (($(date +%s) < _keto_deadline)); do
       if keto_ready; then
         _keto_ready=1
@@ -69,13 +101,14 @@ function keto_migrate_and_start() {
       sleep 2
     done
     ((_keto_ready)) && break
+    ((_ == 2)) && break
     # Partially started (e.g. write listener failed to bind): restart
     # once so a failed listener can bind again before giving up.
-    msg_error "Keto did not become ready on both APIs (4466/4467) after update; restarting once (pending marker kept at ${pending_file})"
+    msg_error "Keto did not become ready on both APIs (${_keto_read_port}/${_keto_write_port}) after update; restarting once (pending marker kept at ${pending_file})"
     systemctl restart keto || true
   done
   if ! ((_keto_ready)); then
-    msg_error "Keto did not become ready on both APIs (4466/4467) after update (pending marker kept at ${pending_file}); check: journalctl -u keto"
+    msg_error "Keto did not become ready on both APIs (${_keto_read_port}/${_keto_write_port}) after update (pending marker kept at ${pending_file}); check: journalctl -u keto"
     return 1
   fi
   msg_ok "Started Service"

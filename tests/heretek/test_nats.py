@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Regression tests for the NATS LXC installer (issue #93).
+
+Pins the CodeRabbit-class concerns learned from the etcd PR (#698):
+the update must download and checksum-verify the pinned .deb before
+touching the running service (a failed transfer must not leave the
+service stopped), the same pinned sums must be used in both scripts,
+the installer must not clobber an existing operator config, the
+health check must be time-bounded, and the catalog must document the
+unauthenticated defaults (no auth/TLS, monitor port 8222, trusted
+network only) with ``interface_port: null`` (NATS has no web UI).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+CT_SCRIPT = REPO_ROOT / "ct" / "nats.sh"
+INSTALL_SCRIPT = REPO_ROOT / "install" / "nats-install.sh"
+CATALOG = REPO_ROOT / "frontend" / "public" / "json" / "nats.json"
+
+EXPECTED_SHA256 = {
+    "NATS_SHA256_AMD64": "c22081911d759d886655491c30a9ce676813dd3f4c4e9d64c7ed91239069d9fe",
+    "NATS_SHA256_ARM64": "603e102b4d06b7ca1cf82316c66646510578f413f215c18fc0ea5fd3ba0e4758",
+}
+
+
+def _update_function(text: str) -> str:
+    start = text.index("function update_script()")
+    end = text.index("\n}\n", start)
+    return text[start:end]
+
+
+def _pinned_sums(text: str) -> dict[str, str]:
+    return {
+        name: value
+        for name, value in re.findall(
+            r'(NATS_SHA256_(?:AMD64|ARM64))="([0-9a-f]{64})"', text
+        )
+    }
+
+
+class NatsTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.ct = CT_SCRIPT.read_text(encoding="utf-8")
+        cls.install = INSTALL_SCRIPT.read_text(encoding="utf-8")
+        cls.update = _update_function(cls.ct)
+
+    def test_ct_first_lines_are_fixed_heretek_pattern(self) -> None:
+        lines = self.ct.splitlines()
+        self.assertTrue(lines[0].startswith("#!/usr/bin/env bash"))
+        self.assertIn(
+            "/refs/heads/main}",
+            lines[1],
+        )
+        self.assertIn("Heretek-AI/ProxmoxVE", lines[1])
+        self.assertIn("COMMUNITY_SCRIPTS_CORE_DIR", lines[2])
+        self.assertIn("community-scripts/core/main", lines[3])
+
+    def test_update_downloads_and_verifies_before_restarting(self) -> None:
+        download = self.update.index("curl -fsSL")
+        checksum = self.update.index("sha256sum -c")
+        dpkg = self.update.index("dpkg -i")
+        restart = self.update.index("systemctl restart nats-server")
+        self.assertLess(download, checksum)
+        self.assertLess(checksum, dpkg)
+        self.assertLess(dpkg, restart)
+
+    def test_update_never_stops_service_before_install(self) -> None:
+        # dpkg replaces the binary while the old process keeps running;
+        # a stop before dpkg would leave the service down on failure.
+        self.assertNotIn("systemctl stop", self.update)
+
+    def test_install_verifies_before_dpkg(self) -> None:
+        checksum = self.install.index("sha256sum -c")
+        dpkg = self.install.index("dpkg -i")
+        self.assertLess(checksum, dpkg)
+
+    def test_pinned_sums_match_upstream_and_both_scripts(self) -> None:
+        self.assertEqual(_pinned_sums(self.ct), EXPECTED_SHA256)
+        self.assertEqual(_pinned_sums(self.install), EXPECTED_SHA256)
+        self.assertIn('NATS_VERSION="2.15.3"', self.ct)
+        self.assertIn('NATS_VERSION="2.15.3"', self.install)
+        self.assertIn("nats-server-v${NATS_VERSION}-${NATS_ARCH}.deb", self.install)
+
+    def test_install_preserves_existing_config(self) -> None:
+        self.assertIn("if [[ ! -f /etc/nats/nats.conf ]]; then", self.install)
+        config_write = self.install.index(">/etc/nats/nats.conf")
+        guard = self.install.index("if [[ ! -f /etc/nats/nats.conf ]]; then")
+        self.assertLess(guard, config_write)
+
+    def test_install_validates_config_and_bounds_health_check(self) -> None:
+        self.assertIn("nats-server -t -c /etc/nats/nats.conf", self.install)
+        self.assertIn("--connect-timeout 2", self.install)
+        self.assertIn('--max-time "${NATS_CURL_MAX_TIME}"', self.install)
+        self.assertIn("NATS_HEALTH_DEADLINE=$((SECONDS + 30))", self.install)
+        self.assertIn("while ((SECONDS < NATS_HEALTH_DEADLINE))", self.install)
+        self.assertIn("http://127.0.0.1:8222/healthz", self.install)
+
+    def test_catalog_documents_unauthenticated_defaults(self) -> None:
+        catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
+        self.assertIsNone(catalog["interface_port"])
+        self.assertEqual(catalog["slug"], "nats")
+        self.assertEqual(catalog["install_methods"][0]["resources"]["os"], "Debian")
+        notes = "\n".join(note["text"] for note in catalog["notes"])
+        self.assertIn("trusted network", notes)
+        self.assertIn("8222", notes)
+        self.assertIn("4222", notes)
+        self.assertIn("/etc/nats/nats.conf", notes)
+
+    def test_scripts_syntax_and_catalog_valid_json(self) -> None:
+        json.loads(CATALOG.read_text(encoding="utf-8"))
+        for script in (CT_SCRIPT, INSTALL_SCRIPT):
+            result = subprocess.run(
+                ["bash", "-n", str(script)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, f"{script}: {result.stderr}")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -100,6 +100,13 @@ class Smtp4devRemediationTest(unittest.TestCase):
         retry = rollback.index('smtp4dev_write_marker "$old_version"', first_write + 1)
         self.assertLess(first_write, removal)
         self.assertLess(removal, retry)
+        # Removal (no-prior-marker case) is retried after the failed tree
+        # is removed too, and its outcome gates the success report.
+        self.assertIn('elif [[ "$marker_ok" != "1" ]]', rollback)
+        self.assertIn("retry removing the stale new-release marker", rollback)
+        self.assertIn("marker_ok=1", rollback)
+        # Atomic marker write replaces, never nests into a directory/leftover.
+        self.assertIn('mv -T "$marker_tmp" "$HOME/.smtp4dev"', self.ct)
 
     def test_no_direct_marker_truncation_in_updater(self) -> None:
         # The installer's first-time marker write is out of scope here: on a

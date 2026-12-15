@@ -106,7 +106,7 @@ function update_script() {
         rm -f "$marker_tmp"
         return 1
       fi
-      if ! mv "$marker_tmp" "$HOME/.smtp4dev"; then
+      if ! mv -T "$marker_tmp" "$HOME/.smtp4dev"; then
         rm -f "$marker_tmp"
         return 1
       fi
@@ -239,7 +239,19 @@ function update_script() {
           msg_error "Failed to restore previous ${APP} version marker; removing the stale marker so the next update check does not trust it"
           if ! rm -f "$HOME/.smtp4dev"; then
             msg_error "Failed to remove stale ${APP} version marker at $HOME/.smtp4dev - remove it manually"
+            marker_ok=0
+          else
+            marker_ok=1
           fi
+        fi
+      elif [[ "$marker_ok" != "1" ]]; then
+        # No previous marker: retry removing the stale new-release marker
+        # now that the failed tree is gone; a still-failing removal leaves
+        # marker_ok=0 so the restored report below does not claim success.
+        if rm -f "$HOME/.smtp4dev"; then
+          marker_ok=1
+        else
+          msg_error "Failed to remove stale ${APP} version marker at $HOME/.smtp4dev - remove it manually so the next update check does not trust it"
         fi
       fi
       if mv -T "${prevdir}/tree" "${install_dir}"; then

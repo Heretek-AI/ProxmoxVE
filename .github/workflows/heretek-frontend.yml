@@ -19,4 +19,12 @@ jobs:
       run:
         working-directory: frontend
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
+
       - run: echo hello

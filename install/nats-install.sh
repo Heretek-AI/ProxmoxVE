@@ -42,17 +42,24 @@ msg_info "Installing NATS server ${NATS_VERSION}"
 NATS_DEB="nats-server-v${NATS_VERSION}-${NATS_ARCH}.deb"
 NATS_URL="https://github.com/nats-io/nats-server/releases/download/v${NATS_VERSION}/${NATS_DEB}"
 NATS_TMP="$(mktemp -d)"
-trap 'rm -rf "${NATS_TMP}"' EXIT
-$STD curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "${NATS_TMP}/${NATS_DEB}" "$NATS_URL"
+# No EXIT trap here: catch_errors already installed the core on_exit
+# handler, which writes the .done marker a detached install waits for.
+# Replacing it (and then clearing it) would break that reporting, so
+# every failure branch below cleans up NATS_TMP explicitly instead.
+if ! $STD curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "${NATS_TMP}/${NATS_DEB}" "$NATS_URL"; then
+  msg_error "Download of ${NATS_DEB} failed; refusing to install"
+  rm -rf "$NATS_TMP"
+  exit 1
+fi
 if ! echo "${NATS_SHA256}  ${NATS_TMP}/${NATS_DEB}" | sha256sum -c - >/dev/null 2>&1; then
   msg_error "Checksum verification failed for ${NATS_DEB}; refusing to install"
+  rm -rf "$NATS_TMP"
   exit 1
 fi
 msg_ok "Verified NATS server package checksum"
 $STD dpkg -i "${NATS_TMP}/${NATS_DEB}"
 $STD apt-get install -f -y
 rm -rf "$NATS_TMP"
-trap - EXIT
 msg_ok "Installed NATS server ${NATS_VERSION}"
 
 msg_info "Creating NATS User and Directories"
@@ -131,6 +138,9 @@ NATS_HEALTHY=""
 NATS_HEALTH_DEADLINE=$((SECONDS + 30))
 while ((SECONDS < NATS_HEALTH_DEADLINE)); do
   NATS_TIME_LEFT=$((NATS_HEALTH_DEADLINE - SECONDS))
+  if ((NATS_TIME_LEFT <= 0)); then
+    break
+  fi
   NATS_CURL_MAX_TIME="${NATS_TIME_LEFT}"
   if ((NATS_CURL_MAX_TIME > 5)); then
     NATS_CURL_MAX_TIME=5

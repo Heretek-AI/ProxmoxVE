@@ -78,12 +78,55 @@ function update_script() {
   rm -rf "$NATS_TMP"
   msg_ok "Installed NATS server ${NATS_VERSION}"
 
+  # Validate the operator config with the newly installed binary BEFORE
+  # restarting, so an invalid edit cannot stop the running daemon and
+  # leave the container with no NATS at all (Type=simple would otherwise
+  # report success before the new process reads its config and exits).
+  if [[ -f /etc/nats/nats.conf ]]; then
+    if ! /usr/bin/nats-server -t -c /etc/nats/nats.conf >/dev/null 2>&1; then
+      msg_error "NATS configuration is invalid; refusing to restart. Check: nats-server -t -c /etc/nats/nats.conf"
+      exit 1
+    fi
+    msg_ok "Validated NATS configuration"
+  fi
+
   msg_info "Restarting NATS Service"
   if ! systemctl restart nats-server; then
     msg_error "Failed to restart nats-server ${NATS_VERSION}. Check: journalctl -u nats-server"
     exit 1
   fi
   msg_ok "Restarted NATS Service"
+
+  msg_info "Waiting for NATS server to become healthy"
+  local NATS_HEALTHY=""
+  local NATS_HEALTH_DEADLINE=$((SECONDS + 30))
+  local NATS_TIME_LEFT NATS_CURL_MAX_TIME
+  while ((SECONDS < NATS_HEALTH_DEADLINE)); do
+    NATS_TIME_LEFT=$((NATS_HEALTH_DEADLINE - SECONDS))
+    if ((NATS_TIME_LEFT <= 0)); then
+      break
+    fi
+    NATS_CURL_MAX_TIME="${NATS_TIME_LEFT}"
+    if ((NATS_CURL_MAX_TIME > 5)); then
+      NATS_CURL_MAX_TIME=5
+    fi
+    if curl -fsS --connect-timeout 2 --max-time "${NATS_CURL_MAX_TIME}" "http://127.0.0.1:8222/healthz" >/dev/null 2>&1; then
+      NATS_HEALTHY="yes"
+      break
+    fi
+    NATS_TIME_LEFT=$((NATS_HEALTH_DEADLINE - SECONDS))
+    if ((NATS_TIME_LEFT > 1)); then
+      NATS_TIME_LEFT=1
+    fi
+    if ((NATS_TIME_LEFT > 0)); then
+      sleep "${NATS_TIME_LEFT}"
+    fi
+  done
+  if [[ -z "$NATS_HEALTHY" ]]; then
+    msg_error "NATS server did not become healthy within 30 seconds after restart. Check: journalctl -u nats-server"
+    exit 1
+  fi
+  msg_ok "NATS server is healthy"
 
   msg_ok "Updated successfully!"
   exit

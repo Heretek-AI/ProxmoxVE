@@ -37,7 +37,7 @@
       "type": "warning"
     },
     {
-      "text": "Health check: curl http://<IP>:8222/healthz (also /varz, /connz, /routez on the same monitoring port 8222). NATS has no web UI; clients connect to nats://<IP>:4222.",
+      "text": "Health check: `curl http://<IP>:8222/healthz` (replace <IP> with the container IP; also /varz, /connz, /routez on the same monitoring port 8222). NATS has no web UI; clients connect to `nats://<IP>:4222`.",
       "type": "info"
     },
     {
@@ -49,7 +49,7 @@
       "type": "info"
     },
     {
-      "text": "To secure the server, add an authorization block (user/password or token) and/or a tls { cert_file/key_file/ca_file } block to /etc/nats/nats.conf per https://docs.nats.io/running-a-nats-service/configuration/securing-nats, then restart the service. Optional companions from the upstream discussion (nats CLI, nsc, NATS Surveyor, Prometheus exporter) are not installed by this script.",
+      "text": "To secure the server, add an authorization block (user/password or token) and/or a tls { cert_file/key_file/ca_file } block to /etc/nats/nats.conf per the NATS security documentation at https://docs.nats.io/learn/security/, then restart the service. Optional companions from the upstream discussion (nats CLI, nsc, NATS Surveyor, Prometheus exporter) are not installed by this script.",
       "type": "info"
     }
   ]

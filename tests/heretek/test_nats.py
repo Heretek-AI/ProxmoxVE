@@ -125,6 +125,35 @@ class NatsTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, f"{script}: {result.stderr}")
 
+    # --- CodeRabbit #738 remediation ---
+    def test_update_validates_config_before_restart_and_awaits_health(self) -> None:
+        validate = self.update.index("nats-server -t -c /etc/nats/nats.conf")
+        restart = self.update.index("systemctl restart nats-server")
+        health = self.update.index("http://127.0.0.1:8222/healthz")
+        self.assertLess(validate, restart)
+        self.assertLess(restart, health)
+        self.assertLess(health, self.update.index("Updated successfully!"))
+
+    def test_install_preserves_core_exit_trap(self) -> None:
+        self.assertNotIn("trap '", self.install)
+        self.assertNotIn("trap - EXIT", self.install)
+        self.assertIn('rm -rf "$NATS_TMP"', self.install)
+
+    def test_install_health_loop_never_zero_max_time(self) -> None:
+        self.assertIn("if ((NATS_TIME_LEFT <= 0)); then", self.install)
+        self.assertLess(
+            self.install.index("if ((NATS_TIME_LEFT <= 0)); then"),
+            self.install.index("--max-time"),
+        )
+
+    def test_catalog_placeholder_not_linkified_and_security_url(self) -> None:
+        catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
+        notes = "\n".join(n["text"] for n in catalog["notes"])
+        self.assertIn("`curl http://<IP>:8222/healthz`", notes)
+        self.assertIn("replace <IP>", notes)
+        self.assertIn("https://docs.nats.io/learn/security/", notes)
+        self.assertNotIn("running-a-nats-service/configuration/securing-nats", notes)
+
 
 if __name__ == "__main__":
     unittest.main()

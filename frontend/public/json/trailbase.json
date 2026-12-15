@@ -1,0 +1,90 @@
+{
+  "name": "TrailBase",
+  "slug": "trailbase",
+  "categories": [
+    8
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 4000,
+  "documentation": "https://trailbase.io/documentation/production/",
+  "website": "https://trailbase.io",
+  "logo": null,
+  "config_path": "/var/lib/trailbase/traildepot",
+  "description": "TrailBase is a single-executable Firebase alternative (Rust, SQLite/Wasmtime) with type-safe REST and realtime APIs, auth, a JS/WASM runtime, SSR and an admin UI. This script installs the official v0.37.7 linux binary (x86_64/aarch64 zip) as trailbase.service under a dedicated trailbase user, listening on TCP 4000 with all state in the depot at /var/lib/trailbase/traildepot.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/trailbase.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "app_vars": [
+    {
+      "name": "var_admin_email",
+      "label": "Admin Email",
+      "type": "text",
+      "default": "admin@localhost"
+    },
+    {
+      "name": "VAR_ADMIN_PASSWORD",
+      "label": "Admin Password",
+      "type": "password",
+      "secret": true
+    },
+    {
+      "name": "var_public_url",
+      "label": "Public URL (optional, for auth emails/OAuth redirects)",
+      "type": "text",
+      "default": ""
+    },
+    {
+      "name": "var_trailbase_version",
+      "label": "TrailBase Version (latest or vX.Y.Z)",
+      "type": "text",
+      "default": "latest"
+    }
+  ],
+  "notes": [
+    {
+      "text": "Open http://<container-ip>:4000/_/admin/ and log in with the admin email set at install time (default admin@localhost). If no admin password was supplied at install time, a random one was generated and stored owner-only in /opt/trailbase/admin-password.txt (0600): read it with cat /opt/trailbase/admin-password.txt, then change it. Change credentials offline (service stopped or running) with: sudo -u trailbase /opt/trailbase/trail --depot=/var/lib/trailbase/traildepot user change-password <email> '<new-password>' — quote the password and be aware it is visible in the process list while the command runs.",
+      "type": "info"
+    },
+    {
+      "text": "TrailBase has no built-in TLS termination or automatic certificate renewal. Put it behind a TLS reverse proxy (nginx, Caddy or Traefik) before exposing it beyond your LAN, have the proxy set X-Forwarded-For, and set the external URL via var_public_url at install time or Environment=PUBLIC_URL=... in /etc/systemd/system/trailbase.service (then systemctl daemon-reload && systemctl restart trailbase). When editing the unit manually, escape a literal % in the URL as %% (systemd specifier expansion); the installer already does this. Upstream is still alpha/young: expect breaking changes between releases.",
+      "type": "warning"
+    },
+    {
+      "text": "All state lives in the depot /var/lib/trailbase/traildepot (SQLite databases under data/, config.textproto, migrations/, secrets/ including signing keys, uploads/, wasm/). Back up that directory with the service stopped (systemctl stop trailbase) before updates; treat secrets/ as credentials. The binary is /opt/trailbase/trail; the service is trailbase.service running as the dedicated trailbase system user (nologin).",
+      "type": "info"
+    },
+    {
+      "text": "Optional built-in auth UI (not installed by default): sudo -u trailbase /opt/trailbase/trail --depot=/var/lib/trailbase/traildepot components add trailbase/auth_ui && sudo systemctl restart trailbase — components add writes the files but the running server does not reload them, so restart the service afterwards; this exposes UI endpoints such as http://<container-ip>:4000/_/auth/login.",
+      "type": "info"
+    },
+    {
+      "text": "Update with /usr/bin/update inside the container (follows the latest upstream release). To pin a release: var_trailbase_version=v0.37.7 /usr/bin/update. The updater serializes overlapping runs with a lock and keeps the previous binary until the new service passes a readiness check; if it fails to start or become ready, the updater restores the previous binary and restarts the service — but restoring the binary does not roll back database migrations the new version may already have applied, so back up the depot first.",
+      "type": "info"
+    },
+    {
+      "text": "Upstream publishes no checksum or signature assets for the Linux release zips (verified against the v0.37.7 asset list), so downloads are TLS-only from GitHub with an ELF sanity check before install. The initial install pins v0.37.7; verify the asset names (trailbase_<version>_<arch>_linux.zip) before bumping TRAILBASE_PINNED_VERSION in install/trailbase-install.sh.",
+      "type": "warning"
+    },
+    {
+      "text": "Email defaults to the local sendmail fallback when no SMTP server is configured in the depot config; configure SMTP in the admin UI before relying on auth emails. Health endpoint for probes: GET /api/healthcheck returns Ok.",
+      "type": "info"
+    }
+  ]
+}

@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/beyonders-studio/initiative
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -17,6 +18,7 @@ $STD apt-get install -y \
   ca-certificates \
   curl \
   jq \
+  nginx \
   openssl
 msg_ok "Installed Dependencies"
 
@@ -64,10 +66,18 @@ cat <<'INITIATIVE_UPDATE_EOF' >/usr/local/bin/initiative-update
 # /var/lib/initiative (uploads and the daily database dumps) is package
 # state and is never touched here. All download and verification work
 # finishes before the package manager runs, and the package's own prerm
-# stops the service for the swap. If the service was running it is
-# restarted afterwards and must answer the readiness probe on
-# 127.0.0.1:8173: a degraded answer (optional checks failing) is a
-# warning, but missing required checks fail the update.
+# stops the service for the swap. Before the package manager runs, a
+# persistent pre-update backup (a copy of server.env and a PostgreSQL
+# dump of the local initiative database) is retained under
+# /var/backups/initiative/ -- outside the temp dir the EXIT trap
+# cleans up -- and the update stops if either backup fails; database
+# migrations are forward-only, so this is the rollback state. On an
+# upgrade the service is then always restarted and must answer the
+# readiness probe on 127.0.0.1:8173 (a degraded answer is a warning,
+# missing required checks fail the update), whether or not it was
+# active when this helper started. A fresh install (no prior package
+# or config) skips that gate here; the installer configures, starts
+# and probes the service afterwards.
 # Usage: initiative-update [latest | vX.Y.Z]
 set -euo pipefail
 
@@ -151,6 +161,40 @@ if systemctl is-active --quiet initiative-server 2>/dev/null; then
   was_active=1
 fi
 
+# An existing installation (the package is installed or a live config
+# is present) makes this run an upgrade. A fresh install has neither:
+# the installer writes the real configuration and starts the service
+# after this helper returns, so it must not be held to the update
+# readiness gate below -- but an upgrade must pass it even when the
+# service happened to be inactive (e.g. a retry after a failed
+# restart), otherwise the marker would report an unchecked update.
+had_prior_install=0
+if [[ -f /etc/initiative/server.env ]] || dpkg-query -W initiative-server >/dev/null 2>&1; then
+  had_prior_install=1
+fi
+
+# Persistent pre-update backup, taken before the package manager
+# runs and retained outside tmpdir (the EXIT trap deletes tmpdir, so
+# the temporary config copy above is not a rollback backup). The
+# daily dumps in /var/lib/initiative/backups do not replace this:
+# they are not taken for this upgrade and may predate it. Stop the
+# update if the backup cannot be taken.
+backup_dir="/var/backups/initiative/pre-update-$(date +%Y%m%d%H%M%S)-$$"
+mkdir -p "${backup_dir}"
+chmod 0700 "${backup_dir}"
+if [[ -n "${config_backup}" ]]; then
+  install -m 0600 "${config_backup}" "${backup_dir}/server.env" || {
+    echo "ERROR: failed to back up /etc/initiative/server.env to ${backup_dir}; refusing to update" >&2
+    exit 1
+  }
+fi
+if ! runuser -u postgres -- pg_dump -Fc initiative >"${backup_dir}/initiative.dump"; then
+  echo "ERROR: PostgreSQL pre-update backup failed; refusing to update (no package was installed)" >&2
+  exit 1
+fi
+chmod 0600 "${backup_dir}/initiative.dump"
+echo "Pre-update backup retained at ${backup_dir}"
+
 # SYSTEMD_OFFLINE=1 prevents systemd-tmpfiles failures in unprivileged
 # LXC (Debian 13+/systemd 257+), matching community-scripts/core.
 DEBIAN_FRONTEND=noninteractive SYSTEMD_OFFLINE=1 apt-get install -y \
@@ -162,7 +206,14 @@ if [[ -n "${config_backup}" && -f "${config_backup}" ]]; then
 fi
 systemctl daemon-reload
 
-if [[ "${was_active}" == "1" ]]; then
+# Readiness gate: required for every previously-active service and
+# for every upgrade of a prior install. Only a fresh install (no
+# prior package/config, service never started yet) skips it, because
+# the installer starts and probes the service after configuring it.
+# A failed restart exits nonzero here under set -e, and an unready
+# probe exits 1 below -- in both cases before the version marker is
+# written, so an unchecked update is never reported as successful.
+if [[ "${was_active}" == "1" || "${had_prior_install}" == "1" ]]; then
   systemctl restart initiative-server
   ready_ok=0
   attempt=0
@@ -198,7 +249,12 @@ $STD /usr/local/bin/initiative-update "${var_initiative_version:-latest}"
 msg_ok "Installed Initiative Server"
 
 msg_info "Creating Initiative Configuration"
-if [[ -f /etc/initiative/server.env ]] && grep -q '^SECRET_KEY=.\+' /etc/initiative/server.env; then
+# The v0.84.0 package ships /etc/initiative/server.env with the
+# placeholder SECRET_KEY=empty; treat only that placeholder as
+# unconfigured (an operator-set key is kept), so a fresh install
+# generates a real key together with DATABASE_URL, APP_URL and
+# BEHIND_PROXY=true instead of keeping the packaged placeholder.
+if [[ -f /etc/initiative/server.env ]] && grep -q '^SECRET_KEY=.\+' /etc/initiative/server.env && ! grep -qx 'SECRET_KEY=empty' /etc/initiative/server.env; then
   msg_info "Keeping existing configuration at /etc/initiative/server.env"
 else
   INITIATIVE_SECRET_KEY="$(openssl rand -hex 32)"
@@ -231,7 +287,7 @@ unset PG_DB_PASS
 msg_ok "Created Initiative Configuration"
 
 msg_info "Creating NGINX Configuration"
-mkdir -p /etc/nginx/ssl
+mkdir -p /etc/nginx/ssl /etc/nginx/sites-available /etc/nginx/sites-enabled
 cert_san="IP:${LOCAL_IP},DNS:localhost"
 if [[ "${app_host}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   cert_san="${cert_san},IP:${app_host}"
@@ -282,6 +338,10 @@ $STD nginx -t || {
   exit 1
 }
 $STD systemctl enable --now nginx
+# enable --now does not reload an already-running NGINX, so restart
+# it explicitly to make the just-written configuration live (this
+# also covers installer reruns over a running service).
+$STD systemctl restart nginx
 msg_ok "Created NGINX Configuration"
 
 msg_info "Enabling Initiative Service"

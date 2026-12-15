@@ -55,7 +55,7 @@
       "type": "info"
     },
     {
-      "text": "Updates run through /usr/bin/update: the verified server package is installed with the existing /etc/initiative/server.env and /var/lib/initiative preserved, then the service must answer its readiness probe (a degraded answer is reported as a warning). Database migrations are forward-only -- to roll back, restore the backup taken before the update. Pin a release with var_initiative_version=vX.Y.Z.",
+      "text": "Updates run through /usr/bin/update: a persistent pre-update backup (server.env copy and a PostgreSQL dump of the local initiative database) is retained under /var/backups/initiative/pre-update-* before the verified server package is installed with the existing /etc/initiative/server.env and /var/lib/initiative preserved, then the service must answer its readiness probe (a degraded answer is reported as a warning). Database migrations are forward-only -- to roll back, restore that pre-update backup. Pin a release with var_initiative_version=vX.Y.Z.",
       "type": "info"
     },
     {

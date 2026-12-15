@@ -1,0 +1,48 @@
+{
+    "name": "DMARC Report Viewer",
+    "slug": "dmarc-report-viewer",
+    "categories": [
+        9
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 8080,
+    "documentation": "https://github.com/cry-inc/dmarc-report-viewer#configuration",
+    "website": "https://github.com/cry-inc/dmarc-report-viewer",
+    "logo": null,
+    "config_path": "/opt/dmarc-report-viewer/dmarc-report-viewer.env",
+    "description": "Lightweight standalone DMARC and SMTP TLS report viewer. A single statically linked Rust executable with an embedded HTTP server and IMAP client: it fetches aggregate reports from an IMAP inbox and serves a web UI to browse, filter, visualize and analyze them. No database and no separate web server are required; reports are fetched fresh from IMAP and kept in memory.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/dmarc-report-viewer.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 1024,
+                "hdd": 4,
+                "os": "debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "dmarc",
+        "password": "Generated at install; see ~/dmarc-report-viewer.creds inside the container"
+    },
+    "notes": [
+        {
+            "text": "Before first use, set IMAP_HOST, IMAP_USER and IMAP_PASSWORD in /opt/dmarc-report-viewer/dmarc-report-viewer.env, then run: systemctl restart dmarc-report-viewer. Without IMAP settings the web UI starts but no reports are fetched.",
+            "type": "info"
+        },
+        {
+            "text": "The web UI is protected by HTTP basic auth (username: dmarc, generated password in ~/dmarc-report-viewer.creds). The service serves plain HTTP on port 8080; use a reverse proxy or the app's built-in HTTPS auto-cert option for internet-facing deployments.",
+            "type": "warning"
+        },
+        {
+            "text": "Health check endpoint: http://<IP>:8080/health",
+            "type": "info"
+        }
+    ]
+}

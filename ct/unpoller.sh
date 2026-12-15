@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
+source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://unpoller.com
@@ -34,7 +34,7 @@ function update_script() {
     msg_info "Updating Unpoller"
     UNPOLLER_VERSION="${UNPOLLER_VERSION:-}"
     if [[ -z "$UNPOLLER_VERSION" ]]; then
-      UNPOLLER_VERSION="$(curl -fsSL https://api.github.com/repos/unpoller/unpoller/releases/latest |
+      UNPOLLER_VERSION="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 https://api.github.com/repos/unpoller/unpoller/releases/latest |
         grep -m1 '"tag_name"' | sed -E 's/.*"v?([^"]+)".*/\1/')"
     fi
     [[ "$UNPOLLER_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
@@ -54,8 +54,8 @@ function update_script() {
     esac
 
     UNPOLLER_TMP="$(mktemp -d)"
-    curl -fsSL "${UNPOLLER_REPO}/${UNPOLLER_DEB}" -o "${UNPOLLER_TMP}/${UNPOLLER_DEB}"
-    curl -fsSL "${UNPOLLER_REPO}/unpoller_${UNPOLLER_VERSION}_checksums.txt" \
+    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${UNPOLLER_REPO}/${UNPOLLER_DEB}" -o "${UNPOLLER_TMP}/${UNPOLLER_DEB}"
+    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${UNPOLLER_REPO}/unpoller_${UNPOLLER_VERSION}_checksums.txt" \
       -o "${UNPOLLER_TMP}/unpoller_${UNPOLLER_VERSION}_checksums.txt"
     grep " ${UNPOLLER_DEB}\$" "${UNPOLLER_TMP}/unpoller_${UNPOLLER_VERSION}_checksums.txt" \
       >"${UNPOLLER_TMP}/expected.sha256"
@@ -91,6 +91,6 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Prometheus metrics endpoint:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:9130/metrics${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:9130/metrics${CL}"
 echo -e "${INFO}${YW} Edit /etc/unpoller/up.conf (UniFi controller URL/user/password), then restart:${CL}"
 echo -e "${TAB}${BGN}systemctl restart unpoller${CL}"

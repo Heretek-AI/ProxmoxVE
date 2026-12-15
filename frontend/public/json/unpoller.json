@@ -35,7 +35,7 @@
             "type": "info"
         },
         {
-            "text": "Prometheus scrape target: http://<container-ip>:9130/metrics",
+            "text": "Prometheus scrape target: <container-ip>:9130/metrics",
             "type": "info"
         },
         {

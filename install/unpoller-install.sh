@@ -21,7 +21,7 @@ msg_ok "Installed Dependencies"
 # Resolve the upstream release (latest by default; override with UNPOLLER_VERSION).
 UNPOLLER_VERSION="${UNPOLLER_VERSION:-}"
 if [[ -z "$UNPOLLER_VERSION" ]]; then
-  UNPOLLER_VERSION="$(curl -fsSL https://api.github.com/repos/unpoller/unpoller/releases/latest |
+  UNPOLLER_VERSION="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 https://api.github.com/repos/unpoller/unpoller/releases/latest |
     grep -m1 '"tag_name"' | sed -E 's/.*"v?([^"]+)".*/\1/')"
 fi
 [[ "$UNPOLLER_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
@@ -44,8 +44,8 @@ esac
 msg_info "Downloading and Verifying Unpoller ${UNPOLLER_VERSION}"
 UNPOLLER_TMP="$(mktemp -d)"
 trap 'rm -rf "${UNPOLLER_TMP}"' EXIT
-curl -fsSL "${UNPOLLER_REPO}/${UNPOLLER_DEB}" -o "${UNPOLLER_TMP}/${UNPOLLER_DEB}"
-curl -fsSL "${UNPOLLER_REPO}/unpoller_${UNPOLLER_VERSION}_checksums.txt" \
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${UNPOLLER_REPO}/${UNPOLLER_DEB}" -o "${UNPOLLER_TMP}/${UNPOLLER_DEB}"
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${UNPOLLER_REPO}/unpoller_${UNPOLLER_VERSION}_checksums.txt" \
   -o "${UNPOLLER_TMP}/unpoller_${UNPOLLER_VERSION}_checksums.txt"
 grep " ${UNPOLLER_DEB}\$" "${UNPOLLER_TMP}/unpoller_${UNPOLLER_VERSION}_checksums.txt" \
   >"${UNPOLLER_TMP}/expected.sha256"

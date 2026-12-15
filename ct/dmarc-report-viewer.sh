@@ -31,9 +31,9 @@ function update_script() {
   fi
 
   # Restore the retained configuration onto the installed env file
-  # without ever truncating it in place: an in-place `cp` that fails
+  # without ever truncating it in place: an in-place 'cp' that fails
   # mid-write (disk full, file-size limit) leaves a partial file, and
-  # the previous `|| true` then started the service with incomplete
+  # the previous '|| true' then started the service with incomplete
   # IMAP/auth settings. Semantics by installed-file state:
   #   * matches the backup (early-fetch-failure case, nothing wiped
   #     it): leave untouched, just enforce 0600;
@@ -202,6 +202,6 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8080${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:8080${CL}"
 echo -e "${INFO}${YW} Before first use, set IMAP_HOST, IMAP_USER and IMAP_PASSWORD in /opt/dmarc-report-viewer/dmarc-report-viewer.env, then run: systemctl restart dmarc-report-viewer${CL}"
 echo -e "${INFO}${YW} Web UI credentials are in ~/dmarc-report-viewer.creds${CL}"

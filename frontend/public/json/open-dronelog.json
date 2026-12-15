@@ -1,0 +1,60 @@
+{
+  "name": "Open DroneLog",
+  "slug": "open-dronelog",
+  "categories": [
+    9
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://github.com/arpanghosh8453/open-dronelog/blob/main/docs/manual.md",
+  "website": "https://www.opendronelog.com",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/open-dronelog.webp",
+  "config_path": "/opt/open-dronelog/.env",
+  "description": "Open DroneLog is a local-first drone flight log analyzer for DJI, Litchi, DroneDeploy and Airdata logs, with interactive flight maps, telemetry charts, battery health tracking and DuckDB-backed analytics. This script deploys upstream's self-hosted web build (nginx frontend plus Axum API) from the GHCR image inside an unprivileged LXC; the upstream Linux .deb is the Tauri desktop GUI and cannot serve a browser headlessly. Docker is installed inside the container.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/open-dronelog.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Access the Web UI at http://<IP>:8080 (container nginx port 80 published as 8080; the Axum API listens on 3001 inside the container only).",
+      "type": "info"
+    },
+    {
+      "text": "All flight data lives in the named Docker volume open-dronelog_drone-data (mounted at /data/drone-logbook in the container): the DuckDB database (flights.db, per profile), config.json and uploaded log files. Back up that volume (e.g. with the in-app Backup Database export).",
+      "type": "info"
+    },
+    {
+      "text": "No TLS is built in (upstream warning): passwords and session tokens travel in plaintext HTTP, so put the container behind a TLS reverse proxy before any internet exposure.",
+      "type": "warning"
+    },
+    {
+      "text": "Profiles are unprotected by default and, when PROFILE_CREATION_PASS is unset, anyone who can reach the UI can create and delete profiles. Set profile passwords in the UI and/or PROFILE_CREATION_PASS in /opt/open-dronelog/.env (then uncomment it in docker-compose.yml) before exposing it beyond a trusted LAN.",
+      "type": "warning"
+    },
+    {
+      "text": "External agent (MCP) access is disabled by default (ODL_MCP_ENABLED=false); enable it in /opt/open-dronelog/.env and create per-profile tokens in Settings if needed.",
+      "type": "info"
+    },
+    {
+      "text": "Supply your own DJI developer API key via DJI_API_KEY in /opt/open-dronelog/.env for better rate limits when fetching log decryption keys; a default key is bundled upstream.",
+      "type": "info"
+    }
+  ]
+}

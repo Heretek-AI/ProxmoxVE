@@ -22,7 +22,7 @@
         "cpu": 16,
         "ram": 98304,
         "hdd": 150,
-        "os": "debian",
+        "os": "Debian",
         "version": "13"
       }
     }
@@ -41,7 +41,7 @@
       "type": "warning"
     },
     {
-      "text": "OpenAI-compatible API: http://<IP>:8790/v1 (configurable with CRUCIBLE_PORT). The server binds 0.0.0.0 without an API key, so keep it on a trusted network.",
+      "text": "OpenAI-compatible API: http://<IP>:8790/v1 (configurable with CRUCIBLE_PORT). The server binds 0.0.0.0 with an API key (upstream refuses a wildcard bind without one): the installer generates /opt/crucible/api-key (mode 0600) and clients must send it as Authorization: Bearer or x-api-key. Set CRUCIBLE_HOST=127.0.0.1 in /opt/crucible/crucible.env for loopback-only without a key.",
       "type": "warning"
     },
     {
@@ -53,11 +53,11 @@
       "type": "info"
     },
     {
-      "text": "Updates use tap-pkg (source /usr/local/lib/heretek/tap-pkg.func) for atomic SHA256-verified upgrades. Roll back with: tap_pkg_rollback crucible",
+      "text": "Updates use tap-pkg (source /usr/local/lib/heretek/tap-pkg.func) for atomic SHA256-verified upgrades. Roll back with: tap_pkg_rollback crucible && systemctl restart crucible-llm",
       "type": "info"
     },
     {
-      "text": "If the tap package is unavailable, the install falls back to Crucible's SHA256-verified upstream release bundle with the private ROCm 10.2 runtime (CRUCIBLE_PRIVATE_RUNTIME).",
+      "text": "If the tap package is unavailable, the install falls back to Crucible's SHA256-verified upstream release bundle. A HIP runtime (ROCm 10.2+, upstream QUICKSTART step 1) must be present as a system install or bundled with the package; the installer stops with an error when none is found.",
       "type": "info"
     }
   ]

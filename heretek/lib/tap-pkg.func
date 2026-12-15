@@ -226,7 +226,7 @@ _tap_pkg_do_install() {
     mv "$staging" "$dest_dir"
   fi
 
-  _tap_pkg_swap "$pkg" "versions/${version}-${arch}"
+  _tap_pkg_swap "$pkg" "versions/${version}-${arch}" || return 1
   printf 'tap-pkg: %s %s (%s) is now current\n' "$pkg" "$version" "$arch"
   return 0
 }
@@ -281,7 +281,7 @@ _tap_pkg_do_rollback() {
     printf 'tap-pkg: previous version %s is missing on disk\n' "$prev_name" >&2
     return 1
   fi
-  _tap_pkg_swap "$pkg" "$target"
+  _tap_pkg_swap "$pkg" "$target" || return 1
   printf 'tap-pkg: %s rolled back to %s\n' "$pkg" "$prev_name"
   return 0
 }

@@ -63,7 +63,7 @@
       "type": "info"
     },
     {
-      "text": "TrailBase has no built-in TLS termination or automatic certificate renewal. Put it behind a TLS reverse proxy (nginx, Caddy or Traefik) before exposing it beyond your LAN, have the proxy set X-Forwarded-For, and set the external URL via var_public_url at install time or Environment=PUBLIC_URL=... in /etc/systemd/system/trailbase.service (then systemctl daemon-reload && systemctl restart trailbase). Upstream is still alpha/young: expect breaking changes between releases.",
+      "text": "TrailBase has no built-in TLS termination or automatic certificate renewal. Put it behind a TLS reverse proxy (nginx, Caddy or Traefik) before exposing it beyond your LAN, have the proxy set X-Forwarded-For, and set the external URL via var_public_url at install time or Environment=PUBLIC_URL=... in /etc/systemd/system/trailbase.service (then systemctl daemon-reload && systemctl restart trailbase). When editing the unit manually, escape a literal % in the URL as %% (systemd specifier expansion); the installer already does this. Upstream is still alpha/young: expect breaking changes between releases.",
       "type": "warning"
     },
     {
@@ -71,11 +71,11 @@
       "type": "info"
     },
     {
-      "text": "Optional built-in auth UI (not installed by default): sudo -u trailbase /opt/trailbase/trail --depot=/var/lib/trailbase/traildepot components add trailbase/auth_ui — this exposes UI endpoints such as http://<container-ip>:4000/_/auth/login.",
+      "text": "Optional built-in auth UI (not installed by default): sudo -u trailbase /opt/trailbase/trail --depot=/var/lib/trailbase/traildepot components add trailbase/auth_ui && sudo systemctl restart trailbase — components add writes the files but the running server does not reload them, so restart the service afterwards; this exposes UI endpoints such as http://<container-ip>:4000/_/auth/login.",
       "type": "info"
     },
     {
-      "text": "Update with /usr/bin/update inside the container (follows the latest upstream release). To pin a release: var_trailbase_version=v0.37.7 /usr/bin/update. If a new binary fails to start, the updater restores the previous binary and restarts the service — but restoring the binary does not roll back database migrations the new version may already have applied, so back up the depot first.",
+      "text": "Update with /usr/bin/update inside the container (follows the latest upstream release). To pin a release: var_trailbase_version=v0.37.7 /usr/bin/update. The updater serializes overlapping runs with a lock and keeps the previous binary until the new service passes a readiness check; if it fails to start or become ready, the updater restores the previous binary and restarts the service — but restoring the binary does not roll back database migrations the new version may already have applied, so back up the depot first.",
       "type": "info"
     },
     {

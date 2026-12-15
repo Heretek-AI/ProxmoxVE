@@ -145,7 +145,12 @@ msg_ok "Installed TrailBase"
 # release tag from the GitHub redirect, downloads the matching Linux
 # archive, ELF-checks the binary, stages it on the destination
 # filesystem and backs up the current binary before stopping the
-# service, then swaps and restarts it. On stop/swap/start failure the
+# service, then swaps and restarts it. The whole sequence runs under
+# a non-blocking exclusive flock so overlapping update runs cannot
+# leave the disk and the running service on different binaries.
+# Readiness (HTTP probe, Type=simple reports active early) gates
+# deleting the backup; on failure the previous binary is restored and
+# its readiness checked too. On stop/swap/start/readiness failure the
 # previous binary is restored and the service restarted where possible
 # (a kept backup is reported if even that fails). Restoring the binary
 # does not roll back any database migrations a new version may already
@@ -191,6 +196,47 @@ cleanup() {
   rm -f "${staged}"
 }
 trap cleanup EXIT
+
+# Serialize overlapping update runs (pattern from install/kyojin-install.sh):
+# a second run must bail out before it stops the service, otherwise both
+# runs could stop/swap/start against each other and leave the running
+# service on the first binary while the disk holds the second.
+exec 9>/var/lock/trailbase-update.lock 2>/dev/null || exec 9>/tmp/trailbase-update.lock
+if ! flock -n 9; then
+  printf 'Another trailbase-update is already running; aborting.\n' >&2
+  exit 1
+fi
+
+# Bounded readiness probe: Type=simple reports active before TrailBase
+# finishes initialization, so a successful `systemctl start` job alone
+# does not prove the new binary works. --max-time is always >= 1 (0
+# disables curl's timeout); the budget is rechecked before each probe.
+wait_ready() {
+  _ready_deadline=$(( $(date +%s) + 30 ))
+  while [ "$(date +%s)" -lt "${_ready_deadline}" ]; do
+    _remaining=$(( _ready_deadline - $(date +%s) ))
+    if [ "${_remaining}" -le 0 ]; then
+      break
+    fi
+    _poll_timeout=3
+    if [ "${_remaining}" -lt "${_poll_timeout}" ]; then
+      _poll_timeout="${_remaining}"
+    fi
+    if systemctl is-active --quiet trailbase && curl -fs --connect-timeout 2 --max-time "${_poll_timeout}" http://127.0.0.1:4000/api/healthcheck >/dev/null 2>&1; then
+      return 0
+    fi
+    _remaining=$(( _ready_deadline - $(date +%s) ))
+    if [ "${_remaining}" -le 0 ]; then
+      break
+    fi
+    if [ "${_remaining}" -lt 2 ]; then
+      sleep "${_remaining}"
+    else
+      sleep 2
+    fi
+  done
+  return 1
+}
 printf 'Updating TrailBase to %s...\n' "${tag}"
 curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --remove-on-error -o "${workdir}/${ASSET}" \
   "${REPO}/releases/download/${tag}/${ASSET}"
@@ -235,10 +281,11 @@ if ! mv "${staged}" "${BIN}"; then
   exit 1
 fi
 
-if ! systemctl start trailbase; then
-  printf 'Failed to start trailbase after update; restoring the previous binary.\n' >&2
+if ! systemctl start trailbase || ! wait_ready; then
+  printf 'Failed to start trailbase after update (or it never became ready); restoring the previous binary.\n' >&2
+  systemctl stop trailbase || true
   if [ "${have_backup}" = "0" ]; then
-    printf 'No previous binary was backed up, so nothing can be restored; check journalctl -u trailbase.\n' >&2
+    printf 'No previous binary was backed up, so nothing can be restored; backup retained where present. Check journalctl -u trailbase.\n' >&2
     exit 1
   fi
   if ! mv "${backup}" "${BIN}"; then
@@ -246,7 +293,7 @@ if ! systemctl start trailbase; then
     exit 1
   fi
   have_backup=0
-  if ! systemctl start trailbase; then
+  if ! systemctl start trailbase || ! wait_ready; then
     printf 'Previous binary restored but trailbase failed to start; check journalctl -u trailbase. Note: restoring the binary does not roll back database migrations.\n' >&2
     exit 1
   fi
@@ -254,6 +301,7 @@ if ! systemctl start trailbase; then
   exit 1
 fi
 
+# New binary verified ready: only now is the rollback copy discarded.
 rm -f "${backup}"
 printf 'TrailBase updated to %s.\n' "${tag}"
 UPDATEEOF
@@ -268,12 +316,16 @@ msg_ok "Created TrailBase Updater"
 # default admin already exists by the time it runs).
 msg_info "Bootstrapping Admin User"
 runuser -u trailbase -- "$TRAILBASE_BIN" --depot="$TRAILBASE_DEPOT" admin list >/dev/null
+# `--` terminates TrailBase (clap) option parsing: a leading-hyphen email
+# or password (e.g. -admin@example.com, --example-password-123) would
+# otherwise be parsed as an option and bootstrap would fail. The
+# runuser `--` above only terminates runuser's own option parsing.
 if [[ "$var_admin_email" != "admin@localhost" ]]; then
   runuser -u trailbase -- "$TRAILBASE_BIN" --depot="$TRAILBASE_DEPOT" \
-    user change-email admin@localhost "$var_admin_email" >/dev/null
+    user change-email -- admin@localhost "$var_admin_email" >/dev/null
 fi
 runuser -u trailbase -- "$TRAILBASE_BIN" --depot="$TRAILBASE_DEPOT" \
-  user change-password "$var_admin_email" "$var_admin_password" >/dev/null
+  user change-password -- "$var_admin_email" "$var_admin_password" >/dev/null
 msg_ok "Bootstrapped Admin User"
 
 if [[ "$admin_password_generated" -eq 1 ]]; then
@@ -316,7 +368,11 @@ LockPersonality=true
 ReadWritePaths=${TRAILBASE_HOME}
 EOF
   if [[ -n "$TRAILBASE_PUBLIC_URL" ]]; then
-    printf 'Environment=PUBLIC_URL=%s\n' "$TRAILBASE_PUBLIC_URL"
+    # systemd expands % specifiers in Environment=; a literal % (e.g.
+    # https://example.com/app%20name) makes the assignment fail and the
+    # service silently loses PUBLIC_URL. Escape % as %% for the unit.
+    _public_url_unit="${TRAILBASE_PUBLIC_URL//\%/%%}"
+    printf 'Environment=PUBLIC_URL=%s\n' "$_public_url_unit"
   fi
   cat <<'EOF'
 
@@ -337,6 +393,12 @@ health_deadline=$((SECONDS + 30))
 trailbase_responding=0
 while ((SECONDS < health_deadline)); do
   remaining=$((health_deadline - SECONDS))
+  # Clock may reach the deadline between the guard and this read:
+  # remaining <= 0 must stop polling -- --max-time 0 disables curl's
+  # transfer timeout and could hang a silent server indefinitely.
+  if ((remaining <= 0)); then
+    break
+  fi
   poll_timeout=5
   if ((remaining < poll_timeout)); then
     poll_timeout=$remaining

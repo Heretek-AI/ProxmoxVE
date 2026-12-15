@@ -92,6 +92,10 @@ FAKE_SYSTEMCTL = """#!/bin/sh
 if [ -n "${FAKE_SYSTEMCTL_LOG:-}" ]; then
   echo "$1" >> "${FAKE_SYSTEMCTL_LOG}"
 fi
+if [ "$1" = "is-active" ]; then
+  if [ "${FAKE_SYSTEMCTL_INACTIVE:-0}" = "1" ]; then exit 3; fi
+  exit 0
+fi
 if [ "$1" = "stop" ] && [ "${FAKE_SYSTEMCTL_FAIL_STOP:-0}" = "1" ]; then
   echo "Failed to stop ${2:-trailbase}.service: simulated failure" >&2
   exit 1
@@ -219,8 +223,8 @@ class TrailbaseStaticTests(unittest.TestCase):
 
     def test_admin_bootstrap_order_and_storage(self):
         list_idx = self.install.index("admin list")
-        email_idx = self.install.index("user change-email admin@localhost")
-        pw_idx = self.install.index("user change-password")
+        email_idx = self.install.index("user change-email -- admin@localhost")
+        pw_idx = self.install.index("user change-password --")
         self.assertLess(list_idx, email_idx)
         self.assertLess(email_idx, pw_idx)
         self.assertIn('"$TRAILBASE_DEPOT" admin list', self.install)
@@ -268,6 +272,57 @@ class TrailbaseStaticTests(unittest.TestCase):
         self.assertIn('mv "${backup}" "${BIN}"', self.updater)
         self.assertIn("does not roll back", self.updater)
 
+    def test_updater_serializes_with_flock_before_backup(self):
+        self.assertIn("flock -n 9", self.updater)
+        self.assertLess(
+            self.updater.index("flock -n 9"),
+            self.updater.index('cp -p "${BIN}" "${backup}"'),
+        )
+        self.assertLess(
+            self.updater.index("flock -n 9"),
+            self.updater.index("systemctl stop"),
+        )
+
+    def test_backup_deleted_only_after_readiness(self):
+        gate = self.updater.index("if ! systemctl start trailbase || ! wait_ready")
+        delete_at = self.updater.index('rm -f "${backup}"', gate)
+        self.assertLess(gate, delete_at)
+        self.assertIn("http://127.0.0.1:4000/api/healthcheck", self.updater)
+
+    def test_credentials_terminate_option_parsing(self):
+        self.assertIn("user change-email -- admin@localhost", self.install)
+        self.assertIn(
+            'user change-password -- "$var_admin_email" "$var_admin_password"',
+            self.install,
+        )
+
+    def test_public_url_percent_escaped_for_systemd(self):
+        self.assertIn("${TRAILBASE_PUBLIC_URL//\\%/%%}", self.install)
+        data = json.loads(JSON_PATH.read_text(encoding="utf-8"))
+        notes = "\n".join(n["text"] for n in data["notes"])
+        self.assertIn("escape a literal %", notes)
+        self.assertIn("components add", notes)
+        self.assertIn("systemctl restart trailbase", notes)
+
+    def test_health_poll_remaining_guard_precedes_timeout(self):
+        lines = self.install.splitlines()
+        guard_at = next(
+            i for i, l in enumerate(lines) if "remaining <= 0" in l and "break" not in l
+        )
+        # The first guard is the one right after `remaining=` computation,
+        # before poll_timeout selection in the same loop iteration.
+        loop_at = next(
+            i for i, l in enumerate(lines) if "health_deadline" in l and "while" in l
+        )
+        first_guard = next(
+            i
+            for i in range(loop_at, len(lines))
+            if "if ((remaining <= 0)); then" in lines[i]
+        )
+        self.assertIsNotNone(first_guard)
+        self.assertIn("poll_timeout=", lines[first_guard + 3])
+        self.assertIn("--max-time", "".join(lines[first_guard : first_guard + 12]))
+
     def test_systemd_unit_shape_and_pins(self):
         self.assertIn("User=trailbase", self.install)
         self.assertIn("--depot=${TRAILBASE_DEPOT}", self.install)
@@ -305,11 +360,16 @@ class TrailbaseUpdaterBehaviorTests(unittest.TestCase):
             path.chmod(path.stat().st_mode | stat.S_IEXEC)
         (self.work / "trail").write_text("old binary\n", encoding="utf-8")
         install_text = INSTALL_PATH.read_text(encoding="utf-8")
-        script = extract_updater(install_text).replace("/opt/trailbase", str(self.work))
+        script = (
+            extract_updater(install_text)
+            .replace("/opt/trailbase", str(self.work))
+            .replace("/var/lock/trailbase-update.lock", str(root / "update.lock"))
+            .replace("/tmp/trailbase-update.lock", str(root / "update2.lock"))
+        )
         self.updater_path = root / "updater.sh"
         self.updater_path.write_text(script, encoding="utf-8")
 
-    def run_updater(self, *extra_env):
+    def run_updater(self, *extra_env, timeout=30):
         env = dict(os.environ)
         env["PATH"] = f"{self.bin_dir}{os.pathsep}{env.get('PATH', '')}"
         env["FAKE_SYSTEMCTL_LOG"] = str(Path(self.tmp.name) / "systemctl.log")
@@ -319,7 +379,7 @@ class TrailbaseUpdaterBehaviorTests(unittest.TestCase):
             env=env,
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=timeout,
         )
 
     def systemctl_calls(self):
@@ -372,9 +432,23 @@ class TrailbaseUpdaterBehaviorTests(unittest.TestCase):
         self.assertEqual(
             (self.work / "trail").read_text(encoding="utf-8"), "old binary\n"
         )
-        self.assertEqual(self.systemctl_calls(), ["stop", "start", "start"])
+        calls = self.systemctl_calls()
+        self.assertEqual(calls[:2], ["stop", "start"])
+        self.assertIn("stop", calls[2:])
+        self.assertEqual(calls.count("start"), 2)
         self.assertEqual(list(self.work.glob("*.tmp.*")), [])
         self.assertEqual(list(self.work.glob("*.bak.*")), [])
+
+    def test_unready_new_binary_restores_previous_binary(self):
+        # systemctl start succeeds (Type=simple) but the service never
+        # becomes ready: the backup must be kept and the old binary
+        # restored instead of reporting success with a dead service.
+        # Two bounded 30s readiness waits (new, then restored) => 90s cap.
+        result = self.run_updater("FAKE_SYSTEMCTL_INACTIVE=1", timeout=90)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(
+            (self.work / "trail").read_text(encoding="utf-8"), "old binary\n"
+        )
 
     def test_successful_update_replaces_binary(self):
         result = self.run_updater()

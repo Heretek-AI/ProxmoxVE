@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://www.fossbilling.org
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -58,6 +59,17 @@ msg_ok "Created Apache2 Configuration"
 msg_info "Setting up Permissions"
 chown -R www-data:www-data /opt/fossbilling/data
 chown www-data:www-data /opt/fossbilling
+# The 0.8.9 archive ships only settings_data.json.example; the web
+# installer copies it to settings_data.json when missing, but after the
+# root-owned deploy the config directory is root-owned 0755, so
+# www-data cannot create the file and browser setup fails. Create the
+# required config here with www-data ownership.
+if [[ -f /opt/fossbilling/themes/huraga/config/settings_data.json.example &&
+  ! -e /opt/fossbilling/themes/huraga/config/settings_data.json ]]; then
+  install -o www-data -g www-data -m 0644 \
+    /opt/fossbilling/themes/huraga/config/settings_data.json.example \
+    /opt/fossbilling/themes/huraga/config/settings_data.json
+fi
 msg_ok "Setup Permissions"
 
 msg_info "Setting up Cronjob"
@@ -69,7 +81,13 @@ $STD systemctl enable -q --now cron || true
 msg_ok "Setup Cronjob"
 
 msg_info "Starting Apache2"
-$STD systemctl enable -q --now apache2
+$STD systemctl enable -q apache2
+# setup_php already started Apache before the FOSSBilling vhost and the
+# rewrite module were enabled; enabling an already-active service does
+# not reload it. Test, then restart so the installer URL reaches the
+# FOSSBilling site instead of the default site.
+$STD apache2ctl configtest
+$STD systemctl restart apache2
 msg_ok "Started Apache2"
 
 motd_ssh

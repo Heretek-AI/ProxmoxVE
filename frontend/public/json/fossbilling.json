@@ -38,7 +38,7 @@
             "type": "info"
         },
         {
-            "text": "After setup completes, the application removes /opt/fossbilling/install automatically and the admin area is available at <container-ip>/admin.",
+            "text": "After setup completes, the installer attempts to remove only install/install.php (not the whole install/ directory) and silently ignores failures; with the current root-owned deployment www-data cannot remove it, so the installer entry point remains. After setup, delete it explicitly as root: rm -f /opt/fossbilling/install/install.php. The admin area is available at <container-ip>/admin.",
             "type": "info"
         },
         {
@@ -50,7 +50,7 @@
             "type": "warning"
         },
         {
-            "text": "Updates via /usr/bin/update stop Apache, back up config.php and data/ (uploads included), replace the application files with the latest FOSSBilling release, and restore the backup.",
+            "text": "Updates via /usr/bin/update back up config.php and data/ (uploads included) and preserve operator-installed themes (themes/) and extensions (modules/) across the clean deployment, then replace the application files with the latest FOSSBilling release and restore the backup. If the download or deployment fails, the backup is restored and Apache is restarted; shipped themes and modules are refreshed from the release on a successful update.",
             "type": "info"
         }
     ]

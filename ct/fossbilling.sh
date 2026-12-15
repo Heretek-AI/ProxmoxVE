@@ -38,18 +38,48 @@ function update_script() {
   if check_for_gh_release "fossbilling" "FossBilling/FossBilling"; then
     BACKUP_DIR="/opt/fossbilling_backup"
 
+    # Preserve operator-installed themes and extensions: FOSSBilling keeps
+    # themes under themes/<name> and extensions under modules/<name>, and
+    # neither shipped tree is in the backup below. CLEAN_INSTALL_KEEP
+    # moves those directories aside for the wipe and restores them, after
+    # which the release overlay supplies the shipped themes/modules; if
+    # either tree is absent the keep entry is simply skipped.
+    msg_info "Backing up ${APP}"
+    create_backup /opt/fossbilling/config.php \
+      /opt/fossbilling/data
+
     msg_info "Stopping Apache2"
     systemctl stop apache2
     msg_ok "Stopped Apache2"
 
-    create_backup /opt/fossbilling/config.php \
-      /opt/fossbilling/data
-    CLEAN_INSTALL=1 fetch_and_deploy_gh_release "fossbilling" "FossBilling/FossBilling" "prebuild" "latest" "/opt/fossbilling" "FOSSBilling-*.zip"
+    # fetch_and_deploy_gh_release downloads and unpacks the release before
+    # it wipes the target, so a download failure leaves the intact
+    # application in place. Guard it: on failure restore the backup,
+    # restart Apache, and exit non-zero instead of reporting success.
+    if ! CLEAN_INSTALL=1 CLEAN_INSTALL_KEEP="themes modules" fetch_and_deploy_gh_release "fossbilling" "FossBilling/FossBilling" "prebuild" "latest" "/opt/fossbilling" "FOSSBilling-*.zip"; then
+      msg_error "Download or deployment failed - check network connectivity and GitHub release availability"
+      restore_backup
+      if systemctl start apache2; then
+        msg_ok "Restarted the previously installed ${APP}"
+      else
+        msg_error "${APP} could not be restarted - reinstall it or restore the container from a backup"
+      fi
+      exit 250
+    fi
     restore_backup
 
     msg_info "Setting up Permissions"
     chown -R www-data:www-data /opt/fossbilling/data
     chown www-data:www-data /opt/fossbilling
+    # The web installer copies themes/huraga/config/settings_data.json.example
+    # to settings_data.json only if it is missing; after a clean deploy the
+    # config directory is root-owned again, so www-data cannot create it.
+    if [[ -f /opt/fossbilling/themes/huraga/config/settings_data.json.example &&
+      ! -e /opt/fossbilling/themes/huraga/config/settings_data.json ]]; then
+      install -o www-data -g www-data -m 0644 \
+        /opt/fossbilling/themes/huraga/config/settings_data.json.example \
+        /opt/fossbilling/themes/huraga/config/settings_data.json
+    fi
     msg_ok "Setup Permissions"
 
     msg_info "Starting Apache2"

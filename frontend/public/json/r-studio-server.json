@@ -1,0 +1,68 @@
+{
+  "name": "RStudio Server",
+  "slug": "r-studio-server",
+  "categories": [
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8787,
+  "documentation": "https://docs.posit.co/ide/server-pro/admin/getting_started/installation/install-rstudio-server.html",
+  "website": "https://www.rstudio.com/products/rstudio/download-server/",
+  "logo": null,
+  "config_path": "/etc/rstudio/rserver.conf",
+  "description": "RStudio Server is a browser-based IDE for R (and Python) running on a remote Linux server, bringing the full RStudio desktop experience to server deployments. This script installs R (r-base) and the official Posit RStudio Server .deb (the jammy/amd64 build, documented by Posit for Ubuntu 22/24/26 and Debian 13) on Debian 13, serving on port 8787.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/r-studio-server.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 12,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "app_vars": [
+    {
+      "name": "var_rstudio_version",
+      "label": "RStudio Server Version (latest or X.Y.Z-N)",
+      "type": "text",
+      "default": "latest"
+    }
+  ],
+  "notes": [
+    {
+      "text": "Port 8787 serves plain HTTP without TLS, so passwords would be sent in plaintext. Put it behind a TLS reverse proxy (nginx, Caddy or Traefik) before exposing it beyond your LAN, and restrict access to trusted networks.",
+      "type": "warning"
+    },
+    {
+      "text": "Log in with a Linux user account on this container. Create one with: adduser <name> (and set its password). RStudio Server authenticates against the system users; there is no built-in default account.",
+      "type": "info"
+    },
+    {
+      "text": "Configuration lives in /etc/rstudio/rserver.conf and /etc/rstudio/rsession.conf. The upstream systemd unit (rstudio-server.service) is installed by the .deb postinst; restart with: systemctl restart rstudio-server. Verify with: rstudio-server verify-installation.",
+      "type": "info"
+    },
+    {
+      "text": "amd64 only: Posit publishes no arm64 RStudio Server .deb, so this script refuses to run on arm64 hosts. The jammy/amd64 build is the current upstream package for Debian 13 (see Posit's download documentation).",
+      "type": "info"
+    },
+    {
+      "text": "Update with /usr/bin/update inside the container. To pin a release: var_rstudio_version=2026.11.1-204 /usr/bin/update. The updater downloads the .deb over HTTPS, checks Debian package integrity, and only then installs it; a failed download leaves the running service untouched.",
+      "type": "info"
+    },
+    {
+      "text": "Shiny Server is not included. If you need it, install it alongside RStudio Server inside the container (see https://posit.co/products/open-source/shiny-server) and give it its own port and TLS proxy.",
+      "type": "info"
+    }
+  ]
+}

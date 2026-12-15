@@ -31,16 +31,36 @@ function update_script() {
   fi
 
   if check_for_gh_release "ferron" "ferronweb/ferron"; then
+    # If the deploy fails (download or checksum error, corrupt archive,
+    # partial install), the service must be left running on the existing
+    # installation instead of staying stopped. ferron-deploy itself
+    # verifies everything before touching /usr/sbin and restores the old
+    # binaries on failure; this trap is the caller-side guarantee.
+    local service_stopped=0
+    restart_on_failure() {
+      local status=$?
+      trap - EXIT
+      if [[ "${status}" -ne 0 && "${service_stopped}" -eq 1 ]]; then
+        msg_error "Update failed; restarting ${APP} service with the existing installation!"
+        systemctl start ferron 2>/dev/null || true
+      fi
+      exit "${status}"
+    }
+    trap restart_on_failure EXIT
+
     msg_info "Stopping Service"
-    systemctl stop ferron
+    systemctl stop ferron || exit 1
+    service_stopped=1
     msg_ok "Stopped Service"
 
     msg_info "Updating ${APP} to ${CHECK_UPDATE_RELEASE}"
-    $STD /usr/local/bin/ferron-deploy "$CHECK_UPDATE_RELEASE"
+    $STD /usr/local/bin/ferron-deploy "$CHECK_UPDATE_RELEASE" || exit 1
     msg_ok "Updated ${APP} to ${CHECK_UPDATE_RELEASE}"
 
     msg_info "Starting Service"
-    systemctl start ferron
+    systemctl start ferron || exit 1
+    service_stopped=0
+    trap - EXIT
     msg_ok "Started Service"
     msg_ok "Updated successfully!"
   fi

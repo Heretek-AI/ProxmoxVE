@@ -51,7 +51,34 @@ asset="ferron-${version}-${arch}-unknown-linux-gnu.zip"
 url="https://github.com/ferronweb/ferron/releases/download/${version}/${asset}"
 
 tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
+
+# Preserve availability on any failure path: a failed download,
+# checksum mismatch, corrupt archive, or half-finished install must
+# leave the old binaries in place and the service running, never
+# exited with the service stopped. Binaries are only replaced after
+# the download is verified and the archive checked (below); once the
+# replacement phase starts, the previous binaries are backed up first
+# and restored here if any later step fails.
+deploy_cleanup_on_exit() {
+  local status=$?
+  trap - EXIT
+  if [[ "${status}" -ne 0 ]]; then
+    local bin
+    for bin in ferron ferron-passwd ferron-precompress ferron-yaml2kdl; do
+      if [[ -f "$tmp/backup/$bin" ]]; then
+        cp -a "$tmp/backup/$bin" "/usr/sbin/$bin" 2>/dev/null || true
+      elif [[ -f "$tmp/backup/.absent-$bin" ]]; then
+        rm -f "/usr/sbin/$bin" 2>/dev/null || true
+      fi
+    done
+    if command -v systemctl >/dev/null 2>&1; then
+      systemctl start ferron 2>/dev/null || true
+    fi
+  fi
+  rm -rf "$tmp" 2>/dev/null || true
+  exit "${status}"
+}
+trap deploy_cleanup_on_exit EXIT
 
 echo "Downloading ${asset}"
 curl -fsSL --proto '=https' --tlsv1.2 --retry 5 --connect-timeout 30 --speed-limit 1024 --speed-time 300 \
@@ -78,9 +105,24 @@ unzip -qo "$tmp/$asset" -d "$tmp/extracted"
   echo "ferron binary missing in ${asset}" >&2
   exit 1
 }
+# Back up every binary about to be replaced before touching any of
+# them, then install via a temporary file + rename in /usr/sbin so a
+# failure mid-loop cannot leave a mixed old/new set behind (the EXIT
+# trap above restores these backups and restarts the service).
+mkdir -p "$tmp/backup"
 for bin in ferron ferron-passwd ferron-precompress ferron-yaml2kdl; do
   if [[ -x "$tmp/extracted/$bin" ]]; then
-    install -m 0755 "$tmp/extracted/$bin" "/usr/sbin/$bin"
+    if [[ -e "/usr/sbin/$bin" ]]; then
+      cp -a "/usr/sbin/$bin" "$tmp/backup/$bin"
+    else
+      : >"$tmp/backup/.absent-$bin"
+    fi
+  fi
+done
+for bin in ferron ferron-passwd ferron-precompress ferron-yaml2kdl; do
+  if [[ -x "$tmp/extracted/$bin" ]]; then
+    install -m 0755 "$tmp/extracted/$bin" "/usr/sbin/$bin.tmp.$$"
+    mv -f "/usr/sbin/$bin.tmp.$$" "/usr/sbin/$bin"
   fi
 done
 

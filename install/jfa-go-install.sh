@@ -9,6 +9,7 @@
 # contents), like every other install/*-install.sh; the ct/
 # COMMUNITY_SCRIPTS_URL + build.func bootstrap does not apply here.
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
+readonly CURL_HTTPS_PROTO="=https"
 color
 verb_ip6
 catch_errors
@@ -32,7 +33,7 @@ msg_ok "Created jfa-go User"
 msg_info "Installing jfa-go"
 mkdir -p /opt/jfa-go
 
-asset_suffix=""
+asset_suffix=
 case "$(dpkg --print-architecture 2>/dev/null || uname -m)" in
 amd64 | x86_64) asset_suffix="x86_64" ;;
 arm64 | aarch64) asset_suffix="arm64" ;;
@@ -46,7 +47,7 @@ esac
 # Resolve the upstream release (latest by default; override with JFA_GO_VERSION, e.g. 0.6.0).
 jfa_go_version="${JFA_GO_VERSION:-}"
 if [[ -z "$jfa_go_version" ]]; then
-  jfa_go_version="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 https://api.github.com/repos/hrfee/jfa-go/releases/latest |
+  jfa_go_version="$(curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 https://api.github.com/repos/hrfee/jfa-go/releases/latest |
     grep -m1 '"tag_name"' | sed -E 's/.*"v?([^"]+)".*/\1/')"
 fi
 if ! [[ "$jfa_go_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -65,12 +66,12 @@ jfa_go_tmp="$(mktemp -d)" || {
 trap 'rm -rf "${jfa_go_tmp:-}"' EXIT
 
 msg_info "Downloading jfa-go ${jfa_go_version}"
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${release_base}/${asset_zip}" \
+curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 "${release_base}/${asset_zip}" \
   -o "${jfa_go_tmp}/${asset_zip}" || {
     msg_error "Failed to download ${asset_zip}"
     exit 1
   }
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${release_base}/checksums.txt" \
+curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 "${release_base}/checksums.txt" \
   -o "${jfa_go_tmp}/checksums.txt" || {
     msg_error "Failed to download checksums.txt"
     exit 1

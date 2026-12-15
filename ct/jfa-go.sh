@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
+readonly CURL_HTTPS_PROTO="=https"
 # shellcheck disable=SC1090
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
+source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/hrfee/jfa-go
@@ -25,7 +26,7 @@ catch_errors
 # (installed by catch_errors) instead of replacing the EXIT trap.
 # Preserve the original exit status across the rm, because on_exit
 # reads $? and a plain rm would reset it to 0; on_exit must run last
-# (it ends with `exit`).
+# (it ends with exit).
 _jfa_go_staging_exit() {
   local _rc=$?
   set +e
@@ -50,7 +51,7 @@ function update_script() {
   # The pinned tag goes through the helper's optional pin argument; leave
   # it empty for ordinary latest-release updates.
   local jfa_go_version="${JFA_GO_VERSION:-}"
-  local jfa_go_pin=""
+  local jfa_go_pin=
   if [[ -n "$jfa_go_version" ]]; then
     if ! [[ "$jfa_go_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
       msg_error "Invalid JFA_GO_VERSION '${jfa_go_version}': expected X.Y.Z (e.g. 0.6.0)"
@@ -78,7 +79,7 @@ function update_script() {
     exit 1
   fi
   if [[ "$jfa_go_check_rc" -eq 0 ]]; then
-    local asset_suffix=""
+    local asset_suffix=
     case "$(dpkg --print-architecture 2>/dev/null || uname -m)" in
     amd64 | x86_64) asset_suffix="x86_64" ;;
     arm64 | aarch64) asset_suffix="arm64" ;;
@@ -94,7 +95,7 @@ function update_script() {
     # download/verification step below happen BEFORE the service is
     # stopped, so any failure leaves the running jfa-go untouched.
     if [[ -z "$jfa_go_version" ]]; then
-      jfa_go_version="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 https://api.github.com/repos/hrfee/jfa-go/releases/latest |
+      jfa_go_version="$(curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 https://api.github.com/repos/hrfee/jfa-go/releases/latest |
         grep -m1 '"tag_name"' | sed -E 's/.*"v?([^"]+)".*/\1/')"
     fi
     if ! [[ "$jfa_go_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -104,7 +105,7 @@ function update_script() {
     local release_base="https://github.com/hrfee/jfa-go/releases/download/v${jfa_go_version}"
     local asset_zip="jfa-go_${jfa_go_version}_Linux_${asset_suffix}.zip"
 
-    local staged_dir=""
+    local staged_dir=
     staged_dir="$(mktemp -d)" || {
       msg_error "Failed to create staging directory for ${APP} update"
       exit 1
@@ -115,16 +116,17 @@ function update_script() {
     # cleanup (see _jfa_go_staging_exit) until the update has deployed.
     trap _jfa_go_staging_exit EXIT
     abort_update() {
+      local abort_reason="$1"
       rm -rf "${_jfa_go_staged_dir:-}"
       trap on_exit EXIT
-      msg_error "$1; service left running"
+      msg_error "${abort_reason}; service left running"
       exit 1
     }
 
     msg_info "Downloading ${APP} ${jfa_go_version} to staging (service keeps running)"
-    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${release_base}/${asset_zip}" \
+    curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 "${release_base}/${asset_zip}" \
       -o "${staged_dir}/${asset_zip}" || abort_update "Failed to download ${asset_zip}"
-    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${release_base}/checksums.txt" \
+    curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 "${release_base}/checksums.txt" \
       -o "${staged_dir}/checksums.txt" || abort_update "Failed to download checksums.txt"
     grep " ${asset_zip}\$" "${staged_dir}/checksums.txt" >"${staged_dir}/expected.sha256" ||
       abort_update "No checksum entry found for ${asset_zip} in upstream checksums.txt"
@@ -204,9 +206,19 @@ start
 build_container
 description
 
+# Footer lines are built with printf -v (colour vars as %s args) and the
+# repeated reset hoisted into CL_RESET, so no empty string literal is
+# repeated per line. jfa-go serves plain HTTP on 8056 (see the note
+# below), so the address is printed scheme-less.
+readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Open the setup wizard (first run) in your browser:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8056${CL}"
-echo -e "${INFO}${YW} Complete the wizard with your Jellyfin server URL and a (ideally limited) Jellyfin admin account, then set the External jfa-go URL. Keep the API key it shows you.${CL}"
-echo -e "${INFO}${YW} jfa-go stores the Jellyfin credentials you enter in /opt/jfa-go/config.ini (0640, owned by the jfa-go user). jfa-go itself serves plain HTTP — put a TLS reverse proxy in front of port 8056 before exposing it beyond your LAN.${CL}"
+printf -v _cs_done '%s%s%s setup has been successfully initialized!%s' "${CREATING}" "${GN}" "${APP}" "${CL_RESET}"
+echo -e "${_cs_done}"
+printf -v _cs_wizard '%s%s Open the setup wizard (first run) in your browser:%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_wizard}"
+printf -v _cs_link '%s%s%s%s:8056%s' "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}"
+echo -e "${_cs_link}"
+printf -v _cs_complete '%s%s Complete the wizard with your Jellyfin server URL and a (ideally limited) Jellyfin admin account, then set the External jfa-go URL. Keep the API key it shows you.%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_complete}"
+printf -v _cs_creds '%s%s jfa-go stores the Jellyfin credentials you enter in /opt/jfa-go/config.ini (0640, owned by the jfa-go user). jfa-go itself serves plain HTTP — put a TLS reverse proxy in front of port 8056 before exposing it beyond your LAN.%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_creds}"

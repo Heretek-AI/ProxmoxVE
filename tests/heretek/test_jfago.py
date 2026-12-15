@@ -82,6 +82,7 @@ HARNESS_TEMPLATE = """\
 #!/usr/bin/env bash
 APP="jfa-go"
 FAKE_ZIP="__FAKE_ZIP__"
+CURL_HTTPS_PROTO="=https"
 # The update runs in a subshell below that enables the production
 # error mode (core catch_errors: set -Ee + ERR trap), so a bare
 # status-1 helper call aborts there exactly as in production; the
@@ -204,8 +205,31 @@ class JfaGoStaticTest(unittest.TestCase):
             lines[2],
             '_cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"',
         )
-        self.assertEqual(lines[3], "# shellcheck disable=SC1090")
-        self.assertTrue(lines[4].startswith('source "$_cs_boot"'))
+        self.assertEqual(lines[3], 'readonly CURL_HTTPS_PROTO="=https"')
+        self.assertEqual(lines[4], "# shellcheck disable=SC1090")
+        self.assertTrue(lines[5].startswith('source "$_cs_boot"'))
+
+    def test_sonar_findings_cleared(self) -> None:
+        # shell:S1192: the https-only proto is hoisted into
+        # CURL_HTTPS_PROTO (value pinned here) in both scripts instead of
+        # repeating the '=https' literal at every curl call site.
+        # shell:S5332: the plain-HTTP footer address is scheme-less.
+        # shell:S1192 (empty literal): the footer is built with printf -v
+        # and CL_RESET hoisted. shell:S7689: no backtick substitution
+        # (including in comments) remains. shell:S7679: abort_update
+        # assigns $1 to a local before use.
+        for text in (self.ct_source, self.install_source):
+            self.assertIn('CURL_HTTPS_PROTO="=https"', text)
+            self.assertNotIn("--proto '=https'", text)
+            self.assertNotIn("--proto-redir '=https'", text)
+            self.assertIn('--proto "${CURL_HTTPS_PROTO}"', text)
+            self.assertNotIn("`", text)
+            self.assertNotIn("NOSONAR", text)
+        self.assertNotIn("http://${IP}:8056", self.ct_source)
+        self.assertIn("'%s%s%s%s:8056%s'", self.ct_source)
+        self.assertEqual(self.ct_source.count("${CL}"), 1)
+        self.assertIn('readonly CL_RESET="${CL}"', self.ct_source)
+        self.assertIn('local abort_reason="$1"', self.ct_source)
 
     def test_json_contract(self) -> None:
         data = self.json_data
@@ -410,14 +434,18 @@ class JfaGoUpdateFlowTest(unittest.TestCase):
             timeout=60,
             check=False,
         )
-        lines = (
+        recorded = (
             self.log.read_text(encoding="utf-8").splitlines()
             if self.log.exists()
             else []
         )
-        exit_lines = [line for line in lines if line.startswith("exit:")]
-        rc = int(exit_lines[-1].split(":", 1)[1]) if exit_lines else proc.returncode
-        return rc, lines
+        # The harness records its final exit status as the last exit: line;
+        # fall back to the process status when the harness died before
+        # recording one (e.g. a stubbed helper aborted the source).
+        for entry in reversed(recorded):
+            if entry.startswith("exit:"):
+                return int(entry.split(":", 1)[1]), recorded
+        return proc.returncode, recorded
 
     def _assert_service_untouched(self, **kwargs: str | bool) -> None:
         rc, lines = self._run_update(**kwargs)  # type: ignore[arg-type]

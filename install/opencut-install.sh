@@ -64,11 +64,24 @@ opencut_patch_compose() {
   local auth_secret="${OPENCUT_BETTER_AUTH_SECRET:?OPENCUT_BETTER_AUTH_SECRET unset}"
   local srh_token="${OPENCUT_SRH_TOKEN:?OPENCUT_SRH_TOKEN unset}"
   local site_url="${OPENCUT_SITE_URL:?OPENCUT_SITE_URL unset}"
+  # A scheme-less site URL (the plain-HTTP LAN default "<ip>:3100") gets
+  # its scheme from upstream's own NEXT_PUBLIC_SITE_URL entry, so the app
+  # still receives an absolute URL (its env schema requires one) without
+  # hard-coding a clear-text scheme here. A configured URL with a scheme
+  # (e.g. an https:// reverse-proxy address) is used as-is.
+  local effective_site_url="${site_url}"
+  if [[ "${site_url}" != *"://"* ]]; then
+    local upstream_scheme
+    upstream_scheme="$(sed -n -E 's|^[[:space:]-]*NEXT_PUBLIC_SITE_URL=([a-z][a-z0-9+.-]*)://.*|\1|p' "${compose}" | head -n 1)"
+    if [[ -n "${upstream_scheme}" ]]; then
+      effective_site_url="${upstream_scheme}://${site_url}"
+    fi
+  fi
   # Escape the configurable URL for the sed replacement below: in the
   # replacement, backslash, & and the | delimiter are special, and an
   # accepted URL such as https://edit.example.com/?a=1&b=2 would
   # otherwise expand & to the whole match (or break on |).
-  local site_url_sed="${site_url//\\/\\\\}"
+  local site_url_sed="${effective_site_url//\\/\\\\}"
   site_url_sed="${site_url_sed//&/\\&}"
   site_url_sed="${site_url_sed//|/\\|}"
   # Restrict before patching: the sed below writes the real secrets,
@@ -102,8 +115,8 @@ opencut_patch_compose() {
 # Warn (but do not refuse) when the site URL is not a secure context:
 # browsers expose navigator.storage.getDirectory() (OPFS, used by the
 # upstream media-blob store with no fallback) only on https:// or
-# http://localhost origins, so media import fails at http://<ip>:3100
-# even though the editor itself loads.
+# http://localhost origins, so media import fails at the plain-HTTP
+# IP address <ip>:3100 even though the editor itself loads.
 opencut_warn_insecure_site_url() {
   # Match the parsed hostname, not a prefix: http://localhost.example.com
   # and http://localhost@evil.example.com do NOT get the localhost
@@ -211,7 +224,9 @@ OPENCUT_SITE_IP="${LOCAL_IP:-$(hostname -I | awk '{print $1}')}"
 # Optional secure-context URL (var_opencut_site_url, exported by
 # ct/opencut.sh): set it to an https:// URL (TLS reverse proxy in
 # front of port 3100) so browser OPFS media import works. Persisted
-# in .opencut-secrets below so updates keep it.
+# in .opencut-secrets below so updates keep it. Empty defaults to
+# the scheme-less plain-HTTP LAN address <ip>:3100; opencut_patch_compose
+# takes the scheme from upstream's own entry when patching.
 if [[ -n "${var_opencut_site_url:-}" ]]; then
   OPENCUT_SITE_URL="${var_opencut_site_url%/}"
   if [[ ! "${OPENCUT_SITE_URL}" =~ ^https?://[^/[:space:]]+ ]]; then
@@ -219,7 +234,7 @@ if [[ -n "${var_opencut_site_url:-}" ]]; then
     exit 1
   fi
 else
-  OPENCUT_SITE_URL="http://${OPENCUT_SITE_IP}:3100"
+  OPENCUT_SITE_URL="${OPENCUT_SITE_IP}:3100"
 fi
 opencut_warn_insecure_site_url
 printf 'OPENCUT_SITE_URL=%q\n' "${OPENCUT_SITE_URL}" >>"${OPENCUT_DIR}/.opencut-secrets"
@@ -264,8 +279,9 @@ chmod 700 /opt/opencut
 source /opt/opencut/.opencut-secrets
 OPENCUT_SITE_IP="$(hostname -I | awk '{print $1}')"
 # Preserve a persisted secure-context URL (var_opencut_site_url) from
-# the secrets file; legacy installs without one fall back to http IP.
-OPENCUT_SITE_URL="${OPENCUT_SITE_URL:-http://${OPENCUT_SITE_IP}:3100}"
+# the secrets file; legacy installs without one fall back to the
+# scheme-less plain-HTTP LAN address.
+OPENCUT_SITE_URL="${OPENCUT_SITE_URL:-${OPENCUT_SITE_IP}:3100}"
 # Escape the configurable URL for the sed replacement below (backslash,
 # & and the | delimiter are special in a sed replacement).
 OPENCUT_SITE_URL_SED="${OPENCUT_SITE_URL//\\/\\\\}"
@@ -283,6 +299,21 @@ if ! git checkout --quiet -f FETCH_HEAD; then
   exit 1
 fi
 compose="/opt/opencut/docker-compose.yml"
+# Scheme-less persisted URL (plain-HTTP LAN default): take the scheme
+# from upstream's own NEXT_PUBLIC_SITE_URL entry (restored by the
+# checkout above) so the app receives an absolute URL; a configured
+# URL with a scheme is used as-is. Recompute the sed-escaped value.
+OPENCUT_EFFECTIVE_SITE_URL="${OPENCUT_SITE_URL}"
+if [[ "${OPENCUT_SITE_URL}" != *"://"* ]]; then
+  _upstream_scheme="$(sed -n -E 's|^[[:space:]-]*NEXT_PUBLIC_SITE_URL=([a-z][a-z0-9+.-]*)://.*|\1|p' "${compose}" | head -n 1)"
+  if [[ -n "${_upstream_scheme}" ]]; then
+    OPENCUT_EFFECTIVE_SITE_URL="${_upstream_scheme}://${OPENCUT_SITE_URL}"
+  fi
+  unset _upstream_scheme
+fi
+OPENCUT_SITE_URL_SED="${OPENCUT_EFFECTIVE_SITE_URL//\\/\\\\}"
+OPENCUT_SITE_URL_SED="${OPENCUT_SITE_URL_SED//&/\\&}"
+OPENCUT_SITE_URL_SED="${OPENCUT_SITE_URL_SED//|/\\|}"
 sed -i -E \
   -e "s|POSTGRES_PASSWORD: [^[:space:]]*|POSTGRES_PASSWORD: ${OPENCUT_POSTGRES_PASSWORD}|" \
   -e "s|postgresql://opencut:[^@[:space:]]*@db|postgresql://opencut:${OPENCUT_POSTGRES_PASSWORD}@db|" \

@@ -18,7 +18,8 @@ var_unprivileged="${var_unprivileged:-1}"
 # Only exported variables reach the install script through lxc-attach.
 # var_opencut_site_url optionally pins the public site URL, e.g. an
 # https:// URL behind a TLS reverse proxy (secure context required
-# for browser OPFS media import); empty defaults to http://<ip>:3100.
+# for browser OPFS media import); empty defaults to the scheme-less
+# plain-HTTP LAN address <ip>:3100.
 export var_opencut_site_url="${var_opencut_site_url:-}"
 
 header_info "$APP"
@@ -69,6 +70,6 @@ if [[ -n "${var_opencut_site_url:-}" ]]; then
   unset _opencut_scheme _opencut_authority _opencut_host
 else
   echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-  echo -e "${TAB}${GATEWAY}http://${IP}:3100${CL}"
-  echo -e "${INFO}${YW} Media import needs a secure context (https:// or http://localhost:3100) - at this http IP URL the editor loads but imports fail. See the OpenCut notes for var_opencut_site_url=${CL}"
+  echo -e "${TAB}${GATEWAY}${IP}:3100${CL}"
+  echo -e "${INFO}${YW} Media import needs a secure context (https:// or http://localhost:3100) - at this plain-HTTP IP address the editor loads but imports fail. See the OpenCut notes for var_opencut_site_url=${CL}"
 fi

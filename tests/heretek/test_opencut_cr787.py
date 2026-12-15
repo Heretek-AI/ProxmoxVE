@@ -98,10 +98,15 @@ class OpencutCr787DocTests(unittest.TestCase):
         self.assertIn("Invalid var_opencut_site_url", self.install)
         self.assertIn("OPENCUT_SITE_URL=%q", self.install)
         # Update helper preserves the persisted URL, legacy fallback only.
+        # The fallback (and the install default) is the scheme-less
+        # plain-HTTP LAN address; opencut_patch_compose takes the scheme
+        # from upstream's own NEXT_PUBLIC_SITE_URL entry when patching.
         self.assertIn(
-            'OPENCUT_SITE_URL="${OPENCUT_SITE_URL:-http://${OPENCUT_SITE_IP}:3100}"',
+            'OPENCUT_SITE_URL="${OPENCUT_SITE_URL:-${OPENCUT_SITE_IP}:3100}"',
             self.install,
         )
+        self.assertNotIn("http://${OPENCUT_SITE_IP}:3100", self.install)
+        self.assertNotIn("http://${IP}:3100", self.ct)
         warn = extract_function(self.install, "opencut_warn_insecure_site_url")
         # Parsed hostname check: userinfo stripped, exact localhost match.
         self.assertIn('authority="${authority##*@}"', warn)
@@ -260,6 +265,7 @@ class OpencutRound2Tests(unittest.TestCase):
         for url in (
             "http://localhost.example.com:3100",
             "http://192.0.2.50:3100",
+            "192.0.2.50:3100",
             "http://localhost@evil.example.com/",
             "http://evil.example.com",
         ):
@@ -306,6 +312,48 @@ class OpencutRound2Tests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             text = (root / "docker-compose.yml").read_text(encoding="utf-8")
             self.assertIn(f"NEXT_PUBLIC_SITE_URL={nasty}", text)
+
+    def test_patch_derives_scheme_for_schemeless_site_url(self):
+        # The scheme-less plain-HTTP default ("<ip>:3100") must reach the
+        # app as an absolute URL: patching takes the scheme from
+        # upstream's own NEXT_PUBLIC_SITE_URL entry (the app env schema
+        # rejects a scheme-less value). Idempotent on a second run.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "docker-compose.yml").write_text(ROUND2_COMPOSE, encoding="utf-8")
+            preamble = "\n".join(
+                [
+                    "#!/usr/bin/env bash",
+                    'msg_error() { echo "ERROR $*" >&2; }',
+                    f"OPENCUT_DIR={shlex.quote(str(root))}",
+                    "OPENCUT_POSTGRES_PASSWORD='abc123'",
+                    "OPENCUT_BETTER_AUTH_SECRET='feedface'",
+                    "OPENCUT_SRH_TOKEN='deadbeef'",
+                    "OPENCUT_SITE_URL='192.0.2.50:3100'",
+                    "OPENCUT_POSTGRES_DIGEST='sha256:aa'",
+                    "OPENCUT_REDIS_DIGEST='sha256:bb'",
+                    "OPENCUT_SRH_DIGEST='sha256:cc'",
+                    "",
+                ]
+            )
+            script = root / "patch.sh"
+            script.write_text(
+                preamble
+                + extract_function(self.install, "opencut_patch_compose")
+                + "\nopencut_patch_compose\nopencut_patch_compose\n",
+                encoding="utf-8",
+            )
+            result = subprocess.run(
+                ["bash", str(script)],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            text = (root / "docker-compose.yml").read_text(encoding="utf-8")
+            self.assertIn("NEXT_PUBLIC_SITE_URL=http://192.0.2.50:3100", text)
+            self.assertNotIn("NEXT_PUBLIC_SITE_URL=192.0.2.50:3100", text)
 
     def test_persisted_site_url_survives_sourcing(self):
         nasty = "https://edit.example.com/?a=1&b=2"

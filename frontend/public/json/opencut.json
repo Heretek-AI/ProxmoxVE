@@ -41,7 +41,7 @@
       "type": "info"
     },
     {
-      "text": "Media import needs a secure context: the editor stores imported media in browser OPFS (navigator.storage.getDirectory()), which browsers expose only on https:// or http://localhost origins - at the default http://<ip>:3100 the editor loads but media import fails. Serve OpenCut behind an HTTPS reverse proxy and install with var_opencut_site_url='https://<host>' (persisted for updates), or reach it via http://localhost:3100 (e.g. an SSH tunnel). The installer warns when the site URL is not a secure context.",
+      "text": "Media import needs a secure context: the editor stores imported media in browser OPFS (navigator.storage.getDirectory()), which browsers expose only on https:// or http://localhost origins - at the default plain-HTTP <ip>:3100 the editor loads but media import fails. Serve OpenCut behind an HTTPS reverse proxy and install with var_opencut_site_url='https://<host>' (persisted for updates), or reach it via http://localhost:3100 (e.g. an SSH tunnel). The installer warns when the site URL is not a secure context.",
       "type": "warning"
     },
     {

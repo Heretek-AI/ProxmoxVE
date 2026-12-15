@@ -48,6 +48,15 @@ function update_script() {
   # rev-parse prints "HEAD" for a detached checkout, which is not a
   # branch to fetch; fall back to main like any other invalid name.
   [[ "${branch}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "${branch}" != *".."* && "${branch}" != "HEAD" ]] || branch="main"
+  # An explicit override is user intent, not inference: reject an
+  # invalid name (e.g. dev..oops) before stopping the service instead
+  # of silently updating main, matching the installer's validation.
+  if [[ -n "${var_odysseus_branch:-}" ]] &&
+    [[ ! "${var_odysseus_branch}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ||
+      "${var_odysseus_branch}" == *".."* || "${var_odysseus_branch}" == "HEAD" ]]; then
+    msg_error "Invalid var_odysseus_branch value: ${var_odysseus_branch}"
+    exit 1
+  fi
 
   msg_info "Stopping Service"
   systemctl stop odysseus
@@ -68,6 +77,19 @@ function update_script() {
     exit 1
   fi
   msg_ok "Updated ${APP} sources"
+
+  # Persist the tracked branch: fetch + ff-merge above leaves the local
+  # branch named whatever it was (e.g. main), so a later bare update
+  # would infer main and miss the selected branch's commits. HEAD is
+  # unchanged, so switching (creating the local branch if needed) is
+  # safe; dirty-tree conflicts fail here with the service still stopped
+  # on the previous code, which the next update retries.
+  if ! runuser -u odysseus -- env HOME="${app_home}" \
+    git -C "${app_home}" switch -C "${branch}" FETCH_HEAD; then
+    msg_error "Failed to switch local checkout to ${branch} - restarting the previous version"
+    systemctl start odysseus || true
+    exit 1
+  fi
 
   msg_info "Installing Dependencies"
   UV_PYTHON_INSTALL_DIR="/usr/local/lib/uv/python" PYTHON_VERSION="3.12" setup_uv || {

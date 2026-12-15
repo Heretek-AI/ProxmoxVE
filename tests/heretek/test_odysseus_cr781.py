@@ -45,6 +45,27 @@ class OdysseusCr781Tests(unittest.TestCase):
             '(cd "${APP_DIR}" && umask 077 && runuser -u odysseus', self.install
         )
 
+    def test_invalid_explicit_branch_rejected_before_stop(self):
+        # An explicit override like dev..oops must fail the update, not
+        # silently fall back to main. The rejection happens before the
+        # service is stopped; only an inferred detached checkout may
+        # fall back to main.
+        self.assertIn("Invalid var_odysseus_branch", self.ct)
+        reject = self.ct.index("Invalid var_odysseus_branch")
+        stop = self.ct.index("Stopping Service")
+        self.assertLess(reject, stop)
+        fallback = self.ct.index('|| branch="main"')
+        self.assertLess(fallback, reject)
+
+    def test_explicit_branch_persisted_on_checkout(self):
+        # var_odysseus_branch=dev on an existing main checkout must move
+        # the local branch to dev, so a later bare update tracks dev
+        # instead of the stale local main name.
+        self.assertIn("switch", self.ct)
+        switch = self.ct.index('git -C "${app_home}" switch')
+        stop = self.ct.index("Stopping Service")
+        self.assertLess(stop, switch)
+
 
 if __name__ == "__main__":
     unittest.main()

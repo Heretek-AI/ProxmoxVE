@@ -17,6 +17,7 @@ $STD apt-get install -y \
   ca-certificates \
   curl \
   gnupg \
+  nginx \
   openssl
 msg_ok "Installed Dependencies"
 
@@ -44,16 +45,19 @@ get_lxc_ip
 # EXTERNAL_URL/NEXTAUTH_URL are the public URLs embedded in SAML/OIDC
 # callbacks and Admin Portal links. For browser auth to work from
 # outside, they must be the URL users actually reach. Override with
-# POLIS_PUBLIC_URL=https://polis.example.com when Polis sits behind a
-# TLS-terminating reverse proxy; never expose the plain-HTTP listener
-# directly for production SSO.
-# Bracket IPv6 literals: http://2001:db8::10:5225 is invalid, the URL
-# form is http://[2001:db8::10]:5225. Explicit overrides are untouched.
+# POLIS_PUBLIC_URL=https://polis.example.com when Polis sits behind
+# an external TLS-terminating reverse proxy; never expose the
+# plain-HTTP listener directly for production SSO.
+# The default is the container https address: nginx terminates TLS
+# on 443 below with a generated self-signed certificate and proxies
+# to the Jackson plain-HTTP listener on 5225 via loopback.
+# Bracket IPv6 literals: https://2001:db8::10 is invalid, the URL
+# form is https://[2001:db8::10]. Explicit overrides are untouched.
 if [[ -z "${POLIS_PUBLIC_URL:-}" ]]; then
   if [[ "${LOCAL_IP}" == *:* && "${LOCAL_IP}" != \[*\] ]]; then
-    POLIS_PUBLIC_URL="http://[${LOCAL_IP}]:5225"
+    POLIS_PUBLIC_URL="https://[${LOCAL_IP}]"
   else
-    POLIS_PUBLIC_URL="http://${LOCAL_IP}:5225"
+    POLIS_PUBLIC_URL="https://${LOCAL_IP}"
   fi
 fi
 if [[ "${POLIS_PUBLIC_URL}" != https://* ]]; then
@@ -203,6 +207,59 @@ if [[ "$POLIS_HEALTHY" != "1" ]]; then
   exit 1
 fi
 msg_ok "Ory Polis is healthy"
+
+msg_info "Configuring HTTPS (nginx TLS termination)"
+# Jackson serves plain HTTP on 5225; nginx terminates TLS on 443
+# with a generated self-signed certificate and proxies to Jackson
+# on loopback, matching the default https POLIS_PUBLIC_URL above.
+# Replace /etc/nginx/ssl/polis.crt and /etc/nginx/ssl/polis.key
+# with a CA-issued pair for production use.
+install -d -m 0755 /etc/nginx/ssl
+$STD openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+  -keyout /etc/nginx/ssl/polis.key \
+  -out /etc/nginx/ssl/polis.crt \
+  -subj "/C=US/O=Polis/OU=Certificate/CN=localhost" \
+  -addext "subjectAltName=DNS:localhost,IP:${LOCAL_IP}" || {
+    msg_error "Failed to generate the HTTPS certificate"
+    exit 1
+  }
+cat <<'EOF' >/etc/nginx/sites-available/polis-tls.conf
+server {
+    listen 80;
+    listen [::]:80;
+    server_name _;
+    return 301 https://$host$request_uri;
+}
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name _;
+    ssl_certificate /etc/nginx/ssl/polis.crt;
+    ssl_certificate_key /etc/nginx/ssl/polis.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    location / {
+        proxy_pass http://127.0.0.1:5225;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+    }
+}
+EOF
+ln -sf /etc/nginx/sites-available/polis-tls.conf /etc/nginx/sites-enabled/polis-tls.conf
+rm -f /etc/nginx/sites-enabled/default
+nginx -t || {
+  msg_error "nginx configuration test failed"
+  exit 1
+}
+$STD systemctl enable --now nginx || {
+  msg_error "Failed to start nginx TLS proxy"
+  exit 1
+}
+msg_ok "Configured HTTPS (nginx TLS termination)"
 
 motd_ssh
 customize

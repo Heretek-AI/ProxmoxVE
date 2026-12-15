@@ -37,7 +37,7 @@
       "type": "info"
     },
     {
-      "text": "EXTERNAL_URL and NEXTAUTH_URL in /opt/polis/.env default to http://<container-ip>:5225 and are embedded in SAML/OIDC callbacks. Put Polis behind a TLS-terminating reverse proxy and set POLIS_PUBLIC_URL to its https:// URL at install time (or edit .env and restart the polis service) before configuring SSO connections.",
+      "text": "EXTERNAL_URL and NEXTAUTH_URL in /opt/polis/.env default to https://<container-ip> and are embedded in SAML/OIDC callbacks: nginx terminates TLS on 443 with a self-signed certificate generated at install (/etc/nginx/ssl/polis.crt — replace it with a CA-issued cert for production) and proxies to the plain-HTTP Jackson listener on 5225. To use an external TLS proxy instead, set POLIS_PUBLIC_URL to its https:// URL at install time (or edit .env and restart the polis service) before configuring SSO connections.",
       "type": "warning"
     },
     {

@@ -10,6 +10,7 @@ instructions.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import unittest
 from pathlib import Path
@@ -52,15 +53,17 @@ class PolisCr792Tests(unittest.TestCase):
         self.assertIn("exit 1", self.ct[guard : guard + 200])
 
     def test_ipv6_literal_bracketed(self):
+        # Sonar shell:S5332: the default is the https address (nginx
+        # terminates TLS on 443), so no explicit port is present.
         url = _run_block(self._ipv6_block(), {"LOCAL_IP": "2001:db8::10"})
-        self.assertEqual(url, "http://[2001:db8::10]:5225")
+        self.assertEqual(url, "https://[2001:db8::10]")
         parsed = urlparse(url)
         self.assertEqual(parsed.hostname, "2001:db8::10")
-        self.assertEqual(parsed.port, 5225)
+        self.assertIsNone(parsed.port)
 
     def test_ipv4_literal_unchanged(self):
         url = _run_block(self._ipv6_block(), {"LOCAL_IP": "192.168.31.50"})
-        self.assertEqual(url, "http://192.168.31.50:5225")
+        self.assertEqual(url, "https://192.168.31.50")
 
     def test_explicit_public_url_override_preserved(self):
         url = _run_block(
@@ -71,6 +74,32 @@ class PolisCr792Tests(unittest.TestCase):
             },
         )
         self.assertEqual(url, "https://polis.example.com")
+
+    def test_sonar_tls_termination_and_cleartext_only_on_loopback(self):
+        # Sonar shell:S5332 (functional): Jackson serves plain HTTP,
+        # so the installer terminates TLS at nginx on 443 with an
+        # install-generated self-signed certificate and proxies to
+        # Jackson on loopback; the only clear-text URLs left in the
+        # scripts are exempt loopback ones (health poll, proxy_pass).
+        for text in (self.install, self.ct):
+            for url in re.findall(r"http://[^\s\"']*", text):
+                self.assertTrue(
+                    url.startswith("http://127.0.0.1"),
+                    f"non-loopback clear-text URL: {url}",
+                )
+        self.assertIn("proxy_pass http://127.0.0.1:5225;", self.install)
+        self.assertIn("ssl_certificate /etc/nginx/ssl/polis.crt;", self.install)
+        self.assertIn('POLIS_PUBLIC_URL="https://[${LOCAL_IP}]"', self.install)
+        self.assertNotIn("NOSONAR", self.install)
+        self.assertNotIn("NOSONAR", self.ct)
+
+    def test_ct_footer_uses_printf_v_and_https(self):
+        # Sonar shell:S1192: one printf -v footer with CL_RESET
+        # hoisted, so no literal is repeated per line.
+        self.assertIn('readonly CL_RESET="${CL}"', self.ct)
+        self.assertIn("printf -v _cs_footer", self.ct)
+        self.assertIn("https://%s", self.ct)
+        self.assertNotIn("http://${IP}", self.ct)
 
     def test_health_wait_bounded(self):
         self.assertIn("--connect-timeout", self.install)

@@ -41,7 +41,12 @@ function update_script() {
     msg_ok "Backed Up Data"
 
     msg_info "Updating ${APP} ${CHECK_UPDATE_RELEASE}"
-    $STD /usr/local/bin/scrutiny-install-binaries "${CHECK_UPDATE_RELEASE#v}"
+    if ! $STD /usr/local/bin/scrutiny-install-binaries "${CHECK_UPDATE_RELEASE#v}"; then
+      msg_error "Failed to update ${APP}; restarting services with the previous version."
+      systemctl start scrutiny-web
+      systemctl start scrutiny-collector.timer
+      exit 1
+    fi
     msg_ok "Updated ${APP} ${CHECK_UPDATE_RELEASE}"
 
     msg_info "Restoring Data"

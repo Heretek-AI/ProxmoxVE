@@ -36,7 +36,6 @@ msg_ok "Installed InfluxDB"
 msg_info "Restricting InfluxDB to Localhost"
 mkdir -p /etc/influxdb
 cat <<'EOF' >/etc/influxdb/config.toml
-bind-address = "127.0.0.1:8088"
 http-bind-address = "127.0.0.1:8086"
 EOF
 systemctl enable -q influxdb
@@ -130,8 +129,8 @@ rm -rf /opt/scrutiny/web.new
 mkdir -p /opt/scrutiny/web.new
 tar -xzf "${workdir}/${frontend_tar}" -C /opt/scrutiny/web.new
 if [[ -d /opt/scrutiny/web.new/dist ]]; then
-  mv /opt/scrutiny/web.new/dist/. /opt/scrutiny/web.new/
-  rmdir /opt/scrutiny/web.new/dist
+  cp -a /opt/scrutiny/web.new/dist/. /opt/scrutiny/web.new/
+  rm -rf /opt/scrutiny/web.new/dist
 fi
 rm -rf /opt/scrutiny/web.old
 if [[ -d /opt/scrutiny/web ]]; then
@@ -140,6 +139,7 @@ fi
 mv /opt/scrutiny/web.new /opt/scrutiny/web
 rm -rf /opt/scrutiny/web.old
 echo "${version}" >/opt/scrutiny/.version
+echo "${version}" >"${HOME:-/root}/.scrutiny"
 echo "Installed Scrutiny v${version} (${arch})"
 EOF
 chmod +x /usr/local/bin/scrutiny-install-binaries
@@ -264,6 +264,19 @@ msg_ok "Created Scrutiny Collector Timer"
 msg_info "Starting Scrutiny Services"
 systemctl start influxdb
 systemctl start scrutiny-web
+msg_info "Waiting for Scrutiny Web API"
+web_ready=0
+for _ in $(seq 1 30); do
+  if (exec 3<>/dev/tcp/127.0.0.1/8080) 2>/dev/null; then
+    web_ready=1
+    break
+  fi
+  sleep 2
+done
+if [[ "$web_ready" != "1" ]]; then
+  msg_error "Scrutiny Web API did not become ready on port 8080"
+  exit 1
+fi
 systemctl start scrutiny-collector.service
 msg_ok "Started Scrutiny Services"
 

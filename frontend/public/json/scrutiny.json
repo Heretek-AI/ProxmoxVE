@@ -37,7 +37,7 @@
       "type": "info"
     },
     {
-      "text": "An unprivileged LXC cannot see the Proxmox host's physical disks by default. Scrutiny inside the container only monitors devices it can access (for example devices passed through to the container), so pass the host disks through to see host SMART data.",
+      "text": "An unprivileged LXC cannot see the Proxmox host's physical disks by default, and passing a device through does not by itself guarantee SMART access: the collector holds only namespace-local CAP_SYS_RAWIO, while SATA SMART over ATA PASS-THROUGH (SG_IO) requires CAP_SYS_RAWIO in the initial user namespace and can fail with EPERM in an unprivileged container. Verify SMART reads for each passed-through device; NVMe and SAS devices may behave differently.",
       "type": "warning"
     },
     {

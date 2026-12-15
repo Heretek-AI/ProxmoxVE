@@ -1,0 +1,46 @@
+{
+    "name": "QuestDB",
+    "slug": "questdb",
+    "categories": [8, 9],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 9000,
+    "documentation": "https://questdb.com/docs/",
+    "website": "https://questdb.com",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/questdb.webp",
+    "config_path": "/var/lib/questdb/conf/server.conf",
+    "description": "QuestDB is an open-source time-series database with fast ingestion and low-latency SQL. Run it as a native LXC service with the bundled runtime tarball: Web Console and REST API on port 9000, PostgreSQL wire protocol on 8812, and ILP ingestion on 9009.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/questdb.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "The x86_64 runtime tarball bundles its own JRE; no separate Java installation is required.",
+            "type": "info"
+        },
+        {
+            "text": "Data and configuration live under /var/lib/questdb; the service runs /opt/questdb/bin/questdb.sh in the foreground.",
+            "type": "info"
+        },
+        {
+            "text": "Ports: 9000 Web Console/REST, 8812 PostgreSQL wire, 9009 ILP ingestion, 9003 health endpoint.",
+            "type": "info"
+        }
+    ]
+}

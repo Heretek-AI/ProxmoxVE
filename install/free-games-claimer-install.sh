@@ -192,6 +192,12 @@ mkdir -p "${stage}/data/browser" "${stage}/data/screenshots"
 chmod 0700 "${stage}/data"
 
 echo "Installing dependencies in staging tree"
+# mktemp -d creates the staging dir mode 700 owned by root, so the service
+# user cannot cd into it (observed in the dockur E2E guest: "cd: Permission
+# denied" surfacing as a misleading npm lockfile error). Hand the tree to the
+# service user first; ownership is re-asserted after the swap anyway.
+chown -R "${RUN_USER}:${RUN_USER}" "${stage}"
+chmod 0755 "${stage}"
 install_tree "${stage}"
 chown -R "${RUN_USER}:${RUN_USER}" "${stage}"
 

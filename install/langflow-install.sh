@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/langflow-ai/langflow | Docs: https://docs.langflow.org/
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -24,6 +25,12 @@ $STD apt-get install -y \
 msg_ok "Installed Dependencies"
 
 msg_info "Setting Up Python with uv"
+# Keep the uv-managed interpreter out of /root (mode 700 on Debian): the
+# venvs live under /opt/langflow and their pyvenv.cfg/python symlinks
+# point at the interpreter, but the langflow service user cannot traverse
+# /root to reach it, so the service would fail to start. /opt/uv-python
+# is world-traversable like the venvs themselves.
+export UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-/opt/uv-python}"
 PYTHON_VERSION="3.12" setup_uv
 msg_ok "Set Up Python with uv"
 
@@ -38,6 +45,25 @@ cat <<'EOF' >/usr/local/bin/langflow-update
 # the upgrade.
 # Usage: langflow-update [latest | X.Y.Z]
 set -euo pipefail
+
+# The uv-managed interpreter must stay reachable by the langflow user: if
+# it lives under /root (uv's default when setup_uv ran as root on a
+# container without UV_PYTHON_INSTALL_DIR), the service cannot traverse
+# /root (mode 700) to reach /opt/langflow/.venv. Point uv at the shared
+# install dir install-time provisioning uses (no-op if python is already
+# resolved inside the venv).
+export UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-/opt/uv-python}"
+
+# Serialize standalone updater invocations before any state checks: two
+# concurrent runs could stage environments, interleave the venv swap and
+# deploy the wrong requested environment. Hold the lock on fd 9 through
+# staging, deployment, the service restart and cleanup; the EXIT trap
+# releases it implicitly at process exit.
+exec 9>/var/lock/langflow-update.lock
+if ! flock -n 9; then
+  echo "ERROR: another langflow-update is already running" >&2
+  exit 1
+fi
 
 requested="${1:-latest}"
 if [[ "${requested}" == "latest" ]]; then
@@ -58,12 +84,38 @@ fi
 
 tmpdir="$(mktemp -d)"
 stopped_service=""
+backup_venv="${tmpdir}/.venv-backup"
+backup_moved=false
+deployed=false
 
+# Deployment state for the EXIT handler. Once the live venv has been moved
+# into the backup, every failure below (a failed deployment move, a failed
+# service start, or the health-check rollback) must restore that backup
+# BEFORE cleanup deletes tmpdir -- otherwise the previous environment is
+# destroyed and retrying `systemctl start` cannot bring it back. The
+# backup is only deleted with tmpdir after deployment has succeeded.
 cleanup_updater() {
+  local status=$?
+  if [[ "${deployed}" != true && "${backup_moved}" == true ]]; then
+    systemctl stop langflow 2>/dev/null || true
+    rm -rf /opt/langflow/.venv
+    if [[ -d "${backup_venv}" ]]; then
+      if mv "${backup_venv}" /opt/langflow/.venv; then
+        backup_moved=false
+        if id langflow >/dev/null 2>&1; then
+          chown -R langflow:langflow /opt/langflow/.venv 2>/dev/null || true
+        fi
+      else
+        echo "ERROR: failed to restore the previous Langflow venv from ${backup_venv}; manual recovery required" >&2
+        status=1
+      fi
+    fi
+  fi
   if [[ -n "${stopped_service}" ]]; then
     systemctl start langflow 2>/dev/null || true
   fi
   rm -rf "${tmpdir}"
+  exit "${status}"
 }
 trap cleanup_updater EXIT
 
@@ -76,8 +128,13 @@ fi
 # live venv half-upgraded: build a throwaway venv, verify its langflow
 # entry point runs, then swap it into place. The live /opt/langflow/.venv
 # is only replaced after the staging build succeeds.
+# --relocatable: plain uv console scripts embed the staging venv's
+# absolute interpreter path, so moving the staging venv into place would
+# leave them pointing at the (soon deleted) staging directory and every
+# deployed entry point would exit 127. Relocatable scripts resolve their
+# interpreter relative to their own location and survive the move.
 staging_venv="${tmpdir}/.venv"
-uv venv --python 3.12 "${staging_venv}" >/dev/null
+uv venv --relocatable --python 3.12 "${staging_venv}" >/dev/null
 uv pip install --python "${staging_venv}/bin/python" "${package_spec}"
 [[ -x "${staging_venv}/bin/langflow" ]] || {
   echo "ERROR: staged Langflow venv has no langflow entry point; refusing to deploy" >&2
@@ -88,17 +145,33 @@ uv pip install --python "${staging_venv}/bin/python" "${package_spec}"
   exit 1
 }
 
-backup_venv="${tmpdir}/.venv-backup"
 if [[ -d /opt/langflow/.venv ]]; then
   mv /opt/langflow/.venv "${backup_venv}"
+  backup_moved=true
 fi
 mv "${staging_venv}" /opt/langflow/.venv
 if id langflow >/dev/null 2>&1; then
   chown -R langflow:langflow /opt/langflow/.venv 2>/dev/null || true
 fi
 
-installed_version="$(/opt/langflow/.venv/bin/langflow --version 2>/dev/null || true)"
-printf '%s\n' "${installed_version}" >/opt/langflow/version 2>/dev/null || true
+# Validate the environment at its deployed path: this catches a
+# non-relocatable entry point (127) that the staging check cannot see.
+"/opt/langflow/.venv/bin/langflow" --help >/dev/null 2>&1 || {
+  echo "ERROR: deployed Langflow CLI failed its --help check; rolling back" >&2
+  exit 1
+}
+
+# Publish the version record only after the candidate has been accepted:
+# a failed start/health check below rolls the environment back to the
+# previous version, and /opt/langflow/version must keep naming that
+# version rather than the rejected candidate.
+record_version() {
+  local v
+  v="$(/opt/langflow/.venv/bin/langflow --version 2>/dev/null || true)"
+  if [[ -n "${v}" ]]; then
+    printf '%s\n' "${v}" >/opt/langflow/version 2>/dev/null || true
+  fi
+}
 
 if [[ -n "${stopped_service}" ]]; then
   systemctl start langflow
@@ -110,16 +183,16 @@ if [[ -n "${stopped_service}" ]]; then
   done
   if ! curl -fsS --max-time 5 http://127.0.0.1:7860/health_check >/dev/null 2>&1; then
     echo "ERROR: Langflow did not become healthy after upgrade; rolling back the code venv" >&2
-    systemctl stop langflow 2>/dev/null || true
-    rm -rf /opt/langflow/.venv
-    if [[ -d "${backup_venv}" ]]; then
-      mv "${backup_venv}" /opt/langflow/.venv
-    fi
-    systemctl start langflow 2>/dev/null || true
     exit 1
   fi
+  deployed=true
+  record_version
   stopped_service=""
+else
+  deployed=true
+  record_version
 fi
+installed_version="$(cat /opt/langflow/version 2>/dev/null || true)"
 echo "Installed Langflow ${installed_version:-${package_spec}}"
 EOF
 chmod +x /usr/local/bin/langflow-update

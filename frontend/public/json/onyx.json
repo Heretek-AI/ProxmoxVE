@@ -1,0 +1,53 @@
+{
+  "name": "Onyx",
+  "slug": "onyx",
+  "categories": [
+    20,
+    3
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3000,
+  "documentation": "https://docs.onyx.app/deployment/overview",
+  "website": "https://github.com/onyx-dot-app/onyx",
+  "logo": null,
+  "config_path": "/opt/onyx/docker_compose/.env",
+  "description": "Onyx is an open-source AI platform (enterprise AI search and chat) that works with every LLM. This LXC installs Docker and runs the pinned upstream Docker Compose stack (v5.2.5: nginx, web server, API server, background worker, MCP and webhook servers, inference/indexing model servers, PostgreSQL, OpenSearch, Redis, SeaweedFS object store, and code interpreter) with data persisted in named Docker volumes inside the container.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/onyx.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 8192,
+        "hdd": 32,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Access the web UI at http://<IP>:3000 and sign up in the browser — the first user becomes the admin (no default credentials). Then configure an LLM provider (OpenAI, Anthropic, Ollama, etc.) in Admin Panel > Organization > LLM Providers. Onyx is plain HTTP by default: keep port 3000 (and 80, the second nginx bind) on a trusted LAN/VPN and put TLS in front before any wider exposure.",
+      "type": "info"
+    },
+    {
+      "text": "Docker is installed inside the container (no host socket passthrough). Published ports: 3000 and 80 (both nginx -> web UI/API/MCP); Postgres 5432, Redis 6379, api_server 8080, and the object store are internal-only in the canonical compose file. The full stack needs the resources below (4 CPU / 8 GiB / 32 GiB) — OpenSearch alone reserves a 2 GiB JVM heap, and the model servers load the bundled embedding model on first start. First start can take several minutes while images pull and the stores initialize.",
+      "type": "info"
+    },
+    {
+      "text": "Configuration and generated secrets live in /opt/onyx/docker_compose/.env (mode 600): USER_AUTH_SECRET, POSTGRES_PASSWORD, DB_READONLY_PASSWORD, the S3/MinIO pair, and OPENSEARCH_ADMIN_PASSWORD are generated per-install with openssl rand — back this file up and never commit it. Rotating USER_AUTH_SECRET invalidates password-reset/verification/OAuth cookies; rotating the Postgres or S3 credentials after first start requires matching changes in the existing Docker volumes. The compose entrypoint is /opt/onyx/docker-compose.yml (upstream stack with the nginx template mount adjusted to the /opt/onyx layout).",
+      "type": "warning"
+    },
+    {
+      "text": "The installer pins upstream v5.2.5 (IMAGE_TAG in .env) and clones only deployment/docker_compose plus deployment/data/nginx from that tag — no upstream executables are run. Data persists in Docker named volumes (db_volume, opensearch-data, object_store_data, model caches); `docker compose down` keeps them, `docker compose down -v` destroys them. Updates via /usr/bin/update resolve the latest upstream release tag, refresh the compose files, preserve .env, pull the new images, and restart the onyx unit; if the new stack does not answer on :3000/nginx-health, the previous .env (and IMAGE_TAG) is restored. Downgrades are not supported by upstream Onyx (schema migrations are one-way) — back up volumes before updating.",
+      "type": "info"
+    }
+  ]
+}

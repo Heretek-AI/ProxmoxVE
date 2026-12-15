@@ -82,38 +82,105 @@ function update_script() {
     fi
   done
 
-  msg_info "Stopping etcd Service"
-  systemctl stop etcd
-  msg_ok "Stopped etcd Service"
-
-  # Keep the previous binaries until the new ones activate; if the new
-  # version fails to start, restore them and start the old version again.
+  # Keep the previous binaries until the new ones activate, and stage
+  # the replacements next to the installed ones BEFORE stopping the
+  # service: a copy/write failure during preparation then leaves the
+  # running etcd untouched instead of stopped with a mixed set of
+  # binaries. Once stopped, every swap step is guarded and rolls back
+  # on failure - catch_errors would otherwise exit before any restart,
+  # leaving etcd stopped.
   local ETCD_PREVIOUS="${ETCD_TMP}/previous"
   mkdir -p "${ETCD_PREVIOUS}"
   for binary in etcd etcdctl etcdutl; do
     if [[ -f "/opt/etcd/${binary}" ]]; then
-      cp -a "/opt/etcd/${binary}" "${ETCD_PREVIOUS}/${binary}"
+      if ! cp -a "/opt/etcd/${binary}" "${ETCD_PREVIOUS}/${binary}"; then
+        msg_error "Failed to back up the previous ${binary} binary; aborting update, service left running."
+        rm -rf "$ETCD_TMP"
+        exit 1
+      fi
     fi
   done
   for binary in etcd etcdctl etcdutl; do
-    install -m 0755 "${ETCD_STAGED}/${binary}" "/opt/etcd/.${binary}.new"
-    mv -f "/opt/etcd/.${binary}.new" "/opt/etcd/${binary}"
+    rm -f "/opt/etcd/.${binary}.new"
+    if ! install -m 0755 "${ETCD_STAGED}/${binary}" "/opt/etcd/.${binary}.new"; then
+      msg_error "Failed to stage the new ${binary} binary; aborting update, service left running."
+      rm -f /opt/etcd/.etcd.new /opt/etcd/.etcdctl.new /opt/etcd/.etcdutl.new
+      rm -rf "$ETCD_TMP"
+      exit 1
+    fi
+  done
+
+  # Best-effort rollback for the stopped phase: restore whichever
+  # previous binaries were saved, drop any staged leftovers, restart
+  # the previous version, and exit non-zero.
+  rollback_etcd_update() {
+    local rb_binary
+    for rb_binary in etcd etcdctl etcdutl; do
+      if [[ -f "${ETCD_PREVIOUS}/${rb_binary}" ]]; then
+        install -m 0755 "${ETCD_PREVIOUS}/${rb_binary}" "/opt/etcd/.${rb_binary}.new" &&
+          mv -f "/opt/etcd/.${rb_binary}.new" "/opt/etcd/${rb_binary}" || true
+      fi
+    done
+    rm -f /opt/etcd/.etcd.new /opt/etcd/.etcdctl.new /opt/etcd/.etcdutl.new
+    rm -rf "$ETCD_TMP"
+    systemctl start etcd || msg_warn "Failed to restart the previous etcd version; check: journalctl -u etcd"
+    msg_error "etcd update failed; previous binaries restored where saved and service restart attempted (check: journalctl -u etcd)"
+    exit 1
+  }
+
+  msg_info "Stopping etcd Service"
+  systemctl stop etcd
+  msg_ok "Stopped etcd Service"
+
+  for binary in etcd etcdctl etcdutl; do
+    if ! mv -f "/opt/etcd/.${binary}.new" "/opt/etcd/${binary}"; then
+      msg_error "Failed to install the new ${binary} binary."
+      rollback_etcd_update
+    fi
   done
   msg_ok "Updated etcd to ${ETCD_VERSION}"
 
   msg_info "Starting etcd Service"
   if ! systemctl start etcd; then
     msg_error "Failed to start etcd ${ETCD_VERSION}; restoring previous binaries."
-    for binary in etcd etcdctl etcdutl; do
-      if [[ -f "${ETCD_PREVIOUS}/${binary}" ]]; then
-        install -m 0755 "${ETCD_PREVIOUS}/${binary}" "/opt/etcd/.${binary}.new"
-        mv -f "/opt/etcd/.${binary}.new" "/opt/etcd/${binary}"
-      fi
-    done
-    rm -rf "$ETCD_TMP"
-    systemctl start etcd || msg_warn "Failed to restart the previous etcd version; check: journalctl -u etcd"
-    exit 1
+    rollback_etcd_update
   fi
+
+  # Type=simple: `systemctl start` can succeed before etcd runs or
+  # finishes initializing, so verify readiness with a bounded health
+  # probe before deleting the previous binaries. If the replacement
+  # exits during initialization, roll back instead of reporting
+  # success with no way back (Restart=on-failure does not restore the
+  # previous binaries).
+  local ETCD_UPDATE_HEALTHY=""
+  local ETCD_UPDATE_DEADLINE=$((SECONDS + 30))
+  local ETCD_UPDATE_LEFT ETCD_UPDATE_MAX_TIME
+  while ((SECONDS < ETCD_UPDATE_DEADLINE)); do
+    ETCD_UPDATE_LEFT=$((ETCD_UPDATE_DEADLINE - SECONDS))
+    if ((ETCD_UPDATE_LEFT <= 0)); then
+      break
+    fi
+    ETCD_UPDATE_MAX_TIME="${ETCD_UPDATE_LEFT}"
+    if ((ETCD_UPDATE_MAX_TIME > 5)); then
+      ETCD_UPDATE_MAX_TIME=5
+    fi
+    if curl -fsS --connect-timeout 2 --max-time "${ETCD_UPDATE_MAX_TIME}" "http://127.0.0.1:2379/health" >/dev/null 2>&1; then
+      ETCD_UPDATE_HEALTHY="yes"
+      break
+    fi
+    ETCD_UPDATE_LEFT=$((ETCD_UPDATE_DEADLINE - SECONDS))
+    if ((ETCD_UPDATE_LEFT > 1)); then
+      ETCD_UPDATE_LEFT=1
+    fi
+    if ((ETCD_UPDATE_LEFT > 0)); then
+      sleep "${ETCD_UPDATE_LEFT}"
+    fi
+  done
+  if [[ -z "$ETCD_UPDATE_HEALTHY" ]]; then
+    msg_error "etcd ${ETCD_VERSION} did not become healthy within 30 seconds; restoring previous binaries."
+    rollback_etcd_update
+  fi
+
   rm -rf "$ETCD_TMP"
   msg_ok "Started etcd Service"
 

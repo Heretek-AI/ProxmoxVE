@@ -50,11 +50,13 @@ class EtcdCrTests(unittest.TestCase):
         backup = self.ct.index(
             'cp -a "/opt/etcd/${binary}" "${ETCD_PREVIOUS}/${binary}"'
         )
-        swap = self.ct.index('install -m 0755 "${ETCD_STAGED}/${binary}"')
+        swap = self.ct.index('mv -f "/opt/etcd/.${binary}.new" "/opt/etcd/${binary}"')
         self.assertLess(backup, swap)
         self.assertIn("restoring previous binaries", self.ct)
-        rollback = self.ct.index('install -m 0755 "${ETCD_PREVIOUS}/${binary}"')
-        self.assertLess(swap, rollback)
+        rollback = self.ct.index('install -m 0755 "${ETCD_PREVIOUS}/${rb_binary}"')
+        # The rollback helper is defined before the swap loop but only
+        # invoked after it; pin the invocation ordering instead.
+        self.assertLess(swap, self.ct.index("rollback_etcd_update\n  fi"))
 
     def test_install_rejects_ipv6_only_hosts_before_service(self) -> None:
         self.assertIn("grep -oE '([0-9]{1,3}\\.){3}[0-9]{1,3}'", self.install)
@@ -69,6 +71,63 @@ class EtcdCrTests(unittest.TestCase):
         self.assertIn('--max-time "${ETCD_CURL_MAX_TIME}"', self.install)
         self.assertIn("ETCD_HEALTH_DEADLINE=$((SECONDS + 30))", self.install)
         self.assertIn("while ((SECONDS < ETCD_HEALTH_DEADLINE))", self.install)
+        # SECONDS can advance between the loop guard and the budget
+        # computation; a non-positive budget must stop the loop instead
+        # of handing curl --max-time 0 (timeout disabled).
+        guard = self.install.index("while ((SECONDS < ETCD_HEALTH_DEADLINE))")
+        stop = self.install.index("break", guard)
+        curl_at = self.install.index("curl -fsS", guard)
+        self.assertLess(guard, stop)
+        self.assertLess(stop, curl_at)
+        self.assertIn("if ((ETCD_TIME_LEFT <= 0))", self.install)
+
+    def test_update_replacement_transaction_recovers_on_write_failure(self) -> None:
+        # Previous binaries are copied out and the new ones staged next
+        # to the installed ones BEFORE the service is stopped, so a
+        # copy/write failure leaves the running service untouched.
+        prev = self.ct.index('cp -a "/opt/etcd/${binary}" "${ETCD_PREVIOUS}/${binary}"')
+        stage = self.ct.index(
+            'install -m 0755 "${ETCD_STAGED}/${binary}" "/opt/etcd/.${binary}.new"'
+        )
+        stop = self.ct.index("systemctl stop etcd")
+        self.assertLess(prev, stop)
+        self.assertLess(stage, stop)
+        # Every write in the transaction is guarded; a failure rolls
+        # back (previous binaries restored, service restarted) instead
+        # of exiting via catch_errors with etcd stopped.
+        install_lines = [
+            line
+            for line in self.ct.splitlines()
+            if 'install -m 0755 "${ETCD_STAGED}/${binary}"' in line
+        ]
+        self.assertEqual(len(install_lines), 1)
+        self.assertTrue(
+            install_lines[0].strip().startswith("if ! install"),
+            f"replacement write must be failure-guarded: {install_lines[0]!r}",
+        )
+        self.assertIn("rollback_etcd_update", self.ct)
+        self.assertIn('install -m 0755 "${ETCD_PREVIOUS}/${rb_binary}"', self.ct)
+        self.assertIn("systemctl start etcd", self.ct)
+
+    def test_update_checks_readiness_before_deleting_previous_binaries(self) -> None:
+        # Type=simple: systemctl start can succeed before etcd is ready,
+        # so a bounded /health probe must pass before ETCD_TMP (holding
+        # the previous binaries) is deleted; on timeout the previous
+        # version is rolled back instead of reporting success.
+        start = self.ct.index("systemctl start etcd")
+        probe = self.ct.index("ETCD_UPDATE_HEALTHY", start)
+        cleanup = self.ct.index('rm -rf "$ETCD_TMP"', probe)
+        self.assertLess(probe, cleanup)
+        self.assertIn("/health", self.ct)
+        self.assertIn("rollback_etcd_update", self.ct[probe : cleanup + 200])
+
+    def test_install_overrides_upstream_update_url_for_this_fork(self) -> None:
+        # customize() (misc/install.func) writes /usr/bin/update with a
+        # fixed community-scripts URL; this fork's installer must
+        # rewrite it to Heretek-AI so containers run this PR's updater.
+        override = self.install.index("raw.githubusercontent.com/Heretek-AI/ProxmoxVE")
+        self.assertIn("/usr/bin/update", self.install[override - 500 : override + 500])
+        self.assertIn("ct/etcd.sh", self.install)
 
     def test_catalog_documents_member_update_and_add(self) -> None:
         notes = "\n".join(

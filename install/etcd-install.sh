@@ -118,6 +118,12 @@ ETCD_HEALTHY=""
 ETCD_HEALTH_DEADLINE=$((SECONDS + 30))
 while ((SECONDS < ETCD_HEALTH_DEADLINE)); do
   ETCD_TIME_LEFT=$((ETCD_HEALTH_DEADLINE - SECONDS))
+  # SECONDS may have advanced past the deadline since the loop guard;
+  # a non-positive budget must stop the loop - curl --max-time 0 would
+  # disable the transfer timeout and block past the 30s deadline.
+  if ((ETCD_TIME_LEFT <= 0)); then
+    break
+  fi
   ETCD_CURL_MAX_TIME="${ETCD_TIME_LEFT}"
   if ((ETCD_CURL_MAX_TIME > 5)); then
     ETCD_CURL_MAX_TIME=5
@@ -143,4 +149,11 @@ fi
 
 motd_ssh
 customize
+# customize() writes /usr/bin/update with a fixed upstream
+# (community-scripts) URL. Point this fork's containers at the
+# Heretek-AI ct/etcd.sh instead, so `update` runs this PR's staged,
+# verified update/rollback logic rather than upstream's.
+# shellcheck disable=SC2016 # single quotes: content is literal for /usr/bin/update
+printf '%s\n' 'set -a; [ -f /etc/profile.d/90-http-proxy.sh ] && . /etc/profile.d/90-http-proxy.sh; set +a; bash -c "$(curl -fsSL https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main/ct/etcd.sh)"' >/usr/bin/update
+chmod +x /usr/bin/update
 cleanup_lxc

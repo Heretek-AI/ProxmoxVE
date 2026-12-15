@@ -68,7 +68,13 @@ function update_script() {
       msg_error "Failed to create staging directory for ${APP} update"
       exit 1
     }
-    trap 'rm -rf "${staged_dir:-}"' EXIT
+    # create_backup exits the script itself on failure, bypassing the
+    # explicit abort paths below. Restore the recorded version from EXIT
+    # cleanup until the staged binary has actually been swapped in, so
+    # the still-running old binary is never left with the new version
+    # recorded.
+    local binary_swapped=0
+    trap 'rm -rf "${staged_dir:-}"; [[ "${binary_swapped}" == "1" ]] || restore_version_file' EXIT
 
     msg_info "Downloading ${APP} ${CHECK_UPDATE_RELEASE} to staging (service keeps running)"
     if ! fetch_and_deploy_gh_release "mollysocket" "mollyim/mollysocket" "singlefile" "latest" "$staged_dir" "mollysocket-linux_${asset_arch}"; then
@@ -113,6 +119,7 @@ function update_script() {
       systemctl start mollysocket || true
       exit 1
     fi
+    binary_swapped=1
     chown root:mollysocket /opt/mollysocket/mollysocket
     chmod 755 /opt/mollysocket/mollysocket
     rm -rf "$staged_dir"

@@ -55,7 +55,11 @@ msg_error() { echo "ERROR: $*" >&2; }
 header_info() { :; }
 check_container_storage() { :; }
 check_container_resources() { :; }
-create_backup() { echo "create_backup" >> "$LOG"; }
+create_backup() {
+  echo "create_backup" >> "$LOG"
+  # Mirror the real helper: on failure it exits the script itself.
+  if [[ "${STUB_BACKUP_FAIL:-0}" == "1" ]]; then exit 1; fi
+}
 check_for_gh_release() { CHECK_UPDATE_RELEASE="9.9.9"; return 0; }
 dpkg() { echo amd64; }
 chown() { :; }
@@ -111,11 +115,32 @@ class MollySocketStaticTest(unittest.TestCase):
         update = _extract_update_script(self.ct_source)
         fetch_at = update.index("fetch_and_deploy_gh_release")
         verify_at = update.index('"$staged_dir/mollysocket" --version')
-        backup_at = update.index("create_backup")
         stop_at = update.index("systemctl stop mollysocket")
         self.assertLess(fetch_at, stop_at)
         self.assertLess(verify_at, stop_at)
-        self.assertLess(backup_at, stop_at)
+        # Match executable statements, not comments mentioning the helpers.
+        executable = [
+            line.strip()
+            for line in update.splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
+        backup_at = next(
+            i for i, line in enumerate(executable) if line.startswith("create_backup ")
+        )
+        stop_line = next(
+            i
+            for i, line in enumerate(executable)
+            if line.startswith("systemctl stop mollysocket")
+        )
+        self.assertLess(backup_at, stop_line)
+        # create_backup exits the script itself on failure, so the recorded
+        # version must be restored from the EXIT cleanup until the swap.
+        self.assertIn("restore_version_file", update)
+        trap_line = next(line for line in executable if line.startswith("trap '"))
+        self.assertIn("EXIT", trap_line)
+        self.assertIn("restore_version_file", trap_line)
+        self.assertIn("binary_swapped", trap_line)
+        self.assertIn("binary_swapped=1", update)
 
     def test_scripts_pass_bash_syntax_check(self) -> None:
         if shutil.which("bash") is None:
@@ -163,7 +188,9 @@ class MollySocketUpdateFlowTest(unittest.TestCase):
         )
         self.harness = harness
 
-    def _run_update(self, mode: str) -> tuple[int, list[str]]:
+    def _run_update(
+        self, mode: str, backup_fail: bool = False
+    ) -> tuple[int, list[str]]:
         env = dict(os.environ)
         env.update(
             {
@@ -171,6 +198,7 @@ class MollySocketUpdateFlowTest(unittest.TestCase):
                 "LOG": str(self.log),
                 "TMPDIR": str(self.stage_tmp),
                 "STUB_FETCH_MODE": mode,
+                "STUB_BACKUP_FAIL": "1" if backup_fail else "0",
             }
         )
         proc = subprocess.run(
@@ -211,13 +239,27 @@ class MollySocketUpdateFlowTest(unittest.TestCase):
     def test_missing_staged_binary_leaves_service_running(self) -> None:
         self._assert_service_untouched("missing")
 
+    def test_backup_failure_restores_version_and_leaves_service_running(self) -> None:
+        rc, lines = self._run_update("ok", backup_fail=True)
+        self.assertNotEqual(rc, 0, f"log={lines}")
+        self.assertIn("create_backup", lines)
+        self.assertNotIn("systemctl stop mollysocket", lines)
+        self.assertNotIn("systemctl start mollysocket", lines)
+        self.assertEqual(
+            (self.home / ".mollysocket").read_text(encoding="utf-8"), "1.0.0\n"
+        )
+        self.assertIn("1.0.0", self.installed.read_text(encoding="utf-8"))
+        self.assertEqual(list(self.stage_tmp.iterdir()), [])
+
     def test_successful_update_swaps_binary_between_stop_and_start(self) -> None:
         rc, lines = self._run_update("ok")
         self.assertEqual(rc, 0, f"log={lines}")
         fetch_at = lines.index("fetch_and_deploy")
+        backup_at = lines.index("create_backup")
         stop_at = lines.index("systemctl stop mollysocket")
         start_at = lines.index("systemctl start mollysocket")
-        self.assertLess(fetch_at, stop_at)
+        self.assertLess(fetch_at, backup_at)
+        self.assertLess(backup_at, stop_at)
         self.assertLess(stop_at, start_at)
         self.assertIn("9.9.9", self.installed.read_text(encoding="utf-8"))
         self.assertEqual(

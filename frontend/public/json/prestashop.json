@@ -1,0 +1,50 @@
+{
+    "name": "PrestaShop",
+    "slug": "prestashop",
+    "categories": [25],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 80,
+    "documentation": "https://docs.prestashop-project.org/",
+    "website": "https://github.com/PrestaShop/PrestaShop",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/prestashop.webp",
+    "config_path": "/opt/prestashop/app/config",
+    "description": "PrestaShop is a powerful open-source e-commerce platform that allows businesses to create and manage self-hosted online stores, with complete customization, scalability, and no monthly fees or sales commissions.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/prestashop.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 10,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Complete the PrestaShop setup wizard in your browser at <container-ip>/install/ (plain HTTP) — the wizard creates the shop admin account and writes the configuration.",
+            "type": "info"
+        },
+        {
+            "text": "MariaDB credentials generated during installation are stored in /root/prestashop.creds inside the container; enter them in the wizard's database step.",
+            "type": "info"
+        },
+        {
+            "text": "Runs on Apache + PHP 8.1 + MariaDB. A cron.d entry regenerates the Google sitemap hourly via modules/gsitemap/gsitemap-cron.php.",
+            "type": "info"
+        },
+        {
+            "text": "Delete the /install directory from the web root after completing the wizard.",
+            "type": "warning"
+        }
+    ]
+}

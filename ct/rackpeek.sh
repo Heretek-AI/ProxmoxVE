@@ -31,10 +31,10 @@ function update_script() {
     exit
   fi
 
-  msg_info "Stopping Service"
-  systemctl stop rackpeek
-  msg_ok "Stopped Service"
-
+  # Keep the original Compose file available for rollback: the candidate
+  # image is pulled before the service is stopped, and any failure after
+  # stopping must restore this copy and restart the working installation
+  # instead of leaving it offline.
   msg_info "Backing up Configuration"
   cp /opt/rackpeek/docker-compose.yml /opt/rackpeek_compose_backup
   msg_ok "Backed up Configuration"
@@ -47,14 +47,35 @@ function update_script() {
     release_tag="latest"
   fi
 
+  rackpeek_restore_service() {
+    cp /opt/rackpeek_compose_backup /opt/rackpeek/docker-compose.yml 2>/dev/null || true
+    msg_info "Restarting Service"
+    systemctl start rackpeek 2>/dev/null || true
+    msg_ok "Restarted Service"
+  }
+
+  # Pull the candidate image BEFORE stopping the service: a failed pull
+  # then leaves the running installation untouched.
   msg_info "Updating ${APP} Image (aptacode/rackpeek:${release_tag})"
   sed -i "s|aptacode/rackpeek:[A-Za-z0-9._-]*|aptacode/rackpeek:${release_tag}|" /opt/rackpeek/docker-compose.yml
   cd /opt/rackpeek || exit
-  $STD docker compose pull
+  if ! $STD docker compose pull; then
+    msg_error "Pulling the new ${APP} image failed; restoring the previous configuration."
+    rackpeek_restore_service
+    exit 1
+  fi
   msg_ok "Updated ${APP} Image"
 
+  msg_info "Stopping Service"
+  systemctl stop rackpeek
+  msg_ok "Stopped Service"
+
   msg_info "Starting Service"
-  systemctl start rackpeek
+  if ! systemctl start rackpeek; then
+    msg_error "Failed to start ${APP} with the new image; restoring the previous configuration."
+    rackpeek_restore_service
+    exit 1
+  fi
   msg_ok "Started Service"
   msg_ok "Updated successfully!"
   exit

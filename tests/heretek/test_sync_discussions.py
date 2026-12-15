@@ -405,6 +405,44 @@ class DispositionGateTests(unittest.TestCase):
                              activity_resolver=lambda repo: None)
         self.assertEqual(plan["counts"]["create"], 0)
 
+    def test_duplicate_repo_keeps_only_newest_mirror(self):
+        # Two discussions stating the same source repo (FULL_BODY): only
+        # the newest may create; the older mirror closes duplicate.
+        older = discussion(number=101)
+        newer = discussion(number=102)
+        existing_older = issue(5001, 101)
+        plan = sd.build_plan([older, newer], [], [existing_older], set())
+        creates = [c["discussion_number"] for c in plan["create"]]
+        self.assertEqual(creates, [102])
+        dup_closes = [c for c in plan["close"] if c["reason"] == "upstream-duplicate"]
+        self.assertEqual(len(dup_closes), 1)
+        self.assertEqual(dup_closes[0]["issue_number"], 5001)
+
+    def test_closed_rejected_duplicate_of_open_discussion_not_created(self):
+        open_disc = discussion(number=202)
+        closed = discussion(
+            number=101, state_reason="OUTDATED",
+            comments=[member_comment("Doesnt have 1k Stars!")])
+        closed["closed"] = True
+        plan = sd.build_plan([open_disc], [closed], [], set())
+        creates = [c["discussion_number"] for c in plan["create"]]
+        self.assertEqual(creates, [202])
+
+    def test_dev_pointer_beats_weak_rejection_wording(self):
+        d = discussion(comments=[member_comment(
+            "ive build an dev script for this, but i dont get it. "
+            "nothing works. see DevScripts#999")])
+        plan = sd.build_plan([d], [], [], set())
+        self.assertEqual(plan["counts"]["create"], 0)
+
+    def test_strong_rejection_beats_dev_pointer(self):
+        d = discussion(comments=[member_comment(
+            "community-scripts/DevScripts#999 I moved the script to "
+            "deferred / script grave. Its nearly unusable.")])
+        plan = sd.build_plan([d], [], [], set())
+        self.assertEqual(plan["counts"]["create"], 1)
+        self.assertIn("upstream-rejected", plan["create"][0]["labels"])
+
     def test_borderline_source_adds_deferred(self):
         from datetime import datetime, timezone
         info = {"archived": False, "pushed_at": "2026-12-01T00:00:00Z",

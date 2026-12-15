@@ -45,7 +45,7 @@
       "type": "info"
     },
     {
-      "text": "Configuration lives in /etc/imgproxy.rc (env-style exports sourced by the launch script, symlinked to /opt/imgproxy/etc/imgproxy.rc). Edit it, then apply changes with `systemctl restart imgproxy`. Updates never rewrite /etc/imgproxy.rc; the previous bundle is kept only until the updated service passes its health check.",
+      "text": "Configuration lives in /etc/imgproxy.rc (env-style exports sourced by the launch script) and is the stable source across updates: the default symlink into the bundle is migrated to a regular file preserving ownership/permissions on the first update, and an operator-managed regular file is never replaced. Edit it, then apply changes with `systemctl restart imgproxy`. The previous bundle is kept only until the updated service passes its health check.",
       "type": "info"
     },
     {

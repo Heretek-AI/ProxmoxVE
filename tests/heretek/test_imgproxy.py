@@ -116,7 +116,9 @@ class ImgproxyTests(unittest.TestCase):
 
     def test_update_never_stops_service_before_deploy(self) -> None:
         deploy = self.update.index("/usr/local/bin/imgproxy-deploy")
-        restart = self.update.index("systemctl restart imgproxy")
+        # The first restart is inside the rollback helper (only used on
+        # failure); the post-deploy restart must follow the deploy.
+        restart = self.update.index('msg_info "Restarting imgproxy Service"')
         self.assertLess(deploy, restart)
         self.assertNotIn("systemctl stop", self.update)
         # A failed deploy exits non-zero and never continues to restart.
@@ -191,13 +193,20 @@ class ImgproxyTests(unittest.TestCase):
         )
 
     def test_operator_config_is_preserved(self) -> None:
-        # The deploy carries the operator rc forward instead of baking
-        # a fresh template over it, and the install links /etc/imgproxy.rc.
-        self.assertIn('cp -L "${IMGPROXY_ROOT}/etc/imgproxy.rc"', self.install)
+        # The deploy carries the operator rc forward (attributes
+        # preserved via cp -aL) instead of baking a fresh template over
+        # it; /etc/imgproxy.rc is the stable source: never rewritten,
+        # regular files never replaced, the default bundle symlink is
+        # migrated to a regular file. A fresh install still links it.
+        self.assertIn("cp -aL", self.install)
+        self.assertIn("IMGPROXY_RC_SOURCE", self.install)
         self.assertIn(
             'ln -s "${IMGPROXY_ROOT}/etc/imgproxy.rc" /etc/imgproxy.rc', self.install
         )
-        self.assertNotIn(">/etc/imgproxy.rc", self.install)
+        # The only /etc/imgproxy.rc write is the atomic migration mv.
+        self.assertIn(
+            'mv "/etc/.imgproxy.rc.migrated.$$" /etc/imgproxy.rc', self.install
+        )
 
     def test_catalog_documents_unsigned_and_ssrf_defaults(self) -> None:
         catalog = json.loads(CATALOG.read_text(encoding="utf-8"))

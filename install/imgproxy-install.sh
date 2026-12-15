@@ -36,9 +36,11 @@ msg_ok "Installed Dependencies"
 # next to the live one and swapped in with renames, so an interrupted
 # deploy never leaves a half-written installation behind; the previous
 # bundle is kept at /opt/imgproxy.previous for the caller to roll back
-# to. Operator configuration lives in /etc/imgproxy.rc (a symlink to
-# /opt/imgproxy/etc/imgproxy.rc, exactly as upstream's package postinst
-# creates it) and is never rewritten by a deploy.
+# to. Operator configuration lives in /etc/imgproxy.rc, which is the
+# stable source of configuration across bundle swaps: the default
+# symlink into the bundle is migrated to a regular file (attributes
+# preserved) by the first deploy that sees it, and an operator-managed
+# regular file is never replaced.
 cat <<'DEPLOY_EOF' >/usr/local/bin/imgproxy-deploy
 #!/usr/bin/env bash
 # Usage: imgproxy-deploy <version> <amd64-manifest-sha256> <arm64-manifest-sha256> \
@@ -91,6 +93,25 @@ arm64 | aarch64)
   ;;
 esac
 
+# Serialize deploys when invoked standalone. The update caller
+# (ct/imgproxy.sh) holds this lock on FD 9 across deploy, health check,
+# rollback, and backup removal and exports IMGPROXY_UPDATE_LOCKED=1;
+# a lock taken only here would be released before the caller finishes
+# health checking, letting a concurrent update replace the rollback
+# bundle mid-check.
+if [[ -z "${IMGPROXY_UPDATE_LOCKED:-}" ]]; then
+  if ! command -v flock >/dev/null 2>&1; then
+    echo "flock (util-linux) is required to serialize imgproxy deploys" >&2
+    exit 1
+  fi
+  mkdir -p /run/lock
+  exec 9>/run/lock/imgproxy-update.lock
+  if ! flock -n 9; then
+    echo "Another imgproxy update is already running; refusing to deploy concurrently" >&2
+    exit 1
+  fi
+fi
+
 IMGPROXY_ROOT="/opt/imgproxy"
 IMGPROXY_PREVIOUS="/opt/imgproxy.previous"
 IMGPROXY_STAGING="$(mktemp -d /opt/.imgproxy-deploy.XXXXXX)"
@@ -109,10 +130,24 @@ deploy_cleanup_on_exit() {
   if [[ "${status}" -ne 0 && "${IMGPROXY_SWAPPED}" -eq 1 ]]; then
     if [[ -d "${IMGPROXY_PREVIOUS}" ]]; then
       rm -rf "${IMGPROXY_ROOT}.failed.$$"
-      if mv "${IMGPROXY_ROOT}" "${IMGPROXY_ROOT}.failed.$$" 2>/dev/null && \
-        mv "${IMGPROXY_PREVIOUS}" "${IMGPROXY_ROOT}" 2>/dev/null; then
-        rm -rf "${IMGPROXY_ROOT}.failed.$$"
+      IMGPROXY_RESTORED=0
+      if [[ -e "${IMGPROXY_ROOT}" || -L "${IMGPROXY_ROOT}" ]]; then
+        # A candidate is present: move it aside first, then restore the
+        # previous bundle into the live path.
+        if mv "${IMGPROXY_ROOT}" "${IMGPROXY_ROOT}.failed.$$" 2>/dev/null && \
+          mv "${IMGPROXY_PREVIOUS}" "${IMGPROXY_ROOT}" 2>/dev/null; then
+          IMGPROXY_RESTORED=1
+          rm -rf "${IMGPROXY_ROOT}.failed.$$"
+        fi
       else
+        # No live path (the stage rename itself failed): restore the
+        # previous bundle directly instead of trying to move an absent
+        # candidate.
+        if mv "${IMGPROXY_PREVIOUS}" "${IMGPROXY_ROOT}" 2>/dev/null; then
+          IMGPROXY_RESTORED=1
+        fi
+      fi
+      if [[ "${IMGPROXY_RESTORED}" -ne 1 ]]; then
         echo "Failed to restore the previous imgproxy installation; ${IMGPROXY_PREVIOUS} was kept." >&2
       fi
     fi
@@ -139,6 +174,7 @@ deploy_fetch_blob() {
 
 echo "Resolving imgproxy v${IMGPROXY_VERSION} image manifest"
 IMGPROXY_TOKEN="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
+  --connect-timeout 10 --max-time 30 \
   "https://ghcr.io/token?service=ghcr.io&scope=repository:imgproxy/imgproxy:pull" |
   sed -n 's/.*"token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
 if [[ -z "${IMGPROXY_TOKEN}" ]]; then
@@ -150,6 +186,7 @@ fi
 # registry returns, its bytes must hash to the pinned digest for that
 # architecture before any layer is trusted.
 curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
+  --connect-timeout 10 --max-time 60 \
   -H "Authorization: Bearer ${IMGPROXY_TOKEN}" \
   -H "Accept: application/vnd.oci.image.manifest.v1+json" \
   "https://ghcr.io/v2/imgproxy/imgproxy/manifests/${IMGPROXY_MANIFEST}" \
@@ -195,8 +232,13 @@ fi
 rm -rf "${IMGPROXY_STAGING}/opt/imgproxy/bin" "${IMGPROXY_STAGING}/opt/imgproxy/share"
 cp -a "${IMGPROXY_STAGING}/opt/imgproxy/lib/." "${IMGPROXY_STAGE}/lib/"
 patchelf --set-rpath '$ORIGIN/../lib' "${IMGPROXY_STAGE}/libexec/imgproxy"
-find "${IMGPROXY_STAGE}/lib" -type f -regex '.*/[^/]*\.so\(\.[^/]*\)?' \
-  -exec patchelf --set-rpath '$ORIGIN' {} \;
+# Checked loop (not find -exec ... \;): GNU find does not propagate a
+# failed child's exit status, which would let a failed patchelf pass
+# set -e. pipefail propagates the loop's failure instead.
+find "${IMGPROXY_STAGE}/lib" -type f -regex '.*/[^/]*\.so\(\.[^/]*\)?' -print0 |
+while IFS= read -r -d '' IMGPROXY_LIB; do
+  patchelf --set-rpath '$ORIGIN' "$IMGPROXY_LIB"
+done
 
 # Launch script, modelled on the one imgproxy-build-package generates:
 # it sources the bundled default configuration and then the operator
@@ -223,11 +265,22 @@ exec "$IMGPROXY_BIN" "$@"
 LAUNCH_EOF
 chmod +x "${IMGPROXY_STAGE}/bin/imgproxy"
 
-if [[ -f "${IMGPROXY_ROOT}/etc/imgproxy.rc" ]]; then
-  # Dereference: the live copy may itself be reached through the
-  # /etc/imgproxy.rc symlink, and a preserved symlink would point the
-  # staged file back at the live path (a self-loop after the swap).
-  cp -L "${IMGPROXY_ROOT}/etc/imgproxy.rc" "${IMGPROXY_STAGE}/etc/imgproxy.rc"
+# Operator configuration source: /etc/imgproxy.rc when it is a regular
+# file (the stable, migrated source), else the live bundle copy. Copied
+# with -aL: dereferenced (a preserved symlink would point the staged
+# file back at the live path after the swap) while preserving the
+# source's ownership and permissions, so a root:imgproxy mode-0640
+# config stays readable by the service user in the new bundle.
+IMGPROXY_RC_SOURCE=""
+if [[ -f /etc/imgproxy.rc && ! -L /etc/imgproxy.rc ]]; then
+  IMGPROXY_RC_SOURCE="/etc/imgproxy.rc"
+elif [[ -f "${IMGPROXY_ROOT}/etc/imgproxy.rc" ]]; then
+  IMGPROXY_RC_SOURCE="${IMGPROXY_ROOT}/etc/imgproxy.rc"
+elif [[ -f /etc/imgproxy.rc ]]; then
+  IMGPROXY_RC_SOURCE="/etc/imgproxy.rc"
+fi
+if [[ -n "${IMGPROXY_RC_SOURCE}" ]]; then
+  cp -aL "${IMGPROXY_RC_SOURCE}" "${IMGPROXY_STAGE}/etc/imgproxy.rc"
 else
   cat <<'RC_EOF' >"${IMGPROXY_STAGE}/etc/imgproxy.rc"
 #!/usr/bin/env bash
@@ -266,16 +319,36 @@ fi
 mv "${IMGPROXY_STAGE}" "${IMGPROXY_ROOT}"
 ln -sfn "${IMGPROXY_ROOT}/bin/imgproxy" /usr/local/bin/imgproxy
 
-# Operator configuration entry point, as upstream's package postinst
-# creates it. An operator-made regular file here is left alone.
-if [[ ! -e /etc/imgproxy.rc && ! -L /etc/imgproxy.rc ]]; then
+# Operator configuration entry point. /etc/imgproxy.rc is the stable
+# source of configuration: migrate the default symlink into the bundle
+# to a regular file (attributes preserved, so an edit made through the
+# symlink survives the swap), but never replace an operator-managed
+# regular file or a custom symlink. Migration failure is non-fatal:
+# the symlink keeps working against the new bundle meanwhile.
+if [[ -L /etc/imgproxy.rc ]]; then
+  IMGPROXY_RC_TARGET="$(readlink -f /etc/imgproxy.rc 2>/dev/null || true)"
+  case "${IMGPROXY_RC_TARGET}" in
+  "${IMGPROXY_ROOT}/"*)
+    if [[ -f "${IMGPROXY_ROOT}/etc/imgproxy.rc" ]]; then
+      if cp -aL "${IMGPROXY_ROOT}/etc/imgproxy.rc" "/etc/.imgproxy.rc.migrated.$$" 2>/dev/null &&
+        mv "/etc/.imgproxy.rc.migrated.$$" /etc/imgproxy.rc 2>/dev/null; then
+        :
+      else
+        rm -f "/etc/.imgproxy.rc.migrated.$$"
+      fi
+    fi
+    ;;
+  esac
+elif [[ ! -e /etc/imgproxy.rc ]]; then
   ln -s "${IMGPROXY_ROOT}/etc/imgproxy.rc" /etc/imgproxy.rc
 fi
 
 # Success path: the previous bundle is a rollback copy for the caller,
-# not debris, so it stays until the caller decides.
+# not debris, so it stays until the caller decides. The final status
+# message is best-effort after commit: a failure to write it must not
+# turn a successful deploy into a reported failure.
 IMGPROXY_SWAPPED=0
-echo "${IMGPROXY_VERSION} deployed to ${IMGPROXY_ROOT}"
+echo "${IMGPROXY_VERSION} deployed to ${IMGPROXY_ROOT}" || true
 DEPLOY_EOF
 chmod +x /usr/local/bin/imgproxy-deploy
 
@@ -350,6 +423,32 @@ $STD systemctl daemon-reload
 $STD systemctl enable -q --now imgproxy
 msg_ok "Created imgproxy Service"
 
+# True when the configured bind port is listened on by
+# imgproxy.service's own main process, so a foreign listener answering
+# /health cannot satisfy the readiness probe.
+imgproxy_service_owns_bind() {
+  local bind="$1" port="" port_hex="" main_pid="" inode="" fd="" target="" proto=""
+  port="${bind##*:}"
+  [[ "$port" =~ ^[0-9]+$ ]] || return 1
+  printf -v port_hex '%04X' "$port"
+  main_pid="$(systemctl show -p MainPID --value imgproxy 2>/dev/null || true)"
+  [[ "$main_pid" =~ ^[0-9]+$ && "$main_pid" != "0" ]] || return 1
+  [[ -d "/proc/$main_pid/fd" ]] || return 1
+  for proto in tcp tcp6; do
+    [[ -r "/proc/net/$proto" ]] || continue
+    while IFS= read -r inode; do
+      [[ -n "$inode" ]] || continue
+      for fd in "/proc/$main_pid/fd"/*; do
+        target="$(readlink "$fd" 2>/dev/null || true)"
+        if [[ "$target" == "socket:[$inode]" ]]; then
+          return 0
+        fi
+      done
+    done < <(awk -v p=":$port_hex" '$4 == "0A" && $2 ~ p "$" {print $10}' "/proc/net/$proto")
+  done
+  return 1
+}
+
 msg_info "Waiting for imgproxy to become healthy"
 IMGPROXY_HEALTHY=""
 IMGPROXY_HEALTH_DEADLINE=$((SECONDS + 30))
@@ -362,7 +461,8 @@ while ((SECONDS < IMGPROXY_HEALTH_DEADLINE)); do
   if ((IMGPROXY_CURL_MAX_TIME > 5)); then
     IMGPROXY_CURL_MAX_TIME=5
   fi
-  if IMGPROXY_BIND=:8080 timeout --signal=TERM "${IMGPROXY_CURL_MAX_TIME}s" /opt/imgproxy/bin/imgproxy health >/dev/null 2>&1; then
+  if IMGPROXY_BIND=:8080 timeout --signal=TERM "${IMGPROXY_CURL_MAX_TIME}s" /opt/imgproxy/bin/imgproxy health >/dev/null 2>&1 &&
+    imgproxy_service_owns_bind ":8080"; then
     IMGPROXY_HEALTHY="yes"
     break
   fi

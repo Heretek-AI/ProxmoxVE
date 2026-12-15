@@ -31,6 +31,69 @@ function update_script() {
     exit
   fi
 
+  # Serialize the whole update transaction (deploy, restart, health
+  # check, rollback, backup removal) on a per-container lock held on
+  # FD 9 until this script exits. Without it, two overlapping updates
+  # can replace each other's rollback bundle while one is still health
+  # checking. The deploy helper is told via IMGPROXY_UPDATE_LOCKED that
+  # the caller already holds the lock.
+  mkdir -p /run/lock
+  exec 9>/run/lock/imgproxy-update.lock
+  if ! flock -n 9; then
+    msg_error "Another imgproxy update is already running; aborting this one."
+    exit 1
+  fi
+  export IMGPROXY_UPDATE_LOCKED=1
+
+  # Restore the bundle kept at /opt/imgproxy.previous by the deploy
+  # helper and restart from it. Used for both restart and health-check
+  # failures so a failed restart never leaves the unverified bundle in
+  # place with the service stopped.
+  imgproxy_rollback_previous() {
+    if [[ -d /opt/imgproxy.previous ]]; then
+      rm -rf /opt/imgproxy.failed
+      if mv /opt/imgproxy /opt/imgproxy.failed && mv /opt/imgproxy.previous /opt/imgproxy; then
+        rm -rf /opt/imgproxy.failed
+        ln -sfn /opt/imgproxy/bin/imgproxy /usr/local/bin/imgproxy
+        if systemctl restart imgproxy; then
+          msg_ok "Rolled back to the previous imgproxy installation"
+        else
+          msg_error "Rollback restart failed. Check: journalctl -u imgproxy"
+        fi
+      else
+        msg_error "Rollback failed; the previous installation is kept at /opt/imgproxy.previous"
+      fi
+    else
+      msg_error "No previous installation to roll back to."
+    fi
+  }
+
+  # True when the configured bind port is being listened on by
+  # imgproxy.service's own main process, so a foreign listener that
+  # happens to answer /health cannot satisfy the readiness probe.
+  imgproxy_service_owns_bind() {
+    local bind="$1" port="" port_hex="" main_pid="" inode="" fd="" target="" proto=""
+    port="${bind##*:}"
+    [[ "$port" =~ ^[0-9]+$ ]] || return 1
+    printf -v port_hex '%04X' "$port"
+    main_pid="$(systemctl show -p MainPID --value imgproxy 2>/dev/null || true)"
+    [[ "$main_pid" =~ ^[0-9]+$ && "$main_pid" != "0" ]] || return 1
+    [[ -d "/proc/$main_pid/fd" ]] || return 1
+    for proto in tcp tcp6; do
+      [[ -r "/proc/net/$proto" ]] || continue
+      while IFS= read -r inode; do
+        [[ -n "$inode" ]] || continue
+        for fd in "/proc/$main_pid/fd"/*; do
+          target="$(readlink "$fd" 2>/dev/null || true)"
+          if [[ "$target" == "socket:[$inode]" ]]; then
+            return 0
+          fi
+        done
+      done < <(awk -v p=":$port_hex" '$4 == "0A" && $2 ~ p "$" {print $10}' "/proc/net/$proto")
+    done
+    return 1
+  }
+
   # imgproxy publishes no release archives: updates deploy the pinned
   # GHCR image (v4.0.27) through the same checksum-verified helper the
   # installer uses. The helper stages and verifies everything before
@@ -61,7 +124,8 @@ function update_script() {
 
   msg_info "Restarting imgproxy Service"
   if ! systemctl restart imgproxy; then
-    msg_error "Failed to restart imgproxy ${IMGPROXY_VERSION}. Check: journalctl -u imgproxy"
+    msg_error "Failed to restart imgproxy ${IMGPROXY_VERSION}. Rolling back to the previous installation."
+    imgproxy_rollback_previous
     exit 1
   fi
   msg_ok "Restarted imgproxy Service"
@@ -104,7 +168,8 @@ function update_script() {
     if ((IMGPROXY_CURL_MAX_TIME > 5)); then
       IMGPROXY_CURL_MAX_TIME=5
     fi
-    if IMGPROXY_BIND="$IMGPROXY_BIND_VALUE" timeout --signal=TERM "${IMGPROXY_CURL_MAX_TIME}s" /opt/imgproxy/bin/imgproxy health >/dev/null 2>&1; then
+    if IMGPROXY_BIND="$IMGPROXY_BIND_VALUE" timeout --signal=TERM "${IMGPROXY_CURL_MAX_TIME}s" /opt/imgproxy/bin/imgproxy health >/dev/null 2>&1 &&
+      imgproxy_service_owns_bind "$IMGPROXY_BIND_VALUE"; then
       IMGPROXY_HEALTHY="yes"
       break
     fi
@@ -118,22 +183,7 @@ function update_script() {
   done
   if [[ -z "$IMGPROXY_HEALTHY" ]]; then
     msg_error "imgproxy ${IMGPROXY_VERSION} did not become healthy within 30 seconds after restart. Rolling back to the previous installation."
-    if [[ -d /opt/imgproxy.previous ]]; then
-      rm -rf /opt/imgproxy.failed
-      if mv /opt/imgproxy /opt/imgproxy.failed && mv /opt/imgproxy.previous /opt/imgproxy; then
-        rm -rf /opt/imgproxy.failed
-        ln -sfn /opt/imgproxy/bin/imgproxy /usr/local/bin/imgproxy
-        if systemctl restart imgproxy; then
-          msg_ok "Rolled back to the previous imgproxy installation"
-        else
-          msg_error "Rollback restart failed. Check: journalctl -u imgproxy"
-        fi
-      else
-        msg_error "Rollback failed; the previous installation is kept at /opt/imgproxy.previous"
-      fi
-    else
-      msg_error "No previous installation to roll back to."
-    fi
+    imgproxy_rollback_previous
     exit 1
   fi
   msg_ok "imgproxy is healthy"

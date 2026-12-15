@@ -61,11 +61,30 @@ function update_script() {
     if [[ -f /var/www/html/spotweb/dbsettings.inc.php ]]; then
       msg_info "Upgrading Spotweb database"
       cd /var/www/html/spotweb || exit 1
-      $STD runuser -u www-data -- php bin/upgrade-db.php ||
-        {
-          msg_error "Failed to upgrade ${APP} database"
-          exit 1
-        }
+      # bin/upgrade-db.php exits 0 on diagnostic-only failures (e.g.
+      # InvalidOwnSettingsSettingException, cache-migration notices)
+      # without migrating. Require its completion marker — printed only
+      # after the schema, users and settings upgrades all ran — in
+      # addition to a zero exit status.
+      UPGRADE_LOG="$(mktemp)" || {
+        msg_error "Failed to upgrade ${APP} database"
+        msg_error "Apache2 is still stopped; recover with: systemctl start apache2"
+        exit 1
+      }
+      UPGRADE_OK=1
+      if ! runuser -u www-data -- php bin/upgrade-db.php >"$UPGRADE_LOG" 2>&1; then
+        UPGRADE_OK=0
+      elif ! grep -q "Settings update done" "$UPGRADE_LOG"; then
+        UPGRADE_OK=0
+      fi
+      if [[ "${UPGRADE_OK}" != "1" ]]; then
+        msg_error "Failed to upgrade ${APP} database"
+        tail -n 20 "$UPGRADE_LOG"
+        rm -f "$UPGRADE_LOG"
+        msg_error "Apache2 is still stopped; recover with: systemctl start apache2"
+        exit 1
+      fi
+      rm -f "$UPGRADE_LOG"
       msg_ok "Upgraded Spotweb database"
     fi
 

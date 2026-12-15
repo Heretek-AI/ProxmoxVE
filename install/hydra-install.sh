@@ -40,7 +40,11 @@ arm64)
   ;;
 esac
 
-mkdir -p /opt/hydra
+# Private from the start: hydra.yaml (system secret) and the SQLite
+# database (client-secret hashes, session subjects) live here, and chmod
+# 600 on hydra.yaml alone cannot stop other local users traversing a
+# 0755 directory to read the database.
+install -d -m 0700 /opt/hydra
 
 msg_info "Installing Ory Hydra ${HYDRA_VERSION}"
 HYDRA_TARBALL=$(mktemp)
@@ -115,6 +119,10 @@ WantedBy=multi-user.target
 EOF
 systemctl enable -q --now hydra
 msg_ok "Created Service"
+
+# Record the installed version for the update checker in ct/hydra.sh,
+# which reads $HOME/.hydra via check_for_gh_release (normalized, no v).
+printf '%s\n' "$HYDRA_VERSION" >"${HOME}/.hydra"
 
 motd_ssh
 customize

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
+# shellcheck source=/dev/null
 source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
@@ -48,9 +49,33 @@ function hydra_install_release() {
     msg_error "The Hydra tarball does not match its SHA-256"
     return 1
   }
-  tar -xzf "$tarball" -C /opt/hydra
+  # Stage + verify BEFORE touching the live binary: extract to a temp
+  # dir, smoke-test the staged binary, then atomically swap it in
+  # (.new + mv). The running process keeps the old inode, and a failed
+  # download/verify leaves the service running on the previous version.
+  local staged
+  staged="$(mktemp -d)"
+  if ! tar -xzf "$tarball" -C "$staged"; then
+    msg_error "Failed to extract the Hydra tarball"
+    rm -rf "$staged" "$tarball"
+    return 1
+  fi
   rm -f "$tarball"
-  chmod +x /opt/hydra/hydra
+  if [[ ! -x "${staged}/hydra" ]] || ! "${staged}/hydra" --help >/dev/null 2>&1; then
+    msg_error "Staged Hydra binary does not run; refusing to deploy"
+    rm -rf "$staged"
+    return 1
+  fi
+  install -m 0755 "${staged}/hydra" /opt/hydra/hydra.new || {
+    msg_error "Failed to stage the Hydra binary"
+    rm -rf "$staged"
+    return 1
+  }
+  rm -rf "$staged"
+  mv -f /opt/hydra/hydra.new /opt/hydra/hydra || {
+    msg_error "Failed to install the Hydra binary"
+    return 1
+  }
 }
 
 function update_script() {
@@ -64,24 +89,40 @@ function update_script() {
   fi
 
   if check_for_gh_release "hydra" "ory/hydra"; then
-    msg_info "Stopping Service"
-    systemctl stop hydra
-    msg_ok "Stopped Service"
+    # check_for_gh_release returns the RAW upstream tag (e.g. v26.2.0).
+    # Normalize once and use the normalized value for the pin check and
+    # for hydra_install_release (whose URL/asset add the v/format).
+    local RELEASE_VERSION="${CHECK_UPDATE_RELEASE#v}"
 
-    msg_info "Updating ${APP} to ${CHECK_UPDATE_RELEASE}"
     # The pinned checksum only matches the release the installer shipped
     # with; a newer release must be pinned in both scripts before updating.
-    if [[ "$CHECK_UPDATE_RELEASE" != "26.2.0" ]]; then
-      msg_error "Hydra ${CHECK_UPDATE_RELEASE} is not pinned in ct/hydra.sh and install/hydra-install.sh yet; refusing to install an unverified build."
-      systemctl start hydra
+    # Check BEFORE downloading or touching the service.
+    if [[ "$RELEASE_VERSION" != "26.2.0" ]]; then
+      msg_error "Hydra ${RELEASE_VERSION} is not pinned in ct/hydra.sh and install/hydra-install.sh yet; refusing to install an unverified build."
       exit 1
     fi
-    hydra_install_release "$CHECK_UPDATE_RELEASE"
-    msg_ok "Updated ${APP}"
 
-    msg_info "Starting Service"
-    systemctl start hydra
+    msg_info "Updating ${APP} to ${RELEASE_VERSION}"
+    if ! hydra_install_release "$RELEASE_VERSION"; then
+      msg_error "Failed to download/verify Hydra ${RELEASE_VERSION}; service left running on previous version"
+      exit 1
+    fi
+    msg_ok "Updated ${APP} to ${RELEASE_VERSION}"
+
+    msg_info "Restarting Service"
+    if ! systemctl restart hydra; then
+      msg_error "Failed to restart Hydra after update; attempting to start it again"
+      systemctl start hydra || true
+      if ! systemctl is-active --quiet hydra; then
+        msg_error "Hydra failed to start after update; check: journalctl -u hydra"
+        exit 1
+      fi
+    fi
     msg_ok "Started Service"
+
+    # Record the installed version for check_for_gh_release, which reads
+    # $HOME/.hydra; without this stamp every update re-downloads.
+    printf '%s\n' "$RELEASE_VERSION" >"${HOME}/.hydra"
     msg_ok "Updated successfully!"
   fi
   exit

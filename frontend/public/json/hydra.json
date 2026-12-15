@@ -11,7 +11,7 @@
   "interface_port": 4444,
   "documentation": "https://www.ory.sh/hydra/docs/",
   "website": "https://www.ory.com/hydra",
-  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/hydra.webp",
+  "logo": null,
   "config_path": "/opt/hydra/hydra.yaml",
   "description": "Ory Hydra is an internet-scale, OpenID Certified OAuth2.1 and OpenID Connect server that integrates with your user management through headless APIs. This installer runs the upstream v26.2.0 SQLite build as a systemd service with a generated system secret, serving the public API on port 4444 and the admin API on port 4445.",
   "install_methods": [
@@ -22,7 +22,7 @@
         "cpu": 1,
         "ram": 1024,
         "hdd": 4,
-        "os": "debian",
+        "os": "Debian",
         "version": "13"
       }
     }

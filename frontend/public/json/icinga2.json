@@ -49,7 +49,7 @@
             "type": "info"
         },
         {
-            "text": "Updates (`/usr/bin/update`) run apt-get upgrade against the Icinga repository, validate the configuration with `icinga2 daemon -C`, and restart icingadb-redis, icingadb, icinga2 and apache2. Existing configuration and /root/.icinga2-credentials are preserved.",
+            "text": "Updates (`/usr/bin/update`) run apt-get upgrade against the Icinga repository, apply any outstanding IcingaDB database schema migrations (in version order, verifying the database reaches the schema version the installed package expects) before restarting IcingaDB, validate the configuration with `icinga2 daemon -C`, and restart icingadb-redis, icingadb, icinga2 and apache2. Existing configuration and /root/.icinga2-credentials are preserved.",
             "type": "info"
         }
     ]

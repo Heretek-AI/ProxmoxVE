@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://icinga.com
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -135,7 +136,7 @@ if [[ "${TABLE_COUNT}" == "0" ]]; then
 fi
 TABLE_COUNT="$(mysql -u root -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'icingaweb2';")"
 if [[ "${TABLE_COUNT}" == "0" ]]; then
-  mysql -u root icingaweb2 </usr/share/icingaweb2/etc/schema/mysql.schema.sql
+  mysql -u root icingaweb2 </usr/share/icingaweb2/schema/mysql.schema.sql
 fi
 msg_ok "Configured MariaDB"
 
@@ -227,6 +228,16 @@ dbname = "icingaweb2"
 username = "icingaweb2"
 password = "${DB_PASS_ICINGAWEB}"
 charset = "utf8"
+
+[icingadb]
+type = "db"
+db = "mysql"
+host = "localhost"
+port = "3306"
+dbname = "icingadb"
+username = "icingadb"
+password = "${DB_PASS_ICINGADB}"
+charset = "utf8"
 EOF
 cat >"${WEB_CONF_DIR}/authentication.ini" <<'EOF'
 [icingaweb_db]
@@ -248,17 +259,19 @@ for ini in config.ini resources.ini authentication.ini groups.ini roles.ini; do
   chown www-data:icingaweb2 "${WEB_CONF_DIR}/${ini}"
   chmod 640 "${WEB_CONF_DIR}/${ini}"
 done
-# Create the admin user in the icingaweb2 database (the wizard inserts
-# user_name/password/is_active into the `user` table; passwords are stored
-# as SHA-256 hex digests by Icinga Web).
-ADMIN_HASH="$(printf '%s' "${WEB_ADMIN_PASS}" | sha256sum | awk '{print $1}')"
-if [[ ! "${ADMIN_HASH}" =~ ^[0-9a-f]{64}$ ]]; then
-  msg_error "Failed to hash the Icinga Web admin password; aborting"
+# Create the admin user in the icingaweb2 database. Icinga Web 2.14.1
+# authenticates with PHP password_verify(), so the stored hash must come
+# from password_hash() (a SHA-256 hex digest would never verify). The
+# SQL identifiers are the physical schema names (icingaweb_user.name /
+# active / password_hash), not the backend aliases.
+ADMIN_HASH="$(printf '%s' "${WEB_ADMIN_PASS}" | php -r 'echo password_hash(stream_get_contents(STDIN), PASSWORD_DEFAULT);' 2>/dev/null || true)"
+if [[ -z "${ADMIN_HASH}" ]]; then
+  msg_error "Failed to hash the Icinga Web admin password; aborting (is PHP available?)"
   exit 1
 fi
 mysql -u root icingaweb2 <<EOF
-INSERT INTO user (user_name, password, is_active) VALUES ('${WEB_ADMIN_USER}', '${ADMIN_HASH}', 1)
-ON DUPLICATE KEY UPDATE password = VALUES(password), is_active = 1;
+INSERT INTO icingaweb_user (name, active, password_hash) VALUES ('${WEB_ADMIN_USER}', 1, '${ADMIN_HASH}')
+ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash), active = 1;
 EOF
 # Enable the icingadb module (creates modules.enabled under the config dir).
 $STD icingacli module enable icingadb
@@ -268,7 +281,7 @@ $STD icingacli module enable icingadb
 install -d -o www-data -g icingaweb2 -m 750 "${WEB_CONF_DIR}/modules/icingadb"
 cat >"${WEB_CONF_DIR}/modules/icingadb/config.ini" <<'EOF'
 [icingadb]
-resource = "icingaweb_db"
+resource = "icingadb"
 EOF
 cat >"${WEB_CONF_DIR}/modules/icingadb/redis.ini" <<'EOF'
 [redis]
@@ -293,11 +306,17 @@ $STD a2enmod rewrite
 msg_ok "Configured Icinga Web"
 
 msg_info "Enabling Services"
-$STD systemctl enable --now icingadb-redis icingadb icinga2 apache2
+# Validate the on-disk configuration BEFORE (re)starting anything, then
+# explicitly restart: `enable --now` does not reload an already-active
+# service (package installation starts icinga2 before the API/`icingadb`
+# features above are enabled), so a start-only operation could leave the
+# running daemon on its initial configuration.
 if ! icinga2 daemon -C >/dev/null 2>&1; then
   msg_error "Icinga2 configuration validation failed; check: icinga2 daemon -C"
   exit 1
 fi
+$STD systemctl enable --now icingadb-redis icingadb icinga2 apache2
+$STD systemctl restart icingadb-redis icingadb icinga2 apache2
 for svc in icingadb-redis icingadb icinga2 apache2; do
   if ! systemctl is-active --quiet "${svc}"; then
     msg_error "${svc} failed to start; check: journalctl -u ${svc}"

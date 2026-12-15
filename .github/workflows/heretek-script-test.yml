@@ -5,9 +5,12 @@ name: Heretek script tests
 # See docs/ARCHITECTURE_SPEC.md (D5/D6) and heretek/tests/e2e/.
 #
 # Runner model: PRs use ubuntu-latest; dispatch with runner=self-hosted for
-# heavy/GPU scripts. The dockur job fails fast with an explicit diagnostic
-# when /dev/kvm or /dev/fuse is unavailable (GitHub-hosted support for
-# dockurr/proxmox was not verified live in Phase 3).
+# heavy/GPU scripts. The org's self-hosted runner (stx-halo) is OFFLINE as of
+# 2026-12-15 (user-confirmed), so runner=self-hosted dispatches queue until
+# it returns — pending/red E2E on that path is expected infra state, not a
+# code regression. The dockur job runs on the selected runner's local Docker
+# (hosted or self-hosted alike) and fails fast with an explicit diagnostic
+# when usable KVM/FUSE is unavailable, instead of emulating until timeout.
 
 on:
   pull_request:
@@ -102,6 +105,14 @@ jobs:
     name: dockur/proxmox E2E
     if: github.repository == 'Heretek-AI/ProxmoxVE'
     # PRs: ubuntu-latest (lightweight). Dispatch can select self-hosted.
+    # The org's only self-hosted runner (stx-halo) is OFFLINE (user-confirmed
+    # 2026-12-15): a self-hosted dispatch queues indefinitely until it
+    # returns, so PRs must never default to it. ubuntu-latest exposes
+    # /dev/kvm + /dev/fuse; the preflight below verifies *usable* KVM
+    # (char device, writable, vmx/svm flag) so a runner without it fails in
+    # seconds. The 45min cap bounds a cold image pull + full guest boot so a
+    # hung guest cannot eat the runner's default 6h.
+    timeout-minutes: 45
     runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -110,14 +121,22 @@ jobs:
 
       - name: Preflight — KVM and FUSE availability
         run: |
+          # Fail in seconds on a runner without *usable* KVM instead of
+          # booting dockurr/proxmox under TCG emulation until the readiness
+          # timeout. Mirrors the image's own check_kvm (read/write probe +
+          # vmx/svm flag); a bare [ -e /dev/kvm ] passes on runners where
+          # /dev/kvm is masked or nested virt is disabled.
           missing=""
-          [ -e /dev/kvm ] || missing="$missing /dev/kvm"
-          [ -e /dev/fuse ] || missing="$missing /dev/fuse"
+          if [ ! -c /dev/kvm ] || [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ] \
+             || ! grep -Eqw 'vmx|svm' /proc/cpuinfo; then
+            missing="$missing /dev/kvm"
+          fi
+          [ -c /dev/fuse ] && [ -r /dev/fuse ] && [ -w /dev/fuse ] || missing="$missing /dev/fuse"
           if [ -n "$missing" ]; then
-            echo "::error::Missing required devices:$missing. dockurr/proxmox needs KVM (or REQUIRE_KVM=N for LXC-only runs) and FUSE. Re-dispatch with runner=self-hosted on a KVM-capable host."
+            echo "::error::Unusable/missing devices:$missing. dockurr/proxmox needs KVM acceleration and FUSE on the runner. Note: REQUIRE_KVM=N was tried and does NOT help (TCG emulation; guest never booted in 10min+) — use a KVM-capable runner (ubuntu-latest exposes both; self-hosted stx-halo is currently OFFLINE, user-confirmed 2026-12-15, so self-hosted dispatches queue until it returns)."
             exit 1
           fi
-          echo "KVM and FUSE present."
+          echo "KVM and FUSE present and usable."
 
       - name: Choose CT script under test
         id: choose
@@ -159,27 +178,36 @@ jobs:
         env:
           CT_SCRIPT: ${{ steps.choose.outputs.script }}
         run: |
+          # REQUIRE_KVM is left at the image default (Y): PREFLIGHT already
+          # proved KVM usable; REQUIRE_KVM=N only drops the image's own
+          # preflight and falls back to TCG emulation, which never booted
+          # the guest within budget (runs 49464253665 / 49494374035).
           docker run -d --name dockur-pve --privileged \
             --device /dev/kvm --device /dev/fuse \
-            -e REQUIRE_KVM=N \
             -p 8006:8006 -p 2222:22 \
             -v "$PWD:/work" \
             dockurr/proxmox:latest
-          # Readiness probe: `pvecm status` talks to the pmxcfs/pveproxy
-          # stack bootstrap needs; it exits non-zero before PVE is up and
-          # zero once healthy. (`pct --version` is not a valid command and
-          # always exits non-zero, so it can never signal readiness.)
-          pve_ready() { docker exec dockur-pve pvecm status >/dev/null 2>&1; }
-          for i in $(seq 1 60); do
+          # Readiness probe: pveproxy active AND `pct list` works — that is
+          # the stack bootstrap + run-ct-test.sh need. `pvecm status` can
+          # NEVER be the probe on a fresh standalone guest: it exits 2
+          # ("Corosync config ... does not exist") even when PVE is fully up
+          # (verified locally 2026-12-15), which is root cause (b) of the
+          # #56-59 "guest did not become ready" failures. Budget: 90 x 10s
+          # covers a cold pull + first boot; failure dumps guest logs.
+          pve_ready() {
+            docker exec dockur-pve systemctl is-active --quiet pveproxy 2>/dev/null \
+              && docker exec dockur-pve pct list >/dev/null 2>&1
+          }
+          for i in $(seq 1 90); do
             if pve_ready; then
-              echo "guest PVE ready after ${i}0s budget tick(s)"
+              echo "guest PVE ready after ~$((i * 10))s"
               break
             fi
             sleep 10
           done
           pve_ready || {
-            echo "::error::dockurr/proxmox guest did not become ready in time"
-            docker logs dockur-pve | tail -n 100
+            echo "::error::dockurr/proxmox guest did not become ready in time (15min budget)"
+            docker logs dockur-pve | tail -n 50
             exit 1
           }
 

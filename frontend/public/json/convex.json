@@ -31,7 +31,7 @@
     },
     "notes": [
         {
-            "text": "Point your app/CLI at http://<container-ip>:3210 (CONVEX_SELF_HOSTED_URL) with the admin key from /opt/convex/admin-key.txt (CONVEX_SELF_HOSTED_ADMIN_KEY). HTTP Actions are served on port 3211.",
+            "text": "Point your app/CLI at <container-ip>:3210 (CONVEX_SELF_HOSTED_URL=host:port; add your scheme/proxy as needed) with the admin key from /opt/convex/admin-key.txt (CONVEX_SELF_HOSTED_ADMIN_KEY). HTTP Actions are served on port 3211.",
             "type": "info"
         },
         {

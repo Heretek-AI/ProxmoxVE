@@ -58,7 +58,7 @@ msg_ok "Created Directories"
 msg_info "Downloading Convex Backend ${CONVEX_VERSION}"
 workdir="$(mktemp -d)"
 trap 'rm -rf "${workdir}"' EXIT
-curl --proto '=https' --tlsv1.2 -fsSL --remove-on-error -o "${workdir}/convex.zip" \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --remove-on-error -o "${workdir}/convex.zip" \
   "${CONVEX_RELEASE}/${CONVEX_ASSET}"
 $STD unzip -q -o "${workdir}/convex.zip" -d "${workdir}"
 if [[ ! -f "${workdir}/convex-local-backend" ]] || ! file "${workdir}/convex-local-backend" | grep -q "ELF"; then
@@ -125,7 +125,7 @@ case "$(uname -m)" in
   *) printf 'Unsupported architecture: %s\n' "$(uname -m)" >&2; exit 1 ;;
 esac
 
-latest_url="$(curl --proto '=https' --tlsv1.2 -fsSL -o /dev/null -w '%{url_effective}' "${REPO}/releases/latest")"
+latest_url="$(curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL -o /dev/null -w '%{url_effective}' "${REPO}/releases/latest")"
 tag="${latest_url##*/}"
 case "${tag}" in
   precompiled-[0-9-]*-[0-9a-f]*) ;;
@@ -135,7 +135,7 @@ esac
 workdir="$(mktemp -d)"
 trap 'rm -rf "${workdir}"' EXIT
 printf 'Updating Convex backend to %s...\n' "${tag}"
-curl --proto '=https' --tlsv1.2 -fsSL --remove-on-error -o "${workdir}/convex.zip" \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --remove-on-error -o "${workdir}/convex.zip" \
   "${REPO}/releases/download/${tag}/${ASSET}"
 unzip -q -o "${workdir}/convex.zip" -d "${workdir}"
 if ! file "${workdir}/convex-local-backend" | grep -q 'ELF'; then

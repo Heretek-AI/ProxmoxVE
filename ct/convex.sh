@@ -2,7 +2,7 @@
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
 # shellcheck disable=SC1090
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
+source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: Heretek-AI
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://docs.convex.dev/self-hosting
@@ -47,8 +47,8 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Backend API (use as CONVEX_SELF_HOSTED_URL):${CL}"
-echo -e "${TAB}${GATEWAY}http://${IP}:3210${CL}"
+echo -e "${TAB}${GATEWAY}${IP}:3210${CL}"
 echo -e "${INFO}${YW} HTTP Actions site (use as site URL):${CL}"
-echo -e "${TAB}${GATEWAY}http://${IP}:3211${CL}"
+echo -e "${TAB}${GATEWAY}${IP}:3211${CL}"
 echo -e "${INFO}${YW} Admin key and instance secret are in /opt/convex/admin-key.txt and /opt/convex/instance-secret.txt (0600, owned by the convex user).${CL}"
 echo -e "${INFO}${YW} The self-hosted dashboard is a separate upstream image; this LXC installs the backend binary only.${CL}"

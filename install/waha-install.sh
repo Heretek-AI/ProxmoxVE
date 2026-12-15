@@ -186,12 +186,16 @@ if ! grep -q "image: ${waha_image}" "$compose_file" || ! docker compose config -
   printf 'Updated compose file failed validation; restored previous image pin\n' >&2
   exit 1
 fi
-rm -f "${compose_file}.pre-update"
 printf 'Updating WAHA to %s\n' "$waha_image"
 if ! docker compose pull; then
-  printf 'docker compose pull failed; check journalctl -u waha.\n' >&2
+  # Keep the backup until the pull succeeds: on failure restore the
+  # previous pin so the stack stays restartable from the cached
+  # image instead of pointing at an image that was never pulled.
+  restore_compose
+  printf 'docker compose pull failed; restored previous compose file. Check journalctl -u waha.\n' >&2
   exit 1
 fi
+rm -f "${compose_file}.pre-update"
 docker compose up -d --remove-orphans
 UPDATEEOF
 chmod 755 "${WAHA_DIR}/waha-update.src"

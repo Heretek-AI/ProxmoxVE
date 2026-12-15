@@ -1,0 +1,69 @@
+{
+  "name": "addy.io",
+  "slug": "addy-io",
+  "categories": [
+    18,
+    3
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8000,
+  "documentation": "https://addy.io/self-hosting",
+  "website": "https://addy.io",
+  "logo": null,
+  "config_path": "/opt/addy-io/.env",
+  "description": "addy.io (AnonAddy) is an anonymous email forwarding service: create aliases at your own domain that forward to your real inbox, and reply without exposing it. This LXC runs the full upstream Compose stack under Docker Compose inside the container with no host Docker socket: anonaddy/anonaddy 1.7.4 (digest-pinned; the s6-overlay image running Postfix, Rspamd, nginx, php-fpm, the queue worker and cron in one container), MariaDB 12 (digest-pinned) and Redis 8-alpine (digest-pinned), publishing only 25/tcp (SMTP) and 8000/tcp (web). Persistent bind mounts: /opt/addy-io/data (-> /data in the addy image: storage, DKIM keys, GPG), /opt/addy-io/db (MariaDB) and /opt/addy-io/redis (Redis AOF); all application configuration and generated secrets live in the mode-0600 /opt/addy-io/.env. This is a mail forwarder, not a mailbox store: there is no IMAP/POP3 listener, and the web interface is plain HTTP on 8000 with no TLS termination in the upstream Compose example.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/addy-io.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Hostname and domain: set var_addy_io_hostname=<fqdn-you-own> and var_addy_io_domain=<your-mail-domain> when creating the container. The hostname becomes ANONADDY_HOSTNAME and the APP_URL host in /opt/addy-io/.env; the domain becomes ANONADDY_DOMAIN/ANONADDY_ALL_DOMAINS (the root domain aliases are received at). Without var_addy_io_domain the domain is derived from the hostname (mail.example.com -> example.com). The hostname's DNS A record must point at this container and its reverse DNS (PTR) must point back before production use. Without any variable the container IP is used (:8000) and the domain is the placeholder example.local — edit ANONADDY_DOMAIN, ANONADDY_HOSTNAME and APP_URL in /opt/addy-io/.env to your real values, then restart with systemctl restart addy-io.",
+      "type": "info"
+    },
+    {
+      "text": "Ports and TLS: 25/tcp is Postfix SMTP (inbound forwarding and outbound delivery; the installer grants the addy container NET_BIND_SERVICE so it can bind port 25 under Docker-in-LXC) and 8000/tcp is the web interface over plain HTTP. MariaDB and Redis are published nowhere — reachable only on the Compose network. Put a TLS reverse proxy (your usual nginx/Caddy/Traefik, upstream ships a Traefik example separately) in front of <hostname>:8000 before exposing the web interface beyond your LAN, then set APP_URL in /opt/addy-io/.env to the proxy's https URL and restart addy-io (systemctl restart addy-io). Both inbound port 25 to this container and outbound port 25 from it must be unblocked, or forwarding fails in one or both directions.",
+      "type": "warning"
+    },
+    {
+      "text": "DNS is an operator step — the installer creates none of it: publish an MX record for your mail domain pointing at the hostname (and an A/AAAA record for the hostname at this container's address), a matching reverse DNS/PTR record, and SPF records for the domain and hostname so forwarded mail is accepted by receivers. DKIM is off by default upstream (Rspamd stays disabled without a DKIM key): generate a keypair with docker compose -p addy-io --project-directory /opt/addy-io run --entrypoint '' addy gen-dkim (the private key lands in /opt/addy-io/data/dkim and the command prints the DNS TXT record to publish for the domain), add that TXT record at your DNS provider, then set RSPAMD_ENABLE=true in /opt/addy-io/.env and restart addy-io (systemctl restart addy-io). Until these records exist, mail will be rejected or land in spam — that is DNS state, not an installer fault.",
+      "type": "warning"
+    },
+    {
+      "text": "First user: the installer creates no account. Inside the container run: docker compose -p addy-io --project-directory /opt/addy-io exec addy anonaddy anonaddy:create-user \"<username>\" \"<email>\" — then sign in at <hostname>:8000, add your real recipient address, and create aliases. Registration is left enabled (ANONADDY_ENABLE_REGISTRATION=true, upstream's default) so the first user can sign up in the web interface instead; for a single-operator instance set it to false in /opt/addy-io/.env after creating your accounts, then restart addy-io.",
+      "type": "info"
+    },
+    {
+      "text": "Secrets generated at install (in /opt/addy-io/.env, mode 0600 root:root, generated inside the container and never committed anywhere): the MariaDB application password, the Laravel APP_KEY and ANONADDY_SECRET; the MariaDB root password is the image's random-root mode, so no root credential is stored. APP_KEY encrypts stored data and ANONADDY_SECRET hashes anonymous-reply addresses — losing or regenerating either breaks existing encrypted data and outstanding reply addresses. Back up /opt/addy-io/.env together with /opt/addy-io/data, /opt/addy-io/db and /opt/addy-io/redis before every update; anyone with .env and the data directories owns the installation.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: the updater resolves the newest plain x.y.z anonaddy/anonaddy tag and its Docker Hub digest, refuses downgrades, verifies the compose config still renders, pulls the new image BEFORE stopping the running service, backs up the pin to .env.pre-update while stopped, rewrites only ADDY_VERSION/ADDY_DIGEST (secrets and operator settings in .env survive), and restarts behind a bounded port-8000 readiness probe — on failure it restores the previous pin and keeps the backup until the restored service answers. Database migrations run during the new version's first start and are not snapshotted by the updater, so the backup above is your real rollback for a migrating release. The MariaDB and Redis pins are static on purpose; bump them in /opt/addy-io/docker-compose.yml manually.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this unprivileged LXC (installed by the installer; nesting and keyctl are enabled by this script — the same requirement every Docker-in-LXC script here has). If a future Proxmox update breaks nested Docker, move the instance to a VM with the /opt/addy-io tree.",
+      "type": "warning"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this stack's defaults (4 GB RAM, 20 GB disk) for a three-image mail stack, and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body.",
+      "type": "info"
+    }
+  ]
+}

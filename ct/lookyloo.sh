@@ -92,8 +92,14 @@ PYEOF
       restore_version_file
       # The service was stopped at the top of the update; restart it so
       # a failed fetch/build does not leave a working install down.
-      systemctl start lookyloo >/dev/null 2>&1 || true
-      msg_error "${APP} update failed; previous version restored and service restarted for retry (check: journalctl -u lookyloo)"
+      # Only the version marker is restored (already-deployed sources
+      # are not rolled back), so report the restart result checked:
+      # claim "restarted" only when systemctl start actually succeeded.
+      local restart_result="service restart attempted but failed"
+      if systemctl start lookyloo >/dev/null 2>&1; then
+        restart_result="service restarted"
+      fi
+      msg_error "${APP} update failed; previous version marker restored; ${restart_result} (application sources may already be updated; check: journalctl -u lookyloo)"
       exit 1
     }
 
@@ -196,7 +202,16 @@ try:
 except Exception:
     pass' 2>/dev/null)"
       case "$_cfg_ip" in
-      "" | 0.0.0.0 | :: | "[::]") probe_ip="127.0.0.1" ;;
+      "" | 0.0.0.0) probe_ip="127.0.0.1" ;;
+      :: | "[::]") probe_ip="[::1]" ;;
+      *:*)
+        # Unbracketed IPv6 literal: a URL host needs [..] brackets.
+        if [[ "$_cfg_ip" == \[* ]]; then
+          probe_ip="$_cfg_ip"
+        else
+          probe_ip="[${_cfg_ip}]"
+        fi
+        ;;
       *) probe_ip="$_cfg_ip" ;;
       esac
       if [[ "$_cfg_port" =~ ^[0-9]+$ ]] && ((_cfg_port >= 1 && _cfg_port <= 65535)); then

@@ -75,6 +75,18 @@ class LookylooCr783Tests(unittest.TestCase):
         self.assertIn("systemctl start lookyloo", abort)
         self.assertLess(abort.index("systemctl start lookyloo"), abort.index("exit 1"))
 
+    def test_abort_update_reports_marker_and_checked_restart(self) -> None:
+        # Only the ~/.lookyloo marker is restored (deployed sources are
+        # not rolled back) and the restart result must be checked, not
+        # claimed unconditionally via `|| true`.
+        abort = self.ct[self.ct.index("abort_update() {") :]
+        abort = abort[: abort.index('msg_info "Stopping Service"')]
+        self.assertIn("previous version marker restored", abort)
+        self.assertNotIn("previous version restored and service restarted", abort)
+        self.assertNotIn("systemctl start lookyloo >/dev/null 2>&1 || true", abort)
+        self.assertIn("service restart attempted but failed", abort)
+        self.assertIn("service restarted", abort)
+
     # --- health probe uses configured listen endpoint -------------------
     def test_probe_uses_configured_listen_endpoint(self) -> None:
         self.assertIn("website_listen_ip", self.ct)
@@ -84,6 +96,17 @@ class LookylooCr783Tests(unittest.TestCase):
         # Wildcard bind maps to a local probe address.
         self.assertIn("0.0.0.0", self.ct)
         self.assertIn('probe_ip="127.0.0.1"', self.ct)
+
+    def test_ipv6_wildcard_probe_uses_ipv6_loopback(self) -> None:
+        # With bindv6only=1 an [::] listener accepts IPv6 only, so
+        # probing 127.0.0.1 would fail a healthy service. Map IPv6
+        # wildcards to [::1] (bracketed for the URL) and keep IPv4
+        # wildcards on 127.0.0.1; unbracketed IPv6 literals get []
+        # added so the probe URL is well-formed.
+        self.assertIn(':: | "[::]") probe_ip="[::1]"', self.ct)
+        self.assertIn('"" | 0.0.0.0) probe_ip="127.0.0.1"', self.ct)
+        self.assertNotIn('"" | 0.0.0.0 | :: | "[::]") probe_ip="127.0.0.1"', self.ct)
+        self.assertIn('probe_ip="[${_cfg_ip}]"', self.ct)
 
     # --- vendor asset validation ---------------------------------------
     def test_ct_validates_vendor_assets_between_download_and_sri(self) -> None:

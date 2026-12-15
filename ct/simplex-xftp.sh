@@ -32,7 +32,10 @@ function update_script() {
   fi
 
   msg_info "Updating ${APP}"
-  /opt/simplexmq/simplex-servers-update-src all
+  if ! /opt/simplexmq/simplex-servers-update-src all; then
+    msg_error "Update failed for ${APP}; check journalctl -u smp-server -u xftp-server."
+    exit 1
+  fi
   msg_ok "Updated ${APP} successfully!"
   exit
 }

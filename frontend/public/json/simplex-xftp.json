@@ -9,7 +9,7 @@
     "type": "ct",
     "updateable": true,
     "privileged": false,
-    "interface_port": 5223,
+    "interface_port": null,
     "documentation": "https://simplex.chat/docs/xftp-server.html",
     "website": "https://github.com/simplex-chat/simplexmq",
     "logo": null,

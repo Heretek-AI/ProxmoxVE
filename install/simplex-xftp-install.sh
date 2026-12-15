@@ -47,7 +47,7 @@ fi
 download_binary() {
   local name="$1" dest="$2"
   msg_info "Downloading ${name} ${SIMPLEX_VERSION}"
-  curl --proto '=https' --tlsv1.2 -fsSL -o "$dest.tmp" \
+  curl --proto '=https' --tlsv1.2 -fsSL --remove-on-error -o "$dest.tmp" \
     "${SIMPLEX_RELEASE}/${name}-ubuntu-24_04-${ARCH_SUFFIX}"
   if ! file "$dest.tmp" | grep -q "ELF"; then
     msg_error "Downloaded ${name} is not an ELF binary; refusing to install."
@@ -71,7 +71,7 @@ download_binary "xftp-server" "/opt/simplexmq/xftp-server"
 # hook and for reference.
 install -d -m 0755 /usr/local/bin
 helper="simplex-servers-stopscript"
-curl --proto '=https' --tlsv1.2 -fsSL -o "/usr/local/bin/${helper}.tmp" \
+curl --proto '=https' --tlsv1.2 -fsSL --remove-on-error -o "/usr/local/bin/${helper}.tmp" \
   "${SIMPLEX_SCRIPTS}/${helper}"
 head -1 "/usr/local/bin/${helper}.tmp" | grep -q '^#!/usr/bin/env sh$' ||
   {
@@ -99,18 +99,24 @@ update_one() {
   dest="/opt/simplexmq/${name}"
   [ -e "${dest}" ] || { printf 'No %s installation found.\n' "${name}"; return 0; }
   tmp="${dest}.tmp.$$"
+  # Remove the PID-named temp file on any exit path (curl failure under
+  # set -e, ELF check, systemctl failure); --remove-on-error also makes
+  # curl itself unlink a partial download.
+  trap 'rm -f "${tmp}"' EXIT
   printf 'Updating %s to %s...\n' "${name}" "${VERSION}"
-  curl --proto '=https' --tlsv1.2 -fsSL -o "${tmp}" \
+  curl --proto '=https' --tlsv1.2 -fsSL --remove-on-error -o "${tmp}" \
     "${RELEASE}/${name}-ubuntu-24_04-${ARCH_SUFFIX}"
   if ! file "${tmp}" | grep -q 'ELF'; then
     printf 'Downloaded %s is not an ELF binary; refusing to install.\n' "${name}" >&2
-    rm -f "${tmp}"
     exit 1
   fi
   chmod +x "${tmp}"
   systemctl stop "${name}" 2>/dev/null || true
   mv "${tmp}" "${dest}"
-  systemctl start "${name}" 2>/dev/null || true
+  if ! systemctl start "${name}"; then
+    printf 'Failed to start %s after update; check journalctl -u %s.\n' "${name}" "${name}" >&2
+    exit 1
+  fi
 }
 
 case "${1:-all}" in

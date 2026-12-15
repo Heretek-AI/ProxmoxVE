@@ -26,6 +26,25 @@
 6. `systemctl enable --now apache2` does not load the new MPM/vhost when
    Apache is already running (started by the package install). The
    installer now enables and then restarts Apache.
+7. The EXIT trap replaced catch_errors' on_exit handler, so failures
+   (and the unconditional `trap - EXIT` on success) skipped framework
+   failure reporting. Both scripts now chain cleanup -> on_exit while
+   preserving the original exit status.
+8. The updater hardcoded `--upgrade-from 6.0.4` (the target), so
+   rt-setup-database reported "up to date" and skipped migrations for
+   any older database. The installed version is now read from
+   RT/Generated.pm before `make install`, and a database-upgrade
+   failure is fatal (Apache state restored) instead of warned past.
+9. Debian 13's libmariadb-dev ships no mysql_config, which
+   DBD::mysql 4.x (the version RT's mariadb range selects) needs;
+   libmariadb-dev-compat provides it.
+10. A container with only an IPv6 address fell back to localhost
+    WebDomain/WebBaseURL. IPv6 is now accepted (bare in WebDomain,
+    bracketed in URLs).
+11. The installer's FUNCTIONS_FILE_PATH bootstrap matches every other
+    installer in this repo (incl. ztnet): installers run inside the
+    container with functions injected via that env var, so the ct
+    three-line core bootstrap does not apply to install/*.sh headers.
 """
 
 from __future__ import annotations
@@ -175,8 +194,47 @@ class RequestTrackerStaticTests(unittest.TestCase):
             self.assertIn("RT_FIX_DEPS_CMD=cpanm", text, name)
             self.assertIn("--with-mariadb --with-fastcgi", text, name)
             self.assertNotRegex(text, r"(?m)^\s*make (fixdeps|testdeps)\b", name)
-        for pkg in ("cpanminus", "libmariadb-dev"):
+        for pkg in ("cpanminus", "libmariadb-dev", "libmariadb-dev-compat"):
             self.assertIn(pkg, self.install, f"installer must install {pkg}")
+
+    def test_exit_trap_chains_framework_handler(self):
+        # catch_errors installs on_exit as EXIT trap; replacing it (or the
+        # old unconditional `trap - EXIT` on success) skips framework
+        # failure artifacts. Cleanup must chain into on_exit and preserve
+        # the original status (re-exit with captured code).
+        for text, name in ((self.install, "install"), (self.ct, "ct")):
+            self.assertIn("trap 'rt_exit_cleanup' EXIT", text, name)
+            self.assertIn("declare -f on_exit", text, name)
+            self.assertIn("_rt_set_rc", text, name)
+            self.assertIn('exit "$_rc"', text, name)
+            self.assertNotIn("trap - EXIT\n  extract_cleanup\n  msg_ok", text, name)
+            self.assertNotIn("trap - EXIT\nextract_cleanup", text, name)
+
+    def test_upgrade_from_uses_captured_installed_version(self):
+        self.assertNotIn("--upgrade-from 6.0.4", self.ct)
+        self.assertIn('--upgrade-from "$INSTALLED_RT_VERSION"', self.ct)
+        capture = self.ct.index("/opt/rt6/lib/RT/Generated.pm")
+        make_install = self.ct.index("make install", capture)
+        self.assertLess(capture, make_install)
+        # A database-upgrade failure must not be reported as success.
+        self.assertIn("Database upgrade for ${APP} from", self.ct)
+
+    def test_installer_bootstrap_matches_ztnet(self):
+        # Installer scripts run inside the container with the helper
+        # library injected via FUNCTIONS_FILE_PATH (misc/build.func
+        # exports it) — the same prescribed prefix ztnet's installer
+        # uses. The ct three-line core bootstrap is host-side only and
+        # does not apply to install/*.sh headers.
+        ztnet = (REPO_ROOT / "install" / "ztnet-install.sh").read_text(encoding="utf-8")
+        bootstrap = [
+            line
+            for line in ztnet.splitlines()
+            if "FUNCTIONS_FILE_PATH" in line and line.startswith("source ")
+        ]
+        self.assertTrue(bootstrap, "ztnet bootstrap line not found")
+        for line in bootstrap:
+            self.assertIn(line, self.install)
+        self.assertNotIn("_cs_boot", self.install)
 
     def test_apache_restart_not_enable_now_only(self):
         self.assertNotIn("enable --now apache2", self.install)
@@ -244,7 +302,27 @@ class RequestTrackerUpdateBehaviorTests(unittest.TestCase):
         server = rt6 / "rt-server.fcgi"
         server.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         server.chmod(server.stat().st_mode | stat.S_IEXEC)
+        # Installed-version marker the updater reads before make install.
+        lib_dir = root / "rt6" / "lib" / "RT"
+        lib_dir.mkdir(parents=True)
+        self.generated_pm = lib_dir / "Generated.pm"
+        self.generated_pm.write_text(
+            "package RT::Generated;\nour $VERSION = '6.0.4';\n",
+            encoding="utf-8",
+        )
+        # Fake rt-setup-database: logs argv, rc via FAKE_SETUP_DB_RC.
+        setup_db = rt6 / "rt-setup-database"
+        setup_db.write_text(
+            "#!/bin/sh\n"
+            'echo "rt-setup-database $*" >> "$FAKE_LOG"\n'
+            'exit "${FAKE_SETUP_DB_RC:-0}"\n',
+            encoding="utf-8",
+        )
+        setup_db.chmod(setup_db.stat().st_mode | stat.S_IEXEC)
         func = func.replace("/opt/rt6", str(root / "rt6"))
+        self.preamble = preamble
+        self.func = func
+        self.root = root
         self.driver = root / "driver.sh"
         self.driver.write_text(preamble + func + "\nupdate_script\n", encoding="utf-8")
 
@@ -289,8 +367,6 @@ class RequestTrackerUpdateBehaviorTests(unittest.TestCase):
         )
 
     def test_successful_update_restarts_apache_with_mariadb_deps(self):
-        # /opt/rt6/sbin/rt-setup-database is absent in this harness, so the
-        # upgrade step warns (non-fatal) and the script still restarts.
         result = self.run_update()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(self.is_running())
@@ -300,6 +376,73 @@ class RequestTrackerUpdateBehaviorTests(unittest.TestCase):
             "rt-test-dependencies --install --with-mariadb --with-fastcgi", log
         )
         self.assertIn("rt-test-dependencies --with-mariadb --with-fastcgi", log)
+        # The upgrade runs from the captured installed version (6.0.4 here).
+        self.assertIn("--upgrade-from 6.0.4", log)
+
+    def test_older_installed_version_drives_upgrade_from(self):
+        self.generated_pm.write_text(
+            "package RT::Generated;\nour $VERSION = '6.0.3';\n",
+            encoding="utf-8",
+        )
+        result = self.run_update()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        log = self.log.read_text(encoding="utf-8")
+        self.assertIn("--upgrade-from 6.0.3", log)
+        self.assertNotIn("--upgrade-from 6.0.4", log)
+
+    def test_unreadable_installed_version_aborts_before_replacement(self):
+        self.generated_pm.unlink()
+        result = self.run_update()
+        self.assertNotEqual(result.returncode, 0)
+        log = self.log.read_text(encoding="utf-8")
+        # Nothing replaced and Apache never stopped.
+        self.assertNotIn("make install", log)
+        self.assertNotIn("systemctl stop apache2", log)
+        self.assertTrue(self.is_running())
+
+    def test_database_upgrade_failure_is_fatal_and_restarts_apache(self):
+        result = self.run_update(FAKE_SETUP_DB_RC="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("Updated successfully!", result.stdout)
+        self.assertNotIn("Upgraded Request Tracker Database", result.stdout)
+        self.assertTrue(self.is_running())
+        self.assertIn("systemctl start apache2", self.log.read_text(encoding="utf-8"))
+
+    def _driver_with_fake_on_exit(self):
+        # Simulate catch_errors: framework on_exit installed as EXIT trap,
+        # records the status it observes.
+        preamble = (
+            self.preamble
+            + 'on_exit() { echo "on_exit:$?" >> "$FAKE_LOG"; }\n'
+            + "trap 'on_exit' EXIT\n"
+        )
+        driver = self.root / "driver-onexit.sh"
+        driver.write_text(preamble + self.func + "\nupdate_script\n", encoding="utf-8")
+        return driver
+
+    def run_alt_driver(self, driver, **env_extra):
+        env = dict(os.environ)
+        env["PATH"] = f"{self.bin_dir}{os.pathsep}{env.get('PATH', '')}"
+        env["FAKE_LOG"] = str(self.log)
+        env["FAKE_STATE_DIR"] = str(self.state_dir)
+        env["APP"] = "Request Tracker"
+        env.update(env_extra)
+        return subprocess.run(
+            ["bash", "-e", str(driver)],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    def test_exit_trap_chains_on_exit_preserving_status(self):
+        driver = self._driver_with_fake_on_exit()
+        fail = self.run_alt_driver(driver, FAKE_MAKE_INSTALL_FAIL="1")
+        self.assertNotEqual(fail.returncode, 0)
+        self.assertIn("on_exit:1", self.log.read_text(encoding="utf-8"))
+        ok = self.run_alt_driver(driver)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertIn("on_exit:0", self.log.read_text(encoding="utf-8"))
 
 
 FAKE_HOSTNAME = """#!/bin/sh
@@ -362,6 +505,23 @@ class RequestTrackerWebDomainTests(unittest.TestCase):
 
     def test_localhost_when_no_address(self):
         self.assertEqual(self.run_block(FAKE_HOSTNAME_I=""), "localhost")
+
+    def test_ipv6_only_container_address_is_used(self):
+        self.assertEqual(self.run_block(FAKE_HOSTNAME_I="2001:db8::4"), "2001:db8::4")
+
+    def test_bracketed_ipv6_env_is_unwrapped_for_webdomain(self):
+        self.assertEqual(
+            self.run_block(var_rt_web_domain="[2001:db8::99]"), "2001:db8::99"
+        )
+
+    def test_invalid_colon_value_falls_back_to_localhost(self):
+        self.assertEqual(self.run_block(var_rt_web_domain="bad:host!"), "localhost")
+
+    def test_urls_bracket_ipv6_literals(self):
+        install = INSTALL_PATH.read_text(encoding="utf-8")
+        self.assertIn('RT_WEB_URL_HOST="[${RT_WEB_DOMAIN}]"', install)
+        self.assertIn("WebBaseURL, 'http://${RT_WEB_URL_HOST}'", install)
+        self.assertIn("ready at http://${RT_WEB_URL_HOST}/", install)
 
 
 if __name__ == "__main__":

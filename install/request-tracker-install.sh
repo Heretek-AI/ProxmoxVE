@@ -41,6 +41,7 @@ $STD apt-get install -y \
   libc6-dev \
   libexpat1-dev \
   libmariadb-dev \
+  libmariadb-dev-compat \
   libssl-dev \
   make \
   perl \
@@ -82,7 +83,29 @@ fi
 msg_ok "Extracted Request Tracker"
 
 pushd "${BUILD_DIR}" >/dev/null || exit 1
-trap 'popd >/dev/null 2>&1 || true; extract_cleanup' EXIT
+# catch_errors installed the framework on_exit handler as the EXIT trap;
+# chain (do not replace) it: clean the workspace, then re-enter exit with
+# the original status so on_exit still sees and reports it.
+rt_exit_cleanup() {
+  local _rc=$?
+  popd >/dev/null 2>&1 || true
+  extract_cleanup
+  trap - EXIT
+  if declare -f on_exit >/dev/null 2>&1; then
+    # on_exit reads $? as the exit code, so restore it before calling:
+    # a helper returning _rc sets $? without tripping set -e (condition
+    # context), and both branches reach on_exit with $? == _rc. The
+    # framework on_exit then exits with that code itself.
+    _rt_set_rc() { return "$_rc"; }
+    if _rt_set_rc; then
+      on_exit
+    else
+      on_exit
+    fi
+  fi
+  exit "$_rc"
+}
+trap 'rt_exit_cleanup' EXIT
 
 msg_info "Configuring Request Tracker"
 if [[ ! -x ./configure ]]; then
@@ -136,18 +159,32 @@ msg_ok "Installed Request Tracker"
 # port 80 by default; enable TLS in front of Apache and set it back to 1
 # (with WebPort 443 if applicable) for production use.
 # Default WebDomain: an explicit var_rt_web_domain wins, then an IP passed
-# in the environment, then the container's own first IPv4 address. The
-# host sets IP as a non-exported shell variable, so ${IP:-localhost} alone
-# always resolved to localhost inside the container; derive the address
-# here instead so WebDomain/WebBaseURL point at the container.
+# in the environment, then the container's own first IP address (IPv4
+# preferred, IPv6 when the container has no IPv4). The host sets IP as a
+# non-exported shell variable, so ${IP:-localhost} alone always resolved
+# to localhost inside the container; derive the address here instead so
+# WebDomain/WebBaseURL point at the container.
 RT_WEB_DOMAIN="${var_rt_web_domain:-${IP:-}}"
 if [[ -z "$RT_WEB_DOMAIN" ]]; then
-  RT_WEB_DOMAIN="$(hostname -I 2>/dev/null | awk '{for (i=1; i<=NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) {print $i; exit}}')"
+  RT_WEB_DOMAIN="$(hostname -I 2>/dev/null | awk '{addr6=""; for (i=1; i<=NF; i++) { if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) {print $i; exit} if ($i ~ /:/ && addr6 == "") addr6=$i } if (addr6 != "") print addr6}')"
 fi
 RT_WEB_DOMAIN="${RT_WEB_DOMAIN:-localhost}"
-if [[ ! "$RT_WEB_DOMAIN" =~ ^[A-Za-z0-9._-]+$ ]]; then
+# Accept a bracketed IPv6 literal from the environment too: WebDomain
+# stores the bare address; brackets are only for URLs (RT_WEB_URL_HOST).
+RT_WEB_DOMAIN="${RT_WEB_DOMAIN#[}"
+RT_WEB_DOMAIN="${RT_WEB_DOMAIN%]}"
+if [[ "$RT_WEB_DOMAIN" == *:* ]]; then
+  if [[ ! "$RT_WEB_DOMAIN" =~ ^[0-9A-Fa-f:.]+$ ]]; then
+    msg_warn "Invalid RT_WEB_DOMAIN '${RT_WEB_DOMAIN}', falling back to localhost."
+    RT_WEB_DOMAIN="localhost"
+  fi
+elif [[ ! "$RT_WEB_DOMAIN" =~ ^[A-Za-z0-9._-]+$ ]]; then
   msg_warn "Invalid RT_WEB_DOMAIN '${RT_WEB_DOMAIN}', falling back to localhost."
   RT_WEB_DOMAIN="localhost"
+fi
+RT_WEB_URL_HOST="${RT_WEB_DOMAIN}"
+if [[ "$RT_WEB_DOMAIN" == *:* ]]; then
+  RT_WEB_URL_HOST="[${RT_WEB_DOMAIN}]"
 fi
 
 msg_info "Writing RT Site Configuration"
@@ -156,7 +193,7 @@ use utf8;
 Set( \$rtname, '${RT_WEB_DOMAIN}' );
 Set( \$WebDomain, '${RT_WEB_DOMAIN}' );
 Set( \$WebPort, 80 );
-Set( \$WebBaseURL, 'http://${RT_WEB_DOMAIN}' );
+Set( \$WebBaseURL, 'http://${RT_WEB_URL_HOST}' );
 Set( \$WebSecureCookies, 0 );
 Set( \$DatabaseType, 'MariaDB' );
 Set( \$DatabaseHost, 'localhost' );
@@ -255,11 +292,10 @@ $STD systemctl restart apache2 || {
 msg_ok "Started Apache"
 
 popd >/dev/null || true
-trap - EXIT
 extract_cleanup
 
 msg_info "Request Tracker Ready (Patience)"
-msg_ok "Request Tracker is ready at http://${RT_WEB_DOMAIN}/ — superuser 'root', one-time password in ${RT_ROOT_PASS_DEST} (mode 0600). Change it immediately after first login."
+msg_ok "Request Tracker is ready at http://${RT_WEB_URL_HOST}/ — superuser 'root', one-time password in ${RT_ROOT_PASS_DEST} (mode 0600). Change it immediately after first login."
 
 motd_ssh
 customize

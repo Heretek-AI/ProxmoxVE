@@ -64,7 +64,29 @@ function update_script() {
   msg_ok "Extracted ${APP}"
 
   pushd "${BUILD_DIR}" >/dev/null || exit 1
-  trap 'popd >/dev/null 2>&1 || true; extract_cleanup' EXIT
+  # catch_errors installed the framework on_exit handler as the EXIT trap;
+  # chain (do not replace) it: clean the workspace, then re-enter exit with
+  # the original status so on_exit still sees and reports it.
+  rt_exit_cleanup() {
+    local _rc=$?
+    popd >/dev/null 2>&1 || true
+    extract_cleanup
+    trap - EXIT
+    if declare -f on_exit >/dev/null 2>&1; then
+      # on_exit reads $? as the exit code, so restore it before calling:
+      # a helper returning _rc sets $? without tripping set -e (condition
+      # context), and both branches reach on_exit with $? == _rc. The
+      # framework on_exit then exits with that code itself.
+      _rt_set_rc() { return "$_rc"; }
+      if _rt_set_rc; then
+        on_exit
+      else
+        on_exit
+      fi
+    fi
+    exit "$_rc"
+  }
+  trap 'rt_exit_cleanup' EXIT
 
   msg_info "Configuring ${APP}"
   if [[ ! -x ./configure ]]; then
@@ -100,6 +122,18 @@ function update_script() {
   }
   msg_ok "Installed Perl Dependencies"
 
+  # Capture the installed RT version before `make install` replaces the
+  # binaries: rt-setup-database selects migrations from the *starting*
+  # version, so passing the target (6.0.4) made it report "up to date"
+  # and skip every migration for an older database. Refuse to continue
+  # when the version cannot be determined, before anything is replaced
+  # (Apache is not stopped yet either).
+  INSTALLED_RT_VERSION="$(sed -n "s/.*VERSION = '\([0-9.]*\)';.*/\1/p" /opt/rt6/lib/RT/Generated.pm 2>/dev/null | head -n 1)"
+  if [[ ! "$INSTALLED_RT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    msg_error "Could not determine installed ${APP} version from /opt/rt6/lib/RT/Generated.pm; refusing to update."
+    exit 1
+  fi
+
   msg_info "Updating ${APP} ${RT_VERSION}"
   # Record whether Apache was running so a failure below restores exactly
   # that state: restart a running service, but never start one the
@@ -121,8 +155,12 @@ function update_script() {
   msg_ok "Updated ${APP} binaries, preserving /opt/rt6/etc/RT_SiteConfig.pm"
 
   msg_info "Upgrading ${APP} Database"
-  if ! /opt/rt6/sbin/rt-setup-database --action upgrade --upgrade-from 6.0.4 --dba-user root </dev/null >/dev/null 2>&1; then
-    msg_warn "Database upgrade for ${APP} reported errors; check journalctl and run: /opt/rt6/sbin/rt-setup-database --action upgrade"
+  if ! /opt/rt6/sbin/rt-setup-database --action upgrade --upgrade-from "$INSTALLED_RT_VERSION" --dba-user root </dev/null >/dev/null 2>&1; then
+    msg_error "Database upgrade for ${APP} from ${INSTALLED_RT_VERSION} failed; run: /opt/rt6/sbin/rt-setup-database --action upgrade --upgrade-from ${INSTALLED_RT_VERSION}"
+    if [[ "$APACHE_WAS_ACTIVE" == "1" ]]; then
+      systemctl start apache2 >/dev/null 2>&1 || true
+    fi
+    exit 1
   fi
   msg_ok "Upgraded ${APP} Database"
 
@@ -134,7 +172,6 @@ function update_script() {
   msg_ok "Restarted Apache"
 
   popd >/dev/null || true
-  trap - EXIT
   extract_cleanup
   msg_ok "Updated successfully!"
   exit

@@ -4,6 +4,10 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/tinyproxy/tinyproxy
 
+# Install scripts run inside the container via core's FUNCTIONS_FILE_PATH
+# injection (install.func), like every other install/*-install.sh (e.g.
+# install/ztnet-install.sh); the ct/ COMMUNITY_SCRIPTS_URL + build.func
+# bootstrap does not apply here.
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -71,7 +75,11 @@ done
 msg_ok "Configured Tinyproxy"
 
 msg_info "Enabling Tinyproxy Service"
-$STD systemctl enable -q --now tinyproxy
+$STD systemctl enable -q tinyproxy
+# The package install may already have started the unit with the packaged
+# loopback-only config; `enable --now` does not restart an active unit, so
+# restart explicitly to load the Allow rules written above.
+$STD systemctl restart tinyproxy
 if ! systemctl is-active --quiet tinyproxy; then
   msg_error "Tinyproxy failed to start; check: journalctl -u tinyproxy"
   exit 1

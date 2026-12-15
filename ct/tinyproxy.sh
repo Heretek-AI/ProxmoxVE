@@ -27,7 +27,7 @@ function update_script() {
 
   if [[ ! -x /usr/bin/tinyproxy ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit
+    exit 1
   fi
 
   msg_info "Updating ${APP} (Debian package)"

@@ -1,0 +1,69 @@
+{
+  "name": "Taiga",
+  "slug": "taiga",
+  "categories": [
+    25,
+    3
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 9000,
+  "documentation": "https://docs.taiga.io/",
+  "website": "https://taiga.io",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/taiga.webp",
+  "config_path": "/opt/taiga/.env",
+  "description": "Taiga is an open-source project management platform for agile teams (Scrum/Kanban boards, sprints, backlogs and issues). This LXC runs the full upstream taiga-docker 6.9.0 stack under Docker Compose inside the container with no host Docker socket: nine services - PostgreSQL 12.3 (taiga-db), the Django backend (taiga-back) and its Celery worker (taiga-async, same image), two RabbitMQ 3.8 brokers (async and events), the nginx frontend serving the prebuilt UI (taiga-front), the Node websocket service (taiga-events), taiga-protected (attachment tokens) and the nginx gateway (taiga-gateway), which is the only published port (host 9000). All four taigaio images are pinned to the coherent 6.9.0 release set by tag and digest (re-verified live against Docker Hub at build time); postgres, rabbitmq and nginx keep upstream's own tags from that release, also digest-pinned. State lives in upstream's named volumes (taiga-db-data, taiga-static-data, taiga-media-data and both RabbitMQ data volumes).",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/taiga.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Public URL: TAIGA_DOMAIN (with TAIGA_SCHEME and WEBSOCKETS_SCHEME) in /opt/taiga/.env is baked into the frontend configuration and the backend site settings, so it must be the host:port the browser reaches. Set var_taiga_domain=<host-or-ip>[:<port>] and var_taiga_scheme=http|https at create time (bare hostname or IPv4, no scheme or path; IPv6 literals are not supported). Without the variable the container IP with port 9000 is used. This deploys Taiga at the root of a host (upstream's subdomain layout); subpath deployments additionally need gateway/frontend changes and are out of scope - edit the compose services and gateway config yourself if you need one.",
+      "type": "info"
+    },
+    {
+      "text": "Ports and TLS: the gateway on 9000 is the only published port (PostgreSQL, both RabbitMQ brokers, taiga-back, taiga-events and taiga-protected are reachable only inside the Compose network). The gateway speaks plain HTTP only, with no TLS listener. Do not expose it raw to the internet: put your TLS reverse proxy in front of it (upstream's README shows the proxy shape, including the /events websocket location), then set TAIGA_SCHEME=https, WEBSOCKETS_SCHEME=wss and TAIGA_DOMAIN to the public host in /opt/taiga/.env and restart with systemctl restart taiga.",
+      "type": "warning"
+    },
+    {
+      "text": "First superuser: the installer creates no account. Inside the container run: docker compose -p taiga --project-directory /opt/taiga exec taiga-back python manage.py createsuperuser (the running equivalent of upstream's taiga-manage helper; createsuperuser is interactive). Public registration stays at upstream's disabled default; enabling it means adding the backend and frontend flags upstream documents to the Compose environment yourself.",
+      "type": "info"
+    },
+    {
+      "text": "Secrets generated at install: SECRET_KEY (shared by taiga-back, taiga-events and taiga-protected), the PostgreSQL password, the RabbitMQ password and the Erlang cookie are generated once (openssl rand hex) into /opt/taiga/.env at mode 0600 and never printed; upstream's committed sample credentials are deliberately not reused. Losing or rotating SECRET_KEY invalidates sessions and signed attachment/event tokens. Back up /opt/taiga/.env together with the named volumes (above all taiga-db-data and taiga-media-data) and keep both private: anyone with them owns the installation. If you later set EMAIL_HOST_PASSWORD for SMTP, it joins that list.",
+      "type": "warning"
+    },
+    {
+      "text": "E-mail is upstream's console backend by default (mail is printed to the taiga-back logs, with empty SMTP host/credentials in .env). For real mail set EMAIL_BACKEND=smtp plus EMAIL_HOST, EMAIL_PORT, EMAIL_HOST_USER, EMAIL_HOST_PASSWORD and EMAIL_DEFAULT_FROM in /opt/taiga/.env (exactly one of EMAIL_USE_TLS/EMAIL_USE_SSL, as upstream), then restart with systemctl restart taiga. Anonymous telemetry is set to upstream's documented opt-out (ENABLE_TELEMETRY=False); flip it to True in .env to enable it.",
+      "type": "info"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: taiga-update resolves the newest taiga-docker tag (or the version pinned with var_taiga_version), refuses downgrades, verifies that all four taigaio images exist at that version and records their Docker Hub digests, moves only the version/digest pins in /opt/taiga/.env, pulls the new images while the old stack is still running, and only then restarts the stack - a failed pull restores the pin and leaves the running release untouched. Honest migration caveat: the taiga-back entrypoint runs Django migrations on every startup, so once the new stack has started the database may already be migrated and the previous release may not read it. On a failed start the updater restores the pin and attempts one restart on the previous release, but that is not a guaranteed rollback - back up the volumes (especially taiga-db-data) before updating, and restore that backup if the rolled-back stack also fails. The postgres, rabbitmq and nginx pins are static on purpose; bump them in /opt/taiga/docker-compose.yml manually. Per-repository taigaio tags ahead of the taiga-docker release line are deliberately not used, so latest means the newest coherent compose release set.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this unprivileged LXC (installed by the installer; nesting and keyctl are enabled by this script - the same requirement every Docker-in-LXC script here has). A restart policy (unless-stopped) is added to every service on top of upstream's compose file so a Docker daemon restart recovers the stack; the enabled taiga systemd unit also brings the stack up at boot. If a future Proxmox update breaks nested Docker, move the instance to a VM with the /opt/taiga tree and the named volumes exported.",
+      "type": "warning"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this script's 4 GB RAM / 20 GB disk for a nine-service stack, and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body.",
+      "type": "info"
+    }
+  ]
+}

@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+"""Regression tests for the jfa-go ct installer.
+
+Covers the update-ordering contract (mollysocket PR #690 review lessons,
+applied to jfa-go's checksum-verified manual download):
+
+* The release is downloaded, SHA256-verified against the upstream
+  ``checksums.txt``, extracted, and run-checked (``jfa-go -help`` exits 0;
+  jfa-go has no ``--version`` flag) BEFORE the service is stopped, and
+  ``create_backup`` runs before the stop too. Any failure there — network,
+  checksum mismatch, missing or unrunnable staged binary, backup failure —
+  leaves the service running with the old binary and version untouched.
+* The recorded version (``~/.jfa-go``) is written only after the new binary
+  is verified running, so a failed update is retried on the next run.
+* The staging directory is removed on every abort path, including the
+  ``create_backup`` self-exit path (EXIT trap).
+
+Also pins the fork contract: fixed first lines, ``"os": "Debian"`` in the
+frontend JSON, port 8056, and the TLS-proxy / credentials notes.
+
+The functional tests extract ``update_script`` from ``ct/jfa-go.sh``,
+redirect ``/opt/jfa-go`` into a temp dir, stub the core helpers plus
+``curl``/``unzip`` (the checksum stub emits the real SHA256 of the fake zip
+payload, so the genuine ``sha256sum -c`` verification runs), and drive the
+real function. Requires: bash, sha256sum.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+CT_SCRIPT = REPO_ROOT / "ct" / "jfa-go.sh"
+INSTALL_SCRIPT = REPO_ROOT / "install" / "jfa-go-install.sh"
+JSON_FILE = REPO_ROOT / "frontend" / "public" / "json" / "jfa-go.json"
+
+FAKE_ZIP = "jfa-go-fake-zip-payload-9.9.9"
+
+
+def _extract_update_script(source: str) -> str:
+    lines = source.splitlines(keepends=True)
+    start = next(
+        i for i, line in enumerate(lines) if line.startswith("function update_script()")
+    )
+    # The function ends at the first closing brace in column 0.
+    end = next(i for i in range(start + 1, len(lines)) if lines[i].rstrip() == "}")
+    return "".join(lines[start : end + 1])
+
+
+def _executable_lines(source: str) -> list[str]:
+    return [
+        line.strip()
+        for line in source.splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+
+
+HARNESS_TEMPLATE = """\
+#!/usr/bin/env bash
+APP="jfa-go"
+FAKE_ZIP="__FAKE_ZIP__"
+msg_info() { :; }
+msg_ok() { :; }
+msg_error() { echo "ERROR: $*" >&2; }
+header_info() { :; }
+check_container_storage() { :; }
+check_container_resources() { :; }
+create_backup() {
+  echo "create_backup" >> "$LOG"
+  # Mirror the real helper: on failure it exits the script itself.
+  if [[ "${STUB_BACKUP_FAIL:-0}" == "1" ]]; then exit 1; fi
+}
+check_for_gh_release() { CHECK_UPDATE_RELEASE="9.9.9"; return 0; }
+dpkg() { echo amd64; }
+chown() { :; }
+systemctl() { echo "systemctl $*" >> "$LOG"; return 0; }
+curl() {
+  local out="" url="" prev="" arg
+  for arg in "$@"; do
+    case "$prev" in -o) out="$arg" ;; esac
+    case "$arg" in http://* | https://*) url="$arg" ;; esac
+    prev="$arg"
+  done
+  echo "curl ${url##*/}" >> "$LOG"
+  if [[ "${STUB_DL_MODE:-ok}" == "fail" ]]; then return 22; fi
+  case "$url" in
+    *checksums.txt)
+      local sum=""
+      if [[ "${STUB_DL_MODE:-ok}" == "badsum" ]]; then
+        sum="0000000000000000000000000000000000000000000000000000000000000000"
+      else
+        sum="$(printf '%s' "$FAKE_ZIP" | sha256sum | cut -d' ' -f1)"
+      fi
+      printf '%s  jfa-go_9.9.9_Linux_x86_64.zip\\n' "$sum" > "$out"
+      ;;
+    *.zip)
+      printf '%s' "$FAKE_ZIP" > "$out"
+      ;;
+    *)
+      if [[ -n "$out" ]]; then
+        printf '{"tag_name":"v9.9.9"}\\n' > "$out"
+      else
+        printf '{"tag_name":"v9.9.9"}\\n'
+      fi
+      ;;
+  esac
+}
+unzip() {
+  echo "unzip" >> "$LOG"
+  local dest="" prev="" arg
+  for arg in "$@"; do
+    case "$prev" in -d) dest="$arg" ;; esac
+    prev="$arg"
+  done
+  [[ -n "$dest" ]] || return 9
+  mkdir -p "$dest"
+  case "${STUB_FETCH_MODE:-ok}" in
+    bad) printf '#!/bin/sh\\nexit 1\\n' > "$dest/jfa-go"; chmod +x "$dest/jfa-go" ;;
+    missing) : ;;
+    *) printf '#!/bin/sh\\necho "jfa-go 9.9.9"\\nexit 0\\n' > "$dest/jfa-go"; chmod +x "$dest/jfa-go" ;;
+  esac
+  return 0
+}
+__UPDATE_SCRIPT__
+( update_script )
+echo "exit:$?" >> "$LOG"
+"""
+
+
+class JfaGoStaticTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.ct_source = CT_SCRIPT.read_text(encoding="utf-8")
+        cls.install_source = INSTALL_SCRIPT.read_text(encoding="utf-8")
+        cls.json_data = json.loads(JSON_FILE.read_text(encoding="utf-8"))
+        cls.notes = "\n".join(note["text"] for note in cls.json_data["notes"])
+
+    def test_ct_first_lines_are_fixed(self) -> None:
+        lines = self.ct_source.splitlines()
+        self.assertEqual(lines[0], "#!/usr/bin/env bash")
+        self.assertEqual(
+            lines[1],
+            'COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"',
+        )
+        self.assertEqual(
+            lines[2],
+            '_cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"',
+        )
+        self.assertTrue(lines[3].startswith('source "$_cs_boot"'))
+
+    def test_json_contract(self) -> None:
+        data = self.json_data
+        self.assertEqual(data["slug"], "jfa-go")
+        self.assertEqual(data["categories"], [13])
+        self.assertEqual(data["type"], "ct")
+        self.assertTrue(data["updateable"])
+        self.assertFalse(data["privileged"])
+        self.assertEqual(data["interface_port"], 8056)
+        self.assertEqual(data["config_path"], "/opt/jfa-go/config.ini")
+        method = data["install_methods"][0]
+        self.assertEqual(method["script"], "ct/jfa-go.sh")
+        self.assertEqual(method["resources"]["os"], "Debian")
+        self.assertEqual(method["resources"]["version"], "13")
+
+    def test_json_notes_cover_tls_credentials_and_checksums(self) -> None:
+        self.assertIn("plain HTTP on port 8056", self.notes)
+        self.assertIn("TLS reverse proxy", self.notes)
+        self.assertIn(
+            "/opt/jfa-go/config.ini stores the Jellyfin credentials", self.notes
+        )
+        self.assertIn("0640", self.notes)
+        self.assertIn("checksums.txt", self.notes)
+        self.assertIn("self-updater stays off", self.notes)
+
+    def test_update_verifies_before_stopping(self) -> None:
+        update = _extract_update_script(self.ct_source)
+        executable = _executable_lines(update)
+        stop_line = next(
+            i
+            for i, line in enumerate(executable)
+            if line.startswith("systemctl stop jfa-go")
+        )
+        download_at = next(
+            i
+            for i, line in enumerate(executable)
+            if "Linux_${asset_suffix}.zip" in line
+        )
+        checksum_at = next(
+            i for i, line in enumerate(executable) if "sha256sum -c" in line
+        )
+        verify_at = next(i for i, line in enumerate(executable) if " -help " in line)
+        backup_at = next(
+            i for i, line in enumerate(executable) if line.startswith("create_backup ")
+        )
+        self.assertLess(download_at, stop_line)
+        self.assertLess(checksum_at, stop_line)
+        self.assertLess(verify_at, stop_line)
+        self.assertLess(backup_at, stop_line)
+        # create_backup exits the script itself on failure, so the staging
+        # dir must be removed from EXIT cleanup until the update deploys.
+        trap_line = next(line for line in executable if line.startswith("trap '"))
+        self.assertIn("EXIT", trap_line)
+        self.assertIn("staged_dir", trap_line)
+        # The recorded version is written only after the new service is
+        # verified active, so a failed update is retried next run.
+        active_at = update.index("systemctl is-active --quiet jfa-go")
+        record_at = update.index('>"$HOME/.jfa-go"')
+        self.assertLess(active_at, record_at)
+
+    def test_install_verifies_checksum_before_installing_binary(self) -> None:
+        lines = _executable_lines(self.install_source)
+        checksum_at = next(i for i, line in enumerate(lines) if "sha256sum -c" in line)
+        binary_at = next(
+            i for i, line in enumerate(lines) if line.startswith("install -m 0755")
+        )
+        self.assertLess(checksum_at, binary_at)
+        self.assertIn("enabled = false", self.install_source)
+        # Without first_run=true the binary blocks on Jellyfin-auth retries
+        # before serving the setup wizard (verified against v0.6.0).
+        self.assertIn("first_run = true", self.install_source)
+        self.assertIn("User=jfa-go", self.install_source)
+        self.assertIn("-port 8056", self.install_source)
+        self.assertIn("ProtectSystem=strict", self.install_source)
+
+    def test_scripts_pass_bash_syntax_check(self) -> None:
+        if shutil.which("bash") is None:
+            self.skipTest("bash not available")
+        for script in (CT_SCRIPT, INSTALL_SCRIPT):
+            proc = subprocess.run(
+                ["bash", "-n", str(script)], capture_output=True, text=True, check=False
+            )
+            self.assertEqual(proc.returncode, 0, f"{script}: {proc.stderr}")
+
+
+class JfaGoUpdateFlowTest(unittest.TestCase):
+    """Drive the real update_script with stubbed core helpers and downloads."""
+
+    def setUp(self) -> None:
+        if shutil.which("bash") is None:
+            self.skipTest("bash not available")
+        if shutil.which("sha256sum") is None:
+            self.skipTest("sha256sum not available")
+        self.tmp = Path(tempfile.mkdtemp(prefix="jfago-test-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+        self.opt_dir = self.tmp / "opt" / "jfa-go"
+        self.opt_dir.mkdir(parents=True)
+        self.installed = self.opt_dir / "jfa-go"
+        self.installed.write_text(
+            "#!/bin/sh\necho 'jfa-go 1.0.0'\nexit 0\n", encoding="utf-8"
+        )
+        self.installed.chmod(0o755)
+        (self.opt_dir / "config.ini").write_text("[updates]\nenabled = false\n")
+        (self.opt_dir / "db").mkdir()
+
+        self.home = self.tmp / "home"
+        self.home.mkdir()
+        (self.home / ".jfa-go").write_text("1.0.0\n", encoding="utf-8")
+
+        self.stage_tmp = self.tmp / "stagetmp"
+        self.stage_tmp.mkdir()
+        self.log = self.tmp / "calls.log"
+
+        source = CT_SCRIPT.read_text(encoding="utf-8")
+        update_script = _extract_update_script(source).replace(
+            "/opt/jfa-go", str(self.opt_dir)
+        )
+        harness = self.home / "harness.sh"
+        harness.write_text(
+            HARNESS_TEMPLATE.replace("__FAKE_ZIP__", FAKE_ZIP).replace(
+                "__UPDATE_SCRIPT__", update_script
+            ),
+            encoding="utf-8",
+        )
+        self.harness = harness
+
+    def _run_update(
+        self,
+        dl_mode: str = "ok",
+        fetch_mode: str = "ok",
+        backup_fail: bool = False,
+    ) -> tuple[int, list[str]]:
+        env = dict(os.environ)
+        env.update(
+            {
+                "HOME": str(self.home),
+                "LOG": str(self.log),
+                "TMPDIR": str(self.stage_tmp),
+                "JFA_GO_VERSION": "9.9.9",
+                "STUB_DL_MODE": dl_mode,
+                "STUB_FETCH_MODE": fetch_mode,
+                "STUB_BACKUP_FAIL": "1" if backup_fail else "0",
+            }
+        )
+        proc = subprocess.run(
+            ["bash", str(self.harness)],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=60,
+            check=False,
+        )
+        lines = (
+            self.log.read_text(encoding="utf-8").splitlines()
+            if self.log.exists()
+            else []
+        )
+        exit_lines = [line for line in lines if line.startswith("exit:")]
+        rc = int(exit_lines[-1].split(":", 1)[1]) if exit_lines else proc.returncode
+        return rc, lines
+
+    def _assert_service_untouched(self, **kwargs: str | bool) -> None:
+        rc, lines = self._run_update(**kwargs)  # type: ignore[arg-type]
+        self.assertNotEqual(rc, 0, f"update {kwargs} must fail, log={lines}")
+        self.assertNotIn("systemctl stop jfa-go", lines)
+        self.assertNotIn("systemctl start jfa-go", lines)
+        self.assertEqual((self.home / ".jfa-go").read_text(encoding="utf-8"), "1.0.0\n")
+        self.assertIn("1.0.0", self.installed.read_text(encoding="utf-8"))
+        self.assertEqual(list(self.stage_tmp.iterdir()), [])
+
+    def test_download_failure_leaves_service_running(self) -> None:
+        self._assert_service_untouched(dl_mode="fail")
+
+    def test_checksum_mismatch_leaves_service_running(self) -> None:
+        self._assert_service_untouched(dl_mode="badsum")
+
+    def test_unrunnable_staged_binary_leaves_service_running(self) -> None:
+        self._assert_service_untouched(fetch_mode="bad")
+
+    def test_missing_staged_binary_leaves_service_running(self) -> None:
+        self._assert_service_untouched(fetch_mode="missing")
+
+    def test_backup_failure_cleans_staging_and_leaves_service_running(self) -> None:
+        rc, lines = self._run_update(backup_fail=True)
+        self.assertNotEqual(rc, 0, f"log={lines}")
+        self.assertIn("create_backup", lines)
+        self.assertNotIn("systemctl stop jfa-go", lines)
+        self.assertNotIn("systemctl start jfa-go", lines)
+        self.assertEqual((self.home / ".jfa-go").read_text(encoding="utf-8"), "1.0.0\n")
+        self.assertIn("1.0.0", self.installed.read_text(encoding="utf-8"))
+        self.assertEqual(list(self.stage_tmp.iterdir()), [])
+
+    def test_successful_update_swaps_binary_between_stop_and_start(self) -> None:
+        rc, lines = self._run_update()
+        self.assertEqual(rc, 0, f"log={lines}")
+        zip_at = lines.index("curl jfa-go_9.9.9_Linux_x86_64.zip")
+        sum_at = lines.index("curl checksums.txt")
+        unzip_at = lines.index("unzip")
+        backup_at = lines.index("create_backup")
+        stop_at = lines.index("systemctl stop jfa-go")
+        start_at = lines.index("systemctl start jfa-go")
+        active_at = lines.index("systemctl is-active --quiet jfa-go")
+        self.assertLess(zip_at, sum_at)
+        self.assertLess(sum_at, unzip_at)
+        self.assertLess(unzip_at, backup_at)
+        self.assertLess(backup_at, stop_at)
+        self.assertLess(stop_at, start_at)
+        self.assertLess(start_at, active_at)
+        self.assertIn("9.9.9", self.installed.read_text(encoding="utf-8"))
+        self.assertEqual((self.home / ".jfa-go").read_text(encoding="utf-8"), "9.9.9\n")
+        self.assertFalse((self.opt_dir / "jfa-go.new").exists())
+        self.assertEqual(list(self.stage_tmp.iterdir()), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

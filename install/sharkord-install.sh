@@ -134,9 +134,12 @@ for _ in {1..60}; do
   sleep 1
 done
 if [[ -n "${OWNER_TOKEN}" ]]; then
-  (
-    umask 077
-    cat <<EOF
+  # --- sharkord-creds-start ---
+  # Create the file with mode 600 first (the shell would otherwise open the
+  # redirection below before any umask inside a subshell takes effect, and
+  # an inherited umask of 022 would leave the token file at mode 644).
+  install -m 0600 /dev/null /root/sharkord.creds
+  cat <<EOF >/root/sharkord.creds
 Sharkord owner access token (first launch only, printed once by the server):
 ${OWNER_TOKEN}
 
@@ -145,7 +148,7 @@ account. Store it somewhere safe, use it in the web UI to claim the owner
 role, then delete this file. It is also in the journal:
 journalctl -u sharkord
 EOF
-  ) >/root/sharkord.creds
+  # --- sharkord-creds-end ---
   msg_ok "Saved owner token to /root/sharkord.creds"
 else
   msg_warn "Could not read the owner token from the journal. Get it with: journalctl -u sharkord"

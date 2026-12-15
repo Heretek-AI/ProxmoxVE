@@ -31,19 +31,42 @@ function update_script() {
     exit
   fi
 
-  if check_for_gh_release "sharkord" "Sharkord/sharkord"; then
+  local update_rc=0
+  check_for_gh_release "sharkord" "Sharkord/sharkord" || update_rc=$?
+  if [[ "${update_rc}" -eq 0 ]]; then
     msg_info "Stopping Service"
     systemctl stop sharkord
     msg_ok "Stopped Service"
 
     msg_info "Updating ${APP} to ${CHECK_UPDATE_RELEASE}"
-    $STD /usr/local/bin/sharkord-update "${CHECK_UPDATE_RELEASE}"
+    if ! $STD /usr/local/bin/sharkord-update "${CHECK_UPDATE_RELEASE}"; then
+      msg_error "Updating ${APP} failed; restarting the service with the previous binary."
+      if ! systemctl start sharkord; then
+        msg_error "Failed to restart ${APP} with the previous binary; check journalctl -u sharkord."
+      fi
+      exit 1
+    fi
     msg_ok "Updated ${APP}"
 
     msg_info "Starting Service"
-    systemctl start sharkord
+    if ! systemctl start sharkord; then
+      msg_error "Failed to start ${APP} with the new release (version marker already records ${CHECK_UPDATE_RELEASE}); fix the failure (journalctl -u sharkord), then start the service or re-run update."
+      exit 1
+    fi
     msg_ok "Started Service"
     msg_ok "Updated successfully!"
+  elif [[ "${update_rc}" -eq 1 ]] && ! systemctl is-active --quiet sharkord; then
+    # No update is available, but a previous attempt may have deployed the
+    # current release and then failed to start it: sharkord-update records
+    # the tag in the version marker before this script starts the binary,
+    # so a plain retry would see "no update" and leave the service stopped.
+    # Recover by starting the current binary.
+    msg_info "No update available; starting ${APP} service"
+    if ! systemctl start sharkord; then
+      msg_error "Failed to start ${APP}; check journalctl -u sharkord."
+      exit 1
+    fi
+    msg_ok "Started ${APP} service"
   fi
   exit
 }
@@ -58,4 +81,5 @@ echo -e "${INFO}${YW} Access it using the following URL:${CL}"
 echo -e "${TAB}${GATEWAY}${IP}:4991${CL}"
 echo -e "${INFO}${YW} First-launch owner token (inside the container):${CL}"
 echo -e "${TAB}cat /root/sharkord.creds${CL}"
+echo -e "${TAB}If that file does not exist, get the token from the journal instead: journalctl -u sharkord${CL}"
 echo -e "${INFO}${YW} Voice and video also need port 40000 (TCP+UDP) reachable.${CL}"

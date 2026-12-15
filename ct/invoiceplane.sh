@@ -31,12 +31,11 @@ function update_script() {
     exit
   fi
 
-  setup_mariadb
-
-  # The installer downloads a pinned release zip; there is no automatic
-  # version tracking here, so update by re-running the installation script
-  # (which replaces the code but keeps ipconfig.php and the uploads).
-  msg_error "To update ${APP}, re-run the installation script; it keeps your configuration and uploads."
+  # No configuration-preserving update path exists yet: the installer
+  # unconditionally provisions the database and overwrites ipconfig.php
+  # from the example, discarding the saved encryption key and setup state.
+  # Do not offer it as an update; the catalog marks this app not updateable.
+  msg_error "No automatic update is available for ${APP}; back up ipconfig.php and uploads before any manual upgrade."
   exit
 }
 

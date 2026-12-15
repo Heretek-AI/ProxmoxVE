@@ -37,20 +37,27 @@ msg_ok "Installed InvoicePlane"
 msg_info "Configuring InvoicePlane"
 # Pre-fill ipconfig.php so the setup wizard only asks for the admin user.
 # The database credentials come from setup_mariadb_db above; the wizard
-# writes ENCRYPTION_KEY and SETUP_COMPLETED itself when it finishes.
+# writes ENCRYPTION_KEY and flips SETUP_COMPLETED to true when it finishes
+# (post_setup_tasks() replaces an existing assignment, so the example's
+# SETUP_COMPLETED=false line must be kept).
 # IP_URL uses https: Apache terminates TLS below with a generated
 # self-signed certificate (replace it with a CA-issued cert for production).
+# IPv6 hosts need brackets in URLs but stay raw for the certificate IP SAN.
+URL_HOST="${LOCAL_IP}"
+if [[ "${LOCAL_IP}" == *:* ]]; then
+  URL_HOST="[${LOCAL_IP}]"
+fi
 cp /opt/invoiceplane/ipconfig.php.example /opt/invoiceplane/ipconfig.php
 sed -i \
-  -e "s|^IP_URL=.*|IP_URL=https://${LOCAL_IP}|" \
+  -e "s|^IP_URL=.*|IP_URL=https://${URL_HOST}|" \
   -e "s|^DB_HOSTNAME=.*|DB_HOSTNAME=localhost|" \
   -e "s|^DB_USERNAME=.*|DB_USERNAME=${MARIADB_DB_USER}|" \
   -e "s|^DB_PASSWORD=.*|DB_PASSWORD=${MARIADB_DB_PASS}|" \
   -e "s|^DB_DATABASE=.*|DB_DATABASE=${MARIADB_DB_NAME}|" \
   -e "s|^DB_PORT=.*|DB_PORT=3306|" \
   /opt/invoiceplane/ipconfig.php
-# SETUP_COMPLETED is appended by the wizard; keep repeated runs idempotent.
-sed -i '/^SETUP_COMPLETED=/d' /opt/invoiceplane/ipconfig.php
+# SETUP_COMPLETED=false from the example stays: the wizard flips it to true
+# on completion. Deleting it would leave setup redirecting to /welcome.
 
 # Writable paths the setup wizard checks (ipconfig.php, uploads/*, logs).
 mkdir -p \
@@ -89,7 +96,7 @@ $STD openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
 cat <<EOF >/etc/apache2/sites-available/invoiceplane.conf
 <VirtualHost *:80>
   ServerName localhost
-  Redirect permanent "/" "https://${LOCAL_IP}/"
+  Redirect permanent "/" "https://${URL_HOST}/"
 </VirtualHost>
 
 <VirtualHost *:443>

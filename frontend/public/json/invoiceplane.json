@@ -7,9 +7,9 @@
     ],
     "date_created": "2026-12-15",
     "type": "ct",
-    "updateable": true,
+    "updateable": false,
     "privileged": false,
-    "interface_port": 80,
+    "interface_port": 443,
     "documentation": "https://wiki.invoiceplane.com/en/1.6/getting-started/installation",
     "website": "https://invoiceplane.com/",
     "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/invoiceplane.webp",
@@ -34,11 +34,11 @@
     },
     "notes": [
         {
-            "text": "Open <host>/index.php/setup in a browser to create the admin user and finish installation. Database credentials are written to ~/invoiceplane.creds inside the container.",
+            "text": "Open https://<host>/index.php/setup in a browser to create the admin user and finish installation. Database credentials are written to ~/invoiceplane.creds inside the container.",
             "type": "info"
         },
         {
-            "text": "Served by Apache on port 80 from /opt/invoiceplane (PHP 8.4, MariaDB).",
+            "text": "Served by Apache on HTTPS port 443 from /opt/invoiceplane (PHP 8.4, MariaDB); port 80 only redirects to HTTPS. The certificate is self-signed; replace it with a CA-issued certificate for production use.",
             "type": "info"
         }
     ]

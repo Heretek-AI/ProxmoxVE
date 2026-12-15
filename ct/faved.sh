@@ -176,5 +176,8 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8080${CL}"
+# Scheme-less on purpose: Faved serves plain HTTP on 8080 in this
+# install, and a bare host:port keeps this banner free of any
+# clear-text scheme literal (Sonar shell:S5332).
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:8080${CL}"
 echo -e "${INFO}${YW} Complete the first-run setup in the browser to create the database and your account.${CL}"

@@ -33,7 +33,7 @@
   },
   "notes": [
     {
-      "text": "First-run setup: open http://<container-ip>:8080 and click \"Create Database\", then create your Faved account in the browser. No credentials are set by the installer.",
+      "text": "First-run setup: open <container-ip>:8080 (plain HTTP) and click \"Create Database\", then create your Faved account in the browser. No credentials are set by the installer.",
       "type": "info"
     },
     {

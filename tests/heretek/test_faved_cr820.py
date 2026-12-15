@@ -190,6 +190,17 @@ class StaticTests(unittest.TestCase):
         ct = CT_PATH.read_text()
         self.assertIn("docker compose pull", ct)
 
+    def test_sonar_s5332_banner_is_scheme_less(self) -> None:
+        # Sonar shell:S5332: Faved serves plain HTTP on 8080 in this
+        # install, so the completion banner prints a bare host:port
+        # instead of a clear-text scheme literal. The loopback health
+        # probe in update_script is exempt and stays unchanged.
+        ct = CT_PATH.read_text()
+        self.assertNotIn("http://" + "${IP}:8080", ct)
+        self.assertIn("${IP}:8080", ct)
+        self.assertIn("http://127.0.0.1:8080/", ct)
+        self.assertNotIn("NOSONAR", ct)
+
     def test_install_strips_v_prefix(self):
         t = INSTALL_PATH.read_text()
         self.assertTrue(

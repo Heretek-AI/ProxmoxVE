@@ -151,15 +151,51 @@ class CloudBeaverCr779Tests(unittest.TestCase):
 
     def test_unresolved_snapshot_blocks_new_update(self):
         guard = self.ct.index("-e /opt/cloudbeaver/workspace.pre-update")
-        snapshot_rm = self.ct.index(
-            "rm -rf /opt/cloudbeaver/workspace.pre-update\n  if ! cp -a"
-        )
-        self.assertLess(guard, snapshot_rm)
         self.assertIn("Refusing to update until recovery is resolved", self.ct)
         # The guard must not start the service against a possibly
-        # migrated workspace.
+        # migrated workspace, and must precede every mutation of the
+        # new update: stopping, the .env backup cp (which would
+        # overwrite the retained pin backup) and the workspace
+        # snapshot (whose rm must never delete a retained copy).
         guard_block = self.ct[guard : self.ct.index("fi", guard)]
         self.assertNotIn("systemctl start", guard_block)
+        stop = self.ct.index('msg_info "Stopping ${APP} Service"')
+        env_backup = self.ct.index(
+            "cp /opt/cloudbeaver/.env /opt/cloudbeaver/.env.pre-update || {"
+        )
+        snapshot = self.ct.index(
+            "cp -a /opt/cloudbeaver/workspace /opt/cloudbeaver/workspace.pre-update"
+        )
+        self.assertLess(guard, stop)
+        self.assertLess(guard, env_backup)
+        self.assertLess(guard, snapshot)
+        self.assertIn("-f /opt/cloudbeaver/.env.pre-update", self.ct[guard : guard + 300])
+        # No rm of the retained snapshot before the snapshot cp; the
+        # only pre-update rm on the update path is the partial-copy
+        # cleanup inside the snapshot-failure branch.
+        update_path = self.ct[self.ct.index('msg_info "Updating') :]
+        rel_snapshot = update_path.index(
+            "cp -a /opt/cloudbeaver/workspace /opt/cloudbeaver/workspace.pre-update"
+        )
+        snapshot_failure_cleanup = update_path.index(
+            "rm -rf /opt/cloudbeaver/workspace.pre-update", rel_snapshot
+        )
+        self.assertGreater(snapshot_failure_cleanup, rel_snapshot)
+
+    def test_successful_rollback_consumes_env_backup_after_restart(self):
+        rollback = self.ct[
+            self.ct.index("rollback() {") : self.ct.index('msg_info "Updating')
+        ]
+        restart = rollback.index("docker compose --project-directory")
+        consume_ws = rollback.index(
+            "rm -rf /opt/cloudbeaver/workspace.pre-update", restart
+        )
+        consume_env = rollback.index(
+            "rm -f /opt/cloudbeaver/.env.pre-update", consume_ws
+        )
+        self.assertLess(consume_ws, consume_env)
+        # Failed-rollback exits precede the consume step.
+        self.assertLess(rollback.index("did not complete"), consume_ws)
 
     def test_successful_rollback_consumes_snapshot_failed_keeps_it(self):
         rollback = self.ct[

@@ -97,7 +97,18 @@ function update_script() {
     # current data on the success path, and earlier failed snapshots are
     # left in place for manual recovery.
     msg_info "Backing up Configuration and Data"
-    _kratos_backup_store="$(mktemp -d "${_kratos_backup_prefix}.XXXXXXXX")"
+    # Guard the mktemp: under errexit a bare failing assignment would exit
+    # right here with Kratos stopped and the new version stamp already
+    # written by staging, so the retry would report "no update" and never
+    # restart the service. Allocation failure must take the same recovery
+    # branch as the copy failures below.
+    if ! _kratos_backup_store="$(mktemp -d "${_kratos_backup_prefix}.XXXXXXXX")"; then
+      kratos_restore_version_stamp "${_kratos_stamp_existed}" "${_kratos_prev_stamp}"
+      msg_error "Failed to allocate Kratos backup directory; restarting Kratos on the previous version"
+      systemctl start kratos || true
+      rm -rf "${_kratos_stage}"
+      exit 1
+    fi
     if ! mkdir -p "${_kratos_backup_store}/etc" "${_kratos_backup_store}/var" ||
       ! cp -a /etc/kratos "${_kratos_backup_store}/etc/kratos" ||
       ! cp -a /var/lib/kratos "${_kratos_backup_store}/var/kratos"; then

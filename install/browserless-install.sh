@@ -118,8 +118,18 @@ fi
 
 # Version already deployed and healthy: nothing to do (keeps a re-run of
 # /usr/bin/update idempotent instead of re-pulling the same image).
+# The compose reference plus endpoint health do not prove which image
+# is running: an update that died after editing compose.yaml but
+# before restarting leaves the previous container serving, and a
+# retry must redeploy rather than claim success. Compare the running
+# container's image reference with the requested one; strip any
+# @digest suffix, since the installer pins by digest while updates
+# reference the tag.
 expected_image_pattern="ghcr.io/browserless/chromium:v${version}"
+running_image="$(docker inspect --format '{{.Config.Image}}' browserless 2>/dev/null || true)"
+running_image="${running_image%%@*}"
 if grep -qF "image: ${expected_image_pattern}" "${compose_file}" &&
+  [[ "${running_image}" == "${expected_image_pattern}" ]] &&
   systemctl is-active --quiet browserless 2>/dev/null &&
   wait_healthy; then
   echo "Browserless ${version} is already installed and healthy"

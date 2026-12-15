@@ -45,7 +45,7 @@
       "type": "warning"
     },
     {
-      "text": "Configuration lives in /opt/browserless/.env (TOKEN) and /opt/browserless/compose.yaml (image reference, port mapping 3000:3000, 2 GB shm for Chromium). Edit either, then restart with systemctl restart browserless. Additional upstream environment variables (e.g. MAX_CONCURRENT_SESSIONS, DEFAULT_TIMEOUT) can be added to .env.",
+      "text": "Configuration lives in /opt/browserless/.env (TOKEN) and /opt/browserless/compose.yaml (image reference, port mapping 3000:3000, 2 GB shm for Chromium). Edit either, then restart with systemctl restart browserless. Additional upstream environment variables (e.g. MAX_CONCURRENT_SESSIONS, TIMEOUT in milliseconds) can be added to .env.",
       "type": "info"
     },
     {

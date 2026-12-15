@@ -1,0 +1,56 @@
+{
+  "name": "etcd",
+  "slug": "etcd",
+  "categories": [
+    8
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": null,
+  "documentation": "https://etcd.io/docs/v3.7/",
+  "website": "https://etcd.io/",
+  "logo": null,
+  "config_path": "/etc/systemd/system/etcd.service",
+  "description": "etcd is a distributed, reliable key-value store for the most critical data of a distributed system: configuration, service discovery, leader election, and coordination. This script installs the official etcd 3.7.4 release binaries (checksum-verified) as a single-node LXC with a dedicated etcd system user, systemd service, client API on port 2379 and peer traffic on port 2380 — ideal as a dedicated quorum member or tie-breaker node.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/etcd.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 4,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "No authentication or TLS is enabled by default: anyone who can reach port 2379 can read and write the store. Keep etcd on a trusted network only, and enable auth and TLS (see the etcd security docs) before exposing it any further.",
+      "type": "warning"
+    },
+    {
+      "text": "Single-node bootstrap: the unit advertises this container's IP for both the client endpoint (2379) and the peer endpoint (2380). If the container IP changes, update --advertise-client-urls, --initial-advertise-peer-urls and --initial-cluster in /etc/systemd/system/etcd.service, then run: systemctl daemon-reload && systemctl restart etcd",
+      "type": "info"
+    },
+    {
+      "text": "Health check: curl http://<IP>:2379/health — or from inside the container: etcdctl --endpoints=http://<IP>:2379 endpoint health",
+      "type": "info"
+    },
+    {
+      "text": "Binaries live in /opt/etcd (etcd, etcdctl, etcdutl are also symlinked into /usr/local/bin). Data is stored in /var/lib/etcd, owned by the etcd system user.",
+      "type": "info"
+    },
+    {
+      "text": "To join this node to an existing cluster instead of a fresh single node, wipe /var/lib/etcd, set --initial-cluster to the full member list and --initial-cluster-state=existing in the unit, then restart the service.",
+      "type": "info"
+    }
+  ]
+}

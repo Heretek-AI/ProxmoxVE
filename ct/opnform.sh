@@ -36,6 +36,11 @@ function update_script() {
   fi
 
   local current_version latest_version api_digest client_digest
+  # One constant for the hardened fetch flags: every resolution call
+  # below goes to an HTTPS endpoint with redirects pinned to HTTPS
+  # and bounded retries/timeouts, so a registry or API outage fails
+  # closed instead of hanging the update.
+  local -a curl_https=(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60)
   current_version="$(sed -n 's/^OPNFORM_VERSION=//p' /opt/opnform/.env | head -n 1)"
   [[ "$current_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
     msg_error "Cannot read the installed ${APP} version from /opt/opnform/.env; refusing to update blind."
@@ -45,8 +50,7 @@ function update_script() {
   # Resolve the newest upstream release and both application image
   # digests BEFORE touching the running stack. Anything unparseable
   # fails closed and leaves the installed release serving.
-  latest_version="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
-    --retry 3 --connect-timeout 30 --max-time 60 \
+  latest_version="$("${curl_https[@]}" \
     https://api.github.com/repos/OpnForm/OpnForm/releases/latest |
     jq -r '.tag_name // empty')"
   latest_version="${latest_version#v}"
@@ -55,12 +59,10 @@ function update_script() {
     exit 1
   }
 
-  api_digest="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
-    --retry 3 --connect-timeout 30 --max-time 60 \
+  api_digest="$("${curl_https[@]}" \
     "https://hub.docker.com/v2/repositories/jhumanj/opnform-api/tags/${latest_version}" |
     jq -r '.digest // empty')"
-  client_digest="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
-    --retry 3 --connect-timeout 30 --max-time 60 \
+  client_digest="$("${curl_https[@]}" \
     "https://hub.docker.com/v2/repositories/jhumanj/opnform-client/tags/${latest_version}" |
     jq -r '.digest // empty')"
   [[ "$api_digest" =~ ^sha256:[0-9a-f]{64}$ ]] &&
@@ -249,6 +251,6 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}${CL}"
 echo -e "${INFO}${YW} No administrator account is created for you: open the URL above and complete the first-run setup in your browser.${CL}"
 echo -e "${INFO}${YW} The public URL is pinned in /opt/opnform/.env, /opt/opnform/api/.env and /opt/opnform/client/.env (mode 0600, hold every secret). If you later reach ${APP} via another hostname or a reverse proxy, update OPNFORM_PUBLIC_URL / APP_URL / FRONT_URL / NUXT_PUBLIC_* there, set TRUSTED_PROXIES in api/.env, and recreate the stack (docker compose up -d in /opt/opnform); a plain restart does not reload env values.${CL}"

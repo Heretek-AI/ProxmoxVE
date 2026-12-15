@@ -1,0 +1,61 @@
+{
+    "name": "SimpleX XFTP/SMP",
+    "slug": "simplex-xftp",
+    "categories": [
+        18,
+        6
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 5223,
+    "documentation": "https://simplex.chat/docs/xftp-server.html",
+    "website": "https://github.com/simplex-chat/simplexmq",
+    "logo": null,
+    "config_path": "/etc/opt/simplex-xftp",
+    "description": "Self-hosted SimpleX messaging and file-transfer relays: the SMP server (TCP 5223 and 443) and the XFTP server (TCP 443) from simplex-chat/simplexmq v7.1.0, installed as two systemd services (smp-server, xftp-server) running under dedicated system users with upstream config/state directories.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/simplex-xftp.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 1024,
+                "hdd": 4,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "You will be prompted for the server FQDN during installation; it is baked into the self-signed TLS certificate and printed in the smp:// and xftp:// server addresses. Unattended installs can set var_simplex_fqdn and var_simplex_xftp_quota (default 2gb).",
+            "type": "info"
+        },
+        {
+            "text": "Both services bind TCP 443 (SMP transport plus XFTP transport), so by default only one of them can own 443. Change the port in /etc/opt/simplex/smp-server.ini or /etc/opt/simplex-xftp/file-server.ini before starting the other.",
+            "type": "warning"
+        },
+        {
+            "text": "Upstream publishes Ubuntu 24.04 binaries only. They were verified on Debian 13 (glibc 2.41): the binaries need GLIBC <= 2.34 plus libssl3t64, zlib1g, libgmp10, libzstd1 and the openssl CLI for key generation.",
+            "type": "info"
+        },
+        {
+            "text": "Upstream publishes no checksum or signature assets for this release, so downloads are TLS-only from GitHub. Verify the pinned SHA-256 values documented on the PR before bumping the version.",
+            "type": "warning"
+        },
+        {
+            "text": "After init, back up /etc/opt/simplex/ca.key and /etc/opt/simplex-xftp/ca.key offline and delete them from the server, per upstream security guidance; they can re-sign the server identity if a TLS credential is compromised.",
+            "type": "info"
+        },
+        {
+            "text": "The SMP embedded HTTPS info page is disabled (--disable-web) because it needs a Let's Encrypt web.crt/web.key; enable it in smp-server.ini after obtaining a web certificate.",
+            "type": "info"
+        }
+    ]
+}

@@ -104,7 +104,10 @@ if [[ -z "${IMGPROXY_UPDATE_LOCKED:-}" ]]; then
     echo "flock (util-linux) is required to serialize imgproxy deploys" >&2
     exit 1
   fi
-  mkdir -p /run/lock
+  if ! mkdir -p /run/lock; then
+    echo "Could not create /run/lock for the imgproxy update lock" >&2
+    exit 1
+  fi
   exec 9>/run/lock/imgproxy-update.lock
   if ! flock -n 9; then
     echo "Another imgproxy update is already running; refusing to deploy concurrently" >&2

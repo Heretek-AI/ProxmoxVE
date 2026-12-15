@@ -90,6 +90,14 @@ class TestImgproxyCrRemediation(unittest.TestCase):
             r"IMGPROXY_SWAPPED=0\s+echo \"\$\{IMGPROXY_VERSION\} deployed to \$\{IMGPROXY_ROOT\}\" \|\| true",
         )
 
+    def test_lock_acquisition_is_guarded(self) -> None:
+        # If /run/lock cannot be created or the lock file cannot be
+        # opened, the update must abort with an error rather than
+        # proceed unlocked (cc20 exec-failure path).
+        self.assertIn("if ! mkdir -p /run/lock", self.ct)
+        self.assertIn("! exec 9>/run/lock/imgproxy-update.lock", self.ct)
+        self.assertIn("if ! mkdir -p /run/lock", self.installer)
+
     def test_health_probe_requires_service_listener(self) -> None:
         for text in (self.ct, self.installer):
             self.assertIn("imgproxy_service_owns_bind", text)

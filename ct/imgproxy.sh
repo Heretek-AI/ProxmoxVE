@@ -37,8 +37,11 @@ function update_script() {
   # can replace each other's rollback bundle while one is still health
   # checking. The deploy helper is told via IMGPROXY_UPDATE_LOCKED that
   # the caller already holds the lock.
-  mkdir -p /run/lock
-  exec 9>/run/lock/imgproxy-update.lock
+  if ! mkdir -p /run/lock ||
+    ! exec 9>/run/lock/imgproxy-update.lock; then
+    msg_error "Could not open the ${APP} update lock; aborting this update."
+    exit 1
+  fi
   if ! flock -n 9; then
     msg_error "Another imgproxy update is already running; aborting this one."
     exit 1

@@ -79,6 +79,9 @@ printf 'CREATE ROLE kurrier LOGIN PASSWORD '"'"'replace_with_your_password'"'"';
 printf 'CREATE ROLE kurrier LOGIN PASSWORD '"'"'replace_with_your_password'"'"';\\n' > "$dest/db/init/migrations/001_migration.sql"
 printf 'new-bootstrap\\n' > "$dest/db/init/db-bootstrap.sh"
 printf 'WEB_PORT=3000\\n' > "$dest/db/example.env"
+if [ "${FAKE_GIT_EXTRA_INIT_FILE:-0}" = "1" ]; then
+  printf 'extra\\n' > "$dest/db/init/extra-init.sh"
+fi
 exit 0
 """
 
@@ -98,6 +101,26 @@ exit 0
 """
 
 FAKE_SLEEP = """#!/bin/sh
+exit 0
+"""
+
+FAKE_DOCKER = """#!/bin/sh
+# docker compose ... run --rm [--name X] migrate  -> migrate gate
+# docker rm -f <name>                             -> attempt cleanup
+if [ -n "${FAKE_DOCKER_LOG:-}" ]; then
+  echo "$*" >> "${FAKE_DOCKER_LOG}"
+fi
+for arg in "$@"; do
+  case "$arg" in
+    migrate)
+      if [ "${FAKE_DOCKER_FAIL_MIGRATE:-0}" = "1" ]; then
+        echo "simulated migration failure" >&2
+        exit 1
+      fi
+      exit 0
+      ;;
+  esac
+done
 exit 0
 """
 
@@ -242,6 +265,7 @@ class KurrierUpdaterBehaviourTests(unittest.TestCase):
         self._write_fake("git", FAKE_GIT)
         self._write_fake("systemctl", FAKE_SYSTEMCTL)
         self._write_fake("sleep", FAKE_SLEEP)
+        self._write_fake("docker", FAKE_DOCKER)
         install_text = INSTALL_PATH.read_text(encoding="utf-8")
         self.updater = self.tmp / "kurrier-update"
         self.updater.write_text(extract_updater(install_text), encoding="utf-8")
@@ -258,6 +282,7 @@ class KurrierUpdaterBehaviourTests(unittest.TestCase):
         env["PATH"] = f"{self.bin}:{env['PATH']}"
         env["KURRIER_DIR"] = str(self.live)
         env["FAKE_SYSTEMCTL_LOG"] = str(self.log)
+        env["FAKE_DOCKER_LOG"] = str(self.tmp / "docker.log")
         if extra_env:
             env.update(extra_env)
         return subprocess.run(
@@ -318,6 +343,34 @@ class KurrierUpdaterBehaviourTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         compose = (self.live / "docker-compose.yml").read_text(encoding="utf-8")
         self.assertIn("kurrier-web:v4.4.0", compose)
+
+    def test_migration_failure_rolls_back(self):
+        # Controlled docker stub: migration always fails, so the
+        # update must roll back instead of reporting success.
+        result = self.run_updater({"FAKE_DOCKER_FAIL_MIGRATE": "1"})
+        self.assertNotEqual(result.returncode, 0)
+        compose = (self.live / "docker-compose.yml").read_text(encoding="utf-8")
+        self.assertIn("kurrier-web:v4.4.0", compose)
+        self.assertNotIn("kurrier-web:v9.9.9", compose)
+        docker_log = (self.tmp / "docker.log").read_text(encoding="utf-8")
+        self.assertIn("migrate", docker_log)
+
+    def test_failed_start_with_added_init_file_rolls_back(self):
+        # The candidate adds an init/ file (live count grows past
+        # the backed-up count). Rollback must validate against the
+        # original count recorded before replacement, not the
+        # candidate's live tree, and restore the previous files.
+        result = self.run_updater(
+            {"FAKE_SYSTEMCTL_FAIL_START_ONCE": "1", "FAKE_GIT_EXTRA_INIT_FILE": "1"}
+        )
+        self.assertNotEqual(result.returncode, 0)
+        compose = (self.live / "docker-compose.yml").read_text(encoding="utf-8")
+        self.assertIn("kurrier-web:v4.4.0", compose)
+        self.assertEqual(
+            (self.live / "init" / "db-bootstrap.sh").read_text().strip(),
+            "old-bootstrap",
+        )
+        self.assertFalse((self.live / "init" / "extra-init.sh").exists())
 
     def test_missing_generated_passwords_refuses_update(self):
         (self.live / ".env").write_text("WEB_PORT=3000\n", encoding="utf-8")

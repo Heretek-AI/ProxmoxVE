@@ -225,11 +225,28 @@ cleanup() {
 trap cleanup EXIT
 
 # Validate a completed backup copy: the compose file must exist and
-# be non-empty, and a backed-up init/ must mirror the live tree file
-# count. An incomplete backup must never be restored over live files.
+# be non-empty, and a backed-up init/ must mirror the ORIGINAL live
+# tree file count. The original count is recorded immutably in
+# ${dir}/.init-file-count before replacement (see the staging step
+# below), so rollback validates against that record — never against
+# the candidate's live init/ tree, which may have added files (or be
+# only partially copied) by the time a failed startup rolls back.
+# Without a manifest (legacy/direct calls) the live tree is the
+# reference, which is correct only before replacement. An incomplete
+# backup must never be restored over live files.
 validate_backup() {
   local dir="$1"
   [[ -s "${dir}/docker-compose.yml" ]] || return 1
+  if [[ -f "${dir}/.init-file-count" ]]; then
+    local expected_init_count
+    expected_init_count="$(cat "${dir}/.init-file-count")"
+    [[ "$expected_init_count" =~ ^[0-9]+$ ]] || return 1
+    if [[ "$expected_init_count" -gt 0 ]]; then
+      [[ -d "${dir}/init" ]] || return 1
+      [[ "$(find "${dir}/init" -type f | wc -l)" -eq "$expected_init_count" ]] || return 1
+    fi
+    return 0
+  fi
   if [[ -d "${KURRIER_DIR}/init" ]]; then
     [[ -d "${dir}/init" ]] || return 1
     [[ "$(find "${dir}/init" -type f | wc -l)" -eq "$(find "${KURRIER_DIR}/init" -type f | wc -l)" ]] || return 1
@@ -300,6 +317,18 @@ sed -i "s/replace_with_your_password/${postgres_password}/g" "$candidate/db/init
 rm -rf "$prior_dir"
 mkdir -p "$prior_dir"
 backup_ok=1
+# Immutable rollback record: capture the original init/ file count
+# from the LIVE tree before copying anything, and store it inside
+# the staged backup so it travels with the promotion mv below.
+# validate_backup() then checks the backup against this record
+# even after the candidate has replaced the live tree.
+backup_init_count=0
+if [[ -d "$KURRIER_DIR/init" ]]; then
+  backup_init_count="$(find "$KURRIER_DIR/init" -type f | wc -l)" || backup_ok=0
+fi
+if [[ "$backup_ok" -eq 1 ]]; then
+  printf '%s\n' "$backup_init_count" >"${prior_dir}/.init-file-count" || backup_ok=0
+fi
 cp "$KURRIER_DIR/docker-compose.yml" "${prior_dir}/docker-compose.yml" || backup_ok=0
 if [[ "$backup_ok" -eq 1 && -d "$KURRIER_DIR/init" ]]; then
   cp -a "$KURRIER_DIR/init" "${prior_dir}/init" || backup_ok=0
@@ -313,7 +342,11 @@ if [[ "$backup_ok" -ne 1 ]]; then
   exit 1
 fi
 rm -rf "$backup_dir"
-mv "$prior_dir" "$backup_dir"
+# Abort BEFORE stopping the service or touching live files if the
+# promotion fails: the complete staged backup stays in prior_dir
+# for recovery, and rollback (which checks only backup_dir) is
+# never left validating a missing directory.
+mv "$prior_dir" "$backup_dir" || exit 1
 
 # Point of no return: stop the stack, then sync over the validated backup.
 systemctl stop kurrier || exit 1
@@ -344,12 +377,23 @@ done
 # completed successfully before reporting the update done; a partial
 # migration is retried by the bootstrap on the next run because it
 # records each migration only after its SQL finishes.
+# Bound every foreground migration attempt AND the total wait:
+# the bootstrap waits indefinitely in its pg_isready loop while
+# PostgreSQL is unavailable, so an unbounded `docker compose run`
+# would never return, never reach rollback, and hold the update
+# lock forever. Each attempt gets `timeout 60`; on any failure the
+# named one-off container is removed best-effort before retrying.
 migrate_ok=""
-for _ in $(seq 1 90); do
-  if docker compose -f "$KURRIER_DIR/docker-compose.yml" run --rm migrate >/dev/null 2>&1; then
+migrate_name="kurrier-migrate-$$"
+migrate_deadline=$((SECONDS + 600))
+attempt=0
+while [[ -z "$migrate_ok" ]] && ((SECONDS < migrate_deadline && attempt < 90)); do
+  attempt=$((attempt + 1))
+  if timeout 60 docker compose -f "$KURRIER_DIR/docker-compose.yml" run --rm --name "$migrate_name" migrate >/dev/null 2>&1; then
     migrate_ok="yes"
     break
   fi
+  docker rm -f "$migrate_name" >/dev/null 2>&1 || true
   sleep 5
 done
 if [[ -z "$migrate_ok" ]]; then
@@ -397,12 +441,22 @@ systemctl start kurrier || {
 # postgres health alone), so require the migrate service to complete
 # successfully before reporting readiness; the HTTP poll below is an
 # additional check, not migration evidence.
+# Bound every foreground migration attempt and the total wait:
+# the bootstrap waits indefinitely in its pg_isready loop while
+# PostgreSQL is unavailable, so an unbounded `docker compose run`
+# would hang the install forever. Each attempt gets `timeout 60`;
+# on failure the named one-off container is removed best-effort.
 KURRIER_MIGRATE_OK=""
-for _ in $(seq 1 72); do
-  if docker compose -f "$KURRIER_DIR/docker-compose.yml" run --rm migrate >/dev/null 2>&1; then
+KURRIER_MIGRATE_NAME="kurrier-migrate-$$"
+KURRIER_MIGRATE_DEADLINE=$((SECONDS + 600))
+KURRIER_MIGRATE_ATTEMPT=0
+while [[ -z "$KURRIER_MIGRATE_OK" ]] && ((SECONDS < KURRIER_MIGRATE_DEADLINE && KURRIER_MIGRATE_ATTEMPT < 72)); do
+  KURRIER_MIGRATE_ATTEMPT=$((KURRIER_MIGRATE_ATTEMPT + 1))
+  if timeout 60 docker compose -f "$KURRIER_DIR/docker-compose.yml" run --rm --name "$KURRIER_MIGRATE_NAME" migrate >/dev/null 2>&1; then
     KURRIER_MIGRATE_OK="yes"
     break
   fi
+  docker rm -f "$KURRIER_MIGRATE_NAME" >/dev/null 2>&1 || true
   sleep 5
 done
 if [[ -z "$KURRIER_MIGRATE_OK" ]]; then

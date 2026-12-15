@@ -12,25 +12,16 @@ setting_up_container
 network_check
 update_os
 
-# Fail fast when the passthrough devices are missing. The container
-# just needs /dev/kfd and an AMD render node passed through from the
-# host; renderD128 GID alignment is verified right after (from #48).
-if [[ ! -e /dev/kfd ]]; then
-  msg_error "/dev/kfd is missing. Pass the AMD GPU through to this container (GPU passthrough in Proxmox), then try again."
-  exit 1
-fi
-render_node=""
-for node in /dev/dri/renderD*; do
-  [[ -e "$node" ]] || continue
-  render_node="$node"
-  break
-done
-if [[ -z "$render_node" ]]; then
-  msg_error "No AMD render node (/dev/dri/renderD*) found. Pass the AMD GPU through to this container, then try again."
-  exit 1
-fi
-msg_info "Found GPU devices: /dev/kfd and $render_node"
-msg_ok "GPU Devices Present"
+msg_info "Installing Dependencies"
+$STD apt install -y \
+  ca-certificates \
+  curl \
+  git \
+  gnupg \
+  jq \
+  xz-utils \
+  zstd
+msg_ok "Installed Dependencies"
 
 # Verify Strix Halo GPU/NPU device node permissions (renderD128 GID must
 # match the container render group; preserved from the Homebrew line, #48).
@@ -52,75 +43,219 @@ if [[ -e /dev/dri/renderD128 ]]; then
   usermod -aG "$RENDER_GROUP",video,kvm root 2>/dev/null || true
 fi
 
-GUFO_PROFILE="${GUFO_PROFILE:-}"
+mkdir -p /opt/gufo/models /usr/local/lib/heretek
 
-msg_info "Installing Dependencies"
-$STD apt-get install -y \
-  ca-certificates \
-  curl \
-  git \
-  gnupg \
-  jq
-msg_ok "Installed Dependencies"
-
-# Install Gufo from the upstream Debian package. Its ROCm 10.1 dependencies
-# come first from AMD's apt repository, then the gufo-archive-keyring package
-# from apt.gufo.blog adds Gufo's own repository.
-confirm_external_installer "https://apt.gufo.blog/" "https://apt.gufo.blog/gufo-archive-keyring.deb"
-
-msg_info "Configuring Gufo Apt Repository"
-install -m 0755 -d /etc/apt/keyrings
-curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 \
-  https://stable.repo.amd.com/rocm/gpg/packages.gpg | gpg --batch --yes --dearmor -o /etc/apt/keyrings/amdrocm.gpg
-chmod a+r /etc/apt/keyrings/amdrocm.gpg
-printf 'deb [arch=amd64 signed-by=/etc/apt/keyrings/amdrocm.gpg] https://stable.repo.amd.com/rocm/core/packages/debian13/ stable main\n' \
-  >/etc/apt/sources.list.d/amdrocm.list
-GUFO_KEYRING_TMP=$(mktemp --suffix=.deb)
-curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 \
-  -o "$GUFO_KEYRING_TMP" https://apt.gufo.blog/gufo-archive-keyring.deb
-$STD apt-get install -y "$GUFO_KEYRING_TMP"
-rm -f "$GUFO_KEYRING_TMP"
-$STD apt-get update
-msg_ok "Configured Gufo Apt Repository"
-
-msg_info "Installing Gufo"
-GUFO_BIN=/usr/bin/gufo
-GUFO_INSTALLED=0
-if $STD apt-get install -y gufo && [[ -x /usr/bin/gufo ]]; then
-  GUFO_INSTALLED=1
-  GUFO_VERSION=$(dpkg-query -W -f='${Version}' gufo 2>/dev/null || true)
-  msg_ok "Installed Gufo${GUFO_VERSION:+ ${GUFO_VERSION}}"
-  # Seed the release marker with the upstream version (strip the Debian
-  # revision) so check_for_gh_release compares 0.42.0 == 0.42.0 on update.
-  [[ -n "$GUFO_VERSION" ]] && printf '%s\n' "${GUFO_VERSION%%-*}" >"${HOME:-/root}/.gufo"
+# Save the tap helper inside the container so update_script() can reuse it.
+# The file is fetched from this repository; override with TAP_PKG_URL for a
+# pinned mirror. A failed fetch only disables the tap path (Nix fallback).
+TAP_PKG_URL="${TAP_PKG_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main/heretek/lib/tap-pkg.func}"
+if curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 "$TAP_PKG_URL" -o /usr/local/lib/heretek/tap-pkg.func; then
+  chmod 0644 /usr/local/lib/heretek/tap-pkg.func
 else
-  msg_error "The gufo Debian package did not install /usr/bin/gufo; falling back to Homebrew"
+  msg_error "Could not fetch tap-pkg.func; Gufo will use the fallback installers"
+  rm -f /usr/local/lib/heretek/tap-pkg.func
 fi
-if [[ "$GUFO_INSTALLED" != "1" ]]; then
+
+# The tap build of Gufo links the shared rocm-runtime libraries. Both
+# packages install under one prefix (/opt/gufo-tap) so the $ORIGIN/../lib
+# RPATH in the standalone binary resolves libamdhip64.so and friends from
+# the sibling lib/ directory, and /usr/local/bin/gufo stays a stable path
+# for the service unit and operator commands. If the published tap
+# manifest or package is missing, or the binary does not load, fall back
+# to the Debian package and then the Homebrew/Nix paths below.
+#
+# TAP_ROOT: /opt/gufo-tap holds both packages' current/ versions/ layouts:
+#   /opt/gufo-tap/gufo/current/bin/gufo
+#   /opt/gufo-tap/rocm-runtime/current/lib/libamdhip64.so ...
+# The gufo payload's lib/ is merged from rocm-runtime/current/lib so the
+# relative RPATH resolves without LD_LIBRARY_PATH.
+GUFO_TAP_OK=0
+if [[ -s /usr/local/lib/heretek/tap-pkg.func ]]; then
+  # TAP_ROOT must be set before sourcing: tap-pkg.func defaults it to
+  # /opt at source time, which would install under the wrong prefix.
+  export TAP_ROOT="${TAP_ROOT:-/opt/gufo-tap}"
+  # TAP_ROOT must be absolute: the load check resolves it from the
+  # installer's working directory, but the /usr/local/bin/gufo link below
+  # resolves the same string from /usr/local/bin. A relative TAP_ROOT would
+  # record tap success while the service cannot execute the link.
+  if [[ "$TAP_ROOT" != /* ]]; then
+    TAP_ROOT="${PWD}/${TAP_ROOT}"
+  fi
+  export TAP_ROOT
+  # shellcheck disable=SC1091
+  source /usr/local/lib/heretek/tap-pkg.func
+  msg_info "Trying prebuilt Gufo tap package"
+  if tap_pkg_install rocm-runtime && tap_pkg_install gufo &&
+    mkdir -p "${TAP_ROOT}/gufo/current/lib" &&
+    cp -a "${TAP_ROOT}/rocm-runtime/current/lib/." "${TAP_ROOT}/gufo/current/lib/"; then
+    gufo_bin="${TAP_ROOT}/gufo/current/bin/gufo"
+    if [[ -x "$gufo_bin" ]] && ldd_output="$(ldd "$gufo_bin" 2>&1)" && ! grep -q 'not found' <<<"$ldd_output"; then
+      ln -sf "$gufo_bin" /usr/local/bin/gufo
+      # Persist the prefix so ct/gufo.sh update derives the same TAP_ROOT
+      # (the default /opt/gufo-tap would miss a custom TAP_ROOT install).
+      printf '%s\n' "$TAP_ROOT" >/usr/local/lib/heretek/gufo-tap-root
+      echo "tap" >"${HOME:-/root}/.gufo"
+      GUFO_TAP_OK=1
+      msg_ok "Installed Gufo from the Heretek tap"
+    else
+      msg_error "Tap Gufo binary does not load cleanly; falling back"
+    fi
+  else
+    msg_error "No published Gufo tap package; falling back"
+  fi
+fi
+
+# The service unit template names the stable /usr/local/bin/gufo path;
+# only the Debian package binary (/usr/bin/gufo) needs the final rewrite.
+# Tap/Nix/Brew installs all create /usr/local/bin/gufo, so they must keep
+# GUFO_BIN there or the rewrite would point ExecStart at a missing binary.
+GUFO_BIN=/usr/local/bin/gufo
+GUFO_INSTALLED=0
+if [[ "$GUFO_TAP_OK" != "1" ]]; then
+  # Debian package fallback (preserved from the #51 line): install the
+  # upstream gufo package from the AMD ROCm and Gufo apt repositories.
+  # Its ROCm 10.1 dependencies come first from AMD's apt repository, then
+  # the gufo-archive-keyring package from apt.gufo.blog adds Gufo's own
+  # repository.
+  confirm_external_installer "https://apt.gufo.blog/" "https://apt.gufo.blog/gufo-archive-keyring.deb"
+
+  msg_info "Configuring Gufo Apt Repository"
+  # Every repository-setup step is checked explicitly: under errexit a
+  # failed keyring download / AMD key import / apt-get update would abort
+  # before the final install guard and never reach the Homebrew/Nix
+  # fallbacks below. On any failure skip straight to those fallbacks.
+  GUFO_DEB_REPO_OK=1
+  install -m 0755 -d /etc/apt/keyrings || GUFO_DEB_REPO_OK=0
+  if [[ "$GUFO_DEB_REPO_OK" == "1" ]]; then
+    curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 \
+      https://stable.repo.amd.com/rocm/gpg/packages.gpg | gpg --batch --yes --dearmor -o /etc/apt/keyrings/amdrocm.gpg || GUFO_DEB_REPO_OK=0
+  fi
+  if [[ "$GUFO_DEB_REPO_OK" == "1" ]]; then
+    chmod a+r /etc/apt/keyrings/amdrocm.gpg || GUFO_DEB_REPO_OK=0
+    printf 'deb [arch=amd64 signed-by=/etc/apt/keyrings/amdrocm.gpg] https://stable.repo.amd.com/rocm/core/packages/debian13/ stable main\n' \
+      >/etc/apt/sources.list.d/amdrocm.list || GUFO_DEB_REPO_OK=0
+  fi
+  if [[ "$GUFO_DEB_REPO_OK" == "1" ]]; then
+    GUFO_KEYRING_TMP=$(mktemp --suffix=.deb) || GUFO_DEB_REPO_OK=0
+  fi
+  if [[ "$GUFO_DEB_REPO_OK" == "1" ]]; then
+    curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 \
+      -o "$GUFO_KEYRING_TMP" https://apt.gufo.blog/gufo-archive-keyring.deb || GUFO_DEB_REPO_OK=0
+  fi
+  if [[ "$GUFO_DEB_REPO_OK" == "1" ]]; then
+    $STD apt-get install -y "$GUFO_KEYRING_TMP" || GUFO_DEB_REPO_OK=0
+  fi
+  rm -f "${GUFO_KEYRING_TMP:-}"
+  if [[ "$GUFO_DEB_REPO_OK" == "1" ]]; then
+    $STD apt-get update || GUFO_DEB_REPO_OK=0
+  fi
+  if [[ "$GUFO_DEB_REPO_OK" == "1" ]]; then
+    msg_ok "Configured Gufo Apt Repository"
+  else
+    msg_error "Gufo Debian repository setup failed; falling back to Homebrew"
+  fi
+
+  msg_info "Installing Gufo"
+  if [[ "$GUFO_DEB_REPO_OK" == "1" ]] && $STD apt-get install -y gufo && [[ -x /usr/bin/gufo ]]; then
+    GUFO_INSTALLED=1
+    GUFO_VERSION=$(dpkg-query -W -f='${Version}' gufo 2>/dev/null || true)
+    GUFO_BIN=/usr/bin/gufo
+    msg_ok "Installed Gufo${GUFO_VERSION:+ ${GUFO_VERSION}}"
+    # Seed the release marker with the upstream version (strip the Debian
+    # revision) so check_for_gh_release compares 0.42.0 == 0.42.0 on update.
+    [[ -n "$GUFO_VERSION" ]] && printf '%s\n' "${GUFO_VERSION%%-*}" >"${HOME:-/root}/.gufo"
+  else
+    msg_error "The gufo Debian package did not install /usr/bin/gufo; falling back to Homebrew"
+  fi
+fi
+if [[ "$GUFO_TAP_OK" != "1" && "$GUFO_INSTALLED" != "1" ]]; then
   # Homebrew fallback (preserved from the #48 line): install the
-  # heretek-ai/tap bottle as linuxbrew when the upstream .deb is
-  # unavailable. update_script() keeps both backends updatable.
+  # heretek-ai/tap bottle as linuxbrew when the tap and Debian
+  # packages are unavailable. update_script() keeps both backends
+  # updatable.
+  # A failed brew bootstrap/install falls through to the Nix build below
+  # (see the guarded bootstrap and install condition) instead of
+  # aborting, matching the tap path's fallback contract.
+  GUFO_BREW_OK=0
   msg_info "Installing Homebrew & Gufo (${HERETEK_TAP:-heretek-ai/tap})"
   if ! id -u linuxbrew >/dev/null 2>&1; then
     useradd -m -s /bin/bash linuxbrew
     echo "linuxbrew ALL=(ALL) NOPASSWD:ALL" >/etc/sudoers.d/linuxbrew
   fi
   if [[ ! -x /home/linuxbrew/.linuxbrew/bin/brew ]]; then
-    su - linuxbrew -c "NONINTERACTIVE=1 /bin/bash -c \"\$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\""
+    # Non-fatal: a failed bootstrap must fall through to the Nix path below
+    # (the brew tap/install condition then simply fails), not abort the
+    # whole install under errexit.
+    if ! su - linuxbrew -c "NONINTERACTIVE=1 /bin/bash -c \"\$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\""; then
+      msg_error "Homebrew bootstrap failed; falling back to Nix"
+    fi
   fi
-  su - linuxbrew -c '/home/linuxbrew/.linuxbrew/bin/brew tap heretek-ai/tap'
-  su - linuxbrew -c '/home/linuxbrew/.linuxbrew/bin/brew install heretek-ai/tap/gufo'
-  ln -sf /home/linuxbrew/.linuxbrew/bin/gufo /usr/local/bin/gufo
-  GUFO_BIN=/usr/local/bin/gufo
-  if [[ "${GUFO_INSTALL_DS41:-0}" == "1" ]]; then
-    su - linuxbrew -c '/home/linuxbrew/.linuxbrew/bin/brew install heretek-ai/tap/gufo-ds41'
-    ln -sf /home/linuxbrew/.linuxbrew/bin/gufo-ds41 /usr/local/bin/gufo-ds41
+  if [[ -x /home/linuxbrew/.linuxbrew/bin/brew ]] &&
+    su - linuxbrew -c '/home/linuxbrew/.linuxbrew/bin/brew tap heretek-ai/tap' &&
+    su - linuxbrew -c '/home/linuxbrew/.linuxbrew/bin/brew install heretek-ai/tap/gufo'; then
+    ln -sf /home/linuxbrew/.linuxbrew/bin/gufo /usr/local/bin/gufo
+    GUFO_BIN=/usr/local/bin/gufo
+    GUFO_BREW_OK=1
+    msg_ok "Installed Gufo via Homebrew"
+    if [[ "${GUFO_INSTALL_DS41:-0}" == "1" ]]; then
+      su - linuxbrew -c '/home/linuxbrew/.linuxbrew/bin/brew install heretek-ai/tap/gufo-ds41'
+      ln -sf /home/linuxbrew/.linuxbrew/bin/gufo-ds41 /usr/local/bin/gufo-ds41
+    fi
+  else
+    msg_error "Homebrew install failed; falling back to Nix"
   fi
-  msg_ok "Installed Gufo via Homebrew"
 fi
 
-mkdir -p /opt/gufo/models
-export GUFO_MODELS_DIR=/opt/gufo/models
+if [[ "$GUFO_TAP_OK" != "1" && "$GUFO_INSTALLED" != "1" && "${GUFO_BREW_OK:-0}" != "1" ]]; then
+  # Nix fallback: Gufo's release build is the Nix flake output, with ROCm
+  # and the patched ROCr prebuilt on gufo.cachix.org.
+  confirm_external_installer "https://nixos.org/" "https://nixos.org/nix/install"
+
+  msg_info "Installing Nix"
+  NIX_INSTALLER=$(mktemp --suffix=.deb)
+  curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 300 https://nixos.org/nix/install -o "$NIX_INSTALLER"
+  $STD sh "$NIX_INSTALLER" --daemon --yes
+  rm -f "$NIX_INSTALLER"
+  cat <<'EOF' >>/etc/nix/nix.conf
+experimental-features = nix-command flakes
+sandbox = false
+extra-substituters = https://gufo.cachix.org
+extra-trusted-public-keys = gufo.cachix.org-1:rfZe3n4lHINgyoACKzs5EthIZmBNvEyCCtufUpth0PE=
+EOF
+  systemctl restart nix-daemon
+  msg_ok "Installed Nix"
+
+  cat <<'EOF' >/usr/local/bin/gufo-build
+#!/usr/bin/env bash
+# Builds a Gufo release tag and points /opt/gufo/result at it.
+set -euo pipefail
+tag="${1:?usage: gufo-build <tag>}"
+export PATH="/nix/var/nix/profiles/default/bin:${PATH}"
+nix build --print-build-logs "github:gufo-org/gufo/${tag}#release" --out-link /opt/gufo/result
+ln -sf /opt/gufo/result/bin/gufo /usr/local/bin/gufo
+echo "${tag#v}" >"${HOME:-/root}/.gufo"
+EOF
+  chmod +x /usr/local/bin/gufo-build
+
+  RELEASE=$(curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 https://api.github.com/repos/gufo-org/gufo/releases/latest | jq -r '.tag_name')
+  [[ -n "$RELEASE" && "$RELEASE" != "null" ]] || {
+    msg_error "Could not read the latest Gufo release"
+    exit 1
+  }
+  msg_info "Building Gufo ${RELEASE} (can take a while if not cached)"
+  $STD /usr/local/bin/gufo-build "$RELEASE"
+  msg_ok "Built Gufo ${RELEASE}"
+fi
+
+# GPU passthrough check. Render GID alignment ran above; warn only when
+# the device nodes are missing inside the container, which causes a
+# silent CPU fallback or a device-open error.
+if [[ ! -e /dev/kfd ]]; then
+  msg_error "Warning: /dev/kfd is missing inside the container; Gufo needs GPU passthrough for ROCm"
+fi
+if ! ls /dev/dri/renderD* >/dev/null 2>&1; then
+  msg_error "Warning: no /dev/dri/renderD* node found inside the container; Gufo needs GPU passthrough for ROCm"
+fi
 
 # Detect gfx1151 (Strix Halo) for the ROCm override, like install/unsloth-studio-install.sh.
 # rocminfo ships in the amdrocm-base10.1 dependency chain under
@@ -140,94 +275,47 @@ else
 fi
 
 msg_info "Configuring Gufo"
-GUFO_API_KEY=$(random_password 32)
-if [[ "$GUFO_PROFILE" == "ds41" ]]; then
-  GUFO_MODEL="deepseek41"
-  GUFO_MODEL_URL=""
-  GUFO_MODEL2=""
-  GUFO_MODEL_URL2=""
-  GUFO_ARGS="--context 32768 --sessions 1 --stream-experts"
-else
-  GUFO_MODEL="/opt/gufo/models/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"
-  GUFO_MODEL_URL="https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"
-  # Second shard of the split GGUF; gufo loads shard 1 with its siblings
-  # next to it, so both shards must exist before the service can start.
-  GUFO_MODEL2="/opt/gufo/models/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf"
-  GUFO_MODEL_URL2="https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf"
-  GUFO_ARGS="--context 32768 --speculative mtp"
-fi
-cat <<EOF >/opt/gufo/gufo.env
+# Current Gufo versions have no --api-key server option and ignore any
+# Authorization header, so no credential is generated here. Server
+# options are accepted on either side of the modality (see
+# `gufo serve --help`); GUFO_SERVER_ARGS stays for operator options
+# such as --sessions. ROCm target overrides are left unset; Strix Halo
+# services in this repository run without HSA_OVERRIDE_GFX_VERSION.
+cat <<'EOF' >/opt/gufo/gufo.env
 # Gufo server settings. Apply changes with: systemctl restart gufo
-# Options are listed by: gufo serve --help and
-# gufo serve llm --help. Server options go before the modality; model
-# options go after it. The upstream server ignores API keys, so build
-# clients with any key string; GUFO_API_KEY below tracks the value this
-# installer generated for existing tooling.
+# Options are listed by: gufo serve --help and gufo serve llm --help
+# Gufo ignores API keys. Clients may send any Bearer token; it is not checked.
+
+# Model file. If it is missing and GUFO_MODEL_URL is set, the service
+# downloads it before starting.
+GUFO_MODEL=/opt/gufo/models/Qwen3.8-27B-UD-Q4_K_XL.gguf
+GUFO_MODEL_URL=https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/4ca720788d1e01f1bff70c033e0d0028fd02e502/Qwen3.8-27B-UD-Q4_K_XL.gguf
+# Split GGUFs need every shard next to GUFO_MODEL: shard 1 alone cannot
+# load. For a split model (e.g. ...-00001-of-00002.gguf) also set
+# GUFO_MODEL2 and GUFO_MODEL_URL2 to the second shard, e.g.:
+# GUFO_MODEL2=/opt/gufo/models/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf
+# GUFO_MODEL_URL2=https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf
+
+# llm, image, video, tts, asr or embedding
 GUFO_MODALITY=llm
-GUFO_MODEL=${GUFO_MODEL}
-GUFO_MODEL_URL=${GUFO_MODEL_URL}
-GUFO_MODEL2=${GUFO_MODEL2}
-GUFO_MODEL_URL2=${GUFO_MODEL_URL2}
+
 GUFO_HOST=0.0.0.0
 GUFO_PORT=8080
+# Server options before the modality, for example: --sessions 2
 GUFO_SERVER_ARGS=
-GUFO_ARGS=${GUFO_ARGS}
-GUFO_API_KEY=${GUFO_API_KEY}
+# Model options after the modality, for example:
+# --speculative dflash2 --dflash-model /opt/gufo/models/Qwen3.8-27B-DFlash2-Q4_K_M.gguf
+GUFO_ARGS=--context 32768
+# Uncomment only if your ROCm build requires it, for example on Strix Halo:
+# HSA_OVERRIDE_GFX_VERSION=11.5.1
 EOF
-chmod 600 /opt/gufo/gufo.env
-{
-  echo "Gufo API key: ${GUFO_API_KEY}"
-  echo "The upstream server ignores API keys; clients may send any Bearer token."
-  echo "Set in GUFO_API_KEY in /opt/gufo/gufo.env"
-} >~/gufo.creds
-
-if [[ "$GUFO_PROFILE" == "ds41" ]]; then
-  msg_info "Installing DeepSeek V4.1 Flash weights (about 306 GB; takes a while)"
-  DS41_INSTALL_OUTPUT=$(GUFO_MODELS_DIR=/opt/gufo/models "$GUFO_BIN" model install deepseek41 2>&1)
-  echo "$DS41_INSTALL_OUTPUT"
-  # `gufo model install` prints the installed paths; the model is the
-  # first shard (00001-of-*), falling back to the model ID deepseek41,
-  # which the binary resolves to the installed weights.
-  DS41_MODEL_PATH=""
-  while IFS= read -r line; do
-    case "$line" in
-    *00001-of-*.gguf)
-      DS41_MODEL_PATH="$line"; break
-      ;;
-    esac
-  done <<<"$DS41_INSTALL_OUTPUT"
-  if [[ -z "$DS41_MODEL_PATH" ]]; then
-    while IFS= read -r line; do
-      case "$line" in
-      *.gguf)
-        case "$line" in
-        *mmproj* | *draft* | *Draft*) ;;
-        *)
-          DS41_MODEL_PATH="$line"; break
-          ;;
-        esac
-        ;;
-      esac
-    done <<<"$DS41_INSTALL_OUTPUT"
-  fi
-  if [[ -n "$DS41_MODEL_PATH" && -e "$DS41_MODEL_PATH" ]]; then
-    sed -i "s|^GUFO_MODEL=.*|GUFO_MODEL=${DS41_MODEL_PATH}|" /opt/gufo/gufo.env
-  elif [[ -d /opt/gufo/models/deepseek41 ]]; then
-    sed -i "s|^GUFO_MODEL=.*|GUFO_MODEL=deepseek41|" /opt/gufo/gufo.env
-  else
-    msg_error "gufo model install deepseek41 did not report a model path; check /opt/gufo/gufo.env"
-    exit 1
-  fi
-  msg_ok "Installed DeepSeek V4.1 Flash weights"
-fi
-msg_ok "Configured Gufo"
+chmod 0644 /opt/gufo/gufo.env
 
 cat <<'EOF' >/usr/local/bin/gufo-model-fetch
 #!/usr/bin/env bash
-# Downloads GUFO_MODEL (shard 1) and GUFO_MODEL2 (shard 2) when missing.
-# Split GGUFs face the same directory: shard 1 alone cannot load. The
-# ds41 profile installs its weights at install time and leaves the URLs
-# empty, so both fetch_one calls are no-ops there.
+# Downloads GUFO_MODEL (and GUFO_MODEL2 when set) when missing.
+# Split GGUFs face the same directory: shard 1 alone cannot load, so a
+# second shard configured via GUFO_MODEL2/GUFO_MODEL_URL2 is fetched too.
 set -euo pipefail
 fetch_one() {
   local dest="$1" url="$2"
@@ -249,10 +337,10 @@ fetch_one "$GUFO_MODEL" "${GUFO_MODEL_URL:-}"
 fetch_one "${GUFO_MODEL2:-}" "${GUFO_MODEL_URL2:-}"
 EOF
 chmod +x /usr/local/bin/gufo-model-fetch
+msg_ok "Configured Gufo"
 
 msg_info "Creating Service"
-{
-  cat <<'EOF'
+cat <<'EOF' >/etc/systemd/system/gufo.service
 [Unit]
 Description=Gufo inference server
 After=network-online.target
@@ -261,14 +349,8 @@ Wants=network-online.target
 [Service]
 Type=simple
 EnvironmentFile=/opt/gufo/gufo.env
-Environment=GUFO_MODELS_DIR=/opt/gufo/models
 ExecStartPre=/usr/local/bin/gufo-model-fetch
-EOF
-  if [[ -n "$HSA_GFX_VERSION" ]]; then
-    echo "Environment=\"HSA_OVERRIDE_GFX_VERSION=${HSA_GFX_VERSION}\""
-  fi
-  cat <<'EOF'
-ExecStart=/usr/bin/gufo serve --host ${GUFO_HOST} --port ${GUFO_PORT} $GUFO_SERVER_ARGS $GUFO_MODALITY --model ${GUFO_MODEL} $GUFO_ARGS
+ExecStart=/usr/local/bin/gufo serve --host ${GUFO_HOST} --port ${GUFO_PORT} $GUFO_SERVER_ARGS $GUFO_MODALITY --model ${GUFO_MODEL} $GUFO_ARGS
 TimeoutStartSec=infinity
 Restart=on-failure
 RestartSec=10
@@ -278,15 +360,18 @@ LimitMEMLOCK=infinity
 [Install]
 WantedBy=multi-user.target
 EOF
-} >/etc/systemd/system/gufo.service
-# The unit template names the .deb binary; point it at the Homebrew
-# fallback binary when that path installed Gufo instead.
-if [[ "$GUFO_BIN" != "/usr/bin/gufo" ]]; then
-  sed -i "s|^ExecStart=/usr/bin/gufo|ExecStart=${GUFO_BIN}|" /etc/systemd/system/gufo.service
+# Apply the detected Strix Halo override only (from #51); the env file
+# keeps the commented example for other ROCm builds.
+if [[ -n "${HSA_GFX_VERSION:-}" ]]; then
+  sed -i "/^ExecStartPre=/i Environment=\"HSA_OVERRIDE_GFX_VERSION=${HSA_GFX_VERSION}\"" /etc/systemd/system/gufo.service
+fi
+# The unit template names the stable /usr/local/bin/gufo path; point it at
+# the Debian package binary when that path installed Gufo instead.
+if [[ "$GUFO_BIN" != "/usr/local/bin/gufo" ]]; then
+  sed -i "s|^ExecStart=/usr/local/bin/gufo|ExecStart=${GUFO_BIN}|" /etc/systemd/system/gufo.service
 fi
 systemctl enable -q gufo
-# The first start downloads the default model shards (about 36 GB) in the
-# background. The ds41 profile already installed its weights above.
+# The first start downloads the default model (about 17 GB) in the background.
 systemctl start --no-block gufo
 msg_ok "Created Service"
 

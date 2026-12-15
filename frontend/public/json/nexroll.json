@@ -1,0 +1,60 @@
+{
+  "name": "NeXroll",
+  "slug": "nexroll",
+  "categories": [
+    13
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 9393,
+  "documentation": "https://github.com/JFLXCLOUD/NeXroll/blob/main/docs/wiki/Docker.md",
+  "website": "https://github.com/JFLXCLOUD/NeXroll",
+  "logo": "https://raw.githubusercontent.com/JFLXCLOUD/NeXroll/main/assets/nexroll-logo-black.png",
+  "config_path": "/opt/nexroll/docker-compose.yml",
+  "description": "NeXroll is a self-hosted management system for media-server prerolls: it builds cinema-style preshow sequences (intros, trailers, custom welcome screens) with automatic scheduling and plays them before movies on Plex, Jellyfin and Emby. This script deploys upstream's official Docker image (jbrns/nexroll, pinned to the 2.6 line) with Docker Compose inside an unprivileged Debian 13 LXC; state (SQLite database, encrypted media-server credentials, logs and prerolls) lives in /opt/nexroll/data.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/nexroll.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 16,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Deploys upstream's official Docker image jbrns/nexroll:2.6 via Docker Compose (upstream's documented Linux method). The 2.6 tag moves with 2.6.x patches but not to a new minor; the Windows installer (.exe) is a desktop artifact and is not used. Update with /usr/bin/update, which re-pulls the image and recreates the container.",
+      "type": "info"
+    },
+    {
+      "text": "Open http://<IP>:9393 and complete the first-run setup wizard, then connect Plex, Jellyfin and/or Emby (Connect page) and add prerolls. There are no default credentials: authentication is optional and off until you enable username/password auth under Settings -> Authentication, so anyone on the LAN can reach the UI until you do.",
+      "type": "warning"
+    },
+    {
+      "text": "Path mappings are critical: your media server must be able to read the preroll files at the path you configure (Settings -> Path Mappings). Prerolls default to /opt/nexroll/data/prerolls on this container; share that directory with the Plex/Jellyfin/Emby host (e.g. bind-mount it there) and map the paths on both sides.",
+      "type": "info"
+    },
+    {
+      "text": "Jellyfin and Emby also need the NeXroll Intros plugin installed on the media server (downloadable from NeXroll's Connect page); Emby additionally requires Cinema Mode enabled with intros/trailers checked. Plex needs no plugin.",
+      "type": "info"
+    },
+    {
+      "text": "The timezone defaults to UTC, which shifts schedule times. Set var_nexroll_tz (e.g. America/New_York) before running ct/nexroll.sh, or edit TZ in /opt/nexroll/.env and run: systemctl restart nexroll",
+      "type": "info"
+    },
+    {
+      "text": "Back up /opt/nexroll/data (nexroll.db, encrypted credentials, prerolls, thumbnails) before updating; upstream also offers Settings -> System & Files Backup. The Docker image is about 400 MB compressed, and preroll/trailer storage grows with your library, hence the 16 GB default disk.",
+      "type": "info"
+    }
+  ]
+}

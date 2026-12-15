@@ -42,11 +42,11 @@
             "type": "warning"
         },
         {
-            "text": "No routes are configured by default (routes: [] with a commented example in the config). Add a route per application (from: its public HTTPS URL, to: its internal address, policy: allow only the intended users/groups), then restart the pomerium service.",
+            "text": "No routes are configured by default (routes: [] with a commented example in the config). Replace the routes: [] line with a route per application (from: its public HTTPS URL, to: its internal address, policy: allow only the intended users/groups) -- do not merely uncomment the example, leaving two top-level routes keys makes Pomerium reject the config -- then restart the pomerium service.",
             "type": "info"
         },
         {
-            "text": "Port 8443 is the default (upstream .deb address). To serve on 443 instead, change address in /etc/pomerium/config.yaml and add a systemd override with AmbientCapabilities=CAP_NET_BIND_SERVICE (see the upstream config reference), then restart the service. Pomerium obtains certificates via autocert for public hostnames; for LAN/IP-only use, terminate TLS in front or supply cert.pem/key.pem.",
+            "text": "Port 8443 is the default (upstream .deb address). To serve on 443 instead, change address in /etc/pomerium/config.yaml and add a systemd override with AmbientCapabilities=CAP_NET_BIND_SERVICE (see the upstream config reference), then restart the service. TLS is not automatic for public hostnames: AUTOCERT_DIR only sets where autocert certificates are stored and does not enable autocert, so without a certificates block Pomerium serves a self-signed fallback certificate. Before real use either supply cert.pem/key.pem with a certificates: block, terminate TLS in front of this instance, or enable autocert by setting autocert: true plus http_redirect_addr: \":80\" with a public DNS name and port 80 reachable from the internet for the HTTP-01 challenge (the :8443 listener alone cannot satisfy it). For LAN/IP-only use, terminate TLS in front or supply cert.pem/key.pem.",
             "type": "info"
         },
         {

@@ -178,15 +178,29 @@ else
 #    one) with redirect URI "<authenticate_service_url>/oauth2/callback",
 #    then set idp_provider, idp_client_id and idp_client_secret
 #    below. For a generic OIDC provider also set idp_provider_url.
-# 3) Add routes (see the commented example) whose policy allows
+# 3) Replace the routes: [] line below with your routes (see the
+#    example at the bottom; do NOT just uncomment it -- leaving both
+#    a routes: [] and a routes: key makes Pomerium reject the
+#    config as a duplicate top-level key). Add a policy that allows
 #    only the users/groups you intend, then restart the service:
 #      systemctl restart pomerium
 #
-# No certificates block is shipped: Pomerium obtains certificates
-# via autocert (AUTOCERT_DIR=/etc/pomerium in the unit) for public
-# hostnames. For LAN/IP-only use, terminate TLS in front of this
-# instance or supply cert.pem/key.pem and add a certificates:
-# block -- see https://www.pomerium.com/docs/reference/server
+# TLS is NOT automatic, public hostname or not: AUTOCERT_DIR (set by
+# the unit) only chooses where autocert certificates are stored; it
+# does not enable autocert. With no certificates block and no TLS
+# terminator, Pomerium serves a self-signed fallback certificate.
+# Before real use pick ONE of:
+#  a) Supply your own certificate: put cert.pem/key.pem in
+#     /etc/pomerium and add a certificates: block -- see
+#     https://www.pomerium.com/docs/reference/certificates , or
+#  b) terminate TLS in front of this instance (reverse proxy), or
+#  c) enable autocert: set autocert: true AND
+#     http_redirect_addr: ":80", with a public DNS name resolving
+#     to this instance and port 80 reachable from the internet
+#     (HTTP-01 challenge; binding :80 may need
+#     AmbientCapabilities=CAP_NET_BIND_SERVICE in a systemd
+#     override). The :8443 listener alone cannot satisfy the ACME
+#     challenge -- see https://www.pomerium.com/docs/reference/autocert
 address: :8443
 authenticate_service_url: https://authenticate.localhost.pomerium.io
 shared_secret: "${shared_secret}"
@@ -195,7 +209,8 @@ idp_provider: "google"
 idp_client_id: ""
 idp_client_secret: ""
 routes: []
-# Example route (uncomment and adapt):
+# Example route (replace the routes: [] line above with this --
+# do not leave both routes keys):
 # routes:
 #   - from: https://yoursite.example.com
 #     to: http://internal-app:8080

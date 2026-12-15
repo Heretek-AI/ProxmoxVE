@@ -45,7 +45,7 @@
       "type": "warning"
     },
     {
-      "text": "Web UI and API: http://<IP>:4646/ui — CLI example from any host: NOMAD_ADDR=http://<IP>:4646 nomad server members (inside this container, plain `nomad server members` works). Back up /var/lib/nomad or use `nomad operator snapshot save` before upgrades; the update flow replaces only the /usr/local/bin/nomad binary (checksum-verified against the new release's SHA256SUMS, previous binary restored if the new one fails to start) and preserves /etc/nomad.d and /var/lib/nomad.",
+      "text": "Web UI and API: http://<IP>:4646/ui — CLI example from any host: NOMAD_ADDR=http://<IP>:4646 nomad server members (inside this container, plain `nomad server members` works). Back up /var/lib/nomad or use `nomad operator snapshot save` before upgrades; the update flow replaces the /usr/local/bin/nomad binary (checksum-verified against the new release's SHA256SUMS, previous binary restored if the new one fails to start) and also replaces the systemd unit at /etc/systemd/system/nomad.service (rewritten to Type=notify with a daemon-reload, so direct edits to that unit do not survive an update), while it preserves /etc/nomad.d and /var/lib/nomad. The update readiness probe honours TLS in /etc/nomad.d/nomad.hcl (and NOMAD_ADDR/NOMAD_CACERT/NOMAD_CLIENT_CERT/NOMAD_CLIENT_KEY when set) and validates those settings before stopping the service.",
       "type": "info"
     }
   ]

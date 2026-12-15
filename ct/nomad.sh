@@ -64,15 +64,94 @@ function update_script() {
   # Everything that can fail before the service stops runs first: a
   # download or checksum failure leaves the running service untouched.
   # Config (/etc/nomad.d) and data (/var/lib/nomad) are never touched by
-  # an update — only the binary is replaced, with the old one kept in
-  # DOWNLOAD_DIR so a failed start can be rolled back.
+  # an update — only the binary and the systemd unit are replaced
+  # (the unit is rewritten to Type=notify below), with the old binary
+  # kept in DOWNLOAD_DIR so a failed start can be rolled back.
   # Readiness is proven over HTTP, not by is-active alone: with
   # Type=notify is-active already waits for READY=1, but containers
   # updated from an older Type=simple unit would report active at
   # fork, before initialization — a leader answering
   # /v1/status/leader is the ground truth either way.
+  # Probe settings come from the operator's preserved config
+  # (/etc/nomad.d/nomad.hcl) and are validated BEFORE the service is
+  # stopped, so an incompatible probe (TLS listener probed over plain
+  # HTTP, missing/unpaired client credentials) aborts while the running
+  # service is untouched instead of rolling back a healthy replacement.
+  # NOMAD_ADDR overrides the endpoint (use a name covered by the server
+  # certificate's SANs when probing over TLS); NOMAD_CACERT /
+  # NOMAD_CLIENT_CERT / NOMAD_CLIENT_KEY / NOMAD_TOKEN mirror the CLI
+  # environment Nomad itself honours.
+  NOMAD_PROBE_URL="http://127.0.0.1:4646"
+  NOMAD_PROBE_CURL_ARGS=()
+  nomad_hcl_value() {
+    local file="$1" key="$2" line=""
+    [[ -f "${file}" ]] || return 0
+    line="$(grep -E "^[[:space:]]*${key}[[:space:]]*=" "${file}" | tail -n 1 || true)"
+    [[ -n "${line}" ]] || return 0
+    printf '%s' "${line}" | sed -E 's/^[^=]*=[[:space:]]*"([^"]*)".*/\1/'
+  }
+  nomad_hcl_bool_true() {
+    local file="$1" key="$2"
+    [[ -f "${file}" ]] && grep -Eq "^[[:space:]]*${key}[[:space:]]*=[[:space:]]*true([[:space:]]|#|$)" "${file}"
+  }
+  nomad_probe_setup() {
+    local config="${NOMAD_CONFIG_FILE:-/etc/nomad.d/nomad.hcl}"
+    local scheme="http" authority="127.0.0.1:4646" bind_addr=""
+    local ca_file="" cert_file="" key_file="" tls_file=""
+    bind_addr="$(nomad_hcl_value "${config}" bind_addr)"
+    case "${bind_addr}" in
+    "" | "0.0.0.0" | "::" | "*") ;;
+    \[*\]) authority="${bind_addr}:4646" ;;
+    *:*) authority="[${bind_addr}]:4646" ;;
+    *) authority="${bind_addr}:4646" ;;
+    esac
+    if nomad_hcl_bool_true "${config}" http; then
+      scheme="https"
+    fi
+    if [[ -n "${NOMAD_ADDR:-}" ]]; then
+      case "${NOMAD_ADDR}" in
+      http://* | https://*)
+        scheme="${NOMAD_ADDR%%://*}"
+        authority="${NOMAD_ADDR#*://}"
+        authority="${authority%%/*}"
+        authority="${authority##*@}"
+        ;;
+      *)
+        msg_error "NOMAD_ADDR must be an http:// or https:// URL: ${NOMAD_ADDR}"
+        return 1
+        ;;
+      esac
+    fi
+    ca_file="${NOMAD_CACERT:-$(nomad_hcl_value "${config}" ca_file)}"
+    cert_file="${NOMAD_CLIENT_CERT:-$(nomad_hcl_value "${config}" cert_file)}"
+    key_file="${NOMAD_CLIENT_KEY:-$(nomad_hcl_value "${config}" key_file)}"
+    if [[ -n "${cert_file}" && -z "${key_file}" ]] || [[ -z "${cert_file}" && -n "${key_file}" ]]; then
+      msg_error "Nomad TLS client credentials are unpaired: cert_file/NOMAD_CLIENT_CERT and key_file/NOMAD_CLIENT_KEY must both be set"
+      return 1
+    fi
+    for tls_file in "${ca_file}" "${cert_file}" "${key_file}"; do
+      if [[ -n "${tls_file}" && ! -f "${tls_file}" ]]; then
+        msg_error "Nomad TLS file not found: ${tls_file}"
+        return 1
+      fi
+    done
+    NOMAD_PROBE_CURL_ARGS=()
+    if [[ -n "${ca_file}" ]]; then
+      NOMAD_PROBE_CURL_ARGS+=(--cacert "${ca_file}")
+    fi
+    if [[ -n "${cert_file}" ]]; then
+      NOMAD_PROBE_CURL_ARGS+=(--cert "${cert_file}" --key "${key_file}")
+    fi
+    if [[ -n "${NOMAD_TOKEN:-}" ]]; then
+      NOMAD_PROBE_CURL_ARGS+=(-H "X-Nomad-Token: ${NOMAD_TOKEN}")
+    fi
+    NOMAD_PROBE_URL="${scheme}://${authority}"
+  }
+  if ! nomad_probe_setup; then
+    abort_update "Nomad readiness probe settings are incompatible; fix the TLS settings in /etc/nomad.d/nomad.hcl (or set NOMAD_ADDR/NOMAD_CACERT/NOMAD_CLIENT_CERT/NOMAD_CLIENT_KEY) and retry"
+  fi
   nomad_ready() {
-    systemctl is-active --quiet nomad && curl -fsS --max-time 2 http://127.0.0.1:4646/v1/status/leader >/dev/null 2>&1
+    systemctl is-active --quiet nomad && curl -fsS --max-time 2 "${NOMAD_PROBE_CURL_ARGS[@]}" "${NOMAD_PROBE_URL}/v1/status/leader" >/dev/null 2>&1
   }
   restore_previous() {
     msg_info "Restoring previous ${APP} binary"

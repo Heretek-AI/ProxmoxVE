@@ -68,11 +68,12 @@ function update_script() {
         rm -f "$version_file"
       fi
     }
-    # success/failure cleanup for the .pending deploy marker. Core's
-    # on_exit removes it only via _CS_DEPLOYED, which this script never
-    # sets (it replaces EXIT anyway), so a successful update must clear
-    # it explicitly — otherwise the next check redoes the update on
-    # every run. A failed run keeps it (see the EXIT trap below).
+    # .pending deploy-marker cleanup. Core's on_exit removes the marker
+    # on a zero exit after a deploy, but this script replaces the EXIT
+    # trap (and clears it on the explicit paths below), so on_exit
+    # never runs here. Clear the marker explicitly ONLY after the
+    # updated service is verified running; every failure path exits
+    # non-zero with the marker kept, so the next run redoes the update.
     clear_pending_marker() {
       rm -f "${version_file}.pending"
     }
@@ -132,11 +133,13 @@ function update_script() {
     # directory is backed up; it is never replaced by the swap below.
     create_backup "${NZBHYDRA2_DATA_DIR}"
 
-    # Retain the outgoing payload until the replacement has succeeded:
+    # Retain the outgoing tree until the replacement has succeeded:
     # cp -a can truncate files before failing, and the data backup cannot
-    # restore the old application. The old payload moves aside (same
-    # filesystem, so the rename is atomic) and is restored on swap
-    # failure; the data directory is never touched by either move.
+    # restore the old application. The whole install dir (payload +
+    # data) moves aside (same filesystem, so the renames are atomic);
+    # the staged payload is copied into a fresh dir and the data
+    # directory is renamed back in, so a failed copy or data move
+    # restores the previous tree untouched.
     local backup_dir=""
     backup_dir="$(mktemp -d "$(dirname "${NZBHYDRA2_DIR}")/.nzbhydra2-old-XXXXXX")" || {
       msg_error "Failed to create payload backup directory for ${APP} update"
@@ -151,24 +154,72 @@ function update_script() {
     cleanup_backup() {
       rm -rf "$backup_dir"
     }
-    trap 'rm -rf "${staged_dir:-}"; [[ "${payload_swapped}" == "1" ]] || { restore_version_file; [[ -d "${backup_dir}/payload" ]] && restore_payload; }; cleanup_backup' EXIT
+    # EXIT cleanup until the swap completes: remove staging, restore
+    # the recorded version, and put the retained tree back if it was
+    # moved aside. Never delete the retained tree after a failed
+    # restore -- report where it is instead.
+    cleanup_on_exit() {
+      rm -rf "${staged_dir:-}"
+      if [[ "${payload_swapped}" != "1" ]]; then
+        restore_version_file
+        if [[ -d "${backup_dir}/payload" ]]; then
+          restore_payload || {
+            msg_error "Failed to restore previous ${APP} payload; it is kept at ${backup_dir}/payload - restore it manually, then: systemctl start ${NZBHYDRA2_SERVICE}"
+            return 0
+          }
+        fi
+      fi
+      cleanup_backup
+    }
+    trap 'cleanup_on_exit' EXIT
+    # Roll back to the retained tree and restart the service. Reports
+    # (and keeps) the retained tree if even the rollback rename fails.
+    abort_and_restore_payload() {
+      local detail="$1"
+      restore_version_file
+      if ! restore_payload; then
+        msg_error "${detail}; failed to restore previous ${APP} payload - previous payload kept at ${backup_dir}/payload, restore it manually, then: systemctl start ${NZBHYDRA2_SERVICE}"
+        rm -rf "$staged_dir"
+        trap - EXIT
+        systemctl start "${NZBHYDRA2_SERVICE}" || true
+        exit 1
+      fi
+      rm -rf "$staged_dir"
+      cleanup_backup
+      trap - EXIT
+      msg_error "${detail}; restored previous version, restarting service"
+      systemctl start "${NZBHYDRA2_SERVICE}" || true
+      exit 1
+    }
 
     msg_info "Stopping Service"
     systemctl stop "${NZBHYDRA2_SERVICE}"
     msg_ok "Stopped Service"
 
     msg_info "Updating ${APP} ${CHECK_UPDATE_RELEASE}"
-    mv "${NZBHYDRA2_DIR}" "${backup_dir}/payload"
-    if ! cp -a "${staged_dir}/." "${NZBHYDRA2_DIR}/" ||
-      ! install -d -o "${NZBHYDRA2_USER}" -g "${NZBHYDRA2_USER}" -m 0750 "${NZBHYDRA2_DATA_DIR}"; then
+    if ! mv "${NZBHYDRA2_DIR}" "${backup_dir}/payload"; then
       restore_version_file
-      restore_payload
       rm -rf "$staged_dir"
       cleanup_backup
       trap - EXIT
-      msg_error "Failed to install staged ${APP} payload; restored previous version, restarting service"
+      msg_error "Failed to stage previous ${APP} payload; existing installation untouched, restarting service"
       systemctl start "${NZBHYDRA2_SERVICE}" || true
       exit 1
+    fi
+    if ! mkdir -p "${NZBHYDRA2_DIR}" || ! cp -a "${staged_dir}/." "${NZBHYDRA2_DIR}/"; then
+      abort_and_restore_payload "Failed to install staged ${APP} payload"
+    fi
+    # Rename the data directory out of the retained tree into the new
+    # install (the staged ZIP has no data dir); create a fresh one
+    # only when the previous install had none. A failed move leaves
+    # the data in the retained tree, so the rollback below restores
+    # payload and data together.
+    if [[ -d "${backup_dir}/payload/data" ]]; then
+      if ! mv "${backup_dir}/payload/data" "${NZBHYDRA2_DATA_DIR}"; then
+        abort_and_restore_payload "Failed to move ${APP} data directory into the updated install"
+      fi
+    elif ! install -d -o "${NZBHYDRA2_USER}" -g "${NZBHYDRA2_USER}" -m 0750 "${NZBHYDRA2_DATA_DIR}"; then
+      abort_and_restore_payload "Failed to create ${APP} data directory in the updated install"
     fi
     payload_swapped=1
     # The new payload is in place now: a chown/chmod failure must not
@@ -177,8 +228,7 @@ function update_script() {
     if ! chown -R "${NZBHYDRA2_USER}:${NZBHYDRA2_USER}" "${NZBHYDRA2_DIR}" ||
       ! chmod 0750 "${NZBHYDRA2_DIR}" "${NZBHYDRA2_DATA_DIR}" ||
       ! chmod 0755 "${NZBHYDRA2_DIR}/nzbhydra2wrapperPy3.py" ||
-      { ! [[ -f "${NZBHYDRA2_DIR}/core" ]] || ! chmod 0755 "${NZBHYDRA2_DIR}/core"; }; then
-      clear_pending_marker
+      { [[ -f "${NZBHYDRA2_DIR}/core" ]] && ! chmod 0755 "${NZBHYDRA2_DIR}/core"; }; then
       rm -rf "$staged_dir"
       cleanup_backup
       trap - EXIT
@@ -188,7 +238,6 @@ function update_script() {
     fi
     cleanup_backup
     rm -rf "$staged_dir"
-    clear_pending_marker
     trap - EXIT
     msg_ok "Updated ${APP}"
 
@@ -199,6 +248,11 @@ function update_script() {
       exit 1
     fi
     msg_ok "Started Service"
+    # Only now is the update a success (the exit-0 path): clear the
+    # deploy marker so the next check does not redo this update.
+    # Every failure path above exits non-zero (including the chown
+    # and start failures) with the marker kept for the retry.
+    clear_pending_marker
     msg_ok "Updated successfully!"
   fi
   exit

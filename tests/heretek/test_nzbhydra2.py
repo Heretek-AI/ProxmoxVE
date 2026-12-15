@@ -12,10 +12,19 @@ CR-class contracts covered:
 * ``frontend/public/json/nzbhydra2.json`` uses ``"os": "Debian"``.
 * The installer must not use the generic ZIP implicitly: it selects the
   per-arch ``nzbhydra2-*-<arch>-linux.zip`` asset, verifies the native
-  ``core --version`` on amd64, installs Java 17 only for the generic
-  arm64 JAR payload, creates the dedicated ``nzbhydra2`` system user,
+  ``core --version``, installs Java 17 only for a generic JAR payload
+  (the separate ``-generic.zip`` asset; both per-arch ZIPs ship a native
+  ``core`` binary), creates the dedicated ``nzbhydra2`` system user,
   and the systemd unit uses ``--nobrowser --datafolder`` with
   ``ReadWritePaths=/opt/nzbhydra2``.
+* The `.pending` deploy marker is cleared only after the updated
+  service is verified running (exit-0 path); every failure path keeps
+  it so the next run redoes the update. The outgoing install tree is
+  retained (same-filesystem rename) until the staged replacement and
+  the data-directory move succeed, so a failed copy restores the
+  previous payload; the data directory itself is renamed into the new
+  tree, never replaced. A chown/chmod failure after the swap restarts
+  the service with the new payload instead of stranding it stopped.
 
 The functional tests extract ``update_script`` from ``ct/nzbhydra2.sh``,
 redirect ``/opt/nzbhydra2`` into a temp dir, stub the core helpers
@@ -79,13 +88,18 @@ create_backup() {
 }
 check_for_gh_release() { CHECK_UPDATE_RELEASE="9.9.9"; return 0; }
 dpkg() { echo amd64; }
-chown() { :; }
+chown() { if [[ "${STUB_CHOWN_FAIL:-0}" == "1" ]]; then return 1; fi; :; }
+cp() { if [[ "${STUB_CP_FAIL:-0}" == "1" ]]; then return 1; fi; command cp "$@"; }
 install() { :; }
 systemctl() { echo "systemctl $*" >> "$LOG"; return 0; }
 fetch_and_deploy_gh_release() {
   echo "fetch_and_deploy" >> "$LOG"
-  # Mirror the real helper: it records the new version before returning.
+  # Mirror the real helper: it records the new version and the .pending
+  # deploy marker (holding the previous version) before deploying, and
+  # sets _CS_DEPLOYED -- core's on_exit would clear the marker on a zero
+  # exit, but the ct script replaces the EXIT trap.
   echo "9.9.9" > "$HOME/.nzbhydra2"
+  printf '1.0.0' > "$HOME/.nzbhydra2.pending"
   local target="$5"
   case "${STUB_FETCH_MODE:-ok}" in
     fail) return 22 ;;
@@ -129,7 +143,9 @@ class NZBHydra2StaticTest(unittest.TestCase):
         # variables() derives NSAPP from APP after header_info; the ct
         # script must never assign NSAPP itself before that point.
         lines = self.ct_source.splitlines()
-        header_at = next(i for i, l in enumerate(lines) if l.strip() == 'header_info "$APP"')
+        header_at = next(
+            i for i, l in enumerate(lines) if l.strip() == 'header_info "$APP"'
+        )
         variables_at = next(i for i, l in enumerate(lines) if l.strip() == "variables")
         self.assertLess(header_at, variables_at)
         for i, line in enumerate(lines):
@@ -145,7 +161,9 @@ class NZBHydra2StaticTest(unittest.TestCase):
             self.assertNotIn("NOSONAR", source)
         # No ASCII banner function call in the ct script.
         self.assertNotIn("show_banner", self.ct_source)
-        self.assertNotIn("ascii", self.ct_source.lower().split("function update_script")[0])
+        self.assertNotIn(
+            "ascii", self.ct_source.lower().split("function update_script")[0]
+        )
 
     def test_json_os_is_debian_capitalised(self) -> None:
         resources = self.json_data["install_methods"][0]["resources"]
@@ -168,19 +186,25 @@ class NZBHydra2StaticTest(unittest.TestCase):
         self.assertIn('var_unprivileged="${var_unprivileged:-1}"', self.ct_source)
 
     def test_install_selects_per_arch_zip_and_verifies(self) -> None:
+        self.assertIn('"nzbhydra2-*-${asset_arch}-linux.zip"', self.install_source)
         self.assertIn(
-            '"nzbhydra2-*-${asset_arch}-linux.zip"', self.install_source
+            'fetch_and_deploy_gh_release "nzbhydra2" "theotherp/nzbhydra2" "prebuild"',
+            self.install_source,
         )
-        self.assertIn('fetch_and_deploy_gh_release "nzbhydra2" "theotherp/nzbhydra2" "prebuild"', self.install_source)
         self.assertIn("/opt/nzbhydra2/core --version", self.install_source)
-        self.assertIn("Downloaded NZBHydra2 payload has no Python wrapper", self.install_source)
+        self.assertIn(
+            "Downloaded NZBHydra2 payload has no Python wrapper", self.install_source
+        )
         # Java 17 only for the generic arm64 JAR payload, never implicitly.
         self.assertIn('JAVA_VERSION="17" setup_java', self.install_source)
         self.assertIn("/opt/nzbhydra2/lib", self.install_source)
 
     def test_install_creates_user_and_hardened_service(self) -> None:
         self.assertIn("useradd --system --no-create-home", self.install_source)
-        self.assertIn("/usr/bin/python3 /opt/nzbhydra2/nzbhydra2wrapperPy3.py --nobrowser --datafolder /opt/nzbhydra2/data", self.install_source)
+        self.assertIn(
+            "/usr/bin/python3 /opt/nzbhydra2/nzbhydra2wrapperPy3.py --nobrowser --datafolder /opt/nzbhydra2/data",
+            self.install_source,
+        )
         self.assertIn("User=nzbhydra2", self.install_source)
         self.assertIn("ProtectSystem=strict", self.install_source)
         self.assertIn("ReadWritePaths=/opt/nzbhydra2", self.install_source)
@@ -217,6 +241,13 @@ class NZBHydra2StaticTest(unittest.TestCase):
         self.assertIn('cp -a "${staged_dir}/." "${NZBHYDRA2_DIR}/"', update)
         self.assertNotIn('rm -rf "${NZBHYDRA2_DATA_DIR}"', update)
         self.assertIn('create_backup "${NZBHYDRA2_DATA_DIR}"', update)
+        # The retained tree's data directory is renamed into the new
+        # install (never copied over or deleted), and the .pending
+        # marker is cleared from exactly one call site: the verified
+        # success path (definition + that single call).
+        self.assertIn('mv "${backup_dir}/payload/data" "${NZBHYDRA2_DATA_DIR}"', update)
+        self.assertIn("trap 'cleanup_on_exit' EXIT", update)
+        self.assertEqual(update.count("clear_pending_marker"), 2)
 
     def test_scripts_pass_bash_syntax_check(self) -> None:
         if shutil.which("bash") is None:
@@ -240,7 +271,9 @@ class NZBHydra2UpdateFlowTest(unittest.TestCase):
         self.opt_dir = self.tmp / "opt" / "nzbhydra2"
         self.opt_dir.mkdir(parents=True)
         (self.opt_dir / "data").mkdir()
-        (self.opt_dir / "data" / "nzbhydra.yml").write_text("keepme: true\n", encoding="utf-8")
+        (self.opt_dir / "data" / "nzbhydra.yml").write_text(
+            "keepme: true\n", encoding="utf-8"
+        )
         self.wrapper = self.opt_dir / "nzbhydra2wrapperPy3.py"
         self.wrapper.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         self.wrapper.chmod(0o755)
@@ -258,17 +291,19 @@ class NZBHydra2UpdateFlowTest(unittest.TestCase):
 
         source = CT_SCRIPT.read_text(encoding="utf-8")
         update_script = _extract_update_script(source)
-        harness_text = (
-            HARNESS_TEMPLATE.replace("__OPT_DIR__", str(self.opt_dir)).replace(
-                "__UPDATE_SCRIPT__", update_script
-            )
-        )
+        harness_text = HARNESS_TEMPLATE.replace(
+            "__OPT_DIR__", str(self.opt_dir)
+        ).replace("__UPDATE_SCRIPT__", update_script)
         harness = self.home / "harness.sh"
         harness.write_text(harness_text, encoding="utf-8")
         self.harness = harness
 
     def _run_update(
-        self, mode: str, backup_fail: bool = False
+        self,
+        mode: str,
+        backup_fail: bool = False,
+        cp_fail: bool = False,
+        chown_fail: bool = False,
     ) -> tuple[int, list[str]]:
         env = dict(os.environ)
         env.update(
@@ -278,6 +313,8 @@ class NZBHydra2UpdateFlowTest(unittest.TestCase):
                 "TMPDIR": str(self.stage_tmp),
                 "STUB_FETCH_MODE": mode,
                 "STUB_BACKUP_FAIL": "1" if backup_fail else "0",
+                "STUB_CP_FAIL": "1" if cp_fail else "0",
+                "STUB_CHOWN_FAIL": "1" if chown_fail else "0",
             }
         )
         proc = subprocess.run(
@@ -311,6 +348,8 @@ class NZBHydra2UpdateFlowTest(unittest.TestCase):
             (self.opt_dir / "data" / "nzbhydra.yml").read_text(encoding="utf-8"),
             "keepme: true\n",
         )
+        # A failed run keeps the .pending marker so the next run redoes it.
+        self.assertTrue((self.home / ".nzbhydra2.pending").exists())
         self.assertEqual(list(self.stage_tmp.iterdir()), [])
 
     def test_fetch_failure_leaves_service_running(self) -> None:
@@ -335,7 +374,16 @@ class NZBHydra2UpdateFlowTest(unittest.TestCase):
             (self.home / ".nzbhydra2").read_text(encoding="utf-8"), "1.0.0\n"
         )
         self.assertIn("1.0.0", self.core.read_text(encoding="utf-8"))
+        self.assertTrue((self.home / ".nzbhydra2.pending").exists())
         self.assertEqual(list(self.stage_tmp.iterdir()), [])
+
+    def _assert_no_retained_tree_leftovers(self) -> None:
+        leftovers = [
+            p.name
+            for p in self.opt_dir.parent.iterdir()
+            if p.name.startswith(".nzbhydra2-old-")
+        ]
+        self.assertEqual(leftovers, [])
 
     def test_successful_update_swaps_payload_between_stop_and_start(self) -> None:
         rc, lines = self._run_update("ok")
@@ -356,6 +404,10 @@ class NZBHydra2UpdateFlowTest(unittest.TestCase):
             (self.opt_dir / "data" / "nzbhydra.yml").read_text(encoding="utf-8"),
             "keepme: true\n",
         )
+        # A successful (exit-0) update clears the .pending deploy marker
+        # so the next check does not redo this update.
+        self.assertFalse((self.home / ".nzbhydra2.pending").exists())
+        self._assert_no_retained_tree_leftovers()
         self.assertEqual(list(self.stage_tmp.iterdir()), [])
 
     def test_generic_payload_update_succeeds(self) -> None:
@@ -366,6 +418,48 @@ class NZBHydra2UpdateFlowTest(unittest.TestCase):
             (self.opt_dir / "data" / "nzbhydra.yml").read_text(encoding="utf-8"),
             "keepme: true\n",
         )
+        self.assertFalse((self.home / ".nzbhydra2.pending").exists())
+        self._assert_no_retained_tree_leftovers()
+
+    def test_staged_copy_failure_restores_previous_payload(self) -> None:
+        # cp -a of the staged payload into the fresh install dir fails:
+        # the retained previous tree (payload + data) must be restored
+        # whole and the service restarted on it, never on partial files.
+        rc, lines = self._run_update("ok", cp_fail=True)
+        self.assertNotEqual(rc, 0, f"log={lines}")
+        self.assertIn("systemctl stop nzbhydra2", lines)
+        self.assertIn("systemctl start nzbhydra2", lines)
+        self.assertEqual(
+            (self.home / ".nzbhydra2").read_text(encoding="utf-8"), "1.0.0\n"
+        )
+        self.assertIn("1.0.0", self.core.read_text(encoding="utf-8"))
+        self.assertEqual(
+            (self.opt_dir / "data" / "nzbhydra.yml").read_text(encoding="utf-8"),
+            "keepme: true\n",
+        )
+        self.assertTrue((self.home / ".nzbhydra2.pending").exists())
+        self._assert_no_retained_tree_leftovers()
+        self.assertEqual(list(self.stage_tmp.iterdir()), [])
+
+    def test_chown_failure_restarts_service_with_new_payload(self) -> None:
+        # Ownership fails after the swap: the new payload is installed,
+        # so the new version marker stays, the service is restarted
+        # (not stranded stopped), and the .pending marker is kept for
+        # the retry because this run exits non-zero.
+        rc, lines = self._run_update("ok", chown_fail=True)
+        self.assertNotEqual(rc, 0, f"log={lines}")
+        self.assertIn("systemctl stop nzbhydra2", lines)
+        self.assertIn("systemctl start nzbhydra2", lines)
+        self.assertIn("9.9.9", self.core.read_text(encoding="utf-8"))
+        self.assertEqual(
+            (self.home / ".nzbhydra2").read_text(encoding="utf-8"), "9.9.9\n"
+        )
+        self.assertEqual(
+            (self.opt_dir / "data" / "nzbhydra.yml").read_text(encoding="utf-8"),
+            "keepme: true\n",
+        )
+        self.assertTrue((self.home / ".nzbhydra2.pending").exists())
+        self._assert_no_retained_tree_leftovers()
 
 
 if __name__ == "__main__":

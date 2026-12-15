@@ -183,7 +183,7 @@ function update_script() {
       ! install -d -m 0750 -o smtp4dev -g smtp4dev /var/lib/smtp4dev; then
       msg_error "Failed to fix ownership of updated ${APP} - previous installation restored"
       rm -rf "${install_dir}" || true
-      if ! mv "${prevdir}/tree" "${install_dir}"; then
+      if ! mv -T "${prevdir}/tree" "${install_dir}"; then
         msg_error "Failed to restore previous ${APP} tree; it is kept at ${prevdir}/tree - restore it manually, then: systemctl start smtp4dev"
         rm -rf "${tmpdir}" || true
         exit 1
@@ -195,7 +195,7 @@ function update_script() {
     if ! smtp4dev_write_marker "${release#v}"; then
       msg_error "Failed to record updated ${APP} version - previous installation restored"
       rm -rf "${install_dir}" || true
-      if ! mv "${prevdir}/tree" "${install_dir}"; then
+      if ! mv -T "${prevdir}/tree" "${install_dir}"; then
         msg_error "Failed to restore previous ${APP} tree; it is kept at ${prevdir}/tree - restore it manually, then: systemctl start smtp4dev"
         rm -rf "${tmpdir}" || true
         exit 1
@@ -213,16 +213,43 @@ function update_script() {
       # installation back (marker restored atomically via the same helper).
       msg_error "${APP} failed to start after update - restoring previous installation"
       systemctl stop smtp4dev || true
+      # Marker restoration is checked separately from service recovery: a
+      # silent failure here (e.g. mktemp failing on a full filesystem)
+      # would leave the marker naming the failed release while the old
+      # service runs. Retried below after the failed release is removed
+      # (which frees space); if it still cannot be written, the stale
+      # marker is invalidated instead of being trusted.
+      local marker_ok=1
       if [[ "$had_version_file" == "1" ]]; then
-        smtp4dev_write_marker "$old_version" || true
+        if ! smtp4dev_write_marker "$old_version"; then
+          marker_ok=0
+          msg_error "Failed to restore previous ${APP} version marker; will retry after removing the failed release"
+        fi
       else
-        rm -f "$HOME/.smtp4dev" || true
+        if ! rm -f "$HOME/.smtp4dev"; then
+          marker_ok=0
+          msg_error "Failed to remove stale ${APP} version marker at $HOME/.smtp4dev - remove it manually so the next update check does not trust it"
+        fi
       fi
       rm -rf "${install_dir}" || true
-      if mv "${prevdir}/tree" "${install_dir}"; then
+      if [[ "$marker_ok" != "1" && "$had_version_file" == "1" ]]; then
+        if smtp4dev_write_marker "$old_version"; then
+          marker_ok=1
+        else
+          msg_error "Failed to restore previous ${APP} version marker; removing the stale marker so the next update check does not trust it"
+          if ! rm -f "$HOME/.smtp4dev"; then
+            msg_error "Failed to remove stale ${APP} version marker at $HOME/.smtp4dev - remove it manually"
+          fi
+        fi
+      fi
+      if mv -T "${prevdir}/tree" "${install_dir}"; then
         rm -rf "${prevdir}" || true
         if systemctl start smtp4dev && smtp4dev_wait_ready; then
-          msg_error "Previous ${APP} version restored and restarted (database migrations already applied by the new version are not rolled back); check: journalctl -u smtp4dev"
+          if [[ "$marker_ok" == "1" ]]; then
+            msg_error "Previous ${APP} version restored and restarted (database migrations already applied by the new version are not rolled back); check: journalctl -u smtp4dev"
+          else
+            msg_error "Previous ${APP} version restored and restarted, but its version marker could not be restored; check the marker at $HOME/.smtp4dev (database migrations already applied by the new version are not rolled back); check: journalctl -u smtp4dev"
+          fi
         else
           msg_error "Previous ${APP} version restored but failed to start; check: journalctl -u smtp4dev"
         fi

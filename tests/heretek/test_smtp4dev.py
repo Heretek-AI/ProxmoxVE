@@ -11,6 +11,10 @@ Contracts:
   tree on both the update and rollback paths.
 * The installer fails when the service stopped during the readiness
   window instead of warn-only completion.
+* Rollback marker restoration is checked independently of service
+  recovery (retried after the failed tree is removed, else the stale
+  marker is invalidated), and restore moves after an ignored removal
+  use ``mv -T`` so a leftover tree cannot be nested silently.
 """
 
 from __future__ import annotations
@@ -70,6 +74,32 @@ class Smtp4devRemediationTest(unittest.TestCase):
         ]
         self.assertIn("exit 1", branch)
         self.assertIn("systemctl is-active --quiet smtp4dev", branch)
+
+    def test_restore_moves_after_ignored_removal_use_mv_T(self) -> None:
+        # A leftover ${install_dir} after `rm -rf ... || true` would nest
+        # the previous tree at ${install_dir}/tree under a plain mv; mv -T
+        # fails instead, keeping the backup and reporting its location.
+        self.assertEqual(self.ct.count('mv -T "${prevdir}/tree" "${install_dir}"'), 3)
+        # The stage-failure restore (line ~172) may stay plain: the failed
+        # mv into place already moved ${install_dir} away before it.
+        self.assertEqual(self.ct.count('mv "${prevdir}/tree" "${install_dir}"'), 1)
+
+    def test_rollback_marker_failure_is_checked_retried_and_reported(self) -> None:
+        self.assertNotIn('smtp4dev_write_marker "$old_version" || true', self.ct)
+        rollback = self.ct[self.ct.index("failed to start after update") :]
+        self.assertIn('if ! smtp4dev_write_marker "$old_version"', rollback)
+        self.assertIn("will retry after removing the failed release", rollback)
+        # Stale marker is invalidated when the retry also fails, and the
+        # "restored and restarted" claim is gated on the marker outcome.
+        self.assertIn('if ! rm -f "$HOME/.smtp4dev"', rollback)
+        self.assertIn('if [[ "$marker_ok" == "1" ]]', rollback)
+        self.assertIn("could not be restored", rollback)
+        # Retry happens after the failed release is removed (frees space).
+        first_write = rollback.index('smtp4dev_write_marker "$old_version"')
+        removal = rollback.index('rm -rf "${install_dir}"')
+        retry = rollback.index('smtp4dev_write_marker "$old_version"', first_write + 1)
+        self.assertLess(first_write, removal)
+        self.assertLess(removal, retry)
 
     def test_no_direct_marker_truncation_in_updater(self) -> None:
         # The installer's first-time marker write is out of scope here: on a

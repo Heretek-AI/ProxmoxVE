@@ -12,8 +12,12 @@ Invariants under test:
    the ct script marks it VAR_RESERVED so core's app-defaults saver never
    persists it.
 3. Unattended registration happens in the install script via
-   config.sh --unattended + svc.sh; with no URL/token (offline E2E) the
-   install skips registration gracefully instead of failing/hanging.
+   config.sh --unattended; the systemd unit is written by the root
+   installer (upstream bin/actions.runner.service.template) and
+   driven via systemctl — root never executes the runner-writable
+   service script, at install time or in the updater. With no
+   URL/token (offline E2E) the install skips registration gracefully
+   instead of failing/hanging.
 4. Runner credentials are tightened to 0600 after registration.
 """
 
@@ -206,15 +210,44 @@ class GithubRunnerInstallTests(unittest.TestCase):
     def setUpClass(cls):
         cls.install = INSTALL_PATH.read_text(encoding="utf-8")
 
-    def test_unattended_registration_via_config_and_svc(self):
+    def test_unattended_registration_via_config_and_systemd_unit(self):
         self.assertIn("./config.sh", self.install)
         # actions/runner reads --work (not --workdir): the latter is
         # warned about as unknown and _work is used instead.
         for flag in ("--unattended", "--url", "--name", "--work"):
             self.assertIn(flag, self.install, f"config.sh flag missing: {flag}")
         self.assertNotIn("--workdir", self.install)
-        self.assertIn("./svc.sh install", self.install)
-        self.assertIn("./svc.sh start", self.install)
+        # Root must never execute the runner-writable service script:
+        # the installer writes the root-owned unit itself (upstream
+        # template) and drives it via systemctl.
+        self.assertNotIn("./svc.sh install", self.install)
+        self.assertNotIn("./svc.sh start", self.install)
+        self.assertIn(
+            'runner_unit="actions.runner.${RUNNER_USER}.${var_github_runner_name}.service"',
+            self.install,
+        )
+        self.assertIn('cat >"/etc/systemd/system/${runner_unit}"', self.install)
+        self.assertIn("ExecStart=${RUNNER_DIR}/runsvc.sh", self.install)
+        self.assertIn("WorkingDirectory=${RUNNER_DIR}", self.install)
+        self.assertIn("User=${RUNNER_USER}", self.install)
+        self.assertIn(
+            'cp "$RUNNER_DIR/bin/runsvc.sh" "$RUNNER_DIR/runsvc.sh"', self.install
+        )
+        self.assertIn("systemctl daemon-reload", self.install)
+        self.assertIn('systemctl enable "$runner_unit"', self.install)
+        self.assertIn('systemctl start "$runner_unit"', self.install)
+
+    def test_no_root_svc_sh_guidance_anywhere(self):
+        # Manual-register instructions (install warn + ct echo) and
+        # the frontend catalog must not tell anyone to run the
+        # runner-writable service script under sudo either.
+        ct = CT_PATH.read_text(encoding="utf-8")
+        for label, text in (("ct", ct), ("install", self.install)):
+            self.assertNotIn("sudo ./svc.sh", text, label)
+        data = json.loads(JSON_PATH.read_text(encoding="utf-8"))
+        self.assertNotIn("./svc.sh", data["description"])
+        notes = " ".join(n.get("text", "") for n in data.get("notes", []))
+        self.assertNotIn("./svc.sh", notes)
 
     def test_token_passed_via_env_not_process_args(self):
         # Upstream Runner.Listener reads ACTIONS_RUNNER_INPUT_* env args

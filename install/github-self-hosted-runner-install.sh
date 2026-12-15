@@ -64,7 +64,8 @@ if [[ -z "${var_github_runner_url:-}" || -z "${var_github_runner_token:-}" ]]; t
   msg_warn "No runner URL/token configured; skipping registration (unattended/offline installs stay usable)."
   msg_warn "Register later inside the container:"
   msg_warn "  cd ${RUNNER_DIR} && sudo -u ${RUNNER_USER} ./config.sh --url <URL> --token <TOKEN> --name <NAME> --work ${var_github_runner_workdir}"
-  msg_warn "  sudo ./svc.sh install ${RUNNER_USER} && sudo ./svc.sh start"
+  msg_warn "  sudo -u ${RUNNER_USER} cp bin/runsvc.sh runsvc.sh, write the unit from bin/actions.runner.service.template (User=${RUNNER_USER}) to /etc/systemd/system/actions.runner.${RUNNER_USER}.<NAME>.service, then:"
+  msg_warn "  sudo systemctl daemon-reload && sudo systemctl enable --now actions.runner.${RUNNER_USER}.<NAME>.service"
 else
   if ! [[ "$var_github_runner_url" =~ ^https://github\.com/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)?$ ]]; then
     msg_error "Invalid runner URL (expected https://github.com/<owner>[/<repo>]): ${var_github_runner_url}"
@@ -120,8 +121,40 @@ else
   done
 
   msg_info "Installing runner service"
-  (cd "$RUNNER_DIR" && ./svc.sh install "$RUNNER_USER")
-  (cd "$RUNNER_DIR" && ./svc.sh start)
+  # Write the systemd unit ourselves (upstream template
+  # bin/actions.runner.service.template, placeholders filled with
+  # the validated runner name) instead of executing the service
+  # script as root: that script lives in the runner-owned install
+  # dir, so a workflow running as ${RUNNER_USER} could replace it
+  # between registration and any later root-run update. The unit
+  # file is root-owned in /etc/systemd/system and systemd runs
+  # runsvc.sh as the unprivileged runner user (User=), so no
+  # runner-writable code ever executes as root.
+  runner_unit="actions.runner.${RUNNER_USER}.${var_github_runner_name}.service"
+  cat >"/etc/systemd/system/${runner_unit}" <<EOF
+[Unit]
+Description=GitHub Actions Runner (${RUNNER_USER}.${var_github_runner_name})
+After=network-online.target
+
+[Service]
+ExecStart=${RUNNER_DIR}/runsvc.sh
+User=${RUNNER_USER}
+WorkingDirectory=${RUNNER_DIR}
+KillMode=process
+KillSignal=SIGTERM
+TimeoutStopSec=5min
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  chmod 644 "/etc/systemd/system/${runner_unit}"
+  cp "$RUNNER_DIR/bin/runsvc.sh" "$RUNNER_DIR/runsvc.sh"
+  chown "$RUNNER_USER:$RUNNER_USER" "$RUNNER_DIR/runsvc.sh"
+  chmod 755 "$RUNNER_DIR/runsvc.sh"
+  printf '%s\n' "$runner_unit" | runuser -u "$RUNNER_USER" -- tee "$RUNNER_DIR/.service" >/dev/null
+  systemctl daemon-reload
+  systemctl enable "$runner_unit"
+  systemctl start "$runner_unit"
   msg_ok "Runner service started"
 fi
 

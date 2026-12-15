@@ -1,0 +1,65 @@
+{
+  "name": "RaspberryMatic (OpenCCU) VM",
+  "slug": "raspberrymatic-vm",
+  "categories": [
+    16,
+    17
+  ],
+  "date_created": "2026-12-15",
+  "type": "vm",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://github.com/OpenCCU/OpenCCU/wiki/Installation-Proxmox-VE",
+  "website": "https://openccu.de/",
+  "logo": null,
+  "config_path": "/usr/local",
+  "description": "RaspberryMatic, renamed OpenCCU in release 3.83.6.20251025, is the free firmware alternative to the vendor Homematic IP CCU3 control unit from eQ3: WebUI, BidCos-RF and Homematic IP radio, add-ons and backups interchangeable with the vendor CCU. Upstream ships it only as complete firmware images, so this script imports the official x86_64 OVA appliance with `qm importovf` (SHA-256 verified from the release asset), resizing scsi0 to 8 GB (minimum 6 GB), attaching a virtio NIC on vmbr0, enabling the i6300esb watchdog and binding a detected Homematic RF USB stick (HmIP-RFUSB / HB-RF-USB-2 / HB-RF-USB / HM-CFG-USB-2) as usb0. Sizing follows upstream's Proxmox requirements: 2 vCPU, 2048 MiB RAM, 8 GB disk. There is deliberately no LXC variant: a container cannot honestly provide the appliance firmware, its own kernel/userspace or USB/GPIO radio passthrough.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "vm/raspberrymatic-vm.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "openccu",
+        "version": "latest"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "VM-only by design, not an oversight: OpenCCU ships as firmware images (OVA/disk/OCI) and explicitly not as a Debian package, so there is no honest LXC install. The installer downloads the standalone `.ova` asset from the latest OpenCCU GitHub release (not the `*-ova.zip`, which is only the WebUI update payload), verifies its SHA-256 against the release digest, extracts it and runs `qm importovf` — the same procedure upstream documents for Proxmox VE. install/raspberrymatic-install.sh is an in-guest reference only and is never executed by the VM script.",
+      "type": "warning"
+    },
+    {
+      "text": "x86_64 only. The OVA is an x86_64 appliance; on ARM Proxmox hosts upstream uses the generic-aarch64 image with OVMF/EFI instead, which this script refuses rather than mismatching. Run it on an amd64 Proxmox VE host.",
+      "type": "warning"
+    },
+    {
+      "text": "Network: the VM is bridged on vmbr0. Keep it on the LAN bridge so Homematic IP devices, an HB-RF-ETH LAN gateway and broadcast/multicast discovery stay on the same L2 segment; a routed or NAT network breaks RF device discovery. OpenCCU obtains its address via DHCP; set the admin password on first run under Settings -> User management (no default credential is created for you).",
+      "type": "info"
+    },
+    {
+      "text": "RF radio: without a Homematic radio the WebUI runs but no devices can pair. Either let the installer bind a USB module found on the host (HmIP-RFUSB, HB-RF-USB-2, HB-RF-USB or HM-CFG-USB-2) as usb0, add one later under Hardware -> USB Device, or configure an HB-RF-ETH LAN gateway over the network inside the WebUI.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates happen inside the appliance: WebUI firmware update (Settings -> Control Panel -> Central maintenance) with the `*-ova.zip` asset for the current release. Back up first (create and download a `.sbk` backup); existing RaspberryMatic VMs need a one-time manual `*-ova.zip` update to become OpenCCU, per upstream.",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness only exercises LXC creation (ct/*.sh) and cannot boot this x86_64 OVA appliance VM (no Homematic RF hardware in CI), so the CI E2E does not cover vm/raspberrymatic-vm.sh. The upstream OVA import procedure, sizing and release asset were re-verified against OpenCCU/OpenCCU releases and scripts/install-proxmox.sh; see the PR body for the executed evidence.",
+      "type": "warning"
+    },
+    {
+      "text": "After first boot and admin setup, take a clean baseline snapshot: qm snapshot <vmid> baseline-clean",
+      "type": "info"
+    }
+  ]
+}

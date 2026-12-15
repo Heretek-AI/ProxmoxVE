@@ -1,0 +1,60 @@
+{
+  "name": "Langflow",
+  "slug": "langflow",
+  "categories": [
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 7860,
+  "documentation": "https://docs.langflow.org/",
+  "website": "https://github.com/langflow-ai/langflow",
+  "logo": null,
+  "config_path": "/etc/langflow/langflow.env",
+  "description": "Langflow is a powerful platform for building and deploying AI-powered agents and workflows, with a visual authoring experience and built-in API and MCP servers that turn every workflow into a tool that can be integrated into applications built on any framework or stack. This LXC installs the official PyPI langflow package (v1.14.0) into a uv-managed Python 3.12 venv at /opt/langflow/.venv, runs it as the dedicated langflow system user via systemd (langflow run --host 0.0.0.0 --port 7860), and stores the SQLite database, config and knowledge bases under /var/lib/langflow. Components come with batteries included and support all major LLMs, vector databases and a growing library of AI tools.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/langflow.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "langflow",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First run: open http://<IP>:7860 and sign in as 'langflow' with the generated superuser password stored in /etc/langflow/langflow.env as LANGFLOW_SUPERUSER_PASSWORD (read it inside the container; it is never printed at install). Change it in the UI after first sign-in. There is no default password — Langflow 1.13+ disables automatic login in release packages and refuses the legacy 'langflow' password.",
+      "type": "info"
+    },
+    {
+      "text": "Secrets live only in /etc/langflow/langflow.env (root:root, mode 600). The installer generated LANGFLOW_SUPERUSER_PASSWORD and LANGFLOW_SECRET_KEY (encrypts the component credentials Langflow stores — back this file up with the container and never rotate the key afterwards without Langflow's secret-key migration, or every stored credential becomes unreadable). Provider API keys are empty by default; set the ones you use (OPENAI_API_KEY, ANTHROPIC_API_KEY, ...) in this file or in the UI under Settings > Variables, then run 'systemctl restart langflow'.",
+      "type": "warning"
+    },
+    {
+      "text": "Data: the SQLite database (/var/lib/langflow/langflow.db), config directory and knowledge bases live under /var/lib/langflow. Back up /var/lib/langflow (together with /etc/langflow/langflow.env, which holds the encryption key for what's inside the database) while the service is stopped. The service runs with ProtectSystem=strict and only /var/lib/langflow writable.",
+      "type": "info"
+    },
+    {
+      "text": "The installer installs the official PyPI package langflow==1.14.0 with uv into a Python 3.12 venv (upstream requires Python >=3.11,<3.15; Debian 13's system Python is 3.13, so uv provisions 3.12). Updates via /usr/bin/update upgrade the package in a staging venv first, swap it in, restart, and health-check /health_check (rolling the code venv back on failure); the env file and /var/lib/langflow are preserved. You can also pin a version with 'langflow-update X.Y.Z'. Note: a code rollback does not undo database migrations — back up /var/lib/langflow before updating across major versions.",
+      "type": "info"
+    },
+    {
+      "text": "Langflow serves plain HTTP on port 7860. Until you change the superuser password, anyone who can reach port 7860 with the generated credential can sign in. Generated credentials are stored only in the 600 env file, but keep port 7860 on a trusted LAN/VPN (or behind your reverse proxy with TLS) and change the password right after first sign-in. Langflow flows run arbitrary component code by design — only users you trust should be able to sign in and build flows.",
+      "type": "warning"
+    },
+    {
+      "text": "API endpoint: http://<IP>:7860/api/v1 — create a Langflow API key in Settings to call flows programmatically (x-api-key header). MCP: flows can be deployed as MCP servers from the UI.",
+      "type": "info"
+    }
+  ]
+}

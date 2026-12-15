@@ -1,0 +1,56 @@
+{
+    "name": "Bifrost",
+    "slug": "bifrost",
+    "categories": [
+        20
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 8080,
+    "documentation": "https://docs.getbifrost.ai/",
+    "website": "https://github.com/maximhq/bifrost",
+    "logo": null,
+    "config_path": "/var/lib/bifrost/config.json",
+    "description": "Bifrost is a high-performance AI gateway (github.com/maximhq/bifrost) that unifies 23+ LLM providers (OpenAI, Anthropic, AWS Bedrock, Google Vertex, Azure, Ollama, Groq and more) behind a single OpenAI-compatible API, with automatic fallbacks, load balancing across API keys, a web UI for configuration and monitoring, and an MCP gateway. This LXC runs the official upstream release binary (bifrost-http from downloads.getmaxim.ai, the same binary the upstream npx/Docker installers distribute) as the dedicated bifrost system user, serving the web UI and API on port 8080 with its SQLite config/logs databases under /var/lib/bifrost.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/bifrost.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: open http://<IP>:8080 and create the first admin account in the dashboard setup wizard (Workspace → Config → Security → enable password protection). Creating that first account requires a setup token: this installer generated one into /etc/bifrost/bifrost.env as BIFROST_SETUP_TOKEN — paste it into the \"Setup token\" field once; it stops mattering afterwards. There are no default credentials.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets live only in /etc/bifrost/bifrost.env (root:bifrost, mode 640). The installer generated BIFROST_ENCRYPTION_KEY (encrypts the provider keys Bifrost stores in its config database — back this file up with the container and never rotate the key afterwards, or every stored provider key becomes unreadable) and BIFROST_SETUP_TOKEN. Provider API keys are empty by default; set the ones you use (OPENAI_API_KEY, ANTHROPIC_API_KEY, ...) in this file and run 'systemctl restart bifrost'. The seeded config.json references them as env.<NAME> (https://docs.getbifrost.ai/deployment-guides/config-json#environment-variable-references), so no real key ever enters a committed or shared config file.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration: a minimal DB-backed config.json (OpenAI + Anthropic providers seeded from the environment) lives in /var/lib/bifrost/config.json; Bifrost creates config.db (provider keys, governance, virtual keys) and logs.db (request logs) next to it on first start. Web-UI/API edits persist in config.db. Back up /var/lib/bifrost (and /etc/bifrost/bifrost.env, which holds the encryption key for what's inside config.db) together while the service is stopped. The service runs with ProtectSystem=strict and only /var/lib/bifrost writable.",
+            "type": "info"
+        },
+        {
+            "text": "The installer downloads the official Maxim release binary over HTTPS (downloads.getmaxim.ai → bifrost/vX.Y.Z/linux/<arch>/bifrost-http for amd64 or arm64, the same source upstream's npx wrapper uses), verifies its SHA-256 against the published .sha256 sidecar, and refuses to install anything unverified. Updates via /usr/bin/update repeat that verified download/swap of /opt/bifrost/bifrost-http and restart the service; /etc/bifrost/bifrost.env, config.json and the SQLite databases are preserved. You can also pin a version with 'bifrost-update vX.Y.Z'.",
+            "type": "info"
+        },
+        {
+            "text": "Bifrost serves plain HTTP and, until you create the first admin account and enable dashboard password protection, anyone who can reach port 8080 can open the dashboard and the admin API. Keep port 8080 on a trusted LAN/VPN (or behind your reverse proxy with TLS) and set up the admin password right after install.",
+            "type": "warning"
+        }
+    ]
+}

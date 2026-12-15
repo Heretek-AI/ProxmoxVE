@@ -34,12 +34,18 @@ function update_script() {
 
   if dpkg-query -W -f='${Status}' gufo >/dev/null 2>&1 && [[ ! -x /usr/local/bin/gufo-build ]]; then
     # Package install: upgrade through apt and restart the service.
+    # Older builds stored the full Debian version (0.42.0-1); the upstream
+    # tag is 0.42.0, so normalize the marker or every run looks like an update.
+    if [[ -f "${HOME:-/root}/.gufo" ]]; then
+      GUFO_STORED=$(cat "${HOME:-/root}/.gufo")
+      printf '%s\n' "${GUFO_STORED%%-*}" >"${HOME:-/root}/.gufo"
+    fi
     if check_for_gh_release "gufo" "gufo-org/gufo"; then
       msg_info "Updating ${APP}"
       apt_update_safe
       $STD apt-get install -y --only-upgrade gufo
       RELEASE=$(dpkg-query -W -f='${Version}' gufo 2>/dev/null || true)
-      [[ -n "$RELEASE" ]] && echo "${RELEASE}" >"${HOME:-/root}/.gufo"
+      [[ -n "$RELEASE" ]] && echo "${RELEASE%%-*}" >"${HOME:-/root}/.gufo"
       systemctl restart gufo
       msg_ok "Updated ${APP} to ${RELEASE:-latest version}"
     fi
@@ -55,11 +61,11 @@ function update_script() {
     $STD apt-get install -y ca-certificates curl gnupg jq
     install -m 0755 -d /etc/apt/keyrings
     curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 \
-      https://stable.repo.amd.com/rocm/gpg/packages.gpg | gpg --dearmor -o /etc/apt/keyrings/amdrocm.gpg
+      https://stable.repo.amd.com/rocm/gpg/packages.gpg | gpg --batch --yes --dearmor -o /etc/apt/keyrings/amdrocm.gpg
     chmod a+r /etc/apt/keyrings/amdrocm.gpg
     printf 'deb [arch=amd64 signed-by=/etc/apt/keyrings/amdrocm.gpg] https://stable.repo.amd.com/rocm/core/packages/debian13/ stable main\n' \
       >/etc/apt/sources.list.d/amdrocm.list
-    GUFO_KEYRING_TMP=$(mktemp)
+    GUFO_KEYRING_TMP=$(mktemp --suffix=.deb)
     curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 \
       -o "$GUFO_KEYRING_TMP" https://apt.gufo.blog/gufo-archive-keyring.deb
     $STD apt-get install -y "$GUFO_KEYRING_TMP"
@@ -68,13 +74,18 @@ function update_script() {
     $STD apt-get install -y gufo
     rm -f /usr/local/bin/gufo-build
     rm -f /opt/gufo/result
+    # Legacy env files carry --api-key in GUFO_SERVER_ARGS, which the .deb
+    # binary rejects; strip it (and its value) before the service restart.
+    if [[ -f /opt/gufo/gufo.env ]]; then
+      sed -i 's/--api-key [^ ]*//g' /opt/gufo/gufo.env
+    fi
     if [[ -f /etc/systemd/system/gufo.service ]]; then
-      sed -i 's|^ExecStart=.*|ExecStart=/usr/bin/gufo serve --host ${GUFO_HOST} --port ${GUFO_PORT} $GUFO_SERVER_ARGS $GUFO_MODALITY --model ${GUFO_MODEL} $GUFO_ARGS|' /etc/systemd/system/gufo.service
+      sed -i "s|^ExecStart=.*|ExecStart=/usr/bin/gufo serve --host \${GUFO_HOST} --port \${GUFO_PORT} \$GUFO_SERVER_ARGS \$GUFO_MODALITY --model \${GUFO_MODEL} \$GUFO_ARGS|" /etc/systemd/system/gufo.service
       grep -q '^LimitMEMLOCK=' /etc/systemd/system/gufo.service || sed -i '/^LimitNOFILE=/a LimitMEMLOCK=infinity' /etc/systemd/system/gufo.service
       systemctl daemon-reload
     fi
     RELEASE=$(dpkg-query -W -f='${Version}' gufo 2>/dev/null || true)
-    [[ -n "$RELEASE" ]] && echo "${RELEASE}" >"${HOME:-/root}/.gufo"
+    [[ -n "$RELEASE" ]] && echo "${RELEASE%%-*}" >"${HOME:-/root}/.gufo"
     systemctl restart gufo
     msg_ok "Migrated ${APP} to the Debian package${RELEASE:+ ${RELEASE}}"
     msg_ok "Updated successfully!"

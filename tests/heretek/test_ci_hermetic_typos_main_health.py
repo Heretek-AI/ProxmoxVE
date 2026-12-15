@@ -117,6 +117,8 @@ class CiWorkflowMarkerTests(unittest.TestCase):
             "command -v typos",
             "lefthook run pre-commit --job typos",
             "--diff-filter=AMR",
+            "HEAD^2",
+            "HEAD^1",
             'git merge-base "$BASE_SHA" HEAD',
         ):
             self.assertIn(marker, text)

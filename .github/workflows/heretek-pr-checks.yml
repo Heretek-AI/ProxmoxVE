@@ -140,12 +140,23 @@ jobs:
           # Same file set lefthook pre-commit would see staged: files this
           # PR adds/changes that still exist. Whole-repo typos would flag
           # pre-existing upstream text and is deliberately not run.
-          # Diff from the merge-base (three-dot semantics), not BASE..HEAD:
-          # when main advances past this branch, a two-dot diff includes
-          # files merged to main in the meantime (with their pre-existing
-          # typos) and fails this PR for other people's text.
-          merge_base="$(git merge-base "$BASE_SHA" HEAD)"
-          mapfile -t changed < <(git diff --name-only --diff-filter=AMR "$merge_base" HEAD)
+          # PR diff only, never BASE..HEAD two-dot: when main advances
+          # past this branch, a two-dot diff includes files merged to
+          # main in the meantime (with their pre-existing typos) and
+          # fails this PR for other people's text. On pull_request,
+          # checkout gives the PR merge commit, whose first parent is
+          # the base tip the merge was built on: HEAD^1..HEAD is exactly
+          # this PR's diff. Fall back to the merge-base (fetching
+          # BASE_SHA first — a merge-commit checkout need not contain
+          # the current base object) for a plain head checkout.
+          if git rev-parse --verify -q 'HEAD^2' >/dev/null 2>&1; then
+            diff_base='HEAD^1'
+          else
+            git fetch --no-tags origin "$BASE_SHA"
+            diff_base="$(git merge-base "$BASE_SHA" HEAD)"
+          fi
+          echo "PR diff base: $diff_base ($(git rev-parse --short "$diff_base"))"
+          mapfile -t changed < <(git diff --name-only --diff-filter=AMR "$diff_base" HEAD)
           files=()
           for f in "${changed[@]}"; do
             if [ -n "$f" ] && [ -f "$f" ]; then

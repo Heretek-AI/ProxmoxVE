@@ -1,0 +1,56 @@
+{
+    "name": "OpenViking",
+    "slug": "openviking",
+    "categories": [
+        20
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 1933,
+    "documentation": "https://docs.openviking.ai/en/guides/03-deployment",
+    "website": "https://openviking.ai/",
+    "logo": null,
+    "config_path": "/etc/openviking/ov.conf",
+    "description": "OpenViking is an open-source context database for AI agents (Volcengine/ByteDance, AGPL-3.0): knowledge, memory and skills organized as a virtual filesystem (viking://) with L0/L1/L2 summaries and directory-scoped semantic search, served over an HTTP API on port 1933 for agents such as Hermes and OpenCode. This LXC installs the pinned upstream PyPI release 0.5.9 with uv (Python 3.13, the upstream local-service path) as a dedicated openviking user, writes /etc/openviking/ov.conf (server on 0.0.0.0:1933 with api_key auth and a generated root key, local AGFS + local VectorDB under /var/lib/openviking/data), runs it under a hardened systemd unit, and serves the bundled Web Studio at http://<IP>:1933/studio.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/openviking.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": "root_api_key in /etc/openviking/ov.conf (mode 0600)"
+    },
+    "notes": [
+        {
+            "text": "OpenViking serves over plain HTTP on port 1933 (API + Web Studio at /studio). Authentication is api_key mode: the generated root key in /etc/openviking/ov.conf (mode 0600, root:openviking) is for administration only and is rejected (403) on tenant data APIs. Put the container behind your HTTPS reverse proxy before exposing it beyond your LAN, and never commit ov.conf.",
+            "type": "warning"
+        },
+        {
+            "text": "Models: with nothing supplied the server uses upstream's built-in local embedding model (bge-small-zh-v1.5-f16 GGUF, downloaded on first use) and no VLM. Upstream requires a valid VLM (cluster vlm in ov.conf or per-account settings.vlm) before an account can be created, so tenant user keys stay unavailable until a VLM is configured. Create accounts/users (which return user keys) via the Admin API with the root key, e.g. POST /api/v1/admin/accounts. Configure models by editing /etc/openviking/ov.conf (embedding.dense / vlm sections, providers openai/volcengine/ollama/local/... per https://docs.openviking.ai/en/guides/01-configuration) and running: systemctl restart openviking. Validate with: runuser -u openviking -- env HOME=/var/lib/openviking OPENVIKING_CONFIG_FILE=/etc/openviking/ov.conf openviking-server doctor",
+            "type": "info"
+        },
+        {
+            "text": "Optionally supply model settings at creation time via exported environment variables: var_openviking_version (default 0.5.9), var_openviking_root_api_key (default: generated), var_openviking_embedding_api_base, var_openviking_embedding_api_key, var_openviking_embedding_model, var_openviking_embedding_dimension (must match the model; written only when set), var_openviking_vlm_api_base, var_openviking_vlm_api_key, var_openviking_vlm_model. Values supplied this way are treated as OpenAI-compatible (provider openai); for Volcengine, Ollama, local GGUF or other providers, edit ov.conf directly after install.",
+            "type": "info"
+        },
+        {
+            "text": "Connect agents to this server: the ov CLI (installed for the openviking user at /var/lib/openviking/.local/bin/ov), the Python/TypeScript/Go SDKs, or the HTTP API all talk to http://<IP>:1933 with a user key (X-API-Key header or Authorization: Bearer). See https://docs.openviking.ai/en/getting-started/05-cli-setup for ovcli.conf. The official agent-context plugins (Claude Code, Codex, OpenCode, Hermes, ...) are installed by upstream's own installer on the agent's machine (curl -fsSL https://openviking.ai/install | bash), not by this LXC script.",
+            "type": "info"
+        },
+        {
+            "text": "Updates go through /usr/bin/update: the latest PyPI openviking version is resolved (or var_openviking_version when set), the uv tool is upgraded for the openviking user, and the service is restarted and health-probed on /health; on any failure the previous pinned version is reinstalled and restarted. /etc/openviking/ov.conf and /var/lib/openviking/data are preserved across updates. The optional VikingBot agent (openviking[bot] extra, openviking-server --with-bot) and the Caddy reverse-proxy sidecar from upstream's Docker Compose are not installed by this native script; the official container image (ghcr.io/volcengine/openviking) remains available if you prefer it.",
+            "type": "info"
+        }
+    ]
+}

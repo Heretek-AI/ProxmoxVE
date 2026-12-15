@@ -137,6 +137,8 @@ class SpotdlUpdateTests(unittest.TestCase):
             'printf \'systemctl %s\\n\' "$*" >>"$MOCK_LOG"\n'
             "if [[ \"${1:-}\" == 'start' && \"${MOCK_FAIL_START:-0}\" == '1' ]];"
             " then exit 1; fi\n"
+            "if [[ \"${1:-}\" == 'is-active' && \"${MOCK_INACTIVE:-0}\" == '1' ]];"
+            " then exit 3; fi\n"
             "exit 0\n",
         )
         self._write_stub(
@@ -194,6 +196,7 @@ class SpotdlUpdateTests(unittest.TestCase):
         curl_exit: str = "0",
         fail_chown_root: bool = False,
         ready_timeout: str = "10",
+        inactive: bool = False,
     ):
         self.log.write_text("", encoding="utf-8")
         env = dict(os.environ)
@@ -207,6 +210,7 @@ class SpotdlUpdateTests(unittest.TestCase):
                 "MOCK_HTTP_CODE": http_code,
                 "MOCK_CURL_EXIT": curl_exit,
                 "MOCK_FAIL_CHOWN_ROOT": "1" if fail_chown_root else "0",
+                "MOCK_INACTIVE": "1" if inactive else "0",
                 "SPOTDL_UPDATE_READY_TIMEOUT": ready_timeout,
                 "SPOTDL_UPDATE_READY_SLEEP": "0",
                 "SPOTDL_UPDATE_READY_CURL_TIMEOUT": "2",
@@ -429,6 +433,18 @@ class SpotdlUpdateTests(unittest.TestCase):
         self.assertGreaterEqual(
             sum(1 for c in calls if c.startswith("systemctl start")), 2, calls
         )
+
+    def test_inactive_service_with_http_200_is_not_ready(self):
+        # Regression (PR #680 round 3): another process answering on
+        # 8800 while spotDL failed to bind must not satisfy readiness.
+        # HTTP 200 counts only while `systemctl is-active spotdl`
+        # succeeds; an inactive service fails fast (3 polls) and
+        # VERSION stays unchanged so the next run retries.
+        result = self.run_update(http_code="200", inactive=True, ready_timeout="10")
+        out = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0, out)
+        self.assertIn("did not become ready", out)
+        self.assertEqual(self.version_marker(), "4.6.0")
 
     def test_non_root_owned_parent_is_rejected(self):
         self._set_already_latest()

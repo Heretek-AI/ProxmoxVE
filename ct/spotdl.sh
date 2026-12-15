@@ -186,28 +186,35 @@ function update_script() {
   # success is not proof the web service is up (e.g. an existing
   # downloads directory without search permission makes the child die
   # after a "successful" start). Poll the HTTPS endpoint (self-signed
-  # cert, hence -k; loopback only) until it answers, bounded by
-  # SPOTDL_UPDATE_READY_TIMEOUT (default 60s). A service inactive
-  # three polls in a row (crash-looping under Restart=on-failure)
-  # fails fast. VERSION is written only after this passes.
+  # cert, hence -k; loopback only) until it answers AND the service is
+  # active, bounded by SPOTDL_UPDATE_READY_TIMEOUT (default 60s). The
+  # active check matters: if another process occupies 8800 while spotDL
+  # fails to bind, its HTTP 200 must not satisfy readiness. A service
+  # inactive three polls in a row (crash-looping under
+  # Restart=on-failure) fails fast. VERSION is written only after this
+  # passes.
   spotdl_wait_ready() {
     local timeout="${SPOTDL_UPDATE_READY_TIMEOUT:-60}"
-    local deadline=$((SECONDS + timeout)) inactive=0 code
+    local deadline=$((SECONDS + timeout)) inactive=0 code active=1
     local curl_max="${SPOTDL_UPDATE_READY_CURL_TIMEOUT:-5}"
     local poll_sleep="${SPOTDL_UPDATE_READY_SLEEP:-2}"
     while ((SECONDS < deadline)); do
       if ! systemctl is-active --quiet spotdl; then
         inactive=$((inactive + 1))
+        active=0
         if ((inactive >= 3)); then
           return 1
         fi
       else
         inactive=0
+        active=1
       fi
       code=$(curl -ks -o /dev/null -w '%{http_code}' -m "$curl_max" "https://127.0.0.1:8800/" || true)
-      case "$code" in
-      2* | 3* | 401 | 403) return 0 ;;
-      esac
+      if [[ "$active" == "1" ]]; then
+        case "$code" in
+        2* | 3* | 401 | 403) return 0 ;;
+        esac
+      fi
       sleep "$poll_sleep"
     done
     return 1

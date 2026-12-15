@@ -1,0 +1,49 @@
+{
+    "name": "Zurg",
+    "slug": "zurg",
+    "categories": [
+        13,
+        11
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 9999,
+    "documentation": "https://notes.debridmediamanager.com/zurg/",
+    "website": "https://zurg.debridmediamanager.com/",
+    "logo": null,
+    "config_path": "/opt/zurg/config.yml",
+    "description": "Zurg is a self-hosted Real-Debrid WebDAV server that makes your debrid torrent library available as a browsable filesystem for Plex, Jellyfin, Emby and Infuse. The public build is free for Real-Debrid; it serves the library over WebDAV on port 9999 (dashboard at /config/) for rclone to mount, e.g. at /mnt/zurg.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/zurg.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 1024,
+                "hdd": 6,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Edit /opt/zurg/config.yml (0640) and set your Real-Debrid API token, then run: systemctl restart zurg. Never commit a real token.",
+            "type": "info"
+        },
+        {
+            "text": "WebDAV endpoint: http://<container-ip>:9999/dav/ (dashboard: /config/). Mount it with rclone, e.g. the example in /opt/zurg/rclone.conf.example. Set username/password in config.yml to protect /dav.",
+            "type": "info"
+        },
+        {
+            "text": "The public build supports Real-Debrid only. TorBox, AllDebrid, Premiumize, Debrid-Link, Offcloud and Usenet need the sponsor nightly from debridmediamanager/zurg; mount_path /mnt/zurg inside the container is only used when zurg supervises rclone itself (rclone_enabled: true).",
+            "type": "info"
+        }
+    ]
+}

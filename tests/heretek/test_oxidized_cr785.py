@@ -92,6 +92,37 @@ class OxidizedCr785Tests(unittest.TestCase):
         self.assertEqual(out.split("\t"), ["127.0.0.1", "9999", "/"])
 
     @unittest.skipUnless(HAVE_RUBY, "ruby not installed on this host")
+    def test_probe_still_reads_config_with_regexp_prompt(self) -> None:
+        # The shipped config uses `prompt: !ruby/regexp ...`: the
+        # restricted load must keep permitting Regexp so the
+        # endpoint values are still read from such a config.
+        out = _run_probe(
+            self.ct,
+            "prompt: !ruby/regexp /^([\\w.@-]+[#>]\\s?)$/\n"
+            "extensions:\n  oxidized-web:\n    listen: 192.0.2.10\n    port: 9999\n",
+        )
+        self.assertEqual(out.split("\t"), ["192.0.2.10", "9999", "/"])
+
+    @unittest.skipUnless(HAVE_RUBY, "ruby not installed on this host")
+    def test_probe_rejects_disallowed_object_tag_to_defaults(self) -> None:
+        # A service-writable config carrying a disallowed object tag
+        # must not be instantiated by the root probe: the restricted
+        # load rejects it and the probe falls back to defaults.
+        out = _run_probe(
+            self.ct,
+            "prompt: !ruby/object:Gem::Installer {}\n"
+            "extensions:\n  oxidized-web:\n    listen: 192.0.2.10\n    port: 9999\n",
+        )
+        self.assertEqual(out.split("\t"), ["127.0.0.1", "8888", "/"])
+
+    def test_root_probe_has_no_unsafe_yaml_fallback(self) -> None:
+        # The oxidized service user can write the config the root
+        # updater parses; an unsafe_load fallback would instantiate
+        # arbitrary tagged objects as root.
+        self.assertNotIn("unsafe_load", self.ct)
+        self.assertIn("permitted_classes: [Regexp, Symbol]", self.ct)
+
+    @unittest.skipUnless(HAVE_RUBY, "ruby not installed on this host")
     def test_probe_defaults_on_missing_config(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             code = _ruby_probe_body(self.ct)
@@ -111,6 +142,27 @@ class OxidizedCr785Tests(unittest.TestCase):
         self.assertIn('"http://${_probe_ip}:${_port}${_path}"', self.ct)
         self.assertIn('_path="${_prefix}/"', self.ct)
         self.assertNotIn('"http://127.0.0.1:${_port}/"', self.ct)
+
+    def test_verifier_brackets_ipv6_and_preserves_empty_source(self) -> None:
+        verifier = self.ct[
+            self.ct.index("function oxidized_start_and_verify") : self.ct.index(
+                "function update_script"
+            )
+        ]
+        # IPv6 literals are bracketed for curl; already-bracketed
+        # and IPv4/hostname values pass through unchanged.
+        self.assertIn('_probe_ip="[${_probe_ip}]"', verifier)
+        self.assertIn("\\[*\\]) ;;", verifier)
+        # Empty router.db is the installer's device-setup state:
+        # the verifier (used by update completion and pending
+        # recovery) keeps the unit enabled and returns without
+        # requiring the service or endpoint.
+        self.assertIn("_router_db", verifier)
+        self.assertIn("systemctl enable oxidized", verifier)
+        self.assertIn("No devices configured yet", verifier)
+        self.assertLess(
+            verifier.index("_router_db"), verifier.index("systemctl start oxidized")
+        )
 
     # --- both-gem version check -------------------------------------------
     def test_both_targets_resolved_before_no_update_exit(self) -> None:
@@ -153,6 +205,14 @@ class OxidizedCr785Tests(unittest.TestCase):
         stage = self.install.index("Staging Oxidized runtime dependencies")
         local = self.install.index("gem install --local")
         self.assertLess(stage, local)
+
+    def test_dependency_staging_excludes_application_gems(self) -> None:
+        # oxidized-web depends on `oxidized >= ...`, so without the
+        # exclusion the staging loop installs the application gem
+        # itself (in ct/ before the pending marker is recorded,
+        # bypassing recovery). Both loops must skip both targets.
+        for text in (self.ct, self.install):
+            self.assertIn("oxidized | oxidized-web) continue ;;", text)
 
     # --- empty router.db install path --------------------------------------
     def test_install_does_not_require_readiness_with_empty_source(self) -> None:

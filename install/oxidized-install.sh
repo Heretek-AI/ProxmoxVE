@@ -78,6 +78,12 @@ if [[ -z "$_dep_list" ]]; then
 fi
 while IFS=$'\t' read -r _dep_name _dep_req; do
   [[ -n "$_dep_name" ]] || continue
+  # Exclude the application gems themselves (oxidized-web declares
+  # `oxidized >= ...`): only true dependencies are staged here; the
+  # pinned targets install from the verified local artifacts below.
+  case "$_dep_name" in
+  oxidized | oxidized-web) continue ;;
+  esac
   $STD gem install --no-document -v "$_dep_req" "$_dep_name"
 done <<<"$_dep_list"
 msg_ok "Staged Oxidized runtime dependencies"

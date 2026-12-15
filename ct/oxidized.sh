@@ -36,17 +36,18 @@ require "yaml"
 path = ARGV[0]
 web = nil
 begin
+  # Restricted load ONLY: the config file is writable by the
+  # unprivileged oxidized service user, while this probe runs as
+  # root from the updater. An unrestricted fallback would let a
+  # service-written `!ruby/object:...` tag instantiate arbitrary
+  # classes as root. Permitted classes cover what the shipped
+  # config requires (the `!ruby/regexp` prompt); every other tag
+  # rejects the load and falls back to the shipped defaults below.
   cfg = YAML.load_file(path, aliases: true, permitted_classes: [Regexp, Symbol])
   ext = cfg.is_a?(Hash) ? cfg["extensions"] : nil
   web = ext["oxidized-web"] if ext.is_a?(Hash)
 rescue StandardError
-  begin
-    cfg = YAML.unsafe_load_file(path)
-    ext = cfg.is_a?(Hash) ? cfg["extensions"] : nil
-    web = ext["oxidized-web"] if ext.is_a?(Hash)
-  rescue StandardError
-    web = nil
-  end
+  web = nil
 end
 web = {} unless web.is_a?(Hash)
 
@@ -86,9 +87,32 @@ function oxidized_web_probe() {
 function oxidized_start_and_verify() {
   local _probe_ip _port _prefix _ready=0 _deadline _path
   IFS=$'\t' read -r _probe_ip _port _prefix < <(oxidized_web_probe)
+  # Bracket IPv6 literals for the URL (`::1` -> `[::1]`); curl
+  # rejects the unbracketed form before connecting. IPv4 addresses
+  # and hostnames pass through unchanged.
+  case "$_probe_ip" in
+  \[*\]) ;;
+  *:*)
+    _probe_ip="[${_probe_ip}]"
+    ;;
+  esac
   _path="/"
   if [[ "$_prefix" != "/" ]]; then
     _path="${_prefix}/"
+  fi
+  # Empty-source setup state: the installer ships an empty
+  # router.db and leaves Oxidized stopped (it raises NoNodesFound
+  # before starting its web endpoint when no device exists). An
+  # update (or pending recovery) on a still-unconfigured install
+  # must preserve that state instead of failing readiness forever:
+  # keep the unit enabled, print the device-setup steps, and do
+  # not require the service or endpoint until a device exists.
+  local _router_db
+  _router_db="$(dirname "${OXIDIZED_CONFIG_FILE:-/home/oxidized/.config/oxidized/config}")/router.db"
+  if [[ -f "$_router_db" && ! -s "$_router_db" ]]; then
+    systemctl enable oxidized >/dev/null 2>&1 || true
+    msg_info "No devices configured yet (empty ${_router_db}): Oxidized needs at least one node before it can start. Add devices to ${_router_db} (name:model:username:password:enable_password), then run: systemctl start oxidized"
+    return 0
   fi
   msg_info "Starting Service"
   if ! systemctl start oxidized || ! systemctl is-active --quiet oxidized; then
@@ -249,6 +273,15 @@ function update_script() {
   fi
   while IFS=$'\t' read -r _dep_name _dep_req; do
     [[ -n "$_dep_name" ]] || continue
+    # Exclude the application gems themselves: oxidized-web
+    # declares `oxidized >= ...`, so staging it here would install
+    # a newer core gem BEFORE the pending marker is recorded
+    # (below), bypassing pending-update recovery if a later
+    # dependency fails. The targets are installed only from the
+    # selected local artifacts after the marker is written.
+    case "$_dep_name" in
+    oxidized | oxidized-web) continue ;;
+    esac
     if ! gem install --no-document -v "$_dep_req" "$_dep_name"; then
       _deps_ok=0
       msg_error "Failed to stage runtime dependency ${_dep_name} (${_dep_req}); aborting before stopping the service"

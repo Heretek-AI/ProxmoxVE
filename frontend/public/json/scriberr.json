@@ -1,0 +1,60 @@
+{
+  "name": "Scriberr",
+  "slug": "scriberr",
+  "categories": [
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://github.com/rishikanthc/Scriberr#configuration",
+  "website": "https://scriberr.app",
+  "logo": "https://raw.githubusercontent.com/rishikanthc/Scriberr/main/logo.svg",
+  "config_path": "/opt/scriberr/scriberr.env",
+  "description": "Scriberr is a self-hosted, fully offline audio transcription app using WhisperX/Whisper models with word-level timestamps and local pyannote models for speaker diarization. Audio never leaves the container. It adds a web UI, a Folder Watcher, a REST API, and optional summaries/chat via Ollama or OpenAI-compatible endpoints. The script installs the official v1.2.0 release binary (checksum-verified) with ffmpeg, uv, yt-dlp and Deno, mirroring upstream's Docker runtime.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/scriberr.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 8192,
+        "hdd": 20,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "The first start takes several minutes: Scriberr builds its Python environments with uv and downloads the models (the Canary model alone is about 5.9 GB). Follow it with: journalctl -fu scriberr",
+      "type": "info"
+    },
+    {
+      "text": "Create the administrator account on the first visit to the web UI. There are no preset credentials.",
+      "type": "info"
+    },
+    {
+      "text": "Speaker diarization needs a free Hugging Face token with the pyannote/speaker-diarization-3.1 and pyannote/segmentation-3.0 terms accepted. Set it in the UI under Configuration; the token is only used to download the models.",
+      "type": "info"
+    },
+    {
+      "text": "Application data (database, uploads, transcripts, JWT secret) lives in /opt/scriberr/data; the Python environments and models live in /opt/scriberr/whisperx-env. Back up /opt/scriberr/data before updating across major versions.",
+      "type": "warning"
+    },
+    {
+      "text": "SECURE_COOKIES=false is set by default so login works over plain HTTP on a LAN address. When serving over HTTPS through a reverse proxy, set SECURE_COOKIES=true in /opt/scriberr/scriberr.env and run: systemctl restart scriberr",
+      "type": "warning"
+    },
+    {
+      "text": "This LXC runs on CPU. Larger Whisper models need more RAM than the 8 GiB default; raise the container memory for large models. For the Folder Watcher, bind-mount a host folder into the container and set the path in the UI.",
+      "type": "info"
+    }
+  ]
+}

@@ -135,6 +135,23 @@ class XBackBoneCrTests(unittest.TestCase):
             self.assertIn("old-rejected", run.stdout)
             self.assertIn("new-ok", run.stdout)
 
+    def test_deploy_flag_propagated_to_parent_after_wait(self) -> None:
+        # The deploy runs in a background subshell, which cannot set
+        # _CS_DEPLOYED in the parent. Without propagation the parent
+        # exits 0 with ~/.xbackbone.pending still present, and every
+        # later update redeploys the release (stopping services) even
+        # when the stored version already matches.
+        wait_at = self.ct.index('wait "${fetch_pid}" || fetch_status=$?')
+        flag_at = self.ct.index("_CS_DEPLOYED=1", wait_at)
+        self.assertLess(wait_at, flag_at)
+        # The flag must only be set on the success path: not when the
+        # deploy failed (the failure branch exits before it).
+        failure_exit = self.ct.index('exit "${fetch_status}"', wait_at)
+        self.assertLess(failure_exit, flag_at)
+        # And it must be set before the script's final exit.
+        final_exit = self.ct.rindex("  exit\n}")
+        self.assertLess(flag_at, final_exit)
+
     def test_scripts_syntax(self) -> None:
         for script in (CT_SCRIPT, INSTALL_SCRIPT):
             result = subprocess.run(

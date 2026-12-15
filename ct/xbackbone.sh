@@ -73,6 +73,14 @@ function update_script() {
       systemctl start nginx php8.4-fpm
       exit "${fetch_status}"
     fi
+    # The deploy ran in a background subshell, so it could not set
+    # _CS_DEPLOYED in this parent shell. Propagate it now (success
+    # path only): core's exit handler removes ~/.xbackbone.pending
+    # only when the exiting shell has the flag, and without this the
+    # marker survives a successful update, forcing every later update
+    # to redeploy the release (stopping services) even when the stored
+    # version already matches.
+    _CS_DEPLOYED=1
     BACKUP_DIR="${update_backup_dir}" restore_backup
     msg_ok "Updated XBackBone"
 

@@ -103,6 +103,28 @@ class SuwayomiCRTests(unittest.TestCase):
         not_ready = self.updater[self.updater.index("did not stay running") :]
         self.assertNotIn("service_stopped=1", not_ready.split("swapped=0")[0])
 
+    def _run_updater(self, script, env, opt, log):
+        # Shared by both rollback behaviour tests: run the extracted
+        # updater, fail on hang, and assert the previous JAR content
+        # was restored. Returns (output, systemctl call log).
+        proc = subprocess.Popen(
+            ["bash", str(script)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            env=env,
+        )
+        try:
+            out, _ = proc.communicate(timeout=60)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            out, _ = proc.communicate()
+            self.fail(f"updater hung (interrupt never fired): {out}")
+        jar_now = (opt / "Suwayomi-Server.jar").read_text(encoding="utf-8")
+        calls = log.read_text(encoding="utf-8") if log.exists() else ""
+        self.assertEqual(jar_now, "old-jar\n", out + calls)
+        return out, calls
+
     def test_rollback_restarts_previous_release_behavior(self) -> None:
         # Behaviour: extract the updater heredoc body, retarget
         # /opt/suwayomi and the lock at temp paths, fake
@@ -189,22 +211,7 @@ printf 'new-jar\n' >"$out"
             env["FAKE_JAR"] = str(opt / "Suwayomi-Server.jar")
             env["FAKE_COUNT"] = str(count)
             env["HOME"] = str(root)
-            proc = subprocess.Popen(
-                ["bash", str(script)],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                env=env,
-            )
-            try:
-                out, _ = proc.communicate(timeout=60)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                out, _ = proc.communicate()
-                self.fail(f"updater hung (interrupt never fired): {out}")
-            jar_now = (opt / "Suwayomi-Server.jar").read_text(encoding="utf-8")
-            calls = log.read_text(encoding="utf-8") if log.exists() else ""
-            self.assertEqual(jar_now, "old-jar\n", out + calls)
+            out, calls = self._run_updater(script, env, opt, log)
             # The running process must be the restored previous
             # release: it loaded the old JAR content and is running.
             self.assertTrue(active.exists(), f"nothing running: {calls}")
@@ -294,26 +301,22 @@ printf 'new-jar\n' >"$out"
             env["FAKE_RUNNING"] = str(running)
             env["FAKE_JAR"] = str(opt / "Suwayomi-Server.jar")
             env["HOME"] = str(root)
-            proc = subprocess.Popen(
-                ["bash", str(script)],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                env=env,
-            )
-            try:
-                out, _ = proc.communicate(timeout=60)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                out, _ = proc.communicate()
-                self.fail(f"updater hung (interrupt never fired): {out}")
-            jar_now = (opt / "Suwayomi-Server.jar").read_text(encoding="utf-8")
-            calls = log.read_text(encoding="utf-8") if log.exists() else ""
-            self.assertEqual(jar_now, "old-jar\n", out + calls)
+            out, calls = self._run_updater(script, env, opt, log)
             self.assertFalse(
                 running.exists(), f"rollback started a stopped service: {calls}"
             )
             self.assertNotIn("start suwayomi", calls)
+
+    def test_sonar_s5332_s6506_scheme_less_banner_and_https_curls(self) -> None:
+        # shell:S5332: banner is scheme-less host:port (plain HTTP on
+        # 4567). shell:S6506: bootstrap + updater curls pin HTTPS
+        # proto and redirects.
+        self.assertNotIn("http://${IP}:4567", self.ct)
+        self.assertIn("${IP}:4567", self.ct)
+        self.assertIn("--proto '=https' --proto-redir '=https'", self.ct)
+        self.assertIn("--proto '=https' --proto-redir '=https'", self.install)
+        self.assertNotIn("NOSONAR", self.ct)
+        self.assertNotIn("NOSONAR", self.install)
 
     def test_syntax(self) -> None:
         for s in (CT_SCRIPT, INSTALL_SCRIPT):

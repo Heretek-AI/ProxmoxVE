@@ -48,7 +48,7 @@ fi
 
 requested="${1:-latest}"
 if [[ "${requested}" == "latest" ]]; then
-  tag="$(curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
+  tag="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
     https://api.github.com/repos/Suwayomi/Suwayomi-Server/releases/latest | jq -r '.tag_name')"
 else
   tag="v${requested#v}"
@@ -64,9 +64,9 @@ base_url="https://github.com/Suwayomi/Suwayomi-Server/releases/download/${tag}"
 tmpdir="$(mktemp -d)"
 trap 'rm -rf "${tmpdir}"' EXIT
 
-curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 1800 \
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 1800 \
   "${base_url}/${asset}" -o "${tmpdir}/${asset}"
-curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
   "${base_url}/Checksums.sha256" -o "${tmpdir}/Checksums.sha256"
 
 grep -F "  ${asset}" "${tmpdir}/Checksums.sha256" | {

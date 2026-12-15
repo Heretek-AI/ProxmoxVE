@@ -33,7 +33,7 @@
   },
   "notes": [
     {
-      "text": "The bundled WebUI is available at http://<IP>:4567 and has no default login. Anyone on the network who can reach port 4567 can use the server, so do not expose it to the internet without putting an authenticating reverse proxy in front of it.",
+      "text": "The bundled WebUI is available at <IP>:4567 (plain HTTP) and has no default login. Anyone on the network who can reach port 4567 can use the server, so do not expose it to the internet without putting an authenticating reverse proxy in front of it.",
       "type": "warning"
     },
     {

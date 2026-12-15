@@ -135,4 +135,4 @@ echo -e "${TAB}${YW}1. su - kopia -c 'kopia repository create filesystem --path 
 echo -e "${TAB}${YW}2. Set KOPIA_SERVER_PASSWORD in /etc/kopia/kopia.env${CL}"
 echo -e "${TAB}${YW}3. systemctl enable --now kopia${CL}"
 echo -e "${INFO}${YW} Access it using the following URL (once enabled):${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:51515${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:51515${CL}"

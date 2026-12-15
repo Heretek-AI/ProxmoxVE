@@ -1,0 +1,57 @@
+{
+  "name": "YTPTube",
+  "slug": "ytptube",
+  "categories": [
+    11,
+    13
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8082,
+  "documentation": "https://github.com/arabcoders/ytptube/blob/master/docs/native-builds.md",
+  "website": "https://github.com/arabcoders/ytptube",
+  "logo": null,
+  "config_path": "/opt/ytptube/config",
+  "description": "YTPTube is a self-hosted web interface for yt-dlp: download single videos, playlists, channels and live streams, schedule recurring downloads with Tasks, reuse yt-dlp options as Presets, and browse the result in the built-in file browser and player. The script installs the pinned official native Linux build (v2.8.5) with ffmpeg and Deno, running as a dedicated ytptube user under systemd with authentication enabled.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/ytptube.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Open <IP>:8082 and create the first local account. Authentication is enabled by the installer; do not expose YTPTube to untrusted networks without it, because authenticated users can pass yt-dlp options that execute commands.",
+      "type": "warning"
+    },
+    {
+      "text": "Downloads are saved to /opt/ytptube/downloads/files, temporary files to /opt/ytptube/downloads/tmp, and the database and configuration live in /opt/ytptube/config.",
+      "type": "info"
+    },
+    {
+      "text": "ffmpeg and Deno are installed system-wide because some YTPTube features (media merging, thumbnails, certain extractors) call them.",
+      "type": "info"
+    },
+    {
+      "text": "The installer downloads the pinned ytptube-Linux-<arch>-v2.8.5.zip release archive and the pinned Deno v2.9.9 archive, verifying each against its published SHA256 digest before installing.",
+      "type": "info"
+    },
+    {
+      "text": "Update with the script's update function: it fetches the latest upstream release, verifies the archive against the digest published in the release metadata, and only then replaces /opt/ytptube/app. Configuration and downloads are preserved.",
+      "type": "info"
+    }
+  ]
+}

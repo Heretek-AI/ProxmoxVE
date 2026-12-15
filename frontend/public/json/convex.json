@@ -1,0 +1,58 @@
+{
+    "name": "Convex",
+    "slug": "convex",
+    "categories": [8],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 3210,
+    "documentation": "https://docs.convex.dev/self-hosting",
+    "website": "https://github.com/get-convex/convex-backend",
+    "logo": null,
+    "config_path": "/var/lib/convex",
+    "description": "Self-hosted Convex reactive backend (precompiled convex-local-backend binary) running as a systemd service on TCP 3210 (API/CLI) and 3211 (HTTP Actions site) with a local SQLite database and file storage under /var/lib/convex. A random 64-hex instance secret is generated at install time and stored owner-only in /opt/convex; the matching admin key is written to /opt/convex/admin-key.txt.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/convex.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Point your app/CLI at <container-ip>:3210 (CONVEX_SELF_HOSTED_URL=host:port; add your scheme/proxy as needed) with the admin key from /opt/convex/admin-key.txt (CONVEX_SELF_HOSTED_ADMIN_KEY). HTTP Actions are served on port 3211. The backend is started with externally reachable origins (CONVEX_ORIGIN/CONVEX_SITE in /opt/convex/convex.env, defaulting to http://<container-ip>:3210 and http://<container-ip>:3211) so generated file-storage upload URLs reach remote clients instead of loopback; behind a reverse proxy, set both values there (or var_convex_origin/var_convex_site at install time) and restart the convex service.",
+            "type": "info"
+        },
+        {
+            "text": "The instance secret in /opt/convex/instance-secret.txt is the root secret of the deployment: anyone holding it can deploy code and read data. Keep it backed up offline; rotating it invalidates all existing keys and sessions. The service reads it from /opt/convex/convex.env (systemd EnvironmentFile, mode 0600).",
+            "type": "warning"
+        },
+        {
+            "text": "This LXC installs the backend binary only. The self-hosted dashboard is a separate upstream service on port 6791 and is not installed here; if you run it elsewhere, set its deployment URL to this backend and its admin key as above.",
+            "type": "info"
+        },
+        {
+            "text": "State lives in /var/lib/convex (convex_local_backend.sqlite3 plus convex_local_storage/). Back up that directory (service stopped) before updates or migrations.",
+            "type": "info"
+        },
+        {
+            "text": "The backend sends a minimal anonymous beacon on startup and then another after each one-hour wait while it keeps running (deployment/database UUID, migration version, compiled git revision and commit timestamp, uptime). Disable it by adding --disable-beacon to ExecStart in /etc/systemd/system/convex.service (or setting DISABLE_BEACON=true in /opt/convex/convex.env), then running `systemctl daemon-reload` and `systemctl restart convex` so the running backend applies the change.",
+            "type": "info"
+        },
+        {
+            "text": "Upstream publishes no checksum or signature assets for the precompiled releases, so downloads are TLS-only from GitHub with an ELF sanity check before install. Verify the pinned release tag and asset names before bumping CONVEX_VERSION in install/convex-install.sh.",
+            "type": "warning"
+        }
+    ]
+}

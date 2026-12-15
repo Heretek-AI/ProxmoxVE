@@ -1,0 +1,56 @@
+{
+  "name": "CloudPanel CE",
+  "slug": "cloudpanel",
+  "categories": [
+    21
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8443,
+  "documentation": "https://cloudpanel.io/docs/v2/getting-started/other/",
+  "website": "https://github.com/cloudpanel-io/cloudpanel-ce",
+  "logo": null,
+  "config_path": "/home/clp/htdocs/app",
+  "description": "CloudPanel CE (cloudpanel-io/cloudpanel-ce) is a free hosting control panel for managing websites, PHP applications, databases, cron jobs, SSL certificates and users on a single server, with a lightweight nginx / PHP-FPM / MySQL-or-MariaDB stack, Varnish cache, ProFTPD and a file manager. This LXC runs upstream's official CE v2 installer (https://installer.cloudpanel.io/ce/v2/install.sh, pinned at sha256 8146dbe0a488e7088b04071b0c34d59aa0ab1fe9dcec382d395fd155c9e6c476 - the checksum upstream publishes in its docs - downloaded to a file, verified with sha256sum -c, and only then executed; never a floating curl|bash) with DB_ENGINE=MYSQL_8.4 on Debian 13. The installer is fully unattended (no interactive prompts; the database engine comes from DB_ENGINE) and installs the panel (currently package 2.5.4-3+clp-trixie) plus the full nginx/PHP-FPM/MySQL stack from CloudPanel's signed apt repository. The management interface is https://<container-ip>:8443 with a self-signed certificate; the first admin user is created in the browser on first access.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/cloudpanel.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Create the admin user immediately on first access: upstream warns that for security reasons you should access CloudPanel as fast as possible to create the admin user, because there is a small time window where bots can create the user. This installer seeds no credential at all (there is no default username/password - you invent the first admin in the browser), so default_credentials are null by design, not by omission. Ignore the self-signed certificate warning (Advanced -> Proceed) as upstream instructs. If possible, open port 8443 only for your own IP via firewall (the panel package enables ufw for 8433:8443/tcp on first install).",
+      "type": "warning"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1024 MB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), far below this installer's 4096 MB RAM / 20 GB disk defaults for the full nginx + PHP-FPM (7.1-8.5) + MySQL 8.4 + Varnish stack; upstream itself requires >= 2 GB RAM / >= 10 GB disk and the installer refuses to run with under 6 GB free on the root partition. The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body. The installer is also marked SWAP=false because an LXC guest cannot manage a host swapfile.",
+      "type": "warning"
+    },
+    {
+      "text": "Pinned installer, signed packages: the install script copy is verified against the published sha256 before execution, and the panel and its whole stack then come from CloudPanel's GPG-signed apt repository (packages.cloudpanel.io.list, priority 1000, keyring /etc/apt/trusted.gpg.d/cloudpanel-keyring.gpg) - updates via /usr/bin/update refresh apt and upgrade only the cloudpanel package from that repository with checked results. Upstream's own updater command clp-update is a floating curl|bash of update.cloudpanel.io/v2 with no checksum and exits 0 when not run as root, so it is deliberately not used here; the apt path performs the same upgrade. Back up /home/clp/htdocs/app (panel, sites and databases live under /home/clp) before updating.",
+      "type": "info"
+    },
+    {
+      "text": "Resource expectations are upstream's, honestly: >= 1 core, >= 2 GB RAM and >= 10 GB disk are the documented minimums (docs/v2/requirements), and the cloudpanel package alone pulls every PHP version 7.1 through 8.5, nginx, Varnish, ProFTPD, fail2ban, memcached and more, so this script defaults to 2 CPU / 4096 MB RAM / 20 GB disk on Debian 13 (upstream supports Debian 11/12/13 and Ubuntu 22.04/24.04/26.04; Debian 13 is the newest supported Debian and the community-scripts LXC default). Services: clp-agent (the panel on 8443), clp-nginx and clp-php-fpm, managed by systemd; sites are served on 80/443 by the installed nginx.",
+      "type": "info"
+    },
+    {
+      "text": "This LXC is an ordinary unprivileged container (privileged: false) even though CloudPanel is a server panel: upstream's installer explicitly detects LXC (IS_LXC from /proc/1/environ) and skips the host-level sysctl/limits/SSH tweaks in a container, and the package postinst does the same. No host Docker socket, device passthrough or Proxmox API access is involved. Manage the stack inside the container with: systemctl status|restart clp-agent clp-nginx clp-php-fpm; the installed version is recorded in /opt/cloudpanel.version.",
+      "type": "info"
+    }
+  ]
+}

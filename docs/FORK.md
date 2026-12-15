@@ -76,7 +76,7 @@ everything.
 
 | Secret | Used by | Needs |
 | --- | --- | --- |
-| `PAT_WORKFLOW` | `heretek-upstream-sync.yml` | Fine-grained token for this repository: Contents, Pull requests, Issues and Workflows set to read and write. `GITHUB_TOKEN` can't push upstream's workflow changes, and pull requests it opens don't trigger CI. |
+| `PAT_WORKFLOW` | `heretek-upstream-sync.yml` | Fine-grained token for this repository: Contents, Pull requests, Issues and Workflows set to read and write. `GITHUB_TOKEN` can't push upstream's workflow changes, and pull requests it opens don't trigger CI. If a run fails with `Permission to Heretek-AI/ProxmoxVE.git denied to <user>` (403) on `git push`, the token lacks Contents: write for this repository — recreate it with the four permissions above. The workflow preflights this and fails fast with that message. |
 | `PAT_STANDALONE` | `heretek-sync-standalone.yml` | Fine-grained token for Heretek-AI/Heretek-ProxmoxVE: Contents set to read and write. |
 
 ## Syncing by hand

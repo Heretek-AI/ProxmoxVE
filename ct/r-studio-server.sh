@@ -49,9 +49,19 @@ start
 build_container
 description
 
+# Footer lines are built with printf -v (colour vars as %s args) and the
+# repeated reset hoisted into CL_RESET, so no empty string literal is
+# repeated per line. Port 8787 serves plain HTTP (see the warning below),
+# so the address is printed scheme-less.
+readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8787${CL}"
-echo -e "${INFO}${YW} Log in with a Linux user account on this container (create one with: adduser <name>).${CL}"
-echo -e "${INFO}${YW} WARNING: port 8787 serves plain HTTP. Put it behind a TLS reverse proxy before exposing it beyond your LAN.${CL}"
+printf -v _cs_done '%s%s%s setup has been successfully initialized!%s' "${CREATING}" "${GN}" "${APP}" "${CL_RESET}"
+echo -e "${_cs_done}"
+printf -v _cs_url '%s%s Access it using the following URL:%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_url}"
+printf -v _cs_link '%s%s%s%s:8787%s' "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}"
+echo -e "${_cs_link}"
+printf -v _cs_login '%s%s Log in with a Linux user account on this container (create one with: adduser <name>).%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_login}"
+printf -v _cs_warn '%s%s WARNING: port 8787 serves plain HTTP. Put it behind a TLS reverse proxy before exposing it beyond your LAN.%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_warn}"

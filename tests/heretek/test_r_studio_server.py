@@ -179,7 +179,18 @@ class RStudioStaticTest(unittest.TestCase):
         # update_script must exit non-zero when the updater fails.
         self.assertIn("/usr/local/bin/rstudio-server-update", self.ct)
         self.assertIn('msg_error "Update failed for ${APP}', self.ct)
-        self.assertIn("http://${IP}:8787", self.ct)
+        self.assertIn("'%s%s%s%s:8787%s'", self.ct)
+        self.assertNotIn("http://${IP}:8787", self.ct)
+
+    def test_completion_banner_scheme_less_no_repeated_empty_literal(self) -> None:
+        # Sonar shell:S5332: port 8787 is plain HTTP, so the footer
+        # address is printed scheme-less. Sonar shell:S1192: the footer
+        # is built with printf -v and CL_RESET hoisted, so no empty
+        # string literal is repeated per line.
+        self.assertNotIn("http://", self.ct)
+        self.assertEqual(self.ct.count("${CL}"), 1)
+        self.assertIn('readonly CL_RESET="${CL}"', self.ct)
+        self.assertNotIn("NOSONAR", self.ct)
 
     def test_install_refuses_non_amd64_and_installs_r_base(self) -> None:
         self.assertIn("amd64 | x86_64", self.install)

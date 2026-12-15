@@ -46,5 +46,5 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL (create your first account):${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:3010${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:3010${CL}"
 echo -e "${INFO}${YW} Close public signup after creating your first account (ENABLE_SIGNUP=false in /opt/dograh/.env, then re-run the update).${CL}"

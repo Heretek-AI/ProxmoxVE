@@ -1,0 +1,56 @@
+{
+  "name": "Piler",
+  "slug": "piler",
+  "categories": [
+    25
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://www.mailpiler.org/documentation/installation",
+  "website": "https://www.mailpiler.org",
+  "logo": "https://www.mailpiler.org/logo-header.svg",
+  "config_path": "/etc/piler/piler.conf",
+  "description": "Piler is an open source email archiving solution. It archives a copy of every message sent to or from your mail server over SMTP, with deduplication, retention rules, legal hold, full-text search and a PHP web UI (search, tagging, view, export/restore, audit). The script installs MariaDB, Manticore Search, memcached, PHP-FPM and nginx, then the upstream amd64 release .deb (pinned with SHA256 verification) and bootstraps the database. Upstream docs ask for 200+ GB disk for a production archive; grow the container disk before archiving real mail.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/piler.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 20,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin@local",
+    "password": "upstream default - change immediately"
+  },
+  "notes": [
+    {
+      "text": "The mail server must forward a copy of each message to this container on SMTP port 25. Configure your mail server per upstream docs: https://www.mailpiler.org/documentation/configure-mail-server",
+      "type": "info"
+    },
+    {
+      "text": "Default administrator is admin@local with the upstream default password. Change it immediately after first login. Add your domains under Administration/Domain, and review Administering piler / Retention rules.",
+      "type": "warning"
+    },
+    {
+      "text": "Database credentials are generated at install. Find them inside the container with: cat ~/piler.creds",
+      "type": "info"
+    },
+    {
+      "text": "The installer uses the upstream Ubuntu 26.04 (resolute) .deb. It was verified live on Debian 13: binaries need GLIBC <= 2.38 (Debian 13 ships 2.41) and install/run correctly. The package SHA256 is checked against the GitHub release digest before install.",
+      "type": "info"
+    },
+    {
+      "text": "Services: piler (archive daemon), piler-smtp (SMTP listener on port 25), pilersearch (Manticore), mariadb, memcached, nginx, php-fpm. The web UI is served by nginx on port 80.",
+      "type": "info"
+    }
+  ]
+}

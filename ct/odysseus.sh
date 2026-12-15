@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
+# shellcheck source=/dev/null
 source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
@@ -43,7 +44,7 @@ function update_script() {
 
   local app_home="/opt/odysseus"
   # Track the branch checked out at creation unless explicitly
-  # overridden, so a `dev` install is not silently updated from main.
+  # overridden, so a 'dev' install is not silently updated from main.
   local branch="${var_odysseus_branch:-$(runuser -u odysseus -- git -C "${app_home}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo main)}"
   # rev-parse prints "HEAD" for a detached checkout, which is not a
   # branch to fetch; fall back to main like any other invalid name.
@@ -157,7 +158,7 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:7000${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:7000${CL}"
 echo -e "${INFO}${YW} The generated admin password is in the container:${CL}"
 echo -e "${TAB}pct exec ${CTID} -- cat /opt/odysseus/.env${CL}"
 echo -e "${INFO}${YW} Workspace data: /opt/odysseus/data${CL}"

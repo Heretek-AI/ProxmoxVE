@@ -57,6 +57,20 @@ class OdysseusCr781Tests(unittest.TestCase):
         fallback = self.ct.index('|| branch="main"')
         self.assertLess(fallback, reject)
 
+    def test_ct_footer_scheme_less_and_no_backtick_comment(self):
+        # Sonar shell:S5332: Odysseus serves plain HTTP on 7000, so
+        # the completion banner prints the address scheme-less; the
+        # loopback status probe stays exempt and unchanged. Sonar
+        # shell:S7689: the branch-tracking comment used backticks
+        # around 'dev', which Sonar reads as command substitution -
+        # the comment now uses single quotes.
+        self.assertNotIn("http://${IP}:7000", self.ct)
+        self.assertIn("${IP}:7000", self.ct)
+        self.assertIn("http://127.0.0.1:7000/api/auth/status", self.ct)
+        self.assertNotIn("a `dev` install", self.ct)
+        self.assertIn("a 'dev' install", self.ct)
+        self.assertNotIn("NOSONAR", self.ct)
+
     def test_explicit_branch_persisted_on_checkout(self):
         # var_odysseus_branch=dev on an existing main checkout must move
         # the local branch to dev, so a later bare update tracks dev

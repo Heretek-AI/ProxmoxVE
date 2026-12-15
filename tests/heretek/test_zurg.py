@@ -12,10 +12,11 @@ Pins the five unresolved threads on #737:
   the catalogue text says username/password gate dashboard+WebDAV+API.
 - The ct header keeps the fixed Heretek bootstrap lines.
 
-The installer-header thread (PRRT...Ma5) is intentionally not fixed by
-adding ct-style bootstrap lines to install/zurg-install.sh: installers
-run inside the container via FUNCTIONS_FILE_PATH and every merged
-Heretek installer (ztnet, archisteamfarm, atuin) uses only that import.
+- The installer header keeps the Heretek COMMUNITY_SCRIPTS_URL default
+  and the guest FUNCTIONS_FILE_PATH contract (installer exception to
+  the ct bootstrap rule, documented in AGENTS.md): host-side
+  core/build.func loads must not be sourced in the guest, matching
+  every sibling Heretek installer (ztnet, archisteamfarm, atuin).
 """
 
 from __future__ import annotations
@@ -93,6 +94,9 @@ class ZurgTests(unittest.TestCase):
         self.assertIn('username: "${ZURG_USERNAME}"', self.install)
         self.assertIn('password: "${ZURG_PASSWORD}"', self.install)
         self.assertIn("od -An -N8 -tx1 /dev/urandom", self.install)
+        # The now-unquoted heredoc must not expand the template's own
+        # literal "$@" example hook argument.
+        self.assertIn(r'plex_update.sh "\$@"', self.install)
 
     def test_catalog_says_credentials_gate_dashboard_webdav_api(self) -> None:
         catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
@@ -103,6 +107,18 @@ class ZurgTests(unittest.TestCase):
         self.assertNotIn("to protect /dav", notes)
 
     # --- header / syntax ---
+    def test_installer_header_keeps_guest_contract(self) -> None:
+        self.assertIn(
+            'COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"',
+            self.install,
+        )
+        header = self.install.split("source /dev/stdin", 1)[0]
+        self.assertIn("COMMUNITY_SCRIPTS_URL", header)
+        self.assertIn('source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"', self.install)
+        self.assertNotIn("core/build.func", self.install)
+        self.assertIn("Installer exception to the ct bootstrap rule", header)
+        self.assertIn("must not be sourced", header)
+
     def test_ct_header_keeps_fixed_heretek_bootstrap(self) -> None:
         lines = self.ct.splitlines()
         self.assertTrue(lines[0].startswith("#!/usr/bin/env bash"))

@@ -74,13 +74,21 @@ if [[ -s /usr/local/lib/heretek/tap-pkg.func ]]; then
   # TAP_ROOT must be set before sourcing: tap-pkg.func defaults it to
   # /opt at source time, which would install under the wrong prefix.
   export TAP_ROOT="${TAP_ROOT:-/opt/gufo-tap}"
+  # TAP_ROOT must be absolute: the load check resolves it from the
+  # installer's working directory, but the /usr/local/bin/gufo link below
+  # resolves the same string from /usr/local/bin. A relative TAP_ROOT would
+  # record tap success while the service cannot execute the link.
+  if [[ "$TAP_ROOT" != /* ]]; then
+    TAP_ROOT="${PWD}/${TAP_ROOT}"
+  fi
+  export TAP_ROOT
   # shellcheck disable=SC1091
   source /usr/local/lib/heretek/tap-pkg.func
   msg_info "Trying prebuilt Gufo tap package"
-  if tap_pkg_install rocm-runtime && tap_pkg_install gufo; then
+  if tap_pkg_install rocm-runtime && tap_pkg_install gufo &&
+    mkdir -p "${TAP_ROOT}/gufo/current/lib" &&
+    cp -a "${TAP_ROOT}/rocm-runtime/current/lib/." "${TAP_ROOT}/gufo/current/lib/"; then
     gufo_bin="${TAP_ROOT}/gufo/current/bin/gufo"
-    mkdir -p "${TAP_ROOT}/gufo/current/lib"
-    cp -a "${TAP_ROOT}/rocm-runtime/current/lib/." "${TAP_ROOT}/gufo/current/lib/"
     if [[ -x "$gufo_bin" ]] && ldd_output="$(ldd "$gufo_bin" 2>&1)" && ! grep -q 'not found' <<<"$ldd_output"; then
       ln -sf "$gufo_bin" /usr/local/bin/gufo
       # Persist the prefix so ct/gufo.sh update derives the same TAP_ROOT
@@ -139,8 +147,9 @@ if [[ "$GUFO_TAP_OK" != "1" && "$GUFO_INSTALLED" != "1" ]]; then
   # heretek-ai/tap bottle as linuxbrew when the tap and Debian
   # packages are unavailable. update_script() keeps both backends
   # updatable.
-  # A failed brew bootstrap/install aborts under errexit, matching the
-  # Homebrew line on main.
+  # A failed brew bootstrap/install falls through to the Nix build below
+  # (see the guarded bootstrap and install condition) instead of
+  # aborting, matching the tap path's fallback contract.
   GUFO_BREW_OK=0
   msg_info "Installing Homebrew & Gufo (${HERETEK_TAP:-heretek-ai/tap})"
   if ! id -u linuxbrew >/dev/null 2>&1; then
@@ -148,17 +157,26 @@ if [[ "$GUFO_TAP_OK" != "1" && "$GUFO_INSTALLED" != "1" ]]; then
     echo "linuxbrew ALL=(ALL) NOPASSWD:ALL" >/etc/sudoers.d/linuxbrew
   fi
   if [[ ! -x /home/linuxbrew/.linuxbrew/bin/brew ]]; then
-    su - linuxbrew -c "NONINTERACTIVE=1 /bin/bash -c \"\$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\""
+    # Non-fatal: a failed bootstrap must fall through to the Nix path below
+    # (the brew tap/install condition then simply fails), not abort the
+    # whole install under errexit.
+    if ! su - linuxbrew -c "NONINTERACTIVE=1 /bin/bash -c \"\$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\""; then
+      msg_error "Homebrew bootstrap failed; falling back to Nix"
+    fi
   fi
-  su - linuxbrew -c '/home/linuxbrew/.linuxbrew/bin/brew tap heretek-ai/tap'
-  su - linuxbrew -c '/home/linuxbrew/.linuxbrew/bin/brew install heretek-ai/tap/gufo'
-  ln -sf /home/linuxbrew/.linuxbrew/bin/gufo /usr/local/bin/gufo
-  GUFO_BIN=/usr/local/bin/gufo
-  GUFO_BREW_OK=1
-  msg_ok "Installed Gufo via Homebrew"
-  if [[ "${GUFO_INSTALL_DS41:-0}" == "1" ]]; then
-    su - linuxbrew -c '/home/linuxbrew/.linuxbrew/bin/brew install heretek-ai/tap/gufo-ds41'
-    ln -sf /home/linuxbrew/.linuxbrew/bin/gufo-ds41 /usr/local/bin/gufo-ds41
+  if [[ -x /home/linuxbrew/.linuxbrew/bin/brew ]] &&
+    su - linuxbrew -c '/home/linuxbrew/.linuxbrew/bin/brew tap heretek-ai/tap' &&
+    su - linuxbrew -c '/home/linuxbrew/.linuxbrew/bin/brew install heretek-ai/tap/gufo'; then
+    ln -sf /home/linuxbrew/.linuxbrew/bin/gufo /usr/local/bin/gufo
+    GUFO_BIN=/usr/local/bin/gufo
+    GUFO_BREW_OK=1
+    msg_ok "Installed Gufo via Homebrew"
+    if [[ "${GUFO_INSTALL_DS41:-0}" == "1" ]]; then
+      su - linuxbrew -c '/home/linuxbrew/.linuxbrew/bin/brew install heretek-ai/tap/gufo-ds41'
+      ln -sf /home/linuxbrew/.linuxbrew/bin/gufo-ds41 /usr/local/bin/gufo-ds41
+    fi
+  else
+    msg_error "Homebrew install failed; falling back to Nix"
   fi
 fi
 

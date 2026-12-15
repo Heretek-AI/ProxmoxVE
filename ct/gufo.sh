@@ -41,7 +41,11 @@ function update_script() {
   # to the source-build path: prebuilt bottle/tap upgrades build
   # nothing, and the raised defaults must not block unattended updates
   # of LXCs provisioned smaller than the new defaults.
-  if [[ -x /home/linuxbrew/.linuxbrew/bin/brew ]] && su - linuxbrew -c "/home/linuxbrew/.linuxbrew/bin/brew list heretek-ai/tap/gufo" &>/dev/null; then
+  # The Homebrew branch requires the brew bottle to be the ACTIVE binary:
+  # a tap-first install leaves the formula installed and /usr/local/bin/gufo
+  # pointing at the tap binary, so matching `brew list` alone would upgrade
+  # the unused formula, restart the tap binary, and falsely report success.
+  if [[ -x /home/linuxbrew/.linuxbrew/bin/brew ]] && su - linuxbrew -c "/home/linuxbrew/.linuxbrew/bin/brew list heretek-ai/tap/gufo" &>/dev/null && [[ -x /home/linuxbrew/.linuxbrew/bin/gufo && "$(readlink -f /usr/local/bin/gufo 2>/dev/null)" == "$(readlink -f /home/linuxbrew/.linuxbrew/bin/gufo 2>/dev/null)" ]]; then
     msg_info "Updating ${APP} via Homebrew"
     if ! su - linuxbrew -c "HOMEBREW_NO_AUTO_UPDATE=0 /home/linuxbrew/.linuxbrew/bin/brew update && /home/linuxbrew/.linuxbrew/bin/brew upgrade heretek-ai/tap/gufo"; then
       msg_error "Homebrew update/upgrade failed; not restarting ${APP}."
@@ -92,6 +96,15 @@ function update_script() {
     # shellcheck disable=SC1091
     source /usr/local/lib/heretek/tap-pkg.func
     msg_info "Updating ${APP} from the Heretek tap"
+    # Container-level lock for the whole update: tap_pkg_update takes only
+    # per-package locks, so without this a second overlapping run could
+    # restore `current` from its own (stale) snapshot and revert the first
+    # run's package swap. Fail fast instead of interleaving restores.
+    exec 8>"${TAP_ROOT}/.gufo-update.lock"
+    if ! flock -n 8; then
+      msg_error "Another ${APP} tap update is already in progress; aborting"
+      exit 1
+    fi
     # Snapshot the accepted targets before updating: tap_pkg_update
     # swaps `current` on checksum alone, so a candidate that cannot
     # load must roll both packages back to these targets (the service
@@ -110,11 +123,33 @@ function update_script() {
         gufo_saved_previous+="${gufo_saved_pkg}:"$'\n'
       fi
     done
+    # Snapshot the accepted Gufo lib/ before the ROCm merge below mutates
+    # it in place: when only ROCm changes, tap_pkg_update reuses the
+    # accepted Gufo version directory, so restoring the `current` symlink
+    # alone would leave the merged (rejected) libraries behind.
+    gufo_saved_gufo_target=""
+    while IFS=: read -r restore_name restore_value; do
+      [[ "$restore_name" == "gufo" ]] && gufo_saved_gufo_target="$restore_value"
+    done <<<"$gufo_saved_target"
+    gufo_lib_backup_dir="$(mktemp -d "${TMPDIR:-/tmp}/gufo-lib-backup.XXXXXX")" || {
+      msg_error "Could not snapshot the current Gufo libraries; aborting tap update"
+      exit 1
+    }
+    gufo_lib_backup_had_lib=0
+    if [[ -n "$gufo_saved_gufo_target" && -d "${TAP_ROOT}/gufo/${gufo_saved_gufo_target}/lib" ]]; then
+      if cp -a "${TAP_ROOT}/gufo/${gufo_saved_gufo_target}/lib/." "$gufo_lib_backup_dir/"; then
+        gufo_lib_backup_had_lib=1
+      else
+        rm -rf "$gufo_lib_backup_dir"
+        msg_error "Could not snapshot the current Gufo libraries; aborting tap update"
+        exit 1
+      fi
+    fi
     # Restore one package to its snapshotted target/.previous (see the
     # snapshot loop above). A swap overwrites .previous with the
     # outgoing target, so .previous is restored after `current`.
     gufo_tap_restore_previous() {
-      local restore_pkg="$1" restore_target="" restore_name=""
+      local restore_pkg="$1" restore_target="" restore_name="" gufo_lib_dir=""
       while IFS=: read -r restore_name restore_value; do
         [[ "$restore_name" == "$restore_pkg" ]] && restore_target="$restore_value"
       done <<<"$gufo_saved_target"
@@ -133,32 +168,59 @@ function update_script() {
       else
         printf '%s\n' "$restore_target" >"${TAP_ROOT}/${restore_pkg}/.previous"
       fi
+      # Undo any in-place ROCm library merge into the accepted Gufo
+      # version directory (see the lib snapshot above).
+      if [[ "$restore_pkg" == "gufo" && -n "${gufo_saved_gufo_target:-}" ]]; then
+        gufo_lib_dir="${TAP_ROOT}/gufo/${gufo_saved_gufo_target}/lib"
+        if [[ "${gufo_lib_backup_had_lib:-0}" == "1" ]]; then
+          mkdir -p "$gufo_lib_dir"
+          cp -a "$gufo_lib_backup_dir/." "$gufo_lib_dir/" || true
+        else
+          rm -rf "$gufo_lib_dir"
+        fi
+      fi
     }
     if tap_pkg_update rocm-runtime && tap_pkg_update gufo; then
-      mkdir -p "${TAP_ROOT}/gufo/current/lib"
-      cp -a "${TAP_ROOT}/rocm-runtime/current/lib/." "${TAP_ROOT}/gufo/current/lib/"
+      # Checked merge step, before the ldd gate: a failed mkdir/cp must
+      # roll both packages back like every other rejection, not abort
+      # (errexit) past the restore or load an incomplete library set.
+      if ! mkdir -p "${TAP_ROOT}/gufo/current/lib" || ! cp -a "${TAP_ROOT}/rocm-runtime/current/lib/." "${TAP_ROOT}/gufo/current/lib/"; then
+        gufo_tap_restore_previous gufo
+        gufo_tap_restore_previous rocm-runtime
+        msg_error "Failed to merge ROCm libraries into the Gufo package; restored the previous version"
       # Same loadability gate as the installer: ldd must exit 0 and
       # report no missing library, checked on the merged candidate
       # before restarting. On failure restore the accepted targets
       # and keep the running service untouched.
-      if [[ -x "$gufo_tap_bin" ]] && ldd_output="$(ldd "$gufo_tap_bin" 2>&1)" && ! grep -q 'not found' <<<"$ldd_output"; then
+      elif [[ -x "$gufo_tap_bin" ]] && ldd_output="$(ldd "$gufo_tap_bin" 2>&1)" && ! grep -q 'not found' <<<"$ldd_output"; then
         ln -sf "${TAP_ROOT}/gufo/current/bin/gufo" /usr/local/bin/gufo
         printf '%s\n' "$TAP_ROOT" >"$gufo_tap_root_file"
         echo "tap" >"${HOME:-/root}/.gufo"
         msg_ok "Updated ${APP}"
         msg_info "Restarting Service"
-        systemctl restart gufo
-        msg_ok "Restarted Service"
-        msg_ok "Updated successfully!"
-        exit
+        if systemctl restart gufo; then
+          msg_ok "Restarted Service"
+          msg_ok "Updated successfully!"
+          rm -rf "$gufo_lib_backup_dir"
+          exit
+        fi
+        # The package selections have already swapped: restore the
+        # accepted selection, try to start it again, and still report
+        # the update itself as failed.
+        msg_error "Failed to restart ${APP} on the updated binary; restoring the previous version"
+        gufo_tap_restore_previous gufo
+        gufo_tap_restore_previous rocm-runtime
+        systemctl start gufo || true
+      else
+        gufo_tap_restore_previous gufo
+        gufo_tap_restore_previous rocm-runtime
+        msg_error "Updated ${APP} binary does not load cleanly; restored the previous version"
       fi
-      gufo_tap_restore_previous gufo
-      gufo_tap_restore_previous rocm-runtime
-      msg_error "Updated ${APP} binary does not load cleanly; restored the previous version"
     else
       gufo_tap_restore_previous gufo
       gufo_tap_restore_previous rocm-runtime
     fi
+    rm -rf "$gufo_lib_backup_dir"
     msg_error "Tap update failed; keeping the current ${APP} install"
     exit 1
   fi

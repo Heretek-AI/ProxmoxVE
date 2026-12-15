@@ -42,6 +42,9 @@ if [[ -d /opt/traefik-manager/.git ]]; then
   runuser -u traefik-manager -- git -C /opt/traefik-manager fetch --tags --quiet origin
   runuser -u traefik-manager -- git -C /opt/traefik-manager checkout --quiet "$RELEASE"
 else
+  # /opt is root-owned on a fresh container; the service user cannot create
+  # the checkout directory itself, so create it writable before cloning.
+  install -d -o traefik-manager -g traefik-manager /opt/traefik-manager
   runuser -u traefik-manager -- git clone --quiet --branch "$RELEASE" --depth 1 https://github.com/chr0nzz/traefik-manager.git /opt/traefik-manager
 fi
 runuser -u traefik-manager -- python3 -m venv /opt/traefik-manager/venv

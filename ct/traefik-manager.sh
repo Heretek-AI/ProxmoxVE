@@ -32,8 +32,10 @@ function update_script() {
 
   if check_for_gh_release "traefik-manager" "chr0nzz/traefik-manager"; then
     runuser -u traefik-manager -- git -C /opt/traefik-manager fetch --tags --quiet origin
-    runuser -u traefik-manager -- git -C /opt/traefik-manager checkout --quiet "v${CHECK_UPDATE_RELEASE}"
-    printf '%s\n' "$CHECK_UPDATE_RELEASE" >"${HOME:-/root}/.traefik-manager"
+    # CHECK_UPDATE_RELEASE is already the raw release tag (e.g. v1.2.4);
+    # prefixing another v would check out vv1.2.4, which does not exist.
+    runuser -u traefik-manager -- git -C /opt/traefik-manager checkout --quiet "$CHECK_UPDATE_RELEASE"
+    printf '%s\n' "${CHECK_UPDATE_RELEASE#v}" >"${HOME:-/root}/.traefik-manager"
 
     msg_info "Reinstalling Dependencies and Assets"
     runuser -u traefik-manager -- /opt/traefik-manager/venv/bin/pip install --quiet --upgrade -r /opt/traefik-manager/requirements.txt gunicorn
@@ -60,4 +62,4 @@ msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
 echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:5000${CL}"
-echo -e "${INFO}${YW} Point TRAEFIK_API_URL at your Traefik API and CONFIG_PATH at its dynamic.yml in /etc/systemd/system/traefik-manager.service${CL}"
+echo -e "${INFO}${YW} Point TRAEFIK_API_URL at your Traefik API and CONFIG_PATH at its dynamic.yml in /etc/systemd/system/traefik-manager.service, then run systemctl daemon-reload && systemctl restart traefik-manager${CL}"

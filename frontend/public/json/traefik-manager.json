@@ -38,15 +38,15 @@
       "type": "info"
     },
     {
-      "text": "Traefik itself is not installed by this script (see ct/traefik.sh for the proxy). Traefik Manager edits /etc/traefik/dynamic.yml and reaches the Traefik API at TRAEFIK_API_URL, default http://127.0.0.1:8080 in /etc/systemd/system/traefik-manager.service. Point both at your existing Traefik, then run: systemctl restart traefik-manager",
+      "text": "Traefik itself is not installed by this script (see ct/traefik.sh for the proxy). Traefik Manager edits /etc/traefik/dynamic.yml and reaches the Traefik API at TRAEFIK_API_URL, default http://127.0.0.1:8080 in /etc/systemd/system/traefik-manager.service. Point both at your existing Traefik, then run: systemctl daemon-reload && systemctl restart traefik-manager (daemon-reload is required so systemd picks up the edited Environment= entries; restart alone keeps the loaded unit definition).",
       "type": "info"
     },
     {
-      "text": "Optional tabs read the same files as the Docker install: set ACME_JSON_PATH (Certificates), STATIC_CONFIG_PATH (Plugins and Static Config editor) and ACCESS_LOG_PATH (Logs) in the service unit.",
+      "text": "Optional tabs read the same files as the Docker install: set ACME_JSON_PATH (Certificates), STATIC_CONFIG_PATH (Plugins and Static Config editor) and ACCESS_LOG_PATH (Logs) in the service unit, then run systemctl daemon-reload && systemctl restart traefik-manager.",
       "type": "info"
     },
     {
-      "text": "Behind an HTTPS reverse proxy, set COOKIE_SECURE=true in the service unit and remove the direct port exposure.",
+      "text": "Behind an HTTPS reverse proxy, set COOKIE_SECURE=true in the service unit (then systemctl daemon-reload && systemctl restart traefik-manager) and remove the direct port exposure.",
       "type": "warning"
     },
     {

@@ -16,6 +16,12 @@
    useradd without -g; with Debian's USERGROUPS_ENAB=yes useradd tries
    to create the group again and exits 9. The user must be assigned to
    the existing group explicitly with -g pulsarr.
+4. On a verified pre-deployment download failure (entrypoint unchanged)
+   the updater restarted the old service but left the backup manifest in
+   place; the next update could then silently restore that stale backup
+   over newer data. The backup must be retired before the unaffected
+   service restarts, while remaining preserved when deployment or
+   restoration is incomplete.
 """
 
 from __future__ import annotations
@@ -181,6 +187,21 @@ class UpdateScriptTests(unittest.TestCase):
         self.assertEqual(
             self.marker.read_text(encoding="utf-8"), f"{PREVIOUS_VERSION}\n"
         )
+        # The tree never changed, so the backup is redundant now: leaving
+        # its manifest behind would let a later update restore stale data
+        # over newer files. It must be retired before the restart above.
+        self.assertFalse(self.store_manifest.exists())
+
+    def test_incomplete_deployment_preserves_backup_for_recovery(self):
+        result = self.run_update(
+            {
+                "FAKE_FETCH_RC": "252",
+                "FAKE_FETCH_CHANGE_ENTRYPOINT": "1",
+                "FAKE_RESTORE_FAIL": "1",
+            }
+        )
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(self.store_manifest.is_file())
 
     def test_changed_tree_is_restored_not_started(self):
         result = self.run_update(

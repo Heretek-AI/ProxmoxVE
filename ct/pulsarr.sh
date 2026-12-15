@@ -62,6 +62,12 @@ function update_script() {
         [[ "$(sha256sum /opt/pulsarr/start.sh | cut -d' ' -f1)" == "$entrypoint_sum" ]]; then
         # The entrypoint is byte-identical: the helper failed before it
         # changed the application tree, so the old service can restart.
+        # Retire the now-redundant backup before restarting: leaving its
+        # manifest in place would let the next update silently restore
+        # this stale copy over newer data and configuration. Recovery
+        # artifacts are preserved in the branches below, where the
+        # deployment or the restoration remains incomplete.
+        rm -rf "$backup_store"
         if systemctl start pulsarr; then
           msg_ok "Restarted the previously installed ${APP}"
         else

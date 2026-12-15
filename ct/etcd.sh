@@ -163,7 +163,7 @@ function update_script() {
     rollback_etcd_update
   fi
 
-  # Type=simple: `systemctl start` can succeed before etcd runs or
+  # Type=simple: 'systemctl start' can succeed before etcd runs or
   # finishes initializing, so verify readiness with a bounded health
   # probe before deleting the previous binaries. If the replacement
   # exits during initialization, roll back instead of reporting
@@ -229,5 +229,5 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW}etcd client endpoint (no authentication or TLS by default):${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:2379${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:2379${CL}"
 echo -e "${INFO}${YW}Keep ports 2379/2380 on a trusted network only. Enable auth and TLS before exposing etcd beyond your LAN.${CL}"

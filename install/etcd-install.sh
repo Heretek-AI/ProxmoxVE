@@ -128,7 +128,9 @@ while ((SECONDS < ETCD_HEALTH_DEADLINE)); do
   if ((ETCD_CURL_MAX_TIME > 5)); then
     ETCD_CURL_MAX_TIME=5
   fi
-  if curl -fsS --connect-timeout 2 --max-time "${ETCD_CURL_MAX_TIME}" "http://${ETCD_IP}:2379/health" >/dev/null 2>&1; then
+  # Probe via loopback: the service binds 0.0.0.0:2379 (see the unit
+  # above), so 127.0.0.1 reaches the same listener inside this container.
+  if curl -fsS --connect-timeout 2 --max-time "${ETCD_CURL_MAX_TIME}" "http://127.0.0.1:2379/health" >/dev/null 2>&1; then
     ETCD_HEALTHY="yes"
     break
   fi
@@ -141,7 +143,7 @@ while ((SECONDS < ETCD_HEALTH_DEADLINE)); do
   fi
 done
 if [[ -n "$ETCD_HEALTHY" ]]; then
-  msg_ok "etcd is healthy on http://${ETCD_IP}:2379"
+  msg_ok "etcd is healthy on ${ETCD_IP}:2379"
 else
   msg_error "etcd did not become healthy within 30 seconds. Check: journalctl -u etcd"
   exit 1
@@ -151,7 +153,7 @@ motd_ssh
 customize
 # customize() writes /usr/bin/update with a fixed upstream
 # (community-scripts) URL. Point this fork's containers at the
-# Heretek-AI ct/etcd.sh instead, so `update` runs this PR's staged,
+# Heretek-AI ct/etcd.sh instead, so 'update' runs this PR's staged,
 # verified update/rollback logic rather than upstream's.
 # shellcheck disable=SC2016 # single quotes: content is literal for /usr/bin/update
 printf '%s\n' 'set -a; [ -f /etc/profile.d/90-http-proxy.sh ] && . /etc/profile.d/90-http-proxy.sh; set +a; bash -c "$(curl -fsSL https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main/ct/etcd.sh)"' >/usr/bin/update

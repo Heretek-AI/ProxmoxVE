@@ -96,6 +96,12 @@ class EtcdCrTests(unittest.TestCase):
         self.assertLess(guard, stop)
         self.assertLess(stop, curl_at)
         self.assertIn("if ((ETCD_TIME_LEFT <= 0))", self.install)
+        # Sonar S5332: probe the 0.0.0.0 listener via loopback, and keep
+        # the completion/healthy banners scheme-less (host:port only).
+        self.assertIn('"http://127.0.0.1:2379/health"', self.install)
+        self.assertNotIn('"http://${ETCD_IP}:2379/health"', self.install)
+        self.assertNotIn("healthy on http://", self.install)
+        self.assertNotIn("http://${IP}:2379${CL}", self.ct)
 
     def test_update_replacement_transaction_recovers_on_write_failure(self) -> None:
         # Previous binaries are copied out and the new ones staged next

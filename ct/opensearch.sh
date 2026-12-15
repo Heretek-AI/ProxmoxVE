@@ -94,21 +94,43 @@ function update_script() {
 
   # The verified .deb ships a bundled JDK and leaves OPENSEARCH_JAVA_HOME
   # commented out in /etc/default/opensearch; the launcher falls back to
-  # that bundled JDK when the variable is absent, so an unset (or
-  # commented) value is the packaged default and must NOT fail the
-  # update. Only an explicitly assigned value is validated: it must be
-  # a non-empty directory, so a broken operator override is caught
-  # before the restart instead of leaving the daemon without Java.
+  # that bundled JDK when the variable is absent or empty (and to
+  # JAVA_HOME before that), so an unset/commented/empty value is the
+  # packaged default and must NOT fail the update. Only a non-empty
+  # explicit value is validated: it must be an existing directory, so
+  # a broken operator override is caught before the restart instead
+  # of leaving the daemon without Java. The value is parsed per
+  # systemd EnvironmentFile rules (quotes honoured, '#' inside
+  # quotes is literal) without evaluating the file as shell code:
+  # strip one surrounding quote pair first, then drop an unquoted
+  # trailing comment - a '#' outside quotes ends the value, while a
+  # quoted value keeps its '#'.
   if [[ -f /etc/default/opensearch ]] && grep -qE '^[[:space:]]*OPENSEARCH_JAVA_HOME[[:space:]]*=' /etc/default/opensearch; then
     local _os_java_home
     _os_java_home="$(sed -n 's/^[[:space:]]*OPENSEARCH_JAVA_HOME[[:space:]]*=[[:space:]]*//p' /etc/default/opensearch | tail -n 1)"
-    _os_java_home="${_os_java_home%%#*}"
-    _os_java_home="$(printf '%s' "$_os_java_home" | sed -e 's/[[:space:]]*$//' -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")"
-    if [[ -z "$_os_java_home" ]] || [[ ! -d "$_os_java_home" ]]; then
+    _os_java_home="$(printf '%s' "$_os_java_home" | sed -e 's/[[:space:]]*$//')"
+    case "$_os_java_home" in
+    \"*\")
+      _os_java_home="${_os_java_home#\"}"
+      _os_java_home="${_os_java_home%\"}"
+      ;;
+    \'*\')
+      _os_java_home="${_os_java_home#\'}"
+      _os_java_home="${_os_java_home%\'}"
+      ;;
+    *)
+      _os_java_home="${_os_java_home%%#*}"
+      _os_java_home="$(printf '%s' "$_os_java_home" | sed -e 's/[[:space:]]*$//')"
+      ;;
+    esac
+    if [[ -z "$_os_java_home" ]]; then
+      msg_ok "OPENSEARCH_JAVA_HOME is empty; launcher will fall back to JAVA_HOME or the bundled JDK"
+    elif [[ ! -d "$_os_java_home" ]]; then
       msg_error "OPENSEARCH_JAVA_HOME is explicitly set to '${_os_java_home}' in /etc/default/opensearch, which is not an existing directory; refusing to restart. Fix the value or comment it out to use the bundled JDK."
       exit 1
+    else
+      msg_ok "Confirmed explicit OPENSEARCH_JAVA_HOME in /etc/default/opensearch"
     fi
-    msg_ok "Confirmed explicit OPENSEARCH_JAVA_HOME in /etc/default/opensearch"
   else
     msg_ok "OPENSEARCH_JAVA_HOME not explicitly set; launcher will use the bundled JDK"
   fi
@@ -119,10 +141,11 @@ function update_script() {
   # http.port: "19200") and the effective bind host (http.host when set,
   # otherwise network.host), falling back to loopback/9200 defaults
   # when neither is configured. Wildcard/special binds (0.0.0.0, ::,
-  # _local_, _global_, *) are probed via loopback, which the node
-  # listens on for a wildcard bind; _site_ is probed via the first
-  # local address (hostname -I) with a loopback fallback. A bracketed
-  # or bare IPv6 bind is probed with URL brackets added below.
+  # _local_, *) are probed via loopback, which the node listens on
+  # for a wildcard bind; _site_ and _global_ are NOT loopback binds
+  # (_global_ explicitly excludes loopback) and are probed via the
+  # first local address (hostname -I) with a loopback fallback. A
+  # bracketed or bare IPv6 bind is probed with URL brackets below.
   local OPENSEARCH_PORT="9200"
   local OPENSEARCH_HOST="127.0.0.1"
   if [[ -f /etc/opensearch/opensearch.yml ]]; then
@@ -148,10 +171,10 @@ function update_script() {
       fi
     done
     case "$_parsed_host" in
-    "" | 0.0.0.0 | :: | _local_ | _global_ | "*" | localhost)
+    "" | 0.0.0.0 | :: | _local_ | "*" | localhost)
       OPENSEARCH_HOST="127.0.0.1"
       ;;
-    _site_)
+    _site_ | _global_)
       OPENSEARCH_HOST="$(hostname -I 2>/dev/null | awk '{print $1}')"
       if [[ -z "$OPENSEARCH_HOST" ]]; then
         OPENSEARCH_HOST="127.0.0.1"

@@ -154,9 +154,40 @@ class OpenSearchJavaHomeTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("Confirmed explicit OPENSEARCH_JAVA_HOME", result.stdout)
 
-    def test_explicit_empty_rejected(self):
-        result = _run_java_block(default_text="OPENSEARCH_JAVA_HOME=\n", jdk_dir=None)
-        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+    def test_explicit_empty_accepted_as_fallback(self):
+        # OpenSearch 3.10.1 treats OPENSEARCH_JAVA_HOME="" like unset:
+        # JAVA_HOME applies, else the bundled JDK. Only non-empty
+        # overrides are validated.
+        for text in ("OPENSEARCH_JAVA_HOME=\n", 'OPENSEARCH_JAVA_HOME=""\n'):
+            result = _run_java_block(default_text=text, jdk_dir=None)
+            self.assertEqual(result.returncode, 0, text + result.stdout + result.stderr)
+            self.assertIn("empty", result.stdout + result.stderr)
+
+    def test_quoted_hash_preserved_in_java_home(self):
+        # systemd EnvironmentFile: '#' inside quotes is literal.
+        # The old parser truncated at the first '#', rejecting a
+        # valid JDK directory containing '#'.
+        with tempfile.TemporaryDirectory() as tmp:
+            jdk = Path(tmp) / "java#jdk"
+            jdk.mkdir()
+            for text in (
+                f'OPENSEARCH_JAVA_HOME="{jdk}"\n',
+                f"OPENSEARCH_JAVA_HOME='{jdk}'\n",
+            ):
+                result = _run_java_block(default_text=text, jdk_dir=jdk)
+                self.assertEqual(
+                    result.returncode, 0, text + result.stdout + result.stderr
+                )
+                self.assertIn("Confirmed explicit OPENSEARCH_JAVA_HOME", result.stdout)
+
+    def test_unquoted_trailing_comment_still_stripped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            jdk = Path(tmp) / "jdk"
+            jdk.mkdir()
+            result = _run_java_block(
+                default_text=f"OPENSEARCH_JAVA_HOME={jdk} # system jdk\n", jdk_dir=jdk
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_explicit_missing_dir_rejected(self):
         result = _run_java_block(
@@ -208,7 +239,9 @@ class OpenSearchPortBindParserTests(unittest.TestCase):
         ),
         ("network.host: 0.0.0.0\n", "9200", "127.0.0.1", "127.0.0.1"),
         ("network.host: _local_\n", "9200", "127.0.0.1", "127.0.0.1"),
-        ("network.host: _global_\n", "9200", "127.0.0.1", "127.0.0.1"),
+        # _global_ resolves to global addresses and excludes loopback;
+        # the fake `hostname -I` fixture yields 192.168.99.5 first.
+        ("network.host: _global_\n", "9200", "192.168.99.5", "192.168.99.5"),
         ("network.host: localhost\n", "9200", "127.0.0.1", "127.0.0.1"),
         ("network.host: _site_\n", "9200", "192.168.99.5", "192.168.99.5"),
         ("network.host: [::1]\n", "9200", "::1", "[::1]"),

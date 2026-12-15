@@ -24,7 +24,7 @@
         "cpu": 2,
         "ram": 2048,
         "hdd": 8,
-        "os": "debian",
+        "os": "Debian",
         "version": "13"
       }
     }
@@ -39,7 +39,7 @@
       "type": "info"
     },
     {
-      "text": "Trailarr downloads extras into the media folders of your Radarr/Sonarr libraries. Those folders must be writable by the trailarr service user: either share them with write access for that user, or change the service user to one that can write there. The download itself also needs outbound internet access (YouTube).",
+      "text": "Trailarr downloads extras into the media folders of your Radarr/Sonarr libraries. The service runs with ProtectSystem=strict and may only write under /var/lib/trailarr, so add each media path to the systemd write allow-list: run 'systemctl edit trailarr', add a [Service] section with ReadWritePaths=<media-path>, then 'systemctl daemon-reload' and 'systemctl restart trailarr'. Unix permissions alone do not bypass the sandbox. Downloads also need outbound internet access (YouTube).",
       "type": "warning"
     },
     {

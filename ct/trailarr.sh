@@ -108,7 +108,7 @@ function update_script() {
   msg_info "Stopping Service"
   if ! systemctl stop trailarr; then
     msg_error "Failed to stop ${APP} service - aborting update, existing installation untouched"
-    rm -rf "${tmpdir}"
+    rm -rf "${tmpdir}" || true
     exit 1
   fi
   msg_ok "Stopped Service"
@@ -119,36 +119,83 @@ function update_script() {
   # updates cannot lose operator data.
   if ! cp -a "${binary}" "${prevbin}"; then
     msg_error "Failed to stage previous ${APP} binary - aborting update, existing installation untouched"
-    rm -rf "${tmpdir}"
+    rm -rf "${tmpdir}" || true
     systemctl start trailarr
     exit 1
+  fi
+  # Remember the previous version marker so a rollback can restore it.
+  local prev_version=""
+  if [[ -f "$HOME/.trailarr" ]]; then
+    prev_version="$(cat "$HOME/.trailarr")"
   fi
   if ! install -m 0755 "${staged_bin}" "${binary}.new" || ! mv "${binary}.new" "${binary}"; then
     rm -f "${binary}.new"
     msg_error "Failed to install updated ${APP} binary - previous installation restored"
-    cp -a "${prevbin}" "${binary}"
-    rm -rf "${tmpdir}"
+    if ! cp -a "${prevbin}" "${binary}"; then
+      msg_error "Failed to restore previous ${APP} binary"
+    fi
+    rm -rf "${tmpdir}" || true
     systemctl start trailarr
     exit 1
   fi
   if ! chown root:root "${binary}"; then
     msg_error "Failed to fix ownership of updated ${APP} binary - previous installation restored"
-    cp -a "${prevbin}" "${binary}"
-    rm -rf "${tmpdir}"
+    if ! cp -a "${prevbin}" "${binary}"; then
+      msg_error "Failed to restore previous ${APP} binary"
+    fi
+    rm -rf "${tmpdir}" || true
     systemctl start trailarr
     exit 1
   fi
   if ! printf '%s\n' "${release#v}" >"$HOME/.trailarr"; then
     msg_error "Failed to record updated ${APP} version - previous installation restored"
-    cp -a "${prevbin}" "${binary}"
-    rm -rf "${tmpdir}"
+    if ! cp -a "${prevbin}" "${binary}"; then
+      msg_error "Failed to restore previous ${APP} binary"
+    fi
+    if [[ -n "${prev_version}" ]]; then
+      printf '%s\n' "${prev_version}" >"$HOME/.trailarr" || true
+    else
+      rm -f "$HOME/.trailarr" || true
+    fi
+    rm -rf "${tmpdir}" || true
     systemctl start trailarr
     exit 1
   fi
-  rm -rf "${tmpdir}"
 
+  # Keep the previous binary (in tmpdir) until the updated service
+  # answers on its HTTP port: the unit is Type=simple, so a bare
+  # `systemctl start` can succeed before the binary is ready. On any
+  # failure, restore the previous binary and version marker and
+  # restart the previous service; delete the backup only after the
+  # readiness check passes.
   msg_info "Starting Service"
-  systemctl start trailarr
+  local trailarr_ready="" http_code=""
+  if systemctl start trailarr; then
+    for _ in $(seq 1 30); do
+      http_code="$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/ 2>/dev/null || true)"
+      if [[ -n "${http_code}" && "${http_code}" != "000" ]]; then
+        trailarr_ready="yes"
+        break
+      fi
+      sleep 2
+    done
+  fi
+  if [[ -z "${trailarr_ready}" ]]; then
+    msg_error "Updated ${APP} did not become ready - restoring previous version"
+    systemctl stop trailarr 2>/dev/null || true
+    if ! cp -a "${prevbin}" "${binary}"; then
+      msg_error "Failed to restore previous ${APP} binary"
+    fi
+    if [[ -n "${prev_version}" ]]; then
+      printf '%s\n' "${prev_version}" >"$HOME/.trailarr" || true
+    else
+      rm -f "$HOME/.trailarr" || true
+    fi
+    rm -rf "${tmpdir}" || true
+    systemctl start trailarr || true
+    exit 1
+  fi
+  rm -rf "${tmpdir}" || true
   msg_ok "Started Service"
   msg_ok "Updated successfully!"
   exit
@@ -163,4 +210,4 @@ echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
 echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8080${CL}"
 echo -e "${INFO}${YW} Configure Radarr/Sonarr and your TMDB key in the web UI. Settings are stored in /var/lib/trailarr/config/config.yml (API keys included - keep it private).${CL}"
-echo -e "${INFO}${YW} Trailarr downloads extras into the media folders of your Radarr/Sonarr libraries; those folders must be writable by the trailarr service user (or run the service as a user that can write there).${CL}"
+echo -e "${INFO}${YW} Trailarr downloads extras into the media folders of your Radarr/Sonarr libraries. The service sandbox (ProtectSystem=strict) only allows writes under /var/lib/trailarr, so add each media path to the systemd write allow-list: run 'systemctl edit trailarr', add a [Service] section with ReadWritePaths=<media-path> (one per line or space-separated), then 'systemctl daemon-reload' and 'systemctl restart trailarr'. Unix permissions alone are not enough while the sandbox is active.${CL}"

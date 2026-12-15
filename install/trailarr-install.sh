@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/trailarr/trailarr
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -28,7 +29,7 @@ fi
 msg_ok "Created trailarr user"
 
 msg_info "Installing Trailarr"
-RELEASE="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "https://api.github.com/repos/trailarr/trailarr/releases/latest" | jq -r '.tag_name // empty')"
+RELEASE="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --max-time 60 "https://api.github.com/repos/trailarr/trailarr/releases/latest" | jq -r '.tag_name // empty')"
 if [[ -z "${RELEASE}" ]]; then
   msg_error "Could not determine the latest Trailarr release"
   exit 1
@@ -65,7 +66,7 @@ if [[ -e "${INSTALL_DIR}/trailarr" && ! -x "${INSTALL_DIR}/trailarr" ]] ||
   rm -rf "${INSTALL_DIR}"
 fi
 
-if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "${WORKDIR}/${ASSET}" "${BASE_URL}/${ASSET}"; then
+if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --max-time 900 --speed-limit 8192 --speed-time 60 -o "${WORKDIR}/${ASSET}" "${BASE_URL}/${ASSET}"; then
   msg_error "Download of ${ASSET} failed - refusing to install"
   rm -rf "${WORKDIR}"
   exit 1
@@ -75,7 +76,7 @@ fi
 # only integrity signal, and it is fetched over the same TLS connection as
 # the download. Authenticated TLS is what authenticates the archive.
 msg_info "Verifying SHA256 digest"
-EXPECTED="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "https://api.github.com/repos/trailarr/trailarr/releases/tags/${RELEASE}" |
+EXPECTED="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --max-time 60 "https://api.github.com/repos/trailarr/trailarr/releases/tags/${RELEASE}" |
   jq -r --arg asset "${ASSET}" '.assets[] | select(.name == $asset) | .digest // empty' | sed 's/^sha256://')"
 ACTUAL="$(sha256sum "${WORKDIR}/${ASSET}" | awk '{print $1}')"
 if [[ -z "${EXPECTED}" || "${EXPECTED}" != "${ACTUAL}" ]]; then
@@ -99,7 +100,7 @@ if [[ -z "${STAGED_BIN}" || ! -x "${STAGED_BIN}" ]]; then
 fi
 
 mkdir -p "${INSTALL_DIR}"
-if ! install -m 0755 "${STAGED_BIN}" "${INSTALL_DIR}/trailarr" ||
+if ! install -T -m 0755 "${STAGED_BIN}" "${INSTALL_DIR}/trailarr" ||
   ! chown root:root "${INSTALL_DIR}/trailarr"; then
   msg_error "Failed to install Trailarr binary - refusing to continue"
   rm -rf "${WORKDIR}"
@@ -164,6 +165,28 @@ WantedBy=multi-user.target
 EOF
 $STD systemctl daemon-reload
 $STD systemctl enable -q --now trailarr
+
+# Type=simple reports started before the binary initializes, so poll
+# the HTTP port before claiming success; on failure show status and
+# journal instead of a URL that does not respond.
+msg_info "Waiting for Trailarr"
+TRAILARR_READY=""
+HTTP_CODE=""
+for _ in $(seq 1 30); do
+  HTTP_CODE="$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/ 2>/dev/null || true)"
+  if [[ -n "${HTTP_CODE}" && "${HTTP_CODE}" != "000" ]]; then
+    TRAILARR_READY="yes"
+    break
+  fi
+  sleep 2
+done
+if [[ -z "${TRAILARR_READY}" ]]; then
+  systemctl status trailarr --no-pager 2>&1 | head -n 30 || true
+  journalctl -u trailarr -n 50 --no-pager 2>&1 || true
+  msg_error "Trailarr did not become ready; see status and journal above (journalctl -u trailarr -f)."
+  exit 1
+fi
+msg_ok "Trailarr is ready"
 msg_ok "Created Service"
 
 motd_ssh

@@ -53,7 +53,11 @@ $STD tar -xzf "${KETO_TMP}/${KETO_ASSET}" -C "${KETO_TMP}" keto
 if ! id keto >/dev/null 2>&1; then
   $STD useradd --system --no-create-home --home-dir /opt/keto keto
 fi
-$STD install -d -o keto -g keto -m 0755 /opt/keto /var/lib/keto /etc/keto
+# /opt/keto stays root-owned: root executes /opt/keto/keto during
+# updates, so the keto service user must not be able to replace the
+# binary. Only the data directory is writable by keto.
+$STD install -d -m 0755 /opt/keto /etc/keto
+$STD install -d -o keto -g keto -m 0755 /var/lib/keto
 $STD install -m 0755 "${KETO_TMP}/keto" /opt/keto/keto
 rm -rf "${KETO_TMP}"
 msg_ok "Installed Ory Keto v${KETO_VERSION}"

@@ -6,7 +6,7 @@
     "type": "ct",
     "updateable": true,
     "privileged": false,
-    "interface_port": 4466,
+    "interface_port": null,
     "documentation": "https://www.ory.com/docs/keto/reference/configuration",
     "website": "https://github.com/ory/keto",
     "logo": null,
@@ -41,6 +41,10 @@
         {
             "text": "For multi-instance or high-availability deployments, switch the DSN in /etc/keto/keto.yml to PostgreSQL or MySQL.",
             "type": "info"
+        },
+        {
+            "text": "Switching the DSN to a new, empty PostgreSQL/MySQL database also requires initializing it: changing the DSN and restarting is not enough (Keto refuses to serve with pending migrations). Run: systemctl stop keto, edit dsn in /etc/keto/keto.yml, then runuser -u keto -- /opt/keto/keto migrate up -y -c /etc/keto/keto.yml, then systemctl start keto.",
+            "type": "warning"
         }
     ]
 }

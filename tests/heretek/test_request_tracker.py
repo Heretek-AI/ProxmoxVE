@@ -502,7 +502,9 @@ class RequestTrackerUpdateBehaviorTests(unittest.TestCase):
         output = result.stdout + result.stderr
         self.assertIn("Restore the pre-upgrade database backup", output)
         self.assertIn("Do NOT simply re-run", output)
-        self.assertNotIn("run: /opt/rt6/sbin/rt-setup-database", output)
+        self.assertNotIn(
+            f"run: {self.root / 'rt6' / 'sbin' / 'rt-setup-database'}", output
+        )
         pending = self.root / "rt6" / "etc" / ".pending-upgrade-from"
         self.assertEqual(pending.read_text(encoding="utf-8"), "6.0.3\n")
 

@@ -84,33 +84,31 @@ function update_script() {
 
   # Restore operator state over the fresh checkout. run.py from the
   # backup wins over upstream's example.py template; cookies/env
-  # return to their operator paths. Each backup is deleted only after
-  # its own restore succeeds: on failure the protected backup is kept
-  # (and its location reported) so re-running the update can recover.
+  # return to their operator paths. NOTHING is deleted until every
+  # restore has succeeded: deleting a backup right after its own
+  # restore would lose the only usable copy if a LATER restore then
+  # fails (e.g. cookies restored, then env restore fails -> the
+  # credential backup is gone and re-running cannot recover it).
+  # On any failure the whole protected backup is kept (and its
+  # location reported) so re-running the update can recover.
   local restore_failed=0
   if [[ -e "${backup_dir}/run.py" ]]; then
-    if cp -a "${backup_dir}/run.py" /opt/twitch-miner/app/run.py; then
-      rm -rf "${backup_dir}/run.py"
-    else
+    if ! cp -a "${backup_dir}/run.py" /opt/twitch-miner/app/run.py; then
       restore_failed=1
-      msg_error "Failed to restore run.py; protected backup kept at ${backup_dir}/run.py"
+      msg_error "Failed to restore run.py; protected backup kept at ${backup_dir}"
     fi
   fi
   if [[ -d "${backup_dir}/cookies" ]]; then
     rm -rf /opt/twitch-miner/app/cookies
-    if cp -a "${backup_dir}/cookies" /opt/twitch-miner/app/cookies; then
-      rm -rf "${backup_dir}/cookies"
-    else
+    if ! cp -a "${backup_dir}/cookies" /opt/twitch-miner/app/cookies; then
       restore_failed=1
-      msg_error "Failed to restore cookies; protected backup kept at ${backup_dir}/cookies"
+      msg_error "Failed to restore cookies; protected backup kept at ${backup_dir}"
     fi
   fi
   if [[ -f "${backup_dir}/twitch-miner.env" ]]; then
-    if install -m 0600 "${backup_dir}/twitch-miner.env" /etc/twitch-miner/twitch-miner.env; then
-      rm -rf "${backup_dir}/twitch-miner.env"
-    else
+    if ! install -m 0600 "${backup_dir}/twitch-miner.env" /etc/twitch-miner/twitch-miner.env; then
       restore_failed=1
-      msg_error "Failed to restore twitch-miner.env; protected backup kept at ${backup_dir}/twitch-miner.env"
+      msg_error "Failed to restore twitch-miner.env; protected backup kept at ${backup_dir}"
     fi
   fi
   if [[ "${restore_failed}" == "1" ]]; then

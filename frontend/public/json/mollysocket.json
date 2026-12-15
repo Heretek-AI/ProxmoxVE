@@ -22,7 +22,7 @@
         "cpu": 1,
         "ram": 512,
         "hdd": 8,
-        "os": "debian",
+        "os": "Debian",
         "version": "13"
       }
     }
@@ -33,7 +33,7 @@
   },
   "notes": [
     {
-      "text": "Molly can only connect over HTTPS, and MollySocket itself serves plain HTTP. Put a TLS reverse proxy (Caddy, nginx, ...) in front of http://<IP>:8020, forwarding the Host and X-Original-URL headers. Do not expose the plain-HTTP port to the internet.",
+      "text": "BLOCKING REQUIREMENT — HTTPS proxy required before registration: Molly can only connect over HTTPS and MollySocket itself serves plain HTTP, so registration cannot complete over http://<IP>:8020. Put a TLS reverse proxy (Caddy, nginx, ...) in front of http://<IP>:8020, forwarding the Host and X-Original-URL headers, and register Molly only via the https:// proxy URL. Do not expose the plain-HTTP port to the internet.",
       "type": "warning"
     },
     {
@@ -49,7 +49,7 @@
       "type": "info"
     },
     {
-      "text": "On a trusted LAN (or via an SSH tunnel: ssh -L 8020:localhost:8020 <IP>), open http://<IP>:8020 and scan the QR code with Molly: Settings > Notifications, delivery method UnifiedPush.",
+      "text": "Register only through the HTTPS proxy URL: open the https:// address served by your TLS reverse proxy and scan its QR code with Molly (Settings > Notifications, delivery method UnifiedPush). A QR code shown on the plain-HTTP http://<IP>:8020 page encodes an http URL that Molly rejects, so scanning it cannot complete registration. On a trusted LAN (or via an SSH tunnel: ssh -L 8020:localhost:8020 <IP>) the http:// page may be viewed for administration, but never used to register.",
       "type": "info"
     },
     {

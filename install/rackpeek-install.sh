@@ -27,7 +27,7 @@ msg_ok "Installed Docker"
 # (aptacode/rackpeek, port 8080). Resolve the newest upstream release:
 # GitHub tag "RackPeek-X.Y.Z" maps to Docker Hub tag "vX.Y.Z".
 # Fall back to "latest" if the release cannot be resolved.
-IMAGE_TAG="$(curl -fsSL "https://api.github.com/repos/Timmoth/RackPeek/releases/latest" 2>/dev/null | jq -r '.tag_name' 2>/dev/null | sed 's/^RackPeek-v\{0,1\}/v/')" || IMAGE_TAG=""
+IMAGE_TAG="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "https://api.github.com/repos/Timmoth/RackPeek/releases/latest" 2>/dev/null | jq -r '.tag_name' 2>/dev/null | sed 's/^RackPeek-v\{0,1\}/v/')" || IMAGE_TAG=""
 if [[ ! "$IMAGE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   IMAGE_TAG="latest"
 fi

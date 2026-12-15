@@ -12,6 +12,13 @@ can never resurrect an intentionally removed config on a later retry; the
 installer must permit the container IP as the web console Host (i2pd
 strictheaders rejects other Hosts with 403) without disabling validation;
 and it must restart (not just enable --now) i2pd after changing config.
+Recovery must track restore-copy failures: a copy that fails after a
+partial write leaves a truncated destination, and the intact backup must
+be retained (path reported) instead of deleted by cleanup. The managed
+console hostname must be refreshed from the current container address
+when an update applies the restored configuration, because DHCP (the
+default network mode) can change the address and strict Host validation
+would otherwise 403 the new IP URL.
 
 The shell tests extract update_script() / the console-config block from the
 production scripts and run them in a sandbox with stubbed core helpers,
@@ -242,6 +249,25 @@ def i2pd_update_harness(sandbox: SandboxCase) -> str:
     release_json = json.dumps(RELEASE_JSON)
     curl_stub = "curl_with_retry() { printf '%s\\n' \"$2\"; }\n"
     curl_stub += CURL_DOWNLOAD_STUB
+    # Restore copies (backup .bak -> live conf) can be forced to fail after
+    # a partial write, mirroring a full disk mid-copy: the destination is
+    # truncated and cp exits non-zero. Backup copies (-> *.bak) delegate
+    # to the real cp so the attempt backup itself always succeeds.
+    curl_stub += (
+        "cp() {\n"
+        '  local dest="${@: -1}"\n'
+        '  case "$dest" in\n'
+        '    *.bak) command cp "$@" ;;\n'
+        "    *)\n"
+        '      if [ "${I2PD_STUB_FAIL_RESTORE:-0}" = 1 ]; then\n'
+        "        printf 'part' > \"$dest\"\n"
+        "        return 1\n"
+        "      fi\n"
+        '      command cp "$@"\n'
+        "      ;;\n"
+        "  esac\n"
+        "}\n"
+    )
     return (
         "#!/usr/bin/env bash\n"
         "set -Ee -o pipefail\n"
@@ -342,6 +368,68 @@ class I2pdUpdateFlowTests(SandboxCase):
         self.assertEqual(conf.read_text(encoding="utf-8"), "user i2pd.conf\n")
         self.assertEqual(tunnels.read_text(encoding="utf-8"), "user tunnels.conf\n")
         self.assertEqual(self.leftover_backups(), [])
+
+    def test_failed_restore_copy_retains_backup_and_reports_path(self):
+        # Install fails, then the recovery restore copy fails after a
+        # partial write. Cleanup must not delete the intact backup: its
+        # directory is retained and reported for manual recovery.
+        conf = self.write_config("i2pd.conf", "user i2pd.conf\n")
+        tunnels = self.write_config("tunnels.conf", "user tunnels.conf\n")
+        result = self.run_update(I2PD_STUB_FAIL_APT=1, I2PD_STUB_FAIL_RESTORE=1)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        output = result.stdout + result.stderr
+        self.assertIn("backups retained at", output)
+        retained = [
+            p
+            for p in self.etc_i2pd.iterdir()
+            if p.is_dir() and p.name.startswith(".update-backup")
+        ]
+        self.assertEqual(len(retained), 1, f"retained dirs: {retained}")
+        self.assertIn(str(retained[0]), output)
+        self.assertEqual(
+            (retained[0] / "i2pd.conf.bak").read_text(encoding="utf-8"),
+            "user i2pd.conf\n",
+        )
+        self.assertEqual(
+            (retained[0] / "tunnels.conf.bak").read_text(encoding="utf-8"),
+            "user tunnels.conf\n",
+        )
+        # The failed copy left its partial write behind (proves the
+        # failure really occurred rather than being skipped).
+        self.assertEqual(conf.read_text(encoding="utf-8"), "part")
+        self.assertEqual(tunnels.read_text(encoding="utf-8"), "part")
+
+    def test_update_refreshes_stale_console_hostname_from_current_ip(self):
+        # Installed when the container IP was 192.0.2.50; DHCP has since
+        # changed it to .51 (the hostname stub reports the new address).
+        # The update restores the backed-up config, so the managed
+        # hostname must be refreshed before the service starts, with
+        # strict Host validation left enabled.
+        conf = self.write_config(
+            "i2pd.conf",
+            "[http]\naddress = 0.0.0.0\nhostname = 192.0.2.50\nstrictheaders = true\n",
+        )
+        result = self.run_update(I2PD_STUB_HOSTNAME_I="192.0.2.51 2001:db8::1")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        text = conf.read_text(encoding="utf-8")
+        self.assertIn("hostname = 192.0.2.51", text)
+        self.assertNotIn("192.0.2.50", text)
+        self.assertIn("strictheaders = true", text)
+        self.assertIn("systemctl start i2pd", self.stub_calls())
+
+    def test_recovery_refreshes_stale_console_hostname(self):
+        # Same stale-hostname refresh on the failure-recovery path: the
+        # restored configuration must not restart i2pd with a hostname
+        # that strict validation will 403 at the current address.
+        conf = self.write_config("i2pd.conf", "[http]\nhostname = 192.0.2.50\n")
+        result = self.run_update(
+            I2PD_STUB_FAIL_APT=1, I2PD_STUB_HOSTNAME_I="192.0.2.51"
+        )
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        text = conf.read_text(encoding="utf-8")
+        self.assertIn("hostname = 192.0.2.51", text)
+        self.assertNotIn("192.0.2.50", text)
+        self.assertIn("systemctl start i2pd", self.stub_calls())
 
     def test_stale_backup_cannot_resurrect_removed_config(self):
         # Attempt 1 fails checksum (leaving a legacy-format .bak behind on

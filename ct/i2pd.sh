@@ -85,22 +85,57 @@ function update_script() {
   I2PD_TUNNELS_BACKED_UP=0
   I2PD_STOPPED=0
 
+  # Refresh the managed http.hostname from the current container address.
+  # The installer set it to the address at install time, but DHCP (the
+  # default network mode) can change that address; under i2pd's strict
+  # Host validation a stale hostname makes the console URL at the new IP
+  # fail with HTTP 403. Keep strict validation enabled and update the
+  # managed value instead. Only runs when there is a managed hostname
+  # line to refresh, and only an IPv4 result replaces it.
+  refresh_i2pd_console_hostname() {
+    local current_ip managed_ip
+    [[ -f /etc/i2pd/i2pd.conf ]] || return 0
+    grep -qE '^[#[:space:]]*hostname[[:space:]]*=' /etc/i2pd/i2pd.conf || return 0
+    managed_ip="$(sed -n 's/^[#[:space:]]*hostname[[:space:]]*=[[:space:]]*\([^[:space:]#;]*\).*/\1/p' /etc/i2pd/i2pd.conf | head -n 1)"
+    current_ip="$(hostname -I 2>/dev/null | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) { print $i; exit } }')"
+    if [[ "${current_ip}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ && "${current_ip}" != "${managed_ip}" ]]; then
+      sed -i "s|^[#[:space:]]*hostname[[:space:]]*=.*|hostname = ${current_ip}|" /etc/i2pd/i2pd.conf || true
+    fi
+  }
+
   cleanup_i2pd_update() {
-    rm -rf "${I2PD_TMPDIR}" "${I2PD_BACKUP_DIR}" || true
+    rm -rf "${I2PD_TMPDIR}" || true
+    rm -rf "${I2PD_BACKUP_DIR}" || true
   }
 
   recover_i2pd_update() {
+    local restore_failed=0
     msg_warn "Update failed; restoring configuration and restarting i2pd."
     if [[ "${I2PD_CONF_BACKED_UP}" == 1 && -f "${I2PD_CONF_BAK}" ]]; then
-      cp "${I2PD_CONF_BAK}" /etc/i2pd/i2pd.conf || true
+      if ! cp "${I2PD_CONF_BAK}" /etc/i2pd/i2pd.conf; then
+        restore_failed=1
+      fi
     fi
     if [[ "${I2PD_TUNNELS_BACKED_UP}" == 1 && -f "${I2PD_TUNNELS_BAK}" ]]; then
-      cp "${I2PD_TUNNELS_BAK}" /etc/i2pd/tunnels.conf || true
+      if ! cp "${I2PD_TUNNELS_BAK}" /etc/i2pd/tunnels.conf; then
+        restore_failed=1
+      fi
+    fi
+    if [[ "${restore_failed}" == 0 ]]; then
+      refresh_i2pd_console_hostname
     fi
     if [[ "${I2PD_STOPPED}" == 1 ]]; then
       systemctl start i2pd || true
     fi
-    cleanup_i2pd_update
+    if [[ "${restore_failed}" == 1 ]]; then
+      # A restore copy failed, possibly after partially writing its
+      # destination; the live files cannot be trusted. Keep the intact
+      # backups for manual recovery instead of deleting them.
+      msg_error "Failed to restore configuration; backups retained at ${I2PD_BACKUP_DIR} - copy them back manually (i2pd.conf.bak / tunnels.conf.bak) and restart i2pd."
+      rm -rf "${I2PD_TMPDIR}" || true
+    else
+      cleanup_i2pd_update
+    fi
   }
 
   msg_info "Downloading i2pd ${I2PD_RELEASE}"
@@ -172,6 +207,7 @@ function update_script() {
       exit 1
     fi
   fi
+  refresh_i2pd_console_hostname
   msg_ok "Restored Configuration"
   cleanup_i2pd_update
 

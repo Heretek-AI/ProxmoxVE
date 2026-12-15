@@ -30,9 +30,28 @@ function update_script() {
     exit 1
   fi
 
-  # Capture the recorded version BEFORE check_for_gh_release(), which
-  # overwrites ~/.zettelrobbe with the new version immediately. The
-  # old marker is restored on abort so a failed update is retried
+  # Serialize concurrent updates in this guest: snapshot, the
+  # helper's in-place checkout, and any rollback restore must not
+  # overlap another run, or a stale snapshot restored by the loser
+  # could discard writes accepted after the winner committed.
+  # Hold the lock from before the version probe until the commit
+  # or rollback finishes (the fd closes when this script exits).
+  local LOCK_FILE="/run/zettelrobbe-update.lock"
+  exec 9>"${LOCK_FILE}" || {
+    msg_error "Cannot open update lock ${LOCK_FILE}"
+    exit 1
+  }
+  if ! flock -n 9; then
+    msg_error "Another ${APP} update is already running (lock ${LOCK_FILE} held); aborting"
+    exit 1
+  fi
+
+  # Capture the recorded version for rollback. The core probe does
+  # not overwrite the marker: check_for_gh_release() only sets
+  # CHECK_UPDATE_RELEASE to the release it selected, so the new
+  # version must come from there -- reading the marker back would
+  # reinstall the already-installed tag on every run. The old
+  # marker is restored on abort so a failed update is retried
   # instead of being mistaken for up to date on the next run.
   local version_file="$HOME/.zettelrobbe"
   local had_version_file=0
@@ -44,9 +63,7 @@ function update_script() {
   fi
 
   if check_for_gh_release "zettelrobbe" "admonstrator/zettelrobbe"; then
-    if [[ -f "$version_file" ]]; then
-      new_version="$(cat "$version_file")"
-    fi
+    new_version="${CHECK_UPDATE_RELEASE:-}"
     if [[ -z "$new_version" ]]; then
       msg_error "Could not determine the new ${APP} release; aborting update"
       exit 1
@@ -59,7 +76,9 @@ function update_script() {
     # is never restored over data accepted since. The store is kept
     # for manual recovery when the checked restore fails.
     local update_backup_dir="/opt/zettelrobbe.update-backup-$(date +%Y%m%d%H%M%S)-$$"
+    local app_snapshot="${update_backup_dir}-app.tar"
     local backup_taken=0
+    local app_snapshot_taken=0
 
     # Checked restore of this attempt's snapshot. The shared
     # restore_backup helper removes each destination before copying,
@@ -95,20 +114,59 @@ function update_script() {
       rm -rf "$store"
     }
 
-    # Best-effort rollback: stop the service before touching data (a
-    # unit that started moments ago must not hold the files being
-    # restored), snapshot and previous marker back, then restart the
-    # previous release where safe.
-    abort_update() {
-      systemctl stop zettelrobbe 2>/dev/null || true
-      if [[ "$backup_taken" == "1" ]]; then
-        restore_checked_backup || true
+    # Checked restore of the previous runnable application (checkout
+    # plus installed dependencies, everything except data/). The
+    # update helper replaces both in place -- git checkout, then
+    # npm ci, which removes existing modules before reinstalling --
+    # so restoring only data and the version marker could leave no
+    # runnable service to roll back to. The live data/ directory is
+    # preserved here and restored separately from the data snapshot.
+    restore_app_snapshot() {
+      if [[ ! -f "${app_snapshot}" ]]; then
+        return 1
       fi
+      mkdir -p /opt/zettelrobbe || return 1
+      find /opt/zettelrobbe -mindepth 1 -maxdepth 1 ! -name data -exec rm -rf {} + || return 1
+      tar -C /opt -xpf "${app_snapshot}"
+    }
+
+    restore_version_marker() {
       if [[ "$had_version_file" == "1" ]]; then
         printf '%s\n' "$old_version" >"$version_file"
       else
         rm -f "$version_file"
       fi
+    }
+
+    # Rollback: stop the service and REQUIRE the stop to succeed
+    # before touching live files (a unit that started moments ago
+    # must not hold the files being restored, and a stop that
+    # cannot reach systemd leaves it running). Then restore the
+    # previous application and data snapshot and restart the
+    # previous release. When the stop or a restore fails, keep the
+    # service stopped and the snapshots on disk for manual
+    # recovery instead of starting against unknown state.
+    abort_update() {
+      local stop_ok=1
+      local restore_failed=0
+      systemctl stop zettelrobbe 2>/dev/null || stop_ok=0
+      if [[ "$backup_taken" == "1" && "$stop_ok" != "1" ]]; then
+        restore_version_marker
+        msg_error "${APP} update failed; could not stop the service before rollback, so live data and application were left untouched. Snapshots kept at ${update_backup_dir} and ${app_snapshot} for manual recovery (check: journalctl -u zettelrobbe)"
+        exit 1
+      fi
+      if [[ "$app_snapshot_taken" == "1" ]]; then
+        restore_app_snapshot || restore_failed=1
+      fi
+      if [[ "$backup_taken" == "1" ]]; then
+        restore_checked_backup || restore_failed=1
+      fi
+      restore_version_marker
+      if [[ "$restore_failed" == "1" ]]; then
+        msg_error "${APP} update failed; rollback restore incomplete, service left stopped. Snapshots kept at ${update_backup_dir} and ${app_snapshot} for manual recovery (check: journalctl -u zettelrobbe)"
+        exit 1
+      fi
+      rm -f "${app_snapshot}"
       systemctl start zettelrobbe 2>/dev/null || true
       msg_error "${APP} update failed; previous version restored where safe (check: journalctl -u zettelrobbe)"
       exit 1
@@ -127,7 +185,28 @@ function update_script() {
       rm -rf "${update_backup_dir}"
       abort_update
     fi
+    # create_backup skips a path that is a mount point and still
+    # returns success with the path absent from the manifest;
+    # rolling back from such a snapshot would restore nothing.
+    # Refuse to change the application unless the data path was
+    # actually included in the snapshot.
+    if ! grep -qxF "/opt/zettelrobbe/data" "${update_backup_dir}/.manifest" 2>/dev/null; then
+      msg_error "Backup manifest does not include /opt/zettelrobbe/data (bind-mounted data is not snapshot); aborting before changing ${APP}"
+      abort_update
+    fi
     backup_taken=1
+
+    # Snapshot the runnable application (checkout + dependencies,
+    # excluding data/) before the helper replaces them in place.
+    # It is retired only after the readiness check below passes,
+    # so a helper or readiness failure can restore the previous
+    # runtime. On failure the (possibly partial) tar is cleaned
+    # up by abort_update on its success path.
+    if ! tar -C /opt --exclude='zettelrobbe/data' -cf "${app_snapshot}" zettelrobbe; then
+      msg_error "Failed to snapshot the current ${APP} application for rollback; aborting update"
+      abort_update
+    fi
+    app_snapshot_taken=1
 
     msg_info "Updating ${APP} to ${new_version} (Patience)"
     if ! /usr/local/bin/zettelrobbe-update "$new_version"; then
@@ -166,9 +245,11 @@ function update_script() {
     fi
     msg_ok "Verified ${APP} readiness"
 
-    # Update completed: record the new version and retire the attempt snapshot.
+    # Update completed: record the new version and retire the
+    # attempt snapshots (data store and previous application).
     printf '%s\n' "$new_version" >"$version_file"
     rm -rf "${update_backup_dir}"
+    rm -f "${app_snapshot}"
     msg_ok "Updated successfully!"
   fi
   exit

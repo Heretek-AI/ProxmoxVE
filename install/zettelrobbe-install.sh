@@ -4,6 +4,11 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://zettelrob.be | Github: https://github.com/admonstrator/zettelrobbe
 
+# Guest contract (AGENTS.md): keep the COMMUNITY_SCRIPTS_URL default
+# -- preserving any caller-supplied value -- and load the guest
+# functions fed via FUNCTIONS_FILE_PATH. The host-side core loads
+# (build.func) must not be sourced inside the guest.
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6

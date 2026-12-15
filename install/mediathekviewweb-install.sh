@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://mediathekviewweb.de | https://github.com/mediathekview/mediathekviewweb
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -27,14 +28,14 @@ msg_info "Installing Docker (for OpenSearch and Valkey backends)"
 setup_docker
 msg_ok "Installed Docker"
 
-# Upstream publishes no GitHub releases or prebuilt packages; its
-# official deployment is the Containerfile build (node:25-alpine) plus
-# the docker-compose.yaml backends (server/package.json, client/).
-# This script mirrors that build natively: npm ci + tsc + vite for the
-# app, and Docker only for the two stateful backends the app cannot run
-# without (OpenSearch 3 + Valkey 9). Record the fetched upstream commit
-# only after a successful build so a failed install retries.
-fetch_and_deploy_gh_release "mediathekviewweb" "mediathekview/mediathekviewweb" "tarball"
+# Upstream publishes no GitHub releases or tags (verified: both API
+# lists are empty; the default branch is master), so the
+# release-metadata helpers can never fetch it — they fail on the
+# empty release list. Resolve the
+# default-branch HEAD commit instead, download that explicit commit
+# archive, and deploy it with the core source-tarball tail. The commit
+# is recorded in ~/.mediathekviewweb only after a successful build
+# below, so a failed install retries.
 MVW_VERSION_FILE="$HOME/.mediathekviewweb"
 MVW_FETCHED_COMMIT=""
 if MVW_FETCHED_COMMIT="$(git ls-remote https://github.com/mediathekview/mediathekviewweb.git HEAD 2>/dev/null | awk '{print $1}')"; then
@@ -42,6 +43,26 @@ if MVW_FETCHED_COMMIT="$(git ls-remote https://github.com/mediathekview/mediathe
 else
   MVW_FETCHED_COMMIT=""
 fi
+if [[ -z "${MVW_FETCHED_COMMIT}" ]]; then
+  msg_error "Cannot resolve the MediathekViewWeb upstream HEAD commit; refusing to deploy an unpinned source snapshot"
+  exit 1
+fi
+_mvw_tmpdir="$(mktemp -d)"
+if ! _download_source_tarball \
+  "https://github.com/mediathekview/mediathekviewweb/archive/${MVW_FETCHED_COMMIT}.tar.gz" \
+  "${_mvw_tmpdir}/mediathekviewweb-${MVW_FETCHED_COMMIT}.tar.gz"; then
+  msg_error "Download of the MediathekViewWeb ${MVW_FETCHED_COMMIT} source archive failed"
+  rm -rf "${_mvw_tmpdir}"
+  exit 1
+fi
+if ! _deploy_source_tarball \
+  "${_mvw_tmpdir}/mediathekviewweb-${MVW_FETCHED_COMMIT}.tar.gz" \
+  "/opt/mediathekviewweb" "${_mvw_tmpdir}"; then
+  msg_error "Deployment of the MediathekViewWeb ${MVW_FETCHED_COMMIT} source archive failed"
+  rm -rf "${_mvw_tmpdir}"
+  exit 1
+fi
+rm -rf "${_mvw_tmpdir}"
 rm -f "$MVW_VERSION_FILE"
 
 msg_info "Creating Service User"
@@ -56,6 +77,14 @@ mkdir -p /opt/mediathekviewweb/data
 # interfaces for convenience; the app on this host only talks to
 # 127.0.0.1). The OpenSearch admin password is generated per-install
 # and never printed; the app uses the security-disabled node.
+# verb_ip6 enables `set -x` under dev_mode=trace, which would echo the
+# generated password; suspend tracing until it is written to the
+# mode-0600 compose file, then restore the prior state.
+trace_was_on=0
+if [[ $- == *x* ]]; then
+  trace_was_on=1
+  set +x
+fi
 MVW_OPENSEARCH_PASSWORD="$(openssl rand -hex 24)"
 (
   umask 077
@@ -85,6 +114,7 @@ services:
       - "opensearch:/usr/share/opensearch/data"
     ports:
       - "127.0.0.1:9200:9200"
+    restart: unless-stopped
   valkey:
     image: valkey/valkey:9-alpine
     command: ["--save", "60", "1"]
@@ -92,11 +122,14 @@ services:
       - "valkey:/data"
     ports:
       - "127.0.0.1:6379:6379"
+    restart: unless-stopped
 volumes:
   opensearch:
   valkey:
 EOF
 chmod 600 /opt/mediathekviewweb/compose.yaml
+unset MVW_OPENSEARCH_PASSWORD
+if ((trace_was_on)); then set -x; fi
 msg_ok "Configured ${APP:-MediathekViewWeb}"
 
 msg_info "Starting Backends (OpenSearch + Valkey)"
@@ -155,9 +188,15 @@ $STD systemctl enable --now mediathekviewweb
 msg_ok "Started MediathekViewWeb"
 
 msg_info "Waiting for MediathekViewWeb readiness"
+# Probe the configured web port (WEBSERVER_PORT in .env, default 8000),
+# not a hardcoded one, so an operator-changed port still verifies.
+MVW_HTTP_PORT="$(awk -F= '/^WEBSERVER_PORT=/{print $2; exit}' /opt/mediathekviewweb/.env)"
+if [[ ! "${MVW_HTTP_PORT}" =~ ^[0-9]+$ ]]; then
+  MVW_HTTP_PORT=8000
+fi
 ready_ok=0
 for attempt in $(seq 1 90); do
-  if curl -fsS --max-time 2 http://127.0.0.1:8000/stats >/dev/null 2>&1; then
+  if curl -fsS --max-time 2 "http://127.0.0.1:${MVW_HTTP_PORT}/stats" >/dev/null 2>&1; then
     ready_ok=1
     break
   fi

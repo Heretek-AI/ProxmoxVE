@@ -11,7 +11,7 @@
   "interface_port": 8000,
   "documentation": "https://github.com/mediathekview/mediathekviewweb/wiki/Installation-of-the-MediathekViewWeb-Server-code",
   "website": "https://mediathekviewweb.de",
-  "logo": "https://raw.githubusercontent.com/mediathekview/mediathekviewweb/master/images/logo.svg",
+  "logo": "https://raw.githubusercontent.com/mediathekview/mediathekviewweb/master/client/public/favicon.svg",
   "config_path": "/opt/mediathekviewweb/.env",
   "description": "MediathekViewWeb is the web interface for the MediathekView film list: fast full-text search over German public-service broadcast content (ARD, ZDF, Arte, ORF, SRF and more) with RSS feeds and an integrated player. Upstream publishes no releases; this script mirrors its official Containerfile build natively (Node 25, TypeScript server + Svelte/Vite client, npm ci from the lockfiles) into /opt/mediathekviewweb-runtime on port 8000, and runs upstream's two required backends — OpenSearch 3 (film-list index) and Valkey 9 (cache/state) — as Docker containers bound to loopback only, exactly as in upstream's docker-compose.yaml. On first start the app downloads the current film list and indexes it; search is available once that finishes.",
   "install_methods": [

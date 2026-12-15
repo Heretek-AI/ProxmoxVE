@@ -2,13 +2,18 @@
 
 Covers: the published ``x86-64`` asset spelling, restarting the service
 when an update fails after it was stopped, and the PostgreSQL wire
-default credentials in the catalog JSON.
+credentials: the installer must generate a unique per-install password
+(never the published upstream ``admin``/``quest`` default) in a mode-600
+``server.conf`` before the first start, and the catalog JSON must not
+advertise a known password.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
+import stat
 import subprocess
 import tempfile
 import unittest
@@ -38,15 +43,19 @@ class QuestDBContractTests(unittest.TestCase):
             self.assertIn("questdb-*-rt-linux-x86-64.tar.gz", text, path.name)
             self.assertNotIn("questdb-*-rt-linux-$(uname -m).tar.gz", text, path.name)
 
-    def test_catalog_documents_postgres_default_credentials(self):
+    def test_catalog_documents_generated_postgres_password(self):
         data = json.loads(CATALOG_JSON.read_text(encoding="utf-8"))
-        # QuestDB defaults: pg.user=admin, pg.password=quest (docs).
-        self.assertEqual(
-            data["default_credentials"], {"username": "admin", "password": "quest"}
-        )
+        # The PG wire user is fixed (admin) but the password is generated
+        # per install, so no known password may be published.
+        self.assertEqual(data["default_credentials"]["username"], "admin")
+        self.assertIsNone(data["default_credentials"]["password"])
         notes = " ".join(note.get("text", "") for note in data.get("notes", []))
         self.assertIn("PostgreSQL", notes)
         self.assertIn("8812", notes)
+        self.assertIn("generated", notes)
+        self.assertIn("pg.password", notes)
+        self.assertIn("server.conf", notes)
+        self.assertNotIn("password quest", notes)
 
     def test_scripts_parse(self):
         for path in (CT_SCRIPT, INSTALL_SCRIPT):
@@ -121,6 +130,71 @@ class QuestDBUpdateFailureTests(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertIn("stop questdb", calls)
         self.assertIn("start questdb", calls)
+
+
+class QuestDBInstallPasswordTests(unittest.TestCase):
+    """Run the installer's PG-password block in a sandbox.
+
+    Extracts the block between the data-directory step and the service
+    unit creation, redirects /var/lib/questdb into a temp tree, and stubs
+    the core helpers. Proves the block pins a generated (non-default,
+    unique-per-run, 48-hex-char) password before the service starts and
+    locks server.conf down to mode 600.
+    """
+
+    def _extract_block(self) -> str:
+        text = INSTALL_SCRIPT.read_text(encoding="utf-8")
+        start = text.index('msg_info "Creating Data Directory"')
+        end = text.index('msg_info "Creating Service"', start)
+        return text[start:end]
+
+    def _run_block(self, sandbox: Path) -> subprocess.CompletedProcess:
+        block = self._extract_block().replace(
+            "/var/lib/questdb", str(sandbox / "var" / "lib" / "questdb")
+        )
+        harness = sandbox / "harness.sh"
+        harness.write_text(
+            "#!/usr/bin/env bash\n"
+            "set -Ee\n"
+            'msg_info() { printf "INFO %s\\n" "$*"; }\n'
+            'msg_ok() { printf "OK %s\\n" "$*"; }\n'
+            'msg_error() { printf "ERR %s\\n" "$*" >&2; }\n' + block,
+            encoding="utf-8",
+        )
+        return subprocess.run(
+            ["bash", str(harness)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+
+    def _pg_password(self, sandbox: Path) -> str:
+        conf = sandbox / "var" / "lib" / "questdb" / "conf" / "server.conf"
+        self.assertTrue(conf.is_file(), "server.conf was not written")
+        text = conf.read_text(encoding="utf-8")
+        match = re.search(r"(?m)^pg\.password=(\S+)$", text)
+        self.assertIsNotNone(match, f"pg.password missing in:\n{text}")
+        self.assertIn("pg.user=admin\n", text + "\n")
+        return match.group(1)
+
+    def test_installer_pins_generated_unique_password_mode_600(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp1,
+            tempfile.TemporaryDirectory() as tmp2,
+        ):
+            one, two = Path(tmp1), Path(tmp2)
+            for sandbox in (one, two):
+                result = self._run_block(sandbox)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            password_one = self._pg_password(one)
+            password_two = self._pg_password(two)
+            # openssl rand -hex 24 -> 48 hex chars; never the upstream default.
+            self.assertRegex(password_one, r"^[0-9a-f]{48}$")
+            self.assertNotEqual(password_one, "quest")
+            self.assertNotEqual(password_one, password_two)
+            conf = one / "var" / "lib" / "questdb" / "conf" / "server.conf"
+            self.assertEqual(stat.S_IMODE(conf.stat().st_mode), 0o600)
 
 
 if __name__ == "__main__":

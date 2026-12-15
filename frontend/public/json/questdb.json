@@ -27,7 +27,7 @@
     ],
     "default_credentials": {
         "username": "admin",
-        "password": "quest"
+        "password": null
     },
     "notes": [
         {
@@ -43,7 +43,7 @@
             "type": "info"
         },
         {
-            "text": "Default credentials apply to the PostgreSQL wire protocol (port 8812): username admin, password quest (QuestDB defaults; the Web Console on 9000 has no login). Change pg.user/pg.password in /var/lib/questdb/conf/server.conf.",
+            "text": "PostgreSQL wire protocol (port 8812): user admin with a per-install generated password - the installer never starts QuestDB with the published upstream default (admin/quest). The generated password is stored as pg.password in /var/lib/questdb/conf/server.conf (mode 600); rotate it there and restart questdb. The Web Console on 9000 has no login.",
             "type": "warning"
         }
     ]

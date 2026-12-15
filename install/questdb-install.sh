@@ -29,8 +29,28 @@ chmod +x /opt/questdb/bin/questdb.sh /opt/questdb/bin/java /opt/questdb/bin/keyt
 msg_ok "Installed QuestDB"
 
 msg_info "Creating Data Directory"
-mkdir -p /var/lib/questdb
+mkdir -p /var/lib/questdb/conf
 msg_ok "Created Data Directory"
+
+# QuestDB's built-in PostgreSQL wire defaults (pg.user=admin, pg.password=quest
+# on 0.0.0.0:8812) are published upstream, so a fresh install must never start
+# with them reachable. Generate a unique per-install password and pin it in
+# server.conf before the first start; the file is mode 600, so the password is
+# only readable by root/the service account. Appended keys override the
+# commented upstream defaults earlier in the same file.
+msg_info "Configuring PostgreSQL Wire Authentication"
+QUESTDB_PG_PASSWORD="$(openssl rand -hex 24)"
+if [[ -z "${QUESTDB_PG_PASSWORD}" ]]; then
+  msg_error "Failed to generate a PostgreSQL wire password; refusing to start QuestDB with the published upstream default."
+  exit 1
+fi
+{
+  printf '\n# PostgreSQL wire authentication (generated at install; change and restart questdb to rotate)\n'
+  printf 'pg.user=admin\n'
+  printf 'pg.password=%s\n' "${QUESTDB_PG_PASSWORD}"
+} >>/var/lib/questdb/conf/server.conf
+chmod 600 /var/lib/questdb/conf/server.conf
+msg_ok "Configured PostgreSQL Wire Authentication"
 
 msg_info "Creating Service"
 cat <<EOF >/etc/systemd/system/questdb.service

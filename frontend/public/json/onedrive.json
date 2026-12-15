@@ -33,7 +33,7 @@
   },
   "notes": [
     {
-      "text": "Authorisation is a required manual step and is never automated by this installer: run `pct exec <CTID> -- su - onedrive`, then `onedrive`, open the Microsoft URL it prints in a browser, sign in, grant access, and paste the full redirect URI from the browser address bar back into the terminal. Headless runs use this manual copy-and-paste flow (no graphical browser). Only then enable ongoing sync with `systemctl enable --now onedrive@onedrive`. Re-authorise later with `onedrive --reauth` as the onedrive user.",
+      "text": "Authorisation is a required manual step and is never automated by this installer: run `pct exec <CTID> -- su - onedrive`, then `onedrive`, open the Microsoft URL it prints in a browser, sign in, grant access, and paste the full redirect URI from the browser address bar back into the terminal. Headless runs use this manual copy-and-paste flow (no graphical browser). When authorisation finishes, leave the onedrive shell (exit), then enable ongoing sync from the Proxmox host with `pct exec <CTID> -- systemctl enable --now onedrive@onedrive` (run as root inside the container if you are already in a root shell there; as the onedrive user systemctl would need administrator authentication). Re-authorise later with `onedrive --reauth` as the onedrive user.",
       "type": "warning"
     },
     {
@@ -41,7 +41,7 @@
       "type": "warning"
     },
     {
-      "text": "Configuration lives in /home/onedrive/.config/onedrive/config (sync_dir pinned to /home/onedrive/OneDrive, disable_notifications = true for the headless LXC; the installer never overwrites an existing config). Edit it as the onedrive user, then apply with `systemctl restart onedrive@onedrive`. The first sync downloads the account contents into the sync directory, so size the container disk for the whole account. Do not run a 2.4.x client against the same Microsoft account at the same time as this 2.5.x client (upstream compatibility caution).",
+      "text": "Configuration lives in /home/onedrive/.config/onedrive/config (sync_dir pinned to /home/onedrive/OneDrive, disable_notifications = true for the headless LXC; the installer never overwrites an existing config). Edit it as the onedrive user, then apply from the Proxmox host with `pct exec <CTID> -- systemctl restart onedrive@onedrive` (or as root inside the container). The first sync downloads the account contents into the sync directory, so size the container disk for the whole account. Do not run a 2.4.x client against the same Microsoft account at the same time as this 2.5.x client (upstream compatibility caution).",
       "type": "info"
     },
     {

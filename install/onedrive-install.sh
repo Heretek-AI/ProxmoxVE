@@ -58,7 +58,11 @@ chmod 644 "$ONEDRIVE_SOURCES"
 msg_ok "Added the OBS OneDrive apt repository"
 
 msg_info "Installing OneDrive Client"
-$STD apt-get update
+# --error-on=any makes a failed OBS index fetch fatal here: without it
+# apt-get update can exit 0 with a warning, and the install below would
+# then silently select Debian's archive onedrive package (the outdated,
+# unsupported one upstream warns against) instead of the OBS one.
+$STD apt-get update --error-on=any
 $STD apt-get install -y --no-install-recommends --no-install-suggests onedrive
 if [[ ! -x /usr/bin/onedrive ]]; then
   msg_error "/usr/bin/onedrive was not installed by the package; refusing to continue."
@@ -97,19 +101,34 @@ msg_ok "Created OneDrive User and Directories"
 # sync_dir is pinned explicitly (this is the client's default target
 # made visible); GUI notifications are disabled because a headless
 # LXC has no desktop session to notify.
-if [[ ! -f /home/onedrive/.config/onedrive/config ]]; then
+ONEDRIVE_CONFIG="/home/onedrive/.config/onedrive/config"
+# The onedrive user owns this directory, so it must never be trusted
+# blindly on a rerun: a symlink at the config path (even a dangling
+# one, which [[ ! -f ]] reports as absent) would make the heredoc below
+# create the link target as root, and chown/chmod would then hand that
+# path to onedrive. Refuse any symlink (or other non-regular file) and
+# let the write/chown/chmod act only on a regular file.
+if [[ -L "$ONEDRIVE_CONFIG" ]]; then
+  msg_error "${ONEDRIVE_CONFIG} is a symbolic link; refusing to write through it. Remove it and rerun the installer."
+  exit 1
+fi
+if [[ -e "$ONEDRIVE_CONFIG" && ! -f "$ONEDRIVE_CONFIG" ]]; then
+  msg_error "${ONEDRIVE_CONFIG} exists but is not a regular file; refusing to continue."
+  exit 1
+fi
+if [[ ! -f "$ONEDRIVE_CONFIG" ]]; then
   msg_info "Writing default OneDrive configuration"
   cat <<'EOF' >/home/onedrive/.config/onedrive/config
 # OneDrive Client for Linux configuration.
 # Full option list: the config file shipped in /usr/share/doc/onedrive/config.gz
 # and https://github.com/abraunegg/onedrive/blob/master/docs/application-config-options.md
-# Apply changes with: systemctl restart onedrive@onedrive
+# Apply changes with: pct exec <CTID> -- systemctl restart onedrive@onedrive
 
 sync_dir = "/home/onedrive/OneDrive"
 disable_notifications = "true"
 EOF
-  chown onedrive:onedrive /home/onedrive/.config/onedrive/config
-  chmod 640 /home/onedrive/.config/onedrive/config
+  chown --no-dereference onedrive:onedrive "$ONEDRIVE_CONFIG"
+  chmod 640 "$ONEDRIVE_CONFIG"
   msg_ok "Wrote default OneDrive configuration"
 fi
 
@@ -117,7 +136,8 @@ fi
 # client has not been authorised against any Microsoft account yet,
 # and monitor mode before authorisation would just fail-loop. The
 # operator authorises interactively (see the ct completion message),
-# then runs: systemctl enable --now onedrive@onedrive
+# leaves the onedrive shell, then enables it from the Proxmox host:
+# pct exec <CTID> -- systemctl enable --now onedrive@onedrive
 msg_info "OneDrive installed but not authorised or started (manual step required)"
 msg_ok "Installed OneDrive Client"
 

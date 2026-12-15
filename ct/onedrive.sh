@@ -43,7 +43,9 @@ function update_script() {
   fi
 
   msg_info "Updating ${APP} via the OBS apt repository"
-  $STD apt-get update
+  # --error-on=any: a failed OBS index fetch must be fatal, otherwise
+  # apt can exit 0 with a warning and install the Debian archive package.
+  $STD apt-get update --error-on=any
   $STD apt-get install -y --no-install-recommends --no-install-suggests onedrive
   msg_ok "Updated ${APP}"
 
@@ -67,6 +69,6 @@ echo -e "${INFO}${YW} Authorise it once, as the onedrive user (tokens land in /h
 echo -e "${TAB}${GATEWAY}pct exec <CTID> -- su - onedrive${CL}"
 echo -e "${TAB}${GATEWAY}onedrive${CL}"
 echo -e "${INFO}${YW} Open the URL the client prints, sign in to Microsoft, then copy the full redirect URI from the browser address bar and paste it back into the terminal.${CL}"
-echo -e "${INFO}${YW} Then start ongoing sync:${CL}"
-echo -e "${TAB}${GATEWAY}systemctl enable --now onedrive@onedrive${CL}"
+echo -e "${INFO}${YW} When authorisation finishes, leave the onedrive shell (exit), then start ongoing sync from the Proxmox host - systemctl there runs as root, whereas inside the onedrive shell it would need administrator authentication:${CL}"
+echo -e "${TAB}${GATEWAY}pct exec <CTID> -- systemctl enable --now onedrive@onedrive${CL}"
 echo -e "${INFO}${YW} Synced files live in /home/onedrive/OneDrive. Protect the onedrive account's config directory: it holds the authorisation tokens for the Microsoft account.${CL}"

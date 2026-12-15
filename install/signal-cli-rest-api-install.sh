@@ -37,7 +37,7 @@ SIGNAL_IMAGE_TAG="0.102"
 
 # Bounded readiness probe against the upstream health endpoint
 # (GET /v1/health). The systemd wrapper uses Type=simple with
-# `docker compose up`, so the service reports active before the
+# docker compose up, so the service reports active before the
 # JVM-backed API (MODE=json-rpc) is actually serving.
 signal_wait_healthy() {
   local deadline=$((SECONDS + 120))

@@ -33,7 +33,7 @@ function update_script() {
 
   # Bounded readiness probe against the upstream health endpoint
   # (GET /v1/health, used by the image's own HEALTHCHECK). The systemd
-  # wrapper uses Type=simple with `docker compose up`, so systemctl
+  # wrapper uses Type=simple with docker compose up, so systemctl
   # reports success before the JVM-backed API is actually serving.
   signal_wait_healthy() {
     local deadline=$((SECONDS + 120))
@@ -153,7 +153,7 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8080${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:8080${CL}"
 echo -e "${INFO}${YW} Link your Signal number (scan the QR code with Signal on your phone):${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8080/v1/qrcodelink?device_name=signal-cli-rest-api${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:8080/v1/qrcodelink?device_name=signal-cli-rest-api${CL}"
 echo -e "${INFO}${YW} The API has no built-in authentication upstream (AUTH_KEY in /opt/signal-cli-rest-api/signal-cli-rest-api.env is generated 0600 but not enforced by the app) — keep port 8080 on a trusted network.${CL}"

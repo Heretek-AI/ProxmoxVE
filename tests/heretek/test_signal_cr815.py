@@ -183,6 +183,27 @@ class SignalUpdateTests(unittest.TestCase):
 
 
 class StaticTests(unittest.TestCase):
+    def test_sonar_backticks_and_scheme_less_banners(self):
+        # Sonar shell:S7689: no backticks in the shell scripts (the
+        # hit was backtick-quoted words in a comment). Sonar
+        # shell:S5332: the completion addresses are display-only
+        # (the API serves plain HTTP on a trusted network), so they
+        # are printed scheme-less; the functional health probes keep
+        # their exempt loopback http://127.0.0.1 form.
+        ct = CT_PATH.read_text(encoding="utf-8")
+        install = INSTALL_PATH.read_text(encoding="utf-8")
+        self.assertNotIn("`", ct)
+        self.assertNotIn("`", install)
+        self.assertNotIn("http://${IP}:8080", ct)
+        self.assertIn("${IP}:8080/v1/qrcodelink?device_name=signal-cli-rest-api", ct)
+        self.assertIn("http://127.0.0.1:8080/v1/health", ct)
+        self.assertIn("http://127.0.0.1:8080/v1/health", install)
+        self.assertNotIn("NOSONAR", ct)
+        self.assertNotIn("NOSONAR", install)
+        doc = json.loads(JSON_PATH.read_text(encoding="utf-8"))
+        notes = "\n".join(n.get("text", "") for n in doc.get("notes", []))
+        self.assertNotIn("http://<IP>:8080", notes)
+
     def test_community_default_before_load(self):
         t = INSTALL_PATH.read_text()
         self.assertLess(
@@ -202,7 +223,10 @@ class StaticTests(unittest.TestCase):
         self.assertIn("MODE=normal", text)
         self.assertIn("MODE=native", text)
         self.assertIn("json-rpc", text)
-        self.assertNotRegex(text, r"AUTO_RECEIVE_SCHEDULE and the other upstream env vars[^.]*can be added")
+        self.assertNotRegex(
+            text,
+            r"AUTO_RECEIVE_SCHEDULE and the other upstream env vars[^.]*can be added",
+        )
 
 
 if __name__ == "__main__":

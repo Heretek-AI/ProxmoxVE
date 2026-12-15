@@ -33,7 +33,7 @@
     },
     "notes": [
         {
-            "text": "First run: open http://<IP>:8080/v1/qrcodelink?device_name=signal-cli-rest-api in a browser and scan the QR code with Signal on your phone (Settings > Linked devices > +) to link this container as a secondary device for your number. Registering a fresh number via /v1/register (SMS verification) is also supported upstream. Interactive API docs are at http://<IP>:8080/swagger/.",
+            "text": "First run: open <IP>:8080/v1/qrcodelink?device_name=signal-cli-rest-api in a browser and scan the QR code with Signal on your phone (Settings > Linked devices > +) to link this container as a secondary device for your number. Registering a fresh number via /v1/register (SMS verification) is also supported upstream. Interactive API docs are at <IP>:8080/swagger/.",
             "type": "info"
         },
         {

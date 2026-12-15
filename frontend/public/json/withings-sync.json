@@ -1,0 +1,60 @@
+{
+  "name": "Withings Sync",
+  "slug": "withings-sync",
+  "categories": [
+    9
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": null,
+  "documentation": "https://github.com/jaroslawhartman/withings-sync",
+  "website": "https://github.com/jaroslawhartman/withings-sync",
+  "logo": null,
+  "config_path": "/opt/withings-sync/config",
+  "description": "withings-sync synchronises Withings health metrics (weight, blood pressure and more) to Garmin Connect and TrainerRoad, or exports raw JSON. The script installs the pinned upstream PyPI wheel (v6.1.0, SHA-256 verified) into a venv owned by a dedicated withings system user, with a hardened one-shot systemd service plus an every-3-hours timer template. There is no web interface and no daemon: syncing is a one-shot CLI run.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/withings-sync.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "One-time manual authorization is required before scheduling: fill in /opt/withings-sync/withings-sync.env (mode 0600) with your Garmin and/or TrainerRoad credentials, then run interactively: pct exec <CTID> -- runuser -u withings -- env HOME=/opt/withings-sync /opt/withings-sync/venv/bin/withings-sync --config-folder /opt/withings-sync/config . The first run prints a Withings OAuth URL; open it, sign in, and paste the code back within 30 seconds. A Garmin MFA prompt may follow. Session tokens are then saved in /opt/withings-sync/config (.withings_user.json, .garmin_session.json) and reused by later runs.",
+      "type": "warning"
+    },
+    {
+      "text": "After authorization, enable the periodic sync: pct exec <CTID> -- systemctl enable --now withings-sync.timer . The timer runs withings-sync.service every 3 hours (OnCalendar=*-*-* *:0/3:00, randomized up to 10 minutes). Upstream recommends roughly 8-10 runs per day; running much more often can trigger Garmin SSO rate-limit errors (401/403). Adjust the timer with systemctl edit withings-sync.timer if needed.",
+      "type": "info"
+    },
+    {
+      "text": "Manual one-shot runs: pct exec <CTID> -- runuser -u withings -- withings-sync --config-folder /opt/withings-sync/config --fromdate 2026-12-01 --todate 2026-12-15 . Useful flags: --to-json / --to-fit (write a local file instead of uploading), --no-upload, --features BLOOD_PRESSURE, --dump-raw. Run withings-sync --help inside the container for the full list.",
+      "type": "info"
+    },
+    {
+      "text": "No credentials are stored by the installer. Garmin/TrainerRoad passwords live only in /opt/withings-sync/withings-sync.env (0600, owned by the withings user) if you choose to fill it in; Withings and Garmin session tokens live in /opt/withings-sync/config (0700 directory). Back up that directory to migrate the authorization to another container.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates resolve the newest withings_sync wheel from PyPI, verify its SHA-256 from the PyPI metadata, and reinstall it into the venv as the withings user. The timer is left in whatever state you enabled it in; no service is force-started.",
+      "type": "info"
+    },
+    {
+      "text": "Upgrading from withings-sync versions older than 6.x requires one fresh Garmin login: upstream replaced the deprecated garth library with python-garminconnect, and old .garmin_session files cannot be reused.",
+      "type": "warning"
+    }
+  ]
+}

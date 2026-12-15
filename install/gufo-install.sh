@@ -27,8 +27,17 @@ msg_ok "Installed Dependencies"
 # Verify Strix Halo GPU/NPU device node permissions (renderD128 GID must match container render group)
 if [[ -e /dev/dri/renderD128 ]]; then
   RENDER_GID=$(stat -c '%g' /dev/dri/renderD128)
-  if ! getent group "$RENDER_GID" >/dev/null 2>&1; then
-    groupadd -g "$RENDER_GID" -o render 2>/dev/null || true
+  if EXISTING_RENDER_GROUP=$(getent group render); then
+    EXISTING_RENDER_GID=$(printf '%s' "$EXISTING_RENDER_GROUP" | cut -d: -f3)
+    if [[ "$EXISTING_RENDER_GID" != "$RENDER_GID" ]]; then
+      msg_error "Existing 'render' group has GID ${EXISTING_RENDER_GID} but /dev/dri/renderD128 has GID ${RENDER_GID}; fix the group/GID mismatch and retry."
+      exit 1
+    fi
+  elif ! getent group "$RENDER_GID" >/dev/null 2>&1; then
+    if ! groupadd -g "$RENDER_GID" -o render; then
+      msg_error "groupadd failed creating 'render' group with GID ${RENDER_GID}; fix the group conflict and retry."
+      exit 1
+    fi
   fi
   RENDER_GROUP=$(getent group "$RENDER_GID" | cut -d: -f1)
   usermod -aG "$RENDER_GROUP",video,kvm root 2>/dev/null || true
@@ -40,7 +49,7 @@ if ! id -u linuxbrew >/dev/null 2>&1; then
   echo "linuxbrew ALL=(ALL) NOPASSWD:ALL" >/etc/sudoers.d/linuxbrew
 fi
 if [[ ! -x /home/linuxbrew/.linuxbrew/bin/brew ]]; then
-  su - linuxbrew -c 'NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'
+  su - linuxbrew -c "NONINTERACTIVE=1 /bin/bash -c \"\$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\""
 fi
 su - linuxbrew -c '/home/linuxbrew/.linuxbrew/bin/brew tap heretek-ai/tap'
 su - linuxbrew -c '/home/linuxbrew/.linuxbrew/bin/brew install heretek-ai/tap/gufo'
@@ -63,6 +72,10 @@ cat <<EOF >/opt/gufo/gufo.env
 # downloads it before starting.
 GUFO_MODEL=/opt/gufo/models/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf
 GUFO_MODEL_URL=https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf
+# Second shard of the split GGUF; gufo loads shard 1 with its siblings
+# next to it, so both shards must exist before the service can start.
+GUFO_MODEL2=/opt/gufo/models/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf
+GUFO_MODEL_URL2=https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf
 
 # llm, image, video, tts, asr, embedding, or rerank
 GUFO_MODALITY=llm
@@ -83,21 +96,27 @@ chmod 600 /opt/gufo/gufo.env
 
 cat <<'EOF' >/usr/local/bin/gufo-model-fetch
 #!/usr/bin/env bash
-# Downloads GUFO_MODEL from GUFO_MODEL_URL when the file is missing.
+# Downloads GUFO_MODEL (shard 1) and GUFO_MODEL2 (shard 2) when missing.
+# Split GGUFs face the same directory: shard 1 alone cannot load.
 set -euo pipefail
-[[ -e "$GUFO_MODEL" || -z "${GUFO_MODEL_URL:-}" ]] && exit 0
-mkdir -p "$(dirname "$GUFO_MODEL")"
-# A partial download from another URL can't be resumed.
-if [[ "$(cat "${GUFO_MODEL}.url" 2>/dev/null)" != "$GUFO_MODEL_URL" ]]; then
-  rm -f "${GUFO_MODEL}.part"
-  echo "$GUFO_MODEL_URL" >"${GUFO_MODEL}.url"
-fi
-echo "Downloading ${GUFO_MODEL_URL} to ${GUFO_MODEL}"
-# A stalled transfer fails after 5 minutes; the service then retries and resumes.
-curl -fL --proto '=https' --tlsv1.2 --retry 5 --connect-timeout 30 --speed-limit 1024 --speed-time 300 \
-  -C - -o "${GUFO_MODEL}.part" "$GUFO_MODEL_URL"
-mv "${GUFO_MODEL}.part" "$GUFO_MODEL"
-rm -f "${GUFO_MODEL}.url"
+fetch_one() {
+  local dest="$1" url="$2"
+  [[ -e "$dest" || -z "${url:-}" ]] && return 0
+  mkdir -p "$(dirname "$dest")"
+  # A partial download from another URL can't be resumed.
+  if [[ "$(cat "${dest}.url" 2>/dev/null)" != "$url" ]]; then
+    rm -f "${dest}.part"
+    echo "$url" >"${dest}.url"
+  fi
+  echo "Downloading ${url} to ${dest}"
+  # A stalled transfer fails after 5 minutes; the service then retries and resumes.
+  curl -fL --proto '=https' --tlsv1.2 --retry 5 --connect-timeout 30 --speed-limit 1024 --speed-time 300 \
+    -C - -o "${dest}.part" "$url"
+  mv "${dest}.part" "$dest"
+  rm -f "${dest}.url"
+}
+fetch_one "$GUFO_MODEL" "${GUFO_MODEL_URL:-}"
+fetch_one "${GUFO_MODEL2:-}" "${GUFO_MODEL_URL2:-}"
 EOF
 chmod +x /usr/local/bin/gufo-model-fetch
 msg_ok "Configured Gufo"
@@ -126,7 +145,7 @@ LimitNOFILE=65535
 WantedBy=multi-user.target
 EOF
 systemctl enable -q gufo
-# The first start downloads the default model (about 17 GB) in the background.
+# The first start downloads both Qwen4 shards (about 36 GB) in the background.
 systemctl start --no-block gufo
 msg_ok "Created Service"
 

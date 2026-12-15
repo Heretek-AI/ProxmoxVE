@@ -259,7 +259,7 @@ class GufoTapInstallTests(unittest.TestCase):
         start = next(
             i
             for i, ln in enumerate(lines)
-            if ln.strip().startswith("gufo_saved_target=")
+            if ln.strip().startswith('exec 8>"${TAP_ROOT}/.gufo-update.lock"')
         )
         end = next(
             i for i, ln in enumerate(lines) if 'msg_error "Tap update failed' in ln
@@ -362,12 +362,16 @@ class GufoTapInstallTests(unittest.TestCase):
                     f'gufo_tap_bin="{tap_root}/gufo/current/bin/gufo"\n'
                     f'LINK="{link}"\nHOME="{root}"\n'
                 )
+                (root / "scratch-tmp").mkdir(parents=True, exist_ok=True)
                 env = {
                     **os.environ,
                     "PATH": f"{stub_dir}:{os.environ['PATH']}",
                     "LDD_MODE": mode,
                     "UPDATE_FAIL_PKG": fail_pkg,
                     "SYSTEMCTL_LOG": str(systemctl_log),
+                    # mktemp -d in the lib snapshot must land in a scratch
+                    # dir, not the shared system temp dir.
+                    "TMPDIR": str(root / "scratch-tmp"),
                 }
                 return subprocess.run(
                     ["bash", "-c", prelude + segment],

@@ -40,9 +40,12 @@ msg_info "Creating iperf3 Build Helper"
 cat <<'EOF' >/usr/local/bin/iperf3-build-install
 #!/usr/bin/env bash
 # Downloads the official ESnet iperf3 source tarball for a release,
-# verifies its SHA-256, builds it (./configure && make && make install)
-# and records the installed version.
-# Usage: iperf3-build-install [X.Y.Z | vX.Y.Z]   (default: pinned 3.22.1)
+# verifies its SHA-256, stages the build (./configure && make &&
+# make install DESTDIR=<stage>), validates the staged artifacts, and
+# only then activates them live -- preserving the previously installed
+# executable and libiperf for rollback if activation or a later check
+# fails, so a failed update never strands a half-installed service.
+# Usage: iperf3-build-install [X.Y[.Z] | vX.Y[.Z]]   (default: pinned 3.22.1)
 set -euo pipefail
 
 pinned_version="3.22.1"
@@ -50,7 +53,7 @@ pinned_sha256="de018b5252e2a7068c89fac8b35a295d83334f2b7814aa9532a2a8107b04a4a9"
 
 version="${1:-${pinned_version}}"
 version="${version#v}"
-[[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+[[ "${version}" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || {
   echo "ERROR: invalid iperf3 version: ${version}" >&2
   exit 1
 }
@@ -101,19 +104,107 @@ src_dir="${tmpdir}/iperf-${version}"
   exit 1
 }
 
-(cd "${src_dir}" && ./configure && make -j"$(nproc)" && make install)
-# make install puts libiperf under /usr/local/lib; refresh the linker
-# cache so the installed binary finds it at service start.
-ldconfig
+(cd "${src_dir}" && ./configure && make -j"$(nproc)" && make install DESTDIR="${tmpdir}/stage")
 
-[[ -x /usr/local/bin/iperf3 ]] || {
-  echo "ERROR: iperf3 binary missing after make install" >&2
+# Validate the staged tree before touching the live installation, so a
+# broken build never replaces a working one.
+stage_bin="${tmpdir}/stage/usr/local/bin/iperf3"
+# Prefer the real library file over its soname symlink (install/cp -a of
+# the symlink name alone would not install the library body).
+stage_lib=""
+stage_lib_dir=""
+for candidate in "${tmpdir}"/stage/usr/local/lib/libiperf.so.* "${tmpdir}"/stage/usr/local/lib64/libiperf.so.* "${tmpdir}"/stage/usr/local/lib/libiperf.so "${tmpdir}"/stage/usr/local/lib64/libiperf.so; do
+  if [[ -e "${candidate}" && ! -L "${candidate}" ]]; then
+    stage_lib="${candidate}"
+    stage_lib_dir="$(dirname "${candidate}")"
+    break
+  fi
+done
+if [[ -z "${stage_lib}" ]]; then
+  for candidate in "${tmpdir}"/stage/usr/local/lib/libiperf.so* "${tmpdir}"/stage/usr/local/lib64/libiperf.so*; do
+    if [[ -e "${candidate}" || -L "${candidate}" ]]; then
+      stage_lib="${candidate}"
+      stage_lib_dir="$(dirname "${candidate}")"
+      break
+    fi
+  done
+fi
+[[ -x "${stage_bin}" ]] || {
+  echo "ERROR: iperf3 binary missing from staged install" >&2
   exit 1
 }
-/usr/local/bin/iperf3 --version 2>/dev/null | grep -q "iperf ${version}" || {
-  echo "ERROR: installed iperf3 does not report version ${version}" >&2
+[[ -n "${stage_lib}" ]] || {
+  echo "ERROR: libiperf missing from staged install" >&2
   exit 1
 }
+"${stage_bin}" --version 2>/dev/null | grep -q "iperf ${version}" || {
+  echo "ERROR: staged iperf3 does not report version ${version}" >&2
+  exit 1
+}
+
+# Activate: preserve the currently installed executable and libiperf so
+# they can be restored if activation or the linker-cache refresh fails.
+# Only after the new artifacts are live and verified are the version
+# records updated.
+live_bin="/usr/local/bin/iperf3"
+backup_dir="${tmpdir}/backup"
+had_live=0
+mkdir -p "${backup_dir}"
+if [[ -e "${live_bin}" || -L "${live_bin}" ]]; then
+  had_live=1
+  cp -a "${live_bin}" "${backup_dir}/iperf3" || {
+    echo "ERROR: failed to preserve installed iperf3 binary for rollback" >&2
+    exit 1
+  }
+  for candidate in /usr/local/lib/libiperf.so* /usr/local/lib64/libiperf.so*; do
+    if [[ -e "${candidate}" || -L "${candidate}" ]]; then
+      cp -a "${candidate}" "${backup_dir}/" || {
+        echo "ERROR: failed to preserve installed libiperf for rollback" >&2
+        exit 1
+      }
+    fi
+  done
+fi
+
+live_lib_dir="${stage_lib_dir#"${tmpdir}/stage"}"
+
+restore_previous() {
+  echo "ERROR: activation failed; restoring previous iperf3 installation" >&2
+  if [[ "${had_live}" == "1" ]]; then
+    cp -a "${backup_dir}/iperf3" "${live_bin}" 2>/dev/null || true
+    for f in "${backup_dir}"/libiperf.so*; do
+      [[ -e "${f}" || -L "${f}" ]] || continue
+      cp -a "${f}" "${live_lib_dir}/" 2>/dev/null || true
+    done
+    ldconfig 2>/dev/null || true
+  fi
+}
+
+activate_fail() {
+  echo "ERROR: $1" >&2
+  restore_previous
+  exit 1
+}
+
+install -m 0755 "${stage_bin}" "${live_bin}" || activate_fail "failed to install staged iperf3 binary"
+# Install the full staged libiperf set (real file + soname symlinks);
+# cp -a of a symlink whose target was staged under DESTDIR would break,
+# so resolve to the live directory matching the staged layout.
+mkdir -p "${live_lib_dir}" || activate_fail "failed to create live libiperf directory ${live_lib_dir}"
+for candidate in "${stage_lib_dir}"/libiperf.so*; do
+  [[ -e "${candidate}" || -L "${candidate}" ]] || continue
+  if [[ -L "${candidate}" ]]; then
+    ln -sf "$(basename "$(readlink "${candidate}")")" "${live_lib_dir}/$(basename "${candidate}")" || activate_fail "failed to install staged libiperf symlink $(basename "${candidate}")"
+  else
+    install -m 0755 "${candidate}" "${live_lib_dir}/$(basename "${candidate}")" || activate_fail "failed to install staged libiperf $(basename "${candidate}")"
+  fi
+done
+# Refresh the linker cache so the installed binary finds libiperf at
+# service start; a failure here must roll back, not strand the new build.
+ldconfig || activate_fail "ldconfig failed after installing iperf3 ${version}"
+
+[[ -x "${live_bin}" ]] || activate_fail "iperf3 binary missing after activation"
+"${live_bin}" --version 2>/dev/null | grep -q "iperf ${version}" || activate_fail "activated iperf3 does not report version ${version}"
 
 mkdir -p /opt/iperf3
 printf '%s\n' "${version}" >/opt/iperf3/VERSION
@@ -148,7 +239,6 @@ Group=iperf3
 ExecStart=/usr/local/bin/iperf3 -s -p 5201 --interval 0
 Restart=on-failure
 RestartSec=5
-SuccessExitStatus=1
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true

@@ -116,9 +116,12 @@ class Iperf3InstallerTests(unittest.TestCase):
         )
 
     def test_helper_rejects_malformed_versions_before_any_path_use(self):
+        # Upstream publishes both X.Y and X.Y.Z releases (e.g. 3.22 and
+        # 3.22.1, tarball + .sha256 asset); accept either, reject the rest.
+        self.assertIn(r"^[0-9]+\.[0-9]+(\.[0-9]+)?$", self.helper)
         gate = line_no(
             self.helper,
-            r'\[\[ "\$\{version\}" =~ \^\[0-9\]\+\\\.\[0-9\]\+\\\.\[0-9\]\+\$ \]\]',
+            r'\[\[ "\$\{version\}" =~ \^\[0-9\]\+\\\.\[0-9\]\+',
         )
         asset_line = line_no(self.helper, r'^asset="iperf-\$\{version\}\.tar\.gz"$')
         self.assertLess(gate, asset_line)
@@ -187,10 +190,68 @@ class Iperf3InstallerTests(unittest.TestCase):
             )
 
     def test_helper_rejects_malformed_versions(self):
-        for bad in ("../../etc/passwd", "3.22.1; rm -rf /", "v3.22.1;id"):
+        for bad in (
+            "../../etc/passwd",
+            "3.22.1; rm -rf /",
+            "v3.22.1;id",
+            "3",
+            "3.",
+            "3.22.",
+            "3.22.1.4",
+            "3.x",
+        ):
             r = self._run_helper([bad])
             self.assertEqual(r.returncode, 1, bad)
             self.assertIn("invalid iperf3 version", r.stderr, bad)
+
+    def test_helper_accepts_two_component_version(self):
+        # Upstream publishes X.Y releases (e.g. 3.22) with tarball +
+        # .sha256 assets; the gate must let them through to the digest
+        # stage (here stubbed to fail closed) instead of rejecting.
+        bash = shutil.which("bash")
+        if bash is None:
+            raise unittest.SkipTest("requires bash")
+        with tempfile.TemporaryDirectory() as shim:
+            stub = Path(shim) / "curl"
+            stub.write_text(
+                "#!/usr/bin/env bash\n"
+                'out=""\n'
+                'while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2;; *) shift;; esac; done\n'
+                "printf 'garbage' > \"$out\"\n",
+                encoding="utf-8",
+            )
+            stub.chmod(0o755)
+            env = {"PATH": f"{shim}:{os.environ['PATH']}"}
+            r = self._run_helper(["3.22"], env_extra=env)
+            self.assertEqual(r.returncode, 1)
+            self.assertNotIn("invalid iperf3 version", r.stderr)
+            self.assertIn("no SHA-256 digest available", r.stderr)
+
+    def test_helper_stages_validates_then_activates_with_rollback(self):
+        # The live install is never touched until the staged build is
+        # validated; activation preserves the previous artifacts and
+        # rolls back on failure (including ldconfig), and the version
+        # records are written only after activation succeeds.
+        self.assertIn('make install DESTDIR="${tmpdir}/stage"', self.helper)
+        self.assertNotIn("make install)", self.helper)
+        stage_check = self.helper.index("binary missing from staged install")
+        activate = self.helper.index('live_bin="/usr/local/bin/iperf3"')
+        self.assertLess(stage_check, activate)
+        self.assertIn("restore_previous", self.helper)
+        self.assertIn("activate_fail", self.helper)
+        # Rollback writes to the LIVE lib dir, and the staged real file
+        # is preferred over its soname symlink (installing the symlink
+        # alone would not install the library body).
+        self.assertIn('cp -a "${f}" "${live_lib_dir}/"', self.helper)
+        self.assertIn("libiperf.so.*", self.helper)
+        self.assertIn('live_lib_dir="${stage_lib_dir#"${tmpdir}/stage"}"', self.helper)
+        records = self.helper.index("/opt/iperf3/VERSION")
+        ldconfig_activation = self.helper.index("ldconfig || activate_fail")
+        self.assertLess(ldconfig_activation, records)
+
+    def test_unit_does_not_classify_exit_1_as_success(self):
+        self.assertNotIn("SuccessExitStatus", self.unit)
+        self.assertIn("Restart=on-failure", self.unit)
 
     def test_helper_rejects_tampered_tarball(self):
         # Stub curl to serve garbage for every URL; the pinned digest

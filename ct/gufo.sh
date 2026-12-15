@@ -30,7 +30,33 @@ catch_errors
 function update_script() {
   header_info
   check_container_storage
-  check_container_resources
+
+  # Legacy Homebrew installs (preserved from the #48 line): containers
+  # provisioned via the brew bottle keep updating that way. A failed
+  # brew update aborts without a restart, exactly as on main. The
+  # resource gate applies only on the legacy migration path below:
+  # prebuilt bottle/package upgrades build nothing, and the raised
+  # defaults must not block unattended updates of existing LXCs.
+  if [[ -x /home/linuxbrew/.linuxbrew/bin/brew ]] && su - linuxbrew -c "/home/linuxbrew/.linuxbrew/bin/brew list heretek-ai/tap/gufo" &>/dev/null; then
+    msg_info "Updating ${APP} via Homebrew"
+    if ! su - linuxbrew -c "HOMEBREW_NO_AUTO_UPDATE=0 /home/linuxbrew/.linuxbrew/bin/brew update && /home/linuxbrew/.linuxbrew/bin/brew upgrade heretek-ai/tap/gufo"; then
+      msg_error "Homebrew update/upgrade failed; not restarting ${APP}."
+      exit 1
+    fi
+    if su - linuxbrew -c "/home/linuxbrew/.linuxbrew/bin/brew list heretek-ai/tap/gufo-ds41" &>/dev/null; then
+      if ! su - linuxbrew -c "/home/linuxbrew/.linuxbrew/bin/brew upgrade heretek-ai/tap/gufo-ds41"; then
+        msg_error "Homebrew upgrade of gufo-ds41 failed; not restarting ${APP}."
+        exit 1
+      fi
+    fi
+    msg_ok "Updated ${APP}"
+
+    msg_info "Restarting Service"
+    systemctl restart gufo
+    msg_ok "Restarted Service"
+    msg_ok "Updated successfully!"
+    exit
+  fi
 
   if dpkg-query -W -f='${Status}' gufo >/dev/null 2>&1 && [[ ! -x /usr/local/bin/gufo-build ]]; then
     # Package install: upgrade through apt and restart the service.
@@ -54,6 +80,7 @@ function update_script() {
   fi
 
   if [[ -x /usr/local/bin/gufo-build ]]; then
+    check_container_resources
     # Legacy Nix install: migrate to the upstream Debian package. The
     # existing environment file and downloaded models stay in place.
     msg_info "Migrating ${APP} from the Nix build to the Debian package"

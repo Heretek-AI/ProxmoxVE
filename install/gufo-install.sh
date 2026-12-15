@@ -12,9 +12,9 @@ setting_up_container
 network_check
 update_os
 
-# Fail fast when the passthrough devices are missing. The service runs as
-# root, so render group GID alignment does not apply here; the container
-# just needs /dev/kfd and an AMD render node passed through from the host.
+# Fail fast when the passthrough devices are missing. The container
+# just needs /dev/kfd and an AMD render node passed through from the
+# host; renderD128 GID alignment is verified right after (from #48).
 if [[ ! -e /dev/kfd ]]; then
   msg_error "/dev/kfd is missing. Pass the AMD GPU through to this container (GPU passthrough in Proxmox), then try again."
   exit 1
@@ -32,12 +32,33 @@ fi
 msg_info "Found GPU devices: /dev/kfd and $render_node"
 msg_ok "GPU Devices Present"
 
+# Verify Strix Halo GPU/NPU device node permissions (renderD128 GID must
+# match the container render group; preserved from the Homebrew line, #48).
+if [[ -e /dev/dri/renderD128 ]]; then
+  RENDER_GID=$(stat -c '%g' /dev/dri/renderD128)
+  if EXISTING_RENDER_GROUP=$(getent group render); then
+    EXISTING_RENDER_GID=$(printf '%s' "$EXISTING_RENDER_GROUP" | cut -d: -f3)
+    if [[ "$EXISTING_RENDER_GID" != "$RENDER_GID" ]]; then
+      msg_error "Existing 'render' group has GID ${EXISTING_RENDER_GID} but /dev/dri/renderD128 has GID ${RENDER_GID}; fix the group/GID mismatch and retry."
+      exit 1
+    fi
+  elif ! getent group "$RENDER_GID" >/dev/null 2>&1; then
+    if ! groupadd -g "$RENDER_GID" -o render; then
+      msg_error "groupadd failed creating 'render' group with GID ${RENDER_GID}; fix the group conflict and retry."
+      exit 1
+    fi
+  fi
+  RENDER_GROUP=$(getent group "$RENDER_GID" | cut -d: -f1)
+  usermod -aG "$RENDER_GROUP",video,kvm root 2>/dev/null || true
+fi
+
 GUFO_PROFILE="${GUFO_PROFILE:-}"
 
 msg_info "Installing Dependencies"
 $STD apt-get install -y \
   ca-certificates \
   curl \
+  git \
   gnupg \
   jq
 msg_ok "Installed Dependencies"
@@ -63,16 +84,40 @@ $STD apt-get update
 msg_ok "Configured Gufo Apt Repository"
 
 msg_info "Installing Gufo"
-$STD apt-get install -y gufo
-if [[ ! -x /usr/bin/gufo ]]; then
-  msg_error "The gufo package did not provide /usr/bin/gufo"
-  exit 1
+GUFO_BIN=/usr/bin/gufo
+GUFO_INSTALLED=0
+if $STD apt-get install -y gufo && [[ -x /usr/bin/gufo ]]; then
+  GUFO_INSTALLED=1
+  GUFO_VERSION=$(dpkg-query -W -f='${Version}' gufo 2>/dev/null || true)
+  msg_ok "Installed Gufo${GUFO_VERSION:+ ${GUFO_VERSION}}"
+  # Seed the release marker with the upstream version (strip the Debian
+  # revision) so check_for_gh_release compares 0.42.0 == 0.42.0 on update.
+  [[ -n "$GUFO_VERSION" ]] && printf '%s\n' "${GUFO_VERSION%%-*}" >"${HOME:-/root}/.gufo"
+else
+  msg_error "The gufo Debian package did not install /usr/bin/gufo; falling back to Homebrew"
 fi
-GUFO_VERSION=$(dpkg-query -W -f='${Version}' gufo 2>/dev/null || true)
-msg_ok "Installed Gufo${GUFO_VERSION:+ ${GUFO_VERSION}}"
-# Seed the release marker with the upstream version (strip the Debian
-# revision) so check_for_gh_release compares 0.42.0 == 0.42.0 on update.
-[[ -n "$GUFO_VERSION" ]] && printf '%s\n' "${GUFO_VERSION%%-*}" >"${HOME:-/root}/.gufo"
+if [[ "$GUFO_INSTALLED" != "1" ]]; then
+  # Homebrew fallback (preserved from the #48 line): install the
+  # heretek-ai/tap bottle as linuxbrew when the upstream .deb is
+  # unavailable. update_script() keeps both backends updatable.
+  msg_info "Installing Homebrew & Gufo (${HERETEK_TAP:-heretek-ai/tap})"
+  if ! id -u linuxbrew >/dev/null 2>&1; then
+    useradd -m -s /bin/bash linuxbrew
+    echo "linuxbrew ALL=(ALL) NOPASSWD:ALL" >/etc/sudoers.d/linuxbrew
+  fi
+  if [[ ! -x /home/linuxbrew/.linuxbrew/bin/brew ]]; then
+    su - linuxbrew -c "NONINTERACTIVE=1 /bin/bash -c \"\$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\""
+  fi
+  su - linuxbrew -c '/home/linuxbrew/.linuxbrew/bin/brew tap heretek-ai/tap'
+  su - linuxbrew -c '/home/linuxbrew/.linuxbrew/bin/brew install heretek-ai/tap/gufo'
+  ln -sf /home/linuxbrew/.linuxbrew/bin/gufo /usr/local/bin/gufo
+  GUFO_BIN=/usr/local/bin/gufo
+  if [[ "${GUFO_INSTALL_DS41:-0}" == "1" ]]; then
+    su - linuxbrew -c '/home/linuxbrew/.linuxbrew/bin/brew install heretek-ai/tap/gufo-ds41'
+    ln -sf /home/linuxbrew/.linuxbrew/bin/gufo-ds41 /usr/local/bin/gufo-ds41
+  fi
+  msg_ok "Installed Gufo via Homebrew"
+fi
 
 mkdir -p /opt/gufo/models
 export GUFO_MODELS_DIR=/opt/gufo/models
@@ -98,9 +143,17 @@ msg_info "Configuring Gufo"
 GUFO_API_KEY=$(random_password 32)
 if [[ "$GUFO_PROFILE" == "ds41" ]]; then
   GUFO_MODEL="deepseek41"
+  GUFO_MODEL_URL=""
+  GUFO_MODEL2=""
+  GUFO_MODEL_URL2=""
   GUFO_ARGS="--context 32768 --sessions 1 --stream-experts"
 else
   GUFO_MODEL="/opt/gufo/models/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"
+  GUFO_MODEL_URL="https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"
+  # Second shard of the split GGUF; gufo loads shard 1 with its siblings
+  # next to it, so both shards must exist before the service can start.
+  GUFO_MODEL2="/opt/gufo/models/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf"
+  GUFO_MODEL_URL2="https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf"
   GUFO_ARGS="--context 32768 --speculative mtp"
 fi
 cat <<EOF >/opt/gufo/gufo.env
@@ -112,6 +165,9 @@ cat <<EOF >/opt/gufo/gufo.env
 # installer generated for existing tooling.
 GUFO_MODALITY=llm
 GUFO_MODEL=${GUFO_MODEL}
+GUFO_MODEL_URL=${GUFO_MODEL_URL}
+GUFO_MODEL2=${GUFO_MODEL2}
+GUFO_MODEL_URL2=${GUFO_MODEL_URL2}
 GUFO_HOST=0.0.0.0
 GUFO_PORT=8080
 GUFO_SERVER_ARGS=
@@ -125,15 +181,9 @@ chmod 600 /opt/gufo/gufo.env
   echo "Set in GUFO_API_KEY in /opt/gufo/gufo.env"
 } >~/gufo.creds
 
-MODEL_FETCH_FILES=""
-if [[ "$GUFO_PROFILE" != "ds41" ]]; then
-  MODEL_FETCH_FILES="/opt/gufo/models/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf	https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf
-/opt/gufo/models/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf	https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf"
-fi
-
 if [[ "$GUFO_PROFILE" == "ds41" ]]; then
   msg_info "Installing DeepSeek V4.1 Flash weights (about 306 GB; takes a while)"
-  DS41_INSTALL_OUTPUT=$(GUFO_MODELS_DIR=/opt/gufo/models /usr/bin/gufo model install deepseek41 2>&1)
+  DS41_INSTALL_OUTPUT=$(GUFO_MODELS_DIR=/opt/gufo/models "$GUFO_BIN" model install deepseek41 2>&1)
   echo "$DS41_INSTALL_OUTPUT"
   # `gufo model install` prints the installed paths; the model is the
   # first shard (00001-of-*), falling back to the model ID deepseek41,
@@ -141,7 +191,9 @@ if [[ "$GUFO_PROFILE" == "ds41" ]]; then
   DS41_MODEL_PATH=""
   while IFS= read -r line; do
     case "$line" in
-    *00001-of-*.gguf) DS41_MODEL_PATH="$line"; break ;;
+    *00001-of-*.gguf)
+      DS41_MODEL_PATH="$line"; break
+      ;;
     esac
   done <<<"$DS41_INSTALL_OUTPUT"
   if [[ -z "$DS41_MODEL_PATH" ]]; then
@@ -149,8 +201,10 @@ if [[ "$GUFO_PROFILE" == "ds41" ]]; then
       case "$line" in
       *.gguf)
         case "$line" in
-        *mmproj*|*draft*|*Draft*) ;;
-        *) DS41_MODEL_PATH="$line"; break ;;
+        *mmproj* | *draft* | *Draft*) ;;
+        *)
+          DS41_MODEL_PATH="$line"; break
+          ;;
         esac
         ;;
       esac
@@ -170,33 +224,31 @@ msg_ok "Configured Gufo"
 
 cat <<'EOF' >/usr/local/bin/gufo-model-fetch
 #!/usr/bin/env bash
-# Downloads each file listed in MODEL_FETCH_FILES (tab-separated dest and url
-# per line) when missing. An empty list (ds41 profile) is a no-op: the weights
-# were installed by `gufo model install deepseek41` at install time.
+# Downloads GUFO_MODEL (shard 1) and GUFO_MODEL2 (shard 2) when missing.
+# Split GGUFs face the same directory: shard 1 alone cannot load. The
+# ds41 profile installs its weights at install time and leaves the URLs
+# empty, so both fetch_one calls are no-ops there.
 set -euo pipefail
-[[ -n "${MODEL_FETCH_FILES:-}" ]] || exit 0
-while IFS=$'\t' read -r dest url; do
-  [[ -n "$dest" && -e "$dest" ]] && continue
-  urlfile="${dest}.url"
+fetch_one() {
+  local dest="$1" url="$2"
+  [[ -e "$dest" || -z "${url:-}" ]] && return 0
   mkdir -p "$(dirname "$dest")"
-  # A partial download from another URL cannot be resumed.
-  if [[ "$(cat "$urlfile" 2>/dev/null)" != "$url" ]]; then
+  # A partial download from another URL can't be resumed.
+  if [[ "$(cat "${dest}.url" 2>/dev/null)" != "$url" ]]; then
     rm -f "${dest}.part"
-    echo "$url" >"$urlfile"
+    echo "$url" >"${dest}.url"
   fi
   echo "Downloading ${url} to ${dest}"
   # A stalled transfer fails after 5 minutes; the service then retries and resumes.
   curl -fL --proto '=https' --tlsv1.2 --retry 5 --connect-timeout 30 --speed-limit 1024 --speed-time 300 \
     -C - -o "${dest}.part" "$url"
   mv "${dest}.part" "$dest"
-  rm -f "$urlfile"
-done <<<"$MODEL_FETCH_FILES"
+  rm -f "${dest}.url"
+}
+fetch_one "$GUFO_MODEL" "${GUFO_MODEL_URL:-}"
+fetch_one "${GUFO_MODEL2:-}" "${GUFO_MODEL_URL2:-}"
 EOF
 chmod +x /usr/local/bin/gufo-model-fetch
-# Bake the fetch list into the pre-start helper. The ds41 profile fetches
-# nothing, so its list stays empty and the helper exits immediately.
-printf -v MODEL_FETCH_QUOTED '%q' "$MODEL_FETCH_FILES"
-sed -i "s|^set -euo pipefail|set -euo pipefail\nMODEL_FETCH_FILES=${MODEL_FETCH_QUOTED}|" /usr/local/bin/gufo-model-fetch
 
 msg_info "Creating Service"
 {
@@ -227,6 +279,11 @@ LimitMEMLOCK=infinity
 WantedBy=multi-user.target
 EOF
 } >/etc/systemd/system/gufo.service
+# The unit template names the .deb binary; point it at the Homebrew
+# fallback binary when that path installed Gufo instead.
+if [[ "$GUFO_BIN" != "/usr/bin/gufo" ]]; then
+  sed -i "s|^ExecStart=/usr/bin/gufo|ExecStart=${GUFO_BIN}|" /etc/systemd/system/gufo.service
+fi
 systemctl enable -q gufo
 # The first start downloads the default model shards (about 36 GB) in the
 # background. The ds41 profile already installed its weights above.

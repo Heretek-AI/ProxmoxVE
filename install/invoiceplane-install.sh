@@ -21,7 +21,7 @@ msg_info "Installing InvoicePlane"
 IP_VERSION="1.7.2"
 IP_SHA256="5d70ca0c437e9a35bdadddb4bb98dc89f5cc19527d1dad214579db7d6292f2b8"
 IP_ZIP="$(mktemp)"
-curl -fsSL "https://github.com/InvoicePlane/InvoicePlane/releases/download/v${IP_VERSION}/v${IP_VERSION}.zip" -o "$IP_ZIP"
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "https://github.com/InvoicePlane/InvoicePlane/releases/download/v${IP_VERSION}/v${IP_VERSION}.zip" -o "$IP_ZIP"
 echo "${IP_SHA256}  ${IP_ZIP}" | sha256sum -c - >/dev/null
 ensure_dependencies unzip
 mkdir -p /opt/invoiceplane

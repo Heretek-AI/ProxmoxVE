@@ -34,7 +34,7 @@
     },
     "notes": [
         {
-            "text": "Open http://<host>/index.php/setup in a browser to create the admin user and finish installation. Database credentials are written to ~/invoiceplane.creds inside the container.",
+            "text": "Open <host>/index.php/setup in a browser to create the admin user and finish installation. Database credentials are written to ~/invoiceplane.creds inside the container.",
             "type": "info"
         },
         {

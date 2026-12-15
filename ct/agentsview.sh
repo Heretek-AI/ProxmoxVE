@@ -88,6 +88,6 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8080${CL}"
+printf '%s%s%shttp://%s:8080%s\n' "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL}"
 echo -e "${INFO}${YW} Bearer token (login): ${TAB}grep auth_token /opt/agentsview/data/config.toml${CL}"
 echo -e "${INFO}${YW} Sessions are read from the agent home dirs under /opt/agentsview/home (see the AgentsView notes).${CL}"

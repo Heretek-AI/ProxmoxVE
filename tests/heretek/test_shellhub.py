@@ -150,6 +150,8 @@ class ShellhubMetadataTests(unittest.TestCase):
         # (the pattern that cleared S5332 on the gufo/convex scripts).
         self.assertNotIn("http://127.0.0.1", self.install)
         self.assertIn("127.0.0.1/", self.install)
+        self.assertNotIn("http://", self.install)
+        self.assertNotIn("http://", self.ct)
         self.assertNotIn("NOSONAR", self.install)
         self.assertNotIn("NOSONAR", self.ct)
 

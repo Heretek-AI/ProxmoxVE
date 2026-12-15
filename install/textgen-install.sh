@@ -113,9 +113,59 @@ if [[ -d /opt/textgen/user_data ]]; then
   installed_user_data="$(readlink -f /opt/textgen/user_data)"
 fi
 
+# Previous selection, saved before any link changes so a failed
+# activation can restore the previous installation instead of retrying
+# the replacement. Empty means the link did not exist (first install).
+prev_current_target=""
+prev_user_data_target=""
+if [[ -L /opt/textgen/current ]]; then
+  prev_current_target="$(readlink /opt/textgen/current)"
+fi
+if [[ -L /opt/textgen/user_data ]]; then
+  prev_user_data_target="$(readlink /opt/textgen/user_data)"
+fi
+# Highest-priority restoration target (same-version reinstall): the
+# directory moved to <topdir>.old below. Restored only when the links
+# pointed at this topdir AND that directory actually holds the previous
+# tree (it could be a stale leftover from an interrupted earlier run).
+prev_same_version_dir=""
+if [[ "${prev_current_target}" == "${topdir}" && -d "/opt/textgen/${topdir}.old" ]]; then
+  prev_same_version_dir="/opt/textgen/${topdir}.old"
+fi
+
 service_stopped=0
+links_swapped=0
+update_succeeded=0
+restore_previous_installation() {
+  # Restore both previous link targets (or drop links that did not
+  # exist before this run) so the service restarts the previous tree.
+  if [[ -n "${prev_current_target}" ]]; then
+    ln -sfn "${prev_current_target}" /opt/textgen/current || true
+  else
+    rm -f /opt/textgen/current || true
+  fi
+  if [[ -n "${prev_user_data_target}" ]]; then
+    ln -sfn "${prev_user_data_target}" /opt/textgen/user_data || true
+  else
+    rm -f /opt/textgen/user_data || true
+  fi
+  # Same-version reinstall: the previous tree is the moved-aside .old
+  # directory; put it back as the live tree (the failed replacement is
+  # the directory currently at <topdir>).
+  if [[ -n "${prev_same_version_dir}" && -d "${prev_same_version_dir}" ]]; then
+    rm -rf "/opt/textgen/${topdir}" || true
+    mv "${prev_same_version_dir}" "/opt/textgen/${topdir}" || true
+  fi
+}
 restart_stopped_service() {
   if [[ "${service_stopped}" -eq 1 ]]; then
+    # Activation of the new tree failed (or an earlier step failed
+    # after the links changed): restore the previous installation
+    # before restarting instead of retrying the replacement. Never
+    # restore over a succeeded activation.
+    if [[ "${links_swapped}" -eq 1 && "${update_succeeded}" -ne 1 ]]; then
+      restore_previous_installation
+    fi
     systemctl start textgen 2>/dev/null || true
   fi
 }
@@ -138,19 +188,32 @@ mv "${tmpdir}/${topdir}" "/opt/textgen/${topdir}.new"
 rm -rf "/opt/textgen/${topdir}.old"
 if [[ -e "/opt/textgen/${topdir}" ]]; then
   mv "/opt/textgen/${topdir}" "/opt/textgen/${topdir}.old"
+  # Same-version reinstall: the moved-aside tree is the previous
+  # installation (the replacement now goes to the same directory).
+  if [[ "${prev_current_target}" == "${topdir}" ]]; then
+    prev_same_version_dir="/opt/textgen/${topdir}.old"
+  fi
 fi
 mv "/opt/textgen/${topdir}.new" "/opt/textgen/${topdir}"
 
 # Stable paths the systemd unit and operators use: user_data symlink keeps
 # models/settings in one place across version swaps. Select the new tree
 # BEFORE starting the service (ExecStart/WorkingDirectory use current),
-# and retain the .old rollback tree until startup has succeeded.
+# and retain the .old rollback tree until startup has succeeded. From
+# here on, a failure must restore the previous selection (see the EXIT
+# trap): links_swapped marks that point.
 ln -sfn "${topdir}" /opt/textgen/current
 ln -sfn "/opt/textgen/${topdir}/user_data" /opt/textgen/user_data
+links_swapped=1
 if [[ "${service_stopped}" -eq 1 ]]; then
   systemctl start textgen
   service_stopped=0
 fi
+# Activation succeeded: the replacement stays selected and the
+# rollback tree can go. Mark success so the EXIT trap cannot restore
+# the previous installation over a healthy new one.
+update_succeeded=1
+links_swapped=0
 rm -rf "/opt/textgen/${topdir}.old"
 printf '%s\n' "${version}" >/opt/textgen/VERSION
 printf '%s\n' "${version}" >"${HOME:-/root}/.textgen"

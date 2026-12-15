@@ -25,6 +25,19 @@ function update_script() {
   check_container_storage
   check_container_resources
 
+  # Serialize concurrent updates before anything is touched: two runs
+  # could both pass the checks below, and the second could delete
+  # /opt/floppy.old (the first run's rollback tree) while the first is
+  # still fetching. The lock file lives in /opt/floppy-data, which the
+  # update never moves, and fd 9 holds the lock until this process
+  # exits. A concurrent run fails fast instead of interleaving.
+  mkdir -p /opt/floppy-data
+  exec 9>/opt/floppy-data/.update.lock
+  if ! flock -n 9; then
+    msg_error "Another ${APP} update is already running."
+    exit 1
+  fi
+
   if [[ ! -d /opt/floppy ]]; then
     msg_error "No ${APP} Installation Found!"
     exit
@@ -91,19 +104,50 @@ function update_script() {
     systemctl stop floppy
     msg_ok "Stopped Service"
 
-    # Checked restore of this attempt's snapshot. Every copy is checked
-    # and the store is deleted only after every copy succeeds; on
-    # failure the store is kept for manual recovery.
+    # Checked restore of this attempt's snapshot. The live database
+    # directory is preserved until the staged copy succeeds: the
+    # snapshot is first copied next to the live directory, and only
+    # then swapped in (old live dir parked, staged dir renamed into
+    # place, parked copy removed). A failed staging copy therefore
+    # leaves the live database intact, and the store is deleted only
+    # after every step succeeds; on failure the store is kept for
+    # manual recovery.
     restore_checked_backup() {
       local store="${update_backup_dir}"
       if [[ ! -d "${store}/db" ]]; then
         return 0
       fi
-      rm -rf /opt/floppy-data/db || return 1
-      cp -a "${store}/db" /opt/floppy-data/db || return 1
-      if [[ -f "${store}/floppy.env" ]]; then
-        cp -a "${store}/floppy.env" /opt/floppy-data/floppy.env || return 1
+      local staged="/opt/floppy-data/.db.restore-staged-$$"
+      local parked="/opt/floppy-data/.db.restore-previous-$$"
+      rm -rf "${staged}" || return 1
+      if ! cp -a "${store}/db" "${staged}"; then
+        rm -rf "${staged}"
+        return 1
       fi
+      rm -rf "${parked}" || {
+        rm -rf "${staged}"; return 1
+      }
+      if [[ -e /opt/floppy-data/db ]]; then
+        mv /opt/floppy-data/db "${parked}" || {
+          rm -rf "${staged}"; return 1
+        }
+      fi
+      if ! mv "${staged}" /opt/floppy-data/db; then
+        if [[ -e "${parked}" && ! -e /opt/floppy-data/db ]]; then
+          mv "${parked}" /opt/floppy-data/db || true
+        fi
+        rm -rf "${staged}"
+        return 1
+      fi
+      if [[ -f "${store}/floppy.env" ]]; then
+        if ! cp -a "${store}/floppy.env" /opt/floppy-data/floppy.env; then
+          # The database is already restored; keep the store so the
+          # env copy can be retried manually.
+          rm -rf "${parked}"
+          return 1
+        fi
+      fi
+      rm -rf "${parked}"
       rm -rf "$store"
     }
 
@@ -113,12 +157,21 @@ function update_script() {
     # snapshot has been restored successfully.
     abort_update() {
       restore_version_file
+      local restore_failed=0
       if [[ "$backup_taken" == "1" ]]; then
-        restore_checked_backup || true
+        if ! restore_checked_backup; then
+          restore_failed=1
+        fi
       fi
       if [[ -d /opt/floppy.old ]]; then
         rm -rf /opt/floppy
         mv /opt/floppy.old /opt/floppy || true
+      fi
+      if [[ "$restore_failed" == "1" ]]; then
+        # Never start against missing/partial data: keep the service
+        # stopped and tell the operator where the snapshot is.
+        msg_error "${APP} update failed and database restoration failed; service left stopped. Retained snapshot: ${update_backup_dir} (restore manually, then start with: systemctl start floppy)"
+        exit 1
       fi
       systemctl start floppy || true
       msg_error "${APP} update failed; previous version restored where safe and service restart attempted (check: journalctl -u floppy)"
@@ -183,6 +236,24 @@ function update_script() {
       abort_update
     fi
     if ! systemctl is-active --quiet floppy; then
+      abort_update
+    fi
+    # Type=simple only tracks supervisord, so is-active can pass while
+    # Gunicorn is dead. Require the supervised nginx+gunicorn programs
+    # to be RUNNING and the app to answer on loopback before committing
+    # the version or deleting the recovery copies; otherwise roll back.
+    local floppy_ready=0
+    local floppy_try
+    for floppy_try in $(seq 1 30); do
+      if supervisorctl -c /opt/floppy-data/run/supervisord.conf status nginx gunicorn 2>/dev/null | grep -q "RUNNING" &&
+        curl -fsS --connect-timeout 2 --max-time 5 -o /dev/null http://127.0.0.1:8000/health/; then
+        floppy_ready=1
+        break
+      fi
+      sleep 1
+    done
+    if [[ "$floppy_ready" != "1" ]]; then
+      msg_error "Floppy did not become ready (nginx/gunicorn not running or /health/ unreachable); rolling back"
       abort_update
     fi
     msg_ok "Started Service"

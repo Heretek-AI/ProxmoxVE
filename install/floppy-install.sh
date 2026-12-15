@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/dannyvfilms/Floppy
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -36,8 +37,18 @@ mkdir -p /opt/floppy-data/db \
   /opt/floppy-data/backups \
   /opt/floppy-data/logs \
   /opt/floppy-data/redis \
-  /opt/floppy-data/run
+  /opt/floppy-data/run \
+  /opt/floppy-data/nginx-tmp
 chmod 700 /opt/floppy-data/run
+# nginx workers run unprivileged (www-data) and must be able to
+# traverse into — and write — every temporary path. The parent
+# runtime dir stays root-only 0700 for the Supervisor socket and
+# private configs, so the temp tree lives outside it and is owned
+# by the worker user.
+if id www-data >/dev/null 2>&1; then
+  chown -R www-data:www-data /opt/floppy-data/nginx-tmp
+fi
+chmod 750 /opt/floppy-data/nginx-tmp
 msg_ok "Created Data Directories"
 
 fetch_and_deploy_gh_release "floppy" "dannyvfilms/Floppy" "tarball"
@@ -88,6 +99,14 @@ if [[ -r /etc/timezone ]]; then
   FLOPPY_TZ_VALUE="$(tr -d "'\"\r\n " </etc/timezone)"
   [[ -n "$FLOPPY_TZ_VALUE" ]] || FLOPPY_TZ_VALUE="UTC"
 fi
+# Restrict Django's Host check to this container's addresses instead
+# of accepting any Host header (which would let a forged Host reach
+# absolute-URL building such as password-reset/OAuth callbacks). The
+# list is the current LAN address(es) plus loopback; a DHCP lease
+# change invalidates the LAN entry, so pin a stable IP reservation
+# for this container in the router/DHCP server (or edit
+# /opt/floppy-data/floppy.env after assigning a new address).
+FLOPPY_ALLOWED_HOSTS="$(hostname -I 2>/dev/null | tr ' ' ',' | sed 's/,$//'),127.0.0.1,localhost"
 if [[ ! -f /opt/floppy-data/floppy.env ]]; then
   # Sourced by the service wrapper with 'set -a', so every value is
   # quoted. Created under a restrictive umask: it points at the secret
@@ -100,7 +119,7 @@ DEBUG='False'
 ADMIN_ENABLED='False'
 DEMO_ACCOUNT_ENABLED='False'
 REGISTRATION='True'
-ALLOWED_HOSTS='*'
+ALLOWED_HOSTS='${FLOPPY_ALLOWED_HOSTS}'
 SECRET_FILE='/opt/floppy-data/db/secret_key'
 FLOPPY_DATA_DIR='/opt/floppy-data/db'
 BACKUP_DIR='/opt/floppy-data/backups'
@@ -158,11 +177,11 @@ http {
         "" "same-origin";
     }
 
-    client_body_temp_path "/opt/floppy-data/run/nginx-client-body";
-    proxy_temp_path "/opt/floppy-data/run/nginx-proxy";
-    fastcgi_temp_path "/opt/floppy-data/run/nginx-fastcgi";
-    uwsgi_temp_path "/opt/floppy-data/run/nginx-uwsgi";
-    scgi_temp_path "/opt/floppy-data/run/nginx-scgi";
+    client_body_temp_path "/opt/floppy-data/nginx-tmp/client-body";
+    proxy_temp_path "/opt/floppy-data/nginx-tmp/proxy";
+    fastcgi_temp_path "/opt/floppy-data/nginx-tmp/fastcgi";
+    uwsgi_temp_path "/opt/floppy-data/nginx-tmp/uwsgi";
+    scgi_temp_path "/opt/floppy-data/nginx-tmp/scgi";
 
     log_format floppy_safe '$remote_addr [$time_local] '
                            '"$request_method $server_protocol" '
@@ -425,6 +444,25 @@ TimeoutStopSec=90
 WantedBy=multi-user.target
 EOF
 systemctl enable -q --now floppy
+# Type=simple only tracks supervisord, so enable --now succeeds even
+# when the supervised nginx cannot bind port 8000 (e.g. another
+# process already holds it) and goes FATAL. Wait (bounded) for
+# loopback connections on 8000 before reporting success; only nginx
+# is required here — the optional Celery workers may still be
+# starting and must not fail a good install.
+floppy_nginx_ready=0
+for floppy_try in $(seq 1 30); do
+  if supervisorctl -c /opt/floppy-data/run/supervisord.conf status nginx 2>/dev/null | grep -q "RUNNING" &&
+    curl -fsS --connect-timeout 2 --max-time 5 -o /dev/null http://127.0.0.1:8000/health/; then
+    floppy_nginx_ready=1
+    break
+  fi
+  sleep 1
+done
+if [[ "${floppy_nginx_ready}" != "1" ]]; then
+  msg_error "nginx is not serving on port 8000 (supervisorctl nginx not RUNNING or http://127.0.0.1:8000/health/ unreachable); check journalctl -u floppy and port conflicts on 8000"
+  exit 1
+fi
 msg_ok "Created Service"
 
 motd_ssh

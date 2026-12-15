@@ -1,0 +1,57 @@
+{
+  "name": "Shellhub",
+  "slug": "shellhub",
+  "categories": [
+    6,
+    4
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://docs.shellhub.io/selfhosted/quickstart",
+  "website": "https://github.com/shellhub-io/shellhub",
+  "logo": null,
+  "config_path": "/opt/shellhub/.env.override",
+  "description": "Shellhub is a centralized SSH gateway for remote access to servers and devices from anywhere, via web browser or native SSH client. Self-hosted Community edition (Docker Compose stack: server/gateway, web UI, PostgreSQL, Redis) with a browser-based terminal, device management, and reverse-tunnel agent connections — no inbound ports needed on the devices themselves. Docker is installed inside the container.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/shellhub.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Access the web UI at http://<IP> and create the first account in the browser (no default credentials).",
+      "type": "info"
+    },
+    {
+      "text": "Docker is installed inside the container - no host socket passthrough required.",
+      "type": "info"
+    },
+    {
+      "text": "Published ports: HTTP 80 (web UI, API, agents), SSH 22 (native SSH clients). HTTPS 443 is only bound when SHELLHUB_AUTO_SSL=true.",
+      "type": "info"
+    },
+    {
+      "text": "Devices connect outbound to this server; install the agent on each device linking to http://<IP> (see docs.shellhub.io/get-started/install). Plain HTTP is for trusted/LAN or proxied deployments — set SHELLHUB_DOMAIN + SHELLHUB_AUTO_SSL=true in /opt/shellhub/.env.override for Let's Encrypt HTTPS.",
+      "type": "warning"
+    },
+    {
+      "text": "Configuration overrides live in /opt/shellhub/.env.override (never edit .env). Back up the generated keys (api_private_key, ssh_private_key, ssh_ed25519_key) and the Postgres password in .env.override; regenerating SSH host keys breaks existing clients' known_hosts.",
+      "type": "warning"
+    }
+  ]
+}

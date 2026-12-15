@@ -1,0 +1,56 @@
+{
+  "name": "Tiny Tiny RSS",
+  "slug": "ttrss",
+  "categories": [
+    12
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://tt-rss.org/docs/Installation-Guide.html",
+  "website": "https://tt-rss.org/",
+  "logo": null,
+  "config_path": "/opt/tt-rss/config.php",
+  "description": "Tiny Tiny RSS (tt-rss) is a free and open-source web-based news feed (RSS/Atom) reader and aggregator. Upstream publishes no GitHub releases and recommends its Docker Compose stack; this LXC instead deploys the same components natively — nginx fronting PHP 8.4-FPM, PostgreSQL 17 (the pg_trgm extension included), and the update_daemon2.php feed daemon under the ttrss systemd service (running as www-data). The application is a commit-pinned git clone (7424a488eb3777032af91e551963f923eab37520) installed at /opt/tt-rss; updates resolve the current upstream HEAD, stage and verify it before stopping any service, preserve config.php/cache/plugins.local, run the schema migration, and roll back on failure.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/ttrss.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "No default password is left in place: the installer replaces upstream's admin/password with a generated password and stores it (with the PostgreSQL password) in /root/ttrss-credentials inside the container (mode 0600). Log in at <IP>/ as admin with that password; change it in Preferences after first login.",
+      "type": "warning"
+    },
+    {
+      "text": "Native deployment, honestly: upstream's recommended path is Docker Compose (re-verified in the current Installation Guide), and the tt-rss/tt-rss repository has no GitHub releases. This script therefore installs nginx + PHP-FPM + PostgreSQL 17 natively from a pinned upstream commit instead of pulling an image; updates follow the upstream HEAD commit and run the same schema migration Docker startup runs.",
+      "type": "info"
+    },
+    {
+      "text": "Tiny Tiny RSS serves plain HTTP on port 80 at the web root (<IP>/). HTTPS is not configured by the installer; put it behind a TLS reverse proxy on a trusted network before exposing it beyond a LAN. SELF_URL_PATH in /opt/tt-rss/config.php is baked from the container IP at install time (the CLI daemon always uses it) — edit it if the address or hostname changes.",
+      "type": "warning"
+    },
+    {
+      "text": "Feed updates run from the ttrss systemd service (update_daemon2.php as www-data; journalctl -u ttrss). Back up PostgreSQL (pg_dump) plus /opt/tt-rss — especially config.php, cache/, plugins.local/ — before updating. Updates preserve config.php, cache/, lock/, plugins.local/, themes.local/ and templates.local/, and restore the previous tree if the schema migration fails.",
+      "type": "info"
+    },
+    {
+      "text": "GPL-3.0 upstream (tt-rss/tt-rss). Plugins can be added under /opt/tt-rss/plugins.local (preserved across updates); first-party plugins are also installable from Preferences > Plugins.",
+      "type": "info"
+    }
+  ]
+}

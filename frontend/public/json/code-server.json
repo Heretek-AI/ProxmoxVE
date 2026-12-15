@@ -1,0 +1,64 @@
+{
+  "name": "code-server",
+  "slug": "code-server",
+  "categories": [
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://coder.com/docs/code-server/latest/",
+  "website": "https://github.com/coder/code-server",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/code-server.webp",
+  "config_path": "/var/lib/code-server/.config/code-server/config.yaml",
+  "description": "code-server runs VS Code in the browser: a full editor, terminal and extension host served over HTTP with password authentication. This script installs the official standalone release tarball (verified against the SHA-256 digest published in the GitHub release asset metadata) on Debian 13, bound to 0.0.0.0:8080 with auth: password.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/code-server.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "app_vars": [
+    {
+      "name": "var_code_server_version",
+      "label": "code-server Version (latest or X.Y.Z)",
+      "type": "text",
+      "default": "latest"
+    }
+  ],
+  "notes": [
+    {
+      "text": "WARNING — plain HTTP: cert is false, so code-server serves http://<IP>:8080 with no TLS. Passwords and session cookies cross the network in cleartext. Put it behind a TLS reverse proxy (Caddy, nginx or Traefik with a certificate) or reach it only over a VPN/mesh (Tailscale/Headscale) before exposing it beyond your LAN. Never port-forward 8080 to the internet as-is.",
+      "type": "warning"
+    },
+    {
+      "text": "Password: a random password is generated at install time and printed ONCE during installation. It is stored in /var/lib/code-server/.config/code-server/config.yaml (mode 0600) as an argon2 hashed-password when the bundled argon2 module is available; if hashing fails, the plaintext is stored there instead under the same 0600 file. Change it by editing that file (password: or hashed-password:) and restarting: systemctl restart code-server. For an argon2 hash: echo -n 'yourpassword' | npx argon2-cli -e (upstream FAQ).",
+      "type": "warning"
+    },
+    {
+      "text": "Access the editor at http://<IP>:8080, log in with the generated password, and open a folder (the service user's home is /var/lib/code-server). code-server runs terminals and extensions as the code-server system user — treat login access as shell access to this container.",
+      "type": "info"
+    },
+    {
+      "text": "Update with /usr/bin/update inside the container (downloads the latest standalone tarball, verifies its SHA-256 digest, swaps the install, rolls back on a failed start; config and password are preserved). To pin a release: var_code_server_version=4.150.0 /usr/bin/update",
+      "type": "info"
+    },
+    {
+      "text": "Service: code-server (systemctl status code-server); config /var/lib/code-server/.config/code-server/config.yaml; workspace data under /var/lib/code-server/.local/share/code-server. Back up /var/lib/code-server together with the config file.",
+      "type": "info"
+    }
+  ]
+}

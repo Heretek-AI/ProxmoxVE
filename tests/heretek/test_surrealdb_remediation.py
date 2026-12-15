@@ -13,7 +13,8 @@ Contracts:
   nonzero otherwise; Type=simple reports started before init ends.
 * The install script keeps the standard install bootstrap
   (``source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"``) shared by every
-  install/*.sh; the ct script carries the fixed three-line header.
+  install/*.sh, with the exception documented at the load (prestashop
+  precedent); the ct script carries the fixed three-line header.
   (CodeRabbit suggested the ct header in the installer; that would
   source the host build engine inside the container instead of the
   install functions the core loader passes via FUNCTIONS_FILE_PATH.)
@@ -63,6 +64,11 @@ class SurrealdbRemediationTest(unittest.TestCase):
 
     def test_install_bootstrap_is_standard_loader_ct_header_fixed(self) -> None:
         self.assertIn('source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"', self.install)
+        # The FUNCTIONS_FILE_PATH exception is documented at the load,
+        # as on the jfa-go/prestashop installers, so the ct-header rule
+        # is visibly addressed rather than silently not applied.
+        self.assertIn("FUNCTIONS_FILE_PATH", self.install)
+        self.assertIn("does not apply here", self.install)
         ct_lines = self.ct.splitlines()[:3]
         self.assertTrue(ct_lines[0].startswith("#!/usr/bin/env bash"))
         self.assertIn("COMMUNITY_SCRIPTS_URL", ct_lines[1])

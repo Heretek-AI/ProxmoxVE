@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
+# shellcheck source=/dev/null
 source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
@@ -77,10 +78,10 @@ artlite_validate_inputs() {
   }
   for var in ARTLITE_CPU ARTLITE_RAM ARTLITE_DISK; do
     if [[ -n "${!var:-}" ]]; then
-      [[ "${!var}" =~ ^[0-9]+$ ]] && ((10#${!var} > 0)) || {
+      if ! [[ "${!var}" =~ ^[0-9]+$ ]] || ((10#${!var} <= 0)); then
         printf 'ERROR: invalid %s (%s)\n' "$var" "${!var}" >&2
         return 1
-      }
+      fi
     fi
   done
   for var in ARTLITE_SEED_MODELS ARTLITE_ALLOW_LAN; do
@@ -153,10 +154,15 @@ function update_script() {
 }
 
 if [[ -z "${ARTLITE_TEST_STUB_FUNCTIONS:-}" ]]; then
-  artlite_preflight || exit 1
   export CTID="${CTID:-}"
 
 start
+# Host preflight guards container creation only. start() dispatches
+# update_script and exits when run inside the container, where pveversion
+# is absent; running preflight before start would break in-container
+# updates. On the host start() returns and preflight still fails before
+# build_container creates anything.
+artlite_preflight || exit 1
 build_container
 description
 
@@ -167,10 +173,10 @@ description
   artlite_api_port="${ARTLITE_PORT:-8080}"
   if [[ "$artlite_api_bind" == "127.0.0.1" ]]; then
     echo -e "${TAB}${GATEWAY}${BGN}http://127.0.0.1:${artlite_api_port}/v1${CL}"
-    echo -e "${INFO}${YW} API listens on loopback only by default; use the loopback URL from inside the container. LAN binds require an explicit opt-in (ARTLITE_ALLOW_LAN=yes).${CL}"
+    echo -e "${INFO}${YW} API listens on loopback only by default; use the loopback URL from inside the container. LAN binds require an explicit opt-in (ARTLITE_ALLOW_LAN=yes) at install time and are re-checked at every service start.${CL}"
   else
-    echo -e "${TAB}${GATEWAY}${BGN}http://${artlite_api_bind}:${artlite_api_port}/v1${CL}"
-    echo -e "${INFO}${YW} API binds to ${artlite_api_bind}; this API has no API key (unauthenticated).${CL}"
+    echo -e "${TAB}${GATEWAY}${BGN}${artlite_api_bind}:${artlite_api_port}/v1${CL}"
+    echo -e "${INFO}${YW} API binds to ${artlite_api_bind} over plain HTTP (artlite-server has no TLS mode) with no API key (unauthenticated); use only on a trusted network.${CL}"
   fi
   echo -e "${INFO}${YW} Manual host step (not applied by this script): add 'dev0: /dev/accel/accel0,gid=992' to /etc/pve/lxc/<CTID>.conf, then pct restart <CTID>.${CL}"
   echo -e "${INFO}${YW} Model and server options: /opt/artlite/artlite.env${CL}"

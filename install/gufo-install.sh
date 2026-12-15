@@ -78,10 +78,20 @@ mkdir -p /opt/gufo/models
 export GUFO_MODELS_DIR=/opt/gufo/models
 
 # Detect gfx1151 (Strix Halo) for the ROCm override, like install/unsloth-studio-install.sh.
+# rocminfo ships in the amdrocm-base10.1 dependency chain under
+# /opt/rocm/core-<ver>/bin and is not necessarily on PATH, so fall back
+# to the versioned path (newest first) when `command -v` finds nothing.
 HSA_GFX_VERSION=""
-if command -v rocminfo >/dev/null 2>&1; then
-  GFX_ARCH=$(rocminfo 2>/dev/null | grep -oP 'gfx\w+' | head -1 || true)
+ROCMINFO_BIN="$(command -v rocminfo 2>/dev/null || true)"
+if [[ -z "$ROCMINFO_BIN" ]]; then
+  ROCMINFO_BIN="$(printf '%s\n' /opt/rocm/core-*/bin/rocminfo 2>/dev/null | sort -Vr | head -1 || true)"
+  [[ -x "$ROCMINFO_BIN" ]] || ROCMINFO_BIN=""
+fi
+if [[ -n "$ROCMINFO_BIN" ]]; then
+  GFX_ARCH=$("$ROCMINFO_BIN" 2>/dev/null | grep -oP 'gfx\w+' | head -1 || true)
   [[ "$GFX_ARCH" == "gfx1151" ]] && HSA_GFX_VERSION="11.5.1"
+else
+  msg_warn "rocminfo not found on PATH or under /opt/rocm/core-*/bin; skipping ROCm GPU detection (HSA_OVERRIDE_GFX_VERSION unset)"
 fi
 
 msg_info "Configuring Gufo"

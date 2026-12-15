@@ -1,0 +1,52 @@
+{
+    "name": "auto-mcs",
+    "slug": "auto-mcs",
+    "categories": [
+        24
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 8080,
+    "documentation": "https://www.auto-mcs.com/guides/getting-started",
+    "website": "https://github.com/macarooni-man/auto-mcs",
+    "logo": "https://cdn.jsdelivr.net/gh/macarooni-man/auto-mcs@main/other/logo.png",
+    "config_path": "/var/lib/auto-mcs/.auto-mcs/Config",
+    "description": "Cross-platform Minecraft server manager that creates and manages Paper, Purpur, Fabric, Quilt, NeoForge, Forge, Spigot and Vanilla servers, with mod/plugin management, automatic backups and a Telepath remote-access API. Runs headless behind a web terminal.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/auto-mcs.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "admin",
+        "password": "Generated at install; see /root/auto-mcs.creds"
+    },
+    "notes": [
+        {
+            "text": "Access the web terminal at http://<IP>:8080. Credentials are generated during installation and stored in /root/auto-mcs.creds (also in /etc/auto-mcs.env) inside the container.",
+            "type": "info"
+        },
+        {
+            "text": "The Telepath management API listens on port 7001; connect to it with the auto-mcs desktop application for the full GUI.",
+            "type": "info"
+        },
+        {
+            "text": "Minecraft servers created by auto-mcs use port 25565 by default (configurable per server).",
+            "type": "info"
+        },
+        {
+            "text": "auto-mcs downloads and manages the Java runtime for each server it creates; no system Java package is installed by this script.",
+            "type": "info"
+        }
+    ]
+}

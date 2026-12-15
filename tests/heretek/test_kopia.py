@@ -128,26 +128,27 @@ class KopiaUpdateBehaviorTests(unittest.TestCase):
         )
 
     def run_update(self, **env_extra):
-        env = dict(os.environ)
-        env["PATH"] = f"{self.bin_dir}{os.pathsep}{env.get('PATH', '')}"
-        env["FAKE_LOG"] = str(self.log)
-        env["FAKE_STATE_DIR"] = str(self.state_dir)
-        env["FAKE_KOPIA_BIN"] = str(self.binary)
-        for key, value in env_extra.items():
-            env[key] = value
+        env = {
+            **os.environ,
+            "PATH": f"{self.bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+            "FAKE_LOG": str(self.log),
+            "FAKE_STATE_DIR": str(self.state_dir),
+            "FAKE_KOPIA_BIN": str(self.binary),
+            **env_extra,
+        }
+        driver_argv = ["bash", "-e", str(self.driver)]
         return subprocess.run(
-            ["bash", "-e", str(self.driver)],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=30,
+            driver_argv, env=env, capture_output=True, text=True, timeout=30
         )
 
+    def _active_flag(self):
+        return self.state_dir / "active"
+
     def set_active(self, value):
-        (self.state_dir / "active").write_text(f"{value}\n", encoding="utf-8")
+        self._active_flag().write_text(f"{value}\n", encoding="utf-8")
 
     def is_active(self):
-        return (self.state_dir / "active").read_text(encoding="utf-8").strip() == "1"
+        return self._active_flag().read_text(encoding="utf-8").strip() == "1"
 
     def systemctl_log(self):
         return self.log.read_text(encoding="utf-8")

@@ -47,7 +47,15 @@ get_lxc_ip
 # POLIS_PUBLIC_URL=https://polis.example.com when Polis sits behind a
 # TLS-terminating reverse proxy; never expose the plain-HTTP listener
 # directly for production SSO.
-POLIS_PUBLIC_URL="${POLIS_PUBLIC_URL:-http://${LOCAL_IP}:5225}"
+# Bracket IPv6 literals: http://2001:db8::10:5225 is invalid, the URL
+# form is http://[2001:db8::10]:5225. Explicit overrides are untouched.
+if [[ -z "${POLIS_PUBLIC_URL:-}" ]]; then
+  if [[ "${LOCAL_IP}" == *:* && "${LOCAL_IP}" != \[*\] ]]; then
+    POLIS_PUBLIC_URL="http://[${LOCAL_IP}]:5225"
+  else
+    POLIS_PUBLIC_URL="http://${LOCAL_IP}:5225"
+  fi
+fi
 if [[ "${POLIS_PUBLIC_URL}" != https://* ]]; then
   msg_warn "Public URL is plain HTTP (${POLIS_PUBLIC_URL}). Put Polis behind a TLS-terminating proxy and set POLIS_PUBLIC_URL to its https:// URL before configuring SSO connections (see /opt/polis/.env)."
 fi
@@ -180,8 +188,11 @@ msg_ok "Started Ory Polis"
 
 msg_info "Waiting for Ory Polis health check"
 POLIS_HEALTHY=0
-for _ in $(seq 1 60); do
-  if curl -fsS http://127.0.0.1:5225/api/health >/dev/null 2>&1; then
+# Bound each request (--max-time) and the total wait (wall-clock
+# deadline): a stalled response must not block past the failure branch.
+POLIS_DEADLINE=$(($(date +%s) + 300))
+while (($(date +%s) < POLIS_DEADLINE)); do
+  if curl -fsS --connect-timeout 5 --max-time 10 http://127.0.0.1:5225/api/health >/dev/null 2>&1; then
     POLIS_HEALTHY=1
     break
   fi

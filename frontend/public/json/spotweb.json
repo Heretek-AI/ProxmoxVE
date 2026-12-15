@@ -1,0 +1,56 @@
+{
+  "name": "Spotweb",
+  "slug": "spotweb",
+  "categories": [
+    11
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://github.com/spotweb/spotweb/wiki",
+  "website": "https://github.com/spotweb/spotweb",
+  "logo": null,
+  "config_path": "/var/www/html/spotweb/dbsettings.inc.php",
+  "description": "Spotweb is a web-based frontend for the Spotnet protocol, which runs over Usenet: it indexes spots (mostly media/content posts) and provides a web interface with categories, filters and search, user accounts, comments, ratings and watchlists. This script installs the latest Spotweb release on Apache + PHP 8.4 + MariaDB inside the container (the upstream-documented native path), with the retrieve.php refresh job in cron.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/spotweb.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Finish setup in the browser wizard at http://<IP>/install.php: confirm the PHP checks are OK, then enter the database settings from /root/spotweb-db-credentials (in the container, mode 0600: db_name=spotweb, db_user=spotweb, db_password=<generated>, host localhost, port 3306, engine pdo_mysql), then your Usenet server and account (entered only in the wizard), the Spotweb type and the administrative user. The wizard writes dbsettings.inc.php in /var/www/html/spotweb and creates the database schema.",
+      "type": "warning"
+    },
+    {
+      "text": "Never commit or share /root/spotweb-db-credentials, dbsettings.inc.php or ownsettings.php - they contain the database password, and Spotweb settings (including Usenet/provider credentials) live in the database and those files. Back up the MariaDB database and /var/www/html/spotweb (especially dbsettings.inc.php, ownsettings.php and cache/) before updating. HTTPS is not configured by the installer; put the container behind a reverse proxy with TLS on a trusted LAN.",
+      "type": "warning"
+    },
+    {
+      "text": "Cron: /etc/cron.d/spotweb runs php retrieve.php as www-data every 4 hours (upstream wiki recommendation), logging to /var/log/spotweb-cron.log. Until the wizard and Usenet settings are completed, those runs fail and log errors - finish setup first, then the first fill runs from cron (it can take a while). Edit the cron file to change timing or disable retrieval.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run via /usr/bin/update inside the container: it checks for the latest Spotweb GitHub release, backs up dbsettings.inc.php/ownsettings.php/reallymyownsettings.php/cache, redeploys, restores them, and runs php bin/upgrade-db.php as www-data to migrate the schema.",
+      "type": "info"
+    },
+    {
+      "text": "Logs: Apache error log at /var/log/apache2/error.log, retrieval output at /var/log/spotweb-cron.log. Spotweb requires PHP with curl, dom, gettext, mbstring, xml, zip, zlib, gd and openssl (upstream CI tests PHP 8.2-8.5); the script installs PHP 8.4 with Apache and MariaDB.",
+      "type": "info"
+    }
+  ]
+}

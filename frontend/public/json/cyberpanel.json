@@ -1,0 +1,56 @@
+{
+    "name": "CyberPanel",
+    "slug": "cyberpanel",
+    "categories": [
+        21
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 8090,
+    "documentation": "https://cyberpanel.net/docs/",
+    "website": "https://cyberpanel.net",
+    "logo": null,
+    "config_path": "/usr/local/CyberCP",
+    "description": "Free web hosting control panel: CyberPanel on OpenLiteSpeed with MariaDB, email (Postfix/Dovecot), DNS (PowerDNS) and FTP (Pure-FTPd), administered from the HTTPS panel on port 8090.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/cyberpanel.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 15,
+                "os": "ubuntu",
+                "version": "24.04"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "admin",
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Access the panel at https://<container-ip>:8090 (username: admin). The generated admin password is stored in /etc/cyberpanel/adminPass and /root/cyberpanel.credentials inside the container (mode 600); change it after first login with the adminPass command.",
+            "type": "info"
+        },
+        {
+            "text": "Ubuntu 24.04 only: the upstream installer supports Ubuntu 18.04/20.04/22.04/24.04 (and RHEL-family systems) but not Debian. A full install includes OpenLiteSpeed, MariaDB, PowerDNS, Postfix/Dovecot mail and Pure-FTPd; it runs a full apt upgrade and needs outbound internet access (it detects the server's public IPv4 via cyberpanel.sh).",
+            "type": "info"
+        },
+        {
+            "text": "Open TCP 80, 443 and UDP 443 (web), TCP 21 plus passive 40110-40210 (FTP), TCP 25/465/587/110/143/993 (mail), TCP/UDP 53 (DNS) and TCP 8090 (panel) as needed.",
+            "type": "info"
+        },
+        {
+            "text": "The panel initially uses a self-signed certificate; expect a browser warning until you set up a hostname certificate in the panel. Restrict access to port 8090 before exposing the container to untrusted networks.",
+            "type": "warning"
+        },
+        {
+            "text": "Updates via /usr/bin/update run the upstream cyberpanel upgrade command; the upstream installer itself refuses to run over an existing installation.",
+            "type": "info"
+        }
+    ]
+}

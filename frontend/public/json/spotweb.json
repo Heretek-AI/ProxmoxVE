@@ -33,7 +33,7 @@
   },
   "notes": [
     {
-      "text": "Finish setup in the browser wizard at http://<IP>/install.php: confirm the PHP checks are OK, then enter the database settings from /root/spotweb-db-credentials (in the container, mode 0600: db_name=spotweb, db_user=spotweb, db_password=<generated>, host localhost, port 3306, engine pdo_mysql), then your Usenet server and account (entered only in the wizard), the Spotweb type and the administrative user. The wizard writes dbsettings.inc.php in /var/www/html/spotweb and creates the database schema.",
+      "text": "Finish setup in the browser wizard at <IP>/install.php: confirm the PHP checks are OK, then enter the database settings from /root/spotweb-db-credentials (in the container, mode 0600: db_name=spotweb, db_user=spotweb, db_password=<generated>, host localhost, port 3306, engine pdo_mysql), then your Usenet server and account (entered only in the wizard), the Spotweb type and the administrative user. The wizard writes dbsettings.inc.php in /var/www/html/spotweb and creates the database schema.",
       "type": "warning"
     },
     {

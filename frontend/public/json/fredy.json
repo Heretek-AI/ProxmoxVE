@@ -1,0 +1,65 @@
+{
+    "name": "Fredy",
+    "slug": "fredy",
+    "categories": [
+        19,
+        22
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 9998,
+    "documentation": "https://github.com/orangecoding/fredy#readme",
+    "website": "https://fredy.living/",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/fredy.webp",
+    "config_path": "/var/lib/fredy/conf/config.json",
+    "description": "Fredy is a self-hosted real estate finder for Europe: it watches 37 portals (including ImmoScout24, Immowelt and Kleinanzeigen), deduplicates listings across platforms, and notifies you via Slack, Telegram, Email, Discord, ntfy and more. This LXC builds Fredy from the upstream source release with Node.js 24 and yarn, serves the web UI on port 9998, and stores the SQLite database and config.json under /var/lib/fredy (linked from /opt/fredy/db and /opt/fredy/conf, mirroring the upstream Docker layout).",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/fredy.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 12,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "admin",
+        "password": "admin"
+    },
+    "notes": [
+        {
+            "text": "First sign-in: admin / admin. Change the password immediately after first login - Fredy also warns about the default password in its logs. Anyone who can read the service journal can reset accounts (the one-time recovery code is written there), so treat journal access like database access.",
+            "type": "warning"
+        },
+        {
+            "text": "No configuration file is needed to start: Fredy creates /var/lib/fredy/conf/config.json on first run if it is missing. That file only holds the SQLite path; everything else (search jobs, notification channels, credentials) is configured in the web UI and stored in the SQLite database under /var/lib/fredy/db. Back up /var/lib/fredy to keep jobs, listings and uploaded documents.",
+            "type": "info"
+        },
+        {
+            "text": "Native build: upstream publishes no binary release assets (releases are source tarballs only), so this script installs Node.js 24 via setup_nodejs, runs yarn install --frozen-lockfile and yarn build:frontend, and starts the backend with node index.js (NODE_ENV=production) as the unprivileged fredy user. Pin a version with var_fredy_version=<tag> (for example 32.0.1) before creating the container. Build tools (python3/make/g++) are purged after the build, as in upstream's Dockerfile.",
+            "type": "info"
+        },
+        {
+            "text": "Scraping: Fredy downloads a stealth Chromium (Clearcote) on first start into /var/lib/fredy/.cache/clearcote and fetches listing pages with it. Outbound internet access to the real-estate portals is required for jobs to return results; keep this container on a trusted LAN and change the default admin password.",
+            "type": "warning"
+        },
+        {
+            "text": "Analytics: upstream Fredy sends an anonymous usage ping every 6 hours (adapter/provider types only, never credentials or channel names). This installer does not disable it; turn it off in the web UI settings if you do not want it.",
+            "type": "info"
+        },
+        {
+            "text": "Updates go through /usr/bin/update: the service is stopped, /var/lib/fredy (db, conf) and the Chromium cache are snapshotted, the new source release is fetched with CLEAN_INSTALL_KEEP=conf db, dependencies and the frontend are rebuilt, the snapshot is restored, and the service is restarted (restarted on failure too).",
+            "type": "info"
+        },
+        {
+            "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this script's 4096 MB / 12 GB defaults and too small for the yarn+Vite build plus the stealth Chromium download. The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body.",
+            "type": "warning"
+        }
+    ]
+}

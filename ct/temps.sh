@@ -31,7 +31,7 @@ function update_script() {
 
   if [[ ! -x /opt/temps/bin/temps || ! -x /opt/temps/temps-update-src ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit
+    exit 1
   fi
 
   msg_info "Updating ${APP}"

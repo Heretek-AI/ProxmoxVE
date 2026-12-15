@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://temps.sh/
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -25,9 +26,14 @@ TEMPS_SHA256_ARM64="c1445388a23a7b7ee46ecdcf468ee653f7a15e3cd99ac953af5963e1a19e
 TEMPS_IMAGE="timescale/timescaledb-ha:pg18"
 TEMPS_DB_PORT="5432"
 TEMPS_CONSOLE_PORT="8081"
-TEMPS_IP="${IP:-127.0.0.1}"
+TEMPS_IP="${IP:-${LOCAL_IP:-}}"
+if [[ -z "$TEMPS_IP" ]]; then
+  msg_error "Could not determine the container IP address."
+  exit 1
+fi
 # Plain-HTTP console origin on the LAN; terminate TLS at a reverse proxy
-# (or attach a domain in the console) for public HTTPS.
+# for public HTTPS. Native Temps TLS needs a TLS listener address
+# (TEMPS_TLS_ADDRESS / --tls-address) configured on the service.
 TEMPS_SCHEME="http"
 TEMPS_EXTERNAL_URL="${TEMPS_SCHEME}://${TEMPS_IP}"
 TEMPS_DOMAIN="${TEMPS_IP//./-}.sslip.io"
@@ -219,20 +225,36 @@ done
 msg_ok "Database Ready"
 
 msg_info "Writing Service Environment"
-cat >/etc/temps/temps.env <<EOF
+# Preserve unrelated operator settings (e.g. TEMPS_TELEMETRY=0) on
+# reinstall: only TEMPS_DATABASE_URL is rewritten. A fresh install gets
+# the header plus the database URL.
+TEMPS_ENV_FILE="/etc/temps/temps.env"
+if [[ -f "$TEMPS_ENV_FILE" ]]; then
+  TEMPS_ENV_TMP="$(mktemp)"
+  if grep -q '^TEMPS_DATABASE_URL=' "$TEMPS_ENV_FILE"; then
+    sed "s|^TEMPS_DATABASE_URL=.*|TEMPS_DATABASE_URL=\"${TEMPS_DB_URL}\"|" "$TEMPS_ENV_FILE" >"$TEMPS_ENV_TMP"
+  else
+    cat "$TEMPS_ENV_FILE" >"$TEMPS_ENV_TMP"
+    printf 'TEMPS_DATABASE_URL="%s"\n' "$TEMPS_DB_URL" >>"$TEMPS_ENV_TMP"
+  fi
+  cat "$TEMPS_ENV_TMP" >"$TEMPS_ENV_FILE"
+  rm -f "$TEMPS_ENV_TMP"
+else
+  cat >"$TEMPS_ENV_FILE" <<EOF
 # Written by the Temps installer; secrets for temps.service, loaded by
 # systemd as root before dropping to User=temps. Keep root-owned, mode 0600.
 TEMPS_DATABASE_URL="${TEMPS_DB_URL}"
 EOF
-chown root:root /etc/temps/temps.env
-chmod 600 /etc/temps/temps.env
+fi
+chown root:root "$TEMPS_ENV_FILE"
+chmod 600 "$TEMPS_ENV_FILE"
 msg_ok "Wrote Service Environment"
 
 # Admin account for `temps setup`. Prompt on interactive installs (empty
 # answer keeps the default); unattended installs can preset
 # var_temps_admin_email / var_temps_admin_password. On reinstalls the
 # stored credentials are reused so setup is never re-applied to a healthy
-# install (setup resets the admin password).
+# install (upstream preserves an existing administrator's password).
 TEMPS_ADMIN_EMAIL="${var_temps_admin_email:-admin@${TEMPS_IP}}"
 read -rp "${TAB3}Admin email [${TEMPS_ADMIN_EMAIL}]: " TEMPS_ADMIN_EMAIL_INPUT || TEMPS_ADMIN_EMAIL_INPUT=""
 [[ -n "$TEMPS_ADMIN_EMAIL_INPUT" ]] && TEMPS_ADMIN_EMAIL="$TEMPS_ADMIN_EMAIL_INPUT"
@@ -247,16 +269,39 @@ if [[ -z "$TEMPS_ADMIN_PASSWORD" && -f "$TEMPS_CREDS_FILE" ]]; then
   TEMPS_ADMIN_PASSWORD="$(sed -n 's/^admin_password=//p' "$TEMPS_CREDS_FILE" | head -n 1)"
 fi
 [[ -z "$TEMPS_ADMIN_PASSWORD" ]] && TEMPS_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+# Persist the generated credentials BEFORE the first setup attempt.
+# upstream setup creates system user id=0 and commits the administrator
+# before its fallible settings writes; if it fails after the administrator
+# commit, a retry must reuse the same password (upstream preserves an
+# existing administrator's password). Never overwrite on a healthy
+# reinstall, where no setup is pending below.
+if [[ ! -f "$TEMPS_CREDS_FILE" ]]; then
+  cat >"$TEMPS_CREDS_FILE" <<EOF
+# Temps installer-generated credentials (root only). The database password
+# lives in /etc/temps/temps.env (also root only, mode 0600).
+admin_email=${TEMPS_ADMIN_EMAIL}
+admin_password=${TEMPS_ADMIN_PASSWORD}
+EOF
+  chmod 600 "$TEMPS_CREDS_FILE"
+fi
 
 TEMPS_DATA_DIR="/var/lib/temps/data"
 install -d -o temps -g temps -m 0755 "$TEMPS_DATA_DIR"
 
+# A human administrator is an active (deleted_at IS NULL) row with a
+# password hash and the admin role. The system user (id=0, no password)
+# created before the administrator must never count as completed setup.
 db_admin_count() {
-  docker exec temps-timescaledb psql -U temps -d temps -h /var/run/postgresql -tAc 'SELECT count(*) FROM users' 2>/dev/null | tr -d '[:space:]'
+  docker exec temps-timescaledb psql -U temps -d temps -h /var/run/postgresql -tAc "SELECT count(*) FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id WHERE r.name = 'admin' AND u.deleted_at IS NULL AND u.password_hash IS NOT NULL AND u.password_hash <> ''" 2>/dev/null | tr -d '[:space:]'
 }
 
+TEMPS_SETUP_MARKER="/var/lib/temps/.temps-setup-complete"
 SETUP_DONE=""
-if [[ -f "${TEMPS_DATA_DIR}/encryption_key" ]]; then
+if [[ -f "$TEMPS_SETUP_MARKER" && -f "${TEMPS_DATA_DIR}/encryption_key" ]]; then
+  SETUP_DONE="yes"
+elif [[ -f "${TEMPS_DATA_DIR}/encryption_key" ]]; then
+  # Legacy installs predate the marker: a verified active administrator
+  # still counts as completed setup.
   ADMIN_COUNT="$(db_admin_count)"
   [[ "$ADMIN_COUNT" =~ ^[0-9]+$ && "$ADMIN_COUNT" -gt 0 ]] && SETUP_DONE="yes"
 fi
@@ -272,13 +317,10 @@ if [[ -z "$SETUP_DONE" ]]; then
       msg_error "Temps setup failed; re-run the installer to retry."
       exit 1
     }
-  cat >"$TEMPS_CREDS_FILE" <<EOF
-# Temps installer-generated credentials (root only). The database password
-# lives in /etc/temps/temps.env (also root only, mode 0600).
-admin_email=${TEMPS_ADMIN_EMAIL}
-admin_password=${TEMPS_ADMIN_PASSWORD}
-EOF
-  chmod 600 "$TEMPS_CREDS_FILE"
+  install -d -o temps -g temps -m 0755 /var/lib/temps
+  printf 'setup complete\n' >"$TEMPS_SETUP_MARKER"
+  chown temps:temps "$TEMPS_SETUP_MARKER"
+  chmod 600 "$TEMPS_SETUP_MARKER"
   msg_ok "Configured Temps"
 fi
 
@@ -328,7 +370,7 @@ $STD systemctl enable -q --now temps ||
 msg_ok "Created Service"
 
 msg_info "Waiting for Temps"
-TEMPS_HEALTH_URL="${TEMPS_SCHEME}://127.0.0.1:${TEMPS_CONSOLE_PORT}/health"
+TEMPS_HEALTH_URL="${TEMPS_SCHEME}://127.0.0.1:${TEMPS_CONSOLE_PORT}/readyz"
 TEMPS_HEALTHY=""
 for _ in $(seq 1 30); do
   if curl --proto '=http' -fsS --max-time 3 "$TEMPS_HEALTH_URL" >/dev/null 2>&1; then

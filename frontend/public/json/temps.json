@@ -34,7 +34,7 @@
     },
     "notes": [
         {
-            "text": "Open the console at <container-ip>:8081. The generated admin credentials are stored in ~/temps.creds inside the container (root's home, mode 0600); deployed apps are published on port 80 by Host routing. Put a reverse proxy in front for public HTTPS, or attach your own domain in the console afterwards.",
+            "text": "Open the console at <container-ip>:8081. The generated admin credentials are stored in ~/temps.creds inside the container (root's home, mode 0600); deployed apps are published on port 80 by Host routing. For public HTTPS put a reverse proxy in front of the container (the default here), or use native Temps TLS: add TEMPS_TLS_ADDRESS=0.0.0.0:443 to /etc/temps/temps.env (or --tls-address on the service) and restart the temps service; adding a domain in the console alone does not create a TLS listener.",
             "type": "info"
         },
         {
@@ -42,11 +42,11 @@
             "type": "info"
         },
         {
-            "text": "Pinned signed release v0.1.0-beta.68 (upstream's default beta channel; the newest stable v0.0.8 is unsigned and amd64-only). The tarball SHA-256 is verified at install time and on every /usr/bin/update (in-container updater /opt/temps/temps-update-src, installs to /opt/temps/bin/temps, version marker /opt/temps/VERSION).",
+            "text": "Pinned signed release v0.1.0-beta.68 (upstream's default beta channel; the newest stable v0.0.8 is unsigned and amd64-only). The tarball SHA-256 is verified at install time and for each downloaded replacement on /usr/bin/update (in-container updater /opt/temps/temps-update-src, installs to /opt/temps/bin/temps, version marker /opt/temps/VERSION; an already-current install is a no-op).",
             "type": "info"
         },
         {
-            "text": "The LXC serves plain HTTP by default (console 8081, apps 80) and does not terminate TLS. For public use, terminate HTTPS at a reverse proxy in front of the container (preserve the Host header), or add your domain in the console so Temps provisions its own certificates.",
+            "text": "The LXC serves plain HTTP by default (console 8081, apps 80) and does not terminate TLS. For public use, terminate HTTPS at a reverse proxy in front of the container (preserve the Host header). Native Temps TLS additionally requires a TLS listener: set TEMPS_TLS_ADDRESS=0.0.0.0:443 in /etc/temps/temps.env (or pass --tls-address to temps serve) and restart the temps service; adding a domain in the console alone does not enable native HTTPS.",
             "type": "warning"
         },
         {

@@ -108,10 +108,12 @@ grep -qE '^-Xmx2g' /etc/opensearch/jvm.options || echo "-Xmx2g" >>/etc/opensearc
 msg_ok "Configured OpenSearch (single-node)"
 
 msg_info "Enabling OpenSearch Service"
-# The .deb provisions /etc/default/opensearch with OPENSEARCH_JAVA_HOME
-# pointing at the bundled JDK under /usr/share/opensearch/jdk, and
-# opensearch.service (Type=notify) reads it via EnvironmentFile, so no
-# separate systemd unit is needed here.
+# The .deb ships a bundled JDK under /usr/share/opensearch/jdk and
+# leaves OPENSEARCH_JAVA_HOME commented out in /etc/default/opensearch;
+# the launcher uses the bundled JDK when the variable is unset, and
+# opensearch.service (Type=notify) reads the env file via
+# EnvironmentFile when an operator sets it explicitly. No separate
+# systemd unit is needed here.
 $STD systemctl daemon-reload
 $STD systemctl enable -q --now opensearch
 msg_ok "Started OpenSearch"
@@ -123,7 +125,7 @@ msg_info "Waiting for OpenSearch to become healthy"
 # change is honoured.
 OPENSEARCH_PORT="9200"
 if [[ -f /etc/opensearch/opensearch.yml ]]; then
-  OPENSEARCH_PARSED_PORT="$(sed -n 's/^[[:space:]]*http\.port[[:space:]]*:[[:space:]]*\([0-9][0-9]*\)[[:space:]]*\(#.*\)\?$/\1/p' /etc/opensearch/opensearch.yml | tail -n 1)"
+  OPENSEARCH_PARSED_PORT="$(sed -n 's/^[[:space:]]*http\.port[[:space:]]*:[[:space:]]*["\x27]\?\([0-9][0-9]*\)["\x27]\?[[:space:]]*\(#.*\)\?$/\1/p' /etc/opensearch/opensearch.yml | tail -n 1)"
   if [[ "$OPENSEARCH_PARSED_PORT" =~ ^[0-9]+$ ]] && ((10#${OPENSEARCH_PARSED_PORT} >= 1 && 10#${OPENSEARCH_PARSED_PORT} <= 65535)); then
     OPENSEARCH_PORT="$OPENSEARCH_PARSED_PORT"
   fi

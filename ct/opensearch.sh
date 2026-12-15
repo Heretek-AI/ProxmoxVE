@@ -92,28 +92,82 @@ function update_script() {
   rm -rf "$OPENSEARCH_TMP"
   msg_ok "Installed OpenSearch ${OPENSEARCH_VERSION}"
 
-  # The .deb ships the bundled JDK and points OPENSEARCH_JAVA_HOME at it
-  # in /etc/default/opensearch; confirm the env file still exports it
-  # before restarting, so an operator edit cannot leave the daemon
-  # without a Java home. Bundled JRE only exists since the packaged
-  # install; a tarball-style layout under /opt/opensearch is not used here.
-  if [[ ! -f /etc/default/opensearch ]] || ! grep -qE '^[[:space:]]*OPENSEARCH_JAVA_HOME=' /etc/default/opensearch; then
-    msg_error "OPENSEARCH_JAVA_HOME is not set in /etc/default/opensearch; refusing to restart. Check the packaged JDK path."
-    exit 1
+  # The verified .deb ships a bundled JDK and leaves OPENSEARCH_JAVA_HOME
+  # commented out in /etc/default/opensearch; the launcher falls back to
+  # that bundled JDK when the variable is absent, so an unset (or
+  # commented) value is the packaged default and must NOT fail the
+  # update. Only an explicitly assigned value is validated: it must be
+  # a non-empty directory, so a broken operator override is caught
+  # before the restart instead of leaving the daemon without Java.
+  if [[ -f /etc/default/opensearch ]] && grep -qE '^[[:space:]]*OPENSEARCH_JAVA_HOME[[:space:]]*=' /etc/default/opensearch; then
+    local _os_java_home
+    _os_java_home="$(sed -n 's/^[[:space:]]*OPENSEARCH_JAVA_HOME[[:space:]]*=[[:space:]]*//p' /etc/default/opensearch | tail -n 1)"
+    _os_java_home="${_os_java_home%%#*}"
+    _os_java_home="$(printf '%s' "$_os_java_home" | sed -e 's/[[:space:]]*$//' -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")"
+    if [[ -z "$_os_java_home" ]] || [[ ! -d "$_os_java_home" ]]; then
+      msg_error "OPENSEARCH_JAVA_HOME is explicitly set to '${_os_java_home}' in /etc/default/opensearch, which is not an existing directory; refusing to restart. Fix the value or comment it out to use the bundled JDK."
+      exit 1
+    fi
+    msg_ok "Confirmed explicit OPENSEARCH_JAVA_HOME in /etc/default/opensearch"
+  else
+    msg_ok "OPENSEARCH_JAVA_HOME not explicitly set; launcher will use the bundled JDK"
   fi
-  msg_ok "Confirmed OPENSEARCH_JAVA_HOME in /etc/default/opensearch"
 
-  # Readiness must target the operator's configured REST port, not a
-  # hardcoded one: an operator may have changed http.port in the
-  # preserved config (default 9200). Parse the effective value (last
-  # uncommented http.port wins); fall back to 9200 when absent.
+  # Readiness must target the operator's configured REST endpoint, not
+  # hardcoded loopback:9200. Parse the effective http.port (last
+  # uncommented value wins; YAML accepts it bare or quoted, e.g.
+  # http.port: "19200") and the effective bind host (http.host when set,
+  # otherwise network.host), falling back to loopback/9200 defaults
+  # when neither is configured. Wildcard/special binds (0.0.0.0, ::,
+  # _local_, _global_, *) are probed via loopback, which the node
+  # listens on for a wildcard bind; _site_ is probed via the first
+  # local address (hostname -I) with a loopback fallback. A bracketed
+  # or bare IPv6 bind is probed with URL brackets added below.
   local OPENSEARCH_PORT="9200"
+  local OPENSEARCH_HOST="127.0.0.1"
   if [[ -f /etc/opensearch/opensearch.yml ]]; then
     local _parsed_port
-    _parsed_port="$(sed -n 's/^[[:space:]]*http\.port[[:space:]]*:[[:space:]]*\([0-9][0-9]*\)[[:space:]]*\(#.*\)\?$/\1/p' /etc/opensearch/opensearch.yml | tail -n 1)"
+    _parsed_port="$(sed -n 's/^[[:space:]]*http\.port[[:space:]]*:[[:space:]]*["\x27]\?\([0-9][0-9]*\)["\x27]\?[[:space:]]*\(#.*\)\?$/\1/p' /etc/opensearch/opensearch.yml | tail -n 1)"
     if [[ "$_parsed_port" =~ ^[0-9]+$ ]] && ((10#${_parsed_port} >= 1 && 10#${_parsed_port} <= 65535)); then
       OPENSEARCH_PORT="$_parsed_port"
     fi
+    local _os_host_key _parsed_host
+    for _os_host_key in http.host network.host; do
+      _parsed_host="$(sed -n "s/^[[:space:]]*${_os_host_key}[[:space:]]*:[[:space:]]*//p" /etc/opensearch/opensearch.yml | tail -n 1)"
+      _parsed_host="${_parsed_host%%#*}"
+      _parsed_host="${_parsed_host//[[:space:]]/}"
+      _parsed_host="${_parsed_host#[}"
+      _parsed_host="${_parsed_host%]}"
+      _parsed_host="${_parsed_host%%,*}"
+      _parsed_host="${_parsed_host//\"/}"
+      _parsed_host="${_parsed_host//\'/}"
+      _parsed_host="${_parsed_host#[}"
+      _parsed_host="${_parsed_host%]}"
+      if [[ -n "$_parsed_host" ]]; then
+        break
+      fi
+    done
+    case "$_parsed_host" in
+    "" | 0.0.0.0 | :: | _local_ | _global_ | "*" | localhost)
+      OPENSEARCH_HOST="127.0.0.1"
+      ;;
+    _site_)
+      OPENSEARCH_HOST="$(hostname -I 2>/dev/null | awk '{print $1}')"
+      if [[ -z "$OPENSEARCH_HOST" ]]; then
+        OPENSEARCH_HOST="127.0.0.1"
+      fi
+      ;;
+    _*)
+      OPENSEARCH_HOST="127.0.0.1"
+      ;;
+    *)
+      OPENSEARCH_HOST="$_parsed_host"
+      ;;
+    esac
+  fi
+  local OPENSEARCH_PROBE_HOST="$OPENSEARCH_HOST"
+  if [[ "$OPENSEARCH_PROBE_HOST" == *:* ]]; then
+    OPENSEARCH_PROBE_HOST="[$OPENSEARCH_PROBE_HOST]"
   fi
 
   msg_info "Restarting OpenSearch Service"
@@ -140,8 +194,8 @@ function update_script() {
     # disabled; if an operator enabled the plugin (HTTPS + auth), the
     # plain-HTTP probe fails fast and the HTTPS probe without -f
     # accepts the completed 401 response as proof the node is up.
-    if curl -fsS --connect-timeout 2 --max-time "${OPENSEARCH_CURL_MAX_TIME}" "http://127.0.0.1:${OPENSEARCH_PORT}/" >/dev/null 2>&1 ||
-      curl -ksS --connect-timeout 2 --max-time "${OPENSEARCH_CURL_MAX_TIME}" "https://127.0.0.1:${OPENSEARCH_PORT}/" >/dev/null 2>&1; then
+    if curl -fsS --connect-timeout 2 --max-time "${OPENSEARCH_CURL_MAX_TIME}" "http://${OPENSEARCH_PROBE_HOST}:${OPENSEARCH_PORT}/" >/dev/null 2>&1 ||
+      curl -ksS --connect-timeout 2 --max-time "${OPENSEARCH_CURL_MAX_TIME}" "https://${OPENSEARCH_PROBE_HOST}:${OPENSEARCH_PORT}/" >/dev/null 2>&1; then
       OPENSEARCH_HEALTHY="yes"
       break
     fi

@@ -30,6 +30,32 @@ function update_script() {
     exit
   fi
 
+  # Completion marker: recorded only after dependencies, the frontend
+  # build, configuration restore, and service (re)start all succeed. A
+  # checkout alone must never count as a completed update: if the dep
+  # install or frontend build fails after checkout, HEAD already points
+  # at the new tag, so comparing HEAD alone would make a retry wrongly
+  # report "No update required" and leave the services stopped.
+  local version_marker="/opt/scrob/.installed-version"
+  local services_stopped=0
+
+  # On any failure after the services were stopped, restore the backed-up
+  # configuration and restart the services (with whatever code is on
+  # disk) so a failed update preserves availability. The marker is
+  # deliberately not written on this path, so a retry re-runs the
+  # remaining dependency install/build/restart steps below.
+  restore_services_on_failure() {
+    local status=$?
+    trap - EXIT
+    if [[ "${status}" -ne 0 && "${services_stopped}" -eq 1 ]]; then
+      msg_error "Update failed; restoring configuration and restarting services!"
+      cp /opt/scrob_env_backup /opt/scrob/.env 2>/dev/null || true
+      systemctl start scrob-backend scrob-frontend 2>/dev/null || true
+    fi
+    exit "${status}"
+  }
+  trap restore_services_on_failure EXIT
+
   msg_info "Checking for Updates"
   cd /opt/scrob || exit
   CURRENT_COMMIT=$(git rev-parse HEAD)
@@ -37,57 +63,70 @@ function update_script() {
   LATEST_TAG=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
   if [[ -z "${LATEST_TAG}" ]]; then
     msg_error "No release tag found for ${APP}!"
-    exit
+    exit 1
   fi
   LATEST_COMMIT=$(git rev-list -n 1 "${LATEST_TAG}")
 
-  if [[ "${CURRENT_COMMIT}" == "${LATEST_COMMIT}" ]]; then
+  INSTALLED_VERSION="$(cat "${version_marker}" 2>/dev/null || true)"
+  if [[ "${CURRENT_COMMIT}" == "${LATEST_COMMIT}" && "${INSTALLED_VERSION}" == "${LATEST_TAG}" ]]; then
+    trap - EXIT
     msg_ok "No update required. Already at ${LATEST_TAG}."
     exit
   fi
 
   msg_info "Stopping Services"
   systemctl stop scrob-frontend scrob-backend
+  services_stopped=1
   msg_ok "Stopped Services"
 
   msg_info "Backing up Configuration"
   cp /opt/scrob/.env /opt/scrob_env_backup 2>/dev/null || true
   msg_ok "Backed up Configuration"
 
-  msg_info "Updating ${APP} to ${LATEST_TAG}"
-  cd /opt/scrob || exit
-  $STD git checkout "${LATEST_TAG}"
-  UPDATED_COMMIT=$(git rev-parse HEAD)
-  if [[ "${UPDATED_COMMIT}" != "${LATEST_COMMIT}" ]]; then
-    msg_error "Checkout of ${LATEST_TAG} did not land on the expected commit!"
-    cp /opt/scrob_env_backup /opt/scrob/.env 2>/dev/null || true
-    systemctl start scrob-backend scrob-frontend
-    exit 1
+  if [[ "${CURRENT_COMMIT}" != "${LATEST_COMMIT}" ]]; then
+    msg_info "Updating ${APP} to ${LATEST_TAG}"
+    cd /opt/scrob || exit
+    $STD git checkout "${LATEST_TAG}" || exit 1
+    UPDATED_COMMIT=$(git rev-parse HEAD)
+    if [[ "${UPDATED_COMMIT}" != "${LATEST_COMMIT}" ]]; then
+      msg_error "Checkout of ${LATEST_TAG} did not land on the expected commit!"
+      exit 1
+    fi
+    msg_ok "Updated ${APP} to ${LATEST_TAG}"
+  else
+    # HEAD is already at the target but the marker is missing/stale: a
+    # previous attempt checked out the tag and then failed. Re-run the
+    # remainder instead of reporting "No update required".
+    msg_info "Resuming ${APP} update to ${LATEST_TAG}; previous attempt did not complete"
   fi
-  msg_ok "Updated ${APP} to ${LATEST_TAG}"
 
   msg_info "Installing Backend Dependencies"
   export UV_PYTHON_INSTALL_DIR="/opt/uv-python"
   cd /opt/scrob/backend || exit
-  $STD uv sync --frozen --no-dev --python 3.12
+  $STD uv sync --frozen --no-dev --python 3.12 || exit 1
   msg_ok "Installed Backend Dependencies"
 
   msg_info "Building Frontend"
   cd /opt/scrob/frontend || exit
-  $STD npm ci
-  $STD npm run build
-  $STD npm prune --omit=dev
+  $STD npm ci || exit 1
+  $STD npm run build || exit 1
+  $STD npm prune --omit=dev || exit 1
   msg_ok "Built Frontend"
 
   msg_info "Restoring Configuration"
   cp /opt/scrob_env_backup /opt/scrob/.env 2>/dev/null || true
   rm -f /opt/scrob_env_backup
-  chown -R scrob:scrob /opt/scrob
+  chown -R scrob:scrob /opt/scrob || exit 1
   msg_ok "Restored Configuration"
 
   msg_info "Starting Services"
-  systemctl start scrob-backend scrob-frontend
+  systemctl start scrob-backend scrob-frontend || exit 1
+  services_stopped=0
   msg_ok "Started Services"
+
+  # Only a fully successful build + restart counts as updated.
+  printf '%s\n' "${LATEST_TAG}" >"${version_marker}" || exit 1
+  trap - EXIT
   msg_ok "Updated successfully!"
   exit
 }

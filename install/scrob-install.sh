@@ -123,6 +123,13 @@ WantedBy=multi-user.target
 EOF
 systemctl enable -q --now scrob-backend
 systemctl enable -q --now scrob-frontend
+# Completion marker for update_script: written only after the pinned
+# build is installed and both services are started. Updates compare
+# against this marker, not the git HEAD alone, so a checkout whose
+# dep install/build then fails is retried instead of being treated
+# as already updated.
+printf '%s\n' "${SCROB_VERSION}" >/opt/scrob/.installed-version
+chown scrob:scrob /opt/scrob/.installed-version 2>/dev/null || true
 msg_ok "Created Services"
 
 motd_ssh

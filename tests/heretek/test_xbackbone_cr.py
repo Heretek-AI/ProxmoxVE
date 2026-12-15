@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -142,8 +143,18 @@ class XBackBoneCrTests(unittest.TestCase):
         # later update redeploys the release (stopping services) even
         # when the stored version already matches.
         wait_at = self.ct.index('wait "${fetch_pid}" || fetch_status=$?')
-        flag_at = self.ct.index("_CS_DEPLOYED=1", wait_at)
+        # Require a bare assignment line in the parent shell: a substring
+        # search also accepts "(_CS_DEPLOYED=1)", which sets the flag only
+        # inside a subshell and never propagates it to the parent.
+        bare = re.search(r"(?m)^[ \t]*_CS_DEPLOYED=1[ \t]*$", self.ct[wait_at:])
+        self.assertIsNotNone(bare, "no bare _CS_DEPLOYED=1 assignment line after wait")
+        flag_at = wait_at + bare.start()
         self.assertLess(wait_at, flag_at)
+        # Every assignment occurrence must be bare (no subshell-scoped form).
+        self.assertEqual(
+            self.ct.count("_CS_DEPLOYED=1"),
+            len(re.findall(r"(?m)^[ \t]*_CS_DEPLOYED=1[ \t]*$", self.ct)),
+        )
         # The flag must only be set on the success path: not when the
         # deploy failed (the failure branch exits before it).
         failure_exit = self.ct.index('exit "${fetch_status}"', wait_at)

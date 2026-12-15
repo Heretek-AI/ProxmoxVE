@@ -189,6 +189,7 @@ function update_script() {
 
   cp /opt/cloudbeaver/.env /opt/cloudbeaver/.env.pre-update || {
     msg_error "Failed to back up /opt/cloudbeaver/.env; restarting the service unchanged."
+    rm -f /opt/cloudbeaver/.env.pre-update
     systemctl start cloudbeaver || true
     exit 1
   }
@@ -201,6 +202,7 @@ function update_script() {
   if ! cp -a /opt/cloudbeaver/workspace /opt/cloudbeaver/workspace.pre-update; then
     msg_error "Failed to snapshot the ${APP} workspace; aborting the update unchanged (a pre-update copy is required for safe rollback)."
     rm -rf /opt/cloudbeaver/workspace.pre-update
+    rm -f /opt/cloudbeaver/.env.pre-update
     systemctl start cloudbeaver || true
     exit 1
   fi

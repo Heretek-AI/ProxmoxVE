@@ -85,9 +85,14 @@ class CloudBeaverCr779Tests(unittest.TestCase):
         self.assertIn("rollback", self.ct[pull : pull + 400])
 
     def test_snapshot_cleared_only_after_readiness(self):
-        ready_check = self.ct.index("curl -fsS --connect-timeout 2")
+        # Scope to the UPDATE readiness poll: the rollback poll is the
+        # first matching curl in the file, so an unscoped lookup would
+        # still pass if the update poll were removed entirely.
+        starting = self.ct.index('msg_info "Starting ${APP} Service"')
+        ready_check = self.ct.index("curl -fsS --connect-timeout 2", starting)
         cleanup = self.ct.index(
-            "rm -rf /opt/cloudbeaver/workspace.pre-update /opt/cloudbeaver/workspace.restore /opt/cloudbeaver/workspace.failed"
+            "rm -rf /opt/cloudbeaver/workspace.pre-update /opt/cloudbeaver/workspace.restore /opt/cloudbeaver/workspace.failed",
+            starting,
         )
         self.assertLess(ready_check, cleanup)
 
@@ -215,9 +220,40 @@ class CloudBeaverCr779Tests(unittest.TestCase):
         self.assertLess(status_poll, consume)
         self.assertIn("restore_deadline", tail)
         # A never-ready restore keeps both snapshots and exits
-        # before the consume step.
-        self.assertIn("did not become ready on port 8978", tail)
-        self.assertLess(tail.index("did not become ready"), consume)
+        # before the consume step. Require the actual timeout guard
+        # (not just its error text): disabling the guard would let
+        # execution fall through to the consume step below.
+        guard = tail.index('if [[ "$restored" != "1" ]]; then')
+        self.assertLess(guard, tail.index("did not become ready"))
+        never_ready_exit = tail.index("exit 1", guard)
+        self.assertLess(tail.index("did not become ready"), never_ready_exit)
+        self.assertLess(never_ready_exit, consume)
+
+    def test_preparation_failures_remove_pin_backup(self):
+        # Pre-activation failures leave the installed pin and live
+        # workspace unchanged, so the newly created .env.pre-update
+        # must be removed: leaving it would trip the recovery guard
+        # on every retry. Both the pin-backup copy (partial file)
+        # and the workspace snapshot copy must clean it up before
+        # the unchanged service is restarted.
+        backup = self.ct.index(
+            "cp /opt/cloudbeaver/.env /opt/cloudbeaver/.env.pre-update || {"
+        )
+        backup_block = self.ct[
+            backup : self.ct.index("systemctl start cloudbeaver || true", backup)
+        ]
+        self.assertIn("rm -f /opt/cloudbeaver/.env.pre-update", backup_block)
+
+        snapshot = self.ct.index(
+            "if ! cp -a /opt/cloudbeaver/workspace /opt/cloudbeaver/workspace.pre-update; then"
+        )
+        snapshot_block = self.ct[snapshot : self.ct.index("exit 1", snapshot)]
+        self.assertIn("rm -rf /opt/cloudbeaver/workspace.pre-update", snapshot_block)
+        self.assertIn("rm -f /opt/cloudbeaver/.env.pre-update", snapshot_block)
+        self.assertLess(
+            snapshot_block.index("rm -f /opt/cloudbeaver/.env.pre-update"),
+            snapshot_block.index("systemctl start cloudbeaver || true"),
+        )
 
     def test_successful_rollback_consumes_snapshot_failed_keeps_it(self):
         rollback = self.ct[

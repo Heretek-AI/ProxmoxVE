@@ -88,17 +88,23 @@ function update_script() {
       exit 250
     fi
 
+    # Stage the backup copy and the replacement binary BEFORE stopping
+    # the service: a failed copy (e.g. ENOSPC) must exit while Gonic is
+    # still running, not leave it stopped. Only the atomic mv runs after
+    # the stop.
+    cp -a /usr/local/bin/gonic "${stage_dir}/gonic.previous"
+    cp "${stage_dir}/gonic" /usr/local/bin/.gonic.new
+    chmod 0755 /usr/local/bin/.gonic.new
+
     msg_info "Stopping Service"
     if ! systemctl stop gonic; then
       msg_error "Failed to stop the ${APP} service; the existing installation was left untouched"
       rm -rf "$stage_dir"
+      rm -f /usr/local/bin/.gonic.new
       exit 250
     fi
     msg_ok "Stopped Service"
 
-    cp -a /usr/local/bin/gonic "${stage_dir}/gonic.previous"
-    cp "${stage_dir}/gonic" /usr/local/bin/.gonic.new
-    chmod 0755 /usr/local/bin/.gonic.new
     mv -f /usr/local/bin/.gonic.new /usr/local/bin/gonic
 
     msg_info "Starting Service"

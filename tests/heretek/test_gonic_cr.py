@@ -39,6 +39,13 @@
    accepts the connection but stalls its response blocked the probe
    loop forever and the rollback below was never reached. Each probe
    needs --max-time and the loop needs an overall deadline.
+10. The backup/staging copies ran after `systemctl stop`, so a copy
+    failure (e.g. ENOSPC) exited under errexit with Gonic left stopped.
+    The copies must run before the stop (only the mv after it), and the
+    staged .gonic.new must be removed if the stop itself fails.
+11. The readiness-deadline test only asserted the deadline text. A
+    behavioral case with stalled probes must prove the loop stops
+    probing at the deadline and reaches rollback.
 """
 
 from __future__ import annotations
@@ -89,12 +96,23 @@ uname() { echo "${FAKE_UNAME:-x86_64}"; }
 check_for_gh_release() { echo "check_for_gh_release $*" >>"$CALL_LOG"; return 0; }
 curl() {
   echo "curl $*" >>"$CALL_LOG"
+  if [[ -n "${FAKE_STALL_SECONDS:-}" ]]; then
+    SECONDS=$((SECONDS + FAKE_STALL_SECONDS))
+  fi
   [[ "${FAKE_READINESS_FAIL:-0}" == "1" ]] && return 1
   return 0
+}
+cp() {
+  echo "cp $*" >>"$CALL_LOG"
+  [[ "${FAKE_CP_FAIL:-0}" == "1" ]] && return 1
+  command cp "$@"
 }
 sleep() { return 0; }
 systemctl() {
   echo "systemctl $*" >>"$CALL_LOG"
+  if [[ "${1:-}" == "stop" && "${FAKE_STOP_FAIL:-0}" == "1" ]]; then
+    return 1
+  fi
   if [[ "${1:-}" == "start" && "${FAKE_FAIL_FIRST_START:-0}" == "1" ]]; then
     local count_file="$ROOT/start-count"
     local count=0
@@ -173,6 +191,9 @@ class UpdateScriptTests(unittest.TestCase):
             "FAKE_READINESS_FAIL",
             "FAKE_UNAME",
             "FAKE_FAIL_FIRST_START",
+            "FAKE_CP_FAIL",
+            "FAKE_STOP_FAIL",
+            "FAKE_STALL_SECONDS",
         ):
             env.pop(key, None)
         if env_extra:
@@ -245,6 +266,50 @@ class UpdateScriptTests(unittest.TestCase):
         self.assertLess(calls.index("systemctl stop"), calls.index("systemctl start"))
         self.assertIn("staged-gonic", self.binary.read_text(encoding="utf-8"))
         self.assertEqual(self.marker.read_text(encoding="utf-8"), f"{NEW_VERSION}\n")
+
+    def test_copy_failure_leaves_running_service_untouched(self):
+        # Copies run before the stop: a staging-copy failure must exit
+        # while Gonic is still running, with the old binary intact.
+        result = self.run_update({"FAKE_CP_FAIL": "1"})
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = self.calls()
+        self.assertNotIn("systemctl stop", calls)
+        self.assertNotIn("systemctl start", calls)
+        self.assertEqual(self.binary.read_text(encoding="utf-8"), "OLD-BINARY\n")
+        self.assertEqual(
+            self.marker.read_text(encoding="utf-8"), f"{PREVIOUS_VERSION}\n"
+        )
+
+    def test_stop_failure_removes_staged_new_binary(self):
+        result = self.run_update({"FAKE_STOP_FAIL": "1"})
+        self.assertEqual(result.returncode, 250, result.stdout + result.stderr)
+        staged_new = self.root / "usr/local/bin/.gonic.new"
+        self.assertFalse(staged_new.exists())
+        self.assertEqual(list(self.binary.parent.glob(".gonic-update.*")), [])
+        self.assertEqual(self.binary.read_text(encoding="utf-8"), "OLD-BINARY\n")
+        self.assertEqual(
+            self.marker.read_text(encoding="utf-8"), f"{PREVIOUS_VERSION}\n"
+        )
+
+    def test_stalled_probes_stop_at_deadline_and_roll_back(self):
+        # Each probe stalls 10s of SECONDS, so the 90s deadline must cut
+        # the 30-attempt loop short and reach rollback (old binary back,
+        # started again), instead of probing all 30 attempts.
+        result = self.run_update(
+            {"FAKE_READINESS_FAIL": "1", "FAKE_STALL_SECONDS": "10"}
+        )
+        self.assertEqual(result.returncode, 250, result.stdout + result.stderr)
+        self.assertIn("did not become ready", result.stderr)
+        curl_calls = [
+            line for line in self.calls().splitlines() if line.startswith("curl ")
+        ]
+        self.assertLess(len(curl_calls), 30)
+        self.assertGreaterEqual(len(curl_calls), 5)
+        self.assertEqual(self.binary.read_text(encoding="utf-8"), "OLD-BINARY\n")
+        self.assertEqual(
+            self.marker.read_text(encoding="utf-8"), f"{PREVIOUS_VERSION}\n"
+        )
+        self.assertEqual(self.calls().count("systemctl start gonic"), 2)
 
     def test_failed_start_rolls_back_to_previous_binary(self):
         result = self.run_update({"FAKE_FAIL_FIRST_START": "1"})

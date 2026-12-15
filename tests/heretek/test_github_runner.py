@@ -109,15 +109,42 @@ class GithubRunnerCtTests(unittest.TestCase):
     def test_update_restarts_runner_on_deploy_failure(self):
         # A download/extract failure precedes replacement of the target
         # dir; the stopped previous install must be restarted, not left
-        # offline by the error-handler exit.
+        # offline by the error-handler exit. A placement failure after
+        # the wipe must instead restore the registration files from the
+        # backup before restarting, and keep the backup until then.
         self.assertRegex(
             self.ct,
             r"if ! CLEAN_INSTALL=1 fetch_and_deploy_gh_release",
         )
         fail_at = self.ct.index("if ! CLEAN_INSTALL=1 fetch_and_deploy_gh_release")
         block = self.ct[fail_at : self.ct.index("exit 1", fail_at)]
-        self.assertIn("./svc.sh start", block)
         self.assertIn("restarting existing runner", block)
+        self.assertIn('systemctl start "$runner_unit"', block)
+        self.assertIn("restoring runner configuration", block)
+        self.assertNotIn("./svc.sh", block)
+        wipe_at = block.index("restoring runner configuration")
+        self.assertLess(
+            block.index('cp -a "$BACKUP_DIR/$f"', wipe_at),
+            block.index('rm -rf "$BACKUP_DIR"', wipe_at),
+        )
+
+    def test_update_never_executes_svc_sh_as_root(self):
+        # svc.sh lives in the runner-owned install dir; a workflow as
+        # `runner` could replace it, so the root updater must drive the
+        # trusted systemd unit (name from .service) via systemctl only.
+        start = self.ct.index("function update_script()")
+        body = self.ct[start : self.ct.index("\n}\n", start)]
+        self.assertNotIn("./svc.sh", body)
+        self.assertIn('systemctl stop "$runner_unit"', body)
+        self.assertGreaterEqual(body.count('systemctl start "$runner_unit"'), 2)
+        self.assertIn("/opt/actions-runner/.service", body)
+
+    def test_backup_kept_until_restored_runner_starts(self):
+        rest = self.ct.index('msg_info "Restoring runner configuration"')
+        start_at = self.ct.index('systemctl start "$runner_unit"', rest)
+        rm_at = self.ct.index('rm -rf "$BACKUP_DIR"', rest)
+        self.assertLess(start_at, rm_at)
+        self.assertIn("backup kept at", self.ct)
 
     def test_no_local_paths_or_agent_ready(self):
         for label, text in (("ct", self.ct), ("install", self.install)):
@@ -174,8 +201,11 @@ class GithubRunnerInstallTests(unittest.TestCase):
 
     def test_unattended_registration_via_config_and_svc(self):
         self.assertIn("./config.sh", self.install)
-        for flag in ("--unattended", "--url", "--name", "--workdir"):
+        # actions/runner reads --work (not --workdir): the latter is
+        # warned about as unknown and _work is used instead.
+        for flag in ("--unattended", "--url", "--name", "--work"):
             self.assertIn(flag, self.install, f"config.sh flag missing: {flag}")
+        self.assertNotIn("--workdir", self.install)
         self.assertIn("./svc.sh install", self.install)
         self.assertIn("./svc.sh start", self.install)
 

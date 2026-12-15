@@ -50,10 +50,32 @@ function update_script() {
   if check_for_gh_release "actions-runner" "actions/runner"; then
     local registered=0
     [[ -f /opt/actions-runner/.runner ]] && registered=1
+    local runner_unit="" restore_ok=1
+
+    # Resolve the systemd unit name before touching anything: .service
+    # holds the unit name written by `svc.sh install`, with a
+    # list-units fallback. svc.sh itself lives in the runner-owned
+    # install dir — a workflow running as `runner` could replace it,
+    # and this updater runs as root, so it must never execute svc.sh.
+    # systemctl on the root-controlled unit in /etc/systemd/system is
+    # equivalent (svc.sh start/stop are thin systemctl wrappers) and
+    # the unit runs runsvc.sh as the runner user, not root.
+    if [[ "$registered" == "1" ]]; then
+      if [[ -f /opt/actions-runner/.service ]]; then
+        runner_unit=$(head -n 1 /opt/actions-runner/.service 2>/dev/null | tr -d '\r' || true)
+      fi
+      if [[ -z "$runner_unit" ]]; then
+        runner_unit=$(systemctl list-units --type=service --no-legend --no-pager 'actions.runner.*' 2>/dev/null | awk 'NR==1 {print $1}')
+      fi
+    fi
 
     if [[ "$registered" == "1" ]]; then
       msg_info "Stopping Service"
-      (cd /opt/actions-runner && ./svc.sh stop)
+      if [[ -n "$runner_unit" ]]; then
+        systemctl stop "$runner_unit" || msg_warn "Failed to stop ${APP} service (${runner_unit}); continuing with backup"
+      else
+        msg_warn "No runner systemd unit found; skipping stop"
+      fi
       msg_ok "Stopped Service"
 
       msg_info "Backing up runner configuration"
@@ -71,24 +93,58 @@ function update_script() {
     fi
 
     if ! CLEAN_INSTALL=1 fetch_and_deploy_gh_release "actions-runner" "actions/runner" "prebuild" "latest" "/opt/actions-runner" "actions-runner-linux-$(arch_resolve "x64" "arm64")-*.tar.gz"; then
-      # Download/unpack failures happen before the deploy replaces the
-      # target dir (core only wipes it once a good payload exists), so the
-      # previous install is intact: restart it instead of leaving the
-      # runner offline after a transient update failure.
+      # Distinguish download failures (previous install intact) from
+      # placement failures after the deploy wiped the target dir: only
+      # the former can simply restart in place. In the latter case the
+      # registration files are gone from the install dir, so restore
+      # them from backup first — and keep the backup until restoration
+      # AND restart have both succeeded.
       if [[ "$registered" == "1" ]]; then
-        msg_warn "Update failed before replacement; restarting existing runner"
-        (cd /opt/actions-runner && ./svc.sh start) || msg_warn "Failed to restart ${APP} service. Check journalctl -xeu 'actions.runner.*'"
-        rm -rf "$BACKUP_DIR"
+        if [[ -f /opt/actions-runner/run.sh && -f /opt/actions-runner/.runner ]]; then
+          msg_warn "Update failed before replacement; restarting existing runner"
+          if [[ -n "$runner_unit" ]] && systemctl start "$runner_unit"; then
+            rm -rf "$BACKUP_DIR"
+          else
+            msg_warn "Failed to restart ${APP} service. Check journalctl -xeu '${runner_unit:-actions.runner.*}'; registration backup kept at ${BACKUP_DIR}"
+          fi
+        else
+          msg_warn "Update failed after replacement began; restoring runner configuration from ${BACKUP_DIR}"
+          restore_ok=1
+          mkdir -p /opt/actions-runner
+          for f in "${RUNNER_BACKUP_FILES[@]}"; do
+            if [[ -f "$BACKUP_DIR/$f" ]]; then
+              cp -a "$BACKUP_DIR/$f" /opt/actions-runner/ || restore_ok=0
+            fi
+          done
+          if [[ "$restore_ok" == "1" ]]; then
+            chown -R runner:runner /opt/actions-runner
+            for cred in .credentials .credentials_rsaparams; do
+              [[ -f "/opt/actions-runner/$cred" ]] && chmod 600 "/opt/actions-runner/$cred"
+            done
+          fi
+          if [[ "$restore_ok" == "1" && -n "$runner_unit" ]] && systemctl start "$runner_unit"; then
+            rm -rf "$BACKUP_DIR"
+            msg_ok "Restored and restarted the previous runner"
+          else
+            msg_error "Could not fully restore the previous runner; registration backup kept at ${BACKUP_DIR} — restore it manually once the service can start"
+          fi
+        fi
       fi
       exit 1
     fi
 
     if [[ "$registered" == "1" ]]; then
       msg_info "Restoring runner configuration"
+      restore_ok=1
       for f in "${RUNNER_BACKUP_FILES[@]}"; do
-        [[ -f "$BACKUP_DIR/$f" ]] && cp -a "$BACKUP_DIR/$f" /opt/actions-runner/
+        if [[ -f "$BACKUP_DIR/$f" ]]; then
+          cp -a "$BACKUP_DIR/$f" /opt/actions-runner/ || restore_ok=0
+        fi
       done
-      rm -rf "$BACKUP_DIR"
+      if [[ "$restore_ok" != "1" ]]; then
+        msg_error "Failed to restore runner configuration; registration backup kept at ${BACKUP_DIR}"
+        exit 1
+      fi
       chown -R runner:runner /opt/actions-runner
       for cred in .credentials .credentials_rsaparams; do
         [[ -f "/opt/actions-runner/$cred" ]] && chmod 600 "/opt/actions-runner/$cred"
@@ -96,10 +152,16 @@ function update_script() {
       msg_ok "Restored configuration"
 
       msg_info "Starting Service"
-      if ! (cd /opt/actions-runner && ./svc.sh start); then
-        msg_error "Failed to start ${APP} service. Check journalctl -xeu 'actions.runner.*'"
+      if [[ -z "$runner_unit" ]]; then
+        msg_error "No runner systemd unit (actions.runner.*) found; registration backup kept at ${BACKUP_DIR}"
         exit 1
       fi
+      if ! systemctl start "$runner_unit"; then
+        msg_error "Failed to start ${APP} service (${runner_unit}). Check journalctl -xeu '${runner_unit}'; registration backup kept at ${BACKUP_DIR}"
+        exit 1
+      fi
+      # Only drop the registration backup once the restored runner is up.
+      rm -rf "$BACKUP_DIR"
       msg_ok "Started Service"
     else
       chown -R runner:runner /opt/actions-runner

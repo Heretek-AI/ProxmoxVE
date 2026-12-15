@@ -63,7 +63,7 @@ msg_ok "Ownership set"
 if [[ -z "${var_github_runner_url:-}" || -z "${var_github_runner_token:-}" ]]; then
   msg_warn "No runner URL/token configured; skipping registration (unattended/offline installs stay usable)."
   msg_warn "Register later inside the container:"
-  msg_warn "  cd ${RUNNER_DIR} && sudo -u ${RUNNER_USER} ./config.sh --url <URL> --token <TOKEN> --name <NAME> --workdir ${var_github_runner_workdir}"
+  msg_warn "  cd ${RUNNER_DIR} && sudo -u ${RUNNER_USER} ./config.sh --url <URL> --token <TOKEN> --name <NAME> --work ${var_github_runner_workdir}"
   msg_warn "  sudo ./svc.sh install ${RUNNER_USER} && sudo ./svc.sh start"
 else
   if ! [[ "$var_github_runner_url" =~ ^https://github\.com/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)?$ ]]; then
@@ -102,10 +102,10 @@ else
   # during registration — accepted, token is single-use and short-lived.
   if [[ -n "${var_github_runner_labels:-}" ]]; then
     # shellcheck disable=SC2030,SC2031 # subshell-scoped export is intentional
-    (cd "$RUNNER_DIR" && export ACTIONS_RUNNER_INPUT_TOKEN="$var_github_runner_token" && runuser -u "$RUNNER_USER" -- ./config.sh --unattended --replace --url "$var_github_runner_url" --name "$var_github_runner_name" --labels "$var_github_runner_labels" --workdir "$var_github_runner_workdir")
+    (cd "$RUNNER_DIR" && export ACTIONS_RUNNER_INPUT_TOKEN="$var_github_runner_token" && runuser -u "$RUNNER_USER" -- ./config.sh --unattended --replace --url "$var_github_runner_url" --name "$var_github_runner_name" --labels "$var_github_runner_labels" --work "$var_github_runner_workdir")
   else
     # shellcheck disable=SC2030,SC2031 # subshell-scoped export is intentional
-    (cd "$RUNNER_DIR" && export ACTIONS_RUNNER_INPUT_TOKEN="$var_github_runner_token" && runuser -u "$RUNNER_USER" -- ./config.sh --unattended --replace --url "$var_github_runner_url" --name "$var_github_runner_name" --workdir "$var_github_runner_workdir")
+    (cd "$RUNNER_DIR" && export ACTIONS_RUNNER_INPUT_TOKEN="$var_github_runner_token" && runuser -u "$RUNNER_USER" -- ./config.sh --unattended --replace --url "$var_github_runner_url" --name "$var_github_runner_name" --work "$var_github_runner_workdir")
   fi
   msg_ok "Runner registered"
 

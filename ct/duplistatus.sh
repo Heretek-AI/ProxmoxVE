@@ -83,6 +83,12 @@ function update_script() {
     # for manual recovery; the store is deleted only after every copy
     # succeeds. The shared helper in misc/tools.func is unchanged.
     restore_checked_backup() {
+      # $1 = keep (any non-empty value): restore without deleting the
+      # snapshot. The preparation restore after the fetch uses this so a
+      # later build/swap/start failure can still restore the snapshot via
+      # abort_update(); the snapshot is deleted only at commit (or after
+      # abort_update successfully restores it).
+      local keep_snapshot="${1:-}"
       local store="${update_backup_dir}"
       local manifest="${store}/.manifest"
       local path src
@@ -105,7 +111,9 @@ function update_script() {
         msg_error "Restoring ${APP} data from ${store} failed; snapshot kept for manual recovery"
         return 1
       fi
-      rm -rf "$store"
+      if [[ -z "$keep_snapshot" ]]; then
+        rm -rf "$store"
+      fi
     }
 
     # Best-effort rollback: previous marker and configuration back,
@@ -116,6 +124,13 @@ function update_script() {
     # copy succeeds); before that point the snapshot is retained for
     # manual recovery and never reused.
     abort_update() {
+      # Stop both units before touching data or runtime files: a unit
+      # that started successfully moments ago must not keep running the
+      # new release (from the directory being swapped back) or hold the
+      # data files being restored. The starts below then launch the
+      # restored runtime.
+      systemctl stop duplistatus-cron || true
+      systemctl stop duplistatus || true
       restore_version_file
       if [[ "$backup_taken" == "1" ]]; then
         restore_checked_backup || true
@@ -155,7 +170,11 @@ function update_script() {
     fi
     restore_version_file
 
-    if ! restore_checked_backup; then
+    # Keep the snapshot: if the rebuild, runtime swap, or service start
+    # below fails, abort_update() must still be able to restore the
+    # pre-update data (including undoing any schema/data change the new
+    # release already made). It is retired at commit.
+    if ! restore_checked_backup keep; then
       abort_update
     fi
 
@@ -197,19 +216,45 @@ function update_script() {
 
     msg_info "Starting Services"
     if ! systemctl start duplistatus ||
-      ! systemctl is-active --quiet duplistatus ||
-      ! systemctl start duplistatus-cron ||
-      ! systemctl is-active --quiet duplistatus-cron; then
+      ! systemctl start duplistatus-cron; then
       abort_update
     fi
     msg_ok "Started Services"
 
-    # Update completed: record the new version and drop the preserved
-    # previous runtime.
+    # Both units are Type=simple, so start/is-active only prove the main
+    # processes began. Wait (bounded) for real readiness before
+    # committing: the web /api/health endpoint (200 only when DB init and
+    # connection are healthy) and the cron service's own /health status
+    # on loopback 9667. A timeout aborts while the previous runtime and
+    # data snapshot still exist.
+    msg_info "Waiting for ${APP} readiness"
+    local ready_ok=0
+    local attempt
+    for attempt in $(seq 1 30); do
+      if curl -fsS http://127.0.0.1:9666/api/health >/dev/null 2>&1 &&
+        curl -fsS http://127.0.0.1:9667/health >/dev/null 2>&1; then
+        ready_ok=1
+        break
+      fi
+      if ! systemctl is-active --quiet duplistatus ||
+        ! systemctl is-active --quiet duplistatus-cron; then
+        break
+      fi
+      sleep 1
+    done
+    if [[ "$ready_ok" != "1" ]]; then
+      msg_error "${APP} did not become ready within 30s (web /api/health or cron /health on 9667)"
+      abort_update
+    fi
+    msg_ok "Verified ${APP} readiness"
+
+    # Update completed: record the new version, drop the preserved
+    # previous runtime, and retire the attempt snapshot.
     if [[ -n "$new_version" ]]; then
       printf '%s\n' "$new_version" >"$version_file"
     fi
     rm -rf /opt/duplistatus-runtime.old
+    rm -rf "${update_backup_dir}"
     msg_ok "Updated successfully!"
   fi
   exit

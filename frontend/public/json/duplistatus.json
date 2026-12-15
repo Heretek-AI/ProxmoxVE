@@ -30,7 +30,7 @@
   ],
   "default_credentials": {
     "username": "admin",
-    "password": "Duplistatus09"
+    "password": null
   },
   "notes": [
     {
@@ -42,7 +42,7 @@
       "type": "info"
     },
     {
-      "text": "Upstream creates the default account admin / Duplistatus09 on first start. Log in and change the password immediately; the script sets PWD_ENFORCE=true and PWD_MIN_LEN=8 in /opt/duplistatus/.env.",
+      "text": "Upstream seeds a default admin account on first start; the installer immediately rotates that published password to a per-install generated one (services stopped, bcrypt hash replaced, must-change kept) and writes it only to /root/duplistatus-credentials.txt (mode 600) inside the container — retrieve it with pct exec <CTID> -- cat /root/duplistatus-credentials.txt and change it on first login. The published upstream default password does not work on a fresh install from this script. The script sets PWD_ENFORCE=true and PWD_MIN_LEN=8 in /opt/duplistatus/.env.",
       "type": "warning"
     },
     {

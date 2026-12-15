@@ -152,6 +152,61 @@ for attempt in $(seq 1 30); do
   sleep 1
 done
 
+# Rotate the upstream-seeded default admin password. Upstream seeds
+# admin / Duplistatus09 (bcrypt, must_change_password=1) on first DB
+# init with no env override; this installer binds 0.0.0.0:9666, so a
+# fresh install must not accept that published password on the network.
+# If the stored hash still verifies against the published default,
+# replace it (services stopped, consistent DB) with a per-install
+# generated password delivered only via the mode-0600 credentials file;
+# must_change_password stays 1 so first login forces a change. If the
+# hash no longer matches the default (already rotated), leave it alone.
+DUPLISTATUS_CREDENTIALS_FILE="/root/duplistatus-credentials.txt"
+if [[ ! -f "$DUPLISTATUS_CREDENTIALS_FILE" && -f /opt/duplistatus/data/backups.db ]]; then
+  msg_info "Rotating the seeded default admin password"
+  DUPLISTATUS_ADMIN_PASSWORD="Aa1!$(openssl rand -hex 12)"
+  export DUPLISTATUS_ADMIN_PASSWORD
+  systemctl stop duplistatus-cron duplistatus
+  set +e
+  NODE_PATH="/opt/duplistatus/node_modules" node -e '
+const Database = require("better-sqlite3");
+const bcrypt = require("bcrypt");
+const db = new Database("/opt/duplistatus/data/backups.db");
+const row = db.prepare("SELECT password_hash FROM users WHERE username = ?").get("admin");
+if (!row) { console.error("admin user not found"); process.exit(1); }
+if (!bcrypt.compareSync("Duplistatus09", row.password_hash)) {
+  console.log("admin password already rotated; leaving unchanged");
+  process.exit(3);
+}
+const hash = bcrypt.hashSync(process.env.DUPLISTATUS_ADMIN_PASSWORD, 12);
+const info = db.prepare("UPDATE users SET password_hash = ?, must_change_password = 1, failed_login_attempts = 0, locked_until = NULL, updated_at = CURRENT_TIMESTAMP WHERE username = ?").run(hash, "admin");
+if (info.changes !== 1) { console.error("admin password update affected no row"); process.exit(1); }
+db.prepare("UPDATE audit_log SET details = replace(details, ?, ?) WHERE CAST(details AS TEXT) LIKE ?").run("Duplistatus09", "<rotated>", "%Duplistatus09%");
+console.log("admin password rotated");
+'
+  rotate_rc=$?
+  set -e
+  if [[ "$rotate_rc" == "1" || "$rotate_rc" == "2" ]]; then
+    unset DUPLISTATUS_ADMIN_PASSWORD
+    msg_error "Failed to rotate the seeded default admin password; services left stopped. Fix manually (journalctl -u duplistatus) — the published default password must not remain valid."
+    exit 1
+  fi
+  if [[ "$rotate_rc" == "0" ]]; then
+    (
+      umask 077
+      cat <<EOF >"$DUPLISTATUS_CREDENTIALS_FILE"
+Duplistatus initial admin credential (keep private; change on first login)
+Username: admin
+Password: ${DUPLISTATUS_ADMIN_PASSWORD}
+EOF
+    )
+    chmod 600 "$DUPLISTATUS_CREDENTIALS_FILE"
+  fi
+  unset DUPLISTATUS_ADMIN_PASSWORD
+  systemctl start duplistatus duplistatus-cron
+  msg_ok "Admin credential ready (see ${DUPLISTATUS_CREDENTIALS_FILE})"
+fi
+
 # Build succeeded and the services are running: record the deployed
 # version now.
 if [[ -n "$DUPLISTATUS_NEW_VERSION" ]]; then

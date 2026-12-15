@@ -31,7 +31,7 @@
     },
     "notes": [
         {
-            "text": "Point your app/CLI at <container-ip>:3210 (CONVEX_SELF_HOSTED_URL=host:port; add your scheme/proxy as needed) with the admin key from /opt/convex/admin-key.txt (CONVEX_SELF_HOSTED_ADMIN_KEY). HTTP Actions are served on port 3211.",
+            "text": "Point your app/CLI at <container-ip>:3210 (CONVEX_SELF_HOSTED_URL=host:port; add your scheme/proxy as needed) with the admin key from /opt/convex/admin-key.txt (CONVEX_SELF_HOSTED_ADMIN_KEY). HTTP Actions are served on port 3211. The backend is started with externally reachable origins (CONVEX_ORIGIN/CONVEX_SITE in /opt/convex/convex.env, defaulting to http://<container-ip>:3210 and http://<container-ip>:3211) so generated file-storage upload URLs reach remote clients instead of loopback; behind a reverse proxy, set both values there (or var_convex_origin/var_convex_site at install time) and restart the convex service.",
             "type": "info"
         },
         {
@@ -47,7 +47,7 @@
             "type": "info"
         },
         {
-            "text": "The backend sends a minimal anonymous beacon once per run (deployment UUID, migration version, git revision, uptime). Disable it by adding --disable-beacon to ExecStart in /etc/systemd/system/convex.service and running systemctl daemon-reload.",
+            "text": "The backend sends a minimal anonymous beacon on startup and then another after each one-hour wait while it keeps running (deployment/database UUID, migration version, compiled git revision and commit timestamp, uptime). Disable it by adding --disable-beacon to ExecStart in /etc/systemd/system/convex.service (or setting DISABLE_BEACON=true in /opt/convex/convex.env), then running `systemctl daemon-reload` and `systemctl restart convex` so the running backend applies the change.",
             "type": "info"
         },
         {

@@ -30,6 +30,25 @@ msg_info "Creating User"
 id -u convex >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin convex
 msg_ok "Created User"
 
+# Node runtime for "use node" actions: the pinned backend's LocalNodeExecutor
+# spawns `node` and only accepts v22/v24/v26 (check_node_version in
+# crates/node_executor/src/local.rs upstream); Debian's nodejs package is too
+# old, so install via setup_nodejs and prove the convex service user can run it.
+msg_info "Installing Node.js Runtime"
+NODE_VERSION="22" setup_nodejs
+case "$(node -v 2>/dev/null)" in
+v22.* | v24.* | v26.*) ;;
+*)
+  msg_error "Installed Node.js ($(node -v 2>/dev/null || echo none)) is not a backend-supported v22/v24/v26 runtime."
+  exit 1
+  ;;
+esac
+if ! runuser -u convex -- node --version >/dev/null 2>&1; then
+  msg_error "Node.js is not executable by the convex service user."
+  exit 1
+fi
+msg_ok "Installed Node.js Runtime"
+
 msg_info "Installing Dependencies"
 $STD apt-get install -y \
   ca-certificates \
@@ -57,7 +76,20 @@ msg_ok "Created Directories"
 
 msg_info "Downloading Convex Backend ${CONVEX_VERSION}"
 workdir="$(mktemp -d)"
-trap 'rm -rf "${workdir}"' EXIT
+# catch_errors (above) installed the core on_exit as the EXIT trap; it writes
+# the host-visible install markers and must keep running. Chain workdir
+# cleanup in front of it instead of replacing the trap, preserving the exit
+# status on_exit reads on entry ($?): save it, clean up with errexit off (a
+# failing subshell exit would otherwise abort the handler), restore it as $?
+# via the subshell, then call on_exit.
+_convex_install_exit() {
+  local _rc=$?
+  set +e
+  rm -rf "${workdir}"
+  (exit "$_rc")
+  on_exit
+}
+trap _convex_install_exit EXIT
 curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --remove-on-error -o "${workdir}/convex.zip" \
   "${CONVEX_RELEASE}/${CONVEX_ASSET}"
 $STD unzip -q -o "${workdir}/convex.zip" -d "${workdir}"
@@ -78,7 +110,44 @@ if [[ ! "$CONVEX_INSTANCE_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
   exit 1
 fi
 
+# Externally reachable origins for generated URLs (file-storage upload URLs
+# etc.): the pinned backend defaults both to 127.0.0.1, which points remote
+# clients at their own loopback. Default to this container's IPv4 address;
+# operators behind a reverse proxy can override either value
+# (var_convex_origin / var_convex_site at install time, or the CONVEX_ORIGIN
+# / CONVEX_SITE entries in convex.env afterwards). Upstream requires
+# --convex-origin and --convex-site together, so the unit always passes both.
+CONVEX_ORIGIN="${var_convex_origin:-${CONVEX_ORIGIN:-}}"
+CONVEX_SITE="${var_convex_site:-${CONVEX_SITE:-}}"
+if [[ -z "$CONVEX_ORIGIN" || -z "$CONVEX_SITE" ]]; then
+  convex_container_ip="$(hostname -I 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) {print $i; exit}}' || true)"
+  [[ -n "$convex_container_ip" ]] || convex_container_ip="127.0.0.1"
+  [[ -n "$CONVEX_ORIGIN" ]] || CONVEX_ORIGIN="http://${convex_container_ip}:3210"
+  [[ -n "$CONVEX_SITE" ]] || CONVEX_SITE="http://${convex_container_ip}:3211"
+fi
+while [[ "$CONVEX_ORIGIN" == */ ]]; do CONVEX_ORIGIN="${CONVEX_ORIGIN%/}"; done
+while [[ "$CONVEX_SITE" == */ ]]; do CONVEX_SITE="${CONVEX_SITE%/}"; done
+case "$CONVEX_ORIGIN" in
+http://* | https://*) ;;
+*)
+  msg_error "Invalid CONVEX_ORIGIN '${CONVEX_ORIGIN}': must start with http:// or https://."
+  exit 1
+  ;;
+esac
+case "$CONVEX_SITE" in
+http://* | https://*) ;;
+*)
+  msg_error "Invalid CONVEX_SITE '${CONVEX_SITE}': must start with http:// or https://."
+  exit 1
+  ;;
+esac
+
+# Restrictive umask from the first credential write until the admin key is
+# finalized, so no credential file is ever briefly world-readable (0644
+# under the inherited umask) before its chmod 0600 runs.
 msg_info "Generating Instance Secret"
+_old_umask="$(umask)"
+umask 077
 if [[ -f "$CONVEX_SECRET_FILE" ]]; then
   CONVEX_INSTANCE_SECRET="$(cat "$CONVEX_SECRET_FILE")"
 else
@@ -94,6 +163,8 @@ chown convex:convex "$CONVEX_SECRET_FILE"
 cat >"$CONVEX_ENV_FILE" <<EOF
 CONVEX_INSTANCE_NAME=${CONVEX_INSTANCE_NAME}
 CONVEX_INSTANCE_SECRET=${CONVEX_INSTANCE_SECRET}
+CONVEX_ORIGIN=${CONVEX_ORIGIN}
+CONVEX_SITE=${CONVEX_SITE}
 EOF
 chmod 0600 "$CONVEX_ENV_FILE"
 chown convex:convex "$CONVEX_ENV_FILE"
@@ -105,13 +176,17 @@ msg_info "Generating Admin Key"
   --instance-secret "$CONVEX_INSTANCE_SECRET" >"$CONVEX_ADMIN_KEY_FILE"
 chmod 0600 "$CONVEX_ADMIN_KEY_FILE"
 chown convex:convex "$CONVEX_ADMIN_KEY_FILE"
+umask "$_old_umask"
 msg_ok "Generated Admin Key"
 
 # Updater used by update_script in ct/convex.sh. Resolves the latest
 # precompiled release tag from the GitHub redirect, downloads the matching
-# architecture archive, ELF-checks the binary, swaps it in while the
-# service is stopped and restarts it. Any failure leaves the running
-# binary (and its data directory) untouched.
+# architecture archive, ELF-checks the binary, stages it on the destination
+# filesystem and backs up the current binary before stopping the service,
+# then swaps and restarts it. On stop/swap/start failure the previous
+# binary is restored and the service restarted where possible (a kept
+# backup is reported if even that fails). Restoring the binary does not
+# roll back any database migrations a new version may already have applied.
 msg_info "Installing Updater"
 cat >/opt/convex/convex-update-src <<'UPDATEEOF'
 #!/usr/bin/env sh
@@ -133,7 +208,17 @@ case "${tag}" in
 esac
 
 workdir="$(mktemp -d)"
-trap 'rm -rf "${workdir}"' EXIT
+# Staged/backup live next to BIN so the swap is a same-filesystem rename.
+# The EXIT trap removes the workdir and any unswapped staged binary; a
+# backup is removed only once the new binary is running or the old one is
+# back in place, and is kept (with a diagnostic) if recovery itself fails.
+staged="${BIN}.tmp.$$"
+backup="${BIN}.bak.$$"
+cleanup() {
+  rm -rf "${workdir}"
+  rm -f "${staged}"
+}
+trap cleanup EXIT
 printf 'Updating Convex backend to %s...\n' "${tag}"
 curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --remove-on-error -o "${workdir}/convex.zip" \
   "${REPO}/releases/download/${tag}/${ASSET}"
@@ -142,14 +227,62 @@ if ! file "${workdir}/convex-local-backend" | grep -q 'ELF'; then
   printf 'Downloaded convex-local-backend is not an ELF binary; refusing to install.\n' >&2
   exit 1
 fi
-chmod 0755 "${workdir}/convex-local-backend"
-systemctl stop convex 2>/dev/null || true
-mv "${workdir}/convex-local-backend" "${BIN}.tmp.$$"
-mv "${BIN}.tmp.$$" "${BIN}"
-if ! systemctl start convex; then
-  printf 'Failed to start convex after update; check journalctl -u convex.\n' >&2
+
+# Stage on the destination filesystem and retain the previous executable
+# BEFORE stopping the service, so stop/swap/start failures are recoverable
+# and a failed swap never truncates the running binary.
+if ! install -m 0755 "${workdir}/convex-local-backend" "${staged}"; then
+  printf 'Failed to stage the new convex binary next to %s; aborting update.\n' "${BIN}" >&2
   exit 1
 fi
+have_backup=0
+if [ -f "${BIN}" ]; then
+  if ! cp -p "${BIN}" "${backup}"; then
+    printf 'Failed to back up the current convex binary to %s; aborting update.\n' "${backup}" >&2
+    rm -f "${backup}"
+    exit 1
+  fi
+  have_backup=1
+fi
+
+if ! systemctl stop convex; then
+  printf 'Failed to stop convex before update; previous binary left in place.\n' >&2
+  rm -f "${backup}"
+  if ! systemctl start convex; then
+    printf 'Warning: convex did not restart after the failed stop; check journalctl -u convex.\n' >&2
+  fi
+  exit 1
+fi
+
+if ! mv "${staged}" "${BIN}"; then
+  printf 'Failed to install the new convex binary; restarting the previous version.\n' >&2
+  rm -f "${backup}"
+  if ! systemctl start convex; then
+    printf 'Warning: convex did not restart after the failed swap; check journalctl -u convex.\n' >&2
+  fi
+  exit 1
+fi
+
+if ! systemctl start convex; then
+  printf 'Failed to start convex after update; restoring the previous binary.\n' >&2
+  if [ "${have_backup}" = "0" ]; then
+    printf 'No previous binary was backed up, so nothing can be restored; check journalctl -u convex.\n' >&2
+    exit 1
+  fi
+  if ! mv "${backup}" "${BIN}"; then
+    printf 'Failed to restore the previous binary; backup kept at %s. Restoring a binary does not roll back database migrations. Check journalctl -u convex.\n' "${backup}" >&2
+    exit 1
+  fi
+  have_backup=0
+  if ! systemctl start convex; then
+    printf 'Previous binary restored but convex failed to start; check journalctl -u convex. Note: restoring the binary does not roll back database migrations.\n' >&2
+    exit 1
+  fi
+  printf 'Previous convex binary restored and service restarted. Note: restoring the binary does not roll back database migrations the new version may have applied; check journalctl -u convex.\n' >&2
+  exit 1
+fi
+
+rm -f "${backup}"
 printf 'Convex backend updated to %s.\n' "${tag}"
 UPDATEEOF
 chmod 0755 /opt/convex/convex-update-src
@@ -168,7 +301,7 @@ User=convex
 Group=convex
 WorkingDirectory=${CONVEX_DATA_DIR}
 EnvironmentFile=${CONVEX_ENV_FILE}
-ExecStart=${CONVEX_BIN} --instance-name \${CONVEX_INSTANCE_NAME} --instance-secret \${CONVEX_INSTANCE_SECRET} --port 3210 --site-proxy-port 3211 --local-storage ${CONVEX_DATA_DIR}/convex_local_storage ${CONVEX_DATA_DIR}/convex_local_backend.sqlite3
+ExecStart=${CONVEX_BIN} --instance-name \${CONVEX_INSTANCE_NAME} --instance-secret \${CONVEX_INSTANCE_SECRET} --convex-origin \${CONVEX_ORIGIN} --convex-site \${CONVEX_SITE} --port 3210 --site-proxy-port 3211 --local-storage ${CONVEX_DATA_DIR}/convex_local_storage ${CONVEX_DATA_DIR}/convex_local_backend.sqlite3
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=15
@@ -187,16 +320,35 @@ systemctl enable -q --now convex ||
 msg_ok "Created Service"
 
 msg_info "Waiting for Convex Backend"
-for _ in $(seq 1 15); do
-  if curl -fs http://127.0.0.1:3210/version >/dev/null 2>&1; then
+# Bounded overall budget (~30s): --max-time caps every request (and never
+# exceeds the remaining budget), so a backend that accepts a connection
+# but never answers cannot hang the install before its final cleanup.
+health_deadline=$((SECONDS + 30))
+convex_responding=0
+while ((SECONDS < health_deadline)); do
+  remaining=$((health_deadline - SECONDS))
+  poll_timeout=5
+  if ((remaining < poll_timeout)); then
+    poll_timeout=$remaining
+  fi
+  if curl -fs --connect-timeout 2 --max-time "$poll_timeout" http://127.0.0.1:3210/version >/dev/null 2>&1; then
+    convex_responding=1
     break
   fi
-  sleep 2
+  remaining=$((health_deadline - SECONDS))
+  if ((remaining <= 0)); then
+    break
+  fi
+  if ((remaining < 2)); then
+    sleep "$remaining"
+  else
+    sleep 2
+  fi
 done
-if curl -fs http://127.0.0.1:3210/version >/dev/null 2>&1; then
+if ((convex_responding)); then
   msg_ok "Convex Backend Is Responding"
 else
-  msg_warn "Convex backend did not answer on http://127.0.0.1:3210/version yet; check journalctl -u convex."
+  msg_warn "Convex backend did not answer on http://127.0.0.1:3210/version within ~30 seconds; check journalctl -u convex."
 fi
 
 motd_ssh

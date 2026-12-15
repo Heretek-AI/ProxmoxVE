@@ -31,8 +31,6 @@ if id ddev >/dev/null 2>&1; then
 else
   useradd -m -s /bin/bash -G docker ddev
 fi
-printf 'ddev ALL=(ALL) NOPASSWD:ALL\n' >/etc/sudoers.d/90-ddev-nopasswd
-chmod 0440 /etc/sudoers.d/90-ddev-nopasswd
 msg_ok "Created DDEV User"
 
 msg_info "Installing DDEV"
@@ -61,8 +59,32 @@ rm -rf "$TMP_DIR"
 msg_ok "Installed DDEV"
 
 msg_info "Initializing mkcert for ddev user"
-runuser -u ddev -- mkcert -install
+# Create the ddev-owned CA in its CAROOT, then install it into the system
+# trust store as root here (this installer already runs as root). Running
+# "mkcert -install" as the ddev user would instead shell out to sudo for
+# "tee"/"update-ca-certificates"; doing the system-trust step here keeps
+# the ddev sudoers grant scoped to "ddev hostname" only (below).
+DDEV_CAROOT="/home/ddev/.local/share/mkcert"
+MKCERT_TMP="$(mktemp -d)"
+chown ddev:ddev "$MKCERT_TMP"
+runuser -u ddev -- env CAROOT="$DDEV_CAROOT" mkcert \
+  -cert-file "$MKCERT_TMP/localhost.pem" \
+  -key-file "$MKCERT_TMP/localhost-key.pem" localhost
+rm -rf "$MKCERT_TMP"
+install -D -m 0644 "$DDEV_CAROOT/rootCA.pem" /usr/local/share/ca-certificates/mkcert-ddev-rootCA.crt
+$STD update-ca-certificates
 msg_ok "Initialized mkcert"
+
+msg_info "Granting scoped sudo for 'ddev hostname'"
+DDEV_BIN="$(command -v ddev || true)"
+if [[ -z "$DDEV_BIN" ]]; then
+  msg_error "ddev binary not found; cannot write scoped sudoers rule"
+  exit 1
+fi
+printf 'ddev ALL=(ALL) NOPASSWD: %s hostname *\n' "$DDEV_BIN" >/etc/sudoers.d/90-ddev-nopasswd
+chmod 0440 /etc/sudoers.d/90-ddev-nopasswd
+visudo -cf /etc/sudoers.d/90-ddev-nopasswd
+msg_ok "Granted scoped sudo for 'ddev hostname'"
 
 motd_ssh
 customize

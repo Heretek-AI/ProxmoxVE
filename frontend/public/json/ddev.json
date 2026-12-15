@@ -14,7 +14,7 @@
     "website": "https://github.com/ddev/ddev",
     "logo": null,
     "config_path": "/home/ddev/.ddev",
-    "description": "DDEV is an open-source tool for launching local web development environments in minutes, with support for PHP and Node.js. This LXC ships Docker Engine plus the checksum-verified DDEV .deb and a ready-to-use 'ddev' user (in the docker group, mkcert initialized), so projects can be created, started, stopped and removed with a plain Docker workflow and no bespoke configuration.",
+    "description": "DDEV is an open-source tool for launching local web development environments in minutes, with support for PHP and Node.js. This LXC ships Docker Engine plus the checksum-verified DDEV .deb and a ready-to-use 'ddev' user (in the docker group, mkcert initialized), so projects can be created, started, stopped and removed with a plain Docker workflow; per-project configuration (domains, ports and sharing) is still required where wanted.",
     "install_methods": [
         {
             "type": "default",
@@ -42,7 +42,7 @@
             "type": "warning"
         },
         {
-            "text": "DDEV projects publish on their own host ports (80/443 by default inside the project containers). Map or proxy ports per project; there is no single DDEV web UI.",
+            "text": "DDEV binds project ports to localhost by default, so browsers outside the LXC cannot reach a project until you opt in; there is no single DDEV web UI. For access from outside the LXC, follow the upstream sharing procedure at https://docs.ddev.com/en/stable/users/topics/sharing/ — for trusted-LAN access either expose a fixed per-project port bound to all interfaces (for example 'ddev config --host-webserver-port=8080 --bind-all-interfaces', using the HTTP URL and a firewall that permits it), or bind the DDEV router to all interfaces with a DNS/nip.io name added via additional_fqdns; alternatively use the ephemeral 'ddev share' tunnel. Keep this exposure opt-in and limited to trusted networks.",
             "type": "info"
         }
     ]

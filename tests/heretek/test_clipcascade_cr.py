@@ -22,6 +22,29 @@
 4. `systemctl enable --now` failure was consumed by msg_warn and the
    install reported success. Fix: exit 1 after the warning.
 
+Round 2 (threads EUHjr-EUHkx):
+5. The generated updater chowned the replacement JAR to the service
+   account. Fix: root:root in the UPDATEEOF block (pinned by a test
+   that extracts that block, not just the install-time chown).
+6. The service accepted network logins with the published default
+   password until rotation finished. Fix: first start binds loopback
+   only via SERVER_ADDRESS=127.0.0.1 (verified against upstream
+   v3.5.1 application.properties, which sets no server.address; Spring
+   relaxed binding maps SERVER_ADDRESS), removed + restart only after
+   rotation succeeds.
+7. Failed `openssl rand` / `mktemp` assignments exited via errexit
+   before any stop branch. Fix: guarded assignments that stop and
+   disable the service.
+8. A PUT that committed but whose response was lost left every retry
+   using the old digest, failing the install with the password already
+   changed. Fix: try the generated password's login + /csrf-token
+   first each attempt; success means rotation already committed.
+9. Failed rotation left the service enabled (reboot restarts it with
+   the default password). Fix: stop AND disable on every failure path.
+10. Creds were written only after rotation, so a write failure there
+    lost the generated password. Fix: write + check the complete
+    mode-0600 creds file before the first PUT; never rewrite it after.
+
 The behavioral tests extract the service-start/rotation block from
 install/clipcascade-install.sh and run it against fake systemctl/curl/
 openssl/jq stubs in a temp sandbox. No network, root or Proxmox host is
@@ -82,6 +105,37 @@ class ClipCascadeMetadataTests(unittest.TestCase):
             self.install_text,
         )
 
+    def test_generated_updater_keeps_replacement_jar_root_owned(self):
+        # The install-time chown above does not cover updates: extract
+        # the UPDATEEOF heredoc that generates clipcascade-update.sh
+        # and pin its ownership operations separately.
+        start = self.install_text.index("<<'UPDATEEOF'")
+        end = self.install_text.index("\nUPDATEEOF", start)
+        updater = self.install_text[start:end]
+        self.assertIn('chown root:root "${DEST}"', updater)
+        self.assertNotIn("clipcascade:clipcascade", updater)
+        self.assertNotIn("chown clipcascade", updater)
+
+    def test_first_start_is_loopback_only_until_rotation(self):
+        # SERVER_ADDRESS must be present in the written env before the
+        # service starts, and removed only after rotation succeeds.
+        env_at = self.install_text.index("SERVER_ADDRESS=127.0.0.1")
+        start_at = self.install_text.index("systemctl enable -q --now clipcascade")
+        self.assertLess(env_at, start_at)
+        creds_at = self.install_text.index("} >/root/clipcascade.creds; then", env_at)
+        put_at = self.install_text.index("/update-password", creds_at)
+        unbind_at = self.install_text.index(
+            "sed -i '/^SERVER_ADDRESS=/d' /etc/clipcascade/clipcascade.env"
+        )
+        self.assertLess(creds_at, put_at, "creds saved before the account change")
+        self.assertLess(put_at, unbind_at, "network bind only after rotation")
+        self.assertLess(
+            unbind_at,
+            self.install_text.index(
+                'msg_ok "Rotated default admin password', unbind_at
+            ),
+        )
+
     def test_latest_json_no_published_admin_password(self):
         data = json.loads(JSON_PATH.read_text(encoding="utf-8"))
         self.assertIsNone(data["default_credentials"]["password"])
@@ -111,6 +165,14 @@ case "$1" in
     printf '0\\n' > "$FAKE_STATE_DIR/active"
     exit 0
     ;;
+  disable)
+    printf '0\\n' > "$FAKE_STATE_DIR/enabled"
+    exit 0
+    ;;
+  restart)
+    printf '1\\n' > "$FAKE_STATE_DIR/active"
+    exit 0
+    ;;
 esac
 exit 0
 """
@@ -136,8 +198,13 @@ case "$url" in
     ;;
   */login)
     if [ "$method" = "POST" ]; then
+      if [ -f "$FAKE_STATE_DIR/password-changed" ]; then
+        accepted="957ce917b78667a36be7ba7b8834d53864ebfbf55b16dc0df4bd136310ceadc1083c97c62877edc97324cad94509ba9ac4b0e478fd732a9c6c232df42d063e3e"
+      else
+        accepted="5ec73815fe122068a506d57c351bdae988495237ba77b483e2ae01c3df3e78999e9870990b7d99a86906b6cbe2080b1ca5487646bdc70bba185e069f87260dea"
+      fi
       case "$data" in
-        *password=5ec73815fe122068a506d57c351bdae988495237ba77b483e2ae01c3df3e78999e9870990b7d99a86906b6cbe2080b1ca5487646bdc70bba185e069f87260dea*)
+        *password=${accepted}*)
           printf '302'
           ;;
         *)
@@ -152,6 +219,12 @@ case "$url" in
     printf '{"headerName":"X-CSRF-TOKEN","token":"test-api-token"}\n'
     ;;
   */update-password)
+    if [ "${FAKE_UPDATE_COMMIT_FAIL:-0}" = "1" ] && [ ! -f "$FAKE_STATE_DIR/password-changed" ]; then
+      printf '%s\\n' "$data" >> "$FAKE_STATE_DIR/update-data.log"
+      : > "$FAKE_STATE_DIR/password-changed"
+      echo "curl: (56) simulated response loss after commit" >&2
+      exit 22
+    fi
     if [ "${FAKE_UPDATE_FAIL:-0}" = "1" ]; then
       echo "simulated update-password failure" >&2
       exit 22
@@ -170,7 +243,14 @@ exit 0
 FAKE_OPENSSL = """#!/bin/sh
 echo "openssl $*" >> "$FAKE_LOG"
 case "$1" in
-  rand) printf '0123456789abcdef0123456789abcdef0123456789abcdef\\n'; exit 0 ;;
+  rand)
+    if [ "${FAKE_RAND_FAIL:-0}" = "1" ]; then
+      echo "openssl rand: simulated failure" >&2
+      exit 1
+    fi
+    printf '0123456789abcdef0123456789abcdef0123456789abcdef\\n'
+    exit 0
+    ;;
   dgst)
     printf 'SHA3-512(stdin)= '
     python3 -c 'import hashlib,sys; sys.stdout.write(hashlib.sha3_512(sys.stdin.buffer.read()).hexdigest() + "\\n")'
@@ -182,6 +262,14 @@ exit 0
 
 FAKE_SLEEP = """#!/bin/sh
 exit 0
+"""
+
+FAKE_MKTEMP = """#!/bin/sh
+if [ "${FAKE_MKTEMP_FAIL:-0}" = "1" ]; then
+  echo "mktemp: simulated failure" >&2
+  exit 1
+fi
+exec /usr/bin/mktemp "$@"
 """
 
 FAKE_JQ = """#!/bin/sh
@@ -213,6 +301,10 @@ class ClipCascadeStartBehaviorTests(unittest.TestCase):
         self.log = root / "calls.log"
         self.log.write_text("", encoding="utf-8")
         self.creds = root / "clipcascade.creds"
+        self.env_file = root / "clipcascade.env"
+        self.env_file.write_text(
+            "SERVER_ADDRESS=127.0.0.1\nCC_PORT=8080\n", encoding="utf-8"
+        )
 
         for name, body in (
             ("systemctl", FAKE_SYSTEMCTL),
@@ -220,6 +312,7 @@ class ClipCascadeStartBehaviorTests(unittest.TestCase):
             ("openssl", FAKE_OPENSSL),
             ("jq", FAKE_JQ),
             ("sleep", FAKE_SLEEP),
+            ("mktemp", FAKE_MKTEMP),
         ):
             stub = self.bin_dir / name
             stub.write_text(body, encoding="utf-8")
@@ -227,6 +320,7 @@ class ClipCascadeStartBehaviorTests(unittest.TestCase):
 
         block = extract_start_block(INSTALL_PATH.read_text(encoding="utf-8"))
         block = block.replace("/root/clipcascade.creds", str(self.creds))
+        block = block.replace("/etc/clipcascade/clipcascade.env", str(self.env_file))
         self.driver = root / "driver.sh"
         self.driver.write_text(DRIVER_PREAMBLE + block, encoding="utf-8")
 
@@ -277,8 +371,12 @@ class ClipCascadeStartBehaviorTests(unittest.TestCase):
             "0123456789abcdef0123456789abcdef0123456789abcdef",
             self.creds.read_text(encoding="utf-8"),
         )
+        # Only after rotation: loopback bind removed and service restarted.
+        self.assertNotIn("SERVER_ADDRESS", self.env_file.read_text(encoding="utf-8"))
+        self.assertIn("systemctl restart clipcascade", self.calls_log())
+        self.assertNotIn("systemctl disable clipcascade", self.calls_log())
 
-    def test_rotation_failure_stops_service_and_fails(self):
+    def test_rotation_failure_stops_and_disables_service_and_fails(self):
         result = self.run_block(FAKE_UPDATE_FAIL="1")
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(
@@ -286,7 +384,59 @@ class ClipCascadeStartBehaviorTests(unittest.TestCase):
             "published admin123 must not be left active on rotation failure",
         )
         self.assertIn("systemctl stop clipcascade", self.calls_log())
+        self.assertIn(
+            "systemctl disable clipcascade",
+            self.calls_log(),
+            "a reboot must not restart the service with the default credential",
+        )
+        # Creds are saved BEFORE the account change now, so they exist
+        # (mode 0600, generated password) even when rotation fails; the
+        # loopback-only bind is retained.
+        self.assertTrue(self.creds.exists())
+        self.assertEqual(stat.S_IMODE(self.creds.stat().st_mode), 0o600)
+        self.assertIn(
+            "0123456789abcdef0123456789abcdef0123456789abcdef",
+            self.creds.read_text(encoding="utf-8"),
+        )
+        self.assertIn(
+            "SERVER_ADDRESS=127.0.0.1", self.env_file.read_text(encoding="utf-8")
+        )
+
+    def test_password_put_committed_but_response_lost_still_completes(self):
+        # First PUT commits server-side but curl fails: the retry must
+        # detect the generated password already works and finish,
+        # instead of failing all 30 attempts with the old digest.
+        result = self.run_block(FAKE_UPDATE_COMMIT_FAIL="1")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(self.is_active())
+        update_data = (self.state_dir / "update-data.log").read_text(encoding="utf-8")
+        self.assertEqual(
+            update_data.count("newPassword"), 1, "PUT must not be repeated"
+        )
+        # The generated password's digest was tried at login on retry.
+        generated_digest = hashlib.sha3_512(
+            b"0123456789abcdef0123456789abcdef0123456789abcdef"
+        ).hexdigest()
+        self.assertIn(f"password={generated_digest}", self.calls_log())
+        self.assertTrue(self.creds.exists())
+        self.assertNotIn("SERVER_ADDRESS", self.env_file.read_text(encoding="utf-8"))
+
+    def test_failed_password_generation_stops_and_disables(self):
+        result = self.run_block(FAKE_RAND_FAIL="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.is_active())
+        self.assertIn("systemctl stop clipcascade", self.calls_log())
+        self.assertIn("systemctl disable clipcascade", self.calls_log())
+        self.assertNotIn("/update-password", self.calls_log())
         self.assertFalse(self.creds.exists())
+
+    def test_failed_cookie_jar_creation_stops_and_disables(self):
+        result = self.run_block(FAKE_MKTEMP_FAIL="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.is_active())
+        self.assertIn("systemctl stop clipcascade", self.calls_log())
+        self.assertIn("systemctl disable clipcascade", self.calls_log())
+        self.assertNotIn("/update-password", self.calls_log())
 
 
 if __name__ == "__main__":

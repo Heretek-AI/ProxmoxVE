@@ -1,0 +1,62 @@
+{
+    "name": "Dograh",
+    "slug": "dograh",
+    "categories": [8, 19],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 3010,
+    "documentation": "https://docs.dograh.com/deployment/docker",
+    "website": "https://github.com/dograh-hq/dograh",
+    "logo": null,
+    "config_path": "/opt/dograh",
+    "description": "Open-source self-hosted voice AI platform (dograh-hq/dograh, BSD-2-Clause) — a Vapi/Retell alternative with a visual workflow builder, MCP-native tooling and telephony support. Deployed as its upstream Docker Compose stack (postgres/pgvector, redis, minio, api, ui, plus cloudflared under the tunnel profile) under systemd (dograh.service) in /opt/dograh. The installer pins docker-compose.yaml to upstream tag dograh-v1.55.0 (SHA-256 verified) and generates the deployment secrets in /opt/dograh/.env (0600), mirroring upstream scripts/start_docker.sh; the api/ui images use upstream's `latest` tag from the Docker Hub dograhai registry default.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/dograh.sh",
+            "resources": {
+                "cpu": 4,
+                "ram": 4096,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Open http://<container-ip>:3010 and create your first account (upstream Dograh ships auto-generated keys and its own LLM/TTS/STT stack, so no API keys are needed to start). After creating the first account, close public signup by setting ENABLE_SIGNUP=false in /opt/dograh/.env and re-running /usr/bin/update (`docker compose restart` does not apply .env changes).",
+            "type": "info"
+        },
+        {
+            "text": "The publishes are wide open on the container network: the compose file binds postgres (5432), redis (6379), api (8000) and ui (3010) on all interfaces. Firewall the container network accordingly; MinIO ports 9000/9001 stay loopback-only inside the container.",
+            "type": "warning"
+        },
+        {
+            "text": "This LXC runs the upstream local/tunnel deployment (cloudflared --profile tunnel quick tunnel for inbound telephony webhooks), not the remote-server profile: there is no nginx/Coturn/TURN and no TLS termination here. Put the container behind your own reverse proxy/TLS if you need a stable public HTTPS host; for a named Cloudflare tunnel set CLOUDFLARE_TUNNEL_TOKEN and CLOUDFLARED_COMMAND in /opt/dograh/.env instead.",
+            "type": "info"
+        },
+        {
+            "text": "The deployment secrets (OSS_JWT_SECRET, POSTGRES_PASSWORD, REDIS_PASSWORD, MINIO_ROOT_USER, MINIO_ROOT_PASSWORD) live in /opt/dograh/.env (mode 0600). Changing POSTGRES_PASSWORD in .env does not re-key an existing postgres volume; the update path syncs the volume password to .env, mirroring upstream start_docker.sh. Keep .env backed up offline.",
+            "type": "warning"
+        },
+        {
+            "text": "State lives in named Docker volumes (postgres_data, redis_data, minio-data). Include them in backups; the compose update path only re-pulls images and recreates containers.",
+            "type": "info"
+        },
+        {
+            "text": "docker-compose.yaml is pinned to upstream tag dograh-v1.55.0 (SHA-256 aaaf762706166b91f3cce40814a7ddb59a3500c8fccc22f6a123f9cff1e29858). The api/ui images follow upstream `latest` (like the upstream quickstart), so an update pulls the newest upstream images; verify the compose SHA-256 against the upstream tag before bumping DOGRAH_TAG.",
+            "type": "info"
+        },
+        {
+            "text": "Telemetry is disabled in this installer (ENABLE_TELEMETRY=false in /opt/dograh/.env, upstream's documented opt-out); set it to true to enable it.",
+            "type": "info"
+        }
+    ]
+}

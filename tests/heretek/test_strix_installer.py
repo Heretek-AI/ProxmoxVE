@@ -104,7 +104,7 @@ class StrixRouterTests(unittest.TestCase):
         cls.ct = CT.read_text()
         cls.meta = json.loads(META.read_text())
 
-    def _start_stack(self, tmp: Path):
+    def _start_stack(self, tmp: Path, max_body: str | None = None):
         backend_py = tmp / "backend.py"
         backend_py.write_text(BACKEND_SRC)
         router_py = tmp / "inference-router.py"
@@ -124,6 +124,8 @@ class StrixRouterTests(unittest.TestCase):
             "ARTLITE_URL": f"http://127.0.0.1:{backend_port}",
             "PATH": "/usr/bin:/bin",
         }
+        if max_body is not None:
+            env["ROUTER_MAX_BODY_BYTES"] = max_body
         router = subprocess.Popen(
             ["python3", str(router_py)],
             env=env,
@@ -163,6 +165,73 @@ class StrixRouterTests(unittest.TestCase):
             response = _raw_request(port, request)
             self.assertIn(b"200", response.split(b"\r\n", 1)[0])
             self.assertEqual(recorded.read_bytes(), b"hello world")
+
+    def test_malformed_chunk_after_json_body_is_rejected(self):
+        # A bad chunk-size line after a complete JSON chunk must reject the
+        # request (400), not forward the decoded prefix upstream as if the
+        # body were complete.
+        with tempfile.TemporaryDirectory() as td:
+            port, recorded = self._start_stack(Path(td))
+            request = (
+                b"POST /v1/chat/completions HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\n"
+                b"Transfer-Encoding: chunked\r\n"
+                b"Content-Type: application/json\r\n"
+                b"\r\n"
+                b'8\r\n{"ok":1}\r\n'
+                b"NOTHEX\r\n"
+                b"trailing-garbage"
+            )
+            response = _raw_request(port, request)
+            self.assertIn(b"400", response.split(b"\r\n", 1)[0])
+            self.assertFalse(recorded.exists())
+
+    def test_overs_body_is_rejected_with_413(self):
+        # Bodies over MAX_BODY_BYTES (env-configurable) are rejected with
+        # 413 before buffering completes, for both chunked and
+        # Content-Length framing; the backend never sees the body.
+        with tempfile.TemporaryDirectory() as td:
+            port, recorded = self._start_stack(Path(td), max_body="16")
+            chunked = (
+                b"POST /v1/chat/completions HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\n"
+                b"Transfer-Encoding: chunked\r\n"
+                b"Content-Type: application/json\r\n"
+                b"\r\n"
+                b"20\r\n" + b"x" * 32 + b"\r\n0\r\n\r\n"
+            )
+            response = _raw_request(port, chunked)
+            self.assertIn(b"413", response.split(b"\r\n", 1)[0])
+            self.assertFalse(recorded.exists())
+
+            body = b"x" * 32
+            with_length = (
+                b"POST /v1/chat/completions HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\n"
+                b"Content-Type: application/json\r\n"
+                + f"Content-Length: {len(body)}\r\n".encode()
+                + b"\r\n"
+                + body
+            )
+            response = _raw_request(port, with_length)
+            self.assertIn(b"413", response.split(b"\r\n", 1)[0])
+            self.assertFalse(recorded.exists())
+
+    def test_body_at_cap_is_still_forwarded(self):
+        with tempfile.TemporaryDirectory() as td:
+            port, recorded = self._start_stack(Path(td), max_body="16")
+            body = b"x" * 16
+            request = (
+                b"POST /v1/chat/completions HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\n"
+                b"Content-Type: application/json\r\n"
+                + f"Content-Length: {len(body)}\r\n".encode()
+                + b"\r\n"
+                + body
+            )
+            response = _raw_request(port, request)
+            self.assertIn(b"200", response.split(b"\r\n", 1)[0])
+            self.assertEqual(recorded.read_bytes(), body)
 
     def test_content_length_body_still_forwarded(self):
         with tempfile.TemporaryDirectory() as td:

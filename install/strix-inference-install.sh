@@ -136,6 +136,7 @@ Wants=network-online.target crucible-llm.service artlite-npu.service
 Type=simple
 Environment=ROUTER_HOST=0.0.0.0
 Environment=ROUTER_PORT=13310
+Environment=ROUTER_MAX_BODY_BYTES=67108864
 Environment=CRUCIBLE_URL=http://127.0.0.1:13309
 Environment=ARTLITE_URL=http://127.0.0.1:13307
 ExecStart=/usr/bin/python3 /usr/local/bin/inference-router.py
@@ -173,6 +174,15 @@ try:
     PORT = int(os.environ.get("ROUTER_PORT", "13310"))
 except ValueError:
     PORT = 13310
+# Cap on buffered request bodies. Chat/audio payloads can be large, but an
+# unbounded buffer lets any client exhaust router memory; reject over-cap
+# requests with 413 before the body is fully buffered.
+try:
+    MAX_BODY_BYTES = int(os.environ.get("ROUTER_MAX_BODY_BYTES", str(64 * 1024 * 1024)))
+except ValueError:
+    MAX_BODY_BYTES = 64 * 1024 * 1024
+if MAX_BODY_BYTES <= 0:
+    MAX_BODY_BYTES = 64 * 1024 * 1024
 CRUCIBLE = urllib.parse.urlparse(os.environ.get("CRUCIBLE_URL", "http://127.0.0.1:13309"))
 ARTLITE = urllib.parse.urlparse(os.environ.get("ARTLITE_URL", "http://127.0.0.1:13307"))
 
@@ -225,6 +235,15 @@ def fetch_json(backend, path):
         return resp.status, None
 
 
+class BodyError(Exception):
+    """Request body framing or size is invalid; `status` is the reply code."""
+
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -234,16 +253,21 @@ class Handler(BaseHTTPRequestHandler):
     def _read_body(self):
         # Chunked transfer has no Content-Length; decode it so the body is
         # forwarded instead of silently becoming an empty request upstream.
+        # Framing is validated strictly: a malformed chunk-size line (or a
+        # short read/truncated chunk) rejects the request instead of
+        # forwarding the decoded prefix as if the body were complete.
+        # Bodies are capped at MAX_BODY_BYTES; over-cap requests are
+        # rejected with 413 before the full body is buffered.
         if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
             body = bytearray()
             while True:
                 size_line = self.rfile.readline(65536)
                 if not size_line:
-                    break
+                    raise BodyError(400, "truncated chunked body")
                 try:
                     size = int(size_line.split(b";")[0].strip(), 16)
                 except ValueError:
-                    break
+                    raise BodyError(400, "malformed chunk-size line")
                 if size == 0:
                     # Consume trailers up to the blank line.
                     while True:
@@ -251,8 +275,15 @@ class Handler(BaseHTTPRequestHandler):
                         if trailer in (b"\r\n", b"\n", b""):
                             break
                     break
-                body += self.rfile.read(size)
-                self.rfile.read(2)  # trailing CRLF after each chunk
+                if len(body) + size > MAX_BODY_BYTES:
+                    raise BodyError(413, "request body too large")
+                chunk = self.rfile.read(size)
+                if len(chunk) != size:
+                    raise BodyError(400, "truncated chunk data")
+                body += chunk
+                crlf = self.rfile.read(2)  # trailing CRLF after each chunk
+                if len(crlf) != 2:
+                    raise BodyError(400, "truncated chunk terminator")
             return bytes(body)
         length = self.headers.get("Content-Length")
         if length is None:
@@ -260,8 +291,15 @@ class Handler(BaseHTTPRequestHandler):
         try:
             n = int(length)
         except ValueError:
-            return b""
-        return self.rfile.read(n) if n > 0 else b""
+            raise BodyError(400, "invalid Content-Length")
+        if n < 0:
+            raise BodyError(400, "invalid Content-Length")
+        if n > MAX_BODY_BYTES:
+            raise BodyError(413, "request body too large")
+        body = self.rfile.read(n) if n > 0 else b""
+        if len(body) != n:
+            raise BodyError(400, "truncated body")
+        return body
 
     def _merged_models(self):
         data = []
@@ -296,7 +334,12 @@ class Handler(BaseHTTPRequestHandler):
         return {"status": overall, "backends": backends}
 
     def _proxy(self, backend, path):
-        body = self._read_body() if self.command in ("POST", "PUT", "PATCH") else b""
+        try:
+            body = self._read_body() if self.command in ("POST", "PUT", "PATCH") else b""
+        except BodyError as exc:
+            self.close_connection = True
+            send_json(self, exc.status, {"error": {"message": exc.message}})
+            return
         headers = {}
         for key, value in self.headers.items():
             if key.lower() in HOP_BY_HOP or key.lower() in ("host", "content-length"):

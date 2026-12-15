@@ -76,12 +76,17 @@ function update_script() {
   # restarted application stops at once (e.g. a malformed config.xml makes
   # the new binary log a config error and return from main), so verify the
   # installed unit (deceptifeed.service, per the upstream installer's
-  # systemd_unit) is actually active before claiming success. The check is
-  # after the upgrade so a valid retained configuration completes normally.
-  if ! systemctl is-active --quiet deceptifeed; then
-    msg_error "${APP} service is not active after the update; check: journalctl -u deceptifeed"
-    exit 1
-  fi
+  # systemd_unit) is actually active before claiming success. A single
+  # sample can pass moments before a retained bad configuration stops the
+  # unit, so require it to stay active through a bounded startup period
+  # (10 checks, 1s apart); leaving the active state at any point fails.
+  for _ in $(seq 1 10); do
+    if ! systemctl is-active --quiet deceptifeed; then
+      msg_error "${APP} service is not active after the update; check: journalctl -u deceptifeed"
+      exit 1
+    fi
+    sleep 1
+  done
   msg_ok "Updated ${APP} to v${DF_VERSION}"
 
   msg_ok "Updated successfully!"

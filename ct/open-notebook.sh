@@ -50,9 +50,15 @@ start
 build_container
 description
 
+readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}http://${IP}:8502${CL}"
-echo -e "${INFO}${YW} REST API: http://${IP}:5055/docs (SurrealDB on 127.0.0.1:8000 only — never published).${CL}"
-echo -e "${INFO}${YW} Connect an AI provider under Manage > Models, then set default Language + Embedding models.${CL}"
+printf -v _onb_done '%s%s%s setup has been successfully initialized!%s' "${CREATING}" "${GN}" "${APP}" "${CL_RESET}"
+echo -e "${_onb_done}"
+printf -v _onb_url '%s%s Access it using the following URL:%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_onb_url}"
+printf -v _onb_link '%s%s%s:8502%s' "${TAB}" "${GATEWAY}" "${IP}" "${CL_RESET}"
+echo -e "${_onb_link}"
+printf -v _onb_api '%s%s REST API: %s:5055/docs (SurrealDB on 127.0.0.1:8000 only — never published).%s' "${INFO}" "${YW}" "${IP}" "${CL_RESET}"
+echo -e "${_onb_api}"
+printf -v _onb_models '%s%s Connect an AI provider under Manage > Models, then set default Language + Embedding models.%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_onb_models}"

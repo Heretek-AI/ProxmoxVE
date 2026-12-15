@@ -166,7 +166,11 @@ load_env_file() {
     key="${key#"${key%%[![:space:]]*}"}"
     key="${key%"${key##*[![:space:]]}"}"
     case "$key" in
-      export[[:space:]]*) key="${key#export}"; key="${key#"${key%%[![:space:]]*}"}" ;;
+    export[[:space:]]*)
+      key="${key#export}"
+      key="${key#"${key%%[![:space:]]*}"}"
+      ;;
+    *) ;;
     esac
     [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
     if [[ ${#value} -ge 2 && "${value:0:1}" == "${value: -1}" ]] &&
@@ -229,7 +233,7 @@ npm config set fetch-retries 5
 npm config set fetch-retry-mintimeout 20000
 npm config set fetch-retry-maxtimeout 120000
 npm_ci_attempt=0
-until npm ci; do
+until npm ci --ignore-scripts; do
   npm_ci_attempt=$((npm_ci_attempt + 1))
   if [[ $npm_ci_attempt -ge 5 ]]; then
     msg_error "npm ci failed after 5 attempts."
@@ -392,7 +396,7 @@ build_stage() {
   npm config set fetch-retry-mintimeout 20000 || return 1
   npm config set fetch-retry-maxtimeout 120000 || return 1
   npm_ci_attempt=0
-  until npm ci; do
+  until npm ci --ignore-scripts; do
     npm_ci_attempt=$((npm_ci_attempt + 1))
     if [[ $npm_ci_attempt -ge 5 ]]; then
       printf 'npm ci failed after 5 attempts.\n' >&2
@@ -679,7 +683,7 @@ else
   msg_warn "Open Notebook API did not answer on http://127.0.0.1:5055/health within ~90 seconds; check journalctl -u open-notebook-api -u open-notebook-surrealdb."
 fi
 
-msg_ok "Open Notebook installed. UI: http://${LOCAL_IP:-127.0.0.1}:8502 — connect an AI provider under Manage > Models, then assign Language + Embedding defaults."
+msg_ok "Open Notebook installed. UI: ${LOCAL_IP:-127.0.0.1}:8502 — connect an AI provider under Manage > Models, then assign Language + Embedding defaults."
 motd_ssh
 customize
 cleanup_lxc

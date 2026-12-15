@@ -41,7 +41,7 @@
       "type": "info"
     },
     {
-      "text": "OpenAI-compatible API defaults to loopback http://127.0.0.1:8080/v1 with no API key (unauthenticated, without authentication). LAN binds require explicit ARTLITE_ALLOW_LAN=yes and emit a warning; CORS is not authentication. Change bind, port, or models dir in /opt/artlite/artlite.env, then run: systemctl restart artlite-npu.",
+      "text": "OpenAI-compatible API defaults to loopback http://127.0.0.1:8080/v1 with no API key (unauthenticated, without authentication). LAN binds require explicit ARTLITE_ALLOW_LAN=yes and emit a warning; CORS is not authentication. The opt-in is enforced at install time and re-checked at every service start (ExecStartPre via /usr/local/bin/artlite-check-bind), so editing a non-loopback bind into /opt/artlite/artlite.env without also setting ARTLITE_ALLOW_LAN=yes there prevents the service from starting. Change bind, port, or models dir in /opt/artlite/artlite.env, then run: systemctl restart artlite-npu.",
       "type": "warning"
     },
     {

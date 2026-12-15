@@ -12,9 +12,12 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CT_SCRIPT = REPO_ROOT / "ct" / "artlite.sh"
@@ -24,16 +27,32 @@ SHELLCHECK = "/tmp/sc-extract/shellcheck-v0.12.0/shellcheck"
 
 
 def run_bash(body: str, env: dict | None = None) -> subprocess.CompletedProcess:
-    full_env = dict(os.environ)
+    # Drop every inherited ARTLITE_* variable first: ambient caller config
+    # (e.g. an exported ARTLITE_ALLOW_LAN=yes) must not change outcomes.
+    # The explicit env argument below can still set any variable it needs.
+    full_env = {k: v for k, v in os.environ.items() if not k.startswith("ARTLITE_")}
     full_env.update({
         "ARTLITE_TEST_STUB_FUNCTIONS": "1",
         "COMMUNITY_SCRIPTS_CORE_DIR": "/nonexistent-core",
     })
     if env:
         full_env.update(env)
+    # Absolute bash path so tests may restrict PATH (e.g. hide pveversion)
+    # without breaking the interpreter lookup itself.
+    bash = shutil.which("bash") or "/bin/bash"
     return subprocess.run(
-        ["bash", "-c", body], capture_output=True, text=True, env=full_env, timeout=60,
+        [bash, "-c", body], capture_output=True, text=True, env=full_env, timeout=60,
     )
+
+
+def restricted_path_with(*tools: str) -> tuple[tempfile.TemporaryDirectory, str]:
+    """Temp dir exposing only the named tools (by symlink) as PATH."""
+    td = tempfile.TemporaryDirectory()
+    for tool in tools:
+        exe = shutil.which(tool)
+        assert exe is not None, f"required tool not found: {tool}"
+        (Path(td.name) / tool).symlink_to(exe)
+    return td, td.name
 
 
 def stub_ct() -> str:
@@ -110,7 +129,11 @@ class CtScriptTests(unittest.TestCase):
         self.assertIn("core/build.func", lines[2])
 
     def test_preflight_requires_pveversion(self):
-        r = run_bash(stub_ct() + "artlite_preflight")
+        # PATH exposes only sed, so pveversion lookup fails deterministically
+        # even when unittest itself runs on a Proxmox VE host.
+        td, path = restricted_path_with("sed")
+        with td:
+            r = run_bash(stub_ct() + "artlite_preflight", env={"PATH": path})
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("pveversion", r.stderr + r.stdout)
 
@@ -166,6 +189,28 @@ class CtScriptTests(unittest.TestCase):
         r3 = run_bash(body_port)
         self.assertIn("rc=1", r3.stdout)
 
+    def test_incontainer_update_skips_host_preflight(self):
+        # Mirror core start(): inside a container it dispatches
+        # update_script and exits, where pveversion is absent. The host
+        # preflight must not run (and fail) before that dispatch.
+        td, path = restricted_path_with("sed")
+        with td:
+            body = (
+                'header_info() { :; }; variables() { :; }; color() { :; }; '
+                'catch_errors() { :; }; curl() { return 1; }; '
+                'msg_ok() { printf "OK:%s\\n" "$*"; }; '
+                'msg_error() { printf "ERR:%s\\n" "$*" >&2; }; '
+                'check_container_storage() { :; }; check_container_resources() { :; }; '
+                'STD=""; start() { printf "START_DISPATCH\\n"; update_script; }; '
+                'build_container() { printf "BUILD_RAN\\n"; }; description() { :; }; '
+                'unset ARTLITE_TEST_STUB_FUNCTIONS; '
+                f'source "{CT_SCRIPT}"\n'
+            )
+            r = run_bash(body, env={"PATH": path})
+        self.assertIn("START_DISPATCH", r.stdout)
+        self.assertNotIn("BUILD_RAN", r.stdout)
+        self.assertNotIn("pveversion", r.stderr + r.stdout)
+
     def test_update_script_uses_generated_updater(self):
         text = CT_SCRIPT.read_text(encoding="utf-8")
         self.assertIn("/usr/local/bin/artlite-update", text)
@@ -194,6 +239,132 @@ class InstallScriptTests(unittest.TestCase):
             + "export ARTLITE_BIND=192.168.1.10 ARTLITE_ALLOW_LAN=yes; artlite_validate_inputs; echo rc=$?"
         )
         self.assertIn("rc=0", r2.stdout)
+
+    def test_run_bash_clears_inherited_artlite_env(self):
+        # Regression: an inherited ARTLITE_ALLOW_LAN=yes used to leak into
+        # run_bash and flip the LAN rejection below to rc=0.
+        with mock.patch.dict(
+            os.environ,
+            {"ARTLITE_ALLOW_LAN": "yes", "ARTLITE_BIND": "192.168.1.10"},
+        ):
+            r = run_bash(
+                self.validators()
+                + "export ARTLITE_BIND=192.168.1.10; artlite_validate_inputs; echo rc=$?"
+            )
+        self.assertIn("rc=1", r.stdout)
+
+    def test_resolve_source_ref_latest_and_pinned(self):
+        # "latest" has no upstream ref; it must resolve to origin/HEAD,
+        # while an explicit ref passes through unchanged.
+        with tempfile.TemporaryDirectory() as td:
+            body = (
+                f'ARTLITE_TEST_STUB_FUNCTIONS=1; source "{INSTALL_SCRIPT}"; set +e\n'
+                f'd="{td}"; '
+                'git init -q -b main "$d/origin-src" && '
+                'printf x > "$d/origin-src/f" && '
+                'git -C "$d/origin-src" -c user.email=a@b.c -c user.name=t add f && '
+                'git -C "$d/origin-src" -c user.email=a@b.c -c user.name=t commit -qm init && '
+                'git clone -q "$d/origin-src" "$d/clone" && '
+                'sha="$(git -C "$d/clone" rev-parse HEAD)"; '
+                'resolved="$(artlite_resolve_source_ref "$d/clone" latest)"; '
+                'pinned="$(artlite_resolve_source_ref "$d/clone" abc123)"; '
+                'echo "resolved=$resolved"; echo "sha=$sha"; echo "pinned=$pinned"'
+            )
+            r = run_bash(body)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        resolved = next((ln.split("=", 1)[1] for ln in r.stdout.splitlines()
+                         if ln.startswith("resolved=")), "")
+        sha = next((ln.split("=", 1)[1] for ln in r.stdout.splitlines()
+                    if ln.startswith("sha=")), "")
+        self.assertTrue(sha)
+        self.assertEqual(resolved, sha)
+        self.assertIn("pinned=abc123", r.stdout)
+
+    def test_seed_models_uses_installed_uv(self):
+        # Regression: seeding called $ARTLITE_SRC_DIR/.venv/bin/uv, which
+        # never exists. It must call the installed uv with --python.
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            venv_bin = root / "src" / ".venv" / "bin"
+            venv_bin.mkdir(parents=True)
+            python = venv_bin / "python"
+            python.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            python.chmod(0o755)
+            log = root / "seed.log"
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            for tool in ("mkdir", "chmod", "dirname"):
+                exe = shutil.which(tool)
+                self.assertIsNotNone(exe, tool)
+                (bin_dir / tool).symlink_to(exe)
+            uv_stub = bin_dir / "uv"
+            uv_stub.write_text(
+                "#!/bin/sh\n"
+                f'echo "UV:$@" >> "{log}"\n'
+                'prev=""\n'
+                'for a in "$@"; do\n'
+                '  if [ "$prev" = "--python" ]; then\n'
+                '    dir="$(dirname "$a")"\n'
+                f'    printf "#!/bin/sh\\necho HF:\\$@ >> {log}\\n" > "$dir/hf"\n'
+                '    chmod +x "$dir/hf"\n'
+                "  fi\n"
+                '  prev="$a"\n'
+                "done\n",
+                encoding="utf-8",
+            )
+            uv_stub.chmod(0o755)
+            body = (
+                f'ARTLITE_TEST_STUB_FUNCTIONS=1; source "{INSTALL_SCRIPT}"; set +e\n'
+                f'ARTLITE_SRC_DIR="{root / "src"}"; artlite_seed_models source; echo rc=$?'
+            )
+            r = run_bash(body, env={"PATH": str(bin_dir)})
+            self.assertIn("rc=0", r.stdout, r.stdout + r.stderr)
+            self.assertTrue(log.is_file(), r.stdout + r.stderr)
+            text = log.read_text(encoding="utf-8")
+        self.assertIn(
+            f"UV:pip install --python {root / 'src'}/.venv/bin/python --no-build huggingface_hub",
+            text,
+        )
+        self.assertIn("HF:download ", text)
+        self.assertNotIn(".venv/bin/uv", INSTALL_SCRIPT.read_text(encoding="utf-8"))
+
+    def test_update_tap_and_service_regression_contract(self):
+        text = INSTALL_SCRIPT.read_text(encoding="utf-8")
+        # Thread: failed update must not leave the service down. The
+        # generated updater fetches/resolves before stopping and traps ERR
+        # back to a restart of the service.
+        fetch_at = text.index("git -C \"$src_dir\" fetch --tags origin")
+        stop_at = text.index("systemctl stop artlite-npu.service", fetch_at)
+        self.assertLess(fetch_at, stop_at)
+        self.assertIn("trap 'systemctl start artlite-npu.service", text)
+        self.assertIn('git -C "$src_dir" checkout "$resolved"', text)
+        self.assertNotIn('git checkout "$version"', text)
+        # Thread: updater reuses the configured source directory, persisted
+        # in artlite.env at install time.
+        self.assertIn("ARTLITE_SRC_DIR=%s", text)
+        self.assertIn('src_dir="${ARTLITE_SRC_DIR:-/opt/artlite/src}"', text)
+        self.assertNotIn("cd /opt/artlite/src\n", text)
+        # Thread: LAN opt-in is re-checked at every service start.
+        self.assertIn("ARTLITE_ALLOW_LAN=%s", text)
+        self.assertIn("ExecStartPre=/usr/local/bin/artlite-check-bind", text)
+        self.assertIn("artlite-check-bind", text)
+        # Thread: fresh tap installs create /opt/artlite before downloading
+        # the helper into it.
+        tap_branch = text.split("Installing Artlite from the Heretek tap", 1)[1]
+        self.assertLess(
+            tap_branch.index("mkdir -p /opt/artlite"),
+            tap_branch.index("-o /opt/artlite/tap-pkg.func"),
+        )
+        # Thread: tap default is the manifest "latest", not the source SHA.
+        self.assertIn('ARTLITE_VERSION_SUPPLIED="${ARTLITE_VERSION:-}"', text)
+        self.assertIn('tap_pkg_install artlite "$ARTLITE_VERSION"', text)
+        self.assertIn('ARTLITE_VERSION="${ARTLITE_VERSION_SUPPLIED:-latest}"', text)
+        self.assertNotIn('tap_pkg_install artlite "${ARTLITE_VERSION:-latest}"', text)
+        # Thread: "latest" is resolved for the initial source checkout too.
+        self.assertIn("artlite_resolve_source_ref \"$ARTLITE_SRC_DIR\" \"$ARTLITE_VERSION\"", text)
+        # Sonar S6506/S8541: https-only downloads; wheel-only dependencies.
+        self.assertIn("--proto '=https'", text)
+        self.assertGreaterEqual(text.count("uv sync --no-dev --no-build"), 2)
 
     def test_install_branch_and_service_contract(self):
         text = INSTALL_SCRIPT.read_text(encoding="utf-8")

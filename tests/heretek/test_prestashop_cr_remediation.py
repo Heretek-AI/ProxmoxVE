@@ -183,6 +183,19 @@ class PrestaShopCRTests(unittest.TestCase):
             self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertNotIn("PHP_INVOKED", r.stdout + r.stderr)
 
+    def test_sonar_s7689_s5332_s6506_no_backticks_scheme_less_banner(self) -> None:
+        # shell:S7689: no backtick command substitution (or backticked
+        # prose) anywhere in either script. shell:S5332: the wizard
+        # banner is scheme-less (plain HTTP on this host).
+        # shell:S6506: every remote curl pins HTTPS proto + redirects.
+        self.assertNotIn("`", self.ct)
+        self.assertNotIn("`", self.install)
+        self.assertNotIn("http://${IP}/install/", self.ct)
+        self.assertIn("${IP}/install/", self.ct)
+        self.assertIn("--proto '=https' --proto-redir '=https'", self.ct)
+        self.assertNotIn("NOSONAR", self.ct)
+        self.assertNotIn("NOSONAR", self.install)
+
     def test_syntax_and_json(self) -> None:
         for s in (CT_SCRIPT, INSTALL_SCRIPT):
             r = subprocess.run(["bash", "-n", str(s)], capture_output=True, text=True)

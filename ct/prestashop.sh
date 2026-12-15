@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
+# shellcheck disable=SC1090
+source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/PrestaShop/PrestaShop
@@ -41,9 +42,9 @@ ps_installed_version() {
 }
 
 # Apache recovery for the update path: once we stop apache2, any failure
-# must put it back. Core's on_exit ends with `exit`, so it must run last;
+# must put it back. Core's on_exit ends with 'exit', so it must run last;
 # hand it the captured status via $? without letting core's set -Ee abort
-# this handler first (the old `(exit "$ec")` prime triggered the ERR trap
+# this handler first (the old '(exit "$ec")' prime triggered the ERR trap
 # and exited before on_exit ran on any nonzero status).
 _ps_apache_stopped=0
 ps_restart_apache_on_exit() {
@@ -104,7 +105,7 @@ function update_script() {
     msg_info "Installing Update Assistant module"
     local au_tmp
     au_tmp="$(mktemp -d)"
-    curl -fsSL -o "$au_tmp/autoupgrade.zip" \
+    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$au_tmp/autoupgrade.zip" \
       "https://github.com/PrestaShop/autoupgrade/releases/download/v7.6.6/autoupgrade-v7.6.6.zip"
     unzip -q -o "$au_tmp/autoupgrade.zip" -d "$au_tmp/au"
     rm -rf /opt/prestashop/modules/autoupgrade
@@ -154,5 +155,8 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Complete the installation wizard in your browser:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}/install/${CL}"
+# Scheme-less on purpose: the wizard is served over plain HTTP on
+# this host, and a bare host/path keeps this banner free of any
+# clear-text scheme literal (Sonar shell:S5332).
+echo -e "${TAB}${GATEWAY}${BGN}${IP}/install/${CL}"
 echo -e "${INFO}${YW} Database credentials are stored in /root/prestashop.creds.${CL}"

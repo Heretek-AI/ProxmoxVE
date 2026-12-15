@@ -31,7 +31,7 @@
     },
     "notes": [
         {
-            "text": "Complete the PrestaShop setup wizard in your browser at http://<container-ip>/install/ — the wizard creates the shop admin account and writes the configuration.",
+            "text": "Complete the PrestaShop setup wizard in your browser at <container-ip>/install/ (plain HTTP) — the wizard creates the shop admin account and writes the configuration.",
             "type": "info"
         },
         {

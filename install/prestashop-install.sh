@@ -72,7 +72,7 @@ msg_ok "Created Apache VirtualHost"
 # Tools::hash() is bcrypt with a random salt, so no token computed outside
 # the generating request ever validates. The token check is skipped only
 # for CLI requests (Tools::isPHPCLI()), so this runner serves the shop
-# from a throwaway loopback-only `php -S` with an auto-prepend that makes
+# from a throwaway loopback-only 'php -S' with an auto-prepend that makes
 # the request look like CLI — capturing the module's real Refresh/Location
 # continuation headers and following them (state params included) until a
 # full pass completes without redirecting.

@@ -120,7 +120,10 @@ rollback_on_failure() {
   fi
   rm -f /opt/albyhub/bin/albyhub.new /opt/albyhub/lib/libldk_node.so.new
   rm -rf "${tmpdir}"
-  rm -f /var/lock/albyhub-update.lock
+  # The lock file itself is deliberately left in place: unlinking it here
+  # would let a concurrent updater open a fresh inode and win flock on a
+  # different file while this run still holds fd 9. Process exit closes
+  # fd 9 and releases the lock.
 }
 trap rollback_on_failure EXIT
 

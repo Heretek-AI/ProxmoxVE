@@ -36,12 +36,16 @@ class AlbyHubTests(unittest.TestCase):
         self.assertIn("flock", self.updater)
         self.assertIn("exec 9>", self.updater)
         self.assertLess(self.updater.index("flock"), self.updater.index("albyhub.new"))
-        self.assertIn("rm -f /var/lock/albyhub-update.lock", self.updater)
+        # The lock file must persist: unlinking it while fd 9 holds flock
+        # lets a concurrent run lock a different inode and race the swap.
+        self.assertNotIn("rm -f /var/lock/albyhub-update.lock", self.updater)
 
     def test_updater_confirms_startup_before_rollback_disabled(self) -> None:
         self.assertIn("is-active", self.updater)
         poll = self.updater.rindex("is-active")
-        self.assertGreater(poll, self.updater.index("mv -f /opt/albyhub/bin/albyhub.new"))
+        self.assertGreater(
+            poll, self.updater.index("mv -f /opt/albyhub/bin/albyhub.new")
+        )
         self.assertLess(poll, self.updater.rindex("swapped=0"))
         self.assertLess(poll, self.updater.index("rm -f /opt/albyhub/bin/albyhub.prev"))
 

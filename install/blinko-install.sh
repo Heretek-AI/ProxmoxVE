@@ -35,16 +35,32 @@ msg_ok "Installed Bun"
 
 fetch_and_deploy_gh_release "blinko" "blinkospace/blinko" "tarball"
 
+# fetch_and_deploy_gh_release records the new version in ~/.blinko
+# immediately. Hold it back until the build and migrations below
+# succeed, so a failed install is retried instead of being mistaken
+# for a completed one.
+BLINKO_VERSION_FILE="$HOME/.blinko"
+BLINKO_NEW_VERSION=""
+if [[ -f "$BLINKO_VERSION_FILE" ]]; then
+  BLINKO_NEW_VERSION="$(cat "$BLINKO_VERSION_FILE")"
+  rm -f "$BLINKO_VERSION_FILE"
+fi
+
 msg_info "Configuring ${APP:-Blinko}"
 NEXTAUTH_SECRET_VALUE=$(openssl rand -hex 32)
 mkdir -p /opt/blinko/.blinko
-cat <<EOF >/opt/blinko/.env
+# .env holds secrets: create it under a restrictive umask so it is
+# never briefly world-readable before the chmod below.
+(
+  umask 077
+  cat <<EOF >/opt/blinko/.env
 NODE_ENV=production
 NEXTAUTH_URL=http://${LOCAL_IP}:1111
 NEXT_PUBLIC_BASE_URL=http://${LOCAL_IP}:1111
 NEXTAUTH_SECRET=${NEXTAUTH_SECRET_VALUE}
 DATABASE_URL=postgresql://${PG_DB_USER}:${PG_DB_PASS}@localhost:5432/${PG_DB_NAME}
 EOF
+)
 chmod 600 /opt/blinko/.env
 msg_ok "Configured ${APP:-Blinko}"
 
@@ -81,6 +97,11 @@ set +a
 $STD npx prisma migrate deploy
 $STD node server/seed.js
 msg_ok "Ran Migrations"
+
+# Build and migrations succeeded: record the deployed version now.
+if [[ -n "$BLINKO_NEW_VERSION" ]]; then
+  printf '%s\n' "$BLINKO_NEW_VERSION" >"$BLINKO_VERSION_FILE"
+fi
 
 msg_info "Creating Service"
 cat <<EOF >/etc/systemd/system/blinko.service

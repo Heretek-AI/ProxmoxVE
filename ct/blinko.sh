@@ -31,65 +31,187 @@ function update_script() {
   fi
 
   if check_for_gh_release "blinko" "blinkospace/blinko"; then
-    msg_info "Stopping Service"
-    systemctl stop blinko
-    msg_ok "Stopped Service"
+    # fetch_and_deploy_gh_release records the new version in ~/.blinko
+    # before the rebuild/migrations below run. Preserve the previously
+    # recorded version until the whole update succeeds, so a failed
+    # update is retried instead of reported as up to date.
+    local version_file="$HOME/.blinko"
+    local had_version_file=0
+    local old_version=""
+    local new_version=""
+    if [[ -f "$version_file" ]]; then
+      had_version_file=1
+      old_version="$(cat "$version_file")"
+    fi
+    restore_version_file() {
+      if [[ "$had_version_file" == "1" ]]; then
+        printf '%s\n' "$old_version" >"$version_file"
+      else
+        rm -f "$version_file"
+      fi
+    }
 
-    create_backup /opt/blinko/.env /opt/blinko/.blinko
+    # --- Preparation while the service keeps running -------------------
+    # Everything that does not modify the installed runtime runs BEFORE
+    # stopping the service: a failure here leaves the working service
+    # untouched. (Node setup can replace the node executable in place;
+    # the already-running process is unaffected, whereas a stopped
+    # service could not be restarted with a half-upgraded node.)
+    # create_backup exits the script itself on failure, so run it in a
+    # subshell and handle its exit code here.
+    if ! (create_backup /opt/blinko/.env /opt/blinko/.blinko); then
+      restore_version_file
+      msg_error "Backup failed; aborting ${APP} update, service left running"
+      exit 1
+    fi
 
-    NODE_VERSION="20" setup_nodejs
+    msg_info "Preparing Node.js (service keeps running)"
+    if ! NODE_VERSION="20" setup_nodejs; then
+      restore_version_file
+      msg_error "Node.js setup failed; aborting ${APP} update, service left running"
+      exit 1
+    fi
 
     msg_info "Installing Bun"
     if [[ ! -x /root/.bun/bin/bun ]]; then
       export BUN_INSTALL="/root/.bun"
-      curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 https://bun.sh/install | $STD bash
+      if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 https://bun.sh/install | $STD bash; then
+        restore_version_file
+        msg_error "Bun installation failed; aborting ${APP} update, service left running"
+        exit 1
+      fi
     fi
-    ln -sf /root/.bun/bin/bun /usr/local/bin/bun
-    ln -sf /root/.bun/bin/bunx /usr/local/bin/bunx
+    if ! ln -sf /root/.bun/bin/bun /usr/local/bin/bun ||
+      ! ln -sf /root/.bun/bin/bunx /usr/local/bin/bunx; then
+      restore_version_file
+      msg_error "Failed to link Bun binaries; aborting ${APP} update, service left running"
+      exit 1
+    fi
     msg_ok "Installed Bun"
 
-    CLEAN_INSTALL=1 CLEAN_INSTALL_KEEP=".env .blinko" fetch_and_deploy_gh_release "blinko" "blinkospace/blinko" "tarball"
+    # Fetch the new sources into /opt/blinko while the service still
+    # runs from /opt/blinko-runtime. CLEAN_INSTALL keeps .env/.blinko,
+    # and restore_backup below puts the backed-up copies back.
+    if ! CLEAN_INSTALL=1 CLEAN_INSTALL_KEEP=".env .blinko" fetch_and_deploy_gh_release "blinko" "blinkospace/blinko" "tarball"; then
+      restore_version_file
+      msg_error "Failed to download ${APP} release; service left running"
+      exit 1
+    fi
+    # The fetch recorded the new version; hold it back and restore the
+    # previous marker until the rebuild and migrations succeed.
+    if [[ -f "$version_file" ]]; then
+      new_version="$(cat "$version_file")"
+    fi
+    restore_version_file
 
-    restore_backup
+    # --- Point of no return: stop, then rebuild/assemble/migrate -------
+    msg_info "Stopping Service"
+    systemctl stop blinko
+    msg_ok "Stopped Service"
+
+    # Best-effort rollback: previous marker and configuration back,
+    # previous runtime swapped back if assembly already replaced it,
+    # and the previous service restarted when safe to do so.
+    abort_update() {
+      restore_version_file
+      restore_backup || true
+      if [[ -d /opt/blinko-runtime.old ]]; then
+        rm -rf /opt/blinko-runtime
+        mv /opt/blinko-runtime.old /opt/blinko-runtime || true
+      fi
+      systemctl start blinko || true
+      msg_error "${APP} update failed; previous version restored where safe and service restart attempted (check: journalctl -u blinko)"
+      exit 1
+    }
+
+    if ! restore_backup; then
+      abort_update
+    fi
 
     msg_info "Rebuilding ${APP} (Patience)"
-    cd /opt/blinko || exit
-    $STD bun install --unsafe-perm
-    $STD bunx prisma generate
-    $STD bun run build:web
-    $STD bun run build:seed
+    cd /opt/blinko || abort_update
+    if ! $STD bun install --unsafe-perm; then
+      abort_update
+    fi
+    if ! $STD bunx prisma generate; then
+      abort_update
+    fi
+    if ! $STD bun run build:web; then
+      abort_update
+    fi
+    if ! $STD bun run build:seed; then
+      abort_update
+    fi
     msg_ok "Rebuilt ${APP}"
 
     msg_info "Assembling Runtime"
-    rm -rf /opt/blinko-runtime/server /opt/blinko-runtime/prisma
-    mkdir -p /opt/blinko-runtime/server /opt/blinko-runtime/node_modules/.prisma /opt/blinko/.blinko
-    cp -r /opt/blinko/dist/. /opt/blinko-runtime/server/
-    cp /opt/blinko/server/lute.min.js /opt/blinko-runtime/server/lute.min.js
-    cp -r /opt/blinko/prisma /opt/blinko-runtime/prisma
-    cp -r /opt/blinko/node_modules/.prisma/client /opt/blinko-runtime/node_modules/.prisma/client
-    ln -sfn /opt/blinko/.blinko /opt/blinko-runtime/.blinko
-    ln -sfn /opt/blinko/.env /opt/blinko-runtime/.env
-    cd /opt/blinko-runtime || exit
-    $STD npm install @node-rs/crc32 lightningcss sharp@0.34.1 prisma@5.21.1
-    $STD npm install sqlite3@5.1.7
-    $STD npm install --legacy-peer-deps llamaindex @langchain/community@0.3.40
-    $STD npm install @libsql/client @libsql/core
-    $STD npx prisma generate
-    rm -rf /opt/blinko/node_modules /opt/blinko/dist
+    # Preserve the current runtime executable until the new one is
+    # fully assembled and migrated, so abort_update can swap it back.
+    if [[ -d /opt/blinko-runtime ]]; then
+      rm -rf /opt/blinko-runtime.old
+      if ! mv /opt/blinko-runtime /opt/blinko-runtime.old; then
+        abort_update
+      fi
+    fi
+    if ! rm -rf /opt/blinko-runtime/server /opt/blinko-runtime/prisma ||
+      ! mkdir -p /opt/blinko-runtime/server /opt/blinko-runtime/node_modules/.prisma /opt/blinko/.blinko ||
+      ! cp -r /opt/blinko/dist/. /opt/blinko-runtime/server/ ||
+      ! cp /opt/blinko/server/lute.min.js /opt/blinko-runtime/server/lute.min.js ||
+      ! cp -r /opt/blinko/prisma /opt/blinko-runtime/prisma ||
+      ! cp -r /opt/blinko/node_modules/.prisma/client /opt/blinko-runtime/node_modules/.prisma/client ||
+      ! ln -sfn /opt/blinko/.blinko /opt/blinko-runtime/.blinko ||
+      ! ln -sfn /opt/blinko/.env /opt/blinko-runtime/.env; then
+      abort_update
+    fi
+    cd /opt/blinko-runtime || abort_update
+    if ! $STD npm install @node-rs/crc32 lightningcss sharp@0.34.1 prisma@5.21.1; then
+      abort_update
+    fi
+    if ! $STD npm install sqlite3@5.1.7; then
+      abort_update
+    fi
+    if ! $STD npm install --legacy-peer-deps llamaindex @langchain/community@0.3.40; then
+      abort_update
+    fi
+    if ! $STD npm install @libsql/client @libsql/core; then
+      abort_update
+    fi
+    if ! $STD npx prisma generate; then
+      abort_update
+    fi
+    if ! rm -rf /opt/blinko/node_modules /opt/blinko/dist; then
+      abort_update
+    fi
     msg_ok "Assembled Runtime"
 
     msg_info "Running Migrations"
     set -a
     # shellcheck disable=SC1091
-    source /opt/blinko/.env
+    source /opt/blinko/.env || abort_update
     set +a
-    $STD npx prisma migrate deploy
-    $STD node server/seed.js
+    if ! $STD npx prisma migrate deploy; then
+      abort_update
+    fi
+    if ! $STD node server/seed.js; then
+      abort_update
+    fi
     msg_ok "Ran Migrations"
 
     msg_info "Starting Service"
-    systemctl start blinko
+    if ! systemctl start blinko; then
+      abort_update
+    fi
+    if ! systemctl is-active --quiet blinko; then
+      abort_update
+    fi
     msg_ok "Started Service"
+
+    # Update completed: record the new version and drop the preserved
+    # previous runtime.
+    if [[ -n "$new_version" ]]; then
+      printf '%s\n' "$new_version" >"$version_file"
+    fi
+    rm -rf /opt/blinko-runtime.old
     msg_ok "Updated successfully!"
   fi
   exit

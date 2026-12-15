@@ -17,8 +17,7 @@ $STD apt-get install -y \
   ca-certificates \
   curl \
   dpkg \
-  gawk \
-  sha256sum
+  gawk
 msg_ok "Installed Dependencies"
 
 REPO="ipv64net/node64"
@@ -92,27 +91,28 @@ $STD env DEBIAN_FRONTEND=noninteractive apt-get install -y \
 msg_ok "Installed Node64 ${NODE64_VERSION}"
 
 # Unprivileged LXC: the container's capability bounding set (CapBnd in
-# /proc/self/status) lacks CAP_NET_ADMIN/CAP_NET_RAW (bits 12/13), so the
-# package unit's AmbientCapabilities would make systemd refuse to start
-# the service ("Failed to change ambient capabilities"). Drop the unit's
-# capabilities down to what the bounding set actually grants. Only the
-# web UI (port 8080) needs CAP_NET_BIND_SERVICE; DNS64/PROXY64 features
-# that need ports <1024 or raw sockets then stay unavailable in an
-# unprivileged container (settings page shows this).
+# /proc/self/status) may not include every capability the package unit
+# requests via AmbientCapabilities, which would make systemd refuse to
+# start the service ("Failed to change ambient capabilities"). Keep only
+# the capabilities the bounding set actually grants (bits: 10 = CAP_NET_
+# BIND_SERVICE, 12 = CAP_NET_ADMIN, 13 = CAP_NET_RAW), so features that
+# need ports <1024 or raw sockets stay available whenever the container
+# permits them. An unprivileged container created with the core defaults
+# (nesting enabled) normally retains all three.
 CAPBND=$(awk '/^CapBnd:/ { print $2 }' /proc/self/status)
 APS=()
 [[ $((0x${CAPBND:-0} & (1 << 10))) -ne 0 ]] && APS+=(CAP_NET_BIND_SERVICE)
-[[ $((0x${CAPBND:-0} & (1 << 12))) -ne 0 ]] && APS+=(CAP_NET_RAW)
-[[ $((0x${CAPBND:-0} & (1 << 13))) -ne 0 ]] && APS+=(CAP_NET_ADMIN)
+[[ $((0x${CAPBND:-0} & (1 << 12))) -ne 0 ]] && APS+=(CAP_NET_ADMIN)
+[[ $((0x${CAPBND:-0} & (1 << 13))) -ne 0 ]] && APS+=(CAP_NET_RAW)
 TARGET_CAPS=$(printf '%s ' "${APS[@]}" | sed 's/ $//')
 SUPPLIED_CAPS="CAP_NET_BIND_SERVICE CAP_NET_RAW CAP_NET_ADMIN"
 if [[ "$TARGET_CAPS" != "$SUPPLIED_CAPS" ]]; then
   msg_info "Adjusting service capabilities for this container (${TARGET_CAPS:-none})"
   mkdir -p /etc/systemd/system/node64.service.d
   cat <<EOF >/etc/systemd/system/node64.service.d/10-container-caps.conf
-# Written by the Node64 installer: this container cannot grant the
-# capabilities the package unit requests (CAP_NET_RAW/CAP_NET_ADMIN need a
-# privileged container). Only what CapBnd allows is kept.
+# Written by the Node64 installer: this container's bounding set does
+# not grant every capability the package unit requests. Only what
+# CapBnd allows is kept.
 [Service]
 AmbientCapabilities=
 AmbientCapabilities=${TARGET_CAPS}

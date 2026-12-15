@@ -22,8 +22,10 @@
 5. The printed SSH tunnel assumed root SSH access, but a default
     container is created with SSH=no (misc/build.func SSH=${var_ssh:-no})
     and no authorized key, so the tunnel fails. The banner and catalog
-    must state the SSH=yes + supplied-key prerequisite (or tunnelling
-    through the Proxmox host), keeping the loopback bind.
+    must state the SSH=yes + supplied-key prerequisite, keeping the
+    loopback bind. No Proxmox-host tunnel alternative may be printed:
+    forwarding host->container-IP is refused because the service binds
+    the container's loopback only (--host 127.0.0.1).
 """
 
 from __future__ import annotations
@@ -61,6 +63,9 @@ class AgentsviewMetadataTests(unittest.TestCase):
         self.assertIn("authorized key", notes)
         self.assertIn("SSH=no", notes)
         self.assertNotIn("binds 0.0.0.0:8080", notes)
+        # The service binds container loopback only, so a host-side
+        # forward to the container IP would be refused — never print it.
+        self.assertNotIn("root@<proxmox-host>", notes)
 
 
 class AgentsviewStaticTests(unittest.TestCase):
@@ -99,6 +104,8 @@ class AgentsviewStaticTests(unittest.TestCase):
         self.assertIn("SSH enabled (SSH=yes)", banner)
         self.assertIn("authorized key", banner)
         self.assertIn("Default installs (SSH=no, no key)", banner)
+        self.assertNotIn("root@<proxmox-host>", banner)
+        self.assertNotIn("8080:${IP}:8080", banner)
         # The pre-fix banner printed http://<ip>:8080 as the access URL.
         self.assertNotIn("printf '%s%s%shttp://%s:8080", banner)
 

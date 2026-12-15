@@ -1,0 +1,60 @@
+{
+  "name": "ArchiSteamFarm",
+  "slug": "archisteamfarm",
+  "categories": [
+    24
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 1242,
+  "documentation": "https://github.com/JustArchiNET/ArchiSteamFarm/wiki",
+  "website": "https://github.com/JustArchiNET/ArchiSteamFarm",
+  "logo": null,
+  "config_path": "/opt/archisteamfarm/config/ASF.json",
+  "description": "ArchiSteamFarm (ASF) is a C# application for farming Steam trading cards from multiple accounts simultaneously. It runs headless on servers, needs no Steam client, and can also act as a Steam authenticator and chat logger, with a plugin system for extensions. The script installs the official self-contained release build (no .NET SDK required), verified against the release SHA512SUMS before unpacking, and runs it as a dedicated system user under systemd.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/archisteamfarm.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "The IPC/GUI web interface is disabled by default. To enable it, set \"IPC\": true in /opt/archisteamfarm/config/ASF.json (port 1242) and restart the service. Set IPCPassword as well before exposing it to a network.",
+      "type": "warning"
+    },
+    {
+      "text": "Steam credentials live only inside the container in /opt/archisteamfarm/config (ASF.json and one JSON per bot). Never commit them anywhere or share them; treat leaked bot configs as leaked Steam accounts.",
+      "type": "warning"
+    },
+    {
+      "text": "First start generates the default config. Edit /opt/archisteamfarm/config/ASF.json and add your bot configs there, then run: systemctl restart archisteamfarm",
+      "type": "info"
+    },
+    {
+      "text": "Only ever run bot configs you created yourself. Do not load configs or plugins from untrusted sources.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run via /usr/bin/update inside the container: the new release is verified against SHA512SUMS, your config directory is preserved, and the previous installation is kept until the swap succeeds.",
+      "type": "info"
+    },
+    {
+      "text": "Logs: journalctl -u archisteamfarm -f",
+      "type": "info"
+    }
+  ]
+}

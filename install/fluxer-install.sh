@@ -7,7 +7,11 @@
 # Install scripts run inside the container via core's FUNCTIONS_FILE_PATH
 # injection (install.func), like every other install/*-install.sh (e.g.
 # install/ztnet-install.sh); the ct/ COMMUNITY_SCRIPTS_URL + build.func
-# bootstrap does not apply here.
+# bootstrap does not apply here. The COMMUNITY_SCRIPTS_URL default below
+# keeps this file aligned with the fixed new-installer header (AGENTS.md)
+# without sourcing the host-side build.func inside the container, where
+# lxc/platform.func detection and the pve//ui loads would misfire.
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -221,11 +225,13 @@ if [[ "${current}" == "${version}" ]]; then
   # its health check (that path leaves the new tag live). Verify the
   # running deployment before reporting success: start it if stopped, and
   # restart it once if it is up but unhealthy, so a retry can repair it.
-  if ! systemctl is-active --quiet fluxer 2>/dev/null; then
-    if ! systemctl start fluxer; then
-      echo "ERROR: Fluxer ${version} is the pinned tag but the fluxer service failed to start; see journalctl -u fluxer" >&2
-      exit 1
-    fi
+  # Record whether it was already active: a deliberately stopped service
+  # must stay stopped, so the start/restart repairs below only run when
+  # it was running (the version-change path below already preserves a
+  # stopped service the same way).
+  fluxer_was_active=0
+  if systemctl is-active --quiet fluxer 2>/dev/null; then
+    fluxer_was_active=1
   fi
   # The tag can also match while the running container still uses an older
   # image (a pull or restart failed last time) and could report healthy on
@@ -239,6 +245,14 @@ if [[ "${current}" == "${version}" ]]; then
   if [[ -n "${running_container}" ]]; then
     running_image_id="$(docker inspect --format '{{.Image}}' \
       "${running_container}" 2>/dev/null || true)"
+  fi
+  # A deliberately stopped service stays stopped: pull/restart/health
+  # repair would start it against the operator's intent, so only a
+  # pre-pulled image can be refreshed quietly here and the stopped
+  # state is preserved exactly as the version-change path preserves it.
+  if [[ "${fluxer_was_active}" -eq 0 ]]; then
+    echo "Fluxer ${version} is already installed (service intentionally stopped; not started)"
+    exit 0
   fi
   if [[ -z "${expected_image_id}" || "${running_image_id}" != "${expected_image_id}" ]]; then
     echo "Running Fluxer image does not match ${version}; pulling and restarting"

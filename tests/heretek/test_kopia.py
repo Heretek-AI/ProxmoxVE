@@ -59,7 +59,7 @@ check_container_resources() { :; }
 msg_info() { echo "INFO $*"; }
 msg_ok() { echo "OK $*"; }
 msg_error() { echo "ERROR $*" >&2; }
-check_for_gh_release() { return 0; }
+check_for_gh_release() { return "${FAKE_CHECK_RC:-0}"; }
 arch_resolve() { echo x64; }
 fetch_and_deploy_gh_release() {
   if [ "${FAKE_FETCH_FAIL:-0}" = "1" ]; then
@@ -201,6 +201,28 @@ class KopiaUpdateBehaviorTests(unittest.TestCase):
         self.assertTrue(self.is_active())
         self.assertIn("systemctl start kopia", self.systemctl_log())
         self.assertFalse(self.state_file().exists())
+
+    def test_deploy_then_failed_start_preserves_state_for_retry(self):
+        # fetch_and_deploy succeeds (version marker advances) but the new
+        # binary fails to start: the preserved was_active state must
+        # survive so a retry can recover instead of no-oping on "no update".
+        self.set_active(1)
+        first = self.run_update(FAKE_FETCH_FAIL="0", FAKE_START_FAIL="1")
+        self.assertNotEqual(first.returncode, 0)
+        self.assertFalse(self.is_active())
+        self.assertEqual(self.state_file().read_text(encoding="utf-8").strip(), "1")
+
+        retry = self.run_update(FAKE_CHECK_RC="1", FAKE_START_FAIL="0")
+        self.assertEqual(retry.returncode, 0, retry.stderr)
+        self.assertTrue(self.is_active(), "retry must start the deployed binary")
+        self.assertFalse(self.state_file().exists())
+
+    def test_no_update_without_preserved_state_stays_stopped(self):
+        self.set_active(0)
+        result = self.run_update(FAKE_CHECK_RC="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.is_active())
+        self.assertNotIn("systemctl start kopia", self.systemctl_log())
 
 
 if __name__ == "__main__":

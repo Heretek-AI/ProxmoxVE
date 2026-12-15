@@ -31,7 +31,12 @@ function update_script() {
     exit
   fi
 
-  if check_for_gh_release "kopia" "kopia/kopia"; then
+  # check_for_gh_release returns 0 when an update is available and 1 when
+  # the installed release is current; capture the code instead of using it
+  # as a bare condition so both paths below can recover a stopped service.
+  local check_rc=0
+  check_for_gh_release "kopia" "kopia/kopia" || check_rc=$?
+  if [[ "${check_rc}" -eq 0 ]]; then
     # Record the pre-update running state before stopping the service. If
     # the deploy fails, catch_errors (set -E) exits before the success-path
     # restart below, so the failure branches restart the still-intact old
@@ -80,11 +85,33 @@ function update_script() {
 
     if [[ "$was_active" == "1" ]]; then
       msg_info "Starting Service"
-      systemctl start kopia
+      if ! systemctl start kopia; then
+        # The new binary is deployed and its version marker already
+        # records this release, so a retry would report "no update" and
+        # never restart Kopia. Keep was_active=1 in the state file so the
+        # retry's no-update path starts the service instead.
+        msg_error "Failed to start ${APP} with the new binary; its pre-update active state is preserved for a retry. Fix the failure (journalctl -u kopia), then re-run update."
+        exit 1
+      fi
       msg_ok "Started Service"
       rm -f "$update_state_file" 2>/dev/null || true
     fi
     msg_ok "Updated successfully!"
+  elif [[ "${check_rc}" -eq 1 &&
+    "$(cat "/var/lib/kopia/update-was-active" 2>/dev/null || true)" == "1" ]]; then
+    # No update is available, but a previous attempt deployed (and marked)
+    # this release and then failed to start it. fetch_and_deploy_gh_release
+    # advances the version marker, so this retry would otherwise leave a
+    # previously running Kopia stopped. Start the current binary and clear
+    # the preserved state once it is running again.
+    msg_info "No update available; starting ${APP} service"
+    if systemctl start kopia; then
+      msg_ok "Started ${APP} service"
+      rm -f "/var/lib/kopia/update-was-active" 2>/dev/null || true
+    else
+      msg_error "Failed to start ${APP}; check journalctl -u kopia."
+      exit 1
+    fi
   fi
   exit
 }

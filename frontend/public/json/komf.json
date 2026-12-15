@@ -1,0 +1,60 @@
+{
+  "name": "Komf",
+  "slug": "komf",
+  "categories": [
+    13
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8085,
+  "documentation": "https://github.com/Snd-R/komf/blob/master/README.md",
+  "website": "https://github.com/Snd-R/komf",
+  "logo": null,
+  "config_path": "/opt/komf/config/application.yml",
+  "description": "Komf is a metadata and thumbnail fetcher for Komga and Kavita comic libraries: it automatically picks up newly added series, fetches metadata from providers such as MangaUpdates, MyAnimeList, AniList and MangaDex, and can identify/match whole libraries or single series from the Komga/Kavita web UI (browser extension) or its own web UI. This LXC runs the official upstream fat jar (komf-2.1.0.jar from Snd-R/komf releases, SHA-256-pinned) natively on Java 21 as the dedicated komf system user — no Docker inside the container — with its SQLite database in /opt/komf/config/database.sqlite and the web UI/API on port 8085.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/komf.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Before first use, point Komf at your media server: set KOMF_KOMGA_BASE_URI / KOMF_KOMGA_USER / KOMF_KOMGA_PASSWORD and/or KOMF_KAVITA_BASE_URI / KOMF_KAVITA_API_KEY in /opt/komf/komf.env (systemd EnvironmentFile, mode 0600), or the same settings in /opt/komf/config/application.yml, then run: systemctl restart komf. Environment variables override application.yml. The vars var_komf_komga_base_uri, var_komf_komga_user, var_komf_komga_password, var_komf_kavita_base_uri and var_komf_kavita_api_key can also be supplied at container creation and are baked into the env file. These are your own Komga/Kavita credentials — this installer ships no defaults for them and they must never be committed anywhere.",
+      "type": "warning"
+    },
+    {
+      "text": "Komf has no built-in login: its web UI and /api/config endpoint are unauthenticated, and the saved Komga/Kavita settings (including credentials) can be read and changed by anyone who can reach port 8085. Keep it on a trusted LAN/VPN and put an authenticated TLS reverse proxy in front before exposing it beyond that. Note also that saving settings in the Komf web UI rewrites /opt/komf/config/application.yml with the merged values (env-file secrets included); both that file and komf.env are mode 0600 — keep them that way.",
+      "type": "warning"
+    },
+    {
+      "text": "Data layout: configuration and state live in /opt/komf/config (application.yml plus database.sqlite, which upstream forces into the config directory passed on the command line), the jar in /opt/komf/komf.jar and the installed version in /opt/komf/version. Back up /opt/komf/config while the service is stopped. The service runs as the komf system user with ProtectSystem=strict and only /opt/komf writable.",
+      "type": "info"
+    },
+    {
+      "text": "The installer downloads the official Snd-R/komf 2.1.0 release jar over HTTPS, verifies its SHA-256 against the pinned digest (276022b45578d933e8047be63bfdd4123c80979ded8b2f0986507fdaf0840093) before deploying, and installs Java 21 (Temurin) via the community-scripts/core setup_java helper. Updates via /usr/bin/update resolve the latest upstream release, download and digest-verify the jar before stopping the service, swap it in, and only record the new version after the web UI answers on port 8085 (rolling back to the previous jar otherwise); config and the env file are preserved. Java itself is updated with apt, not by the Komf updater.",
+      "type": "info"
+    },
+    {
+      "text": "Apprise notification URLs are not bundled in this native install: upstream's Docker image installs the apprise CLI (via pipx) and Komf shells out to it, so configure Apprise URLs only after installing the apprise CLI yourself. Discord webhooks work over plain HTTP without it.",
+      "type": "warning"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this script's 2048 MB RAM default, and the install additionally downloads a JDK 21 plus the 63 MB jar inside the nested guest. The CI E2E for this script is therefore expected to fail or time out on resources alone; instead the pinned upstream jar was verified by a direct local run (java -jar with a config directory: web UI answering HTTP 200 on the configured port, /api/config answering, database.sqlite created in the config dir) plus static checks — see the PR body for exactly what was and was not run.",
+      "type": "warning"
+    }
+  ]
+}

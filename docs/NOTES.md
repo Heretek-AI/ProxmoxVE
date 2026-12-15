@@ -83,6 +83,32 @@ for the contract. Branch: `feat/request-sync-tap-ci`.
   1.0.0 → update 2.0.0 (`.previous=1.0.0-x86_64`) → rollback → 1.0.0;
   `../evil` refused; corrupted SHA256SUMS refused (`manifest/SHA256SUMS
   mismatch`); held `flock` refuses concurrent install, succeeds after release.
+
+## Milestone 5 — heretek/tests/e2e/ dockur/proxmox harness
+
+- `bootstrap-dockur-pve.sh`: idempotent `/etc/pve/storage.cfg` (`dir: local`
+  → `/var/lib/vz`, content `images,rootdir,vztmpl,iso,backup`), `/dev/loop0..7`
+  creation, `securityfs` mount with `lxc.apparmor.profile = unconfined`
+  fallback appended once to the LXC common config.
+- `run-ct-test.sh <ct_script> [probe_cmd]`: runs the script with the full
+  unattended contract (`mode=default`, `PHS_SILENT=1`,
+  `TERM=xterm-256color`, `SSH_CLIENT=""`, `var_timezone=UTC`, `var_brg=vmbr0`,
+  `var_net=dhcp`, `var_unprivileged=1`, `var_verbose=yes`, `</dev/null`),
+  discovers the created CTID via `pct list` delta (upstream core allocates
+  its own next-free ID — do not assume a fixed ID), verifies `running`,
+  probes via `pct exec`, runs in-CT `/usr/bin/update`, and always tears down
+  only the CT that run created (EXIT trap; never destroys pre-existing CTs).
+- Acceptance: `bash -n` + `shellcheck --severity=warning heretek/tests/e2e/*.sh`
+  exit 0. No-arg invocation exits 1 with usage.
+- Live observation (host evileye, *not* dockur — local sandbox has real PVE):
+  `ct/caddy.sh` under the unattended env created CT 100, deployed Caddy, then
+  failed on its interactive xCaddy prompt (`read` on `</dev/null`) — that
+  script needs a non-interactive default or a probe-tolerant path; harness
+  teardown correctly refused to destroy the pre-existing-ID CT in that first
+  (buggy) version. The delta-discovery fix above is verified by code
+  inspection + lint; a full live re-run was not repeated to avoid churning
+  host containers. Dockur-on-`ubuntu-latest` remains `not verified` live
+  (see Milestone 6 fail-fast checks).
 - CLI: `--dry-run`, `--max-pages N`, `--fixture <path>` (offline planning),
   `--repo-root`. Live mode uses `GITHUB_TOKEN` and ensures the 5 labels.
 - Acceptance: `python3 -B -m py_compile heretek/scripts/sync_discussions.py`

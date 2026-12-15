@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# run-ct-test.sh — run one community-scripts/core ct/*.sh script unattended
+# inside dockurr/proxmox, probe the resulting service, run /usr/bin/update,
+# and always tear the container down.
+#
+# Usage:
+#   run-ct-test.sh <ct_script_path> [probe_cmd]
+#
+#   <ct_script_path>  Path to ct/<app>.sh (relative to the repo checkout or
+#                     absolute). Executed with the unattended env contract
+#                     from docs/ARCHITECTURE_SPEC.md §3.
+#   [probe_cmd]       Optional command run inside the CT via `pct exec`
+#                     (e.g. "systemctl is-active myapp"). Default: check the
+#                     CT is listed as running by `pct list`.
+#
+# Environment knobs (all optional):
+#   CTID          Container ID to use (default: derived from the script name,
+#                 hashed into the 200..299 range, overridable here).
+#   APP_NAME      App slug override (default: basename minus .sh).
+#   BOOTSTRAP     Set to 0 to skip bootstrap-dockur-pve.sh (default: run it).
+#
+# Exit code: 0 only if create + probe + update all succeed. The EXIT trap
+# always stops and destroys the CT. This script is meant to run INSIDE the
+# dockurr/proxmox guest (bootstrap first); on a bare runner it fails fast via
+# pct's own errors.
+
+set -o pipefail
+
+log() { printf '[run-ct-test] %s\n' "$*"; }
+fail() { printf '[run-ct-test] ERROR: %s\n' "$*" >&2; exit 1; }
+
+CT_SCRIPT="${1:-}"
+PROBE_CMD="${2:-}"
+
+[[ -n "$CT_SCRIPT" ]] || fail "usage: run-ct-test.sh <ct_script_path> [probe_cmd]"
+[[ -f "$CT_SCRIPT" ]] || fail "ct script not found: $CT_SCRIPT"
+command -v pct >/dev/null 2>&1 || fail "pct not found — run inside dockurr/proxmox (see bootstrap-dockur-pve.sh)"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+APP_NAME="${APP_NAME:-$(basename "$CT_SCRIPT" .sh)}"
+
+# Deterministic CTID in 200..299 from the app slug (cksum is POSIX-stable).
+if [[ -z "${CTID:-}" ]]; then
+  hash_val="$(printf '%s' "$APP_NAME" | cksum | awk '{print $1}')"
+  CTID=$((200 + (hash_val % 100)))
+fi
+
+CREATED_CTID=""
+
+cleanup() {
+  local rc=$?
+  # Only tear down a CT this run actually created. The ct script allocates
+  # its own ID (community-scripts/core picks the next free ID, usually 100),
+  # so CREATED_CTID is discovered below; never destroy a pre-existing CT.
+  if [[ -n "$CREATED_CTID" ]]; then
+    log "teardown: stopping and destroying CT $CREATED_CTID"
+    pct shutdown "$CREATED_CTID" --timeout 30 2>/dev/null || pct stop "$CREATED_CTID" 2>/dev/null || true
+    pct destroy "$CREATED_CTID" --purge 2>/dev/null || true
+  else
+    log "teardown: no CT created by this run; nothing to destroy"
+  fi
+  exit "$rc"
+}
+trap cleanup EXIT
+
+# --- Bootstrap the guest (storage.cfg, loop nodes, securityfs) ---------------
+if [[ "${BOOTSTRAP:-1}" != "0" && -f "$SCRIPT_DIR/bootstrap-dockur-pve.sh" ]]; then
+  log "bootstrapping dockur/proxmox guest"
+  bash "$SCRIPT_DIR/bootstrap-dockur-pve.sh" || fail "bootstrap-dockur-pve.sh failed"
+fi
+
+# --- Create the CT unattended -------------------------------------------------
+# Env contract (docs/ARCHITECTURE_SPEC.md §3 / IMPLEMENTATION_PROMPT.md §4.3):
+#   mode=default is lowercase — ui/menu.func reads ${mode:-${1:-}}.
+#   SSH_CLIENT="" avoids the core.func `set -u` unbound-variable failure.
+#   var_timezone=UTC avoids pct_timezone failure on a fresh guest.
+# Upstream core allocates the next free CTID itself; snapshot `pct list`
+# before/after so teardown only ever destroys the CT this run created.
+list_ids() { pct list 2>/dev/null | awk 'NR > 1 {print $1}' | sort -n; }
+BEFORE_IDS="$(list_ids)"
+log "running $CT_SCRIPT unattended (APP=$APP_NAME)"
+if ! mode=default \
+     PHS_SILENT=1 \
+     TERM=xterm-256color \
+     SSH_CLIENT="" \
+     var_timezone=UTC \
+     var_cpu="${VAR_CPU:-2}" \
+     var_ram="${VAR_RAM:-1024}" \
+     var_disk="${VAR_DISK:-8}" \
+     var_brg=vmbr0 \
+     var_net=dhcp \
+     var_unprivileged=1 \
+     var_verbose=yes \
+     bash "$CT_SCRIPT" </dev/null; then
+  # Even on failure the script may have left a half-built CT behind; claim
+  # any new ID for teardown before reporting the failure.
+  AFTER_IDS="$(list_ids)"
+  CREATED_CTID="$(comm -13 <(printf '%s\n' "$BEFORE_IDS") <(printf '%s\n' "$AFTER_IDS") | head -n 1)"
+  fail "ct script failed: $CT_SCRIPT"
+fi
+AFTER_IDS="$(list_ids)"
+CREATED_CTID="$(comm -13 <(printf '%s\n' "$BEFORE_IDS") <(printf '%s\n' "$AFTER_IDS") | head -n 1)"
+CTID="${CREATED_CTID:-$CTID}"
+[[ -n "$CREATED_CTID" ]] || fail "could not determine the created CTID via pct list delta"
+log "created CT $CTID for $APP_NAME"
+
+# --- Verify the CT is running --------------------------------------------------
+if ! pct list | awk -v id="$CTID" '$1 == id && $2 == "running" {found=1} END {exit !found}'; then
+  fail "CT $CTID is not in running state after create"
+fi
+log "CT $CTID is running"
+
+# --- Probe the service inside the CT -------------------------------------------
+if [[ -n "$PROBE_CMD" ]]; then
+  log "probing CT $CTID: $PROBE_CMD"
+  pct exec "$CTID" -- bash -c "$PROBE_CMD" </dev/null || fail "probe failed: $PROBE_CMD"
+else
+  log "no probe_cmd given; running default liveness check"
+  pct exec "$CTID" -- true </dev/null || fail "default probe (pct exec true) failed"
+fi
+
+# --- Run the in-CT updater -------------------------------------------------------
+log "running /usr/bin/update inside CT $CTID"
+pct exec "$CTID" -- test -x /usr/bin/update </dev/null || fail "/usr/bin/update missing inside CT $CTID"
+pct exec "$CTID" -- /usr/bin/update </dev/null || fail "/usr/bin/update failed inside CT $CTID"
+
+log "PASS: $APP_NAME (CTID=$CTID) created, probed, and updated successfully"
+exit 0

@@ -22,7 +22,13 @@ CATALOG = ROOT / "frontend" / "public" / "json" / "polis.json"
 
 
 def _run_block(block: str, env: dict[str, str]) -> str:
-    exports = "\n".join(f'{k}="{v}"' for k, v in env.items())
+    # Isolate from any POLIS_PUBLIC_URL exported in the parent
+    # environment: the installer preserves a nonempty override, so
+    # an inherited value would break the default-URL cases. The
+    # explicit-override case still sets its own value below.
+    base = {"POLIS_PUBLIC_URL": ""}
+    base.update(env)
+    exports = "\n".join(f'{k}="{v}"' for k, v in base.items())
     script = f"{exports}\n{block}\nprintf '%s' \"$POLIS_PUBLIC_URL\"\n"
     proc = subprocess.run(
         ["bash", "-c", script], capture_output=True, text=True, timeout=30

@@ -1,0 +1,81 @@
+{
+  "name": "Gaseous Server",
+  "slug": "gaseous-server",
+  "categories": [
+    13,
+    3
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 5198,
+  "documentation": "https://github.com/gaseous-project/gaseous-server/wiki/Installation",
+  "website": "https://github.com/gaseous-project/gaseous-server",
+  "logo": null,
+  "config_path": "/opt/gaseous-server/.env",
+  "description": "Gaseous Server is a game/ROM library manager with a built-in web-based emulator (EmulatorJS) and metadata lookup from multiple sources (IGDB, Hasheous/TheGamesDB), with save states, multi-user accounts and a first-run setup wizard. Upstream's supported Linux deployment is Docker, so this script deploys the official stack as documented upstream (separate containers, preferred): the gaseousgames/gaseousserver image pinned to v1.7.14 (the latest stable release; v2.0.0 previews are prerelease) plus a MariaDB 11.4 container, on host port 5198 (container port 80), data in /opt/gaseous-server/data and the database in /opt/gaseous-server/dbdata, under systemd (gaseous-server.service) in /opt/gaseous-server.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/gaseous-server.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "app_vars": [
+    {
+      "name": "var_gaseous_host_port",
+      "label": "Gaseous host port (published web port, default 5198)",
+      "type": "text",
+      "default": "5198"
+    },
+    {
+      "name": "var_gaseous_igdb_client_id",
+      "label": "IGDB client ID (optional metadata lookup)",
+      "type": "text",
+      "default": ""
+    },
+    {
+      "name": "var_gaseous_igdb_client_secret",
+      "label": "IGDB client secret (optional; needs the client ID)",
+      "type": "password",
+      "default": ""
+    }
+  ],
+  "notes": [
+    {
+      "text": "First run: open http://<container-ip>:5198 (or your var_gaseous_host_port) and complete the setup wizard - the first person to complete it becomes the administrator. Do not expose the server to the internet before that, and upstream recommends a VPN or a reverse proxy with HTTPS for remote access. Only you should be able to complete the wizard on a fresh install.",
+      "type": "warning"
+    },
+    {
+      "text": "Metadata lookup: Gaseous uses the Hasheous proxy by default (igdbusehasheousproxy=true), so an IGDB key is optional. To use your own IGDB client id/secret instead, set var_gaseous_igdb_client_id/var_gaseous_igdb_client_secret at install time (both required together) or edit /opt/gaseous-server/.env (mode 0600) and restart with: systemctl restart gaseous-server.",
+      "type": "info"
+    },
+    {
+      "text": "The MariaDB root password is generated at install time (openssl rand) and stored only in /opt/gaseous-server/.env (mode 0600); it is preserved across updates. There is no hardcoded default password. Back up /opt/gaseous-server/.env together with data/ and dbdata/ - losing it means losing database access.",
+      "type": "warning"
+    },
+    {
+      "text": "Data lives in bind mounts, not named volumes: /opt/gaseous-server/data (mounted at /root/.gaseous-server in the v1.7.x image: config.json, ROM library, saves) and /opt/gaseous-server/dbdata (MariaDB). Include both in backups. Do not bump the image to v2.x on an existing install without migrating the data directory: v2 moved it from /root/.gaseous-server to /home/gaseous/.gaseous-server (upstream wiki).",
+      "type": "warning"
+    },
+    {
+      "text": "The stack is pinned to gaseousgames/gaseousserver:1.7.14 and mariadb:11.4. Update with /usr/bin/update inside the container: it re-pulls the pinned images and recreates the containers, preserving the host port, IGDB credentials and generated database password from /opt/gaseous-server/.env.",
+      "type": "info"
+    },
+    {
+      "text": "Logs: journalctl -u gaseous-server -f and docker compose logs (in /opt/gaseous-server). Health: the upstream image healthcheck probes /api/v1.1/HealthCheck on container port 80; the gsdb service also has a mariadb-admin ping healthcheck that gates gaseous-server startup.",
+      "type": "info"
+    }
+  ]
+}

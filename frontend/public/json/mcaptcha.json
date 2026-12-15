@@ -1,0 +1,60 @@
+{
+    "name": "mCaptcha",
+    "slug": "mcaptcha",
+    "categories": [
+        6
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18018,
+    "documentation": "https://github.com/mCaptcha/mCaptcha",
+    "website": "https://mcaptcha.org/",
+    "logo": null,
+    "config_path": "/opt/mcaptcha/etc/mcaptcha/config.toml",
+    "description": "mCaptcha (mCaptcha/mCaptcha, tap pin 0.1.0.20251007083441-gitb215a41): a proof-of-work based, privacy respecting CAPTCHA server for protecting websites without image challenges. This LXC consumes the Heretek-AI/homebrew-tap standalone mcaptcha package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs the binary as a systemd service via MCAPTCHA_CONFIG pointing at a seeded writable config copy, with PostgreSQL 16 natively in the same container (embedded sqlx migrations at first start) and the module-enabled mcaptcha/cache Redis image (digest-pinned) via Docker Compose in /opt/mcaptcha/cache on loopback 127.0.0.1:6379. The standalone package runs no post_install step, so the installer copies the packaged share/mcaptcha/config.toml sample to /opt/mcaptcha/etc/mcaptcha/config.toml (mode 0600), patches in the public domain, loopback bind 127.0.0.1:18018 (the tap registry port), generated secrets, the database URL and a complete [redis] url+pool section, then gates install and update on a bounded GET /api/v1/meta/health probe requiring db and redis both true.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/mcaptcha.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials and the demo user is disabled in the seeded config (allow_demo = false). Registration is enabled (allow_registration = true): create your account through the web UI served under server.domain after first start, then create sitekeys for the websites you protect and share each sitekey/secret pair with that website. Restrict registration afterwards if your deployment requires it.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: the installer generates the PostgreSQL password, the server cookie secret and the captcha salt once (openssl rand -hex 32) into /opt/mcaptcha/etc/mcaptcha/config.toml (mode 0600), with an operator copy of the database password at /root/mcaptcha-db-credentials.txt (mode 0600, root only); values are never printed by the installer. It preserves an existing config and never regenerates those values over it. Back up the config and credentials file together with the PostgreSQL data and the mcaptcha-cache-data volume, and keep them private.",
+            "type": "warning"
+        },
+        {
+            "text": "Public hostname and TLS are mandatory for real use, and neither is bundled: set server.domain in /opt/mcaptcha/etc/mcaptcha/config.toml to your public hostname (for example captcha.example.com; preset var_mcaptcha_hostname or MCAPTCHA_HOSTNAME before creating the container), put the domain's A record on this host, front the bind with your own TLS reverse proxy, set server.proxy_has_tls = true in the config, then restart the service (systemctl restart mcaptcha). Authentication does not work unless server.domain matches the hostname the service is served under. The installer default mcaptcha.local is a placeholder that only serves the local health probe.",
+            "type": "warning"
+        },
+        {
+            "text": "Bind warning: the installer defaults to the tap formula loopback bind 127.0.0.1:18018 (the registry port), reachable only inside the container and through your reverse proxy. The server itself speaks plain HTTP (it has no TLS listener; proxy_has_tls only describes the front proxy). Setting server.ip to 0.0.0.0 or a LAN address (preset MCAPTCHA_BIND) exposes plain HTTP on that interface: do not expose it raw to the internet; reach it through your TLS reverse proxy and/or a host firewall on a trusted network only.",
+            "type": "warning"
+        },
+        {
+            "text": "Redis module requirement: the cache sidecar runs upstream's mcaptcha/cache image (a Redis server with the mCaptcha Redis module loaded via --loadmodule /usr/lib/redis/modules/libcache.so), digest-pinned in /opt/mcaptcha/cache/.env and run by Docker Compose (service mcaptcha-cache.service, published on loopback only, RDB data in the mcaptcha-cache-data volume). The seeded config carries a complete [redis] section (url = redis://127.0.0.1:6379, pool = 4); unset either value and the server falls back differently, and pointing [redis] at a plain Redis server is rejected at startup because the module commands are missing. Do not substitute plain Redis.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and updates: all settings live in /opt/mcaptcha/etc/mcaptcha/config.toml (server domain/ip/port, cookie secret, captcha salt and difficulty strategy, database and redis sections); apply edits with systemctl restart mcaptcha. The cache compose stack lives at /opt/mcaptcha/cache/docker-compose.yml with its mcaptcha-cache.service unit. Updates via /usr/bin/update run tap_pkg_update (checksum-verified swap of /opt/mcaptcha/current from the per-package mcaptcha-latest release), restart the cache and the service, and gate on the /api/v1/meta/health probe, rolling back to the previous version when the probe fails. The tap update does not move the pinned cache image digest: bump MCAPTCHA_CACHE_TAG/MCAPTCHA_CACHE_DIGEST in /opt/mcaptcha/cache/.env and pull explicitly when you intend to move it. The editable config, PostgreSQL data and cache volume live outside the versioned tap keg so updates never orphan them. Until the standalone mcaptcha artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated. Email verification is not available in this revision: configuring the placeholder [smtp] section cannot enable it.",
+            "type": "info"
+        }
+    ]
+}

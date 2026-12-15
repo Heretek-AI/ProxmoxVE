@@ -62,12 +62,59 @@ function update_script() {
   curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "${deb_file}" "${deb_url}"
   echo "${deb_sha256}  ${deb_file}" | sha256sum -c -
 
+  # Record which services are running before stopping them, so a failed
+  # package install can restore the prior state instead of leaving the
+  # archive services stopped.
+  local -a piler_services_to_restore=()
+  if systemctl is-active --quiet piler; then
+    piler_services_to_restore+=("piler")
+  fi
+  if systemctl is-active --quiet piler-smtp; then
+    piler_services_to_restore+=("piler-smtp")
+  fi
+
   msg_info "Stopping ${APP} Services"
   systemctl stop piler piler-smtp
   msg_ok "Stopped ${APP} Services"
 
-  dpkg -i "${deb_file}"
-  rm -f "${deb_file}"
+  # Preserve the dpkg output/exit status: handling the failure in an
+  # if/else keeps the error_handler trap from aborting before recovery.
+  local dpkg_log
+  dpkg_log="$(mktemp)"
+  local dpkg_rc=0
+  if dpkg -i "${deb_file}" >"${dpkg_log}" 2>&1; then
+    dpkg_rc=0
+  else
+    dpkg_rc=$?
+  fi
+  if [[ "${dpkg_rc}" -ne 0 ]]; then
+    msg_error "${APP} package install failed (dpkg exit ${dpkg_rc}); full dpkg output preserved in ${dpkg_log}:"
+    cat "${dpkg_log}" >&2
+    # Restarting is unsafe if dpkg left packages half-configured or
+    # otherwise needing configuration: the binaries may be mid-upgrade.
+    if [[ -n "$(dpkg --audit 2>/dev/null)" ]]; then
+      msg_error "dpkg left packages needing configuration (${deb_file} kept for retry); services were NOT restarted automatically. Recovery:"
+      echo "  1. Fix the cause shown in ${dpkg_log}, then run: dpkg --configure -a" >&2
+      echo "  2. If dependencies are missing, run: apt-get install -f" >&2
+      echo "  3. Retry the install: dpkg -i ${deb_file}   (or re-run: /usr/bin/update)" >&2
+      echo "  4. To return to the previous version instead, reinstall the previous upstream piler .deb, then start the services that were running: systemctl start ${piler_services_to_restore[*]:-piler piler-smtp}" >&2
+      echo "  5. Check service state/logs: systemctl status piler piler-smtp pilersearch; journalctl -u piler -u piler-smtp -u pilersearch -n 100" >&2
+    else
+      # dpkg left no packages needing configuration, so restoring the
+      # services that were running before the update is safe.
+      local restore_rc=0
+      if [[ ${#piler_services_to_restore[@]} -gt 0 ]]; then
+        systemctl start "${piler_services_to_restore[@]}" || restore_rc=$?
+      fi
+      if [[ "${restore_rc}" -ne 0 ]]; then
+        msg_error "Restoring ${APP} services failed (systemctl exit ${restore_rc}); they may still be stopped. Recovery: fix the cause in ${dpkg_log}, then run: dpkg --configure -a; apt-get install -f; dpkg -i ${deb_file}; systemctl start ${piler_services_to_restore[*]:-piler piler-smtp}"
+      else
+        msg_ok "Restored ${APP} services that were running before the failed update"
+      fi
+    fi
+    exit "${dpkg_rc}"
+  fi
+  rm -f "${deb_file}" "${dpkg_log}"
 
   msg_info "Starting ${APP} Services"
   systemctl start pilersearch

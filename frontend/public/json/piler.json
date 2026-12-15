@@ -29,7 +29,7 @@
   ],
   "default_credentials": {
     "username": "admin@local",
-    "password": "upstream default - change immediately"
+    "password": "pilerrocks"
   },
   "notes": [
     {
@@ -37,7 +37,7 @@
       "type": "info"
     },
     {
-      "text": "Default administrator is admin@local with the upstream default password. Change it immediately after first login. Add your domains under Administration/Domain, and review Administering piler / Retention rules.",
+      "text": "Built-in default accounts: admin@local (password: pilerrocks) and auditor@local (password: auditor). Change or disable BOTH accounts immediately after first login and before forwarding real mail to this archive. Add your domains under Administration/Domain, and review Administering piler / Retention rules.",
       "type": "warning"
     },
     {

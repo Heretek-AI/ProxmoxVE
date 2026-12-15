@@ -83,6 +83,14 @@ msg_ok "Bootstrapped Piler Database"
 
 msg_info "Configuring Piler"
 PILER_FQDN=$(hostname -f 2>/dev/null || hostname)
+# SITE_URL must be reachable from a browser. The container hostname
+# (often just "piler") is only resolvable inside the container, so
+# default SITE_URL to the container IP; keep PILER_FQDN for the mail
+# hostname (SMTP_FROMADDR/ADMIN_EMAIL below).
+CONTAINER_IP=$(hostname -I | awk '{print $1}')
+if [[ -z "${CONTAINER_IP}" ]]; then
+  CONTAINER_IP="${PILER_FQDN}"
+fi
 if [[ -S /run/mysqld/mysqld.sock ]]; then
   MYSQL_SOCKET="/run/mysqld/mysqld.sock"
 elif [[ -S /var/run/mysqld/mysqld.sock ]]; then
@@ -103,7 +111,10 @@ sed -e "s/MYSQL_HOSTNAME/localhost/g" \
   -e "s/MYSQL_USERNAME/${MARIADB_DB_USER}/g" \
   -e "s/MYSQL_PASSWORD/${MARIADB_DB_PASS}/g" \
   /etc/piler/manticore.conf.dist >/etc/piler/manticore.conf
-chmod +x /etc/piler/manticore.conf
+# manticore.conf contains the database password: root:piler 0750 keeps
+# it readable by pilersearch (piler group) but not other local accounts.
+chown root:piler /etc/piler/manticore.conf
+chmod 750 /etc/piler/manticore.conf
 touch /etc/piler/MANTICORE
 chmod 755 /var/piler/stat
 
@@ -112,7 +123,7 @@ cat >/etc/piler/config-site.php <<EOF
 
 \$config['SITE_NAME'] = '${PILER_FQDN}';
 \$config['PATH_PREFIX'] = '/';
-\$config['SITE_URL'] = 'http://' . \$config['SITE_NAME'] . \$config['PATH_PREFIX'];
+\$config['SITE_URL'] = 'http://${CONTAINER_IP}/';
 \$config['DIR_BASE'] = '/var/piler/www/';
 
 \$config['SMTP_DOMAIN'] = '${PILER_FQDN}';
@@ -185,6 +196,11 @@ ln -sf /etc/nginx/sites-available/piler /etc/nginx/sites-enabled/piler
 $STD systemctl enable --now php8.4-fpm
 $STD systemctl enable --now memcached
 $STD systemctl enable --now nginx
+# The enable above does not re-read the just-enabled site if nginx was
+# already running (e.g. with the Debian default site); validate the
+# configuration and reload so the Piler site is actually served.
+$STD nginx -t
+$STD systemctl reload nginx
 msg_ok "Configured Web Server"
 
 msg_info "Starting Piler Services"
@@ -198,8 +214,9 @@ cat >~/piler.creds <<EOF
 Piler Database Name: ${MARIADB_DB_NAME}
 Piler Database Username: ${MARIADB_DB_USER}
 Piler Database Password: ${MARIADB_DB_PASS}
-Piler Web UI: http://<container-ip>/
-Piler default administrator: admin@local (upstream default password - change it immediately after first login)
+Piler Web UI: http://${CONTAINER_IP}/
+Piler default administrator: admin@local / pilerrocks (upstream default password - change it immediately after first login)
+Piler built-in auditor: auditor@local / auditor (upstream default password - change or disable it, and the administrator password above, before forwarding real mail to this archive)
 EOF
 chmod 600 ~/piler.creds
 

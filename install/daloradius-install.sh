@@ -105,14 +105,18 @@ if ! php -r 'exit(class_exists("PDO") && in_array("mysql", PDO::getAvailableDriv
 fi
 msg_ok "PDO MySQL driver available"
 
+# Alphabet for every generated secret below (single definition:
+# DB credentials, daloRADIUS secrets, first operator password).
+RAND_ALNUM="A-Za-z0-9"
+
 # Random per-instance database identity, same shape as upstream's
 # generator (user_<6>, pass<12>, radius_<6>) so nothing about the
 # schema or config layout differs from upstream's own installs.
 DB_HOST="localhost"
 DB_PORT="3306"
-DB_USER="user_$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 6)"
-DB_PASS="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 12)"
-DB_SCHEMA="radius_$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 6)"
+DB_USER="user_$(tr -dc "${RAND_ALNUM}" </dev/urandom | head -c 6)"
+DB_PASS="$(tr -dc "${RAND_ALNUM}" </dev/urandom | head -c 12)"
+DB_SCHEMA="radius_$(tr -dc "${RAND_ALNUM}" </dev/urandom | head -c 6)"
 if [[ -z "${DB_USER}" || -z "${DB_PASS}" || -z "${DB_SCHEMA}" ]]; then
   msg_error "Failed to generate database credentials; refusing to continue"
   exit 1
@@ -352,8 +356,8 @@ sed -Ei "s|^.*CONFIG_DB_PORT'\].*$|\$configValues['CONFIG_DB_PORT'] = '${DB_PORT
 sed -Ei "s|^.*CONFIG_DB_USER'\].*$|\$configValues['CONFIG_DB_USER'] = '${DB_USER}';|" "${DALO_CONF}" || { msg_error "Failed to set CONFIG_DB_USER"; rm -f "$DB_CNF"; exit 1; }
 sed -Ei "s|^.*CONFIG_DB_PASS'\].*$|\$configValues['CONFIG_DB_PASS'] = '${DB_PASS}';|" "${DALO_CONF}" || { msg_error "Failed to set CONFIG_DB_PASS"; rm -f "$DB_CNF"; exit 1; }
 sed -Ei "s|^.*CONFIG_DB_NAME'\].*$|\$configValues['CONFIG_DB_NAME'] = '${DB_SCHEMA}';|" "${DALO_CONF}" || { msg_error "Failed to set CONFIG_DB_NAME"; rm -f "$DB_CNF"; exit 1; }
-DALO_DASHBOARD_SECRET="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32)"
-DALO_TEST_SECRET="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 16)"
+DALO_DASHBOARD_SECRET="$(tr -dc "${RAND_ALNUM}" </dev/urandom | head -c 32)"
+DALO_TEST_SECRET="$(tr -dc "${RAND_ALNUM}" </dev/urandom | head -c 16)"
 if [[ -z "${DALO_DASHBOARD_SECRET}" || -z "${DALO_TEST_SECRET}" ]]; then
   msg_error "Failed to generate daloRADIUS secrets; refusing to continue with upstream sample defaults"
   rm -f "$DB_CNF"
@@ -375,7 +379,7 @@ msg_ok "Configured daloRADIUS"
 # fatal: an install that silently kept 'radius' would ship a known
 # default credential.
 DALO_ADMIN_USER="administrator"
-DALO_ADMIN_PASS="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 16)"
+DALO_ADMIN_PASS="$(tr -dc "${RAND_ALNUM}" </dev/urandom | head -c 16)"
 if [[ -z "${DALO_ADMIN_PASS}" ]]; then
   msg_error "Failed to generate administrator password; refusing to continue"
   rm -f "$DB_CNF"

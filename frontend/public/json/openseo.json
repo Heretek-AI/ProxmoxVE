@@ -1,0 +1,57 @@
+{
+  "name": "OpenSEO",
+  "slug": "openseo",
+  "categories": [
+    25,
+    3
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3001,
+  "documentation": "https://github.com/every-app/open-seo/blob/main/docs/SELF_HOSTING_DOCKER.md",
+  "website": "https://openseo.so/",
+  "logo": null,
+  "config_path": "/opt/openseo/.env",
+  "description": "Open source Semrush/Ahrefs alternative (every-app/open-seo v0.1.35) deployed as upstream's documented standalone Docker Compose stack under systemd (openseo.service) in /opt/openseo: the prebuilt ghcr.io/every-app/open-seo-standalone image (celld runtime for the Cloudflare Workers app), RustFS storage, crawl gateway and nginx. Upstream offers no bare-metal server install - the app targets Cloudflare Workers and the everyapp-release.tar.gz asset is that Cloudflare bundle (D1/KV/Durable Objects), so the documented Docker path is used honestly instead of pretending the tarball is a Node app. SEO data is pay-per-use via your own DataForSEO API key (or a treg token) in /opt/openseo/.env.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/openseo.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First visitor creates the administrator account (email/password); registration closes once it exists, so create it before exposing the install. Teammates join from invitation links in Team settings (there is no email delivery).",
+      "type": "info"
+    },
+    {
+      "text": "By default upstream's nginx publishes only on this container's loopback (127.0.0.1:3001) with BETTER_AUTH_URL=http://localhost:3001 - reach it via an SSH tunnel (ssh -L 3001:127.0.0.1:3001 root@<container-ip>) or an HTTPS reverse proxy. At create time, var_openseo_public_url=https://seo.example.com instead sets that HTTPS origin as BETTER_AUTH_URL and binds the web port on all interfaces for your proxy/public hostname; plain HTTP on a non-loopback host is refused by upstream's init. Changing BETTER_AUTH_URL later also requires editing the compose port bind in /opt/openseo/docker-compose.yml.",
+      "type": "warning"
+    },
+    {
+      "text": "Set DATAFORSEO_API_KEY (base64 login:password) or TREG_API_TOKEN in /opt/openseo/.env (mode 600), then systemctl restart openseo. Optional in the same file: OPENROUTER_API_KEY (SAM/AI features), GOOGLE_CLIENT_ID/SECRET (Search Console/GA4), CONTEXT_API_KEY (JavaScript rendering), GOOGLE_MAPS_API_KEY, CRAWLER_ACCESS_SECRET. STORAGE_SECRET_KEY is generated at install (openssl rand -hex 32) when var_openseo_storage_secret_key is not supplied and must be kept with the volumes.",
+      "type": "info"
+    },
+    {
+      "text": "The compose file is pinned to upstream tag v0.1.35 (SHA-256 5f3825524544151d2e8895ad7664f3e4b4c107ac7a5504da82c2a5624b03771d) and the app image to ghcr.io/every-app/open-seo-standalone:v0.1.35 via OPENSEO_IMAGE in /opt/openseo/.env; rustfs and nginx are pinned by digest in upstream's compose file. Health check: GET /api/health on port 3001. AUTH_MODE=local_noauth (var_openseo_auth_mode) disables sign-in and is only for private networks or behind your own authenticated proxy.",
+      "type": "info"
+    },
+    {
+      "text": "Updates (/usr/bin/update) resolve the latest upstream release, download that tag's standalone compose file, repoint OPENSEO_IMAGE, validate with docker compose config, pull and recreate the stack, and probe /api/health - any failure restores the previous compose/.env and stack. Database migrations run in the init service on every start and are not undone by older images; back up the named volumes (storage, runtime, config, web-config) before updating - upstream's backup script (scripts/celld/backup.mjs) needs a repo checkout and stops the app briefly.",
+      "type": "info"
+    }
+  ]
+}

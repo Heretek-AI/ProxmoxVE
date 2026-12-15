@@ -1,0 +1,60 @@
+{
+  "name": "Browserless",
+  "slug": "browserless",
+  "categories": [
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3000,
+  "documentation": "https://docs.browserless.io",
+  "website": "https://www.browserless.io",
+  "logo": null,
+  "config_path": "/opt/browserless/.env",
+  "description": "Browserless is a headless Chrome service: it runs real Chromium instances behind a WebSocket/HTTP API so scripts, scrapers, screenshot/PDF pipelines and browser-automation frameworks (Puppeteer, Playwright) can drive a browser over the network instead of launching one locally. Upstream distributes Browserless only as a container image, so this LXC runs the official ghcr.io/browserless/chromium image (pinned v2.66.0 by multi-arch index digest sha256:8682b53d…) under Docker Compose via a systemd unit, publishing port 3000. A random TOKEN is generated at install into /opt/browserless/.env (mode 600) and required on every API route; it is never committed to this repository.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/browserless.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "TOKEN: authentication is mandatory. The installer generates a random 64-hex TOKEN into /opt/browserless/.env (mode 600, /opt/browserless itself mode 750) and never prints it to the install log. Read it inside the container with: cat /opt/browserless/.env — then pass it as ?token=<TOKEN> (or the TOKEN_HEADER you configure) on WebSocket connections and REST calls. Anyone holding the token can run arbitrary Chrome sessions on this instance, so keep port 3000 on a trusted network and treat the token like a password. To rotate: replace the TOKEN value in /opt/browserless/.env, restart with systemctl restart browserless, and update every client.",
+      "type": "warning"
+    },
+    {
+      "text": "Health check: GET http://<IP>:3000/pressure?token=<TOKEN> returns upstream's JSON pressure stats (running/queued sessions, CPU/memory, isAvailable). Inside the container: curl \"http://127.0.0.1:3000/pressure?token=$(grep ^TOKEN= /opt/browserless/.env | cut -d= -f2)\". The interactive API docs are at http://<IP>:3000/docs.",
+      "type": "info"
+    },
+    {
+      "text": "Docker in an unprivileged LXC: this script enables nesting and keyctl on the container, which Docker-in-LXC requires. Proxmox still recommends Docker in a VM; if a future Proxmox update breaks Docker in the LXC, move the instance to a VM (the compose file and .env in /opt/browserless are plain files and copy over unchanged).",
+      "type": "warning"
+    },
+    {
+      "text": "Configuration lives in /opt/browserless/.env (TOKEN) and /opt/browserless/compose.yaml (image reference, port mapping 3000:3000, 2 GB shm for Chromium). Edit either, then restart with systemctl restart browserless. Additional upstream environment variables (e.g. MAX_CONCURRENT_SESSIONS, TIMEOUT in milliseconds) can be added to .env.",
+      "type": "info"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: one helper resolves the newest upstream release, changes only the image reference in compose.yaml, pulls and restarts, then health-checks /pressure with the instance TOKEN. A failed pull restores the previous image reference; .env (and therefore the TOKEN) is never rewritten by an update. The first install additionally verifies the pulled image's registry digest against the pinned v2.66.0 index digest before starting anything.",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this script's 4 GB RAM / 20 GB disk and the multi-GB Chromium image pull, and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body.",
+      "type": "warning"
+    }
+  ]
+}

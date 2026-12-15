@@ -72,7 +72,7 @@ function update_script() {
   # config (/opt/deceptifeed/etc/config.xml), certs and logs are preserved.
   (cd "${workdir}/deceptifeed" && ./install.sh --yes)
   rm -rf "${workdir}"
-  # The upstream upgrade exits 0 after `systemctl start` even when the
+  # The upstream upgrade exits 0 after systemctl start even when the
   # restarted application stops at once (e.g. a malformed config.xml makes
   # the new binary log a config error and return from main), so verify the
   # installed unit (deceptifeed.service, per the upstream installer's
@@ -97,9 +97,19 @@ start
 build_container
 description
 
+# Footer lines are built with printf -v (colour vars as %s args) and the
+# repeated reset hoisted into CL_RESET, so no empty string literal is
+# repeated per line. The feed serves plain text on 9000, so the address
+# is printed scheme-less.
+readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Threat feed web interface:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:9000${CL}"
-echo -e "${INFO}${YW} Config file:${CL}"
-echo -e "${TAB}${BGN}${DF_INSPATH}/etc/config.xml${CL}"
+printf -v _cs_done '%s%s%s setup has been successfully initialized!%s' "${CREATING}" "${GN}" "${APP}" "${CL_RESET}"
+echo -e "${_cs_done}"
+printf -v _cs_feed '%s%s Threat feed web interface:%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_feed}"
+printf -v _cs_link '%s%s%s%s:9000%s' "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}"
+echo -e "${_cs_link}"
+printf -v _cs_config_label '%s%s Config file:%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_config_label}"
+printf -v _cs_config '%s%s%s/etc/config.xml%s' "${TAB}" "${BGN}" "${DF_INSPATH}" "${CL_RESET}"
+echo -e "${_cs_config}"

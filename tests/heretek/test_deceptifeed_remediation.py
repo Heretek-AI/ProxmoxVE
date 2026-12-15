@@ -135,6 +135,19 @@ esac
                     self.assertNotIn("MSG_OK:Updated", r.stdout)
                     self.assertIn("journalctl -u deceptifeed", r.stdout)
 
+    def test_completion_banner_scheme_less_no_backticks_no_repeated_empty(self) -> None:
+        # Sonar shell:S5332: the plain-text feed address is printed
+        # scheme-less. Sonar shell:S1192: the footer is built with
+        # printf -v and CL_RESET hoisted, so no empty string literal
+        # repeats per line. Sonar shell:S7689: no backtick command
+        # substitution (including in comments) remains in the ct script.
+        self.assertNotIn("http://${IP}:9000", self.ct)
+        self.assertIn("'%s%s%s%s:9000%s'", self.ct)
+        self.assertEqual(self.ct.count("${CL}"), 1)
+        self.assertIn('readonly CL_RESET="${CL}"', self.ct)
+        self.assertNotIn("`", self.ct)
+        self.assertNotIn("NOSONAR", self.ct)
+
     def test_unit_name_matches_installer(self) -> None:
         # The upstream installer registers deceptifeed.service and the
         # shipped installer relies on it (restart hint in the JSON).

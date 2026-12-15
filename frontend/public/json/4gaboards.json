@@ -1,0 +1,62 @@
+{
+  "name": "4ga Boards",
+  "slug": "4gaboards",
+  "categories": [
+    12,
+    25
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3000,
+  "documentation": "https://docs.4gaboards.com/docs/dev/install/docker-vars",
+  "website": "https://4gaboards.com",
+  "logo": "https://docs.4gaboards.com/img/4gaboards512w-white.webp",
+  "config_path": "/opt/4gaboards/.env",
+  "description": "4ga Boards (RARgames/4gaBoards) is a self-hosted realtime kanban board for project/task management: projects -> boards -> lists -> cards -> tasks, dark mode, markdown editor, board export/import, Trello import, SSO (Google/GitHub/Microsoft/OIDC) and multi-language UI. This script deploys upstream's official Docker Compose stack exactly as documented (React/Redux + Sails.js + Knex.js over PostgreSQL 18, Redis 8 upload rate limiting, GHCR image ghcr.io/rargames/4gaboards pinned to the resolved release tag) with Docker inside the container; the PostgreSQL database, Redis AOF, avatars, background images and attachments persist in named Compose volumes under /opt/4gaboards. The app listens on port 3000 (container port 1337).",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/4gaboards.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 12,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "demo",
+    "password": "demo"
+  },
+  "app_vars": [
+    {
+      "name": "var_4gaboards_version",
+      "label": "4ga Boards Version (latest or vX.Y.Z)",
+      "type": "text",
+      "default": "latest",
+      "env": "var_4gaboards_version"
+    }
+  ],
+  "notes": [
+    {
+      "text": "Default admin: upstream creates the demo/demo admin on first run (DEFAULT_ADMIN_* defaults). Change its password immediately after first login, or override DEFAULT_ADMIN_USERNAME/EMAIL/NAME/PASSWORD in /opt/4gaboards/.env before first start. The installer generates fresh SECRET_KEY, PostgreSQL and Redis passwords per install (mode 0600) and never commits them; rotating SECRET_KEY logs out every user, and rotating a database/redis password requires updating every matching consumer value in the same .env file.",
+      "type": "warning"
+    },
+    {
+      "text": "Docker inside the LXC (nested, no host socket passthrough). The app serves plain HTTP on port 3000; put a TLS reverse proxy in front beyond a trusted LAN. BASE_URL in /opt/4gaboards/.env is set to the container IP at install; update it (and restart) when the public hostname/IP changes, since Sails uses it for links and socket origins.",
+      "type": "warning"
+    },
+    {
+      "text": "Selecting a pinned version: the catalogue's app_vars are not consumed by its install-command builders, so set it explicitly before installing — e.g. var_4gaboards_version=v3.3.17 bash -c \"$(curl -fsSL https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/main/ct/4gaboards.sh)\" (default: latest). Update with /usr/bin/update inside the container. The update pulls the new image before stopping anything, dumps PostgreSQL to /opt/4gaboards/postgres.pre-update-<oldtag>.sql (kept for manual recovery), and rolls the image tag back if the app never becomes healthy on loopback port 3000. Check upstream docs (docs.4gaboards.com) before crossing a major version or a PostgreSQL major migration.",
+      "type": "info"
+    },
+    {
+      "text": "Logs: journalctl -u 4gaboards -f (or docker logs). Back up the Compose named volumes (db-data-18 PostgreSQL data, redis-data-8, user-avatars, project-background-images, attachments) — upstream also ships boards-backup.sh / boards-restore.sh in the repository for a portable archive. Upstream is RARgames/4gaBoards on GitHub (current release v3.3.17, published 2026-12-03); GHCR tags carry no leading v (image tag 3.3.17).",
+      "type": "info"
+    }
+  ]
+}

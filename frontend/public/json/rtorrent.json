@@ -1,0 +1,60 @@
+{
+    "name": "rTorrent + ruTorrent",
+    "slug": "rtorrent",
+    "categories": [
+        11
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 80,
+    "documentation": "https://rtorrent-docs.readthedocs.io/en/latest/",
+    "website": "https://github.com/Novik/ruTorrent",
+    "logo": null,
+    "config_path": "/home/rtorrent/.rtorrent.rc",
+    "description": "rTorrent is a lightweight, high-performance BitTorrent client controlled from the ruTorrent web interface. This script installs Debian's rtorrent package (0.9.8 on Debian 13, built with XMLRPC/SCGI support) as a systemd service under a dedicated rtorrent system user, plus Apache with PHP serving the pinned ruTorrent v5.3.29 web UI checked against its SHA256 pin. Downloads land in /downloads, and the SCGI control channel stays on loopback behind Apache basic authentication.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/rtorrent.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "admin",
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Open the ruTorrent web UI at <container-ip>. It is protected by HTTP basic auth (user admin); the generated password is stored in /root/rtorrent.creds inside the container (mode 0600). Change it with: htpasswd /etc/apache2/.htpasswd-rutorrent admin",
+            "type": "warning"
+        },
+        {
+            "text": "rTorrent configuration lives in /home/rtorrent/.rtorrent.rc (downloads to /downloads, session data in /home/rtorrent/session, watch folder /home/rtorrent/watch). Edit it and run: systemctl restart rtorrent",
+            "type": "info"
+        },
+        {
+            "text": "ruTorrent operator overrides live in /var/www/rutorrent/conf/config.local.php and are preserved across updates; ruTorrent share/profile data lives outside the document root in /var/lib/rutorrent.",
+            "type": "info"
+        },
+        {
+            "text": "The container serves plain HTTP on port 80 and does not terminate TLS. Terminate HTTPS at a reverse proxy in front of the container for public use, and do not expose the rTorrent SCGI port (127.0.0.1:5000, loopback only) beyond the container.",
+            "type": "warning"
+        },
+        {
+            "text": "Updates run via /usr/bin/update inside the container: the ruTorrent tarball is downloaded and SHA256-verified BEFORE any service stops, configuration and credentials are preserved, and the services are restarted on every failure path. rTorrent itself is upgraded from the Debian package archive. ruTorrent releases newer than the pinned v5.3.29 are refused until the pin in install/rtorrent-install.sh is bumped AND the new pin is propagated to the existing container: the installer writes ~/.rtorrent-pin only at install time, so after verifying the new digest from the repository commit that bumped it, run inside the container: printf '%s\\n' '<new-sha256>' > ~/.rtorrent-pin",
+            "type": "info"
+        },
+        {
+            "text": "Logs: journalctl -u rtorrent -f and /home/rtorrent/rtorrent.log; Apache logs in /var/log/apache2/rutorrent-*.log",
+            "type": "info"
+        }
+    ]
+}

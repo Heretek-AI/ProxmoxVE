@@ -1,0 +1,65 @@
+{
+  "name": "Akvorado",
+  "slug": "akvorado",
+  "categories": [
+    9,
+    4
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://www.akvorado.net/docs/",
+  "website": "https://github.com/akvorado/akvorado",
+  "logo": "https://avatars.githubusercontent.com/u/113047722?v=4",
+  "config_path": "/etc/akvorado/akvorado.yaml",
+  "description": "Akvorado is a NetFlow/IPFIX and sFlow collector, enricher and visualizer (developed by Free, licensed AGPLv3). It receives flows from routers and switches, enriches them with interface names (SNMP), geolocation and routing data, stores them in ClickHouse via Kafka, and serves a web console to browse the traffic.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/akvorado.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 8192,
+        "hdd": 50,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Single-host native layout following upstream docs: the pinned Akvorado v2026.12.0 binary (amd64/arm64 builds published on GitHub) runs its four components as separate systemd units (akvorado-orchestrator, -inlet, -outlet, -console), with Apache Kafka 4.3.2 (single-node KRaft, the version upstream's Docker setup pins) and ClickHouse (official apt repository) inside the same container. The unauthenticated orchestrator configuration API and the inlet/outlet HTTP endpoints are bound to loopback only (127.0.0.1:18080/18082/18083); only the console is published, on port 8080.",
+      "type": "info"
+    },
+    {
+      "text": "Point your exporters at this container: NetFlow on UDP 2055, IPFIX on UDP 4739, sFlow on UDP 6343. An optional BMP route feed from your routers is accepted on TCP 10179. Flows are retained in Kafka for one day and in ClickHouse per the orchestrator's default 15-day main resolution (360h TTL).",
+      "type": "info"
+    },
+    {
+      "text": "The console ships without built-in login authentication upstream (the Docker setup gates it with a reverse proxy injecting Remote-User headers; the default user is __default). Keep port 8080 on a trusted network, or put a TLS/authenticating reverse proxy in front of it before exposing it beyond your LAN.",
+      "type": "warning"
+    },
+    {
+      "text": "Sizing follows upstream's recommended complete-setup specs: 4 vCPU, 8 GB RAM and at least 50 GB disk (100 GB is better). ClickHouse 26.x requires x86-64-v3 (AVX2) on AMD64 — if it dies with Illegal instruction, set the Proxmox CPU type to host.",
+      "type": "warning"
+    },
+    {
+      "text": "Edit the stack in /etc/akvorado/akvorado.yaml (mode 640, root:akvorado) and restart akvorado-orchestrator — inlet/outlet/console refetch their configuration automatically. Validate first with: akvorado orchestrator /etc/akvorado/akvorado.yaml --dump --check. The SNMP community public in the default config is upstream's example value: change it to match your routers. GeoIP databases are optional; drop IPinfo ASN/country .mmdb files into /usr/share/GeoIP to enable geolocation enrichment.",
+      "type": "info"
+    },
+    {
+      "text": "The update action only replaces the pinned Akvorado binary (checksum-verified, operator config validated before the restart) and restarts orchestrator, inlet, outlet and console in that order. Kafka and ClickHouse data and configuration are never touched by an update; upgrade upstream Akvorado by bumping the pinned version in the scripts after reading the upstream changelog (downgrades are not supported upstream).",
+      "type": "info"
+    },
+    {
+      "text": "Upstream publishes a Grafana plugin (grafana-akvorado) for querying the same ClickHouse flow database; Grafana itself is not installed by this script and can run in a separate container pointed at this one's ClickHouse.",
+      "type": "info"
+    }
+  ]
+}

@@ -13,15 +13,15 @@
   "website": "https://github.com/gufo-org/gufo",
   "logo": "https://raw.githubusercontent.com/gufo-org/gufo/main/assets/gufo-logo.jpg",
   "config_path": "/opt/gufo/gufo.env",
-  "description": "Gufo is an open source local inference engine built and tuned for AMD Strix Halo (Ryzen AI MAX+ 395, Radeon 8060S gfx1151). It serves Qwen3.8, DeepSeek V4 Flash, speech, embedding, image and video models through an OpenAI-compatible API, with speculative decoding, concurrent requests and prompt caching. The script installs the official release build through Nix, using prebuilt ROCm from the Gufo binary cache.",
+  "description": "Gufo is an open source local inference engine built and tuned for AMD Strix Halo (Ryzen AI MAX+ 395, Radeon 8060S gfx1151). It serves Qwen3.8, DeepSeek V4 Flash, speech, embedding, image and video models through an OpenAI-compatible API, with speculative decoding, concurrent requests and prompt caching. The script installs a prebuilt Heretek tap package when one is published, and otherwise falls back to the official Debian package and then the official Nix release build using prebuilt ROCm from the Gufo binary cache. Gufo ignores API keys; any Bearer token is accepted.",
   "install_methods": [
     {
       "type": "default",
       "script": "ct/gufo.sh",
       "resources": {
         "cpu": 8,
-        "ram": 32768,
-        "hdd": 80,
+        "ram": 49152,
+        "hdd": 120,
         "os": "debian",
         "version": "13"
       }
@@ -37,7 +37,7 @@
       "type": "warning"
     },
     {
-      "text": "The install runs the official Nix installer from nixos.org and asks before it does. Set var_external_installer=yes for unattended installs.",
+      "text": "The install tries the prebuilt Heretek tap package first. If no tap package is published, it installs the official Debian package from the AMD ROCm and Gufo apt repositories and runs the official Nix installer from nixos.org and asks before it does. Set var_external_installer=yes for unattended installs.",
       "type": "info"
     },
     {
@@ -45,7 +45,11 @@
       "type": "info"
     },
     {
-      "text": "The API requires a key, generated at install. Find it inside the container with: cat ~/gufo.creds. Clients send it as a Bearer token.",
+      "text": "Gufo ignores API keys. No key is generated at install. Clients may send any Bearer token; it is not checked.",
+      "type": "info"
+    },
+    {
+      "text": "The API has no built-in authentication: any Bearer token is accepted and protects nothing. The service listens on 0.0.0.0, so restrict network access to trusted clients only (e.g. firewall rules for port 8080).",
       "type": "info"
     },
     {
@@ -61,7 +65,7 @@
       "type": "info"
     },
     {
-      "text": "If a release is not in the Gufo binary cache yet, installing or updating compiles it locally and takes much longer.",
+      "text": "If a release has no tap package yet and is not in the Gufo binary cache, installing or updating compiles it locally and takes much longer.",
       "type": "info"
     }
   ]

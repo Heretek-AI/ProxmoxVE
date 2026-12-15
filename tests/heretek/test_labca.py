@@ -11,12 +11,31 @@
 3. Update path must propagate failures (no swallowed `|| true`), the stub
    updater helper must be executable, and the frontend interface_port must
    be 443 (nginx https), not the internal GUI port 3000.
+4. CodeRabbit threads on PR #729:
+   - Installer bootstrap header: the Heretek COMMUNITY_SCRIPTS_URL default
+     must be present like every Heretek install script, while the guest
+     initialization contract (host-exported FUNCTIONS_FILE_PATH sourced via
+     /dev/stdin) stays intact. ct-style core/build.func loads must NOT be
+     copied into the guest script: on the host they would re-run the whole
+     container-creation flow inside the container.
+   - Docker must be installed through setup_docker (official Docker apt
+     repository) before any `docker compose` use; apt-get install docker-ce
+     without the repository fails on a fresh Debian 13 container.
+   - An IP address is not a recoverable FQDN fallback: upstream saves the
+     first value in persistent config.json (ldata volume) and get_fqdn()
+     keeps the saved value, so editing .env alone never fixes an IP
+     install. The installer must require a DNS name (with a dot) before
+     persistent configuration exists, and the failure guidance must name
+     the config.json recovery step.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -86,6 +105,137 @@ class LabcaStaticTests(unittest.TestCase):
         )
         self.assertIn("/core/build.func", lines[2])
         self.assertIn("community-scripts/core", lines[4])
+
+    def test_installer_bootstrap_header_keeps_guest_contract(self):
+        # Heretek install scripts carry the repo URL default in the header
+        # block (before the source line), so the guest script identifies
+        # its repository; the host-exported FUNCTIONS_FILE_PATH source must
+        # stay. ct-style build.func loads would re-run container creation
+        # inside the guest and must not appear here.
+        self.assertIn(
+            'COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"',
+            self.install,
+        )
+        header = self.install.split("source /dev/stdin", 1)[0]
+        self.assertIn("COMMUNITY_SCRIPTS_URL", header)
+        self.assertIn('source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"', self.install)
+        self.assertNotIn('source "$_cs_boot"', self.install)
+        self.assertNotIn("core/build.func", self.install)
+
+    def test_docker_installed_via_official_repo_helper(self):
+        # docker-ce/docker-ce-cli/containerd.io/docker-compose-plugin only
+        # exist in Docker's apt repository; setup_docker configures it
+        # (and installs the packages itself, so the installer must not ask
+        # apt-get for them directly).
+        self.assertRegex(self.install, r"(?m)^setup_docker$")
+        for pkg in (
+            "docker-ce",
+            "docker-ce-cli",
+            "containerd.io",
+            "docker-compose-plugin",
+        ):
+            self.assertNotRegex(
+                self.install,
+                rf"(?m)^\s+{re.escape(pkg)}\s*\\?$",
+                f"{pkg} must come from setup_docker, not a bare apt-get list",
+            )
+        deps = self.install.index('msg_info "Installing Dependencies"')
+        docker = self.install.index("\nsetup_docker\n")
+        compose = self.install.index("docker compose")
+        self.assertLess(deps, docker)
+        self.assertLess(docker, compose)
+
+    def test_fqdn_requires_dot_is_not_an_ip(self):
+        # Upstream has_domain() requires a dot; an IP fallback is persisted
+        # into config.json and cannot be fixed by editing .env alone. The
+        # installer must refuse IP / dot-less values instead of warning.
+        self.assertNotIn('LABCA_FQDN="${IP:-', self.install)
+        self.assertIn(
+            "msg_error \"Invalid FQDN '${LABCA_FQDN}': a DNS name containing a dot is required",
+            self.install,
+        )
+
+    def test_fqdn_recovery_names_config_json(self):
+        # For installs that already saved an IP into config.json, the
+        # documented recovery must also fix the saved value in the ldata
+        # volume; editing .env alone leaves LabCA on the IP.
+        data = json.loads(JSON_PATH.read_text(encoding="utf-8"))
+        notes = " ".join(n.get("text", "") for n in data.get("notes", []))
+        self.assertIn("config.json", notes)
+        self.assertIn("ldata", notes)
+
+
+def extract_fqdn_block(install_text: str) -> str:
+    start = install_text.index('LABCA_FQDN="${var_labca_fqdn:-}"')
+    end = install_text.index('msg_info "Installing LabCA')
+    return install_text[start:end]
+
+
+class LabcaFqdnBlockTests(unittest.TestCase):
+    """Run the installer FQDN block against fake prompts/IPs."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        preamble = (
+            "#!/usr/bin/env bash\n"
+            'msg_warn() { echo "WARN $*" >&2; }\n'
+            'msg_error() { echo "ERROR $*" >&2; }\n'
+            'msg_info() { echo "INFO $*" >&2; }\n'
+            'LABCA_DIR="/opt/labca"\n'
+            'TAB3="  "\n'
+        )
+        block = extract_fqdn_block(INSTALL_PATH.read_text(encoding="utf-8"))
+        self.script = root / "fqdn.sh"
+        self.script.write_text(
+            preamble + block + "\nprintf 'FQDN=%s\\n' \"$LABCA_FQDN\"\n",
+            encoding="utf-8",
+        )
+
+    def run_block(self, stdin_text="", **env_extra):
+        env = dict(os.environ)
+        for key in ("IP", "var_labca_fqdn"):
+            env.pop(key, None)
+        env.update(env_extra)
+        return subprocess.run(
+            ["bash", str(self.script)],
+            input=stdin_text,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    def last_fqdn(self, result):
+        lines = [ln for ln in result.stdout.splitlines() if ln.startswith("FQDN=")]
+        self.assertTrue(lines, result.stderr)
+        return lines[-1][len("FQDN=") :]
+
+    def test_prompted_dns_name_accepted(self):
+        result = self.run_block("ca.example.com\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.last_fqdn(result), "ca.example.com")
+
+    def test_var_dns_name_accepted_without_prompt(self):
+        result = self.run_block("", var_labca_fqdn="ca.lab.example.org")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.last_fqdn(result), "ca.lab.example.org")
+
+    def test_ip_is_refused(self):
+        result = self.run_block("", var_labca_fqdn="192.0.2.10")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("config.json", result.stderr)
+
+    def test_dotless_name_is_refused(self):
+        result = self.run_block("", var_labca_fqdn="myca")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("config.json", result.stderr)
+
+    def test_empty_answer_is_refused_not_ip_fallback(self):
+        result = self.run_block("", IP="192.0.2.10")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("config.json", result.stderr)
 
 
 if __name__ == "__main__":

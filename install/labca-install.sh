@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/hakwerk/labca
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -30,28 +31,32 @@ msg_info "Installing Dependencies"
 $STD apt-get install -y \
   ca-certificates \
   curl \
-  docker-ce \
-  docker-ce-cli \
-  containerd.io \
-  docker-compose-plugin \
   gnupg \
   openssl
 msg_ok "Installed Dependencies"
 
+# docker-ce/docker-ce-cli/containerd.io/docker-compose-plugin are only
+# published in Docker's official apt repository, which a fresh Debian 13
+# container does not have. setup_docker (loaded by update_os) adds that
+# repository, refreshes apt and installs the packages itself; asking
+# apt-get for them before that fails. It also enables and starts docker.
+setup_docker
+
 # LABCA_FQDN is baked into the generated nginx/Caddy config and the Boulder
-# issuer config by the control container, and upstream refuses to start on
-# an IP address alone (there must be a DNS name). Prompt for it (or take
-# var_labca_fqdn) and fall back to the container IP when unattended.
+# issuer config by the control container. Upstream requires a DNS name with
+# a dot (has_domain()): an IP address or dot-less name is refused, and the
+# first value is persisted into config.json in the ldata volume, where
+# upstream get_fqdn() keeps returning the saved value even after .env is
+# edited. There is therefore no IP fallback here: require a DNS name
+# before any persistent configuration exists, and refuse anything else.
 LABCA_FQDN="${var_labca_fqdn:-}"
 if [[ -z "$LABCA_FQDN" ]]; then
   read -rp "${TAB3}Enter the LabCA FQDN (DNS name for this CA, e.g. ca.example.com): " LABCA_FQDN || LABCA_FQDN=""
 fi
-if [[ -z "$LABCA_FQDN" ]]; then
-  LABCA_FQDN="${IP:-127.0.0.1}"
-  msg_warn "No FQDN given; using ${LABCA_FQDN}. LabCA needs a real DNS name before ACME will issue; set var_labca_fqdn or edit ${LABCA_DIR}/.env and restart."
-fi
-if [[ ! "$LABCA_FQDN" =~ ^[A-Za-z0-9._-]+$ ]]; then
-  msg_error "Invalid FQDN: ${LABCA_FQDN}"
+if [[ ! "$LABCA_FQDN" =~ ^[A-Za-z0-9._-]+$ ]] || [[ ! "$LABCA_FQDN" == *.* ]] ||
+  [[ "$LABCA_FQDN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+  [[ "$LABCA_FQDN" == .* ]] || [[ "$LABCA_FQDN" == *. ]]; then
+  msg_error "Invalid FQDN '${LABCA_FQDN}': a DNS name containing a dot is required (e.g. ca.example.com); an IP address cannot be used. For an existing install that already saved an IP, also fix the saved value: stop the stack (systemctl stop labca), edit data/config.json in the labca_ldata volume (\"fqdn\" key), set LABCA_FQDN in ${LABCA_DIR}/.env to the same DNS name, then systemctl start labca. Editing .env alone is not enough because upstream keeps the saved config.json value."
   exit 1
 fi
 

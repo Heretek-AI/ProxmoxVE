@@ -34,7 +34,7 @@
     },
     "notes": [
         {
-            "text": "You will be prompted for the LabCA FQDN during installation; it is written to /opt/labca/.env (LABCA_FQDN) and must resolve in local DNS to this container for Boulder to issue. Unattended installs can set var_labca_fqdn. IP-only installs will fail ACME issuance until a DNS name is set.",
+            "text": "You will be prompted for the LabCA FQDN during installation; it is written to /opt/labca/.env (LABCA_FQDN) and must resolve in local DNS to this container for Boulder to issue. Unattended installs can set var_labca_fqdn. An IP address is refused: upstream requires a DNS name with a dot and persists the first value into data/config.json in the labca_ldata volume, so editing .env alone cannot fix an IP install. To recover an existing IP install, stop the stack (systemctl stop labca), edit the \"fqdn\" key in data/config.json inside the labca_ldata volume, set LABCA_FQDN in /opt/labca/.env to the same DNS name, then start it again (systemctl start labca).",
             "type": "info"
         },
         {

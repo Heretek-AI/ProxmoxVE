@@ -96,7 +96,7 @@ EOF
 chmod 600 /etc/auto-mcs.env
 cat <<EOF >/root/auto-mcs.creds
 auto-mcs Web UI Credentials
-URL: <container-ip>:8080
+URL: https://<container-ip>:8080 (self-signed certificate generated at install; expect a browser warning)
 Username: ${WEB_USERNAME}
 Password: ${WEB_PASSWORD}
 EOF
@@ -104,23 +104,33 @@ chmod 600 /root/auto-mcs.creds
 msg_ok "Generated Web UI Credentials"
 
 msg_info "Creating Caddy Configuration"
-# Authentication lives here, not in ttyd: ttyd's -c flag would put the
-# reversible password in the process command line (readable by every
-# local user via /proc/<pid>/cmdline) and in its notice-level logs.
-# Caddy verifies the bcrypt hash and injects X-Automcs-User, which
-# ttyd trusts in -H mode; ttyd listens only on a unix socket in
-# /run/auto-mcs (tmpfs, 0750 automcs:caddy), so no other local user
-# can connect to it directly. The plaintext password exists only in
-# the mode-600 files below and never reaches a process argument, log
-# line, systemd unit, or Caddyfile.
+# Authentication and TLS live here, not in ttyd: ttyd's -c flag would put
+# the reversible password in the process command line (readable by every
+# local user via /proc/<pid>/cmdline) and in its notice-level logs, and
+# plain HTTP would expose the Basic credentials (and the writable
+# terminal) to any network-path observer. Caddy terminates TLS with a
+# self-signed certificate generated below, verifies the bcrypt hash,
+# and injects X-Automcs-User, which ttyd trusts in -H mode; ttyd listens
+# only on a unix socket in /run/auto-mcs (tmpfs, 0750 automcs:caddy), so
+# no other local user can connect to it directly. The plaintext password
+# exists only in the mode-600 files and never reaches a process argument,
+# log line, systemd unit, or Caddyfile.
 WEB_PASSWORD_HASH="$(printf '%s\n' "${WEB_PASSWORD}" | caddy hash-password)"
 if [[ -z "${WEB_PASSWORD_HASH}" ]]; then
   msg_error "Failed to hash the generated Web UI password with caddy hash-password; refusing to continue."
   exit 1
 fi
+$STD openssl req -x509 -nodes -newkey rsa:2048 \
+  -keyout /etc/caddy/auto-mcs.key -out /etc/caddy/auto-mcs.crt \
+  -days 3650 -subj "/CN=auto-mcs" \
+  -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" >/dev/null 2>&1
+chgrp caddy /etc/caddy/auto-mcs.key
+chmod 0640 /etc/caddy/auto-mcs.key
+chmod 0644 /etc/caddy/auto-mcs.crt
 $STD install -d -o automcs -g caddy -m 0750 /run/auto-mcs
 cat <<EOF >/etc/caddy/Caddyfile
-${WEB_PORT} {
+:${WEB_PORT} {
+	tls /etc/caddy/auto-mcs.crt /etc/caddy/auto-mcs.key
 	basicauth {
 		${WEB_USERNAME} ${WEB_PASSWORD_HASH}
 	}
@@ -151,7 +161,7 @@ RuntimeDirectory=auto-mcs
 RuntimeDirectoryMode=0750
 ExecStartPre=-/usr/bin/tmux kill-session -t auto-mcs
 ExecStartPre=/usr/bin/install -d -o automcs -g caddy -m 0750 /run/auto-mcs
-ExecStart=/usr/local/bin/ttyd -i /run/auto-mcs/ttyd.sock -H X-Automcs-User -W -t disableLeaveAlert=true -t titleFixed=auto-mcs -t fontSize=20 -t theme={"background":"#1A1A1A"} tmux -u -2 new -A -s auto-mcs -- /opt/auto-mcs/auto-mcs -s
+ExecStart=/usr/local/bin/ttyd -i /run/auto-mcs/ttyd.sock -U automcs:caddy -H X-Automcs-User -W -t disableLeaveAlert=true -t titleFixed=auto-mcs -t fontSize=20 -t theme={"background":"#1A1A1A"} tmux -u -2 new -A -s auto-mcs -- /opt/auto-mcs/auto-mcs -s
 ExecStopPost=-/usr/bin/tmux kill-session -t auto-mcs
 Restart=on-failure
 RestartSec=5

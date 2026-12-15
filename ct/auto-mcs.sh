@@ -42,8 +42,20 @@ function update_script() {
     # is outside the deployment target (/opt/auto-mcs), so it survives
     # a failed update — but a silently failed backup followed by a
     # failed restore would still lose the only recovery copy.
-    if ! cp -r /var/lib/auto-mcs/.auto-mcs /opt/auto-mcs_data_backup; then
-      msg_error "Failed to back up auto-mcs data to /opt/auto-mcs_data_backup; aborting update, service left stopped on the previous binary"
+    # Fresh mktemp directory per attempt: reusing a fixed backup path
+    # would nest the current data inside a previous attempt's stale
+    # snapshot (cp -r into an existing directory), and a later restore
+    # would then overwrite current data with the stale files at the
+    # backup root. Only this attempt's snapshot is restored/removed;
+    # earlier snapshots are left for manual recovery.
+    if ! AUTO_MCS_BACKUP_DIR="$(mktemp -d /opt/auto-mcs_data_backup.XXXXXXXX)"; then
+      msg_error "Failed to allocate auto-mcs backup directory; aborting update, restarting previous version"
+      systemctl start auto-mcs || true
+      exit 1
+    fi
+    if ! cp -r /var/lib/auto-mcs/.auto-mcs/. "${AUTO_MCS_BACKUP_DIR}/"; then
+      msg_error "Failed to back up auto-mcs data to ${AUTO_MCS_BACKUP_DIR}; aborting update, restarting previous version"
+      systemctl start auto-mcs || true
       exit 1
     fi
     msg_ok "Backed up Data"
@@ -68,13 +80,13 @@ function update_script() {
 
     msg_info "Restoring Data"
     mkdir -p /var/lib/auto-mcs/.auto-mcs
-    if ! cp -r /opt/auto-mcs_data_backup/. /var/lib/auto-mcs/.auto-mcs; then
-      # Retain the recovery snapshot: deleting it would destroy the
-      # only verified copy of the pre-update data.
-      msg_error "Failed to restore auto-mcs data; recovery snapshot retained at /opt/auto-mcs_data_backup"
+    if ! cp -r "${AUTO_MCS_BACKUP_DIR}/." /var/lib/auto-mcs/.auto-mcs; then
+      # Retain this attempt's recovery snapshot: deleting it would
+      # destroy the only verified copy of the pre-update data.
+      msg_error "Failed to restore auto-mcs data; recovery snapshot retained at ${AUTO_MCS_BACKUP_DIR}"
       exit 1
     fi
-    rm -rf /opt/auto-mcs_data_backup
+    rm -rf "${AUTO_MCS_BACKUP_DIR}"
     chown -R automcs:automcs /var/lib/auto-mcs
     msg_ok "Restored Data"
 
@@ -93,5 +105,5 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}${IP}:8080${CL}"
-echo -e "${INFO}${YW} Web UI credentials (generated at install) are in /root/auto-mcs.creds inside the container.${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}https://${IP}:8080${CL}"
+echo -e "${INFO}${YW} Web UI credentials (generated at install) are in /root/auto-mcs.creds inside the container; the certificate is self-signed, so expect a browser warning.${CL}"

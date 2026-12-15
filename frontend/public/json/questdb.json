@@ -26,8 +26,8 @@
         }
     ],
     "default_credentials": {
-        "username": null,
-        "password": null
+        "username": "admin",
+        "password": "quest"
     },
     "notes": [
         {
@@ -41,6 +41,10 @@
         {
             "text": "Ports: 9000 Web Console/REST, 8812 PostgreSQL wire, 9009 ILP ingestion, 9003 health endpoint.",
             "type": "info"
+        },
+        {
+            "text": "Default credentials apply to the PostgreSQL wire protocol (port 8812): username admin, password quest (QuestDB defaults; the Web Console on 9000 has no login). Change pg.user/pg.password in /var/lib/questdb/conf/server.conf.",
+            "type": "warning"
         }
     ]
 }

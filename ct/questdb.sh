@@ -36,8 +36,18 @@ function update_script() {
     msg_ok "Stopped Service"
 
     msg_info "Updating QuestDB"
-    CLEAN_INSTALL=1 fetch_and_deploy_gh_release "questdb" "questdb/questdb" "prebuild" "latest" "/opt/questdb" "questdb-*-rt-linux-$(uname -m).tar.gz"
-    chmod +x /opt/questdb/bin/questdb.sh /opt/questdb/bin/java /opt/questdb/bin/keytool /opt/questdb/bin/print-hello.sh
+    # Upstream publishes the x86_64 runtime as questdb-<ver>-rt-linux-x86-64.tar.gz
+    # (hyphen, not the x86_64 that uname -m reports).
+    if ! CLEAN_INSTALL=1 fetch_and_deploy_gh_release "questdb" "questdb/questdb" "prebuild" "latest" "/opt/questdb" "questdb-*-rt-linux-x86-64.tar.gz"; then
+      msg_error "QuestDB update failed. Restarting the service with the previous installation."
+      systemctl start questdb 2>/dev/null || true
+      exit 1
+    fi
+    if ! chmod +x /opt/questdb/bin/questdb.sh /opt/questdb/bin/java /opt/questdb/bin/keytool /opt/questdb/bin/print-hello.sh; then
+      msg_error "QuestDB update failed while setting executable bits. Restarting the service."
+      systemctl start questdb 2>/dev/null || true
+      exit 1
+    fi
     msg_ok "Updated QuestDB"
 
     msg_info "Starting Service"

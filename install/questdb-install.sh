@@ -24,7 +24,7 @@ if [[ "$(uname -m)" != "x86_64" ]]; then
 fi
 
 msg_info "Installing QuestDB"
-fetch_and_deploy_gh_release "questdb" "questdb/questdb" "prebuild" "latest" "/opt/questdb" "questdb-*-rt-linux-$(uname -m).tar.gz"
+fetch_and_deploy_gh_release "questdb" "questdb/questdb" "prebuild" "latest" "/opt/questdb" "questdb-*-rt-linux-x86-64.tar.gz"
 chmod +x /opt/questdb/bin/questdb.sh /opt/questdb/bin/java /opt/questdb/bin/keytool /opt/questdb/bin/print-hello.sh
 msg_ok "Installed QuestDB"
 

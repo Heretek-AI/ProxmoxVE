@@ -24,7 +24,7 @@ msg_ok "Installed Dependencies"
 msg_info "Installing Docker"
 # Add Docker's official GPG key
 install -m 0755 -d /etc/apt/keyrings
-curl -fsSL https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 https://download.docker.com/linux/debian/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
 chmod a+r /etc/apt/keyrings/docker.gpg
 
 # Add Docker repository
@@ -102,8 +102,9 @@ msg_ok "Created LLM Gateway Updater"
 msg_info "Creating LLM Gateway Environment"
 mkdir -p "$(dirname "$LLMGATEWAY_ENV_FILE")" "$LLMGATEWAY_COMPOSE_DIR"
 # The env file holds every secret the stack needs: AUTH_SECRET (session
-# signing) and GATEWAY_API_KEY_HASH_SECRET (hashes logged provider keys and
-# encrypts BYOK provider tokens at rest) are generated once here and must
+# signing), GATEWAY_API_KEY_HASH_SECRET (hashes logged provider keys and
+# encrypts BYOK provider tokens at rest) and LLM_VIDEO_CONTENT_JWT_SECRET
+# (signs short-lived video playback URLs) are generated once here and must
 # never rotate afterwards or existing sessions/provider ciphertexts break.
 # Provider keys stay EMPTY until you fill in the ones you use — never commit
 # a real key anywhere. The file is root-only (mode 600); docker compose
@@ -111,6 +112,7 @@ mkdir -p "$(dirname "$LLMGATEWAY_ENV_FILE")" "$LLMGATEWAY_COMPOSE_DIR"
 if [[ ! -f "$LLMGATEWAY_ENV_FILE" ]]; then
   llmgateway_auth_secret="$(openssl rand -base64 32 | tr -d '\n')"
   llmgateway_hash_secret="$(openssl rand -base64 32 | tr -d '\n')"
+  llmgateway_video_secret="$(openssl rand -base64 32 | tr -d '\n')"
   llmgateway_postgres_password="$(openssl rand -hex 32)"
   cat >"$LLMGATEWAY_ENV_FILE" <<EOF
 # LLM Gateway secrets and provider keys. Loaded by docker compose
@@ -122,6 +124,9 @@ if [[ ! -f "$LLMGATEWAY_ENV_FILE" ]]; then
 #                               BYOK provider tokens at rest
 AUTH_SECRET=${llmgateway_auth_secret}
 GATEWAY_API_KEY_HASH_SECRET=${llmgateway_hash_secret}
+# Signs the short-lived playback URLs handed out for generated videos
+# (required by .env.unified.example whenever video generation is enabled).
+LLM_VIDEO_CONTENT_JWT_SECRET=${llmgateway_video_secret}
 # Postgres password for the image's internal database (llmgateway-postgres
 # volume). Generated at install; changing it later requires ALTER USER
 # inside the database to match.
@@ -180,7 +185,7 @@ msg_info "Pulling LLM Gateway Image"
 # Fail closed: resolve the index digest from the registry and refuse to
 # start anything whose digest differs from the pinned release digest.
 llmgateway_token="$(curl -fsSL --proto '=https' --tlsv1.2 'https://ghcr.io/token?service=ghcr.io&scope=repository:theopenco/llmgateway-unified:pull' | jq -r .token)"
-llmgateway_resolved_digest="$(curl -fsSI -H "Authorization: Bearer ${llmgateway_token}" -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json' "${LLMGATEWAY_IMAGE/https:\/\/ghcr.io\//https:\/\/ghcr.io\/v2\/theopenco\/llmgateway-unified\/manifests\/}${LLMGATEWAY_VERSION}" | tr -d '\r' | awk 'tolower($0) ~ /^docker-content-digest:/ {print $2; exit}')"
+llmgateway_resolved_digest="$(curl -fsSI -H "Authorization: Bearer ${llmgateway_token}" -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json' "https://ghcr.io/v2/theopenco/llmgateway-unified/manifests/${LLMGATEWAY_VERSION}" | tr -d '\r' | awk 'tolower($0) ~ /^docker-content-digest:/ {print $2; exit}')"
 [[ "$llmgateway_resolved_digest" == "$LLMGATEWAY_INDEX_DIGEST" ]] || {
   msg_error "Registry digest mismatch for ${LLMGATEWAY_IMAGE}:${LLMGATEWAY_VERSION} (resolved: ${llmgateway_resolved_digest:-none}, pinned: ${LLMGATEWAY_INDEX_DIGEST}); refusing to install an unverified image!"
   exit 1

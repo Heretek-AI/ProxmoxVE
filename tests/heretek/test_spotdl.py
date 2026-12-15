@@ -18,6 +18,13 @@ Covers the behaviors behind the PR #680 CodeRabbit minor threads:
   ``--output`` template so downloads land in ``/opt/spotdl/downloads``
   regardless of the caller's working directory.
 * The catalog ``os`` value is ``Debian``.
+* Round 3 (priv-esc): the installer gave the ``spotdl`` service account
+  ownership of ``/opt/spotdl`` itself, so the service could replace the
+  binary/VERSION that the root updater then executed (via the
+  ``spotdl --version`` fallback) before checksum verification. The
+  install tree is now root-owned (0755; only data subdirectories are
+  service-writable), ``ReadWritePaths`` is limited to those subdirs,
+  and the updater never executes the installed binary as root.
 
 ``update_script()`` is exercised behaviorally: the function is extracted
 from ``ct/spotdl.sh``, its ``/opt/spotdl`` prefix is pointed at a temp
@@ -30,6 +37,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -119,6 +127,12 @@ class SpotdlUpdateTests(unittest.TestCase):
             "exit 0\n",
         )
         self._write_stub(
+            "chown",
+            "#!/usr/bin/env bash\n"
+            'printf \'chown %s\\n\' "$*" >>"$MOCK_LOG"\n'
+            "exit 0\n",
+        )
+        self._write_stub(
             "runuser",
             "#!/usr/bin/env bash\n"
             'printf \'runuser %s\\n\' "$*" >>"$MOCK_LOG"\n'
@@ -198,6 +212,88 @@ class SpotdlUpdateTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("WARN", result.stdout)
         self.assertEqual(self.version_marker(), "9.9.9")
+
+    def test_missing_version_marker_updates_without_executing_binary(self):
+        # No marker must mean "unknown -> update", never a root exec of
+        # the installed binary before checksum verification.
+        (self.root / "VERSION").unlink()
+        result = self.run_update()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.version_marker(), "9.9.9")
+        for call in self.calls():
+            self.assertNotIn("--version", call)
+
+    def test_install_tree_locked_to_root_before_new_binary_runs(self):
+        result = self.run_update()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = self.calls()
+        lock = next(
+            i for i, c in enumerate(calls) if c.startswith("chown root:root")
+        )
+        deno = next(i for i, c in enumerate(calls) if "--download-deno" in c)
+        self.assertLess(lock, deno)
+        self.assertTrue(
+            any(
+                c.startswith("chown root:root") and "VERSION" in c
+                for c in calls
+            )
+        )
+
+
+class SpotdlOwnershipTests(unittest.TestCase):
+    """Round-3 priv-esc regression: the service account must not own
+    /opt/spotdl, the binary, or VERSION (the root updater executes and
+    trusts them)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.install = INSTALL_SCRIPT.read_text(encoding="utf-8")
+        cls.ct = CT_SCRIPT.read_text(encoding="utf-8")
+
+    def test_no_service_ownership_of_install_tree_itself(self):
+        for text in (self.install, self.ct):
+            self.assertNotIn("chown -R spotdl:spotdl /opt/spotdl", text)
+            for line in _code_lines(text):
+                if "chown" in line and "spotdl:spotdl" in line:
+                    tokens = line.replace("\\", " ").split()
+                    self.assertNotIn("/opt/spotdl", tokens, line)
+
+    def test_install_tree_and_marker_root_owned(self):
+        self.assertIn("chown root:root /opt/spotdl\n", self.install)
+        self.assertIn("chmod 0755 /opt/spotdl", self.install)
+        self.assertIn("chown root:root /opt/spotdl/VERSION", self.install)
+        self.assertIn("chown root:root /opt/spotdl/VERSION", self.ct)
+        self.assertIn("chown root:root /opt/spotdl\n", self.ct)
+
+    def test_only_tls_key_is_service_owned(self):
+        self.assertIn(
+            "chown spotdl:spotdl /opt/spotdl/tls/key.pem", self.install
+        )
+        self.assertNotIn("chown -R spotdl:spotdl /opt/spotdl/tls", self.install)
+
+    def test_readwritepaths_limited_to_data_subdirs(self):
+        paths = re.search(r"(?m)^ReadWritePaths=(.*)$", self.install).group(1).split()
+        self.assertNotIn("/opt/spotdl", paths)
+        self.assertEqual(
+            set(paths),
+            {
+                "/opt/spotdl/downloads",
+                "/opt/spotdl/.config/spotdl",
+                "/opt/spotdl/.cache",
+                "/opt/spotdl/.deno",
+            },
+        )
+
+    def test_updater_never_executes_installed_binary_as_root(self):
+        # Pre-fix fallback: `/opt/spotdl/spotdl --version` as root,
+        # before any checksum verification of the new release.
+        self.assertNotIn("/opt/spotdl/spotdl --version", self.ct)
+        self.assertIn("|| echo unknown", self.ct)
+
+    def test_checksum_verified_before_binary_replaced(self):
+        verify_at = self.ct.index("sha256sum -c")
+        replace_at = self.ct.index("mv /opt/spotdl/spotdl.new /opt/spotdl/spotdl")
+        self.assertLess(verify_at, replace_at)
 
 
 class SpotdlInstallerTests(unittest.TestCase):

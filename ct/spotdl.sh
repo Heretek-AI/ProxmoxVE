@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
+# shellcheck source=/dev/null
 source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
@@ -31,7 +32,11 @@ function update_script() {
   fi
 
   msg_info "Checking for Updates"
-  CURRENT=$(cat /opt/spotdl/VERSION 2>/dev/null || /opt/spotdl/spotdl --version)
+  # Never execute the installed binary as root to learn the version:
+  # that ran before the new release was checksum-verified, and on a
+  # legacy install the service account owned /opt/spotdl and could
+  # have replaced the binary. No marker means "unknown" -> update.
+  CURRENT=$(cat /opt/spotdl/VERSION 2>/dev/null || echo unknown)
   RELEASE_JSON=$(curl -fsSL --proto '=https' --tlsv1.2 --retry 3 \
     "https://api.github.com/repos/spotDL/spotify-downloader/releases/latest") ||
     {
@@ -67,6 +72,13 @@ function update_script() {
     exit 1
   }
   systemctl stop spotdl
+  # Lock the install tree down to root before swapping the binary in;
+  # this also repairs legacy installs where the service owned
+  # /opt/spotdl. Only the data subdirectories stay service-writable.
+  chown root:root /opt/spotdl
+  chmod 0755 /opt/spotdl
+  mkdir -p /opt/spotdl/downloads /opt/spotdl/.config/spotdl /opt/spotdl/tls /opt/spotdl/.cache /opt/spotdl/.deno
+  chown spotdl:spotdl /opt/spotdl/downloads /opt/spotdl/.config/spotdl /opt/spotdl/.cache /opt/spotdl/.deno
   install -m 0755 "$SPOTDL_TMP" /opt/spotdl/spotdl.new
   mv /opt/spotdl/spotdl.new /opt/spotdl/spotdl
   rm -f "$SPOTDL_TMP"
@@ -91,6 +103,7 @@ function update_script() {
   # VERSION earlier would make an interrupted update look complete: the next
   # run would exit via the version-equality check with the service stopped.
   echo "$LATEST" >/opt/spotdl/VERSION
+  chown root:root /opt/spotdl/VERSION
   msg_ok "Updated spotDL to ${LATEST}"
   msg_ok "Updated successfully!"
   exit

@@ -23,8 +23,23 @@ msg_ok "Installed Dependencies"
 
 msg_info "Creating spotDL User"
 id spotdl &>/dev/null || useradd -r -M -d /opt/spotdl -s /usr/sbin/nologin spotdl
-mkdir -p /opt/spotdl/downloads
-chown -R spotdl:spotdl /opt/spotdl
+# Root owns the install tree. The spotdl service account must never be
+# able to replace the binary or VERSION that the root-run updater
+# executes/trusts, so only the data subdirectories are service-writable.
+mkdir -p /opt/spotdl
+chown root:root /opt/spotdl
+chmod 0755 /opt/spotdl
+mkdir -p \
+  /opt/spotdl/downloads \
+  /opt/spotdl/.config/spotdl \
+  /opt/spotdl/tls \
+  /opt/spotdl/.cache \
+  /opt/spotdl/.deno
+chown spotdl:spotdl \
+  /opt/spotdl/downloads \
+  /opt/spotdl/.config/spotdl \
+  /opt/spotdl/.cache \
+  /opt/spotdl/.deno
 msg_ok "Created spotDL User"
 
 # Pinned upstream release binary (spotDL publishes a self-contained Linux
@@ -46,6 +61,7 @@ echo "${SPOTDL_SHA256}  ${SPOTDL_TMP}" | sha256sum -c --quiet - || {
 install -m 0755 "$SPOTDL_TMP" /opt/spotdl/spotdl
 rm -f "$SPOTDL_TMP"
 echo "$SPOTDL_VERSION" >/opt/spotdl/VERSION
+chown root:root /opt/spotdl/VERSION
 ln -sf /opt/spotdl/spotdl /usr/local/bin/spotdl
 /opt/spotdl/spotdl --version
 msg_ok "Installed spotDL ${SPOTDL_VERSION}"
@@ -88,7 +104,9 @@ openssl req -x509 -newkey rsa:2048 -nodes \
   -keyout /opt/spotdl/tls/key.pem -out /opt/spotdl/tls/cert.pem \
   -days 3650 -subj "/CN=spotdl" \
   -addext "subjectAltName=IP:${CONTAINER_IP},DNS:localhost" </dev/null
-chown -R spotdl:spotdl /opt/spotdl/tls
+# Only the key is service-owned (0600 below); the tls directory and
+# certificate stay root-owned/readable so the service cannot swap them.
+chown spotdl:spotdl /opt/spotdl/tls/key.pem
 chmod 0600 /opt/spotdl/tls/key.pem
 msg_ok "Generated TLS Certificate"
 
@@ -111,7 +129,7 @@ RestartSec=5
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
-ReadWritePaths=/opt/spotdl
+ReadWritePaths=/opt/spotdl/downloads /opt/spotdl/.config/spotdl /opt/spotdl/.cache /opt/spotdl/.deno
 
 [Install]
 WantedBy=multi-user.target

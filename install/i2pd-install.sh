@@ -96,7 +96,7 @@ msg_info "Configuring Web Console"
 # enforces Host-header validation (http.strictheaders, default true): any
 # Host other than "localhost" or http.hostname is rejected with 403, so
 # permitting the container IP as http.hostname keeps validation enabled
-# while making the advertised http://<ip>:7070 URL usable.
+# while making the advertised <ip>:7070 URL usable.
 I2PD_CONSOLE_HOST="$(hostname -I | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) { print $i; exit } }')"
 sed -i '/^\[http\]/,/^\[httpproxy\]/ s/^# address = 127\.0\.0\.1/address = 0.0.0.0/' /etc/i2pd/i2pd.conf
 if [[ "${I2PD_CONSOLE_HOST}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then

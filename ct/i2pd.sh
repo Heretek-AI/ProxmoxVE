@@ -113,8 +113,28 @@ function update_script() {
     fi
     current_ip="$(hostname -I 2>/dev/null | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) { print $i; exit } }')"
     if [[ "${current_ip}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ && "${current_ip}" != "${current_value}" ]]; then
-      sed -i "/^\\[http\\]/,/^\\[/ s|^[[:space:]]*hostname[[:space:]]*=.*|hostname = ${current_ip}|" /etc/i2pd/i2pd.conf || true
-      printf '%s\n' "${current_ip}" >"${managed_file}" 2>/dev/null || true
+      # Keep the configured hostname and the ownership marker consistent:
+      # commit the marker first (via a temp file + rename, so it is never
+      # partial), then edit the config; if the edit fails, revert the
+      # marker to the previous value. Neither write may advance alone —
+      # a marker pointing at the new IP while the config still holds the
+      # old one would look like an operator override on the next refresh
+      # and block it forever (and vice versa).
+      local marker_tmp
+      marker_tmp="$(mktemp "${managed_file}.tmp.XXXXXX" 2>/dev/null)" || return 0
+      if ! printf '%s\n' "${current_ip}" >"${marker_tmp}" ||
+        ! mv -f "${marker_tmp}" "${managed_file}"; then
+        rm -f "${marker_tmp}"
+        return 0
+      fi
+      if ! sed -i "/^\\[http\\]/,/^\\[/ s|^[[:space:]]*hostname[[:space:]]*=.*|hostname = ${current_ip}|" /etc/i2pd/i2pd.conf; then
+        marker_tmp="$(mktemp "${managed_file}.tmp.XXXXXX" 2>/dev/null)" || return 0
+        if ! printf '%s\n' "${managed_ip}" >"${marker_tmp}" ||
+          ! mv -f "${marker_tmp}" "${managed_file}"; then
+          rm -f "${marker_tmp}"
+        fi
+        return 0
+      fi
     fi
   }
 

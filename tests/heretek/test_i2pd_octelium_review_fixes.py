@@ -254,6 +254,33 @@ def i2pd_update_harness(sandbox: SandboxCase) -> str:
     # truncated and cp exits non-zero. Backup copies (-> *.bak) delegate
     # to the real cp so the attempt backup itself always succeeds.
     curl_stub += (
+        "sed() {\n"
+        '  if [ "${I2PD_STUB_FAIL_SED:-0}" = 1 ]; then\n'
+        '    echo "stub sed failure" >&2\n'
+        "    return 153\n"
+        "  fi\n"
+        '  command sed "$@"\n'
+        "}\n"
+        "export -f sed\n"
+    )
+    curl_stub += (
+        "mv() {\n"
+        '  local dest="${@: -1}"\n'
+        '  case "$dest" in\n'
+        '    *".managed-console-hostname")\n'
+        '      if [ "${I2PD_STUB_MARKER_FAIL:-0}" = 1 ]; then\n'
+        '        echo "stub marker mv failure" >&2\n'
+        "        return 1\n"
+        "      fi\n"
+        '      command mv "$@"\n'
+        "      ;;\n"
+        "    *)\n"
+        '      command mv "$@"\n'
+        "      ;;\n"
+        "  esac\n"
+        "}\n"
+    )
+    curl_stub += (
         "cp() {\n"
         '  local dest="${@: -1}"\n'
         '  case "$dest" in\n'
@@ -478,6 +505,77 @@ class I2pdUpdateFlowTests(SandboxCase):
         text = conf.read_text(encoding="utf-8")
         self.assertIn("hostname = 192.0.2.99", text)
         self.assertNotIn("192.0.2.52", text)
+
+    def test_failed_sed_does_not_advance_marker(self):
+        # PR #712: if the config edit fails but the marker write succeeds,
+        # the marker points at the new IP while the config still holds
+        # the old one — later refreshes then see an "operator override"
+        # and never refresh again. Neither side may advance alone.
+        conf = self.write_config("i2pd.conf", "[http]\nhostname = 192.0.2.50\n")
+        (self.etc_i2pd / ".managed-console-hostname").write_text(
+            "192.0.2.50\n", encoding="utf-8"
+        )
+        result = self.run_update(
+            I2PD_STUB_HOSTNAME_I="192.0.2.51", I2PD_STUB_FAIL_SED=1
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("hostname = 192.0.2.50", conf.read_text(encoding="utf-8"))
+        self.assertEqual(
+            (self.etc_i2pd / ".managed-console-hostname").read_text(encoding="utf-8"),
+            "192.0.2.50\n",
+        )
+        self.assertFalse(
+            any(
+                p.name.startswith(".managed-console-hostname.tmp")
+                for p in self.etc_i2pd.iterdir()
+            )
+        )
+
+    def test_failed_sed_recovery_does_not_advance_marker(self):
+        # Same consistency rule on the recovery path: a failed sed during
+        # recovery must not advance the marker either.
+        conf = self.write_config("i2pd.conf", "[http]\nhostname = 192.0.2.50\n")
+        (self.etc_i2pd / ".managed-console-hostname").write_text(
+            "192.0.2.50\n", encoding="utf-8"
+        )
+        result = self.run_update(
+            I2PD_STUB_FAIL_APT=1,
+            I2PD_STUB_HOSTNAME_I="192.0.2.51",
+            I2PD_STUB_FAIL_SED=1,
+        )
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("hostname = 192.0.2.50", conf.read_text(encoding="utf-8"))
+        self.assertEqual(
+            (self.etc_i2pd / ".managed-console-hostname").read_text(encoding="utf-8"),
+            "192.0.2.50\n",
+        )
+
+    def test_failed_marker_write_does_not_advance_hostname(self):
+        # Reverse mismatch: the marker write fails after a successful
+        # sed. The config must not be left at the new IP with a stale
+        # marker — the next refresh must still see a managed value.
+        conf = self.write_config("i2pd.conf", "[http]\nhostname = 192.0.2.50\n")
+        marker = self.etc_i2pd / ".managed-console-hostname"
+        marker.write_text("192.0.2.50\n", encoding="utf-8")
+        # Make the marker path unwritable by replacing it with a directory
+        # after the first read: the stubbed mv fails, sed already ran.
+        result = self.run_update(
+            I2PD_STUB_HOSTNAME_I="192.0.2.51", I2PD_STUB_MARKER_FAIL=1
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        text = conf.read_text(encoding="utf-8")
+        marker_text = marker.read_text(encoding="utf-8")
+        # Consistent pair: either both advanced or neither did.
+        consistent = (
+            "hostname = 192.0.2.51" in text and marker_text == "192.0.2.51\n"
+        ) or ("hostname = 192.0.2.50" in text and marker_text == "192.0.2.50\n")
+        self.assertTrue(consistent, f"conf={text!r} marker={marker_text!r}")
+        self.assertFalse(
+            any(
+                p.name.startswith(".managed-console-hostname.tmp")
+                for p in self.etc_i2pd.iterdir()
+            )
+        )
 
     def test_hostname_outside_http_section_is_not_refreshed(self):
         conf = self.write_config(

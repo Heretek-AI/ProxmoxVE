@@ -107,6 +107,15 @@ cp -a "${APP_DIR}" "${staging}"
 cp -a "${tmp}/unpacked/upload/." "${staging}/"
 cp -a "${tmp}/ost-config.php.bak" "${staging}/include/ost-config.php"
 chown -R www-data:www-data "${staging}"
+# Stage the scripts helper tree the same way: overlaying it in place after
+# the app swap could leave it partly overwritten on failure.
+scripts_staging=""
+if [[ -d /opt/osticket-scripts && -d "${tmp}/unpacked/scripts" ]]; then
+  scripts_staging="${tmp}/staging-scripts"
+  cp -a /opt/osticket-scripts "${scripts_staging}"
+  cp -a "${tmp}/unpacked/scripts/." "${scripts_staging}/"
+  chown -R www-data:www-data "${scripts_staging}" || true
+fi
 prev="${tmp}/prev"
 if [[ -d "${APP_DIR}" ]]; then
   mv "${APP_DIR}" "${prev}" || {
@@ -119,13 +128,23 @@ if ! mv "${staging}" "${APP_DIR}"; then
   [[ -d "${prev}" ]] && mv "${prev}" "${APP_DIR}" || true
   exit 1
 fi
-if [[ -d "${tmp}/unpacked/scripts" && -d /opt/osticket-scripts ]]; then
-  cp -a "${tmp}/unpacked/scripts/." /opt/osticket-scripts/ || {
-    echo "ERROR: scripts overlay failed after the app swap; restoring previous tree" >&2
+if [[ -n "${scripts_staging}" ]]; then
+  scripts_prev="${tmp}/prev-scripts"
+  scripts_swap_failed=0
+  mv /opt/osticket-scripts "${scripts_prev}" || scripts_swap_failed=1
+  if [[ "${scripts_swap_failed}" -eq 0 ]] &&
+    ! mv "${scripts_staging}" /opt/osticket-scripts; then
+    scripts_swap_failed=1
+    rm -rf /opt/osticket-scripts
+  fi
+  if [[ "${scripts_swap_failed}" -eq 1 ]]; then
+    echo "ERROR: staged scripts tree could not be swapped in; restoring previous trees" >&2
+    [[ -d "${scripts_prev}" ]] && mv "${scripts_prev}" /opt/osticket-scripts || true
     rm -rf "${APP_DIR}"
     [[ -d "${prev}" ]] && mv "${prev}" "${APP_DIR}" || true
     exit 1
-  }
+  fi
+  chown -R www-data:www-data /opt/osticket-scripts || true
 fi
 chown -R www-data:www-data "${APP_DIR}"
 printf '%s\n' "${target}" >"${HOME:-/root}/.osticket"

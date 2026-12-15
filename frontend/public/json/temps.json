@@ -1,0 +1,61 @@
+{
+    "name": "Temps",
+    "slug": "temps",
+    "categories": [
+        3,
+        20
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 8081,
+    "documentation": "https://temps.sh/docs",
+    "website": "https://github.com/gotempsh/temps",
+    "logo": null,
+    "config_path": "/etc/temps/temps.env",
+    "description": "Self-hosted deployment platform in a single Rust binary (gotempsh/temps v0.1.0-beta.68): git-push deployments with preview URLs, managed databases, web analytics, error tracking, OpenTelemetry traces and logs, uptime monitoring, transactional email and AI sandboxes/gateway — Docker plus a loopback-only TimescaleDB container in one LXC, running as the dedicated temps system user.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/temps.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Open the console at <container-ip>:8081. The generated admin credentials are stored in ~/temps.creds inside the container (root's home, mode 0600); deployed apps are published on port 80 by Host routing. For public HTTPS put a reverse proxy in front of the container (the default here), or use native Temps TLS: add TEMPS_TLS_ADDRESS=0.0.0.0:443 to /etc/temps/temps.env (or --tls-address on the service) and restart the temps service; adding a domain in the console alone does not create a TLS listener.",
+            "type": "info"
+        },
+        {
+            "text": "Requires Docker inside the LXC: nesting and keyctl are enabled by the script. TimescaleDB runs as the loopback-only container temps-timescaledb (image timescale/timescaledb-ha:pg18, volume temps-db-data on 127.0.0.1:5432); the database password lives in /etc/temps/temps.env (root-only, mode 0600) and is reconciled automatically on reinstalls.",
+            "type": "info"
+        },
+        {
+            "text": "Pinned signed release v0.1.0-beta.68 (upstream's default beta channel; the newest stable v0.0.8 is unsigned and amd64-only). The tarball SHA-256 is verified at install time and for each downloaded replacement on /usr/bin/update (in-container updater /opt/temps/temps-update-src, installs to /opt/temps/bin/temps, version marker /opt/temps/VERSION; an already-current install is a no-op).",
+            "type": "info"
+        },
+        {
+            "text": "The LXC serves plain HTTP by default (console 8081, apps 80) and does not terminate TLS. For public use, terminate HTTPS at a reverse proxy in front of the container (preserve the Host header). Native Temps TLS additionally requires a TLS listener: set TEMPS_TLS_ADDRESS=0.0.0.0:443 in /etc/temps/temps.env (or pass --tls-address to temps serve) and restart the temps service; adding a domain in the console alone does not enable native HTTPS.",
+            "type": "warning"
+        },
+        {
+            "text": "Unattended installs can preset var_temps_admin_email and var_temps_admin_password; defaults are admin@<container-ip> and a generated password written to ~/temps.creds. Setup is only applied once — reinstalls reuse the stored credentials and never reset the admin password on a healthy install.",
+            "type": "info"
+        },
+        {
+            "text": "Anonymous upstream telemetry is on by default; opt out host-wide with TEMPS_TELEMETRY=0 in /etc/temps/temps.env and restart the temps service. Give the container extra disk (20 GB default) for Docker images and app volumes.",
+            "type": "info"
+        }
+    ]
+}

@@ -33,7 +33,7 @@
   },
   "notes": [
     {
-      "text": "Requires an AMD XDNA 2 NPU with the amdxdna driver loaded on the host (modprobe amdxdna). Passthrough is a manual host step, not applied by this script: add 'dev0: /dev/accel/accel0,gid=992' to /etc/pve/lxc/<CTID>.conf, then restart the container. Host preflight fails before creating a container when the device node is absent.",
+      "text": "Requires an AMD XDNA 2 NPU with the amdxdna driver loaded on the host (modprobe amdxdna). Passthrough is a manual host step, not applied by this script: add 'dev0: /dev/accel/accel0,gid=992' to /etc/pve/lxc/<CTID>.conf, then run pct reboot <CTID> on the host (pct has no restart command). Host preflight fails before creating a container when the device node is absent.",
       "type": "warning"
     },
     {
@@ -45,7 +45,7 @@
       "type": "warning"
     },
     {
-      "text": "Install path: uses the Heretek tap package when Heretek-AI/homebrew-tap publishes an artlite entry (tap-pkg.func), otherwise a pinned source install with uv sync --no-dev under /opt/artlite. The systemd unit sets LimitMEMLOCK=infinity and SupplementaryGroups=render for /dev/accel/accel0 access. Follow it with: systemctl status artlite-npu and journalctl -fu artlite-npu.",
+      "text": "Install path: uses the Heretek tap package when Heretek-AI/homebrew-tap publishes an artlite entry (tap-pkg.func), otherwise a pinned source install with uv sync --no-dev under /opt/artlite. The systemd unit sets LimitMEMLOCK=infinity and SupplementaryGroups=render for /dev/accel/accel0 access. LimitMEMLOCK does not guarantee unlimited locked memory in LXC: the container's hard RLIMIT_MEMLOCK is inherited from the host config and silently caps it. To raise it, set 'lxc.prlimit.memlock: unlimited' in /etc/pve/lxc/<CTID>.conf and run pct reboot <CTID>. Follow it with: systemctl status artlite-npu and journalctl -fu artlite-npu.",
       "type": "info"
     }
   ]

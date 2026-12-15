@@ -178,6 +178,6 @@ description
     echo -e "${TAB}${GATEWAY}${BGN}${artlite_api_bind}:${artlite_api_port}/v1${CL}"
     echo -e "${INFO}${YW} API binds to ${artlite_api_bind} over plain HTTP (artlite-server has no TLS mode) with no API key (unauthenticated); use only on a trusted network.${CL}"
   fi
-  echo -e "${INFO}${YW} Manual host step (not applied by this script): add 'dev0: /dev/accel/accel0,gid=992' to /etc/pve/lxc/<CTID>.conf, then pct restart <CTID>.${CL}"
+  echo -e "${INFO}${YW} Manual host step (not applied by this script): add 'dev0: /dev/accel/accel0,gid=992' to /etc/pve/lxc/<CTID>.conf, then pct reboot <CTID>.${CL}"
   echo -e "${INFO}${YW} Model and server options: /opt/artlite/artlite.env${CL}"
 fi

@@ -135,18 +135,27 @@ artlite_resolve_source_ref() {
   fi
 }
 
+# artlite.env is read by TWO parsers: bash `source` (the generated updater)
+# and systemd's EnvironmentFile= reader. printf %q emits a backslash-escaped
+# word (no quotes for plain values): bash re-reads it literally, and systemd's
+# unquoted VALUE_ESCAPE state also yields the escaped character literally
+# (escape removed), so a spaced path survives both. Verified against systemd
+# src/basic/env-file.c. Control characters are the one %q form systemd cannot
+# round-trip (ANSI-C $'...' quoting; systemd keeps the "$" literal) — install
+# paths here are operator-chosen directories, not control data.
+artlite_write_env() {
+  local key value
+  for key in ARTLITE_BIND ARTLITE_PORT ARTLITE_MODELS_DIR ARTLITE_VERSION ARTLITE_ALLOW_LAN ARTLITE_SRC_DIR; do
+    value="${!key:-}"
+    printf '%s=%q\n' "$key" "$value"
+  done > "${ARTLITE_ENV_FILE:-/opt/artlite/artlite.env}"
+}
+
 artlite_write_service() {
   local exec_start="$1"
   mkdir -p "$(dirname "$ARTLITE_MODELS_DIR")" /opt/artlite
   install -d -m 0755 "$ARTLITE_MODELS_DIR"
-  {
-    printf 'ARTLITE_BIND=%s\n' "$ARTLITE_BIND"
-    printf 'ARTLITE_PORT=%s\n' "$ARTLITE_PORT"
-    printf 'ARTLITE_MODELS_DIR=%s\n' "$ARTLITE_MODELS_DIR"
-    printf 'ARTLITE_VERSION=%s\n' "$ARTLITE_VERSION"
-    printf 'ARTLITE_ALLOW_LAN=%s\n' "$ARTLITE_ALLOW_LAN"
-    printf 'ARTLITE_SRC_DIR=%s\n' "$ARTLITE_SRC_DIR"
-  } > /opt/artlite/artlite.env
+  artlite_write_env
   chmod 0644 /opt/artlite/artlite.env
   # Re-checked at every service start, not only at install time: editing a
   # non-loopback bind into artlite.env without ARTLITE_ALLOW_LAN=yes there
@@ -231,6 +240,25 @@ systemctl restart artlite-npu.service
 EOF
   fi
   chmod 0755 /usr/local/bin/artlite-update
+}
+
+# LimitMEMLOCK=infinity does not guarantee unlimited locked memory in LXC:
+# the container's hard RLIMIT_MEMLOCK comes from the host config and a finite
+# inherited hard limit silently caps the unit (no core passthrough helper
+# sets lxc.prlimit.memlock — grep shows none). Surface the effective hard
+# limit (field 5 of the "Max locked memory" line) instead of claiming
+# infinity. Warn-only: a finite limit may still serve, and this is only
+# visible from inside the container. ARTLITE_MEMLOCK_LIMITS overrides the
+# limits source for tests.
+artlite_warn_memlock() {
+  local limits_file="${ARTLITE_MEMLOCK_LIMITS:-/proc/1/limits}"
+  local hard
+  hard="$(awk '$1 == "Max" && $2 == "locked" { print $5; exit }' "$limits_file" 2>/dev/null || true)"
+  [[ -n "$hard" ]] || return 0
+  if [[ "$hard" != "unlimited" ]]; then
+    printf 'WARNING: hard RLIMIT_MEMLOCK is %s bytes (inherited from the host LXC config); LimitMEMLOCK=infinity cannot exceed it. On the host set %s in /etc/pve/lxc/<CTID>.conf and pct reboot <CTID> for more.\n' \
+      "$hard" "lxc.prlimit.memlock: unlimited"
+  fi
 }
 
 artlite_seed_models() {
@@ -364,6 +392,7 @@ if [[ -z "${ARTLITE_TEST_STUB_FUNCTIONS:-}" ]]; then
   fi
 
   msg_info "Creating artlite-npu service"
+  artlite_warn_memlock
   artlite_write_service "/usr/local/bin/artlite-server"
   artlite_write_update_script "$mode"
   msg_ok "Created artlite-npu service"

@@ -104,6 +104,24 @@ class CatalogTests(unittest.TestCase):
         self.assertIn('var_version="${var_version:-13}"', ct_text)
         self.assertIn('var_unprivileged="${var_unprivileged:-1}"', ct_text)
 
+    def test_passthrough_uses_pct_reboot_not_restart(self):
+        # Regression (PRRT...pX): `pct restart` is not a pct command; the
+        # documented host step must say `pct reboot <CTID>` in both the ct
+        # script and the catalog.
+        ct_text = CT_SCRIPT.read_text(encoding="utf-8")
+        cat_text = CATALOG_PATH.read_text(encoding="utf-8")
+        for text in (ct_text, cat_text):
+            self.assertNotIn("pct restart", text)
+        self.assertIn("pct reboot <CTID>", ct_text)
+        self.assertIn("pct reboot <CTID>", cat_text)
+
+    def test_catalog_documents_memlock_cap(self):
+        # Regression (PRRT...pl): LimitMEMLOCK=infinity must not be
+        # documented as guaranteeing unlimited locked memory in LXC.
+        text = CATALOG_PATH.read_text(encoding="utf-8").lower()
+        self.assertIn("hard rlimit_memlock", text)
+        self.assertIn("lxc.prlimit.memlock", text)
+
     def test_catalog_documents_passthrough_and_loopback(self):
         data = self.metadata()
         text = (
@@ -280,6 +298,65 @@ class InstallScriptTests(unittest.TestCase):
         self.assertEqual(resolved, sha)
         self.assertIn("pinned=abc123", r.stdout)
 
+    def test_env_persistence_quotes_spaces_for_both_readers(self):
+        # Regression (PRRT...pe): a spaced ARTLITE_SRC_DIR persisted unquoted
+        # broke bash `source` (updater) AND systemd EnvironmentFile=. The
+        # persisted line must round-trip through bash, and systemd's parser
+        # (VALUE_ESCAPE: backslash removed, next char literal) must yield the
+        # same value — simulated here per env-file.c unquoted-value state.
+        with tempfile.TemporaryDirectory() as td:
+            env_file = Path(td) / "artlite.env"
+            spaced = "/opt/my dir/$src"
+            body = (
+                f'ARTLITE_TEST_STUB_FUNCTIONS=1; source "{INSTALL_SCRIPT}"; set +e\n'
+                f"ARTLITE_SRC_DIR='{spaced}'; ARTLITE_ENV_FILE='{env_file}'; artlite_write_env"
+            )
+            r = run_bash(body)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            lines = dict(
+                ln.split("=", 1)
+                for ln in env_file.read_text(encoding="utf-8").splitlines()
+                if "=" in ln
+            )
+            raw = lines["ARTLITE_SRC_DIR"]
+            self.assertIn("\\ ", raw)  # escaped, not a bare space
+            # bash round-trip (the updater sources this file)
+            r2 = run_bash(f'source "{env_file}"; printf "%s" "$ARTLITE_SRC_DIR"')
+            self.assertEqual(r2.stdout, spaced, r2.stderr)
+            # systemd VALUE_ESCAPE round-trip (unquoted value state)
+            self.assertEqual(re.sub(r"\\(.)", r"\1", raw), spaced)
+            # No env line carries a bare (unescaped) space.
+            for key, val in lines.items():
+                self.assertNotRegex(val, r"(?<!\\) ", key)
+
+    def test_warn_memlock_flags_finite_hard_limit(self):
+        # Regression (PRRT...pl): finite inherited HARD RLIMIT_MEMLOCK must
+        # warn (LimitMEMLOCK=infinity cannot exceed the hard limit, field 5);
+        # unlimited and missing-limits stay quiet and never fail.
+        with tempfile.TemporaryDirectory() as td:
+            f = Path(td) / "limits"
+            # soft=67108864 hard=33554432: warning must cite the HARD value.
+            f.write_text("Max locked memory 67108864 33554432 bytes\n", encoding="utf-8")
+            body = (
+                f'ARTLITE_TEST_STUB_FUNCTIONS=1; source "{INSTALL_SCRIPT}"; set +e\n'
+                f'ARTLITE_MEMLOCK_LIMITS="{f}"; artlite_warn_memlock; echo rc=$?'
+            )
+            r = run_bash(body)
+            self.assertIn("rc=0", r.stdout, r.stdout + r.stderr)
+            self.assertIn("pct reboot", r.stdout)
+            self.assertIn("33554432", r.stdout)
+            self.assertNotIn("67108864", r.stdout)
+            self.assertIn("lxc.prlimit.memlock: unlimited", r.stdout)
+            f.write_text("Max locked memory unlimited unlimited bytes\n", encoding="utf-8")
+            r2 = run_bash(body)
+            self.assertIn("rc=0", r2.stdout)
+            self.assertNotIn("WARNING", r2.stdout + r2.stderr)
+            r3 = run_bash(
+                f'ARTLITE_TEST_STUB_FUNCTIONS=1; source "{INSTALL_SCRIPT}"; set +e\n'
+                f'ARTLITE_MEMLOCK_LIMITS="{f}.missing"; artlite_warn_memlock; echo rc=$?'
+            )
+            self.assertIn("rc=0", r3.stdout)
+
     def test_seed_models_uses_installed_uv(self):
         # Regression: seeding called $ARTLITE_SRC_DIR/.venv/bin/uv, which
         # never exists. It must call the installed uv with --python.
@@ -340,12 +417,17 @@ class InstallScriptTests(unittest.TestCase):
         self.assertIn('git -C "$src_dir" checkout "$resolved"', text)
         self.assertNotIn('git checkout "$version"', text)
         # Thread: updater reuses the configured source directory, persisted
-        # in artlite.env at install time.
-        self.assertIn("ARTLITE_SRC_DIR=%s", text)
+        # in artlite.env at install time. Persisted %q-quoted: the file is
+        # read by BOTH bash `source` (updater) and systemd EnvironmentFile=;
+        # unquoted %s broke both on paths with spaces.
+        self.assertIn("printf '%s=%q\\n'", text)
+        self.assertNotIn("printf 'ARTLITE_SRC_DIR=%s", text)
+        self.assertNotIn("printf 'ARTLITE_MODELS_DIR=%s", text)
+        self.assertIn("ARTLITE_SRC_DIR", text)
         self.assertIn('src_dir="${ARTLITE_SRC_DIR:-/opt/artlite/src}"', text)
         self.assertNotIn("cd /opt/artlite/src\n", text)
         # Thread: LAN opt-in is re-checked at every service start.
-        self.assertIn("ARTLITE_ALLOW_LAN=%s", text)
+        self.assertIn("ARTLITE_ALLOW_LAN", text)
         self.assertIn("ExecStartPre=/usr/local/bin/artlite-check-bind", text)
         self.assertIn("artlite-check-bind", text)
         # Thread: fresh tap installs create /opt/artlite before downloading

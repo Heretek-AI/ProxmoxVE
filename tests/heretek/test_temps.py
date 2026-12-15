@@ -22,6 +22,17 @@ Covers the CodeRabbit threads on PR #733:
 - Generated credentials must be persisted (mode 0600) before the first
   setup attempt and reused on retries, never overwritten on a healthy
   reinstall.
+- The temps.env rewrite must insert the database URL literally (sed
+  replacement metacharacters escaped), separate an appended assignment
+  from a final line without a newline, and create a fresh env file with
+  mode 0600 before writing the secret.
+- Retry credential consistency: once an administrator is committed, the
+  saved email/password pair is what setup receives (prompt/var
+  overrides are only accepted before any administrator exists), and
+  the persisted file always matches the setup arguments.
+- Interrupted setup must not be classified complete: a committed
+  administrator without persisted setup settings (setup_complete /
+  non-default preview_domain in the settings row) re-runs setup.
 - Readiness polls ``/readyz`` (the deployment healthcheck signal), not
   ``/health``.
 - Catalog notes must not claim native HTTPS from a domain alone (a TLS
@@ -133,9 +144,49 @@ class TempsStaticTests(unittest.TestCase):
         block = extract_between(
             self.install,
             'if [[ ! -f "$TEMPS_CREDS_FILE" ]]',
-            "fi\n\nTEMPS_DATA_DIR",
+            "fi\n\n# Completed setup evidence",
         )
         self.assertIn("chmod 600", block)
+        # The saved pair is read before any resolution/persist.
+        saved_at = self.install.index("TEMPS_SAVED_ADMIN_PASSWORD=")
+        self.assertLess(saved_at, creds_write_at)
+
+    def test_retry_uses_saved_pair_once_admin_committed(self):
+        # Once an administrator is committed (encryption key present +
+        # active admin), prompt/var overrides must not change the
+        # setup arguments away from the saved pair, or temps.creds
+        # would describe different credentials than setup used.
+        resolve = extract_between(
+            self.install,
+            'TEMPS_ADMIN_EMAIL="${var_temps_admin_email:-admin@${TEMPS_IP}}"',
+            "# Completed setup evidence",
+        )
+        self.assertIn("TEMPS_EXISTING_ADMIN_COUNT", resolve)
+        self.assertIn('TEMPS_ADMIN_EMAIL="$TEMPS_SAVED_ADMIN_EMAIL"', resolve)
+        self.assertIn('TEMPS_ADMIN_PASSWORD="$TEMPS_SAVED_ADMIN_PASSWORD"', resolve)
+        # The prompt lives only in the no-administrator branch.
+        self.assertLess(
+            resolve.index("TEMPS_EXISTING_ADMIN_COUNT"),
+            resolve.index("read -rp"),
+        )
+
+    def test_legacy_fallback_requires_persisted_settings(self):
+        # A committed administrator alone must not classify an
+        # interrupted setup as complete: the legacy shortcut also
+        # requires persisted setup settings (setup_complete or a
+        # non-default preview_domain, upstream default localho.st).
+        self.assertIn("db_setup_settings_complete()", self.install)
+        self.assertIn("data->>'setup_complete' = 'true'", self.install)
+        self.assertIn("'localho.st'", self.install)
+        legacy = extract_between(
+            self.install,
+            'elif [[ -f "${TEMPS_DATA_DIR}/encryption_key" ]]; then',
+            'if [[ -z "$SETUP_DONE" ]]; then',
+        )
+        self.assertIn("db_setup_settings_complete", legacy)
+        # The shortcut is gated on the settings check, not on the
+        # administrator count alone.
+        self.assertIn('&& "$(db_setup_settings_complete)" == "yes"', legacy)
 
     def test_notes_require_tls_listener(self):
         notes = " ".join(n.get("text", "") for n in self.data.get("notes", []))
@@ -202,7 +253,7 @@ class TempsCredsPersistBlockTests(unittest.TestCase):
         cls.block = extract_between(
             cls.install,
             'if [[ ! -f "$TEMPS_CREDS_FILE" ]]',
-            "fi\n\nTEMPS_DATA_DIR",
+            "fi\n\n# Completed setup evidence",
         )
 
     def _run(self, existing: str | None):
@@ -251,14 +302,20 @@ class TempsEnvFileBlockTests(unittest.TestCase):
             'msg_ok "Wrote Service Environment"',
         )
 
-    def _run(self, existing: str | None):
+    def _run(self, existing: str | None, db_url: str | None = None):
         with tempfile.TemporaryDirectory() as tmp:
             env_file = Path(tmp) / "temps.env"
             if existing is not None:
                 env_file.write_text(existing, encoding="utf-8")
+            url = db_url or (
+                "postgresql://temps:secret@127.0.0.1:5432/temps?sslmode=disable"
+            )
             body = (
                 "msg_ok() { :; }\n"
-                f'TEMPS_DB_URL="postgresql://temps:secret@127.0.0.1:5432/temps?sslmode=disable"\n'
+                # The extracted block queries the DB for credential
+                # resolution; stub it (no administrator committed).
+                "db_admin_count() { printf '0'; }\n"
+                f'TEMPS_DB_URL="{url}"\n'
                 + self.block.replace("/etc/temps/temps.env", str(env_file))
                 + f"\ncat {env_file}\n"
             )
@@ -283,6 +340,44 @@ class TempsEnvFileBlockTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("TEMPS_TELEMETRY=0", result.stdout)
         self.assertIn("temps:secret@", result.stdout)
+
+    def test_replacement_inserts_metacharacters_literally(self):
+        # A recovered password with sed replacement metacharacters
+        # (&, backslash, the | delimiter) must land literally; an
+        # unescaped & would expand to the whole matched assignment.
+        result = self._run(
+            'TEMPS_DATABASE_URL="postgresql://old"\n',
+            db_url="postgresql://temps:abc&def\\ghi|jkl@127.0.0.1:5432/temps?sslmode=disable",
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(
+            'TEMPS_DATABASE_URL="postgresql://temps:abc&def\\ghi|jkl@127.0.0.1:5432/temps?sslmode=disable"',
+            result.stdout,
+        )
+
+    def test_append_separates_from_final_line_without_newline(self):
+        # Pre-fix code glued TEMPS_DATABASE_URL onto the unterminated
+        # final line, corrupting both assignments.
+        result = self._run("TEMPS_TELEMETRY=0")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("TEMPS_TELEMETRY=0\nTEMPS_DATABASE_URL=", result.stdout)
+        self.assertNotIn("TEMPS_TELEMETRY=0TEMPS_DATABASE_URL", result.stdout)
+
+    def test_fresh_env_file_created_mode_0600_under_umask_022(self):
+        # Create-with-0600 must not depend on the process umask: run
+        # the fresh-create path under umask 022 and check the mode.
+        with tempfile.TemporaryDirectory() as tmp:
+            env_file = Path(tmp) / "temps.env"
+            body = (
+                "umask 022\n"
+                "db_admin_count() { printf '0'; }\n"
+                'TEMPS_DB_URL="postgresql://temps:secret@127.0.0.1:5432/temps?sslmode=disable"\n'
+                + self.block.replace("/etc/temps/temps.env", str(env_file))
+                + f"\nstat -c %a {env_file}\n"
+            )
+            result = run_bash(body)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("\n600", "\n" + result.stdout)
 
 
 if __name__ == "__main__":

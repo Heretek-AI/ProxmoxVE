@@ -236,14 +236,29 @@ TEMPS_ENV_FILE="/etc/temps/temps.env"
 if [[ -f "$TEMPS_ENV_FILE" ]]; then
   TEMPS_ENV_TMP="$(mktemp)"
   if grep -q '^TEMPS_DATABASE_URL=' "$TEMPS_ENV_FILE"; then
-    sed "s|^TEMPS_DATABASE_URL=.*|TEMPS_DATABASE_URL=\"${TEMPS_DB_URL}\"|" "$TEMPS_ENV_FILE" >"$TEMPS_ENV_TMP"
+    # Escape sed replacement metacharacters (backslash, then &, then
+    # the | delimiter) so a recovered password containing any of them
+    # is written literally instead of expanding to the matched text.
+    TEMPS_DB_URL_SED="${TEMPS_DB_URL//\\/\\\\}"
+    TEMPS_DB_URL_SED="${TEMPS_DB_URL_SED//&/\\&}"
+    TEMPS_DB_URL_SED="${TEMPS_DB_URL_SED//|/\\|}"
+    sed "s|^TEMPS_DATABASE_URL=.*|TEMPS_DATABASE_URL=\"${TEMPS_DB_URL_SED}\"|" "$TEMPS_ENV_FILE" >"$TEMPS_ENV_TMP"
   else
     cat "$TEMPS_ENV_FILE" >"$TEMPS_ENV_TMP"
+    # An existing final line without a trailing newline would glue
+    # the new assignment onto it; separate them with a newline.
+    if [[ -s "$TEMPS_ENV_TMP" && -n "$(tail -c 1 "$TEMPS_ENV_TMP" 2>/dev/null)" ]]; then
+      printf '\n' >>"$TEMPS_ENV_TMP"
+    fi
     printf 'TEMPS_DATABASE_URL="%s"\n' "$TEMPS_DB_URL" >>"$TEMPS_ENV_TMP"
   fi
   cat "$TEMPS_ENV_TMP" >"$TEMPS_ENV_FILE"
   rm -f "$TEMPS_ENV_TMP"
 else
+  # Create with mode 0600 before writing the secret: `cat >` alone
+  # would create the file with the umask mode (0644 under umask 022)
+  # and expose the database password until the chmod below.
+  install -m 600 /dev/null "$TEMPS_ENV_FILE"
   cat >"$TEMPS_ENV_FILE" <<EOF
 # Written by the Temps installer; secrets for temps.service, loaded by
 # systemd as root before dropping to User=temps. Keep root-owned, mode 0600.
@@ -259,36 +274,20 @@ msg_ok "Wrote Service Environment"
 # var_temps_admin_email / var_temps_admin_password. On reinstalls the
 # stored credentials are reused so setup is never re-applied to a healthy
 # install (upstream preserves an existing administrator's password).
-TEMPS_ADMIN_EMAIL="${var_temps_admin_email:-admin@${TEMPS_IP}}"
-read -rp "${TAB3}Admin email [${TEMPS_ADMIN_EMAIL}]: " TEMPS_ADMIN_EMAIL_INPUT || TEMPS_ADMIN_EMAIL_INPUT=""
-[[ -n "$TEMPS_ADMIN_EMAIL_INPUT" ]] && TEMPS_ADMIN_EMAIL="$TEMPS_ADMIN_EMAIL_INPUT"
-if ! [[ "$TEMPS_ADMIN_EMAIL" =~ ^[^@[:space:]]+@[^@[:space:]]+$ ]]; then
-  msg_error "Invalid admin email: ${TEMPS_ADMIN_EMAIL}"
-  exit 1
-fi
-
+#
+# Retry consistency: once the grounding key exists the administrator may
+# already be committed (upstream setup commits it before its fallible
+# settings writes), so the saved credential pair is authoritative for
+# setup arguments. A prompt/var override is only accepted before any
+# administrator exists; after that, changing the saved pair would leave
+# temps.creds describing different credentials than setup used. The
+# persisted pair below therefore always matches what setup receives.
 TEMPS_CREDS_FILE="$HOME/temps.creds"
-TEMPS_ADMIN_PASSWORD="${var_temps_admin_password:-}"
-if [[ -z "$TEMPS_ADMIN_PASSWORD" && -f "$TEMPS_CREDS_FILE" ]]; then
-  TEMPS_ADMIN_PASSWORD="$(sed -n 's/^admin_password=//p' "$TEMPS_CREDS_FILE" | head -n 1)"
-fi
-[[ -z "$TEMPS_ADMIN_PASSWORD" ]] && TEMPS_ADMIN_PASSWORD="$(openssl rand -hex 24)"
-# Persist the generated credentials BEFORE the first setup attempt.
-# upstream setup creates system user id=0 and commits the administrator
-# before its fallible settings writes; if it fails after the administrator
-# commit, a retry must reuse the same password (upstream preserves an
-# existing administrator's password). Never overwrite on a healthy
-# reinstall, where no setup is pending below. A pre-existing file with no
-# usable password is repaired, or the generated password would be lost
-# on every retry exactly as if the file had never been written.
-if [[ ! -f "$TEMPS_CREDS_FILE" ]] || ! grep -q '^admin_password=.' "$TEMPS_CREDS_FILE"; then
-  cat >"$TEMPS_CREDS_FILE" <<EOF
-# Temps installer-generated credentials (root only). The database password
-# lives in /etc/temps/temps.env (also root only, mode 0600).
-admin_email=${TEMPS_ADMIN_EMAIL}
-admin_password=${TEMPS_ADMIN_PASSWORD}
-EOF
-  chmod 600 "$TEMPS_CREDS_FILE"
+TEMPS_SAVED_ADMIN_EMAIL=""
+TEMPS_SAVED_ADMIN_PASSWORD=""
+if [[ -f "$TEMPS_CREDS_FILE" ]]; then
+  TEMPS_SAVED_ADMIN_EMAIL="$(sed -n 's/^admin_email=//p' "$TEMPS_CREDS_FILE" | head -n 1)"
+  TEMPS_SAVED_ADMIN_PASSWORD="$(sed -n 's/^admin_password=//p' "$TEMPS_CREDS_FILE" | head -n 1)"
 fi
 
 TEMPS_DATA_DIR="/var/lib/temps/data"
@@ -301,15 +300,78 @@ db_admin_count() {
   docker exec temps-timescaledb psql -U temps -d temps -h /var/run/postgresql -tAc "SELECT count(*) FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id WHERE r.name = 'admin' AND u.deleted_at IS NULL AND u.password_hash IS NOT NULL AND u.password_hash <> ''" 2>/dev/null | tr -d '[:space:]'
 }
 
+TEMPS_ADMIN_EMAIL="${var_temps_admin_email:-admin@${TEMPS_IP}}"
+TEMPS_ADMIN_PASSWORD="${var_temps_admin_password:-}"
+TEMPS_EXISTING_ADMIN_COUNT=""
+[[ -f "${TEMPS_DATA_DIR}/encryption_key" ]] && TEMPS_EXISTING_ADMIN_COUNT="$(db_admin_count)"
+if [[ "$TEMPS_EXISTING_ADMIN_COUNT" =~ ^[0-9]+$ && "$TEMPS_EXISTING_ADMIN_COUNT" -gt 0 ]]; then
+  # An administrator is already committed: setup arguments must be
+  # the saved pair (or the defaults when nothing was saved).
+  [[ -n "$TEMPS_SAVED_ADMIN_EMAIL" ]] && TEMPS_ADMIN_EMAIL="$TEMPS_SAVED_ADMIN_EMAIL"
+  [[ -n "$TEMPS_SAVED_ADMIN_PASSWORD" ]] && TEMPS_ADMIN_PASSWORD="$TEMPS_SAVED_ADMIN_PASSWORD"
+else
+  read -rp "${TAB3}Admin email [${TEMPS_ADMIN_EMAIL}]: " TEMPS_ADMIN_EMAIL_INPUT || TEMPS_ADMIN_EMAIL_INPUT=""
+  [[ -n "$TEMPS_ADMIN_EMAIL_INPUT" ]] && TEMPS_ADMIN_EMAIL="$TEMPS_ADMIN_EMAIL_INPUT"
+  if [[ -z "$TEMPS_ADMIN_PASSWORD" ]]; then
+    TEMPS_ADMIN_PASSWORD="$TEMPS_SAVED_ADMIN_PASSWORD"
+  fi
+fi
+[[ -z "$TEMPS_ADMIN_PASSWORD" ]] && TEMPS_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+if ! [[ "$TEMPS_ADMIN_EMAIL" =~ ^[^@[:space:]]+@[^@[:space:]]+$ ]]; then
+  msg_error "Invalid admin email: ${TEMPS_ADMIN_EMAIL}"
+  exit 1
+fi
+
+# Persist the exact credential pair passed to setup BEFORE the first
+# attempt, so a retry reuses it. upstream setup creates system user
+# id=0 and commits the administrator before its fallible settings
+# writes; if it fails after the administrator commit, a retry must
+# reuse the same password (upstream preserves an existing
+# administrator's password). Never overwrite a usable saved pair on
+# a healthy reinstall, where no setup is pending below. A
+# pre-existing file with no usable password is repaired, or the
+# generated password would be lost on every retry exactly as if the
+# file had never been written.
+if [[ ! -f "$TEMPS_CREDS_FILE" ]] || ! grep -q '^admin_password=.' "$TEMPS_CREDS_FILE"; then
+  cat >"$TEMPS_CREDS_FILE" <<EOF
+# Temps installer-generated credentials (root only). The database password
+# lives in /etc/temps/temps.env (also root only, mode 0600).
+admin_email=${TEMPS_ADMIN_EMAIL}
+admin_password=${TEMPS_ADMIN_PASSWORD}
+EOF
+  chmod 600 "$TEMPS_CREDS_FILE"
+fi
+
+# Completed setup evidence in the persisted settings row (id=1, JSON
+# data): update_app_settings sets setup_complete=true together with
+# the preview domain and external URL. Rows written before the
+# setup_complete field existed carry serde's false default, so a
+# non-default preview domain (upstream default is "localho.st") also
+# proves the settings write landed — the same distinction upstream's
+# completed_preview_domain makes. No row / default domain means the
+# settings write never landed.
+db_setup_settings_complete() {
+  docker exec temps-timescaledb psql -U temps -d temps -h /var/run/postgresql -tAc "SELECT CASE WHEN data->>'setup_complete' = 'true' OR coalesce(data->>'preview_domain', '') NOT IN ('', 'localho.st') THEN 'yes' ELSE '' END FROM settings WHERE id = 1" 2>/dev/null | tr -d '[:space:]'
+}
+
 TEMPS_SETUP_MARKER="/var/lib/temps/.temps-setup-complete"
 SETUP_DONE=""
 if [[ -f "$TEMPS_SETUP_MARKER" && -f "${TEMPS_DATA_DIR}/encryption_key" ]]; then
   SETUP_DONE="yes"
 elif [[ -f "${TEMPS_DATA_DIR}/encryption_key" ]]; then
-  # Legacy installs predate the marker: a verified active administrator
-  # still counts as completed setup.
+  # Legacy installs predate the marker. A committed administrator
+  # alone does NOT prove setup completed: upstream commits the
+  # administrator transaction before its fallible settings write, so
+  # an interrupted first setup can leave an administrator behind
+  # with no (or default) persisted settings. Only take the legacy
+  # shortcut when the settings write itself is verified persisted;
+  # otherwise fall through and re-run setup to complete it (the
+  # saved credentials above are reused, and upstream preserves an
+  # existing administrator's password on re-run).
   ADMIN_COUNT="$(db_admin_count)"
-  [[ "$ADMIN_COUNT" =~ ^[0-9]+$ && "$ADMIN_COUNT" -gt 0 ]] && SETUP_DONE="yes"
+  if [[ "$ADMIN_COUNT" =~ ^[0-9]+$ && "$ADMIN_COUNT" -gt 0 && "$(db_setup_settings_complete)" == "yes" ]]; then
+    SETUP_DONE="yes"
+  fi
 fi
 
 if [[ -z "$SETUP_DONE" ]]; then

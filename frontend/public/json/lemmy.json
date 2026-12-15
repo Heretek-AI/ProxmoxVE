@@ -1,0 +1,60 @@
+{
+    "name": "Lemmy",
+    "slug": "lemmy",
+    "categories": [
+        18
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18036,
+    "documentation": "https://join-lemmy.org/docs/en/administration/configuration.html",
+    "website": "https://join-lemmy.org/",
+    "logo": null,
+    "config_path": "/opt/lemmy/etc/lemmy/config.hjson",
+    "description": "Lemmy (LemmyNet/lemmy 0.19.22): the federated link-aggregator/forum backend API server for the fediverse (ActivityPub). This LXC consumes the Heretek-AI/homebrew-tap standalone lemmy package (tap-pkg.func, checksum-verified, no Linuxbrew; the lemmy_server binary, host libpq5) and runs PostgreSQL 16 in the same container via the core helpers, with a generated lemmy database/user password. The editable config is seeded once at /opt/lemmy/etc/lemmy/config.hjson (mode 0600, stable across tap updates) pointing LEMMY_CONFIG_LOCATION at it; embedded migrations run at first start and a bounded GET /api/v3/site probe gates install and update. The lemmy-ui web frontend and pict-rs are not bundled.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/lemmy.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials and no setup admin is seeded. Register the first account promptly after first start -- it becomes the admin -- then restrict registration in the site settings.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: the installer generates the PostgreSQL password once (openssl rand -hex 32) into /opt/lemmy/etc/lemmy/config.hjson (mode 0600) and /root/lemmy-db-credentials.txt (mode 0600, root only); values are never printed by the installer. It preserves an existing config and never regenerates the password over it. Back up both files together with the PostgreSQL data, and keep them private.",
+            "type": "warning"
+        },
+        {
+            "text": "Public hostname and TLS are mandatory for real federation, and neither is bundled: set hostname: in /opt/lemmy/etc/lemmy/config.hjson to your public domain (for example lemmy.example.com; preset var_lemmy_hostname or LEMMY_HOSTNAME before creating the container), keep tls_enabled: true, put the domain's A record on this host, then restart the service (systemctl restart lemmy). Front the bind with your own TLS reverse proxy (the server speaks plain HTTP on its bind/port; tls_enabled only describes the public scheme for federation URLs) so https://<hostname>/api/v3/site answers. The installer default lemmy.local is a placeholder that only serves the local site probe.",
+            "type": "warning"
+        },
+        {
+            "text": "Bind warning: the installer defaults to the tap formula loopback bind 127.0.0.1:18036, reachable only inside the container and through your reverse proxy. Setting bind: to 0.0.0.0 or a LAN address (preset LEMMY_BIND) exposes plain HTTP on that interface: do not expose it raw to the internet; reach it through your TLS reverse proxy and/or a host firewall on a trusted network only.",
+            "type": "warning"
+        },
+        {
+            "text": "pict-rs is not bundled: the seeded config sets pictrs image_mode \"None\" (as in the tap formula sample), so remote images stay direct links with no local hosting or thumbnails. To enable local image hosting, run pict-rs separately, set pictrs.url (and api_key) in the config, and set image_mode to \"StoreLinkPreviews\". The lemmy-ui web frontend likewise ships separately upstream and is not packaged here; this installer serves the API server only.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: hostname/bind/port/tls_enabled, database.uri and pictrs all live in /opt/lemmy/etc/lemmy/config.hjson; apply edits with systemctl restart lemmy. Updates via /usr/bin/update run tap_pkg_update (checksum-verified swap of /opt/lemmy/current from the per-package lemmy-latest release), restart the service, and gate on the /api/v3/site probe, rolling back to the previous version when the probe fails. The editable config and the PostgreSQL data live outside the versioned tap keg so updates never orphan them. Until the standalone lemmy artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated.",
+            "type": "info"
+        }
+    ]
+}

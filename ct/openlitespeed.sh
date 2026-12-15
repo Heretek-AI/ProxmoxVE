@@ -41,6 +41,21 @@ function update_script() {
     OLS_ARCH="x86_64"
     [[ "$(arch)" == "aarch64" ]] && OLS_ARCH="aarch64"
 
+    # A backup retained by an earlier failed update must be reconciled
+    # explicitly before another update runs: the backup helper would skip
+    # paths already recorded in its manifest (keeping that older
+    # snapshot), and the restore step after a successful install would
+    # then replace the current configuration with the older snapshot and
+    # delete it, discarding edits made since the failure. Refuse to
+    # proceed (service untouched) until the operator has reviewed the
+    # live configuration against the retained store and either restored
+    # the snapshot manually or removed the store as superseded.
+    local ols_backup_store="${BACKUP_DIR:-/opt/openlitespeed.backup}"
+    if [[ -s "${ols_backup_store}/.manifest" ]]; then
+      msg_error "Unresolved backup from a previous failed update retained at ${ols_backup_store}; refusing to update over it. Review the live configuration against that snapshot, restore it manually if needed, or remove ${ols_backup_store} if the live configuration is the one to keep, then re-run the update."
+      exit 1
+    fi
+
     msg_info "Stopping Service"
     systemctl stop lshttpd
     msg_ok "Stopped Service"

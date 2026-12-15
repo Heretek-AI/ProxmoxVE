@@ -1,0 +1,383 @@
+#!/usr/bin/env bash
+
+# Author: BillyOutlast
+# License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
+# Source: https://github.com/jumpserver/jumpserver
+
+source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
+color
+verb_ip6
+catch_errors
+setting_up_container
+network_check
+update_os
+
+# HTTPS-only curl options shared by every download below.
+CURL_HTTPS_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2)
+
+# Pinned upstream installer release (verified against the published
+# release digest). Upstream's recommended deployment is Docker Compose:
+# quick_start.sh downloads jumpserver-installer-${VERSION}.tar.gz from
+# jumpserver/installer, runs ./jmsctl.sh install (which installs Docker,
+# generates the config + secrets under /opt/jumpserver/config, pulls the
+# component images, initialises the built-in PostgreSQL, and the CE stack
+# runs core/celery/koko/chen/web + postgresql/redis on HTTP port 80 and the
+# KoKo SSH/SFTP bastion on port 2222). The v4.10.22 LTS tarball is pinned
+# and SHA-256-verified before anything from it is executed; the newer
+# v5 line is left to /usr/bin/update.
+JUMPSERVER_VERSION="v4.10.22"
+JUMPSERVER_INSTALLER_TARBALL="jumpserver-installer-${JUMPSERVER_VERSION}.tar.gz"
+JUMPSERVER_INSTALLER_SHA256="cbd3edd2847897d6916b6c4e9db18224fd53ca427541a6b38e13af873c2c4626"
+JUMPSERVER_INSTALLER_URL="https://github.com/jumpserver/installer/releases/download/${JUMPSERVER_VERSION}/${JUMPSERVER_INSTALLER_TARBALL}"
+JUMPSERVER_DIR="/opt/jumpserver-installer-${JUMPSERVER_VERSION}"
+JUMPSERVER_CONFIG_DIR="/opt/jumpserver/config"
+JUMPSERVER_CONFIG_FILE="${JUMPSERVER_CONFIG_DIR}/config.txt"
+JUMPSERVER_VOLUME_DIR="/data/jumpserver"
+
+msg_info "Installing Dependencies"
+$STD apt-get install -y \
+  ca-certificates \
+  curl \
+  wget \
+  tar \
+  iptables \
+  gettext \
+  python3 \
+  openssl \
+  jq
+msg_ok "Installed Dependencies"
+
+# Docker Engine + Compose plugin from the distribution repository (core
+# helper). Upstream's 2_install_docker.sh then finds docker/compose
+# already present and only writes the daemon config + enables the service.
+msg_info "Installing Docker"
+setup_docker || {
+  msg_error "Docker installation failed!"
+  exit 1
+}
+$STD systemctl enable --now docker || {
+  msg_error "Failed to enable Docker!"
+  exit 1
+}
+msg_ok "Installed Docker"
+
+# Download, verify and extract the pinned installer before running any
+# of it: a failed download or checksum mismatch aborts the install.
+JUMPSERVER_TMP="$(mktemp -d)"
+# Chain the temp cleanup with core's on_exit instead of replacing its
+# trap: on_exit must run last, with $? primed to the captured code
+# (cf. ct/humhub.sh).
+jms_install_cleanup() {
+  local ec=$?
+  set +e
+  rm -rf "$JUMPSERVER_TMP"
+  (exit "$ec")
+  on_exit
+}
+trap jms_install_cleanup EXIT
+mkdir -p "$JUMPSERVER_TMP"
+msg_info "Downloading JumpServer ${JUMPSERVER_VERSION} Installer"
+if ! curl -fsSL "${CURL_HTTPS_OPTS[@]}" --retry 3 \
+  -o "${JUMPSERVER_TMP}/${JUMPSERVER_INSTALLER_TARBALL}" "$JUMPSERVER_INSTALLER_URL"; then
+  msg_error "Download of the JumpServer installer failed!"
+  exit 1
+fi
+msg_ok "Downloaded JumpServer Installer"
+
+msg_info "Verifying JumpServer Installer"
+if ! echo "${JUMPSERVER_INSTALLER_SHA256}  ${JUMPSERVER_TMP}/${JUMPSERVER_INSTALLER_TARBALL}" | sha256sum -c - >/dev/null 2>&1; then
+  msg_error "Checksum mismatch for ${JUMPSERVER_INSTALLER_TARBALL}!"
+  exit 1
+fi
+if ! tar -xzf "${JUMPSERVER_TMP}/${JUMPSERVER_INSTALLER_TARBALL}" -C "$JUMPSERVER_TMP"; then
+  msg_error "Failed to extract the JumpServer installer!"
+  exit 1
+fi
+for script in jmsctl.sh scripts/1_config_jumpserver.sh scripts/2_install_docker.sh scripts/4_install_jumpserver.sh; do
+  if ! bash -n "${JUMPSERVER_TMP}/jumpserver-installer-${JUMPSERVER_VERSION}/${script}"; then
+    msg_error "JumpServer installer script ${script} failed its syntax check!"
+    exit 1
+  fi
+done
+msg_ok "Verified JumpServer Installer"
+
+msg_info "Installing JumpServer ${JUMPSERVER_VERSION}"
+$STD install -d -m 0755 "$JUMPSERVER_DIR" || {
+  msg_error "Failed to create ${JUMPSERVER_DIR}!"
+  exit 1
+}
+# Move (not copy) the verified tree into place; cp -a preserves the
+# executable bits jmsctl.sh relies on.
+cp -a "${JUMPSERVER_TMP}/jumpserver-installer-${JUMPSERVER_VERSION}/." "$JUMPSERVER_DIR/" || {
+  msg_error "Failed to stage the JumpServer installer!"
+  exit 1
+}
+msg_ok "Installed JumpServer ${JUMPSERVER_VERSION}"
+
+# Pre-seed the upstream config so ./jmsctl.sh install runs fully
+# unattended (AUTO_INSTALL=1 makes upstream's read_from_input prompts
+# take their defaults). Secrets are generated here, into the guest-only
+# config.txt (mode 600), never committed and never printed: upstream
+# would otherwise generate and echo them at install time.
+msg_info "Configuring JumpServer"
+mkdir -p "$JUMPSERVER_CONFIG_DIR" "$JUMPSERVER_VOLUME_DIR"
+cp "${JUMPSERVER_DIR}/config-example.txt" "$JUMPSERVER_CONFIG_FILE"
+
+jms_set_config() {
+  local key="$1" value="$2"
+  if grep -q "^${key}=" "$JUMPSERVER_CONFIG_FILE"; then
+    sed -i "s|^${key}=.*|${key}=${value}|" "$JUMPSERVER_CONFIG_FILE"
+  else
+    echo "${key}=${value}" >>"$JUMPSERVER_CONFIG_FILE"
+  fi
+}
+
+JMS_SECRET_KEY="$(openssl rand -hex 48)"
+JMS_BOOTSTRAP_TOKEN="$(openssl rand -hex 24)"
+JMS_DB_PASSWORD="$(openssl rand -hex 26)"
+JMS_REDIS_PASSWORD="$(openssl rand -hex 26)"
+for secret in "$JMS_SECRET_KEY" "$JMS_BOOTSTRAP_TOKEN" "$JMS_DB_PASSWORD" "$JMS_REDIS_PASSWORD"; do
+  if [[ ! "$secret" =~ ^[0-9a-f]+$ ]]; then
+    msg_error "Failed to generate JumpServer secrets!"
+    exit 1
+  fi
+done
+JMS_TZ="$(cat /etc/timezone 2>/dev/null || echo UTC)"
+[[ "$JMS_TZ" =~ ^[A-Za-z0-9_+\-/]+$ ]] || JMS_TZ="UTC"
+
+jms_set_config VOLUME_DIR "$JUMPSERVER_VOLUME_DIR"
+jms_set_config SECRET_KEY "$JMS_SECRET_KEY"
+jms_set_config BOOTSTRAP_TOKEN "$JMS_BOOTSTRAP_TOKEN"
+jms_set_config DB_ENGINE postgresql
+jms_set_config DB_HOST postgresql
+jms_set_config DB_PORT 5432
+jms_set_config DB_USER postgres
+jms_set_config DB_PASSWORD "$JMS_DB_PASSWORD"
+jms_set_config DB_NAME jumpserver
+jms_set_config REDIS_HOST redis
+jms_set_config REDIS_PORT 6379
+jms_set_config REDIS_PASSWORD "$JMS_REDIS_PASSWORD"
+jms_set_config HTTP_PORT 80
+jms_set_config KOKO_SSH_PORT 2222
+jms_set_config LANGUAGE_CODE en
+jms_set_config TZ "$JMS_TZ"
+jms_set_config SERVER_HOSTNAME "$(hostname)"
+unset JMS_SECRET_KEY JMS_BOOTSTRAP_TOKEN JMS_DB_PASSWORD JMS_REDIS_PASSWORD
+chmod 600 "$JUMPSERVER_CONFIG_FILE"
+msg_ok "Configured JumpServer"
+
+# Upstream install: installs/configures Docker, fills any missing
+# config values, pulls the component images and initialises the
+# built-in database. AUTO_INSTALL=1 keeps it non-interactive.
+msg_info "Installing JumpServer Stack"
+if ! (cd "$JUMPSERVER_DIR" && AUTO_INSTALL=1 ./jmsctl.sh install); then
+  msg_error "JumpServer installation failed!"
+  exit 1
+fi
+chmod 600 "$JUMPSERVER_CONFIG_FILE"
+msg_ok "Installed JumpServer Stack"
+
+# Host-side updater used by /usr/bin/update (ct/jumpserver.sh). It
+# resolves upstream's latest release, downloads and digest-verifies the
+# installer tarball BEFORE stopping anything, then runs upstream's own
+# upgrade (which backs up the database + config before migrating). The
+# EXIT trap restarts the service on any failure after the stop, so a
+# failed update never leaves JumpServer down.
+msg_info "Installing JumpServer Updater"
+cat >/usr/local/bin/jumpserver-update <<'EOF'
+#!/usr/bin/env bash
+# JumpServer updater: delegated to by ct/jumpserver.sh via /usr/bin/update.
+
+JMS_CONFIG_FILE="/opt/jumpserver/config/config.txt"
+JMS_CURRENT_LINK="/opt/current/installer"
+JMS_CURL_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3)
+
+jms_update_on_exit() {
+  local ec=$?
+  set +e
+  if [[ "$ec" -ne 0 && "${_jms_updater_stopped:-0}" == "1" ]]; then
+    systemctl start jumpserver >/dev/null 2>&1 || true
+  fi
+  exit "$ec"
+}
+trap jms_update_on_exit EXIT
+
+if [[ ! -f "$JMS_CONFIG_FILE" ]] || ! compgen -G "/opt/jumpserver-installer-v*/jmsctl.sh" >/dev/null; then
+  echo "No JumpServer installation found!" >&2
+  exit 1
+fi
+
+# Current version from the preserved config (only the version tag is
+# used; the file's secrets are never printed).
+JMS_CURRENT="$(grep '^CURRENT_VERSION=' "$JMS_CONFIG_FILE" | tail -n 1 | cut -d= -f2 | sed -E 's/-ce$//')"
+if [[ ! "$JMS_CURRENT" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Cannot determine the installed JumpServer version from ${JMS_CONFIG_FILE}!" >&2
+  exit 1
+fi
+
+# Latest upstream tag, from the same repository upstream's own
+# check_update uses. Nothing is stopped until the replacement release
+# is downloaded and checksum-verified.
+JMS_LATEST_JSON="$(curl -fsSL "${JMS_CURL_OPTS[@]}" "https://api.github.com/repos/jumpserver/jumpserver/releases/latest")" || {
+  echo "Failed to query the latest JumpServer release; leaving the running stack untouched." >&2
+  exit 1
+}
+JMS_LATEST="$(printf '%s' "$JMS_LATEST_JSON" | jq -r '.tag_name // empty')"
+if [[ ! "$JMS_LATEST" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "Unexpected latest-release tag '${JMS_LATEST}'; leaving the running stack untouched." >&2
+  exit 1
+fi
+if [[ "$JMS_LATEST" == "$JMS_CURRENT" ]]; then
+  echo "JumpServer ${JMS_CURRENT} is already up to date."
+  exit 0
+fi
+
+JMS_TARBALL="jumpserver-installer-${JMS_LATEST}.tar.gz"
+JMS_RELEASE_JSON="$(curl -fsSL "${JMS_CURL_OPTS[@]}" "https://api.github.com/repos/jumpserver/installer/releases/tags/${JMS_LATEST}")" || {
+  echo "No installer release published for ${JMS_LATEST}; leaving the running stack untouched." >&2
+  exit 1
+}
+JMS_DIGEST="$(printf '%s' "$JMS_RELEASE_JSON" | jq -r --arg asset "$JMS_TARBALL" '.assets[] | select(.name == $asset) | .digest // empty' | sed 's/^sha256://')"
+if [[ ! "$JMS_DIGEST" =~ ^[0-9a-f]{64}$ ]]; then
+  echo "No SHA-256 digest published for ${JMS_TARBALL}; leaving the running stack untouched." >&2
+  exit 1
+fi
+
+JMS_UPDATE_TMP="$(mktemp -d)"
+trap 'rm -rf "$JMS_UPDATE_TMP"; jms_update_on_exit' EXIT
+echo "Downloading JumpServer ${JMS_LATEST} installer"
+if ! curl -fsSL "${JMS_CURL_OPTS[@]}" -o "${JMS_UPDATE_TMP}/${JMS_TARBALL}" \
+  "https://github.com/jumpserver/installer/releases/download/${JMS_LATEST}/${JMS_TARBALL}"; then
+  echo "Download of ${JMS_TARBALL} failed; leaving the running stack untouched." >&2
+  exit 1
+fi
+if ! echo "${JMS_DIGEST}  ${JMS_UPDATE_TMP}/${JMS_TARBALL}" | sha256sum -c - >/dev/null 2>&1; then
+  echo "Checksum verification failed for ${JMS_TARBALL}; leaving the running stack untouched." >&2
+  exit 1
+fi
+if ! tar -xzf "${JMS_UPDATE_TMP}/${JMS_TARBALL}" -C "$JMS_UPDATE_TMP"; then
+  echo "Failed to extract ${JMS_TARBALL}; leaving the running stack untouched." >&2
+  exit 1
+fi
+JMS_NEW_DIR="/opt/jumpserver-installer-${JMS_LATEST}"
+JMS_OLD_DIR="/opt/jumpserver-installer-${JMS_CURRENT}"
+for script in jmsctl.sh scripts/7_upgrade.sh; do
+  if ! bash -n "${JMS_UPDATE_TMP}/jumpserver-installer-${JMS_LATEST}/${script}"; then
+    echo "Installer script ${script} failed its syntax check; leaving the running stack untouched." >&2
+    exit 1
+  fi
+done
+echo "Verified JumpServer ${JMS_LATEST} installer"
+
+# Verified and staged: now it is safe to stop the running stack.
+_jms_updater_stopped=0
+echo "Stopping JumpServer service"
+systemctl stop jumpserver
+_jms_updater_stopped=1
+
+rm -rf "$JMS_NEW_DIR"
+mkdir -p "$JMS_NEW_DIR"
+cp -a "${JMS_UPDATE_TMP}/jumpserver-installer-${JMS_LATEST}/." "$JMS_NEW_DIR/" || {
+  echo "Failed to stage the ${JMS_LATEST} installer!" >&2
+  exit 1
+}
+rm -rf "$JMS_UPDATE_TMP"
+trap jms_update_on_exit EXIT
+
+# Point the current-installer link at the new tree, then run upstream's
+# upgrade from it (backs up the database and config before migrating).
+if [[ -d "$JMS_CURRENT_LINK" && ! -L "$JMS_CURRENT_LINK" ]]; then
+  echo "Unexpected non-symlink at ${JMS_CURRENT_LINK}; refusing to guess the layout." >&2
+  exit 1
+fi
+mkdir -p "$(dirname "$JMS_CURRENT_LINK")"
+ln -sfn "$JMS_NEW_DIR" "$JMS_CURRENT_LINK"
+# The systemd wrapper follows the current-installer link so the new
+# tree is the one started below and on boot.
+sed -i "s|^ExecStart=.*jmsctl.sh start\$|ExecStart=/opt/current/installer/jmsctl.sh start|" /etc/systemd/system/jumpserver.service
+sed -i "s|^ExecStop=.*jmsctl.sh stop\$|ExecStop=/opt/current/installer/jmsctl.sh stop|" /etc/systemd/system/jumpserver.service
+systemctl daemon-reload
+
+echo "Upgrading JumpServer $JMS_CURRENT -> $JMS_LATEST"
+if ! (cd "$JMS_NEW_DIR" && AUTO_INSTALL=1 ./jmsctl.sh upgrade); then
+  echo "JumpServer upgrade to ${JMS_LATEST} failed!" >&2
+  echo "The previous installer tree is kept at ${JMS_OLD_DIR}; restoring it and restarting." >&2
+  echo "If the database schema was already migrated, restore the pre-upgrade backup from the volume db_backup directory before downgrading." >&2
+  if [[ -d "$JMS_OLD_DIR" ]]; then
+    ln -sfn "$JMS_OLD_DIR" "$JMS_CURRENT_LINK"
+    sed -i "s|^ExecStart=.*jmsctl.sh start\$|ExecStart=/opt/current/installer/jmsctl.sh start|" /etc/systemd/system/jumpserver.service
+    sed -i "s|^ExecStop=.*jmsctl.sh stop\$|ExecStop=/opt/current/installer/jmsctl.sh stop|" /etc/systemd/system/jumpserver.service
+    systemctl daemon-reload
+  fi
+  exit 1
+fi
+
+# Old tree is no longer needed once the new version is in place.
+if [[ "$JMS_NEW_DIR" != "$JMS_OLD_DIR" && -d "$JMS_OLD_DIR" ]]; then
+  rm -rf "$JMS_OLD_DIR"
+fi
+chmod 600 "$JMS_CONFIG_FILE"
+echo "JumpServer updated to ${JMS_LATEST}"
+EOF
+chmod 755 /usr/local/bin/jumpserver-update
+bash -n /usr/local/bin/jumpserver-update || {
+  msg_error "JumpServer updater failed its syntax check!"
+  exit 1
+}
+msg_ok "Installed JumpServer Updater"
+
+# systemd wrapper around upstream's jmsctl: enables the whole Compose
+# stack on boot and stops it cleanly on shutdown. The Exec lines follow
+# the /opt/current/installer link so /usr/bin/update can roll the
+# installer tree forward without rewriting the unit.
+msg_info "Enabling JumpServer Service"
+mkdir -p /opt/current
+ln -sfn "$JUMPSERVER_DIR" /opt/current/installer
+cat >/etc/systemd/system/jumpserver.service <<EOF
+[Unit]
+Description=JumpServer PAM (Docker Compose stack via jmsctl)
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/current/installer
+ExecStart=/opt/current/installer/jmsctl.sh start
+ExecStop=/opt/current/installer/jmsctl.sh stop
+TimeoutStartSec=900
+TimeoutStopSec=300
+RemainAfterExit=yes
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
+EOF
+$STD systemctl daemon-reload
+$STD systemctl enable --now jumpserver.service || {
+  msg_error "Failed to enable the JumpServer service!"
+  exit 1
+}
+msg_ok "Enabled JumpServer Service"
+
+# Bounded readiness probe: the web container publishes HTTP on port 80.
+msg_info "Waiting for JumpServer Web UI"
+jms_web_ready=0
+jms_deadline=$((SECONDS + 300))
+while ((SECONDS < jms_deadline)); do
+  if (exec 3<>"/dev/tcp/127.0.0.1/80") 2>/dev/null; then
+    jms_web_ready=1
+    break
+  fi
+  sleep 5
+done
+if [[ "$jms_web_ready" -ne 1 ]]; then
+  msg_error "JumpServer web port 80 did not open; check: journalctl -u jumpserver -n 100"
+  exit 1
+fi
+msg_ok "JumpServer Web UI is reachable"
+
+motd_ssh
+customize
+cleanup_lxc

@@ -4,6 +4,10 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/xmrig/xmrig
 
+# Install scripts run inside the container via core's
+# FUNCTIONS_FILE_PATH injection (install.func), like every other
+# install/*-install.sh (e.g. install/ztnet-install.sh); the ct/
+# COMMUNITY_SCRIPTS_URL + build.func bootstrap does not apply here.
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -28,10 +32,18 @@ update_os
 #   - An enabled pool pointing at 127.0.0.1 with user "" keeps the config
 #     valid (`xmrig --dry-run` passes), but there is no pool server and no
 #     wallet, so no useful work can be submitted anywhere.
-#   - donate-level: 0 requests no donation. Verified live: 6.27.0 clamps
-#     this to its 1% minimum in the banner/practice once a real pool runs
-#     (upstream-enforced dev donation; disclosed in the JSON notes). In the
-#     idle default nothing mines at all, so no donation occurs.
+#   - donate-level: 0 requests no donation, but 6.27.0 rejects 0
+#     (Pools::setDonateLevel requires >= the 1% minimum), so the level
+#     stays at its default 1% -- upstream-enforced dev donation, with
+#     no config switch to disable it. The donation strategy's idle
+#     timer starts at service launch and does not wait for the primary
+#     pool: after roughly 50-150 minutes it connects to the donation
+#     pool and can mine for about a minute per window. So the "nothing
+#     mines" idle state holds only while the service is stopped (the
+#     default: created but not enabled); once an operator starts the
+#     service -- even with this unchanged placeholder config --
+#     donation can occur. Disclosed in the JSON notes; do not start
+#     the service until that is acceptable.
 #   - autosave: false prevents XMRig rewriting the operator's config on RPC
 #     changes (hashrate-data / settings leak surface stays operator-owned).
 #
@@ -76,7 +88,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 3
     rm -rf "${XMRIG_WORK}"
     exit 1
   }
-printf '%s  %s\n' "$(awk -v f="${XMRIG_ASSET}" '$2 == f {print $1; exit}' "${XMRIG_WORK}/SHA256SUMS")" "${XMRIG_WORK}/${XMRIG_ASSET}" | sha256sum --check || {
+# Upstream SHA256SUMS marks the asset binary-mode ("*name" in
+# field 2), so accept the filename with or without the leading *.
+printf '%s  %s\n' "$(awk -v f="${XMRIG_ASSET}" '$2 == f || $2 == "*" f {print $1; exit}' "${XMRIG_WORK}/SHA256SUMS")" "${XMRIG_WORK}/${XMRIG_ASSET}" | sha256sum --check || {
   msg_error "XMRig checksum verification failed."
   rm -rf "${XMRIG_WORK}"
   exit 1

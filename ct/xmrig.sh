@@ -67,7 +67,9 @@ function update_script() {
       rm -rf "${XMRIG_WORK}"
       exit 1
     }
-  printf '%s  %s\n' "$(awk -v f="${XMRIG_ASSET}" '$2 == f {print $1; exit}' "${XMRIG_WORK}/SHA256SUMS")" "${XMRIG_WORK}/${XMRIG_ASSET}" | sha256sum --check || {
+  # Upstream SHA256SUMS marks the asset binary-mode ("*name" in
+  # field 2), so accept the filename with or without the leading *.
+  printf '%s  %s\n' "$(awk -v f="${XMRIG_ASSET}" '$2 == f || $2 == "*" f {print $1; exit}' "${XMRIG_WORK}/SHA256SUMS")" "${XMRIG_WORK}/${XMRIG_ASSET}" | sha256sum --check || {
     msg_error "${APP} checksum verification failed; keeping the current version."
     rm -rf "${XMRIG_WORK}"
     exit 1
@@ -109,7 +111,7 @@ description
 
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Installed idle/benchmark-only: no pool is configured, so the miner cannot start mining unattended.${CL}"
+echo -e "${INFO}${YW} Installed idle/benchmark-only: no pool is configured and the service is not enabled, so nothing mines unattended. Note: once the service is started, upstream's enforced 1% donation can connect after an idle delay even with the unchanged placeholder config (donate-level 0 is rejected by 6.27.0).${CL}"
 echo -e "${INFO}${YW} Benchmark on demand:${CL}"
 echo -e "${TAB}${GATEWAY}${BGN}/opt/xmrig/xmrig --bench=1M -c /etc/xmrig/config.json${CL}"
 echo -e "${INFO}${YW} To enable mining, edit /etc/xmrig/config.json (pool URL + wallet) yourself, then run: systemctl enable --now xmrig${CL}"

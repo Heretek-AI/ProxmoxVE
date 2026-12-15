@@ -104,6 +104,20 @@ class NetworkingToolboxTests(unittest.TestCase):
         self.assertRegex(combined, r"NTB_ANALYTICS_(DOMAIN|DSN)=false")
         self.assertIn("analytics", combined.lower())
 
+    def test_opt_out_rebuild_restores_and_prunes_build_deps(self):
+        # The installer prunes dev dependencies after its build, so the
+        # documented manual rebuild must reinstall them (npm ci, incl.
+        # Vite) BEFORE build:node and prune them again afterwards.
+        install = INSTALL_PATH.read_text(encoding="utf-8")
+        self.assertIn("npm prune --omit=dev", install)
+        notes = "\n".join(n["text"] for n in self.meta["notes"])
+        ci_at = notes.index("npm ci --no-audit --no-fund")
+        build_at = notes.index("npm run build:node", ci_at)
+        prune_at = notes.index("npm prune --omit=dev", build_at)
+        self.assertLess(ci_at, build_at)
+        self.assertLess(build_at, prune_at)
+        self.assertIn("Vite", notes[ci_at:build_at])
+
     def test_metadata_os_is_debian_capitalised(self):
         resources = self.meta["install_methods"][0]["resources"]
         self.assertEqual(resources["os"], "Debian")

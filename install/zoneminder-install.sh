@@ -70,7 +70,7 @@ EOF
 {
   echo ""
   echo "ZoneMinder Web UI"
-  echo "URL: http://<container-ip>/zm"
+  echo "URL: <container-ip>/zm"
   echo "Username: ${ZM_ADMIN_USER}"
   echo "Password: ${ZM_ADMIN_PASS}"
 } >>"${HOME}/zoneminder.creds"

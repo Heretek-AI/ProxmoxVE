@@ -31,7 +31,21 @@ cat <<'EOF' >/usr/local/bin/littlelink-update
 # Usage: littlelink-update [latest | vX.Y.Z]
 set -euo pipefail
 
-requested="${1:-latest}"
+# Serialize concurrent invocations before modifying the shared staging
+# tree: two overlapping runs would otherwise delete/recreate each
+# other's staging directory, so one could publish an empty tree and
+# delete the only copy of the operator's page. The lock (FD 9) is held
+# through staging, preservation, deployment, backup cleanup and
+# version recording until process exit; a second run fails fast.
+exec 9>/run/lock/littlelink-update.lock
+if ! flock -n 9; then
+  echo "ERROR: another littlelink-update is already running" >&2
+  exit 1
+fi
+
+# Bare invocation defaults to the digest-pinned release, never an
+# unverified `latest`.
+requested="${1:-v3.11.0}"
 if [[ "${requested}" == "latest" ]]; then
   # Prefer the API; fall back to the download redirect (releases/latest ->
   # .../download/<tag>/...) when the unauthenticated API rate limit is hit.
@@ -60,8 +74,10 @@ url="https://github.com/sethcottle/littlelink/archive/refs/tags/${tag}.tar.gz"
 # recorded below (verified live: the download from the URL above hashes
 # to d88756f8…1b91) is required where present and fails closed on
 # mismatch; a future tag with no recorded digest is still fetched over
-# authenticated HTTPS and layout-checked below, but the installer's
-# pinned default is always the verified one.
+# authenticated HTTPS and layout-checked below. The actual default
+# (no version argument / empty var_littlelink_version) is this verified
+# v3.11.0, never an unverified `latest`; `latest` is only used when
+# explicitly requested (or by /usr/bin/update after a new release).
 expected=""
 case "${tag}" in
   v3.11.0) expected="d88756f8e43240ede66041edff39ef268c8a47118b4297ee08363c9421201b91" ;;
@@ -116,12 +132,34 @@ fi
 # it on any failure after the stop (EXIT trap) so a failed update leaves the
 # previous release serving instead of a stopped service.
 service_stopped=0
+live_moved=0
 restart_stopped_service() {
   if [[ "${service_stopped}" -eq 1 ]]; then
     systemctl start nginx 2>/dev/null || true
   fi
 }
-trap 'restart_stopped_service; rm -rf "${tmpdir}"' EXIT
+# On failure after the live tree was moved aside, restore it before
+# restarting nginx — never leave /opt/littlelink absent (the next
+# update's installation check would then fail too). The backup is
+# kept until deployment succeeds.
+restore_live_on_failure() {
+  if [[ "${live_moved}" -eq 1 && -d "${parent}/.littlelink.old" ]]; then
+    if [[ ! -e /opt/littlelink ]]; then
+      mv "${parent}/.littlelink.old" /opt/littlelink 2>/dev/null || true
+    elif [[ -f /opt/littlelink/index.html ]]; then
+      # The new tree is already live: keep it (do not clobber a
+      # completed deploy with the old page on a later failure).
+      rm -rf "${parent}/.littlelink.old" 2>/dev/null || true
+    else
+      rm -rf /opt/littlelink.failed 2>/dev/null || true
+      if mv /opt/littlelink /opt/littlelink.failed 2>/dev/null; then
+        mv "${parent}/.littlelink.old" /opt/littlelink 2>/dev/null || true
+        rm -rf /opt/littlelink.failed 2>/dev/null || true
+      fi
+    fi
+  fi
+}
+trap 'rc=$?; if [[ $rc -ne 0 ]]; then restore_live_on_failure; fi; restart_stopped_service; rm -rf "${tmpdir}"' EXIT
 
 parent="$(dirname /opt/littlelink)"
 mkdir -p "${parent}"
@@ -148,6 +186,7 @@ fi
 rm -rf "${parent}/.littlelink.old"
 if [[ -d /opt/littlelink ]]; then
   mv /opt/littlelink "${parent}/.littlelink.old"
+  live_moved=1
 fi
 mv "${parent}/.littlelink.new" /opt/littlelink
 if [[ "${service_stopped}" -eq 1 ]]; then
@@ -167,7 +206,7 @@ chmod +x /usr/local/bin/littlelink-update
 msg_ok "Created LittleLink Updater"
 
 msg_info "Installing LittleLink"
-$STD /usr/local/bin/littlelink-update "${var_littlelink_version:-latest}"
+$STD /usr/local/bin/littlelink-update "${var_littlelink_version:-v3.11.0}"
 msg_ok "Installed LittleLink"
 
 msg_info "Configuring Nginx"

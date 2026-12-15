@@ -16,7 +16,9 @@ var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
-export var_littlelink_version="${var_littlelink_version:-}"
+# Default to the digest-pinned v3.11.0 so a fresh install is always
+# SHA-256 verified; `latest` is opt-in (or used by /usr/bin/update).
+export var_littlelink_version="${var_littlelink_version:-v3.11.0}"
 
 header_info "$APP"
 variables

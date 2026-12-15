@@ -14,7 +14,7 @@
     "website": "https://littlelink.io",
     "logo": "https://cdn.cottle.cloud/GitHub/LittleLink/littlelink.gif",
     "config_path": "/opt/littlelink/index.html",
-    "description": "LittleLink is a lightweight DIY Linktree alternative: a single static link-in-bio page with 100+ branded button styles, auto/light/dark themes and no database or account system. This LXC serves the upstream release tarball (SHA-256 verified for the pinned v3.11.0) from /opt/littlelink via nginx on port 80 with no build step — the pages are plain HTML/CSS, there is no PHP and no server-side processing.",
+    "description": "LittleLink is a lightweight DIY Linktree alternative: a single static link-in-bio page with 100+ branded button styles, auto/light/dark themes and no database or account system. This LXC serves the upstream release tarball — the default install is the pinned, SHA-256-verified v3.11.0 — from /opt/littlelink via nginx on port 80 with no build step — the pages are plain HTML/CSS, there is no PHP and no server-side processing.",
     "install_methods": [
         {
             "type": "default",
@@ -46,7 +46,7 @@
             "type": "info"
         },
         {
-            "text": "Upstream publishes no release assets and no checksum file (verified live for v3.11.0), so the pinned v3.11.0 archive is SHA-256 verified against the digest recorded in the installer; a future tag downloaded by the updater is fetched over HTTPS and layout-checked, with a warned digest-less install. Serve over HTTPS in production: put the container behind your usual reverse proxy, and set the Open Graph/Twitter image URLs in index.html to full absolute https:// URLs if you enable social sharing.",
+            "text": "Upstream publishes no release assets and no checksum file (verified live for v3.11.0), so the default pinned v3.11.0 archive is SHA-256 verified against the digest recorded in the installer; the updater only fetches another tag (e.g. latest via /usr/bin/update) when explicitly requested, over HTTPS and layout-checked, with a warned digest-less install for unrecorded tags. Serve over HTTPS in production: put the container behind your usual reverse proxy, and set the Open Graph/Twitter image URLs in index.html to full absolute https:// URLs if you enable social sharing.",
             "type": "info"
         }
     ]

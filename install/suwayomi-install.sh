@@ -33,6 +33,19 @@ cat <<'EOF' >/usr/local/bin/suwayomi-update
 # Usage: suwayomi-update [latest | vX.Y.Z]
 set -euo pipefail
 
+# Serialize concurrent updater invocations before any staging writes:
+# two runs would otherwise overwrite the shared *.jar.new/*.jar.prev
+# files and could install one release while recording another. Hold the
+# lock on fd 9 through staging, swap, startup validation and the version
+# write; the EXIT trap releases it implicitly at process exit. The lock
+# file itself stays in place (unlinking it would let a concurrent run
+# lock a different inode).
+exec 9>/var/lock/suwayomi-update.lock
+if ! flock -n 9; then
+  echo "ERROR: another suwayomi-update is already running" >&2
+  exit 1
+fi
+
 requested="${1:-latest}"
 if [[ "${requested}" == "latest" ]]; then
   tag="$(curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
@@ -69,29 +82,69 @@ grep -F "  ${asset}" "${tmpdir}/Checksums.sha256" | {
 }
 
 # Download and SHA-256 verification are complete and the running service
-# is untouched until here. Stop it only for the jar swap, and restart it
-# on any failure after the stop (EXIT trap) so a failed update leaves the
-# previous jar serving instead of a stopped service.
+# is untouched until here. Back the current jar up FIRST, stop the service
+# only for the swap, and keep the backup until the new jar is confirmed
+# running: restarting the service alone cannot recover if the new jar
+# fails to start, so on any failure after the swap the EXIT trap restores
+# the previous jar and restarts it.
+mkdir -p /opt/suwayomi
+install -m 0644 "${tmpdir}/${asset}" "/opt/suwayomi/Suwayomi-Server.jar.new"
+
+have_prev=0
+if [[ -f /opt/suwayomi/Suwayomi-Server.jar ]]; then
+  cp -a /opt/suwayomi/Suwayomi-Server.jar /opt/suwayomi/Suwayomi-Server.jar.prev
+  have_prev=1
+fi
+
 service_stopped=0
-restart_stopped_service() {
+swapped=0
+rollback_on_failure() {
+  if [[ "${swapped}" -eq 1 && "${have_prev}" -eq 1 ]]; then
+    mv -f /opt/suwayomi/Suwayomi-Server.jar.prev /opt/suwayomi/Suwayomi-Server.jar 2>/dev/null || true
+    have_prev=0
+  fi
   if [[ "${service_stopped}" -eq 1 ]]; then
     systemctl start suwayomi 2>/dev/null || true
   fi
+  rm -f /opt/suwayomi/Suwayomi-Server.jar.new
+  rm -rf "${tmpdir}"
 }
-trap 'restart_stopped_service; rm -rf "${tmpdir}"' EXIT
+trap rollback_on_failure EXIT
 
-mkdir -p /opt/suwayomi
-install -m 0644 "${tmpdir}/${asset}" "/opt/suwayomi/Suwayomi-Server.jar.new"
 was_active=0
 if systemctl is-active --quiet suwayomi 2>/dev/null; then
   was_active=1
   service_stopped=1
   systemctl stop suwayomi
 fi
+swapped=1
 mv -f "/opt/suwayomi/Suwayomi-Server.jar.new" "/opt/suwayomi/Suwayomi-Server.jar"
+# Keep rollback enabled until the replacement is confirmed running:
+# a bounded is-active poll must pass before swapped is cleared, the
+# backup deleted, or the new version recorded. On failure the EXIT trap
+# (swapped=1) restores the previous jar.
 if [[ "${was_active}" -eq 1 ]]; then
   systemctl start suwayomi
   service_stopped=0
+  startup_deadline=$((SECONDS + 30))
+  started=0
+  while ((SECONDS < startup_deadline)); do
+    if systemctl is-active --quiet suwayomi; then
+      started=1
+      break
+    fi
+    sleep 1
+  done
+  if [[ "${started}" -ne 1 ]]; then
+    echo "ERROR: Suwayomi-Server ${tag} did not stay running after startup; rolling back" >&2
+    systemctl stop suwayomi 2>/dev/null || true
+    service_stopped=1
+    exit 1
+  fi
+fi
+swapped=0
+if [[ "${have_prev}" -eq 1 ]]; then
+  rm -f /opt/suwayomi/Suwayomi-Server.jar.prev
 fi
 echo "${tag#v}" >"${HOME:-/root}/.suwayomi"
 echo "Installed Suwayomi-Server ${tag}"

@@ -32,7 +32,7 @@ function update_script() {
 
   if [[ ! -f /opt/suwayomi/Suwayomi-Server.jar ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit
+    exit 1
   fi
 
   local pinned=""
@@ -40,11 +40,26 @@ function update_script() {
     pinned="v${var_suwayomi_version#v}"
   fi
 
-  if check_for_gh_release "suwayomi" "Suwayomi/Suwayomi-Server" "${pinned}"; then
+  # check_for_gh_release returns 0 = update available, 1 = already current,
+  # and any other nonzero = the check itself failed (6 DNS, 7 connection,
+  # 22 API, ...). Only 1 is a successful no-update; a failed check must
+  # exit nonzero instead of masquerading as "up to date" (callers such as
+  # the E2E harness treat exit 0 here as a passing update).
+  local gh_rc=0
+  check_for_gh_release "suwayomi" "Suwayomi/Suwayomi-Server" "${pinned}" || gh_rc=$?
+  if [[ "${gh_rc}" -ne 0 && "${gh_rc}" -ne 1 ]]; then
+    msg_error "Could not check for ${APP} updates (check_for_gh_release exit ${gh_rc}); leaving ${APP} untouched."
+    exit "${gh_rc}"
+  fi
+
+  if [[ "${gh_rc}" -eq 0 ]]; then
     msg_info "Updating ${APP} to ${CHECK_UPDATE_RELEASE}"
     # suwayomi-update downloads and verifies the release before stopping
     # the service for the jar swap, and restarts it on failure.
-    $STD /usr/local/bin/suwayomi-update "${CHECK_UPDATE_RELEASE}"
+    if ! $STD /usr/local/bin/suwayomi-update "${CHECK_UPDATE_RELEASE}"; then
+      msg_error "Failed to update ${APP}"
+      exit 1
+    fi
     msg_ok "Updated ${APP}"
 
     msg_info "Starting Service"

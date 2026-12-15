@@ -1,0 +1,52 @@
+{
+  "name": "OneDrive",
+  "slug": "onedrive",
+  "categories": [
+    11
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": null,
+  "documentation": "https://github.com/abraunegg/onedrive/blob/master/docs/usage.md",
+  "website": "https://github.com/abraunegg/onedrive",
+  "logo": null,
+  "config_path": "/home/onedrive/.config/onedrive/config",
+  "description": "OneDrive Client for Linux (abraunegg/onedrive): a command-line client that synchronises a Microsoft OneDrive account with a local directory (monitor mode via onedrive --monitor). This script installs the current client from the maintainer's openSUSE Build Service (OBS) apt repository for Debian 13 (upstream publishes no .deb assets on GitHub releases and advises against the outdated Debian archive package), both amd64 and arm64, as an unprivileged LXC with a dedicated onedrive user account. The client is installed but deliberately neither authorised nor started: Microsoft authorisation is an interactive manual step (open the URL the client prints, sign in, paste the redirect URI back), after which the upstream onedrive@.service system template is enabled. There is no web UI and no listening port.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/onedrive.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Authorisation is a required manual step and is never automated by this installer: run `pct exec <CTID> -- su - onedrive`, then `onedrive`, open the Microsoft URL it prints in a browser, sign in, grant access, and paste the full redirect URI from the browser address bar back into the terminal. Headless runs use this manual copy-and-paste flow (no graphical browser). Only then enable ongoing sync with `systemctl enable --now onedrive@onedrive`. Re-authorise later with `onedrive --reauth` as the onedrive user.",
+      "type": "warning"
+    },
+    {
+      "text": "Protect /home/onedrive/.config/onedrive: after authorisation it holds the Microsoft account tokens for this client (config mode 0640, directory 0750, owned by the onedrive user, whose password is locked). Anyone who can read those tokens can access the synced Microsoft account. Reach the account via pct exec / su from root, not by setting a password.",
+      "type": "warning"
+    },
+    {
+      "text": "Configuration lives in /home/onedrive/.config/onedrive/config (sync_dir pinned to /home/onedrive/OneDrive, disable_notifications = true for the headless LXC; the installer never overwrites an existing config). Edit it as the onedrive user, then apply with `systemctl restart onedrive@onedrive`. The first sync downloads the account contents into the sync directory, so size the container disk for the whole account. Do not run a 2.4.x client against the same Microsoft account at the same time as this 2.5.x client (upstream compatibility caution).",
+      "type": "info"
+    },
+    {
+      "text": "Updates (`/usr/bin/update`) come from the OBS apt repository configured at install time (home:npreining:debian-ubuntu-onedrive, Debian_13, packages verified against the OBS Release key via signed-by=/usr/share/keyrings/obs-onedrive.gpg), not from the Debian archive. An update preserves the running state: onedrive@onedrive is restarted only if it was active. OneDrive has no web interface or port, so there is no interface port; health is `systemctl status onedrive@onedrive` and `journalctl -u onedrive@onedrive`.",
+      "type": "info"
+    }
+  ]
+}

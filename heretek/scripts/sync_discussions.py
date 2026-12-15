@@ -143,9 +143,11 @@ def parse_template_body(body: str | None) -> dict[str, str]:
 
     for line in body.splitlines():
         hm = _HEADING_RE.match(line)
-        if hm and hm.group(1).strip().lower() in heading_to_key:
+        if hm:
             flush()
-            current = heading_to_key[hm.group(1).strip().lower()]
+            # An unrecognized ### heading ends the current section (its
+            # content is not part of any template field).
+            current = heading_to_key.get(hm.group(1).strip().lower())
             buf = []
         elif current is not None:
             buf.append(line)

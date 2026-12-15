@@ -131,6 +131,60 @@ for the contract. Branch: `feat/request-sync-tap-ci`.
   are 40-char SHA pins (`fbc6f39…`, `a26af69…`). Live dockur execution on
   `ubuntu-latest` remains `not verified` (Phase 3 caveat); the preflight
   diagnostic covers the expected failure mode.
+
+## Milestone 7 — Unit tests (tests/heretek/) & final verification
+
+- `tests/heretek/test_sync_discussions.py` (24 tests): template parsing
+  (all 8 sections, missing/unknown headings), star parsing, slugify,
+  marker extraction, label mapping (eligible/ineligible/wontdo/deferred/
+  unknown-stars), plan create/update/unchanged, auto-close on
+  script-exists/upstream-closed/upstream-answered, title-only non-match,
+  PR filtering, deterministic ordering, real-repo slug scan.
+- `tests/heretek/test_check_tap_manifest.py` (13 tests): valid manifest,
+  artifacts alias, schema errors, empty packages, sha256 format (incl.
+  uppercase rejection), filename contract, traversal names, `latest`
+  rejection, duplicate warn-vs-strict, non-object entries.
+- `tests/heretek/test_tap_pkg.py` (9 tests): drives the real `tap-pkg.func`
+  against a fake `file://` release — install, latest-resolution, checksum
+  mismatch refusal, atomic upgrade + rollback (`.previous` preserved),
+  rollback-without-previous failure, traversal/invalid-version refusal,
+  `flock` contention refusal then success after release.
+- Bugs found by the new tests and fixed in Milestones 2/4 code:
+  1. `tap-pkg.func` `_tap_pkg_resolve_version` jq program indexed the
+     filtered array with `.version` (jq error on `latest` installs);
+     fixed with `map(.version // empty) | .[] | tostring`.
+  2. `sync_discussions.py` `parse_template_body` absorbed unknown `###`
+     headings into the previous section; fixed so any `###` heading ends
+     the current section.
+- Acceptance (verbatim):
+  - `python3 -B -m unittest discover -s tests/heretek -p 'test_*.py' -v`
+    → `Ran 46 tests in 0.898s` / `OK`.
+  - `python3 -B -m unittest discover -s tests/libosmos -p 'test_*.py'`
+    → `Ran 76 tests in 12.037s` / `OK`. (Initially failed with 187 errors
+    because Bubblewrap containment was unavailable in the sandbox; after
+    `apt-get install -y bubblewrap` the suite passes unchanged — the
+    suite itself was not modified.)
+  - `git diff --check` → exit 0.
+  - `shellcheck --severity=warning --exclude=SC1090` over all Heretek
+    shell files → exit 0; all 8 `heretek-*.yml` workflows parse as YAML.
+  - `git diff --name-only main..HEAD` lists only Heretek-owned paths
+    (`.github/workflows/heretek-*.yml`, `docs/**`, `heretek/**`,
+    `tests/heretek/**`, including the brief commit's
+    `docs/ARCHITECTURE_SPEC.md` / `docs/IMPLEMENTATION_PROMPT.md`) — no
+    upstream-owned file modified, per `docs/FORK.md`.
+
+## Definition of Done
+
+- [x] `heretek-upstream-sync.yml` `actions/checkout` SHA-pinned
+- [x] `heretek/scripts/sync_discussions.py` + `heretek-sync-discussions.yml`
+      implemented and tested
+- [x] `heretek/lib/tap-pkg.func` + `heretek/scripts/check_tap_manifest.py`
+      implemented and tested
+- [x] `heretek/tests/e2e/` + `heretek-script-test.yml` implemented and linted
+      (live dockur-on-ubuntu run: not verified — preflight fails fast)
+- [x] `tests/heretek/` (46) and `tests/libosmos/` (76) suites pass
+- [x] `shellcheck` and `git diff --check` pass
+- [x] `docs/NOTES.md` updated with verification evidence
 - CLI: `--dry-run`, `--max-pages N`, `--fixture <path>` (offline planning),
   `--repo-root`. Live mode uses `GITHUB_TOKEN` and ensures the 5 labels.
 - Acceptance: `python3 -B -m py_compile heretek/scripts/sync_discussions.py`

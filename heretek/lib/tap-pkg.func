@@ -97,7 +97,7 @@ _tap_pkg_resolve_version() {
     jq -r --arg p "$pkg" --arg a "$arch" '
       (.packages // .artifacts // [])
       | map(select((.name // .pkg // "") == $p and (.arch // "") == $a))
-      | (.version // empty) | tostring' "$manifest" | sort -V | tail -n 1
+      | map(.version // empty) | .[] | tostring' "$manifest" | sort -V | tail -n 1
   else
     python3 - "$manifest" "$pkg" "$arch" <<'PY'
 import json, re, sys

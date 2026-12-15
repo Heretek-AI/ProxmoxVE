@@ -34,6 +34,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -413,21 +414,61 @@ _DISCUSSION_FIELDS = (
 )
 
 
+_RETRYABLE_STATUS = {403, 429, 502, 503}
+_MAX_ATTEMPTS = 5
+
+
+def _retry_delay(exc: urllib.error.HTTPError, attempt: int) -> float:
+    retry_after = exc.headers.get("Retry-After") if exc.headers else None
+    if retry_after:
+        try:
+            return min(float(retry_after), 300.0)
+        except ValueError:
+            pass  # HTTP-date form: fall through to exponential backoff
+    return min(5.0 * (2**attempt), 120.0)
+
+
+def _read_with_retries(make_request) -> bytes:
+    """Run a GitHub request, backing off on secondary rate limits (403/429)."""
+    for attempt in range(_MAX_ATTEMPTS):
+        try:
+            with urllib.request.urlopen(make_request(), timeout=60) as resp:  # noqa: S310 - fixed GitHub URL
+                return resp.read()
+        except urllib.error.HTTPError as exc:
+            if exc.code not in _RETRYABLE_STATUS or attempt == _MAX_ATTEMPTS - 1:
+                raise
+            body = ""
+            try:
+                body = exc.read().decode(errors="replace").strip()
+            except Exception:  # noqa: BLE001 - diagnostics only
+                pass
+            wait = _retry_delay(exc, attempt)
+            print(
+                f"warning: HTTP {exc.code} ({body[:200]}); "
+                f"retrying in {wait:.0f}s (attempt {attempt + 1}/{_MAX_ATTEMPTS})",
+                file=sys.stderr,
+            )
+            time.sleep(wait)
+    raise AssertionError("unreachable: retry loop always returns or raises")
+
+
 def _graphql(token: str, query: str, variables: dict) -> dict:
     payload = json.dumps({"query": query, "variables": variables}).encode()
-    req = urllib.request.Request(
-        GRAPHQL_URL,
-        data=payload,
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/vnd.github+json",
-            "Content-Type": "application/json",
-            "User-Agent": "heretek-sync-discussions",
-        },
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=60) as resp:  # noqa: S310 - fixed GitHub URL
-        data = json.loads(resp.read().decode())
+
+    def make_request() -> urllib.request.Request:
+        return urllib.request.Request(
+            GRAPHQL_URL,
+            data=payload,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/vnd.github+json",
+                "Content-Type": "application/json",
+                "User-Agent": "heretek-sync-discussions",
+            },
+            method="POST",
+        )
+
+    data = json.loads(_read_with_retries(make_request).decode())
     if data.get("errors"):
         raise RuntimeError(f"GraphQL errors: {data['errors']}")
     return data["data"]
@@ -473,20 +514,22 @@ def fetch_discussions(
 
 def _rest(token: str, method: str, path: str, payload: dict | None = None) -> dict:
     data = json.dumps(payload).encode() if payload is not None else None
-    req = urllib.request.Request(
-        f"{API_URL}{path}",
-        data=data,
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/vnd.github+json",
-            "Content-Type": "application/json",
-            "User-Agent": "heretek-sync-discussions",
-        },
-        method=method,
-    )
-    with urllib.request.urlopen(req, timeout=60) as resp:  # noqa: S310 - fixed GitHub URL
-        raw = resp.read().decode()
-        return json.loads(raw) if raw else {}
+
+    def make_request() -> urllib.request.Request:
+        return urllib.request.Request(
+            f"{API_URL}{path}",
+            data=data,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/vnd.github+json",
+                "Content-Type": "application/json",
+                "User-Agent": "heretek-sync-discussions",
+            },
+            method=method,
+        )
+
+    raw = _read_with_retries(make_request).decode()
+    return json.loads(raw) if raw else {}
 
 
 def fetch_local_issues(token: str, owner: str, repo: str) -> list[dict]:
@@ -538,16 +581,19 @@ def apply_plan(token: str, owner: str, repo: str, plan: dict) -> dict:
         resp = _rest(token, "POST", base,
                      {"title": item["title"], "body": item["body"], "labels": item["labels"]})
         created.append({"discussion_number": item["discussion_number"], "issue_number": resp.get("number")})
+        time.sleep(0.5)  # pace mutations: avoid secondary rate limits
     updated = []
     for item in plan["update"]:
         _rest(token, "PATCH", f"{base}/{item['issue_number']}",
               {"title": item["title"], "body": item["body"], "labels": item["labels"]})
         updated.append(item["issue_number"])
+        time.sleep(0.5)
     closed = []
     for item in plan["close"]:
         _rest(token, "PATCH", f"{base}/{item['issue_number']}",
               {"state": "closed", "state_reason": item.get("state_reason", "completed")})
         closed.append(item["issue_number"])
+        time.sleep(0.5)
     return {"created": created, "updated": updated, "closed": closed}
 
 

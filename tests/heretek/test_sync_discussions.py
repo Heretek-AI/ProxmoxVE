@@ -52,18 +52,31 @@ None needed.
 
 
 def discussion(number=101, title="[Script request]: MyApp", body=FULL_BODY,
-               labels=("enhancement",), answered=False):
+               labels=("enhancement",), answered=False,
+               created_at="2026-01-01T00:00:00Z", comments=(), state_reason=None):
     return {
         "id": f"D_{number}",
         "number": number,
         "title": title,
         "url": f"https://github.com/community-scripts/ProxmoxVE/discussions/{number}",
+        "createdAt": created_at,
         "closed": False,
         "isAnswered": answered,
+        "stateReason": state_reason,
         "upvoteCount": 7,
         "author": {"login": "alice"},
         "labels": {"nodes": [{"name": n} for n in labels]},
+        "comments": {"nodes": list(comments)},
         "body": body,
+    }
+
+
+def member_comment(text, association="MEMBER", login="maintainer"):
+    return {
+        "author": {"login": login},
+        "authorAssociation": association,
+        "createdAt": "2026-01-02T00:00:00Z",
+        "bodyText": text,
     }
 
 
@@ -109,6 +122,9 @@ class TemplateParsingTests(unittest.TestCase):
         self.assertEqual(sd.parse_stars("1200"), 1200)
         self.assertEqual(sd.parse_stars("900"), 900)
         self.assertEqual(sd.parse_stars("1.2k"), 1200)
+        # European thousands separators must not read as decimals.
+        self.assertEqual(sd.parse_stars("1.000"), 1000)
+        self.assertEqual(sd.parse_stars("3.200"), 3200)
         self.assertIsNone(sd.parse_stars("N/A"))
         self.assertIsNone(sd.parse_stars(""))
         self.assertIsNone(sd.parse_stars(None))
@@ -137,31 +153,26 @@ class MarkerTests(unittest.TestCase):
 
 
 class LabelTests(unittest.TestCase):
-    def test_eligible_above_threshold(self):
+    def test_unanswered_old_request_labels(self):
         d = discussion()
         sections = sd.parse_template_body(FULL_BODY)
         self.assertEqual(sd.labels_for(d, sections),
-                         ["upstream-eligible", "upstream-request"])
+                         ["upstream-request", "upstream-unanswered"])
 
-    def test_ineligible_below_threshold(self):
+    def test_star_count_is_not_a_gate(self):
+        # Below-threshold stars used to mean ineligible; the mirror exists
+        # precisely for upstream-rejected-by-policy requests now.
         body = FULL_BODY.replace("2,500", "50")
         d = discussion(body=body)
         sections = sd.parse_template_body(body)
-        self.assertIn("upstream-ineligible", sd.labels_for(d, sections))
+        self.assertEqual(sd.labels_for(d, sections),
+                         ["upstream-request", "upstream-unanswered"])
 
-    def test_wontdo_precedence(self):
+    def test_wontdo_label_means_rejected(self):
         d = discussion(labels=("enhancement", "wontfix"))
+        self.assertTrue(sd.is_maintainer_rejected(d))
         sections = sd.parse_template_body(FULL_BODY)
-        self.assertEqual(sd.eligibility_label(d, sections), "upstream-wontdo")
-
-    def test_deferred_label_and_unknown_stars(self):
-        d = discussion(labels=("deferred",))
-        sections = sd.parse_template_body(FULL_BODY)
-        self.assertEqual(sd.eligibility_label(d, sections), "upstream-deferred")
-        body = FULL_BODY.replace("2,500", "N/A")
-        d2 = discussion(body=body)
-        sections2 = sd.parse_template_body(body)
-        self.assertEqual(sd.eligibility_label(d2, sections2), "upstream-deferred")
+        self.assertIn("upstream-rejected", sd.labels_for(d, sections))
 
     def test_always_includes_request_label(self):
         d = discussion(labels=())
@@ -265,10 +276,6 @@ class MalformedInputRegressionTests(unittest.TestCase):
         huge = "9" * 400
         self.assertIsNone(sd.parse_stars(huge))
         self.assertIsNone(sd.parse_stars(huge + "k"))
-        body = FULL_BODY.replace("2,500", huge)
-        d = discussion(body=body)
-        sections = sd.parse_template_body(body)
-        self.assertEqual(sd.eligibility_label(d, sections), "upstream-deferred")
 
     def test_clean_title_capped_at_256_bytes(self):
         sections = {"application_name": "a" * 300}
@@ -286,9 +293,23 @@ class MalformedInputRegressionTests(unittest.TestCase):
         self.assertEqual(plan["counts"]["close"], 0)
 
     def test_closed_mirror_identity_retained(self):
+        # A closed mirror is never duplicated: when the discussion now
+        # qualifies, the *same* issue is planned for reopen (update with
+        # reopen=True), never a fresh create.
         closed = issue(5001, 101)
         closed["state"] = "closed"
         plan = sd.build_plan([discussion()], [], [closed], set())
+        self.assertEqual(plan["counts"]["create"], 0)
+        self.assertEqual(plan["counts"]["close"], 0)
+        self.assertEqual(plan["counts"]["update"], 1)
+        self.assertEqual(plan["update"][0]["issue_number"], 5001)
+        self.assertTrue(plan["update"][0].get("reopen"))
+
+    def test_closed_mirror_not_reopened_when_excluded(self):
+        closed = issue(5001, 101)
+        closed["state"] = "closed"
+        d = discussion(comments=[member_comment("Is this still maintained?")])
+        plan = sd.build_plan([d], [], [closed], set())
         self.assertEqual(plan["counts"]["create"], 0)
         self.assertEqual(plan["counts"]["update"], 0)
         self.assertEqual(plan["counts"]["close"], 0)
@@ -297,6 +318,103 @@ class MalformedInputRegressionTests(unittest.TestCase):
         body = "### Application Name   \n\nSpaced\n"
         sections = sd.parse_template_body(body)
         self.assertEqual(sections["application_name"], "Spaced")
+
+
+class DispositionGateTests(unittest.TestCase):
+    """Rejected/unanswered + active gates (the 2026-12 re-triage rules)."""
+
+    def resolver(self, info):
+        return lambda repo: info
+
+    def test_maintainer_question_blocks_create(self):
+        d = discussion(comments=[member_comment("Is the project still alive?")])
+        plan = sd.build_plan([d], [], [], set())
+        self.assertEqual(plan["counts"]["create"], 0)
+
+    def test_bot_comment_is_not_an_answer(self):
+        bot = member_comment(
+            "Thanks for the justification — flagged investigation",
+            association="CONTRIBUTOR", login="github-actions")
+        plan = sd.build_plan([discussion(comments=[bot])], [], [], set())
+        self.assertEqual(plan["counts"]["create"], 1)
+        self.assertIn("upstream-unanswered", plan["create"][0]["labels"])
+
+    def test_too_new_unanswered_waits_as_deferred(self):
+        from datetime import datetime, timezone
+        now = datetime(2026, 2, 1, tzinfo=timezone.utc)
+        d = discussion(created_at="2026-01-20T00:00:00Z")
+        plan = sd.build_plan([d], [], [], set(), now=now)
+        self.assertEqual(plan["counts"]["create"], 1)
+        self.assertEqual(plan["create"][0]["labels"],
+                         ["upstream-deferred", "upstream-request"])
+
+    def test_maintainer_rejection_labels_rejected_even_when_recent(self):
+        from datetime import datetime, timezone
+        now = datetime(2026, 2, 1, tzinfo=timezone.utc)
+        d = discussion(
+            created_at="2026-01-28T00:00:00Z",
+            comments=[member_comment("Doesnt have tarballs / Releases or Tags")])
+        plan = sd.build_plan([d], [], [], set(), now=now)
+        self.assertEqual(plan["counts"]["create"], 1)
+        self.assertIn("upstream-rejected", plan["create"][0]["labels"])
+
+    def test_dev_handling_closes_existing_mirror(self):
+        existing = issue(5001, 101)
+        d = discussion(comments=[member_comment(
+            "community-scripts/DevScripts#123 — Ready for Testing")])
+        plan = sd.build_plan([d], [], [existing], set())
+        self.assertEqual(plan["counts"]["close"], 1)
+        self.assertEqual(plan["close"][0]["reason"], "upstream-dev")
+
+    def test_pipeline_label_closes_existing_mirror(self):
+        existing = issue(5001, 101)
+        d = discussion(labels=("enhancement", "in project pipeline"))
+        plan = sd.build_plan([d], [], [existing], set())
+        self.assertEqual(plan["counts"]["close"], 1)
+        self.assertEqual(plan["close"][0]["reason"], "upstream-pipeline")
+
+    def test_closed_outdated_rejected_creates_mirror(self):
+        closed = discussion(
+            number=202, state_reason="OUTDATED",
+            comments=[member_comment("Doesnt have 1k Stars!")])
+        closed["closed"] = True
+        plan = sd.build_plan([], [closed], [], set())
+        self.assertEqual(plan["counts"]["create"], 1)
+        self.assertEqual(plan["create"][0]["discussion_number"], 202)
+        self.assertIn("upstream-rejected", plan["create"][0]["labels"])
+
+    def test_closed_outdated_without_rejection_creates_nothing(self):
+        closed = discussion(number=202, state_reason="OUTDATED")
+        closed["closed"] = True
+        existing = issue(5001, 202)
+        plan = sd.build_plan([], [closed], [existing], set())
+        self.assertEqual(plan["counts"]["create"], 0)
+        self.assertEqual(plan["counts"]["close"], 1)  # mirror closes upstream-closed
+
+    def test_inactive_source_closes_existing_mirror(self):
+        existing = issue(5001, 101)
+        info = {"archived": True, "pushed_at": "2026-01-01T00:00:00Z",
+                "has_release": True}
+        plan = sd.build_plan([discussion()], [], [existing], set(),
+                             activity_resolver=self.resolver(info))
+        self.assertEqual(plan["counts"]["close"], 1)
+        self.assertEqual(plan["close"][0]["reason"], "upstream-inactive")
+
+    def test_unverified_source_never_creates(self):
+        plan = sd.build_plan([discussion()], [], [], set(),
+                             activity_resolver=lambda repo: None)
+        self.assertEqual(plan["counts"]["create"], 0)
+
+    def test_borderline_source_adds_deferred(self):
+        from datetime import datetime, timezone
+        info = {"archived": False, "pushed_at": "2026-12-01T00:00:00Z",
+                "has_release": False}
+        plan = sd.build_plan([discussion()], [], [], set(),
+                             now=datetime(2026, 12, 15, tzinfo=timezone.utc),
+                             activity_resolver=self.resolver(info))
+        self.assertEqual(plan["counts"]["create"], 1)
+        self.assertIn("upstream-deferred", plan["create"][0]["labels"])
+        self.assertIn("upstream-unanswered", plan["create"][0]["labels"])
 
 
 class ScanSlugsTests(unittest.TestCase):

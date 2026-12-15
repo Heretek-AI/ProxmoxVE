@@ -1,0 +1,73 @@
+{
+  "name": "Netmaker",
+  "slug": "netmaker",
+  "categories": [
+    4,
+    6
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8081,
+  "documentation": "https://docs.netmaker.io/docs/server-installation/quick-install",
+  "website": "https://netmaker.io",
+  "logo": "https://media.netmaker.io/logos/svg/netmaker-logo-full-light-1.svg",
+  "config_path": "/etc/netmaker/netmaker.env",
+  "description": "Netmaker is a WireGuard mesh VPN control plane: clients (netclients) enroll with the server, which distributes peer configurations and ACLs. The script installs the official Netmaker server binary pinned to v1.8.0 (SHA256-verified against the release checksums) plus a local authenticated Mosquitto broker, because the server has no embedded broker. API on port 8081 (plain HTTP - private network or TLS reverse-proxy only), data in /opt/netmaker/data (SQLite).",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/netmaker.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "app_vars": [
+    {
+      "name": "var_server_host",
+      "label": "Server Host (clients connect here)",
+      "type": "text",
+      "default": ""
+    }
+  ],
+  "notes": [
+    {
+      "text": "Plain HTTP by design: this installs the control plane only (REST API 8081 + Mosquitto websockets 1883, both unauthenticated/TLS-free transports apart from the broker password). Put a TLS reverse proxy in front for any public deployment: https://api.<domain> -> 8081, https://dashboard.<domain> -> the separate netmaker-ui service, wss://broker.<domain> -> 1883. Adding the proxies alone does not change the installed endpoints: also set SERVER_API_CONN_STRING=api.<domain>:443, SERVER_HTTP_HOST=api.<domain> and BROKER_ENDPOINT=wss://broker.<domain> in /etc/netmaker/netmaker.env (keep SERVER_BROKER_ENDPOINT=ws://127.0.0.1:1883 for internal access), then restart Netmaker (systemctl restart netmaker). SERVER_HTTP_HOST must be the TLS proxy host, not var_server_host: Netmaker puts SERVER_HTTP_HOST in enrollment tokens, so netclient registers against https://<SERVER_HTTP_HOST> - if it still holds the original host (e.g. vpn.example.com), enrollment goes there instead of the proxy and fails unless that host also serves the API over trusted HTTPS. Generate new enrollment tokens after changing SERVER_HTTP_HOST (and restarting Netmaker); previously generated tokens carry the old host. Upstream's Docker/Caddy stack (dashboard UI, TURN, CoreDNS) is NOT installed here; the binary runs headless.",
+      "type": "warning"
+    },
+    {
+      "text": "Unprivileged is the honest default for the control plane: the server binary needs no TUN device, no kernel WireGuard interface, and no NET_ADMIN - verified live with the v1.8.0 binary serving /api/server/health unprivileged. Enrolling THIS container itself as a mesh node/gateway (netclient join, egress, relay, ingress) needs /dev/net/tun and WireGuard kernel access and therefore a privileged container or TUN passthrough with the right capabilities - that is a separate operator step, not part of this script. Set var_unprivileged=0 only if you intend to enroll this LXC as a node.",
+      "type": "warning"
+    },
+    {
+      "text": "Set var_server_host (e.g. var_server_host=vpn.example.com) before unattended runs, or answer the prompt; it becomes SERVER_HOST/SERVER_NAME and the client-facing broker endpoint ws://<host>:1883 in /etc/netmaker/netmaker.env. Unset on a terminal it prompts; falls back to the container primary IP (LAN-only reachability).",
+      "type": "info"
+    },
+    {
+      "text": "Secrets live in /etc/netmaker/netmaker.env (mode 600): MASTER_KEY (admin API key) and MQ_PASSWORD are generated at install and preserved across reinstalls and updates. Back up that file and /opt/netmaker/data - losing MASTER_KEY makes account recovery difficult; upstream warns about this. Never commit the file.",
+      "type": "info"
+    },
+    {
+      "text": "Ports: 8081/tcp REST API, 1883/tcp Mosquitto websockets (authenticated, no anonymous access), 50051/tcp is upstream's gRPC metrics port and is NOT opened by this headless install (no exporter installed). The server binary also tries to reach its broker at ws://127.0.0.1:1883 internally.",
+      "type": "info"
+    },
+    {
+      "text": "Upgrades require care: Netmaker schema migrations are sequential (v1.8.0 refuses to start unless v1.7.0 ran first on an existing database). /usr/bin/update downloads the latest release, verifies SHA256, backs up binary+data, restarts and health-checks /api/server/health; on failure it best-effort restores the pre-update backup - a partial schema migration can still require manual recovery (check journalctl -u netmaker and /opt/netmaker/data.pre-update), and a multi-major jump may require installing the intermediate release first. New installs are pinned to v1.8.0, verified live; upstream currently publishes only a linux-amd64 server binary, so this script fails closed on arm64/other arches.",
+      "type": "info"
+    },
+    {
+      "text": "First login: create the admin user via the UI/API after putting TLS in front (upstream CE dashboard is the separate netmaker-ui container image, not installed here), or use MASTER_KEY with the API / nmctl. Clients enroll with netclient using the server host and broker endpoint above. Netclient enrollment requires a certificate-valid HTTPS endpoint even on a LAN: generated enrollment tokens carry SERVER_HTTP_HOST and netclient builds an https:// registration URL (port 443) from it, so a default bare-IP install exposing only plain HTTP on 8081 cannot enroll netclients even though the local health check passes. Configure a TLS reverse-proxy endpoint with a trusted certificate (api.<domain>:443, with SERVER_API_CONN_STRING=api.<domain>:443, SERVER_HTTP_HOST=api.<domain> and BROKER_ENDPOINT set as in the TLS note above) as a prerequisite for enrollment, and advertise that endpoint separately from the local plain-HTTP listener. Set SERVER_HTTP_HOST=api.<domain> (the TLS proxy host, not var_server_host) in /etc/netmaker/netmaker.env, restart Netmaker, and generate new enrollment tokens after changing it - existing tokens carry the previous SERVER_HTTP_HOST and would send netclient to the wrong host.",
+      "type": "info"
+    }
+  ]
+}

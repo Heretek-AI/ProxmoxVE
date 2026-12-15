@@ -150,6 +150,11 @@ class OpenDroneLogContractTests(unittest.TestCase):
         ct_text = CT_SCRIPT.read_text(encoding="utf-8")
         self.assertNotIn("get_gh_release_from_repo", ct_text)
         self.assertIn("CHECK_UPDATE_RELEASE", ct_text)
+        # Sonar S7684: update locals use lower_case naming.
+        self.assertIn('local new_version="${CHECK_UPDATE_RELEASE#v}"', ct_text)
+        self.assertIn("local env_bak", ct_text)
+        self.assertNotIn("NEW_VERSION", ct_text)
+        self.assertNotIn("ENV_BAK", ct_text)
 
     def test_installer_records_version_marker(self):
         install_text = INSTALL_SCRIPT.read_text(encoding="utf-8")
@@ -185,11 +190,13 @@ class OpenDroneLogContractTests(unittest.TestCase):
         lines = [
             line
             for line in ct_text.splitlines()
-            if "Access it using" in line or "http://" in line
+            if "Access it using" in line or "${IP}:" in line
         ]
         joined = "\n".join(lines)
         self.assertIn("var_open_dronelog_port", joined)
         self.assertNotIn("${IP}:8080", ct_text)
+        # Sonar S5332: scheme-less host:port banner.
+        self.assertNotIn("http://${IP}:", ct_text)
 
     def test_json_backup_and_dji_guidance(self):
         data = json.loads(CATALOG_JSON.read_text(encoding="utf-8"))

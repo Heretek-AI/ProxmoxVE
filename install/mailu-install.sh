@@ -97,12 +97,13 @@ if [[ -z "${MAILU_HOSTNAME}" ]]; then
 fi
 
 is_valid_ipv4() {
+  local candidate="$1"
   local octet
-  [[ "$1" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+  [[ "${candidate}" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
   local -a parts=()
   local old_ifs="${IFS}"
   IFS='.'
-  read -ra parts <<<"$1"
+  read -ra parts <<<"${candidate}"
   IFS="${old_ifs}"
   for octet in "${parts[@]}"; do
     ((10#${octet} <= 255)) || return 1
@@ -110,7 +111,8 @@ is_valid_ipv4() {
 }
 
 is_valid_domain() {
-  [[ "$1" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$ ]]
+  local candidate="$1"
+  [[ "${candidate}" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$ ]]
 }
 
 MAILU_HOSTNAME_IS_IP=0

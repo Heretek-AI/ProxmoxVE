@@ -73,14 +73,24 @@ start
 build_container
 description
 
+# Footer lines are built with printf -v (colour vars as %s args)
+# and the repeated reset hoisted into CL_RESET, so no empty
+# string literal is repeated per line.
+readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Access the web interface using the following URL:${CL}"
+printf -v _cs_done '%s%s%s setup has been successfully initialized!%s' "${CREATING}" "${GN}" "${APP}" "${CL_RESET}"
+echo -e "${_cs_done}"
+printf -v _cs_url '%s%s Access the web interface using the following URL:%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_url}"
 mailu_url_host="${var_mailu_hostname:-${IP}}"
 if [[ "${mailu_url_host}" == *:* && "${mailu_url_host}" != \[*\] ]]; then
   mailu_url_host="[${mailu_url_host}]"
 fi
-echo -e "${TAB}${GATEWAY}${BGN}https://${mailu_url_host}/admin${CL}"
-echo -e "${INFO}${YW} Webmail (if enabled) is at https://${mailu_url_host}/webmail${CL}"
-echo -e "${INFO}${YW} Create the first administrator inside the container:${CL}"
-echo -e "${TAB}docker compose -p mailu --project-directory /opt/mailu exec admin flask mailu admin me <your-domain> '<strong-password>'${CL}"
+printf -v _cs_admin '%s%s%shttps://%s/admin%s' "${TAB}" "${GATEWAY}" "${BGN}" "${mailu_url_host}" "${CL_RESET}"
+echo -e "${_cs_admin}"
+printf -v _cs_webmail '%s%s Webmail (if enabled) is at https://%s/webmail%s' "${INFO}" "${YW}" "${mailu_url_host}" "${CL_RESET}"
+echo -e "${_cs_webmail}"
+printf -v _cs_first '%s%s Create the first administrator inside the container:%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_first}"
+printf -v _cs_flask '%sdocker compose -p mailu --project-directory /opt/mailu exec admin flask mailu admin me <your-domain> %s%s' "${TAB}" "'<strong-password>'" "${CL_RESET}"
+echo -e "${_cs_flask}"

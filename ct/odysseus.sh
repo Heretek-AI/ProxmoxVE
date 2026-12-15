@@ -45,7 +45,9 @@ function update_script() {
   # Track the branch checked out at creation unless explicitly
   # overridden, so a `dev` install is not silently updated from main.
   local branch="${var_odysseus_branch:-$(runuser -u odysseus -- git -C "${app_home}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo main)}"
-  [[ "${branch}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "${branch}" != *".."* ]] || branch="main"
+  # rev-parse prints "HEAD" for a detached checkout, which is not a
+  # branch to fetch; fall back to main like any other invalid name.
+  [[ "${branch}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "${branch}" != *".."* && "${branch}" != "HEAD" ]] || branch="main"
 
   msg_info "Stopping Service"
   systemctl stop odysseus

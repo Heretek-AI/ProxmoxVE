@@ -113,7 +113,7 @@ function update_script() {
 
   cp /opt/cloudbeaver/.env /opt/cloudbeaver/.env.pre-update || {
     msg_error "Failed to back up /opt/cloudbeaver/.env; restarting the service unchanged."
-    systemctl start cloudbeaver
+    systemctl start cloudbeaver || true
     exit 1
   }
 
@@ -125,7 +125,8 @@ function update_script() {
   rm -rf /opt/cloudbeaver/workspace.pre-update
   if ! cp -a /opt/cloudbeaver/workspace /opt/cloudbeaver/workspace.pre-update; then
     msg_error "Failed to snapshot the ${APP} workspace; aborting the update unchanged (a pre-update copy is required for safe rollback)."
-    systemctl start cloudbeaver
+    rm -rf /opt/cloudbeaver/workspace.pre-update
+    systemctl start cloudbeaver || true
     exit 1
   fi
 
@@ -136,11 +137,7 @@ function update_script() {
 
   msg_info "Pulling ${APP} ${latest_version} Image"
   if ! $STD docker compose --project-directory /opt/cloudbeaver -f /opt/cloudbeaver/docker-compose.yml pull; then
-    msg_error "${APP} image pull failed; restoring ${current_version} pin and restarting."
-    cp /opt/cloudbeaver/.env.pre-update /opt/cloudbeaver/.env
-    rm -f /opt/cloudbeaver/.env.pre-update
-    systemctl start cloudbeaver
-    exit 1
+    rollback
   fi
   msg_ok "Pulled ${APP} ${latest_version} Image"
 

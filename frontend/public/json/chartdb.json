@@ -42,7 +42,7 @@
       "type": "warning"
     },
     {
-      "text": "Fathom Analytics is disabled by default in this installer (VITE_DISABLE_ANALYTICS at build time and DISABLE_ANALYTICS in /config.js), unlike upstream's cloud and Docker defaults. Edit /opt/chartdb/config.js and set DISABLE_ANALYTICS to \"\" to re-enable it.",
+      "text": "Fathom Analytics is disabled by default in this installer (VITE_DISABLE_ANALYTICS at build time and DISABLE_ANALYTICS in /config.js), unlike upstream's cloud and Docker defaults. To re-enable it, set DISABLE_ANALYTICS to \"\" in /opt/chartdb/config.js AND rebuild without VITE_DISABLE_ANALYTICS=true: the upstream page disables analytics if either condition is true, so with this installer's build-time flag baked into the bundle, editing config.js alone does not re-enable it.",
       "type": "info"
     },
     {

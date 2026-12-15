@@ -41,17 +41,40 @@ function update_script() {
   # operator AI settings survive updates.
   local version_marker="/opt/chartdb/.installed-version"
   local service_stopped=0
+  # Build into a staging directory outside the live dist/: Vite empties
+  # its output directory before writing, so a failed output stage
+  # (e.g. ENOSPC) must never leave nginx serving a missing/partial
+  # build. The staged output is promoted to dist/ only after it
+  # validates (index.html), keeping the previous dist/ in place
+  # until promotion succeeds.
+  local build_stage="/opt/chartdb/dist.new"
+  local build_backup="/opt/chartdb/dist.prev"
+  local dist_swapped=0
 
-  # On any failure after nginx was stopped, restart it with whatever
-  # dist/ is on disk so a failed update preserves availability. The
+  # On any failure after nginx was stopped, restart it. Until the
+  # promotion below completes that restart serves the previous
+  # dist/ untouched; after promotion the previous build is retained
+  # in dist.prev until the update fully succeeds, and any later
+  # failure (promotion, nginx start, marker write) restores it. The
   # marker is deliberately not written on this path, so a retry
-  # re-runs the dependency install/build/restart steps below.
+  # rebuilds.
   restore_service_on_failure() {
     local status=$?
     trap - EXIT
-    if [[ "${status}" -ne 0 && "${service_stopped}" -eq 1 ]]; then
+    if [[ "${status}" -ne 0 && "${dist_swapped}" -eq 1 && -d "${build_backup}" ]]; then
+      msg_error "Update failed; restoring Service with the previous build!"
+      rm -rf "${build_stage}" || true
+      rm -rf /opt/chartdb/dist || true
+      mv "${build_backup}" /opt/chartdb/dist || true
+      if [[ "${service_stopped}" -eq 1 ]]; then
+        systemctl start nginx 2>/dev/null || true
+      fi
+    elif [[ "${status}" -ne 0 && "${service_stopped}" -eq 1 ]]; then
       msg_error "Update failed; restarting Service with the existing build!"
+      rm -rf "${build_stage}" || true
       systemctl start nginx 2>/dev/null || true
+    else
+      rm -rf "${build_stage}" || true
     fi
     exit "${status}"
   }
@@ -108,9 +131,22 @@ function update_script() {
   cd /opt/chartdb || exit
   $STD npm ci --no-audit --no-fund || exit 1
   $STD npx tsc -b || exit 1
-  $STD npx vite build || exit 1
-  if [[ ! -f /opt/chartdb/dist/index.html ]]; then
-    msg_error "Build of ${LATEST_TAG} did not produce dist/index.html!"
+  rm -rf "${build_stage}" || exit 1
+  $STD npx vite build --outDir "${build_stage}" --emptyOutDir || exit 1
+  if [[ ! -f "${build_stage}/index.html" ]]; then
+    msg_error "Build of ${LATEST_TAG} did not produce index.html in the staging directory!"
+    exit 1
+  fi
+  # Promote only after validation: move the live dist/ aside first and
+  # keep it until the whole update succeeds, so any failure from here
+  # on (promotion, nginx start) can still restore the previous build.
+  if [[ -d /opt/chartdb/dist ]]; then
+    rm -rf "${build_backup}" || exit 1
+    mv /opt/chartdb/dist "${build_backup}" || exit 1
+    dist_swapped=1
+  fi
+  if ! mv "${build_stage}" /opt/chartdb/dist; then
+    msg_error "Promotion of the new ${APP} build into dist/ failed!"
     exit 1
   fi
   msg_ok "Built ${APP}"
@@ -120,8 +156,12 @@ function update_script() {
   service_stopped=0
   msg_ok "Started Service"
 
-  # Only a fully successful build + restart counts as updated.
+  # Only a fully successful build + restart counts as updated. The
+  # promoted build has been validated and nginx restarted, so the
+  # retained previous build can now be dropped.
   printf '%s\n' "${LATEST_TAG}" >"${version_marker}" || exit 1
+  rm -rf "${build_backup}" || true
+  dist_swapped=0
   trap - EXIT
   msg_ok "Updated successfully!"
   exit

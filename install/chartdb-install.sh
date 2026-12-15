@@ -65,8 +65,11 @@ msg_info "Configuring ChartDB"
 # var_chartdb_openai_api_endpoint and var_chartdb_llm_model_name, or
 # edited in this file afterwards; edits apply on the next page load.
 # Analytics is disabled here and at build time, unlike upstream's
-# cloud/Docker default. Note that a preset API key is served to
-# anyone who can load the page, exactly as upstream's Docker setup
+# cloud/Docker default. Re-enabling it requires editing this file AND
+# rebuilding without VITE_DISABLE_ANALYTICS=true, since upstream
+# disables analytics if either condition holds. Note that a preset
+# API key is served to anyone who can load the page, exactly as
+# upstream's Docker setup
 # serves OPENAI_API_KEY, because the browser calls the provider
 # directly.
 chartdb_js_escape() {
@@ -116,17 +119,27 @@ EOF
 rm -f /etc/nginx/sites-enabled/default
 ln -sf /etc/nginx/sites-available/chartdb /etc/nginx/sites-enabled/chartdb
 $STD nginx -t || exit 1
-$STD systemctl enable -q --now nginx
+$STD systemctl enable -q nginx
+# The nginx package may already have started a default-site process
+# during the apt install above; enable --now would not reload it, so
+# restart explicitly to pick up this site (also starts it if inactive).
+$STD systemctl restart nginx
 msg_ok "Created Service"
 
 msg_info "Verifying ChartDB"
+CHARTDB_CONFIG_OK=0
 for _ in $(seq 1 10); do
-  if curl -fsS http://127.0.0.1:8080/config.js >/dev/null 2>&1; then
+  if curl -fsS --max-time 3 --connect-timeout 2 http://127.0.0.1:8080/config.js >/dev/null 2>&1; then
+    CHARTDB_CONFIG_OK=1
     break
   fi
   sleep 1
 done
-if ! curl -fsS http://127.0.0.1:8080/ >/dev/null; then
+if [[ "${CHARTDB_CONFIG_OK}" != "1" ]]; then
+  msg_error "ChartDB runtime config did not answer at http://127.0.0.1:8080/config.js!"
+  exit 1
+fi
+if ! curl -fsS --max-time 3 --connect-timeout 2 http://127.0.0.1:8080/ >/dev/null; then
   msg_error "ChartDB did not answer on port 8080!"
   exit 1
 fi

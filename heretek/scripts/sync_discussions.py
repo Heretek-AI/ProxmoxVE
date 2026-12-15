@@ -3,13 +3,45 @@
 
 Polls ``community-scripts/ProxmoxVE`` discussions in the ``request-script``
 category (``DIC_kwDONJEens4Cj7x1``) via the GitHub GraphQL API using only the
-stdlib (``urllib.request``) and mirrors every open request into
-``Heretek-AI/ProxmoxVE`` Issues. Local issues are matched to upstream
-discussions exclusively by the deterministic HTML marker
-``<!-- upstream-discussion:<number> -->`` — never by title alone.
+stdlib (``urllib.request``) and mirrors **only the discussions upstream has
+rejected or left unanswered** into ``Heretek-AI/ProxmoxVE`` Issues. Local
+issues are matched to upstream discussions exclusively by the deterministic
+HTML marker ``<!-- upstream-discussion:<number> -->`` — never by title alone.
+
+Disposition gates (in order):
+
+1. A landed ``ct/<slug>.sh`` / ``vm/<slug>-vm.sh`` suppresses the mirror
+   (existing mirrors close as ``script-exists``).
+2. ``in project pipeline`` upstream, or a maintainer comment pointing at
+   upstream work-in-progress (``DevScripts`` / already-in-dev), suppresses
+   the mirror: upstream is handling it.
+3. A maintainer rejection (``wontdo``/``not planned`` label, or rejection
+   wording in the *last* MEMBER/COLLABORATOR/OWNER comment) classifies the
+   mirror ``upstream-rejected``. Closed-``OUTDATED`` maintainer-rejected
+   discussions are mirrored too — upstream closing them is the point.
+4. No maintainer comment at all (bot comments do not count) and not
+   ``isAnswered`` classifies ``upstream-unanswered``, but only once the
+   discussion is older than ``UNANSWERED_MIN_AGE_DAYS``; younger requests
+   are mirrored ``upstream-deferred`` (waiting), never dispatched.
+5. Light activity gate on the stated source repository: not archived,
+   pushed within ``ACTIVITY_MAX_AGE_DAYS``, with a release or tag
+   (``upstream-deferred`` when active but releaseless). Inactive mirrors
+   close as ``upstream-inactive``; unverifiable sources never create a
+   new mirror and leave existing mirrors untouched (a one-off triage may
+   have resolved the source by search; the sync must not undo it).
+
+An open discussion whose maintainer comment is neither an obvious
+rejection nor obvious in-progress work is *unclassified-answered*: no new
+mirror is created and an existing mirror is left unchanged.
 
 Local issues are auto-closed when ``ct/<slug>.sh`` or ``vm/<slug>-vm.sh``
-lands in the repo, or when the upstream discussion is closed/answered.
+lands in the repo, when upstream closes the discussion without a
+qualifying rejection (``RESOLVED``/``DUPLICATE``/stale-``OUTDATED``), or
+when the activity gate proves the source project inactive. A closed
+mirror that later qualifies (aged past the waiting window, or a
+closed-rejected discussion) is **reopened** — same issue, marker kept —
+never duplicated. ``agent:ready`` is never applied here; only
+BillyOutlast may apply it (label-guard workflow).
 
 Untrusted discussion titles/bodies are never interpolated into shell
 commands: everything goes through JSON bodies and ``urllib`` with
@@ -37,6 +69,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 
 UPSTREAM_OWNER = "community-scripts"
@@ -46,20 +79,28 @@ LOCAL_OWNER = "Heretek-AI"
 LOCAL_REPO = "ProxmoxVE"
 GRAPHQL_URL = "https://api.github.com/graphql"
 API_URL = "https://api.github.com"
-STAR_THRESHOLD = 1000
+STAR_THRESHOLD = 1000  # retained for parse_stars callers/tests; no longer a gate
 PAGE_SIZE = 50
+UNANSWERED_MIN_AGE_DAYS = 30
+ACTIVITY_MAX_AGE_DAYS = 180
 
 LABEL_REQUEST = "upstream-request"
-LABEL_ELIGIBLE = "upstream-eligible"
-LABEL_INELIGIBLE = "upstream-ineligible"
+LABEL_ELIGIBLE = "upstream-eligible"      # legacy; no longer applied
+LABEL_INELIGIBLE = "upstream-ineligible"  # legacy; no longer applied
 LABEL_DEFERRED = "upstream-deferred"
-LABEL_WONTDO = "upstream-wontdo"
+LABEL_WONTDO = "upstream-wontdo"          # legacy; no longer applied
+LABEL_REJECTED = "upstream-rejected"
+LABEL_UNANSWERED = "upstream-unanswered"
+LABEL_UNVERIFIED = "upstream-unverified"
 ALL_LABELS = [
     LABEL_REQUEST,
     LABEL_ELIGIBLE,
     LABEL_INELIGIBLE,
     LABEL_DEFERRED,
     LABEL_WONTDO,
+    LABEL_REJECTED,
+    LABEL_UNANSWERED,
+    LABEL_UNVERIFIED,
 ]
 
 # Upstream label names (lowercased) that map to local eligibility labels.
@@ -73,6 +114,35 @@ _WONTDO_LABELS = {
     "duplicate",
 }
 _DEFERRED_LABELS = {"deferred", "on hold", "later", "needs info", "needs-info"}
+
+# Maintainer (MEMBER/COLLABORATOR/OWNER) comment associations. Bot comments
+# (e.g. github-actions eligibility notices) deliberately do not count as an
+# upstream answer.
+_MAINTAINER_ASSOC = {"MEMBER", "COLLABORATOR", "OWNER"}
+
+# Rejection wording observed in maintainer comments on real upstream
+# discussions (lowercased substrings, matched against the *last*
+# maintainer comment). Deliberately phrases, not single words, to keep
+# questions ("Is the project still alive?") from reading as rejections.
+_REJECT_WORDS = (
+    "won't", "wont", "will never", "never come", "will not added",
+    "will not be added", "not add", "not be added", "not planned",
+    "out of scope", "declin", "reject", "not to proceed",
+    "doesnt meet", "doesn't meet", "doesnt have", "doesn't have",
+    "dont have the requirements", "hasnt releases", "no tarball",
+    "no release", "has no release", "no releases", "1k stars",
+    "not gonna happen", "not gonna happen", "probably not gonna",
+    "beta status", "isnt old enough", "isn't old enough",
+    "not possible", "doesnt work", "doesn't work", "cant run",
+    "can't run", "useless", "wont be making", "won't be making",
+    "security concern", "supply chain", "paid subscription",
+    "requires a license", "require a license", "needs a license",
+    "not a script", "no application", "not suitable", "not eligible",
+    "grave", "unusable", "we decided", "do not think we add",
+    "i dont get it", "makes the requirements go away", "no longer",
+)
+_DEV_WORDS = ("devscripts", "already in dev", "already in the dev",
+              "in dev branch", "moved to dev", "ready for testing")
 
 # Template headings from .github/DISCUSSION_TEMPLATE/request-script.yml,
 # in template order, mapped to stable keys.
@@ -128,6 +198,13 @@ def parse_stars(text: str | None) -> int | None:
     if not m:
         return None
     raw = m.group(1).replace(" ", "")
+    # European thousands separators: "1.000" is 1000, not 1.0. A grouped
+    # form (1-3 digits, then groups of exactly 3) is unambiguous here.
+    if re.fullmatch(r"\d{1,3}([.,]\d{3})+", raw):
+        try:
+            return int(raw.replace(".", "").replace(",", ""))
+        except ValueError:
+            return None
     try:
         if "k" in cleaned[m.end():m.end() + 2]:
             return int(round(float(raw) * 1000))
@@ -176,21 +253,121 @@ def discussion_labels(discussion: dict) -> list[str]:
     return names
 
 
-def eligibility_label(discussion: dict, sections: dict[str, str]) -> str:
-    """Map upstream labels + star count to exactly one eligibility label."""
+def member_comments(discussion: dict) -> list[dict]:
+    """Maintainer comments (MEMBER/COLLABORATOR/OWNER), oldest first."""
+    nodes = ((discussion.get("comments") or {}).get("nodes")) or []
+    return [c for c in nodes
+            if isinstance(c, dict) and c.get("authorAssociation") in _MAINTAINER_ASSOC]
+
+
+def _last_member_text(discussion: dict) -> str:
+    members = member_comments(discussion)
+    if not members:
+        return ""
+    return (members[-1].get("bodyText") or "").lower()
+
+
+def is_maintainer_rejected(discussion: dict) -> bool:
+    """True when upstream maintainers rejected (or label-marked) the request."""
     lowered = {name.lower() for name in discussion_labels(discussion)}
     if lowered & _WONTDO_LABELS:
-        return LABEL_WONTDO
-    if lowered & _DEFERRED_LABELS:
-        return LABEL_DEFERRED
-    stars = parse_stars(sections.get("repository_stars", ""))
-    if stars is None:
-        return LABEL_DEFERRED
-    return LABEL_ELIGIBLE if stars >= STAR_THRESHOLD else LABEL_INELIGIBLE
+        return True
+    text = _last_member_text(discussion)
+    return bool(text) and any(word in text for word in _REJECT_WORDS)
+
+
+def is_dev_handling(discussion: dict) -> bool:
+    """True when the last maintainer comment points at upstream in-progress work."""
+    text = _last_member_text(discussion)
+    return bool(text) and any(word in text for word in _DEV_WORDS)
+
+
+def discussion_age_days(discussion: dict, now: datetime | None = None) -> int:
+    """Age in days; missing/unparseable createdAt degrades to 'very old'."""
+    created = discussion.get("createdAt")
+    if not created:
+        return 10_000
+    try:
+        dt = datetime.fromisoformat(str(created).replace("Z", "+00:00"))
+    except ValueError:
+        return 10_000
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return ((now or datetime.now(timezone.utc)) - dt).days
+
+
+_GITHUB_REPO_RE = re.compile(r"github\.com[/:]([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)")
+
+
+def extract_github_repo(body: str | None, sections: dict[str, str]) -> str:
+    """Best-effort ``owner/repo`` from the Source Repository section,
+    falling back to the first github.com link in the body (older template
+    versions put the repo under 'Website'). Community-scripts' own links
+    are skipped. Returns '' when nothing verifiable is stated."""
+    candidates = [sections.get("source_repository", ""), body or ""]
+    for text in candidates:
+        for m in _GITHUB_REPO_RE.finditer(text or ""):
+            owner = m.group(1)
+            repo = m.group(2).rstrip(").,/")
+            if owner.lower() == "community-scripts" or not repo:
+                continue
+            return f"{owner}/{repo}"
+    return ""
+
+
+def classify_activity(info: dict | None, now: datetime | None = None) -> str:
+    """Map a source-repo activity record to pass/borderline/inactive/unverified.
+
+    ``info`` shape: {"archived": bool, "pushed_at": ISO str,
+    "has_release": bool}. ``None`` (no verifiable repo / resolver absent
+    in fixture mode) is 'unverified' — callers treat fixture mode
+    (activity_resolver=None) as pass, live mode honours unverified.
+    """
+    if not info:
+        return "unverified"
+    if info.get("archived"):
+        return "inactive"
+    pushed = info.get("pushed_at")
+    try:
+        dt = datetime.fromisoformat(str(pushed).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return "unverified"
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    age = ((now or datetime.now(timezone.utc)) - dt).days
+    if age > ACTIVITY_MAX_AGE_DAYS:
+        return "inactive"
+    return "pass" if info.get("has_release") else "borderline"
+
+
+def disposition_labels(
+    discussion: dict,
+    sections: dict[str, str],
+    now: datetime | None = None,
+    activity_status: str = "pass",
+) -> list[str]:
+    """Labels for a qualifying mirror (rejected / unanswered / waiting).
+
+    Star counts deliberately play no part: being rejected upstream for
+    <1,000 stars (or no tarball) is exactly the population this mirror
+    exists to pick up, subject to the light activity gate instead.
+    """
+    if is_maintainer_rejected(discussion):
+        labels = [LABEL_REQUEST, LABEL_REJECTED]
+    elif discussion_age_days(discussion, now) <= UNANSWERED_MIN_AGE_DAYS:
+        labels = [LABEL_REQUEST, LABEL_DEFERRED]
+    else:
+        labels = [LABEL_REQUEST, LABEL_UNANSWERED]
+    if activity_status == "borderline":
+        labels.append(LABEL_DEFERRED)
+    elif activity_status == "unverified":
+        labels.append(LABEL_UNVERIFIED)
+    return sorted(set(labels))
 
 
 def labels_for(discussion: dict, sections: dict[str, str]) -> list[str]:
-    return sorted([LABEL_REQUEST, eligibility_label(discussion, sections)])
+    """Backward-compatible label helper (no activity information)."""
+    return disposition_labels(discussion, sections)
 
 
 def _cap_title(text: str) -> str:
@@ -253,15 +430,22 @@ def _issue_labels(issue: dict) -> list[str]:
     return names
 
 
-def _index_issues_by_marker(issues: list[dict]) -> tuple[dict[int, dict], set[int]]:
+def _index_issues_by_marker(
+    issues: list[dict],
+) -> tuple[dict[int, dict], set[int], dict[int, dict]]:
     """Index local issues by upstream-discussion marker.
 
     Open issues go into ``by_marker`` (actionable); closed mirrors keep
-    their marker in ``closed_markers`` so a completed mirror's identity
-    is retained and no duplicate mirror is ever created for it.
+    their marker in ``closed_markers``/``closed_by_marker`` so a completed
+    mirror's identity is retained and no duplicate mirror is ever created
+    for it. A closed mirror is only ever *reopened* (same issue, marker
+    kept) when its discussion now qualifies under the disposition gates —
+    e.g. a mirror closed by the pre-gate import while the discussion was
+    still inside the waiting window.
     """
     by_marker: dict[int, dict] = {}
     closed_markers: set[int] = set()
+    closed_by_marker: dict[int, dict] = {}
     for issue in issues:
         if "pull_request" in issue:
             continue
@@ -272,7 +456,8 @@ def _index_issues_by_marker(issues: list[dict]) -> tuple[dict[int, dict], set[in
             by_marker[num] = issue
         else:
             closed_markers.add(num)
-    return by_marker, closed_markers
+            closed_by_marker[num] = issue
+    return by_marker, closed_markers, closed_by_marker
 
 
 def _plan_entry(number: int, title: str, body: str, labels: list[str], slug: str) -> dict:
@@ -285,53 +470,114 @@ def _plan_entry(number: int, title: str, body: str, labels: list[str], slug: str
     }
 
 
+def _close_entry(number: int, issue_number: int, reason: str, state_reason: str) -> dict:
+    return {
+        "discussion_number": number,
+        "issue_number": issue_number,
+        "reason": reason,
+        "state_reason": state_reason,
+    }
+
+
 def _classify_open_discussion(
     number: int,
     discussion: dict,
     existing: dict | None,
-    closed_markers: set[int],
+    closed_issue: dict | None,
     existing_slugs: set[str],
+    now: datetime | None = None,
+    activity_resolver=None,
 ) -> tuple[str, dict | int | None]:
+    """Classify one candidate discussion (open, or closed-rejected).
+
+    Returns skip/unchanged for discussions upstream is handling, has
+    answered without a clear rejection, or whose source project is
+    inactive/unverifiable. ``activity_resolver=None`` is fixture mode:
+    the activity gate is skipped (treated as pass).
+    """
     sections = parse_template_body(discussion.get("body") or "")
     slug = slugify(sections.get("application_name", ""))
     title = clean_title(discussion.get("title"), sections)
     body = build_issue_body(discussion, sections)
-    labels = labels_for(discussion, sections)
     landed = bool(slug) and slug in existing_slugs
 
     if landed:
         if existing is None:
             return "skip", None
-        return "close", {
-            "discussion_number": number,
-            "issue_number": existing["number"],
-            "reason": "script-exists",
-            "state_reason": "completed",
-        }
-    if existing is None:
-        if number in closed_markers:
+        return "close", _close_entry(number, existing["number"], "script-exists", "completed")
+
+    lowered = {name.lower() for name in discussion_labels(discussion)}
+    if "in project pipeline" in lowered or "duplicate" in lowered:
+        if existing is None:
             return "skip", None
-        return "create", _plan_entry(number, title, body, labels, slug)
-    if (
-        existing.get("title") != title
-        or (existing.get("body") or "") != body
-        or sorted(_issue_labels(existing)) != labels
-    ):
-        return "update", {"issue_number": existing["number"], **_plan_entry(number, title, body, labels, slug)}
-    return "unchanged", number
+        reason = "upstream-pipeline" if "in project pipeline" in lowered else "upstream-duplicate"
+        return "close", _close_entry(number, existing["number"], reason, "not_planned")
+
+    rejected = is_maintainer_rejected(discussion)
+    members = member_comments(discussion)
+    if members and not rejected:
+        if is_dev_handling(discussion):
+            if existing is None:
+                return "skip", None
+            return "close", _close_entry(number, existing["number"], "upstream-dev", "not_planned")
+        # Unclassified maintainer answer (question/conditional): upstream
+        # has responded, so this is neither unanswered nor a clear
+        # rejection. Preserve any existing mirror exactly as triaged.
+        return "unchanged", number
+    if not rejected and discussion.get("isAnswered"):
+        if existing is None:
+            return "skip", None
+        return "close", _close_entry(number, existing["number"], "upstream-answered", "completed")
+
+    # Qualifying path: maintainer-rejected, or unanswered (possibly still
+    # inside the waiting window -> upstream-deferred labels).
+    if activity_resolver is None:
+        activity_status = "pass"
+    else:
+        repo = extract_github_repo(discussion.get("body") or "", sections)
+        info = activity_resolver(repo) if repo else None
+        activity_status = classify_activity(info, now)
+    if activity_status == "inactive":
+        if existing is None:
+            return "skip", None
+        return "close", _close_entry(number, existing["number"], "upstream-inactive", "not_planned")
+    if activity_status == "unverified" and activity_resolver is not None:
+        # Never create a mirror for an unverifiable source; never undo a
+        # human/agent triage decision on an existing mirror either.
+        return "unchanged", number
+
+    labels = disposition_labels(discussion, sections, now, activity_status)
+    if existing is not None:
+        if (
+            existing.get("title") != title
+            or (existing.get("body") or "") != body
+            or sorted(_issue_labels(existing)) != labels
+        ):
+            return "update", {"issue_number": existing["number"], **_plan_entry(number, title, body, labels, slug)}
+        return "unchanged", number
+    if closed_issue is not None:
+        return "update", {
+            "issue_number": closed_issue["number"],
+            "reopen": True,
+            **_plan_entry(number, title, body, labels, slug),
+        }
+    return "create", _plan_entry(number, title, body, labels, slug)
 
 
 def _plan_open_discussions(
     open_by_number: dict[int, dict],
     by_marker: dict[int, dict],
-    closed_markers: set[int],
+    closed_by_marker: dict[int, dict],
     existing_slugs: set[str],
+    now: datetime | None = None,
+    activity_resolver=None,
 ) -> tuple[list[dict], list[dict], list[dict], list[int]]:
-    """Decide create/update/close/unchanged for every open discussion."""
+    """Decide create/update/close/unchanged for every candidate discussion."""
     buckets: dict[str, list] = {"create": [], "update": [], "close": [], "unchanged": []}
     for number in sorted(open_by_number):
         action, payload = _classify_open_discussion(
-            number, open_by_number[number], by_marker.get(number), closed_markers, existing_slugs
+            number, open_by_number[number], by_marker.get(number),
+            closed_by_marker.get(number), existing_slugs, now, activity_resolver,
         )
         if action in buckets:
             buckets[action].append(payload)
@@ -367,26 +613,49 @@ def build_plan(
     closed_discussions: list[dict],
     issues: list[dict],
     existing_slugs: set[str],
+    *,
+    now: datetime | None = None,
+    activity_resolver=None,
 ) -> dict:
-    """Compute the deterministic create/update/close/unchanged plan."""
+    """Compute the deterministic create/update/close/unchanged plan.
+
+    ``activity_resolver`` maps ``owner/repo`` -> activity record dict (or
+    None when unverifiable). ``None`` (fixture mode) skips the activity
+    gate entirely. ``now`` is injectable for deterministic tests.
+    """
     closed_numbers = {int(d["number"]) for d in closed_discussions if d.get("number") is not None}
     answered_numbers = {
         int(d["number"])
         for d in closed_discussions
         if d.get("number") is not None and d.get("isAnswered")
     }
-    by_marker, closed_markers = _index_issues_by_marker(issues)
+    by_marker, _closed_markers, closed_by_marker = _index_issues_by_marker(issues)
     open_by_number = {
         int(d["number"]): d for d in discussions if d.get("number") is not None
     }
+    # Closed-OUTDATED discussions upstream maintainers explicitly rejected
+    # are candidates in their own right (that is how a rejected request
+    # enters this backlog); all other closed discussions only auto-close
+    # their mirrors via _plan_upstream_closures below.
+    effective = dict(open_by_number)
+    for d in closed_discussions:
+        num = d.get("number")
+        if num is None or int(num) in effective:
+            continue
+        if d.get("stateReason") != "OUTDATED":
+            continue
+        if discussion_age_days(d, now) <= UNANSWERED_MIN_AGE_DAYS:
+            continue
+        if is_maintainer_rejected(d):
+            effective[int(num)] = d
 
     create, update, close, unchanged = _plan_open_discussions(
-        open_by_number, by_marker, closed_markers, existing_slugs
+        effective, by_marker, closed_by_marker, existing_slugs, now, activity_resolver
     )
     planned_close_issues = {c["issue_number"] for c in close}
     close.extend(
         _plan_upstream_closures(
-            by_marker, open_by_number, closed_numbers, answered_numbers, planned_close_issues
+            by_marker, effective, closed_numbers, answered_numbers, planned_close_issues
         )
     )
     close.sort(key=lambda c: (c["discussion_number"], c["issue_number"]))
@@ -410,7 +679,8 @@ def build_plan(
 
 _DISCUSSION_FIELDS = (
     "id number title url createdAt updatedAt closed closedAt stateReason "
-    "isAnswered upvoteCount author { login } labels(first: 10) { nodes { name } } body"
+    "isAnswered upvoteCount author { login } labels(first: 10) { nodes { name } } body "
+    "comments(first: 100) { nodes { author { login } authorAssociation createdAt bodyText } }"
 )
 
 
@@ -536,8 +806,9 @@ def fetch_local_issues(token: str, owner: str, repo: str) -> list[dict]:
     """Fetch local issues in every state (open + closed).
 
     Closed mirrors are retained (their marker identity blocks duplicate
-    creation in ``build_plan``); closed issues are never updated or
-    re-closed because ``build_plan`` keeps them out of the actionable set.
+    creation in ``build_plan``). The only write ``build_plan`` ever plans
+    against a closed mirror is a *reopen* of that same issue when its
+    discussion newly qualifies — never a duplicate create.
     """
     issues: list[dict] = []
     page = 1
@@ -563,6 +834,9 @@ def ensure_labels(token: str, owner: str, repo: str) -> None:
         LABEL_INELIGIBLE: "b60205",
         LABEL_DEFERRED: "fbca04",
         LABEL_WONTDO: "5319e7",
+        LABEL_REJECTED: "5319e7",
+        LABEL_UNANSWERED: "0e8a16",
+        LABEL_UNVERIFIED: "fbca04",
     }
     for name in ALL_LABELS:
         try:
@@ -584,8 +858,10 @@ def apply_plan(token: str, owner: str, repo: str, plan: dict) -> dict:
         time.sleep(0.5)  # pace mutations: avoid secondary rate limits
     updated = []
     for item in plan["update"]:
-        _rest(token, "PATCH", f"{base}/{item['issue_number']}",
-              {"title": item["title"], "body": item["body"], "labels": item["labels"]})
+        payload = {"title": item["title"], "body": item["body"], "labels": item["labels"]}
+        if item.get("reopen"):
+            payload["state"] = "open"
+        _rest(token, "PATCH", f"{base}/{item['issue_number']}", payload)
         updated.append(item["issue_number"])
         time.sleep(0.5)
     closed = []
@@ -595,6 +871,44 @@ def apply_plan(token: str, owner: str, repo: str, plan: dict) -> dict:
         closed.append(item["issue_number"])
         time.sleep(0.5)
     return {"created": created, "updated": updated, "closed": closed}
+
+
+def make_activity_resolver(token: str):
+    """Live activity resolver: ``owner/repo`` -> record dict or None.
+
+    Caches per run (one REPO lookup + at most one releases/tags lookup per
+    unique source repo). A 404 (renamed/deleted/wrongly extracted repo)
+    resolves to None = unverified, never an exception. Any other HTTP
+    error propagates through the retrying REST helper.
+    """
+    cache: dict[str, dict | None] = {}
+
+    def resolve(repo: str) -> dict | None:
+        if repo in cache:
+            return cache[repo]
+        info: dict | None = None
+        try:
+            data = _rest(token, "GET", f"/repos/{repo}")
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                raise
+            data = {}
+        if isinstance(data, dict) and data.get("full_name"):
+            releases = _rest(token, "GET", f"/repos/{repo}/releases?per_page=1")
+            if isinstance(releases, list) and releases:
+                has_release = True
+            else:
+                tags = _rest(token, "GET", f"/repos/{repo}/tags?per_page=1")
+                has_release = isinstance(tags, list) and bool(tags)
+            info = {
+                "archived": bool(data.get("archived")),
+                "pushed_at": data.get("pushed_at"),
+                "has_release": has_release,
+            }
+        cache[repo] = info
+        return info
+
+    return resolve
 
 
 def load_fixture(path: Path) -> tuple[list[dict], list[dict], list[dict]]:
@@ -625,6 +939,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     existing_slugs = scan_existing_slugs(args.repo_root)
+    activity_resolver = None
+    token = ""
 
     if args.fixture is not None:
         try:
@@ -638,12 +954,16 @@ def main(argv: list[str] | None = None) -> int:
             print("error: GITHUB_TOKEN is not set", file=sys.stderr)
             return 2
         discussions = fetch_discussions(token, "OPEN", args.max_pages)
-        # Closed/answered set is only needed to auto-close local mirrors;
-        # cap it at the same page budget to bound API cost.
+        # Closed set drives both mirror closures and closed-rejected
+        # creation; cap it at the same page budget to bound API cost.
         closed_discussions = fetch_discussions(token, "CLOSED", args.max_pages)
         issues = fetch_local_issues(token, args.local_owner, args.local_repo)
+        activity_resolver = make_activity_resolver(token)
 
-    plan = build_plan(discussions, closed_discussions, issues, existing_slugs)
+    plan = build_plan(
+        discussions, closed_discussions, issues, existing_slugs,
+        activity_resolver=activity_resolver,
+    )
 
     if not args.dry_run and args.fixture is None:
         token = os.environ.get("GITHUB_TOKEN", "")

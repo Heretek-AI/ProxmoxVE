@@ -85,7 +85,11 @@ EOF
 $STD chown -R crosswatch:crosswatch /opt/crosswatch
 # The updater runs as root in this crosswatch-owned checkout; without
 # safe.directory Git refuses it as dubious ownership on every update.
-git config --system --add safe.directory /opt/crosswatch 2>/dev/null || true
+# Add only when absent so other safe.directory entries are preserved
+# and reruns do not accumulate duplicates.
+if ! git config --system --get-all safe.directory 2>/dev/null | grep -Fxq /opt/crosswatch; then
+  git config --system --add safe.directory /opt/crosswatch 2>/dev/null || true
+fi
 systemctl enable -q --now crosswatch
 # Type=simple lets systemctl return before Python is listening, so
 # verify the app itself answers (/healthz is upstream's public health

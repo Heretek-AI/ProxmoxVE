@@ -56,14 +56,39 @@ function update_script() {
   }
   trap restore_service_on_failure EXIT
 
+  # True when process "${_pid}" owns the listening socket for TCP
+  # port "${_port}": the fd table under /proc/<pid>/fd must reference
+  # the socket inode that /proc/net/tcp{,6} lists as LISTEN (state
+  # 0A) on that port. Pure procfs -- no ss/lsof dependency.
+  unit_owns_listen_socket() {
+    local _pid="$1" _port="$2" _inode="" _fd="" _target=""
+    [[ -n "${_pid}" && "${_pid}" != "0" && -d "/proc/${_pid}/fd" ]] || return 1
+    _inode="$(awk -v port="${_port}" '{ n = split($2, a, ":"); if (n == 2 && a[2] == sprintf("%04X", port) && $4 == "0A") { print $10; exit } }' /proc/net/tcp /proc/net/tcp6 2>/dev/null)"
+    [[ -n "${_inode}" ]] || return 1
+    for _fd in "/proc/${_pid}/fd/"*; do
+      _target="$(readlink "${_fd}" 2>/dev/null || true)"
+      if [[ "${_target}" == "socket:[${_inode}]" ]]; then
+        return 0
+      fi
+    done
+    return 1
+  }
+
   # Type=simple lets `systemctl start` return before Python is
   # listening, so completion is only recorded once the app itself
-  # answers. /healthz is upstream's public health endpoint.
+  # answers. /healthz is upstream's public health endpoint. The
+  # unit must also be active with its main process owning the
+  # port-8787 listener: an HTTP 200 from a foreign process holding
+  # 8787 (CrossWatch failed to bind) must never be recorded as a
+  # successful update.
   wait_for_crosswatch_ready() {
-    local attempt
+    local attempt main_pid=""
     for attempt in $(seq 1 30); do
-      if curl -fsS --max-time 3 --connect-timeout 2 http://127.0.0.1:8787/healthz >/dev/null 2>&1; then
-        return 0
+      main_pid="$(systemctl show crosswatch --property=MainPID --value 2>/dev/null || true)"
+      if systemctl is-active --quiet crosswatch && unit_owns_listen_socket "${main_pid}" 8787; then
+        if curl -fsS --max-time 3 --connect-timeout 2 http://127.0.0.1:8787/healthz >/dev/null 2>&1; then
+          return 0
+        fi
       fi
       sleep 2
     done
@@ -76,7 +101,12 @@ function update_script() {
   # crosswatch user; without safe.directory Git refuses the repo as
   # dubious ownership before the service is ever stopped. Set it here
   # too so installs made before the installer registered it self-heal.
-  git config --system safe.directory /opt/crosswatch 2>/dev/null || true
+  # --add only when absent: the replacing form alone destroys any
+  # other safe.directory entries (and fails outright with two or
+  # more), silently leaving the checkout unregistered.
+  if ! git config --system --get-all safe.directory 2>/dev/null | grep -Fxq /opt/crosswatch; then
+    git config --system --add safe.directory /opt/crosswatch 2>/dev/null || true
+  fi
   CURRENT_COMMIT=$(git rev-parse HEAD)
   $STD git fetch --tags --quiet origin
   LATEST_TAG=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)

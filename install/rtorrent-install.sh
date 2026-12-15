@@ -119,7 +119,12 @@ for deny_dir in share conf tests; do
     printf 'Require all denied\n' >"/var/www/rutorrent/${deny_dir}/.htaccess"
   fi
 done
-chown -R www-data:rtorrent /var/www/rutorrent /var/lib/rutorrent /downloads "${RTORRENT_HOME}"
+# ruTorrent runs as www-data (web tree + its profile dir), but the
+# rtorrent service itself must own /downloads and its home: with the
+# 0755 directories below it could not write downloads, session or logs
+# as mere group member. Same scheme as the updater in ct/rtorrent.sh.
+chown -R www-data:rtorrent /var/www/rutorrent /var/lib/rutorrent
+chown -R rtorrent:rtorrent /downloads "${RTORRENT_HOME}"
 chmod 0755 /var/www/rutorrent
 printf '%s\n' "${RUTORRENT_VERSION}" >"${HOME}/.rtorrent"
 printf '%s\n' "${RUTORRENT_PIN_SHA256}" >"${HOME}/.rtorrent-pin"
@@ -130,19 +135,25 @@ if [[ ! -e "${RTORRENT_HOME}/.rtorrent.rc" ]]; then
   cat >"${RTORRENT_HOME}/.rtorrent.rc" <<'EOF'
 # rTorrent configuration for the ProxmoxVE LXC (Debian rtorrent 0.9.8).
 # Command reference: https://rtorrent-docs.readthedocs.io/en/latest/cmd-ref.html
+# Command names are the rTorrent 0.9.8 forms (Debian trixie ships
+# 0.9.8-1.1): network.port_random / network.scgi.open_port /
+# log.open_file (log name + path); the *.open_random.set /
+# *.open_port.set / log.open_file.flush spellings do not exist there
+# and rTorrent would reject the rc at startup.
+system.daemon.set = true
 directory.default.set = /downloads/
 session.path.set = /home/rtorrent/session/
 network.port_range.set = 50000-50000
-network.port_range.open_random.set = no
+network.port_random.set = no
 dht.mode.set = auto
 dht.port.set = 6881
-network.http.ssl_verify_peer.set = 0
-network.http.ssl_verify_host.set = 0
+network.http.ssl_verify_peer.set = 1
+network.http.ssl_verify_host.set = 1
 # SCGI control socket for ruTorrent. Loopback only: the web UI (and its
 # Apache basic-auth boundary) is the only intended path to this RPC API.
-network.scgi.open_port.set = 127.0.0.1:5000
+network.scgi.open_port = 127.0.0.1:5000
 schedule2 = watch_directory,5,5,load.start=/home/rtorrent/watch/*.torrent
-log.open_file.flush = /home/rtorrent/rtorrent.log
+log.open_file = "rtorrent", /home/rtorrent/rtorrent.log
 EOF
   chown "${RTORRENT_USER}:${RTORRENT_USER}" "${RTORRENT_HOME}/.rtorrent.rc"
   chmod 0644 "${RTORRENT_HOME}/.rtorrent.rc"
@@ -186,12 +197,26 @@ if [[ ! -f /etc/apache2/.htpasswd-rutorrent ]]; then
     msg_error "Failed to generate a ruTorrent password - refusing to expose an unauthenticated UI"
     exit 1
   fi
-  if ! htpasswd -nb admin "${RTORRENT_PASSWORD}" >/etc/apache2/.htpasswd-rutorrent; then
+  # Stage in a 0600 mktemp file on the same filesystem and publish
+  # only after htpasswd succeeds and the contents validate, so a
+  # failure leaves no incomplete final file that would make a rerun
+  # skip auth setup (existence check above) -- and the hash is never
+  # briefly world-readable under the default umask.
+  htpasswd_tmp="$(mktemp /etc/apache2/.htpasswd-rutorrent.XXXXXX)"
+  if ! htpasswd -nb admin "${RTORRENT_PASSWORD}" >"${htpasswd_tmp}" ||
+    [[ ! -s "${htpasswd_tmp}" ]] ||
+    ! grep -q '^admin:' "${htpasswd_tmp}"; then
     msg_error "Failed to create the ruTorrent password file - refusing to expose an unauthenticated UI"
+    rm -f "${htpasswd_tmp}"
     exit 1
   fi
-  chmod 0640 /etc/apache2/.htpasswd-rutorrent
-  chgrp www-data /etc/apache2/.htpasswd-rutorrent
+  chgrp www-data "${htpasswd_tmp}"
+  chmod 0640 "${htpasswd_tmp}"
+  if ! mv "${htpasswd_tmp}" /etc/apache2/.htpasswd-rutorrent; then
+    msg_error "Failed to publish the ruTorrent password file - refusing to expose an unauthenticated UI"
+    rm -f "${htpasswd_tmp}"
+    exit 1
+  fi
   (
     umask 077
     printf 'rtorrent (ruTorrent web UI):\n  username: admin\n  password: %s\n' "${RTORRENT_PASSWORD}" >"${HOME}/rtorrent.creds"
@@ -240,7 +265,12 @@ fi
 msg_ok "Created Apache VirtualHost"
 
 msg_info "Enabling Services"
-$STD systemctl enable -q --now rtorrent apache2
+# apache2 was already started by its package install (before the
+# vhost/PHP changes above), so enable --now would leave it serving
+# the default site; restart it to load the ruTorrent configuration.
+$STD systemctl enable -q --now rtorrent
+$STD systemctl enable -q apache2
+$STD systemctl restart apache2
 msg_ok "Enabled Services"
 
 motd_ssh

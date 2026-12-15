@@ -75,8 +75,13 @@ function update_script() {
     # digest is pinned in the install script and recorded next to the
     # version marker (~/.rtorrent-pin). A release newer than the pin has
     # no known-good digest: refuse rather than silently accept an
-    # unverified tarball. Bump RUTORRENT_PIN_SHA256 in
-    # install/rtorrent-install.sh to move to a new release.
+    # unverified tarball. To move to a new release, bump
+    # RUTORRENT_PIN_SHA256 in install/rtorrent-install.sh AND propagate
+    # the new pin to existing containers: the installer writes
+    # ~/.rtorrent-pin only at install time, so existing containers keep
+    # rejecting the new archive until an operator runs, inside the
+    # container, printf '%s\n' '<new-sha256>' > ~/.rtorrent-pin after
+    # verifying the digest from the repository commit that bumped the pin.
     pin_sha=""
     if [[ -f "${HOME:-/root}/.rtorrent-pin" ]]; then
       pin_sha="$(<"${HOME:-/root}/.rtorrent-pin")"
@@ -120,6 +125,27 @@ function update_script() {
     stopped=1
     msg_ok "Stopped Services"
 
+    # Restore the previous tree (once the swap has happened) and restart
+    # the services; used by every guarded failure below. Before the swap
+    # prevdir/tree does not exist and this only cleans up + restarts.
+    # On a failed restore the previous tree is left in place for manual
+    # recovery instead of being deleted. Always exits 1.
+    restore_prev_and_restart() {
+      msg_error "${1:-Update failed}"
+      rm -rf "${stage}" || true
+      if [[ -d "${prevdir}/tree" ]]; then
+        if rm -rf "${install_dir}" && mv "${prevdir}/tree" "${install_dir}"; then
+          rm -rf "${prevdir}" || true
+        else
+          msg_error "Failed to restore the previous ruTorrent tree - it is preserved at ${prevdir}/tree; restore it manually with: mv ${prevdir}/tree ${install_dir} && systemctl start rtorrent apache2"
+        fi
+      else
+        rm -rf "${prevdir}" || true
+      fi
+      systemctl start rtorrent apache2 || true
+      exit 1
+    }
+
     # Preserve operator edits (conf/config.local.php, share/ and the
     # htpasswd credentials) only AFTER the services have stopped. Copying
     # them while Apache was still running could lose a save made after
@@ -129,72 +155,72 @@ function update_script() {
     if [[ -f "${install_dir}/conf/config.local.php" ]]; then
       if ! mkdir -p "${stage}/ruTorrent-${release#v}/conf" ||
         ! cp -a "${install_dir}/conf/config.local.php" "${stage}/ruTorrent-${release#v}/conf/config.local.php"; then
-        msg_error "Failed to preserve ruTorrent configuration - aborting update, existing installation untouched"
-        rm -rf "${stage}" "${prevdir}"
-        systemctl start rtorrent apache2
-        exit 1
+        restore_prev_and_restart "Failed to preserve ruTorrent configuration - aborting update, existing installation untouched"
       fi
     fi
     if [[ -d "${install_dir}/share" ]]; then
-      if ! cp -a "${install_dir}/share" "${stage}/ruTorrent-${release#v}/share"; then
-        msg_error "Failed to preserve ruTorrent share data - aborting update, existing installation untouched"
-        rm -rf "${stage}" "${prevdir}"
-        systemctl start rtorrent apache2
-        exit 1
+      # Copy the CONTENTS of share/: the tarball tree already has a
+      # share/ directory, so copying the directory itself would nest
+      # the preserved data under share/share/.
+      if ! mkdir -p "${stage}/ruTorrent-${release#v}/share" ||
+        ! cp -a "${install_dir}/share/." "${stage}/ruTorrent-${release#v}/share/"; then
+        restore_prev_and_restart "Failed to preserve ruTorrent share data - aborting update, existing installation untouched"
       fi
     fi
     if [[ -f /etc/apache2/.htpasswd-rutorrent ]]; then
       if ! cp -a /etc/apache2/.htpasswd-rutorrent "${stage}/ruTorrent-${release#v}/.htpasswd-rutorrent"; then
-        msg_error "Failed to preserve ruTorrent credentials - aborting update, existing installation untouched"
-        rm -rf "${stage}" "${prevdir}"
-        systemctl start rtorrent apache2
-        exit 1
+        restore_prev_and_restart "Failed to preserve ruTorrent credentials - aborting update, existing installation untouched"
       fi
     fi
 
     if ! mv "${install_dir}" "${prevdir}/tree"; then
-      msg_error "Failed to stage previous ruTorrent tree - aborting update, existing installation untouched"
-      rm -rf "${stage}" "${prevdir}"
-      systemctl start rtorrent apache2
-      exit 1
+      restore_prev_and_restart "Failed to stage previous ruTorrent tree - aborting update, existing installation untouched"
     fi
     if ! mv "${stage}/ruTorrent-${release#v}" "${install_dir}"; then
-      mv "${prevdir}/tree" "${install_dir}"
-      msg_error "Failed to install updated ruTorrent - previous installation restored"
-      rm -rf "${stage}" "${prevdir}"
-      systemctl start rtorrent apache2
-      exit 1
+      restore_prev_and_restart "Failed to install updated ruTorrent - previous installation restored"
     fi
-    rm -rf "${stage}"
-    # The staged .htpasswd-rutorrent copy (if any) was preserved above as a
-    # file inside the tree; ensure it lands where Apache expects it.
+    if ! rm -rf "${stage}"; then
+      restore_prev_and_restart "Failed to remove ruTorrent staging directory - previous installation restored"
+    fi
+    # The live /etc/apache2/.htpasswd-rutorrent (0640, group www-data)
+    # was never removed during this update, so leave it untouched:
+    # never overwrite it from the staged copy, and drop that copy so
+    # password hashes do not sit inside the web tree.
     if [[ -f "${install_dir}/.htpasswd-rutorrent" ]]; then
-      install -m 0644 "${install_dir}/.htpasswd-rutorrent" /etc/apache2/.htpasswd-rutorrent || true
-      rm -f "${install_dir}/.htpasswd-rutorrent"
+      if ! rm -f "${install_dir}/.htpasswd-rutorrent"; then
+        restore_prev_and_restart "Failed to remove staged ruTorrent credentials from the web tree - previous installation restored"
+      fi
     fi
-    if ! chown -R www-data:rtorrent "${install_dir}" ||
-      ! chown -R www-data:rtorrent /var/lib/rutorrent /downloads; then
-      msg_error "Failed to fix ownership of updated ruTorrent - previous installation restored"
-      rm -rf "${install_dir}"
-      mv "${prevdir}/tree" "${install_dir}"
-      rm -rf "${prevdir}"
-      systemctl start rtorrent apache2
-      exit 1
+    # Same ownership scheme as the installer: the web tree and the
+    # ruTorrent profile dir belong to www-data, while /downloads and
+    # the rtorrent home belong to the rtorrent service user -- handing
+    # /downloads to www-data would leave rtorrent (0644 files, group
+    # www-data) with read-only access and partial downloads could no
+    # longer resume.
+    if ! chown -R www-data:rtorrent "${install_dir}" /var/lib/rutorrent ||
+      ! chown -R rtorrent:rtorrent /downloads /home/rtorrent; then
+      restore_prev_and_restart "Failed to fix ownership of updated ruTorrent - previous installation restored"
     fi
     if [[ "${had_previous_version}" -eq 1 ]]; then
-      printf '%s\n' "${previous_version}" >"${version_file}"
-    else
-      rm -f "${version_file}"
+      if ! printf '%s\n' "${previous_version}" >"${version_file}"; then
+        restore_prev_and_restart "Failed to reset ruTorrent version marker - previous installation restored"
+      fi
+    elif ! rm -f "${version_file}"; then
+      restore_prev_and_restart "Failed to clear ruTorrent version marker - previous installation restored"
     fi
-    rm -rf "${prevdir}"
+    # The previous tree (prevdir) is retained until startup succeeds,
+    # so a failed start can still roll back to it.
 
     msg_info "Starting Services"
     if ! systemctl start rtorrent apache2; then
-      msg_error "Failed to start ${APP} services after update - check journalctl -u rtorrent -u apache2"
-      exit 1
+      restore_prev_and_restart "Failed to start ${APP} services after update - previous installation restored and restart attempted; check journalctl -u rtorrent -u apache2"
     fi
     stopped=0
     msg_ok "Started Services"
+    if ! rm -rf "${prevdir}"; then
+      msg_error "Updated ruTorrent ${release} is running, but removing the previous tree at ${prevdir} failed - remove it manually"
+      exit 1
+    fi
     if ! printf '%s\n' "${release}" >"${version_file}"; then
       msg_error "Failed to record updated ruTorrent version - services are running; the next update will offer ${release} again"
       exit 1

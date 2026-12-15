@@ -49,7 +49,7 @@
             "type": "warning"
         },
         {
-            "text": "Updates run via /usr/bin/update inside the container: the ruTorrent tarball is downloaded and SHA256-verified BEFORE any service stops, configuration and credentials are preserved, and the services are restarted on every failure path. rTorrent itself is upgraded from the Debian package archive. ruTorrent releases newer than the pinned v5.3.29 are refused until the pin in install/rtorrent-install.sh is bumped.",
+            "text": "Updates run via /usr/bin/update inside the container: the ruTorrent tarball is downloaded and SHA256-verified BEFORE any service stops, configuration and credentials are preserved, and the services are restarted on every failure path. rTorrent itself is upgraded from the Debian package archive. ruTorrent releases newer than the pinned v5.3.29 are refused until the pin in install/rtorrent-install.sh is bumped AND the new pin is propagated to the existing container: the installer writes ~/.rtorrent-pin only at install time, so after verifying the new digest from the repository commit that bumped it, run inside the container: printf '%s\\n' '<new-sha256>' > ~/.rtorrent-pin",
             "type": "info"
         },
         {

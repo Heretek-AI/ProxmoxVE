@@ -1,0 +1,60 @@
+{
+  "name": "MollySocket",
+  "slug": "mollysocket",
+  "categories": [
+    18
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8020,
+  "documentation": "https://github.com/mollyim/mollysocket/blob/main/INSTALL.md",
+  "website": "https://github.com/mollyim/mollysocket",
+  "logo": null,
+  "config_path": "/opt/mollysocket/conf.toml",
+  "description": "MollySocket bridges Signal notifications for Molly (the Android Signal fork) to UnifiedPush distributors such as ntfy, so notifications arrive without Google push services. It acts as a linked device that never holds an encryption key and forwards 'notifications present' events from the Signal server to your push server.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/mollysocket.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 512,
+        "hdd": 8,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Molly can only connect over HTTPS, and MollySocket itself serves plain HTTP. Put a TLS reverse proxy (Caddy, nginx, ...) in front of http://<IP>:8020, forwarding the Host and X-Original-URL headers. Do not expose the plain-HTTP port to the internet.",
+      "type": "warning"
+    },
+    {
+      "text": "allowed_uuids defaults to ['*'], meaning any Signal account may register with this server. After registering your own Molly account, restrict allowed_uuids in /opt/mollysocket/conf.toml to your account UUID (shown in Molly under Settings > Notifications > UnifiedPush), then run: systemctl restart mollysocket",
+      "type": "warning"
+    },
+    {
+      "text": "If you self-host your UnifiedPush server (e.g. ntfy), add its endpoint to allowed_endpoints in /opt/mollysocket/conf.toml when you restrict that list; endpoints on local networks are blocked unless listed explicitly.",
+      "type": "info"
+    },
+    {
+      "text": "The VAPID private key lives at /opt/mollysocket/vapid.key (mode 0600, owned by the mollysocket user). Back it up: generating a new key invalidates existing Molly registrations.",
+      "type": "info"
+    },
+    {
+      "text": "On a trusted LAN (or via an SSH tunnel: ssh -L 8020:localhost:8020 <IP>), open http://<IP>:8020 and scan the QR code with Molly: Settings > Notifications, delivery method UnifiedPush.",
+      "type": "info"
+    },
+    {
+      "text": "The service runs as the dedicated mollysocket system user from /opt/mollysocket with a hardened systemd unit (ProtectSystem=strict, only /opt/mollysocket writable).",
+      "type": "info"
+    }
+  ]
+}

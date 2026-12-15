@@ -8,7 +8,7 @@
   "type": "ct",
   "updateable": true,
   "privileged": false,
-  "interface_port": 38008,
+  "interface_port": null,
   "documentation": "https://github.com/aldostools/webMAN-MOD/wiki/~-PS3-NET-Server",
   "website": "https://github.com/aldostools/ps3netsrv",
   "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/playstation.webp",

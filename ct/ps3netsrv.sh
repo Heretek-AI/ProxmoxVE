@@ -64,18 +64,65 @@ function update_script() {
 
   WORK_DIR=$(mktemp -d)
 
+  # Prepare (download, verify, extract, verify the staged binary runs)
+  # BEFORE stopping the service: the framework error handler exits on
+  # failure without restarting it, so any failure here must leave the
+  # working service untouched.
+  msg_info "Downloading ${APP} ${LATEST_TAG} (service keeps running)"
+  if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 5 --connect-timeout 30 -o "$WORK_DIR/$ASSET_NAME" "$ASSET_URL"; then
+    rm -rf "$WORK_DIR"
+    msg_error "Failed to download ${APP} ${LATEST_TAG}; service left running"
+    exit 1
+  fi
+  if ! printf '%s  %s\n' "$ASSET_DIGEST" "$WORK_DIR/$ASSET_NAME" | sha256sum -c --quiet -; then
+    rm -rf "$WORK_DIR"
+    msg_error "Downloaded ${APP} ${LATEST_TAG} archive failed SHA-256 verification; service left running"
+    exit 1
+  fi
+  if ! $STD unzip -q -o "$WORK_DIR/$ASSET_NAME" -d "$WORK_DIR/extracted"; then
+    rm -rf "$WORK_DIR"
+    msg_error "Failed to extract downloaded ${APP} archive; service left running"
+    exit 1
+  fi
+  if ! mkdir -p "$WORK_DIR/deb" ||
+    ! dpkg-deb -x "$WORK_DIR/extracted/ps3netsrv_${LATEST_TAG}/ps3netsrv_debian-latest_amd64.deb" "$WORK_DIR/deb"; then
+    rm -rf "$WORK_DIR"
+    msg_error "Failed to unpack downloaded ${APP} package; service left running"
+    exit 1
+  fi
+  STAGED_BINARY="$WORK_DIR/deb/usr/local/bin/ps3netsrv"
+  if [[ ! -x "$STAGED_BINARY" ]]; then
+    rm -rf "$WORK_DIR"
+    msg_error "No ps3netsrv binary found in the downloaded archive; service left running"
+    exit 1
+  fi
+  # ps3netsrv has no --help flag: with no arguments it prints usage
+  # (including its build number) and exits non-zero. </dev/null ends its
+  # "Press ENTER" prompt immediately; timeout guards against a hang.
+  timeout 5 "$STAGED_BINARY" </dev/null >"$WORK_DIR/validate.log" 2>&1 || true
+  if ! grep -q "Usage:" "$WORK_DIR/validate.log" || ! grep -q "build ${LATEST_TAG}" "$WORK_DIR/validate.log"; then
+    rm -rf "$WORK_DIR"
+    msg_error "Downloaded ${APP} binary did not run as expected; service left running"
+    exit 1
+  fi
+
   msg_info "Stopping Service"
-  systemctl stop ps3netsrv
+  if ! systemctl stop ps3netsrv; then
+    rm -rf "$WORK_DIR"
+    msg_error "Failed to stop ${APP} service; aborting update"
+    exit 1
+  fi
   msg_ok "Stopped Service"
 
   msg_info "Updating ${APP} to ${LATEST_TAG}"
-  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 5 --connect-timeout 30 -o "$WORK_DIR/$ASSET_NAME" "$ASSET_URL"
-  printf '%s  %s\n' "$ASSET_DIGEST" "$WORK_DIR/$ASSET_NAME" | sha256sum -c --quiet -
-  $STD unzip -q -o "$WORK_DIR/$ASSET_NAME" -d "$WORK_DIR/extracted"
-  mkdir -p "$WORK_DIR/deb"
-  dpkg-deb -x "$WORK_DIR/extracted/ps3netsrv_${LATEST_TAG}/ps3netsrv_debian-latest_amd64.deb" "$WORK_DIR/deb"
-  install -m 0755 "$WORK_DIR/deb/usr/local/bin/ps3netsrv" /usr/local/bin/ps3netsrv.new
-  mv /usr/local/bin/ps3netsrv.new /usr/local/bin/ps3netsrv
+  if ! install -m 0755 "$STAGED_BINARY" /usr/local/bin/ps3netsrv.new ||
+    ! mv -f /usr/local/bin/ps3netsrv.new /usr/local/bin/ps3netsrv; then
+    rm -f /usr/local/bin/ps3netsrv.new
+    rm -rf "$WORK_DIR"
+    msg_error "Failed to install staged ${APP} binary; restarting existing service"
+    systemctl start ps3netsrv || true
+    exit 1
+  fi
   rm -rf "$WORK_DIR"
   msg_ok "Updated ${APP}"
 

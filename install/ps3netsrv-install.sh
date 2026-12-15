@@ -37,12 +37,27 @@ if [[ ! "$PS3NETSRV_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
   exit 1
 fi
 
-# Strip one trailing slash so validation and the service unit see one form.
-CONTENT_DIR="${CONTENT_DIR%/}"
-if [[ "$CONTENT_DIR" != /* ]] || [[ "$CONTENT_DIR" == "/" ]] ||
-  [[ ! "$CONTENT_DIR" =~ ^/[A-Za-z0-9._/-]+$ ]] ||
-  [[ "$CONTENT_DIR" == *".."* ]] || [[ "$CONTENT_DIR" == *"//"* ]]; then
+# Canonicalize first so spellings like "/." or "/a/.." resolve before any
+# comparison: they must not slip past the root check below and end up
+# chowned / used as ExecStart's content root.
+if [[ "$CONTENT_DIR" != /* ]]; then
   msg_error "Invalid content directory '${CONTENT_DIR}' (must be an absolute path other than /)."
+  exit 1
+fi
+CONTENT_DIR="$(realpath -m "$CONTENT_DIR")" || {
+  msg_error "Invalid content directory '${CONTENT_DIR}' (could not canonicalize path)."
+  exit 1
+}
+if [[ "$CONTENT_DIR" == "/" ]] ||
+  [[ ! "$CONTENT_DIR" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
+  msg_error "Invalid content directory '${CONTENT_DIR}' (must be an absolute path other than /)."
+  exit 1
+fi
+# The service unit sets PrivateTmp=true, which gives it private /tmp and
+# /var/tmp namespaces; a library stored there would be invisible to it.
+if [[ "$CONTENT_DIR" == "/tmp" || "$CONTENT_DIR" == "/var/tmp" ||
+  "$CONTENT_DIR" == /tmp/* || "$CONTENT_DIR" == /var/tmp/* ]]; then
+  msg_error "Invalid content directory '${CONTENT_DIR}' (must not be under /tmp or /var/tmp; the service's PrivateTmp=true namespace cannot see it)."
   exit 1
 fi
 
@@ -58,8 +73,22 @@ if [[ -n "$WHITELIST" ]]; then
     exit 1
   fi
   IFS='.' read -r -a WHITELIST_PARTS <<<"$WHITELIST"
+  # ps3netsrv widens a pattern into one numeric range (fixed octets set the
+  # lower bound, each "*" sets its byte to 0xFF in the upper bound), so a
+  # wildcard before a fixed octet (e.g. 192.*.1.*) would admit addresses
+  # whose fixed octets differ. Only trailing wildcards (192.168.1.*) mean
+  # the intended subnet.
+  seen_wildcard=0
   for octet in "${WHITELIST_PARTS[@]}"; do
-    if [[ "$octet" != "*" ]] && ((10#$octet > 255)); then
+    if [[ "$octet" == "*" ]]; then
+      seen_wildcard=1
+      continue
+    fi
+    if ((seen_wildcard)); then
+      msg_error "Invalid whitelist '${WHITELIST}' (wildcards must be trailing octets, e.g. 192.168.1.*)."
+      exit 1
+    fi
+    if ((10#$octet > 255)); then
       msg_error "Invalid whitelist '${WHITELIST}' (octets must be 0-255 or *)."
       exit 1
     fi

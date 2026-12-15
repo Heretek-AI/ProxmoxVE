@@ -1,0 +1,57 @@
+{
+    "name": "FOSSBilling",
+    "slug": "fossbilling",
+    "categories": [
+        23,
+        25
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 80,
+    "documentation": "https://docs.fossbilling.org/getting-started/installation/",
+    "website": "https://github.com/FossBilling/FossBilling",
+    "logo": null,
+    "config_path": "/opt/fossbilling/config.php",
+    "description": "Free and open-source billing and client management for hosting businesses: invoices, orders, clients and automated provisioning, served by Apache with PHP 8.4 and MariaDB.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/fossbilling.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Complete the upstream web installer at <container-ip>/install/install.php. Use database fossbilling and user fossbilling; the generated database password is stored in ~/fossbilling_db.creds inside the container (root's home). The admin account is created in the installer wizard.",
+            "type": "info"
+        },
+        {
+            "text": "After setup completes, the application removes /opt/fossbilling/install automatically and the admin area is available at <container-ip>/admin.",
+            "type": "info"
+        },
+        {
+            "text": "Cron runs every five minutes via /etc/cron.d/fossbilling (php /opt/fossbilling/cron.php as www-data) for renewals and email delivery; check System > Settings > Scheduled Tasks in the admin panel for the last execution time.",
+            "type": "info"
+        },
+        {
+            "text": "The default install serves HTTP on port 80 without TLS. The installer sets force_https from the URL scheme you use to reach it, so prefer reaching the installer through an HTTPS reverse proxy with a real hostname, or adjust the public URL afterwards in System settings and forward X-Forwarded-Host/X-Forwarded-Proto at the proxy.",
+            "type": "warning"
+        },
+        {
+            "text": "Updates via /usr/bin/update stop Apache, back up config.php and data/ (uploads included), replace the application files with the latest FOSSBilling release, and restore the backup.",
+            "type": "info"
+        }
+    ]
+}

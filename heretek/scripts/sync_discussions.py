@@ -284,6 +284,42 @@ def _plan_entry(number: int, title: str, body: str, labels: list[str], slug: str
     }
 
 
+def _classify_open_discussion(
+    number: int,
+    discussion: dict,
+    existing: dict | None,
+    closed_markers: set[int],
+    existing_slugs: set[str],
+) -> tuple[str, dict | int | None]:
+    sections = parse_template_body(discussion.get("body") or "")
+    slug = slugify(sections.get("application_name", ""))
+    title = clean_title(discussion.get("title"), sections)
+    body = build_issue_body(discussion, sections)
+    labels = labels_for(discussion, sections)
+    landed = bool(slug) and slug in existing_slugs
+
+    if landed:
+        if existing is None:
+            return "skip", None
+        return "close", {
+            "discussion_number": number,
+            "issue_number": existing["number"],
+            "reason": "script-exists",
+            "state_reason": "completed",
+        }
+    if existing is None:
+        if number in closed_markers:
+            return "skip", None
+        return "create", _plan_entry(number, title, body, labels, slug)
+    if (
+        existing.get("title") != title
+        or (existing.get("body") or "") != body
+        or sorted(_issue_labels(existing)) != labels
+    ):
+        return "update", {"issue_number": existing["number"], **_plan_entry(number, title, body, labels, slug)}
+    return "unchanged", number
+
+
 def _plan_open_discussions(
     open_by_number: dict[int, dict],
     by_marker: dict[int, dict],
@@ -291,49 +327,14 @@ def _plan_open_discussions(
     existing_slugs: set[str],
 ) -> tuple[list[dict], list[dict], list[dict], list[int]]:
     """Decide create/update/close/unchanged for every open discussion."""
-    create: list[dict] = []
-    update: list[dict] = []
-    close: list[dict] = []
-    unchanged: list[int] = []
-
+    buckets: dict[str, list] = {"create": [], "update": [], "close": [], "unchanged": []}
     for number in sorted(open_by_number):
-        discussion = open_by_number[number]
-        sections = parse_template_body(discussion.get("body") or "")
-        slug = slugify(sections.get("application_name", ""))
-        title = clean_title(discussion.get("title"), sections)
-        body = build_issue_body(discussion, sections)
-        labels = labels_for(discussion, sections)
-        existing = by_marker.get(number)
-        landed = bool(slug) and slug in existing_slugs
-
-        if landed:
-            # Script already in the tree: close any open mirror and never
-            # create a new one for this slug.
-            if existing is not None:
-                close.append(
-                    {
-                        "discussion_number": number,
-                        "issue_number": existing["number"],
-                        "reason": "script-exists",
-                        "state_reason": "completed",
-                    }
-                )
-            continue
-        if existing is None:
-            if number not in closed_markers:
-                create.append(_plan_entry(number, title, body, labels, slug))
-            continue
-        if (
-            existing.get("title") != title
-            or (existing.get("body") or "") != body
-            or sorted(_issue_labels(existing)) != labels
-        ):
-            update.append(
-                {"issue_number": existing["number"], **_plan_entry(number, title, body, labels, slug)}
-            )
-        else:
-            unchanged.append(number)
-    return create, update, close, unchanged
+        action, payload = _classify_open_discussion(
+            number, open_by_number[number], by_marker.get(number), closed_markers, existing_slugs
+        )
+        if action in buckets:
+            buckets[action].append(payload)
+    return buckets["create"], buckets["update"], buckets["close"], buckets["unchanged"]
 
 
 def _plan_upstream_closures(
@@ -582,7 +583,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.fixture is not None:
         try:
             discussions, closed_discussions, issues = load_fixture(args.fixture)
-        except (OSError, UnicodeDecodeError, ValueError) as exc:
+        except (OSError, ValueError) as exc:
             print(f"error: cannot load fixture: {exc}", file=sys.stderr)
             return 2
     else:

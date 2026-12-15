@@ -1,0 +1,56 @@
+{
+    "name": "Signal CLI REST API",
+    "slug": "signal-cli-rest-api",
+    "categories": [
+        18
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 8080,
+    "documentation": "https://bbernhard.github.io/signal-cli-rest-api/",
+    "website": "https://github.com/bbernhard/signal-cli-rest-api",
+    "logo": null,
+    "config_path": "/opt/signal-cli-rest-api/signal-cli-rest-api.env",
+    "description": "Signal CLI REST API is a small dockerized REST API around signal-cli (bbernhard/signal-cli-rest-api): register or link a Signal number, send and receive messages with attachments, manage groups, devices, profiles, identities and more over HTTP. This LXC runs the official upstream Docker image pinned to release 0.102 via Docker Compose under a systemd wrapper (signal-cli-rest-api.service) inside the container, in MODE=json-rpc on port 8080, with the signal-cli configuration (registration password and cryptographic keys) persisted on the bind-mounted data directory.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/signal-cli-rest-api.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 10,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: open http://<IP>:8080/v1/qrcodelink?device_name=signal-cli-rest-api in a browser and scan the QR code with Signal on your phone (Settings > Linked devices > +) to link this container as a secondary device for your number. Registering a fresh number via /v1/register (SMS verification) is also supported upstream. Interactive API docs are at http://<IP>:8080/swagger/.",
+            "type": "info"
+        },
+        {
+            "text": "SECURITY — no built-in authentication upstream: signal-cli-rest-api 0.102 has no login or AUTH_KEY enforcement (verified in upstream src/main.go, which never reads AUTH_KEY); anyone who can reach port 8080 can send messages as the linked number. This installer generates an AUTH_KEY at install time, stores it mode 0600 in /opt/signal-cli-rest-api/signal-cli-rest-api.env and passes it to the container, but it is NOT enforced by the app and must not be relied on for access control. Keep port 8080 on a trusted LAN/VPN, or put an authenticating TLS reverse proxy (or an auth gateway such as secured-signal-api, listed upstream) in front of it. Never expose plain HTTP port 8080 to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Data layout: /var/lib/signal-cli-rest-api/data is bind-mounted to /home/.local/share/signal-cli inside the container (upstream's config directory, owned by UID/GID 1000) and holds the account password and cryptographic keys. Back up that directory (while the service is stopped) before moving the container; deleting it forces re-linking the number. The Compose file is /opt/signal-cli-rest-api/docker-compose.yml; runtime settings (MODE, PORT, AUTH_KEY) are in /opt/signal-cli-rest-api/signal-cli-rest-api.env — edit them there and restart with: systemctl restart signal-cli-rest-api",
+            "type": "info"
+        },
+        {
+            "text": "MODE=json-rpc (the upstream default daemon mode: one long-running signal-cli JVM serves every request) is set in the env file; upstream also offers MODE=normal and MODE=native (lower memory, slower per call) and MODE=json-rpc-native. AUTO_RECEIVE_SCHEDULE and the other upstream env vars documented at https://github.com/bbernhard/signal-cli-rest-api#advanced-settings can be added to the env file.",
+            "type": "info"
+        },
+        {
+            "text": "The image is pinned to bbernhard/signal-cli-rest-api:0.102 (the latest upstream release at verification time, 2026-12-15). Updates via /usr/bin/update resolve the newest upstream release tag, pull the candidate image before stopping the service, verify GET /v1/health after the restart, and restore the previous image tag on failure; the env file (including AUTH_KEY) and the data directory are preserved across updates.",
+            "type": "info"
+        }
+    ]
+}

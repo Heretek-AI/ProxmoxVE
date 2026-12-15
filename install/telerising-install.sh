@@ -50,6 +50,11 @@ TELERISING_EXPECTED=""
 case "${TELERISING_VERSION}:${TELERISING_ASSET}" in
 "0.14.9:telerising-v0.14.9_x86-64_linux.zip") TELERISING_EXPECTED="4c11ca3392ff6182f413322628c4b01209dc92e84cdb444488e268cfdc2681ea" ;;
 "0.14.9:telerising-v0.14.9_arm64_raspbian.zip") TELERISING_EXPECTED="3a716403694b75e80953dedcd4770ef5859e3f173e1dff4e01ee752302d429d1" ;;
+*)
+  # Unpinned version/asset combination (Sonar shell:S131): leave
+  # TELERISING_EXPECTED empty so the guard below either takes the
+  # operator-supplied TELERISING_SHA256 or refuses the install.
+  ;;
 esac
 if [[ -z "${TELERISING_EXPECTED}" ]]; then
   if [[ -n "${TELERISING_SHA256:-}" ]]; then

@@ -42,6 +42,34 @@ class TelerisingTests(unittest.TestCase):
         )
         self.assertIn("restoring previous installation", update)
 
+    def test_sonar_s1192_update_helpers_hoist_repeated_literals(self) -> None:
+        # Repeated staging cleanup / rollback sequences and the
+        # $HOME/.telerising state path live in one helper each.
+        self.assertIn("telerising_cleanup_tmp() {", self.ct)
+        self.assertIn("telerising_restore_previous() {", self.ct)
+        self.assertEqual(self.ct.count('rm -rf "${tmpdir}" "${stage}" "${prevdir}"'), 1)
+        self.assertEqual(self.ct.count('mv "${prevdir}/tree" "${install_dir}"'), 2)
+        self.assertEqual(self.ct.count('local version_file="$HOME/.telerising"'), 1)
+        self.assertEqual(self.ct.count("$HOME/.telerising"), 1)
+        self.assertIn("telerising_restore_previous\n", self.ct)
+        self.assertNotIn("NOSONAR", self.ct)
+
+    def test_sonar_s5332_footer_scheme_less(self):
+        self.assertNotIn("http://${IP}:5000", self.ct)
+        self.assertIn("${IP}:5000", self.ct)
+
+    def test_sonar_s131_checksum_case_has_default(self):
+        # Both checksum cases (ct resolver + installer) carry a *)
+        # default that falls through to the TELERISING_SHA256 guard.
+        for text, marker in (
+            (self.install, 'case "${TELERISING_VERSION}:${TELERISING_ASSET}" in'),
+            (self.ct, 'case "${version}:${asset}" in'),
+        ):
+            block = text[text.index(marker) : text.index("esac", text.index(marker))]
+            self.assertIn("*)", block)
+        self.assertIn("--proto '=https' --proto-redir '=https'", self.ct)
+        self.assertIn("--proto '=https' --proto-redir '=https'", self.install)
+
     def test_catalog_os_capitalized(self) -> None:
         catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
         self.assertEqual(catalog["install_methods"][0]["resources"]["os"], "Debian")

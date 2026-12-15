@@ -231,8 +231,8 @@ function update_script() {
     local ready_ok=0
     local attempt
     for attempt in $(seq 1 30); do
-      if curl -fsS http://127.0.0.1:9666/api/health >/dev/null 2>&1 &&
-        curl -fsS http://127.0.0.1:9667/health >/dev/null 2>&1; then
+      if curl -fsS --max-time 2 http://127.0.0.1:9666/api/health >/dev/null 2>&1 &&
+        curl -fsS --max-time 2 http://127.0.0.1:9667/health >/dev/null 2>&1; then
         ready_ok=1
         break
       fi

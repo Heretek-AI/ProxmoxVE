@@ -66,6 +66,12 @@ class TestDuplistatusCrRemediation(unittest.TestCase):
             self.ct, r"did not become ready within 30s[\s\S]{0,120}abort_update"
         )
 
+    def test_readiness_curls_are_bounded(self) -> None:
+        # An unbounded curl in the readiness loop could hang past
+        # the 30s deadline and commit after the old runtime is gone.
+        self.assertIn("--max-time 2 http://127.0.0.1:9666/api/health", self.ct)
+        self.assertIn("--max-time 2 http://127.0.0.1:9667/health", self.ct)
+
     def test_installer_rotates_seeded_default_password(self) -> None:
         self.assertIn("Duplistatus09", self.installer)  # used only to detect/rotate
         self.assertRegex(self.installer, r"compareSync\(\"Duplistatus09\"")

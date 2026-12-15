@@ -560,6 +560,27 @@ class ScriberrUpdateTrapRuntimeTests(unittest.TestCase):
         self.assertIn("127.0.0.1:9090/api/v1/auth/registration-status", self.calls())
         self.assertNotIn("127.0.0.1:8080/", self.calls())
 
+    def test_ready_probes_whitespace_port_assignment(self):
+        # Regression (PR #667 round 2): systemd EnvironmentFile accepts
+        # leading whitespace and whitespace before `=`; the last PORT=
+        # assignment wins. ` PORT = 9090` must be selected over the
+        # earlier PORT=8080, else the probe burns the budget on a healthy
+        # replacement bound to 9090.
+        p = self._sandbox_update_tree()
+        p["env"].write_text("PORT=8080\n PORT = 9090\n", encoding="utf-8")
+        _write_stub(
+            self.bin / "curl",
+            'echo "curl $*" >>"$CALL_LOG"\n'
+            'case "$*" in *":9090/"*) echo 200 ;; *) echo 000; exit 7 ;; esac\n',
+        )
+        body = f"_SCRIBERR_UPDATE_ENV_PATH='{p['env']}'\n" + self._ready_scenario(
+            "scriberr_update_ready\n"
+        )
+        r = self.run_scenario(body)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("127.0.0.1:9090/api/v1/auth/registration-status", self.calls())
+        self.assertNotIn("127.0.0.1:8080/", self.calls())
+
     def test_ready_defaults_to_8080_without_valid_port(self):
         # No usable PORT in scriberr.env -> the historical 8080 default.
         p = self._sandbox_update_tree()

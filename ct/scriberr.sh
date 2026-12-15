@@ -95,9 +95,10 @@ _scriberr_update_restore_prior() {
 # scriberr.env via EnvironmentFile, so an operator's PORT=9090 there is
 # what Scriberr binds. Probing the compiled-in 8080 would wait out the
 # full budget and roll back a healthy replacement. The last PORT=
-# assignment in the env file wins (systemd EnvironmentFile semantics);
-# SCRIBERR_UPDATE_PORT overrides for tests; unset/invalid falls back to
-# 8080.
+# assignment in the env file wins (systemd EnvironmentFile semantics,
+# including leading whitespace and whitespace before `=`); quoted values
+# are unquoted; SCRIBERR_UPDATE_PORT overrides for tests; unset/invalid
+# falls back to 8080.
 scriberr_update_ready() {
   local timeout="${SCRIBERR_UPDATE_READY_TIMEOUT:-1800}"
   local deadline=$((SECONDS + timeout)) inactive=0 code
@@ -105,7 +106,7 @@ scriberr_update_ready() {
   local poll_sleep="${SCRIBERR_UPDATE_READY_SLEEP:-2}"
   local port="${SCRIBERR_UPDATE_PORT:-}" env_file="${_SCRIBERR_UPDATE_ENV_PATH:-/opt/scriberr/scriberr.env}"
   if [[ -z "$port" && -r "$env_file" ]]; then
-    port=$(awk -F= '/^PORT=/{value=$2} END{print value}' "$env_file" 2>/dev/null || true)
+    port=$(awk -F= '/^[[:space:]]*PORT[[:space:]]*=/{value=$2} END{print value}' "$env_file" 2>/dev/null || true)
     port="${port#"${port%%[![:space:]]*}"}"
     port="${port%"${port##*[![:space:]]}"}"
     port="${port%\"}"

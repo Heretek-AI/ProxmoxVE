@@ -28,7 +28,10 @@ msg_ok "Created Oathkeeper User"
 # the binary sits next to LICENSE/README.md/CHANGELOG.md). With no checksum
 # argument it verifies against the digest published in the GitHub release
 # metadata instead, and refuses to deploy when no digest is available.
-# Updates run it with the new release tag.
+# Everything is staged in a temp dir and the staged binary is smoke-tested
+# before the atomic .new+mv swap, so a failed download/verify never touches
+# the running service or the working binary. Updates run it with the new
+# release tag (before restarting the service).
 cat <<'EOF' >/usr/local/bin/oathkeeper-deploy
 #!/usr/bin/env bash
 # Usage: oathkeeper-deploy <version> [sha256]
@@ -79,6 +82,12 @@ tar -xzf "$tmp/$asset" -C "$tmp/extracted"
   exit 1
 }
 install -m 0755 "$tmp/extracted/oathkeeper" /opt/oathkeeper/oathkeeper.new
+# Smoke-test the staged binary before swapping it into place: a binary
+# that does not run must never replace the working one.
+"/opt/oathkeeper/oathkeeper.new" --help >/dev/null 2>&1 || {
+  echo "staged oathkeeper binary does not run; refusing to deploy" >&2
+  exit 1
+}
 mv -f /opt/oathkeeper/oathkeeper.new /opt/oathkeeper/oathkeeper
 if [[ -f "$tmp/extracted/LICENSE" ]]; then
   install -m 0644 "$tmp/extracted/LICENSE" /opt/oathkeeper/LICENSE
@@ -127,6 +136,12 @@ serve:
 
 access_rules:
   repositories:
+    # Shipped sample is a single deny-all rule (default-deny). When you
+    # add allow rules, remove or replace deny-all instead of merely
+    # appending alongside it: a request matching more than one rule is
+    # rejected with ErrMatchesMoreThanOneRule (duplicates-match), so
+    # the allow rule alone would never take effect while deny-all
+    # still overlaps it. (JSON has no comments; see oathkeeper.yaml.)
     - file:///etc/oathkeeper/access-rules.json
 
 authenticators:
@@ -159,6 +174,10 @@ errors:
         verbose: false
 EOF
 fi
+# Default-deny sample rules. NOTE: access-rules.json is strict JSON
+# (no comments), so the "remove/replace deny-all when adding allow
+# rules (ErrMatchesMoreThanOneRule)" guidance lives in the
+# oathkeeper.yaml sample above and in the frontend JSON notes.
 if [[ ! -f /etc/oathkeeper/access-rules.json ]]; then
   cat <<'EOF' >/etc/oathkeeper/access-rules.json
 [

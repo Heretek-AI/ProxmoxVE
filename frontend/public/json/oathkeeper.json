@@ -23,7 +23,7 @@
         "cpu": 1,
         "ram": 512,
         "hdd": 4,
-        "os": "debian",
+        "os": "Debian",
         "version": "13"
       }
     }
@@ -34,7 +34,7 @@
   },
   "notes": [
     {
-      "text": "Default-deny: the shipped /etc/oathkeeper/access-rules.json contains a single deny-all rule, and Oathkeeper denies any request that matches no rule. Add your upstream, authenticator, authorizer, and mutator per service before exposing an endpoint, then restart/verify with: systemctl restart oathkeeper && curl -i http://<IP>:4455/",
+      "text": "Default-deny: the shipped /etc/oathkeeper/access-rules.json contains a single deny-all rule, and Oathkeeper denies any request that matches no rule. Add your upstream, authenticator, authorizer, and mutator per service before exposing an endpoint, then restart/verify with: systemctl restart oathkeeper && curl -i http://<IP>:4455/. Important: when adding allow rules, remove or replace the deny-all rule instead of merely appending alongside it — a request matching both rules is rejected with ErrMatchesMoreThanOneRule.",
       "type": "warning"
     },
     {

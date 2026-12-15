@@ -36,15 +36,44 @@ function update_script() {
     msg_ok "Stopped Service"
 
     msg_info "Backing up Data"
-    cp -r /var/lib/auto-mcs/.auto-mcs /opt/auto-mcs_data_backup 2>/dev/null || true
+    # Check the copy instead of suppressing it with || true: a backup
+    # failure must abort before the binary swap rather than report
+    # success and leave no recovery snapshot. The live data directory
+    # is outside the deployment target (/opt/auto-mcs), so it survives
+    # a failed update — but a silently failed backup followed by a
+    # failed restore would still lose the only recovery copy.
+    if ! cp -r /var/lib/auto-mcs/.auto-mcs /opt/auto-mcs_data_backup; then
+      msg_error "Failed to back up auto-mcs data to /opt/auto-mcs_data_backup; aborting update, service left stopped on the previous binary"
+      exit 1
+    fi
     msg_ok "Backed up Data"
 
-    CLEAN_INSTALL=1 fetch_and_deploy_gh_release "auto-mcs" "macarooni-man/auto-mcs" "prebuild" "latest" "/opt/auto-mcs" "auto-mcs-linux$(arch_resolve "" "-arm64")-*.zip"
+    # Full explicit asset patterns per architecture: upstream ships
+    # auto-mcs-linux-<ver>.zip (amd64) and auto-mcs-linux-arm64-<ver>.zip,
+    # and arch_resolve "" "-arm64" yields "amd64" on amd64 (empty first
+    # argument falls back to the amd64 default), producing
+    # auto-mcs-linuxamd64-*.zip, which matches nothing. The amd64
+    # pattern anchors on a digit so it cannot also match the arm64
+    # archive (auto-mcs-linux-*.zip would match both).
+    case "$(dpkg --print-architecture)" in
+    amd64) AUTO_MCS_ASSET_PATTERN="auto-mcs-linux-[0-9]*.zip" ;;
+    arm64) AUTO_MCS_ASSET_PATTERN="auto-mcs-linux-arm64-*.zip" ;;
+    *)
+      msg_error "Unsupported architecture: $(dpkg --print-architecture)"
+      exit 1
+      ;;
+    esac
+    CLEAN_INSTALL=1 fetch_and_deploy_gh_release "auto-mcs" "macarooni-man/auto-mcs" "prebuild" "latest" "/opt/auto-mcs" "${AUTO_MCS_ASSET_PATTERN}"
     chmod 755 /opt/auto-mcs/auto-mcs
 
     msg_info "Restoring Data"
     mkdir -p /var/lib/auto-mcs/.auto-mcs
-    cp -r /opt/auto-mcs_data_backup/. /var/lib/auto-mcs/.auto-mcs 2>/dev/null || true
+    if ! cp -r /opt/auto-mcs_data_backup/. /var/lib/auto-mcs/.auto-mcs; then
+      # Retain the recovery snapshot: deleting it would destroy the
+      # only verified copy of the pre-update data.
+      msg_error "Failed to restore auto-mcs data; recovery snapshot retained at /opt/auto-mcs_data_backup"
+      exit 1
+    fi
     rm -rf /opt/auto-mcs_data_backup
     chown -R automcs:automcs /var/lib/auto-mcs
     msg_ok "Restored Data"

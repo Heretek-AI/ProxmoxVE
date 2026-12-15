@@ -33,7 +33,7 @@
     },
     "notes": [
         {
-            "text": "Access the web terminal at <IP>:8080. Credentials are generated during installation and stored in /root/auto-mcs.creds (also in /etc/auto-mcs.env) inside the container.",
+            "text": "Access the web terminal at <IP>:8080. Credentials are generated during installation and stored in /root/auto-mcs.creds (also in /etc/auto-mcs.env) inside the container. Authentication is verified by the bundled Caddy reverse proxy (bcrypt hash in /etc/caddy/Caddyfile); ttyd itself listens only on a unix socket and trusts Caddy's injected X-Automcs-User header, so the password never appears in process arguments or logs.",
             "type": "info"
         },
         {

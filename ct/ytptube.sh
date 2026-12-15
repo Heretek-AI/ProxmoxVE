@@ -139,18 +139,22 @@ function update_script() {
   systemctl daemon-reload || fail_update
   systemctl start ytptube || fail_update
   # Type=simple only proves the process started, not that application
-  # initialization finished. Probe the HTTP interface (bounded) and
-  # require a real response before committing: advancing the version
-  # marker and deleting app.previous on the first is-active result
-  # would strand a candidate that fails during initialization, with
-  # no way back. A failed probe rolls back via fail_update.
+  # initialization finished. Probe the application's own health
+  # endpoint (bounded) and require a real response before committing:
+  # advancing the version marker and deleting app.previous on the
+  # first is-active result would strand a candidate that fails during
+  # initialization, with no way back. A failed probe rolls back via
+  # fail_update. /api/ping is upstream's public readiness route (it
+  # awaits the download queue, and is what upstream's container
+  # healthcheck curls with -f); the bare "/" route sits behind auth
+  # (YTP_DISABLE_AUTH=false in the unit) and must not be the probe.
   START_OK=0
   for _ in $(seq 1 30); do
     if ! systemctl is-active --quiet ytptube; then
       START_OK=0
       break
     fi
-    if curl -fsS --max-time 3 -o /dev/null "http://127.0.0.1:8082/"; then
+    if curl -fsS --max-time 3 -o /dev/null "http://127.0.0.1:8082/api/ping"; then
       START_OK=1
       break
     fi

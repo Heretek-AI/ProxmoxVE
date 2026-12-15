@@ -71,7 +71,15 @@ class YtptubeCrRemediationTests(unittest.TestCase):
         # Type=simple + first is-active result must not commit the
         # update: an HTTP readiness probe on the service port must
         # succeed first, and the marker/backup removal must come after.
-        probe_pos = self.ct.index("http://127.0.0.1:8082/")
+        # The probe must target upstream's public health endpoint
+        # (/api/ping, curl -f — the same URL upstream's container
+        # healthcheck uses), not the bare "/" route behind auth.
+        self.assertIn('"http://127.0.0.1:8082/api/ping"', self.ct)
+        self.assertNotIn(
+            'curl -fsS --max-time 3 -o /dev/null "http://127.0.0.1:8082/"',
+            self.ct,
+        )
+        probe_pos = self.ct.index("http://127.0.0.1:8082/api/ping")
         self.assertIn("seq 1 30", self.ct)
         self.assertIn("systemctl is-active --quiet ytptube", self.ct)
         marker_pos = self.ct.index(

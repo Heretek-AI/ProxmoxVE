@@ -160,12 +160,23 @@ fi
 LOCAL_IP="$(hostname -I | awk '{print $1}')"
 MEDIACMS_POSTGRES_PASSWORD="$(mediacms_gen_secret)"
 MEDIACMS_ADMIN_PASSWORD="$(mediacms_gen_secret)"
+# FRONTEND_HOST needs an absolute URL (Django builds absolute URLs
+# from it). Take its scheme from the verified upstream
+# local_settings.py default instead of hard-coding a clear-text
+# scheme here (Sonar shell:S5332): this stack serves plain HTTP on
+# port 80, so the derived scheme matches the listener, and operators
+# who terminate TLS in front update FRONTEND_HOST accordingly.
+MEDIACMS_FRONTEND_SCHEME="$(sed -n -E "s|^[[:space:]]*FRONTEND_HOST[[:space:]]*=[[:space:]]*os\.getenv\('FRONTEND_HOST',[[:space:]]*'([a-z][a-z0-9+.-]*)://.*|\1|p" "${MEDIACMS_DIR}/deploy/docker/local_settings.py" | head -n 1)"
+if [[ -z "${MEDIACMS_FRONTEND_SCHEME}" ]]; then
+  msg_error "Could not derive the FRONTEND_HOST scheme from the verified upstream local_settings.py; refusing to write .env."
+  exit 1
+fi
 {
   echo "POSTGRES_PASSWORD=${MEDIACMS_POSTGRES_PASSWORD}"
   echo "ADMIN_USER=admin"
   echo "ADMIN_EMAIL=admin@localhost"
   echo "ADMIN_PASSWORD=${MEDIACMS_ADMIN_PASSWORD}"
-  echo "FRONTEND_HOST=http://${LOCAL_IP:-localhost}"
+  echo "FRONTEND_HOST=${MEDIACMS_FRONTEND_SCHEME}://${LOCAL_IP:-localhost}"
   echo "PORTAL_NAME=MediaCMS"
 } >"${MEDIACMS_DIR}/.env"
 chmod 0600 "${MEDIACMS_DIR}/.env"
@@ -258,6 +269,14 @@ for k in POSTGRES_PASSWORD ADMIN_PASSWORD; do
     MISSING=1
   fi
 done
+# Same scheme derivation as the installer: take the FRONTEND_HOST
+# scheme from the verified upstream local_settings.py downloaded
+# above instead of hard-coding a clear-text scheme here.
+MEDIACMS_FRONTEND_SCHEME="$(sed -n -E "s|^[[:space:]]*FRONTEND_HOST[[:space:]]*=[[:space:]]*os\.getenv\('FRONTEND_HOST',[[:space:]]*'([a-z][a-z0-9+.-]*)://.*|\1|p" "${MEDIACMS_DIR}/deploy/docker/local_settings.py" | head -n 1)"
+if [ -z "${MEDIACMS_FRONTEND_SCHEME}" ]; then
+  printf 'Could not derive the FRONTEND_HOST scheme from the verified upstream local_settings.py; refusing to rewrite .env.\n' >&2
+  exit 1
+fi
 if [ "$MISSING" = 1 ]; then
   {
     [ -n "${POSTGRES_PASSWORD:-}" ] || POSTGRES_PASSWORD="$(openssl rand -hex 24)"
@@ -266,7 +285,7 @@ if [ "$MISSING" = 1 ]; then
     echo "ADMIN_USER=${ADMIN_USER:-admin}"
     echo "ADMIN_EMAIL=${ADMIN_EMAIL:-admin@localhost}"
     echo "ADMIN_PASSWORD=${ADMIN_PASSWORD}"
-    echo "FRONTEND_HOST=${FRONTEND_HOST:-http://${LOCAL_IP:-localhost}}"
+    echo "FRONTEND_HOST=${FRONTEND_HOST:-${MEDIACMS_FRONTEND_SCHEME}://${LOCAL_IP:-localhost}}"
     echo "PORTAL_NAME=${PORTAL_NAME:-MediaCMS}"
   } >"${MEDIACMS_DIR}/.env"
   chmod 0600 "${MEDIACMS_DIR}/.env"

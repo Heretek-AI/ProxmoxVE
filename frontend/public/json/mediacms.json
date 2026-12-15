@@ -33,7 +33,7 @@
     },
     "notes": [
         {
-            "text": "First run: open http://<IP> (port 80) and sign in as 'admin'. The installer generated the admin password at install time (openssl rand) into /opt/mediacms/.env as ADMIN_PASSWORD — read it inside the container (cat /opt/mediacms/.env) and change it in the web UI right away, then finish the installation wizard (site name, features, categories). There are no default credentials: upstream's compose ships a plaintext default database password and a commented-out admin password; this installer never uses either.",
+            "text": "First run: open <IP> (plain HTTP, port 80) and sign in as 'admin'. The installer generated the admin password at install time (openssl rand) into /opt/mediacms/.env as ADMIN_PASSWORD — read it inside the container (cat /opt/mediacms/.env) and change it in the web UI right away, then finish the installation wizard (site name, features, categories). There are no default credentials: upstream's compose ships a plaintext default database password and a commented-out admin password; this installer never uses either.",
             "type": "info"
         },
         {

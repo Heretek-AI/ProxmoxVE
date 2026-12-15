@@ -109,14 +109,51 @@ function update_script() {
   # this record - to start services after a manual repair, leaving
   # ordinary no-update runs (no record) and deliberately stopped
   # services unchanged. Merged with any pre-existing pending record.
+  # The merged record is written to a separate temp file and moved into
+  # place: writing it straight onto the record file while reading the
+  # prior record from that same file truncates the prior record before
+  # it is read. Any failure here aborts BEFORE the services are stopped
+  # (the in-memory piler_services_to_restore snapshot is kept either
+  # way), so a failed record write can never leave the archive stopped
+  # with an empty recovery record.
   local piler_pending_file="/var/lib/piler/pending-recovery"
-  mkdir -p "$(dirname "$piler_pending_file")" 2>/dev/null || true
-  {
+  piler_write_pending_recovery() {
+    local pending_tmp pending_svc merged_svc
+    local -a merged_services=()
+    pending_tmp="$(mktemp "$(dirname "$piler_pending_file")/.pending-recovery.XXXXXX")" || return 1
     if [[ -f "$piler_pending_file" ]]; then
-      cat "$piler_pending_file"
+      while IFS= read -r merged_svc || [[ -n "${merged_svc:-}" ]]; do
+        [[ -n "${merged_svc:-}" ]] || continue
+        if [[ " ${merged_services[*]:-} " != *" ${merged_svc} "* ]]; then
+          merged_services+=("$merged_svc")
+        fi
+      done <"$piler_pending_file" || {
+        rm -f "$pending_tmp"
+        return 1
+      }
     fi
-    printf '%s\n' "${piler_services_to_restore[@]}"
-  } | awk 'NF && !seen[$0]++' >"$piler_pending_file" 2>/dev/null || true
+    for pending_svc in "${piler_services_to_restore[@]}"; do
+      if [[ " ${merged_services[*]:-} " != *" ${pending_svc} "* ]]; then
+        merged_services+=("$pending_svc")
+      fi
+    done
+    {
+      if ((${#merged_services[@]} > 0)); then
+        printf '%s\n' "${merged_services[@]}"
+      fi
+    } >"$pending_tmp" || {
+      rm -f "$pending_tmp"
+      return 1
+    }
+    mv "$pending_tmp" "$piler_pending_file" || {
+      rm -f "$pending_tmp"
+      return 1
+    }
+  }
+  if ! mkdir -p "$(dirname "$piler_pending_file")" || ! piler_write_pending_recovery; then
+    msg_error "Failed to record ${APP} services awaiting recovery to ${piler_pending_file}; aborting update with ${APP} services still running."
+    exit 1
+  fi
   local -a piler_pending_services=()
   local piler_pending_svc
   if [[ -f "$piler_pending_file" ]]; then

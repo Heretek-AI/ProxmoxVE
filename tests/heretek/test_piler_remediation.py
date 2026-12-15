@@ -38,7 +38,14 @@ Covers the six CodeRabbit findings on ``ct/piler.sh``,
 11. the forward-recovery regression checks must match executable
     statements and the audit predicate inside their branches (empty
     audit executes startup; non-empty audit exits without startup),
-    not command text that also appears in recovery messages.
+    not command text that also appears in recovery messages;
+12. the pending-recovery record write must fail closed before any
+    service is stopped (no ``|| true``), and must merge the prior
+    record via a separate temp file (no same-file truncation);
+13. scoped regression checks: the failed-update clean-audit branch's
+    own startup before restoration reporting/record removal, the
+    nonempty (``-gt 0``) pending guard in the up-to-date branch, and
+    record cleanup asserted in each of the three startup branches.
 
 Upstream defaults verified in ``jsuto/piler`` ``util/db-mysql.sql``
 (1.4.9): admin hash matches ``pilerrocks``, auditor hash matches
@@ -92,8 +99,38 @@ class PilerRemediationTests(unittest.TestCase):
         self.assertIn('if dpkg -i "${deb_file}" >"${dpkg_log}"', ct)
         self.assertIn('cat "${dpkg_log}" >&2', ct)
         self.assertIn('exit "${dpkg_rc}"', ct)
-        # Safe path: services awaiting recovery are restarted.
-        self.assertIn('systemctl start "${piler_pending_services[@]}"', ct)
+        # Safe path: services awaiting recovery are restarted. Scoped to
+        # the failed-update clean-audit branch: the same start text in
+        # the up-to-date branch (piler.sh:75) must not satisfy this, so
+        # deleting the restore at the failed-update site fails here.
+        lines = self._failed_update_branch_lines()
+        else_idx = next(i for i, ln in enumerate(lines) if ln.strip() == "else")
+        clean = lines[else_idx:]
+        starts = [
+            (i, ln.strip())
+            for i, ln in enumerate(clean)
+            if ln.strip().startswith("systemctl start")
+        ]
+        self.assertEqual(len(starts), 1, starts)
+        start_rel, start_line = starts[0]
+        self.assertEqual(
+            start_line,
+            'systemctl start "${piler_pending_services[@]}" || restore_rc=$?',
+        )
+        guard_rel = max(
+            i
+            for i, ln in enumerate(clean[:start_rel])
+            if ln.strip().startswith("if [[")
+        )
+        self.assertIn("${#piler_pending_services[@]} -gt 0", clean[guard_rel])
+        restored_rel = next(
+            i for i, ln in enumerate(clean) if 'msg_ok "Restored ${APP} services' in ln
+        )
+        rm_rel = next(
+            i for i, ln in enumerate(clean) if 'rm -f "$piler_pending_file"' in ln
+        )
+        self.assertLess(start_rel, restored_rel)
+        self.assertLess(restored_rel, rm_rel)
 
     def test_update_dpkg_failure_unsafe_recovery_instructions(self):
         ct = self.ct
@@ -146,6 +183,12 @@ class PilerRemediationTests(unittest.TestCase):
         self.assertNotIn("dpkg --audit 2>/dev/null", self.ct)
         self.assertEqual(self.ct.count("dpkg --audit 2>&1"), 2)
 
+    def _failed_update_branch_lines(self):
+        ct = self.ct
+        start = ct.index('if [[ -n "$(dpkg --audit 2>&1)" ]]; then')
+        end = ct.index('exit "${dpkg_rc}"', start)
+        return ct[start:end].splitlines()
+
     def _up_to_date_branch_lines(self):
         ct = self.ct
         start = ct.index('if [[ "$current_version" == "$latest_version" ]]')
@@ -186,6 +229,18 @@ class PilerRemediationTests(unittest.TestCase):
             if ln.strip().startswith("if [[")
         )
         self.assertIn("piler_pending_services", lines[guard_idx])
+        # Positive predicate: flipping -gt 0 to -eq 0 would skip startup
+        # for a nonempty pending set and run it for an empty one, and
+        # must fail here. Empty set executes no startup because the only
+        # executable start sits inside this guard block (before its fi).
+        self.assertIn("${#piler_pending_services[@]} -gt 0", lines[guard_idx])
+        self.assertNotIn("-eq 0", lines[guard_idx])
+        fi_idx = next(
+            i
+            for i, ln in enumerate(lines[start_idx:], start=start_idx)
+            if ln.strip() == "fi"
+        )
+        self.assertLess(start_idx, fi_idx)
         # Non-empty audit side: exits without any executable startup.
         dirty = lines[else_idx:]
         self.assertEqual(self._executable_starts(dirty), [])
@@ -193,17 +248,120 @@ class PilerRemediationTests(unittest.TestCase):
 
     def test_pending_recovery_recorded_before_stop_and_cleared_after(self):
         ct = self.ct
-        # The record is written before the services are stopped and is
-        # merged with any pre-existing pending record.
-        self.assertLess(
-            ct.index('>"$piler_pending_file"'),
-            ct.index("systemctl stop piler piler-smtp"),
-        )
+        # The record write fails closed BEFORE the services are stopped:
+        # its call site aborts (exit 1) and precedes the stop, with no
+        # permissive || true on the write path.
+        call_at = ct.index("! piler_write_pending_recovery; then")
+        stop_at = ct.index("systemctl stop piler piler-smtp")
+        self.assertLess(call_at, stop_at)
+        abort_block = ct[call_at:stop_at]
+        self.assertIn("exit 1", abort_block)
+        self.assertIn("Failed to record", abort_block)
+        self.assertNotIn("piler_write_pending_recovery || true", ct)
+        self.assertNotIn('>"$piler_pending_file"', ct)
+        self.assertIn('mv "$pending_tmp" "$piler_pending_file"', ct)
         self.assertIn('piler_pending_file="/var/lib/piler/pending-recovery"', ct)
-        # Cleared where startup completes: the already-up-to-date retry
-        # consumes it, the safe-failure restore clears it, and the
-        # successful update path clears it after starting services.
-        self.assertGreaterEqual(ct.count('rm -f "$piler_pending_file"'), 2)
+
+    def _pending_writer_harness(self, root: Path, pending_file: Path, services: str):
+        start = self.ct.index("piler_write_pending_recovery() {")
+        end = self.ct.index("\n  }\n", start) + len("\n  }\n")
+        func = self.ct[start:end]
+        harness = root / "harness.sh"
+        harness.write_text(
+            "#!/usr/bin/env bash\n"
+            "set -Ee -o pipefail\n"
+            f'piler_pending_file="{pending_file}"\n'
+            f"piler_services_to_restore=({services})\n"
+            + func
+            + "\npiler_write_pending_recovery\n",
+            encoding="utf-8",
+        )
+        return harness
+
+    def test_pending_record_merges_prior_record_without_truncation(self):
+        # Behavioural: extract the writer and run it. A prior pending
+        # service that is already stopped (not in the new active set)
+        # survives a retry; the same-file truncation implementation
+        # (cat + redirect onto one file) loses it and fails here.
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            pending = root / "pending-recovery"
+            pending.write_text("pilersearch\npiler\n", encoding="utf-8")
+            harness = self._pending_writer_harness(root, pending, "piler piler-smtp")
+            r = subprocess.run(
+                ["bash", str(harness)], capture_output=True, text=True, timeout=60
+            )
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(
+                pending.read_text(encoding="utf-8").splitlines(),
+                ["pilersearch", "piler", "piler-smtp"],
+            )
+            # Retry with nothing currently active: prior record survives.
+            harness = self._pending_writer_harness(root, pending, "")
+            r = subprocess.run(
+                ["bash", str(harness)], capture_output=True, text=True, timeout=60
+            )
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(
+                pending.read_text(encoding="utf-8").splitlines(),
+                ["pilersearch", "piler", "piler-smtp"],
+            )
+            # Fail closed: unwritable location (missing directory)
+            # returns non-zero instead of silently dropping the record.
+            harness = self._pending_writer_harness(
+                root, root / "missing-dir" / "pending-recovery", "piler"
+            )
+            r = subprocess.run(
+                ["bash", str(harness)], capture_output=True, text=True, timeout=60
+            )
+            self.assertNotEqual(r.returncode, 0)
+
+    def test_pending_record_cleared_in_each_startup_branch(self):
+        ct = self.ct
+        # Exactly the three cleanup sites; removing any one fails both
+        # this count and its scoped ordering check below.
+        self.assertEqual(ct.count('rm -f "$piler_pending_file"'), 3)
+        # Branch 1: already-up-to-date clean-audit startup, then clear.
+        lines = self._up_to_date_branch_lines()
+        start_idx = next(
+            i for i, ln in enumerate(lines) if ln.strip().startswith("systemctl start")
+        )
+        rm_idx = next(
+            i for i, ln in enumerate(lines) if 'rm -f "$piler_pending_file"' in ln
+        )
+        self.assertLess(start_idx, rm_idx)
+        # Branch 2: failed-update clean-audit restore (scoped above):
+        # clear only after the restore_rc success report.
+        flines = self._failed_update_branch_lines()
+        else_idx = next(i for i, ln in enumerate(flines) if ln.strip() == "else")
+        clean = flines[else_idx:]
+        restored_idx = next(
+            i for i, ln in enumerate(clean) if 'msg_ok "Restored ${APP} services' in ln
+        )
+        rm_idx = next(
+            i for i, ln in enumerate(clean) if 'rm -f "$piler_pending_file"' in ln
+        )
+        self.assertLess(restored_idx, rm_idx)
+        # The restore-failure side must not clear the record.
+        dirty = flines[:else_idx]
+        self.assertNotIn('rm -f "$piler_pending_file"', "\n".join(dirty))
+        # Branch 3: successful update starts all services, then clears.
+        tail_at = ct.index('rm -f "${deb_file}" "${dpkg_log}"')
+        tail = ct[tail_at:]
+        self.assertLess(
+            tail.index("systemctl start pilersearch"),
+            tail.index("systemctl start piler-smtp"),
+        )
+        self.assertLess(
+            tail.index("systemctl start piler-smtp"),
+            tail.index('rm -f "$piler_pending_file"'),
+        )
+        self.assertLess(
+            tail.index('rm -f "$piler_pending_file"'),
+            tail.index('msg_ok "Updated successfully!"'),
+        )
 
     def test_default_credentials_password_is_upstream_default(self):
         creds = self.catalog["default_credentials"]

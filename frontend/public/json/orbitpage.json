@@ -1,0 +1,56 @@
+{
+  "name": "OrbitPage",
+  "slug": "orbitpage",
+  "categories": [
+    10
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://github.com/paoloronco/OrbitPage/blob/main/docs/wiki/administration/Deployment.md",
+  "website": "https://orbitpage.com",
+  "logo": "https://raw.githubusercontent.com/paoloronco/OrbitPage/main/app/public/brand/orbitpage-lockup.svg",
+  "config_path": "/etc/orbitpage/orbitpage.env",
+  "description": "OrbitPage is an open-source, self-hosted public page builder for links, media, profiles, venues, and events — a Linktree-style link-in-bio page with a visual dashboard editor, QR codes, consent-aware analytics, and newsletters. The script runs the official upstream installer inside the container: Docker Engine with the ghcr.io/paoloronco/orbitpage image on port 8080 and SQLite/local data in /var/lib/orbitpage.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/orbitpage.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 12,
+        "os": "debian",
+        "version": "12"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Open http://<IP>:8080/dashboard/profile after install and choose a password for the admin account. The public page at http://<IP> shows as under construction until the first-run wizard is completed.",
+      "type": "info"
+    },
+    {
+      "text": "This script follows upstream's official Linux installer: Docker Engine and the Compose plugin are installed inside the container (nesting + keyctl are enabled by the core container builder for unprivileged LXCs), the JWT secret is generated into /etc/orbitpage/orbitpage.env (mode 600), and the application container is managed by /opt/orbitpage/compose.yaml.",
+      "type": "info"
+    },
+    {
+      "text": "Persistent data (SQLite database, uploads, JWT secret) lives in /var/lib/orbitpage. Back up that whole directory before updates or restores; dashboard JSON/ZIP exports are separate from an infrastructure backup.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run through /usr/bin/update, which delegates to the upstream /usr/local/bin/orbitpage update command: it creates a backup in /var/backups/orbitpage, pulls the configured image, recreates the container, and verifies the /health endpoint. Dashboard-triggered updates are also wired to a host-side update service by the upstream installer.",
+      "type": "info"
+    },
+    {
+      "text": "Manage the install inside the container with: orbitpage status|logs|backup|restart. amd64 and arm64 are supported by the upstream images; this script defaults to Debian 12 to match upstream's Proxmox installer.",
+      "type": "warning"
+    }
+  ]
+}

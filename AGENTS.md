@@ -26,7 +26,7 @@ directory) in committed files.
 
 | Path | Owned by | Notes |
 | --- | --- | --- |
-| `ct/<app>.sh`, `install/<app>-install.sh` | Heretek (new apps only) | First three lines are fixed: `COMMUNITY_SCRIPTS_URL` defaults to this repo, then the two `community-scripts/core` loads. No ASCII banner (core only serves banners for its own catalogue). |
+| `ct/<app>.sh`, `install/<app>-install.sh` | Heretek (new apps only) | `ct/<app>.sh`: first three lines are fixed — `COMMUNITY_SCRIPTS_URL` defaults to this repo, then the two `community-scripts/core` loads. `install/<app>-install.sh` exception: it runs inside the guest fed `FUNCTIONS_FILE_PATH` by the host launcher, so it keeps the `COMMUNITY_SCRIPTS_URL` default and loads that guest contract instead; the host-side `core/build.func` loads must not be sourced in the guest. No ASCII banner (core only serves banners for its own catalogue). |
 | `vm/<app>-vm.sh` | Heretek | Same URL default; installs via `core`'s `pve/vm-app.func`. Copy `vm/re-agent-vm.sh`. |
 | `heretek/lib/tap-pkg.func` | Heretek | Consumes `Heretek-AI/homebrew-tap` release packages; see below. |
 | `heretek/scripts/sync_discussions.py` | Heretek | Discussion-to-issue sync engine; see below. |
@@ -116,9 +116,20 @@ release packages (`manifest.json` + `<pkg>-<version>-<arch>.tar.zst` +
 
 `run-ct-test.sh` snapshots `pct list` before/after creation and destroys
 only the CT it created; if the baseline listing fails, it aborts before
-creating anything. The workflow readiness probe is `pvecm status` inside
-the container (zero only when the PVE stack bootstrap needs is up);
-`pct --version` is not a valid command and must never be used as a probe.
+creating anything. The workflow readiness probe is `systemctl is-active
+pveproxy` + `pct list` inside the container (the stack bootstrap needs).
+`pvecm status` must never be the probe: on a fresh standalone guest it exits
+2 ("Corosync config … does not exist") even when PVE is fully up, so it can
+never signal readiness. `pct --version` is not a valid command either.
+
+E2E runner state (2026-12-15): the org self-hosted runner `stx-halo` is
+OFFLINE (user-confirmed), so `runner=self-hosted` E2E dispatches queue
+indefinitely — pending/red E2E on that path is expected infra state, not a
+code regression. PR runs use `ubuntu-latest`, which exposes usable
+`/dev/kvm` + `/dev/fuse`; the job preflight verifies usable KVM (char
+device, writable, vmx/svm flag) and fails in seconds otherwise. Never
+reintroduce `REQUIRE_KVM=N`: it drops the image preflight and falls back to
+TCG emulation, under which the guest never booted within budget.
 
 ## agent:ready guard
 

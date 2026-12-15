@@ -1,0 +1,64 @@
+{
+  "name": "Crucible",
+  "slug": "crucible",
+  "categories": [
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8790,
+  "documentation": "https://github.com/jaedync/crucible-strix-halo/blob/main/docs/QUICKSTART.md",
+  "website": "https://github.com/jaedync/crucible-strix-halo",
+  "logo": null,
+  "config_path": "/opt/crucible/crucible.env",
+  "description": "Crucible is a native C++/HIP and Rust EXL3 and FP8 inference engine for AMD Strix Halo (gfx1151), serving ProCreations Qwen4-35B-A3B (EXL3 5.05bpw, 4.08bpw, or FP8) with MTP and DFlash2 speculative decoding, vision input, demand-paged PLE (CRUCIBLE_PLE_HOST=1), and a tiered SSD KV cache through OpenAI and Anthropic APIs. The script installs the standalone tap package from Heretek-AI/homebrew-tap with SHA256-verified atomic updates and rollback, and falls back to Crucible's verified upstream release bundle.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/crucible.sh",
+      "resources": {
+        "cpu": 16,
+        "ram": 98304,
+        "hdd": 150,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Crucible targets AMD Strix Halo (gfx1151, Ryzen AI Max+ 395) only and needs 96 to 128 GB of memory. The host must expose unified GPU memory (amdgpu.gttsize and ttm.pages_limit) before the container starts; see the upstream quickstart step 2.",
+      "type": "warning"
+    },
+    {
+      "text": "The container gets AMD GPU passthrough (/dev/kfd, /dev/dri/renderD128, /dev/dri/card0) when GPU passthrough is enabled, plus nesting=1, 16 vCPU, a 96 GiB RAM cap (var_ram), and a 150 GiB disk by default. Lower var_ram only for a smaller context or pack.",
+      "type": "warning"
+    },
+    {
+      "text": "OpenAI-compatible API: http://<IP>:8790/v1 (configurable with CRUCIBLE_PORT). The server binds 0.0.0.0 with an API key (upstream refuses a wildcard bind without one): the installer generates /opt/crucible/api-key (mode 0600) and clients must send it as Authorization: Bearer or x-api-key. To switch to loopback-only without a key, set CRUCIBLE_HOST=127.0.0.1 and clear CRUCIBLE_API_KEY_FILE to CRUCIBLE_API_KEY_FILE=\"\" in /opt/crucible/crucible.env, then restart the service; leaving the key file set keeps the serve wrapper passing --api-key-file on loopback too.",
+      "type": "warning"
+    },
+    {
+      "text": "The first start downloads ProCreations/Qwen4-35B-A3B-EXL3-5.05bpw (about 43 GiB) unless CRUCIBLE_DOWNLOAD_MODEL=no. Set CRUCIBLE_MODEL to a Hugging Face repo or a local checkpoint path before install to override.",
+      "type": "info"
+    },
+    {
+      "text": "Change the model, port, host, or extra serve flags in /opt/crucible/crucible.env, then run: systemctl restart crucible-llm",
+      "type": "info"
+    },
+    {
+      "text": "Updates use tap-pkg (source /usr/local/lib/heretek/tap-pkg.func) for atomic SHA256-verified upgrades. Roll back with: tap_pkg_rollback crucible && systemctl restart crucible-llm",
+      "type": "info"
+    },
+    {
+      "text": "If the tap package is unavailable, the install falls back to Crucible's SHA256-verified upstream release bundle. A HIP runtime (ROCm 10.2+, upstream QUICKSTART step 1) must be present as a system install or bundled with the package; the installer stops with an error when none is found.",
+      "type": "info"
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "name": "XBackBone",
+  "slug": "xbackbone",
+  "categories": [
+    11
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://sergix44.github.io/XBackBone/",
+  "website": "https://github.com/SergiX44/XBackBone",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/xbackbone.webp",
+  "config_path": "/opt/xbackbone/config.php",
+  "description": "XBackBone is a lightweight, self-hosted file and media sharing platform with first-class ShareX support. Upload images, video, audio, PDFs, code and arbitrary files, then share them through clean short links with rich social embeds.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/xbackbone.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 4,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Runs on nginx with PHP 8.4-FPM and SQLite (the upstream default database engine); no separate database server is required.",
+      "type": "info"
+    },
+    {
+      "text": "First login is admin/admin, also saved to ~/xbackbone.creds in the container. Change the password immediately after your first login.",
+      "type": "warning"
+    },
+    {
+      "text": "Uploads are limited to 512M by the PHP-FPM and nginx configuration installed by the script.",
+      "type": "info"
+    },
+    {
+      "text": "Terminating TLS or exposing the service through a reverse proxy is left to your environment; set base_url in /opt/xbackbone/config.php to your public URL if you do.",
+      "type": "info"
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+{
+    "name": "GitHub Self-Hosted Runner",
+    "slug": "github-self-hosted-runner",
+    "categories": [
+        20
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": null,
+    "documentation": "https://docs.github.com/en/actions/hosting-your-own-runners/managing-self-hosted-runners/configuring-the-self-hosted-runner-application-as-a-service",
+    "website": "https://github.com/actions/runner",
+    "logo": null,
+    "config_path": "/opt/actions-runner",
+    "description": "GitHub Actions self-hosted runner (actions/runner) installed unattended in a Debian LXC: the install registers the runner with your repository or organization via config.sh --unattended when a URL and registration token are supplied, then installs and starts it as a systemd service (svc.sh) under a dedicated unprivileged runner user. Without a URL/token the install completes unregistered (offline/E2E safe) and prints the manual config.sh/svc.sh commands.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/github-self-hosted-runner.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "app_vars": [
+        {
+            "name": "var_github_runner_url",
+            "label": "GitHub repository or organization URL",
+            "type": "text"
+        },
+        {
+            "name": "var_github_runner_token",
+            "label": "Runner registration token",
+            "type": "password",
+            "secret": true
+        },
+        {
+            "name": "var_github_runner_name",
+            "label": "Runner name (blank = container hostname)",
+            "type": "text"
+        },
+        {
+            "name": "var_github_runner_labels",
+            "label": "Additional runner labels (comma-separated)",
+            "type": "text"
+        },
+        {
+            "name": "var_github_runner_workdir",
+            "label": "Runner work directory",
+            "type": "text",
+            "default": "/opt/actions-runner/_work"
+        }
+    ],
+    "notes": [
+        {
+            "text": "Get a short-lived registration token from the repository or organization Settings > Actions > Runners > New self-hosted runner. It expires after one hour; generate it right before installing. The token is passed to config.sh only, never printed, and afterwards lives solely in the runner .credentials file (mode 0600).",
+            "type": "info"
+        },
+        {
+            "text": "Without var_github_runner_url/var_github_runner_token the runner is installed but not registered, and the manual config.sh + svc.sh commands are printed. This keeps unattended/offline and E2E installs working.",
+            "type": "info"
+        },
+        {
+            "text": "The runner runs as the unprivileged runner user. Only point private repositories at self-hosted runners; a fork PR from a public repository can execute arbitrary code on it.",
+            "type": "warning"
+        },
+        {
+            "text": "Service management: systemctl status 'actions.runner.*' — or inside /opt/actions-runner: sudo ./svc.sh status|start|stop. Updates via /usr/bin/update preserve .runner/.credentials and restart the service.",
+            "type": "info"
+        }
+    ]
+}

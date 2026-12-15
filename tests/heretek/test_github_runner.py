@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Static contract tests for the GitHub self-hosted runner LXC (issue #389).
+
+Invariants under test:
+1. ct script keeps the fixed Heretek first three lines and exports the
+   var_github_runner_* inputs so they reach the container via lxc-attach.
+2. The registration token is declared secret in the frontend JSON
+   (app_vars, type password) and is never load-bearing in logs: the
+   install script must not echo/print it or run with xtrace.
+3. Unattended registration happens in the install script via
+   config.sh --unattended + svc.sh; with no URL/token (offline E2E) the
+   install skips registration gracefully instead of failing/hanging.
+4. Runner credentials are tightened to 0600 after registration.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SLUG = "github-self-hosted-runner"
+CT_PATH = REPO_ROOT / "ct" / f"{SLUG}.sh"
+INSTALL_PATH = REPO_ROOT / "install" / f"{SLUG}-install.sh"
+JSON_PATH = REPO_ROOT / "frontend" / "public" / "json" / f"{SLUG}.json"
+
+TOKEN_VAR = "var_github_runner_token"
+
+
+def var_default(ct_text: str, name: str) -> str:
+    match = re.search(
+        rf'^{re.escape(name)}="\$\{{{re.escape(name)}:-(.*?)\}}"', ct_text, re.M
+    )
+    return match.group(1) if match else ""
+
+
+class GithubRunnerCtTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.ct = CT_PATH.read_text(encoding="utf-8")
+        cls.install = INSTALL_PATH.read_text(encoding="utf-8")
+
+    def test_ct_first_three_lines_fixed(self):
+        lines = self.ct.splitlines()
+        self.assertTrue(lines[0].startswith("#!/usr/bin/env bash"), lines[0])
+        self.assertIn(
+            'COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/',
+            lines[1],
+        )
+        self.assertIn("_cs_boot=", lines[2])
+        self.assertTrue(lines[3].startswith("source "), lines[3])
+
+    def test_ct_exports_runner_vars(self):
+        for name in (
+            "var_github_runner_url",
+            TOKEN_VAR,
+            "var_github_runner_name",
+            "var_github_runner_labels",
+            "var_github_runner_workdir",
+        ):
+            self.assertRegex(
+                self.ct,
+                rf"(?m)^export {re.escape(name)}=",
+                f"ct script must export {name} or it never reaches the container",
+            )
+
+    def test_no_local_paths_or_agent_ready(self):
+        for label, text in (("ct", self.ct), ("install", self.install)):
+            self.assertNotIn("/home/", text, label)
+            self.assertNotIn("agent:ready", text, label)
+
+
+class GithubRunnerMetadataTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.ct = CT_PATH.read_text(encoding="utf-8")
+        cls.data = json.loads(JSON_PATH.read_text(encoding="utf-8"))
+
+    def test_slug_and_install_method_match_ct(self):
+        self.assertEqual(self.data["slug"], SLUG)
+        methods = self.data["install_methods"]
+        self.assertEqual(len(methods), 1)
+        self.assertEqual(methods[0]["script"], f"ct/{SLUG}.sh")
+        self.assertTrue((REPO_ROOT / methods[0]["script"]).is_file())
+
+    def test_interface_port_is_null(self):
+        self.assertIsNone(
+            self.data["interface_port"],
+            "a runner has no web UI; frontend must not render http://<ip>:<port>",
+        )
+
+    def test_resources_match_ct_defaults(self):
+        res = self.data["install_methods"][0]["resources"]
+        self.assertEqual(res["cpu"], int(var_default(self.ct, "var_cpu")))
+        self.assertEqual(res["ram"], int(var_default(self.ct, "var_ram")))
+        self.assertEqual(res["hdd"], int(var_default(self.ct, "var_disk")))
+        self.assertEqual(res["os"].lower(), var_default(self.ct, "var_os").lower())
+        self.assertEqual(res["version"], var_default(self.ct, "var_version"))
+
+    def test_token_declared_secret(self):
+        app_vars = {v["name"]: v for v in self.data.get("app_vars", [])}
+        token = app_vars.get(TOKEN_VAR)
+        self.assertIsNotNone(token, "registration token must be a declared app var")
+        self.assertEqual(token.get("type"), "password")
+        self.assertTrue(token.get("secret"), "token var must be secret:true")
+        for name in (
+            "var_github_runner_url",
+            "var_github_runner_name",
+            "var_github_runner_labels",
+            "var_github_runner_workdir",
+        ):
+            self.assertIn(name, app_vars, f"{name} missing from app_vars")
+
+
+class GithubRunnerInstallTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.install = INSTALL_PATH.read_text(encoding="utf-8")
+
+    def test_unattended_registration_via_config_and_svc(self):
+        self.assertIn("./config.sh", self.install)
+        for flag in ("--unattended", "--url", "--token", "--name", "--workdir"):
+            self.assertIn(flag, self.install, f"config.sh flag missing: {flag}")
+        self.assertIn("./svc.sh install", self.install)
+        self.assertIn("./svc.sh start", self.install)
+
+    def test_prompt_pattern_reads_var_first(self):
+        # CONTRIBUTING: read the var first, prompt only when unset.
+        self.assertRegex(self.install, r'if \[\[ -z "\$\{var_github_runner_url:-\}"')
+        self.assertRegex(self.install, r'if \[\[ -z "\$\{var_github_runner_token:-\}"')
+        # Prompts only on a TTY so unattended/E2E installs never block.
+        self.assertIn("-t 0", self.install)
+
+    def test_token_never_echoed_and_no_xtrace(self):
+        self.assertNotIn("set -x", self.install)
+        leak = re.compile(
+            r"(echo|printf|msg_info|msg_ok|msg_warn|msg_error)[^\n]*\$(\{)?" + TOKEN_VAR
+        )
+        for line in self.install.splitlines():
+            self.assertIsNone(
+                leak.search(line), f"token must never be printed: {line.strip()}"
+            )
+
+    def test_credentials_tightened_and_token_dropped(self):
+        self.assertIn("chmod 600", self.install)
+        self.assertIn(".credentials", self.install)
+        self.assertRegex(self.install, rf"\bunset {TOKEN_VAR}\b")
+
+    def test_offline_skip_without_url_or_token(self):
+        # E2E/offline waiver: empty URL/token skips registration, no failure.
+        self.assertRegex(
+            self.install,
+            r'if \[\[ -z "\$\{var_github_runner_url:-\}" \|\| -z "\$\{var_github_runner_token:-\}" \]',
+        )
+        self.assertIn("skipping registration", self.install)
+
+    def test_input_validation_present(self):
+        # URL must be a github.com repo/org URL; workdir pinned under install dir.
+        self.assertIn(r"https://github\.com/", self.install)
+        self.assertIn("/opt/actions-runner/", self.install)
+
+
+if __name__ == "__main__":
+    unittest.main()

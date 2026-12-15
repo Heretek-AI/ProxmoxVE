@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+
+# Author: BillyOutlast
+# License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
+# Source: https://github.com/actions/runner
+
+source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
+color
+verb_ip6
+catch_errors
+setting_up_container
+network_check
+update_os
+
+RUNNER_DIR="/opt/actions-runner"
+RUNNER_USER="runner"
+
+# Prompt pattern (CONTRIBUTING): read the var first, prompt only when unset.
+# Prompts run only on a TTY so unattended/E2E installs never block on stdin;
+# an empty URL/token in unattended mode skips registration (offline waiver).
+if [[ -z "${var_github_runner_url:-}" && -t 0 ]]; then
+  read -r -p "${TAB3}GitHub repository or organization URL (e.g. https://github.com/owner/repo): " var_github_runner_url
+fi
+if [[ -z "${var_github_runner_token:-}" && -t 0 ]]; then
+  read -r -s -p "${TAB3}GitHub runner registration token: " var_github_runner_token
+  printf '\n'
+fi
+if [[ -z "${var_github_runner_name:-}" && -t 0 ]]; then
+  read -r -p "${TAB3}Runner name [leave blank for hostname]: " var_github_runner_name
+fi
+if [[ -z "${var_github_runner_labels:-}" && -t 0 ]]; then
+  read -r -p "${TAB3}Additional runner labels (comma-separated, blank for defaults): " var_github_runner_labels
+fi
+if [[ -z "${var_github_runner_workdir:-}" && -t 0 ]]; then
+  read -r -p "${TAB3}Runner work directory [/opt/actions-runner/_work]: " var_github_runner_workdir
+fi
+
+var_github_runner_name="${var_github_runner_name:-$(hostname)}"
+var_github_runner_workdir="${var_github_runner_workdir:-/opt/actions-runner/_work}"
+
+msg_info "Installing Dependencies"
+$STD apt install -y \
+  git \
+  gh
+msg_ok "Installed Dependencies"
+
+NODE_VERSION="24" setup_nodejs
+
+msg_info "Creating runner user (no sudo)"
+if id -u "$RUNNER_USER" >/dev/null 2>&1; then
+  msg_ok "Runner user already exists"
+else
+  useradd -m -s /bin/bash "$RUNNER_USER"
+  msg_ok "Runner user ready"
+fi
+
+fetch_and_deploy_gh_release "actions-runner" "actions/runner" "prebuild" "latest" "$RUNNER_DIR" "actions-runner-linux-$(arch_resolve "x64" "arm64")-*.tar.gz"
+
+msg_info "Setting ownership for runner user"
+chown -R "$RUNNER_USER:$RUNNER_USER" "$RUNNER_DIR"
+msg_ok "Ownership set"
+
+if [[ -z "${var_github_runner_url:-}" || -z "${var_github_runner_token:-}" ]]; then
+  msg_warn "No runner URL/token configured; skipping registration (unattended/offline installs stay usable)."
+  msg_warn "Register later inside the container:"
+  msg_warn "  cd ${RUNNER_DIR} && sudo -u ${RUNNER_USER} ./config.sh --url <URL> --token <TOKEN> --name <NAME> --workdir ${var_github_runner_workdir}"
+  msg_warn "  sudo ./svc.sh install ${RUNNER_USER} && sudo ./svc.sh start"
+else
+  if ! [[ "$var_github_runner_url" =~ ^https://github\.com/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)?$ ]]; then
+    msg_error "Invalid runner URL (expected https://github.com/<owner>[/<repo>]): ${var_github_runner_url}"
+    exit 1
+  fi
+  if ! [[ "$var_github_runner_name" =~ ^[A-Za-z0-9._-]{1,64}$ ]]; then
+    msg_error "Invalid runner name."
+    exit 1
+  fi
+  if [[ -n "${var_github_runner_labels:-}" ]] && ! [[ "$var_github_runner_labels" =~ ^[A-Za-z0-9][A-Za-z0-9,._-]*$ ]]; then
+    msg_error "Invalid runner labels."
+    exit 1
+  fi
+  if ! [[ "$var_github_runner_workdir" =~ ^/opt/actions-runner(/[A-Za-z0-9._-]+)+$ ]] || [[ "$var_github_runner_workdir" == *".."* ]]; then
+    msg_error "Invalid work directory (must be under ${RUNNER_DIR})."
+    exit 1
+  fi
+  case "$var_github_runner_token" in
+  *[[:space:]]*)
+    msg_error "Invalid runner token (whitespace not allowed)."
+    exit 1
+    ;;
+  esac
+
+  msg_info "Registering runner with GitHub"
+  mkdir -p "$var_github_runner_workdir"
+  chown "$RUNNER_USER:$RUNNER_USER" "$var_github_runner_workdir"
+  if [[ -n "${var_github_runner_labels:-}" ]]; then
+    (cd "$RUNNER_DIR" && runuser -u "$RUNNER_USER" -- ./config.sh --unattended --replace --url "$var_github_runner_url" --token "$var_github_runner_token" --name "$var_github_runner_name" --labels "$var_github_runner_labels" --workdir "$var_github_runner_workdir")
+  else
+    (cd "$RUNNER_DIR" && runuser -u "$RUNNER_USER" -- ./config.sh --unattended --replace --url "$var_github_runner_url" --token "$var_github_runner_token" --name "$var_github_runner_name" --workdir "$var_github_runner_workdir")
+  fi
+  msg_ok "Runner registered"
+
+  # The registration token itself is never stored beyond config.sh's own
+  # credential files; tighten them and drop the variable immediately.
+  unset var_github_runner_token
+  for cred in .credentials .credentials_rsaparams; do
+    if [[ -f "$RUNNER_DIR/$cred" ]]; then
+      chmod 600 "$RUNNER_DIR/$cred"
+      chown "$RUNNER_USER:$RUNNER_USER" "$RUNNER_DIR/$cred"
+    fi
+  done
+
+  msg_info "Installing runner service"
+  (cd "$RUNNER_DIR" && ./svc.sh install "$RUNNER_USER")
+  (cd "$RUNNER_DIR" && ./svc.sh start)
+  msg_ok "Runner service started"
+fi
+
+motd_ssh
+customize
+cleanup_lxc

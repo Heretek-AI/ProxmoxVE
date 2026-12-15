@@ -4,6 +4,11 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/rakshasa/rtorrent | https://github.com/Novik/ruTorrent
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
+# Installer exception to the ct bootstrap rule (AGENTS.md): this script
+# runs inside the guest, fed FUNCTIONS_FILE_PATH by the host launcher, so
+# the host-side community-scripts/core build functions must not be sourced
+# here; the guest contract below is the initialization instead.
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -197,11 +202,31 @@ if [[ ! -f /etc/apache2/.htpasswd-rutorrent ]]; then
     msg_error "Failed to generate a ruTorrent password - refusing to expose an unauthenticated UI"
     exit 1
   fi
-  # Stage in a 0600 mktemp file on the same filesystem and publish
-  # only after htpasswd succeeds and the contents validate, so a
-  # failure leaves no incomplete final file that would make a rerun
-  # skip auth setup (existence check above) -- and the hash is never
-  # briefly world-readable under the default umask.
+  # Stage BOTH credential artifacts in 0600 mktemp files on their
+  # destination filesystems, validate them, and only then publish -
+  # creds first, hash second. Publishing the hash first left a valid
+  # .htpasswd-rutorrent with no saved password if the later creds
+  # write failed, and the existence check above then skipped auth
+  # setup on retry (the password was lost). Staged-then-moved also
+  # keeps a failure from leaving an incomplete final file that would
+  # make a rerun skip setup, and neither secret is ever briefly
+  # world-readable under the default umask. Existing credentials are
+  # preserved: this whole block runs only when no htpasswd exists.
+  creds_tmp="$(mktemp "${HOME}/rtorrent.creds.XXXXXX")"
+  chmod 0600 "${creds_tmp}"
+  if ! printf 'rtorrent (ruTorrent web UI):\n  username: admin\n  password: %s\n' "${RTORRENT_PASSWORD}" >"${creds_tmp}" ||
+    [[ ! -s "${creds_tmp}" ]] ||
+    ! grep -q "^  password: ${RTORRENT_PASSWORD}\$" "${creds_tmp}"; then
+    msg_error "Failed to stage the ruTorrent credentials file - refusing to expose an unauthenticated UI"
+    rm -f "${creds_tmp}"
+    exit 1
+  fi
+  if ! mv "${creds_tmp}" "${HOME}/rtorrent.creds"; then
+    msg_error "Failed to publish the ruTorrent credentials file - refusing to expose an unauthenticated UI"
+    rm -f "${creds_tmp}"
+    exit 1
+  fi
+  chmod 0600 "${HOME}/rtorrent.creds"
   htpasswd_tmp="$(mktemp /etc/apache2/.htpasswd-rutorrent.XXXXXX)"
   if ! htpasswd -nb admin "${RTORRENT_PASSWORD}" >"${htpasswd_tmp}" ||
     [[ ! -s "${htpasswd_tmp}" ]] ||
@@ -217,11 +242,6 @@ if [[ ! -f /etc/apache2/.htpasswd-rutorrent ]]; then
     rm -f "${htpasswd_tmp}"
     exit 1
   fi
-  (
-    umask 077
-    printf 'rtorrent (ruTorrent web UI):\n  username: admin\n  password: %s\n' "${RTORRENT_PASSWORD}" >"${HOME}/rtorrent.creds"
-  )
-  chmod 0600 "${HOME}/rtorrent.creds"
 fi
 msg_ok "Configured Apache authentication"
 

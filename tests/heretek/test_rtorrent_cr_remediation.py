@@ -21,6 +21,12 @@ Covers the 12 unresolved threads:
   system.daemon so the service needs no terminal;
 - htpasswd is staged in a 0600 mktemp file and published only after
   validation (no incomplete final file on failure);
+- the creds file is staged+validated in a 0600 mktemp file and
+  published BEFORE the htpasswd hash, so a creds-write failure can
+  never leave a valid hash with no saved password that a retry
+  then skips (PRRT_kwDOT3k7I87EUtpV/EUtpg round 2); the installer
+  header carries the Heretek COMMUNITY_SCRIPTS_URL default next to
+  the documented guest FUNCTIONS_FILE_PATH exception;
 - apache2 is restarted (not just enabled --now) so the vhost/PHP
   config installed after the package started it actually loads.
 """
@@ -177,6 +183,55 @@ class RtorrentCrRemediationTests(unittest.TestCase):
             self.install,
         )
         self.assertIn('chmod 0640 "${htpasswd_tmp}"', self.install)
+
+    def test_installer_bootstrap_header(self):
+        # PRRT_kwDOT3k7I87EUtpV: the installer carried no
+        # COMMUNITY_SCRIPTS_URL default. Like the trailarr installer
+        # it keeps the guest FUNCTIONS_FILE_PATH load (host-side core
+        # build functions must not be sourced in the guest) but now
+        # with the Heretek default documented next to it.
+        header = self.install.split("source /dev/stdin", 1)[0]
+        self.assertIn(
+            'COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"',
+            header,
+        )
+        self.assertIn("Installer exception to the ct bootstrap rule", header)
+        self.assertIn("must not be sourced", header)
+        self.assertIn('source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"', self.install)
+        self.assertNotIn("core/build.func", self.install)
+
+    def test_creds_saved_before_hash_published(self):
+        # PRRT_kwDOT3k7I87EUtpg: the creds file must be staged and
+        # published BEFORE the htpasswd hash, so a creds-write
+        # failure cannot leave a valid hash (which makes the
+        # existence check skip auth setup on retry) with no saved
+        # password.
+        creds_stage = self.install.index('mktemp "${HOME}/rtorrent.creds.XXXXXX"')
+        creds_publish = self.install.index('mv "${creds_tmp}" "${HOME}/rtorrent.creds"')
+        hash_stage = self.install.index(
+            "mktemp /etc/apache2/.htpasswd-rutorrent.XXXXXX"
+        )
+        hash_publish = self.install.index(
+            'mv "${htpasswd_tmp}" /etc/apache2/.htpasswd-rutorrent'
+        )
+        self.assertLess(creds_stage, creds_publish)
+        self.assertLess(creds_publish, hash_stage)
+        self.assertLess(hash_stage, hash_publish)
+        # Creds staging is restrictive and validated against the
+        # generated password before publishing.
+        self.assertIn('chmod 0600 "${creds_tmp}"', self.install)
+        self.assertIn('chmod 0600 "${HOME}/rtorrent.creds"', self.install)
+        self.assertIn("password: ${RTORRENT_PASSWORD}", self.install)
+        # No direct write to the final creds path remains.
+        self.assertNotIn(
+            'printf \'rtorrent (ruTorrent web UI):\\n  username: admin\\n  password: %s\\n\' "${RTORRENT_PASSWORD}" >"${HOME}/rtorrent.creds"',
+            self.install,
+        )
+        # Existing credentials are preserved: generation only runs
+        # when no htpasswd file exists yet.
+        self.assertIn(
+            "if [[ ! -f /etc/apache2/.htpasswd-rutorrent ]]; then", self.install
+        )
 
     def test_apache_restarted_after_vhost_install(self):
         self.assertIn("systemctl enable -q --now rtorrent", self.install)

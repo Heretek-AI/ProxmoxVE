@@ -43,7 +43,7 @@
     },
     {
       "type": "info",
-      "text": "The service binds 127.0.0.1:8080 with require_auth=true, so the bearer token is never sent over plaintext on the LAN. Reach it with an encrypted SSH tunnel: ssh -L 8080:127.0.0.1:8080 root@<container-ip>, then open http://127.0.0.1:8080 and enter the token there. For browser/LAN access put an HTTPS (TLS) reverse proxy in front of 127.0.0.1:8080; agentsview serve only adds trusted origins (public_url), it does not terminate TLS. Never bind 0.0.0.0 or expose the port without TLS — a network observer on the LAN or the internet can capture and replay the Bearer token."
+      "text": "The service binds 127.0.0.1:8080 with require_auth=true, so the bearer token is never sent over plaintext on the LAN. Reach it with an encrypted SSH tunnel: ssh -L 8080:127.0.0.1:8080 root@<container-ip>, then open http://127.0.0.1:8080 and enter the token there. The tunnel needs container SSH set up at creation time: SSH=yes with an authorized key supplied for root — default installs (SSH=no, no key installed) cannot be reached this way, so recreate with SSH=yes and a key or tunnel through the Proxmox host instead (ssh -L 8080:<container-ip>:8080 root@<proxmox-host>). For browser/LAN access put an HTTPS (TLS) reverse proxy in front of 127.0.0.1:8080; agentsview serve only adds trusted origins (public_url), it does not terminate TLS. Never bind 0.0.0.0 or expose the port without TLS — a network observer on the LAN or the internet can capture and replay the Bearer token."
     },
     {
       "type": "info",

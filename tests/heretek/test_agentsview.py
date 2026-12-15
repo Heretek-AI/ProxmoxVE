@@ -19,6 +19,11 @@
    be copied into the guest script: on the host they would re-run the
    whole container-creation flow inside the container (same contract as
    PR #729's LabCA fix).
+5. The printed SSH tunnel assumed root SSH access, but a default
+    container is created with SSH=no (misc/build.func SSH=${var_ssh:-no})
+    and no authorized key, so the tunnel fails. The banner and catalog
+    must state the SSH=yes + supplied-key prerequisite (or tunnelling
+    through the Proxmox host), keeping the loopback bind.
 """
 
 from __future__ import annotations
@@ -52,6 +57,9 @@ class AgentsviewMetadataTests(unittest.TestCase):
         self.assertIn("ssh -L 8080:127.0.0.1:8080", notes)
         self.assertIn("LAN", notes)
         self.assertIn("HTTPS", notes)
+        self.assertIn("SSH=yes", notes)
+        self.assertIn("authorized key", notes)
+        self.assertIn("SSH=no", notes)
         self.assertNotIn("binds 0.0.0.0:8080", notes)
 
 
@@ -87,6 +95,10 @@ class AgentsviewStaticTests(unittest.TestCase):
         self.assertIn("ssh -L 8080:127.0.0.1:8080", banner)
         self.assertIn("HTTPS reverse proxy", banner)
         self.assertIn("never enter the token over plaintext HTTP on the LAN", banner)
+        self.assertIn("SSH tunnel prerequisite", banner)
+        self.assertIn("SSH enabled (SSH=yes)", banner)
+        self.assertIn("authorized key", banner)
+        self.assertIn("Default installs (SSH=no, no key)", banner)
         # The pre-fix banner printed http://<ip>:8080 as the access URL.
         self.assertNotIn("printf '%s%s%shttp://%s:8080", banner)
 

@@ -8,7 +8,8 @@ system prefixes rewritten into a temp sandbox and curl/systemctl/
 uname replaced by fakes. The archive is a real ZIP served by the fake
 curl, verified with the real sha256sum/unzip.
 
-Covered (CodeRabbit PRRT_kwDOT3k7I87ESZ04 / PRRT_kwDOT3k7I87ESZ1A):
+Covered (CodeRabbit PRRT_kwDOT3k7I87ESZ04 / PRRT_kwDOT3k7I87ESZ1A,
+PRRT_kwDOT3k7I87ESzD- / PRRT_kwDOT3k7I87ESzEN):
   * Download failure: old binary untouched, service restarted by trap,
     version marker not advanced.
   * Checksum mismatch: same guarantees.
@@ -17,6 +18,12 @@ Covered (CodeRabbit PRRT_kwDOT3k7I87ESZ04 / PRRT_kwDOT3k7I87ESZ1A):
   * Success: binaries replaced, marker written, no stray restore.
   * ct caller: a failing ferron-deploy leaves the service running.
   * frontend/public/json/ferron.json uses os "Debian".
+  * A backup copy that fails mid-write (ESzD-) leaves no partial backup
+    file behind for the trap to restore over the intact binary, and the
+    intact binaries stay untouched; the service is restarted.
+  * A rename failure after staging to /usr/sbin/$bin.tmp.$$ (ESzEN)
+    leaves no staging files behind on the failure path, and the success
+    path removes them too.
 """
 
 from __future__ import annotations
@@ -235,6 +242,56 @@ class FerronDeployRegressionTests(unittest.TestCase):
         r = self.run_deploy("2.9.0", self.sha256)
         out = r.stdout + r.stderr
         self.assertNotEqual(r.returncode, 0, out)
+        self.assertEqual(self.sbin_snapshot(), before)
+        self.assertIn("systemctl start ferron", self.calls())
+
+    def test_partial_backup_failure_preserves_intact_binaries(self):
+        # ESzD-: a `cp` that runs out of space after writing part of the
+        # backup leaves a partial file. The trap must not restore that
+        # partial file over the intact installed binary: the deploy
+        # fails before replacement starts, so the old set is untouched.
+        real_cp = shutil.which("cp")
+        self.assertIsNotNone(real_cp)
+        fake_cp = self.bindir / "cp"
+        fake_cp.write_text(
+            "#!/usr/bin/env bash\n"
+            'for arg in "$@"; do\n'
+            '  case "$arg" in */backup/*ferron*)\n'
+            '    for a in "$@"; do dest="$a"; done\n'
+            '    printf "part" > "$dest"\n'
+            '    echo "cp: write error: No space left on device" >&2\n'
+            "    exit 1;;\n"
+            "  esac\n"
+            "done\n"
+            f'exec "{real_cp}" "$@"\n'
+        )
+        fake_cp.chmod(0o755)
+        before = self.sbin_snapshot()
+        r = self.run_deploy("2.9.0", self.sha256)
+        out = r.stdout + r.stderr
+        self.assertNotEqual(r.returncode, 0, out)
+        self.assertEqual(self.sbin_snapshot(), before)
+        self.assertIn("systemctl start ferron", self.calls())
+
+    def test_rename_failure_leaves_no_staging_files(self):
+        # ESzEN: staging to /usr/sbin/$bin.tmp.$$ succeeds but the rename
+        # fails. Cleanup must remove this invocation's staging files.
+        real_mv = shutil.which("mv")
+        self.assertIsNotNone(real_mv)
+        fake_mv = self.bindir / "mv"
+        fake_mv.write_text(
+            "#!/usr/bin/env bash\n"
+            'for arg in "$@"; do\n'
+            '  case "$arg" in *.tmp.*) echo "simulated rename failure" >&2; exit 1;; esac\n'
+            "done\n"
+            f'exec "{real_mv}" "$@"\n'
+        )
+        fake_mv.chmod(0o755)
+        before = {k: v for k, v in self.sbin_snapshot().items() if ".tmp." not in k}
+        r = self.run_deploy("2.9.0", self.sha256)
+        out = r.stdout + r.stderr
+        self.assertNotEqual(r.returncode, 0, out)
+        self.assertFalse(list(self.sbin.glob("*.tmp.*")), out)
         self.assertEqual(self.sbin_snapshot(), before)
         self.assertIn("systemctl start ferron", self.calls())
 

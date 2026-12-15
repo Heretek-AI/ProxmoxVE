@@ -70,6 +70,10 @@ deploy_cleanup_on_exit() {
       elif [[ -f "$tmp/backup/.absent-$bin" ]]; then
         rm -f "/usr/sbin/$bin" 2>/dev/null || true
       fi
+      # Remove this invocation's /usr/sbin staging files (created just
+      # above; a failed rename leaves them outside $tmp, where the
+      # rm -rf below would not reach them).
+      rm -f "/usr/sbin/$bin.tmp.$$" 2>/dev/null || true
     done
     if command -v systemctl >/dev/null 2>&1; then
       systemctl start ferron 2>/dev/null || true
@@ -113,7 +117,11 @@ mkdir -p "$tmp/backup"
 for bin in ferron ferron-passwd ferron-precompress ferron-yaml2kdl; do
   if [[ -x "$tmp/extracted/$bin" ]]; then
     if [[ -e "/usr/sbin/$bin" ]]; then
-      cp -a "/usr/sbin/$bin" "$tmp/backup/$bin"
+      # Copy via a staging name and rename only on success: a copy that
+      # fails mid-write (e.g. /tmp full) must not leave a partial backup
+      # behind for the EXIT trap to restore over the intact binary.
+      cp -a "/usr/sbin/$bin" "$tmp/backup/.$bin staging"
+      mv -f "$tmp/backup/.$bin staging" "$tmp/backup/$bin"
     else
       : >"$tmp/backup/.absent-$bin"
     fi
@@ -137,6 +145,12 @@ if id ferron >/dev/null 2>&1; then
 fi
 
 echo "$version" >"${HOME:-/root}/.ferron"
+
+# Success path: no staging files remain (every rename consumed its
+# staging file), but remove any stragglers defensively.
+for bin in ferron ferron-passwd ferron-precompress ferron-yaml2kdl; do
+  rm -f "/usr/sbin/$bin.tmp.$$"
+done
 EOF
 chmod +x /usr/local/bin/ferron-deploy
 

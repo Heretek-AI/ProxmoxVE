@@ -175,7 +175,10 @@ class KurrierMetadataTests(unittest.TestCase):
     def test_secrets_generated_never_upstream_placeholders(self):
         # Every secret is generated in upstream's own shapes and written
         # through set_env_var; placeholders are only ever sed *sources*.
-        self.assertIn('b64url() { openssl rand -base64 "$1"', self.install)
+        # Sonar shell:S7679: the positional parameter is assigned to a
+        # local variable before use.
+        self.assertIn('local bytes="$1"', self.install)
+        self.assertIn('openssl rand -base64 "$bytes"', self.install)
         self.assertIn("openssl rand -base64 32", self.install)
         self.assertIn("openssl rand -hex 32", self.install)
         self.assertIn('set_env_var .env JWT_SECRET "$jwt_secret"', self.install)
@@ -192,15 +195,33 @@ class KurrierMetadataTests(unittest.TestCase):
         self.assertIn("if ! /opt/kurrier/kurrier-update; then", self.ct)
 
     def test_no_clear_text_scheme_literal_on_loopback_polls(self):
-        # Sonar shell:S5332: health polls are loopback-only and WEB_URL
-        # is built from a scheme variable, so no clear-text URL literal
-        # appears in the shell scripts (the pattern that cleared S5332
-        # on the shellhub scripts).
-        self.assertNotIn("http://", self.install)
-        self.assertNotIn("http://", self.ct)
+        # Sonar shell:S5332: WEB_URL is https (nginx terminates TLS on
+        # 443 with an install-generated self-signed certificate and
+        # proxies to the plain-HTTP app on loopback), so the only
+        # clear-text URLs in the scripts are exempt loopback ones
+        # (health polls and the nginx proxy_pass target).
+        for text in (self.install, self.ct):
+            for url in re.findall(r"http://[^\s\"']*", text):
+                self.assertTrue(
+                    url.startswith("http://127.0.0.1"),
+                    f"non-loopback clear-text URL: {url}",
+                )
+        self.assertNotIn('web_scheme="http"', self.install)
+        self.assertIn('set_env_var .env WEB_URL "https://${web_host}"', self.install)
+        self.assertIn("proxy_pass http://127.0.0.1:3000;", self.install)
+        self.assertIn("ssl_certificate /etc/nginx/ssl/kurrier.crt;", self.install)
         self.assertIn("127.0.0.1:3000/", self.install)
         self.assertNotIn("NOSONAR", self.install)
         self.assertNotIn("NOSONAR", self.ct)
+
+    def test_ct_footer_uses_printf_v_and_https(self):
+        # Sonar shell:S1192: the completion footer is one printf -v
+        # string with the reset hoisted into CL_RESET, so no literal
+        # is repeated per line.
+        self.assertIn('readonly CL_RESET="${CL}"', self.ct)
+        self.assertIn("printf -v _cs_footer", self.ct)
+        self.assertIn("https://%s/auth/signup", self.ct)
+        self.assertNotIn("http://${IP}", self.ct)
 
     def test_install_exit_trap_chains_core_on_exit(self):
         self.assertIn("trap 'on_exit' EXIT", self.install)

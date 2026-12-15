@@ -34,7 +34,7 @@
   },
   "notes": [
     {
-      "text": "No default account is created. Open http://<IP>:3000/auth/signup after install and register the first user, then connect a provider under Settings -> Providers and add a verified domain/identity before sending mail.",
+      "text": "No default account is created. Open https://<IP>/auth/signup after install and register the first user, then connect a provider under Settings -> Providers and add a verified domain/identity before sending mail.",
       "type": "info"
     },
     {
@@ -42,7 +42,7 @@
       "type": "warning"
     },
     {
-      "text": "WEB_URL is set to the container IP at install so the UI works on a LAN. For production, set WEB_URL (and DAV_URL, the CalDAV/CardDAV URL shown to external clients) to a public domain in /opt/kurrier/.env, serve the web UI over HTTPS via your reverse proxy, and restart with systemctl restart kurrier. Provider webhooks (SES SNS, Mailgun, Postmark, SendGrid) also need a publicly reachable URL — see upstream's LOCAL_TUNNEL_URL docs for private deployments.",
+      "text": "WEB_URL is set to https://<container-ip> at install: nginx terminates TLS on 443 with a self-signed certificate generated at install (/etc/nginx/ssl/kurrier.crt — replace it with a CA-issued cert for production) and proxies to the plain-HTTP app on port 3000, which stays container-local for LAN/proxy setups. For a public deployment, set WEB_URL (and DAV_URL, the CalDAV/CardDAV URL shown to external clients) to a public domain in /opt/kurrier/.env and restart with systemctl restart kurrier. Provider webhooks (SES SNS, Mailgun, Postmark, SendGrid) also need a publicly reachable URL — see upstream's LOCAL_TUNNEL_URL docs for private deployments.",
       "type": "warning"
     },
     {

@@ -24,6 +24,7 @@ $STD apt-get install -y \
   gnupg \
   jq \
   lsb-release \
+  nginx \
   openssl
 msg_ok "Installed Dependencies"
 
@@ -79,7 +80,10 @@ cp -a init/. ./
 # placeholder or a shipped example secret; nothing upstream ships is
 # kept (example.env JWT_SECRET/APP_SECRET_ENCRYPTION_KEY and the shared
 # strong_baikal_password included).
-b64url() { openssl rand -base64 "$1" | tr '+/' '-_' | tr -d '=\n'; }
+b64url() {
+  local bytes="$1"
+  openssl rand -base64 "$bytes" | tr '+/' '-_' | tr -d '=\n'
+}
 
 postgres_password="$(b64url 24)"
 redis_password="$(b64url 24)"
@@ -153,7 +157,14 @@ set_env_var() {
 }
 
 LOCAL_IP=$(hostname -I | awk '{print $1}')
-web_scheme="http"
+# WEB_URL uses https: nginx terminates TLS below with a generated
+# self-signed certificate (SAN covers localhost and the container IP)
+# and proxies to the plain-HTTP app port 3000 on loopback. Bracket
+# IPv6 literals for use in a URL authority.
+web_host="${LOCAL_IP}"
+if [[ "${web_host}" == *:* && "${web_host}" != \[*\] ]]; then
+  web_host="[${web_host}]"
+fi
 
 set_env_var .env POSTGRES_PASSWORD "$postgres_password"
 set_env_var .env REDIS_PASSWORD "$redis_password"
@@ -168,7 +179,7 @@ set_env_var .env S3_SECRET_KEY "$garage_secret_key"
 set_env_var .env DATABASE_URL "postgresql://postgres:${postgres_password}@postgres:5432/postgres"
 set_env_var .env DATABASE_RLS_URL "postgresql://kurrier:${postgres_password}@postgres:5432/postgres"
 set_env_var .env DAV_DATABASE_URL "postgresql://baikal:${baikal_password}@baikal-postgres:5432/baikal"
-set_env_var .env WEB_URL "${web_scheme}://${LOCAL_IP}:3000"
+set_env_var .env WEB_URL "https://${web_host}"
 
 # The Baikal password must agree in the baikal-postgres service, Baikal's
 # own config, and DAV_DATABASE_URL above; the kurrier RLS role password
@@ -478,6 +489,60 @@ until curl -fsS --max-time 5 --connect-timeout 3 127.0.0.1:3000/ >/dev/null 2>&1
 done
 msg_ok "Started Kurrier Service"
 
+msg_info "Configuring HTTPS (nginx TLS termination)"
+# Kurrier serves plain HTTP on 3000; nginx terminates TLS on 443 with
+# a generated self-signed certificate and proxies to the app on
+# loopback, matching the https WEB_URL set above. Replace
+# /etc/nginx/ssl/kurrier.crt and /etc/nginx/ssl/kurrier.key with a
+# CA-issued pair (and update ServerName in the site config) for
+# production use.
+install -d -m 0755 /etc/nginx/ssl
+$STD openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+  -keyout /etc/nginx/ssl/kurrier.key \
+  -out /etc/nginx/ssl/kurrier.crt \
+  -subj "/C=US/O=Kurrier/OU=Certificate/CN=localhost" \
+  -addext "subjectAltName=DNS:localhost,IP:${LOCAL_IP}" || {
+    msg_error "Failed to generate the HTTPS certificate"
+    exit 1
+  }
+cat <<'EOF' >/etc/nginx/sites-available/kurrier-tls.conf
+server {
+    listen 80;
+    listen [::]:80;
+    server_name _;
+    return 301 https://$host$request_uri;
+}
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name _;
+    ssl_certificate /etc/nginx/ssl/kurrier.crt;
+    ssl_certificate_key /etc/nginx/ssl/kurrier.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+    }
+}
+EOF
+ln -sf /etc/nginx/sites-available/kurrier-tls.conf /etc/nginx/sites-enabled/kurrier-tls.conf
+rm -f /etc/nginx/sites-enabled/default
+nginx -t || {
+  msg_error "nginx configuration test failed"
+  exit 1
+}
+$STD systemctl enable --now nginx || {
+  msg_error "Failed to start nginx TLS proxy"
+  exit 1
+}
+msg_ok "Configured HTTPS (nginx TLS termination)"
+
 motd_ssh
 customize
 cleanup_lxc
@@ -487,12 +552,13 @@ echo "=========================================="
 echo " Kurrier Installation Complete!"
 echo "=========================================="
 echo ""
-echo "Access the web interface at: ${LOCAL_IP}:3000/auth/signup"
+echo "Access the web interface at: https://${web_host}/auth/signup"
 echo "Create the first account in the browser to finish setup."
 echo "Then connect an email provider under Settings (IMAP/SMTP, SES, SendGrid, Mailgun, Postmark)."
 echo ""
 echo "Secrets are generated per-install in ${KURRIER_DIR}/.env (mode 600)."
 echo "The Baikal DAV admin password is in ${KURRIER_DIR}/baikal-admin-password (mode 600); use it at <IP>:5232/admin/."
-echo "For production, point WEB_URL and DAV_URL at a public domain in that file,"
-echo "serve the web UI over HTTPS, and restart with: systemctl restart kurrier"
+echo "HTTPS uses a self-signed certificate generated at install (/etc/nginx/ssl/kurrier.crt);"
+echo "replace it with a CA-issued cert for production. For a public deployment, point"
+echo "WEB_URL and DAV_URL at a public domain in .env and restart with: systemctl restart kurrier"
 echo "=========================================="

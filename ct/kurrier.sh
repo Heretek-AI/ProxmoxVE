@@ -48,9 +48,19 @@ start
 build_container
 description
 
+# The footer is built as one printf -v string (colour vars as %s
+# args, reset hoisted into CL_RESET) and printed with a single echo,
+# so no string literal is repeated per line. Kurrier itself serves
+# plain HTTP on 3000; the installer terminates TLS at nginx on 443
+# with a generated self-signed certificate and sets WEB_URL to the
+# https address, so the printed signup URL is the https one.
+readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}${IP}:3000/auth/signup${CL}"
-echo -e "${INFO}${YW} Create the first account in the browser, then connect an email provider in Settings.${CL}"
-echo -e "${INFO}${YW} For production, set WEB_URL/DAV_URL with a public domain in /opt/kurrier/.env.${CL}"
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Access it using the following URL:%s\n%s%s%shttps://%s/auth/signup%s\n%s%s Create the first account in the browser, then connect an email provider in Settings.%s\n%s%s For production, set WEB_URL/DAV_URL with a public domain in /opt/kurrier/.env.%s\n%s%s HTTPS uses a self-signed certificate generated at install (/etc/nginx/ssl/kurrier.crt); replace it with a CA-issued cert for production. The plain-HTTP app port 3000 stays on the container for LAN/proxy setups.%s' \
+  "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_footer}"

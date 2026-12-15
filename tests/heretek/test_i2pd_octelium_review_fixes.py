@@ -238,14 +238,21 @@ class SandboxCase(unittest.TestCase):
 def i2pd_update_harness(sandbox: SandboxCase) -> str:
     source = I2PD_CT.read_text(encoding="utf-8")
     update_fn = extract_function(source, "update_script")
-    # Redirect container-absolute paths into the sandbox tree.
+    # Redirect container-absolute paths into the sandbox tree. Order
+    # matters: the sandbox paths inserted here may themselves start
+    # with "/tmp/ (when the sandbox root is under /tmp, the CI
+    # default), so the /tmp rewrites must run BEFORE any substitution
+    # that inserts a sandbox path — otherwise '"/tmp/' re-matches the
+    # just-inserted prefix and doubles it (e.g.
+    # /tmp/<sandbox>/tmp/<sandbox>/etc/i2pd/...), leaving refresh
+    # paths pointing at directories that do not exist.
     i2pd_dir = str(sandbox.etc_i2pd)
     tmp_dir = str(sandbox.tmp_dir)
-    update_fn = update_fn.replace("/etc/i2pd", i2pd_dir)
-    update_fn = update_fn.replace("/etc/os-release", f"{tmp_dir}/os-release")
     update_fn = update_fn.replace('"/tmp/', f'"{tmp_dir}/')
     update_fn = update_fn.replace("(cd /tmp ", f"(cd {tmp_dir} ")
     update_fn = update_fn.replace("(cd /tmp)", f"(cd {tmp_dir})")
+    update_fn = update_fn.replace("/etc/os-release", f"{tmp_dir}/os-release")
+    update_fn = update_fn.replace("/etc/i2pd", i2pd_dir)
     release_json = json.dumps(RELEASE_JSON)
     curl_stub = "curl_with_retry() { printf '%s\\n' \"$2\"; }\n"
     curl_stub += CURL_DOWNLOAD_STUB

@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/cenodude/CrossWatch | https://www.crosswatch.app/
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -82,9 +83,27 @@ NoNewPrivileges=true
 WantedBy=multi-user.target
 EOF
 $STD chown -R crosswatch:crosswatch /opt/crosswatch
+# The updater runs as root in this crosswatch-owned checkout; without
+# safe.directory Git refuses it as dubious ownership on every update.
+git config --system --add safe.directory /opt/crosswatch 2>/dev/null || true
 systemctl enable -q --now crosswatch
+# Type=simple lets systemctl return before Python is listening, so
+# verify the app itself answers (/healthz is upstream's public health
+# endpoint) before recording completion.
+CROSSWATCH_READY=0
+for _ in $(seq 1 30); do
+  if curl -fsS --max-time 3 --connect-timeout 2 http://127.0.0.1:8787/healthz >/dev/null 2>&1; then
+    CROSSWATCH_READY=1
+    break
+  fi
+  sleep 2
+done
+if [[ "${CROSSWATCH_READY}" != "1" ]]; then
+  msg_error "CrossWatch did not answer on http://127.0.0.1:8787/healthz; not writing completion marker!"
+  exit 1
+fi
 # Completion marker for update_script: written only after the pinned
-# checkout is installed and the service is started. Updates compare
+# checkout is installed and the service answers. Updates compare
 # against this marker, not the git HEAD alone, so a checkout whose dep
 # install then fails is retried instead of being treated as updated.
 printf '%s\n' "${CROSSWATCH_VERSION}" >/opt/crosswatch/.installed-version

@@ -56,8 +56,27 @@ function update_script() {
   }
   trap restore_service_on_failure EXIT
 
+  # Type=simple lets `systemctl start` return before Python is
+  # listening, so completion is only recorded once the app itself
+  # answers. /healthz is upstream's public health endpoint.
+  wait_for_crosswatch_ready() {
+    local attempt
+    for attempt in $(seq 1 30); do
+      if curl -fsS --max-time 3 --connect-timeout 2 http://127.0.0.1:8787/healthz >/dev/null 2>&1; then
+        return 0
+      fi
+      sleep 2
+    done
+    return 1
+  }
+
   msg_info "Checking for Updates"
   cd /opt/crosswatch || exit
+  # This updater runs as root but the checkout is owned by the
+  # crosswatch user; without safe.directory Git refuses the repo as
+  # dubious ownership before the service is ever stopped. Set it here
+  # too so installs made before the installer registered it self-heal.
+  git config --system safe.directory /opt/crosswatch 2>/dev/null || true
   CURRENT_COMMIT=$(git rev-parse HEAD)
   $STD git fetch --tags --quiet origin
   LATEST_TAG=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
@@ -108,6 +127,13 @@ function update_script() {
 
   msg_info "Starting Service"
   systemctl start crosswatch || exit 1
+  # service_stopped stays 1 (and the marker stays unwritten) until the
+  # app answers, so a startup failure (e.g. port 8787 still occupied)
+  # is retried by the EXIT trap instead of being recorded as updated.
+  if ! wait_for_crosswatch_ready; then
+    msg_error "${APP} did not answer on http://127.0.0.1:8787/healthz; not recording update completion!"
+    exit 1
+  fi
   service_stopped=0
   msg_ok "Started Service"
 

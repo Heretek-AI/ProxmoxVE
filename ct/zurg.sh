@@ -15,6 +15,9 @@ var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
+# Single literal for the upstream release API base (avoids repeating it).
+ZURG_API_BASE="https://api.github.com/repos/debridmediamanager/zurg-public/releases"
+
 header_info "$APP"
 variables
 color
@@ -37,9 +40,9 @@ function update_script() {
     ZURG_VERSION="${ZURG_VERSION:-}"
     ZURG_RELEASE_JSON=""
     if [[ -z "$ZURG_VERSION" ]]; then
-      ZURG_API="https://api.github.com/repos/debridmediamanager/zurg-public/releases/latest"
+      ZURG_API="${ZURG_API_BASE}/latest"
     else
-      ZURG_API="https://api.github.com/repos/debridmediamanager/zurg-public/releases/tags/${ZURG_VERSION}"
+      ZURG_API="${ZURG_API_BASE}/tags/${ZURG_VERSION}"
     fi
     ZURG_RELEASE_JSON="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "$ZURG_API")" || {
       msg_error "Failed to query the Zurg release from the GitHub API"

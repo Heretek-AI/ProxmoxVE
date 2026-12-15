@@ -179,10 +179,24 @@ class FenrusTests(unittest.TestCase):
             'curl -fsS --connect-timeout 2 --max-time "${FENRUS_HELPER_CURL_MAX}" "http://127.0.0.1:3000/"'
         )
         rollback_gate = self.helper.index('if [[ "$DEPLOY_OK" -ne 1 ]]; then')
-        commit = self.helper.index('>"$INSTALL_DIR/.fenrus-commit"', health)
+        # Match the complete successful-commit write, not the
+        # "$PREV_COMMIT" restore inside the rollback block: both end
+        # with >"$INSTALL_DIR/.fenrus-commit", so searching that suffix
+        # from `health` finds the rollback restore and would still
+        # pass if the successful write moved before the health check.
+        commit_write = 'printf \'%s\\n\' "$COMMIT" >"$INSTALL_DIR/.fenrus-commit"'
+        self.assertEqual(self.helper.count(commit_write), 1)
+        commit = self.helper.index(commit_write)
+        prev_restore = self.helper.index(
+            'printf \'%s\\n\' "$PREV_COMMIT" >"$INSTALL_DIR/.fenrus-commit"'
+        )
         self.assertLess(snapshot, start)
         self.assertLess(start, health)
         self.assertLess(health, rollback_gate)
+        # The rollback restore sits inside the rollback block, and the
+        # successful-commit write follows the whole block.
+        self.assertLess(rollback_gate, prev_restore)
+        self.assertLess(prev_restore, commit)
         self.assertLess(rollback_gate, commit)
         health_block = self.helper[health:rollback_gate]
         self.assertIn("DEPLOY_OK=0", health_block)

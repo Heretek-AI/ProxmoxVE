@@ -1,0 +1,52 @@
+{
+  "name": "Nomad",
+  "slug": "nomad",
+  "categories": [
+    3
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 4646,
+  "documentation": "https://developer.hashicorp.com/nomad/docs",
+  "website": "https://www.nomadproject.io",
+  "logo": null,
+  "config_path": "/etc/nomad.d/nomad.hcl",
+  "description": "HashiCorp Nomad is a flexible scheduler and orchestrator for deploying and managing containers and non-containerized applications across on-prem and cloud environments. This script installs the official Nomad release binary (v2.1.1, checksum-verified against the upstream SHA256SUMS) as a single persistent server (control-plane) node under a dedicated nomad system user: server mode in /etc/nomad.d/nomad.hcl with bootstrap_expect=1, Raft state in /var/lib/nomad, the web UI/API on port 4646, and a systemd unit. It is deliberately not Nomad's ephemeral -dev mode.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/nomad.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 4,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Scope — server only, single node: this LXC is one Nomad server (bootstrap_expect=1) with persistent Raft state in /var/lib/nomad. That is a single point of failure, not an HA cluster. For HA, create two more server LXCs first, and on each new server stop nomad and remove the contents of /var/lib/nomad before it joins — a server that already bootstrapped its own one-node cluster must never be merged, as that can lose job state. Then set bootstrap_expect=3 on all three servers, add a server_join retry_join block on the new servers listing the other servers' 4648 addresses, and restart nomad on each.",
+      "type": "warning"
+    },
+    {
+      "text": "No workloads run on this box: there is deliberately no client block, so jobs submitted here stay pending until a client joins. Nomad clients must run as root on separate hosts/VMs (the exec and java drivers must run as root, raw_exec is disabled by default, and the docker driver needs a Docker host), pointed at this server with a client block like: client { enabled = true; servers = [\"<IP>:4647\"] } (the RPC port — clients do not use the 4646 HTTP API port, and servers = [...] only works inside a client block). Enabling client mode here after the fact would register a 'ready' node with no healthy drivers in a clean container.",
+      "type": "info"
+    },
+    {
+      "text": "Security — the HTTP API and UI have authentication disabled by default (ACLs are off, no TLS). Anyone who can reach port 4646 can submit jobs, and those jobs execute on your clients, so treat API access as code execution on client nodes: keep 4646 on a trusted LAN/VPN only, and before wider exposure enable ACLs (add acl { enabled = true } to /etc/nomad.d/nomad.hcl here AND on every client — the CLI sends client requests such as alloc exec directly to clients, and each client enforces ACLs itself — then restart, then run: NOMAD_ADDR=http://<IP>:4646 nomad acl bootstrap) and TLS. Ports 4647 (RPC/Raft) and 4648 (Serf gossip) are for cluster members only — never expose them beyond trusted nodes.",
+      "type": "warning"
+    },
+    {
+      "text": "Web UI and API: http://<IP>:4646/ui — CLI example from any host: NOMAD_ADDR=http://<IP>:4646 nomad server members (inside this container, plain `nomad server members` works). Back up /var/lib/nomad or use `nomad operator snapshot save` before upgrades; the update flow replaces only the /usr/local/bin/nomad binary (checksum-verified against the new release's SHA256SUMS, previous binary restored if the new one fails to start) and preserves /etc/nomad.d and /var/lib/nomad.",
+      "type": "info"
+    }
+  ]
+}

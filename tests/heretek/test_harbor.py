@@ -138,8 +138,22 @@ class TestHarborCr848(unittest.TestCase):
     def test_existing_installer_contracts_kept(self) -> None:
         self.assertIn("amd64", self.inst)
         self.assertIn("harbor-offline-installer", self.inst)
-        self.assertRegex(self.inst, r"PINNED_OFFLINE_MD5=")
+        self.assertRegex(self.inst, r"PINNED_OFFLINE_SHA256=")
         self.assertIn("443:8443", self.inst)
+
+    def test_sonar_s4790_no_weak_hash_and_s7684_env_names(self) -> None:
+        # S4790: installer and generated updater verify SHA-256, never MD5.
+        self.assertNotIn("md5sum", self.inst)
+        self.assertIn("sha256sum -c", self.inst)
+        self.assertIn("sha256sum -c", self.updater)
+        # S7684: exported env vars reaching the install script are ALL_CAPS.
+        self.assertNotIn("var_harbor_hostname", self.inst)
+        self.assertNotIn("var_harbor_version", self.inst)
+
+    def test_sonar_s131_default_cases_present(self) -> None:
+        # S131: both hostname gate and trace-state case have a default arm.
+        self.assertIn("*)\n  ;;\nesac", self.inst)
+        self.assertIn("*) ;;\nesac", self.inst)
 
 
 class TestHarborFrontendJsonCr848(unittest.TestCase):

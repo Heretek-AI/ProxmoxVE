@@ -50,23 +50,25 @@ HARBOR_YML="${HARBOR_INSTALL_DIR}/harbor.yml"
 # login/push/pull. Upstream's prepare refuses localhost, 127.0.0.1 and its
 # own template placeholder, so fail here with the same rules spelled out
 # instead of inside prepare. Default: this container's first IPv4 address;
-# override with var_harbor_hostname=<fqdn-you-own> (DNS A record first).
-HARBOR_HOSTNAME_VALUE="${var_harbor_hostname:-}"
+# override with VAR_HARBOR_HOSTNAME=<fqdn-you-own> (DNS A record first).
+HARBOR_HOSTNAME_VALUE="${VAR_HARBOR_HOSTNAME:-}"
 if [[ -z "${HARBOR_HOSTNAME_VALUE}" ]]; then
   HARBOR_HOSTNAME_VALUE="$(hostname -I | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) { print $i; exit } }')"
 fi
 if [[ -z "${HARBOR_HOSTNAME_VALUE}" ]]; then
-  msg_error "Could not determine this container's IP address; set var_harbor_hostname to a hostname or IPv4 address and re-create."
+  msg_error "Could not determine this container's IP address; set VAR_HARBOR_HOSTNAME to a hostname or IPv4 address and re-create."
   exit 1
 fi
 case "${HARBOR_HOSTNAME_VALUE,,}" in
 localhost | 127.0.0.1 | reg.mydomain.com)
-  msg_error "Invalid var_harbor_hostname: ${HARBOR_HOSTNAME_VALUE} (Harbor refuses loopback and placeholder hostnames; it must be reachable by external clients)"
+  msg_error "Invalid VAR_HARBOR_HOSTNAME: ${HARBOR_HOSTNAME_VALUE} (Harbor refuses loopback and placeholder hostnames; it must be reachable by external clients)"
   exit 1
+  ;;
+*)
   ;;
 esac
 if [[ ! "${HARBOR_HOSTNAME_VALUE}" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$ ]]; then
-  msg_error "Invalid var_harbor_hostname: ${HARBOR_HOSTNAME_VALUE} (expected a bare hostname or IPv4 address, no scheme, port or path; IPv6 hosts: use a DNS name)"
+  msg_error "Invalid VAR_HARBOR_HOSTNAME: ${HARBOR_HOSTNAME_VALUE} (expected a bare hostname or IPv4 address, no scheme, port or path; IPv6 hosts: use a DNS name)"
   exit 1
 fi
 HARBOR_HOSTNAME_IS_IPV4=0
@@ -74,7 +76,7 @@ if [[ "${HARBOR_HOSTNAME_VALUE}" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.(
   HARBOR_HOSTNAME_IS_IPV4=1
   for _octet in "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}"; do
     ((10#${_octet} <= 255)) || {
-      msg_error "Invalid var_harbor_hostname: ${HARBOR_HOSTNAME_VALUE} (not a valid IPv4 address)"
+      msg_error "Invalid VAR_HARBOR_HOSTNAME: ${HARBOR_HOSTNAME_VALUE} (not a valid IPv4 address)"
       exit 1
     }
   done
@@ -82,24 +84,24 @@ fi
 
 # --- Harbor version pin ------------------------------------------------------
 # Pinned to v2.15.5 (verified live against the upstream release assets).
-# Upstream publishes an md5sum file for the offline installer (plus a
-# sigstore bundle whose verification needs cosign); the MD5 recorded here
-# is the one from that release's md5sum asset. An operator override
-# (var_harbor_version) is verified against the md5sum file published with
-# that release instead, and says so.
-HARBOR_VERSION="${var_harbor_version:-2.15.5}"
+# GitHub publishes a SHA-256 digest for every release asset; the SHA-256
+# recorded here is that digest for the pinned offline installer (checked
+# against the downloaded tarball). An operator override
+# (VAR_HARBOR_VERSION) is verified against the asset digest published
+# with that release instead, and says so.
+HARBOR_VERSION="${VAR_HARBOR_VERSION:-2.15.5}"
 if [[ ! "${HARBOR_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  msg_error "Invalid var_harbor_version: ${HARBOR_VERSION} (expected a Harbor version such as 2.15.5)"
+  msg_error "Invalid VAR_HARBOR_VERSION: ${HARBOR_VERSION} (expected a Harbor version such as 2.15.5)"
   exit 1
 fi
 PINNED_VERSION="2.15.5"
-PINNED_OFFLINE_MD5="c895abf5b65526c70ba5c07291565549"
+PINNED_OFFLINE_SHA256="18f9d4c47ad603743591e814b6c32136532ba7670132a94f4d9661f0fe46882c"
 HARBOR_TARBALL="harbor-offline-installer-v${HARBOR_VERSION}.tgz"
 HARBOR_RELEASE_BASE="https://github.com/goharbor/harbor/releases/download/v${HARBOR_VERSION}"
 
 msg_info "Creating Harbor Updater"
 # harbor-update is the one path install and /usr/bin/update share: it
-# resolves the target release, downloads and MD5-verifies the offline
+# resolves the target release, downloads and SHA-256-verifies the offline
 # installer, loads its images and runs upstream's prepare with the
 # preserved harbor.yml BEFORE stopping the running Harbor, then swaps the
 # generated configuration, restarts and verifies health. harbor.yml (which
@@ -227,7 +229,7 @@ wait_healthy() {
   # a 502 satisfies neither and can hide an unhealthy core/registry.
   local _attempt _code _body _status
   for _attempt in {1..72}; do
-    _body="$(curl -sk --connect-timeout 5 --max-time 10 \
+    _body="$(curl -sk --proto '=https' --proto-redir '=https' --connect-timeout 5 --max-time 10 \
       -w '\n%{http_code}' https://127.0.0.1/api/v2.0/health 2>/dev/null || true)"
     _code="${_body##*$'\n'}"
     _status="$(printf '%s' "${_body}" | tr -d ' \t\r\n' | grep -o '"status":"[^"]*"' | head -n 1 || true)"
@@ -327,22 +329,23 @@ if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 \
   exit 1
 fi
 if [[ "${version}" == "2.15.5" ]]; then
-  expected_md5="c895abf5b65526c70ba5c07291565549"
+  expected_sha256="18f9d4c47ad603743591e814b6c32136532ba7670132a94f4d9661f0fe46882c"
 else
   if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 \
-    --connect-timeout 30 --max-time 60 -o "${work_dir}/md5sum" \
-    "${release_base}/md5sum"; then
-    echo "ERROR: download of the release md5sum file failed; Harbor ${current} left running" >&2
+    --connect-timeout 30 --max-time 60 -o "${work_dir}/release.json" \
+    "https://api.github.com/repos/goharbor/harbor/releases/tags/v${version}"; then
+    echo "ERROR: download of the release metadata failed; Harbor ${current} left running" >&2
     exit 1
   fi
-  expected_md5="$(awk -v f="${tarball}" '$2 == f {print $1; exit}' "${work_dir}/md5sum")"
-  [[ "${expected_md5}" =~ ^[0-9a-f]{32}$ ]] || {
-    echo "ERROR: release md5sum file has no entry for ${tarball}; refusing to update" >&2
+  expected_sha256="$(tr -d '[:space:]' <"${work_dir}/release.json" |
+    grep -oP "\"name\":\"${tarball}\".*?\"digest\":\"sha256:\K[0-9a-f]{64}" | head -n 1 || true)"
+  [[ "${expected_sha256}" =~ ^[0-9a-f]{64}$ ]] || {
+    echo "ERROR: release v${version} publishes no SHA-256 digest for ${tarball}; refusing to update" >&2
     exit 1
   }
 fi
-if ! printf '%s  %s\n' "${expected_md5}" "${work_dir}/${tarball}" | md5sum -c --quiet -; then
-  echo "ERROR: MD5 verification failed for ${tarball}; Harbor ${current} left running" >&2
+if ! printf '%s  %s\n' "${expected_sha256}" "${work_dir}/${tarball}" | sha256sum -c --quiet -; then
+  echo "ERROR: SHA-256 verification failed for ${tarball}; Harbor ${current} left running" >&2
   exit 1
 fi
 echo "Downloaded and verified ${tarball}"
@@ -483,19 +486,21 @@ curl -fsSL "${CURL_HTTPS_OPTS[@]}" --retry 3 --connect-timeout 30 \
   -o "${harbor_download_dir}/${HARBOR_TARBALL}" "${HARBOR_RELEASE_BASE}/${HARBOR_TARBALL}"
 
 if [[ "${HARBOR_VERSION}" == "${PINNED_VERSION}" ]]; then
-  expected_md5="${PINNED_OFFLINE_MD5}"
+  expected_sha256="${PINNED_OFFLINE_SHA256}"
 else
-  msg_warn "var_harbor_version overrides the pinned release; verifying against the md5sum file published with release v${HARBOR_VERSION}"
+  msg_warn "VAR_HARBOR_VERSION overrides the pinned release; verifying against the SHA-256 asset digest published with release v${HARBOR_VERSION}"
   curl -fsSL "${CURL_HTTPS_OPTS[@]}" --retry 3 --connect-timeout 30 --max-time 60 \
-    -o "${harbor_download_dir}/md5sum" "${HARBOR_RELEASE_BASE}/md5sum"
-  expected_md5="$(awk -v f="${HARBOR_TARBALL}" '$2 == f {print $1; exit}' "${harbor_download_dir}/md5sum")"
-  if [[ ! "${expected_md5}" =~ ^[0-9a-f]{32}$ ]]; then
-    msg_error "The md5sum file published with release v${HARBOR_VERSION} has no entry for ${HARBOR_TARBALL}; refusing to install"
+    -o "${harbor_download_dir}/release.json" \
+    "https://api.github.com/repos/goharbor/harbor/releases/tags/v${HARBOR_VERSION}"
+  expected_sha256="$(tr -d '[:space:]' <"${harbor_download_dir}/release.json" |
+    grep -oP "\"name\":\"${HARBOR_TARBALL}\".*?\"digest\":\"sha256:\K[0-9a-f]{64}" | head -n 1 || true)"
+  if [[ ! "${expected_sha256}" =~ ^[0-9a-f]{64}$ ]]; then
+    msg_error "The GitHub release v${HARBOR_VERSION} publishes no SHA-256 digest for ${HARBOR_TARBALL}; refusing to install"
     exit 1
   fi
 fi
-printf '%s  %s\n' "${expected_md5}" "${harbor_download_dir}/${HARBOR_TARBALL}" | md5sum -c --quiet - || {
-  msg_error "MD5 verification failed for ${HARBOR_TARBALL}; refusing to install"
+printf '%s  %s\n' "${expected_sha256}" "${harbor_download_dir}/${HARBOR_TARBALL}" | sha256sum -c --quiet - || {
+  msg_error "SHA-256 verification failed for ${HARBOR_TARBALL}; refusing to install"
   exit 1
 }
 msg_ok "Downloaded and verified Harbor ${HARBOR_VERSION} installer"
@@ -527,6 +532,7 @@ harbor_fresh=0
 harbor_trace_was_on=0
 case "$-" in
 *x*) harbor_trace_was_on=1 ;;
+*) ;;
 esac
 if [[ ! -f "${HARBOR_YML}" ]]; then
   harbor_fresh=1
@@ -746,7 +752,7 @@ msg_ok "Started Harbor Service"
 msg_info "Waiting for Harbor to become healthy"
 harbor_healthy=0
 for _ in {1..72}; do
-  harbor_health_body="$(curl -sk --connect-timeout 5 --max-time 10 -w '\n%{http_code}' https://127.0.0.1/api/v2.0/health 2>/dev/null || true)"
+  harbor_health_body="$(curl -sk --proto '=https' --proto-redir '=https' --connect-timeout 5 --max-time 10 -w '\n%{http_code}' https://127.0.0.1/api/v2.0/health 2>/dev/null || true)"
   harbor_code="${harbor_health_body##*$'\n'}"
   harbor_status="$(printf '%s' "${harbor_health_body}" | tr -d ' \t\r\n' | grep -o '"status":"[^"]*"' | head -n 1 || true)"
   if [[ "${harbor_code}" == "200" && "${harbor_status}" == '"status":"healthy"' ]]; then

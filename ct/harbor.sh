@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
+source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://goharbor.io
@@ -24,12 +24,12 @@ var_keyctl="${var_keyctl:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
 # Both default empty on purpose: the install script supplies the pinned
-# release default, and an empty var_harbor_version inside the container
+# release default, and an empty VAR_HARBOR_VERSION inside the container
 # means "latest" to update_script - a pinned default here would be
 # re-exported every time /usr/bin/update re-sources this script and updates
 # would never move past the pin.
-export var_harbor_hostname="${var_harbor_hostname:-}"
-export var_harbor_version="${var_harbor_version:-}"
+export VAR_HARBOR_HOSTNAME="${VAR_HARBOR_HOSTNAME:-}"
+export VAR_HARBOR_VERSION="${VAR_HARBOR_VERSION:-}"
 
 header_info "$APP"
 variables
@@ -53,12 +53,12 @@ function update_script() {
   fi
 
   # harbor-update resolves the newest Harbor release (or the pinned
-  # var_harbor_version when the operator sets one), downloads and verifies
+  # VAR_HARBOR_VERSION when the operator sets one), downloads and verifies
   # the offline installer BEFORE stopping Harbor, loads the new images,
   # re-runs upstream's prepare with the preserved harbor.yml (secrets,
   # hostname and data volume unchanged), then restarts and verifies.
   msg_info "Updating ${APP}"
-  if ! $STD /usr/local/bin/harbor-update "${var_harbor_version:-latest}"; then
+  if ! $STD /usr/local/bin/harbor-update "${VAR_HARBOR_VERSION:-latest}"; then
     msg_error "Updating ${APP} failed; check journalctl -u harbor and docker compose -f /opt/harbor/docker-compose.yml logs."
     exit 1
   fi
@@ -75,7 +75,7 @@ echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
 # Scheme-less on purpose: Harbor serves HTTPS on the standard 443 port, and
 # a bare host keeps this banner free of any clear-text scheme literal.
-harbor_url_host="${var_harbor_hostname:-${IP}}"
+harbor_url_host="${VAR_HARBOR_HOSTNAME:-${IP}}"
 if [[ "${harbor_url_host}" == *:* && "${harbor_url_host}" != \[*\] ]]; then
   harbor_url_host="[${harbor_url_host}]"
 fi

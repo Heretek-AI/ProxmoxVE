@@ -20,6 +20,43 @@ variables
 color
 catch_errors
 
+# The back-office folder keeps the name chosen at install time. A renamed
+# folder is still recognisable: it is the top-level directory carrying both
+# the back-office entry point (index.php) and its filemanager. Falls back to
+# the default name when neither is present (e.g. shop never installed).
+ps_detect_admin_dir() {
+  local d
+  for d in /opt/prestashop/*/; do
+    if [[ -f "${d}index.php" && -d "${d}filemanager" ]]; then
+      basename "$d"
+      return 0
+    fi
+  done
+  echo "admin"
+}
+
+ps_installed_version() {
+  sed -n "s/.*public const VERSION = '\([^']*\)'.*/\1/p" \
+    /opt/prestashop/src/Core/Version.php 2>/dev/null | head -n 1
+}
+
+# Apache recovery for the update path: once we stop apache2, any failure
+# must put it back. Core's on_exit ends with `exit`, so it must run last;
+# prime $? with the captured code before calling it.
+_ps_apache_stopped=0
+ps_restart_apache_on_exit() {
+  if [[ "$_ps_apache_stopped" == "1" ]]; then
+    systemctl start apache2 >/dev/null 2>&1 || true
+    _ps_apache_stopped=0
+  fi
+}
+ps_exit_handler() {
+  local ec=$?
+  ps_restart_apache_on_exit
+  (exit "$ec")
+  on_exit
+}
+
 function update_script() {
   header_info
   check_container_storage
@@ -30,33 +67,76 @@ function update_script() {
     exit
   fi
 
+  local version_file="${HOME:-/root}/.prestashop"
+  local admin_dir installed latest
+  admin_dir="$(ps_detect_admin_dir)"
+  installed="$(ps_installed_version)"
+
+  # Resolve the newest asset-carrying release before touching anything: the
+  # latest 9.x tags ship no zip asset, so the prestashop_*.zip selector is
+  # what defines "latest" here. A metadata failure leaves the running shop
+  # (and Apache) completely untouched.
+  msg_info "Checking for ${APP} updates"
+  latest="$(curl -fsSL "https://api.github.com/repos/PrestaShop/PrestaShop/releases?per_page=30" |
+    jq -r '[.[] | select(any(.assets[]?; .name | test("^prestashop_.*[.]zip$"))) | .tag_name][0] // empty')"
+  if [[ -z "$latest" ]]; then
+    msg_error "Could not determine the latest ${APP} release"
+    exit 1
+  fi
+
+  if [[ -n "$installed" && "$installed" == "$latest" && "${FORCE_UPDATE:-}" != "1" &&
+    ! -f "${version_file}.pending" ]]; then
+    msg_ok "${APP} ${latest} already installed"
+    exit 0
+  fi
+
+  # The Update Assistant (autoupgrade module) performs the file replacement
+  # AND the database upgrade; replacing files alone would leave
+  # PS_VERSION_DB behind and the next official update would refuse to run.
+  # It is not bundled in the release zip, so fetch it (pinned) before
+  # stopping Apache. The module also backs the shop up before updating.
+  if [[ ! -f /opt/prestashop/modules/autoupgrade/bin/console ]]; then
+    msg_info "Installing Update Assistant module"
+    local au_tmp
+    au_tmp="$(mktemp -d)"
+    curl -fsSL -o "$au_tmp/autoupgrade.zip" \
+      "https://github.com/PrestaShop/autoupgrade/releases/download/v7.6.6/autoupgrade-v7.6.6.zip"
+    unzip -q -o "$au_tmp/autoupgrade.zip" -d "$au_tmp/au"
+    rm -rf /opt/prestashop/modules/autoupgrade
+    cp -a "$au_tmp/au/autoupgrade" /opt/prestashop/modules/autoupgrade
+    rm -rf "$au_tmp"
+    chown -R www-data:www-data /opt/prestashop/modules/autoupgrade
+    msg_ok "Installed Update Assistant module"
+  fi
+
+  # From here on a failure must restart Apache (see ps_exit_handler); the
+  # pending marker mirrors core's deploy stamp semantics: only a run that
+  # exits 0 (below) may clear it, a failed run redoes the update next time.
+  printf '%s' "$installed" >"${version_file}.pending" 2>/dev/null || true
+
+  trap 'ps_exit_handler' EXIT
   msg_info "Stopping Service"
+  _ps_apache_stopped=1
   systemctl stop apache2
   msg_ok "Stopped Service"
 
-  create_backup /opt/prestashop/app/config/parameters.yml \
-    /opt/prestashop/app/config/parameters.php \
-    /opt/prestashop/.htaccess
+  msg_info "Updating ${APP} to ${latest} (files and database)"
+  runuser -u www-data -- php /opt/prestashop/modules/autoupgrade/bin/console \
+    update:start --channel=online_recommended "$admin_dir"
+  msg_ok "Updated ${APP}"
 
-  # No check_for_gh_release gate: the latest 9.x tags ship no zip asset, so
-  # fetch_and_deploy_gh_release resolves the latest asset-carrying release
-  # and skips itself when that version is already installed.
-  fetch_and_deploy_gh_release "prestashop" "PrestaShop/PrestaShop" "prebuild" "latest" "/opt/prestashop" "prestashop_*.zip"
+  # The installer directory must not survive an update: its mere presence
+  # makes PrestaShop hide the back-office login form. (Initial installation
+  # deliberately keeps it for the browser wizard.)
+  rm -rf /opt/prestashop/install
+  rm -f /opt/prestashop/prestashop.zip /opt/prestashop/Install_PrestaShop.html
 
-  # The outer zip wraps the real application in a nested prestashop.zip
-  # (present only when a new version was just deployed).
-  if [[ -f /opt/prestashop/prestashop.zip ]]; then
-    msg_info "Unpacking PrestaShop"
-    unzip -q -o /opt/prestashop/prestashop.zip -d /opt/prestashop
-    rm -f /opt/prestashop/prestashop.zip /opt/prestashop/Install_PrestaShop.html
-    msg_ok "Unpacked PrestaShop"
-  fi
-
-  restore_backup
-  chown -R www-data:www-data /opt/prestashop
+  printf '%s' "$(ps_installed_version)" >"$version_file" 2>/dev/null || true
+  rm -f "${version_file}.pending"
 
   msg_info "Starting Service"
   systemctl start apache2
+  _ps_apache_stopped=0
   msg_ok "Started Service"
   msg_ok "Updated successfully!"
   exit

@@ -39,7 +39,7 @@
             "type": "info"
         },
         {
-            "text": "Runs on Apache + PHP 8.3 + MariaDB. A cron.d entry regenerates the Google sitemap hourly via modules/gsitemap/gsitemap-cron.php.",
+            "text": "Runs on Apache + PHP 8.1 + MariaDB. A cron.d entry regenerates the Google sitemap hourly via modules/gsitemap/gsitemap-cron.php.",
             "type": "info"
         },
         {

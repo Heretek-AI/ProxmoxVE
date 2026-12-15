@@ -37,7 +37,7 @@
       "type": "info"
     },
     {
-      "text": "OpenAI-compatible API is enabled (--api): http://<IP>:7860/v1 - see the upstream wiki for chat/completions endpoints.",
+      "text": "OpenAI-compatible API is enabled (--api) on its own default port 5000 (not the Gradio port 7860): http://<IP>:5000/v1 - see the upstream wiki for chat/completions endpoints.",
       "type": "info"
     },
     {
@@ -45,11 +45,11 @@
       "type": "warning"
     },
     {
-      "text": "The service runs headless (no Electron window) via the portable launcher with --listen --nowebui, so it binds 0.0.0.0:7860. No --share tunnel is enabled.",
+      "text": "The service runs headless (no Electron window) via the portable launcher with --listen (no --nowebui, which would skip the browser UI), so it binds the Gradio UI on 0.0.0.0:7860 and the API on 5000. No --share tunnel is enabled.",
       "type": "warning"
     },
     {
-      "text": "WARNING: the UI listens on the LAN without authentication by default (upstream warns about this). Restrict port 7860 to trusted clients (firewall/proxy) or add --gradio-auth user:password to /opt/textgen/user_data/CMD_FLAGS.txt and restart the textgen service.",
+      "text": "WARNING: the UI listens on the LAN without authentication by default (upstream warns about this), and --listen also exposes the API on port 5000 without authentication. Restrict both ports 7860 and 5000 to trusted clients (firewall/proxy), or protect them separately: add --gradio-auth user:password for the Gradio UI and --api-key/--admin-key for the API routes in /opt/textgen/user_data/CMD_FLAGS.txt and restart the textgen service (--gradio-auth does NOT protect the API).",
       "type": "warning"
     },
     {

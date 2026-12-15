@@ -37,7 +37,7 @@ if [[ "${requested}" == "latest" ]]; then
   tag="$(curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
     https://api.github.com/repos/oobabooga/textgen/releases/latest 2>/dev/null |
     jq -r '.tag_name // empty' 2>/dev/null || true)"
-  if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+$ ]]; then
+  if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
     tag="$(curl -fsSI --proto '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
       https://github.com/oobabooga/textgen/releases/latest 2>/dev/null |
       grep -i '^location:' | head -n 1 | sed -E 's|.*/tag/([^[:space:]]+).*|\1|' || true)"
@@ -45,7 +45,7 @@ if [[ "${requested}" == "latest" ]]; then
 else
   tag="v${requested#v}"
 fi
-[[ "${tag}" =~ ^v[0-9]+\.[0-9]+$ ]] || {
+[[ "${tag}" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || {
   echo "ERROR: invalid TextGen release tag: ${tag}" >&2
   exit 1
 }
@@ -110,7 +110,7 @@ mkdir -p /opt/textgen
 # install; never clobber an existing user_data tree on update.
 installed_user_data=""
 if [[ -d /opt/textgen/user_data ]]; then
-  installed_user_data="/opt/textgen/user_data"
+  installed_user_data="$(readlink -f /opt/textgen/user_data)"
 fi
 
 service_stopped=0
@@ -121,15 +121,18 @@ restart_stopped_service() {
 }
 trap 'restart_stopped_service; rm -rf "${tmpdir}"' EXIT
 
+# Stop before copying user_data so the staged copy is complete; the
+# EXIT trap above restarts the service if anything after the stop fails.
+if systemctl is-active --quiet textgen 2>/dev/null; then
+  service_stopped=1
+  systemctl stop textgen
+fi
+
 if [[ -n "${installed_user_data}" ]]; then
   rm -rf "${tmpdir}/${topdir}/user_data"
   cp -a "${installed_user_data}" "${tmpdir}/${topdir}/user_data"
 fi
 
-if systemctl is-active --quiet textgen 2>/dev/null; then
-  service_stopped=1
-  systemctl stop textgen
-fi
 rm -rf "/opt/textgen/${topdir}.new"
 mv "${tmpdir}/${topdir}" "/opt/textgen/${topdir}.new"
 rm -rf "/opt/textgen/${topdir}.old"
@@ -137,17 +140,20 @@ if [[ -e "/opt/textgen/${topdir}" ]]; then
   mv "/opt/textgen/${topdir}" "/opt/textgen/${topdir}.old"
 fi
 mv "/opt/textgen/${topdir}.new" "/opt/textgen/${topdir}"
+
+# Stable paths the systemd unit and operators use: user_data symlink keeps
+# models/settings in one place across version swaps. Select the new tree
+# BEFORE starting the service (ExecStart/WorkingDirectory use current),
+# and retain the .old rollback tree until startup has succeeded.
+ln -sfn "${topdir}" /opt/textgen/current
+ln -sfn "/opt/textgen/${topdir}/user_data" /opt/textgen/user_data
 if [[ "${service_stopped}" -eq 1 ]]; then
   systemctl start textgen
   service_stopped=0
 fi
 rm -rf "/opt/textgen/${topdir}.old"
-
-# Stable paths the systemd unit and operators use: user_data symlink keeps
-# models/settings in one place across version swaps.
-ln -sfn "${topdir}" /opt/textgen/current
-ln -sfn "/opt/textgen/${topdir}/user_data" /opt/textgen/user_data
 printf '%s\n' "${version}" >/opt/textgen/VERSION
+printf '%s\n' "${version}" >"${HOME:-/root}/.textgen"
 echo "Installed TextGen ${tag}"
 EOF
 chmod +x /usr/local/bin/textgen-update
@@ -198,11 +204,13 @@ Environment=HOME=/var/lib/textgen
 Environment=XDG_CACHE_HOME=/var/cache/textgen
 Environment=PYTHONNOUSERSITE=1
 Environment=PYTHONUNBUFFERED=1
-# Headless server mode: the portable launcher maps --listen/--nowebui to
+# Headless server mode: the portable launcher maps --listen to
 # `python server.py --portable --api "$@"` and --listen binds 0.0.0.0
-# (upstream default port 7860; --listen-port can override). --share is
-# deliberately not enabled - no public tunnel.
-ExecStart=/opt/textgen/current/textgen --listen --nowebui
+# (Gradio UI on upstream default port 7860, API on 5000; --listen-port
+# can override). --nowebui is deliberately omitted: it would select
+# standalone API mode and skip the browser UI. --share is deliberately
+# not enabled - no public tunnel.
+ExecStart=/opt/textgen/current/textgen --listen
 WorkingDirectory=/opt/textgen/current/app
 Restart=on-failure
 RestartSec=5

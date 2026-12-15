@@ -201,7 +201,7 @@ fi
 
 current_tag=$(grep -E '^IMAGE_TAG=' "$ENV_FILE" | tail -n 1 | cut -d= -f2-)
 deployed_tag="$(cat "$DEPLOYED_FILE" 2>/dev/null || true)"
-if [[ "$current_tag" == "$latest_tag" && "$deployed_tag" == "$latest_tag" ]]; then
+if [[ "$current_tag" == "$latest_tag" && "$deployed_tag" == "$latest_tag" && ! -e "$BACKUP_DIR" ]]; then
   echo "Onyx $latest_tag is already installed; nothing to do"
   exit 0
 fi
@@ -231,8 +231,10 @@ on_exit() {
     echo "Onyx update failed; restoring previous deployment from $BACKUP_DIR" >&2
     if restore_previous; then
       rm -rf "$BACKUP_DIR"
+      # Restored .env carries the previous IMAGE_TAG; its marker
+      # already names that tag, so no marker rewrite is needed.
     else
-      echo "Restore incomplete; backup retained at $BACKUP_DIR" >&2
+      echo "Restore incomplete; backup retained at $BACKUP_DIR and $DEPLOYED_FILE NOT written: retry the update (it refuses while the backup remains) or restore manually from $BACKUP_DIR" >&2
     fi
     if [[ "$replacement_started" -eq 1 ]]; then
       systemctl restart onyx || true
@@ -298,6 +300,9 @@ cp -a "$ONYX_DIR/docker_compose" "$BACKUP_DIR/docker_compose" || exit 1
 cp -a "$ONYX_DIR/data" "$BACKUP_DIR/data" || exit 1
 cp "$COMPOSE_FILE" "$BACKUP_DIR/docker-compose.yml.backup" || exit 1
 # Sentinel last: restore only ever runs from a complete backup.
+# If the backup copy itself fails partway (e.g. ENOSPC), the EXIT
+# trap sees no sentinel and leaves the partial backup in place for
+# manual recovery; the live deployment is still untouched here.
 : >"$BACKUP_DIR/complete" || exit 1
 
 replacement_started=1
@@ -376,11 +381,13 @@ systemctl start onyx || {
   msg_error "Failed to start Onyx; inspect: journalctl -u onyx -n 100 --no-pager"
   exit 1
 }
-# Deployment marker for onyx-update: recorded only once the pinned
-# deployment has actually been started, so the updater's
-# already-installed check never trusts IMAGE_TAG alone.
-printf '%s\n' "${ONYX_VERSION}" >"${ONYX_DIR}/.installed-version"
+# Deployment marker for onyx-update: written only after the local
+# health check passes, so the updater's already-installed check
+# never trusts IMAGE_TAG (or a merely-started unit) alone. If the
+# probe times out the install still finishes with a warning, but
+# no marker is written and the next update redeploys this tag.
 attempt=0
+ONYX_HEALTHY=0
 until curl -fsS --max-time 5 --connect-timeout 3 127.0.0.1:3000/nginx-health >/dev/null 2>&1; do
   attempt=$((attempt + 1))
   if [[ $attempt -ge 36 ]]; then
@@ -389,6 +396,14 @@ until curl -fsS --max-time 5 --connect-timeout 3 127.0.0.1:3000/nginx-health >/d
   fi
   sleep 5
 done
+if curl -fsS --max-time 5 --connect-timeout 3 127.0.0.1:3000/nginx-health >/dev/null 2>&1; then
+  ONYX_HEALTHY=1
+fi
+if [[ "$ONYX_HEALTHY" == "1" ]]; then
+  printf '%s\n' "${ONYX_VERSION}" >"${ONYX_DIR}/.installed-version"
+else
+  msg_warn "Onyx health check did not pass during install; deployment marker not written (next update will redeploy ${ONYX_VERSION} to verify it)"
+fi
 msg_ok "Started Onyx Service"
 
 motd_ssh

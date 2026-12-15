@@ -33,7 +33,7 @@
   },
   "notes": [
     {
-      "text": "Access the Web UI at http://<IP>:8080 (container nginx port 80 published as 8080; the Axum API listens on 3001 inside the container only).",
+      "text": "Access the Web UI at <IP>:8080 (container nginx port 80 published as 8080; the Axum API listens on 3001 inside the container only).",
       "type": "info"
     },
     {

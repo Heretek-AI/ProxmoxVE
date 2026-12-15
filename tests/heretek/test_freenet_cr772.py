@@ -134,6 +134,25 @@ class FreenetCr772Tests(unittest.TestCase):
         self.assertFalse(result["tmp_kept"])
         self.assertFalse(result["pointer_kept"])
 
+    def test_failed_rollback_message_includes_manual_restart(self) -> None:
+        # freenet-rollback stops and restores but never restarts the
+        # service, so the manual-recovery message must tell the
+        # operator to start freenet - only after the rerun rollback
+        # succeeds. The automatic path's own `systemctl start` does
+        # not cover the manual rerun, so the instruction must be in
+        # the message itself.
+        fail = self.ct.index("fail_with_rollback() {")
+        block = self.ct[fail : self.ct.index("restart_on_failure()", fail)]
+        msg_line = next(
+            ln for ln in block.splitlines() if "Rollback restore failed" in ln
+        )
+        self.assertIn("systemctl start freenet", msg_line)
+        self.assertLess(
+            msg_line.index("after fixing the write problem"),
+            msg_line.index("systemctl start freenet"),
+        )
+        self.assertIn("only after that rollback succeeds", msg_line)
+
     def test_failed_rollback_keeps_backup_for_retry(self) -> None:
         result = _run_rollback(self.install, restore_fails=True)
         self.assertNotEqual(result["returncode"], 0)

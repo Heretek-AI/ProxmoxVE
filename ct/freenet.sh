@@ -46,7 +46,7 @@ function update_script() {
     fail_with_rollback() {
       # stop, restore previous binary+marker, restart on it
       if ! /usr/local/bin/freenet-rollback "$deploy_tmp"; then
-        msg_error "Rollback restore failed; the preserved backup at ${deploy_tmp} was kept — rerun /usr/local/bin/freenet-rollback ${deploy_tmp} after fixing the write problem."
+        msg_error "Rollback restore failed; the preserved backup at ${deploy_tmp} was kept — rerun /usr/local/bin/freenet-rollback ${deploy_tmp} after fixing the write problem; run systemctl start freenet only after that rollback succeeds (freenet-rollback restores the files but does not restart the service)."
       fi
       systemctl start freenet 2>/dev/null || true
     }

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
+# shellcheck disable=SC1090
 source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
@@ -26,7 +27,9 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -x /opt/archisteamfarm/ArchiSteamFarm ]]; then
+  local install_dir="/opt/archisteamfarm"
+
+  if [[ ! -x "${install_dir}/ArchiSteamFarm" ]]; then
     msg_error "No ${APP} Installation Found!"
     exit
   fi
@@ -45,8 +48,8 @@ function update_script() {
     msg_ok "Stopped Service"
 
     msg_info "Downloading ${APP} ${release}"
-    curl -fsSL -o "${tmpdir}/${asset}" "${base_url}/${asset}"
-    curl -fsSL -o "${tmpdir}/SHA512SUMS" "${base_url}/SHA512SUMS"
+    curl -fsSL --proto '=https' -o "${tmpdir}/${asset}" "${base_url}/${asset}"
+    curl -fsSL --proto '=https' -o "${tmpdir}/SHA512SUMS" "${base_url}/SHA512SUMS"
     msg_ok "Downloaded ${APP} ${release}"
 
     msg_info "Verifying SHA512 checksum"
@@ -68,18 +71,18 @@ function update_script() {
       exit 1
     fi
     # Preserve user configuration (ASF.json, bot configs and databases)
-    if [[ -d /opt/archisteamfarm/config ]]; then
-      cp -a /opt/archisteamfarm/config/. "${stage}/config/"
+    if [[ -d "${install_dir}/config" ]]; then
+      cp -a "${install_dir}/config/." "${stage}/config/"
     fi
     chmod +x "${stage}/ArchiSteamFarm"
-    mv /opt/archisteamfarm "${prevdir}/tree"
-    if ! mv "${stage}" /opt/archisteamfarm; then
-      mv "${prevdir}/tree" /opt/archisteamfarm
+    mv "${install_dir}" "${prevdir}/tree"
+    if ! mv "${stage}" "${install_dir}"; then
+      mv "${prevdir}/tree" "${install_dir}"
       msg_error "Failed to install updated ${APP} - previous installation restored"
       rm -rf "${tmpdir}" "${prevdir}"
       exit 1
     fi
-    chown -R archisteamfarm:archisteamfarm /opt/archisteamfarm
+    chown -R archisteamfarm:archisteamfarm "${install_dir}"
     printf '%s\n' "${release#v}" >"$HOME/.archisteamfarm"
     rm -rf "${tmpdir}" "${prevdir}"
     msg_ok "Updated ${APP}"

@@ -29,7 +29,7 @@ fi
 msg_ok "Created archisteamfarm user"
 
 msg_info "Installing ArchiSteamFarm"
-RELEASE="$(curl -fsSL "https://api.github.com/repos/JustArchiNET/ArchiSteamFarm/releases/latest" | jq -r '.tag_name // empty')"
+RELEASE="$(curl -fsSL --proto '=https' "https://api.github.com/repos/JustArchiNET/ArchiSteamFarm/releases/latest" | jq -r '.tag_name // empty')"
 if [[ -z "${RELEASE}" ]]; then
   msg_error "Could not determine the latest ArchiSteamFarm release"
   exit 1
@@ -39,8 +39,8 @@ BASE_URL="https://github.com/JustArchiNET/ArchiSteamFarm/releases/download/${REL
 WORKDIR="$(mktemp -d)"
 trap 'rm -rf "${WORKDIR:-}"' EXIT
 
-curl -fsSL -o "${WORKDIR}/${ASSET}" "${BASE_URL}/${ASSET}"
-curl -fsSL -o "${WORKDIR}/SHA512SUMS" "${BASE_URL}/SHA512SUMS"
+curl -fsSL --proto '=https' -o "${WORKDIR}/${ASSET}" "${BASE_URL}/${ASSET}"
+curl -fsSL --proto '=https' -o "${WORKDIR}/SHA512SUMS" "${BASE_URL}/SHA512SUMS"
 
 msg_info "Verifying SHA512 checksum"
 EXPECTED="$(awk -v file="${ASSET}" '$2 == file {print $1}' "${WORKDIR}/SHA512SUMS")"

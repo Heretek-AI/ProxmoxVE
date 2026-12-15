@@ -1,0 +1,60 @@
+{
+  "name": "Blinko",
+  "slug": "blinko",
+  "categories": [
+    12
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 1111,
+  "documentation": "https://docs.blinko.space/",
+  "website": "https://blinko.space",
+  "logo": "https://raw.githubusercontent.com/blinkospace/blinko/main/app/public/logo.png",
+  "config_path": "/opt/blinko/.env",
+  "description": "Blinko is an open-source, self-hosted AI-powered card note-taking app for quickly capturing and organizing fleeting thoughts, with Markdown support, tags, sharing, and RAG-based natural-language search. The script builds the upstream web server from source on Debian with a local PostgreSQL database.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/blinko.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "The official .deb/AppImage release assets are the Tauri desktop app, not the web server. This script builds the upstream web server (same code as the official Docker image) from the GitHub release source tarball with Bun, and runs it under systemd on port 1111.",
+      "type": "info"
+    },
+    {
+      "text": "No default account is created. Open the web UI after install and register the first account — it becomes the superadmin. Registration is then closed unless re-enabled in the app settings.",
+      "type": "info"
+    },
+    {
+      "text": "A random NEXTAUTH_SECRET and PostgreSQL password are generated at install and stored in /opt/blinko/.env inside the container (mode 600). They are never committed. Find the database credentials in ~/blinko.creds.",
+      "type": "info"
+    },
+    {
+      "text": "PostgreSQL 16 with the pgvector extension runs inside the same container. Uploads, vector data, and backups live in /opt/blinko/.blinko (symlinked to /opt/blinko-runtime/.blinko, the path the server expects).",
+      "type": "info"
+    },
+    {
+      "text": "The first build takes several minutes (Bun install + Vite production build). Increase container memory if the build is killed.",
+      "type": "warning"
+    },
+    {
+      "text": "Updating rebuilds from the latest upstream release source and re-runs Prisma migrations; /opt/blinko/.env and /opt/blinko/.blinko are preserved across updates.",
+      "type": "info"
+    }
+  ]
+}

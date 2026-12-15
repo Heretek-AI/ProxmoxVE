@@ -201,7 +201,10 @@ trap cleanup EXIT
 # a second run must bail out before it stops the service, otherwise both
 # runs could stop/swap/start against each other and leave the running
 # service on the first binary while the disk holds the second.
-exec 9>/var/lock/trailbase-update.lock 2>/dev/null || exec 9>/tmp/trailbase-update.lock
+# No stderr redirection on the exec: with no command it would redirect
+# stderr for the whole updater, hiding the lock-refusal message below
+# and every recovery diagnostic after it.
+exec 9>/var/lock/trailbase-update.lock || exec 9>/tmp/trailbase-update.lock
 if ! flock -n 9; then
   printf 'Another trailbase-update is already running; aborting.\n' >&2
   exit 1

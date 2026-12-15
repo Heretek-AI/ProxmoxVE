@@ -282,6 +282,13 @@ class TrailbaseStaticTests(unittest.TestCase):
             self.updater.index("flock -n 9"),
             self.updater.index("systemctl stop"),
         )
+        # The lock-opening exec must not redirect stderr: exec with no
+        # command applies the redirection for the rest of the script,
+        # hiding the lock-refusal and every recovery diagnostic.
+        lock_lines = [line for line in self.updater.splitlines() if "exec 9>" in line]
+        self.assertTrue(lock_lines)
+        for line in lock_lines:
+            self.assertNotIn("2>/dev/null", line, line.strip())
 
     def test_backup_deleted_only_after_readiness(self):
         gate = self.updater.index("if ! systemctl start trailbase || ! wait_ready")
@@ -449,6 +456,26 @@ class TrailbaseUpdaterBehaviorTests(unittest.TestCase):
         self.assertEqual(
             (self.work / "trail").read_text(encoding="utf-8"), "old binary\n"
         )
+
+    def test_lock_refusal_message_reaches_stderr(self):
+        # Hold the updater lock (same file the updater opens on fd 9),
+        # then run a second updater: it must refuse with its diagnostic
+        # on stderr and a nonzero exit, not a silent generic failure.
+        import fcntl
+
+        lock_path = Path(self.tmp.name) / "update.lock"
+        holder = open(lock_path, "w")  # noqa: SIM115 - held for the run below
+        self.addCleanup(holder.close)
+        fcntl.flock(holder, fcntl.LOCK_EX)
+        args = dict(p.split("=", 1) for p in ())
+        del args  # updater takes no special env for this case
+        result = self.run_updater()
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Another trailbase-update is already running", result.stderr)
+        self.assertEqual(
+            (self.work / "trail").read_text(encoding="utf-8"), "old binary\n"
+        )
+        self.assertEqual(self.systemctl_calls(), [])
 
     def test_successful_update_replaces_binary(self):
         result = self.run_updater()

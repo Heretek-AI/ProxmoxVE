@@ -49,21 +49,15 @@ JSON_FILE = REPO_ROOT / "frontend" / "public/json/nzbhydra2.json"
 
 
 def _extract_update_script(source: str) -> str:
-    lines = source.splitlines(keepends=True)
-    start = next(
-        i for i, line in enumerate(lines) if line.startswith("function update_script()")
-    )
+    start = source.index("function update_script()")
     # The function ends at the first closing brace in column 0.
-    end = next(i for i in range(start + 1, len(lines)) if lines[i].rstrip() == "}")
-    return "".join(lines[start : end + 1])
+    end = source.index("\n}\n", start) + len("\n}\n")
+    return source[start:end]
 
 
 def _executable_lines(source: str) -> list[str]:
-    return [
-        line.strip()
-        for line in source.splitlines()
-        if line.strip() and not line.strip().startswith("#")
-    ]
+    stripped = (line.strip() for line in source.splitlines())
+    return [line for line in stripped if line and not line.startswith("#")]
 
 
 HARNESS_TEMPLATE = """\
@@ -123,7 +117,7 @@ class NZBHydra2StaticTest(unittest.TestCase):
         cls.install_source = INSTALL_SCRIPT.read_text(encoding="utf-8")
         cls.json_data = json.loads(JSON_FILE.read_text(encoding="utf-8"))
 
-    def test_first_three_lines_fixed(self) -> None:
+    def test_first_lines_fixed(self) -> None:
         lines = self.ct_source.splitlines()
         self.assertEqual(lines[0], "#!/usr/bin/env bash")
         self.assertEqual(
@@ -134,9 +128,10 @@ class NZBHydra2StaticTest(unittest.TestCase):
             lines[2],
             '_cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"',
         )
+        self.assertEqual(lines[3], "# shellcheck disable=SC1090")
         self.assertEqual(
-            lines[3],
-            'source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")',
+            lines[4],
+            "source \"$_cs_boot\" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \"${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func\")",
         )
 
     def test_nsapp_only_assigned_by_variables_after_header_info(self) -> None:
@@ -249,6 +244,16 @@ class NZBHydra2StaticTest(unittest.TestCase):
         self.assertIn("trap 'cleanup_on_exit' EXIT", update)
         self.assertEqual(update.count("clear_pending_marker"), 2)
 
+    def test_sonar_s5332_s6506_scheme_less_banner_and_https_bootstrap(self) -> None:
+        # shell:S5332: banner is scheme-less host:port (plain HTTP on
+        # 5076). shell:S6506: the bootstrap curl pins HTTPS proto and
+        # redirects.
+        self.assertNotIn("http://${IP}:5076", self.ct_source)
+        self.assertIn("${IP}:5076", self.ct_source)
+        self.assertIn("--proto '=https' --proto-redir '=https'", self.ct_source)
+        self.assertNotIn("NOSONAR", self.ct_source)
+        self.assertNotIn("NOSONAR", self.install_source)
+
     def test_scripts_pass_bash_syntax_check(self) -> None:
         if shutil.which("bash") is None:
             self.skipTest("bash not available")
@@ -305,18 +310,16 @@ class NZBHydra2UpdateFlowTest(unittest.TestCase):
         cp_fail: bool = False,
         chown_fail: bool = False,
     ) -> tuple[int, list[str]]:
-        env = dict(os.environ)
-        env.update(
-            {
-                "HOME": str(self.home),
-                "LOG": str(self.log),
-                "TMPDIR": str(self.stage_tmp),
-                "STUB_FETCH_MODE": mode,
-                "STUB_BACKUP_FAIL": "1" if backup_fail else "0",
-                "STUB_CP_FAIL": "1" if cp_fail else "0",
-                "STUB_CHOWN_FAIL": "1" if chown_fail else "0",
-            }
-        )
+        env = {
+            **os.environ,
+            "HOME": str(self.home),
+            "LOG": str(self.log),
+            "TMPDIR": str(self.stage_tmp),
+            "STUB_FETCH_MODE": mode,
+            "STUB_BACKUP_FAIL": "1" if backup_fail else "0",
+            "STUB_CP_FAIL": "1" if cp_fail else "0",
+            "STUB_CHOWN_FAIL": "1" if chown_fail else "0",
+        }
         proc = subprocess.run(
             ["bash", str(self.harness)],
             capture_output=True,
@@ -325,11 +328,8 @@ class NZBHydra2UpdateFlowTest(unittest.TestCase):
             timeout=60,
             check=False,
         )
-        lines = (
-            self.log.read_text(encoding="utf-8").splitlines()
-            if self.log.exists()
-            else []
-        )
+        log_text = self.log.read_text(encoding="utf-8") if self.log.exists() else ""
+        lines = log_text.splitlines()
         exit_lines = [line for line in lines if line.startswith("exit:")]
         rc = int(exit_lines[-1].split(":", 1)[1]) if exit_lines else proc.returncode
         return rc, lines

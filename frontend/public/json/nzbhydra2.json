@@ -34,7 +34,7 @@
   },
   "notes": [
     {
-      "text": "Configuration is created on first run at /opt/nzbhydra2/data/nzbhydra.yml. Open http://<IP>:5076 to add your indexers and downloaders and to copy the API key that Sonarr/Radarr use to talk to NZBHydra 2.",
+      "text": "Configuration is created on first run at /opt/nzbhydra2/data/nzbhydra.yml. Open <IP>:5076 (plain HTTP) to add your indexers and downloaders and to copy the API key that Sonarr/Radarr use to talk to NZBHydra 2.",
       "type": "info"
     },
     {

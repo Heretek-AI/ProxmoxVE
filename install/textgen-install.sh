@@ -125,16 +125,23 @@ if [[ -L /opt/textgen/user_data ]]; then
   prev_user_data_target="$(readlink /opt/textgen/user_data)"
 fi
 # Highest-priority restoration target (same-version reinstall): the
-# directory moved to <topdir>.old below. Restored only when the links
-# pointed at this topdir AND that directory actually holds the previous
-# tree (it could be a stale leftover from an interrupted earlier run).
+# directory moved to <topdir>.old by THIS run, registered only after
+# that move succeeds below. A pre-existing .old is a stale leftover
+# (deleted before the move); registering it early let an earlier
+# failure "restore" it over the live tree.
 prev_same_version_dir=""
-if [[ "${prev_current_target}" == "${topdir}" && -d "/opt/textgen/${topdir}.old" ]]; then
-  prev_same_version_dir="/opt/textgen/${topdir}.old"
-fi
 
 service_stopped=0
-links_swapped=0
+# Completed-mutation flags, set immediately after each mutation so a
+# failure part-way through the swap (tree moved/promotion/link
+# change) still restores what was actually changed. links_swapped
+# alone was set only after BOTH links changed: a failed promotion
+# left `current` pointing at the moved-away (now missing) tree, and a
+# failed second link left the first link changed, with the trap
+# skipping restoration either way.
+tree_moved=0
+current_link_changed=0
+user_data_link_changed=0
 update_succeeded=0
 restore_previous_installation() {
   # Restore both previous link targets (or drop links that did not
@@ -160,11 +167,14 @@ restore_previous_installation() {
 restart_stopped_service() {
   if [[ "${service_stopped}" -eq 1 ]]; then
     # Activation of the new tree failed (or an earlier step failed
-    # after the links changed): restore the previous installation
-    # before restarting instead of retrying the replacement. Never
-    # restore over a succeeded activation.
-    if [[ "${links_swapped}" -eq 1 && "${update_succeeded}" -ne 1 ]]; then
-      restore_previous_installation
+    # after a tree/link mutation): restore each completed mutation
+    # before restarting instead of retrying the replacement or
+    # starting through a link to a moved-away tree. Never restore
+    # over a succeeded activation.
+    if [[ "${update_succeeded}" -ne 1 ]]; then
+      if [[ "${tree_moved}" -eq 1 || "${current_link_changed}" -eq 1 || "${user_data_link_changed}" -eq 1 ]]; then
+        restore_previous_installation
+      fi
     fi
     systemctl start textgen 2>/dev/null || true
   fi
@@ -186,10 +196,15 @@ fi
 rm -rf "/opt/textgen/${topdir}.new"
 mv "${tmpdir}/${topdir}" "/opt/textgen/${topdir}.new"
 rm -rf "/opt/textgen/${topdir}.old"
+prev_same_version_dir=""
 if [[ -e "/opt/textgen/${topdir}" ]]; then
   mv "/opt/textgen/${topdir}" "/opt/textgen/${topdir}.old"
-  # Same-version reinstall: the moved-aside tree is the previous
-  # installation (the replacement now goes to the same directory).
+  tree_moved=1
+  # Same-version reinstall: register the moved-aside tree as the
+  # rollback target only AFTER its move succeeded (a stale .old
+  # leftover from an interrupted earlier run must never be
+  # "restored"). The links already point at this topdir name, which
+  # is now missing until promotion below.
   if [[ "${prev_current_target}" == "${topdir}" ]]; then
     prev_same_version_dir="/opt/textgen/${topdir}.old"
   fi
@@ -199,12 +214,13 @@ mv "/opt/textgen/${topdir}.new" "/opt/textgen/${topdir}"
 # Stable paths the systemd unit and operators use: user_data symlink keeps
 # models/settings in one place across version swaps. Select the new tree
 # BEFORE starting the service (ExecStart/WorkingDirectory use current),
-# and retain the .old rollback tree until startup has succeeded. From
-# here on, a failure must restore the previous selection (see the EXIT
-# trap): links_swapped marks that point.
+# and retain the .old rollback tree until startup has succeeded. Each
+# link mutation is flagged immediately (see the EXIT trap): a failure
+# between the two links restores the completed partial swap.
 ln -sfn "${topdir}" /opt/textgen/current
+current_link_changed=1
 ln -sfn "/opt/textgen/${topdir}/user_data" /opt/textgen/user_data
-links_swapped=1
+user_data_link_changed=1
 if [[ "${service_stopped}" -eq 1 ]]; then
   systemctl start textgen
   service_stopped=0
@@ -213,7 +229,6 @@ fi
 # rollback tree can go. Mark success so the EXIT trap cannot restore
 # the previous installation over a healthy new one.
 update_succeeded=1
-links_swapped=0
 rm -rf "/opt/textgen/${topdir}.old"
 printf '%s\n' "${version}" >/opt/textgen/VERSION
 printf '%s\n' "${version}" >"${HOME:-/root}/.textgen"

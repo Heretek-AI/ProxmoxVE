@@ -7,6 +7,14 @@ symlink targets, plus the ``.old`` tree for a same-version reinstall)
 before restarting the service - instead of leaving the replacement
 selected and retrying it from the EXIT trap. The new links stay
 selected for the first activation attempt.
+
+Partial-swap contract: each completed mutation (previous tree moved
+to ``.old``, ``current`` link changed, ``user_data`` link changed) is
+tracked immediately, and the EXIT trap restores completed mutations
+even when a later swap step fails before the full swap finishes
+(failed promotion, failed second link) - instead of starting the
+service through a link to the moved-away/missing tree. The ``.old``
+rollback target is registered only after this run's move succeeds.
 """
 
 from __future__ import annotations
@@ -50,7 +58,10 @@ class TextgenCrRemediationTests(unittest.TestCase):
         return d
 
     def _run(
-        self, mode: str, same_version: bool
+        self,
+        mode: str,
+        same_version: bool,
+        fail_at: str = "",
     ) -> tuple[subprocess.CompletedProcess, Path]:
         opt = None
         with tempfile.TemporaryDirectory() as tmp:
@@ -90,6 +101,24 @@ class TextgenCrRemediationTests(unittest.TestCase):
             p.chmod(0o755)
 
             segment = self._swap_segment().replace("/opt/textgen", str(opt))
+            if fail_at == "promotion":
+                promo = f'mv "{opt}/${{topdir}}.new" "{opt}/${{topdir}}"'
+                self.assertIn(promo, segment)
+                segment = segment.replace(
+                    promo,
+                    f'mv "{opt}/${{topdir}}.new" "{opt}/${{topdir}}.promoted-injected-fail"'
+                    f" && exit 97\n{promo}",
+                    1,
+                )
+            elif fail_at == "second-link":
+                link = f'ln -sfn "{opt}/${{topdir}}/user_data" {opt}/user_data'
+                self.assertIn(link, segment)
+                segment = segment.replace(
+                    link,
+                    f'ln -sfn "{opt}/${{topdir}}/user_data" {opt}/user_data \\\n'
+                    "  && exit 97\n" + link,
+                    1,
+                )
             harness = (
                 "#!/usr/bin/env bash\n"
                 "set -euo pipefail\n"
@@ -215,6 +244,35 @@ class TextgenCrRemediationTests(unittest.TestCase):
             current="textgen-5.0",
             live="previous",
             live_id="new",
+            starts=1,
+        )
+
+    def test_failed_promotion_restores_previous_tree(self) -> None:
+        # Promotion (mv .new -> live) fails AFTER the previous
+        # same-version tree was moved to .old: the trap must restore
+        # that tree as live before restarting, not start through
+        # `current` pointing at the missing live directory.
+        _r, snap = self._run("ok", same_version=True, fail_at="promotion")
+        self._assert_snapshot(
+            snap,
+            rc=97,
+            current="textgen-4.9",
+            live="previous",
+            live_id="previous-tree",
+            starts=1,
+        )
+
+    def test_failed_second_link_restores_partial_swap(self) -> None:
+        # The `current` link changed to the new tree but the
+        # `user_data` link fails: the trap must restore the previous
+        # selection (both links) instead of leaving the partial swap.
+        _r, snap = self._run("ok", same_version=False, fail_at="second-link")
+        self._assert_snapshot(
+            snap,
+            rc=97,
+            current="textgen-4.9",
+            live="previous",
+            live_id="previous-tree",
             starts=1,
         )
 

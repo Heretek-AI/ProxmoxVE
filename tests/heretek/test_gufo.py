@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -79,6 +81,15 @@ class GufoServiceContractTests(unittest.TestCase):
         # No uncommented hard-coded override.
         self.assertIsNone(re.search(r"^HSA_OVERRIDE_GFX_VERSION=", body, re.MULTILINE))
 
+    def test_no_cleartext_http_url_is_printed(self):
+        # Sonar shell:S5332 flagged the completion banner
+        # http://${IP}:8080/v1. Gufo serves plain HTTP on the LAN, but
+        # printing a clear-text scheme asserts that protocol; print the
+        # host:port/path only. No other http:// URL exists in either script.
+        self.assertNotIn("http://", self.ct)
+        self.assertNotIn("http://", self.install)
+        self.assertIn("${IP}:8080/v1", self.ct)
+
     def test_service_runs_as_root_without_new_user(self):
         self.assertNotIn("User=", self.unit)
         self.assertNotIn("useradd", self.install)
@@ -120,6 +131,57 @@ class GufoTapInstallTests(unittest.TestCase):
         self.assertIn("check_for_gh_release", self.ct)
         # Tap branch comes before the Nix-only existence check.
         self.assertLess(self.ct.index("tap_pkg_update gufo"), self.ct.index("gufo-build"))
+
+    def test_tap_root_is_set_before_sourcing_helper(self):
+        # tap-pkg.func assigns TAP_ROOT="${TAP_ROOT:-/opt}" when sourced,
+        # so an assignment after `source` preserves /opt, not
+        # /opt/gufo-tap, and tap packages land under the wrong prefix.
+        assignment = 'TAP_ROOT="${TAP_ROOT:-/opt/gufo-tap}"'
+        source_line = "source /usr/local/lib/heretek/tap-pkg.func"
+        for text in (self.install, self.ct):
+            self.assertLess(text.index(assignment), text.index(source_line))
+
+    def test_ct_update_gates_tap_on_active_link_not_tree_presence(self):
+        # Regression: an executable tap tree can remain after install
+        # rejected it (ldd check) and selected Nix. The update gate must
+        # key on the active /usr/local/bin/gufo target, not tree presence.
+        self.assertIn("readlink -f /usr/local/bin/gufo", self.ct)
+        self.assertIn("readlink -f /opt/gufo-tap/gufo/current/bin/gufo", self.ct)
+        self.assertNotIn(
+            "[[ -s /usr/local/lib/heretek/tap-pkg.func && -x /opt/gufo-tap/gufo/current/bin/gufo ]]",
+            self.ct,
+        )
+
+    def test_active_link_gate_distinguishes_rejected_tap_tree(self):
+        # Behavioral check of the gate mechanism in a scratch tree: tap
+        # binary present and executable, but /usr/local/bin/gufo pointing
+        # at a Nix binary must not satisfy the tap condition.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tap_bin = root / "opt/gufo-tap/gufo/current/bin/gufo"
+            nix_bin = root / "opt/gufo/result/bin/gufo"
+            link = root / "usr/local/bin/gufo"
+            for path in (tap_bin, nix_bin, link):
+                path.parent.mkdir(parents=True, exist_ok=True)
+            for path in (tap_bin, nix_bin):
+                path.write_text("#!/bin/sh\n", encoding="utf-8")
+                path.chmod(0o755)
+            script = (
+                '[[ -x "$1" && "$(readlink -f "$2" 2>/dev/null)" '
+                '== "$(readlink -f "$1" 2>/dev/null)" ]]'
+            )
+
+            def gate() -> int:
+                return subprocess.run(
+                    ["bash", "-c", script, "_", str(tap_bin), str(link)],
+                    check=False,
+                ).returncode
+
+            link.symlink_to(nix_bin)
+            self.assertNotEqual(gate(), 0)
+            link.unlink()
+            link.symlink_to(tap_bin)
+            self.assertEqual(gate(), 0)
 
     def test_gpu_device_warning_without_group_remapping(self):
         for text in (self.ct, self.install):

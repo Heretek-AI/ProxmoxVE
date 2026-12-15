@@ -102,16 +102,53 @@ function update_script() {
     systemctl stop blinko
     msg_ok "Stopped Service"
 
+    # Checked restore of this attempt's snapshot. The shared
+    # restore_backup helper removes each destination before copying,
+    # ignores the copy result, then deletes the store and returns 0 —
+    # a failed copy would leave a partial live path with no snapshot
+    # left to recover from, and callers checking its return value
+    # (or running under || true / if !, which disables errexit inside
+    # it) cannot detect the failure. This local restore checks every
+    # copy, returns nonzero when any copy fails, and keeps the store
+    # for manual recovery; the store is deleted only after every copy
+    # succeeds. The shared helper in misc/tools.func is unchanged.
+    restore_checked_backup() {
+      local store="${update_backup_dir}"
+      local manifest="${store}/.manifest"
+      local path src
+      local restore_failed=0
+      if [[ ! -f "$manifest" ]]; then
+        return 0
+      fi
+      while IFS= read -r path; do
+        [[ -z "$path" ]] && continue
+        src="${store}/files${path}"
+        if [[ ! -e "$src" ]]; then
+          restore_failed=1
+          continue
+        fi
+        mkdir -p "$(dirname "$path")" || restore_failed=1
+        rm -rf "$path" || restore_failed=1
+        cp -a "$src" "$path" || restore_failed=1
+      done <"$manifest"
+      if [[ "$restore_failed" != "0" ]]; then
+        msg_error "Restoring ${APP} data from ${store} failed; snapshot kept for manual recovery"
+        return 1
+      fi
+      rm -rf "$store"
+    }
+
     # Best-effort rollback: previous marker and configuration back,
     # previous runtime swapped back if assembly already replaced it,
     # and the previous service restarted when safe to do so. The
     # attempt store is retired only once its snapshot has been restored
-    # (restore_backup deletes the store itself); before that point the
-    # snapshot is retained for manual recovery and never reused.
+    # (the checked restore deletes the store itself, only after every
+    # copy succeeds); before that point the snapshot is retained for
+    # manual recovery and never reused.
     abort_update() {
       restore_version_file
       if [[ "$backup_taken" == "1" ]]; then
-        BACKUP_DIR="${update_backup_dir}" restore_backup || true
+        restore_checked_backup || true
       fi
       if [[ -d /opt/blinko-runtime.old ]]; then
         rm -rf /opt/blinko-runtime
@@ -135,7 +172,7 @@ function update_script() {
 
     # Fetch the new sources into /opt/blinko (the service is stopped;
     # it runs from /opt/blinko-runtime). CLEAN_INSTALL wipes the tree
-    # including dotfiles; restore_backup below puts the just-taken
+    # including dotfiles; the checked restore below puts the just-taken
     # snapshot back, so no upload accepted during preparation is lost.
     if ! CLEAN_INSTALL=1 CLEAN_INSTALL_KEEP=".env .blinko" fetch_and_deploy_gh_release "blinko" "blinkospace/blinko" "tarball"; then
       abort_update
@@ -147,7 +184,7 @@ function update_script() {
     fi
     restore_version_file
 
-    if ! BACKUP_DIR="${update_backup_dir}" restore_backup; then
+    if ! restore_checked_backup; then
       abort_update
     fi
 

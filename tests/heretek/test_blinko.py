@@ -19,6 +19,12 @@ Covers CodeRabbit threads on ``ct/blinko.sh`` and
 * ``install/blinko-install.sh`` must create ``/opt/blinko/.env`` (which
   holds secrets) under a restrictive umask, not merely ``chmod 600``
   after writing it world-readable under umask 022.
+* A restore copy failure must keep the snapshot: the shared
+  ``restore_backup`` helper removes each destination, ignores the
+  ``cp`` result, deletes the store, and returns 0, so a failed copy
+  leaves a partial live path with no snapshot to recover from. The
+  updater's checked local restore returns nonzero on any failed copy
+  and deletes the store only after every copy succeeds.
 
 The functional tests extract ``update_script`` from ``ct/blinko.sh``,
 redirect paths into a temp dir, stub the core helpers, and drive the
@@ -51,6 +57,17 @@ header_info() { :; }
 check_container_storage() { :; }
 check_container_resources() { :; }
 systemctl() { echo "systemctl $*" >> "$LOG"; return 0; }
+cp() {
+  # Fail only copies restoring INTO the live /opt/blinko tree (the
+  # snapshot copies into the backup store pass through).
+  if [[ "${STUB_RESTORE_CP_FAIL:-0}" == "1" ]]; then
+    local dest="${@: -1}"
+    case "$dest" in
+      "__OPT_BLINKO__"/*) return 1 ;;
+    esac
+  fi
+  command cp "$@"
+}
 create_backup() {
   echo "create_backup $*" >> "$LOG"
   # Mirror the real helper: on failure it exits the script itself, and
@@ -294,6 +311,22 @@ class BlinkoUpdateFlowTest(unittest.TestCase):
         self.assertEqual(
             (self.opt_dir / ".env").read_text(encoding="utf-8"), "FOO=bar\n"
         )
+
+    def test_failed_restore_copy_keeps_snapshot(self) -> None:
+        # Every restore copy into the live tree fails. The shared
+        # restore_backup ignores cp errors, deletes the store and
+        # returns 0, so the update would proceed with snapshot data
+        # lost and nothing left to recover from. The checked local
+        # restore must fail the update and keep the snapshot intact.
+        rc, lines = self._run_update(STUB_RESTORE_CP_FAIL="1")
+        self.assertNotEqual(rc, 0, f"failed restore must fail the update: {lines}")
+        stores = list((self.tmp / "opt").glob("blinko.update-backup-*"))
+        self.assertTrue(stores, f"snapshot store must be kept: {lines}")
+        snapshot_env = stores[0] / "files" / str(self.opt_dir).lstrip("/") / ".env"
+        self.assertEqual(snapshot_env.read_text(encoding="utf-8"), "FOO=bar\n")
+        # Previous version marker restored; restart attempted.
+        self.assertEqual(self._marker(), "1.0.0\n")
+        self.assertIn("systemctl start blinko", lines)
 
     def test_successful_update_records_version_after_migrations(self) -> None:
         rc, lines = self._run_update()

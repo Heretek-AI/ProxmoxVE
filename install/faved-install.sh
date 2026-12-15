@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/denho/faved
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -25,10 +26,15 @@ msg_ok "Installed Docker"
 
 # Faved's canonical install is its Docker image (denho/faved, port
 # 8080:80; storage mounted at /var/www/html/storage). Resolve the newest
-# upstream release: GitHub tag "vX.Y.Z" maps to Docker Hub tag "vX.Y.Z".
-# Fall back to "latest" if the release cannot be resolved.
+# upstream release: GitHub tag "vX.Y.Z" maps to Docker Hub tag "X.Y.Z"
+# (upstream's publishing workflow strips the leading "v"; verified
+# live: denho/faved:v2.10.1 is HTTP 404 on Docker Hub, 2.10.1 is 200).
+# Strip the "v" before using it as the image tag. Fall back to
+# "latest" if the release cannot be resolved.
 IMAGE_TAG="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "https://api.github.com/repos/denho/faved/releases/latest" 2>/dev/null | jq -r '.tag_name' 2>/dev/null)" || IMAGE_TAG=""
-if [[ ! "$IMAGE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+if [[ "$IMAGE_TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+  IMAGE_TAG="${BASH_REMATCH[1]}"
+else
   IMAGE_TAG="latest"
 fi
 
@@ -68,7 +74,6 @@ Requires=docker.service
 [Service]
 Type=simple
 WorkingDirectory=/opt/faved
-ExecStartPre=/usr/bin/docker compose pull
 ExecStart=/usr/bin/docker compose up
 ExecStop=/usr/bin/docker compose down
 Restart=always

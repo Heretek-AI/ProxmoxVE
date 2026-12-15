@@ -39,12 +39,16 @@ function update_script() {
   cp /opt/faved/docker-compose.yml /opt/faved_compose_backup
   msg_ok "Backed up Configuration"
 
-  # Resolve the newest upstream release tag (GitHub "vX.Y.Z" maps to the
-  # same Docker Hub tag denho/faved:vX.Y.Z); fall back to "latest" if the
+  # Resolve the newest upstream release tag (GitHub "vX.Y.Z" maps to
+  # Docker Hub tag "X.Y.Z" — upstream strips the leading "v" when
+  # publishing; verified denho/faved:2.10.1 exists, the v-prefixed
+  # form does not). Strip the "v"; fall back to "latest" if the
   # release cannot be resolved.
   local release_tag=""
   release_tag="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "https://api.github.com/repos/denho/faved/releases/latest" 2>/dev/null | jq -r '.tag_name' 2>/dev/null)" || release_tag=""
-  if [[ ! "$release_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  if [[ "$release_tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+    release_tag="${BASH_REMATCH[1]}"
+  else
     release_tag="latest"
   fi
 
@@ -93,25 +97,39 @@ function update_script() {
     msg_ok "Restarted Service"
   }
 
-  # Preserve the running image's immutable identity before pulling: if
-  # both installs use the mutable "latest" tag, restoring the Compose
-  # file alone would reselect the candidate image. Resolve the running
-  # container's image ID now, create a valid local rollback tag for it
-  # (denho/faved:rollback-<short-id> — a Docker tag cannot contain the
-  # second colon of "denho/faved:sha256:…"), and pin that tag in the
-  # backup so recovery restores the original image, not just the
-  # original tag text. If tagging fails, backup-tag pinning is skipped
-  # (the pull-failure path still restores the unmodified backup).
+  # Preserve the previous image's immutable identity before pulling —
+  # REQUIRED, not best-effort: if both installs use the mutable
+  # "latest" tag, restoring the Compose file alone would reselect the
+  # candidate image. Resolve the previous image ID now (running
+  # container first; when it is absent — e.g. the service was stopped
+  # normally and ExecStop `docker compose down` removed
+  # faved-web-app — fall back to the configured local image named in
+  # the backed-up Compose file), create a valid local rollback tag
+  # for it (denho/faved:rollback-<short-id> — a Docker tag cannot
+  # contain the second colon of "denho/faved:sha256:…"), and pin that
+  # tag in the backup so recovery restores the original image, not
+  # just the original tag text. If the previous image cannot be
+  # resolved or tagged, abort BEFORE pulling the candidate instead
+  # of proceeding with a rollback that would select the candidate.
   local previous_image_id=""
   previous_image_id="$(docker inspect -f '{{.Image}}' faved-web-app 2>/dev/null || true)"
-  if [[ "$previous_image_id" =~ ^sha256:([0-9a-f]{12})[0-9a-f]{52}$ ]]; then
-    local rollback_tag="rollback-${BASH_REMATCH[1]}"
-    if docker tag "${previous_image_id}" "denho/faved:${rollback_tag}" 2>/dev/null; then
-      sed -i -E "s@(image:[[:space:]]*denho/faved:)([A-Za-z0-9._-]+)?@\1${rollback_tag}@" /opt/faved_compose_backup
-    else
-      msg_warn "Failed to create rollback tag for ${previous_image_id}; backup keeps its original image tag."
+  if [[ ! "${previous_image_id}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+    local configured_image=""
+    configured_image="$(sed -n 's/^[[:space:]]*image:[[:space:]]*//p' /opt/faved_compose_backup | head -n 1 | awk '{print $1}')"
+    if [[ -n "${configured_image}" ]]; then
+      previous_image_id="$(docker image inspect -f '{{.Id}}' "${configured_image}" 2>/dev/null || true)"
     fi
   fi
+  if [[ ! "${previous_image_id}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+    msg_error "Could not resolve the previous ${APP} image; aborting update before pulling the candidate."
+    exit 1
+  fi
+  local rollback_tag="rollback-${previous_image_id:7:12}"
+  if ! docker tag "${previous_image_id}" "denho/faved:${rollback_tag}" 2>/dev/null; then
+    msg_error "Failed to create a rollback tag for the previous ${APP} image; aborting update before pulling the candidate."
+    exit 1
+  fi
+  sed -i -E "s@(image:[[:space:]]*denho/faved:)([A-Za-z0-9._-]+)?@\1${rollback_tag}@" /opt/faved_compose_backup
 
   # Pull the candidate image BEFORE stopping the service: a failed pull
   # then leaves the running installation untouched.

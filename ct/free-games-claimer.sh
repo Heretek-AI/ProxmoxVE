@@ -17,6 +17,12 @@ var_unprivileged="${var_unprivileged:-1}"
 
 header_info "$APP"
 variables
+# Guarantee the slug matches install/free-games-claimer-install.sh regardless
+# of how variables() derives NSAPP/var_install from APP (lowercase + remove
+# spaces would give "freegamesclaimer" and 404). Same override as
+# ct/cron-job.sh; verified by the dockur E2E run on this PR.
+NSAPP="free-games-claimer"
+var_install="${NSAPP}-install"
 color
 catch_errors
 

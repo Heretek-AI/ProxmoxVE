@@ -18,6 +18,10 @@
    shell opens before the subshell's `umask 077` executes, so with an
    inherited umask of 022 the mode-600 claim in sharkord.json was false.
    Fix: create the file at mode 600 before writing into it.
+5. A release-check failure (e.g. curl 6 on DNS failure, 22 on HTTP error)
+   was captured but neither branch handled it: the bare exit returned 0
+   without any update check having completed. Fix: exit with the
+   propagated rc, preserving the rc=1 no-update recovery.
 
 The shell tests extract update_script() / the credentials block from the
 production scripts and run them against fake systemctl / updater stubs in
@@ -200,6 +204,19 @@ class SharkordUpdateBehaviorTests(unittest.TestCase):
         self.assertTrue(self.is_active())
         self.assertNotIn("systemctl start sharkord", self.calls_log())
         self.assertNotIn("sharkord-update", self.calls_log())
+
+    def test_release_check_failure_propagatesExitCode(self):
+        for rc in ("6", "22"):
+            with self.subTest(rc=rc):
+                self.set_active(0)
+                result = self.run_update(FAKE_CHECK_RC=rc)
+                self.assertEqual(result.returncode, int(rc), result.stderr)
+                self.assertIn("Release check for Sharkord failed", result.stderr)
+                # A failed check must not masquerade as the no-update
+                # recovery start, and nothing may be deployed.
+                self.assertNotIn("systemctl start sharkord", self.calls_log())
+                self.assertNotIn("sharkord-update", self.calls_log())
+                self.assertFalse(self.is_active())
 
     def test_successful_update_starts_service(self):
         self.set_active(1)

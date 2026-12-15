@@ -67,6 +67,13 @@ function update_script() {
       exit 1
     fi
     msg_ok "Started ${APP} service"
+  elif [[ "${update_rc}" -ne 0 && "${update_rc}" -ne 1 ]]; then
+    # check_for_gh_release failed (e.g. curl 6 = DNS resolution failure):
+    # the update check did not complete, so report failure instead of
+    # falling through to the bare exit 0 below. No-update (rc=1) keeps
+    # the stopped-service recovery above.
+    msg_error "Release check for ${APP} failed (exit ${update_rc}); no update was performed."
+    exit "${update_rc}"
   fi
   exit
 }

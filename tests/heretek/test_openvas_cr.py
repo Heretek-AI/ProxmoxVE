@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 """Regression tests for the CodeRabbit findings on the OpenVAS PR (#694).
 
-Covers: the seven-digit Kali template date pattern (which matched
-``0261215_17:14`` for directory ``20261215_17:14/``), the admin password
-being written to a world-readable log before ``chmod 600``, the missing
-``pipefail`` around ``gvm-setup | tee``, the password parser storing a
-mangled sentence instead of the generated password, and the gsad listener
-override being written into the package-owned systemd unit (lost on
-upgrade). The date-pattern and password-extraction tests execute the
-exact patterns/lines shipped in the scripts.
+Covers: the unused Kali template pre-download in the ct entrypoint
+(``build_container`` selects and overwrites ``TEMPLATE`` itself), the
+admin password being forwarded by ``$STD``/``tee`` into the framework
+installation log, the admin password being written to a world-readable
+log before ``chmod 600``, the missing ``pipefail`` around ``gvm-setup``,
+the password parser storing a mangled sentence instead of the generated
+password, and the gsad listener override being written into the
+package-owned systemd unit (lost on upgrade). The password-extraction
+test executes the exact line shipped in the installer.
 """
 
 from __future__ import annotations
 
-import re
 import subprocess
 import tempfile
 import unittest
@@ -30,25 +30,31 @@ class OpenVasCrTests(unittest.TestCase):
         cls.ct = CT_SCRIPT.read_text(encoding="utf-8")
         cls.install = INSTALL_SCRIPT.read_text(encoding="utf-8")
 
-    def test_kali_date_pattern_matches_eight_digits(self) -> None:
-        match = re.search(r"grep -o '([^']+)'", self.ct)
-        self.assertIsNotNone(match)
-        pattern = match.group(1)
-        self.assertEqual(pattern.count("[0-9]"), 12)  # 8 date + 2 hour + 2 minute
-        result = subprocess.run(
-            ["grep", "-o", pattern],
-            input="20261215_17:14/\n",
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(result.stdout.strip(), "20261215_17:14")
+    # The Kali template date-pattern test from the first review round is
+    # gone with the pre-download itself: ct/openvas.sh no longer parses
+    # the linuxcontainers.org listing (build_container owns template
+    # selection), so there is no shipped pattern left to pin.
 
     def test_setup_log_created_mode_600_before_gvm_setup_and_pipefail(self) -> None:
         create = self.install.index('install -m 600 /dev/null "${SETUP_LOG}"')
-        setup = self.install.index("gvm-setup 2>&1 | tee")
+        setup = self.install.index('gvm-setup >>\\"${SETUP_LOG}\\" 2>&1')
         self.assertLess(create, setup)
         self.assertIn("bash -o pipefail -c", self.install)
+        # The output (which includes the generated admin password) must
+        # reach only the private setup log: $STD forwards output to the
+        # framework log, which error handling later copies host-side.
+        self.assertNotIn("| tee", self.install)
+        self.assertNotIn('$STD bash -o pipefail -c "gvm-setup', self.install)
+
+    def test_no_kali_template_predownload_in_ct_entrypoint(self) -> None:
+        # build_container selects TEMPLATE itself (and overwrites any
+        # preset); a manual download before it only wastes bandwidth
+        # and disk on a fresh cache.
+        self.assertNotIn("fetch_kali_template", self.ct)
+        self.assertNotIn("images.linuxcontainers.org", self.ct)
+        self.assertNotIn("build_openvas_container", self.ct)
+        entry = self.ct.index("\nbuild_container\n")
+        self.assertLess(self.ct.index("\nstart\n"), entry)
 
     def test_credentials_created_mode_600_before_write(self) -> None:
         create = self.install.index(

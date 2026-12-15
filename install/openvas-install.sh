@@ -38,10 +38,12 @@ msg_info "Configuring Greenbone Community Edition (gvm-setup)"
 msg_info "This synchronizes the vulnerability feeds and can take a long time (minutes to hours)"
 SETUP_LOG="/opt/openvas/gvm-setup.log"
 # Create the log with mode 600 before gvm-setup output (which includes the
-# generated admin password) is written through tee; tee preserves the mode
-# of the existing file instead of relying on the inherited umask.
+# generated admin password) is written to it, and redirect only to this
+# private log: $STD/`tee` would forward the password to the framework
+# installation log, which host-side error handling later copies into a
+# combined file under /tmp without a private mode.
 install -m 600 /dev/null "${SETUP_LOG}"
-if ! $STD bash -o pipefail -c "gvm-setup 2>&1 | tee ${SETUP_LOG}"; then
+if ! bash -o pipefail -c "gvm-setup >>\"${SETUP_LOG}\" 2>&1"; then
 	msg_warn "gvm-setup reported an error; see ${SETUP_LOG} and run gvm-check-setup"
 fi
 msg_ok "Configured Greenbone Community Edition"

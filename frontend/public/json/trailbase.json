@@ -39,7 +39,7 @@
       "default": "admin@localhost"
     },
     {
-      "name": "var_admin_password",
+      "name": "VAR_ADMIN_PASSWORD",
       "label": "Admin Password",
       "type": "password",
       "secret": true

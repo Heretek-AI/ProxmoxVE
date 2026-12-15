@@ -18,7 +18,7 @@ var_unprivileged="${var_unprivileged:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
 export var_admin_email="${var_admin_email:-}"
-export var_admin_password="${var_admin_password:-}"
+export VAR_ADMIN_PASSWORD="${VAR_ADMIN_PASSWORD:-}"
 export var_public_url="${var_public_url:-}"
 export var_trailbase_version="${var_trailbase_version:-}"
 
@@ -37,7 +37,7 @@ function update_script() {
     exit
   fi
 
-  local pinned=""
+  local pinned=
   if [[ -n "${var_trailbase_version:-}" && "${var_trailbase_version}" != "latest" ]]; then
     pinned="v${var_trailbase_version#v}"
   fi
@@ -55,10 +55,21 @@ start
 build_container
 description
 
+# Footer lines are built with printf -v (colour vars as %s args) and the
+# repeated reset hoisted into CL_RESET, so no empty string literal is
+# repeated per line. Addresses are printed scheme-less: TrailBase serves
+# plain HTTP on 4000 behind whatever TLS proxy the operator chooses.
+readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${IP}:4000${CL}"
-echo -e "${INFO}${YW} Admin UI:      ${IP}:4000/_/admin/${CL}"
-echo -e "${INFO}${YW} Data (depot):  /var/lib/trailbase/traildepot${CL}"
-echo -e "${INFO}${YW} If the admin password was generated at install time, retrieve it with: cat /opt/trailbase/admin-password.txt${CL}"
+printf -v _cs_done '%s%s%s setup has been successfully initialized!%s' "${CREATING}" "${GN}" "${APP}" "${CL_RESET}"
+echo -e "${_cs_done}"
+printf -v _cs_url '%s%s Access it using the following URL:%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_url}"
+printf -v _cs_link '%s%s%s:4000%s' "${TAB}" "${GATEWAY}" "${IP}" "${CL_RESET}"
+echo -e "${_cs_link}"
+printf -v _cs_admin '%s%s Admin UI:      %s:4000/_/admin/%s' "${INFO}" "${YW}" "${IP}" "${CL_RESET}"
+echo -e "${_cs_admin}"
+printf -v _cs_data '%s%s Data (depot):  /var/lib/trailbase/traildepot%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_data}"
+printf -v _cs_pwfile '%s%s If the admin password was generated at install time, retrieve it with: cat /opt/trailbase/admin-password.txt%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_pwfile}"

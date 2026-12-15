@@ -53,19 +53,19 @@ if [[ ! "$var_admin_email" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]]; then
 fi
 
 # Only a generated password is written to disk (0600, below); a password
-# supplied via var_admin_password is used once for the offline
+# supplied via VAR_ADMIN_PASSWORD is used once for the offline
 # change-password and never stored by this script.
 admin_password_generated=0
-if [[ -z "${var_admin_password:-}" ]]; then
-  read -r -s -p "${TAB3}Admin password (blank to generate one): " var_admin_password || true
+if [[ -z "${VAR_ADMIN_PASSWORD:-}" ]]; then
+  read -r -s -p "${TAB3}Admin password (blank to generate one): " VAR_ADMIN_PASSWORD || true
   printf '\n'
 fi
-if [[ -z "${var_admin_password:-}" ]]; then
-  var_admin_password="$(openssl rand -hex 24)"
+if [[ -z "${VAR_ADMIN_PASSWORD:-}" ]]; then
+  VAR_ADMIN_PASSWORD="$(openssl rand -hex 24)"
   admin_password_generated=1
 fi
-export var_admin_password
-if [[ "${#var_admin_password}" -lt 8 ]]; then
+export VAR_ADMIN_PASSWORD
+if [[ "${#VAR_ADMIN_PASSWORD}" -lt 8 ]]; then
   msg_error "Admin password must be at least 8 characters; refusing to continue."
   exit 1
 fi
@@ -211,7 +211,7 @@ if ! flock -n 9; then
 fi
 
 # Bounded readiness probe: Type=simple reports active before TrailBase
-# finishes initialization, so a successful `systemctl start` job alone
+# finishes initialization, so a successful systemctl start job alone
 # does not prove the new binary works. --max-time is always >= 1 (0
 # disables curl's timeout); the budget is rechecked before each probe.
 wait_ready() {
@@ -311,36 +311,36 @@ UPDATEEOF
 chmod 0755 /usr/local/bin/trailbase-update
 msg_ok "Created TrailBase Updater"
 
-# Admin bootstrap (offline, before the service starts). `admin list` on a
+# Admin bootstrap (offline, before the service starts). admin list on a
 # fresh depot initializes the depot and creates the default
 # admin@localhost user; change-email/change-password then set the
 # operator credentials without needing the HTTP server. Verified against
-# v0.37.7: `user add` is not used (it fails on a fresh depot because the
+# v0.37.7: user add is not used (it fails on a fresh depot because the
 # default admin already exists by the time it runs).
 msg_info "Bootstrapping Admin User"
 runuser -u trailbase -- "$TRAILBASE_BIN" --depot="$TRAILBASE_DEPOT" admin list >/dev/null
-# `--` terminates TrailBase (clap) option parsing: a leading-hyphen email
+# The double-dash terminates TrailBase (clap) option parsing: a leading-hyphen email
 # or password (e.g. -admin@example.com, --example-password-123) would
 # otherwise be parsed as an option and bootstrap would fail. The
-# runuser `--` above only terminates runuser's own option parsing.
+# runuser double-dash above only terminates runuser's own option parsing.
 if [[ "$var_admin_email" != "admin@localhost" ]]; then
   runuser -u trailbase -- "$TRAILBASE_BIN" --depot="$TRAILBASE_DEPOT" \
     user change-email -- admin@localhost "$var_admin_email" >/dev/null
 fi
 runuser -u trailbase -- "$TRAILBASE_BIN" --depot="$TRAILBASE_DEPOT" \
-  user change-password -- "$var_admin_email" "$var_admin_password" >/dev/null
+  user change-password -- "$var_admin_email" "$VAR_ADMIN_PASSWORD" >/dev/null
 msg_ok "Bootstrapped Admin User"
 
 if [[ "$admin_password_generated" -eq 1 ]]; then
   _old_umask="$(umask)"
   umask 077
-  printf '%s\n' "$var_admin_password" >"$TRAILBASE_PASSWORD_FILE"
+  printf '%s\n' "$VAR_ADMIN_PASSWORD" >"$TRAILBASE_PASSWORD_FILE"
   umask "$_old_umask"
   chmod 0600 "$TRAILBASE_PASSWORD_FILE"
   chown root:trailbase "$TRAILBASE_PASSWORD_FILE"
   msg_info "Generated admin password stored in ${TRAILBASE_PASSWORD_FILE} (0600); retrieve it with: cat ${TRAILBASE_PASSWORD_FILE}"
 fi
-unset var_admin_password
+unset VAR_ADMIN_PASSWORD
 
 msg_info "Creating Service"
 {

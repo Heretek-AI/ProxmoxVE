@@ -10,7 +10,7 @@
    a fresh depot and creates the default admin, then change-email (when
    a custom email is requested) and change-password set the credentials.
    Only a generated admin password is written to disk, 0600 under
-   umask 077; a supplied var_admin_password is never stored.
+   umask 077; a supplied VAR_ADMIN_PASSWORD is never stored.
 4. No hardcoded secrets: the generated password comes from
    `openssl rand -hex 24` and no 64-char hex literal ships in the scripts.
 5. The install EXIT trap chains the core catch_errors `on_exit` instead
@@ -165,7 +165,7 @@ class TrailbaseStaticTests(unittest.TestCase):
         self.assertIn("community-scripts/core", lines[4])
         for var in (
             "var_admin_email",
-            "var_admin_password",
+            "VAR_ADMIN_PASSWORD",
             "var_public_url",
             "var_trailbase_version",
         ):
@@ -235,7 +235,23 @@ class TrailbaseStaticTests(unittest.TestCase):
         self.assertLess(generated_idx, write_idx)
         self.assertLess(self.install.index("umask 077"), write_idx)
         self.assertIn('chmod 0600 "$TRAILBASE_PASSWORD_FILE"', self.install)
-        self.assertIn("unset var_admin_password", self.install)
+        self.assertIn("unset VAR_ADMIN_PASSWORD", self.install)
+
+    def test_sonar_findings_cleared(self):
+        # shell:S7684: the exported admin-password env var reaching the
+        # install script is ALL_CAPS in ct, install and the catalog.
+        # shell:S1192: the ct footer is built with printf -v and CL_RESET
+        # hoisted, so no empty string literal repeats per line (and the
+        # plain-HTTP addresses stay scheme-less).
+        self.assertIn('export VAR_ADMIN_PASSWORD="${VAR_ADMIN_PASSWORD:-}"', self.ct)
+        self.assertIn("VAR_ADMIN_PASSWORD", self.install)
+        for text in (self.ct, self.install):
+            self.assertNotIn("var_admin_password", text)
+            self.assertNotIn("`", text)
+            self.assertNotIn("NOSONAR", text)
+        self.assertEqual(self.ct.count("${CL}"), 1)
+        self.assertIn('readonly CL_RESET="${CL}"', self.ct)
+        self.assertNotIn("http://", self.ct)
 
     def test_install_exit_trap_chains_core_on_exit(self):
         body = re.sub(r"<<'UPDATEEOF'\n.*?\nUPDATEEOF", "", self.install, flags=re.S)
@@ -299,7 +315,7 @@ class TrailbaseStaticTests(unittest.TestCase):
     def test_credentials_terminate_option_parsing(self):
         self.assertIn("user change-email -- admin@localhost", self.install)
         self.assertIn(
-            'user change-password -- "$var_admin_email" "$var_admin_password"',
+            'user change-password -- "$var_admin_email" "$VAR_ADMIN_PASSWORD"',
             self.install,
         )
 
@@ -354,17 +370,16 @@ class TrailbaseUpdaterBehaviorTests(unittest.TestCase):
         self.work.mkdir()
         real_mv = shutil.which("mv") or "/bin/mv"
         real_cp = shutil.which("cp") or "/bin/cp"
-        for name, body in (
-            ("curl", FAKE_CURL),
-            ("unzip", FAKE_UNZIP),
-            ("file", FAKE_FILE),
-            ("systemctl", FAKE_SYSTEMCTL),
-            ("mv", FAKE_MV.replace("__REAL_MV__", real_mv)),
-            ("cp", FAKE_CP.replace("__REAL_CP__", real_cp)),
-        ):
-            path = self.bin_dir / name
-            path.write_text(body, encoding="utf-8")
-            path.chmod(path.stat().st_mode | stat.S_IEXEC)
+        self._install_stubs(
+            {
+                "curl": FAKE_CURL,
+                "unzip": FAKE_UNZIP,
+                "file": FAKE_FILE,
+                "systemctl": FAKE_SYSTEMCTL,
+                "mv": FAKE_MV.replace("__REAL_MV__", real_mv),
+                "cp": FAKE_CP.replace("__REAL_CP__", real_cp),
+            }
+        )
         (self.work / "trail").write_text("old binary\n", encoding="utf-8")
         install_text = INSTALL_PATH.read_text(encoding="utf-8")
         script = (
@@ -375,6 +390,12 @@ class TrailbaseUpdaterBehaviorTests(unittest.TestCase):
         )
         self.updater_path = root / "updater.sh"
         self.updater_path.write_text(script, encoding="utf-8")
+
+    def _install_stubs(self, stubs):
+        for stub_name, stub_body in stubs.items():
+            stub_path = self.bin_dir / stub_name
+            stub_path.write_text(stub_body, encoding="utf-8")
+            stub_path.chmod(stub_path.stat().st_mode | stat.S_IEXEC)
 
     def run_updater(self, *extra_env, timeout=30):
         env = dict(os.environ)
@@ -503,41 +524,35 @@ class TrailbaseExitTrapBehaviorTests(unittest.TestCase):
             (workdir / "download.bin").write_text("payload", encoding="utf-8")
             log = root / "on_exit.log"
             script = root / "handler.sh"
-            script.write_text(
-                "\n".join(
-                    [
-                        "#!/usr/bin/env bash",
-                        "set -Ee",
-                        f'workdir="{workdir}"',
-                        "on_exit() {",
-                        "  local rc=$?",
-                        f'  echo "$rc" > "{log}"',
-                        '  exit "$rc"',
-                        "}",
-                        "trap on_exit EXIT",
-                        handler.group(0),
-                        "trap _trailbase_install_exit EXIT",
-                        f"exit {exit_code}",
-                        "",
-                    ]
-                ),
-                encoding="utf-8",
+            script_text = (
+                "#!/usr/bin/env bash\n"
+                "set -Ee\n"
+                f'workdir="{workdir}"\n'
+                "on_exit() {\n"
+                "  local rc=$?\n"
+                f'  echo "$rc" > "{log}"\n'
+                '  exit "$rc"\n'
+                "}\n"
+                "trap on_exit EXIT\n"
+                f"{handler.group(0)}\n"
+                "trap _trailbase_install_exit EXIT\n"
+                f"exit {exit_code}\n"
             )
+            script.write_text(script_text, encoding="utf-8")
             result = subprocess.run(
                 ["bash", str(script)], capture_output=True, text=True, timeout=30
             )
             self.assertFalse(workdir.exists(), "workdir must be removed")
             return result.returncode, log.read_text(encoding="utf-8").strip()
 
-    def test_success_exit_preserves_zero_and_runs_on_exit_after_cleanup(self):
-        rc, on_exit_rc = self.run_handler(0)
-        self.assertEqual(rc, 0)
-        self.assertEqual(on_exit_rc, "0")
-
-    def test_failure_exit_status_reaches_on_exit_unchanged(self):
-        rc, on_exit_rc = self.run_handler(7)
-        self.assertEqual(rc, 7)
-        self.assertEqual(on_exit_rc, "7")
+    def test_exit_status_reaches_on_exit_unchanged(self):
+        # 0 proves on_exit still runs after a clean exit; 7 proves the
+        # chained handler preserves a failure status across its cleanup.
+        for exit_code in (0, 7):
+            with self.subTest(exit_code=exit_code):
+                rc, on_exit_rc = self.run_handler(exit_code)
+                self.assertEqual(rc, exit_code)
+                self.assertEqual(on_exit_rc, str(exit_code))
 
 
 if __name__ == "__main__":

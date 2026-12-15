@@ -28,6 +28,12 @@
    delete it: complete the pending recovery first, or preserve the
    intact backup for the next retry, instead of restarting over
    possibly-incomplete live data.
+6. The shared restore_backup() does not check its copies, and the
+   conditional (if) call in the pending-restoration branch disables
+   errexit/ERR-trap inside it, so a failed copy still deleted the store
+   and reported success. The updater now uses a Heretek-owned
+   restore_pulsarr_backup() that checks every mkdir/rm/cp explicitly and
+   only retires the store after all copies succeed.
 """
 
 from __future__ import annotations
@@ -54,6 +60,13 @@ def extract_update_script(ct_text: str) -> str:
     return match.group(1)
 
 
+def extract_restore_helper(ct_text: str) -> str:
+    match = re.search(r"(function restore_pulsarr_backup\(\) \{.*?\n\})", ct_text, re.S)
+    if not match:
+        raise AssertionError("restore_pulsarr_backup() not found in ct/pulsarr.sh")
+    return match.group(1)
+
+
 HARNESS = r"""
 export CALL_LOG="__CALL_LOG__"
 export ROOT="__ROOT__"
@@ -65,6 +78,7 @@ check_container_resources() { :; }
 msg_info() { echo "INFO: $*"; }
 msg_ok() { echo "OK: $*"; }
 msg_error() { echo "ERROR: $*" >&2; }
+msg_warn() { echo "WARN: $*" >&2; }
 check_for_gh_release() { echo "check_for_gh_release $*" >>"$CALL_LOG"; return 0; }
 arch_resolve() { echo x64; }
 systemctl() { echo "systemctl $*" >>"$CALL_LOG"; return 0; }
@@ -86,22 +100,18 @@ create_backup() {
   done
 }
 restore_backup() {
-  echo "restore_backup" >>"$CALL_LOG"
-  if [[ "${FAKE_RESTORE_FAIL:-0}" == "1" ]]; then
-    echo "restore_backup FAILED" >>"$CALL_LOG"
+  echo "restore_backup shared-called" >>"$CALL_LOG"
+  return 0
+}
+# The real Heretek-owned helper is extracted from ct/pulsarr.sh and appended
+# below; cp is stubbed (FAKE_CP_FAIL) so a copy failure after the live
+# destination is removed still exercises the explicit checks.
+cp() {
+  if [[ "${FAKE_CP_FAIL:-0}" == "1" && "$1" == "-a" && "$2" == *"/pulsarr.backup/files"* ]]; then
+    echo "cp $*" >>"$CALL_LOG"
     return 1
   fi
-  local store="$ROOT/opt/pulsarr.backup"
-  local path src
-  while IFS= read -r path; do
-    [[ -n "$path" ]] || continue
-    src="$store/files$path"
-    [[ -e "$src" ]] || continue
-    mkdir -p "$(dirname "$path")"
-    rm -rf "$path"
-    cp -a "$src" "$path"
-  done <"$store/.manifest"
-  rm -rf "$store"
+  command cp "$@"
 }
 fetch_and_deploy_gh_release() {
   echo "fetch_and_deploy_gh_release $*" >>"$CALL_LOG"
@@ -149,8 +159,15 @@ class UpdateScriptTests(unittest.TestCase):
             .replace("__HOME__", str(self.home))
             .replace("__NEW_VERSION__", NEW_VERSION)
         )
-        body = extract_update_script(CT_PATH.read_text(encoding="utf-8"))
-        body = body.replace("/opt/pulsarr", f"{self.root}/opt/pulsarr")
+        ct_text = CT_PATH.read_text(encoding="utf-8")
+        body = extract_update_script(ct_text)
+        helper = extract_restore_helper(ct_text)
+        helper = helper.replace(
+            "/opt/pulsarr.backup", f"{self.root}/opt/pulsarr.backup"
+        )
+        body = (
+            helper + "\n\n" + body.replace("/opt/pulsarr", f"{self.root}/opt/pulsarr")
+        )
         script = base / "run-update.sh"
         script.write_text(
             "#!/usr/bin/env bash\nset -e\n"
@@ -168,6 +185,7 @@ class UpdateScriptTests(unittest.TestCase):
         env.pop("BACKUP_DIR", None)
         env.pop("FAKE_FETCH_RC", None)
         env.pop("FAKE_RESTORE_FAIL", None)
+        env.pop("FAKE_CP_FAIL", None)
         if env_extra:
             env.update(env_extra)
         return subprocess.run(
@@ -232,7 +250,8 @@ class UpdateScriptTests(unittest.TestCase):
         )
         result = self.run_update({"FAKE_FETCH_RC": "250"})
         self.assertEqual(result.returncode, 250, result.stdout + result.stderr)
-        self.assertIn("restore_backup", self.calls())
+        self.assertIn("Restored data", result.stdout)
+        self.assertNotIn("shared-called", self.calls())
         self.assertNotIn("systemctl start pulsarr", self.calls())
         self.assertEqual(
             (app_dir / ".env").read_text(encoding="utf-8"), "pending-env\n"
@@ -250,19 +269,31 @@ class UpdateScriptTests(unittest.TestCase):
         # must be retained (not deleted) and the service left stopped.
         store = self._seed_pending_manifest()
         app_dir = self.root / "opt" / "pulsarr"
-        result = self.run_update({"FAKE_FETCH_RC": "250", "FAKE_RESTORE_FAIL": "1"})
+        result = self.run_update({"FAKE_FETCH_RC": "250", "FAKE_CP_FAIL": "1"})
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertTrue(self.store_manifest.is_file())
         self.assertNotIn("systemctl start pulsarr", self.calls())
         self.assertIn("could not be completed", result.stderr)
         self.assertIn("preserved at", result.stderr)
 
+    def test_failed_restore_copy_preserves_backup(self):
+        # Regression for the conditional-call errexit/ERR-trap disable:
+        # the helper removes the live destination, then the copy fails.
+        # The backup must be retained (not deleted) and the update must
+        # not report success.
+        result = self.run_update({"FAKE_CP_FAIL": "1"})
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(self.store_manifest.is_file())
+        self.assertIn("Restoration of", result.stderr)
+        self.assertIn("backup preserved at", result.stderr)
+        self.assertNotIn("shared-called", self.calls())
+
     def test_incomplete_deployment_preserves_backup_for_recovery(self):
         result = self.run_update(
             {
                 "FAKE_FETCH_RC": "252",
                 "FAKE_FETCH_CHANGE_ENTRYPOINT": "1",
-                "FAKE_RESTORE_FAIL": "1",
+                "FAKE_CP_FAIL": "1",
             }
         )
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -275,14 +306,15 @@ class UpdateScriptTests(unittest.TestCase):
         self.assertEqual(result.returncode, 250, result.stdout + result.stderr)
         calls = self.calls()
         self.assertNotIn("systemctl start pulsarr", calls)
-        self.assertIn("restore_backup", calls)
+        self.assertIn("Restored data", result.stdout)
+        self.assertNotIn("shared-called", calls)
         self.assertIn("were restored but the service was not started", result.stderr)
         self.assertEqual(
             self.marker.read_text(encoding="utf-8"), f"{PREVIOUS_VERSION}\n"
         )
 
     def test_restore_failure_keeps_previous_version_marker(self):
-        result = self.run_update({"FAKE_RESTORE_FAIL": "1"})
+        result = self.run_update({"FAKE_CP_FAIL": "1"})
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(
             self.marker.read_text(encoding="utf-8"), f"{PREVIOUS_VERSION}\n"
@@ -290,7 +322,7 @@ class UpdateScriptTests(unittest.TestCase):
         self.assertTrue(self.store_manifest.is_file())
 
     def test_retry_after_restore_failure_completes_update(self):
-        first = self.run_update({"FAKE_RESTORE_FAIL": "1"})
+        first = self.run_update({"FAKE_CP_FAIL": "1"})
         self.assertNotEqual(first.returncode, 0, first.stdout + first.stderr)
         self.assertTrue(self.store_manifest.is_file())
 

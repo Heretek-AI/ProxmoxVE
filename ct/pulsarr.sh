@@ -20,6 +20,40 @@ variables
 color
 catch_errors
 
+# Heretek-owned restoration helper. The shared restore_backup() does not
+# check its mkdir/rm/cp operations, and a conditional call (the
+# pending-restoration branch in update_script below) disables errexit and
+# the ERR trap inside it: a failed copy would still reach `rm -rf "$store"`
+# and report success with missing or partial live data. This helper checks
+# every filesystem operation explicitly, returns non-zero on any failure,
+# and deletes the backup store only after every copy has succeeded.
+function restore_pulsarr_backup() {
+  local store="${BACKUP_DIR:-/opt/pulsarr.backup}"
+  local manifest="${store}/.manifest" path src
+  if [[ ! -f "$manifest" ]]; then
+    msg_warn "No backup found to restore"
+    return 0
+  fi
+  msg_info "Restoring data"
+  while IFS= read -r path; do
+    [[ -z "$path" ]] && continue
+    src="${store}/files${path}"
+    if [[ ! -e "$src" ]]; then
+      msg_error "Restoration of '${path}' failed (backup copy missing); backup preserved at ${store} - fix the cause and retry the update"
+      return 1
+    fi
+    if ! mkdir -p "$(dirname "$path")" || ! rm -rf "$path" || ! cp -a "$src" "$path"; then
+      msg_error "Restoration of '${path}' failed; backup preserved at ${store} - fix the cause and retry the update"
+      return 1
+    fi
+  done <"$manifest"
+  if ! rm -rf "$store"; then
+    msg_error "Restoration finished but retiring the backup at ${store} failed"
+    return 1
+  fi
+  msg_ok "Restored data"
+}
+
 function update_script() {
   header_info
   check_container_storage
@@ -75,10 +109,10 @@ function update_script() {
           # An earlier restoration is still incomplete: the retained
           # backup is the only intact copy of the original data, so it
           # must not be retired as redundant. Complete that recovery
-          # (restore_backup) before any restart, and keep the service
+          # (restore_pulsarr_backup) before any restart, and keep the service
           # stopped if the restore cannot finish - the next retry will
           # redeploy and try again, with the backup still in place.
-          if restore_backup; then
+          if restore_pulsarr_backup; then
             msg_ok "Completed the pending ${APP} data restoration"
           else
             msg_error "Pending ${APP} restoration could not be completed; backup preserved at ${backup_store} - fix the cause and retry the update"
@@ -97,8 +131,11 @@ function update_script() {
           msg_error "${APP} could not be restarted - reinstall it or restore the container from a backup"
         fi
       elif [[ -f "${backup_store}/.manifest" ]]; then
-        restore_backup
-        msg_error "Deployment was incomplete; previous ${APP} configuration and data were restored but the service was not started - fix the cause and retry the update"
+        if restore_pulsarr_backup; then
+          msg_error "Deployment was incomplete; previous ${APP} configuration and data were restored but the service was not started - fix the cause and retry the update"
+        else
+          msg_error "Deployment was incomplete and restoration failed; backup preserved at ${backup_store} - fix the cause and retry the update"
+        fi
       else
         msg_error "${APP} could not be restarted - reinstall it or restore the container from a backup"
       fi
@@ -120,7 +157,10 @@ function update_script() {
       rm -f "$version_file"
     fi
 
-    restore_backup
+    if ! restore_pulsarr_backup; then
+      msg_error "Restoring previous ${APP} configuration and data failed; backup preserved at ${backup_store} - fix the cause and retry the update"
+      exit 250
+    fi
 
     msg_info "Configuring Pulsarr"
     mkdir -p /opt/pulsarr/data/db /opt/pulsarr/data/logs

@@ -51,22 +51,28 @@ function update_script() {
   fi
   msg_ok "Checked for updates"
   if [[ "$CURRENT" == "$LATEST" ]]; then
-    msg_ok "${APP} is already at the latest commit (${LATEST:0:12})"
-    exit
+    # Skip the rebuild only. A previous update can have recorded this
+    # commit and then failed to start Fenrus, so the already-current path
+    # still goes through the startup and health checks below.
+    msg_ok "${APP} is already at the latest commit (${LATEST:0:12}); verifying the service"
+  else
+    msg_info "Building and installing the latest Fenrus (${LATEST:0:12}) (patience)"
+    if ! $STD /usr/local/bin/fenrus-build "$LATEST"; then
+      msg_error "Fenrus build failed; the previous version was left or restored running. Check: journalctl -u fenrus"
+      exit 1
+    fi
+    msg_ok "Installed the latest Fenrus"
   fi
-
-  msg_info "Building and installing the latest Fenrus (${LATEST:0:12}) (patience)"
-  if ! $STD /usr/local/bin/fenrus-build "$LATEST"; then
-    msg_error "Fenrus build failed; the running service was left untouched. Check: journalctl -u fenrus"
-    exit 1
-  fi
-  msg_ok "Installed the latest Fenrus"
 
   # fenrus-build restarts the service after the swap; make sure it is
-  # running even if it had been stopped before the update, then wait
-  # for it to answer before reporting success.
+  # running even if it had been stopped before the update (or a previous
+  # already-current update failed to start it), then wait for it to
+  # answer before reporting success.
   if ! systemctl is-active --quiet fenrus; then
-    systemctl start fenrus
+    if ! systemctl start fenrus; then
+      msg_error "Fenrus is at the latest commit (${LATEST:0:12}) but the service failed to start. Check: journalctl -u fenrus"
+      exit 1
+    fi
   fi
 
   msg_info "Waiting for Fenrus to become healthy"
@@ -100,7 +106,11 @@ function update_script() {
   fi
   msg_ok "Fenrus is healthy"
 
-  msg_ok "Updated successfully!"
+  if [[ "$CURRENT" == "$LATEST" ]]; then
+    msg_ok "${APP} is already at the latest commit (${LATEST:0:12}) and healthy"
+  else
+    msg_ok "Updated successfully!"
+  fi
   exit
 }
 

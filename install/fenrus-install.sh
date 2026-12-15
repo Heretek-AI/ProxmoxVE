@@ -49,7 +49,10 @@ msg_ok "Created Fenrus User and Data Directory"
 # service (if installed), swap the files into /opt/fenrus (preserving the
 # data directory, which publish output never contains), and start the
 # service again. A failed clone or publish therefore leaves a running
-# Fenrus untouched. `fenrus-build --latest` prints the current master SHA.
+# Fenrus untouched, and a failed deployment after the stop restores the
+# snapshot of the previous application files and restarts the previous
+# service; the commit marker is written only after a successful start.
+# `fenrus-build --latest` prints the current master SHA.
 msg_info "Creating Fenrus Build Helper"
 cat <<'EOF2' >/usr/local/bin/fenrus-build
 #!/usr/bin/env bash
@@ -108,18 +111,69 @@ if ! id fenrus >/dev/null 2>&1; then
 fi
 mkdir -p "$INSTALL_DIR/data"
 
-# The build succeeded; only now is the running service touched.
-if [[ -f "/etc/systemd/system/${SERVICE}.service" ]] && systemctl is-active --quiet "$SERVICE"; then
-  systemctl stop "$SERVICE"
+# The build succeeded; only now is the running service touched. Snapshot
+# the previous application files first (excluding data/, which the new
+# publish output never contains and recovery must preserve untouched), so
+# a deployment failure after the stop can restore them and restart the
+# previous service instead of leaving Fenrus stopped on a mixed tree.
+SERVICE_FILE="/etc/systemd/system/${SERVICE}.service"
+PREV=""
+PREV_COMMIT=""
+if [[ -f "$INSTALL_DIR/Fenrus.dll" ]]; then
+  PREV="$WORK/prev-app"
+  mkdir -p "$PREV"
+  (cd "$INSTALL_DIR" && tar --exclude='./data' -cf - .) | tar -xf - -C "$PREV"
+  PREV_COMMIT="$(cat "$INSTALL_DIR/.fenrus-commit" 2>/dev/null || true)"
 fi
-cp -a "$STAGE/." "$INSTALL_DIR/"
+WAS_ACTIVE=0
+if [[ -f "$SERVICE_FILE" ]] && systemctl is-active --quiet "$SERVICE"; then
+  WAS_ACTIVE=1
+fi
+
+DEPLOY_OK=1
+if [[ "$WAS_ACTIVE" -eq 1 ]]; then
+  if ! systemctl stop "$SERVICE"; then
+    echo "fenrus-build: failed to stop $SERVICE before deployment; previous files untouched" >&2
+    exit 1
+  fi
+fi
+cp -a "$STAGE/." "$INSTALL_DIR/" || DEPLOY_OK=0
+if [[ "$DEPLOY_OK" -eq 1 ]]; then
+  mkdir -p "$INSTALL_DIR/data" || DEPLOY_OK=0
+fi
+if [[ "$DEPLOY_OK" -eq 1 ]]; then
+  chown -R fenrus:fenrus "$INSTALL_DIR/data" && chmod 750 "$INSTALL_DIR/data" || DEPLOY_OK=0
+fi
+if [[ "$DEPLOY_OK" -eq 1 && -f "$SERVICE_FILE" ]]; then
+  systemctl start "$SERVICE" || DEPLOY_OK=0
+fi
+if [[ "$DEPLOY_OK" -ne 1 ]]; then
+  echo "fenrus-build: deployment failed; restoring previous Fenrus files" >&2
+  if [[ -f "$SERVICE_FILE" ]]; then
+    systemctl stop "$SERVICE" >/dev/null 2>&1 || true
+  fi
+  # Remove the deployed files except data/ (preserved throughout) and the
+  # build lock this process holds open on fd 9.
+  find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 ! -name data ! -name .fenrus-build.lock -exec rm -rf {} +
+  if [[ -n "$PREV" ]]; then
+    if ! cp -a "$PREV/." "$INSTALL_DIR/"; then
+      echo "fenrus-build: ERROR: previous files could not be fully restored; inspect $INSTALL_DIR manually" >&2
+    fi
+    if [[ -n "$PREV_COMMIT" ]]; then
+      printf '%s\n' "$PREV_COMMIT" >"$INSTALL_DIR/.fenrus-commit"
+    fi
+  fi
+  mkdir -p "$INSTALL_DIR/data"
+  chown -R fenrus:fenrus "$INSTALL_DIR/data" || true
+  chmod 750 "$INSTALL_DIR/data" || true
+  if [[ "$WAS_ACTIVE" -eq 1 ]]; then
+    systemctl start "$SERVICE" || echo "fenrus-build: ERROR: previous $SERVICE could not be restarted; check journalctl -u $SERVICE" >&2
+  fi
+  exit 1
+fi
+# Record the commit only after the new service started successfully, so a
+# failed start cannot make the next update skip deployment as "current".
 printf '%s\n' "$COMMIT" >"$INSTALL_DIR/.fenrus-commit"
-mkdir -p "$INSTALL_DIR/data"
-chown -R fenrus:fenrus "$INSTALL_DIR/data"
-chmod 750 "$INSTALL_DIR/data"
-if [[ -f "/etc/systemd/system/${SERVICE}.service" ]]; then
-  systemctl start "$SERVICE"
-fi
 echo "$COMMIT"
 EOF2
 chmod +x /usr/local/bin/fenrus-build

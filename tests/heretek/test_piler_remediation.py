@@ -262,21 +262,65 @@ class PilerRemediationTests(unittest.TestCase):
         self.assertIn('mv "$pending_tmp" "$piler_pending_file"', ct)
         self.assertIn('piler_pending_file="/var/lib/piler/pending-recovery"', ct)
 
-    def _pending_writer_harness(self, root: Path, pending_file: Path, services: str):
+    def _pending_writer_harness(
+        self,
+        root: Path,
+        pending_file: Path,
+        services: str,
+        *,
+        conditional: bool = False,
+        fail_printf: bool = False,
+    ):
         start = self.ct.index("piler_write_pending_recovery() {")
         end = self.ct.index("\n  }\n", start) + len("\n  }\n")
         func = self.ct[start:end]
         harness = root / "harness.sh"
+        # Production invokes the writer through
+        # `if ! piler_write_pending_recovery`, which disables implicit
+        # errexit inside the function; the standalone form below keeps
+        # the merge checks exercising the original `set -e` context.
+        if conditional:
+            invoke = "if ! piler_write_pending_recovery; then exit 1; fi\n"
+        else:
+            invoke = "piler_write_pending_recovery\n"
+        # fail_printf injects a write failure AFTER mktemp has
+        # allocated the temp file (a bash function shadows the printf
+        # builtin the writer uses for the record write), so only the
+        # writer's explicit write guard can stop the failed write
+        # from reaching `mv`.
+        inject = "printf() { return 1; }\n" if fail_printf else ""
         harness.write_text(
             "#!/usr/bin/env bash\n"
             "set -Ee -o pipefail\n"
             f'piler_pending_file="{pending_file}"\n'
-            f"piler_services_to_restore=({services})\n"
-            + func
-            + "\npiler_write_pending_recovery\n",
+            f"piler_services_to_restore=({services})\n" + func + "\n" + inject + invoke,
             encoding="utf-8",
         )
         return harness
+
+    def test_pending_record_write_failure_fails_closed_under_conditional_caller(self):
+        # Behavioural: under the production caller's conditional
+        # context there is no implicit errexit inside the writer, so a
+        # write failure after a successful mktemp must be caught by
+        # the explicit guard: the call returns nonzero and the prior
+        # recovery record is left byte-for-byte unchanged. Without the
+        # guard the failed (empty) temp file reaches `mv`, replaces
+        # the prior record and the writer returns success.
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            pending = root / "pending-recovery"
+            prior = "pilersearch\npiler\n"
+            pending.write_text(prior, encoding="utf-8")
+            harness = self._pending_writer_harness(
+                root, pending, "piler-smtp", conditional=True, fail_printf=True
+            )
+            r = subprocess.run(
+                ["bash", str(harness)], capture_output=True, text=True, timeout=60
+            )
+            self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(pending.read_text(encoding="utf-8"), prior)
 
     def test_pending_record_merges_prior_record_without_truncation(self):
         # Behavioural: extract the writer and run it. A prior pending

@@ -4,6 +4,11 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/error311/FileRise
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
+# Installer exception to the ct bootstrap rule (AGENTS.md): this script
+# runs inside the guest, fed FUNCTIONS_FILE_PATH by the host launcher, so
+# the host-side community-scripts/core build functions must not be sourced
+# here; the guest contract below is the initialization instead.
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -49,6 +54,21 @@ cat <<'EOF' >/usr/local/bin/filerise-update
 # Usage: filerise-update [latest | vX.Y.Z]
 set -euo pipefail
 
+# Serialize updater invocations: two overlapping runs must not both read
+# the installation state, stop Apache and swap the tree, leaving only one
+# of the requested releases active while both report success. The lock is
+# held (fd 9) until the process exits, including through cleanup.
+command -v flock >/dev/null 2>&1 || {
+  echo "ERROR: flock is required but not installed" >&2
+  exit 1
+}
+mkdir -p /var/www
+exec 9>/var/www/.filerise-update.lock
+if ! flock -n 9; then
+  echo "ERROR: another filerise-update is already running (lock /var/www/.filerise-update.lock)" >&2
+  exit 1
+fi
+
 requested="${1:-latest}"
 if [[ "${requested}" == "latest" ]]; then
   # Prefer the API; fall back to the download redirect (releases/latest ->
@@ -77,12 +97,27 @@ old_dir="/var/www/.filerise-old"
 tmpdir="$(mktemp -d)"
 staging=""
 service_stopped=0
+swapped=0
 cleanup() {
-  rm -rf "${tmpdir}"
-  [[ -n "${staging}" ]] && rm -rf "${staging}"
+  local rc=$?
+  trap - EXIT
+  rm -rf "${tmpdir}" 2>/dev/null || true
+  [[ -n "${staging}" ]] && rm -rf "${staging}" 2>/dev/null || true
+  # Roll back every failure after the working tree was swapped, not only
+  # a failed Apache start: restore the previous code tree (whose config
+  # and VERSION travel with it) before restarting whatever is live.
+  if [[ "${rc}" -ne 0 && "${swapped}" -eq 1 && -d "${old_dir}" ]]; then
+    echo "ERROR: update failed after the swap; restoring previous FileRise installation" >&2
+    rm -rf "${install_root}.failed" 2>/dev/null || true
+    if [[ -d "${install_root}" ]]; then
+      mv "${install_root}" "${install_root}.failed" 2>/dev/null || true
+    fi
+    mv "${old_dir}" "${install_root}" 2>/dev/null || true
+  fi
   if [[ "${service_stopped}" -eq 1 ]]; then
     systemctl start apache2 2>/dev/null || true
   fi
+  exit "${rc}"
 }
 trap cleanup EXIT
 
@@ -128,12 +163,19 @@ if [[ -f "${install_root}/config/config.php" ]]; then
 fi
 
 # Stage the new tree completely (code read-only for www-data, as in the
-# Docker image) while the running service is untouched.
+# Docker image) while the running service is untouched. Restore the
+# preserved config INTO staging here, before the service is stopped, so
+# the swapped tree is complete the moment it goes live and no
+# post-swap step can strand the new code without its config.
 staging="$(mktemp -d /var/www/.filerise-new.XXXXXX)"
 cp -a "${stage_dir}/." "${staging}/"
 find "${staging}" -type d -exec chmod 0755 {} +
 find "${staging}" -type f -exec chmod 0644 {} +
 chown -R root:root "${staging}"
+if [[ "${have_config}" -eq 1 ]]; then
+  mkdir -p "${staging}/config"
+  install -m 0644 "${preserved_config}" "${staging}/config/config.php"
+fi
 
 # Swap only now; on failure after the stop, restore the previous code.
 if systemctl is-active --quiet apache2 2>/dev/null; then
@@ -146,6 +188,7 @@ if [[ -d "${install_root}" ]]; then
 fi
 mv "${staging}" "${install_root}"
 staging=""
+swapped=1
 if [[ "${have_config}" -eq 1 ]]; then
   install -m 0644 "${preserved_config}" "${install_root}/config/config.php"
 fi
@@ -165,6 +208,7 @@ if [[ "${service_stopped}" -eq 1 ]]; then
   fi
   service_stopped=0
 fi
+swapped=0
 rm -rf "${old_dir}"
 echo "Installed FileRise ${tag}"
 EOF
@@ -219,6 +263,11 @@ cat <<'EOF' >/etc/apache2/sites-available/filerise.conf
     ServerAdmin webmaster@localhost
     DocumentRoot /var/www/filerise/public
     TraceEnable off
+    # Apache's default LimitRequestBody is 1 GiB, which would reject
+    # uploads the PHP settings advertise (5G) with a 413 before PHP runs.
+    # Allow at least the advertised post_max_size (0 = unlimited follows
+    # PHP's own cap; 5G is the documented limit here).
+    LimitRequestBody 5368709120
 
     <Directory /var/www/filerise/public>
         Options -Indexes FollowSymLinks

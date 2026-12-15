@@ -9,7 +9,7 @@
   "updateable": true,
   "privileged": false,
   "interface_port": 80,
-  "documentation": "https://github.com/error311/FileRise/wiki/Installation-Setup",
+  "documentation": "https://github.com/error311/FileRise/wiki/install-setup",
   "website": "https://filerise.net",
   "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/filerise.webp",
   "config_path": "/var/www/filerise/config/config.php",

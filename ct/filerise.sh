@@ -38,20 +38,42 @@ function update_script() {
     pinned="v${var_filerise_version#v}"
   fi
 
-  if check_for_gh_release "filerise" "error311/FileRise" "${pinned}"; then
+  # filerise-update records the installed tag in /var/www/filerise/VERSION,
+  # but check_for_gh_release reads $HOME/.filerise. Seed the release-check
+  # file from VERSION before every check (and re-seed after a successful
+  # update) so an installed release is seen as installed instead of
+  # triggering a same-release download/swap on every run.
+  if [[ -f /var/www/filerise/VERSION ]]; then
+    cp /var/www/filerise/VERSION "$HOME/.filerise" 2>/dev/null || true
+  fi
+
+  local update_rc=0
+  check_for_gh_release "filerise" "error311/FileRise" "${pinned}" || update_rc=$?
+  if [[ "${update_rc}" -eq 0 ]]; then
     msg_info "Updating ${APP} to ${CHECK_UPDATE_RELEASE}"
     # filerise-update downloads the release ZIP and its published .sha256,
     # verifies the digest before touching the running app, then swaps the
     # code in /var/www/filerise (preserving config/config.php) and restarts
     # Apache. Data dirs (/var/www/uploads, users, metadata) live outside the
     # app dir and are never touched by an update.
-    $STD /usr/local/bin/filerise-update "${CHECK_UPDATE_RELEASE}"
+    if ! $STD /usr/local/bin/filerise-update "${CHECK_UPDATE_RELEASE}"; then
+      msg_error "Updating ${APP} failed; previous installation left in place (see above)."
+      exit 1
+    fi
     msg_ok "Updated ${APP}"
 
     msg_info "Starting Service"
-    systemctl start apache2
+    if ! systemctl start apache2; then
+      msg_error "Failed to start Apache2 with the new release; check journalctl -u apache2."
+      exit 1
+    fi
     msg_ok "Started Service"
     msg_ok "Updated successfully!"
+  elif [[ "${update_rc}" -ne 0 && "${update_rc}" -ne 1 ]]; then
+    # Status 1 is the normal "no update available" result; anything else
+    # (e.g. 250 unknown pin) is a failure automation must see.
+    msg_error "Release check failed (exit ${update_rc}); not reporting success."
+    exit "${update_rc}"
   fi
   exit
 }

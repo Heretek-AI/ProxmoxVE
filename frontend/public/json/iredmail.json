@@ -22,7 +22,7 @@
         "cpu": 2,
         "ram": 4096,
         "hdd": 20,
-        "os": "debian",
+        "os": "Debian",
         "version": "13"
       }
     }
@@ -37,7 +37,7 @@
       "type": "warning"
     },
     {
-      "text": "Generated credentials: the mail domain admin is postmaster@<domain>, and the MariaDB root password is generated per install. Both are written only to /root/iredmail-credentials.txt (mode 600) inside the container; retrieve them with pct exec <CTID> -- cat /root/iredmail-credentials.txt and rotate them afterwards. Internal service passwords stay in the upstream mode-0400 config file in the unpacked installer tree. Never commit credential files.",
+      "text": "Generated credentials: the mail domain admin is postmaster@<domain>, and the MariaDB root password is generated per install. Both are written to /root/iredmail-credentials.txt (mode 600) inside the container; retrieve them with pct exec <CTID> -- cat /root/iredmail-credentials.txt and rotate them afterwards. They also remain in the retained upstream config file (mode 0400) in the unpacked installer tree, which additionally contains the internal service passwords — treat that file as credential-bearing and remove or protect the installer tree accordingly. Never commit credential files.",
       "type": "info"
     },
     {

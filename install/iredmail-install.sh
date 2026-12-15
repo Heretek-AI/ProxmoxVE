@@ -18,8 +18,11 @@ set -euo pipefail
 #   IREDMAIL_DOMAIN    first mail domain (default example.com)
 #   IREDMAIL_HOSTNAME  FQDN server hostname (default mail.<domain>)
 #   IREDMAIL_BACKEND   MariaDB only (default MARIADB; the wrapper's scope)
-# Passwords are generated per install and recorded only in
-# /root/iredmail-credentials.txt (mode 600) inside the container.
+# Passwords are generated per install. The human-readable pair (domain
+# admin + MariaDB root) is recorded in /root/iredmail-credentials.txt
+# (mode 600); both also remain in the retained upstream `config` file
+# (mode 0400) in the unpacked tree, alongside the internal service
+# passwords — treat that file as credential-bearing too.
 
 IREDMAIL_VERSION="${IREDMAIL_VERSION:-1.8.11}"
 IREDMAIL_DOMAIN="${IREDMAIL_DOMAIN:-example.com}"

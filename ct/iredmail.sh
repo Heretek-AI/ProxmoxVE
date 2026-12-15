@@ -41,8 +41,27 @@ if [[ "$iredmail_hostname" == "$iredmail_domain" ]]; then
   printf 'ERROR: IREDMAIL_HOSTNAME (%s) must differ from the mail domain (%s)\n' "$IREDMAIL_HOSTNAME" "$IREDMAIL_DOMAIN" >&2
   exit 1
 fi
+# Total-length guard: the per-label regexes above accept a 249-char domain
+# whose default mail.<domain> hostname is 254 chars, over the 253 limit the
+# installer enforces. Reject here so no container is created for a name the
+# installer would refuse.
+if [[ ${#iredmail_domain} -gt 253 ]]; then
+  printf 'ERROR: invalid IREDMAIL_DOMAIN (%s); exceeds 253 characters\n' "$IREDMAIL_DOMAIN" >&2
+  exit 1
+fi
+if [[ ${#iredmail_hostname} -gt 253 ]]; then
+  printf 'ERROR: invalid IREDMAIL_HOSTNAME (%s); exceeds 253 characters\n' "$IREDMAIL_HOSTNAME" >&2
+  exit 1
+fi
 export IREDMAIL_DOMAIN="$iredmail_domain"
 export IREDMAIL_HOSTNAME="$iredmail_hostname"
+# Persist the mail hostname as the Proxmox-configured container hostname
+# (base_settings turns var_hostname into pct -hostname $HN). Setting only
+# the runtime hostname inside the container would be lost on the first
+# stop/start, when Proxmox re-applies the configured name.
+var_hostname="$iredmail_hostname"
+HN="$iredmail_hostname"
+export var_hostname
 
 function update_script() {
   header_info

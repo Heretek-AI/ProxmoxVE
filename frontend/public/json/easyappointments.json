@@ -1,0 +1,61 @@
+{
+  "name": "Easy!Appointments",
+  "slug": "easyappointments",
+  "categories": [
+    19,
+    25
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://github.com/alextselegidis/easyappointments/blob/1.6.1/docs/installation-guide.md",
+  "website": "https://easyappointments.org",
+  "logo": null,
+  "config_path": "/opt/easyappointments/config.php",
+  "description": "Easy!Appointments is an open-source, self-hosted online appointment scheduler (a Calendly/cal.com alternative): customers book services with providers via a public booking page, with working plans, booking rules, email notifications, multi-language UI, and optional Google Calendar / CalDAV sync. It is a PHP 8.2+ application served by Apache with a MariaDB/MySQL database.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/easyappointments.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Complete the browser setup wizard on first access at http://<IP>/ -- it runs the database migrations and creates the admin account with a password you choose, then add your services and providers. The installer deliberately creates no admin account: upstream's CLI seed would create the administrator with a fixed, publicly documented password.",
+      "type": "info"
+    },
+    {
+      "text": "Configuration and database credentials are generated at install: MariaDB database/user easyappointments with a random password in /root/easyappointments_db.creds (mode 0600), written into /opt/easyappointments/config.php (mode 0640, root:www-data). BASE_URL is set to the install-time IP (http://<IP>, no trailing slash) -- if you reach the app by a different hostname or IP, update BASE_URL in config.php to match.",
+      "type": "info"
+    },
+    {
+      "text": "Served by Apache/mod_php on port 80 at the document root (URLs keep the /index.php/... segment). The storage/ tree (logs, sessions, backups, uploads) is owned by www-data and denied at the web layer. Front the container with TLS (reverse proxy) before exposing the booking page beyond a trusted LAN -- it collects customer personal data over plain HTTP by default.",
+      "type": "warning"
+    },
+    {
+      "text": "Behind a reverse proxy, tell the app which proxy addresses to trust or per-client rate limiting collapses into one bucket: add SetEnv PROXY_IPS <proxy-ip-or-cidr> to the Apache site (/etc/apache2/sites-available/easyappointments.conf) and restart apache2. Never trust X-Forwarded-For unconditionally.",
+      "type": "warning"
+    },
+    {
+      "text": "Cron jobs are installed in /etc/cron.d/easyappointments (run as www-data from /opt/easyappointments): hourly `php index.php console sync` (Google/CalDAV sync, only for providers who enabled it) and daily 03:30 `php index.php console cleanup` (expired sessions/logs/cache and retention-expired customer data), per upstream docs/console.md.",
+      "type": "info"
+    },
+    {
+      "text": "Updates (/usr/bin/update) replace the application files keeping config.php and storage/, then run `php index.php console migrate` -- skipped until the setup wizard has created the users table. Back up the database and files before updating; upstream's update guide is at docs/update-guide.md.",
+      "type": "info"
+    }
+  ]
+}

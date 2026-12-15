@@ -1,0 +1,52 @@
+{
+    "name": "osTicket",
+    "slug": "osticket",
+    "categories": [
+        25
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 80,
+    "documentation": "https://docs.osticket.com/en/latest/Getting%20Started/Installation.html",
+    "website": "https://osticket.com/",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/osticket.webp",
+    "config_path": "/opt/osticket/include/ost-config.php",
+    "description": "Free, open-source help desk ticketing system for support teams: tickets from email, web forms and phone calls in one web interface, with agents, departments, SLAs and a knowledge base. Self-hosted PHP/Apache app with MariaDB; a browser setup wizard finishes installation.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/osticket.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 10,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Complete the osTicket setup wizard in your browser at http://<container-ip>/setup/ \u2014 enter the database credentials from /root/osticket.creds inside the container when asked, and create the admin account.",
+            "type": "info"
+        },
+        {
+            "text": "After the wizard finishes, run chmod 0644 /opt/osticket/include/ost-config.php and delete the /opt/osticket/setup directory, as the wizard instructs.",
+            "type": "warning"
+        },
+        {
+            "text": "Runs on Apache + PHP 8.4 + MariaDB; a cron.d entry runs api/cron.php every 5 minutes for email polling and background tasks. Put it behind TLS (reverse proxy or your own certificate) before exposing it beyond a trusted LAN.",
+            "type": "info"
+        },
+        {
+            "text": "Updates overlay the new release files (preserving ost-config.php); afterwards complete the database upgrade in the browser at http://<container-ip>/setup/ and delete the setup directory again.",
+            "type": "info"
+        }
+    ]
+}

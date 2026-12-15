@@ -1,0 +1,53 @@
+{
+    "name": "LittleLink",
+    "slug": "littlelink",
+    "categories": [
+        10,
+        21
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 80,
+    "documentation": "https://github.com/sethcottle/littlelink#readme",
+    "website": "https://littlelink.io",
+    "logo": "https://cdn.cottle.cloud/GitHub/LittleLink/littlelink.gif",
+    "config_path": "/opt/littlelink/index.html",
+    "description": "LittleLink is a lightweight DIY Linktree alternative: a single static link-in-bio page with 100+ branded button styles, auto/light/dark themes and no database or account system. This LXC serves the upstream release tarball — the default install is the pinned, SHA-256-verified v3.11.0 — from /opt/littlelink via nginx on port 80 with no build step — the pages are plain HTML/CSS, there is no PHP and no server-side processing.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/littlelink.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 512,
+                "hdd": 4,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Customise the page inside the container: edit /opt/littlelink/index.html (title, avatar, links — the head of the file is annotated with what to change) and replace /opt/littlelink/images/avatar.png and avatar@2x.png with your own photos, then hard-refresh the browser (the page itself is served no-cache; CSS/JS/images/fonts are cached for 7 days). Buttons are the upstream css/brands.css classes; add services by copying an existing button block in index.html.",
+            "type": "info"
+        },
+        {
+            "text": "There is no admin UI, database or login: the shipped index.html is a placeholder (title 'LittleLink', 'Your Name', yourwebsite.com canonical). It serves as-is — edit it to publish your links. Want a managed admin panel with a database instead? That is LittleLink Admin / LinkStack, a separate project that is not installed here.",
+            "type": "warning"
+        },
+        {
+            "text": "Updates go through /usr/bin/update: one edited index.html and your avatar images are preserved across the webroot swap, while css/, fonts/, icons and privacy.html come from the new upstream release (so a customised brands.css is reset by an update — keep your tweaks in index.html, or re-apply them after updating). The tarball layout is checked before anything is deployed, and nginx is restarted if an update fails midway, leaving the previous page serving.",
+            "type": "info"
+        },
+        {
+            "text": "Upstream publishes no release assets and no checksum file (verified live for v3.11.0), so the default pinned v3.11.0 archive is SHA-256 verified against the digest recorded in the installer; the updater only fetches another tag (e.g. latest via /usr/bin/update) when explicitly requested, over HTTPS and layout-checked, with a warned digest-less install for unrecorded tags. Serve over HTTPS in production: put the container behind your usual reverse proxy, and set the Open Graph/Twitter image URLs in index.html to full absolute https:// URLs if you enable social sharing.",
+            "type": "info"
+        }
+    ]
+}

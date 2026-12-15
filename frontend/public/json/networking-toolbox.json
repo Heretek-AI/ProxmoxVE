@@ -1,0 +1,56 @@
+{
+  "name": "Networking Toolbox",
+  "slug": "networking-toolbox",
+  "categories": [
+    4
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3000,
+  "documentation": "https://github.com/lissy93/networking-toolbox#readme",
+  "website": "https://networking-toolbox.as93.net",
+  "logo": "https://raw.githubusercontent.com/lissy93/networking-toolbox/main/static/icon.png",
+  "config_path": "",
+  "description": "Networking Toolbox is a free, open-source, offline-first collection of 100+ networking utilities for sysadmins and network engineers — subnet calculators, CIDR converters, DNS and WHOIS lookups, port references, chassis and cable helpers, and more. The utilities themselves run locally in the browser, but upstream enables privacy-friendly analytics by default: ordinary page loads request an external script from no-track.as93.net unless analytics is disabled with NTB_ANALYTICS_DOMAIN=false / NTB_ANALYTICS_DSN=false (see notes). The script builds the upstream SvelteKit app from source with Node 22 (the documented non-Docker path) and serves it under systemd on port 3000.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/networking-toolbox.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "No login or configuration file: the app is stateless and offline-first. Layouts, themes, bookmarks and preferences are stored in your browser (localStorage), so updates never lose server-side data. Analytics caveat: upstream v1.6.0 enables analytics by default, so ordinary page loads request an external script (https://no-track.as93.net/js/script.js) from a third party; this installer does not disable it. To turn analytics off entirely you must REBUILD, not just restart: upstream prerenders every page at build time (src/routes/+layout.server.ts sets prerender = true) and emits the analytics script into the generated HTML (src/routes/+layout.svelte), so setting NTB_ANALYTICS_DOMAIN=false and NTB_ANALYTICS_DSN=false in the service environment and restarting has NO effect — adapter-node serves that prebuilt HTML verbatim. Rebuild procedure: stop the service, then in /opt/networking-toolbox as the networking-toolbox user first restore the build dependencies the installer pruned after its own build (`npm ci --no-audit --no-fund`, which reinstalls the development dependencies such as Vite that `build:node` needs), then run `NTB_ANALYTICS_DOMAIN=false NTB_ANALYTICS_DSN=false npm run build:node`, prune the development dependencies again (`npm prune --omit=dev --no-audit --no-fund`) so the deployment returns to its production-only state, verify the analytics script is gone from the output (e.g. grep -r \"no-track.as93.net\" build/ returns nothing), then start the service again. Preserve the opt-out across updates by repeating that build with both variables set to false after every release update (this script's update path rebuilds from a fresh upstream tarball and does not carry the flags over), or set both variables in the build environment/profile used for manual rebuilds. The networking utilities themselves run locally in the browser.",
+      "type": "info"
+    },
+    {
+      "text": "Upstream's canonical install is Docker (`docker run -p 3000:3000 lissy93/networking-toolbox`), but the README also documents a Node source path. This script follows it: Node 22, `npm ci`, `npm run build:node`, then `node build` under systemd as the dedicated networking-toolbox user on port 3000 (HOST=0.0.0.0). The static build/ shipped in the release tarball is replaced by the node-adapter build; the installer verifies build/handler.js exists before starting.",
+      "type": "info"
+    },
+    {
+      "text": "The first build takes several minutes and is memory-hungry (upstream's .npmrc raises the Node heap). If the build is killed, raise the container RAM above the 4096 MB default and retry.",
+      "type": "warning"
+    },
+    {
+      "text": "Behind a TLS reverse proxy, set ORIGIN in /etc/systemd/system/networking-toolbox.service to the public URL (e.g. Environment=ORIGIN=https://toolbox.example.com) so SvelteKit form-action origin checks pass; direct LAN access on <IP>:3000 needs no change. The app has no built-in authentication — do not expose it to the internet without an authenticating proxy.",
+      "type": "warning"
+    },
+    {
+      "text": "Updating fetches the latest upstream release source tarball into a staging directory, builds it there (npm ci, build:node, then prune dev dependencies, mirroring upstream's Dockerfile runtime stage with production node_modules only), and only swaps it into /opt/networking-toolbox after the build validates (build/handler.js present). The previous deployment is set aside and kept until the new service is confirmed active, so a failed build or failed start leaves the running app untouched.",
+      "type": "info"
+    }
+  ]
+}

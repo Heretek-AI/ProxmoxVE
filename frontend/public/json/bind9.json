@@ -1,0 +1,57 @@
+{
+  "name": "BIND9",
+  "slug": "bind9",
+  "categories": [
+    5,
+    4
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": null,
+  "documentation": "https://bind9.readthedocs.io/en/stable/",
+  "website": "https://www.isc.org/bind/",
+  "logo": null,
+  "config_path": "/etc/bind/named.conf.options",
+  "description": "ISC BIND 9, the reference DNS server: authoritative and recursive/caching name service (currently the Debian trixie bind9 package, 9.20.x) installed from Debian's apt archive (version pinned via apt at install time) as an unprivileged LXC, running as the Debian service user via the named systemd unit (alias bind9.service). The seeded /etc/bind/named.conf.options restricts recursion to localhost and private RFC1918 ranges, so the container works as a LAN resolver out of the box without becoming an open resolver. BIND9 has no web UI (interface_port is null): it answers DNS on UDP/TCP port 53.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/bind9.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 512,
+        "hdd": 4,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Open-resolver warning: the seeded configuration limits allow-query, allow-recursion and allow-query-cache to localhost and RFC1918 ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16). DNS has no authentication — anyone who can reach port 53 can use it. Keep this container on a trusted LAN, edit the allow-* ranges in /etc/bind/named.conf.options if your networks differ, and never widen them to the internet (an open resolver is abused for reflection/amplification attacks).",
+      "type": "warning"
+    },
+    {
+      "text": "Endpoints: DNS on UDP 53 and TCP 53 at the container IP — there is no web UI, so interface_port is null. Point clients' resolver settings at this container, then test from another host with e.g. `dig @<container-ip> localhost` (answers locally) or `dig @<container-ip> example.com` (needs egress: the seed forwards to 1.1.1.1/8.8.8.8; remove the forwarders block in named.conf.options to recurse via the root hints instead). The installer itself verifies readiness with `dig @127.0.0.1 localhost` before finishing.",
+      "type": "info"
+    },
+    {
+      "text": "Debian layout is kept: /etc/bind/named.conf includes named.conf.options (seeded here on fresh installs only — a reinstall never overwrites operator edits), named.conf.local (put your authoritative zones here) and named.conf.root-hints. Validate edits with `named-checkconf /etc/bind/named.conf`, then apply with `systemctl restart named` (the unit is named.service, alias bind9.service). Logs: `journalctl -u named -f`.",
+      "type": "info"
+    },
+    {
+      "text": "AppArmor: the Debian package ships its profile at /etc/apparmor.d/usr.sbin.named, and a standard unprivileged LXC runs named under it without changes. If named ever fails to start and the journal shows apparmor denials, inspect that profile (add local overrides under /etc/apparmor.d/local/) — do not just disable AppArmor for the container.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run through /usr/bin/update: apt-get upgrade of the bind9 and bind9-dnsutils packages only, with --force-confold so your /etc/bind configuration (restrictions, zones) is kept, followed by a dig-verified restart if the service was running. Back up /etc/bind before updating.",
+      "type": "info"
+    }
+  ]
+}

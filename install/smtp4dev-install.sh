@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/rnwood/smtp4dev
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -57,8 +58,8 @@ SMTP4DEV_URL="https://github.com/rnwood/smtp4dev/releases/download/${SMTP4DEV_RE
 
 workdir="$(mktemp -d)"
 # No EXIT trap here: catch_errors already installed the core on_exit handler,
-# and a bare `trap 'rm -rf ...' EXIT` would replace it (losing completion
-# reporting) while `trap - EXIT` would suppress it entirely. Instead every
+# and a bare trap 'rm -rf ...' EXIT would replace it (losing completion
+# reporting) while trap - EXIT would suppress it entirely. Instead every
 # fallible step below cleans up workdir in its own failure branch, so the
 # core handler runs untouched on every path.
 if ! curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --remove-on-error -o "${workdir}/${SMTP4DEV_ASSET}" "${SMTP4DEV_URL}"; then

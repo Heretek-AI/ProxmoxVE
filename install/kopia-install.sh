@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://kopia.io/ | Github: https://github.com/kopia/kopia
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -71,9 +72,9 @@ NoNewPrivileges=true
 WantedBy=multi-user.target
 EOF
 $STD systemctl daemon-reload
-# kopia.service is intentionally not enabled here: `kopia server start`
-# refuses to run until a repository is created/connected (`kopia
-# repository create ...` as the kopia user) and KOPIA_SERVER_PASSWORD
+# kopia.service is intentionally not enabled here: 'kopia server start'
+# refuses to run until a repository is created/connected ('kopia
+# repository create ...' as the kopia user) and KOPIA_SERVER_PASSWORD
 # is set in /etc/kopia/kopia.env. See the notes in
 # frontend/public/json/kopia.json for the first-run steps.
 msg_ok "Created Kopia Server Service (disabled until a repository is configured)"

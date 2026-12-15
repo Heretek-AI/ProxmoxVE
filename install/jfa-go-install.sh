@@ -8,6 +8,7 @@
 # injection (misc/build.func fetches misc/install.func and exports its
 # contents), like every other install/*-install.sh; the ct/
 # COMMUNITY_SCRIPTS_URL + build.func bootstrap does not apply here.
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 readonly CURL_HTTPS_PROTO="=https"
 color

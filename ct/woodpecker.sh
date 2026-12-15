@@ -35,6 +35,12 @@ export VAR_WOODPECKER_AGENT_SECRET="${VAR_WOODPECKER_AGENT_SECRET:-}"
 
 header_info "$APP"
 variables
+# variables() derives NSAPP/var_install from APP by stripping spaces and
+# lowercasing ("woodpeckerci-install"); set the slug explicitly AFTER
+# variables() so core always resolves install/woodpecker-install.sh
+# (cf. ct/albyhub.sh pattern).
+NSAPP="woodpecker"
+var_install="${NSAPP}-install"
 color
 catch_errors
 

@@ -169,6 +169,18 @@ SPACE_APP_WITHOUT_NSAPP_PIN = {
 # before the stop. ztnet: legacy stop -> backup -> curl|bash -> start.
 CT_UPDATER_STOP_BEFORE_DOWNLOAD = {"gufo", "openlitespeed", "ztnet"}
 
+# Guest *-update heredocs whose first stop/restart token precedes the
+# first download line without being stop-before-download:
+# canvas-lms: the `systemctl restart canvas-lms` at
+# install/canvas-lms-install.sh:454 is in the already-installed no-op
+# branch (target == current; exits 0 at :467) -- no download follows on
+# that path. The real update path downloads + SHA-256-verifies into a
+# staging dir (:488-495), extracts there (:496-497), dumps the DB
+# (:540-554), and only then stops the stack and swaps sources
+# (compose down at :560, swap at :565-572). Surfaced on main once the
+# ct assertion above stopped raising first (masked drift).
+GUEST_UPDATER_STOP_BEFORE_DOWNLOAD = {"canvas-lms"}
+
 # ct update writes the new-version marker with no probe (is-active / loopback
 # curl / pgrep / wait_for / health check / guest-updater call) before it.
 CT_MARKER_BEFORE_PROBE = {
@@ -830,7 +842,11 @@ class InstallerContractTests(_ContractBase):
             for _idx, dest, body in _heredocs(self._text(path).splitlines()):
                 if "-update" in dest and _updater_order_violation(body):
                     guest_violating.add(slug)
-        self._assert_exact(guest_violating, set(), "guest updater stop-before-download")
+        self._assert_exact(
+            guest_violating,
+            GUEST_UPDATER_STOP_BEFORE_DOWNLOAD,
+            "guest updater stop-before-download",
+        )
 
     def test_version_marker_written_after_probe(self) -> None:
         violating = set()

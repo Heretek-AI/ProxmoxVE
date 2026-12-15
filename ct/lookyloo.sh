@@ -32,14 +32,16 @@ function update_script() {
   fi
 
   if check_for_gh_release "lookyloo" "Lookyloo/lookyloo"; then
-    # fetch_and_deploy_gh_release records the new version in
-    # ~/.lookyloo before the dependency rebuild below runs. Preserve
-    # the previously recorded version until the whole update succeeds,
-    # so a failed update is retried instead of reported as up to date.
+    # The staged deploy below records the new version in ~/.lookyloo
+    # before the dependency rebuild runs. Preserve the previously
+    # recorded version until the whole update succeeds, so a failed
+    # update is retried instead of reported as up to date.
     local version_file="$HOME/.lookyloo"
     local had_version_file=0
     local old_version=""
     local new_version=""
+    local stage_dir=""
+    local staged_tarball=""
     if [[ -f "$version_file" ]]; then
       had_version_file=1
       old_version="$(cat "$version_file")"
@@ -85,6 +87,9 @@ PYEOF
     }
 
     abort_update() {
+      if [[ -n "$stage_dir" ]]; then
+        rm -rf "$stage_dir"
+      fi
       restore_version_file
       # The service was stopped at the top of the update; restart it so
       # a failed fetch/build does not leave a working install down.
@@ -99,6 +104,40 @@ PYEOF
       exit 1
     }
 
+    # Stage (download + verify) the release tarball BEFORE stopping
+    # the service, so a network or truncation failure leaves the
+    # running service and its sources untouched. The shared
+    # fetch_and_deploy_gh_release helper bundles that download with
+    # the in-place deploy into /opt/lookyloo (_deploy_source_tarball
+    # copies over the live tree), which must not run while the
+    # service is up -- so download here with the same archive URL
+    # and curl + gzip -t verification the helper uses
+    # (_download_source_tarball in misc/tools.func), then deploy the
+    # staged archive after the stop. CHECK_UPDATE_RELEASE is the raw
+    # tag check_for_gh_release above just resolved.
+    local new_tag="$CHECK_UPDATE_RELEASE"
+    stage_dir="$(mktemp -d)"
+    staged_tarball="$stage_dir/lookyloo.tar.gz"
+    msg_info "Downloading ${APP} ${new_tag}"
+    local dl_attempt dl_ok=0
+    for ((dl_attempt = 1; dl_attempt <= 3; dl_attempt++)); do
+      if curl --connect-timeout 15 --max-time 900 --speed-limit 1024 --speed-time 60 -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$staged_tarball" "https://github.com/Lookyloo/lookyloo/archive/refs/tags/${new_tag}.tar.gz" && gzip -t "$staged_tarball" 2>/dev/null; then
+        dl_ok=1
+        break
+      fi
+      rm -f "$staged_tarball"
+      if ((dl_attempt < 3)); then
+        msg_warn "Download failed or incomplete (attempt ${dl_attempt}/3), retrying..."
+        sleep $((dl_attempt * 3))
+      fi
+    done
+    if [[ "$dl_ok" != "1" ]]; then
+      rm -rf "$stage_dir"
+      msg_error "${APP} update failed before stopping the service: could not download release ${new_tag}; running version untouched (check: journalctl -u lookyloo)"
+      exit 1
+    fi
+    msg_ok "Downloaded ${APP} ${new_tag}"
+
     msg_info "Stopping Service"
     systemctl stop lookyloo
     msg_ok "Stopped Service"
@@ -107,12 +146,19 @@ PYEOF
     # /opt/lookyloo without wiping it, so operator config
     # (config/*.json), .env, captures and cache/indexing data survive.
     msg_info "Updating ${APP}"
-    if ! fetch_and_deploy_gh_release "lookyloo" "Lookyloo/lookyloo" "tarball"; then
+    if ! _deploy_source_tarball "$staged_tarball" /opt/lookyloo "$stage_dir"; then
       abort_update
     fi
-    if [[ -f "$version_file" ]]; then
-      new_version="$(cat "$version_file")"
+    rm -rf "$stage_dir"
+    stage_dir=""
+    # Record the new version the way fetch_and_deploy_gh_release does
+    # (leading "v" stripped only when followed by a digit); it is
+    # restored from old_version until the healthy probe below passes.
+    new_version="$new_tag"
+    if [[ "$new_version" =~ ^v[0-9] ]]; then
+      new_version="${new_version:1}"
     fi
+    printf '%s\n' "$new_version" >"$version_file"
     restore_version_file
     msg_ok "Updated ${APP} sources"
 

@@ -199,6 +199,12 @@ class RtorrentCrRemediationTests(unittest.TestCase):
         self.assertIn("must not be sourced", header)
         self.assertIn('source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"', self.install)
         self.assertNotIn("core/build.func", self.install)
+        # The repository guidance itself must record the installer
+        # exception (PRRT_kwDOT3k7I87EUtpV round 2) instead of stating
+        # the fixed-three-lines rule for installers unqualified.
+        agents = _read(REPO_ROOT / "AGENTS.md")
+        self.assertIn("`install/<app>-install.sh` exception", agents)
+        self.assertIn("must not be sourced in the guest", agents)
 
     def test_creds_saved_before_hash_published(self):
         # PRRT_kwDOT3k7I87EUtpg: the creds file must be staged and

@@ -100,37 +100,52 @@ function update_script() {
   # explicit value is validated: it must be an existing directory, so
   # a broken operator override is caught before the restart instead
   # of leaving the daemon without Java. The value is parsed per
-  # systemd EnvironmentFile rules (quotes honoured, '#' inside
-  # quotes is literal) without evaluating the file as shell code:
-  # quotes are parsed BEFORE any comment handling, so a trailing
-  # comment after a quoted value ("..." # note) cannot truncate a
-  # '#' inside the quotes. Only the matching closing quote ends a
-  # quoted value; trailing text after it (whitespace + comment) is
-  # dropped. An UNQUOTED '#' is preserved too: systemd
-  # EnvironmentFile does not treat an interior '#' as an inline
-  # comment, so `/opt/java#jdk` unquoted is a valid path. (A '#'
-  # after whitespace in an unquoted value starts a comment.)
+  # systemd EnvironmentFile rules without evaluating the file as
+  # shell code. systemd has no inline comments in this context:
+  # an unquoted '#' (interior or after whitespace) is literal, so
+  # `/opt/java # jdk` reaches the service unchanged. A quoted
+  # value keeps its interior verbatim, and any text after the
+  # closing quote is CONCATENATED (separator whitespace dropped):
+  # `"/opt/jdk" # note` yields `/opt/jdk# note`, not `/opt/jdk`.
   if [[ -f /etc/default/opensearch ]] && grep -qE '^[[:space:]]*OPENSEARCH_JAVA_HOME[[:space:]]*=' /etc/default/opensearch; then
     local _os_java_home
     _os_java_home="$(sed -n 's/^[[:space:]]*OPENSEARCH_JAVA_HOME[[:space:]]*=[[:space:]]*//p' /etc/default/opensearch | tail -n 1)"
     _os_java_home="$(printf '%s' "$_os_java_home" | sed -e 's/[[:space:]]*$//')"
     case "$_os_java_home" in
-    \"*\"*)
-      _os_java_home="${_os_java_home#\"}"
-      if [[ "$_os_java_home" == *\"* ]]; then
-        _os_java_home="${_os_java_home%%\"*}"
-      fi
-      ;;
-    \'*\'*)
-      _os_java_home="${_os_java_home#\'}"
-      if [[ "$_os_java_home" == *\'* ]]; then
-        _os_java_home="${_os_java_home%%\'*}"
-      fi
+    \"*\"* | \'*\'*)
+      # Quoted-start value: consume segment by segment. A quoted
+      # segment contributes its interior; whitespace between
+      # segments is dropped; an unquoted segment (including any
+      # '#') is appended literally to the end of the value.
+      local _os_quote="${_os_java_home:0:1}"
+      local _os_rest="$_os_java_home"
+      local _os_parsed=""
+      while [[ -n "$_os_rest" ]]; do
+        if [[ "$_os_rest" =~ ^[[:space:]]*(.*)$ ]]; then
+          _os_rest="${BASH_REMATCH[1]}"
+        fi
+        [[ -n "$_os_rest" ]] || break
+        if [[ "${_os_rest:0:1}" == "$_os_quote" ]]; then
+          _os_rest="${_os_rest:1}"
+          if [[ "$_os_rest" == *"$_os_quote"* ]]; then
+            _os_parsed+="${_os_rest%%"$_os_quote"*}"
+            _os_rest="${_os_rest#*"$_os_quote"}"
+          else
+            _os_parsed+="$_os_rest"
+            _os_rest=""
+          fi
+        else
+          _os_parsed+="$_os_rest"
+          _os_rest=""
+        fi
+      done
+      _os_java_home="$_os_parsed"
       ;;
     *)
-      # Unquoted: an interior '#' is literal (EnvironmentFile
-      # keeps it); only '#' after whitespace starts a comment.
-      _os_java_home="$(printf '%s' "$_os_java_home" | sed -e 's/[[:space:]][[:space:]]*#.*$//' -e 's/[[:space:]]*$//')"
+      # Unquoted: everything is literal (no inline comments in
+      # systemd EnvironmentFile); only trailing whitespace,
+      # already trimmed above, is dropped.
+      _os_java_home="$(printf '%s' "$_os_java_home" | sed -e 's/[[:space:]]*$//')"
       ;;
     esac
     if [[ -z "$_os_java_home" ]]; then

@@ -180,10 +180,29 @@ class OpenSearchJavaHomeTests(unittest.TestCase):
                 )
                 self.assertIn("Confirmed explicit OPENSEARCH_JAVA_HOME", result.stdout)
 
-    def test_quoted_hash_with_trailing_comment_preserved(self):
-        # Quotes are parsed before comments: a trailing comment
-        # after the closing quote must not truncate a '#' inside
-        # the quoted value.
+    def test_quoted_value_with_trailing_comment_suffix_preserved(self):
+        # systemd EnvironmentFile keeps text after the closing
+        # quote: `"<jdk>" # note` reaches the service as
+        # `<jdk># note` (verified against systemd), NOT `<jdk>`.
+        # When that effective path exists it must be confirmed.
+        with tempfile.TemporaryDirectory() as tmp:
+            effective = Path(tmp) / "jdk# note"
+            effective.mkdir()
+            jdk = Path(tmp) / "jdk"
+            for text in (
+                f'OPENSEARCH_JAVA_HOME="{jdk}" # note\n',
+                f"OPENSEARCH_JAVA_HOME='{jdk}' # note\n",
+            ):
+                result = _run_java_block(default_text=text, jdk_dir=effective)
+                self.assertEqual(
+                    result.returncode, 0, text + result.stdout + result.stderr
+                )
+                self.assertIn("Confirmed explicit OPENSEARCH_JAVA_HOME", result.stdout)
+
+    def test_quoted_hash_with_trailing_comment_suffix_rejected(self):
+        # Same suffix semantics with a '#' inside the quotes: the
+        # effective value is `<jdk># system jdk`, which does not
+        # exist here, so the update must be refused naming it.
         with tempfile.TemporaryDirectory() as tmp:
             jdk = Path(tmp) / "java#jdk"
             jdk.mkdir()
@@ -192,14 +211,15 @@ class OpenSearchJavaHomeTests(unittest.TestCase):
                 f"OPENSEARCH_JAVA_HOME='{jdk}' # system jdk\n",
             ):
                 result = _run_java_block(default_text=text, jdk_dir=jdk)
-                self.assertEqual(
+                self.assertNotEqual(
                     result.returncode, 0, text + result.stdout + result.stderr
                 )
-                self.assertIn("Confirmed explicit OPENSEARCH_JAVA_HOME", result.stdout)
+                self.assertIn(f"{jdk}# system jdk", result.stdout + result.stderr)
 
-    def test_quoted_value_trailing_comment_stripped(self):
-        # A plain quoted directory followed by a comment is accepted
-        # as the quoted directory (comment dropped after the quote).
+    def test_quoted_value_trailing_comment_suffix_rejected(self):
+        # A plain quoted directory followed by ` # comment` is NOT
+        # accepted as the quoted directory: systemd appends the
+        # suffix, so the effective path is `<jdk># system jdk`.
         with tempfile.TemporaryDirectory() as tmp:
             jdk = Path(tmp) / "jdk"
             jdk.mkdir()
@@ -207,8 +227,8 @@ class OpenSearchJavaHomeTests(unittest.TestCase):
                 default_text=f'OPENSEARCH_JAVA_HOME="{jdk}" # system jdk\n',
                 jdk_dir=jdk,
             )
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("Confirmed explicit OPENSEARCH_JAVA_HOME", result.stdout)
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn(f"{jdk}# system jdk", result.stdout + result.stderr)
 
     def test_unquoted_interior_hash_preserved(self):
         # systemd EnvironmentFile keeps an interior unquoted '#':
@@ -223,16 +243,32 @@ class OpenSearchJavaHomeTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("Confirmed explicit OPENSEARCH_JAVA_HOME", result.stdout)
 
-    def test_unquoted_trailing_comment_still_stripped(self):
-        # A '#' after whitespace in an unquoted value does start a
-        # comment and is still stripped.
+    def test_unquoted_space_hash_suffix_preserved(self):
+        # systemd EnvironmentFile has no inline comments: an
+        # unquoted value containing ` #` is literal (verified
+        # against systemd), so a directory literally named
+        # `java # jdk` is the effective path and must confirm.
+        with tempfile.TemporaryDirectory() as tmp:
+            jdk = Path(tmp) / "java # jdk"
+            jdk.mkdir()
+            result = _run_java_block(
+                default_text=f"OPENSEARCH_JAVA_HOME={jdk}\n", jdk_dir=jdk
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("Confirmed explicit OPENSEARCH_JAVA_HOME", result.stdout)
+
+    def test_unquoted_trailing_suffix_not_stripped_rejected(self):
+        # With only the prefix directory present, the literal
+        # suffix makes the effective path missing: refuse and
+        # name the full effective value.
         with tempfile.TemporaryDirectory() as tmp:
             jdk = Path(tmp) / "jdk"
             jdk.mkdir()
             result = _run_java_block(
                 default_text=f"OPENSEARCH_JAVA_HOME={jdk} # system jdk\n", jdk_dir=jdk
             )
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn(f"{jdk} # system jdk", result.stdout + result.stderr)
 
     def test_explicit_missing_dir_rejected(self):
         result = _run_java_block(

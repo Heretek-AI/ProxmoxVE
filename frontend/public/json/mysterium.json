@@ -11,7 +11,7 @@
     "website": "https://mysterium.network/",
     "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/mysterium.webp",
     "config_path": "/etc/mysterium-node",
-    "description": "Mysterium Network Node is the official implementation of the Mysterium distributed VPN (dVPN) protocol. Run it as an exit node to share your connection with the network and earn DVPN for the traffic you route.",
+    "description": "Mysterium Network Node is the official implementation of the Mysterium distributed VPN (dVPN) protocol. Run it as an exit node to share your connection with the network and earn MYST for the traffic you route.",
     "install_methods": [
         {
             "type": "default",

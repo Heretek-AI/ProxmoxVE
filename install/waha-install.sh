@@ -82,6 +82,7 @@ WHATSAPP_SWAGGER_PASSWORD=$(openssl rand -hex 16)
 # Create .env private from the first write: with the inherited umask
 # 022 the redirection would create it 0644 inside the 0755 directory,
 # readable by other local users until a later chmod could apply.
+WAHA_SAVED_UMASK=$(umask)
 umask 077
 cat <<EOF >"${WAHA_DIR}/.env"
 # WAHA environment. Generated at install time; the secrets below are
@@ -108,7 +109,7 @@ WHATSAPP_FILES_FOLDER=/app/.media
 # QR codes are shown in the Dashboard instead of the container logs.
 WAHA_PRINT_QR=False
 EOF
-umask 022
+umask "${WAHA_SAVED_UMASK}"
 chmod 600 "${WAHA_DIR}/.env"
 
 cat <<EOF >"${WAHA_DIR}/docker-compose.yml"
@@ -236,7 +237,14 @@ while [[ "$WAHA_HEALTHY" != "1" && $(date +%s) -lt $WAHA_DEADLINE ]]; do
     WAHA_HEALTHY=1
     break
   fi
-  sleep 5
+  WAHA_REMAINING=$((WAHA_DEADLINE - $(date +%s)))
+  if [[ "$WAHA_REMAINING" -le 0 ]]; then
+    break
+  elif [[ "$WAHA_REMAINING" -lt 5 ]]; then
+    sleep "$WAHA_REMAINING"
+  else
+    sleep 5
+  fi
 done
 if [[ "$WAHA_HEALTHY" != "1" ]]; then
   msg_error "WAHA did not answer http://127.0.0.1:3000/ping within 5 minutes; check: journalctl -u waha, docker compose -f ${WAHA_DIR}/docker-compose.yml logs"

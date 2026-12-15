@@ -209,6 +209,9 @@ fi
 restore_previous() {
   local ok=0
   [[ -f "$BACKUP_DIR/env.backup" ]] || return 1
+  # The updater cd'ed into docker_compose/ for the pull; step out
+  # before that directory is removed and replaced below.
+  cd "$ONYX_DIR" || return 1
   if [[ -d "$BACKUP_DIR/docker_compose" ]]; then
     rm -rf "$ONYX_DIR/docker_compose" && cp -a "$BACKUP_DIR/docker_compose" "$ONYX_DIR/docker_compose" || ok=1
   fi

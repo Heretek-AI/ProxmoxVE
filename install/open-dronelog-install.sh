@@ -153,6 +153,11 @@ systemctl daemon-reload
 $STD systemctl enable --now open-dronelog
 msg_ok "Started Open DroneLog Service"
 
+# Version marker read by check_for_gh_release in ct/open-dronelog.sh
+# (~/.open-dronelog). Without it, an absent marker reads as "not
+# current" and every /usr/bin/update re-runs the update sequence.
+printf '%s\n' "${OPEN_DRONELOG_VERSION}" >"${HOME:-/root}/.open-dronelog"
+
 motd_ssh
 customize
 cleanup_lxc

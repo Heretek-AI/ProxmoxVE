@@ -37,7 +37,7 @@
       "type": "info"
     },
     {
-      "text": "All flight data lives in the named Docker volume open-dronelog_drone-data (mounted at /data/drone-logbook in the container): the DuckDB database (flights.db, per profile), config.json and uploaded log files. Back up that volume (e.g. with the in-app Backup Database export).",
+      "text": "All flight data lives in the named Docker volume open-dronelog_drone-data (mounted at /data/drone-logbook in the container): the DuckDB database (flights.db, per profile), config.json and uploaded log files. Full backup: stop the service ('systemctl stop open-dronelog'), archive the volume (e.g. 'docker run --rm -v open-dronelog_drone-data:/data -v $PWD:/backup busybox tar czf /backup/open-dronelog-$(date +%F).tar.gz -C /data .'), then start it again. The in-app Backup Database export is only a profile-level database backup - it does not include config.json, uploaded log files or other profiles.",
       "type": "info"
     },
     {
@@ -53,7 +53,7 @@
       "type": "info"
     },
     {
-      "text": "Supply your own DJI developer API key via DJI_API_KEY in /opt/open-dronelog/.env for better rate limits when fetching log decryption keys; a default key is bundled upstream.",
+      "text": "Supply your own DJI developer API key via DJI_API_KEY in /opt/open-dronelog/.env for better rate limits when fetching log decryption keys; a default key is bundled upstream. Setting it in .env alone does nothing: also uncomment the '- DJI_API_KEY=${DJI_API_KEY}' line under environment: in /opt/open-dronelog/docker-compose.yml (the installer ships it commented out), then restart with 'systemctl restart open-dronelog'.",
       "type": "info"
     }
   ]

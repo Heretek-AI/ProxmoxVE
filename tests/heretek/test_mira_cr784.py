@@ -53,6 +53,17 @@ class MiraCr784CtTests(unittest.TestCase):
         self.assertIn("/opt/mira/venv.new", self.ct)
         self.assertIn("venv.prev", self.ct)
 
+    def test_moved_venv_scripts_regenerated(self):
+        # A venv is not relocatable: console scripts embed the
+        # creation path (venv.new) in their shebangs, so after
+        # `mv venv.new venv` the entry point must be regenerated
+        # at the final path and proven to run before completion.
+        swap = self.ct.index("mv /opt/mira/venv.new /opt/mira/venv")
+        regen = self.ct.index("--force-reinstall --no-deps")
+        self.assertLess(swap, regen)
+        self.assertIn("/opt/mira/venv/bin/python -m pip install", self.ct)
+        self.assertIn("/opt/mira/venv/bin/mira --version", self.ct)
+
     def test_pending_marker_defers_completion(self):
         self.assertIn(".update-pending", self.ct)
         self.assertLess(
@@ -90,6 +101,39 @@ class MiraCr784InstallTests(unittest.TestCase):
             self.assertIn(f'"{key}"', self.install)
         # Numeric app ID keeps plain numeric validation/writing.
         self.assertIn("printf 'MIRA_GITHUB_APP_ID=%s\\n'", self.install)
+
+    def test_envfile_writer_preserves_tricky_values(self):
+        # Functional: extract envfile_write() and run it under bash.
+        # Backslashes (incl. trailing), single/double quotes, $ and
+        # backticks must be escaped so systemd's EnvironmentFile
+        # reader returns the original value and a trailing backslash
+        # cannot swallow the next assignment.
+        import re
+        import subprocess
+        import tempfile
+
+        match = re.search(r"envfile_write\(\) \{.*?\n\}", self.install, re.S)
+        self.assertIsNotNone(match)
+        with tempfile.TemporaryDirectory() as tmp:
+            env_tmp = Path(tmp) / "mira.env"
+            value_file = Path(tmp) / "value"
+            # a\b'c$d`e"f\  (trailing backslash; no newline)
+            value_file.write_text("a\\b'c$d`e\"f\\", encoding="utf-8")
+            script = (
+                'msg_error() { echo "ERR: $*" >&2; exit 1; }\n'
+                f'ENV_TMP="{env_tmp}"\n'
+                + match.group(0)
+                + f'\nvalue="$(cat "{value_file}")"\n'
+                + 'envfile_write "ADMIN_PASSWORD" "$value"\n'
+                + 'envfile_write "NEXT" "2"\n'
+            )
+            proc = subprocess.run(
+                ["bash", "-c", script], capture_output=True, text=True, timeout=30
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            lines = env_tmp.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(lines[0], 'ADMIN_PASSWORD="a\\\\b\'c\\$d\\`e\\"f\\\\"')
+            self.assertEqual(lines[1], 'NEXT="2"')
 
     def test_key_file_restrictive_before_write(self):
         self.assertIn(

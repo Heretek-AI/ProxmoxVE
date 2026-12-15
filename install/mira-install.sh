@@ -135,17 +135,24 @@ echo "$MIRA_VERSION" >"${APP_DIR}/VERSION"
 chown mira:mira "${APP_DIR}/VERSION"
 
 msg_info "Creating Mira Configuration"
-# Serialize one value for systemd's EnvironmentFile format: single
-# quotes are literal in that format, so a backslash (including a
-# trailing one) can never mangle the value or swallow the next line.
-# Values containing a single quote are refused rather than corrupted.
+# Serialize one value for systemd's EnvironmentFile format (the
+# artlite-install.sh pattern): double-quoted with backslash,
+# double-quote, dollar and backtick escaped. systemd's
+# DOUBLE_QUOTE_VALUE_ESCAPE unescapes exactly those four, so values
+# containing backslashes (including a trailing one, which would
+# otherwise swallow the next line), quotes, $ or backticks round-trip
+# verbatim. Newlines are refused (already checked for the secrets).
 envfile_write() {
   local key="$1" value="$2"
-  if [[ "$value" == *"'"* ]]; then
-    msg_error "Cannot safely serialize ${key}: values containing a single quote are not supported in the EnvironmentFile"
+  if [[ "$value" == *$'\n'* ]]; then
+    msg_error "Cannot safely serialize ${key}: values containing a newline are not supported in the EnvironmentFile"
     exit 1
   fi
-  printf "%s='%s'\n" "$key" "$value" >>"$ENV_TMP"
+  value=${value//\\/\\\\}
+  value=${value//\"/\\\"}
+  value=${value//\$/\\\$}
+  value=${value//\`/\\\`}
+  printf '%s="%s"\n' "$key" "$value" >>"$ENV_TMP"
 }
 
 # Secrets live only in the 0600 env file (never in the repository).

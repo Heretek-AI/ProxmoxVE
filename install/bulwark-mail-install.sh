@@ -97,14 +97,14 @@ echo "${expected}  ${tmpdir}/${asset}" | sha256sum -c --quiet - || {
 # and that no entry escapes the webroot -- before touching the live
 # tree, so a malformed archive can never leave nginx serving a
 # half-written or escaping tree.
-unzip -l "${tmpdir}/${asset}" >"${tmpdir}/listing.txt" || {
+# List entry names directly with unzip -Z1 instead of parsing dates from
+# `unzip -l`: Debian builds set DATE_FORMAT=DF_YMD, whose year-first dates
+# (2026-12-01) do not match a month-first pattern and would yield an empty
+# listing for a valid archive.
+unzip -Z1 "${tmpdir}/${asset}" >"${tmpdir}/names.txt" || {
   echo "ERROR: cannot list ${asset} contents; refusing to deploy" >&2
   exit 1
 }
-# Entry lines are the only ones whose 2nd field is a date (MM-DD-YYYY);
-# the header/footer lines (archive path, totals) are not entries.
-awk '$2 ~ /^[0-9][0-9]-[0-9][0-9]-[0-9][0-9][0-9][0-9]$/ {print $NF}' \
-  "${tmpdir}/listing.txt" >"${tmpdir}/names.txt"
 grep -qx 'index.html' "${tmpdir}/names.txt" || {
   echo "ERROR: ${asset} does not contain a root index.html; refusing to deploy" >&2
   exit 1
@@ -126,17 +126,43 @@ unzip -q "${tmpdir}/${asset}" -d "${tmpdir}/extract"
 # service is untouched until here. Stop nginx only for the webroot swap,
 # and restart it on any failure after the stop (EXIT trap) so a failed
 # update leaves the previous release serving instead of a stopped
-# service.
+# service. If the swap itself was interrupted (e.g. SIGTERM between
+# moving the live webroot aside and moving the new tree in), the EXIT
+# trap first restores .bulwark-mail.old -- the backup is removed only
+# after the new webroot is in place -- so nginx never restarts with no
+# webroot and a retry never loses the preserved operator config.
+parent="$(dirname /opt/bulwark-mail)"
+mkdir -p "${parent}"
+
+# Serialize concurrent updaters: .new/.old are shared paths, and without
+# a lock a second run could delete the staging tree (including the
+# operator config preserved into it) while the first is mid-swap. Hold
+# an exclusive flock from before staging through swap cleanup; the lock
+# is released automatically when this process exits.
+exec 9>"/run/bulwark-mail-update.lock"
+flock 9
+
 service_stopped=0
-restart_stopped_service() {
+swap_completed=0
+cleanup_update() {
+  if [[ "${swap_completed}" -ne 1 && -d "${parent}/.bulwark-mail.old" &&
+    ! -d /opt/bulwark-mail ]]; then
+    mv "${parent}/.bulwark-mail.old" /opt/bulwark-mail 2>/dev/null || true
+  fi
   if [[ "${service_stopped}" -eq 1 ]]; then
     systemctl start nginx 2>/dev/null || true
   fi
+  rm -rf "${tmpdir}"
 }
-trap 'restart_stopped_service; rm -rf "${tmpdir}"' EXIT
+trap cleanup_update EXIT
 
-parent="$(dirname /opt/bulwark-mail)"
-mkdir -p "${parent}"
+# Recover a webroot left aside by a run that died without running its
+# EXIT trap (e.g. SIGKILL): restore .bulwark-mail.old before anything
+# below can delete it, so the preserved operator config survives.
+if [[ ! -d /opt/bulwark-mail && -d "${parent}/.bulwark-mail.old" ]]; then
+  mv "${parent}/.bulwark-mail.old" /opt/bulwark-mail
+fi
+
 rm -rf "${parent}/.bulwark-mail.new"
 mkdir -p "${parent}/.bulwark-mail.new"
 cp -a "${tmpdir}/extract/." "${parent}/.bulwark-mail.new/"
@@ -159,11 +185,18 @@ if [[ -d /opt/bulwark-mail ]]; then
   mv /opt/bulwark-mail "${parent}/.bulwark-mail.old"
 fi
 mv "${parent}/.bulwark-mail.new" /opt/bulwark-mail
+swap_completed=1
 if [[ "${service_stopped}" -eq 1 ]]; then
   systemctl start nginx
   service_stopped=0
 fi
 rm -rf "${parent}/.bulwark-mail.old"
+# Record the deployed release so check_for_gh_release sees the install as
+# current instead of re-downloading and redeploying the same release on
+# every update. Written only after the swap succeeded, so a failed run
+# retries on the next invocation; this also covers fresh installs, which
+# run this same updater.
+printf '%s\n' "${tag}" >"${HOME}/.bulwark-mail"
 echo "Installed Bulwark Mail ${tag}"
 EOF
 chmod +x /usr/local/bin/bulwark-mail-update

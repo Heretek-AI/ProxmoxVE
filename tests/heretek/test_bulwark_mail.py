@@ -172,6 +172,54 @@ class BulwarkMailStaticTests(unittest.TestCase):
             self.assertNotIn("/home/", text, name)
             self.assertNotIn("NOSONAR", text, name)
 
+    def test_zip_names_listed_without_date_parsing(self):
+        # Debian unzip builds use year-first (DF_YMD) dates under
+        # `unzip -l`; a month-first date regex then yields an empty
+        # listing for a valid archive. Entry names must come from
+        # `unzip -Z1` (filename-only mode), never from parsed dates.
+        self.assertIn('unzip -Z1 "${tmpdir}/${asset}"', self.install)
+        self.assertNotIn("listing.txt", self.install)
+        self.assertNotRegex(
+            self.install,
+            r"\$2 ~ /\^\[0-9\]\[0-9\]-\[0-9\]\[0-9\]",
+        )
+
+    def test_installed_version_marker_written_after_swap(self):
+        # check_for_gh_release compares against ${HOME}/.bulwark-mail;
+        # without the marker every update redeploys the same release.
+        # The write must come after the webroot swap so a failed deploy
+        # leaves the previous marker (and retries next time).
+        marker = self.install.index(
+            'printf \'%s\\n\' "${tag}" >"${HOME}/.bulwark-mail"'
+        )
+        swap = self.install.index('mv "${parent}/.bulwark-mail.new" /opt/bulwark-mail')
+        self.assertLess(swap, marker)
+
+    def test_failed_swap_restores_previous_webroot(self):
+        # SIGTERM between moving the live webroot aside and moving the
+        # new tree in must restore .bulwark-mail.old before nginx
+        # restarts; the backup is removed only after a completed swap.
+        self.assertIn("swap_completed=0", self.install)
+        self.assertIn("swap_completed=1", self.install)
+        restore = self.install.index(
+            'mv "${parent}/.bulwark-mail.old" /opt/bulwark-mail 2>/dev/null || true'
+        )
+        restart = self.install.index("systemctl start nginx 2>/dev/null || true")
+        self.assertLess(restore, restart)
+        self.assertIn("trap cleanup_update EXIT", self.install)
+        self.assertNotIn("restart_stopped_service", self.install)
+
+    def test_updater_serialized_with_flock(self):
+        # Overlapping updaters share .new/.old paths; the lock must be
+        # taken before staging (which deletes .new) and held through
+        # the swap, or one run can commit another run's defaults.
+        lock = self.install.index("flock 9")
+        staging = self.install.index('rm -rf "${parent}/.bulwark-mail.new"')
+        preserve = self.install.index("for keep in config.json policy.json")
+        self.assertLess(lock, staging)
+        self.assertLess(staging, preserve)
+        self.assertIn('exec 9>"/run/bulwark-mail-update.lock"', self.install)
+
     def test_scripts_parse(self):
         for path in (CT_PATH, INSTALL_PATH):
             result = subprocess.run(

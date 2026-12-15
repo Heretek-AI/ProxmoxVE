@@ -108,7 +108,7 @@ start
 build_container
 description
 
-EMPTY_SUFFIX=""
+EMPTY_SUFFIX=''
 CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL_RESET}"

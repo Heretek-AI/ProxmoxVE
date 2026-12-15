@@ -136,6 +136,7 @@ class LangflowCr838BehaviorTests(unittest.TestCase):
             write_stub(
                 "systemctl",
                 f"""
+echo "$*" >> "$ROOT/systemctl.log"
 if [ "$1" = is-active ]; then exit 0; fi
 if [ "$1 $2" = "start langflow" ] && [ "$MODE" = start-fail ]; then
   # the first start (candidate) fails; the EXIT-handler restore start succeeds
@@ -200,7 +201,12 @@ exit 0
         )
         return root, script, env
 
-    def _run(self, mode: str, fail_deploy_help: bool = False):
+    def _run(
+        self,
+        mode: str,
+        fail_deploy_help: bool = False,
+        fail_deployed_help: bool = False,
+    ):
         root, script, env = self._sandbox(mode, fail_deploy_help)
         # Pre-create the old venv marker AFTER sandbox setup (stub uv
         # only creates a staging venv; /opt/langflow/.venv is pre-seeded).
@@ -222,6 +228,23 @@ exit 0
                 uv_stub.read_text().replace(
                     'chmod +x "$vdir/bin/langflow"',
                     "printf '#!/bin/sh\\nexit 127\\n' > \"$vdir/bin/langflow\"\n"
+                    '  chmod +x "$vdir/bin/langflow"',
+                )
+            )
+        if fail_deployed_help:
+            # The entry point passes --help at the staging path but
+            # fails it at the deployed path: distinguish by $0, the
+            # invocation path (staging tmpdir vs
+            # /opt/langflow/.venv/bin/langflow after relocation).
+            # Only the deployed-path check can catch this case.
+            uv_stub = root / "bin" / "uv"
+            uv_stub.write_text(
+                uv_stub.read_text().replace(
+                    'chmod +x "$vdir/bin/langflow"',
+                    "printf '#!/bin/sh\\n"
+                    'case "$0" in */opt/langflow/.venv/bin/langflow) exit 1;; esac\\n'
+                    'if [ "$1" = --version ]; then echo langflow-1.99.0; fi\\nexit 0\\n\' '
+                    '> "$vdir/bin/langflow"\n'
                     '  chmod +x "$vdir/bin/langflow"',
                 )
             )
@@ -258,6 +281,24 @@ exit 0
         root, proc = self._run("ok", fail_deploy_help=True)
         self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertTrue((root / "opt/langflow/.venv/OLD_MARKER").exists())
+
+    def test_failure_only_at_deployed_path_restores_old_venv_and_restarts(self):
+        # Staged entry point passes --help; the same script fails it
+        # only when invoked from the deployed path. The deployed-path
+        # check (after the venv move) must reject the candidate,
+        # restore the previous venv, and restart the service.
+        root, proc = self._run("ok", fail_deployed_help=True)
+        self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertTrue(
+            (root / "opt/langflow/.venv/OLD_MARKER").exists(),
+            "old venv must be restored when deployed-path --help fails",
+        )
+        log = root / "systemctl.log"
+        self.assertTrue(log.exists(), "systemctl stub must record invocations")
+        self.assertIn("start langflow", log.read_text())
+        version = root / "opt/langflow/version"
+        if version.exists():
+            self.assertNotIn("1.99.0", version.read_text())
 
     def test_successful_update_deploys_and_records_version(self):
         root, proc = self._run("ok")

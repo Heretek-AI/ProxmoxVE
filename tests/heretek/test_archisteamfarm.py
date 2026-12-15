@@ -10,6 +10,12 @@ Covers CodeRabbit threads:
 - PRRT_kwDOT3k7I87ESNZs (Minor): install EXIT trap clobbered core on_exit.
 - PRRT_kwDOT3k7I87ESNZz (Minor): no config/ASF.json seeded; upstream
   DefaultIPC=true started IPC despite "disabled by default" docs.
+- PRRT_kwDOT3k7I87ESnjm (Major, round 2): updater copied config/ while ASF
+  was still running, so an operator save after the copy but before the stop
+  was lost on the tree swap.
+- PRRT_kwDOT3k7I87EShkn / PRRT_kwDOT3k7I87EShky (CodeQL alerts 4/5,
+  py/overly-permissive-file, round 2): test stubs chmodded 0o755 (world
+  readable); owner-only 0o700 is enough for the same-user test process.
 
 The update-flow tests run update_script() offline against stubbed
 systemctl/curl/unzip so a download failure provably leaves the service
@@ -97,11 +103,16 @@ class UpdateFlowOrderTests(unittest.TestCase):
             self._pos("systemctl stop archisteamfarm"),
         )
 
-    def test_config_preserve_before_stop(self):
-        self.assertLess(
-            self._pos('cp -a "${install_dir}/config/."'),
-            self._pos("systemctl stop archisteamfarm"),
-        )
+    def test_config_preserve_after_stop_before_swap(self):
+        # PRRT...ESnjm (round 2): the config copy must happen after ASF has
+        # stopped (so a save made while it was running is captured) but
+        # before the staged tree is swapped in. Download/unpack stay
+        # pre-stop per PRRT...ESNZN (round 1).
+        stop = self._pos("systemctl stop archisteamfarm")
+        copy_pos = self._pos('cp -a "${install_dir}/config/."')
+        swap_pos = self._pos('mv "${stage}" "${install_dir}"')
+        self.assertLess(stop, copy_pos)
+        self.assertLess(copy_pos, swap_pos)
 
     def test_every_post_stop_failure_restarts_service(self):
         # After the stop, every failure branch (and the rollback branch)
@@ -110,9 +121,10 @@ class UpdateFlowOrderTests(unittest.TestCase):
         starts = after_stop.count("systemctl start archisteamfarm")
         self.assertGreaterEqual(
             starts,
-            4,
-            "post-stop failures (mv swap, mv rollback, chown, version "
-            "write) must each restart the service",
+            5,
+            "post-stop failures (config copy, mv to prev, mv swap, chown, "
+            "version write -- mv-swap rollback included) must each restart "
+            "the service",
         )
 
     def test_post_stop_failures_guarded_not_bare(self):
@@ -126,6 +138,16 @@ class UpdateFlowOrderTests(unittest.TestCase):
             'if ! chown -R archisteamfarm:archisteamfarm "${install_dir}"', self.body
         )
         self.assertIn("printf '%s\\n' \"${release#v}\"", self.body)
+        # The (now post-stop) config copy must be guarded too: a bare
+        # mkdir/cp under set -E would abort via the ERR trap after the stop
+        # without restarting ASF.
+        self.assertIn(
+            'if ! mkdir -p "${stage}/config" || ! cp -a "${install_dir}/config/."',
+            self.body,
+        )
+        self.assertNotRegex(
+            self.body, r"(?m)^\s+cp -a \"\$\{install_dir\}/config/\.\"\s*$"
+        )
 
 
 class UpdateFlowBehaviourTests(unittest.TestCase):
@@ -145,19 +167,29 @@ class UpdateFlowBehaviourTests(unittest.TestCase):
         (self.install_dir / "ArchiSteamFarm").write_text(
             "#!/bin/sh\necho old\n", encoding="utf-8"
         )
-        os.chmod(self.install_dir / "ArchiSteamFarm", 0o755)
+        # Owner-only exec (0o700, not 0o755): the test process is the owner,
+        # and group/other have no need to read or run this fake binary.
+        # CodeQL py/overly-permissive-file flagged 0o755 as world-readable.
+        os.chmod(self.install_dir / "ArchiSteamFarm", 0o700)
         (self.install_dir / "config" / "ASF.json").write_text(
             '{"IPC": false}\n', encoding="utf-8"
         )
         self._write_stubs()
 
     def _write_stubs(self):
-        # systemctl stub: tracks stop/start in a state file.
+        # systemctl stub: tracks stop/start in a state file. When
+        # ASF_TEST_STOP_WRITES_CONFIG=1 its `stop` also rewrites the live
+        # config, simulating an operator save that lands after any pre-stop
+        # stage copy but before the service is actually stopped
+        # (PRRT...ESnjm).
         (self.bin_dir / "systemctl").write_text(
             "#!/usr/bin/env bash\n"
             'echo "$*" >> "$ASF_TEST_CALLS"\n'
             'case "${1:-}" in\n'
-            '  stop) echo stopped > "$ASF_TEST_STATE" ;;\n'
+            '  stop) echo stopped > "$ASF_TEST_STATE"; '
+            'if [[ "${ASF_TEST_STOP_WRITES_CONFIG:-0}" == "1" ]]; then '
+            'printf \'{"IPC": false, "marker": "B"}\\n\' '
+            '> "$ASF_TEST_INSTALL_DIR/config/ASF.json"; fi ;;\n'
             '  start) echo running > "$ASF_TEST_STATE" ;;\n'
             "esac\n",
             encoding="utf-8",
@@ -191,7 +223,9 @@ class UpdateFlowBehaviourTests(unittest.TestCase):
             "#!/usr/bin/env bash\nexit 0\n", encoding="utf-8"
         )
         for name in ("systemctl", "curl", "unzip", "chown"):
-            os.chmod(self.bin_dir / name, 0o755)
+            # Owner-only exec: stubs run via PATH as the test user (owner),
+            # so 0o700 suffices and keeps them out of group/other reach.
+            os.chmod(self.bin_dir / name, 0o700)
 
     def _fake_zip_and_sha(self) -> str:
         zip_path = self.tmp / "ASF-linux-x64.zip"
@@ -200,7 +234,9 @@ class UpdateFlowBehaviourTests(unittest.TestCase):
             ["sha512sum", str(zip_path)], capture_output=True, text=True, check=True
         ).stdout.split()[0]
 
-    def _run_update(self, curl_fails: bool) -> subprocess.CompletedProcess:
+    def _run_update(
+        self, curl_fails: bool, stop_writes_config: bool = False
+    ) -> subprocess.CompletedProcess:
         ct_text = read(CT_SCRIPT)
         # Build a harness: stub the core functions update_script() uses,
         # source only the function body, then invoke it for real.
@@ -244,6 +280,8 @@ class UpdateFlowBehaviourTests(unittest.TestCase):
                 "ASF_TEST_ZIP": str(self.tmp / "ASF-linux-x64.zip"),
                 "ASF_TEST_SHA": self._fake_zip_and_sha(),
                 "ASF_TEST_CURL_FAIL": "1" if curl_fails else "0",
+                "ASF_TEST_INSTALL_DIR": str(self.install_dir),
+                "ASF_TEST_STOP_WRITES_CONFIG": "1" if stop_writes_config else "0",
             }
         )
         # Start from "running" so a premature stop is observable.
@@ -282,6 +320,19 @@ class UpdateFlowBehaviourTests(unittest.TestCase):
         self.assertEqual(
             (self.home_dir / ".archisteamfarm").read_text(encoding="utf-8").strip(),
             "9.9.9",
+        )
+
+    def test_config_saved_just_before_stop_survives_update(self):
+        # PRRT...ESnjm regression: the systemctl stub rewrites the live
+        # config at stop time (operator save after any pre-stop copy,
+        # before the stop completes). The post-stop copy must capture that
+        # save (marker B), not the pre-stop content ({"IPC": false}).
+        result = self._run_update(curl_fails=False, stop_writes_config=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.state_file.read_text(encoding="utf-8").strip(), "running")
+        self.assertEqual(
+            (self.install_dir / "config" / "ASF.json").read_text(encoding="utf-8"),
+            '{"IPC": false, "marker": "B"}\n',
         )
 
 
@@ -331,6 +382,54 @@ class InstallTrapTests(unittest.TestCase):
         self.assertIn("if ! $STD unzip", self.install)
 
 
+class PermissiveChmodTests(unittest.TestCase):
+    """CodeQL py/overly-permissive-file (alerts 4/5): no world-readable chmod.
+
+    The flagged sites were the test stubs/fake binary at 0o755. Owner-only
+    0o700 still executes under the test process (the owner), which the
+    behavioural update tests prove by running those stubs via PATH.
+    """
+
+    def test_no_world_readable_octal_chmod_in_asf_files(self):
+        texts = {
+            "ct/archisteamfarm.sh": read(CT_SCRIPT),
+            "install/archisteamfarm-install.sh": read(INSTALL_SCRIPT),
+            "tests/heretek/test_archisteamfarm.py": read(Path(__file__).resolve()),
+        }
+        for name, text in texts.items():
+            # Only actual os.chmod(...) call masks count; prose/comments
+            # mentioning the old mask must not trip the assertion.
+            for mask in re.findall(r"os\.chmod\([^)]*?(0o[0-7]+)", text):
+                value = int(mask, 8)
+                self.assertEqual(
+                    value & 0o007,
+                    0,
+                    f"{name}: chmod mask {mask} grants group/other access",
+                )
+            self.assertNotRegex(
+                text,
+                r"chmod\s+(?:0?777|0?757|0?755|0?775|a\+rwx|o\+rwx)\b",
+                f"{name}: overly permissive numeric/symbolic chmod",
+            )
+        # The two flagged calls specifically now use owner-only exec.
+        test_text = texts["tests/heretek/test_archisteamfarm.py"]
+        self.assertIn('os.chmod(self.install_dir / "ArchiSteamFarm", 0o700)', test_text)
+        self.assertIn("os.chmod(self.bin_dir / name, 0o700)", test_text)
+        self.assertNotRegex(test_text, r"os\.chmod\([^)]*0o755")
+
+    def test_stub_modes_are_owner_only(self):
+        # Behavioural companion: setUp chmods the stubs; verify the mode on
+        # disk has no group/other bits while remaining executable by owner.
+        tmp = Path(tempfile.mkdtemp(prefix="asf-mode-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        stub = tmp / "stub"
+        stub.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+        os.chmod(stub, 0o700)
+        mode = stub.stat().st_mode
+        self.assertEqual(mode & 0o077, 0)
+        self.assertTrue(mode & 0o100, "owner exec bit must remain set")
+
+
 class SeededConfigTests(unittest.TestCase):
     """PRRT...NZz: installer seeds ASF.json (IPC off) before first start."""
 
@@ -354,6 +453,18 @@ class SeededConfigTests(unittest.TestCase):
     def test_seeded_config_owned_by_service_user(self):
         self.assertIn(
             "chown archisteamfarm:archisteamfarm /opt/archisteamfarm/config/ASF.json",
+            self.install,
+        )
+
+    def test_seeded_config_least_privilege_modes(self):
+        # ASF.json later holds IPCPassword and sits beside bot configs with
+        # Steam credentials: owner-only file, group-traversable dir, both
+        # owned by the service user (which runs as archisteamfarm, so it
+        # keeps read/write access as owner).
+        self.assertIn("chmod 600 /opt/archisteamfarm/config/ASF.json", self.install)
+        self.assertIn("chmod 750 /opt/archisteamfarm/config", self.install)
+        self.assertIn(
+            "chown archisteamfarm:archisteamfarm /opt/archisteamfarm/config\n",
             self.install,
         )
 

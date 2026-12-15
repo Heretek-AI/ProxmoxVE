@@ -84,6 +84,13 @@ if [[ ! -e /opt/archisteamfarm/config/ASF.json ]]; then
 }
 EOF
   chown archisteamfarm:archisteamfarm /opt/archisteamfarm/config/ASF.json
+  # ASF.json later holds IPCPassword (and bot configs alongside it hold Steam
+  # credentials), so keep it owner-only. The service runs as the
+  # archisteamfarm user that owns both paths, so 600/750 still let it read
+  # and write its config; a root operator can still edit them.
+  chown archisteamfarm:archisteamfarm /opt/archisteamfarm/config
+  chmod 750 /opt/archisteamfarm/config
+  chmod 600 /opt/archisteamfarm/config/ASF.json
 fi
 printf '%s\n' "${RELEASE#v}" >"$HOME/.archisteamfarm"
 rm -rf "${WORKDIR}"

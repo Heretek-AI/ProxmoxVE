@@ -72,14 +72,6 @@ function update_script() {
       rm -rf "${tmpdir}" "${stage}" "${prevdir}"
       exit 1
     fi
-    # Preserve user configuration (ASF.json, bot configs and databases)
-    if [[ -d "${install_dir}/config" ]]; then
-      if ! cp -a "${install_dir}/config/." "${stage}/config/"; then
-        msg_error "Failed to preserve config - aborting update, existing installation untouched"
-        rm -rf "${tmpdir}" "${stage}" "${prevdir}"
-        exit 1
-      fi
-    fi
     chmod +x "${stage}/ArchiSteamFarm"
     msg_ok "Updated ${APP}"
 
@@ -95,6 +87,22 @@ function update_script() {
       exit 1
     fi
     msg_ok "Stopped Service"
+
+    # Preserve user configuration (ASF.json, bot configs and databases) only
+    # AFTER the service has stopped. Copying it while ASF was still running
+    # lost any operator save made after that copy but before the stop, when
+    # the staged tree replaced the live one (and the previous tree holding
+    # the save was deleted).
+    # ASF is stopped now, so this copy sees the final on-disk config; cp -a
+    # also preserves the live config file modes (e.g. 600 on ASF.json).
+    if [[ -d "${install_dir}/config" ]]; then
+      if ! mkdir -p "${stage}/config" || ! cp -a "${install_dir}/config/." "${stage}/config/"; then
+        msg_error "Failed to preserve config - aborting update, existing installation untouched"
+        rm -rf "${tmpdir}" "${stage}" "${prevdir}"
+        systemctl start archisteamfarm
+        exit 1
+      fi
+    fi
 
     if ! mv "${install_dir}" "${prevdir}/tree"; then
       msg_error "Failed to stage previous ${APP} tree - aborting update, existing installation untouched"

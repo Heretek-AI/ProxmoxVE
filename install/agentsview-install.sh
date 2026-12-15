@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://agentsview.io
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -69,7 +70,7 @@ msg_ok "Created Service User"
 
 msg_info "Configuring AgentsView"
 cat <<'EOF2' >/opt/agentsview/data/config.toml
-host = "0.0.0.0"
+host = "127.0.0.1"
 require_auth = true
 EOF2
 chown agentsview:agentsview /opt/agentsview/data/config.toml
@@ -88,7 +89,7 @@ Type=simple
 User=agentsview
 Environment=HOME=/opt/agentsview/home
 Environment=AGENTSVIEW_DATA_DIR=/opt/agentsview/data
-ExecStart=/opt/agentsview/agentsview serve --no-browser --host 0.0.0.0 --port 8080 --require-auth
+ExecStart=/opt/agentsview/agentsview serve --no-browser --host 127.0.0.1 --port 8080 --require-auth
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true

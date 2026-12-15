@@ -48,7 +48,8 @@ function update_script() {
   msg_ok "Latest release is ${LATEST_RELEASE}"
 
   msg_info "Updating ${APP} ${LATEST_RELEASE}"
-  systemctl stop agentsview
+  # Download and verify the release before stopping the service, so a
+  # rejected update leaves the running installation untouched.
   AGENTS_ARCH="$(arch_resolve "amd64" "arm64")"
   AGENTS_ARCHIVE="agentsview_${LATEST_RELEASE#v}_linux_${AGENTS_ARCH}.tar.gz"
   AGENTS_TARBALL=$(mktemp)
@@ -68,8 +69,25 @@ function update_script() {
     msg_error "The ${APP} tarball does not match its SHA-256"
     exit 1
   }
-  tar -xzf "$AGENTS_TARBALL" -C /opt/agentsview
+  # The extraction below is staged, then the service is stopped and the
+  # staged binary swapped in last; if anything fails after the stop, the
+  # previous binary is restarted explicitly.
+  AGENTS_STAGE_DIR=$(mktemp -d)
+  tar -xzf "$AGENTS_TARBALL" -C "$AGENTS_STAGE_DIR" || {
+    rm -rf "$AGENTS_STAGE_DIR"
+    rm -f "$AGENTS_TARBALL" "$AGENTS_SUMS"
+    msg_error "Could not extract the ${APP} release archive"
+    exit 1
+  }
   rm -f "$AGENTS_TARBALL" "$AGENTS_SUMS"
+  systemctl stop agentsview
+  mv "$AGENTS_STAGE_DIR/agentsview" /opt/agentsview/agentsview || {
+    rm -rf "$AGENTS_STAGE_DIR"
+    msg_error "Could not install the new ${APP} binary; restarting the existing service"
+    systemctl start agentsview || true
+    exit 1
+  }
+  rm -rf "$AGENTS_STAGE_DIR"
   chmod +x /opt/agentsview/agentsview
   echo "$LATEST_RELEASE" >/opt/agentsview/.version
   msg_ok "Updated ${APP}"
@@ -87,7 +105,9 @@ description
 
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-printf '%s%s%shttp://%s:8080%s\n' "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL}"
+echo -e "${INFO}${YW} The service binds 127.0.0.1:8080 only (bearer-token auth over plaintext). Reach it over an encrypted SSH tunnel:${CL}"
+echo -e "${TAB}${BGN}ssh -L 8080:127.0.0.1:8080 root@${IP}${CL}"
+echo -e "${TAB}${YW}then open http://127.0.0.1:8080${CL}"
+echo -e "${INFO}${YW} For LAN/browser access, put an HTTPS reverse proxy in front of 127.0.0.1:8080 — never enter the token over plaintext HTTP on the LAN.${CL}"
 echo -e "${INFO}${YW} Bearer token (login): ${TAB}grep auth_token /opt/agentsview/data/config.toml${CL}"
 echo -e "${INFO}${YW} Sessions are read from the agent home dirs under /opt/agentsview/home (see the AgentsView notes).${CL}"

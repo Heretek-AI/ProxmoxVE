@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://goharbor.io
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -148,25 +149,89 @@ install_dir="/opt/harbor"
   exit 1
 }
 
-current=""
-if [[ -f "${install_dir}/.harbor-version" ]]; then
-  current="$(tr -d '[:space:]' <"${install_dir}/.harbor-version")"
+# Serialize the whole update: two concurrent harbor-update runs must
+# never interleave staging, restart and the version-marker write (the
+# loser could overwrite the winner's marker while the winner's release
+# keeps running). The lock is held on fd 9 until this process exits.
+exec 9>"${install_dir}/.harbor-update.lock"
+if ! flock -n 9; then
+  echo "ERROR: another harbor-update is already running; refusing to run concurrently" >&2
+  exit 1
 fi
-if [[ ! "${current}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  current="$(grep -oP 'goharbor/harbor-core:\Kv?[0-9][0-9.]*' \
-    "${install_dir}/docker-compose.yml" | head -n 1 | sed 's/^v//' || true)"
-fi
-[[ "${current}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-  echo "ERROR: cannot read the current Harbor version from ${install_dir}; refusing to update" >&2
+
+# The staged version is read from the installed Compose configuration,
+# independently of .harbor-version: that marker records the last
+# *successful* update, so after a failed update it can describe older
+# files than the ones now staged in ${install_dir}. Using the marker
+# alone would misclassify the staged release (and could report the old
+# version healthy while the new one is installed and running).
+staged="$(grep -oP 'goharbor/harbor-core:\Kv?[0-9][0-9.]*' \
+  "${install_dir}/docker-compose.yml" | head -n 1 | sed 's/^v//' || true)"
+[[ "${staged}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+  echo "ERROR: cannot read the staged Harbor version from ${install_dir}/docker-compose.yml; refusing to update" >&2
   exit 1
 }
+marker=""
+if [[ -f "${install_dir}/.harbor-version" ]]; then
+  marker="$(tr -d '[:space:]' <"${install_dir}/.harbor-version")"
+fi
+current="${staged}"
+
+# Restart intent persisted across a failed update: set when this
+# updater stopped (or failed to restart) a Harbor that should be
+# running, cleared once it runs healthily again. An inactive unit with
+# no intent file was stopped intentionally by the operator; one with
+# intent must be started on retry instead of being reported as an
+# intentionally stopped success.
+should_run_file="${install_dir}/.harbor-should-run"
+mark_should_run() {
+  printf '1\n' >"${should_run_file}" || true
+}
+clear_should_run() {
+  rm -f "${should_run_file}" || true
+}
+should_run_intent() {
+  [[ -f "${should_run_file}" && "$(tr -d '[:space:]' <"${should_run_file}")" == "1" ]]
+}
+
+version_lt() {
+  local _a=(${1//./ }) _b=(${2//./ }) _i
+  for _i in 0 1 2; do
+    if ((10#${_a[_i]} < 10#${_b[_i]})); then
+      return 0
+    elif ((10#${_a[_i]} > 10#${_b[_i]})); then
+      return 1
+    fi
+  done
+  return 1
+}
+
+# A downgrade onto staged files is never safe blind: a newer release
+# may already have migrated the database in /data, which an older
+# release cannot run on. This also rejects the stale-marker case (the
+# marker still records the pre-update version while newer files are
+# staged) instead of reporting the old version healthy.
+if [[ "${version}" != "${staged}" ]] && version_lt "${version}" "${staged}"; then
+  echo "ERROR: refusing to downgrade Harbor ${staged} -> ${version} (staged files are ${staged})" >&2
+  if [[ -n "${marker}" && "${marker}" != "${staged}" ]]; then
+    echo "NOTE: .harbor-version records ${marker} (last successful update) but ${staged} is staged; re-run harbor-update ${staged} to complete it, or restore the pre-upgrade /data backup before any downgrade" >&2
+  else
+    echo "NOTE: if the database in /data was migrated by ${staged}, restore the pre-upgrade /data backup before downgrading files" >&2
+  fi
+  exit 1
+fi
 
 wait_healthy() {
-  local _attempt _code
+  # Harbor's component-health endpoint: require HTTP 200 AND an overall
+  # "healthy" status. A bare HTTP answer from / (the static portal) or
+  # a 502 satisfies neither and can hide an unhealthy core/registry.
+  local _attempt _code _body _status
   for _attempt in {1..72}; do
-    _code="$(curl -sk -o /dev/null -w '%{http_code}' --connect-timeout 5 \
-      --max-time 10 https://127.0.0.1/ 2>/dev/null || true)"
-    if [[ -n "${_code}" && "${_code}" != "000" ]]; then
+    _body="$(curl -sk --connect-timeout 5 --max-time 10 \
+      -w '\n%{http_code}' https://127.0.0.1/api/v2.0/health 2>/dev/null || true)"
+    _code="${_body##*$'\n'}"
+    _status="$(printf '%s' "${_body}" | tr -d ' \t\r\n' | grep -o '"status":"[^"]*"' | head -n 1 || true)"
+    if [[ "${_code}" == "200" && "${_status}" == '"status":"healthy"' ]]; then
       return 0
     fi
     sleep 5
@@ -174,11 +239,26 @@ wait_healthy() {
   return 1
 }
 
-if [[ "${current}" == "${version}" ]]; then
-  # The version can already match after an update that failed its health
-  # check (that path leaves the new files live). Verify the running
-  # deployment before reporting success.
+if [[ "${staged}" == "${version}" ]]; then
+  # The staged files can already match after an update that failed its
+  # health check (that path leaves the new files live). Verify the
+  # running deployment before reporting success.
   if ! systemctl is-active --quiet harbor 2>/dev/null; then
+    if should_run_intent; then
+      echo "Harbor ${version} was left stopped by a failed update; starting it"
+      if ! systemctl start harbor; then
+        echo "ERROR: failed to start harbor on ${version}; see journalctl -u harbor. Re-run harbor-update ${version} to retry." >&2
+        exit 1
+      fi
+      if ! wait_healthy; then
+        echo "ERROR: Harbor ${version} did not become healthy; see journalctl -u harbor. Re-run harbor-update ${version} to retry." >&2
+        exit 1
+      fi
+      clear_should_run
+      printf '%s\n' "${version}" >"${install_dir}/.harbor-version"
+      echo "Harbor ${version} is already installed and healthy"
+      exit 0
+    fi
     echo "Harbor ${version} is already installed (service intentionally stopped; not started)"
     exit 0
   fi
@@ -208,14 +288,16 @@ if [[ "${current}" == "${version}" ]]; then
       }
     fi
     systemctl restart harbor || {
-      echo "ERROR: failed to restart harbor on ${version}; see journalctl -u harbor" >&2
+      mark_should_run
+      echo "ERROR: failed to restart harbor on ${version}; see journalctl -u harbor. Re-run harbor-update ${version} to retry." >&2
       exit 1
     }
   fi
   if ! wait_healthy; then
     echo "Harbor ${version} is not healthy; restarting the harbor service"
     systemctl restart harbor || {
-      echo "ERROR: failed to restart harbor on ${version}; see journalctl -u harbor" >&2
+      mark_should_run
+      echo "ERROR: failed to restart harbor on ${version}; see journalctl -u harbor. Re-run harbor-update ${version} to retry." >&2
       exit 1
     }
     if ! wait_healthy; then
@@ -223,6 +305,8 @@ if [[ "${current}" == "${version}" ]]; then
       exit 1
     fi
   fi
+  clear_should_run
+  printf '%s\n' "${version}" >"${install_dir}/.harbor-version"
   echo "Harbor ${version} is already installed and healthy"
   exit 0
 fi
@@ -319,12 +403,20 @@ harbor_was_active=0
 if systemctl is-active --quiet harbor 2>/dev/null; then
   harbor_was_active=1
 fi
+# An inactive unit is not necessarily intentionally stopped: a previous
+# failed update may have left Harbor stopped with should-run intent.
+# Preserve that intent here so the staged release is started (and a
+# failure re-records intent) instead of being reported as staged-only.
+harbor_should_run="${harbor_was_active}"
+if should_run_intent; then
+  harbor_should_run=1
+fi
 
 rollback_swap() {
   rm -rf "${install_dir}/common" || true
   cp -a "${work_dir}/docker-compose.yml.bak" "${install_dir}/docker-compose.yml" || true
   cp -a "${work_dir}/common.bak" "${install_dir}/common" || true
-  if [[ "${harbor_was_active}" -eq 1 ]]; then
+  if [[ "${harbor_should_run}" -eq 1 ]]; then
     systemctl start harbor || true
   fi
 }
@@ -349,8 +441,9 @@ fi
 # database in /data, and an older release cannot run on a newer database.
 # If the start or health check fails, leave the new files in place (a
 # retry of this update repairs from here) instead of downgrading blindly.
-if [[ "${harbor_was_active}" -eq 1 ]]; then
+if [[ "${harbor_should_run}" -eq 1 ]]; then
   if ! systemctl start harbor; then
+    mark_should_run
     echo "ERROR: failed to start harbor on ${version}; see journalctl -u harbor. Re-run harbor-update ${version} to retry." >&2
     exit 1
   fi
@@ -362,6 +455,7 @@ else
   echo "Harbor ${version} staged (service intentionally stopped; not started)"
 fi
 
+clear_should_run
 printf '%s\n' "${version}" >"${install_dir}/.harbor-version"
 echo "Updated Harbor to ${version}"
 UPDATER_EOF
@@ -479,6 +573,14 @@ else
   existing_hostname="$(awk '/^hostname:/ {print $2; exit}' "${HARBOR_YML}")"
   if [[ -n "${existing_hostname}" ]]; then
     HARBOR_HOSTNAME_VALUE="${existing_hostname}"
+    # Reclassify the restored hostname: the initial value may have been
+    # this container's IPv4 while harbor.yml holds a DNS name (or the
+    # reverse with an override), and the certificate SAN below must
+    # match the final hostname's type.
+    HARBOR_HOSTNAME_IS_IPV4=0
+    if [[ "${HARBOR_HOSTNAME_VALUE}" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
+      HARBOR_HOSTNAME_IS_IPV4=1
+    fi
   fi
 fi
 
@@ -535,12 +637,14 @@ if [[ ! -f "${HARBOR_DATA_DIR}/cert/server.crt" || ! -f "${HARBOR_DATA_DIR}/cert
 fi
 # Let this host's Docker daemon verify Harbor as a registry (upstream's
 # certs.d layout, minus the server key: Harbor's nginx does not ask
-# clients for certificates). dockerd reads certs.d per request, so no
-# daemon restart is needed for this.
+# clients for certificates). Keep ca.crt only: Docker interprets any
+# *.cert file here as a client certificate and fails registry auth with
+# "missing key" when no matching *.key sits beside it, so also remove
+# a .cert an earlier run may have left behind. dockerd reads certs.d
+# per request, so no daemon restart is needed for this.
 mkdir -p "/etc/docker/certs.d/${HARBOR_HOSTNAME_VALUE}"
 install -m 0644 "${HARBOR_DATA_DIR}/cert/ca.crt" "/etc/docker/certs.d/${HARBOR_HOSTNAME_VALUE}/ca.crt"
-openssl x509 -inform PEM -in "${HARBOR_DATA_DIR}/cert/server.crt" \
-  -out "/etc/docker/certs.d/${HARBOR_HOSTNAME_VALUE}/${HARBOR_HOSTNAME_VALUE}.cert" >/dev/null 2>&1
+rm -f "/etc/docker/certs.d/${HARBOR_HOSTNAME_VALUE}/${HARBOR_HOSTNAME_VALUE}.cert"
 msg_ok "Created Harbor TLS Certificate"
 
 if [[ "${harbor_fresh}" -eq 1 ]]; then
@@ -633,15 +737,19 @@ printf '%s\n' "${HARBOR_VERSION}" >"${HARBOR_INSTALL_DIR}/.harbor-version"
 msg_ok "Started Harbor Service"
 
 # First start initializes the database under /data and migrates it, which
-# takes a few minutes. Wait for the portal to answer (any HTTP response
-# counts: Harbor redirects the root elsewhere) before reporting health;
-# if it never comes up, warn instead of failing the whole install -
-# systemd keeps the service retrying and the journal says why.
+# takes a few minutes. Wait for Harbor's component-health endpoint to
+# report overall healthy (HTTP 200 plus "status":"healthy") before
+# reporting health: the static portal at / can answer while core or
+# registry is still down, and error responses must not count. If it
+# never comes up, warn instead of failing the whole install - systemd
+# keeps the service retrying and the journal says why.
 msg_info "Waiting for Harbor to become healthy"
 harbor_healthy=0
 for _ in {1..72}; do
-  harbor_code="$(curl -sk -o /dev/null -w '%{http_code}' --connect-timeout 5 --max-time 10 https://127.0.0.1/ 2>/dev/null || true)"
-  if [[ -n "${harbor_code}" && "${harbor_code}" != "000" ]]; then
+  harbor_health_body="$(curl -sk --connect-timeout 5 --max-time 10 -w '\n%{http_code}' https://127.0.0.1/api/v2.0/health 2>/dev/null || true)"
+  harbor_code="${harbor_health_body##*$'\n'}"
+  harbor_status="$(printf '%s' "${harbor_health_body}" | tr -d ' \t\r\n' | grep -o '"status":"[^"]*"' | head -n 1 || true)"
+  if [[ "${harbor_code}" == "200" && "${harbor_status}" == '"status":"healthy"' ]]; then
     harbor_healthy=1
     break
   fi

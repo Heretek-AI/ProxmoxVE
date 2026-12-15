@@ -38,7 +38,7 @@
             "type": "info"
         },
         {
-            "text": "TLS: the installer generates a Harbor CA and a server certificate for the hostname (SAN: the DNS name, or the IPv4 as an IP SAN) and serves HTTPS on 443; port 80 redirects to HTTPS. Harbor's own CA is in /data/cert/ca.crt (copy it to clients as /etc/docker/certs.d/<hostname>/ca.crt and restart Docker Engine there, or import it into browsers). The CA key stays in /data/cert/ca.key (mode 600) so later renewals sign with the same CA. Replace the certificate with your own CA's in /data/cert/ and re-run prepare to renew it.",
+            "text": "TLS: the installer generates a Harbor CA and a server certificate for the hostname (SAN: the DNS name, or the IPv4 as an IP SAN) and serves HTTPS on 443; port 80 redirects to HTTPS. Harbor's own CA is in /data/cert/ca.crt (copy it to clients as /etc/docker/certs.d/<hostname>/ca.crt and restart Docker Engine there, or import it into browsers). The CA key stays in /data/cert/ca.key (mode 600) so later renewals sign with the same CA. Replace the certificate with your own CA's in /data/cert/, re-run prepare, then run systemctl restart harbor to renew it.",
             "type": "info"
         },
         {

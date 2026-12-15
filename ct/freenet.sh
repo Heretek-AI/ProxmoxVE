@@ -45,7 +45,9 @@ function update_script() {
     local deploy_tmp=""
     fail_with_rollback() {
       # stop, restore previous binary+marker, restart on it
-      /usr/local/bin/freenet-rollback "$deploy_tmp" || true
+      if ! /usr/local/bin/freenet-rollback "$deploy_tmp"; then
+        msg_error "Rollback restore failed; the preserved backup at ${deploy_tmp} was kept — rerun /usr/local/bin/freenet-rollback ${deploy_tmp} after fixing the write problem."
+      fi
       systemctl start freenet 2>/dev/null || true
     }
     restart_on_failure() {
@@ -76,10 +78,44 @@ function update_script() {
     msg_info "Starting Service"
     if ! systemctl start freenet; then
       msg_error "${APP} failed to start with the new binary; rolling back to the previous installation."
-      fail_with_rollback
+      # Exit only: the EXIT trap performs the rollback exactly once.
+      # Calling fail_with_rollback here as well would consume the
+      # backup, then run a second (backup-less) rollback from the trap.
       exit 1
     fi
-    # The new binary is running: commit the deploy and drop the backup.
+    # Type=simple: `systemctl start` can return success before the
+    # binary executes, so validate startup boundedly before committing:
+    # the unit must stay active and the dashboard (ws-api, default
+    # port 7509) must answer from the same MainPID twice — a binary
+    # that dies during initialization, or crash-loops under
+    # Restart=always (changing PID each cycle), must not pass. On
+    # failure, exit 1 lets the EXIT trap roll back exactly once.
+    local freenet_healthy=""
+    local freenet_pid=""
+    local freenet_probe_pid=""
+    local freenet_deadline=$((SECONDS + 120))
+    while ((SECONDS < freenet_deadline)); do
+      if systemctl is-active --quiet freenet; then
+        freenet_pid="$(systemctl show -p MainPID --value freenet 2>/dev/null || true)"
+        if curl -fsS --max-time 2 --connect-timeout 2 "http://127.0.0.1:7509/" >/dev/null 2>&1; then
+          if [[ -n "$freenet_probe_pid" && "$freenet_pid" == "$freenet_probe_pid" && "$freenet_pid" != "0" ]]; then
+            freenet_healthy="yes"
+            break
+          fi
+          freenet_probe_pid="$freenet_pid"
+        else
+          freenet_probe_pid=""
+        fi
+      else
+        freenet_probe_pid=""
+      fi
+      sleep 2
+    done
+    if [[ -z "$freenet_healthy" ]]; then
+      msg_error "${APP} did not become healthy with the new binary within 120 seconds; rolling back to the previous installation."
+      exit 1
+    fi
+    # The new binary is validated running: commit the deploy and drop the backup.
     if [[ -n "$deploy_tmp" && -x /usr/local/bin/freenet-rollback ]]; then
       /usr/local/bin/freenet-rollback --commit "$deploy_tmp" || true
     fi

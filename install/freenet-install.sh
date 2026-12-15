@@ -192,8 +192,13 @@ rollback_cleanup_on_exit() {
   if [[ "${status}" -ne 0 && -f "$tmp/backup/freenet" ]]; then
     cp -a "$tmp/backup/freenet" /usr/local/bin/freenet 2>/dev/null || true
   fi
-  rm -rf "$tmp" 2>/dev/null || true
-  rm -f "${HOME:-/root}/.freenet-backup-dir" 2>/dev/null || true
+  # Delete the backup and its pointer only after a successful
+  # restore: on failure keep both so freenet-rollback can be rerun
+  # once the write problem (e.g. /usr/local unwritable) is fixed.
+  if [[ "${status}" -eq 0 ]]; then
+    rm -rf "$tmp" 2>/dev/null || true
+    rm -f "${HOME:-/root}/.freenet-backup-dir" 2>/dev/null || true
+  fi
   exit "${status}"
 }
 trap rollback_cleanup_on_exit EXIT

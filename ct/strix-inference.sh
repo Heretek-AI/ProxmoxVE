@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
+# shellcheck disable=SC1090 # dynamic core boot source (CI excludes SC1090 for this pattern)
 source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
@@ -59,9 +60,20 @@ if [[ -n "${CTID:-}" && -f "/etc/pve/lxc/${CTID}.conf" ]]; then
   msg_info "Adding XDNA 2 NPU passthrough (/dev/accel/accel0)"
   pct stop "$CTID" >/dev/null 2>&1 || true
   if ! grep -q "accel/accel0" "/etc/pve/lxc/${CTID}.conf"; then
+    # /dev/accel/accel0 is char device 261:0 (ACCEL_MAJOR in drm_accel.h),
+    # not 10:1. Derive the numbers from the host node (stat %t/%T are hex)
+    # so the cgroup allowance matches the mounted device; 261:0 for accel0
+    # is the fallback when the node cannot be stat'ed.
+    accel_major=261
+    accel_minor=0
+    accel_stat=$(stat -c '%t:%T' /dev/accel/accel0 2>/dev/null || true)
+    if [[ "$accel_stat" == *:* ]]; then
+      accel_major=$((16#${accel_stat%%:*}))
+      accel_minor=$((16#${accel_stat##*:}))
+    fi
     {
       echo "lxc.mount.entry: /dev/accel/accel0 dev/accel/accel0 none bind,optional,create=file"
-      echo "lxc.cgroup2.devices.allow: c 10:1 rwm"
+      echo "lxc.cgroup2.devices.allow: c ${accel_major}:${accel_minor} rwm"
     } >>"/etc/pve/lxc/${CTID}.conf"
   fi
   if ! grep -q "lxc.prlimit.memlock" "/etc/pve/lxc/${CTID}.conf"; then

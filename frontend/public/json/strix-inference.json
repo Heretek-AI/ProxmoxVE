@@ -22,7 +22,7 @@
         "cpu": 8,
         "ram": 32768,
         "hdd": 80,
-        "os": "debian",
+        "os": "Debian",
         "version": "13"
       }
     }
@@ -49,7 +49,7 @@
       "type": "warning"
     },
     {
-      "text": "Change model, port or server options in /opt/crucible/crucible.env and /opt/artlite/artlite.env, then run: systemctl restart crucible-llm (or artlite-npu).",
+      "text": "Change model, port or server options in /opt/crucible/crucible.env and /opt/artlite/artlite.env, then run: systemctl restart crucible-llm (or artlite-npu). If you change a backend port (CRUCIBLE_PORT/ARTLITE_PORT), also update the matching CRUCIBLE_URL/ARTLITE_URL in /etc/systemd/system/inference-router.service, then run: systemctl daemon-reload && systemctl restart inference-router — restarting the router alone does not change its fixed backend URLs.",
       "type": "info"
     }
   ]

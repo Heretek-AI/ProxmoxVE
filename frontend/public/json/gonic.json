@@ -1,0 +1,46 @@
+{
+    "name": "Gonic",
+    "slug": "gonic",
+    "categories": [13],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 4747,
+    "documentation": "https://github.com/sentriz/gonic/wiki/installation",
+    "website": "https://github.com/sentriz/gonic",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/gonic.webp",
+    "config_path": "/etc/gonic/config",
+    "description": "Gonic is a lightweight Subsonic-compatible music server written in Go, with on-the-fly audio transcoding, podcast support, playlist management and a web interface for configuration.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/gonic.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "admin",
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "The installer generates a unique admin password (no well-known default credential) and stores it in /root/gonic-bootstrap-password inside the container (mode 0600). Sign in with it, change the password in the web interface, then delete that file.",
+            "type": "info"
+        },
+        {
+            "text": "Music is served from /srv/audio/music by default. Edit music-path in /etc/gonic/config and restart the gonic service to use another directory, such as a bind mount.",
+            "type": "info"
+        },
+        {
+            "text": "ffmpeg is installed for on-the-fly transcoding to Subsonic clients that request it.",
+            "type": "info"
+        }
+    ]
+}

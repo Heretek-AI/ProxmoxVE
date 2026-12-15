@@ -1,0 +1,60 @@
+{
+  "name": "Spotisub",
+  "slug": "spotisub",
+  "categories": [
+    13
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 5183,
+  "documentation": "https://blastbeng.github.io/spotisub/configuration/environment-variables/",
+  "website": "https://github.com/blastbeng/spotisub",
+  "logo": null,
+  "config_path": "/etc/spotisub/spotisub.env",
+  "description": "Spotisub imports your Spotify playlists into Navidrome or any Subsonic-API music server and keeps them in sync automatically. It matches every track against your library (ISRC to MusicBrainz recording MBID, then optional fuzzy text comparison) and writes the result as a real playlist on your server, named 'Spotisub - <playlist>'. Nothing on Spotify is modified (read-only scopes). This installer deploys Spotisub from source under a Python 3.12 virtualenv and serves the dashboard on port 5183.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/spotisub.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "app_vars": [
+    {
+      "name": "var_spotisub_version",
+      "label": "Spotisub version (blank = latest release)",
+      "type": "text",
+      "default": ""
+    }
+  ],
+  "notes": [
+    {
+      "text": "Before first use: create a Spotify app (developer.spotify.com/dashboard) with redirect URI http://127.0.0.1:5183/callback, needs Spotify Premium (since Feb 2026 policy change a free account gets 403), then fill SPOTIPY_CLIENT_ID, SPOTIPY_CLIENT_SECRET and the SUBSONIC_API_* credentials in /etc/spotisub/spotisub.env and restart: systemctl restart spotisub. See https://blastbeng.github.io/spotisub/getting-started/spotify-app/.",
+      "type": "info"
+    },
+    {
+      "text": "The dashboard on port 5183 is unauthenticated until you create the first account. Keep the container on a trusted LAN, or put it behind a reverse proxy with auth. The /etc/spotisub/spotisub.env file (mode 0600) holds your Spotify client secret and Subsonic password - treat it like a credential.",
+      "type": "warning"
+    },
+    {
+      "text": "State lives in /var/lib/spotisub/cache (spotisub.db, Spotify token, caches, log). Back up that folder and you have backed up Spotisub. The service runs as the unprivileged 'spotisub' system user.",
+      "type": "info"
+    },
+    {
+      "text": "Upstream is actively maintained (242 stars, v0.7.0 released 2026-12-07, MIT). This installer tracks GitHub releases of blastbeng/spotisub; the previous installation is kept at /opt/spotisub.previous for manual rollback. Update preserves /etc/spotisub/spotisub.env and the cache directory.",
+      "type": "info"
+    }
+  ]
+}

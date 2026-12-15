@@ -1,0 +1,49 @@
+{
+    "name": "DDEV",
+    "slug": "ddev",
+    "categories": [
+        3,
+        20
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": null,
+    "documentation": "https://ddev.readthedocs.io/en/stable/users/install/",
+    "website": "https://github.com/ddev/ddev",
+    "logo": null,
+    "config_path": "/home/ddev/.ddev",
+    "description": "DDEV is an open-source tool for launching local web development environments in minutes, with support for PHP and Node.js. This LXC ships Docker Engine plus the checksum-verified DDEV .deb and a ready-to-use 'ddev' user (in the docker group, mkcert initialized), so projects can be created, started, stopped and removed with a plain Docker workflow; per-project configuration (domains, ports and sharing) is still required where wanted.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/ddev.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "ddev",
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Run DDEV as the 'ddev' user, never as root and never with sudo (upstream guidance; sudo is only for 'ddev hostname'). Enter the container with 'pct enter <ctid>' followed by 'su - ddev'.",
+            "type": "info"
+        },
+        {
+            "text": "The container is unprivileged with nesting enabled, which is how the upstream Docker LXC runs Docker-in-LXC. Inside the unprivileged boundary Docker group membership still grants root-equivalent control of this container's daemon, so treat the LXC as trusted-only. If the Docker daemon fails to start on a very old kernel, recreate the container privileged (var_unprivileged=0).",
+            "type": "warning"
+        },
+        {
+            "text": "DDEV binds project ports to localhost by default, so browsers outside the LXC cannot reach a project until you opt in; there is no single DDEV web UI. For access from outside the LXC, follow the upstream sharing procedure at https://docs.ddev.com/en/stable/users/topics/sharing/ — for trusted-LAN access either expose a fixed per-project port bound to all interfaces (for example 'ddev config --host-webserver-port=8080 --bind-all-interfaces', using the HTTP URL and a firewall that permits it), or bind the DDEV router to all interfaces with a DNS/nip.io name added via additional_fqdns; alternatively use the ephemeral 'ddev share' tunnel. Keep this exposure opt-in and limited to trusted networks.",
+            "type": "info"
+        }
+    ]
+}

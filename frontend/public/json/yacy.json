@@ -1,0 +1,61 @@
+{
+  "name": "YaCy",
+  "slug": "yacy",
+  "categories": [
+    8,
+    12
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8090,
+  "documentation": "https://yacy.net/download_installation/",
+  "website": "https://yacy.net",
+  "logo": null,
+  "config_path": "/opt/yacy/DATA/SETTINGS/yacy.conf",
+  "description": "YaCy is a distributed peer-to-peer web search engine and intranet search appliance running on Java: every YaCy instance is both a search server with its own index and a peer exchanging results with the freeworld network. The script installs upstream's packaged Linux release tarball (prebuilt jars, no build) into /opt/yacy, runs it under systemd as a dedicated yacy system user on port 8090, and persists index and settings in /opt/yacy/DATA. The pinned release (v1.942) is verified against a SHA-256 the installer pins itself, because upstream publishes no checksum for current releases.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/yacy.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 16,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First login: open http://<container-ip>:8090. Requests from localhost need no password (upstream adminAccountForLocalhost=true); from any other host you are admin. The installer generates a random admin password per install and seeds it into /opt/yacy/DATA/SETTINGS/yacy.conf with upstream's bin/passwd.sh BEFORE first start, so the well-known upstream default admin/yacy is never active. The password is stored mode 0600 at /root/yacy-admin-password.txt inside the container (pct exec / pct enter to read it; change it afterwards at /ConfigAccounts_p.html or with bin/passwd.sh). Anyone who can reach the container console can read that file — treat container-root access as YaCy-admin access.",
+      "type": "warning"
+    },
+    {
+      "text": "Config: /opt/yacy/DATA/SETTINGS/yacy.conf (seeded from upstream defaults/yacy.init with CR line-endings stripped — startYACY.sh otherwise feeds a CR-terminated javastart_priority to nice and refuses to start). Port (8090, HTTPS 8443), heap (javastart_Xmx, upstream default Xmx600m), peer name (network.unit.agent) and network/unit settings live there; edit and `systemctl restart yacy` to apply. YaCy rewrites yacy.conf itself while running, so stop the service before hand-editing the admin hash lines. Logs: journalctl -u yacy and /opt/yacy/DATA/LOG/yacy00.log.",
+      "type": "info"
+    },
+    {
+      "text": "Data and layout: code in /opt/yacy (lib/, htroots/, startYACY.sh), all mutable state in /opt/yacy/DATA (SETTINGS/yacy.conf, Solr index under INDEX/, caches, LOG/). Back up a stopped service (systemctl stop yacy; tar /opt/yacy/DATA) — the index is the slow-to-rebuild part and grows with crawling. The service runs as the dedicated yacy system user: startYACY.sh -f in the foreground (execs java, so journalctl sees crashes), stopped gracefully via upstream stopYACY.sh (API shutdown, ~seconds). Runtime is Debian 13's OpenJDK 21 JRE; startYACY.sh itself refuses Java < 17.",
+      "type": "info"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: one helper resolves the newest tarball on download.yacy.net (or an explicit var_yacy_version=vX.Y_<date>_<hash>), downloads and stages it before stopping anything, swaps the code tree while carrying DATA/ over untouched, health-checks port 8090 and rolls the whole tree back on failure; downgrades are refused. The pinned release v1.942_202608150808_f9c4b9700 is SHA-256-verified against the hash pinned in the installer (computed 2026-12-15 from download.yacy.net — upstream publishes no checksum for current releases, only ancient .sig files up to v1.922). Newer releases you explicitly upgrade to therefore download over TLS only; the updater warns when that happens.",
+      "type": "info"
+    },
+    {
+      "text": "Network exposure: joining the freeworld P2P network makes this peer reachable and able to crawl/share index data with other peers; port 8090 is plaintext HTTP with no TLS in the container. Keep the container on a trusted LAN/VPN, set network.unit.agent to a distinct peer name, review YaCy's sharing/blacklist settings after first login, and put it behind a TLS reverse proxy before exposing it beyond a trusted network. Upstream's Docker variant publishes 8443 as well; port.ssl is disabled until certificates are configured in yacy.conf.",
+      "type": "warning"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this script's 2 GB RAM / 16 GB disk defaults for the Solr index and the ~123 MB release tarball (173 MB extracted), and the CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body for the executed host smoke test instead.",
+      "type": "info"
+    }
+  ]
+}

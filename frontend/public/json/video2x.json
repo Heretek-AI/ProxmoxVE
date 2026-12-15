@@ -1,0 +1,57 @@
+{
+  "name": "Video2X",
+  "slug": "video2x",
+  "categories": [
+    13,
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": null,
+  "documentation": "https://docs.video2x.org/running/command-line.html",
+  "website": "https://github.com/k4yt3x/video2x",
+  "logo": null,
+  "config_path": "/etc/video2x/video2x.env",
+  "description": "Video2X (k4yt3x/video2x 6.4.0) is a C++ command-line machine-learning video super-resolution and frame-interpolation tool (Real-ESRGAN / Real-CUGAN / Anime4K / RIFE via ncnn+Vulkan, plus ffmpeg encoding). This LXC installs the pinned upstream universal Linux AppImage (SHA-256 verified), extracts its CLI to /usr/local/bin/video2x (no FUSE mount needed), and wraps it in a config-driven video2x.service (Type=oneshot): set VIDEO2X_INPUT / VIDEO2X_OUTPUT (and optional VIDEO2X_EXTRA_ARGS) in /etc/video2x/video2x.env, then systemctl start video2x. There is no server, no web UI and no listening port (interface_port null) — the Qt desktop frontend bundled in the AppImage is not used in this headless container; drive the CLI from inside the container instead.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/video2x.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "CLI-only, no web interface and no listening port. Configure a job in /etc/video2x/video2x.env (VIDEO2X_INPUT, VIDEO2X_OUTPUT, optional VIDEO2X_EXTRA_ARGS such as '-p realesrgan -s 4 --realesrgan-model realesr-animevideov3'), then run 'systemctl start video2x'; progress and errors go to the journal (journalctl -u video2x). You can also run /usr/local/bin/video2x directly — but note the bundled CLI resolves its model files relative to the current working directory (models/realesrgan/*.param under /opt/video2x/app/usr/share/video2x), so prefer the service wrapper or cd there first; running it from an arbitrary directory fails with 'model param file not found'. Without a configured job the service exits cleanly with a notice instead of failing.",
+      "type": "info"
+    },
+    {
+      "text": "GPU / Vulkan is the main caveat, honestly: upstream requires a Vulkan-capable GPU (NVIDIA Kepler+, AMD GCN 1.0+, or Intel HD 4000+) and, inside an LXC, a device passthrough the stock ct script does not set up (e.g. /dev/dri or the NVIDIA container toolkit on the host). Without a GPU device the ncnn Vulkan backend cannot run and jobs fail or fall back to much slower CPU paths — upscale speed on CPU-only LXC is poor. This installer scopes that honestly: it installs the CPU-runnable CLI (AVX2 required, Haswell/Excavator or newer) and a service that reports the failure in the journal rather than hiding it. For serious upscaling, run the upstream GHCR container image on a GPU host (ghcr.io/k4yt3x/video2x:6.4.0, see upstream docs) or pass a GPU through to this container yourself.",
+      "type": "warning"
+    },
+    {
+      "text": "Install path: pinned upstream AppImage only. Version 6.4.0 from the k4yt3x/video2x GitHub release, SHA-256 8238fc38325107f0a08a140d069baee3db80c5ac7470b0a516cc683183f5f92d (verified by the installer before extraction). The AppImage is extracted with --appimage-extract (no FUSE); the whole tree is installed under /opt/video2x/app (the CLI's RPATH and model lookup assume that layout) with /usr/local/bin/video2x symlinked to it. Input/output working dirs are /srv/video2x/input and /srv/video2x/output; bind-mount your media there from the host if you want files shared with other containers.",
+      "type": "info"
+    },
+    {
+      "text": "Updates: /usr/bin/update re-runs the installer copy kept at /opt/video2x/video2x-install.sh (pinned version + checksum; bump VIDEO2X_VERSION/VIDEO2X_APPIMAGE_SHA256 there to upgrade). /etc/video2x/video2x.env is seeded once and never overwritten. The service is intentionally NOT enabled at install — a one-shot upscaler has nothing to do until you configure a job; enable it with 'systemctl enable video2x' only if you want it to run its configured job at boot.",
+      "type": "info"
+    },
+    {
+      "text": "Example job (upstream docs): video2x -i input.mp4 -o output.mp4 -p realesrgan -s 4 --realesrgan-model realesr-animevideov3 (4x Real-ESRGAN). List GPUs with 'video2x --list-gpus' (-l) and pin one with -g. Run 'video2x --help' inside the container for the full option list (libplacebo/Anime4K, Real-CUGAN, RIFE frame interpolation, encoder options via -e).",
+      "type": "info"
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "name": "HappyDeliver",
+  "slug": "happydeliver",
+  "categories": [
+    25
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://github.com/happyDomain/happydeliver#readme",
+  "website": "https://happydeliver.org/",
+  "logo": "https://raw.githubusercontent.com/happyDomain/happydeliver/master/banner.webp",
+  "config_path": "/etc/happydeliver/happydeliver.conf",
+  "description": "HappyDeliver is an open-source, self-hosted email deliverability testing platform (AGPLv3, by happyDomain) that analyzes test emails and produces detailed deliverability reports with A-to-F scoring: SPF, DKIM, DMARC, BIMI and ARC authentication, DNS records, blacklist (DNSBL) status, content quality, headers, and SpamAssassin/rspamd spam scores. The script builds the upstream Go server + Svelte web UI from the latest GitHub release source (upstream publishes no release binaries), runs it under systemd on port 8080 with SQLite storage, and installs the bundled Postfix mail receiver (SMTP port 25 -> LMTP -> analyzer) with rspamd and SpamAssassin milters inside the same container.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/happydeliver.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 10,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Set your public mail domain before creating the container (var_happydeliver_domain=<yourdomain.com>, default happydeliver.local), point its DNS A/AAAA records at the container, and make sure inbound TCP 25 is reachable (many ISPs block port 25). Test addresses look like test-<id>@<domain>; the web UI/API is on port 8080 and the analyzer's LMTP receiver stays on loopback (127.0.0.1:2525). To change the domain later, edit HAPPYDELIVER_DOMAIN in /etc/happydeliver/happydeliver.conf (and the Postfix transport map) and restart happydeliver + postfix.",
+      "type": "warning"
+    },
+    {
+      "text": "Honest deviation from upstream's all-in-one Docker image: upstream also bundles fastmail's authentication_milter (Mail::Milter::Authentication) for SPF/DKIM/DMARC/BIMI/ARC Authentication-Results annotation. Debian has no package for it and the upstream CPAN build is pinned/fragile, so this installer does NOT install it. Postfix here annotates with the Debian SpamAssassin (spamd + spamass-milter) and rspamd milters only, so authentication verdicts that depend on authentication_milter headers are absent unless you front HappyDeliver with your own annotating MTA (the upstream-documented manual mode) or install the milter yourself. Content, DNS, blacklist, header and spam-score analysis still work, including .eml uploads.",
+      "type": "warning"
+    },
+    {
+      "text": "No login is created: the web UI and REST API (POST /api/test, GET /api/report/<id>, GET /api/status) are unauthenticated by design upstream. Never expose ports 25/8080 beyond networks you trust, and put TLS in front of 8080 yourself if the UI leaves your LAN (e.g. a reverse proxy; then also set HAPPYDELIVER_PUBLIC_URL and declare the exact proxy address in HAPPYDELIVER_TRUSTED_PROXY). The .eml upload endpoint is enabled by default upstream; set HAPPYDELIVER_DISABLE_EML_UPLOAD=true in /etc/happydeliver/happydeliver.conf to turn it off.",
+      "type": "warning"
+    },
+    {
+      "text": "Data and logs: SQLite database /var/lib/happydeliver/happydeliver.db, service journal (journalctl -u happydeliver), Postfix/rspamd logs via journalctl. No database password is generated (SQLite). Updates run /usr/local/bin/happydeliver-build, which rebuilds from the latest upstream release source and preserves /etc/happydeliver/happydeliver.conf and the database. First build takes several minutes (npm ci + Vite build + Go build); increase container memory if the build is killed.",
+      "type": "info"
+    },
+    {
+      "text": "Upstream publishes GitHub releases with no binary assets and no checksums, so the installer builds from the release source tarball over HTTPS (there is no published digest to verify against). The Go binary is stamped with the release tag (e.g. v1.3.1, reported by GET /api/status). Optional upstream features (ClamAV/VirusTotal attachment scanning, keyed blacklist sources, trusted proxies/relays) are configured via HAPPYDELIVER_* keys in /etc/happydeliver/happydeliver.conf; none are enabled by default.",
+      "type": "info"
+    }
+  ]
+}

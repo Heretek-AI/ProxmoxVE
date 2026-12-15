@@ -18,6 +18,12 @@
    (backend/config/config.go in backend/v3.2.2); ServerSettings has only
    `address`, so the nested server.public.cors block configured nothing.
    The installer and catalog note must use top-level `cors.allow_origins`.
+5. A deployment that removed config.yaml and then failed retained its
+   backup but never restored it: the next invocation died at the
+   installation guard before reaching restore_backup, so retrying the
+   update could not recover the stopped service. A validated retained
+   store must be reachable past the guard, restored before any fresh
+   snapshot, and redeploy the binary when it is missing too.
 """
 
 from __future__ import annotations
@@ -89,6 +95,10 @@ restore_backup() {
 }
 fetch_and_deploy_gh_release() {
   echo "fetch_and_deploy_gh_release $*" >>"$CALL_LOG"
+  if [[ "${FAKE_FETCH_RECREATE_BINARY:-0}" == "1" ]]; then
+    printf '%s\n' '#!/bin/sh' 'echo "hanko-binary $*" >>"$CALL_LOG"' 'exit "${FAKE_MIGRATE_RC:-0}"' >"$ROOT/opt/hanko/hanko"
+    chmod 755 "$ROOT/opt/hanko/hanko"
+  fi
   if [[ "${FAKE_FETCH_WIPE_CONFIG:-0}" == "1" ]]; then
     rm -f "$ROOT/opt/hanko/config/config.yaml"
   fi
@@ -186,6 +196,65 @@ class UpdateScriptTests(unittest.TestCase):
         self.assertEqual(
             self.config.read_text(encoding="utf-8"), "edited-after-failure\n"
         )
+
+    def _seed_retained_store(self, snapshot_text="retained-config\n"):
+        store = self.root / "opt" / "hanko.backup"
+        snapshot_dir = Path(str(store / "files") + str(self.root / "opt/hanko/config"))
+        snapshot_dir.mkdir(parents=True)
+        (store / ".manifest").write_text(
+            f"{self.root}/opt/hanko/config/config.yaml\n", encoding="utf-8"
+        )
+        (snapshot_dir / "config.yaml").write_text(snapshot_text, encoding="utf-8")
+        return store
+
+    def test_interrupted_deployment_recovers_on_next_attempt(self):
+        # Deployment removed the live config and failed; the retained
+        # store is the only copy. The retry must restore it (before any
+        # fresh snapshot) and start the service.
+        self._seed_retained_store()
+        self.config.unlink()
+        result = self.run_update({"FAKE_FETCH_RC": "0"})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.config.read_text(encoding="utf-8"), "retained-config\n")
+        calls = self.calls()
+        self.assertLess(
+            calls.index("restore_backup"), calls.index("systemctl start hanko")
+        )
+        self.assertNotIn("create_backup", calls)
+        self.assertIn("Restored Hanko configuration", result.stdout)
+
+    def test_recovery_redeploys_missing_binary(self):
+        # The interrupted deployment removed the binary as well; recovery
+        # redeploys it and migrates before starting.
+        self._seed_retained_store()
+        self.config.unlink()
+        (self.root / "opt" / "hanko" / "hanko").unlink()
+        result = self.run_update({"FAKE_FETCH_RECREATE_BINARY": "1"})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = self.calls()
+        self.assertIn("fetch_and_deploy_gh_release", calls)
+        self.assertLess(
+            calls.index("fetch_and_deploy_gh_release"),
+            calls.index("systemctl start hanko"),
+        )
+        self.assertTrue((self.root / "opt" / "hanko" / "hanko").exists())
+
+    def test_missing_config_without_valid_store_is_not_recovered(self):
+        before = self.root / "opt" / "hanko.backup"
+        self.config.unlink()
+        result = self.run_update({"FAKE_FETCH_RC": "0"})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("No Hanko Installation Found!", result.stderr)
+        self.assertFalse(before.exists())
+        self.assertFalse(self.config.exists())
+        self.assertNotIn("restore_backup", self.calls())
+
+    def test_missing_binary_without_config_is_not_an_installation(self):
+        (self.root / "opt" / "hanko" / "hanko").unlink()
+        result = self.run_update({"FAKE_FETCH_RC": "0"})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("No Hanko Installation Found!", result.stderr)
+        self.assertNotIn("restore_backup", self.calls())
 
     def test_migration_failure_restarts_service(self):
         result = self.run_update({"FAKE_MIGRATE_RC": "1"})

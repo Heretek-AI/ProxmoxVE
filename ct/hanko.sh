@@ -25,14 +25,58 @@ function update_script() {
   check_container_storage
   check_container_resources
 
+  local backup_store="${BACKUP_DIR:-/opt/hanko.backup}"
+
   if [[ ! -x /opt/hanko/hanko || ! -f /opt/hanko/config/config.yaml ]]; then
+    # Recovery state from an interrupted deployment: the previous run
+    # removed the live config but retained its backup store, so the next
+    # invocation must be able to reach restore_backup instead of dying at
+    # this guard with Hanko stopped. Only a validated store - a manifest
+    # that names the live config and a snapshot file behind it - counts
+    # as recoverable; anything else is not an installation at all.
+    local recovered=0
+    if [[ -f "${backup_store}/.manifest" ]] &&
+      grep -qxF "/opt/hanko/config/config.yaml" "${backup_store}/.manifest" &&
+      [[ -f "${backup_store}/files/opt/hanko/config/config.yaml" ]]; then
+      recovered=1
+    fi
+    if [[ "${recovered}" -ne 1 && ! -f /opt/hanko/config/config.yaml ]]; then
+      msg_error "No ${APP} Installation Found!"
+      exit
+    fi
+    if [[ "${recovered}" -eq 1 ]]; then
+      msg_info "Restoring ${APP} configuration from the backup retained by the interrupted deployment"
+      if ! restore_backup; then
+        msg_error "${APP} configuration could not be restored from ${backup_store}; reinstall it or restore the container from a backup"
+        exit 250
+      fi
+      msg_ok "Restored ${APP} configuration"
+      if [[ ! -x /opt/hanko/hanko ]]; then
+        # The interrupted deployment removed the binary too: redeploy the
+        # current release as part of recovery before starting.
+        msg_info "Redeploying ${APP} binary"
+        if ! CLEAN_INSTALL=1 fetch_and_deploy_gh_release "hanko" "teamhanko/hanko" "prebuild" "latest" "/opt/hanko" "hanko_*_Linux_$(arch_resolve "x86_64" "arm64").tar.gz" "backend/"; then
+          msg_error "Redeployment of ${APP} failed during recovery; the restored configuration is intact - re-run update to retry"
+          exit 250
+        fi
+        if ! /opt/hanko/hanko migrate up --config /opt/hanko/config/config.yaml; then
+          msg_error "Database migration failed during recovery - check the Hanko service log"
+          exit 250
+        fi
+        msg_ok "Redeployed ${APP} binary"
+      fi
+      if ! systemctl start hanko; then
+        msg_error "Failed to start ${APP} after recovery; check journalctl -u hanko"
+        exit 250
+      fi
+      msg_ok "Started ${APP} service"
+      exit 0
+    fi
     msg_error "No ${APP} Installation Found!"
     exit
   fi
 
   if check_for_gh_release "hanko" "teamhanko/hanko" "" "" "backend/"; then
-    local backup_store="${BACKUP_DIR:-/opt/hanko.backup}"
-
     # A backup store retained by an interrupted run whose deployment never
     # removed the live config (e.g. the download failed) is stale: drop it
     # so create_backup snapshots the current config instead of restore_backup

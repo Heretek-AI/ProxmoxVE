@@ -1,0 +1,69 @@
+{
+    "name": "Harbor",
+    "slug": "harbor",
+    "categories": [
+        3,
+        20
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 443,
+    "documentation": "https://goharbor.io/docs/2.15.0/install-config/",
+    "website": "https://goharbor.io",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/harbor.webp",
+    "config_path": "/opt/harbor/harbor.yml",
+    "description": "Harbor is an open-source, CNCF graduated container registry for storing and distributing OCI artifacts with projects, role-based access control, replication and vulnerability scanning. This LXC runs upstream's Docker stack as documented (pinned offline installer v2.15.5, MD5-verified: log, registry + registryctl, PostgreSQL, core, portal, jobservice, valkey/redis, nginx proxy and the Trivy adapter) under a systemd unit, with all state - including generated secrets and certificates - under /data and the generated configuration in /opt/harbor. HTTPS on 443 (HTTP on 80 redirects to it); upstream minimums 2 vCPU / 4 GB / 40 GB, recommended 4 CPU / 8 GB / 160 GB.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/harbor.sh",
+            "resources": {
+                "cpu": 4,
+                "ram": 8192,
+                "hdd": 40,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "admin",
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Hostname: set var_harbor_hostname=<fqdn-you-own> when creating the container (point its DNS A record at the container first); without it, the container's IPv4 is used. Upstream refuses localhost, 127.0.0.1 and its own template placeholder - the installer refuses them too, and also rejects schemes, ports and paths. The hostname is also docker login's registry address, so change it before creating any project or pushing images.",
+            "type": "info"
+        },
+        {
+            "text": "TLS: the installer generates a Harbor CA and a server certificate for the hostname (SAN: the DNS name, or the IPv4 as an IP SAN) and serves HTTPS on 443; port 80 redirects to HTTPS. Harbor's own CA is in /data/cert/ca.crt (copy it to clients as /etc/docker/certs.d/<hostname>/ca.crt and restart Docker Engine there, or import it into browsers). The CA key stays in /data/cert/ca.key (mode 600) so later renewals sign with the same CA. Replace the certificate with your own CA's in /data/cert/ and re-run prepare to renew it.",
+            "type": "info"
+        },
+        {
+            "text": "Initial admin: username admin, password generated at install and saved mode 600 to /root/harbor.creds inside the container (it changes nothing else). Sign in at https://<hostname> and change it immediately, then delete the file. harbor.yml (mode 600, in /opt/harbor) holds the generated admin and database passwords and the TLS paths - protect it like /data itself.",
+            "type": "warning"
+        },
+        {
+            "text": "Docker clients: docker login <hostname> (plus :<https-port> only if you remapped 443 in harbor.yml). Images pushed to a private project need the CA above - or --insecure-registry, which the docs steer away from for anything reachable beyond your LAN. On this host the installer already trusts the CA via /etc/docker/certs.d/<hostname>/.",
+            "type": "info"
+        },
+        {
+            "text": "Docker in an unprivileged LXC: this script enables nesting and keyctl on the container, which upstream's Proxmox Docker route requires. Proxmox still recommends Docker in a VM; if a future Proxmox update breaks Docker in the LXC, move the instance (backup and restore /data, harbor.yml and the generated config under /opt/harbor) to a VM running the same offline installer. Harbor releases are amd64-only - var_arm64 is off.",
+            "type": "warning"
+        },
+        {
+            "text": "Scans download their databases: the bundled Trivy adapter refreshes trivy-db / trivy-java-db from GitHub over the internet by default (skip_update in harbor.yml disables that; offline_scan avoids external calls during scans). An air-gapped Harbor can use the offline installer as-is - images are pre-loaded - but Trivy DBs still need a mirror or the offline tarballs upstream documents.",
+            "type": "info"
+        },
+        {
+            "text": "Updates go through /usr/bin/update: one helper resolves the newest release (or var_harbor_version), MD5-verifies the offline installer and loads the new images BEFORE stopping Harbor, re-runs upstream's prepare with the preserved harbor.yml (secrets, hostname and /data unchanged), then restarts and verifies health. Back up /data before upgrading: Harbor migrates its database on first start of the new release and an older release cannot run on a newer database. If an update fails after the new files are staged, re-running the updater retries from them; downgrading files without restoring /data will not work.",
+            "type": "info"
+        },
+        {
+            "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), far below Harbor's minimums (2 CPU / 4 GB / 40 GB) and the 784 MB offline installer, and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body.",
+            "type": "warning"
+        }
+    ]
+}

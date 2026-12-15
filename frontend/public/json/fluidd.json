@@ -1,0 +1,56 @@
+{
+  "name": "Fluidd",
+  "slug": "fluidd",
+  "categories": [
+    10
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://docs.fluidd.xyz/configuration/",
+  "website": "https://fluidd.xyz/",
+  "logo": "https://raw.githubusercontent.com/fluidd-core/fluidd/v1.38.2/public/logo_fluidd.svg",
+  "config_path": "/etc/nginx/sites-available/fluidd",
+  "description": "Fluidd is a lightweight and responsive web interface for Klipper 3D printer firmware. This script serves the official Fluidd release build (fluidd.zip from fluidd-core/fluidd) with nginx on port 8080. It is the web UI only: Klipper and Moonraker run on each printer and are not installed or managed by this container. In the browser, add each printer's Moonraker URL, and add this host to Moonraker's cors_domains on the printer.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/fluidd.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 512,
+        "hdd": 4,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Web UI only. Fluidd needs a reachable Moonraker API (usually http://<printer>:7125, or 7135 over HTTPS) for every printer you want to control; Klipper and Moonraker are not installed by this script.",
+      "type": "warning"
+    },
+    {
+      "text": "After opening Fluidd, use Add Printer and enter the full Moonraker URL for each printer, for example http://myprinter.local:7125. Confirm the printer is reachable first at http://myprinter.local:7125/server/info.",
+      "type": "info"
+    },
+    {
+      "text": "If Fluidd cannot connect, add this host to cors_domains in moonraker.conf on the printer (see the Fluidd configuration docs) and restart Moonraker. Browser CORS errors in the console point to the same fix.",
+      "type": "warning"
+    },
+    {
+      "text": "The site is served by nginx from /opt/fluidd on port 8080. Health check: http://<IP>:8080/healthz returns ok. Nginx config: /etc/nginx/sites-available/fluidd; test changes with: nginx -t && systemctl reload nginx",
+      "type": "info"
+    },
+    {
+      "text": "Printer-side settings (Klipper sections, macros, fluidd-config) live on the printer, not in this container. This container only serves the static web UI.",
+      "type": "info"
+    }
+  ]
+}

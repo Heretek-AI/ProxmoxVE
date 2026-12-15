@@ -41,7 +41,7 @@
       "type": "info"
     },
     {
-      "text": "Example Prometheus scrape config: job_name: snmp; metrics_path: /snmp; params: module: [if_mib]; static_configs: targets: [<device-ip>]; relabel_configs: replace __address__ with <IP>:9116, __param_target with $1 (from __address__), instance label from $1 target.",
+      "text": "Example Prometheus scrape config: job_name: snmp; metrics_path: /snmp; params: module: [if_mib]; static_configs: targets: [<device-ip>]; relabel_configs (order matters): 1) {source_labels: [__address__], target_label: __param_target} copies the device address into the target parameter; 2) {source_labels: [__param_target], target_label: instance} labels the instance with the device; 3) {source_labels: [__address__], regex: '.*', replacement: '<IP>:9116', target_label: __address__} points the scrape itself at the exporter. Replacing __address__ first would erase the device address and make the exporter poll itself.",
       "type": "info"
     },
     {

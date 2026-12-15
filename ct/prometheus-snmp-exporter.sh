@@ -18,6 +18,12 @@ var_unprivileged="${var_unprivileged:-1}"
 
 header_info "$APP"
 variables
+# variables() derives NSAPP/var_install from APP by stripping spaces
+# ("prometheussnmpexporter-install"), which does not match the real
+# installer install/prometheus-snmp-exporter-install.sh. Set the slug
+# after variables() (pattern: ct/withings-sync.sh).
+NSAPP="prometheus-snmp-exporter"
+var_install="${NSAPP}-install"
 color
 catch_errors
 
@@ -96,25 +102,41 @@ function update_script() {
     systemctl stop prometheus-snmp-exporter
     msg_ok "Stopped Service"
 
+    # Rollback helper: stop the service, restore the preserved previous
+    # binary and restart it. The preserved copy lives in the temp dir,
+    # so the backup is only deleted here (after a successful restore)
+    # or after the updated service passes readiness below; if the
+    # restore itself fails, the copy stays put and its location is
+    # reported with the service left stopped.
+    restore_previous_snmp_exporter() {
+      systemctl stop prometheus-snmp-exporter 2>/dev/null || true
+      if ! cp -a "${SNMP_EXPORTER_TMP}/snmp_exporter.previous" /opt/prometheus-snmp-exporter/snmp_exporter ||
+        [[ ! -x /opt/prometheus-snmp-exporter/snmp_exporter ]]; then
+        msg_error "Failed to restore previous binary; preserved copy kept at ${SNMP_EXPORTER_TMP}/snmp_exporter.previous (service left stopped)"
+        return 1
+      fi
+      chmod 0755 /opt/prometheus-snmp-exporter/snmp_exporter
+      rm -rf "${SNMP_EXPORTER_TMP}"
+      msg_error "Previous binary restored; restarting service."
+      systemctl start prometheus-snmp-exporter || true
+    }
+
     msg_info "Updating SNMP Exporter"
     if ! tar -xzf "${SNMP_EXPORTER_TMP}/${SNMP_EXPORTER_TARBALL}" -C /opt/prometheus-snmp-exporter --strip-components=1 ||
       [[ ! -x /opt/prometheus-snmp-exporter/snmp_exporter ]]; then
       msg_error "Failed to install update; restoring previous binary."
-      if ! cp -a "${SNMP_EXPORTER_TMP}/snmp_exporter.previous" /opt/prometheus-snmp-exporter/snmp_exporter ||
-        [[ ! -x /opt/prometheus-snmp-exporter/snmp_exporter ]]; then
-        msg_error "Failed to restore previous binary; preserved copy kept at ${SNMP_EXPORTER_TMP}/snmp_exporter.previous (service left stopped)"
-        exit 1
-      fi
-      rm -rf "${SNMP_EXPORTER_TMP}"
-      msg_error "Previous binary restored; restarting service."
-      systemctl start prometheus-snmp-exporter
+      restore_previous_snmp_exporter
       exit 1
     fi
     chmod 0755 /opt/prometheus-snmp-exporter/snmp_exporter
     msg_ok "Updated SNMP Exporter"
 
     msg_info "Starting Service"
-    systemctl start prometheus-snmp-exporter
+    if ! systemctl start prometheus-snmp-exporter; then
+      msg_error "Failed to start updated SNMP Exporter; restoring previous binary."
+      restore_previous_snmp_exporter
+      exit 1
+    fi
     msg_ok "Started Service"
 
     msg_info "Waiting for SNMP Exporter"
@@ -129,11 +151,16 @@ function update_script() {
       fi
       sleep 1
     done
-    rm -rf "${SNMP_EXPORTER_TMP}"
     if [[ "$snmp_ready" != "1" ]]; then
-      msg_error "SNMP Exporter did not become ready on port 9116 within ~30 seconds; check: journalctl -u prometheus-snmp-exporter"
+      msg_error "SNMP Exporter did not become ready on port 9116 within ~30 seconds; check: journalctl -u prometheus-snmp-exporter. Restoring previous binary."
+      restore_previous_snmp_exporter
       exit 1
     fi
+    # Readiness passed: only now is the preserved previous binary
+    # deleted, and the installed-version stamp written for
+    # check_for_gh_release. Both stay untouched on every failure path.
+    rm -rf "${SNMP_EXPORTER_TMP}"
+    printf '%s\n' "${SNMP_EXPORTER_VERSION}" >"$HOME/.prometheus-snmp-exporter"
     msg_ok "Updated successfully!"
   fi
   exit

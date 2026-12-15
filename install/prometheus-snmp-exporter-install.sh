@@ -43,7 +43,18 @@ SNMP_EXPORTER_TARBALL="snmp_exporter-${SNMP_EXPORTER_VERSION}.${SNMP_EXPORTER_AR
 
 msg_info "Downloading and Verifying SNMP Exporter ${SNMP_EXPORTER_VERSION}"
 SNMP_EXPORTER_TMP="$(mktemp -d)"
-trap 'rm -rf "${SNMP_EXPORTER_TMP}"' EXIT
+# catch_errors already installed on_exit as the EXIT trap (it writes
+# the completion/failure markers the host waits for). Chain the
+# temp-dir cleanup with on_exit instead of replacing it, preserving
+# the exit status on_exit reads (pattern: install/convex-install.sh).
+snmp_exporter_install_exit() {
+  local rc=$?
+  set +e
+  rm -rf "${SNMP_EXPORTER_TMP}"
+  (exit "${rc}")
+  on_exit
+}
+trap snmp_exporter_install_exit EXIT
 curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${SNMP_EXPORTER_REPO}/${SNMP_EXPORTER_TARBALL}" \
   -o "${SNMP_EXPORTER_TMP}/${SNMP_EXPORTER_TARBALL}"
 curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${SNMP_EXPORTER_REPO}/sha256sums.txt" \
@@ -130,6 +141,10 @@ if [[ "$snmp_ready" != "1" ]]; then
   msg_error "SNMP Exporter did not become ready on port 9116 within ~30 seconds; check: journalctl -u prometheus-snmp-exporter"
   exit 1
 fi
+# Record the installed version for check_for_gh_release
+# (misc/tools.func reads $HOME/.prometheus-snmp-exporter); written only
+# after the service is verified ready.
+printf '%s\n' "${SNMP_EXPORTER_VERSION}" >"$HOME/.prometheus-snmp-exporter"
 msg_ok "SNMP Exporter Is Responding"
 
 motd_ssh

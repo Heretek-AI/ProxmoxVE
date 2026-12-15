@@ -56,14 +56,14 @@ systemctl enable --now mariadb
 MARIADB_DB_NAME="piler" MARIADB_DB_USER="piler" setup_mariadb_db
 
 msg_info "Installing Piler ${PILER_VERSION}"
-$STD curl -fsSL -o "/tmp/${PILER_DEB}" "${PILER_DEB_URL}"
+$STD curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "/tmp/${PILER_DEB}" "${PILER_DEB_URL}"
 echo "${PILER_DEB_SHA256}  /tmp/${PILER_DEB}" | $STD sha256sum -c -
 $STD dpkg -i "/tmp/${PILER_DEB}"
 rm -f "/tmp/${PILER_DEB}"
 msg_ok "Installed Piler ${PILER_VERSION}"
 
 msg_info "Installing Manticore Search"
-$STD curl -fsSL -o /tmp/manticore-repo.noarch.deb "https://repo.manticoresearch.com/manticore-repo.noarch.deb"
+$STD curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /tmp/manticore-repo.noarch.deb "https://repo.manticoresearch.com/manticore-repo.noarch.deb"
 $STD dpkg -i /tmp/manticore-repo.noarch.deb
 rm -f /tmp/manticore-repo.noarch.deb
 $STD apt-get update

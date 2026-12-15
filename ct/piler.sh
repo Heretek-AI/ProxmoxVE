@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
+source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://www.mailpiler.org
@@ -40,7 +40,7 @@ function update_script() {
     ;;
   esac
 
-  release_json=$(curl -fsSL "https://api.github.com/repos/jsuto/piler/releases/latest")
+  release_json=$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "https://api.github.com/repos/jsuto/piler/releases/latest")
   latest_version=$(printf '%s' "$release_json" | jq -r '.tag_name | sub("^piler-"; "")')
   current_version=$(piler -v 2>/dev/null | cut -d- -f1)
 
@@ -59,7 +59,7 @@ function update_script() {
   deb_file="/tmp/$(basename "${deb_url}")"
 
   msg_info "Updating ${APP} ${current_version} -> ${latest_version}"
-  curl -fsSL -o "${deb_file}" "${deb_url}"
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "${deb_file}" "${deb_url}"
   echo "${deb_sha256}  ${deb_file}" | sha256sum -c -
 
   msg_info "Stopping ${APP} Services"

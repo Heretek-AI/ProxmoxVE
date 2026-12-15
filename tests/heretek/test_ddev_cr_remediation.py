@@ -5,11 +5,19 @@ Static contract tests: the installer runs only inside a fresh LXC, so the
 properties under test (scoped sudoers, root-performed mkcert system-trust
 install, documented opt-in sharing access) are asserted on the script and
 JSON sources. Each assertion fails on the pre-fix tree.
+
+Round 4 (test quality): the sudoers assertions select the statement that
+actually writes the grant (the ``printf`` redirected to ``sudoers.d``) —
+comments/progress messages mentioning ``ddev hostname`` must not satisfy
+them; the unrestricted-grant check is whitespace-normalized; and the
+``mkcert -install`` ban matches the continued ``runuser -u ddev -- env
+CAROOT=... mkcert`` invocation with its ``env`` assignments flattened.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -24,31 +32,67 @@ class DdevCrRemediationTests(unittest.TestCase):
         cls.installer = INSTALLER.read_text(encoding="utf-8")
         cls.catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
 
+    def _sudoers_grant_lines(self) -> list[str]:
+        # The statement that actually writes the grant: a printf whose
+        # output is redirected to the sudoers.d file. Comments and
+        # progress messages that merely mention "ddev hostname" (msg_info
+        # lines, explanatory comments) never match this selection.
+        return [
+            line
+            for line in self.installer.splitlines()
+            if "printf" in line and "/etc/sudoers.d/90-ddev-nopasswd" in line
+        ]
+
+    def _flattened_installer(self) -> str:
+        # Join backslash-continued lines so a multi-line invocation
+        # (runuser ... env CAROOT=... mkcert ...) matches as one command.
+        return self.installer.replace("\\\n", " ")
+
     def test_no_unrestricted_nopasswd_sudo(self):
         # "NOPASSWD:ALL" = passwordless run of ANY command. The scoped
         # form "NOPASSWD: /usr/bin/ddev hostname *" keeps ALL=(ALL)
         # (run-as user) but restricts the command, and is asserted below.
-        self.assertNotIn("NOPASSWD:ALL", self.installer)
+        # Whitespace-normalized: "NOPASSWD: ALL" (or tabs/extra spaces)
+        # must not slip past a literal "NOPASSWD:ALL" check.
+        compact = re.sub(r"\s+", "", self.installer)
+        self.assertNotIn("NOPASSWD:ALL", compact)
 
     def test_sudoers_scoped_to_ddev_hostname_only(self):
-        self.assertIn("NOPASSWD:", self.installer)
-        scoped = [
-            line
-            for line in self.installer.splitlines()
-            if "NOPASSWD:" in line and "sudoers.d" in line or "ddev hostname" in line
-        ]
+        grant_lines = self._sudoers_grant_lines()
         self.assertTrue(
-            any("hostname" in line for line in scoped),
-            f"no scoped 'ddev hostname' sudoers line found in: {scoped!r}",
+            grant_lines,
+            "no printf writing /etc/sudoers.d/90-ddev-nopasswd found",
         )
+        grant = "\n".join(grant_lines)
+        # The grant itself — not a comment or progress message — scopes
+        # sudo to "<resolved ddev binary> hostname *" for user ddev.
+        self.assertIn("ddev ALL=(ALL)", grant)
+        self.assertRegex(grant, r"NOPASSWD:\s*%s\s+hostname\s+\*")
         # The sudoers grant must be validated and locked down.
         self.assertIn("visudo -cf", self.installer)
         self.assertIn("0440", self.installer)
 
     def test_mkcert_system_trust_installed_by_root_not_ddev_sudo(self):
         # mkcert -install as ddev shells out to `sudo tee`/update-ca-certificates;
-        # that must not be what creates the trusted CA any more.
-        self.assertNotIn("runuser -u ddev -- mkcert -install", self.installer)
+        # that must not be what creates the trusted CA any more. Forbidden
+        # even through the installer's `runuser -u ddev -- env CAROOT=...`
+        # form: flatten continuations and skip its env assignments.
+        flat = self._flattened_installer()
+        self.assertIsNone(
+            re.search(
+                r"runuser\s+-u\s+ddev\s+--\s+"
+                r"(?:env\s+(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*)?"
+                r"mkcert\s+-install\b",
+                flat,
+            ),
+            "mkcert -install must not run as the ddev user",
+        )
+        # The current certificate-generation invocation stays allowed:
+        # env CAROOT=... mkcert -cert-file ... (no -install).
+        self.assertRegex(
+            flat,
+            r"runuser\s+-u\s+ddev\s+--\s+env\s+CAROOT=\S+\s+mkcert\s+-cert-file\b",
+        )
         # The (root) installer installs the ddev-owned CA into the Debian
         # system trust store itself.
         self.assertIn("/usr/local/share/ca-certificates/", self.installer)

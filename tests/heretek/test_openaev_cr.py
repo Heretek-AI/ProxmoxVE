@@ -98,8 +98,14 @@ class OpenAevCrTests(unittest.TestCase):
         # Readiness failure restores the previous version in .env,
         # restarts, and exits nonzero BEFORE the marker write.
         restore = self.ct.index("OPENAEV_VERSION=${previous_version}", health)
-        exit_after = self.ct.index("exit 1", restore)
-        self.assertLess(restore, exit_after)
+        # Restart, not start: the unit can still be active (unhealthy
+        # containers running) when the poll times out, and `start` on an
+        # active unit is a no-op -- the restored .env would never take
+        # effect. `restart` runs ExecStop (docker compose down) first.
+        restart = self.ct.index("systemctl restart openaev", restore)
+        exit_after = self.ct.index("exit 1", restart)
+        self.assertLess(restore, restart)
+        self.assertLess(restart, exit_after)
         self.assertLess(exit_after, marker)
 
     def test_rabbitmq_conf_readable_by_broker(self) -> None:

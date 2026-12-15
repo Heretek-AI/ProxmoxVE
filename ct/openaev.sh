@@ -94,7 +94,7 @@ function update_script() {
       if [[ -n "${previous_version}" ]]; then
         sed -i "s/^OPENAEV_VERSION=.*/OPENAEV_VERSION=${previous_version}/" /opt/openaev/.env
       fi
-      systemctl start openaev || true
+      systemctl restart openaev || true
       exit 1
     fi
 

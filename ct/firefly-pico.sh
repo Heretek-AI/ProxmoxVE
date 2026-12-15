@@ -28,7 +28,18 @@ function update_script() {
 
   if [[ ! -f /opt/firefly-pico/docker-compose.yml ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit
+    exit 1
+  fi
+
+  # Serialize update runs: two concurrent runs share the rollback backup
+  # below, and a second run overwriting it with the candidate Compose
+  # file would turn "recovery" into restarting the broken candidate.
+  # Hold an exclusive lock on fd 8 from before the backup is written
+  # until this script exits (through any rollback).
+  exec 8>/var/lock/firefly-pico-update.lock
+  if ! flock -n 8; then
+    msg_error "Another ${APP} update is already in progress; aborting"
+    exit 1
   fi
 
   # Keep the original Compose file available for rollback: the candidate
@@ -53,10 +64,15 @@ function update_script() {
   # Firefly Pico itself. Observe the application over loopback with a
   # bounded probe and report failure so the caller can roll back
   # instead of declaring success for a candidate that never came up.
+  # Probe the PHP backend as well as the frontend: nginx serves "/" from
+  # Nuxt (port 3000) while "/api" goes to PHP-FPM, so a dead PHP-FPM with
+  # a live Nuxt would pass a root-only probe while every API request
+  # fails. Upstream's /api/test route answers without auth or Firefly III.
   firefly_pico_start_and_wait() {
     local wait_left
     for attempt in {1..30}; do
-      if curl -fsS --connect-timeout 2 --max-time 2 "http://127.0.0.1:6976/" >/dev/null 2>&1; then
+      if curl -fsS --connect-timeout 2 --max-time 2 "http://127.0.0.1:6976/" >/dev/null 2>&1 &&
+        curl -fsS --connect-timeout 2 --max-time 2 "http://127.0.0.1:6976/api/test" >/dev/null 2>&1; then
         return 0
       fi
       wait_left=$((30 - attempt))

@@ -396,7 +396,7 @@ if [[ "$(printf '%s\n%s\n' "${current}" "${version}" | sort -V | tail -n 1)" != 
 fi
 
 # Resolve the new image digest and pull it before touching the
-# running stack or the pin; anything unparseable or unpullable
+# running stack or the pin; anything unparsable or unpullable
 # fails closed and leaves the installed version running.
 digest="$(resolve_digest "${version}")" || {
   echo "ERROR: could not read the Docker Hub manifest for Rotki ${version}; leaving ${current} unchanged" >&2

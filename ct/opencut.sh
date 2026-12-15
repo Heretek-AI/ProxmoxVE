@@ -54,6 +54,19 @@ echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 if [[ -n "${var_opencut_site_url:-}" ]]; then
   echo -e "${INFO}${YW} Access it using the following URL:${CL}"
   echo -e "${TAB}${GATEWAY}${var_opencut_site_url}${CL}"
+  # Same parsed-hostname secure-context check as the installer: exact
+  # localhost/127.0.0.1 over http (or any https host) is exempt;
+  # prefix lookalikes such as localhost.example.com are not.
+  _opencut_scheme="${var_opencut_site_url%%://*}"
+  _opencut_authority="${var_opencut_site_url#*://}"
+  _opencut_authority="${_opencut_authority%%/*}"
+  _opencut_authority="${_opencut_authority##*@}"
+  _opencut_host="${_opencut_authority%%:*}"
+  case "${_opencut_scheme}:${_opencut_host}" in
+  https:?* | http:localhost | http:127.0.0.1) ;;
+  *) echo -e "${INFO}${YW} Warning: ${var_opencut_site_url} is not a secure context - media import (browser OPFS storage) will fail there. Serve OpenCut via HTTPS or access it via http://localhost:3100.${CL}" ;;
+  esac
+  unset _opencut_scheme _opencut_authority _opencut_host
 else
   echo -e "${INFO}${YW} Access it using the following URL:${CL}"
   echo -e "${TAB}${GATEWAY}http://${IP}:3100${CL}"

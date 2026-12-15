@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -47,6 +48,7 @@ STUB_DOCKER = """#!/usr/bin/env bash
 for a in "$@"; do
   if [[ "$a" == "pg_isready" ]]; then exit 0; fi
 done
+printf '%s\n' "$*" >> "$STUB_STATE/psql-args.log"
 sql="$(cat)"
 echo "$sql" >> "$STUB_STATE/psql-stdin.log"
 combined="$* $sql"
@@ -94,14 +96,16 @@ class OpencutCr787DocTests(unittest.TestCase):
             'export var_opencut_site_url="${var_opencut_site_url:-}"', self.ct
         )
         self.assertIn("Invalid var_opencut_site_url", self.install)
-        self.assertIn("OPENCUT_SITE_URL=%s", self.install)
+        self.assertIn("OPENCUT_SITE_URL=%q", self.install)
         # Update helper preserves the persisted URL, legacy fallback only.
         self.assertIn(
             'OPENCUT_SITE_URL="${OPENCUT_SITE_URL:-http://${OPENCUT_SITE_IP}:3100}"',
             self.install,
         )
         warn = extract_function(self.install, "opencut_warn_insecure_site_url")
-        self.assertIn("https://*", warn)
+        # Parsed hostname check: userinfo stripped, exact localhost match.
+        self.assertIn('authority="${authority##*@}"', warn)
+        self.assertIn("http:localhost", warn)
 
     def test_db_init_wired_install_and_update(self):
         self.assertIn("opencut_init_db() {", self.install)
@@ -143,6 +147,7 @@ class OpencutDbInitExecutionTests(unittest.TestCase):
     def run_init(self):
         return subprocess.run(
             ["bash", str(self.script)],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=60,
@@ -165,6 +170,24 @@ class OpencutDbInitExecutionTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("schema verification failed", result.stderr)
 
+    def test_fresh_volume_migration_runs_in_single_transaction(self):
+        (self.state / "users-count").write_text("", encoding="utf-8")
+        (self.state / "table-count").write_text("5\n", encoding="utf-8")
+        result = self.run_init()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args_log = (self.state / "psql-args.log").read_text(encoding="utf-8")
+        mig_lines = [line for line in args_log.splitlines() if "ON_ERROR_STOP" in line]
+        self.assertTrue(mig_lines, args_log)
+        # The migration invocation (reading the file via stdin) must be
+        # transactional so an interrupted run rolls back instead of
+        # leaving earlier CREATE TABLEs committed.
+        self.assertTrue(
+            any(
+                "--single-transaction" in line and "-f -" in line for line in mig_lines
+            ),
+            args_log,
+        )
+
     def test_existing_volume_skips_migration_but_ensures_feedback(self):
         (self.state / "users-count").write_text("1\n", encoding="utf-8")
         (self.state / "table-count").write_text("5\n", encoding="utf-8")
@@ -173,6 +196,145 @@ class OpencutDbInitExecutionTests(unittest.TestCase):
         log = (self.state / "psql-stdin.log").read_text(encoding="utf-8")
         self.assertNotIn("CREATE TABLE users", log)
         self.assertIn('CREATE TABLE IF NOT EXISTS "feedback"', log)
+
+
+ROUND2_COMPOSE = """services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: opencut
+      DATABASE_URL: postgresql://opencut:opencut@db:5432/opencut
+  redis:
+    image: redis:7-alpine
+  serverless-redis-http:
+    image: hiett/serverless-redis-http:latest
+    environment:
+      SRH_TOKEN: example_token
+  web:
+    environment:
+      - BETTER_AUTH_SECRET=your-production-secret-key-here
+      - UPSTASH_REDIS_REST_TOKEN=example_token
+      - NEXT_PUBLIC_SITE_URL=http://localhost:3100
+"""
+
+
+class OpencutRound2Tests(unittest.TestCase):
+    """Round-2 CodeRabbit findings: localhost prefix, sed escaping of the
+    configurable URL, %q quoting in the secrets file, updater copies."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.install = INSTALL_PATH.read_text(encoding="utf-8")
+        cls.ct = CT_PATH.read_text(encoding="utf-8")
+
+    def _run_bash(self, script: str, timeout: int = 30):
+        return subprocess.run(
+            ["bash", "-c", script],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+
+    def _warn_output(self, url: str) -> str:
+        func = extract_function(self.install, "opencut_warn_insecure_site_url")
+        script = (
+            'msg_error() { echo "WARN $*"; }\n'
+            f"OPENCUT_SITE_URL={shlex.quote(url)}\n"
+            + func
+            + "\nopencut_warn_insecure_site_url\n"
+        )
+        result = self._run_bash(script)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def test_warn_exact_localhost_only(self):
+        for url in (
+            "https://edit.example.com",
+            "http://localhost:3100",
+            "http://localhost",
+            "http://127.0.0.1:3100",
+            "http://user@localhost:3100",
+        ):
+            self.assertEqual(self._warn_output(url), "", url)
+        for url in (
+            "http://localhost.example.com:3100",
+            "http://192.0.2.50:3100",
+            "http://localhost@evil.example.com/",
+            "http://evil.example.com",
+        ):
+            self.assertIn("not a secure context", self._warn_output(url), url)
+
+    def test_ct_completion_warns_on_insecure_configured_url(self):
+        self.assertIn("is not a secure context", self.ct)
+        self.assertIn("##*@", self.ct)
+
+    def test_patch_escapes_site_url_for_sed(self):
+        nasty = "https://edit.example.com/?a=1&b=2|\\path"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "docker-compose.yml").write_text(ROUND2_COMPOSE, encoding="utf-8")
+            preamble = "\n".join(
+                [
+                    "#!/usr/bin/env bash",
+                    'msg_error() { echo "ERROR $*" >&2; }',
+                    f"OPENCUT_DIR={shlex.quote(str(root))}",
+                    "OPENCUT_POSTGRES_PASSWORD='abc123'",
+                    "OPENCUT_BETTER_AUTH_SECRET='feedface'",
+                    "OPENCUT_SRH_TOKEN='deadbeef'",
+                    f"OPENCUT_SITE_URL={shlex.quote(nasty)}",
+                    "OPENCUT_POSTGRES_DIGEST='sha256:aa'",
+                    "OPENCUT_REDIS_DIGEST='sha256:bb'",
+                    "OPENCUT_SRH_DIGEST='sha256:cc'",
+                    "",
+                ]
+            )
+            script = root / "patch.sh"
+            script.write_text(
+                preamble
+                + extract_function(self.install, "opencut_patch_compose")
+                + "\nopencut_patch_compose\nopencut_patch_compose\n",
+                encoding="utf-8",
+            )
+            result = subprocess.run(
+                ["bash", str(script)],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            text = (root / "docker-compose.yml").read_text(encoding="utf-8")
+            self.assertIn(f"NEXT_PUBLIC_SITE_URL={nasty}", text)
+
+    def test_persisted_site_url_survives_sourcing(self):
+        nasty = "https://edit.example.com/?a=1&b=2"
+        line = next(
+            ln
+            for ln in self.install.splitlines()
+            if "OPENCUT_SITE_URL=" in ln and ".opencut-secrets" in ln and "printf" in ln
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script = "\n".join(
+                [
+                    f"OPENCUT_DIR={shlex.quote(tmp)}",
+                    f"OPENCUT_SITE_URL={shlex.quote(nasty)}",
+                    line.strip(),
+                    'source "${OPENCUT_DIR}/.opencut-secrets"',
+                    "printf '%s' \"$OPENCUT_SITE_URL\"",
+                    "",
+                ]
+            )
+            result = self._run_bash(script)
+            self.assertEqual(result.stdout, nasty, result.stderr + result.stdout)
+
+    def test_updater_escapes_url_and_uses_single_transaction(self):
+        update = self.install.split('cat >"${OPENCUT_DIR}/opencut-update.src"')[1]
+        self.assertIn("OPENCUT_SITE_URL_SED", update)
+        self.assertIn("NEXT_PUBLIC_SITE_URL=${OPENCUT_SITE_URL_SED}", update)
+        self.assertNotIn("NEXT_PUBLIC_SITE_URL=${OPENCUT_SITE_URL}|", update)
+        # Both migration copies (installer helper + updater) transactional.
+        self.assertGreaterEqual(self.install.count("--single-transaction"), 2)
 
 
 if __name__ == "__main__":

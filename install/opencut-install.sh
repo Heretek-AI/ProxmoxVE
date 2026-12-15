@@ -64,6 +64,13 @@ opencut_patch_compose() {
   local auth_secret="${OPENCUT_BETTER_AUTH_SECRET:?OPENCUT_BETTER_AUTH_SECRET unset}"
   local srh_token="${OPENCUT_SRH_TOKEN:?OPENCUT_SRH_TOKEN unset}"
   local site_url="${OPENCUT_SITE_URL:?OPENCUT_SITE_URL unset}"
+  # Escape the configurable URL for the sed replacement below: in the
+  # replacement, backslash, & and the | delimiter are special, and an
+  # accepted URL such as https://edit.example.com/?a=1&b=2 would
+  # otherwise expand & to the whole match (or break on |).
+  local site_url_sed="${site_url//\\/\\\\}"
+  site_url_sed="${site_url_sed//&/\\&}"
+  site_url_sed="${site_url_sed//|/\\|}"
   # Restrict before patching: the sed below writes the real secrets,
   # and sed -i recreates the file, so 0600 must be set first to avoid
   # any world-readable window (and re-asserted afterwards).
@@ -74,7 +81,7 @@ opencut_patch_compose() {
     -e "s|BETTER_AUTH_SECRET=[^[:space:]]*|BETTER_AUTH_SECRET=${auth_secret}|" \
     -e "s|SRH_TOKEN: [^[:space:]]*|SRH_TOKEN: ${srh_token}|" \
     -e "s|UPSTASH_REDIS_REST_TOKEN=[^[:space:]]*|UPSTASH_REDIS_REST_TOKEN=${srh_token}|" \
-    -e "s|NEXT_PUBLIC_SITE_URL=[^[:space:]]*|NEXT_PUBLIC_SITE_URL=${site_url}|" \
+    -e "s|NEXT_PUBLIC_SITE_URL=[^[:space:]]*|NEXT_PUBLIC_SITE_URL=${site_url_sed}|" \
     -e "s|postgres:17(@sha256:[0-9a-f]+)?|postgres@${OPENCUT_POSTGRES_DIGEST}|" \
     -e "s|redis:7-alpine(@sha256:[0-9a-f]+)?|redis@${OPENCUT_REDIS_DIGEST}|" \
     -e "s|hiett/serverless-redis-http:latest(@sha256:[0-9a-f]+)?|hiett/serverless-redis-http@${OPENCUT_SRH_DIGEST}|" \
@@ -98,8 +105,24 @@ opencut_patch_compose() {
 # http://localhost origins, so media import fails at http://<ip>:3100
 # even though the editor itself loads.
 opencut_warn_insecure_site_url() {
-  case "${OPENCUT_SITE_URL:-}" in
-  https://* | http://localhost* | http://127.0.0.1*) ;;
+  # Match the parsed hostname, not a prefix: http://localhost.example.com
+  # and http://localhost@evil.example.com do NOT get the localhost
+  # secure-context exception, while http://localhost:3100 does.
+  local site_url="${OPENCUT_SITE_URL:-}"
+  local scheme="${site_url%%://*}"
+  local authority="${site_url#*://}"
+  authority="${authority%%/*}"
+  authority="${authority##*@}"
+  local host=""
+  case "${authority}" in
+  \[*\])
+    host="${authority#\[}"
+    host="${host%%\]*}"
+    ;;
+  *) host="${authority%%:*}" ;;
+  esac
+  case "${scheme}:${host}" in
+  https:?* | http:localhost | http:127.0.0.1 | http:::1) ;;
   *)
     msg_error "Warning: ${OPENCUT_SITE_URL:-<unset>} is not a secure context - media import (browser OPFS storage) will fail there. Serve OpenCut via HTTPS (install with var_opencut_site_url=https://<host> behind a TLS reverse proxy) or access it via http://localhost:3100 (e.g. an SSH tunnel)."
     ;;
@@ -132,7 +155,7 @@ opencut_init_db() {
     local migration
     for migration in "${OPENCUT_DIR}"/apps/web/migrations/*.sql; do
       [[ -f "${migration}" ]] || continue
-      docker compose exec -T db psql -U opencut -d opencut -v ON_ERROR_STOP=1 <"${migration}" || return 1
+      docker compose exec -T db psql -U opencut -d opencut --single-transaction -v ON_ERROR_STOP=1 -f - <"${migration}" || return 1
     done
   fi
   docker compose exec -T db psql -U opencut -d opencut -v ON_ERROR_STOP=1 <<'SQLEOF'
@@ -199,7 +222,7 @@ else
   OPENCUT_SITE_URL="http://${OPENCUT_SITE_IP}:3100"
 fi
 opencut_warn_insecure_site_url
-printf 'OPENCUT_SITE_URL=%s\n' "${OPENCUT_SITE_URL}" >>"${OPENCUT_DIR}/.opencut-secrets"
+printf 'OPENCUT_SITE_URL=%q\n' "${OPENCUT_SITE_URL}" >>"${OPENCUT_DIR}/.opencut-secrets"
 chmod 600 "${OPENCUT_DIR}/.opencut-secrets"
 
 msg_info "Patching Compose Configuration"
@@ -243,6 +266,11 @@ OPENCUT_SITE_IP="$(hostname -I | awk '{print $1}')"
 # Preserve a persisted secure-context URL (var_opencut_site_url) from
 # the secrets file; legacy installs without one fall back to http IP.
 OPENCUT_SITE_URL="${OPENCUT_SITE_URL:-http://${OPENCUT_SITE_IP}:3100}"
+# Escape the configurable URL for the sed replacement below (backslash,
+# & and the | delimiter are special in a sed replacement).
+OPENCUT_SITE_URL_SED="${OPENCUT_SITE_URL//\\/\\\\}"
+OPENCUT_SITE_URL_SED="${OPENCUT_SITE_URL_SED//&/\\&}"
+OPENCUT_SITE_URL_SED="${OPENCUT_SITE_URL_SED//|/\\|}"
 OPENCUT_POSTGRES_DIGEST="sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9"
 OPENCUT_REDIS_DIGEST="sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
 OPENCUT_SRH_DIGEST="sha256:5b0bb9239fce53abf87b2018a7a0deb9ec7bd900c5360738fe5fbeeb426f9150"
@@ -261,7 +289,7 @@ sed -i -E \
   -e "s|BETTER_AUTH_SECRET=[^[:space:]]*|BETTER_AUTH_SECRET=${OPENCUT_BETTER_AUTH_SECRET}|" \
   -e "s|SRH_TOKEN: [^[:space:]]*|SRH_TOKEN: ${OPENCUT_SRH_TOKEN}|" \
   -e "s|UPSTASH_REDIS_REST_TOKEN=[^[:space:]]*|UPSTASH_REDIS_REST_TOKEN=${OPENCUT_SRH_TOKEN}|" \
-  -e "s|NEXT_PUBLIC_SITE_URL=[^[:space:]]*|NEXT_PUBLIC_SITE_URL=${OPENCUT_SITE_URL}|" \
+  -e "s|NEXT_PUBLIC_SITE_URL=[^[:space:]]*|NEXT_PUBLIC_SITE_URL=${OPENCUT_SITE_URL_SED}|" \
   -e "s|postgres:17(@sha256:[0-9a-f]+)?|postgres@${OPENCUT_POSTGRES_DIGEST}|" \
   -e "s|redis:7-alpine(@sha256:[0-9a-f]+)?|redis@${OPENCUT_REDIS_DIGEST}|" \
   -e "s|hiett/serverless-redis-http:latest(@sha256:[0-9a-f]+)?|hiett/serverless-redis-http@${OPENCUT_SRH_DIGEST}|" \
@@ -305,7 +333,7 @@ existing_users="$(docker compose exec -T db psql -U opencut -d opencut -tAc "SEL
 if [[ "${existing_users}" != "1" ]]; then
   for migration in "${OPENCUT_DIR}"/apps/web/migrations/*.sql; do
     [[ -f "${migration}" ]] || continue
-    docker compose exec -T db psql -U opencut -d opencut -v ON_ERROR_STOP=1 <"${migration}" || exit 1
+    docker compose exec -T db psql -U opencut -d opencut --single-transaction -v ON_ERROR_STOP=1 -f - <"${migration}" || exit 1
   done
 fi
 docker compose exec -T db psql -U opencut -d opencut -v ON_ERROR_STOP=1 <<'SQLEOF'

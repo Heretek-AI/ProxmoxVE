@@ -268,6 +268,11 @@ class Handler(BaseHTTPRequestHandler):
                     size = int(size_line.split(b";")[0].strip(), 16)
                 except ValueError:
                     raise BodyError(400, "malformed chunk-size line")
+                # int() accepts a leading '-': a negative size would pass
+                # the cap check below (len(body) + size > cap is False)
+                # and read(-1) would block reading to EOF unbounded.
+                if size < 0:
+                    raise BodyError(400, "malformed chunk-size line")
                 if size == 0:
                     # Consume trailers up to the blank line.
                     while True:

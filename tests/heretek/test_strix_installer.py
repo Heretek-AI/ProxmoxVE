@@ -186,6 +186,36 @@ class StrixRouterTests(unittest.TestCase):
             self.assertIn(b"400", response.split(b"\r\n", 1)[0])
             self.assertFalse(recorded.exists())
 
+    def test_negative_chunk_size_is_rejected_before_read(self):
+        # Regression (PRRT_kwDOT3k7I87ESuWe): int(b"-1", 16) is -1, which
+        # passed the cap check (len(body) + size > cap is False for a
+        # negative size) and read(-1) then blocked reading to EOF with no
+        # limit. The 400 must arrive promptly, without waiting for EOF;
+        # the socket is deliberately kept open after sending.
+        with tempfile.TemporaryDirectory() as td:
+            port, recorded = self._start_stack(Path(td))
+            for size_line in (b"-1", b"-a"):
+                request = (
+                    b"POST /v1/chat/completions HTTP/1.1\r\n"
+                    b"Host: 127.0.0.1\r\n"
+                    b"Transfer-Encoding: chunked\r\n"
+                    b"Content-Type: application/json\r\n"
+                    b"\r\n"
+                    + size_line + b"\r\n"
+                    b"unbounded-body-that-never-ends"
+                )
+                with socket.create_connection(("127.0.0.1", port), timeout=10) as s:
+                    s.sendall(request)
+                    s.settimeout(5)
+                    response = b""
+                    while b"\r\n" not in response:
+                        chunk = s.recv(65536)
+                        if not chunk:
+                            break
+                        response += chunk
+                self.assertIn(b"400", response.split(b"\r\n", 1)[0])
+            self.assertFalse(recorded.exists())
+
     def test_overs_body_is_rejected_with_413(self):
         # Bodies over MAX_BODY_BYTES (env-configurable) are rejected with
         # 413 before buffering completes, for both chunked and

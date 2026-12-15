@@ -33,6 +33,14 @@
     "username": null,
     "password": null
   },
+  "app_vars": [
+    {
+      "name": "var_server_name",
+      "label": "Matrix Server Name",
+      "type": "text",
+      "default": ""
+    }
+  ],
   "notes": [
     {
       "text": "Federation needs a public hostname: remote homeservers dial port 8448 on your server_name, or follow /.well-known/matrix/server delegation. Put a TLS reverse proxy (for example Caddy) in front of http://<IP>:8008 and answer 8448 there, and set a public DNS name for the server_name you pick at install - it cannot be changed after first start.",

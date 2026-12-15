@@ -18,6 +18,7 @@ var_unprivileged="${var_unprivileged:-1}"
 # Public Matrix server_name (e.g. matrix.example.com). Recorded in the
 # database on first start and cannot be changed afterwards.
 var_server_name="${var_server_name:-}"
+export var_server_name="${var_server_name:-}"
 
 header_info "$APP"
 variables

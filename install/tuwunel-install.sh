@@ -24,9 +24,17 @@ msg_ok "Installed Dependencies"
 # start and cannot be changed afterwards. Prefer an exported var
 # (var_server_name) or answer the prompt; never guess one silently.
 if [[ -z "${var_server_name:-}" ]]; then
-  echo "${TAB3}Tuwunel needs a public server_name (example: matrix.example.com)."
-  echo "${TAB3}It is recorded on first start and cannot be changed later."
-  read -r -p "${TAB3}Server name: " var_server_name
+  # Installer scripts are fed to the container on stdin (`source /dev/stdin`),
+  # so a plain `read` would consume the rest of THIS script instead of the
+  # operator's answer. Read from the controlling terminal when there is one;
+  # unattended runs must preset var_server_name (see ct/tuwunel.sh).
+  if [[ -r /dev/tty ]]; then
+    echo "${TAB3}Tuwunel needs a public server_name (example: matrix.example.com)." >/dev/tty
+    echo "${TAB3}It is recorded on first start and cannot be changed later." >/dev/tty
+    read -r -p "${TAB3}Server name: " var_server_name </dev/tty
+  else
+    msg_error "No terminal available to prompt on; set var_server_name before running (e.g. var_server_name=matrix.example.com)"
+  fi
 fi
 [[ -n "${var_server_name:-}" ]] || {
   msg_error "server_name is required; set var_server_name or answer the prompt"
@@ -38,34 +46,45 @@ if [[ ! "$var_server_name" =~ ^[A-Za-z0-9._-]+(:[0-9]+)?$ ]] || [[ "$var_server_
   exit 1
 fi
 
-# Downloads a Tuwunel release asset for this CPU, verifies it against the
-# release SHA256SUMS, and installs the binary to /opt/tuwunel/tuwunel.
-# Args: <version-tag, e.g. v2.1.0>
-tuwunel_install_release() {
-  local tag="$1"
-  local arch micro asset url sums_url tmpdir
+# Architecture/microarchitecture selection shared by the downloader
+# (staged) and the installer. Echoes "<arch> <micro>".
+tuwunel_release_arch() {
   case "$(uname -m)" in
   x86_64 | amd64)
-    arch="x86_64"
     # v1 is the portable baseline; use a higher microarchitecture level
     # only when the CPU advertises it.
     if grep -q -m1 -E '\bavx512f\b' /proc/cpuinfo 2>/dev/null; then
-      micro="v3"
+      echo "x86_64 v3"
     elif grep -q -m1 -E '\bavx2\b' /proc/cpuinfo 2>/dev/null; then
-      micro="v2"
+      echo "x86_64 v2"
     else
-      micro="v1"
+      echo "x86_64 v1"
     fi
     ;;
   aarch64 | arm64)
-    arch="aarch64"
-    micro="v8"
+    echo "aarch64 v8"
     ;;
   *)
-    msg_error "Unsupported architecture: $(uname -m)"
     return 1
     ;;
   esac
+}
+
+# Downloads a Tuwunel release asset for this CPU and verifies it against
+# the release SHA256SUMS, leaving the decompressed binary at
+# "$TUWUNEL_STAGED_BINARY" WITHOUT touching /opt/tuwunel. The caller
+# swaps it into place only after the download has verified, so a failed
+# update can leave the running service (and old binary) untouched.
+# Args: <version-tag, e.g. v2.1.0>
+tuwunel_download_release() {
+  local tag="$1"
+  local arch micro asset url sums_url tmpdir archspec
+  archspec="$(tuwunel_release_arch)" || {
+    msg_error "Unsupported architecture: $(uname -m)"
+    return 1
+  }
+  arch="${archspec%% *}"
+  micro="${archspec##* }"
 
   asset="${tag}-release-default-${arch}-${micro}-linux-gnu-tuwunel.zst"
   url="https://github.com/matrix-construct/tuwunel/releases/download/${tag}/${asset}"
@@ -94,12 +113,23 @@ tuwunel_install_release() {
   }
   msg_ok "Verified ${asset}"
 
-  msg_info "Installing Tuwunel ${tag}"
-  mkdir -p /opt/tuwunel
+  msg_info "Staging Tuwunel ${tag}"
+  mkdir -p "$(dirname "$TUWUNEL_STAGED_BINARY")"
   # The .zst asset is a single raw ELF binary, not an archive.
-  zstd -d -f "${tmpdir}/${asset}" -o /opt/tuwunel/tuwunel.new || return 1
-  chmod +x /opt/tuwunel/tuwunel.new
-  mv /opt/tuwunel/tuwunel.new /opt/tuwunel/tuwunel
+  zstd -d -f "${tmpdir}/${asset}" -o "$TUWUNEL_STAGED_BINARY" || return 1
+  chmod +x "$TUWUNEL_STAGED_BINARY"
+  msg_ok "Staged Tuwunel ${tag}"
+}
+
+# Downloads, verifies, and installs a release in one step (initial
+# install; no service is running yet).
+# Args: <version-tag, e.g. v2.1.0>
+tuwunel_install_release() {
+  local tag="$1"
+  TUWUNEL_STAGED_BINARY="/opt/tuwunel/tuwunel.new"
+  tuwunel_download_release "$tag" || return 1
+  msg_info "Installing Tuwunel ${tag}"
+  mv "$TUWUNEL_STAGED_BINARY" /opt/tuwunel/tuwunel
   msg_ok "Installed Tuwunel ${tag}"
 }
 
@@ -123,13 +153,21 @@ msg_info() { echo "==> $*"; }
 msg_ok() { echo "OK: $*"; }
 msg_error() { echo "ERROR: $*" >&2; }
 HDR
-  declare -f tuwunel_install_release
+  declare -f tuwunel_release_arch tuwunel_download_release
   cat <<'MAIN'
 LATEST=$(curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 https://api.github.com/repos/matrix-construct/tuwunel/releases/latest | jq -r '.tag_name')
 [[ -n "$LATEST" && "$LATEST" != "null" ]] || { msg_error "Could not read latest Tuwunel release"; exit 1; }
 echo "Updating Tuwunel -> ${LATEST}"
+# Download + verify BEFORE stopping the service: a failed download,
+# checksum, or decompress leaves the running service untouched.
+TUWUNEL_STAGED_BINARY="$(mktemp -d)/tuwunel.new"
+tuwunel_download_release "$LATEST"
 systemctl stop tuwunel 2>/dev/null || true
-tuwunel_install_release "$LATEST"
+# Belt and braces: if the swap itself fails, try to restart the service.
+trap 'systemctl start tuwunel 2>/dev/null || true' ERR
+mkdir -p /opt/tuwunel
+mv "$TUWUNEL_STAGED_BINARY" /opt/tuwunel/tuwunel
+trap - ERR
 systemctl start tuwunel
 echo "Tuwunel ${LATEST} installed"
 MAIN
@@ -166,6 +204,9 @@ EOF
 openssl rand -hex 24 >/etc/tuwunel/.registration_token 2>/dev/null || true
 chmod 600 /etc/tuwunel/.registration_token 2>/dev/null || true
 chown tuwunel:tuwunel /etc/tuwunel/.registration_token 2>/dev/null || true
+# The service runs as User=tuwunel, so a root-owned 0600 config would be
+# unreadable to it. Ownership follows the service user (mode stays 600).
+chown tuwunel:tuwunel /etc/tuwunel/tuwunel.toml
 chmod 600 /etc/tuwunel/tuwunel.toml
 chown -R tuwunel:tuwunel /var/lib/tuwunel /opt/tuwunel
 chmod 755 /opt/tuwunel /opt/tuwunel/tuwunel
@@ -199,6 +240,9 @@ WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
 systemctl enable -q tuwunel
+# Start now (failure propagates and fails the install) so the console
+# URL printed afterwards is live, not just enabled for next boot.
+systemctl start tuwunel
 msg_ok "Created Service"
 
 motd_ssh

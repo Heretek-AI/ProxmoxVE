@@ -109,14 +109,32 @@ $STD systemctl enable -q --now keto
 msg_ok "Created Service"
 
 msg_info "Waiting for Keto Readiness"
-for _ in $(seq 1 15); do
-  curl -fsS http://127.0.0.1:4466/health/ready >/dev/null 2>&1 && break
-  sleep 2
-done
-curl -fsS http://127.0.0.1:4466/health/ready >/dev/null 2>&1 || {
-  msg_error "Keto did not become ready on port 4466; check: journalctl -u keto"
-  exit 1
+# Bounded by an overall deadline with a per-request timeout: if Keto
+# accepts the connection but never responds, an iteration count alone
+# would wait forever. Both APIs are checked because Keto v26.2.0 can
+# report read-API readiness while the write listener failed to bind.
+keto_inst_ready() {
+  curl -fsS --max-time 2 --connect-timeout 2 http://127.0.0.1:4466/health/ready >/dev/null 2>&1 &&
+    curl -fsS --max-time 2 --connect-timeout 2 http://127.0.0.1:4467/health/ready >/dev/null 2>&1
 }
+_keto_inst_deadline=$(($(date +%s) + 30))
+_keto_inst_ready=0
+for _ in $(seq 1 2); do
+  while (($(date +%s) < _keto_inst_deadline)); do
+    if keto_inst_ready; then
+      _keto_inst_ready=1
+      break
+    fi
+    sleep 2
+  done
+  ((_keto_inst_ready)) && break
+  msg_error "Keto did not become ready on both APIs (4466/4467); restarting once"
+  systemctl restart keto || true
+done
+if ! ((_keto_inst_ready)); then
+  msg_error "Keto did not become ready on both APIs (4466/4467); check: journalctl -u keto"
+  exit 1
+fi
 msg_ok "Keto is Ready"
 
 motd_ssh

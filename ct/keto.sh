@@ -40,21 +40,42 @@ function keto_migrate_and_start() {
   fi
   msg_ok "Ran Database Migrations"
 
-  msg_info "Starting Service"
-  if ! systemctl start keto || ! systemctl is-active --quiet keto; then
-    msg_error "Keto failed to start after update (pending marker kept at ${pending_file}); check: journalctl -u keto"
-    return 1
-  fi
-  # Type=simple reports active before application initialization
-  # finishes, so is-active alone does not prove startup. Bounded
-  # readiness probe (same pattern as install/keto-install.sh):
-  # keep the pending marker unless Keto actually becomes ready.
-  for _ in $(seq 1 15); do
-    curl -fsS http://127.0.0.1:4466/health/ready >/dev/null 2>&1 && break
-    sleep 2
+  local _keto_ready=0 _keto_deadline=$(($(date +%s) + 30))
+  # Startup is verified by an overall deadline, not an attempt count:
+  # if Keto accepts a connection but never responds, only a per-request
+  # timeout keeps the probe bounded. Both APIs are checked: Keto v26.2.0
+  # can report read-API readiness while the write listener failed to
+  # bind, so clearing the pending marker on 4466 alone would report a
+  # partially started service as updated.
+  keto_ready() {
+    curl -fsS --max-time 2 --connect-timeout 2 http://127.0.0.1:4466/health/ready >/dev/null 2>&1 &&
+      curl -fsS --max-time 2 --connect-timeout 2 http://127.0.0.1:4467/health/ready >/dev/null 2>&1
+  }
+  for _ in $(seq 1 2); do
+    msg_info "Starting Service"
+    if ! systemctl start keto || ! systemctl is-active --quiet keto; then
+      msg_error "Keto failed to start after update (pending marker kept at ${pending_file}); check: journalctl -u keto"
+      return 1
+    fi
+    # Type=simple reports active before application initialization
+    # finishes, so is-active alone does not prove startup. Probe both
+    # APIs until the deadline; keep the pending marker unless both
+    # actually become ready.
+    while (($(date +%s) < _keto_deadline)); do
+      if keto_ready; then
+        _keto_ready=1
+        break
+      fi
+      sleep 2
+    done
+    ((_keto_ready)) && break
+    # Partially started (e.g. write listener failed to bind): restart
+    # once so a failed listener can bind again before giving up.
+    msg_error "Keto did not become ready on both APIs (4466/4467) after update; restarting once (pending marker kept at ${pending_file})"
+    systemctl restart keto || true
   done
-  if ! curl -fsS http://127.0.0.1:4466/health/ready >/dev/null 2>&1; then
-    msg_error "Keto did not become ready on port 4466 after update (pending marker kept at ${pending_file}); check: journalctl -u keto"
+  if ! ((_keto_ready)); then
+    msg_error "Keto did not become ready on both APIs (4466/4467) after update (pending marker kept at ${pending_file}); check: journalctl -u keto"
     return 1
   fi
   msg_ok "Started Service"

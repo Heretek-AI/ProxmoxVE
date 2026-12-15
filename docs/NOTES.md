@@ -51,6 +51,16 @@ for the contract. Branch: `feat/request-sync-tap-ci`.
 - Matching is by `<!-- upstream-discussion:<number> -->` marker only, never
   title. Auto-close when `ct/<slug>.sh`/`vm/<slug>-vm.sh` exists locally or
   the upstream discussion is closed/answered.
+
+## Milestone 3 — .github/workflows/heretek-sync-discussions.yml
+
+- `schedule: cron "0 */6 * * *"` + `workflow_dispatch`; permissions
+  `contents: read`, `issues: write` (only `GITHUB_TOKEN`); repo guard
+  `github.repository == 'Heretek-AI/ProxmoxVE'`; `concurrency` group prevents
+  overlapping runs. Steps: SHA-pinned `actions/checkout`, SHA-pinned
+  `actions/setup-python`, then `python3 heretek/scripts/sync_discussions.py`.
+- Acceptance: `yaml.safe_load` parses (permissions `{'contents': 'read',
+  'issues': 'write'}`, cron `0 */6 * * *`); checkout pin present (1 match).
 - CLI: `--dry-run`, `--max-pages N`, `--fixture <path>` (offline planning),
   `--repo-root`. Live mode uses `GITHUB_TOKEN` and ensures the 5 labels.
 - Acceptance: `python3 -B -m py_compile heretek/scripts/sync_discussions.py`

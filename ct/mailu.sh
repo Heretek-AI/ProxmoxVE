@@ -92,5 +92,5 @@ printf -v _cs_webmail '%s%s Webmail (if enabled) is at https://%s/webmail%s' "${
 echo -e "${_cs_webmail}"
 printf -v _cs_first '%s%s Create the first administrator inside the container:%s' "${INFO}" "${YW}" "${CL_RESET}"
 echo -e "${_cs_first}"
-printf -v _cs_flask '%sdocker compose -p mailu --project-directory /opt/mailu exec admin flask mailu admin me <your-domain> %s%s' "${TAB}" "'<strong-password>'" "${CL_RESET}"
+printf -v _cs_flask '%sdocker compose -p mailu --project-directory /opt/mailu exec admin flask mailu admin me <your-domain> <strong-password>%s' "${TAB}" "${CL_RESET}"
 echo -e "${_cs_flask}"

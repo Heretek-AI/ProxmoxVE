@@ -22,7 +22,13 @@ RT_VERSION="6.0.4"
 RT_SHA256="0db34899b0462e63c15d0cb23308deac1fe0b84104c65c1e528fedeb52fc33e3"
 RT_TARBALL="rt-${RT_VERSION}.tar.gz"
 RT_URL="https://download.bestpractical.com/pub/rt/release/${RT_TARBALL}"
-BUILD_DIR="/tmp/rt-build-$$"
+# One private scratch dir for the tarball, the build tree and the one-time
+# root-password file. Fixed /tmp paths would let a local user plant files
+# (e.g. a GNUmakefile, which GNU make prefers over Makefile) that root
+# would extract into and build. mktemp -d creates a 0700 dir atomically.
+WORK_DIR="$(mktemp -d /tmp/rt-build.XXXXXX)"
+BUILD_DIR="${WORK_DIR}/src"
+RT_ROOT_PASS_FILE="${WORK_DIR}/rt-root-password"
 
 msg_info "Installing Dependencies"
 $STD apt-get install -y \
@@ -30,15 +36,21 @@ $STD apt-get install -y \
   libapache2-mod-fcgid \
   ca-certificates \
   curl \
+  cpanminus \
   gcc \
   libc6-dev \
   libexpat1-dev \
+  libmariadb-dev \
   libssl-dev \
   make \
   perl \
   tar \
   unzip
 msg_ok "Installed Dependencies"
+
+# setup_mariadb installs mariadb-server + mariadb-client; the client
+# availability check must therefore run after it, not before.
+setup_mariadb
 
 msg_info "Checking MariaDB Availability"
 if ! command -v mariadb >/dev/null 2>&1 && ! command -v mysql >/dev/null 2>&1; then
@@ -47,27 +59,26 @@ if ! command -v mariadb >/dev/null 2>&1 && ! command -v mysql >/dev/null 2>&1; t
 fi
 msg_ok "Checked MariaDB Availability"
 
-setup_mariadb
 MARIADB_DB_NAME="rt6" MARIADB_DB_USER="rt_user" setup_mariadb_db
 
 msg_info "Downloading Request Tracker ${RT_VERSION}"
-curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --remove-on-error -o "/tmp/${RT_TARBALL}" "${RT_URL}"
-echo "${RT_SHA256}  /tmp/${RT_TARBALL}" | sha256sum -c - >/dev/null ||
+curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --remove-on-error -o "${WORK_DIR}/${RT_TARBALL}" "${RT_URL}"
+echo "${RT_SHA256}  ${WORK_DIR}/${RT_TARBALL}" | sha256sum -c - >/dev/null ||
   {
     msg_error "SHA-256 verification failed for downloaded RT tarball; refusing to install."
-    rm -f "/tmp/${RT_TARBALL}"
+    rm -f "${WORK_DIR}/${RT_TARBALL}"
     exit 1
   }
 msg_ok "Downloaded Request Tracker ${RT_VERSION}"
 
 msg_info "Extracting Request Tracker"
-extract_cleanup() { rm -rf "${BUILD_DIR}" "/tmp/${RT_TARBALL}" 2>/dev/null || true; }
-if ! tar -xzf "/tmp/${RT_TARBALL}" -C /tmp || [[ ! -d /tmp/${RT_TARBALL%.tar.gz} ]]; then
+extract_cleanup() { rm -rf "${WORK_DIR}" 2>/dev/null || true; }
+mkdir -p "${BUILD_DIR}"
+if ! tar -xzf "${WORK_DIR}/${RT_TARBALL}" --strip-components=1 -C "${BUILD_DIR}" || [[ ! -x ${BUILD_DIR}/configure ]]; then
   msg_error "Failed to extract RT tarball."
   extract_cleanup
   exit 1
 fi
-mv "/tmp/${RT_TARBALL%.tar.gz}" "${BUILD_DIR}"
 msg_ok "Extracted Request Tracker"
 
 pushd "${BUILD_DIR}" >/dev/null || exit 1
@@ -93,11 +104,18 @@ fi
 msg_ok "Configured Request Tracker"
 
 msg_info "Installing Perl Dependencies"
-if ! make fixdeps; then
+# Plain `make fixdeps`/`make testdeps` pass no flags, so
+# rt-test-dependencies defaults to SQLite and never installs or checks
+# DBD::mysql; the MariaDB database setup would then fail at runtime. Use
+# --with-mariadb --with-fastcgi for both, via cpanminus
+# (RT_FIX_DEPS_CMD=cpanm): only cpanm/cpm honor the DBD::mysql version
+# range (>= 2.1018, != 4.042, < 5.001), the CPAN shell ignores ranges.
+# RT_FIX_DEPS_CMD also skips the check_cpan() path in resolve_dep().
+if ! RT_FIX_DEPS_CMD=cpanm perl sbin/rt-test-dependencies --install --with-mariadb --with-fastcgi; then
   msg_error "Installing Perl dependencies for RT failed."
   exit 1
 fi
-if ! make testdeps; then
+if ! perl sbin/rt-test-dependencies --with-mariadb --with-fastcgi; then
   msg_error "Perl dependency check for RT still failing after fixdeps."
   exit 1
 fi
@@ -117,7 +135,16 @@ msg_ok "Installed Request Tracker"
 # WebSecureCookies is disabled because this LXC serves plain HTTP on
 # port 80 by default; enable TLS in front of Apache and set it back to 1
 # (with WebPort 443 if applicable) for production use.
-RT_WEB_DOMAIN="${var_rt_web_domain:-${IP:-localhost}}"
+# Default WebDomain: an explicit var_rt_web_domain wins, then an IP passed
+# in the environment, then the container's own first IPv4 address. The
+# host sets IP as a non-exported shell variable, so ${IP:-localhost} alone
+# always resolved to localhost inside the container; derive the address
+# here instead so WebDomain/WebBaseURL point at the container.
+RT_WEB_DOMAIN="${var_rt_web_domain:-${IP:-}}"
+if [[ -z "$RT_WEB_DOMAIN" ]]; then
+  RT_WEB_DOMAIN="$(hostname -I 2>/dev/null | awk '{for (i=1; i<=NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) {print $i; exit}}')"
+fi
+RT_WEB_DOMAIN="${RT_WEB_DOMAIN:-localhost}"
 if [[ ! "$RT_WEB_DOMAIN" =~ ^[A-Za-z0-9._-]+$ ]]; then
   msg_warn "Invalid RT_WEB_DOMAIN '${RT_WEB_DOMAIN}', falling back to localhost."
   RT_WEB_DOMAIN="localhost"
@@ -147,7 +174,6 @@ msg_ok "Wrote RT Site Configuration"
 # user with the upstream default (`password`) unless --root-password-file
 # is given. Generate a random password, hand it over via a 0600 file, and
 # keep a root-only copy for the operator. Never use the upstream default.
-RT_ROOT_PASS_FILE="/tmp/rt-root-password.$$"
 RT_ROOT_PASS_DEST="/root/.rt-root-password"
 {
   umask 077
@@ -213,7 +239,10 @@ fi
 msg_ok "Configured Apache"
 
 msg_info "Starting Apache"
-$STD systemctl enable --now apache2 ||
+# `enable --now` only starts the unit when it is inactive; Debian normally
+# starts apache2 during the package install above, so the new MPM/vhost
+# written above would never load. Enable, then restart unconditionally.
+$STD systemctl enable apache2 && $STD systemctl restart apache2 ||
   {
     msg_error "Failed to start apache2; check journalctl -u apache2."
     exit 1

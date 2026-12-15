@@ -36,26 +36,31 @@ function update_script() {
   RT_TARBALL="rt-${RT_VERSION}.tar.gz"
   RT_URL="https://download.bestpractical.com/pub/rt/release/${RT_TARBALL}"
   RT_SRC_DIR="/usr/local/src/${RT_TARBALL%.tar.gz}"
-  BUILD_DIR="/tmp/rt-build-$$"
+  # Private scratch dir (0700, created atomically by mktemp): a fixed /tmp
+  # path would let a local user plant files (e.g. a GNUmakefile) that root
+  # would extract into and build.
+  WORK_DIR="$(mktemp -d /tmp/rt-build.XXXXXX)"
+  BUILD_DIR="${WORK_DIR}/src"
 
   msg_info "Downloading ${APP} ${RT_VERSION}"
-  curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --remove-on-error -o "/tmp/${RT_TARBALL}" "${RT_URL}"
-  echo "${RT_SHA256}  /tmp/${RT_TARBALL}" | sha256sum -c - >/dev/null ||
+  curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --remove-on-error -o "${WORK_DIR}/${RT_TARBALL}" "${RT_URL}"
+  echo "${RT_SHA256}  ${WORK_DIR}/${RT_TARBALL}" | sha256sum -c - >/dev/null ||
     {
       msg_error "SHA-256 verification failed for downloaded ${APP} tarball; refusing to proceed."
-      rm -f "/tmp/${RT_TARBALL}"
+      rm -f "${WORK_DIR}/${RT_TARBALL}"
+      rm -rf "${WORK_DIR}" 2>/dev/null || true
       exit 1
     }
   msg_ok "Downloaded ${APP} ${RT_VERSION}"
 
   msg_info "Extracting ${APP}"
-  extract_cleanup() { rm -rf "${BUILD_DIR}" "/tmp/${RT_TARBALL}" 2>/dev/null || true; }
-  if ! tar -xzf "/tmp/${RT_TARBALL}" -C /tmp || [[ ! -d /tmp/${RT_TARBALL%.tar.gz} ]]; then
+  extract_cleanup() { rm -rf "${WORK_DIR}" 2>/dev/null || true; }
+  mkdir -p "${BUILD_DIR}"
+  if ! tar -xzf "${WORK_DIR}/${RT_TARBALL}" --strip-components=1 -C "${BUILD_DIR}" || [[ ! -x ${BUILD_DIR}/configure ]]; then
     msg_error "Failed to extract ${APP} tarball."
     extract_cleanup
     exit 1
   fi
-  mv "/tmp/${RT_TARBALL%.tar.gz}" "${BUILD_DIR}"
   msg_ok "Extracted ${APP}"
 
   pushd "${BUILD_DIR}" >/dev/null || exit 1
@@ -81,11 +86,15 @@ function update_script() {
   msg_ok "Configured ${APP}"
 
   msg_info "Installing Perl Dependencies"
-  if ! make fixdeps >/dev/null 2>&1; then
+  # Same flags as the installer: plain `make fixdeps`/`make testdeps` pass
+  # no flags, so rt-test-dependencies defaults to SQLite and never
+  # installs/checks DBD::mysql. cpanminus (RT_FIX_DEPS_CMD=cpanm) honors
+  # the DBD::mysql version range; the CPAN shell ignores ranges.
+  if ! RT_FIX_DEPS_CMD=cpanm perl sbin/rt-test-dependencies --install --with-mariadb --with-fastcgi >/dev/null 2>&1; then
     msg_error "Installing Perl dependencies for ${APP} failed."
     exit 1
   fi
-  make testdeps >/dev/null || {
+  perl sbin/rt-test-dependencies --with-mariadb --with-fastcgi >/dev/null || {
     msg_error "Perl dependency check for ${APP} still failing after fixdeps."
     exit 1
   }
@@ -95,6 +104,9 @@ function update_script() {
   systemctl stop apache2 >/dev/null 2>&1 || true
   if ! make install >/dev/null 2>&1; then
     msg_error "Installing updated ${APP} failed."
+    # The EXIT trap only runs popd/cleanup, so restart Apache here;
+    # otherwise RT stays offline until an operator starts it by hand.
+    systemctl start apache2 >/dev/null 2>&1 || true
     exit 1
   fi
   msg_ok "Updated ${APP} binaries, preserving /opt/rt6/etc/RT_SiteConfig.pm"

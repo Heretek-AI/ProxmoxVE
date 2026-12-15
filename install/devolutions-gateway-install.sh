@@ -140,7 +140,7 @@ devolutions_gateway_install_deb "$version"
 systemctl start devolutions-gateway
 dgw_ready=0
 for _ in $(seq 1 30); do
-  if curl -fsSL --cacert /etc/devolutions-gateway/server.crt \
+  if curl -fsSL --proto '=https' --proto-redir '=https' --cacert /etc/devolutions-gateway/server.crt \
     --connect-timeout 5 --max-time 10 \
     https://127.0.0.1:7171/jet/health >/dev/null 2>&1; then
     dgw_ready=1
@@ -255,7 +255,7 @@ systemctl start devolutions-gateway
 msg_info "Waiting for Devolutions Gateway Health Endpoint"
 dgw_ready=0
 for _ in $(seq 1 30); do
-  if curl -fsSL --cacert "${DGW_CONFIG_DIR}/server.crt" \
+  if curl -fsSL --proto '=https' --proto-redir '=https' --cacert "${DGW_CONFIG_DIR}/server.crt" \
     --connect-timeout 5 --max-time 10 \
     https://127.0.0.1:7171/jet/health >/dev/null 2>&1; then
     dgw_ready=1

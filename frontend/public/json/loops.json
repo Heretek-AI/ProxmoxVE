@@ -1,0 +1,60 @@
+{
+  "name": "Loops",
+  "slug": "loops",
+  "categories": [
+    13
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://docs.joinloops.org",
+  "website": "https://joinloops.org",
+  "logo": "https://avatars.githubusercontent.com/u/191416709?v=4",
+  "config_path": "/var/www/loops/.env",
+  "description": "Loops is the federated short-video sharing platform for the social web (ActivityPub, Pixelfed/Mastodon-compatible) built with Laravel/PHP. This script performs a native install following upstream's INSTALLATION.md: it clones the pinned v1.0.0-beta.15 release, runs composer install --no-dev and npm ci + npm run build, serves the app with Nginx + PHP 8.4-FPM (100M upload limits for video), stores data in MariaDB with Redis-backed queues handled by Laravel Horizon under Supervisor plus the every-minute Laravel scheduler cron, and applies upstream's documented local-storage switch so avatars and videos live on the container disk instead of an S3 bucket. FFmpeg (Debian package) handles video transcoding.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/loops.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 8192,
+        "hdd": 20,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Registration is disabled by default upstream. Create the first administrator inside the container: cd /var/www/loops && runuser -u www-data -- php artisan create-admin-account. The installer serves plain HTTP on port 80; put the container behind a TLS reverse proxy before exposing it beyond a trusted LAN, then set APP_URL to the public https URL and SESSION_SECURE_COOKIE=true in /var/www/loops/.env (the installer sets it false for LAN HTTP). Federation (ActivityPub) needs a reachable public URL.",
+      "type": "warning"
+    },
+    {
+      "text": "Secrets are generated at install time and never committed: the MariaDB password (loops user) and the Redis password live in /var/www/loops/.env and in /root/loops-credentials inside the container (mode 0600). Back up .env together with storage/ (avatars, videos, OAuth keys) and the database: losing storage/oauth-*.key invalidates issued API tokens.",
+      "type": "warning"
+    },
+    {
+      "text": "Media storage: the script applies upstream's documented local-storage variant (INSTALLATION.md, 'Using Local Storage Instead of S3') by repointing the `s3` disk in config/filesystems.php at the local driver under storage/app/public, via /usr/local/bin/loops-apply-local-storage (also reapplied on every update). To use a real S3 bucket instead, revert that disk block and set AWS_* values in .env. Watch disk growth: all uploaded videos land on the container disk.",
+      "type": "info"
+    },
+    {
+      "text": "Requirements follow upstream INSTALLATION.md (PHP 8.3+, MySQL 8.0+, Redis 6+, FFmpeg 4.5+, Node 20+). Debian has no mysql-server package, so the script installs MariaDB (MySQL-compatible) and Debian's FFmpeg; upstream recommends FFmpeg 8.0+ and its Docker image compiles FFmpeg 9 with x264/x265 from source, so transcoding codecs/quality may differ from the Docker setup. PHP is pinned to 8.4 and Node to 22 via the core setup helpers.",
+      "type": "warning"
+    },
+    {
+      "text": "Manage the stack inside the container with: systemctl status nginx php8.4-fpm supervisor redis-server mariadb; supervisorctl status (loops-horizon queue workers, log at storage/logs/horizon.log); /etc/cron.d/loops runs the Laravel scheduler every minute. Mail uses the log driver by default: configure SMTP (MAIL_* in .env) to enable password-reset and notification delivery.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run through /usr/bin/update, which delegates to /usr/local/bin/loops-update: it verifies the target release tag exists upstream before stopping anything, backs up .env outside the tree, checks out the tag (forced), reapplies the local-storage patch, runs composer install --no-dev + npm ci/build, migrates, rebuilds the Laravel caches and restarts php-fpm/nginx/Horizon, then stamps ~/.loops. Upstream releases are currently -beta tags (v1.0.0-beta.15 is the initial pinned install). Back up .env, storage/ and the database before updating.",
+      "type": "info"
+    }
+  ]
+}

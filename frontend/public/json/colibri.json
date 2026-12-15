@@ -1,0 +1,74 @@
+{
+  "name": "Colibri",
+  "slug": "colibri",
+  "categories": [
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8000,
+  "documentation": "https://github.com/JustVugg/colibri/blob/main/docs/api.md",
+  "website": "https://github.com/JustVugg/colibri",
+  "logo": "https://raw.githubusercontent.com/JustVugg/colibri/main/assets/colibri-logo.svg",
+  "config_path": "/etc/colibri/model.env",
+  "description": "Colibri is a pure-C inference engine for very large mixture-of-experts models: dense weights stay in RAM while routed experts stream from disk, so models of hundreds of billions of parameters answer on modest hardware. This installer deploys the pinned upstream v2.4.0 Linux engines (CPU + Vulkan, checksum-verified), downloads and imports the default Ternary-Bonsai-2-4B model (1.2 GB, Apache 2.0), and serves the OpenAI-compatible API on port 8000. CUDA is an optional source build; see the in-container GPU_PASSTHROUGH.md.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/colibri.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "app_vars": [
+    {
+      "name": "var_colibri_model",
+      "label": "Model <owner>/<repo>/<file.gguf> (aliases bonsai-4b, bonsai-9b, qwen3-coder-q3 expand to prism-ml/Ternary-Bonsai-2-4B-gguf/Ternary-Bonsai-2-4B-Q2_0.gguf, prism-ml/Ternary-Bonsai-2-9B-gguf/Ternary-Bonsai-2-9B-Q2_0.gguf, unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/Qwen3-Coder-30B-A3B-Instruct-UD-Q3_K_XL.gguf)",
+      "type": "text",
+      "default": "prism-ml/Ternary-Bonsai-2-4B-gguf/Ternary-Bonsai-2-4B-Q2_0.gguf"
+    },
+    {
+      "name": "var_colibri_version",
+      "label": "Colibri version (blank = pinned 2.4.0)",
+      "type": "text",
+      "default": ""
+    }
+  ],
+  "notes": [
+    {
+      "text": "No GPU required: Colibri runs on CPU (the default service is CPU-only, --gpu none). Vulkan (any Vulkan 1.2 GPU) or CUDA (NVIDIA, source build) acceleration is an optional operator choice after GPU passthrough; full snippets are in /opt/colibri/GPU_PASSTHROUGH.md inside the container. Never install a CUDA toolkit or GPU driver automatically here.",
+      "type": "warning"
+    },
+    {
+      "text": "OpenAI-compatible API: http://<IP>:8000/v1 (chat completions, /v1/models, /v1/systemone decisions; Anthropic-compatible /v1/messages). Health: http://<IP>:8000/health. The model id is what GET /v1/models reports (default ternary-bonsai-2-4b-colibri).",
+      "type": "info"
+    },
+    {
+      "text": "The API is unauthenticated by default: anyone who can reach port 8000 can use it. Set COLI_API_KEY in /etc/colibri/model.env, then restart colibri, before exposing this service beyond a trusted network. colibri itself warns that its default bind is localhost; this installer binds 0.0.0.0 so the LXC is reachable, which is why the key matters.",
+      "type": "warning"
+    },
+    {
+      "text": "Default model is Ternary-Bonsai-2-4B Q2_0 from prism-ml/Ternary-Bonsai-2-4B-gguf (1.21 GB, pinned revision + SHA-256, imported with coli import). Other supported var_colibri_model values (full ids; the short aliases bonsai-9b and qwen3-coder-q3 are expanded by the installer): prism-ml/Ternary-Bonsai-2-9B-gguf/Ternary-Bonsai-2-9B-Q2_0.gguf (bonsai-9b, 2.56 GB) and unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/Qwen3-Coder-30B-A3B-Instruct-UD-Q3_K_XL.gguf (qwen3-coder-q3, 13.8 GB, Qwen3-Coder-30B-A3B UD-Q3_K_XL). The Qwen model requires at least 7 GB RAM (upstream v2.4.0 minimum; it does not start or swaps below that), so increase the container RAM above its 4096 MB default when selecting it. Models live in /var/lib/colibri/models/; change the model in /etc/colibri/model.env (COLI_MODEL) and restart.",
+      "type": "info"
+    },
+    {
+      "text": "Release v2.4.0 is deployed from the pinned linux-x86_64/aarch64 archives (SHA-256 verified against the pinned values, staged and swapped atomically; the previous bundle is kept for rollback). Updating via /usr/bin/update resolves the latest upstream release, verifies SHA256SUMS.txt, and never rewrites /etc/colibri/model.env or the downloaded model.",
+      "type": "info"
+    },
+    {
+      "text": "Larger colibri models (GLM-5.2 744B, Kimi K3 2.8T, DeepSeek V4, ...) stream experts from disk and are NOT downloaded by this installer; bring your own model and place it in /var/lib/colibri/models/. For a native Colibri model directory, point COLI_MODEL in /etc/colibri/model.env directly at that directory and restart -- do not run coli import on a directory (import expects a GGUF file). For a GGUF file, run coli import on it first, then point COLI_MODEL at the imported directory and restart. Upstream's one-step ./start-here.sh setup and coli setup catalog (./start-here.sh --list) document every model and its size/RAM needs.",
+      "type": "info"
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "name": "Scrob",
+  "slug": "scrob",
+  "categories": [
+    13
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 7330,
+  "documentation": "https://github.com/ellite/scrob/blob/v2.43.0/README.md",
+  "website": "https://github.com/ellite/scrob",
+  "logo": "https://raw.githubusercontent.com/ellite/scrob/v2.43.0/frontend/public/scrob.png",
+  "config_path": "/opt/scrob/.env",
+  "description": "Scrob is a self-hosted media tracker that syncs libraries from Jellyfin, Plex, Emby, Nuvio, ARVIO and Stremio, tracks watch history, ratings and personal lists, and can push watched activity back to connected providers.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/scrob.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 4,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Installs upstream v2.43.0 from a pinned git tag (no release assets are published). Updates re-resolve the newest release tag with /usr/bin/update.",
+      "type": "info"
+    },
+    {
+      "text": "The first account becomes admin and needs the one-time setup token printed in the backend log and stored in /opt/scrob/backend/data/setup-token.",
+      "type": "info"
+    },
+    {
+      "text": "Add your TMDB Read Access Token under Settings after first sign-in, then connect Jellyfin, Plex, Emby, Nuvio or Stremio.",
+      "type": "info"
+    },
+    {
+      "text": "Bundles a local PostgreSQL 16 database. Configuration lives in /opt/scrob/.env; restart with: systemctl restart scrob-backend scrob-frontend.",
+      "type": "info"
+    }
+  ]
+}

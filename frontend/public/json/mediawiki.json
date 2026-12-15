@@ -1,0 +1,56 @@
+{
+  "name": "MediaWiki",
+  "slug": "mediawiki",
+  "categories": [
+    12
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://www.mediawiki.org/wiki/Manual:Installing_MediaWiki",
+  "website": "https://www.mediawiki.org/wiki/MediaWiki",
+  "logo": null,
+  "config_path": "/opt/mediawiki/LocalSettings.php",
+  "description": "MediaWiki is the battle-tested free wiki software that runs Wikipedia (GPL-2.0+, PHP), for intranets, documentation and knowledge bases. This script follows upstream's native production path: it installs the official LTS release tarball (1.43.13, SHA-256 verified against the download from releases.wikimedia.org) into /opt/mediawiki, serves it with nginx + PHP 8.4-FPM on port 80, stores content in a local MariaDB database (mediawiki/mediawiki), runs maintenance/install.php unattended, and schedules the job queue every minute via cron.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/mediawiki.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "Admin",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Login: open http://<IP>/ and sign in as Admin - the password is generated at install time and lives only in /root/mediawiki.creds inside the container (mode 600). Change it immediately after your first login (Special:ChangePassword). The installer creates no other account; register editors through the wiki itself.",
+      "type": "info"
+    },
+    {
+      "text": "Secrets on disk: LocalSettings.php (mode 640, root:www-data) contains the generated MariaDB password (also in /root/mediawiki_db.creds, mode 600); neither file is ever committed to this repository. The installer passes both passwords via --dbpassfile/--passfile so they never appear on the command line. If you rotate the database password, update LocalSettings.php ($wgDBpassword) to match.",
+      "type": "warning"
+    },
+    {
+      "text": "Plain HTTP on the LAN: the wiki serves http://<IP>/ on port 80 and $wgServer is set to the install-time IP. Put the container behind a TLS reverse proxy before exposing it beyond a trusted network, and adjust $wgServer in LocalSettings.php if the wiki is reached by a different hostname or IP. The bundled extensions are the upstream core set (VisualEditor etc.) - install additional extensions from mediawiki.org by dropping them into /opt/mediawiki/extensions and adding wfLoadExtension to LocalSettings.php ($wgEnableUploads is already true; uploaded files land in /opt/mediawiki/images).",
+      "type": "warning"
+    },
+    {
+      "text": "Back up before updating: the MariaDB database (mysqldump of database mediawiki, or a container snapshot while MariaDB still runs) AND /opt/mediawiki (LocalSettings.php plus images/). Updates run through /usr/bin/update inside the container, only within the installed 1.43 LTS series: the newest patch tarball is downloaded over HTTPS before anything is stopped, the whole tree is snapshotted, maintenance/update.php runs the schema migration, and the wiki must answer on port 80 before success is reported - otherwise the previous tree is restored and the pending marker in /etc/mediawiki/.update-pending is kept for retry. Rolling back restores code, not a migrated database schema, so the database backup above is your only schema-level safety net. Crossing to a newer series (1.45+) is a manual multi-step upstream upgrade.",
+      "type": "warning"
+    },
+    {
+      "text": "Why 1.43: it is upstream's current long-term-support series (re-verified against mediawiki.org's Version lifecycle page and the releases.wikimedia.org listing). 1.44 is obsolete, 1.45/1.46 are legacy stable with shorter support, and 1.47 is the newest stable - the LTS series receives security patches for years, which suits a set-and-forget LXC. The job queue runs every minute from /etc/cron.d/mediawiki (runJobs.php --maxjobs=10 as www-data). Logs: journalctl -u nginx -u php8.4-fpm, nginx in /var/log/nginx/.",
+      "type": "info"
+    }
+  ]
+}

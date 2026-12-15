@@ -1,0 +1,64 @@
+{
+  "name": "iRedMail",
+  "slug": "iredmail",
+  "categories": [
+    4
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 443,
+  "documentation": "https://docs.iredmail.org/",
+  "website": "https://www.iredmail.org",
+  "logo": null,
+  "config_path": "/root/iredmail-credentials.txt",
+  "description": "iRedMail (Open Source Edition) 1.8.11: a full mail server stack (Postfix, Dovecot, MariaDB, Nginx, Roundcube webmail, iRedAdmin, Amavisd/ClamAV, Fail2ban) installed by the official upstream installer in unattended mode. The first mail domain (IREDMAIL_DOMAIN, default example.com) and server hostname (IREDMAIL_HOSTNAME, default mail.<domain>) are set from environment variables before container creation; the installer pre-answers its config file with per-install generated passwords, recorded in /root/iredmail-credentials.txt (mode 600) inside the container.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/iredmail.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First mail domain and hostname: set IREDMAIL_DOMAIN (default example.com) and IREDMAIL_HOSTNAME (default mail.<domain>) in the environment before running ct/iredmail.sh. The hostname must be a fully qualified name different from the mail domain (upstream requires both; the script fails before creating a container otherwise). The installer sets the container hostname to IREDMAIL_HOSTNAME and adds it to /etc/hosts.",
+      "type": "warning"
+    },
+    {
+      "text": "Generated credentials: the mail domain admin is postmaster@<domain>, and the MariaDB root password is generated per install. Both are written to /root/iredmail-credentials.txt (mode 600) inside the container; retrieve them with pct exec <CTID> -- cat /root/iredmail-credentials.txt and rotate them afterwards. They also remain in the retained upstream config file (mode 0400) in the unpacked installer tree, which additionally contains the internal service passwords — treat that file as credential-bearing and remove or protect the installer tree accordingly. Never commit credential files.",
+      "type": "info"
+    },
+    {
+      "text": "Unattended install: the wrapper downloads the pinned iRedMail 1.8.11 tarball from GitHub, verifies its SHA-256 (2e98a8597205c9cbf7c7176f23acb871990b20373d832f7dbd7b5cbb1d6b11db), writes the documented silent-install `config` file (MariaDB backend, Nginx, Roundcube + iRedAdmin + Fail2ban on; SOGo/netdata off), and runs the official installer with AUTO_USE_EXISTING_CONFIG_FILE=y. A different version needs its own SHA-256 via IREDMAIL_SHA256 (and IREDMAIL_VERSION).",
+      "type": "info"
+    },
+    {
+      "text": "Host firewall: the installer deliberately does not replace nftables rules (AUTO_CLEANUP_REPLACE_FIREWALL_RULES=n) because in an unprivileged LXC the container cannot manage host firewalling. Open 25 (SMTP), 587 (submission/STARTTLS), 993 (IMAPS), 143 (IMAP/STARTTLS), 110/995 (POP3) and 443 (webmail/iRedAdmin) on the host firewall or router towards this container, and publish MX, SPF, DKIM, DMARC and rDNS records for IREDMAIL_HOSTNAME. Without correct PTR/rDNS and SPF/DKIM, outgoing mail will be rejected or spam-scored by receivers.",
+      "type": "warning"
+    },
+    {
+      "text": "Web access: Roundcube webmail at https://<hostname>/mail/ and the iRedAdmin panel at https://<hostname>/iredadmin/ (via the container IP before DNS exists). The certificate is self-signed for the server hostname; put a trusted certificate in front or replace the Nginx cert before exposing the web interfaces beyond a trusted LAN.",
+      "type": "info"
+    },
+    {
+      "text": "Platform: Debian 13 only (iRedMail 1.8.x supports Debian 12/13; this script pins the Debian 13 template). Unprivileged LXC: if the official installer fails on permission errors inside an unprivileged container, recreate the container as privileged on the Proxmox host and re-run; mail installation is a one-time, fresh-server operation, so a failed first run should start from a clean container.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates: /usr/bin/update refreshes OS packages only and prints the installed iRedMail version. iRedMail upgrades are version-to-version; follow the official per-release upgrade tutorial at https://docs.iredmail.org/iredmail.releases.html before upgrading.",
+      "type": "info"
+    }
+  ]
+}

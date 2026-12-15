@@ -30,16 +30,34 @@ function update_script() {
     exit
   fi
 
-  if check_for_gh_release "trivy" "aquasecurity/trivy"; then
+  # The "trivy-version" slug makes check_for_gh_release read
+  # $HOME/.trivy-version. It must not read $HOME/.trivy: Trivy itself
+  # owns that path as a directory ($HOME/.trivy/modules) and a regular
+  # file there breaks every scan.
+  if check_for_gh_release "trivy-version" "aquasecurity/trivy"; then
+    # Restore the prior active state, not the enablement state: a unit
+    # the operator started manually (but left disabled) must come back,
+    # and an enabled-but-stopped unit must stay stopped.
+    local was_active=0
+    if systemctl is-active --quiet trivy-server 2>/dev/null; then
+      was_active=1
+    fi
+
     msg_info "Stopping Trivy Server"
     systemctl stop trivy-server 2>/dev/null || true
     msg_ok "Stopped Trivy Server"
 
     msg_info "Updating ${APP} ${CHECK_UPDATE_RELEASE}"
-    $STD /usr/local/bin/trivy-update "$CHECK_UPDATE_RELEASE"
+    if ! $STD /usr/local/bin/trivy-update "$CHECK_UPDATE_RELEASE"; then
+      msg_error "Trivy update failed. Restarting the server with the previous binary."
+      if [[ "$was_active" == "1" ]]; then
+        systemctl start trivy-server 2>/dev/null || true
+      fi
+      exit 1
+    fi
     msg_ok "Updated ${APP} ${CHECK_UPDATE_RELEASE}"
 
-    if systemctl is-enabled trivy-server >/dev/null 2>&1; then
+    if [[ "$was_active" == "1" ]]; then
       msg_info "Starting Service"
       systemctl start trivy-server
       msg_ok "Started Service"
@@ -56,5 +74,5 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Run 'trivy --help' inside the container to start scanning${CL}"
-echo -e "${INFO}${YW} Vulnerability database cache: /var/cache/trivy${CL}"
+echo -e "${INFO}${YW} CLI vulnerability database cache: ~/.cache/trivy (per-user); the optional trivy-server unit uses /var/cache/trivy${CL}"
 echo -e "${INFO}${YW} Optional client/server mode: systemctl enable --now trivy-server${CL}"

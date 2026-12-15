@@ -61,8 +61,16 @@ grep "  ${tarball}$" "${tmp}/checksums.txt" >"${tmp}/expected.sha256"
 }
 tar -xzf "${tmp}/${tarball}" -C "${tmp}" trivy
 install -m 0755 "${tmp}/trivy" /usr/local/bin/trivy
+# Version marker read by check_for_gh_release ("trivy-version" slug in
+# ct/trivy.sh). It must not be $HOME/.trivy: Trivy expects
+# $HOME/.trivy/modules to be a directory and fails init ("not a
+# directory") when a regular file sits there, breaking every scan.
 if [[ -n "${HOME:-}" ]]; then
-  printf '%s\n' "${version}" >"${HOME}/.trivy"
+  printf '%s\n' "${version}" >"${HOME}/.trivy-version"
+  # Remove the broken marker written by earlier installer versions.
+  if [[ -f "${HOME}/.trivy" ]]; then
+    rm -f "${HOME}/.trivy"
+  fi
 fi
 EOF
 chmod +x /usr/local/bin/trivy-update
@@ -72,6 +80,9 @@ $STD /usr/local/bin/trivy-update "v${TRIVY_VERSION}"
 msg_ok "Installed Trivy ${TRIVY_VERSION}"
 
 msg_info "Configuring Trivy"
+# Cache for the optional server unit only; plain CLI scans default to
+# the per-user cache (~/.cache/trivy) unless --cache-dir or
+# TRIVY_CACHE_DIR points them here.
 mkdir -p "${TRIVY_CACHE_DIR}" /etc/trivy
 msg_ok "Configured Trivy"
 

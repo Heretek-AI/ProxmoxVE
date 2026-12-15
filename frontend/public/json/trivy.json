@@ -13,7 +13,7 @@
   "website": "https://github.com/aquasecurity/trivy",
   "logo": null,
   "config_path": "/etc/trivy",
-  "description": "Trivy is an open-source security scanner that finds vulnerabilities, misconfigurations, secrets and SBOMs in containers, Kubernetes, code repositories and clouds. This LXC installs the official v0.77.0 release binary to /usr/local/bin/trivy, verified against the upstream SHA-256 checksums, with a shared vulnerability database cache in /var/cache/trivy. It is a CLI tool by default; an optional client/server unit (trivy-server, loopback on port 4954) is installed but not enabled.",
+  "description": "Trivy is an open-source security scanner that finds vulnerabilities, misconfigurations, secrets and SBOMs in containers, Kubernetes, code repositories and clouds. This LXC installs the official v0.77.0 release binary to /usr/local/bin/trivy, verified against the upstream SHA-256 checksums. It is a CLI tool by default and plain CLI scans use the per-user vulnerability database cache in ~/.cache/trivy; the optional client/server unit (trivy-server, loopback on port 4954, installed but not enabled) uses a shared cache in /var/cache/trivy.",
   "install_methods": [
     {
       "type": "default",
@@ -22,7 +22,7 @@
         "cpu": 2,
         "ram": 2048,
         "hdd": 8,
-        "os": "debian",
+        "os": "Debian",
         "version": "13"
       }
     }
@@ -37,11 +37,11 @@
       "type": "info"
     },
     {
-      "text": "The first scan downloads the vulnerability database (several hundred MB) into /var/cache/trivy; later scans reuse it. Run 'trivy image --download-db-only' to refresh it on demand.",
+      "text": "The first CLI scan downloads the vulnerability database (several hundred MB) into the per-user cache (~/.cache/trivy); later scans reuse it. Run 'trivy image --download-db-only' to refresh it on demand. Use --cache-dir /var/cache/trivy (or TRIVY_CACHE_DIR=/var/cache/trivy) to share the server unit's cache instead.",
       "type": "info"
     },
     {
-      "text": "Optional client/server mode: 'systemctl enable --now trivy-server' serves loopback http://localhost:4954 with the same cache, and clients scan with 'trivy image --server http://<IP>:4954 <image>'. The server serves plain HTTP, so before widening --listen beyond loopback set --token and put it behind a TLS-terminating proxy.",
+      "text": "Optional client/server mode: 'systemctl enable --now trivy-server' serves loopback http://localhost:4954 with the shared /var/cache/trivy cache, and clients on this host scan with 'trivy image --server http://localhost:4954 <image>'. The unit listens on loopback only, so remote clients need a widened --listen. The server serves plain HTTP, so before widening --listen beyond loopback set --token and put it behind a TLS-terminating proxy.",
       "type": "warning"
     },
     {

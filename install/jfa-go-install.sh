@@ -4,6 +4,10 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/hrfee/jfa-go
 
+# Install scripts run inside the container via core's FUNCTIONS_FILE_PATH
+# injection (misc/build.func fetches misc/install.func and exports its
+# contents), like every other install/*-install.sh; the ct/
+# COMMUNITY_SCRIPTS_URL + build.func bootstrap does not apply here.
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6

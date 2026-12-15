@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
+# shellcheck disable=SC1090
 source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
@@ -20,6 +21,19 @@ variables
 color
 catch_errors
 
+# Staging cleanup for the update path: chain in front of core's on_exit
+# (installed by catch_errors) instead of replacing the EXIT trap.
+# Preserve the original exit status across the rm, because on_exit
+# reads $? and a plain rm would reset it to 0; on_exit must run last
+# (it ends with `exit`).
+_jfa_go_staging_exit() {
+  local _rc=$?
+  set +e
+  rm -rf "${_jfa_go_staged_dir:-}"
+  (exit "$_rc")
+  on_exit
+}
+
 function update_script() {
   header_info
   check_container_storage
@@ -30,7 +44,22 @@ function update_script() {
     exit
   fi
 
-  if check_for_gh_release "jfa-go" "hrfee/jfa-go"; then
+  # Resolve a pinned version before the release check: if the installed
+  # version already equals upstream latest, check_for_gh_release would
+  # skip the update branch and a different JFA_GO_VERSION never applied.
+  # The pinned tag goes through the helper's optional pin argument; leave
+  # it empty for ordinary latest-release updates.
+  local jfa_go_version="${JFA_GO_VERSION:-}"
+  local jfa_go_pin=""
+  if [[ -n "$jfa_go_version" ]]; then
+    if ! [[ "$jfa_go_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      msg_error "Invalid JFA_GO_VERSION '${jfa_go_version}': expected X.Y.Z (e.g. 0.6.0)"
+      exit 1
+    fi
+    jfa_go_pin="v${jfa_go_version}"
+  fi
+
+  if check_for_gh_release "jfa-go" "hrfee/jfa-go" "$jfa_go_pin"; then
     local asset_suffix=""
     case "$(dpkg --print-architecture 2>/dev/null || uname -m)" in
     amd64 | x86_64) asset_suffix="x86_64" ;;
@@ -42,10 +71,10 @@ function update_script() {
       ;;
     esac
 
-    # Resolve the release to deploy (override with JFA_GO_VERSION, e.g. 0.6.0).
-    # This and every download/verification step below happen BEFORE the
-    # service is stopped, so any failure leaves the running jfa-go untouched.
-    local jfa_go_version="${JFA_GO_VERSION:-}"
+    # Resolve the release to deploy (override with JFA_GO_VERSION, e.g. 0.6.0;
+    # already validated above when pinned). This and every
+    # download/verification step below happen BEFORE the service is
+    # stopped, so any failure leaves the running jfa-go untouched.
     if [[ -z "$jfa_go_version" ]]; then
       jfa_go_version="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 https://api.github.com/repos/hrfee/jfa-go/releases/latest |
         grep -m1 '"tag_name"' | sed -E 's/.*"v?([^"]+)".*/\1/')"
@@ -62,13 +91,14 @@ function update_script() {
       msg_error "Failed to create staging directory for ${APP} update"
       exit 1
     }
+    _jfa_go_staged_dir="$staged_dir"
     # create_backup exits the script itself on failure, bypassing the
     # explicit abort paths below, so the staging dir is removed from EXIT
-    # cleanup until the update has fully deployed.
-    trap 'rm -rf "${staged_dir:-}"' EXIT
+    # cleanup (see _jfa_go_staging_exit) until the update has deployed.
+    trap _jfa_go_staging_exit EXIT
     abort_update() {
-      rm -rf "${staged_dir:-}"
-      trap - EXIT
+      rm -rf "${_jfa_go_staged_dir:-}"
+      trap on_exit EXIT
       msg_error "$1; service left running"
       exit 1
     }
@@ -96,20 +126,30 @@ function update_script() {
       abort_update "Downloaded ${APP} binary does not run on this system; aborting update"
     fi
 
-    # Back up before stopping: create_backup exits the script itself on
-    # failure, which must not strand a stopped service.
-    create_backup /opt/jfa-go/jfa-go /opt/jfa-go/config.ini /opt/jfa-go/db
-
+    # Stop before backing up so the Badger database is quiet during the
+    # copy: copying a live db can capture a MANIFEST referencing a table
+    # file the copy missed (a flush/compaction mid-copy creates the
+    # table, then updates MANIFEST), leaving a backup Badger cannot
+    # open. create_backup exits the script itself on failure, so run it
+    # in a subshell, restart the service on failure, and only then abort
+    # (which must not strand a stopped service).
     msg_info "Stopping Service"
-    systemctl stop jfa-go
+    if ! systemctl stop jfa-go; then
+      abort_update "Failed to stop ${APP} before backup"
+    fi
     msg_ok "Stopped Service"
+    local jfa_go_backup_store="${BACKUP_DIR:-/opt/${NSAPP:-app}.backup}"
+    if ! (create_backup /opt/jfa-go/jfa-go /opt/jfa-go/config.ini /opt/jfa-go/db); then
+      systemctl start jfa-go || true
+      abort_update "Backup of ${APP} data failed; restarting existing service"
+    fi
 
     msg_info "Updating ${APP} ${jfa_go_version}"
     if ! install -m 0755 "${staged_dir}/extract/jfa-go" "/opt/jfa-go/jfa-go.new" ||
       ! mv -f "/opt/jfa-go/jfa-go.new" "/opt/jfa-go/jfa-go"; then
       rm -f "/opt/jfa-go/jfa-go.new"
       rm -rf "${staged_dir}"
-      trap - EXIT
+      trap on_exit EXIT
       msg_error "Failed to install staged ${APP} binary; restarting existing service"
       systemctl start jfa-go || true
       exit 1
@@ -117,7 +157,7 @@ function update_script() {
     chown root:jfa-go /opt/jfa-go/jfa-go
     chmod 755 /opt/jfa-go/jfa-go
     rm -rf "${staged_dir}"
-    trap - EXIT
+    trap on_exit EXIT
     msg_ok "Updated ${APP}"
 
     msg_info "Starting Service"
@@ -131,6 +171,12 @@ function update_script() {
     # Record the deployed version only after the new binary is verified
     # running, so a failed update is retried on the next run.
     printf '%s\n' "${jfa_go_version}" >"$HOME/.jfa-go"
+    # Fresh backup generation next update: create_backup skips paths
+    # already recorded in its manifest, so without this the next update
+    # would keep this update's (then stale) binary/config/db instead of
+    # capturing the then-current ones. Failure paths above retain the
+    # store so a retried update reuses the last-known-good copy.
+    rm -rf "${jfa_go_backup_store}"
     msg_ok "Updated successfully!"
   fi
   exit

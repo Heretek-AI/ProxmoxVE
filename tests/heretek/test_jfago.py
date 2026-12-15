@@ -6,14 +6,22 @@ applied to jfa-go's checksum-verified manual download):
 
 * The release is downloaded, SHA256-verified against the upstream
   ``checksums.txt``, extracted, and run-checked (``jfa-go -help`` exits 0;
-  jfa-go has no ``--version`` flag) BEFORE the service is stopped, and
-  ``create_backup`` runs before the stop too. Any failure there — network,
-  checksum mismatch, missing or unrunnable staged binary, backup failure —
-  leaves the service running with the old binary and version untouched.
+  jfa-go has no ``--version`` flag) BEFORE the service is stopped. The
+  service is then stopped so ``create_backup`` copies a quiet Badger
+  database (a live copy can capture a MANIFEST referencing a table the
+  copy missed). Any failure before the stop — network, checksum
+  mismatch, missing or unrunnable staged binary — leaves the service
+  running with the old binary and version untouched; a backup failure
+  restarts the service before aborting. ``JFA_GO_VERSION`` is validated
+  and passed as the release-check pin before the check, so a pinned
+  version applies even when the installed one equals upstream latest.
 * The recorded version (``~/.jfa-go``) is written only after the new binary
-  is verified running, so a failed update is retried on the next run.
+  is verified running, so a failed update is retried on the next run; the
+  backup store is discarded only after that success, so the next update
+  captures a fresh generation instead of the first update's stale copy.
 * The staging directory is removed on every abort path, including the
-  ``create_backup`` self-exit path (EXIT trap).
+  ``create_backup`` self-exit path (EXIT trap chained to core ``on_exit``
+  with the exit status preserved).
 
 Also pins the fork contract: fixed first lines, ``"os": "Debian"`` in the
 frontend JSON, port 8056, and the TLS-proxy / credentials notes.
@@ -53,6 +61,15 @@ def _extract_update_script(source: str) -> str:
     return "".join(lines[start : end + 1])
 
 
+def _extract_staging_handler(source: str) -> str:
+    lines = source.splitlines(keepends=True)
+    start = next(
+        i for i, line in enumerate(lines) if line.startswith("_jfa_go_staging_exit() {")
+    )
+    end = next(i for i in range(start + 1, len(lines)) if lines[i].rstrip() == "}")
+    return "".join(lines[start : end + 1])
+
+
 def _executable_lines(source: str) -> list[str]:
     return [
         line.strip()
@@ -71,12 +88,27 @@ msg_error() { echo "ERROR: $*" >&2; }
 header_info() { :; }
 check_container_storage() { :; }
 check_container_resources() { :; }
+on_exit() {
+  local rc=$?
+  echo "on_exit:$rc" >> "$LOG"
+  exit "$rc"
+}
 create_backup() {
   echo "create_backup" >> "$LOG"
+  if [[ -n "${BACKUP_DIR:-}" ]]; then
+    mkdir -p "$BACKUP_DIR" && touch "$BACKUP_DIR/.manifest"
+  fi
   # Mirror the real helper: on failure it exits the script itself.
   if [[ "${STUB_BACKUP_FAIL:-0}" == "1" ]]; then exit 1; fi
 }
-check_for_gh_release() { CHECK_UPDATE_RELEASE="9.9.9"; return 0; }
+check_for_gh_release() {
+  echo "check_for_gh_release pin=${3:-}" >> "$LOG"
+  local target="${3:-v9.9.9}"
+  target="${target#v}"
+  local current=""
+  if [[ -f "$HOME/.jfa-go" ]]; then current="$(cat "$HOME/.jfa-go")"; fi
+  [[ "$current" != "$target" ]]
+}
 dpkg() { echo amd64; }
 chown() { :; }
 systemctl() { echo "systemctl $*" >> "$LOG"; return 0; }
@@ -97,7 +129,7 @@ curl() {
       else
         sum="$(printf '%s' "$FAKE_ZIP" | sha256sum | cut -d' ' -f1)"
       fi
-      printf '%s  jfa-go_9.9.9_Linux_x86_64.zip\\n' "$sum" > "$out"
+      printf '%s  jfa-go_%s_Linux_x86_64.zip\\n' "$sum" "${JFA_GO_VERSION:-9.9.9}" > "$out"
       ;;
     *.zip)
       printf '%s' "$FAKE_ZIP" > "$out"
@@ -127,6 +159,7 @@ unzip() {
   esac
   return 0
 }
+__STAGING_HANDLER__
 __UPDATE_SCRIPT__
 ( update_script )
 echo "exit:$?" >> "$LOG"
@@ -152,7 +185,8 @@ class JfaGoStaticTest(unittest.TestCase):
             lines[2],
             '_cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"',
         )
-        self.assertTrue(lines[3].startswith('source "$_cs_boot"'))
+        self.assertEqual(lines[3], "# shellcheck disable=SC1090")
+        self.assertTrue(lines[4].startswith('source "$_cs_boot"'))
 
     def test_json_contract(self) -> None:
         data = self.json_data
@@ -182,9 +216,7 @@ class JfaGoStaticTest(unittest.TestCase):
         update = _extract_update_script(self.ct_source)
         executable = _executable_lines(update)
         stop_line = next(
-            i
-            for i, line in enumerate(executable)
-            if line.startswith("systemctl stop jfa-go")
+            i for i, line in enumerate(executable) if "systemctl stop jfa-go" in line
         )
         download_at = next(
             i
@@ -196,22 +228,43 @@ class JfaGoStaticTest(unittest.TestCase):
         )
         verify_at = next(i for i, line in enumerate(executable) if " -help " in line)
         backup_at = next(
-            i for i, line in enumerate(executable) if line.startswith("create_backup ")
+            i
+            for i, line in enumerate(executable)
+            if "create_backup /opt/jfa-go/jfa-go" in line
         )
         self.assertLess(download_at, stop_line)
         self.assertLess(checksum_at, stop_line)
         self.assertLess(verify_at, stop_line)
-        self.assertLess(backup_at, stop_line)
+        # The service stops before create_backup so the Badger database
+        # is quiet during the copy; on failure the updater restarts it.
+        self.assertLess(stop_line, backup_at)
         # create_backup exits the script itself on failure, so the staging
         # dir must be removed from EXIT cleanup until the update deploys.
-        trap_line = next(line for line in executable if line.startswith("trap '"))
+        # The handler chains to core's on_exit (never `trap - EXIT`) and
+        # preserves the exit status across the rm.
+        trap_line = next(
+            line for line in executable if line.startswith("trap _jfa_go_staging_exit")
+        )
         self.assertIn("EXIT", trap_line)
-        self.assertIn("staged_dir", trap_line)
+        self.assertIn("_jfa_go_staging_exit() {", self.ct_source)
+        self.assertIn("local _rc=$?", self.ct_source)
+        self.assertIn('(exit "$_rc")', self.ct_source)
+        self.assertIn("on_exit", self.ct_source)
+        self.assertNotIn("trap - EXIT", update)
+        self.assertGreaterEqual(update.count("trap on_exit EXIT"), 2)
+        # JFA_GO_VERSION is validated and pinned before the release check.
+        pin_at = update.index("jfa_go_pin=")
+        check_at = update.index(
+            'check_for_gh_release "jfa-go" "hrfee/jfa-go" "$jfa_go_pin"'
+        )
+        self.assertLess(pin_at, check_at)
         # The recorded version is written only after the new service is
-        # verified active, so a failed update is retried next run.
+        # verified active, so a failed update is retried next run; the
+        # backup store is discarded only after that success.
         active_at = update.index("systemctl is-active --quiet jfa-go")
         record_at = update.index('>"$HOME/.jfa-go"')
         self.assertLess(active_at, record_at)
+        self.assertLess(record_at, update.index('rm -rf "${jfa_go_backup_store}"'))
 
     def test_install_verifies_checksum_before_installing_binary(self) -> None:
         lines = _executable_lines(self.install_source)
@@ -227,6 +280,10 @@ class JfaGoStaticTest(unittest.TestCase):
         self.assertIn("User=jfa-go", self.install_source)
         self.assertIn("-port 8056", self.install_source)
         self.assertIn("ProtectSystem=strict", self.install_source)
+        # Install scripts run via FUNCTIONS_FILE_PATH injection; the ct
+        # bootstrap does not apply (documented exception, prestashop PR).
+        self.assertIn("FUNCTIONS_FILE_PATH", self.install_source)
+        self.assertIn("does not apply here", self.install_source)
 
     def test_scripts_pass_bash_syntax_check(self) -> None:
         if shutil.which("bash") is None:
@@ -273,9 +330,9 @@ class JfaGoUpdateFlowTest(unittest.TestCase):
         )
         harness = self.home / "harness.sh"
         harness.write_text(
-            HARNESS_TEMPLATE.replace("__FAKE_ZIP__", FAKE_ZIP).replace(
-                "__UPDATE_SCRIPT__", update_script
-            ),
+            HARNESS_TEMPLATE.replace("__FAKE_ZIP__", FAKE_ZIP)
+            .replace("__STAGING_HANDLER__", _extract_staging_handler(source))
+            .replace("__UPDATE_SCRIPT__", update_script),
             encoding="utf-8",
         )
         self.harness = harness
@@ -285,14 +342,22 @@ class JfaGoUpdateFlowTest(unittest.TestCase):
         dl_mode: str = "ok",
         fetch_mode: str = "ok",
         backup_fail: bool = False,
+        installed_version: str | None = None,
+        jfa_go_version: str = "9.9.9",
     ) -> tuple[int, list[str]]:
+        if installed_version is not None:
+            (self.home / ".jfa-go").write_text(
+                f"{installed_version}\n", encoding="utf-8"
+            )
+        self.backup_store = self.tmp / "backup-store"
         env = dict(os.environ)
         env.update(
             {
                 "HOME": str(self.home),
                 "LOG": str(self.log),
                 "TMPDIR": str(self.stage_tmp),
-                "JFA_GO_VERSION": "9.9.9",
+                "BACKUP_DIR": str(self.backup_store),
+                "JFA_GO_VERSION": jfa_go_version,
                 "STUB_DL_MODE": dl_mode,
                 "STUB_FETCH_MODE": fetch_mode,
                 "STUB_BACKUP_FAIL": "1" if backup_fail else "0",
@@ -336,15 +401,25 @@ class JfaGoUpdateFlowTest(unittest.TestCase):
     def test_missing_staged_binary_leaves_service_running(self) -> None:
         self._assert_service_untouched(fetch_mode="missing")
 
-    def test_backup_failure_cleans_staging_and_leaves_service_running(self) -> None:
+    def test_backup_failure_restarts_service_and_retains_backup(self) -> None:
         rc, lines = self._run_update(backup_fail=True)
         self.assertNotEqual(rc, 0, f"log={lines}")
         self.assertIn("create_backup", lines)
-        self.assertNotIn("systemctl stop jfa-go", lines)
-        self.assertNotIn("systemctl start jfa-go", lines)
+        # Quiet-db contract: stop before the copy, restart after the
+        # failed backup so the service is not stranded stopped.
+        stop_at = lines.index("systemctl stop jfa-go")
+        backup_at = lines.index("create_backup")
+        start_at = max(
+            i for i, line in enumerate(lines) if line == "systemctl start jfa-go"
+        )
+        self.assertLess(stop_at, backup_at)
+        self.assertLess(backup_at, start_at)
         self.assertEqual((self.home / ".jfa-go").read_text(encoding="utf-8"), "1.0.0\n")
         self.assertIn("1.0.0", self.installed.read_text(encoding="utf-8"))
         self.assertEqual(list(self.stage_tmp.iterdir()), [])
+        # Failed update retains the backup generation for the retry.
+        self.assertTrue((self.backup_store / ".manifest").exists())
+        self.assertIn("on_exit:1", lines)
 
     def test_successful_update_swaps_binary_between_stop_and_start(self) -> None:
         rc, lines = self._run_update()
@@ -358,14 +433,41 @@ class JfaGoUpdateFlowTest(unittest.TestCase):
         active_at = lines.index("systemctl is-active --quiet jfa-go")
         self.assertLess(zip_at, sum_at)
         self.assertLess(sum_at, unzip_at)
-        self.assertLess(unzip_at, backup_at)
-        self.assertLess(backup_at, stop_at)
-        self.assertLess(stop_at, start_at)
+        self.assertLess(unzip_at, stop_at)
+        self.assertLess(stop_at, backup_at)
+        self.assertLess(backup_at, start_at)
         self.assertLess(start_at, active_at)
         self.assertIn("9.9.9", self.installed.read_text(encoding="utf-8"))
         self.assertEqual((self.home / ".jfa-go").read_text(encoding="utf-8"), "9.9.9\n")
         self.assertFalse((self.opt_dir / "jfa-go.new").exists())
         self.assertEqual(list(self.stage_tmp.iterdir()), [])
+        # Successful update discards the backup generation so the next
+        # update captures a fresh one; core on_exit still ran.
+        self.assertFalse(self.backup_store.exists())
+        self.assertIn("on_exit:0", lines)
+        self.assertIn("check_for_gh_release pin=v9.9.9", lines)
+
+    def test_pinned_version_equal_to_installed_skips_update(self) -> None:
+        rc, lines = self._run_update(installed_version="9.9.9", jfa_go_version="9.9.9")
+        self.assertEqual(rc, 0, f"log={lines}")
+        self.assertFalse(any(line.startswith("curl jfa-go_") for line in lines), lines)
+        self.assertNotIn("systemctl stop jfa-go", lines)
+        self.assertIn("1.0.0", self.installed.read_text(encoding="utf-8"))
+        self.assertEqual((self.home / ".jfa-go").read_text(encoding="utf-8"), "9.9.9\n")
+
+    def test_pinned_version_applies_when_installed_is_latest(self) -> None:
+        rc, lines = self._run_update(installed_version="9.9.9", jfa_go_version="8.8.8")
+        self.assertEqual(rc, 0, f"log={lines}")
+        self.assertIn("curl jfa-go_8.8.8_Linux_x86_64.zip", lines)
+        self.assertEqual((self.home / ".jfa-go").read_text(encoding="utf-8"), "8.8.8\n")
+
+    def test_invalid_pinned_version_rejected_before_download(self) -> None:
+        rc, lines = self._run_update(jfa_go_version="banana")
+        self.assertNotEqual(rc, 0, f"log={lines}")
+        self.assertFalse(any(line.startswith("curl ") for line in lines), lines)
+        self.assertNotIn("systemctl stop jfa-go", lines)
+        self.assertEqual((self.home / ".jfa-go").read_text(encoding="utf-8"), "1.0.0\n")
+        self.assertIn("1.0.0", self.installed.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

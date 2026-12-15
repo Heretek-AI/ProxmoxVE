@@ -5,6 +5,10 @@
 # Source: https://github.com/trailarr/trailarr
 
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
+# Installer exception to the ct bootstrap rule (AGENTS.md): this script
+# runs inside the guest, fed FUNCTIONS_FILE_PATH by the host launcher, so
+# the host-side community-scripts/core build functions must not be sourced
+# here; the guest contract below is the initialization instead.
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6

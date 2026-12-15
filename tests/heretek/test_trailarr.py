@@ -72,6 +72,11 @@ class TrailarrStaticTests(unittest.TestCase):
         self.assertIn("COMMUNITY_SCRIPTS_URL", header)
         self.assertIn('source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"', self.install)
         self.assertNotIn("core/build.func", self.install)
+        # The guest-only FUNCTIONS_FILE_PATH load is the documented
+        # installer exception to the host-side ct bootstrap rule, not an
+        # oversight: build functions must not be sourced in the guest.
+        self.assertIn("Installer exception to the ct bootstrap rule", header)
+        self.assertIn("must not be sourced", header)
 
     def test_all_installer_curls_bounded(self):
         curl_lines = [l for l in self.install.splitlines() if "curl " in l]

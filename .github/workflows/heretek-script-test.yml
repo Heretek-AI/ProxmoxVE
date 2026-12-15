@@ -121,19 +121,22 @@ jobs:
 
       - name: Preflight — KVM and FUSE availability
         run: |
-          # Fail in seconds on a runner without *usable* KVM instead of
-          # booting dockurr/proxmox under TCG emulation until the readiness
-          # timeout. Mirrors the image's own check_kvm (read/write probe +
-          # vmx/svm flag); a bare [ -e /dev/kvm ] passes on runners where
-          # /dev/kvm is masked or nested virt is disabled.
+          # Fail in seconds on a runner without usable KVM instead of
+          # waiting out the readiness timeout. Checks device presence
+          # (char device) + vmx/svm flag only — deliberately NOT the
+          # runner user's r/w bits: the guest runs in a --privileged
+          # container as root and opens /dev/kvm itself, so a
+          # root:kvm 0660 device unusable by the runner user is still
+          # usable by the container. A bare [ -e /dev/kvm ] would pass
+          # on runners where the device is masked or nested virt is
+          # disabled; the flag check covers the latter.
           missing=""
-          if [ ! -c /dev/kvm ] || [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ] \
-             || ! grep -Eqw 'vmx|svm' /proc/cpuinfo; then
+          if [ ! -c /dev/kvm ] || ! grep -Eqw 'vmx|svm' /proc/cpuinfo; then
             missing="$missing /dev/kvm"
           fi
-          [ -c /dev/fuse ] && [ -r /dev/fuse ] && [ -w /dev/fuse ] || missing="$missing /dev/fuse"
+          [ -c /dev/fuse ] || missing="$missing /dev/fuse"
           if [ -n "$missing" ]; then
-            echo "::error::Unusable/missing devices:$missing. dockurr/proxmox needs KVM acceleration and FUSE on the runner. Note: REQUIRE_KVM=N was tried and does NOT help (TCG emulation; guest never booted in 10min+) — use a KVM-capable runner (ubuntu-latest exposes both; self-hosted stx-halo is currently OFFLINE, user-confirmed 2026-12-15, so self-hosted dispatches queue until it returns)."
+            echo "::error::Unusable/missing devices:$missing. dockurr/proxmox needs KVM acceleration and FUSE on the runner. Note: REQUIRE_KVM=N only skips the image's own check_kvm — it does not select an accelerator; runs without usable KVM never reached readiness within the timeout. Use a KVM-capable runner (self-hosted stx-halo is currently OFFLINE, user-confirmed 2026-12-15, so self-hosted dispatches queue until it returns)."
             exit 1
           fi
           echo "KVM and FUSE present and usable."

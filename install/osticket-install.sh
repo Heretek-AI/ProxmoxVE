@@ -97,10 +97,35 @@ if ! grep -q "THIS_VERSION', 'v${target}'" "${tmp}/unpacked/upload/bootstrap.php
   exit 1
 fi
 cp -a "${APP_DIR}/include/ost-config.php" "${tmp}/ost-config.php.bak"
-cp -a "${tmp}/unpacked/upload/." "${APP_DIR}/"
-cp -a "${tmp}/ost-config.php.bak" "${APP_DIR}/include/ost-config.php"
+# Overlay onto a staging copy of the live root first, not onto the live
+# tree: a cp failure there (e.g. disk full) leaves the running code
+# untouched instead of partly overwritten. Only once the staging tree is
+# complete is it swapped in; the previous tree is kept as .prev until that
+# swap succeeds, so a failed swap can still roll back.
+staging="${tmp}/staging"
+cp -a "${APP_DIR}" "${staging}"
+cp -a "${tmp}/unpacked/upload/." "${staging}/"
+cp -a "${tmp}/ost-config.php.bak" "${staging}/include/ost-config.php"
+chown -R www-data:www-data "${staging}"
+prev="${tmp}/prev"
+if [[ -d "${APP_DIR}" ]]; then
+  mv "${APP_DIR}" "${prev}" || {
+    echo "refusing to update: could not set the live tree aside" >&2
+    exit 1
+  }
+fi
+if ! mv "${staging}" "${APP_DIR}"; then
+  echo "ERROR: staging tree could not be moved into ${APP_DIR}; restoring previous tree" >&2
+  [[ -d "${prev}" ]] && mv "${prev}" "${APP_DIR}" || true
+  exit 1
+fi
 if [[ -d "${tmp}/unpacked/scripts" && -d /opt/osticket-scripts ]]; then
-  cp -a "${tmp}/unpacked/scripts/." /opt/osticket-scripts/
+  cp -a "${tmp}/unpacked/scripts/." /opt/osticket-scripts/ || {
+    echo "ERROR: scripts overlay failed after the app swap; restoring previous tree" >&2
+    rm -rf "${APP_DIR}"
+    [[ -d "${prev}" ]] && mv "${prev}" "${APP_DIR}" || true
+    exit 1
+  }
 fi
 chown -R www-data:www-data "${APP_DIR}"
 printf '%s\n' "${target}" >"${HOME:-/root}/.osticket"

@@ -37,6 +37,10 @@ ost_restart_apache_on_exit() {
 }
 ost_exit_handler() {
   local ec=$?
+  # errexit (from catch_errors) would abort this handler on the nonzero
+  # subshell below before on_exit runs; disable it first, as
+  # install/convex-install.sh's chained trap does.
+  set +e
   ost_restart_apache_on_exit
   (exit "$ec")
   on_exit

@@ -84,6 +84,21 @@ class MauticStaticTests(unittest.TestCase):
         self.assertLess(own_at, cron_at)
         self.assertIn("chmod 640 /var/log/mautic-cron.log", self.install)
 
+    def test_ct_bootstrap_header_is_fixed_three_lines(self):
+        # AGENTS.md: first three lines after the shebang are fixed
+        # (COMMUNITY_SCRIPTS_URL default, then the two core loads).
+        # No ShellCheck directive may be interleaved between them;
+        # CI excludes SC1090 for this dynamic-source pattern.
+        lines = self.ct.splitlines()
+        self.assertEqual(lines[0], "#!/usr/bin/env bash")
+        self.assertEqual(
+            lines[1],
+            'COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"',
+        )
+        self.assertTrue(lines[2].startswith('_cs_boot="'), lines[2])
+        self.assertIn("core/build.func", lines[2])
+        self.assertTrue(lines[3].startswith('source "$_cs_boot"'), lines[3])
+
     def test_ct_missing_installation_exits_failure(self):
         block = self.ct.index("No ${APP} Installation Found!")
         snippet = self.ct[block : block + 200]
@@ -92,27 +107,40 @@ class MauticStaticTests(unittest.TestCase):
 
 
 class MauticCronLogBlockTests(unittest.TestCase):
-    """Run the cron-log creation block against a temp log path."""
+    """Run the cron-log creation block against a temp log path.
+
+    ``chown`` is stubbed: the default unit runner is non-root, so a real
+    ``chown www-data:...`` cannot succeed there (and fails outright on
+    hosts where www-data exists but the runner is unprivileged). The
+    stub records its arguments so the test verifies the ownership
+    command the installer issues without requiring root. Real
+    cross-user ownership validation belongs in a privileged
+    integration test, not this unit suite.
+    """
 
     @classmethod
     def setUpClass(cls):
         cls.install = INSTALL_PATH.read_text(encoding="utf-8")
         start = cls.install.index("touch /var/log/mautic-cron.log")
         end = cls.install.index("# Required Mautic cron jobs", start)
-        cls.block = cls.install[start:end]
+        cls.block = cls.install[cls.install.rindex("\n", 0, start) + 1 : end]
 
-    def test_block_creates_writable_log_when_owner_exists(self):
-        # www-data may not exist on this test host; only run when it does.
-        import pwd
-
-        try:
-            pwd.getpwnam("www-data")
-        except KeyError:
-            self.skipTest("www-data user not present on this host")
+    def test_block_issues_www_data_chown_without_root(self):
         with tempfile.TemporaryDirectory() as tmp:
-            log = Path(tmp) / "mautic-cron.log"
+            tmp_path = Path(tmp)
+            log = tmp_path / "mautic-cron.log"
+            chown_log = tmp_path / "chown.args"
+            bin_dir = tmp_path / "bin"
+            bin_dir.mkdir()
+            stub = bin_dir / "chown"
+            stub.write_text(
+                '#!/bin/sh\nprintf "%s\\n" "$*" >> ' + f"'{chown_log}'\n",
+                encoding="utf-8",
+            )
+            stub.chmod(0o755)
             body = self.block.replace("/var/log/mautic-cron.log", str(log))
             env = dict(os.environ)
+            env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
             result = subprocess.run(
                 ["bash", "-c", body],
                 capture_output=True,
@@ -122,10 +150,11 @@ class MauticCronLogBlockTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertTrue(log.exists())
-            st = log.stat()
-            import pwd as _pwd
-
-            self.assertEqual(st.st_uid, _pwd.getpwnam("www-data").pw_uid)
+            self.assertEqual(
+                chown_log.read_text(encoding="utf-8").strip(),
+                f"www-data:www-data {log}",
+            )
+            self.assertEqual(log.stat().st_mode & 0o777, 0o640)
             # Append as the cron shell would (same owner) must succeed.
             with open(log, "a", encoding="utf-8") as fh:
                 fh.write("probe\n")

@@ -80,6 +80,15 @@ $STD sudo -u frappe bash -c 'export PATH="$HOME/.local/bin:$PATH"; cd /opt/frapp
 msg_ok "Initialized Frappe Bench"
 
 msg_info "Configuring Frappe HR"
+# Create both credential files at mode 0600 before writing any password:
+# a plain redirection would create them at the inherited umask (0644
+# under the common 022) and leave them world-readable until a later
+# chmod. The .env lives in the frappe-owned bench directory and bench/
+# frappe processes read it as the frappe user, so it is frappe-owned
+# mode 0600 (readable by frappe, not by other local users).
+install -m 0600 /dev/null /opt/frappe-bench/.env
+chown frappe:frappe /opt/frappe-bench/.env
+install -m 0600 /dev/null ~/frappe-hr.creds
 cat <<EOF >/opt/frappe-bench/.env
 ADMIN_PASSWORD=${ADMIN_PASS}
 DB_ROOT_PASSWORD=${DB_ROOT_PASS}
@@ -102,6 +111,28 @@ BENCH_PY="/home/frappe/.local/share/uv/tools/frappe-bench/bin/python"
 $STD sudo -u frappe bash -c "curl -fsSL https://bootstrap.pypa.io/get-pip.py | \"${BENCH_PY}\""
 $STD sudo -u frappe bash -c 'export PATH="$HOME/.local/bin:$PATH"; uv tool install ansible'
 ln -sf /home/frappe/.local/bin/ansible* /usr/local/bin/
+# Stop the temporary Redis daemons started for site setup (lines above)
+# before production setup: the Supervisor programs that
+# `bench setup production` generates run redis-server on the same
+# config files/ports and cannot bind them while the temporary daemons
+# hold them (they would enter FATAL and Supervisor could never restart
+# daemons it does not own). Redis was kept up throughout site setup;
+# Supervisor takes ownership here. The daemons write pidfiles under
+# config/pids/, so stop them by pidfile with a bounded wait.
+msg_info "Stopping temporary Redis services for Supervisor"
+for redis_pidfile in /opt/frappe-bench/config/pids/redis_queue.pid /opt/frappe-bench/config/pids/redis_cache.pid; do
+  if [[ -f "$redis_pidfile" ]]; then
+    redis_pid="$(cat "$redis_pidfile" 2>/dev/null || true)"
+    if [[ -n "$redis_pid" ]] && kill -0 "$redis_pid" 2>/dev/null; then
+      kill "$redis_pid" || true
+      for redis_wait in {1..20}; do
+        kill -0 "$redis_pid" 2>/dev/null || break
+        sleep 0.25
+      done
+    fi
+  fi
+done
+msg_ok "Stopped temporary Redis services"
 $STD bash -c 'export PATH="/home/frappe/.local/bin:$PATH"; cd /opt/frappe-bench && bench setup production frappe --yes'
 ln -sf /opt/frappe-bench/config/supervisor.conf /etc/supervisor/conf.d/frappe-bench.conf
 $STD supervisorctl reread

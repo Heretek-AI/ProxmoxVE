@@ -31,6 +31,21 @@ jobs:
           # Files upstream had at the last sync that this tree changes or deletes.
           # .github/dependabot.yml is deleted on purpose (see docs/FORK.md).
           changed="$(git diff --name-only --diff-filter=MD "$base" HEAD -- . ':!.github/dependabot.yml')"
+
+          # Exception (dependabot precedent): .gitignore may gain purely
+          # additive appends — the org-sync fleet sync appends local-tool
+          # ignores (e.g. .claude/settings.local.json) to it. If the
+          # .gitignore diff vs the upstream base has zero deletions, every
+          # upstream line is preserved and it is not a failure. Any deleted
+          # or modified line (deletions > 0) still fails below, and every
+          # other upstream file must still stay byte-identical.
+          if printf '%s\n' "$changed" | grep -qx '.gitignore'; then
+            deletions="$(git diff --numstat "$base" HEAD -- .gitignore | awk '{print $2}')"
+            if [ "$deletions" = "0" ]; then
+              changed="$(printf '%s\n' "$changed" | grep -vx '.gitignore' || true)"
+            fi
+          fi
+
           if [ -n "$changed" ]; then
             echo "::error::These files belong to upstream and must match it:"
             echo "$changed"

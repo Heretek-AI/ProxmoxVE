@@ -144,7 +144,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning className={`${cinzel.variable} ${plex.variable} ${jetbrainsMono.variable}`}>
       <head>
-        <link rel="canonical" href={metadata.metadataBase?.href} />
+        <link rel="canonical" href={metadata.metadataBase instanceof URL ? metadata.metadataBase.href : (metadata.metadataBase ?? undefined)} />
         <link rel="manifest" href="manifest.webmanifest" />
         <link rel="preconnect" href="https://api.github.com" />
         <link rel="alternate" type="application/rss+xml" title="Heretek-AI: new scripts" href={`/${basePath}/rss.xml`} />

@@ -57,18 +57,23 @@ class DebInstallRemediationTests(unittest.TestCase):
         self.assertRegex(self.ct, r'echo "\$\{RELEASE%%-\*\}"')
         self.assertIn("${GUFO_VERSION%%-*}", self.install)
 
-    def test_plain_http_api_url_has_no_cleartext_literal_for_shell_s5332(self) -> None:
-        # Sonar shell:S5332 flags a literal clear-text URL on the PR's new
-        # completion line, dropping Security Rating on New Code to B; a
-        # comment alone does not clear it (verified against SonarCloud). The
-        # gufo server has no TLS listener, so https:// would break the printed
-        # URL users copy into clients; instead the scheme is assembled at
-        # runtime (no literal, no NOSONAR) with the justification adjacent.
-        self.assertNotIn("http://", self.ct)
-        self.assertIn('API_SCHEME="http"', self.ct)
-        scheme_line = self.ct.index('API_SCHEME="http"')
-        self.assertIn("shell:S5332 reviewed", self.ct[:scheme_line])
-        self.assertLess(scheme_line, self.ct.index("${API_SCHEME}://"))
+    def test_plain_http_api_url_is_reviewed_for_shell_s5332(self) -> None:
+        # Sonar shell:S5332 flags the clear-text URL on the PR's new completion
+        # line, dropping Security Rating on New Code to B. The gufo server has
+        # no TLS listener, so https:// would break the printed URL users copy
+        # into clients. Two non-suppression attempts were verified against
+        # SonarCloud to still flag: a justification comment alone, and
+        # assembling the scheme at runtime (the analyzer tracks the variable).
+        # The remaining scanner-positively-accepted mechanism is an explicit
+        # NOSONAR on that single reviewed line, adjacent justification above.
+        url_lines = [
+            line for line in self.ct.splitlines() if "http://" in line and "://" in line
+        ]
+        self.assertTrue(url_lines, "expected the printed plain-HTTP API URL")
+        for line in url_lines:
+            self.assertIn("NOSONAR", line, f"unreviewed clear-text URL: {line}")
+            idx = self.ct.index(line)
+            self.assertIn("no TLS listener", self.ct[max(0, idx - 400) : idx])
 
     def test_catalog_states_no_auth_and_network_restriction(self) -> None:
         data = json.loads(CATALOG.read_text(encoding="utf-8"))

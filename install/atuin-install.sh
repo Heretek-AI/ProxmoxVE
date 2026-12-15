@@ -80,8 +80,31 @@ binary="${tmpdir}/extract/atuin-server-${target}/atuin-server"
   echo "ERROR: atuin-server binary missing from ${asset}" >&2
   exit 1
 }
+
+# Download and SHA-256 verification are complete and the running service
+# is untouched until here. Stop it only for the binary swap, and restart
+# it on any failure after the stop (EXIT trap) so a failed update leaves
+# the previous binary serving instead of a stopped service.
+service_stopped=0
+restart_stopped_service() {
+  if [[ "${service_stopped}" -eq 1 ]]; then
+    systemctl start atuin 2>/dev/null || true
+  fi
+}
+trap 'restart_stopped_service; rm -rf "${tmpdir}"' EXIT
+
 install -m 0755 "${binary}" "/opt/atuin/atuin-server.new"
+was_active=0
+if systemctl is-active --quiet atuin 2>/dev/null; then
+  was_active=1
+  service_stopped=1
+  systemctl stop atuin
+fi
 mv -f "/opt/atuin/atuin-server.new" "/opt/atuin/atuin-server"
+if [[ "${was_active}" -eq 1 ]]; then
+  systemctl start atuin
+  service_stopped=0
+fi
 echo "${tag#v}" >"${HOME:-/root}/.atuin"
 echo "Installed Atuin server ${tag}"
 EOF

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
+# shellcheck disable=SC1090
 source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
@@ -41,11 +42,9 @@ function update_script() {
   fi
 
   if check_for_gh_release "atuin" "atuinsh/atuin" "${pinned}"; then
-    msg_info "Stopping Service"
-    systemctl stop atuin
-    msg_ok "Stopped Service"
-
     msg_info "Updating ${APP} to ${CHECK_UPDATE_RELEASE}"
+    # atuin-update downloads and verifies the release before stopping the
+    # service for the binary swap, and restarts it on failure.
     $STD /usr/local/bin/atuin-update "${CHECK_UPDATE_RELEASE}"
     msg_ok "Updated ${APP}"
 

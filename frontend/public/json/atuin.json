@@ -51,7 +51,7 @@
       "type": "warning"
     },
     {
-      "text": "Registration is off by default. Create accounts with: sudo -u atuin env ATUIN_CONFIG_DIR=/etc/atuin /opt/atuin/atuin-server admin user create --email you@example.com yourname — or set open_registration = true in /etc/atuin/server.toml temporarily, register, then turn it back off and restart the atuin service.",
+      "text": "Registration is off by default. Create accounts with: sudo -u atuin env ATUIN_CONFIG_DIR=/etc/atuin /opt/atuin/atuin-server admin user create --email you@example.com yourname — or set open_registration = true in /etc/atuin/server.toml, restart the atuin service (systemctl restart atuin), register, then turn it back off and restart the atuin service again. The restart matters: Atuin loads settings at startup, so enabling registration without a restart leaves the running process closed.",
       "type": "info"
     },
     {

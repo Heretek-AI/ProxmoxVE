@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://www.hestiacp.com
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -34,10 +35,22 @@ HESTIA_INSTALLER_SHA256="965b993474b94657f1b979c2c4d6e35ddccf10ff17069e53a8a52ec
 
 msg_info "Downloading HestiaCP Installer"
 work_dir="$(mktemp -d)"
-trap 'rm -rf "$work_dir"' EXIT
+# No EXIT trap here: catch_errors already installed the core on_exit
+# handler (which writes the .done completion marker), and a bare
+# `trap 'rm -rf ...' EXIT` would replace it, so a successful install
+# after a console disconnect could be reported as failed (exit 199).
+# Instead every fallible step below cleans up work_dir explicitly.
 installer="$work_dir/hst-install-debian.sh"
-curl -fsSL "https://raw.githubusercontent.com/hestiacp/hestiacp/release/install/hst-install-debian.sh" -o "$installer"
-printf '%s  %s\n' "$HESTIA_INSTALLER_SHA256" "$installer" | sha256sum -c - >/dev/null
+if ! curl -fsSL "https://raw.githubusercontent.com/hestiacp/hestiacp/release/install/hst-install-debian.sh" -o "$installer"; then
+  msg_error "Failed to download HestiaCP installer"
+  rm -rf "${work_dir:-}"
+  exit 1
+fi
+if ! printf '%s  %s\n' "$HESTIA_INSTALLER_SHA256" "$installer" | sha256sum -c - >/dev/null; then
+  msg_error "HestiaCP installer SHA-256 verification failed"
+  rm -rf "${work_dir:-}"
+  exit 1
+fi
 msg_ok "Verified HestiaCP Installer Checksum"
 
 # Unattended install (verified against hst-install-debian.sh):
@@ -73,8 +86,10 @@ if ! printf '%s\n' "$HESTIA_ADMIN_PASSWORD" | bash "$installer" \
   --hostname "$HESTIA_HOSTNAME" \
   --port 8083; then
   msg_error "HestiaCP installation failed"
+  rm -rf "${work_dir:-}"
   exit 1
 fi
+rm -rf "${work_dir:-}"
 msg_ok "Installed HestiaCP"
 
 # Keep the generated admin password for the operator. Mode 600, root only;

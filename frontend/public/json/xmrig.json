@@ -1,0 +1,62 @@
+{
+    "name": "XMRig",
+    "slug": "xmrig",
+    "categories": [0, 23],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": null,
+    "documentation": "https://xmrig.com/docs/miner",
+    "website": "https://xmrig.com",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/xmrig.webp",
+    "config_path": "/etc/xmrig/config.json",
+    "description": "XMRig is a high-performance open-source CPU/GPU miner and RandomX benchmark tool. This installer is benchmark/idle by default: it installs the pinned official static Linux binary (SHA256-verified) with NO usable pool configured and the systemd service disabled, so the miner cannot start mining unattended. The operator explicitly edits the config (pool URL + wallet) and enables the service to mine.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/xmrig.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 6,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "POLICY FLAG — XMRig is a crypto miner. This installer defaults to a BENCHMARK/IDLE config with NO pool configured (placeholder 127.0.0.1:3333, empty wallet) and the xmrig service is created but NOT enabled, so nothing mines unattended. To mine, you must explicitly edit /etc/xmrig/config.json (pool URL + your wallet address) and run: systemctl enable --now xmrig",
+            "type": "warning"
+        },
+        {
+            "text": "Why not an empty pool URL? Verified live against XMRig 6.27.0: an empty pools list (or empty/disabled pool URL) is an invalid config — XMRig rejects it and falls back to searching ./config.json, ~/.xmrig.json and ~/.config/xmrig.json; if a donate config is found there it mines to donate.v2.xmrig.com. The 127.0.0.1 placeholder keeps the config valid (dry-run passes) with no server and no wallet to submit work to; a live run only retries the refused localhost connection — nothing mines. donate-level is set to 0, but 6.27.0 verified live clamps this to its 1% minimum once a real pool is mining (upstream dev donation). Do not place a config.json next to the binary or in the service user's home.",
+            "type": "warning"
+        },
+        {
+            "text": "Benchmark on demand (no pool, no mining): /opt/xmrig/xmrig --bench=1M -c /etc/xmrig/config.json — add --threads=N to limit threads. Benchmarks saturate every allocated CPU core for their duration; size the container accordingly.",
+            "type": "info"
+        },
+        {
+            "text": "Abuse / ToS: only mine on hardware you own and power you pay for, and only to pools/wallets you control. Mining may violate your electricity contract, ISP/hosting ToS, employer policy, or local law — the operator bears full responsibility for legality and for electricity/cooling costs. Never run this on infrastructure you do not own or without written permission.",
+            "type": "warning"
+        },
+        {
+            "text": "Hashrate data: XMRig reports hashrate, shares and (with a pool) your wallet/rig-id to the pool you configure; upstream also offers optional online-benchmark submission (--submit) which publishes results — this installer never submits anything. On donate: this config sets donate-level=0, but XMRig 6.27.0 clamps it to a 1% minimum (banner still shows DONATE 1%) — once you enable mining against a real pool, upstream-enforced donate intervals mine to donate.v2.xmrig.com for roughly 1% of the time (~1 minute per 100). The idle default never mines, so no donation occurs until you explicitly enable it. The HTTP API is disabled by default (http.enabled=false); if you enable it, set an access-token and bind restrictions — hashrate endpoints leak operational data.",
+            "type": "warning"
+        },
+        {
+            "text": "Resource expectations: RandomX needs roughly 2-3 GiB RAM for the dataset plus per-thread scratchpad, and MSR/huge-page tuning may be unavailable inside an unprivileged LXC (XMRig logs a warning and continues at reduced hashrate). Mining saturates CPU and raises power/heat for as long as it runs; the service sets Nice=10 and pause-on-battery=true.",
+            "type": "info"
+        },
+        {
+            "text": "Service: xmrig (created, disabled by default; systemctl status xmrig once enabled); configuration /etc/xmrig/config.json (mode 0600 — it holds your wallet/pool credentials once edited); binary /opt/xmrig/xmrig (v6.27.0 pinned, override with XMRIG_VERSION). Updates via /usr/bin/update re-verify SHA256SUMS before stopping the service and preserve your config; a disabled service stays disabled after update.",
+            "type": "info"
+        }
+    ]
+}

@@ -55,6 +55,36 @@ def restricted_path_with(*tools: str) -> tuple[tempfile.TemporaryDirectory, str]
     return td, td.name
 
 
+# systemd src/basic/env-file.c DOUBLE_QUOTE_VALUE_ESCAPE unescapes only
+# SHELL_NEED_ESCAPE (" \ ` $): the backslash is dropped for those, kept
+# for any other char (escaped newline dropped entirely).
+_SYSTEMD_SHELL_NEED_ESCAPE = '"\\`$'
+
+
+def systemd_double_quoted_value(raw: str) -> str:
+    """Decode a double-quoted EnvironmentFile value per env-file.c."""
+    if len(raw) < 2 or not (raw.startswith('"') and raw.endswith('"')):
+        raise AssertionError(f"expected double-quoted value, got {raw!r}")
+    inner = raw[1:-1]
+    out: list[str] = []
+    i = 0
+    while i < len(inner):
+        c = inner[i]
+        if c == "\\" and i + 1 < len(inner):
+            nxt = inner[i + 1]
+            if nxt in _SYSTEMD_SHELL_NEED_ESCAPE:
+                out.append(nxt)
+            elif nxt == "\n":
+                pass
+            else:
+                out.append("\\" + nxt)
+            i += 2
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
 def stub_ct() -> str:
     # Source the ct script with core functions stubbed out, so only the
     # Heretek validators and preflight helpers are defined.
@@ -299,11 +329,13 @@ class InstallScriptTests(unittest.TestCase):
         self.assertIn("pinned=abc123", r.stdout)
 
     def test_env_persistence_quotes_spaces_for_both_readers(self):
-        # Regression (PRRT...pe): a spaced ARTLITE_SRC_DIR persisted unquoted
-        # broke bash `source` (updater) AND systemd EnvironmentFile=. The
-        # persisted line must round-trip through bash, and systemd's parser
-        # (VALUE_ESCAPE: backslash removed, next char literal) must yield the
-        # same value — simulated here per env-file.c unquoted-value state.
+        # Regression (PRRT...pe, PRRT..ESoE8): a spaced ARTLITE_SRC_DIR
+        # persisted unquoted broke bash `source` (updater) AND systemd
+        # EnvironmentFile=. Persisted double-quoted with \ " $ ` escaped
+        # must round-trip through BOTH readers: bash `source`, and
+        # systemd's DOUBLE_QUOTE_VALUE parser (env-file.c), simulated by
+        # systemd_double_quoted_value. The ANSI-C $'...' form printf %q
+        # emits is NOT used: systemd cannot parse it.
         with tempfile.TemporaryDirectory() as td:
             env_file = Path(td) / "artlite.env"
             spaced = "/opt/my dir/$src"
@@ -313,21 +345,89 @@ class InstallScriptTests(unittest.TestCase):
             )
             r = run_bash(body)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            text = env_file.read_text(encoding="utf-8")
+            self.assertNotIn("$'", text)
+            lines = dict(
+                ln.split("=", 1)
+                for ln in text.splitlines()
+                if "=" in ln
+            )
+            raw = lines["ARTLITE_SRC_DIR"]
+            self.assertTrue(raw.startswith('"') and raw.endswith('"'), raw)
+            self.assertIn("\\$", raw)  # $src escaped inside double quotes
+            # bash round-trip (the updater sources this file)
+            r2 = run_bash(f'source "{env_file}"; printf "%s" "$ARTLITE_SRC_DIR"')
+            self.assertEqual(r2.stdout, spaced, r2.stderr)
+            # systemd DOUBLE_QUOTE_VALUE round-trip (env-file.c)
+            self.assertEqual(systemd_double_quoted_value(raw), spaced)
+            # Every persisted value uses the double-quoted form, so a
+            # spaced value carries no bare (unquoted) space for either
+            # reader to split on.
+            for key, val in lines.items():
+                self.assertTrue(val.startswith('"') and val.endswith('"'), f"{key}={val!r}")
+
+    def test_env_persistence_quotes_unicode_dir_independent_of_locale(self):
+        # Regression (PRRT..ESoE8): LC_ALL=C printf %q emitted
+        # $'/srv/mod\303\250les' for a Unicode dir. Bash decodes that,
+        # but systemd's EnvironmentFile parser does not decode ANSI-C
+        # quoting and produced a mangled path. The value must persist as
+        # literal UTF-8 inside double quotes so both readers round-trip
+        # it identically regardless of installer locale.
+        with tempfile.TemporaryDirectory() as td:
+            env_file = Path(td) / "artlite.env"
+            unicode_dir = "/srv/mod\u00e8les"
+            body = (
+                f'ARTLITE_TEST_STUB_FUNCTIONS=1; source "{INSTALL_SCRIPT}"; set +e\n'
+                f"ARTLITE_MODELS_DIR='{unicode_dir}'; ARTLITE_ENV_FILE='{env_file}'; artlite_write_env"
+            )
+            r = run_bash(body, env={"LC_ALL": "C"})
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            text = env_file.read_text(encoding="utf-8")
+            self.assertNotIn("$'", text)
+            self.assertNotIn("\\303", text)  # no %q octal escape form
+            lines = dict(
+                ln.split("=", 1)
+                for ln in text.splitlines()
+                if "=" in ln
+            )
+            raw = lines["ARTLITE_MODELS_DIR"]
+            self.assertIn("mod\u00e8les", raw)
+            # bash round-trip under the same C locale
+            r2 = run_bash(
+                f'source "{env_file}"; printf "%s" "$ARTLITE_MODELS_DIR"',
+                env={"LC_ALL": "C"},
+            )
+            self.assertEqual(r2.stdout, unicode_dir, r2.stderr)
+            # systemd DOUBLE_QUOTE_VALUE round-trip (env-file.c)
+            self.assertEqual(systemd_double_quoted_value(raw), unicode_dir)
+
+    def test_env_persistence_roundtrips_allow_lan_yes(self):
+        # Regression (PRRT..ESoFI): merely mentioning ARTLITE_ALLOW_LAN
+        # somewhere in the installer does not prove it is persisted. If
+        # artlite_write_env dropped the key, validation would accept a
+        # LAN bind but artlite-check-bind (defaulting the missing opt-in
+        # to no) would reject service startup. Writing with yes must
+        # restore yes when the written file is loaded.
+        with tempfile.TemporaryDirectory() as td:
+            env_file = Path(td) / "artlite.env"
+            body = (
+                f'ARTLITE_TEST_STUB_FUNCTIONS=1; source "{INSTALL_SCRIPT}"; set +e\n'
+                f"ARTLITE_ALLOW_LAN=yes; ARTLITE_ENV_FILE='{env_file}'; artlite_write_env"
+            )
+            r = run_bash(body)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            # run_bash strips inherited ARTLITE_* vars, so `yes` here can
+            # only come from the written file.
+            r2 = run_bash(f'source "{env_file}"; printf "%s" "$ARTLITE_ALLOW_LAN"')
+            self.assertEqual(r2.stdout, "yes", r2.stderr)
             lines = dict(
                 ln.split("=", 1)
                 for ln in env_file.read_text(encoding="utf-8").splitlines()
                 if "=" in ln
             )
-            raw = lines["ARTLITE_SRC_DIR"]
-            self.assertIn("\\ ", raw)  # escaped, not a bare space
-            # bash round-trip (the updater sources this file)
-            r2 = run_bash(f'source "{env_file}"; printf "%s" "$ARTLITE_SRC_DIR"')
-            self.assertEqual(r2.stdout, spaced, r2.stderr)
-            # systemd VALUE_ESCAPE round-trip (unquoted value state)
-            self.assertEqual(re.sub(r"\\(.)", r"\1", raw), spaced)
-            # No env line carries a bare (unescaped) space.
-            for key, val in lines.items():
-                self.assertNotRegex(val, r"(?<!\\) ", key)
+            self.assertEqual(
+                systemd_double_quoted_value(lines["ARTLITE_ALLOW_LAN"]), "yes"
+            )
 
     def test_warn_memlock_flags_finite_hard_limit(self):
         # Regression (PRRT...pl): finite inherited HARD RLIMIT_MEMLOCK must
@@ -417,17 +517,25 @@ class InstallScriptTests(unittest.TestCase):
         self.assertIn('git -C "$src_dir" checkout "$resolved"', text)
         self.assertNotIn('git checkout "$version"', text)
         # Thread: updater reuses the configured source directory, persisted
-        # in artlite.env at install time. Persisted %q-quoted: the file is
-        # read by BOTH bash `source` (updater) and systemd EnvironmentFile=;
-        # unquoted %s broke both on paths with spaces.
-        self.assertIn("printf '%s=%q\\n'", text)
+        # in artlite.env at install time. Persisted double-quoted with
+        # \ " $ ` escaped (artlite_env_quote): the file is read by BOTH
+        # bash `source` (updater) and systemd EnvironmentFile=; unquoted
+        # %s broke both on paths with spaces, and printf %q broke systemd
+        # on Unicode paths under LC_ALL=C ($'...' ANSI-C form). The
+        # round-trip behavior itself is covered by the
+        # test_env_persistence_* tests above.
+        self.assertIn("artlite_env_quote", text)
+        self.assertIn('printf \'%s=%s\\n\' "$key" "$(artlite_env_quote "$value")"', text)
+        self.assertNotIn("printf '%s=%q\\n'", text)
         self.assertNotIn("printf 'ARTLITE_SRC_DIR=%s", text)
         self.assertNotIn("printf 'ARTLITE_MODELS_DIR=%s", text)
         self.assertIn("ARTLITE_SRC_DIR", text)
         self.assertIn('src_dir="${ARTLITE_SRC_DIR:-/opt/artlite/src}"', text)
         self.assertNotIn("cd /opt/artlite/src\n", text)
-        # Thread: LAN opt-in is re-checked at every service start.
-        self.assertIn("ARTLITE_ALLOW_LAN", text)
+        # Thread: LAN opt-in is re-checked at every service start. (Its
+        # persistence in artlite.env is proven behaviorally by
+        # test_env_persistence_roundtrips_allow_lan_yes, not by the
+        # identifier merely occurring here.)
         self.assertIn("ExecStartPre=/usr/local/bin/artlite-check-bind", text)
         self.assertIn("artlite-check-bind", text)
         # Thread: fresh tap installs create /opt/artlite before downloading

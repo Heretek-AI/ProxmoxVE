@@ -136,18 +136,28 @@ artlite_resolve_source_ref() {
 }
 
 # artlite.env is read by TWO parsers: bash `source` (the generated updater)
-# and systemd's EnvironmentFile= reader. printf %q emits a backslash-escaped
-# word (no quotes for plain values): bash re-reads it literally, and systemd's
-# unquoted VALUE_ESCAPE state also yields the escaped character literally
-# (escape removed), so a spaced path survives both. Verified against systemd
-# src/basic/env-file.c. Control characters are the one %q form systemd cannot
-# round-trip (ANSI-C $'...' quoting; systemd keeps the "$" literal) — install
-# paths here are operator-chosen directories, not control data.
+# and systemd's EnvironmentFile= reader. Serialize every value double-quoted
+# with backslash, double-quote, dollar and backtick escaped: bash double
+# quotes decode exactly those four escapes, and systemd's
+# DOUBLE_QUOTE_VALUE_ESCAPE state (env-file.c SHELL_NEED_ESCAPE) unescapes
+# the same four, so both readers yield the original value -- including
+# spaced paths and literal UTF-8 (e.g. /srv/modèles under LC_ALL=C).
+# Never use printf %q here: under LC_ALL=C it emits ANSI-C $'...' quoting
+# for non-ASCII bytes, which systemd keeps literal (a stray "$" ends up
+# in the value) instead of decoding it.
+artlite_env_quote() {
+  local v="$1"
+  v=${v//\\/\\\\}
+  v=${v//\"/\\\"}
+  v=${v//\$/\\\$}
+  v=${v//\`/\\\`}
+  printf '"%s"' "$v"
+}
 artlite_write_env() {
   local key value
   for key in ARTLITE_BIND ARTLITE_PORT ARTLITE_MODELS_DIR ARTLITE_VERSION ARTLITE_ALLOW_LAN ARTLITE_SRC_DIR; do
     value="${!key:-}"
-    printf '%s=%q\n' "$key" "$value"
+    printf '%s=%s\n' "$key" "$(artlite_env_quote "$value")"
   done > "${ARTLITE_ENV_FILE:-/opt/artlite/artlite.env}"
 }
 

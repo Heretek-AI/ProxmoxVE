@@ -1,0 +1,56 @@
+{
+    "name": "Tinyproxy",
+    "slug": "tinyproxy",
+    "categories": [
+        21
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 8888,
+    "documentation": "https://tinyproxy.github.io/",
+    "website": "https://tinyproxy.github.io/",
+    "logo": null,
+    "config_path": "/etc/tinyproxy/tinyproxy.conf",
+    "description": "Tinyproxy is a lightweight, non-caching HTTP/HTTPS proxy daemon for small networks where a larger proxy would be too resource intensive (around 2 MB RAM footprint). This LXC installs the Debian 13 package (tinyproxy 1.11.2-1) listening on port 8888 with the packaged systemd service; point clients at http://<container-ip>:8888 as their HTTP proxy.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/tinyproxy.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 512,
+                "hdd": 4,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "WARNING — unauthenticated open proxy by default: Tinyproxy has no credentials configured at install, so any host that can reach port 8888 can use this container as an HTTP proxy. Keep it on a trusted/private network only; never port-forward it, expose it to the internet, or place it on an untrusted network. Anyone who can reach it can make the container contact arbitrary hosts and ports (including internal services via CONNECT).",
+            "type": "warning"
+        },
+        {
+            "text": "Client access is restricted with Allow rules to loopback plus the RFC1918 private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) in /etc/tinyproxy/tinyproxy.conf. Tighten or widen these Allow lines for your network, then run: systemctl restart tinyproxy. Note Allow is by source IP only, not authentication.",
+            "type": "warning"
+        },
+        {
+            "text": "To require HTTP Basic authentication, add a line to /etc/tinyproxy/tinyproxy.conf such as: BasicAuth youruser yourpassword — then run: systemctl restart tinyproxy, and configure the same credentials in each client. BasicAuth credentials are sent by clients to the proxy; only use it on networks where that exposure is acceptable.",
+            "type": "info"
+        },
+        {
+            "text": "Configure clients with proxy server http://<container-ip>:8888 (HTTP and HTTPS/CONNECT traffic). Tinyproxy is a forward proxy with no web interface; http://<container-ip>:8888 in a browser is not an admin page.",
+            "type": "info"
+        },
+        {
+            "text": "Installed from the Debian 13 apt package (tinyproxy 1.11.2-1), not a source build, so updates arrive through the normal Debian security channel; run /usr/bin/update inside the container to update. Local edits to /etc/tinyproxy/tinyproxy.conf are preserved on update (--force-confold). Logs: /var/log/tinyproxy/tinyproxy.log.",
+            "type": "info"
+        }
+    ]
+}

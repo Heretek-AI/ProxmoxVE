@@ -45,11 +45,13 @@ if [[ "$GONIC_MUSIC_PATH" != /* ]]; then
   GONIC_MUSIC_PATH="/srv/audio/music"
 fi
 # Gonic's config parser expands $VAR references in values (flagconf), so a
-# literal dollar sign would be rewritten (e.g. /srv/AC$DC -> /srv/AC), and
-# whitespace would split the config line. Only pass through paths that
+# literal dollar sign would be rewritten (e.g. /srv/AC$DC -> /srv/AC),
+# whitespace would split the config line, and `->` is parsed as the
+# ALIAS->PATH separator (e.g. /srv/music->/tmp would scan /tmp instead of
+# the literal directory created below). Only pass through paths that
 # survive the config file unchanged.
-if [[ "$GONIC_MUSIC_PATH" == *'$'* || "$GONIC_MUSIC_PATH" =~ [[:space:]] ]]; then
-  msg_warn "Music path must not contain a dollar sign or whitespace; using /srv/audio/music"
+if [[ "$GONIC_MUSIC_PATH" == *'$'* || "$GONIC_MUSIC_PATH" =~ [[:space:]] || "$GONIC_MUSIC_PATH" == *'->'* ]]; then
+  msg_warn "Music path must not contain a dollar sign, whitespace or the -> alias separator; using /srv/audio/music"
   GONIC_MUSIC_PATH="/srv/audio/music"
 fi
 
@@ -97,6 +99,8 @@ EOF
 # /root/gonic-bootstrap-password (mode 0600) for the operator to use once.
 bootstrap_dir=""
 bootstrap_pid=""
+bootstrap_had_db=0
+[[ -f /var/lib/gonic/gonic.db ]] && bootstrap_had_db=1
 gonic_bootstrap_stop() {
   [[ -n "${bootstrap_pid:-}" ]] || return 0
   pkill -TERM -P "$bootstrap_pid" 2>/dev/null || true
@@ -106,34 +110,67 @@ gonic_bootstrap_stop() {
 }
 gonic_bootstrap_fail() {
   gonic_bootstrap_stop
+  # A fresh bootstrap that fails leaves a database seeded with the
+  # well-known admin/admin account behind. Remove it (and its WAL/SHM
+  # sidecars) so a rerun starts from a clean slate instead of treating
+  # the leftover as completed credential setup and enabling the
+  # default password. A pre-existing database is never deleted here:
+  # only this run's fresh seed is rolled back.
+  if [[ "${bootstrap_had_db:-0}" -ne 1 ]]; then
+    rm -f /var/lib/gonic/gonic.db /var/lib/gonic/gonic.db-wal /var/lib/gonic/gonic.db-shm
+  fi
   msg_error "Failed to set the initial Gonic admin password (see ${bootstrap_dir}/server.log); the service was not enabled"
   exit 1
 }
 
 msg_info "Setting Initial Admin Password"
-if [[ -f /var/lib/gonic/gonic.db ]]; then
+# Whether a database existed before this run (recorded above as
+# bootstrap_had_db) decides how the temporary instance is used. A
+# pre-existing database must prove its credentials are not still the
+# seeded admin/admin default before it is kept: on a rerun after a
+# failed bootstrap the leftover database would otherwise be enabled
+# with the well-known password. (A failed fresh bootstrap now removes
+# its own seed via gonic_bootstrap_fail, but a hard kill can still
+# leave one behind, hence the probe rather than a blind skip.)
+if [[ $bootstrap_had_db -ne 1 ]]; then
+  GONIC_BOOTSTRAP_PASSWORD="$(openssl rand -hex 24)"
+fi
+bootstrap_dir="$(mktemp -d)"
+chmod 755 "$bootstrap_dir"
+sed 's|^listen-addr .*|listen-addr 127.0.0.1:4747|' /etc/gonic/config >"$bootstrap_dir/config"
+chown gonic:gonic "$bootstrap_dir/config"
+runuser -u gonic -- /usr/local/bin/gonic -config-path "$bootstrap_dir/config" >"$bootstrap_dir/server.log" 2>&1 &
+bootstrap_pid=$!
+ready=0
+for _try in $(seq 1 30); do
+  if curl -fsS -o /dev/null http://127.0.0.1:4747/admin/login 2>/dev/null; then
+    ready=1
+    break
+  fi
+  sleep 1
+done
+[[ $ready -eq 1 ]] || gonic_bootstrap_fail
+
+login_location=$(curl -s -o /dev/null -w '%{redirect_url}' -c "$bootstrap_dir/cookies" \
+  --data-urlencode "username=admin" --data-urlencode "password=admin" \
+  http://127.0.0.1:4747/admin/login_do) || gonic_bootstrap_fail
+
+if [[ $bootstrap_had_db -eq 1 ]]; then
+  # The default login still works on the pre-existing database: its
+  # credentials were never replaced, so stop the temporary instance
+  # and fail closed instead of enabling the seeded admin/admin.
+  if [[ "$login_location" == */admin/home ]]; then
+    gonic_bootstrap_stop
+    rm -rf "$bootstrap_dir"
+    bootstrap_dir=""
+    msg_error "Existing Gonic database still uses the seeded admin/admin password; refusing to enable the service - stop any running Gonic, remove /var/lib/gonic/gonic.db (and its -wal/-shm sidecars) and re-run the installer, or change the admin password and re-run"
+    exit 1
+  fi
+  gonic_bootstrap_stop
+  rm -rf "$bootstrap_dir"
+  bootstrap_dir=""
   msg_ok "Existing Gonic database found; keeping its admin credentials"
 else
-  GONIC_BOOTSTRAP_PASSWORD="$(openssl rand -hex 24)"
-  bootstrap_dir="$(mktemp -d)"
-  chmod 755 "$bootstrap_dir"
-  sed 's|^listen-addr .*|listen-addr 127.0.0.1:4747|' /etc/gonic/config >"$bootstrap_dir/config"
-  chown gonic:gonic "$bootstrap_dir/config"
-  runuser -u gonic -- /usr/local/bin/gonic -config-path "$bootstrap_dir/config" >"$bootstrap_dir/server.log" 2>&1 &
-  bootstrap_pid=$!
-  ready=0
-  for _try in $(seq 1 30); do
-    if curl -fsS -o /dev/null http://127.0.0.1:4747/admin/login 2>/dev/null; then
-      ready=1
-      break
-    fi
-    sleep 1
-  done
-  [[ $ready -eq 1 ]] || gonic_bootstrap_fail
-
-  login_location=$(curl -s -o /dev/null -w '%{redirect_url}' -c "$bootstrap_dir/cookies" \
-    --data-urlencode "username=admin" --data-urlencode "password=admin" \
-    http://127.0.0.1:4747/admin/login_do) || gonic_bootstrap_fail
   [[ "$login_location" == */admin/home ]] || gonic_bootstrap_fail
 
   curl -s -o /dev/null -b "$bootstrap_dir/cookies" -c "$bootstrap_dir/cookies" \

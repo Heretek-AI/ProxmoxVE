@@ -17,6 +17,24 @@
    admin/admin administrator. A unique bootstrap password must be set
    through a loopback-only temporary instance before the service is
    enabled, and stored mode 0600 for the operator.
+5. The staged-binary executable/--help checks ran before the version
+   marker was rolled back to the previous version, so a validation
+   failure left the marker at the new release with the old binary
+   installed and the update permanently skipped. The marker must be
+   restored immediately after the staging helper returns.
+6. The unit is Type=simple, so `systemctl start` can succeed before
+   Gonic finishes initialization. Without an application-readiness
+   check, a replacement that passes --help but fails config/database
+   init was committed (marker advanced, previous binary deleted).
+7. A music path containing Gonic's `->` alias separator (e.g.
+   /srv/music->/tmp) passed the guards and Gonic scanned the alias
+   target instead of the literal directory created. It must be
+   rejected like $ and whitespace.
+8. A rerun treated any existing gonic.db as completed credential
+   setup, so a database seeded by a failed bootstrap (still
+   admin/admin) was enabled as-is. A failed fresh bootstrap must
+   remove the seeded database, and a rerun must probe the default
+   credentials on a pre-existing database before enabling.
 """
 
 from __future__ import annotations
@@ -65,6 +83,12 @@ msg_error() { echo "ERROR: $*" >&2; }
 msg_warn() { echo "WARN: $*" >&2; }
 uname() { echo "${FAKE_UNAME:-x86_64}"; }
 check_for_gh_release() { echo "check_for_gh_release $*" >>"$CALL_LOG"; return 0; }
+curl() {
+  echo "curl $*" >>"$CALL_LOG"
+  [[ "${FAKE_READINESS_FAIL:-0}" == "1" ]] && return 1
+  return 0
+}
+sleep() { return 0; }
 systemctl() {
   echo "systemctl $*" >>"$CALL_LOG"
   if [[ "${1:-}" == "start" && "${FAKE_FAIL_FIRST_START:-0}" == "1" ]]; then
@@ -90,6 +114,9 @@ fetch_and_deploy_gh_release() {
   if [[ "$rc" == "0" && -n "$target" ]]; then
     printf '#!/bin/sh\necho "staged-gonic $*" >>"%s"\nexit "${FAKE_STAGE_HELP_RC:-0}"\n' "$CALL_LOG" >"$target/gonic"
     chmod +x "$target/gonic"
+    if [[ "${FAKE_STAGE_NOT_EXEC:-0}" == "1" ]]; then
+      chmod 644 "$target/gonic"
+    fi
     printf '%s\n' "__NEW_VERSION__" >"$HOME/.gonic"
   fi
   return "$rc"
@@ -138,6 +165,8 @@ class UpdateScriptTests(unittest.TestCase):
         for key in (
             "FAKE_FETCH_RC",
             "FAKE_STAGE_HELP_RC",
+            "FAKE_STAGE_NOT_EXEC",
+            "FAKE_READINESS_FAIL",
             "FAKE_UNAME",
             "FAKE_FAIL_FIRST_START",
         ):
@@ -173,6 +202,30 @@ class UpdateScriptTests(unittest.TestCase):
         self.assertEqual(result.returncode, 250, result.stdout + result.stderr)
         self.assertNotIn("systemctl stop", self.calls())
         self.assertEqual(self.binary.read_text(encoding="utf-8"), "OLD-BINARY\n")
+        self.assertEqual(
+            self.marker.read_text(encoding="utf-8"), f"{PREVIOUS_VERSION}\n"
+        )
+
+    def test_nonexecutable_staged_binary_keeps_previous_version_marker(self):
+        result = self.run_update({"FAKE_STAGE_NOT_EXEC": "1"})
+        self.assertEqual(result.returncode, 250, result.stdout + result.stderr)
+        self.assertNotIn("systemctl stop", self.calls())
+        self.assertEqual(self.binary.read_text(encoding="utf-8"), "OLD-BINARY\n")
+        self.assertEqual(
+            self.marker.read_text(encoding="utf-8"), f"{PREVIOUS_VERSION}\n"
+        )
+
+    def test_unready_updated_service_rolls_back_before_committing(self):
+        result = self.run_update({"FAKE_READINESS_FAIL": "1"})
+        self.assertEqual(result.returncode, 250, result.stdout + result.stderr)
+        self.assertIn("did not become ready", result.stderr)
+        self.assertEqual(self.binary.read_text(encoding="utf-8"), "OLD-BINARY\n")
+        self.assertEqual(
+            self.marker.read_text(encoding="utf-8"), f"{PREVIOUS_VERSION}\n"
+        )
+        # The updated service was started once, then the previous binary
+        # was restored and started again.
+        self.assertEqual(self.calls().count("systemctl start gonic"), 2)
 
     def test_unsupported_arch_fails_before_touching_service(self):
         result = self.run_update({"FAKE_UNAME": "riscv64"})
@@ -236,6 +289,12 @@ class MusicPathTests(unittest.TestCase):
         self.assertIn("PATH=/srv/audio/music", result.stdout)
         self.assertIn("WARN:", result.stderr)
 
+    def test_alias_separator_path_is_rejected(self):
+        result = self.run_block({"var_gonic_music_path": "/srv/music->/tmp"})
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("PATH=/srv/audio/music", result.stdout)
+        self.assertIn("WARN:", result.stderr)
+
     def test_valid_absolute_path_passes_through(self):
         result = self.run_block({"var_gonic_music_path": "/data/music"})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -261,6 +320,41 @@ class InstallScriptTests(unittest.TestCase):
         )
         write_at = self.text.index(">/root/gonic-bootstrap-password", create_at)
         self.assertLess(create_at, write_at)
+
+    def test_failed_bootstrap_removes_freshly_seeded_database(self):
+        match = re.search(r"gonic_bootstrap_fail\(\) \{(.*?)\n\}", self.text, re.S)
+        self.assertIsNotNone(match)
+        body = match.group(1)
+        self.assertLess(
+            body.index("bootstrap_had_db"),
+            body.index("rm -f /var/lib/gonic/gonic.db"),
+        )
+        self.assertIn("gonic.db-wal", body)
+        self.assertIn("gonic.db-shm", body)
+
+    def test_rerun_probes_default_credentials_on_existing_database(self):
+        bootstrap_at = self.text.index('bootstrap_dir=""')
+        enable_at = self.text.index("systemctl enable -q --now gonic")
+        block = self.text[bootstrap_at:enable_at]
+        # The pre-existing database is recorded before the temporary
+        # instance starts, and keeping its credentials happens only
+        # after the default-credential login probe has failed.
+        self.assertLess(
+            block.index("bootstrap_had_db=1"),
+            block.index("runuser -u gonic -- /usr/local/bin/gonic"),
+        )
+        self.assertLess(
+            block.index("login_location="),
+            block.index("keeping its admin credentials"),
+        )
+        self.assertIn("bootstrap_had_db -eq 1", block)
+        # No blind skip: an existing DB alone must not skip the probe.
+        self.assertIsNone(
+            re.search(
+                r'if \[\[ -f /var/lib/gonic/gonic\.db \]\]; then\s*\n\s*msg_ok "Existing Gonic database found; keeping',
+                block,
+            )
+        )
 
     def test_catalog_has_no_default_admin_password(self):
         data = json.loads(JSON_PATH.read_text(encoding="utf-8"))

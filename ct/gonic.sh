@@ -60,6 +60,23 @@ function update_script() {
 
     local deploy_rc=0
     fetch_and_deploy_gh_release "gonic" "sentriz/gonic" "singlefile" "latest" "$stage_dir" "gonic-linux-${GONIC_ARCH}-v*" || deploy_rc=$?
+
+    # The staged deploy recorded the new version; capture it and roll
+    # the marker back to the previous version immediately, before any
+    # validation below can exit the script. Otherwise a failed staged
+    # check would leave the marker at the new release with the old
+    # binary installed, and the next run would skip the update forever
+    # instead of retrying it. The marker only advances again once the
+    # swap, service start and readiness check have all succeeded.
+    if [[ -f "$version_file" ]]; then
+      new_version=$(<"$version_file")
+    fi
+    if [[ $had_previous_version -eq 1 ]]; then
+      printf '%s\n' "$previous_version" >"$version_file"
+    else
+      rm -f "$version_file"
+    fi
+
     if [[ $deploy_rc -ne 0 || ! -x "${stage_dir}/gonic" ]]; then
       msg_error "Download or deployment failed - check network connectivity and GitHub API availability; the running ${APP} was not stopped or changed"
       rm -rf "$stage_dir"
@@ -69,18 +86,6 @@ function update_script() {
       msg_error "Downloaded ${APP} binary failed validation; the existing installation was left untouched"
       rm -rf "$stage_dir"
       exit 250
-    fi
-
-    # The staged deploy recorded the new version; roll the marker back to
-    # the previous version until the swap and service start succeed, so a
-    # failure below stays retryable instead of reported as up-to-date.
-    if [[ -f "$version_file" ]]; then
-      new_version=$(<"$version_file")
-    fi
-    if [[ $had_previous_version -eq 1 ]]; then
-      printf '%s\n' "$previous_version" >"$version_file"
-    else
-      rm -f "$version_file"
     fi
 
     msg_info "Stopping Service"
@@ -97,8 +102,31 @@ function update_script() {
     mv -f /usr/local/bin/.gonic.new /usr/local/bin/gonic
 
     msg_info "Starting Service"
-    if ! systemctl start gonic; then
-      msg_error "Updated ${APP} failed to start - restoring the previous binary"
+    # The unit is Type=simple, so `systemctl start` can succeed before
+    # Gonic finishes initializing. A replacement that passes --help but
+    # fails configuration or database initialization would otherwise be
+    # committed here (marker advanced, previous binary deleted) while
+    # Restart=on-failure merely retries the failing replacement. Poll
+    # the loopback login page for a bounded time first; only a ready
+    # server commits the update below.
+    local ready=0 start_ok=0
+    if systemctl start gonic; then
+      start_ok=1
+      for _try in $(seq 1 30); do
+        if curl -fsS -o /dev/null http://127.0.0.1:4747/admin/login 2>/dev/null; then
+          ready=1
+          break
+        fi
+        sleep 1
+      done
+    fi
+    if [[ $start_ok -ne 1 || $ready -ne 1 ]]; then
+      if [[ $start_ok -eq 1 ]]; then
+        msg_error "Updated ${APP} service did not become ready - restoring the previous binary"
+      else
+        msg_error "Updated ${APP} failed to start - restoring the previous binary"
+      fi
+      systemctl stop gonic 2>/dev/null || true
       mv -f "${stage_dir}/gonic.previous" /usr/local/bin/gonic
       if systemctl start gonic; then
         msg_ok "Restarted the previously installed ${APP}"

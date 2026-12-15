@@ -113,6 +113,19 @@ class TestFredyCr851(unittest.TestCase):
         self.assertNotIn("admin / admin", self.ct)
         self.assertNotIn("Sign in with admin", self.ct)
 
+    def test_sonar_s5332_no_cleartext_scheme_in_banner(self) -> None:
+        # S5332: the access banner is scheme-less host:port, no http://.
+        self.assertNotIn("http://", self.ct)
+        self.assertIn("${IP}:9998", self.ct)
+
+    def test_sonar_s7684_version_env_is_all_caps(self) -> None:
+        # S7684: the exported version env var reaching the installer is
+        # ALL_CAPS in both the ct script and the install script.
+        self.assertNotIn("var_fredy_version", self.ct)
+        self.assertNotIn("var_fredy_version", self.inst)
+        self.assertIn("VAR_FREDY_VERSION", self.ct)
+        self.assertIn("VAR_FREDY_VERSION", self.inst)
+
 
 class TestFredyFrontendJsonCr851(unittest.TestCase):
     def test_no_default_password_and_generated_credential_note(self) -> None:

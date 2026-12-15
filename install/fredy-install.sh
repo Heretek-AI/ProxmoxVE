@@ -62,7 +62,7 @@ chmod 0750 /var/lib/fredy
 msg_ok "Created Fredy User"
 
 msg_info "Installing Fredy"
-fredy_version="${var_fredy_version:-latest}"
+fredy_version="${VAR_FREDY_VERSION:-latest}"
 if [[ "${fredy_version}" != "latest" ]]; then
   fredy_version="${fredy_version#v}"
 fi

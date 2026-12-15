@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
+source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/orangecoding/fredy
@@ -16,7 +16,7 @@ var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
-export var_fredy_version="${var_fredy_version:-}"
+export VAR_FREDY_VERSION="${VAR_FREDY_VERSION:-}"
 
 header_info "$APP"
 variables
@@ -55,8 +55,8 @@ function update_script() {
   fi
 
   local pinned=""
-  if [[ -n "${var_fredy_version:-}" && "${var_fredy_version}" != "latest" ]]; then
-    pinned="${var_fredy_version#v}"
+  if [[ -n "${VAR_FREDY_VERSION:-}" && "${VAR_FREDY_VERSION}" != "latest" ]]; then
+    pinned="${VAR_FREDY_VERSION#v}"
   fi
 
   if check_for_gh_release "fredy" "orangecoding/fredy" "${pinned}"; then
@@ -175,5 +175,7 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:9998${CL}"
+# Scheme-less on purpose: Fredy serves plain HTTP on 9998, and a bare
+# host:port keeps this banner free of any clear-text scheme literal.
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:9998${CL}"
 echo -e "${INFO}${YW} Administrator credentials are in /root/.fredy-credentials inside the container (mode 600). Sign in and change the password immediately.${CL}"

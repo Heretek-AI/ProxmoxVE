@@ -42,7 +42,7 @@
             "type": "info"
         },
         {
-            "text": "Native build: upstream publishes no binary release assets (releases are source tarballs only), so this script installs Node.js 24 via setup_nodejs, runs yarn install --frozen-lockfile and yarn build:frontend, and starts the backend with node index.js (NODE_ENV=production) as the unprivileged fredy user. Pin a version with var_fredy_version=<tag> (for example 32.0.1) before creating the container. Build tools (python3/make/g++) are purged after the build, as in upstream's Dockerfile.",
+            "text": "Native build: upstream publishes no binary release assets (releases are source tarballs only), so this script installs Node.js 24 via setup_nodejs, runs yarn install --frozen-lockfile and yarn build:frontend, and starts the backend with node index.js (NODE_ENV=production) as the unprivileged fredy user. Pin a version with VAR_FREDY_VERSION=<tag> (for example 32.0.1) before creating the container. Build tools (python3/make/g++) are purged after the build, as in upstream's Dockerfile.",
             "type": "info"
         },
         {

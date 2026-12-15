@@ -109,6 +109,51 @@ class CrucibleInstallerTests(unittest.TestCase):
         self.assertLess(gate, enable)
         self.assertIn("exit 1", self.installer[gate:enable])
 
+    def test_hip_runtime_accepts_lib_or_lib64_layout(self):
+        # ROCm installs the HIP library under lib/ on some distros and
+        # lib64/ on others. A single `ls` of both globs fails when either
+        # glob is unmatched (no nullglob), so each candidate must be probed
+        # independently: lib-only, lib64-only, and neither.
+        fn = _extract_function(self.installer, "hip_runtime_present")
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            rocmlib = root / "lib"
+            rocmlib.mkdir()
+            (rocmlib / "libamdhip64.so").touch()
+            for layout in ("lib", "lib64"):
+                shutil.rmtree(rocmlib, ignore_errors=True)
+                (root / layout).mkdir(parents=True)
+                (root / layout / "libamdhip64.so").touch()
+                script = (
+                    f"ldconfig() {{ printf ''; }}\n"
+                    f"find_placeholder=1\n"
+                    f"{fn.replace('/opt/rocm', str(root))}\n"
+                    f"find() {{ printf ''; }}\n"
+                    "hip_runtime_present\n"
+                )
+                r = self.run_bash(script)
+                self.assertEqual(
+                    r.returncode, 0, f"{layout}-only layout: {r.stdout}{r.stderr}"
+                )
+            shutil.rmtree(rocmlib, ignore_errors=True)
+            shutil.rmtree(root / "lib64", ignore_errors=True)
+            r = self.run_bash(
+                f"ldconfig() {{ printf ''; }}\n{fn.replace('/opt/rocm', str(root))}\n"
+                "find() { printf ''; }\n"
+                "hip_runtime_present\n"
+            )
+            self.assertEqual(r.returncode, 1)
+
+    def test_loopback_switch_clears_api_key_file(self):
+        # Switching an installed wildcard bind to loopback must also clear
+        # CRUCIBLE_API_KEY_FILE; otherwise the serve wrapper keeps passing
+        # --api-key-file even though loopback needs no key.
+        notes = "\n".join(n["text"] for n in self.meta["notes"])
+        self.assertIn("CRUCIBLE_API_KEY_FILE=", notes)
+        self.assertIn('CRUCIBLE_API_KEY_FILE=""', notes)
+        self.assertIn("127.0.0.1", notes)
+        self.assertIn("/opt/crucible/crucible.env", notes)
+
     # --- quoted env values ----------------------------------------------------
 
     def test_env_quote_roundtrips_through_bash_and_shlex(self):

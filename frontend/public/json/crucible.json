@@ -41,7 +41,7 @@
       "type": "warning"
     },
     {
-      "text": "OpenAI-compatible API: http://<IP>:8790/v1 (configurable with CRUCIBLE_PORT). The server binds 0.0.0.0 with an API key (upstream refuses a wildcard bind without one): the installer generates /opt/crucible/api-key (mode 0600) and clients must send it as Authorization: Bearer or x-api-key. Set CRUCIBLE_HOST=127.0.0.1 in /opt/crucible/crucible.env for loopback-only without a key.",
+      "text": "OpenAI-compatible API: http://<IP>:8790/v1 (configurable with CRUCIBLE_PORT). The server binds 0.0.0.0 with an API key (upstream refuses a wildcard bind without one): the installer generates /opt/crucible/api-key (mode 0600) and clients must send it as Authorization: Bearer or x-api-key. To switch to loopback-only without a key, set CRUCIBLE_HOST=127.0.0.1 and clear CRUCIBLE_API_KEY_FILE to CRUCIBLE_API_KEY_FILE=\"\" in /opt/crucible/crucible.env, then restart the service; leaving the key file set keeps the serve wrapper passing --api-key-file on loopback too.",
       "type": "warning"
     },
     {

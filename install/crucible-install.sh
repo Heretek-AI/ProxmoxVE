@@ -81,10 +81,14 @@ fi
 # upstream bundle is guaranteed to carry a HIP runtime, so look for one in
 # the loader cache, the standard ROCm prefix, or bundled with the payload.
 hip_runtime_present() {
-  local ld_cache
+  local ld_cache candidate
   ld_cache=$(ldconfig -p 2>/dev/null || true)
   grep -q 'libamdhip64\.so' <<<"$ld_cache" && return 0
-  ls /opt/rocm/lib/libamdhip64.so* /opt/rocm/lib64/libamdhip64.so* >/dev/null 2>&1 && return 0
+  # Probe lib/ and lib64/ independently: an unmatched glob stays literal
+  # (no nullglob), so a single ls of both fails when only one layout exists.
+  for candidate in /opt/rocm/lib/libamdhip64.so* /opt/rocm/lib64/libamdhip64.so*; do
+    [[ -e "$candidate" ]] && return 0
+  done
   [[ -n "$(find -L /opt/crucible/current -name 'libamdhip64.so*' -print -quit 2>/dev/null)" ]] && return 0
   return 1
 }
@@ -192,6 +196,8 @@ CRUCIBLE_STATE_DIR=/var/lib/crucible/kv-cache
 CRUCIBLE_PLE_HOST=1
 
 # API key file for non-loopback binds (empty = loopback only, no key).
+# When switching CRUCIBLE_HOST to 127.0.0.1, also set this to
+# CRUCIBLE_API_KEY_FILE="" or the wrapper keeps passing --api-key-file.
 CRUCIBLE_API_KEY_FILE=$(env_quote "$CRUCIBLE_API_KEY_FILE")
 
 # Extra serve flags. Quote multi-word values, e.g.:

@@ -8,13 +8,22 @@ in place (a write failure could truncate them), the catalog's missing
 producing unservable unbracketed URLs, and the unbounded health-check
 curl that could defeat the 30-second polling budget. Order assertions
 pin the update sequence: download, verify, stage-extract, stop, swap,
-start (with rollback to the previous binaries on start failure).
+start (with rollback to the previous binaries on start failure). The
+order assertions anchor on the executed activation stop (after the
+"Stopping etcd Service" message), not the first ``systemctl stop etcd``
+in the file, which is inside the rollback helper. Rollback behavior is
+also exercised behaviorally: a failed restore must retain the saved
+previous binaries instead of deleting them, and the update readiness
+probe must accept a TLS-only client listener.
 """
 
 from __future__ import annotations
 
 import json
+import os
+import re
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -36,10 +45,17 @@ class EtcdCrTests(unittest.TestCase):
         staged_extract = self.ct.index(
             'tar -xzf "${ETCD_TMP}/${ETCD_TARBALL}" -C "${ETCD_STAGED}"'
         )
-        stop = self.ct.index("systemctl stop etcd")
+        # Anchor on the executed activation stop after the "Stopping"
+        # message: the first "systemctl stop etcd" in the file is inside
+        # rollback_etcd_update, so an unanchored index would keep passing
+        # even if the activation stop were deleted.
+        stopping = self.ct.index('msg_info "Stopping etcd Service"')
+        stop = self.ct.index("systemctl stop etcd", stopping)
+        swap = self.ct.index('mv -f "/opt/etcd/.${binary}.new" "/opt/etcd/${binary}"')
         self.assertLess(download, stop)
         self.assertLess(checksum, stop)
         self.assertLess(staged_extract, stop)
+        self.assertLess(stop, swap)
 
     def test_update_extracts_to_staging_not_installed_dir(self) -> None:
         self.assertIn('local ETCD_STAGED="${ETCD_TMP}/staged"', self.ct)
@@ -89,9 +105,16 @@ class EtcdCrTests(unittest.TestCase):
         stage = self.ct.index(
             'install -m 0755 "${ETCD_STAGED}/${binary}" "/opt/etcd/.${binary}.new"'
         )
-        stop = self.ct.index("systemctl stop etcd")
+        # Anchor on the executed activation stop (see the downloads test):
+        # staging must precede that stop, and that stop must precede the
+        # swap. The rollback helper's own stop is checked separately in
+        # test_rollback_stops_replacement_before_restoring_binaries.
+        stopping = self.ct.index('msg_info "Stopping etcd Service"')
+        stop = self.ct.index("systemctl stop etcd", stopping)
+        swap = self.ct.index('mv -f "/opt/etcd/.${binary}.new" "/opt/etcd/${binary}"')
         self.assertLess(prev, stop)
         self.assertLess(stage, stop)
+        self.assertLess(stop, swap)
         # Every write in the transaction is guarded; a failure rolls
         # back (previous binaries restored, service restarted) instead
         # of exiting via catch_errors with etcd stopped.
@@ -136,6 +159,105 @@ class EtcdCrTests(unittest.TestCase):
         self.assertLess(stop_at, restore_at)
         unhealthy = self.ct.index("did not become healthy within 30 seconds")
         self.assertIn("rollback_etcd_update", self.ct[unhealthy : unhealthy + 200])
+
+    def _run_rollback(self, install_fails: bool):
+        # Extract rollback_etcd_update and run it against a fake tree:
+        # previous binaries saved, new binaries installed, systemctl and
+        # (optionally failing) install stubbed.
+        match = re.search(r"(rollback_etcd_update\(\) \{.*?\n  \})", self.ct, re.S)
+        self.assertIsNotNone(match, "rollback_etcd_update() not found in ct/etcd.sh")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        opt_etcd = root / "opt" / "etcd"
+        opt_etcd.mkdir(parents=True)
+        previous = root / "previous"
+        previous.mkdir()
+        etcd_tmp = root / "etcd-tmp"
+        etcd_tmp.mkdir()
+        for name in ("etcd", "etcdctl", "etcdutl"):
+            (previous / name).write_text(f"prev-{name}\n", encoding="utf-8")
+            (opt_etcd / name).write_text(f"new-{name}\n", encoding="utf-8")
+        call_log = root / "calls.log"
+        call_log.touch()
+        helper = match.group(1).replace("/opt/etcd", str(opt_etcd))
+        script = root / "run-rollback.sh"
+        script.write_text(
+            "#!/usr/bin/env bash\n"
+            "set -e\n"
+            f'ETCD_PREVIOUS="{previous}"\n'
+            f'ETCD_TMP="{etcd_tmp}"\n'
+            f'CALL_LOG="{call_log}"\n'
+            'msg_info() { echo "INFO: $*"; }\n'
+            'msg_warn() { echo "WARN: $*" >&2; }\n'
+            'msg_error() { echo "ERROR: $*" >&2; }\n'
+            'systemctl() { echo "systemctl $*" >>"$CALL_LOG"; }\n'
+            "install() {\n"
+            '  echo "install $*" >>"$CALL_LOG"\n'
+            '  [[ "${FAKE_INSTALL_FAIL:-0}" == "1" ]] && return 1\n'
+            '  command install "$@"\n'
+            "}\n" + helper + "\nrollback_etcd_update\n",
+            encoding="utf-8",
+        )
+        env = dict(os.environ)
+        env["FAKE_INSTALL_FAIL"] = "1" if install_fails else "0"
+        result = subprocess.run(
+            ["/bin/bash", str(script)],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=30,
+            check=False,
+        )
+        return result, root, opt_etcd, previous, etcd_tmp, call_log
+
+    def test_rollback_retains_saved_binaries_when_restore_fails(self) -> None:
+        # A failed restore write must not be suppressed and followed by
+        # unconditional cleanup: the saved previous binaries stay in
+        # ETCD_TMP, the recovery location is reported, and the update
+        # exits non-zero without claiming a restart of a restored set.
+        result, _root, opt_etcd, previous, etcd_tmp, call_log = self._run_rollback(
+            install_fails=True
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("retained at", result.stderr)
+        self.assertIn(str(previous), result.stderr)
+        self.assertTrue(etcd_tmp.is_dir())
+        self.assertTrue((previous / "etcd").is_file())
+        self.assertEqual((previous / "etcd").read_text(encoding="utf-8"), "prev-etcd\n")
+        self.assertEqual((opt_etcd / "etcd").read_text(encoding="utf-8"), "new-etcd\n")
+        calls = call_log.read_text(encoding="utf-8")
+        self.assertIn("systemctl stop etcd", calls)
+        self.assertNotIn("systemctl start etcd", calls)
+
+    def test_rollback_deletes_saved_binaries_only_after_restore(self) -> None:
+        result, _root, opt_etcd, _previous, etcd_tmp, call_log = self._run_rollback(
+            install_fails=False
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertFalse(etcd_tmp.exists())
+        for name in ("etcd", "etcdctl", "etcdutl"):
+            self.assertEqual(
+                (opt_etcd / name).read_text(encoding="utf-8"), f"prev-{name}\n"
+            )
+        self.assertIn("systemctl start etcd", call_log.read_text(encoding="utf-8"))
+        self.assertIn("previous binaries restored", result.stderr)
+
+    def test_update_health_probe_accepts_tls_only_client_listener(self) -> None:
+        # Operators may make the client listener TLS-only. The plain-HTTP
+        # probe alone could never pass there, so every retry rolled back a
+        # healthy replacement. The probe must also try HTTPS (skipping
+        # verification: the operator's CA is unknown to the container) and
+        # accept a completed TLS/HTTP response (e.g. 401 when client
+        # certificates are required) as proof the listener is up.
+        probe = self.ct.index("ETCD_UPDATE_HEALTHY")
+        body = self.ct[probe:]
+        http_at = body.index('"http://127.0.0.1:2379/health"')
+        https_at = body.index('"https://127.0.0.1:2379/health"')
+        self.assertLess(http_at, https_at)
+        self.assertIn("--insecure", body)
+        self.assertIn("%{http_code}", body)
+        self.assertIn('!= "000"', body)
 
     def test_update_health_probe_bounds_each_request(self) -> None:
         # The updater's own readiness probe mirrors the installer's: each

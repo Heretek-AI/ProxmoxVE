@@ -110,11 +110,16 @@ function update_script() {
     fi
   done
 
-  # Best-effort rollback for the stopped phase: restore whichever
-  # previous binaries were saved, drop any staged leftovers, restart
-  # the previous version, and exit non-zero.
+  # Rollback for the stopped phase: restore whichever previous binaries
+  # were saved, drop any staged leftovers, restart the previous version,
+  # and exit non-zero. A failed restore write is tracked for all three
+  # binaries: the saved copies are then retained in ETCD_TMP (the
+  # recovery location is reported) instead of being deleted by cleanup,
+  # and the service is left stopped rather than restarted on an
+  # unrestored replacement while claiming it was restored.
   rollback_etcd_update() {
     local rb_binary
+    local restore_failed=0
     # Stop the replacement first: it may be running (started, then failed
     # the readiness probe). Overwriting its binaries underneath it does
     # not apply, and Restart=on-failure could relaunch it - restoring the
@@ -123,11 +128,17 @@ function update_script() {
     systemctl stop etcd 2>/dev/null || true
     for rb_binary in etcd etcdctl etcdutl; do
       if [[ -f "${ETCD_PREVIOUS}/${rb_binary}" ]]; then
-        install -m 0755 "${ETCD_PREVIOUS}/${rb_binary}" "/opt/etcd/.${rb_binary}.new" &&
-          mv -f "/opt/etcd/.${rb_binary}.new" "/opt/etcd/${rb_binary}" || true
+        if ! install -m 0755 "${ETCD_PREVIOUS}/${rb_binary}" "/opt/etcd/.${rb_binary}.new" ||
+          ! mv -f "/opt/etcd/.${rb_binary}.new" "/opt/etcd/${rb_binary}"; then
+          restore_failed=1
+        fi
       fi
     done
     rm -f /opt/etcd/.etcd.new /opt/etcd/.etcdctl.new /opt/etcd/.etcdutl.new
+    if [[ $restore_failed -ne 0 ]]; then
+      msg_error "etcd update failed and restoring the previous binaries FAILED; the saved previous binaries are retained at ${ETCD_PREVIOUS} (in ${ETCD_TMP}) for manual recovery - fix the cause (for example free disk space), restore them into /opt/etcd, then start etcd. The service was left stopped."
+      exit 1
+    fi
     rm -rf "$ETCD_TMP"
     systemctl start etcd || msg_warn "Failed to restart the previous etcd version; check: journalctl -u etcd"
     msg_error "etcd update failed; previous binaries restored where saved and service restart attempted (check: journalctl -u etcd)"
@@ -159,6 +170,7 @@ function update_script() {
   # success with no way back (Restart=on-failure does not restore the
   # previous binaries).
   local ETCD_UPDATE_HEALTHY=""
+  local ETCD_UPDATE_CODE=""
   local ETCD_UPDATE_DEADLINE=$((SECONDS + 30))
   local ETCD_UPDATE_LEFT ETCD_UPDATE_MAX_TIME
   while ((SECONDS < ETCD_UPDATE_DEADLINE)); do
@@ -170,7 +182,21 @@ function update_script() {
     if ((ETCD_UPDATE_MAX_TIME > 5)); then
       ETCD_UPDATE_MAX_TIME=5
     fi
-    if curl -fsS --connect-timeout 2 --max-time "${ETCD_UPDATE_MAX_TIME}" "http://127.0.0.1:2379/health" >/dev/null 2>&1; then
+    # The client listener may be TLS-only (the catalog tells operators to
+    # enable TLS before wider exposure): a plain-HTTP probe could never
+    # pass there and would roll back a healthy replacement on every
+    # retry. Accept the HTTPS health endpoint too (verification skipped:
+    # the operator's CA is unknown to the container), and failing that,
+    # any completed TLS/HTTP response (e.g. 401 when client certificates
+    # are required - curl reports http_code 000 only when no response was
+    # received at all) as proof the replacement initialized its listener.
+    if curl -fsS --connect-timeout 2 --max-time "${ETCD_UPDATE_MAX_TIME}" "http://127.0.0.1:2379/health" >/dev/null 2>&1 ||
+      curl -fsS --insecure --connect-timeout 2 --max-time "${ETCD_UPDATE_MAX_TIME}" "https://127.0.0.1:2379/health" >/dev/null 2>&1; then
+      ETCD_UPDATE_HEALTHY="yes"
+      break
+    fi
+    ETCD_UPDATE_CODE=$(curl -s --insecure --connect-timeout 2 --max-time "${ETCD_UPDATE_MAX_TIME}" -o /dev/null -w '%{http_code}' "https://127.0.0.1:2379/health" 2>/dev/null) || true
+    if [[ -n "${ETCD_UPDATE_CODE}" && "${ETCD_UPDATE_CODE}" != "000" ]]; then
       ETCD_UPDATE_HEALTHY="yes"
       break
     fi

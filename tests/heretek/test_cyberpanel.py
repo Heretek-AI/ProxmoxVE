@@ -76,7 +76,9 @@ class CyberpanelMetadataTests(unittest.TestCase):
         self.assertEqual(int(ct_var("var_cpu")), resources["cpu"])
         self.assertEqual(int(ct_var("var_ram")), resources["ram"])
         self.assertEqual(int(ct_var("var_disk")), resources["hdd"])
-        self.assertEqual(ct_var("var_os"), resources["os"])
+        # JSON os uses the frontend OperatingSystems spelling ("Ubuntu");
+        # the ct var_os keeps the lowercase core spelling (asserted below).
+        self.assertEqual(resources["os"], "Ubuntu")
         self.assertEqual(ct_var("var_version"), resources["version"])
         self.assertEqual("ubuntu", ct_var("var_os"))
         self.assertEqual("24.04", ct_var("var_version"))

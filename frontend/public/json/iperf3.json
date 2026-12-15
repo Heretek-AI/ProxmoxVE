@@ -10,7 +10,7 @@
     "documentation": "https://github.com/esnet/iperf",
     "website": "https://software.es.net/iperf/",
     "logo": null,
-    "config_path": null,
+    "config_path": "",
     "description": "iperf3 network bandwidth measurement server. This LXC runs iperf3 in server mode on port 5201; run iperf3 -c <container-ip> from another host to measure throughput between the two systems.",
     "install_methods": [
         {

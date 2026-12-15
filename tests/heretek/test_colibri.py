@@ -419,7 +419,7 @@ class ColibriStaticContractTests(unittest.TestCase):
         self.assertEqual(cat["categories"], [20])
         method = cat["install_methods"][0]
         self.assertEqual(method["script"], "ct/colibri.sh")
-        self.assertEqual(method["resources"]["os"], "debian")
+        self.assertEqual(method["resources"]["os"], "Debian")
         self.assertEqual(method["resources"]["version"], "13")
         self.assertEqual(method["resources"]["ram"], 4096)
         notes = " ".join(n["text"] for n in cat["notes"])

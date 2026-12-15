@@ -23,7 +23,7 @@
         "cpu": 4,
         "ram": 8192,
         "hdd": 50,
-        "os": "debian",
+        "os": "Debian",
         "version": "13"
       }
     }

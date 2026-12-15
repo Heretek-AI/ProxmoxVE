@@ -22,7 +22,8 @@
         "cpu": null,
         "ram": null,
         "hdd": null,
-        "os": null
+        "os": null,
+        "version": null
       }
     }
   ],

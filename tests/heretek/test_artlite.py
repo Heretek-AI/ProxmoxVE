@@ -31,17 +31,23 @@ def run_bash(body: str, env: dict | None = None) -> subprocess.CompletedProcess:
     # (e.g. an exported ARTLITE_ALLOW_LAN=yes) must not change outcomes.
     # The explicit env argument below can still set any variable it needs.
     full_env = {k: v for k, v in os.environ.items() if not k.startswith("ARTLITE_")}
-    full_env.update({
-        "ARTLITE_TEST_STUB_FUNCTIONS": "1",
-        "COMMUNITY_SCRIPTS_CORE_DIR": "/nonexistent-core",
-    })
+    full_env.update(
+        {
+            "ARTLITE_TEST_STUB_FUNCTIONS": "1",
+            "COMMUNITY_SCRIPTS_CORE_DIR": "/nonexistent-core",
+        }
+    )
     if env:
         full_env.update(env)
     # Absolute bash path so tests may restrict PATH (e.g. hide pveversion)
     # without breaking the interpreter lookup itself.
     bash = shutil.which("bash") or "/bin/bash"
     return subprocess.run(
-        [bash, "-c", body], capture_output=True, text=True, env=full_env, timeout=60,
+        [bash, "-c", body],
+        capture_output=True,
+        text=True,
+        env=full_env,
+        timeout=60,
     )
 
 
@@ -89,7 +95,7 @@ def stub_ct() -> str:
     # Source the ct script with core functions stubbed out, so only the
     # Heretek validators and preflight helpers are defined.
     return (
-        'header_info() { :; }; variables() { :; }; color() { :; }; '
+        "header_info() { :; }; variables() { :; }; color() { :; }; "
         'catch_errors() { :; }; curl() { return 1; }; msg_ok() { printf "OK:%s\\n" "$*"; }; '
         'msg_error() { printf "ERR:%s\\n" "$*" >&2; }; '
         f'source "{CT_SCRIPT}"\n'
@@ -117,7 +123,7 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(method["script"], "ct/artlite.sh")
         res = method["resources"]
         self.assertEqual((res["cpu"], res["ram"], res["hdd"]), (4, 16384, 32))
-        self.assertEqual(res["os"], "debian")
+        self.assertEqual(res["os"], "Debian")
         self.assertEqual(res["version"], "13")
         self.assertTrue(CT_SCRIPT.is_file())
         self.assertTrue(INSTALL_SCRIPT.is_file())
@@ -155,10 +161,18 @@ class CatalogTests(unittest.TestCase):
     def test_catalog_documents_passthrough_and_loopback(self):
         data = self.metadata()
         text = (
-            data["description"] + " "
+            data["description"]
+            + " "
             + " ".join(n["text"] for n in data.get("notes", []))
         ).lower()
-        for fragment in ("accel0", "gid=992", "manual", "loopback", "no api key", "router"):
+        for fragment in (
+            "accel0",
+            "gid=992",
+            "manual",
+            "loopback",
+            "no api key",
+            "router",
+        ):
             self.assertIn(fragment, text)
 
     def test_no_credentials_or_local_paths(self):
@@ -191,7 +205,7 @@ class CtScriptTests(unittest.TestCase):
             'pveversion() { :; }; dpkg() { printf "amd64\\n"; }; '
             + stub_ct()
             + 'ARTLITE_HOST_ROOT="$(mktemp -d)"; mkdir -p "$ARTLITE_HOST_ROOT/dev/accel"; '
-              'ARTLITE_DEVICE="$ARTLITE_HOST_ROOT/dev/accel/accel0"; artlite_preflight'
+            'ARTLITE_DEVICE="$ARTLITE_HOST_ROOT/dev/accel/accel0"; artlite_preflight'
         )
         r = run_bash(body)
         self.assertNotEqual(r.returncode, 0)
@@ -203,8 +217,8 @@ class CtScriptTests(unittest.TestCase):
             'pveversion() { :; }; dpkg() { printf "amd64\\n"; }; '
             + stub_ct()
             + 'ARTLITE_HOST_ROOT="$(mktemp -d)"; mkdir -p "$ARTLITE_HOST_ROOT/dev/accel"; '
-              'touch "$ARTLITE_HOST_ROOT/dev/accel/accel0"; '
-              'ARTLITE_DEVICE="$ARTLITE_HOST_ROOT/dev/accel/accel0"; artlite_preflight'
+            'touch "$ARTLITE_HOST_ROOT/dev/accel/accel0"; '
+            'ARTLITE_DEVICE="$ARTLITE_HOST_ROOT/dev/accel/accel0"; artlite_preflight'
         )
         r = run_bash(body)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -214,26 +228,28 @@ class CtScriptTests(unittest.TestCase):
             'pveversion() { :; }; dpkg() { printf "amd64\\n"; }; '
             + stub_ct()
             + 'ARTLITE_HOST_ROOT="$(mktemp -d)"; mkdir -p "$ARTLITE_HOST_ROOT/dev/accel"; '
-              'touch "$ARTLITE_HOST_ROOT/dev/accel/accel0" "$ARTLITE_HOST_ROOT/dev/accel/accel1"; '
-              'ARTLITE_DEVICE="$ARTLITE_HOST_ROOT/dev/accel/accel0"; artlite_preflight'
+            'touch "$ARTLITE_HOST_ROOT/dev/accel/accel0" "$ARTLITE_HOST_ROOT/dev/accel/accel1"; '
+            'ARTLITE_DEVICE="$ARTLITE_HOST_ROOT/dev/accel/accel0"; artlite_preflight'
         )
         r = run_bash(body)
         self.assertNotEqual(r.returncode, 0)
 
     def test_bind_and_port_validators(self):
         body = stub_ct() + (
-            'artlite_validate_inputs 127.0.0.1 ARTLITE_BIND && '
-            'artlite_validate_inputs 8080 ARTLITE_PORT && '
-            'artlite_validate_inputs yes ARTLITE_SEED_MODELS; '
-            'echo rc=$?'
+            "artlite_validate_inputs 127.0.0.1 ARTLITE_BIND && "
+            "artlite_validate_inputs 8080 ARTLITE_PORT && "
+            "artlite_validate_inputs yes ARTLITE_SEED_MODELS; "
+            "echo rc=$?"
         )
         r = run_bash(body)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("rc=0", r.stdout)
-        body_bad = stub_ct() + 'artlite_validate_inputs 999.1.1.1 ARTLITE_BIND; echo rc=$?'
+        body_bad = (
+            stub_ct() + "artlite_validate_inputs 999.1.1.1 ARTLITE_BIND; echo rc=$?"
+        )
         r2 = run_bash(body_bad)
         self.assertIn("rc=1", r2.stdout)
-        body_port = stub_ct() + 'artlite_validate_inputs 70000 ARTLITE_PORT; echo rc=$?'
+        body_port = stub_ct() + "artlite_validate_inputs 70000 ARTLITE_PORT; echo rc=$?"
         r3 = run_bash(body_port)
         self.assertIn("rc=1", r3.stdout)
 
@@ -244,14 +260,14 @@ class CtScriptTests(unittest.TestCase):
         td, path = restricted_path_with("sed")
         with td:
             body = (
-                'header_info() { :; }; variables() { :; }; color() { :; }; '
-                'catch_errors() { :; }; curl() { return 1; }; '
+                "header_info() { :; }; variables() { :; }; color() { :; }; "
+                "catch_errors() { :; }; curl() { return 1; }; "
                 'msg_ok() { printf "OK:%s\\n" "$*"; }; '
                 'msg_error() { printf "ERR:%s\\n" "$*" >&2; }; '
-                'check_container_storage() { :; }; check_container_resources() { :; }; '
+                "check_container_storage() { :; }; check_container_resources() { :; }; "
                 'STD=""; start() { printf "START_DISPATCH\\n"; update_script; }; '
                 'build_container() { printf "BUILD_RAN\\n"; }; description() { :; }; '
-                'unset ARTLITE_TEST_STUB_FUNCTIONS; '
+                "unset ARTLITE_TEST_STUB_FUNCTIONS; "
                 f'source "{CT_SCRIPT}"\n'
             )
             r = run_bash(body, env={"PATH": path})
@@ -267,9 +283,7 @@ class CtScriptTests(unittest.TestCase):
 
 class InstallScriptTests(unittest.TestCase):
     def validators(self) -> str:
-        return (
-            f'ARTLITE_TEST_STUB_FUNCTIONS=1; source "{INSTALL_SCRIPT}"; set +e\n'
-        )
+        return f'ARTLITE_TEST_STUB_FUNCTIONS=1; source "{INSTALL_SCRIPT}"; set +e\n'
 
     def test_install_validators_default_loopback(self):
         r = run_bash(self.validators() + "artlite_validate_inputs; echo rc=$?")
@@ -320,10 +334,22 @@ class InstallScriptTests(unittest.TestCase):
             )
             r = run_bash(body)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        resolved = next((ln.split("=", 1)[1] for ln in r.stdout.splitlines()
-                         if ln.startswith("resolved=")), "")
-        sha = next((ln.split("=", 1)[1] for ln in r.stdout.splitlines()
-                    if ln.startswith("sha=")), "")
+        resolved = next(
+            (
+                ln.split("=", 1)[1]
+                for ln in r.stdout.splitlines()
+                if ln.startswith("resolved=")
+            ),
+            "",
+        )
+        sha = next(
+            (
+                ln.split("=", 1)[1]
+                for ln in r.stdout.splitlines()
+                if ln.startswith("sha=")
+            ),
+            "",
+        )
         self.assertTrue(sha)
         self.assertEqual(resolved, sha)
         self.assertIn("pinned=abc123", r.stdout)
@@ -347,11 +373,7 @@ class InstallScriptTests(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             text = env_file.read_text(encoding="utf-8")
             self.assertNotIn("$'", text)
-            lines = dict(
-                ln.split("=", 1)
-                for ln in text.splitlines()
-                if "=" in ln
-            )
+            lines = dict(ln.split("=", 1) for ln in text.splitlines() if "=" in ln)
             raw = lines["ARTLITE_SRC_DIR"]
             self.assertTrue(raw.startswith('"') and raw.endswith('"'), raw)
             self.assertIn("\\$", raw)  # $src escaped inside double quotes
@@ -364,7 +386,9 @@ class InstallScriptTests(unittest.TestCase):
             # spaced value carries no bare (unquoted) space for either
             # reader to split on.
             for key, val in lines.items():
-                self.assertTrue(val.startswith('"') and val.endswith('"'), f"{key}={val!r}")
+                self.assertTrue(
+                    val.startswith('"') and val.endswith('"'), f"{key}={val!r}"
+                )
 
     def test_env_persistence_quotes_unicode_dir_independent_of_locale(self):
         # Regression (PRRT..ESoE8): LC_ALL=C printf %q emitted
@@ -385,11 +409,7 @@ class InstallScriptTests(unittest.TestCase):
             text = env_file.read_text(encoding="utf-8")
             self.assertNotIn("$'", text)
             self.assertNotIn("\\303", text)  # no %q octal escape form
-            lines = dict(
-                ln.split("=", 1)
-                for ln in text.splitlines()
-                if "=" in ln
-            )
+            lines = dict(ln.split("=", 1) for ln in text.splitlines() if "=" in ln)
             raw = lines["ARTLITE_MODELS_DIR"]
             self.assertIn("mod\u00e8les", raw)
             # bash round-trip under the same C locale
@@ -436,7 +456,9 @@ class InstallScriptTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             f = Path(td) / "limits"
             # soft=67108864 hard=33554432: warning must cite the HARD value.
-            f.write_text("Max locked memory 67108864 33554432 bytes\n", encoding="utf-8")
+            f.write_text(
+                "Max locked memory 67108864 33554432 bytes\n", encoding="utf-8"
+            )
             body = (
                 f'ARTLITE_TEST_STUB_FUNCTIONS=1; source "{INSTALL_SCRIPT}"; set +e\n'
                 f'ARTLITE_MEMLOCK_LIMITS="{f}"; artlite_warn_memlock; echo rc=$?'
@@ -447,7 +469,9 @@ class InstallScriptTests(unittest.TestCase):
             self.assertIn("33554432", r.stdout)
             self.assertNotIn("67108864", r.stdout)
             self.assertIn("lxc.prlimit.memlock: unlimited", r.stdout)
-            f.write_text("Max locked memory unlimited unlimited bytes\n", encoding="utf-8")
+            f.write_text(
+                "Max locked memory unlimited unlimited bytes\n", encoding="utf-8"
+            )
             r2 = run_bash(body)
             self.assertIn("rc=0", r2.stdout)
             self.assertNotIn("WARNING", r2.stdout + r2.stderr)
@@ -510,7 +534,7 @@ class InstallScriptTests(unittest.TestCase):
         # Thread: failed update must not leave the service down. The
         # generated updater fetches/resolves before stopping and traps ERR
         # back to a restart of the service.
-        fetch_at = text.index("git -C \"$src_dir\" fetch --tags origin")
+        fetch_at = text.index('git -C "$src_dir" fetch --tags origin')
         stop_at = text.index("systemctl stop artlite-npu.service", fetch_at)
         self.assertLess(fetch_at, stop_at)
         self.assertIn("trap 'systemctl start artlite-npu.service", text)
@@ -525,7 +549,9 @@ class InstallScriptTests(unittest.TestCase):
         # round-trip behavior itself is covered by the
         # test_env_persistence_* tests above.
         self.assertIn("artlite_env_quote", text)
-        self.assertIn('printf \'%s=%s\\n\' "$key" "$(artlite_env_quote "$value")"', text)
+        self.assertIn(
+            'printf \'%s=%s\\n\' "$key" "$(artlite_env_quote "$value")"', text
+        )
         self.assertNotIn("printf '%s=%q\\n'", text)
         self.assertNotIn("printf 'ARTLITE_SRC_DIR=%s", text)
         self.assertNotIn("printf 'ARTLITE_MODELS_DIR=%s", text)
@@ -551,7 +577,9 @@ class InstallScriptTests(unittest.TestCase):
         self.assertIn('ARTLITE_VERSION="${ARTLITE_VERSION_SUPPLIED:-latest}"', text)
         self.assertNotIn('tap_pkg_install artlite "${ARTLITE_VERSION:-latest}"', text)
         # Thread: "latest" is resolved for the initial source checkout too.
-        self.assertIn("artlite_resolve_source_ref \"$ARTLITE_SRC_DIR\" \"$ARTLITE_VERSION\"", text)
+        self.assertIn(
+            'artlite_resolve_source_ref "$ARTLITE_SRC_DIR" "$ARTLITE_VERSION"', text
+        )
         # Sonar S6506/S8541: https-only downloads; wheel-only dependencies.
         self.assertIn("--proto '=https'", text)
         self.assertGreaterEqual(text.count("uv sync --no-dev --no-build"), 2)
@@ -576,12 +604,21 @@ class InstallScriptTests(unittest.TestCase):
         exe = SHELLCHECK if Path(SHELLCHECK).is_file() else None
         if exe is None:
             import shutil
+
             exe = shutil.which("shellcheck")
         if exe is None:
             self.skipTest("shellcheck not installed")
         r = subprocess.run(
-            [exe, "--severity=warning", "--exclude=SC1090", str(CT_SCRIPT), str(INSTALL_SCRIPT)],
-            capture_output=True, text=True, timeout=120,
+            [
+                exe,
+                "--severity=warning",
+                "--exclude=SC1090",
+                str(CT_SCRIPT),
+                str(INSTALL_SCRIPT),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=120,
         )
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 

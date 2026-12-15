@@ -52,7 +52,7 @@ class MetadataContractTests(ContractCase):
             self.assertGreater(resources[key], 0)
         self.assertEqual(resources["cpu"], 8)
         self.assertEqual(resources["ram"], 65536)
-        self.assertEqual(resources["os"], "ubuntu")
+        self.assertEqual(resources["os"], "Ubuntu")
         self.assertEqual(resources["version"], "24.04")
         self.assertEqual(
             data["default_credentials"], {"username": None, "password": None}

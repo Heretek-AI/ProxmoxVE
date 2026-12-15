@@ -12,7 +12,7 @@
   "documentation": "https://www.kali.org/docs/",
   "website": "https://www.kali.org/",
   "logo": "https://www.kali.org/images/kali-dragon-icon.svg",
-  "config_path": null,
+  "config_path": "",
   "description": "Kali Linux is an open-source, Debian-based Linux distribution geared towards various information security testing tasks. Includes essential security tools like nmap, wireshark, john, hashcat, hydra, and metasploit-framework.",
   "install_methods": [
     {

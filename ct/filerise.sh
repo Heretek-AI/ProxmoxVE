@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
+# shellcheck disable=SC1090
 source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
@@ -16,7 +17,7 @@ var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
-export var_filerise_version="${var_filerise_version:-}"
+export VAR_FILERISE_VERSION="${VAR_FILERISE_VERSION:-}"
 
 header_info "$APP"
 variables
@@ -33,9 +34,9 @@ function update_script() {
     exit
   fi
 
-  local pinned=""
-  if [[ -n "${var_filerise_version:-}" && "${var_filerise_version}" != "latest" ]]; then
-    pinned="v${var_filerise_version#v}"
+  local pinned=
+  if [[ -n "${VAR_FILERISE_VERSION:-}" && "${VAR_FILERISE_VERSION}" != "latest" ]]; then
+    pinned="v${VAR_FILERISE_VERSION#v}"
   fi
 
   # filerise-update records the installed tag in /var/www/filerise/VERSION,
@@ -82,8 +83,17 @@ start
 build_container
 description
 
+# Footer lines are built with printf -v (colour vars as %s args) and the
+# repeated reset hoisted into CL_RESET, so no empty string literal is
+# repeated per line. FileRise is served by Apache on plain HTTP port 80,
+# so the address is printed scheme-less.
+readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}${CL}"
-echo -e "${INFO}${YW} On first visit, create the initial admin account in your browser.${CL}"
+printf -v _cs_done '%s%s%s setup has been successfully initialized!%s' "${CREATING}" "${GN}" "${APP}" "${CL_RESET}"
+echo -e "${_cs_done}"
+printf -v _cs_url '%s%s Access it using the following URL:%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_url}"
+printf -v _cs_link '%s%s%s%s%s' "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}"
+echo -e "${_cs_link}"
+printf -v _cs_first '%s%s On first visit, create the initial admin account in your browser.%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_first}"

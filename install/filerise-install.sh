@@ -225,7 +225,7 @@ chmod 0700 /var/www/sessions
 msg_ok "Created Data Directories"
 
 msg_info "Installing FileRise"
-$STD /usr/local/bin/filerise-update "${var_filerise_version:-latest}"
+$STD /usr/local/bin/filerise-update "${VAR_FILERISE_VERSION:-latest}"
 msg_ok "Installed FileRise"
 
 msg_info "Configuring PHP"

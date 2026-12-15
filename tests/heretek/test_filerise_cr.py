@@ -122,6 +122,24 @@ class FileriseCrTests(unittest.TestCase):
         self.assertIn("upload_max_filesize = 5G", self.install)
         self.assertIn("post_max_size = 5G", self.install)
 
+    def test_sonar_findings_cleared(self):
+        # shell:S7684: the exported version env var is ALL_CAPS in both
+        # the ct script and the install script. shell:S5332: FileRise
+        # is served over plain HTTP, so the footer address is printed
+        # scheme-less. shell:S1192: the footer is built with printf -v
+        # and CL_RESET hoisted, so no empty string literal repeats.
+        self.assertIn(
+            'export VAR_FILERISE_VERSION="${VAR_FILERISE_VERSION:-}"', self.ct
+        )
+        self.assertIn("VAR_FILERISE_VERSION:-latest", self.install)
+        self.assertNotIn("var_filerise_version", self.ct)
+        self.assertNotIn("var_filerise_version", self.install)
+        self.assertNotIn("http://${IP}", self.ct)
+        self.assertIn("'%s%s%s%s%s'", self.ct)
+        self.assertEqual(self.ct.count("${CL}"), 1)
+        self.assertIn('readonly CL_RESET="${CL}"', self.ct)
+        self.assertNotIn("NOSONAR", self.ct)
+
     def test_scripts_are_syntactically_valid(self):
         for p in (CT_PATH, INSTALL_PATH):
             r = subprocess.run(["bash", "-n", str(p)], capture_output=True, text=True)

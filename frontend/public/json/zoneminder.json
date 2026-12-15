@@ -22,7 +22,7 @@
         "cpu": 2,
         "ram": 4096,
         "hdd": 16,
-        "os": "debian",
+        "os": "Debian",
         "version": "13"
       }
     }
@@ -45,11 +45,11 @@
       "type": "info"
     },
     {
-      "text": "IP/RTSP cameras work in the default unprivileged container. Local USB/V4L2 cameras (/dev/video*) need device passthrough from the Proxmox host (or a privileged container); the www-data user is already added to the video group.",
+      "text": "IP/RTSP cameras work in the default unprivileged container. Local USB/V4L2 cameras need explicit device passthrough from the Proxmox host for each /dev/video* node (a privileged container does not receive them by default); the www-data user is already added to the video group.",
       "type": "warning"
     },
     {
-      "text": "Recorded events are stored inside the container filesystem by default and grow with retention and camera count. Grow the container disk, or attach additional storage and point ZM_DIR_EVENTS at it, as needed.",
+      "text": "Recorded events are stored inside the container filesystem by default and grow with retention and camera count. Grow the container disk, or attach additional storage and point ZM_DIR_EVENTS at it. Cameras using a named storage area keep recording to that area's persisted Storage.Path (ZM_DIR_EVENTS only applies to storage ID 0): update the camera's selected storage area to the attached path, or mount the storage at the area's existing path.",
       "type": "info"
     },
     {

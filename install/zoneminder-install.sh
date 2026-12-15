@@ -55,12 +55,17 @@ msg_ok "Configured ZoneMinder Database Access"
 # password. Replace it with a generated one (ZoneMinder verifies
 # bcrypt hashes with password_verify, see includes/auth.php) and
 # record it next to the database credentials setup_mariadb_db wrote.
+# The Debian schema also initializes ZM_OPT_USE_AUTH to 0, which
+# leaves the web interface open as defaultUser (Monitor and System
+# Edit permissions) regardless of the password, so enable
+# authentication in the same step, before the services start below.
 msg_info "Setting ZoneMinder Web Admin Password"
 ZM_ADMIN_USER="admin"
 ZM_ADMIN_PASS="$(random_password 24)"
 ZM_ADMIN_HASH="$(ZM_ADMIN_PASS="${ZM_ADMIN_PASS}" php -r 'echo password_hash(getenv("ZM_ADMIN_PASS"), PASSWORD_BCRYPT);')"
 $STD mariadb -u root zm <<EOF
 UPDATE Users SET Password='${ZM_ADMIN_HASH}' WHERE Username='${ZM_ADMIN_USER}';
+UPDATE Config SET Value='1' WHERE Name='ZM_OPT_USE_AUTH';
 EOF
 {
   echo ""

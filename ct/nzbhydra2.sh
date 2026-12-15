@@ -68,6 +68,14 @@ function update_script() {
         rm -f "$version_file"
       fi
     }
+    # success/failure cleanup for the .pending deploy marker. Core's
+    # on_exit removes it only via _CS_DEPLOYED, which this script never
+    # sets (it replaces EXIT anyway), so a successful update must clear
+    # it explicitly — otherwise the next check redoes the update on
+    # every run. A failed run keeps it (see the EXIT trap below).
+    clear_pending_marker() {
+      rm -f "${version_file}.pending"
+    }
 
     local staged_dir=""
     staged_dir="$(mktemp -d)" || {
@@ -99,10 +107,10 @@ function update_script() {
       exit 1
     fi
     chmod 0755 "$staged_dir/nzbhydra2wrapperPy3.py"
-    # The native amd64 zip ships an executable GraalVM "core" binary; the
-    # arm64 zip ships only the generic JAR under lib/ and needs Java 17.
-    # Verify the staged native binary runs where one is present; for the
-    # generic arm64 payload the wrapper must find a lib/*.jar instead.
+    # Both per-arch zips ship an executable GraalVM "core" binary (v9.5.0
+    # verified); the generic JAR under lib/ is the separate *-generic.zip
+    # asset. Verify the staged native binary runs where one is present;
+    # for a generic payload the wrapper must find a lib/*.jar instead.
     if [[ -f "$staged_dir/core" ]]; then
       if ! "$staged_dir/core" --version >/dev/null 2>&1; then
         restore_version_file
@@ -124,28 +132,63 @@ function update_script() {
     # directory is backed up; it is never replaced by the swap below.
     create_backup "${NZBHYDRA2_DATA_DIR}"
 
+    # Retain the outgoing payload until the replacement has succeeded:
+    # cp -a can truncate files before failing, and the data backup cannot
+    # restore the old application. The old payload moves aside (same
+    # filesystem, so the rename is atomic) and is restored on swap
+    # failure; the data directory is never touched by either move.
+    local backup_dir=""
+    backup_dir="$(mktemp -d "$(dirname "${NZBHYDRA2_DIR}")/.nzbhydra2-old-XXXXXX")" || {
+      msg_error "Failed to create payload backup directory for ${APP} update"
+      exit 1
+    }
+    restore_payload() {
+      if [[ -d "${NZBHYDRA2_DIR}" ]]; then
+        rm -rf "${NZBHYDRA2_DIR}"
+      fi
+      mv "${backup_dir}/payload" "${NZBHYDRA2_DIR}"
+    }
+    cleanup_backup() {
+      rm -rf "$backup_dir"
+    }
+    trap 'rm -rf "${staged_dir:-}"; [[ "${payload_swapped}" == "1" ]] || { restore_version_file; [[ -d "${backup_dir}/payload" ]] && restore_payload; }; cleanup_backup' EXIT
+
     msg_info "Stopping Service"
     systemctl stop "${NZBHYDRA2_SERVICE}"
     msg_ok "Stopped Service"
 
     msg_info "Updating ${APP} ${CHECK_UPDATE_RELEASE}"
+    mv "${NZBHYDRA2_DIR}" "${backup_dir}/payload"
     if ! cp -a "${staged_dir}/." "${NZBHYDRA2_DIR}/" ||
       ! install -d -o "${NZBHYDRA2_USER}" -g "${NZBHYDRA2_USER}" -m 0750 "${NZBHYDRA2_DATA_DIR}"; then
       restore_version_file
+      restore_payload
       rm -rf "$staged_dir"
+      cleanup_backup
       trap - EXIT
-      msg_error "Failed to install staged ${APP} payload; restarting existing service"
+      msg_error "Failed to install staged ${APP} payload; restored previous version, restarting service"
       systemctl start "${NZBHYDRA2_SERVICE}" || true
       exit 1
     fi
     payload_swapped=1
-    chown -R "${NZBHYDRA2_USER}:${NZBHYDRA2_USER}" "${NZBHYDRA2_DIR}"
-    chmod 0750 "${NZBHYDRA2_DIR}" "${NZBHYDRA2_DATA_DIR}"
-    chmod 0755 "${NZBHYDRA2_DIR}/nzbhydra2wrapperPy3.py"
-    if [[ -f "${NZBHYDRA2_DIR}/core" ]]; then
-      chmod 0755 "${NZBHYDRA2_DIR}/core"
+    # The new payload is in place now: a chown/chmod failure must not
+    # strand the stopped service. Keep the new version marker (the new
+    # payload is what is installed) and restart like the copy path.
+    if ! chown -R "${NZBHYDRA2_USER}:${NZBHYDRA2_USER}" "${NZBHYDRA2_DIR}" ||
+      ! chmod 0750 "${NZBHYDRA2_DIR}" "${NZBHYDRA2_DATA_DIR}" ||
+      ! chmod 0755 "${NZBHYDRA2_DIR}/nzbhydra2wrapperPy3.py" ||
+      { ! [[ -f "${NZBHYDRA2_DIR}/core" ]] || ! chmod 0755 "${NZBHYDRA2_DIR}/core"; }; then
+      clear_pending_marker
+      rm -rf "$staged_dir"
+      cleanup_backup
+      trap - EXIT
+      msg_error "Failed to set ownership/permissions on the updated ${APP} payload; restarting service with the new payload"
+      systemctl start "${NZBHYDRA2_SERVICE}" || true
+      exit 1
     fi
+    cleanup_backup
     rm -rf "$staged_dir"
+    clear_pending_marker
     trap - EXIT
     msg_ok "Updated ${APP}"
 

@@ -42,7 +42,7 @@
       "type": "warning"
     },
     {
-      "text": "The amd64 ZIP ships a native binary and needs no Java. The arm64 ZIP ships the generic JAR and runs it with Java 17. The service runs as the dedicated nzbhydra2 system user from /opt/nzbhydra2 with data in /opt/nzbhydra2/data and a hardened systemd unit (ProtectSystem=strict, only /opt/nzbhydra2 writable).",
+      "text": "Both the amd64 and arm64 ZIPs ship a native `core` binary and need no Java; the generic JAR (lib/*.jar, Java 17) is a separate -generic.zip asset this installer does not fetch. The service runs as the dedicated nzbhydra2 system user from /opt/nzbhydra2 with data in /opt/nzbhydra2/data and a hardened systemd unit (ProtectSystem=strict, only /opt/nzbhydra2 writable).",
       "type": "info"
     },
     {

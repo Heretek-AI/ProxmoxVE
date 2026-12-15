@@ -42,8 +42,11 @@ esac
 
 # Upstream publishes per-arch ZIPs (nzbhydra2-<version>-<arch>-linux.zip)
 # without checksums, so the download relies on HTTPS from GitHub Releases.
-# The amd64 ZIP ships a native GraalVM "core" binary and needs no Java;
-# the arm64 ZIP ships only the generic JAR under lib/ and needs Java 17.
+# Both the amd64 and arm64 ZIPs ship a native GraalVM "core" binary and
+# need no Java (verified against the v9.5.0 assets). The generic JAR
+# under lib/ is a separate *-generic.zip asset this installer does not
+# fetch; the lib/*.jar + Java 17 fallback below only covers a payload
+# that has no native binary.
 fetch_and_deploy_gh_release "nzbhydra2" "theotherp/nzbhydra2" "prebuild" "latest" "/opt/nzbhydra2" "nzbhydra2-*-${asset_arch}-linux.zip"
 
 if [[ ! -f /opt/nzbhydra2/nzbhydra2wrapperPy3.py ]]; then
@@ -57,7 +60,7 @@ if [[ -f /opt/nzbhydra2/core ]]; then
     exit 1
   fi
 else
-  # Generic (arm64) payload: the Python wrapper runs lib/*.jar via Java 17.
+  # Generic payload (separate *-generic.zip): wrapper runs lib/*.jar via Java 17.
   JAVA_VERSION="17" setup_java
   if [[ -z "$(find /opt/nzbhydra2/lib -maxdepth 1 -name '*.jar' -print -quit 2>/dev/null)" ]]; then
     msg_error "Downloaded NZBHydra2 payload has no lib JAR"

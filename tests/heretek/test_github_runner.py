@@ -19,12 +19,25 @@ Invariants under test:
    URL/token (offline E2E) the install skips registration gracefully
    instead of failing/hanging.
 4. Runner credentials are tightened to 0600 after registration.
+5. The runner dir is writable by the `runner` user, so a workflow can
+   plant a symlinked `.credentials` pointing outside the install dir.
+   Root must refuse to back up / restore / chmod symlinked credential
+   files (chmod would follow the link and retarget an external file).
+6. Post-wipe recovery may restore only the registration files while the
+   release payload (bin/, run.sh) is still missing. The backup must be
+   kept and recovery must not be reported until the payload is present
+   and the unit is confirmed active after start (Type=simple start
+   success only means runsvc.sh forked).
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
+import stat
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -316,6 +329,176 @@ class GithubRunnerInstallTests(unittest.TestCase):
         # URL must be a github.com repo/org URL; workdir pinned under install dir.
         self.assertIn(r"https://github\.com/", self.install)
         self.assertIn("/opt/actions-runner/", self.install)
+
+
+FAKE_SYSTEMCTL = """#!/usr/bin/env bash
+echo "systemctl $*" >>"$FAKE_LOG"
+case "$1" in
+stop) exit "${FAKE_STOP_RC:-0}" ;;
+start) exit "${FAKE_START_RC:-0}" ;;
+is-active)
+  if [[ -n "${FAKE_IS_ACTIVE_RC:-}" ]]; then exit "$FAKE_IS_ACTIVE_RC"; fi
+  # Default: active only once a start was logged and the payload exists.
+  grep -q "^systemctl start" "$FAKE_LOG" && [[ -x "$RUNNER_DIR_STUB/bin/Runner.Listener" ]];
+  ;;
+esac
+exit 0
+"""
+
+FAKE_DEPLOY = """#!/usr/bin/env bash
+# Wipes the runner dir like CLEAN_INSTALL, then deploys per FAKE_DEPLOY_MODE.
+rm -rf "$RUNNER_DIR_STUB"
+mkdir -p "$RUNNER_DIR_STUB"
+case "${FAKE_DEPLOY_MODE:-full}" in
+full)
+  mkdir -p "$RUNNER_DIR_STUB/bin"
+  printf 'listener\\n' >"$RUNNER_DIR_STUB/bin/Runner.Listener"
+  chmod +x "$RUNNER_DIR_STUB/bin/Runner.Listener"
+  printf 'run\\n' >"$RUNNER_DIR_STUB/run.sh"
+  exit 0
+  ;;
+partial)
+  # Registration files restored by the updater must not be mistaken for
+  # a runnable payload: no bin/, no run.sh.
+  exit 1
+  ;;
+download) exit 1 ;;
+esac
+exit 1
+"""
+
+FAKE_NOOP = "#!/usr/bin/env bash\nexit 0\n"
+
+
+class GithubRunnerUpdateBehaviorTests(unittest.TestCase):
+    """Behavioral regression tests for update_script(): the function is
+    extracted from the ct script, /opt/actions-runner* paths are pointed
+    at a temp root, and systemctl/deploy/chown are faked via PATH."""
+
+    @classmethod
+    def setUpClass(cls):
+        text = CT_PATH.read_text(encoding="utf-8")
+        start = text.index("function update_script()")
+        cls.func = text[start : text.index("\n}\n", start) + 3]
+
+    def setUp(self):
+        self._td = tempfile.TemporaryDirectory(prefix="ghrunner-test-")
+        self.root = Path(self._td.name)
+        self.runner = self.root / "actions-runner"
+        self.bin_dir = self.root / "bin"
+        self.bin_dir.mkdir(parents=True)
+        self.log = self.root / "fake.log"
+        self.log.write_text("", encoding="utf-8")
+        for name, body in (
+            ("systemctl", FAKE_SYSTEMCTL),
+            ("fetch_and_deploy_gh_release", FAKE_DEPLOY),
+            ("chown", FAKE_NOOP),
+            ("arch_resolve", FAKE_NOOP),
+        ):
+            script = self.bin_dir / name
+            script.write_text(body, encoding="utf-8")
+            script.chmod(0o755)
+        # check_for_gh_release is a shell function; provide it in the driver.
+        self.driver = self.root / "driver.sh"
+        self._write_driver()
+
+    def tearDown(self):
+        self._td.cleanup()
+
+    def _write_driver(self):
+        func = (
+            self.func.replace(
+                "/opt/actions-runner.backup", str(self.root / "actions-runner.backup")
+            )
+            .replace("/opt/actions-runner", str(self.runner))
+            .replace("/etc/systemd/system", str(self.root / "system-dir"))
+        )
+        preamble = (
+            "#!/usr/bin/env bash\n"
+            "set -u\n"
+            f'RUNNER_DIR_STUB="{self.runner}"\n'
+            "export RUNNER_DIR_STUB\n"
+            "header_info() { :; }\n"
+            "check_container_storage() { :; }\n"
+            "check_container_resources() { :; }\n"
+            "msg_info() { printf 'INFO: %s\\n' \"$*\" >&2; }\n"
+            "msg_ok() { printf 'OK: %s\\n' \"$*\" >&2; }\n"
+            "msg_warn() { printf 'WARN: %s\\n' \"$*\" >&2; }\n"
+            "msg_error() { printf 'ERROR: %s\\n' \"$*\" >&2; }\n"
+            "check_for_gh_release() { return 0; }\n"
+            "APP='GitHub Self-Hosted Runner'\n"
+            "sleep() { :; }\n"
+        )
+        self.driver.write_text(preamble + func + "\nupdate_script\n", encoding="utf-8")
+
+    def run_update(self, **env_extra):
+        env = dict(os.environ)
+        env["PATH"] = f"{self.bin_dir}{os.pathsep}{env.get('PATH', '')}"
+        env["FAKE_LOG"] = str(self.log)
+        env.update(env_extra)
+        return subprocess.run(
+            ["bash", str(self.driver)],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    def _seed_registered_runner(self):
+        self.runner.mkdir(parents=True, exist_ok=True)
+        (self.runner / "run.sh").write_text("run\n", encoding="utf-8")
+        (self.runner / ".runner").write_text("registered\n", encoding="utf-8")
+        cred = self.runner / ".credentials"
+        cred.write_text("secret\n", encoding="utf-8")
+        cred.chmod(0o644)
+
+    def _seed_unit_file(self):
+        unit_dir = self.root / "system-dir"
+        unit_dir.mkdir(parents=True, exist_ok=True)
+        unit = unit_dir / "actions.runner.runner.test.service"
+        unit.write_text(
+            f"[Service]\nWorkingDirectory={self.runner}\n", encoding="utf-8"
+        )
+
+    def test_successful_update_restores_and_chmods_credentials(self):
+        self._seed_registered_runner()
+        self._seed_unit_file()
+        result = self.run_update(FAKE_DEPLOY_MODE="full")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        cred = self.runner / ".credentials"
+        self.assertFalse(cred.is_symlink())
+        self.assertEqual(stat.S_IMODE(cred.stat().st_mode), 0o600)
+        self.assertFalse((self.root / "actions-runner.backup").exists())
+
+    def test_symlinked_credentials_abort_before_chmod(self):
+        # A workflow can symlink .credentials at an external file. Root
+        # must refuse the update before backup/chmod can follow the link.
+        self._seed_registered_runner()
+        self._seed_unit_file()
+        external = self.root / "external.txt"
+        external.write_text("victim\n", encoding="utf-8")
+        external.chmod(0o644)
+        self.runner.joinpath(".credentials").unlink()
+        self.runner.joinpath(".credentials").symlink_to(external)
+        result = self.run_update(FAKE_DEPLOY_MODE="full")
+        self.assertNotEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(stat.S_IMODE(external.stat().st_mode), 0o644)
+        self.assertTrue(external.is_symlink() is False)
+
+    def test_postwipe_recovery_requires_runnable_payload(self):
+        # Deploy wipes the dir then fails before placing bin/run.sh. The
+        # updater restores registration files and starts the unit, but
+        # must not report recovery or drop the backup while the runner
+        # binary payload is absent.
+        self._seed_registered_runner()
+        self._seed_unit_file()
+        result = self.run_update(FAKE_DEPLOY_MODE="partial")
+        self.assertNotEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertNotIn("Restored and restarted", result.stdout + result.stderr)
+        self.assertIn("registration backup kept", result.stderr)
+        self.assertTrue(
+            (self.root / "actions-runner.backup" / ".credentials").is_file()
+        )
 
 
 if __name__ == "__main__":

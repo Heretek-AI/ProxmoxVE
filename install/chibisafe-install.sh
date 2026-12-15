@@ -359,7 +359,7 @@ INSTALL_TAG="${CHIBISAFE_VERSION_PINNED}"
 INSTALL_DIGEST="${CHIBISAFE_DIGEST_PINNED}"
 if [[ "${CHIBISAFE_REQUESTED_VERSION:-}" == "latest" || -n "${CHIBISAFE_REQUESTED_VERSION:-}" ]]; then
   if [[ "${CHIBISAFE_REQUESTED_VERSION}" == "latest" ]]; then
-    INSTALL_TAG="$(curl -fsSL --proto=https --proto-redir=https --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
+    INSTALL_TAG="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
       https://api.github.com/repos/chibisafe/chibisafe/releases/latest | jq -r '.tag_name')"
   else
     INSTALL_TAG="${CHIBISAFE_REQUESTED_VERSION}"
@@ -367,7 +367,7 @@ if [[ "${CHIBISAFE_REQUESTED_VERSION:-}" == "latest" || -n "${CHIBISAFE_REQUESTE
   # Resolve the multi-arch index digest from GHCR (same flow as the
   # updater); `docker manifest inspect` would report only a
   # single-arch child manifest digest.
-  GHCR_TOKEN="$(curl -fsSL --proto=https --proto-redir=https --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
+  GHCR_TOKEN="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
     'https://ghcr.io/token?service=ghcr.io&scope=repository:chibisafe/chibisafe:pull' | jq -r '.token // empty')"
   [[ -n "${GHCR_TOKEN}" ]] || {
     msg_error "Could not obtain a GHCR pull token to resolve the Chibisafe image digest"

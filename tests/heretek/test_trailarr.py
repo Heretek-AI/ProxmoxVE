@@ -33,11 +33,13 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from urllib.parse import urlparse
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 JSON_PATH = REPO_ROOT / "frontend" / "public" / "json" / "trailarr.json"
@@ -79,12 +81,31 @@ class TrailarrStaticTests(unittest.TestCase):
         self.assertIn("must not be sourced", header)
 
     def test_all_installer_curls_bounded(self):
+        # Identify release/download curls by parsed hostname, never by
+        # substring: "github.com" anywhere in the line (path, query, or
+        # an attacker host such as github.com.evil.example) would match
+        # the old substring check (CodeQL incomplete URL sanitization).
         curl_lines = [l for l in self.install.splitlines() if "curl " in l]
-        release_lines = [l for l in curl_lines if "github.com" in l or "BASE_URL" in l]
+        base_url_match = re.search(r'BASE_URL="(https://[^"]+)"', self.install)
+        self.assertIsNotNone(base_url_match, "BASE_URL definition")
+        base_host = urlparse(base_url_match.group(1)).hostname
+
+        def is_release_line(line: str) -> bool:
+            if "BASE_URL" in line:
+                return True
+            for url in re.findall(r"https://[^\s\"']+", line):
+                # Exact hostname match: api.github.com is the release
+                # API host; substring lookalikes never qualify.
+                if urlparse(url).hostname in ("github.com", "api.github.com"):
+                    return True
+            return False
+
+        release_lines = [l for l in curl_lines if is_release_line(l)]
         self.assertGreaterEqual(len(release_lines), 3, curl_lines)
+        self.assertEqual(base_host, "github.com")
         for line in release_lines:
             self.assertIn("--max-time", line, line)
-        archive = [l for l in release_lines if "BASE_URL" in l or "${ASSET}" in l]
+        archive = [l for l in release_lines if "BASE_URL" in line or "${ASSET}" in l]
         self.assertEqual(len(archive), 1, release_lines)
         self.assertIn("--speed-limit", archive[0])
         self.assertIn("--speed-time", archive[0])
@@ -113,13 +134,24 @@ class TrailarrStaticTests(unittest.TestCase):
         guarded = [l for l in self.ct.splitlines() if 'cp -a "${prevbin}"' in l]
         self.assertGreaterEqual(len(guarded), 4)
         for line in guarded:
-            self.assertIn("if !", line, line)
+            self.assertTrue(
+                'if ! cp -a "${prevbin}"' in line or "if cp -a" in line, line
+            )
+        # A failed restore must keep the backup (prevbin) and report it,
+        # in every recovery branch -- never delete tmpdir or reset the
+        # marker while the on-disk binary is not the previous one.
+        self.assertGreaterEqual(self.ct.count("backup kept at ${prevbin}"), 4, self.ct)
         # Post-stop tmpdir cleanups (in recovery branches) are non-fatal.
         stop_at = self.ct.index('msg_info "Stopping Service"')
         tail = self.ct[stop_at:]
         for line in tail.splitlines():
             if 'rm -rf "${tmpdir}"' in line and "prev_version" not in line:
                 self.assertIn("|| true", line, line)
+
+    def test_marker_read_before_service_stop(self):
+        read_at = self.ct.index('prev_version="$(cat "$HOME/.trailarr")"')
+        stop_at = self.ct.index("systemctl stop trailarr")
+        self.assertLess(read_at, stop_at)
 
     def test_backup_kept_until_readiness(self):
         marker_at = self.ct.index("printf '%s\\n' \"${release#v}\"")
@@ -222,9 +254,14 @@ FAKE_SLEEP = "#!/usr/bin/env bash\nexit 0\n"
 REAL_CP = shutil.which("cp") or "/bin/cp"
 FAKE_CP_GUARDED = (
     "#!/usr/bin/env bash\n"
-    'if [[ "$1" == "-a" && "$2" == *"trailarr.prev"* ]]; then\n'
-    "  printf 'cp restore failed (injected)\\n' >>\"$FAKE_LOG\"\n"
-    "  exit 1\n"
+    'count_file="${FAKE_LOG}.cp-count"\n'
+    'if [[ "$1" == "-a" && ( "$2" == *"trailarr.prev"* || "$3" == *"trailarr.prev"* ) ]]; then\n'
+    '  n=0; [[ -f "$count_file" ]] && n=$(cat "$count_file")\n'
+    '  n=$((n + 1)); printf \'%s\' "$n" >"$count_file"\n'
+    '  if [[ "$n" -ge 2 ]]; then\n'
+    "    printf 'cp restore failed (injected)\\n' >>\"$FAKE_LOG\"\n"
+    "    exit 1\n"
+    "  fi\n"
     "fi\n"
     f'exec {REAL_CP} "$@"\n'
 )
@@ -322,11 +359,22 @@ class UpdateScriptBehaviorTests(unittest.TestCase):
                 marker.read_text(encoding="utf-8"),
             )
 
+    def _kept_backup(self, result) -> Path:
+        # The kept backup lives in the script's mktemp tmpdir (system
+        # /tmp, outside the harness root); locate it via the reported
+        # path and clean it up after asserting.
+        m = re.search(r"backup kept at (\S+)", result.stdout + result.stderr)
+        self.assertIsNotNone(m, result.stdout + result.stderr)
+        backup = Path(m.group(1))
+        self.addCleanup(shutil.rmtree, backup.parent, True)
+        return backup
+
     def test_ready_update_keeps_new_binary(self):
         result, log, binary, marker = self._run(ready="yes")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("new-binary", binary)
         self.assertEqual(marker.strip(), "9.9.9")
+        self.assertNotIn("backup kept at", result.stdout + result.stderr)
 
     def test_not_ready_rolls_back_and_restarts(self):
         result, log, binary, marker = self._run(ready="no")
@@ -336,10 +384,12 @@ class UpdateScriptBehaviorTests(unittest.TestCase):
         # Service restarted after the rollback (start appears twice:
         # start attempt + rollback restart).
         self.assertGreaterEqual(log.count("systemctl start trailarr"), 2, log)
+        self.assertNotIn("backup kept at", result.stdout + result.stderr)
 
     def test_failed_restore_still_restarts(self):
-        # install fails -> recovery branch; restore cp also fails
-        # (injected). Under set -E the pre-fix bare cp would abort
+        # install fails -> recovery branch; the backup copy succeeds
+        # but the restore copy also fails (injected on the 2nd prevbin
+        # copy). Under set -E the pre-fix bare cp would abort
         # before systemctl start; the guarded copy must not.
         result, log, binary, marker = self._run(
             ready="yes", fail_install=True, fail_restore=True
@@ -348,6 +398,28 @@ class UpdateScriptBehaviorTests(unittest.TestCase):
         self.assertIn("cp restore failed", log)
         starts = [l for l in log.splitlines() if l == "systemctl start trailarr"]
         self.assertGreaterEqual(len(starts), 1, log)
+        # The backup must survive a failed restore: the only
+        # trailarr.prev copy is kept and the marker is untouched.
+        backup = self._kept_backup(result)
+        self.assertTrue(backup.exists())
+        self.assertIn("old-binary", backup.read_text(encoding="utf-8"))
+        self.assertEqual(marker.strip(), "0.0.1")
+
+    def test_failed_restore_on_readiness_path_keeps_backup(self):
+        # Readiness fails, then the rollback restore copy fails too:
+        # the backup must remain and the marker must not be reset to
+        # claim the (actually new) binary is the previous version.
+        result, log, binary, marker = self._run(ready="no", fail_restore=True)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("cp restore failed", log)
+        starts = [l for l in log.splitlines() if l == "systemctl start trailarr"]
+        self.assertGreaterEqual(len(starts), 2, log)
+        backup = self._kept_backup(result)
+        self.assertTrue(backup.exists())
+        self.assertIn("old-binary", backup.read_text(encoding="utf-8"))
+        # Marker still records the new release, matching the binary on
+        # disk (the update had already written it before the start).
+        self.assertEqual(marker.strip(), "9.9.9")
 
 
 if __name__ == "__main__":

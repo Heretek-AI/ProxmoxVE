@@ -100,6 +100,13 @@ function update_script() {
   fi
   msg_ok "Unpacked ${APP}"
 
+  # Read the previous version marker before the service stops, so a
+  # failed read exits while the running service is still untouched.
+  local prev_version=""
+  if [[ -f "$HOME/.trailarr" ]]; then
+    prev_version="$(cat "$HOME/.trailarr")"
+  fi
+
   # From here the service is stopped: every non-success exit must start it
   # again. Each mutation below is guarded (no bare commands under the
   # set -E from catch_errors, which would abort via the ERR trap without
@@ -123,41 +130,39 @@ function update_script() {
     systemctl start trailarr
     exit 1
   fi
-  # Remember the previous version marker so a rollback can restore it.
-  local prev_version=""
-  if [[ -f "$HOME/.trailarr" ]]; then
-    prev_version="$(cat "$HOME/.trailarr")"
-  fi
   if ! install -m 0755 "${staged_bin}" "${binary}.new" || ! mv "${binary}.new" "${binary}"; then
     rm -f "${binary}.new"
-    msg_error "Failed to install updated ${APP} binary - previous installation restored"
-    if ! cp -a "${prevbin}" "${binary}"; then
-      msg_error "Failed to restore previous ${APP} binary"
+    msg_error "Failed to install updated ${APP} binary - restoring previous installation"
+    if cp -a "${prevbin}" "${binary}"; then
+      rm -rf "${tmpdir}" || true
+    else
+      msg_error "Failed to restore previous ${APP} binary - backup kept at ${prevbin}"
     fi
-    rm -rf "${tmpdir}" || true
     systemctl start trailarr
     exit 1
   fi
   if ! chown root:root "${binary}"; then
-    msg_error "Failed to fix ownership of updated ${APP} binary - previous installation restored"
-    if ! cp -a "${prevbin}" "${binary}"; then
-      msg_error "Failed to restore previous ${APP} binary"
+    msg_error "Failed to fix ownership of updated ${APP} binary - restoring previous installation"
+    if cp -a "${prevbin}" "${binary}"; then
+      rm -rf "${tmpdir}" || true
+    else
+      msg_error "Failed to restore previous ${APP} binary - backup kept at ${prevbin}"
     fi
-    rm -rf "${tmpdir}" || true
     systemctl start trailarr
     exit 1
   fi
   if ! printf '%s\n' "${release#v}" >"$HOME/.trailarr"; then
-    msg_error "Failed to record updated ${APP} version - previous installation restored"
-    if ! cp -a "${prevbin}" "${binary}"; then
-      msg_error "Failed to restore previous ${APP} binary"
-    fi
-    if [[ -n "${prev_version}" ]]; then
-      printf '%s\n' "${prev_version}" >"$HOME/.trailarr" || true
+    msg_error "Failed to record updated ${APP} version - restoring previous installation"
+    if cp -a "${prevbin}" "${binary}"; then
+      if [[ -n "${prev_version}" ]]; then
+        printf '%s\n' "${prev_version}" >"$HOME/.trailarr" || true
+      else
+        rm -f "$HOME/.trailarr" || true
+      fi
+      rm -rf "${tmpdir}" || true
     else
-      rm -f "$HOME/.trailarr" || true
+      msg_error "Failed to restore previous ${APP} binary - backup kept at ${prevbin}"
     fi
-    rm -rf "${tmpdir}" || true
     systemctl start trailarr
     exit 1
   fi
@@ -183,15 +188,16 @@ function update_script() {
   if [[ -z "${trailarr_ready}" ]]; then
     msg_error "Updated ${APP} did not become ready - restoring previous version"
     systemctl stop trailarr 2>/dev/null || true
-    if ! cp -a "${prevbin}" "${binary}"; then
-      msg_error "Failed to restore previous ${APP} binary"
-    fi
-    if [[ -n "${prev_version}" ]]; then
-      printf '%s\n' "${prev_version}" >"$HOME/.trailarr" || true
+    if cp -a "${prevbin}" "${binary}"; then
+      if [[ -n "${prev_version}" ]]; then
+        printf '%s\n' "${prev_version}" >"$HOME/.trailarr" || true
+      else
+        rm -f "$HOME/.trailarr" || true
+      fi
+      rm -rf "${tmpdir}" || true
     else
-      rm -f "$HOME/.trailarr" || true
+      msg_error "Failed to restore previous ${APP} binary - backup kept at ${prevbin}"
     fi
-    rm -rf "${tmpdir}" || true
     systemctl start trailarr || true
     exit 1
   fi

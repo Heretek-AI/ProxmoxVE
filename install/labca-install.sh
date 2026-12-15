@@ -53,12 +53,30 @@ LABCA_FQDN="${var_labca_fqdn:-}"
 if [[ -z "$LABCA_FQDN" ]]; then
   read -rp "${TAB3}Enter the LabCA FQDN (DNS name for this CA, e.g. ca.example.com): " LABCA_FQDN || LABCA_FQDN=""
 fi
-if [[ ! "$LABCA_FQDN" =~ ^[A-Za-z0-9._-]+$ ]] || [[ ! "$LABCA_FQDN" == *.* ]] ||
-  [[ "$LABCA_FQDN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
-  [[ "$LABCA_FQDN" == .* ]] || [[ "$LABCA_FQDN" == *. ]]; then
-  msg_error "Invalid FQDN '${LABCA_FQDN}': a DNS name containing a dot is required (e.g. ca.example.com); an IP address cannot be used. For an existing install that already saved an IP, also fix the saved value: stop the stack (systemctl stop labca), edit data/config.json in the labca_ldata volume (\"fqdn\" key), set LABCA_FQDN in ${LABCA_DIR}/.env to the same DNS name, then systemctl start labca. Editing .env alone is not enough because upstream keeps the saved config.json value."
+# Validate per DNS label (RFC 1035): upstream persists the first value
+# into config.json, so ca..example.com (empty label), labels over 63
+# octets, names over 253 octets, and labels starting/ending with a
+# hyphen must be rejected here, before anything is saved.
+LABCA_LABEL_OK=1
+if [[ -z "$LABCA_FQDN" || ${#LABCA_FQDN} -gt 253 || ! "$LABCA_FQDN" =~ ^[A-Za-z0-9.-]+$ ]] ||
+  [[ ! "$LABCA_FQDN" == *.* ]] || [[ "$LABCA_FQDN" == .* ]] || [[ "$LABCA_FQDN" == *. ]] ||
+  [[ "$LABCA_FQDN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  LABCA_LABEL_OK=0
+else
+  IFS='.' read -ra LABCA_LABELS <<<"$LABCA_FQDN"
+  for LABCA_LABEL in "${LABCA_LABELS[@]}"; do
+    if [[ -z "$LABCA_LABEL" || ${#LABCA_LABEL} -gt 63 ||
+      ! "$LABCA_LABEL" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$ ]]; then
+      LABCA_LABEL_OK=0
+      break
+    fi
+  done
+fi
+if [[ "$LABCA_LABEL_OK" != "1" ]]; then
+  msg_error "Invalid FQDN '${LABCA_FQDN}': a DNS name containing a dot is required (e.g. ca.example.com); an IP address cannot be used. For an existing install that already saved an IP, also fix the saved value: stop the stack (systemctl stop labca), edit config.json at the root of the labca_ldata volume (/opt/labca/data/config.json in the control container, \"fqdn\" key), set LABCA_FQDN in ${LABCA_DIR}/.env to the same DNS name, then systemctl start labca. Editing .env alone is not enough because upstream keeps the saved config.json value."
   exit 1
 fi
+unset LABCA_LABEL LABCA_LABELS LABCA_LABEL_OK
 
 msg_info "Installing LabCA ${LABCA_VERSION}"
 install -d -m 0755 "$LABCA_DIR"

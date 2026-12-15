@@ -27,6 +27,12 @@
      install. The installer must require a DNS name (with a dot) before
      persistent configuration exists, and the failure guidance must name
      the config.json recovery step.
+   - Individual DNS labels must be validated before saving the FQDN
+     (a second PR #729 round): ca..example.com has an empty label and
+     previously passed every check, and the saved value then wins over
+     later .env edits. The recovery file is config.json at the ROOT of
+     the labca_ldata volume (container path /opt/labca/data/config.json),
+     not data/config.json inside that volume.
 """
 
 from __future__ import annotations
@@ -163,6 +169,17 @@ class LabcaStaticTests(unittest.TestCase):
         notes = " ".join(n.get("text", "") for n in data.get("notes", []))
         self.assertIn("config.json", notes)
         self.assertIn("ldata", notes)
+        # The file sits at the volume root (container /opt/labca/data/
+        # config.json), not at data/config.json inside the volume.
+        self.assertIn("config.json at the root of the labca_ldata volume", notes)
+        self.assertIn("/opt/labca/data/config.json", notes)
+        self.assertNotIn("data/config.json in the labca_ldata", notes)
+        self.assertNotIn("data/config.json inside the labca_ldata", notes)
+        self.assertNotIn("edit data/config.json", self.install)
+        self.assertIn(
+            "config.json at the root of the labca_ldata volume (/opt/labca/data/config.json in the control container",
+            self.install,
+        )
 
 
 def extract_fqdn_block(install_text: str) -> str:
@@ -236,6 +253,48 @@ class LabcaFqdnBlockTests(unittest.TestCase):
         result = self.run_block("", IP="192.0.2.10")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("config.json", result.stderr)
+
+    def test_empty_label_is_refused(self):
+        # ca..example.com passed the pre-fix checks and upstream then
+        # persisted it into config.json, winning over later .env edits.
+        result = self.run_block("", var_labca_fqdn="ca..example.com")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("config.json", result.stderr)
+
+    def test_leading_and_trailing_dot_are_refused(self):
+        for value in (".ca.example.com", "ca.example.com."):
+            result = self.run_block("", var_labca_fqdn=value)
+            self.assertNotEqual(result.returncode, 0, value)
+
+    def test_hyphen_edge_labels_are_refused(self):
+        for value in ("-ca.example.com", "ca-.example.com", "ca.-example.com"):
+            result = self.run_block("", var_labca_fqdn=value)
+            self.assertNotEqual(result.returncode, 0, value)
+
+    def test_63_char_label_accepted_64_refused(self):
+        ok = "a" * 63 + ".example.com"
+        result = self.run_block("", var_labca_fqdn=ok)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.last_fqdn(result), ok)
+        too_long = "a" * 64 + ".example.com"
+        result = self.run_block("", var_labca_fqdn=too_long)
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_total_length_over_253_refused(self):
+        value = ".".join(["a" * 63] * 4 + ["com"])  # 63*4+3+4 dots = 259
+        self.assertGreater(len(value), 253)
+        result = self.run_block("", var_labca_fqdn=value)
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_underscore_label_is_refused(self):
+        result = self.run_block("", var_labca_fqdn="ca_1.example.com")
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_hyphenated_and_numeric_labels_accepted(self):
+        for value in ("ca-1.example.com", "123.example.com", "a.example.co"):
+            result = self.run_block("", var_labca_fqdn=value)
+            self.assertEqual(result.returncode, 0, value + ": " + result.stderr)
+            self.assertEqual(self.last_fqdn(result), value)
 
 
 if __name__ == "__main__":

@@ -4,6 +4,11 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/owncloud/ocis
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
+# Installer exception to the ct bootstrap rule (AGENTS.md): this script
+# runs inside the guest, fed FUNCTIONS_FILE_PATH by the host launcher, so
+# the host-side community-scripts/core build functions must not be sourced
+# here; the guest contract below is the initialization instead.
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -72,9 +77,11 @@ cat <<'EOF' >/usr/local/bin/ocis-update
 # Downloads the official ownCloud Infinite Scale (oCIS) linux binary for a
 # release version, verifies its SHA-256 digest and installs it as
 # /opt/ocis/ocis. Download and verification happen BEFORE the service is
-# stopped; the swap is atomic (temp file + rename) and the service is
-# restarted on any failure after the stop (EXIT trap), so a failed update
-# leaves the previous binary serving instead of a stopped service.
+# stopped; the previous binary is preserved until startup succeeds, so a
+# failure before the swap leaves the running binary untouched, and a
+# startup failure after the swap restores the previous binary and restarts
+# it (EXIT trap) instead of leaving a stopped service. Version markers are
+# written only after a successful start, so failures are retried.
 # Usage: ocis-update [latest | [v]X.Y.Z]
 # Pinned digests are valid for v8.2.4; other releases must publish a
 # digest in the GitHub release asset metadata or the install fails closed.
@@ -152,32 +159,88 @@ version_output="$("${tmpdir}/${asset}" version 2>/dev/null || true)"
 }
 
 # Download, verification and smoke test are complete and the running
-# service is untouched until here. Stop it only for the binary swap
-# (same-directory rename, so the swap itself is atomic), and restart it
-# on any failure after the stop (EXIT trap) so a failed update leaves
-# the previous binary serving instead of a stopped service.
+# service is untouched until here. Preserve the previously installed
+# binary (and its version markers) until the new binary has started
+# successfully: any failure after the stop restores the previous binary
+# and restarts it (EXIT trap), and the version markers are written only
+# after a successful start, so a failed update is retried next run
+# instead of being reported as already up to date.
 service_stopped=0
-restart_stopped_service() {
+swapped=0
+had_previous=0
+previous_dir=""
+restore_on_failure() {
+  local rc=$?
+  trap - EXIT
+  if [[ "${rc}" -ne 0 && "${swapped}" -eq 1 && "${had_previous}" -eq 1 ]]; then
+    echo "ERROR: update failed after the binary swap; restoring previous ownCloud Infinite Scale binary" >&2
+    if [[ -f "${previous_dir}/ocis" ]]; then
+      cp -a "${previous_dir}/ocis" /opt/ocis/ocis 2>/dev/null || true
+    fi
+    if [[ -f "${previous_dir}/VERSION" ]]; then
+      cp -a "${previous_dir}/VERSION" /opt/ocis/VERSION 2>/dev/null || true
+    else
+      rm -f /opt/ocis/VERSION 2>/dev/null || true
+    fi
+    if [[ -f "${previous_dir}/.ocis" ]]; then
+      cp -a "${previous_dir}/.ocis" "${HOME:-/root}/.ocis" 2>/dev/null || true
+    else
+      rm -f "${HOME:-/root}/.ocis" 2>/dev/null || true
+    fi
+    if [[ -f "${previous_dir}/.ocis.release" ]]; then
+      cp -a "${previous_dir}/.ocis.release" "${HOME:-/root}/.ocis.release" 2>/dev/null || true
+    else
+      rm -f "${HOME:-/root}/.ocis.release" 2>/dev/null || true
+    fi
+  fi
   if [[ "${service_stopped}" -eq 1 ]]; then
     systemctl start ocis 2>/dev/null || true
   fi
+  rm -rf "${tmpdir}" 2>/dev/null || true
+  [[ -n "${previous_dir}" ]] && rm -rf "${previous_dir}" 2>/dev/null || true
+  exit "${rc}"
 }
-trap 'restart_stopped_service; rm -rf "${tmpdir}"' EXIT
+trap restore_on_failure EXIT
 
 mkdir -p /opt/ocis
 if systemctl is-active --quiet ocis 2>/dev/null; then
   service_stopped=1
   systemctl stop ocis
 fi
+# Preserve the currently installed binary and version markers before the
+# swap, so a failed startup can restore them (see restore_on_failure).
+previous_dir="$(mktemp -d)"
+if [[ -e /opt/ocis/ocis || -L /opt/ocis/ocis ]]; then
+  had_previous=1
+  cp -a /opt/ocis/ocis "${previous_dir}/ocis" || {
+    echo "ERROR: failed to preserve installed ownCloud Infinite Scale binary for rollback" >&2
+    exit 1
+  }
+fi
+if [[ -f /opt/ocis/VERSION ]]; then
+  cp -a /opt/ocis/VERSION "${previous_dir}/VERSION" || true
+fi
+if [[ -f "${HOME:-/root}/.ocis" ]]; then
+  cp -a "${HOME:-/root}/.ocis" "${previous_dir}/.ocis" || true
+fi
+if [[ -f "${HOME:-/root}/.ocis.release" ]]; then
+  cp -a "${HOME:-/root}/.ocis.release" "${previous_dir}/.ocis.release" || true
+fi
 install -m 0755 "${tmpdir}/${asset}" /opt/ocis/ocis.new
 mv -f /opt/ocis/ocis.new /opt/ocis/ocis
+swapped=1
+if [[ "${service_stopped}" -eq 1 ]]; then
+  if ! systemctl start ocis; then
+    echo "ERROR: ownCloud Infinite Scale ${tag} failed to start; restoring previous binary" >&2
+    exit 1
+  fi
+  service_stopped=0
+fi
+# Startup succeeded: only now record the new version, so a failed update
+# is retried instead of being mistaken for an already-current install.
 echo "${version}" >/opt/ocis/VERSION
 echo "${version}" >"${HOME:-/root}/.ocis"
 printf 'v%s' "${version}" >"${HOME:-/root}/.ocis.release"
-if [[ "${service_stopped}" -eq 1 ]]; then
-  systemctl start ocis
-  service_stopped=0
-fi
 echo "Installed ownCloud Infinite Scale ${tag} (${arch})"
 EOF
 chmod +x /usr/local/bin/ocis-update
@@ -279,16 +342,33 @@ $STD systemctl enable --now ocis
 msg_ok "Created ownCloud Infinite Scale Service"
 
 msg_info "Waiting for ownCloud Infinite Scale"
+# Probe the configured listener, not a fixed loopback endpoint: the bind
+# may name a specific LAN address or a non-default port, in which case
+# oCIS never answers on 127.0.0.1:9200 even though it is running.
+ocis_probe_host="${ocis_bind%:*}"
+ocis_probe_port="${ocis_bind##*:}"
+case "${ocis_probe_host}" in
+"" | 0.0.0.0 | "[::]" | "::") ocis_probe_host="127.0.0.1" ;;
+"["*"]")
+  ocis_probe_host="${ocis_probe_host#[}"
+  ocis_probe_host="${ocis_probe_host%]}"
+  ;;
+esac
+if [[ "${ocis_probe_host}" == *:* ]]; then
+  ocis_probe_url="https://[${ocis_probe_host}]:${ocis_probe_port}/"
+else
+  ocis_probe_url="https://${ocis_probe_host}:${ocis_probe_port}/"
+fi
 ocis_ready=0
 for _ in $(seq 1 30); do
-  if curl -kfsS --max-time 5 https://127.0.0.1:9200/ >/dev/null 2>&1; then
+  if curl -kfsS --max-time 5 "${ocis_probe_url}" >/dev/null 2>&1; then
     ocis_ready=1
     break
   fi
   sleep 2
 done
 if [[ "${ocis_ready}" != "1" ]]; then
-  msg_error "ownCloud Infinite Scale did not become ready on port 9200 (see: journalctl -u ocis)"
+  msg_error "ownCloud Infinite Scale did not become ready at ${ocis_probe_url} (see: journalctl -u ocis)"
   exit 1
 fi
 msg_ok "Started ownCloud Infinite Scale"

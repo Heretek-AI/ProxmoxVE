@@ -57,7 +57,7 @@
       "type": "info"
     },
     {
-      "text": "Updates (`/usr/bin/update`) download the newest ownCloud Infinite Scale release binary, verify its SHA-256 against the published digest before stopping the service, swap the binary atomically and restart ocis; a failed update leaves the previous binary serving. Config and data are never touched by updates.",
+      "text": "Updates (`/usr/bin/update`) download the newest ownCloud Infinite Scale release binary, verify its SHA-256 against the published digest before stopping the service, swap the binary atomically and restart ocis; download/verification failures leave the running binary untouched, and a startup failure restores the previous binary and restarts it. Config and data are never touched by updates.",
       "type": "info"
     }
   ]

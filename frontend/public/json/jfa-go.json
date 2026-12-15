@@ -45,7 +45,7 @@
       "type": "warning"
     },
     {
-      "text": "Back up /opt/jfa-go (config.ini plus db/) with the service stopped (systemctl stop jfa-go) before manual changes. Updates back up the binary, config.ini, and db/ to /opt/jfa-go.backup via the core helper before swapping the binary, and abort without stopping the service if the download, checksum verification, or staged-binary check fails. Restore by copying the backed-up files back with the service stopped.",
+      "text": "Back up /opt/jfa-go (config.ini plus db/) with the service stopped (systemctl stop jfa-go) before manual changes. Updates back up the binary, config.ini, and db/ to /opt/jfa-go.backup via the core helper before swapping the binary, and abort without stopping the service if the download, checksum verification, or staged-binary check fails. That backup exists only until the update is verified running — a successful update deletes it (so the next update captures a fresh generation) — so do not rely on it as a restore point after a successful update; to restore files from it, do so only after a failed update, copying them back with the service stopped.",
       "type": "info"
     },
     {

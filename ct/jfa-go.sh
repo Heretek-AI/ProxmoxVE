@@ -59,7 +59,18 @@ function update_script() {
     jfa_go_pin="v${jfa_go_version}"
   fi
 
-  if check_for_gh_release "jfa-go" "hrfee/jfa-go" "$jfa_go_pin"; then
+  # Preserve the helper status: 0 = update available, 1 = no update
+  # (installed version already equals the target), anything else is a
+  # release-check error (250 = pinned version not found upstream, 22 =
+  # GitHub API rejection, 6/7/73 = network/temp errors) and must fail
+  # the update instead of falling through to the successful bare exit.
+  check_for_gh_release "jfa-go" "hrfee/jfa-go" "$jfa_go_pin"
+  local jfa_go_check_rc=$?
+  if [[ "$jfa_go_check_rc" -ne 0 && "$jfa_go_check_rc" -ne 1 ]]; then
+    msg_error "Release check for ${APP} failed (status ${jfa_go_check_rc}); aborting update"
+    exit 1
+  fi
+  if [[ "$jfa_go_check_rc" -eq 0 ]]; then
     local asset_suffix=""
     case "$(dpkg --print-architecture 2>/dev/null || uname -m)" in
     amd64 | x86_64) asset_suffix="x86_64" ;;

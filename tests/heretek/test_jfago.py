@@ -103,6 +103,7 @@ create_backup() {
 }
 check_for_gh_release() {
   echo "check_for_gh_release pin=${3:-}" >> "$LOG"
+  if [[ -n "${STUB_CHECK_RC:-}" ]]; then return "$STUB_CHECK_RC"; fi
   local target="${3:-v9.9.9}"
   target="${target#v}"
   local current=""
@@ -211,6 +212,10 @@ class JfaGoStaticTest(unittest.TestCase):
         self.assertIn("0640", self.notes)
         self.assertIn("checksums.txt", self.notes)
         self.assertIn("self-updater stays off", self.notes)
+        # The update deletes its backup store after a verified success,
+        # so the catalog must not present it as a standing restore point.
+        self.assertIn("a successful update deletes it", self.notes)
+        self.assertIn("only after a failed update", self.notes)
 
     def test_update_verifies_before_stopping(self) -> None:
         update = _extract_update_script(self.ct_source)
@@ -258,6 +263,15 @@ class JfaGoStaticTest(unittest.TestCase):
             'check_for_gh_release "jfa-go" "hrfee/jfa-go" "$jfa_go_pin"'
         )
         self.assertLess(pin_at, check_at)
+        # The helper status is preserved: 0 deploys, 1 skips, anything
+        # else (250 unavailable pin, 22 API, 6/7/73 network/temp) fails.
+        self.assertIn("local jfa_go_check_rc=$?", update)
+        self.assertIn('"$jfa_go_check_rc" -ne 1', update)
+        self.assertLess(check_at, update.index("jfa_go_check_rc=$?"))
+        self.assertLess(
+            update.index("jfa_go_check_rc=$?"),
+            update.index('if [[ "$jfa_go_check_rc" -eq 0 ]]'),
+        )
         # The recorded version is written only after the new service is
         # verified active, so a failed update is retried next run; the
         # backup store is discarded only after that success.
@@ -344,6 +358,7 @@ class JfaGoUpdateFlowTest(unittest.TestCase):
         backup_fail: bool = False,
         installed_version: str | None = None,
         jfa_go_version: str = "9.9.9",
+        check_rc: str = "",
     ) -> tuple[int, list[str]]:
         if installed_version is not None:
             (self.home / ".jfa-go").write_text(
@@ -361,6 +376,7 @@ class JfaGoUpdateFlowTest(unittest.TestCase):
                 "STUB_DL_MODE": dl_mode,
                 "STUB_FETCH_MODE": fetch_mode,
                 "STUB_BACKUP_FAIL": "1" if backup_fail else "0",
+                "STUB_CHECK_RC": check_rc,
             }
         )
         proc = subprocess.run(
@@ -460,6 +476,30 @@ class JfaGoUpdateFlowTest(unittest.TestCase):
         self.assertEqual(rc, 0, f"log={lines}")
         self.assertIn("curl jfa-go_8.8.8_Linux_x86_64.zip", lines)
         self.assertEqual((self.home / ".jfa-go").read_text(encoding="utf-8"), "8.8.8\n")
+
+    def test_release_check_error_for_unavailable_pin_fails(self) -> None:
+        # check_for_gh_release returns 250 when a valid-format pin names
+        # no release (and other nonzero codes for API/network errors).
+        # That must fail the update, not fall through to the bare exit 0.
+        for rc in ("250", "22", "6"):
+            with self.subTest(check_rc=rc):
+                run_rc, lines = self._run_update(check_rc=rc, jfa_go_version="8.8.8")
+                self.assertNotEqual(run_rc, 0, f"check_rc={rc} log={lines}")
+                self.assertFalse(any(line.startswith("curl ") for line in lines), lines)
+                self.assertNotIn("systemctl stop jfa-go", lines)
+                self.assertEqual(
+                    (self.home / ".jfa-go").read_text(encoding="utf-8"), "1.0.0\n"
+                )
+                self.assertIn("1.0.0", self.installed.read_text(encoding="utf-8"))
+
+    def test_release_check_no_update_status_skips_successfully(self) -> None:
+        # Status 1 means already at the target (incl. pinned == installed):
+        # skip the deployment and exit 0 without downloading anything.
+        rc, lines = self._run_update(check_rc="1", jfa_go_version="9.9.9")
+        self.assertEqual(rc, 0, f"log={lines}")
+        self.assertFalse(any(line.startswith("curl ") for line in lines), lines)
+        self.assertNotIn("systemctl stop jfa-go", lines)
+        self.assertIn("1.0.0", self.installed.read_text(encoding="utf-8"))
 
     def test_invalid_pinned_version_rejected_before_download(self) -> None:
         rc, lines = self._run_update(jfa_go_version="banana")

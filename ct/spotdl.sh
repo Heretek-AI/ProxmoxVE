@@ -53,7 +53,80 @@ function update_script() {
   fi
   msg_ok "Checked for updates"
 
+  # Lock the install tree down to root. This must run on every path,
+  # including the no-update exit below: on a legacy install the service
+  # account owned /opt/spotdl, so it could replace /opt/spotdl/spotdl
+  # (reachable as `spotdl` via /usr/local/bin) and have it executed as
+  # root. Only the data subdirectories stay service-writable.
+  #
+  # On a legacy layout the service owned /opt/spotdl or
+  # /opt/spotdl/.config, so it could have replaced a data entry (e.g.
+  # downloads) with a symlink to /etc. Plain chown/mkdir would follow
+  # that link and hand the target to the service account, hence every
+  # path is checked without following symlinks first, and a symlink or
+  # a non-root-owned parent aborts the update instead of being repaired.
+  spotdl_lock_install_tree() {
+    local data_path parent
+    if [[ -L /opt/spotdl || -L /opt/spotdl/.config ]]; then
+      msg_error "Refusing to repair spotDL ownership: /opt/spotdl or /opt/spotdl/.config is a symlink"
+      exit 1
+    fi
+    if [[ -e /opt/spotdl/.config &&
+      "$(stat -c %u /opt/spotdl/.config)" != "0" ]]; then
+      msg_error "Refusing to repair spotDL ownership: /opt/spotdl/.config is not root-owned"
+      exit 1
+    fi
+    for data_path in /opt/spotdl/downloads /opt/spotdl/.config/spotdl \
+      /opt/spotdl/tls /opt/spotdl/.cache /opt/spotdl/.deno; do
+      parent="${data_path%/*}"
+      if [[ -L "$parent" ]]; then
+        msg_error "Refusing to repair spotDL ownership: ${parent} is a symlink"
+        exit 1
+      fi
+      if [[ -e "$parent" && "$(stat -c %u "$parent")" != "0" ]]; then
+        msg_error "Refusing to repair spotDL ownership: ${parent} is not root-owned"
+        exit 1
+      fi
+      if [[ -L "$data_path" ]]; then
+        msg_error "Refusing to repair spotDL ownership: ${data_path} is a symlink"
+        exit 1
+      fi
+    done
+    chown root:root /opt/spotdl || {
+      msg_error "Failed to lock /opt/spotdl ownership to root"
+      exit 1
+    }
+    chmod 0755 /opt/spotdl || {
+      msg_error "Failed to lock /opt/spotdl permissions"
+      exit 1
+    }
+    mkdir -p /opt/spotdl/downloads /opt/spotdl/.config/spotdl /opt/spotdl/tls /opt/spotdl/.cache /opt/spotdl/.deno || {
+      msg_error "Failed to create spotDL data directories"
+      exit 1
+    }
+    chown spotdl:spotdl /opt/spotdl/downloads /opt/spotdl/.config/spotdl /opt/spotdl/.cache /opt/spotdl/.deno || {
+      msg_error "Failed to set spotDL data directory ownership"
+      exit 1
+    }
+    # The binary and VERSION are executed/trusted as root, so they must
+    # be root-owned too; merely fixing the parent directory is not
+    # enough when the service already owns the file itself.
+    if [[ -e /opt/spotdl/spotdl ]]; then
+      chown root:root /opt/spotdl/spotdl || {
+        msg_error "Failed to lock spotDL binary ownership to root"
+        exit 1
+      }
+    fi
+    if [[ -e /opt/spotdl/VERSION ]]; then
+      chown root:root /opt/spotdl/VERSION || {
+        msg_error "Failed to lock spotDL VERSION ownership to root"
+        exit 1
+      }
+    fi
+  }
+
   if [[ "$CURRENT" == "$LATEST" ]]; then
+    spotdl_lock_install_tree
     msg_ok "No update required. Already at ${LATEST}."
     exit
   fi
@@ -72,13 +145,7 @@ function update_script() {
     exit 1
   }
   systemctl stop spotdl
-  # Lock the install tree down to root before swapping the binary in;
-  # this also repairs legacy installs where the service owned
-  # /opt/spotdl. Only the data subdirectories stay service-writable.
-  chown root:root /opt/spotdl
-  chmod 0755 /opt/spotdl
-  mkdir -p /opt/spotdl/downloads /opt/spotdl/.config/spotdl /opt/spotdl/tls /opt/spotdl/.cache /opt/spotdl/.deno
-  chown spotdl:spotdl /opt/spotdl/downloads /opt/spotdl/.config/spotdl /opt/spotdl/.cache /opt/spotdl/.deno
+  spotdl_lock_install_tree
   install -m 0755 "$SPOTDL_TMP" /opt/spotdl/spotdl.new
   mv /opt/spotdl/spotdl.new /opt/spotdl/spotdl
   rm -f "$SPOTDL_TMP"

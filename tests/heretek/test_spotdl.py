@@ -25,6 +25,12 @@ Covers the behaviors behind the PR #680 CodeRabbit minor threads:
   install tree is now root-owned (0755; only data subdirectories are
   service-writable), ``ReadWritePaths`` is limited to those subdirs,
   and the updater never executes the installed binary as root.
+* Round 3 follow-up: the ownership lock originally ran only on the
+  update path, after the version-equality exit, so a legacy install
+  already at the latest release stayed service-writable forever. The
+  lock now runs on the no-update path too, and refuses to follow
+  service-created symlinks (a legacy ``downloads`` -> ``/etc`` link
+  would otherwise hand the target to the service account via chown).
 
 ``update_script()`` is exercised behaviorally: the function is extracted
 from ``ct/spotdl.sh``, its ``/opt/spotdl`` prefix is pointed at a temp
@@ -128,9 +134,7 @@ class SpotdlUpdateTests(unittest.TestCase):
         )
         self._write_stub(
             "chown",
-            "#!/usr/bin/env bash\n"
-            'printf \'chown %s\\n\' "$*" >>"$MOCK_LOG"\n'
-            "exit 0\n",
+            '#!/usr/bin/env bash\nprintf \'chown %s\\n\' "$*" >>"$MOCK_LOG"\nexit 0\n',
         )
         self._write_stub(
             "runuser",
@@ -138,6 +142,15 @@ class SpotdlUpdateTests(unittest.TestCase):
             'printf \'runuser %s\\n\' "$*" >>"$MOCK_LOG"\n'
             "cat >/dev/null || true\n"
             'exit "${MOCK_DENO_EXIT:-0}"\n',
+        )
+        # The ownership lock asks stat for the numeric owner. Default to
+        # root-owned (0) so a normal temp tree is "repaired"; tests can
+        # force a non-root parent via MOCK_STAT_UID.
+        self._write_stub(
+            "stat",
+            "#!/usr/bin/env bash\n"
+            'printf \'stat %s\\n\' "$*" >>"$MOCK_LOG"\n'
+            'echo "${MOCK_STAT_UID:-0}"\n',
         )
 
     def _write_harness(self) -> None:
@@ -160,7 +173,9 @@ class SpotdlUpdateTests(unittest.TestCase):
         )
         self.harness = harness
 
-    def run_update(self, *, fail_start: bool = False, deno_exit: int = 0):
+    def run_update(
+        self, *, fail_start: bool = False, deno_exit: int = 0, stat_uid: str = "0"
+    ):
         self.log.write_text("", encoding="utf-8")
         env = dict(os.environ)
         env.update(
@@ -169,6 +184,7 @@ class SpotdlUpdateTests(unittest.TestCase):
                 "MOCK_LOG": str(self.log),
                 "MOCK_FAIL_START": "1" if fail_start else "0",
                 "MOCK_DENO_EXIT": str(deno_exit),
+                "MOCK_STAT_UID": stat_uid,
                 "TMPDIR": str(self.tmp / "tmp"),
             }
         )
@@ -227,17 +243,78 @@ class SpotdlUpdateTests(unittest.TestCase):
         result = self.run_update()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         calls = self.calls()
-        lock = next(
-            i for i, c in enumerate(calls) if c.startswith("chown root:root")
-        )
+        lock = next(i for i, c in enumerate(calls) if c.startswith("chown root:root"))
         deno = next(i for i, c in enumerate(calls) if "--download-deno" in c)
         self.assertLess(lock, deno)
         self.assertTrue(
-            any(
-                c.startswith("chown root:root") and "VERSION" in c
-                for c in calls
-            )
+            any(c.startswith("chown root:root") and "VERSION" in c for c in calls)
         )
+
+    def _set_already_latest(self) -> None:
+        (self.root / "VERSION").write_text("9.9.9\n", encoding="utf-8")
+
+    def test_no_update_path_still_locks_install_tree_to_root(self):
+        # Regression: the lock used to run only after the version check,
+        # so a legacy install already at LATEST stayed service-writable
+        # and the service could swap the binary a root shell would run.
+        self._set_already_latest()
+        result = self.run_update()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("No update required", result.stdout)
+        calls = self.calls()
+        self.assertTrue(any(c == f"chown root:root {self.root}" for c in calls), calls)
+        # Parent lock alone is not enough: the binary and VERSION the
+        # service may already own must be locked to root as well.
+        self.assertTrue(
+            any(c == f"chown root:root {self.root}/spotdl" for c in calls), calls
+        )
+        self.assertTrue(
+            any(c == f"chown root:root {self.root}/VERSION" for c in calls), calls
+        )
+        self.assertEqual(self.root.stat().st_mode & 0o777, 0o755)
+        # The no-update path must not stop/start the service.
+        self.assertFalse(any(c.startswith("systemctl") for c in calls), calls)
+
+    def test_symlinked_data_dir_is_rejected_not_chowned(self):
+        # Regression: on a legacy layout the service could replace
+        # downloads with a symlink to /etc; mkdir/chown would follow it
+        # and hand the target to the service account.
+        self._set_already_latest()
+        victim = self.tmp / "victim"
+        victim.mkdir()
+        os.symlink(victim, self.root / "downloads")
+        result = self.run_update()
+        out = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0, out)
+        self.assertIn("is a symlink", out)
+        calls = self.calls()
+        self.assertFalse(
+            any("spotdl:spotdl" in c and "downloads" in c for c in calls),
+            f"must not chown through the symlink: {calls}",
+        )
+        # The link target must remain a plain, untouched directory.
+        self.assertTrue(victim.is_dir())
+        self.assertFalse(list(victim.iterdir()))
+
+    def test_symlinked_config_parent_is_rejected(self):
+        self._set_already_latest()
+        victim = self.tmp / "victim2"
+        victim.mkdir()
+        os.symlink(victim, self.root / ".config")
+        result = self.run_update()
+        out = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0, out)
+        self.assertIn("is a symlink", out)
+        self.assertFalse(any("spotdl:spotdl" in c for c in self.calls()), self.calls())
+
+    def test_non_root_owned_parent_is_rejected(self):
+        self._set_already_latest()
+        (self.root / ".config").mkdir()
+        result = self.run_update(stat_uid="1000")
+        out = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0, out)
+        self.assertIn("is not root-owned", out)
+        self.assertFalse(any("spotdl:spotdl" in c for c in self.calls()), self.calls())
 
 
 class SpotdlOwnershipTests(unittest.TestCase):
@@ -263,12 +340,15 @@ class SpotdlOwnershipTests(unittest.TestCase):
         self.assertIn("chmod 0755 /opt/spotdl", self.install)
         self.assertIn("chown root:root /opt/spotdl/VERSION", self.install)
         self.assertIn("chown root:root /opt/spotdl/VERSION", self.ct)
-        self.assertIn("chown root:root /opt/spotdl\n", self.ct)
+        self.assertIn("chown root:root /opt/spotdl || {", self.ct)
+        # The lock helper must run on the no-update path too, not only
+        # after a version change.
+        self.assertIn(
+            'spotdl_lock_install_tree\n    msg_ok "No update required', self.ct
+        )
 
     def test_only_tls_key_is_service_owned(self):
-        self.assertIn(
-            "chown spotdl:spotdl /opt/spotdl/tls/key.pem", self.install
-        )
+        self.assertIn("chown spotdl:spotdl /opt/spotdl/tls/key.pem", self.install)
         self.assertNotIn("chown -R spotdl:spotdl /opt/spotdl/tls", self.install)
 
     def test_readwritepaths_limited_to_data_subdirs(self):

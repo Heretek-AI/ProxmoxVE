@@ -53,7 +53,8 @@ class FenrusTests(unittest.TestCase):
         self.assertIn("/refs/heads/main}", lines[1])
         self.assertIn("Heretek-AI/ProxmoxVE", lines[1])
         self.assertIn("COMMUNITY_SCRIPTS_CORE_DIR", lines[2])
-        self.assertIn("community-scripts/core/main", lines[3])
+        self.assertIn("# shellcheck source=/dev/null", lines[3])
+        self.assertIn("community-scripts/core/main", lines[4])
 
     def test_install_pins_upstream_commit(self) -> None:
         self.assertIn(f'FENRUS_COMMIT="{EXPECTED_COMMIT}"', self.install)
@@ -246,6 +247,20 @@ class FenrusTests(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(result.returncode, 0, f"fenrus-build: {result.stderr}")
+
+    def test_ct_footer_scheme_less_and_no_repeated_empty_literal(self) -> None:
+        # Sonar shell:S5332: Fenrus serves plain HTTP on 3000, so the
+        # footer address is printed scheme-less; the loopback health
+        # probes in ct/install stay exempt and unchanged. Sonar
+        # shell:S1192: the footer is built as one printf -v string
+        # with CL_RESET hoisted, so no empty string literal repeats.
+        self.assertNotIn("http://${IP}:3000", self.ct)
+        self.assertIn('readonly CL_RESET="${CL}"', self.ct)
+        self.assertIn("printf -v _cs_footer", self.ct)
+        self.assertIn("%s%s%s%s:3000%s", self.ct)
+        self.assertIn("http://127.0.0.1:3000/", self.ct)
+        self.assertIn("http://127.0.0.1:3000/", self.install)
+        self.assertNotIn("NOSONAR", self.ct)
 
     def test_ct_resources_match_catalog(self) -> None:
         for line in (

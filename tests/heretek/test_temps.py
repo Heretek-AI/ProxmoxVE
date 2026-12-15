@@ -366,17 +366,28 @@ class TempsEnvFileBlockTests(unittest.TestCase):
     def test_fresh_env_file_created_mode_0600_under_umask_022(self):
         # Create-with-0600 must not depend on the process umask: run
         # the fresh-create path under umask 022 and check the mode.
+        # The mode is checked immediately BEFORE the heredoc writes the
+        # secret (BEFORE=), not only after the block's later `chmod 600`:
+        # without `install -m 600` the redirection would create the
+        # secret-bearing file 0644 under umask 022 and a final-only
+        # check would still pass.
         with tempfile.TemporaryDirectory() as tmp:
             env_file = Path(tmp) / "temps.env"
+            block = self.block.replace("/etc/temps/temps.env", str(env_file))
+            heredoc_at = block.index('cat >"$TEMPS_ENV_FILE" <<EOF')
+            before_write = f"\nprintf 'BEFORE=%s\\n' \"$(stat -c %a {env_file})\"\n"
             body = (
                 "umask 022\n"
                 "db_admin_count() { printf '0'; }\n"
                 'TEMPS_DB_URL="postgresql://temps:secret@127.0.0.1:5432/temps?sslmode=disable"\n'
-                + self.block.replace("/etc/temps/temps.env", str(env_file))
+                + block[:heredoc_at]
+                + before_write
+                + block[heredoc_at:]
                 + f"\nstat -c %a {env_file}\n"
             )
             result = run_bash(body)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("BEFORE=600", result.stdout)
             self.assertIn("\n600", "\n" + result.stdout)
 
 

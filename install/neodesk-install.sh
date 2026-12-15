@@ -466,14 +466,14 @@ chown neodesk:neodesk /opt/NeoDeskConsole/.env
 chmod 0600 /opt/NeoDeskConsole/.env
 
 {
-  echo "NeoDesk web console: https://${PUBLIC_HOST}:5443 (self-signed certificate; http://${PUBLIC_HOST}:3375 redirects there)"
+  echo "NeoDesk web console: https://${PUBLIC_HOST}:5443 (self-signed certificate; the port-3375 listener redirects there)"
   echo "Username: admin"
   if [[ "$ADMIN_GENERATED" == true ]]; then
     echo "Password: ${NEODESK_ADMIN_PASSWORD}"
   else
     echo "Password: the one set via var_neodesk_admin_password (not stored here)"
   fi
-  echo "RustDesk client: ID server ${PUBLIC_HOST}, Relay server ${PUBLIC_HOST}:21117, API server http://${PUBLIC_HOST}:21121"
+  echo "RustDesk client: ID server ${PUBLIC_HOST}, Relay server ${PUBLIC_HOST}:21117, API server ${PUBLIC_HOST}:21121 (plain HTTP by design)"
   if [[ -f /opt/neodesk/id_ed25519.pub ]]; then
     echo "Server public key: $(cat /opt/neodesk/id_ed25519.pub)"
   fi

@@ -1,0 +1,61 @@
+{
+  "name": "Rotki",
+  "slug": "rotki",
+  "categories": [
+    23,
+    3
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8084,
+  "documentation": "https://docs.rotki.com/requirement-and-installation/docker.html",
+  "website": "https://rotki.com/",
+  "logo": null,
+  "config_path": "/opt/rotki/.env",
+  "description": "Rotki is an open-source, self-hosted portfolio manager, accounting and analytics tool for crypto and fiat assets (exchange and on-chain monitoring, DeFi and staking positions, CSV import, tax reports) that protects your privacy by keeping data on your own machine. Upstream is desktop-first (an Electron app), so this LXC deploys the official server image rotki/rotki 1.44.3 (digest-pinned) under Docker Compose inside the container: one image bundling the starling supervisor (PID 1), the rotki-core backend, colibri and the web frontend, published as 8084:80 exactly as upstream documents. Persistent bind mounts live under /opt/rotki (data, logs, config, owned by uid/gid 10001 as upstream's first-start note describes), the host machine-id is mounted read-only when present so premium device registration stays stable across recreates, and the hardened upstream run flags are applied (all capabilities dropped and only the supervisor's five added back, no-new-privileges, read-only root filesystem with tmpfs /tmp and /run, 20s stop grace period). A per-install ROTKI_SESSION_KEY is generated once into the mode-0600 /opt/rotki/.env and never printed or regenerated.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/rotki.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Security warning (upstream): never publish the Rotki port directly to the internet. Rotki was not built to be the only thing between the internet and your data - keep it on a trusted network or behind a VPN, or behind a reverse proxy you control that authenticates every request and terminates TLS. The installer therefore defaults to a loopback bind (127.0.0.1:8084 inside the container only, reached via SSH tunnel or pct enter). Set var_rotki_bind=0.0.0.0 only for trusted-LAN/VPN access or behind such a proxy; any other bind value is refused. The image speaks plain HTTP with no TLS listener of its own, so a ROTKI_SESSION_KEY session cookie and your account password cross a LAN in cleartext unless TLS is terminated in front (only then consider ROTKI_SESSION_COOKIE_SECURE, per upstream docs). Even with a session key, the pre-login calls stay open by design: account names are enumerable and account creation is ungated (a new account still cannot read another account's data, each encrypted with its own password), and sign-in has no brute-force protection - your account password strength matters.",
+      "type": "warning"
+    },
+    {
+      "text": "First run: there are no default credentials. Open the login screen and create your Rotki account there; each account's data is encrypted with its own password, so losing it loses that account's data. Premium subscriptions are device-limited: the read-only /etc/machine-id mount keeps the device identifier stable when this container is recreated or updated (adding the mount to a pre-existing install registers one new device once).",
+      "type": "info"
+    },
+    {
+      "text": "Secrets: ROTKI_SESSION_KEY is generated once at install (openssl rand -hex 32) into /opt/rotki/.env (mode 0600, root only) and turns on session-cookie authentication for the API, colibri and websocket (one active session at a time). Keep it stable: changing or dropping it invalidates every session. The installer never prints it. Back up /opt/rotki/.env together with /opt/rotki/data (uid/gid 10001; anyone with both owns the installation) before every update. An optional backend config file can be placed at /opt/rotki/config/rotki_config.json (upstream documents the shape); environment variables here are LOGLEVEL-style tuning only via manual compose edits.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: rotki-update resolves the newest Rotki release and its Docker Hub digest, pulls the new digest-pinned image before stopping anything, moves only the ROTKI_VERSION/ROTKI_DIGEST pin lines in /opt/rotki/.env, restarts the container and gates on a bounded login-page probe - restoring the previous pin and restarting the previous version when the new one does not become ready. The session key, publish bind and timezone are preserved. If a failed version already migrated /opt/rotki/data, restore that directory (and .env) from your pre-update backup before downgrading manually.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this unprivileged LXC (installed by the installer; nesting and keyctl are enabled by this script - the same requirement every Docker-in-LXC script here has). First start builds the backend's global database and can take minutes; the installer waits up to 600s for the login page before reporting success, and the image's built-in healthcheck probes /health plus /api/1/ping. If a future Proxmox update breaks nested Docker, move the instance to a VM with the /opt/rotki tree.",
+      "type": "warning"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this script's 4 GB RAM / 16 GB disk (the rotki backend, colibri and frontend in one image, plus a multi-minute first-start database build), and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body.",
+      "type": "info"
+    }
+  ]
+}

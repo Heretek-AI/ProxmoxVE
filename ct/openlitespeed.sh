@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
+source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://openlitespeed.org | Github: https://github.com/litespeedtech/openlitespeed
@@ -43,7 +43,7 @@ function update_script() {
     OLS_RELEASE="${CHECK_UPDATE_RELEASE#v}"
     OLS_ARCH="x86_64"
     [[ "$(arch)" == "aarch64" ]] && OLS_ARCH="aarch64"
-    curl -fsSL "https://github.com/litespeedtech/openlitespeed/releases/download/v${OLS_RELEASE}/openlitespeed-${OLS_RELEASE}-${OLS_ARCH}-linux.tgz" -o /tmp/openlitespeed.tgz
+    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "https://github.com/litespeedtech/openlitespeed/releases/download/v${OLS_RELEASE}/openlitespeed-${OLS_RELEASE}-${OLS_ARCH}-linux.tgz" -o /tmp/openlitespeed.tgz
     rm -rf /tmp/openlitespeed
     mkdir -p /tmp/openlitespeed
     tar -xzf /tmp/openlitespeed.tgz -C /tmp/openlitespeed
@@ -74,6 +74,6 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8088${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:8088${CL}"
 echo -e "${INFO}${YW} Administration interface:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:7080${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:7080${CL}"

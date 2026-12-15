@@ -24,7 +24,7 @@ OLS_RELEASE="$(get_latest_github_release "litespeedtech/openlitespeed")"
 OLS_RELEASE="${OLS_RELEASE#v}"
 OLS_ARCH="x86_64"
 [[ "$(arch)" == "aarch64" ]] && OLS_ARCH="aarch64"
-curl -fsSL "https://github.com/litespeedtech/openlitespeed/releases/download/v${OLS_RELEASE}/openlitespeed-${OLS_RELEASE}-${OLS_ARCH}-linux.tgz" -o /tmp/openlitespeed.tgz
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "https://github.com/litespeedtech/openlitespeed/releases/download/v${OLS_RELEASE}/openlitespeed-${OLS_RELEASE}-${OLS_ARCH}-linux.tgz" -o /tmp/openlitespeed.tgz
 rm -rf /tmp/openlitespeed
 mkdir -p /tmp/openlitespeed
 tar -xzf /tmp/openlitespeed.tgz -C /tmp/openlitespeed
@@ -37,7 +37,7 @@ msg_ok "Installed OpenLiteSpeed"
 
 cat <<EOF >/root/openlitespeed.credentials
 OpenLiteSpeed Administration Interface
-URL: http://<container-ip>:7080
+URL: <container-ip>:7080
 Username: admin
 Password: ${OLS_ADMIN_PASSWORD}
 EOF

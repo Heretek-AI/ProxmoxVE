@@ -1,0 +1,61 @@
+{
+  "name": "Duplistatus",
+  "slug": "duplistatus",
+  "categories": [
+    7,
+    9
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 9666,
+  "documentation": "https://wsj-br.github.io/duplistatus/installation",
+  "website": "https://wsj-br.github.io/duplistatus/",
+  "logo": "https://raw.githubusercontent.com/wsj-br/duplistatus/master/documentation/static/img/duplistatus_logo.png",
+  "config_path": "/opt/duplistatus/.env",
+  "description": "Duplistatus is a web dashboard for monitoring Duplicati backup servers: backup status, history, metrics, performance, and overdue-backup alerts (NTFY/email) across multiple servers, with API endpoints for tools such as Homepage. The script builds the upstream Next.js standalone output and cron service from the GitHub release source tarball with Node 24 and pnpm, and runs both natively under systemd on port 9666 (cron control API on loopback 9667).",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/duplistatus.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 10,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin",
+    "password": "Duplistatus09"
+  },
+  "notes": [
+    {
+      "text": "Native build, no Docker inside the LXC: the script replays upstream's Dockerfile recipe (pnpm install --frozen-lockfile, pnpm run build for the Next.js standalone output, esbuild bundle of the cron service) and assembles the same runtime layout under /opt/duplistatus-runtime. Persistent state (SQLite database and the .duplistatus.key file) lives in /opt/duplistatus/data, symlinked as runtime/data and preserved across updates.",
+      "type": "info"
+    },
+    {
+      "text": "Required after install: configure each Duplicati server to send backup logs to duplistatus (see the upstream Duplicati server configuration guide), then collect initial backup logs from the UI. Without this the dashboard receives no backup data.",
+      "type": "info"
+    },
+    {
+      "text": "Upstream creates the default account admin / Duplistatus09 on first start. Log in and change the password immediately; the script sets PWD_ENFORCE=true and PWD_MIN_LEN=8 in /opt/duplistatus/.env.",
+      "type": "warning"
+    },
+    {
+      "text": "The cron service control API listens on 127.0.0.1:9667 inside the container only (CRON_BIND_HOST=127.0.0.1); only port 9666 needs to be reachable. The services run as the dedicated duplistatus system user.",
+      "type": "info"
+    },
+    {
+      "text": "The first build takes several minutes (pnpm install + Next.js production build). Increase container memory if the build is killed.",
+      "type": "warning"
+    },
+    {
+      "text": "Updating stops both services, snapshots /opt/duplistatus/.env and /opt/duplistatus/data, rebuilds from the latest upstream release, and restarts; the previous runtime is kept until the new one is verified running, and the recorded version is only advanced after a successful update.",
+      "type": "info"
+    }
+  ]
+}

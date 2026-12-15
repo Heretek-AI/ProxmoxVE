@@ -85,7 +85,7 @@ function fetch_kali_template() {
 	fi
 
 	local LATEST_DIR
-	LATEST_DIR=$(echo "$PAGE_CONTENT" | grep -o '[0-9][0-9][0-9][0-9][0-9][0-9][0-9]_[0-9][0-9]:[0-9][0-9]' | sort -r | head -n 1)
+	LATEST_DIR=$(echo "$PAGE_CONTENT" | grep -o '[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]_[0-9][0-9]:[0-9][0-9]' | sort -r | head -n 1)
 
 	if [[ -z "$LATEST_DIR" ]]; then
 		msg_error "Could not find Kali template directory in the listing"

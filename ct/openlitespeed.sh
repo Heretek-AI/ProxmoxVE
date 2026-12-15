@@ -31,37 +31,57 @@ function update_script() {
   fi
 
   if check_for_gh_release "openlitespeed" "litespeedtech/openlitespeed"; then
+    # Validate the release before stopping anything (core sets
+    # CHECK_UPDATE_RELEASE; the version file is $HOME/.openlitespeed).
+    OLS_RELEASE="${CHECK_UPDATE_RELEASE#v}"
+    if [[ -z "${OLS_RELEASE}" ]]; then
+      msg_error "No release version returned for ${APP}; aborting update."
+      exit 1
+    fi
+    OLS_ARCH="x86_64"
+    [[ "$(arch)" == "aarch64" ]] && OLS_ARCH="aarch64"
+
     msg_info "Stopping Service"
     systemctl stop lshttpd
     msg_ok "Stopped Service"
 
-    msg_info "Backing up Data"
-    create_backup /usr/local/lsws/conf /usr/local/lsws/admin/conf /usr/local/lsws/Example
-    msg_ok "Backed up Data"
-
-    msg_info "Updating ${APP}"
-    OLS_RELEASE="${CHECK_UPDATE_RELEASE#v}"
-    OLS_ARCH="x86_64"
-    [[ "$(arch)" == "aarch64" ]] && OLS_ARCH="aarch64"
-    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "https://github.com/litespeedtech/openlitespeed/releases/download/v${OLS_RELEASE}/openlitespeed-${OLS_RELEASE}-${OLS_ARCH}-linux.tgz" -o /tmp/openlitespeed.tgz
-    rm -rf /tmp/openlitespeed
-    mkdir -p /tmp/openlitespeed
-    tar -xzf /tmp/openlitespeed.tgz -C /tmp/openlitespeed
-    rm -f /tmp/openlitespeed.tgz
-    "$STD" bash /tmp/openlitespeed/install.sh /usr/local/lsws nobody nobody admin yes root@localhost yes 7080 no /tmp yes 8088 no
-    rm -rf /tmp/openlitespeed
+    # Run backup + download + install in a background subshell and collect
+    # its status with wait (same pattern as XBackBone): the subshell drops
+    # the inherited ERR trap so a failure cannot exit before the service is
+    # restarted, and catch_errors stays the sole trap owner in the parent.
+    # The archive wraps everything in a top-level openlitespeed/ directory,
+    # so strip it; the tarball's install.sh takes no positional arguments
+    # (it ignores them and uses its built-in defaults, ports 7080/8088).
+    local update_status=0
+    (
+      trap - ERR
+      set -e
+      create_backup /usr/local/lsws/conf /usr/local/lsws/admin/conf /usr/local/lsws/Example
+      update_tmpdir="$(mktemp -d)"
+      curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "https://github.com/litespeedtech/openlitespeed/releases/download/v${OLS_RELEASE}/openlitespeed-${OLS_RELEASE}-${OLS_ARCH}-linux.tgz" -o "${update_tmpdir}/openlitespeed.tgz"
+      tar -xzf "${update_tmpdir}/openlitespeed.tgz" -C "${update_tmpdir}" --strip-components=1
+      "$STD" bash "${update_tmpdir}/install.sh"
+      rm -rf "${update_tmpdir}"
+    ) &
+    local update_pid=$!
+    wait "${update_pid}" || update_status=$?
+    if ((update_status != 0)); then
+      msg_error "Update failed (exit code ${update_status}); restarting Service. Any backup created is retained in the default backup store for manual recovery."
+      systemctl start lshttpd
+      exit "${update_status}"
+    fi
     msg_ok "Updated ${APP}"
 
     msg_info "Restoring Data"
-    cp -rf "$BACKUP_DIR/conf"/. /usr/local/lsws/conf/
-    cp -rf "$BACKUP_DIR/admin/conf"/. /usr/local/lsws/admin/conf/
-    [[ -d "$BACKUP_DIR/Example" ]] && cp -rf "$BACKUP_DIR/Example"/. /usr/local/lsws/Example/
-    rm -rf "$BACKUP_DIR"
+    restore_backup
     msg_ok "Restored Data"
 
     msg_info "Starting Service"
     systemctl start lshttpd
     msg_ok "Started Service"
+    # Record the installed version where check_for_gh_release reads it, so
+    # the next run does not repeat the whole update cycle.
+    printf '%s\n' "${OLS_RELEASE}" >"$HOME/.openlitespeed"
     msg_ok "Updated successfully!"
   fi
   exit

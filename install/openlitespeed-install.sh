@@ -24,20 +24,36 @@ OLS_RELEASE="$(get_latest_github_release "litespeedtech/openlitespeed")"
 OLS_RELEASE="${OLS_RELEASE#v}"
 OLS_ARCH="x86_64"
 [[ "$(arch)" == "aarch64" ]] && OLS_ARCH="aarch64"
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "https://github.com/litespeedtech/openlitespeed/releases/download/v${OLS_RELEASE}/openlitespeed-${OLS_RELEASE}-${OLS_ARCH}-linux.tgz" -o /tmp/openlitespeed.tgz
-rm -rf /tmp/openlitespeed
-mkdir -p /tmp/openlitespeed
-tar -xzf /tmp/openlitespeed.tgz -C /tmp/openlitespeed
-rm -f /tmp/openlitespeed.tgz
-OLS_ADMIN_PASSWORD="$(openssl rand -base64 18 | tr -dc 'A-Za-z0-9' | head -c 20)"
-$STD bash /tmp/openlitespeed/install.sh /usr/local/lsws nobody nobody admin "$OLS_ADMIN_PASSWORD" root@localhost yes 7080 no /tmp yes 8088 no
-rm -rf /tmp/openlitespeed
+# The archive wraps everything in a top-level openlitespeed/ directory, so
+# strip it into a private mktemp directory. The tarball's install.sh takes
+# no positional arguments (it blanks its password variable, generates one
+# when no htpasswd exists, and writes it to /usr/local/lsws/adminpasswd).
+tmpdir="$(mktemp -d)"
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "https://github.com/litespeedtech/openlitespeed/releases/download/v${OLS_RELEASE}/openlitespeed-${OLS_RELEASE}-${OLS_ARCH}-linux.tgz" -o "${tmpdir}/openlitespeed.tgz"
+tar -xzf "${tmpdir}/openlitespeed.tgz" -C "${tmpdir}" --strip-components=1
+$STD bash "${tmpdir}/install.sh"
+rm -rf "${tmpdir}"
 echo "${OLS_RELEASE}" >/usr/local/lsws/VERSION_INSTALLED
+# check_for_gh_release reads $HOME/.openlitespeed on updates.
+printf '%s\n' "${OLS_RELEASE}" >"${HOME:-/root}/.openlitespeed"
 msg_ok "Installed OpenLiteSpeed"
+
+# The password OpenLiteSpeed actually accepts is the one install.sh
+# generated into adminpasswd ("WebAdmin user/password is admin/<pw>").
+OLS_ADMIN_PASSWORD="$(sed -n 's|^WebAdmin user/password is admin/||p' /usr/local/lsws/adminpasswd | head -n 1)"
+if [[ -z "${OLS_ADMIN_PASSWORD}" ]]; then
+  msg_error "Could not read the generated admin password from /usr/local/lsws/adminpasswd"
+  exit 1
+fi
+LOCAL_IP="$(hostname -I | awk '{print $1}')"
+URL_HOST="${LOCAL_IP}"
+if [[ "${LOCAL_IP}" == *:* ]]; then
+  URL_HOST="[${LOCAL_IP}]"
+fi
 
 cat <<EOF >/root/openlitespeed.credentials
 OpenLiteSpeed Administration Interface
-URL: <container-ip>:7080
+URL: ${URL_HOST}:7080
 Username: admin
 Password: ${OLS_ADMIN_PASSWORD}
 EOF

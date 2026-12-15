@@ -9,7 +9,7 @@
   "type": "ct",
   "updateable": true,
   "privileged": false,
-  "interface_port": 443,
+  "interface_port": null,
   "documentation": "https://octelium.com/docs/octelium/latest/overview/intro",
   "website": "https://github.com/octelium/octelium",
   "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/octelium.webp",

@@ -81,8 +81,11 @@ if [[ -s /usr/local/lib/heretek/tap-pkg.func ]]; then
     gufo_bin="${TAP_ROOT}/gufo/current/bin/gufo"
     mkdir -p "${TAP_ROOT}/gufo/current/lib"
     cp -a "${TAP_ROOT}/rocm-runtime/current/lib/." "${TAP_ROOT}/gufo/current/lib/"
-    if [[ -x "$gufo_bin" ]] && ! ldd "$gufo_bin" 2>&1 | grep -q 'not found'; then
+    if [[ -x "$gufo_bin" ]] && ldd_output="$(ldd "$gufo_bin" 2>&1)" && ! grep -q 'not found' <<<"$ldd_output"; then
       ln -sf "$gufo_bin" /usr/local/bin/gufo
+      # Persist the prefix so ct/gufo.sh update derives the same TAP_ROOT
+      # (the default /opt/gufo-tap would miss a custom TAP_ROOT install).
+      printf '%s\n' "$TAP_ROOT" >/usr/local/lib/heretek/gufo-tap-root
       echo "tap" >"${HOME:-/root}/.gufo"
       GUFO_TAP_OK=1
       msg_ok "Installed Gufo from the Heretek tap"

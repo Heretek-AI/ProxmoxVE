@@ -67,11 +67,28 @@ function update_script() {
   # and selected Nix, so tree presence alone does not mean tap is the
   # active backend. The active backend is where /usr/local/bin/gufo --
   # the service ExecStart -- resolves: only take the tap update path
-  # when it points at the tap binary. TAP_ROOT is set before sourcing
-  # because tap-pkg.func defaults it to /opt at source time.
-  if [[ -s /usr/local/lib/heretek/tap-pkg.func && -x /opt/gufo-tap/gufo/current/bin/gufo &&
-    "$(readlink -f /usr/local/bin/gufo 2>/dev/null)" == "$(readlink -f /opt/gufo-tap/gufo/current/bin/gufo 2>/dev/null)" ]]; then
-    export TAP_ROOT="${TAP_ROOT:-/opt/gufo-tap}"
+  # when it points at the tap binary.
+  #
+  # The tap prefix is the TAP_ROOT persisted by the installer (an
+  # operator may install under e.g. TAP_ROOT=/srv/gufo-tap, which
+  # creates no gufo-build, so defaulting to /opt/gufo-tap here would
+  # miss the install entirely). Installs predating the persisted file
+  # derive the prefix from the active symlink target. TAP_ROOT is set
+  # before sourcing because tap-pkg.func defaults it to /opt.
+  gufo_tap_root_file="/usr/local/lib/heretek/gufo-tap-root"
+  if [[ -z "${TAP_ROOT:-}" && -s "$gufo_tap_root_file" ]]; then
+    TAP_ROOT="$(cat "$gufo_tap_root_file" 2>/dev/null || true)"
+  fi
+  if [[ -z "${TAP_ROOT:-}" && -L /usr/local/bin/gufo ]]; then
+    gufo_link_target="$(readlink /usr/local/bin/gufo 2>/dev/null || true)"
+    if [[ "$gufo_link_target" == */gufo/current/bin/gufo ]]; then
+      TAP_ROOT="${gufo_link_target%/gufo/current/bin/gufo}"
+    fi
+  fi
+  export TAP_ROOT="${TAP_ROOT:-/opt/gufo-tap}"
+  gufo_tap_bin="${TAP_ROOT}/gufo/current/bin/gufo"
+  if [[ -s /usr/local/lib/heretek/tap-pkg.func && -x "$gufo_tap_bin" &&
+    "$(readlink -f /usr/local/bin/gufo 2>/dev/null)" == "$(readlink -f "$gufo_tap_bin" 2>/dev/null)" ]]; then
     # shellcheck disable=SC1091
     source /usr/local/lib/heretek/tap-pkg.func
     msg_info "Updating ${APP} from the Heretek tap"
@@ -79,6 +96,7 @@ function update_script() {
       mkdir -p "${TAP_ROOT}/gufo/current/lib"
       cp -a "${TAP_ROOT}/rocm-runtime/current/lib/." "${TAP_ROOT}/gufo/current/lib/"
       ln -sf "${TAP_ROOT}/gufo/current/bin/gufo" /usr/local/bin/gufo
+      printf '%s\n' "$TAP_ROOT" >"$gufo_tap_root_file"
       echo "tap" >"${HOME:-/root}/.gufo"
       msg_ok "Updated ${APP}"
       msg_info "Restarting Service"

@@ -10,6 +10,7 @@ run Gufo or require Strix Halo hardware.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -34,7 +35,9 @@ def _service_unit(install_text: str) -> str:
 
 
 def _env_default(install_text: str, name: str) -> str:
-    match = re.search(rf"cat <<'EOF' >/opt/gufo/gufo\.env\n(.*?)\nEOF", install_text, re.DOTALL)
+    match = re.search(
+        rf"cat <<'EOF' >/opt/gufo/gufo\.env\n(.*?)\nEOF", install_text, re.DOTALL
+    )
     assert match is not None, "gufo.env heredoc not found in install script"
     body = match.group(1)
     line = re.search(rf"^{re.escape(name)}=(.*)$", body, re.MULTILINE)
@@ -73,7 +76,9 @@ class GufoServiceContractTests(unittest.TestCase):
 
     def test_env_states_api_keys_are_ignored_and_override_is_commented(self):
         # The env heredoc itself must carry the note, not just comments elsewhere.
-        match = re.search(r"cat <<'EOF' >/opt/gufo/gufo\.env\n(.*?)\nEOF", self.install, re.DOTALL)
+        match = re.search(
+            r"cat <<'EOF' >/opt/gufo/gufo\.env\n(.*?)\nEOF", self.install, re.DOTALL
+        )
         self.assertIsNotNone(match)
         body = match.group(1)
         self.assertIn("ignores API keys", body)
@@ -130,7 +135,10 @@ class GufoTapInstallTests(unittest.TestCase):
         self.assertIn("gufo-build", self.ct)
         self.assertIn("check_for_gh_release", self.ct)
         # Tap branch comes before the Nix-only existence check.
-        self.assertLess(self.ct.index("tap_pkg_update gufo"), self.ct.index("gufo-build"))
+        self.assertLess(
+            self.ct.index("tap_pkg_update gufo"),
+            self.ct.index("[[ ! -x /usr/local/bin/gufo-build ]]"),
+        )
 
     def test_tap_root_is_set_before_sourcing_helper(self):
         # tap-pkg.func assigns TAP_ROOT="${TAP_ROOT:-/opt}" when sourced,
@@ -146,7 +154,10 @@ class GufoTapInstallTests(unittest.TestCase):
         # rejected it (ldd check) and selected Nix. The update gate must
         # key on the active /usr/local/bin/gufo target, not tree presence.
         self.assertIn("readlink -f /usr/local/bin/gufo", self.ct)
-        self.assertIn("readlink -f /opt/gufo-tap/gufo/current/bin/gufo", self.ct)
+        self.assertIn('readlink -f "$gufo_tap_bin"', self.ct)
+        self.assertIn('gufo_tap_bin="${TAP_ROOT}/gufo/current/bin/gufo"', self.ct)
+        # The tap prefix is derived (persisted TAP_ROOT), never hardcoded.
+        self.assertNotIn("/opt/gufo-tap/gufo/current/bin/gufo", self.ct)
         self.assertNotIn(
             "[[ -s /usr/local/lib/heretek/tap-pkg.func && -x /opt/gufo-tap/gufo/current/bin/gufo ]]",
             self.ct,
@@ -183,6 +194,154 @@ class GufoTapInstallTests(unittest.TestCase):
             link.symlink_to(tap_bin)
             self.assertEqual(gate(), 0)
 
+    def test_tap_binary_acceptance_requires_ldd_exit_zero(self):
+        # Regression: `! ldd ... | grep -q 'not found'` takes grep's exit
+        # status, so an ldd failure with no "not found" text (e.g. "not a
+        # dynamic executable") wrongly accepted the tap binary and
+        # disabled the Nix fallback. Acceptance requires ldd exit 0 AND
+        # no "not found" in its output.
+        self.assertNotIn("! ldd \"$gufo_bin\" 2>&1 | grep -q 'not found'", self.install)
+        cond_lines = [
+            ln.strip() for ln in self.install.splitlines() if "ldd_output=" in ln
+        ]
+        self.assertEqual(
+            len(cond_lines), 1, "ldd acceptance condition not found verbatim"
+        )
+        cond = cond_lines[0]
+        self.assertTrue(cond.startswith("if ") and cond.endswith("; then"), cond)
+        cond = cond[len("if ") : -len("; then")].replace('"$gufo_bin"', '"$FAKE_BIN"')
+
+        stub = (
+            "#!/bin/sh\n"
+            'case "$LDD_MODE" in\n'
+            "  fail) echo 'not a dynamic executable' >&2; exit 1 ;;\n"
+            "  missing) echo 'libamdhip64.so => not found'; exit 0 ;;\n"
+            "  clean) echo 'libamdhip64.so => /lib/libamdhip64.so'; exit 0 ;;\n"
+            "esac\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stub_dir = root / "stubbin"
+            stub_dir.mkdir()
+            ldd_stub = stub_dir / "ldd"
+            ldd_stub.write_text(stub, encoding="utf-8")
+            ldd_stub.chmod(0o755)
+            fake_bin = root / "gufo"
+            fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+            fake_bin.chmod(0o755)
+
+            def accepts(mode: str) -> int:
+                env = {
+                    **os.environ,
+                    "PATH": f"{stub_dir}:{os.environ['PATH']}",
+                    "FAKE_BIN": str(fake_bin),
+                    "LDD_MODE": mode,
+                }
+                return subprocess.run(
+                    ["bash", "-c", cond], env=env, check=False
+                ).returncode
+
+            self.assertNotEqual(accepts("fail"), 0)  # ldd exit != 0: reject, fall back
+            self.assertNotEqual(accepts("missing"), 0)  # "not found": reject
+            self.assertEqual(accepts("clean"), 0)  # exit 0, nothing missing: accept
+
+    def _ct_tap_gate_harness(self) -> tuple[str, str]:
+        # Extract the TAP_ROOT derivation block and the tap gate condition
+        # verbatim from ct/gufo.sh (absolute container paths swapped for
+        # scratch variables) so the test runs the real gate logic.
+        self.assertIn('gufo_tap_bin="${TAP_ROOT}/gufo/current/bin/gufo"', self.ct)
+        lines = self.ct.splitlines()
+        start = next(i for i, ln in enumerate(lines) if "gufo_tap_root_file=" in ln)
+        end = next(i for i, ln in enumerate(lines) if "gufo_tap_bin=" in ln)
+        derivation = "\n".join(lines[start : end + 1])
+        match = re.search(
+            r"if (\[\[ -s /usr/local/lib/heretek/tap-pkg\.func.*?\]\]); then",
+            self.ct,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match, "tap gate condition not found in ct/gufo.sh")
+        gate = match.group(1)
+
+        def subst(text: str) -> str:
+            return (
+                text.replace("/usr/local/lib/heretek/gufo-tap-root", "$ROOT_FILE")
+                .replace("/usr/local/lib/heretek/tap-pkg.func", "$TAP_FUNC")
+                .replace("/usr/local/bin/gufo", "$LINK")
+            )
+
+        return subst(derivation), subst(gate)
+
+    def test_ct_gate_derives_tap_prefix_from_persisted_root(self):
+        # Regression: the update gate hardcoded /opt/gufo-tap, so an
+        # install under TAP_ROOT=/srv/gufo-tap (no gufo-build created)
+        # was rejected and the update reported "No Gufo Installation
+        # Found!". The prefix must come from the TAP_ROOT persisted by
+        # the installer, with the /opt/gufo-tap default otherwise.
+        self.assertNotIn("/opt/gufo-tap/gufo/current/bin/gufo", self.ct)
+        self.assertIn("/usr/local/lib/heretek/gufo-tap-root", self.ct)
+        self.assertIn("/usr/local/lib/heretek/gufo-tap-root", self.install)
+        self.assertIn("printf '%s\\n' \"$TAP_ROOT\"", self.install)
+        derivation, gate = self._ct_tap_gate_harness()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            srv_root = root / "srv/gufo-tap"
+            tap_bin = srv_root / "gufo/current/bin/gufo"
+            nix_bin = root / "opt/gufo/result/bin/gufo"
+            link = root / "usr/local/bin/gufo"
+            root_file = root / "gufo-tap-root"
+            tap_func = root / "tap-pkg.func"
+            for path in (tap_bin, nix_bin, link):
+                path.parent.mkdir(parents=True, exist_ok=True)
+            for path in (tap_bin, nix_bin, tap_func):
+                path.write_text("#!/bin/sh\n", encoding="utf-8")
+                path.chmod(0o755)
+
+            def run_gate() -> tuple[int, str]:
+                script = (
+                    "unset TAP_ROOT\n"
+                    f'ROOT_FILE="{root_file}" TAP_FUNC="{tap_func}" LINK="{link}"\n'
+                    f"{derivation}\n"
+                    'printf "%s\\n" "$TAP_ROOT"\n'
+                    f"{gate}\n"
+                )
+                proc = subprocess.run(
+                    ["bash", "-c", script], capture_output=True, text=True, check=False
+                )
+                return proc.returncode, proc.stdout.splitlines()[
+                    0
+                ] if proc.stdout else ""
+
+            # Persisted /srv prefix: tap path taken, prefix derived.
+            root_file.write_text(f"{srv_root}\n", encoding="utf-8")
+            link.symlink_to(tap_bin)
+            rc, derived = run_gate()
+            self.assertEqual(rc, 0)
+            self.assertEqual(derived, str(srv_root))
+
+            # Same tap tree, but the active link is the Nix binary.
+            link.unlink()
+            link.symlink_to(nix_bin)
+            rc, derived = run_gate()
+            self.assertNotEqual(rc, 0)
+            self.assertEqual(derived, str(srv_root))
+
+            # Legacy install predating the persisted file: prefix derived
+            # from the active symlink target.
+            root_file.unlink()
+            link.unlink()
+            link.symlink_to(tap_bin)
+            rc, derived = run_gate()
+            self.assertEqual(rc, 0)
+            self.assertEqual(derived, str(srv_root))
+
+            # No persisted root and no tap link: installer default applies.
+            link.unlink()
+            link.symlink_to(nix_bin)
+            rc, derived = run_gate()
+            self.assertNotEqual(rc, 0)
+            self.assertEqual(derived, "/opt/gufo-tap")
+
     def test_gpu_device_warning_without_group_remapping(self):
         for text in (self.ct, self.install):
             self.assertIn("/dev/kfd", text)
@@ -209,11 +368,18 @@ class GufoSizingMetadataTests(unittest.TestCase):
         self.assertEqual(resources["cpu"], 8)
 
     def test_frontend_and_readme_state_no_api_key_auth(self):
-        text = (self.catalog["description"] + " " + " ".join(n["text"] for n in self.catalog["notes"])).lower()
+        text = (
+            self.catalog["description"]
+            + " "
+            + " ".join(n["text"] for n in self.catalog["notes"])
+        ).lower()
         self.assertIn("ignores api keys", text)
         self.assertNotIn("requires a key", text)
         self.assertIn("48GB RAM", self.readme)
-        self.assertNotIn("32GB RAM + Strix Halo GPU |", self.readme.splitlines()[86] if len(self.readme.splitlines()) > 86 else "")
+        self.assertNotIn(
+            "32GB RAM + Strix Halo GPU |",
+            self.readme.splitlines()[86] if len(self.readme.splitlines()) > 86 else "",
+        )
 
     def test_ct_completion_note_states_no_key_generated(self):
         self.assertIn("ignores API keys", self.ct)

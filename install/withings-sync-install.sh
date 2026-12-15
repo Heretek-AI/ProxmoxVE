@@ -82,12 +82,21 @@ cat <<'EOF2' >"${APP_DIR}/withings-sync.env"
 # via EnvironmentFile; interactively, source it as below):
 #   pct exec <CTID> -- runuser -u withings -- bash -c \
 #     'set -a; . /opt/withings-sync/withings-sync.env; set +a; \
+#      cd /opt/withings-sync/config; \
 #      exec env HOME=/opt/withings-sync \
 #      /opt/withings-sync/venv/bin/withings-sync --config-folder /opt/withings-sync/config'
-#GARMIN_USERNAME=
-#GARMIN_PASSWORD=
-#TRAINERROAD_USERNAME=
-#TRAINERROAD_PASSWORD=
+# (cd into the config dir first: --output <basename> writes relative to
+# the cwd inherited from pct exec, which the withings user may not be
+# able to write; the systemd service sets WorkingDirectory instead.)
+# single-quote every value below (e.g. GARMIN_PASSWORD=''): bash expands
+# $VAR inside unquoted values when this file is sourced, while systemd's
+# EnvironmentFile
+# loader keeps them literal, so unquoted secrets would reach the CLI
+# differently on the two paths.
+#GARMIN_USERNAME=''
+#GARMIN_PASSWORD=''
+#TRAINERROAD_USERNAME=''
+#TRAINERROAD_PASSWORD=''
 EOF2
 chmod 0600 "${APP_DIR}/withings-sync.env"
 chown withings:withings "${APP_DIR}/withings-sync.env"

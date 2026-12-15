@@ -25,12 +25,27 @@
 6. Major (withings-sync-install.sh:114 PRRT_kwDOT3k7I87ES395): the timer
    OnCalendar `*:0/3:00` repeats 0/3 in the MINUTE field (every 3 minutes),
    not every 3 hours. Must be `*-*-* 00/3:00:00` in installer and JSON.
+7. Minor (withings-sync.json:44 PRRT_kwDOT3k7I87ETTeq): the documented
+   manual/export command sets no working directory. `--output <basename>`
+   writes relative to the inherited cwd (from `pct exec`, often `/`),
+   which the withings user cannot write. Every documented manual run
+   must `cd /opt/withings-sync/config` first, mirroring the service's
+   WorkingDirectory.
+8. Minor (withings-sync-install.sh:84 PRRT_kwDOT3k7I87ETTe1): sourcing
+   the env file in bash expands `$VAR` inside unquoted values, while
+   systemd's EnvironmentFile loader keeps them literal, so the two
+   documented execution paths see different credentials. The docs must
+   instruct single-quoting all four credential fields.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -107,6 +122,76 @@ class WithingsSyncTests(unittest.TestCase):
         self.assertIn("--to-json --no-upload", notes)
         self.assertIn("--to-fit", notes)
         self.assertNotIn("instead of uploading", notes)
+
+    def test_documented_runs_set_working_directory(self):
+        # ETTeq: --output <basename> is cwd-relative; every documented
+        # manual command must cd into the withings-owned config dir
+        # first (the service uses WorkingDirectory for the same reason).
+        for name, text in (
+            ("ct", self.ct),
+            ("install", self.install),
+            ("json", JSON_PATH.read_text(encoding="utf-8")),
+        ):
+            self.assertIn("cd /opt/withings-sync/config", text, name)
+        notes = "\n".join(n["text"] for n in self.meta["notes"])
+        export_note = next(n for n in self.meta["notes"] if "--output" in n["text"])
+        self.assertIn("cd /opt/withings-sync/config", export_note["text"])
+        self.assertIn("WorkingDirectory", export_note["text"])
+
+    def test_credential_quoting_documented_for_all_fields(self):
+        # ETTe1: all four credential fields must be documented with
+        # single-quote guidance so bash sourcing and systemd's
+        # EnvironmentFile loader see the same literal value.
+        fields = (
+            "GARMIN_USERNAME",
+            "GARMIN_PASSWORD",
+            "TRAINERROAD_USERNAME",
+            "TRAINERROAD_PASSWORD",
+        )
+        for name, text in (
+            ("install", self.install),
+            ("json", JSON_PATH.read_text(encoding="utf-8")),
+        ):
+            for field in fields:
+                self.assertIn(f"{field}='", text, f"{name}:{field}")
+        self.assertRegex(self.install, r"[Ss]ingle-quote")
+        notes = "\n".join(n["text"] for n in self.meta["notes"])
+        self.assertIn("single-quote", notes)
+
+    def test_single_quoted_env_values_survive_bash_sourcing(self):
+        # Behavioral probe for ETTe1: the documented single-quoting
+        # preserves a $-bearing password exactly, where the previously
+        # documented unquoted form lost everything from the $ on.
+        bash = shutil.which("bash")
+        if bash is None:
+            raise unittest.SkipTest("requires bash")
+        secret = "abc$UNSET_REVIEW_VAR"
+        with tempfile.TemporaryDirectory() as td:
+            env_file = Path(td) / "withings-sync.env"
+
+            def sourced_value(line: str) -> str:
+                env_file.write_text(line + "\n", encoding="utf-8")
+                r = subprocess.run(
+                    [
+                        bash,
+                        "-c",
+                        'set -a; . "$1"; set +a; printf %s "$GARMIN_PASSWORD"',
+                        "bash",
+                        str(env_file),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    env={
+                        k: v for k, v in os.environ.items() if k != "UNSET_REVIEW_VAR"
+                    },
+                    timeout=30,
+                )
+                self.assertEqual(r.returncode, 0, r.stderr)
+                return r.stdout
+
+            self.assertEqual(sourced_value(f"GARMIN_PASSWORD='{secret}'"), secret)
+            # Contrast proving the probe discriminates the pre-fix form.
+            self.assertEqual(sourced_value(f"GARMIN_PASSWORD={secret}"), "abc")
 
     def test_timer_repeats_every_three_hours(self):
         self.assertIn("OnCalendar=*-*-* 00/3:00:00", self.install)

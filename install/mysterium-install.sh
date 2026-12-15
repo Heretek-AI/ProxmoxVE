@@ -33,12 +33,12 @@ amd64 | arm64) ;;
   exit 1
   ;;
 esac
-RELEASE="$(curl -fsSL https://api.github.com/repos/mysteriumnetwork/node/releases/latest | jq -r .tag_name)"
+RELEASE="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 https://api.github.com/repos/mysteriumnetwork/node/releases/latest | jq -r .tag_name)"
 if [[ -z "${RELEASE}" || "${RELEASE}" == "null" ]]; then
   msg_error "Could not determine the latest Mysterium Network release"
   exit 1
 fi
-curl -fsSL -o "/tmp/myst_linux_${ARCH}.deb" "https://github.com/mysteriumnetwork/node/releases/download/${RELEASE}/myst_linux_${ARCH}.deb"
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "/tmp/myst_linux_${ARCH}.deb" "https://github.com/mysteriumnetwork/node/releases/download/${RELEASE}/myst_linux_${ARCH}.deb"
 DEBIAN_FRONTEND=noninteractive $STD apt-get install -y "/tmp/myst_linux_${ARCH}.deb"
 rm -f "/tmp/myst_linux_${ARCH}.deb"
 msg_ok "Installed Mysterium Network Node"

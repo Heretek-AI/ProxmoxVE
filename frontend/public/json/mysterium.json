@@ -31,7 +31,7 @@
     },
     "notes": [
         {
-            "text": "Access the Web UI at http://<IP>:4449",
+            "text": "Access the Web UI at <IP>:4449",
             "type": "info"
         },
         {

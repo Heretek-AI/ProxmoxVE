@@ -1,0 +1,56 @@
+{
+  "name": "Kopia",
+  "slug": "kopia",
+  "categories": [
+    7
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 51515,
+  "documentation": "https://kopia.io/docs/repository-server/",
+  "website": "https://kopia.io/",
+  "logo": null,
+  "config_path": "/home/kopia/.config/kopia/repository.config",
+  "description": "Kopia is a fast, secure open-source backup tool for files and directories. It creates encrypted, deduplicated, compressed snapshots in a repository you choose (local filesystem, NAS, S3-compatible storage, WebDAV or SFTP) and provides a CLI plus an optional web UI / repository server (kopia server start, port 51515). No repository is created during installation: you pick the storage backend and the repository password afterwards.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/kopia.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "The kopia.service ships disabled. First create or connect a repository as the kopia user, for example: su - kopia -c 'kopia repository create filesystem --path /srv/kopia/repository' (or an s3/webdav/sftp repository, see https://kopia.io/docs/repositories/). Kopia prompts for the repository password and persists it in /home/kopia/.config/kopia/repository.config.",
+      "type": "info"
+    },
+    {
+      "text": "Set KOPIA_SERVER_PASSWORD in /etc/kopia/kopia.env, then run 'systemctl enable --now kopia'. The web UI is then at http://<container-ip>:51515 with basic-auth user 'kopia' (or KOPIA_SERVER_USERNAME from the env file).",
+      "type": "info"
+    },
+    {
+      "text": "The shipped unit uses --insecure (plain HTTP) with basic auth. On an untrusted network, front it with a TLS reverse proxy or replace --insecure with --tls-cert-file/--tls-key-file in /etc/systemd/system/kopia.service.",
+      "type": "warning"
+    },
+    {
+      "text": "Keep the repository password safe: without it the backups cannot be decrypted or restored by anyone.",
+      "type": "warning"
+    },
+    {
+      "text": "CLI backups run as the kopia user, for example: su - kopia -c \"kopia snapshot create /path/to/data\". The binary is /opt/kopia/kopia, also linked as /usr/local/bin/kopia.",
+      "type": "info"
+    }
+  ]
+}

@@ -34,7 +34,7 @@
     },
     "notes": [
         {
-            "text": "First run: open http://<IP>:3000 and sign in once with the ADMIN_KEY this installer generated into /opt/shadowbroker/.env (the same openssl rand -hex 32 recipe as upstream's README quickstart; upstream Compose refuses to start without a >=32-character key). LAN mode is enabled (BIND=0.0.0.0 + SHADOWBROKER_LAN_MODE=1, mirroring upstream's `make up-lan`), so every browser — including yours — signs in with that key in Settings before messages, gates or settings unlock. There are no default credentials; keep the key private and back the .env file up with the container.",
+            "text": "First run: open <IP>:3000 (plain HTTP) and sign in once with the ADMIN_KEY this installer generated into /opt/shadowbroker/.env (the same openssl rand -hex 32 recipe as upstream's README quickstart; upstream Compose refuses to start without a >=32-character key). LAN mode is enabled (BIND=0.0.0.0 + SHADOWBROKER_LAN_MODE=1, mirroring upstream's `make up-lan`), so every browser — including yours — signs in with that key in Settings before messages, gates or settings unlock. There are no default credentials; keep the key private and back the .env file up with the container.",
             "type": "info"
         },
         {

@@ -101,12 +101,21 @@ function update_script() {
   msg_ok "Installed Perl Dependencies"
 
   msg_info "Updating ${APP} ${RT_VERSION}"
+  # Record whether Apache was running so a failure below restores exactly
+  # that state: restart a running service, but never start one the
+  # operator had deliberately stopped.
+  APACHE_WAS_ACTIVE=0
+  if systemctl is-active --quiet apache2; then
+    APACHE_WAS_ACTIVE=1
+  fi
   systemctl stop apache2 >/dev/null 2>&1 || true
   if ! make install >/dev/null 2>&1; then
     msg_error "Installing updated ${APP} failed."
-    # The EXIT trap only runs popd/cleanup, so restart Apache here;
+    # The EXIT trap only runs popd/cleanup, so restore Apache here;
     # otherwise RT stays offline until an operator starts it by hand.
-    systemctl start apache2 >/dev/null 2>&1 || true
+    if [[ "$APACHE_WAS_ACTIVE" == "1" ]]; then
+      systemctl start apache2 >/dev/null 2>&1 || true
+    fi
     exit 1
   fi
   msg_ok "Updated ${APP} binaries, preserving /opt/rt6/etc/RT_SiteConfig.pm"

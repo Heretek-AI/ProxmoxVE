@@ -242,11 +242,16 @@ msg_info "Starting Apache"
 # `enable --now` only starts the unit when it is inactive; Debian normally
 # starts apache2 during the package install above, so the new MPM/vhost
 # written above would never load. Enable, then restart unconditionally.
-$STD systemctl enable apache2 && $STD systemctl restart apache2 ||
-  {
-    msg_error "Failed to start apache2; check journalctl -u apache2."
-    exit 1
-  }
+# Separate || guards (not `enable && restart || error`, SC2015): each
+# failure must be reported on its own.
+$STD systemctl enable apache2 || {
+  msg_error "Failed to enable apache2; check journalctl -u apache2."
+  exit 1
+}
+$STD systemctl restart apache2 || {
+  msg_error "Failed to start apache2; check journalctl -u apache2."
+  exit 1
+}
 msg_ok "Started Apache"
 
 popd >/dev/null || true

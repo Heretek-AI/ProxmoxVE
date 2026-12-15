@@ -59,6 +59,16 @@ def extract_web_domain_block(install_text: str) -> str:
 
 FAKE_SYSTEMCTL = """#!/bin/sh
 echo "systemctl $*" >> "$FAKE_LOG"
+if [ "$1" = "is-active" ]; then
+  state="0"
+  if [ -f "$FAKE_STATE_DIR/apache" ]; then
+    state="$(cat "$FAKE_STATE_DIR/apache")"
+  fi
+  if [ "$state" = "1" ]; then
+    exit 0
+  fi
+  exit 3
+fi
 if [ "$1" = "stop" ] && [ "$2" = "apache2" ]; then
   printf '0\\n' > "$FAKE_STATE_DIR/apache"
 fi
@@ -174,6 +184,16 @@ class RequestTrackerStaticTests(unittest.TestCase):
         restart = self.install.index("systemctl restart apache2", enable)
         self.assertLess(enable, restart)
 
+    def test_apache_enable_and_restart_failures_are_independent(self):
+        # `enable && restart || error` (SC2015) would run the error branch
+        # even when enable succeeded and restart failed, and would skip the
+        # error branch entirely when restart succeeds after a failed enable
+        # is masked by && short-circuit semantics in some shells. Each
+        # command must guard its own failure with its own || branch.
+        self.assertNotIn("systemctl enable apache2 &&", self.install)
+        self.assertIn("systemctl enable apache2 || {", self.install)
+        self.assertIn("systemctl restart apache2 || {", self.install)
+
     def test_installer_derives_container_ip(self):
         block = extract_web_domain_block(self.install)
         self.assertIn("hostname -I", block)
@@ -252,6 +272,21 @@ class RequestTrackerUpdateBehaviorTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertTrue(self.is_running(), "Apache must be restarted on failure")
         self.assertIn("systemctl start apache2", self.log.read_text(encoding="utf-8"))
+
+    def test_make_install_failure_keeps_stopped_apache_stopped(self):
+        # An operator who deliberately stopped Apache before updating must
+        # not find it started again by a failed update: only the
+        # pre-update running state is restored.
+        (self.state_dir / "apache").write_text("0\n", encoding="utf-8")
+        result = self.run_update(FAKE_MAKE_INSTALL_FAIL="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(
+            self.is_running(),
+            "Apache was stopped before the update and must stay stopped",
+        )
+        self.assertNotIn(
+            "systemctl start apache2", self.log.read_text(encoding="utf-8")
+        )
 
     def test_successful_update_restarts_apache_with_mariadb_deps(self):
         # /opt/rt6/sbin/rt-setup-database is absent in this harness, so the

@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/JustVugg/colibri
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -16,6 +17,21 @@ COLIBRI_VERSION="${var_colibri_version:-2.4.0}"
 COLIBRI_VERSION="${COLIBRI_VERSION#v}"
 COLIBRI_MODEL="${var_colibri_model:-prism-ml/Ternary-Bonsai-2-4B-gguf/Ternary-Bonsai-2-4B-Q2_0.gguf}"
 COLIBRI_MODEL_DIR="/var/lib/colibri/models"
+# Short catalog aliases expand to the full <owner>/<repo>/<file.gguf>
+# ids the shape check below (and the pinned-download case) require.
+# colibri-model-aliases:start
+case "${COLIBRI_MODEL}" in
+bonsai-4b)
+  COLIBRI_MODEL="prism-ml/Ternary-Bonsai-2-4B-gguf/Ternary-Bonsai-2-4B-Q2_0.gguf"
+  ;;
+bonsai-9b)
+  COLIBRI_MODEL="prism-ml/Ternary-Bonsai-2-9B-gguf/Ternary-Bonsai-2-9B-Q2_0.gguf"
+  ;;
+qwen3-coder-q3)
+  COLIBRI_MODEL="unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/Qwen3-Coder-30B-A3B-Instruct-UD-Q3_K_XL.gguf"
+  ;;
+esac
+# colibri-model-aliases:end
 IFS='/' read -ra COLI_REPO_PARTS <<<"${COLIBRI_MODEL}"
 if [[ "${#COLI_REPO_PARTS[@]}" -ne 3 ||
   -z "${COLI_REPO_PARTS[0]:-}" || -z "${COLI_REPO_PARTS[1]:-}" || -z "${COLI_REPO_PARTS[2]:-}" ||
@@ -172,13 +188,21 @@ python3 "${COLIBRI_STAGE}/coli" --version >/dev/null || {
 # filesystem, and the EXIT trap restores the previous bundle if any of
 # this fails. The stage lives next to the root so the rename never
 # crosses filesystems.
-COLIBRI_SWAPPED=1
 rm -rf "${COLIBRI_PREVIOUS}"
 if [[ -e "${COLIBRI_ROOT}" ]]; then
   mv "${COLIBRI_ROOT}" "${COLIBRI_PREVIOUS}"
 fi
+COLIBRI_SWAPPED=1
 mv "${COLIBRI_STAGE}" "${COLIBRI_ROOT}"
-ln -sfn "${COLIBRI_ROOT}/coli" /usr/local/bin/coli
+# A wrapper, not a symlink: upstream `coli import` finds its import
+# tool relative to the launcher path (os.path.abspath(__file__)), so
+# through a /usr/local/bin symlink it would look for a missing
+# /usr/local/bin/tools/gguf_import.py. Remove any old link/file first
+# so the redirect below never follows a stale symlink into the
+# previous bundle.
+rm -f /usr/local/bin/coli
+printf '#!/usr/bin/env bash\nexec python3 %q "$@"\n' "${COLIBRI_ROOT}/coli" >/usr/local/bin/coli
+chmod +x /usr/local/bin/coli
 printf '%s\n' "${COLIBRI_VERSION}" >"${COLIBRI_ROOT}/VERSION"
 
 COLIBRI_SWAPPED=0
@@ -246,18 +270,24 @@ else
     msg_error "Internal error: unexpected model size for ${COLIBRI_MODEL}; aborting the download."
     exit 1
   fi
-  if [[ "$COLI_FREE_BYTES" =~ ^[0-9]+$ ]] && ((COLI_FREE_BYTES < COLI_MODEL_EXPECTED_BYTES)); then
-    msg_error "Not enough free disk for the colibri model (${COLIBRI_MODEL} needs ${COLIBRI_MODEL_EXPECTED_BYTES} bytes, ${COLI_FREE_BYTES} available in ${COLIBRI_MODEL_DIR}). Enlarge the container disk and re-run the installer."
-    exit 1
-  fi
-  # A same-path file of unexpected size is stale or foreign; resume
-  # (curl -C -) is only meaningful for a partial download of this
-  # exact file, so drop anything that cannot be a prefix of it.
+  # Work out how much of the model is already on disk before the
+  # space check: a usable partial download is resumed with curl -C -,
+  # so only the remaining bytes still need to fit. A same-path file
+  # of unexpected size is stale or foreign; resume is only meaningful
+  # for a partial download of this exact file, so drop anything that
+  # cannot be a prefix of it and count it as not downloaded.
+  COLI_EXISTING_BYTES=0
   if [[ -f "${COLI_MODEL_PATH}" ]]; then
     COLI_EXISTING_BYTES="$(stat -c %s "${COLI_MODEL_PATH}" 2>/dev/null || echo -1)"
     if [[ ! "$COLI_EXISTING_BYTES" =~ ^[0-9]+$ ]] || ((COLI_EXISTING_BYTES > COLI_MODEL_EXPECTED_BYTES)); then
       rm -f "${COLI_MODEL_PATH}"
+      COLI_EXISTING_BYTES=0
     fi
+  fi
+  COLI_NEEDED_BYTES=$((COLI_MODEL_EXPECTED_BYTES - COLI_EXISTING_BYTES))
+  if [[ "$COLI_FREE_BYTES" =~ ^[0-9]+$ ]] && ((COLI_FREE_BYTES < COLI_NEEDED_BYTES)); then
+    msg_error "Not enough free disk for the colibri model (${COLIBRI_MODEL} needs ${COLI_NEEDED_BYTES} more bytes: ${COLI_MODEL_EXPECTED_BYTES} total, ${COLI_EXISTING_BYTES} already downloaded; ${COLI_FREE_BYTES} available in ${COLIBRI_MODEL_DIR}). Enlarge the container disk and re-run the installer."
+    exit 1
   fi
   $STD curl -fL --proto '=https' --proto-redir '=https' --tlsv1.2 \
     --retry 5 --retry-delay 10 --connect-timeout 30 -C - \
@@ -273,11 +303,20 @@ msg_ok "Prepared colibri model"
 
 # colibri import writes the model directory next to the GGUF file (the
 # gguf.json pointer records that absolute path), so the GGUF must be at
-# its final path before import. A pre-existing model directory is kept.
+# its final path before import. Completion is tracked with our own
+# marker, written only after a successful import: upstream writes
+# config.json first, so its presence alone does not prove a complete
+# import (a retry must not skip a half-written directory). A directory
+# without the marker is incomplete and is rebuilt from the GGUF.
 COLI_IMPORTED_DIR="${COLIBRI_MODEL_DIR}/${COLI_MODEL_FILE%.gguf}.colibri"
-if [[ ! -f "${COLI_IMPORTED_DIR}/config.json" ]]; then
+COLI_IMPORT_MARKER="${COLI_IMPORTED_DIR}/.import-complete"
+if [[ ! -f "${COLI_IMPORT_MARKER}" ]]; then
   msg_info "Importing colibri model"
+  if [[ -e "${COLI_IMPORTED_DIR}" ]]; then
+    rm -rf "${COLI_IMPORTED_DIR}"
+  fi
   $STD python3 /opt/colibri/coli import --out "${COLI_IMPORTED_DIR}" "${COLI_MODEL_PATH}"
+  printf '%s\n' "${COLIBRI_MODEL}" >"${COLI_IMPORT_MARKER}"
   msg_ok "Imported colibri model"
 else
   msg_info "colibri model directory already imported"
@@ -296,6 +335,8 @@ if [[ ! -f /etc/colibri/model.env ]]; then
 COLI_MODEL=${COLI_IMPORTED_DIR}
 # COLI_PORT=8000
 # COLI_API_KEY=<bearer token; unset means unauthenticated>
+# COLI_ALLOW_INSECURE_BIND=0 (refuse the wildcard bind when no key is set;
+# the launcher defaults it to 1 for the unauthenticated LAN default above)
 # COLI_VULKAN=1 (enable the Vulkan GPU tier; requires GPU passthrough)
 EOF
   chmod 0640 /etc/colibri/model.env
@@ -359,6 +400,13 @@ else
 fi
 if [[ -n "${COLI_API_KEY:-}" ]]; then
   COLI_SERVE_ARGS+=(--api-key "$COLI_API_KEY")
+else
+  # Upstream v2.4.0 refuses a non-loopback bind without an API key
+  # unless COLI_ALLOW_INSECURE_BIND=1. The documented default for
+  # this LXC is unauthenticated LAN access (see the catalog warning),
+  # so opt in explicitly here; an operator may set it to 0 and the
+  # service will then refuse the wildcard bind as upstream intends.
+  export COLI_ALLOW_INSECURE_BIND="${COLI_ALLOW_INSECURE_BIND:-1}"
 fi
 
 exec /usr/local/bin/coli "${COLI_SERVE_ARGS[@]}"
@@ -467,22 +515,39 @@ Verify inside the container with `nvidia-smi` (NVIDIA), `rocm-smi`
 
 ## Change model
 
-Edit `/etc/colibri/model.env`: set `COLI_MODEL` to an imported model
-directory (import a GGUF first with
-`coli import --out <dir> <file.gguf>`; import is never automatic at
-service start), then:
+Edit `/etc/colibri/model.env`: set `COLI_MODEL` appropriately, then:
 
   systemctl daemon-reload
   systemctl restart colibri
 
+For a native Colibri model directory, point `COLI_MODEL` directly at
+that directory; do not run `coli import` on it (import expects a
+GGUF file). For a GGUF file, import it first with
+`coli import --out <dir> <file.gguf>` and point `COLI_MODEL` at the
+imported directory. Import is never automatic at service start.
+
 Models live in `/var/lib/colibri/models/`. The default model is
-Ternary-Bonsai-2-4B (1.2 GB). Supported `var_colibri_model` ids:
-`bonsai-4b`, `bonsai-9b`, `qwen3-coder-q3`.
+Ternary-Bonsai-2-4B (1.2 GB). Supported `var_colibri_model` values
+(short aliases in parentheses, expanded by the installer):
+
+- `prism-ml/Ternary-Bonsai-2-4B-gguf/Ternary-Bonsai-2-4B-Q2_0.gguf` (`bonsai-4b`, 1.2 GB)
+- `prism-ml/Ternary-Bonsai-2-9B-gguf/Ternary-Bonsai-2-9B-Q2_0.gguf` (`bonsai-9b`, 2.6 GB)
+- `unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/Qwen3-Coder-30B-A3B-Instruct-UD-Q3_K_XL.gguf` (`qwen3-coder-q3`, 13.8 GB; needs at least 7 GB RAM)
 
 ## Update
 
-Run `/usr/bin/update` on the Proxmox host, or inside the container:
-`colibri-deploy <version>`.
+The normal update command is `/usr/bin/update` inside the container
+(it exists only there, not on the Proxmox host). From the Proxmox
+host, run it inside the container with
+`pct exec <CTID> -- /usr/bin/update`. The update entrypoint checks
+for the configured release, deploys it, restarts the service, waits
+for readiness and rolls back to the previous bundle on failure.
+
+`colibri-deploy <version>` is a separate, manual file-only helper:
+it replaces the files in `/opt/colibri` but does not restart the
+running service and performs no readiness or rollback sequence.
+After using it by hand, restart the service yourself
+(`systemctl restart colibri`) and check the health endpoint.
 EOF
 msg_ok "Wrote GPU passthrough notes"
 
@@ -491,21 +556,59 @@ $STD systemctl start colibri
 msg_ok "Started colibri Service"
 
 msg_info "Waiting for colibri to become healthy"
+# BEGIN colibri-port-parser
+# Parse COLI_PORT with the same semantics as the launcher, which
+# sources model.env: quoted values, trailing comments, an optional
+# export prefix, and a later assignment winning over an earlier one.
+# A preserved operator config may set a non-default port; probing
+# the hardcoded default would time out on a healthy service.
+COLI_HEALTH_PORT="8000"
+if [[ -r /etc/colibri/model.env ]]; then
+  _coli_port_line="" _coli_port_value=""
+  while IFS= read -r _coli_port_line || [[ -n "$_coli_port_line" ]]; do
+    if [[ "$_coli_port_line" =~ ^[[:space:]]*(export[[:space:]]+)?COLI_PORT[[:space:]]*=[[:space:]]*(.*)$ ]]; then
+      _coli_port_value="${BASH_REMATCH[2]}"
+      case "$_coli_port_value" in
+      \"*)
+        _coli_port_value="${_coli_port_value#\"}"
+        _coli_port_value="${_coli_port_value%%\"*}"
+        ;;
+      \'*)
+        _coli_port_value="${_coli_port_value#\'}"
+        _coli_port_value="${_coli_port_value%%\'*}"
+        ;;
+      *)
+        _coli_port_value="${_coli_port_value%%[[:space:]]*}"
+        ;;
+      esac
+    fi
+  done </etc/colibri/model.env
+  if [[ "$_coli_port_value" =~ ^[0-9]+$ ]]; then
+    COLI_HEALTH_PORT="$_coli_port_value"
+  fi
+fi
+# END colibri-port-parser
 COLI_HEALTHY=""
 COLI_HEALTH_DEADLINE=$((SECONDS + 300))
 while ((SECONDS < COLI_HEALTH_DEADLINE)); do
-  if curl -fsS --max-time 10 http://127.0.0.1:8000/health >/dev/null 2>&1; then
+  if curl -fsS --max-time 10 "http://127.0.0.1:${COLI_HEALTH_PORT}/health" >/dev/null 2>&1; then
     COLI_HEALTHY="yes"
     break
   fi
   sleep 5
 done
 if [[ -n "$COLI_HEALTHY" ]]; then
-  msg_ok "colibri is healthy (http://127.0.0.1:8000/health)"
+  msg_ok "colibri is healthy (http://127.0.0.1:${COLI_HEALTH_PORT}/health)"
 else
   msg_error "colibri did not become healthy within 300 seconds. Check: journalctl -u colibri"
   exit 1
 fi
+
+# Health gate passed: record the installed release in the
+# core-compatible stamp check_for_gh_release compares against
+# ($HOME/.colibri). The deploy helper's /opt/colibri/VERSION is a
+# different file and is seeded from on the next update check.
+printf '%s\n' "${COLIBRI_VERSION}" >"${HOME:-/root}/.colibri"
 
 motd_ssh
 customize

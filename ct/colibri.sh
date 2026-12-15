@@ -35,7 +35,26 @@ function update_script() {
     exit 1
   fi
 
-  if ! check_for_gh_release "colibri" "JustVugg/colibri"; then
+  local pinned=""
+  if [[ -n "${var_colibri_version:-}" && "${var_colibri_version}" != "latest" ]]; then
+    pinned="v${var_colibri_version#v}"
+  fi
+
+  # check_for_gh_release compares against $HOME/.colibri, while the
+  # deploy helper records the deployed release in /opt/colibri/VERSION.
+  # Seed the core stamp from VERSION (the installed truth) when the
+  # stamp is missing, so an existing install is not redeployed
+  # release-for-release on every update check.
+  if [[ ! -r "${HOME:-/root}/.colibri" && -r /opt/colibri/VERSION ]]; then
+    local _seeded_version=""
+    IFS= read -r _seeded_version </opt/colibri/VERSION || true
+    _seeded_version="${_seeded_version#v}"
+    if [[ "$_seeded_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      printf '%s\n' "$_seeded_version" >"${HOME:-/root}/.colibri"
+    fi
+  fi
+
+  if ! check_for_gh_release "colibri" "JustVugg/colibri" "${pinned}"; then
     exit 0
   fi
 
@@ -62,7 +81,9 @@ function update_script() {
       mv /opt/colibri /opt/colibri.failed 2>/dev/null &&
       mv /opt/colibri.previous /opt/colibri; then
       rm -rf /opt/colibri.failed
-      ln -sf /opt/colibri/coli /usr/local/bin/coli
+      rm -f /usr/local/bin/coli
+      printf '#!/usr/bin/env bash\nexec python3 %q "$@"\n' "/opt/colibri/coli" >/usr/local/bin/coli
+      chmod +x /usr/local/bin/coli
       systemctl restart colibri || msg_error "Rollback restart failed. Check: journalctl -u colibri"
     else
       msg_error "Rollback failed; the previous installation is kept at /opt/colibri.previous"
@@ -75,14 +96,36 @@ function update_script() {
   # (COLI_PORT in /etc/colibri/model.env, default 8000). The URL is
   # quoted so the port value is used exactly as data.
   msg_info "Waiting for colibri to become healthy"
+  # BEGIN colibri-port-parser
   local COLI_UPDATE_PORT="8000"
+  # Parse COLI_PORT with the same semantics as the launcher, which
+  # sources model.env: quoted values, trailing comments, an optional
+  # export prefix, and a later assignment winning over an earlier one.
   if [[ -r /etc/colibri/model.env ]]; then
-    local _parsed_port
-    _parsed_port="$(sed -n 's/^[[:space:]]*COLI_PORT=\([0-9][0-9]*\)[[:space:]]*$/\1/p' /etc/colibri/model.env | tail -n 1)"
-    if [[ "$_parsed_port" =~ ^[0-9]+$ ]]; then
-      COLI_UPDATE_PORT="$_parsed_port"
+    local _coli_port_line="" _coli_port_value=""
+    while IFS= read -r _coli_port_line || [[ -n "$_coli_port_line" ]]; do
+      if [[ "$_coli_port_line" =~ ^[[:space:]]*(export[[:space:]]+)?COLI_PORT[[:space:]]*=[[:space:]]*(.*)$ ]]; then
+        _coli_port_value="${BASH_REMATCH[2]}"
+        case "$_coli_port_value" in
+        \"*)
+          _coli_port_value="${_coli_port_value#\"}"
+          _coli_port_value="${_coli_port_value%%\"*}"
+          ;;
+        \'*)
+          _coli_port_value="${_coli_port_value#\'}"
+          _coli_port_value="${_coli_port_value%%\'*}"
+          ;;
+        *)
+          _coli_port_value="${_coli_port_value%%[[:space:]]*}"
+          ;;
+        esac
+      fi
+    done </etc/colibri/model.env
+    if [[ "$_coli_port_value" =~ ^[0-9]+$ ]]; then
+      COLI_UPDATE_PORT="$_coli_port_value"
     fi
   fi
+  # END colibri-port-parser
   local COLI_HEALTHY=""
   local COLI_HEALTH_DEADLINE=$((SECONDS + 300))
   while ((SECONDS < COLI_HEALTH_DEADLINE)); do
@@ -98,7 +141,9 @@ function update_script() {
       mv /opt/colibri /opt/colibri.failed 2>/dev/null &&
       mv /opt/colibri.previous /opt/colibri; then
       rm -rf /opt/colibri.failed
-      ln -sf /opt/colibri/coli /usr/local/bin/coli
+      rm -f /usr/local/bin/coli
+      printf '#!/usr/bin/env bash\nexec python3 %q "$@"\n' "/opt/colibri/coli" >/usr/local/bin/coli
+      chmod +x /usr/local/bin/coli
       systemctl restart colibri || msg_error "Rollback restart failed. Check: journalctl -u colibri"
     else
       msg_error "Rollback failed; the previous installation is kept at /opt/colibri.previous"
@@ -111,6 +156,12 @@ function update_script() {
   # update is healthy now, so it can go.
   rm -rf /opt/colibri.previous
 
+  # Readiness gate passed: record the installed release in the
+  # core-compatible stamp so the next check sees this release as
+  # current. Rollback paths above exit before this point and leave
+  # the stamp at the previous release.
+  printf '%s\n' "${CHECK_UPDATE_RELEASE#v}" >"${HOME:-/root}/.colibri"
+
   msg_ok "Updated successfully!"
   exit 0
 }
@@ -122,8 +173,8 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} OpenAI-compatible API endpoint:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8000/v1${CL}"
-echo -e "${INFO}${YW} Health check: http://${IP}:8000/health${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:8000/v1${CL}"
+echo -e "${INFO}${YW} Health check: ${IP}:8000/health${CL}"
 echo -e "${INFO}${YW} Model configuration (inside the container): /etc/colibri/model.env${CL}"
 echo -e "${INFO}${YW} The API is unauthenticated by default: anyone who can reach port 8000 can use it. Set COLI_API_KEY in /etc/colibri/model.env, then restart colibri, before exposing this service beyond a trusted network.${CL}"
 echo -e "${INFO}${YW} GPU is optional: Colibri runs on CPU with no GPU. For Vulkan/CUDA acceleration see /opt/colibri/GPU_PASSTHROUGH.md inside the container.${CL}"

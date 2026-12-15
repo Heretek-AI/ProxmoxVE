@@ -34,7 +34,7 @@
   "app_vars": [
     {
       "name": "var_colibri_model",
-      "label": "Model <owner>/<repo>/<file.gguf> (bonsai-4b, bonsai-9b or qwen3-coder-q3)",
+      "label": "Model <owner>/<repo>/<file.gguf> (aliases bonsai-4b, bonsai-9b, qwen3-coder-q3 expand to prism-ml/Ternary-Bonsai-2-4B-gguf/Ternary-Bonsai-2-4B-Q2_0.gguf, prism-ml/Ternary-Bonsai-2-9B-gguf/Ternary-Bonsai-2-9B-Q2_0.gguf, unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/Qwen3-Coder-30B-A3B-Instruct-UD-Q3_K_XL.gguf)",
       "type": "text",
       "default": "prism-ml/Ternary-Bonsai-2-4B-gguf/Ternary-Bonsai-2-4B-Q2_0.gguf"
     },
@@ -59,7 +59,7 @@
       "type": "warning"
     },
     {
-      "text": "Default model is Ternary-Bonsai-2-4B Q2_0 from prism-ml/Ternary-Bonsai-2-4B-gguf (1.21 GB, pinned revision + SHA-256, imported with coli import). Other supported var_colibri_model ids: bonsai-9b (2.56 GB) and qwen3-coder-q3 (13.8 GB, Qwen3-Coder-30B-A3B UD-Q3_K_XL). Models live in /var/lib/colibri/models/; change the model in /etc/colibri/model.env (COLI_MODEL) and restart.",
+      "text": "Default model is Ternary-Bonsai-2-4B Q2_0 from prism-ml/Ternary-Bonsai-2-4B-gguf (1.21 GB, pinned revision + SHA-256, imported with coli import). Other supported var_colibri_model values (full ids; the short aliases bonsai-9b and qwen3-coder-q3 are expanded by the installer): prism-ml/Ternary-Bonsai-2-9B-gguf/Ternary-Bonsai-2-9B-Q2_0.gguf (bonsai-9b, 2.56 GB) and unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/Qwen3-Coder-30B-A3B-Instruct-UD-Q3_K_XL.gguf (qwen3-coder-q3, 13.8 GB, Qwen3-Coder-30B-A3B UD-Q3_K_XL). The Qwen model requires at least 7 GB RAM (upstream v2.4.0 minimum; it does not start or swaps below that), so increase the container RAM above its 4096 MB default when selecting it. Models live in /var/lib/colibri/models/; change the model in /etc/colibri/model.env (COLI_MODEL) and restart.",
       "type": "info"
     },
     {
@@ -67,7 +67,7 @@
       "type": "info"
     },
     {
-      "text": "Larger colibri models (GLM-5.2 744B, Kimi K3 2.8T, DeepSeek V4, ...) stream experts from disk and are NOT downloaded by this installer; bring your own GGUF or colibri container: place it in /var/lib/colibri/models/, run coli import, point COLI_MODEL at the result and restart. Upstream's one-step ./start-here.sh setup and coli setup catalog (./start-here.sh --list) document every model and its size/RAM needs.",
+      "text": "Larger colibri models (GLM-5.2 744B, Kimi K3 2.8T, DeepSeek V4, ...) stream experts from disk and are NOT downloaded by this installer; bring your own model and place it in /var/lib/colibri/models/. For a native Colibri model directory, point COLI_MODEL in /etc/colibri/model.env directly at that directory and restart -- do not run coli import on a directory (import expects a GGUF file). For a GGUF file, run coli import on it first, then point COLI_MODEL at the imported directory and restart. Upstream's one-step ./start-here.sh setup and coli setup catalog (./start-here.sh --list) document every model and its size/RAM needs.",
       "type": "info"
     }
   ]

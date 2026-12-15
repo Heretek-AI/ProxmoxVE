@@ -196,10 +196,10 @@ class ColibriDeploySandbox(unittest.TestCase):
             'COLIBRI_PREVIOUS="/opt/colibri.previous"',
             f'COLIBRI_PREVIOUS="{self.tmp}/opt/colibri.previous"',
         )
-        deploy = deploy.replace(
-            'ln -sfn "${COLIBRI_ROOT}/coli" /usr/local/bin/coli',
-            f'ln -sfn "${{COLIBRI_ROOT}}/coli" "{self.tmp}/usr-local-bin/coli"',
-        )
+        # The coli wrapper (and, pre-fix, the symlink) lives at
+        # /usr/local/bin/coli; redirect every reference into the sandbox
+        # so the test host's real /usr/local/bin is never touched.
+        deploy = deploy.replace("/usr/local/bin/coli", f"{self.tmp}/usr-local-bin/coli")
         (self.tmp / "usr-local-bin").mkdir(parents=True, exist_ok=True)
         # Pin the fake archive digest so the ok path verifies.
         digest = subprocess.run(
@@ -270,6 +270,44 @@ class ColibriDeploySandbox(unittest.TestCase):
         calls = (self.state / "calls.log").read_text()
         self.assertEqual(calls, "")
 
+    def test_wrapper_installed_as_regular_executable(self) -> None:
+        result = self.run_deploy(PINNED_VERSION)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        wrapper = self.tmp / "usr-local-bin" / "coli"
+        self.assertTrue(wrapper.exists())
+        self.assertFalse(wrapper.is_symlink())
+        self.assertTrue(os.access(wrapper, os.X_OK))
+        content = wrapper.read_text(encoding="utf-8")
+        self.assertIn("exec python3", content)
+        self.assertIn(str(self.root / "coli"), content)
+
+    def test_failed_previous_removal_leaves_live_bundle_untouched(self) -> None:
+        previous = self.tmp / "opt" / "colibri.previous"
+        previous.mkdir(parents=True)
+        (previous / "coli").write_text("#!/usr/bin/env bash\necho previous-backup\n")
+        (previous / "coli").chmod(0o755)
+        (previous / "VERSION").write_text("9.9.9\n")
+        (previous / "LICENSE").write_text("previous license\n")
+        fake_rm = self.bin / "rm"
+        fake_rm.write_text(
+            "#!/usr/bin/env bash\n"
+            'for a in "$@"; do\n'
+            '  if [[ "$a" == *"colibri.previous"* ]]; then\n'
+            '    echo "fake rm: cannot remove previous" >&2\n'
+            "    exit 1\n"
+            "  fi\n"
+            "done\n"
+            'exec /bin/rm "$@"\n'
+        )
+        fake_rm.chmod(0o755)
+        result = self.run_deploy(PINNED_VERSION)
+        self.assertNotEqual(result.returncode, 0)
+        # Live bundle must stay in place; the old backup must survive too.
+        self.assertEqual((self.root / "VERSION").read_text().strip(), "0.0.0")
+        self.assertIn("echo old", (self.root / "coli").read_text())
+        self.assertTrue(previous.exists())
+        self.assertEqual((previous / "VERSION").read_text().strip(), "9.9.9")
+
     def test_unsupported_architecture_fails_closed(self) -> None:
         # A freebsd arch is not produced by the fake dpkg; emulate by
         # pointing dpkg at a wrapper that reports an unknown arch.
@@ -331,9 +369,9 @@ class ColibriStaticContractTests(unittest.TestCase):
             scrubbed = text.replace("https://", "")
             self.assertNotIn(
                 "http://127.0.0.1",
-                scrubbed.replace(
-                    "http://127.0.0.1:${COLI_UPDATE_PORT}/health", ""
-                ).replace("http://127.0.0.1:8000/health", ""),
+                scrubbed.replace("http://127.0.0.1:${COLI_UPDATE_PORT}/health", "")
+                .replace("http://127.0.0.1:${COLI_HEALTH_PORT}/health", "")
+                .replace("http://127.0.0.1:8000/health", ""),
             )
             self.assertIn("--proto '=https'", text)
         self.assertNotIn("/home/", self.install)
@@ -387,6 +425,214 @@ class ColibriStaticContractTests(unittest.TestCase):
         notes = " ".join(n["text"] for n in cat["notes"])
         self.assertIn("unauthenticated by default", notes)
         self.assertIn("No GPU required", notes)
+
+
+def _extract_marked_block(text: str, begin: str, end: str) -> str:
+    start = text.index(begin)
+    end_at = text.index(end, start)
+    return text[start:end_at]
+
+
+class ColibriCr859RemediationTests(unittest.TestCase):
+    """Regression tests for the CodeRabbit round on PR #859 (14 threads)."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.ct = CT_COLIBRI.read_text(encoding="utf-8")
+        cls.install = INSTALL_COLIBRI.read_text(encoding="utf-8")
+        cls.update = _update_function(cls.ct)
+        cls.catalog = json.loads(COLIBRI_JSON.read_text(encoding="utf-8"))
+        cls.deploy = extract_deploy(cls.install)
+        cls.launch = extract_launch(cls.install)
+
+    def test_pinned_version_passed_to_release_check(self) -> None:
+        self.assertIn('pinned="v${var_colibri_version#v}"', self.update)
+        self.assertIn(
+            'check_for_gh_release "colibri" "JustVugg/colibri" "${pinned}"',
+            self.update,
+        )
+        self.assertLess(
+            self.update.index("var_colibri_version"),
+            self.update.index("check_for_gh_release"),
+        )
+
+    def _run_port_parser(self, block: str, var_name: str, content: str) -> str:
+        tmp = Path(tempfile.mkdtemp(prefix="colibri-port-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        env_file = tmp / "model.env"
+        env_file.write_text(content, encoding="utf-8")
+        script = block.replace("/etc/colibri/model.env", str(env_file))
+        harness = (
+            "run_parser() {\n"
+            + script
+            + f'\nprintf "%s" "${var_name}"\n}}\nrun_parser\n'
+        )
+        result = subprocess.run(
+            ["bash", "-c", harness],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result.stdout.strip()
+
+    def test_effective_port_parser_matches_launcher_syntax(self) -> None:
+        ct_block = _extract_marked_block(
+            self.ct, "# BEGIN colibri-port-parser", "# END colibri-port-parser"
+        )
+        install_block = _extract_marked_block(
+            self.install,
+            "# BEGIN colibri-port-parser",
+            "# END colibri-port-parser",
+        )
+        cases = (
+            ("COLI_PORT=9000\n", "9000"),
+            ('COLI_PORT="9000"\n', "9000"),
+            ("COLI_PORT='9001'\n", "9001"),
+            ("COLI_PORT=9002 # API\n", "9002"),
+            ('COLI_PORT="9003" # API\n', "9003"),
+            ("export COLI_PORT=9004\n", "9004"),
+            ("# COLI_PORT=1111\nCOLI_PORT=9005\n", "9005"),
+            ('COLI_PORT=9006\nCOLI_PORT="9007" # x\n', "9007"),
+            ("COLI_OTHER=1\n", "8000"),
+        )
+        for source, block, var_name in (
+            ("ct", ct_block, "COLI_UPDATE_PORT"),
+            ("install", install_block, "COLI_HEALTH_PORT"),
+        ):
+            for content, expected in cases:
+                with self.subTest(source=source, content=content):
+                    self.assertEqual(
+                        self._run_port_parser(block, var_name, content), expected
+                    )
+
+    def test_core_stamp_seeded_and_written_after_success(self) -> None:
+        # Seeded from the deployed VERSION before the release check so
+        # installs predating the stamp do not redeploy the same release.
+        seed_at = self.update.index("printf '%s\\n' \"$_seeded_version\"")
+        check_at = self.update.index("if ! check_for_gh_release")
+        self.assertLess(seed_at, check_at)
+        self.assertIn(".colibri", self.update)
+        # Written only after readiness succeeded.
+        healthy_at = self.update.index('msg_ok "colibri is healthy"')
+        stamp_at = self.update.index(".colibri", healthy_at)
+        success_at = self.update.index('msg_ok "Updated successfully!"')
+        self.assertLess(healthy_at, stamp_at)
+        self.assertLess(stamp_at, success_at)
+        self.assertIn("CHECK_UPDATE_RELEASE#v", self.update[healthy_at:])
+        # Installer writes the same stamp after its health gate passes.
+        inst_healthy_at = self.install.index("colibri is healthy")
+        inst_stamp_at = self.install.index(".colibri", inst_healthy_at)
+        motd_at = self.install.index("motd_ssh", inst_healthy_at)
+        self.assertLess(inst_stamp_at, motd_at)
+
+    def test_catalog_full_model_ids_ram_and_import_guidance(self) -> None:
+        blob = json.dumps(self.catalog)
+        for _alias, (full_id, _rev, _sha, _size) in PINNED_MODELS.items():
+            self.assertIn(full_id, blob)
+        self.assertIn("7 GB", blob)
+        self.assertIn("4096", blob)
+        self.assertIn("coli import", blob)
+        self.assertIn("COLI_MODEL", blob)
+
+    def test_guest_installer_keeps_repository_default(self) -> None:
+        lines = self.install.splitlines()
+        self.assertIn(
+            'COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"',
+            lines,
+        )
+        default_at = self.install.index("COMMUNITY_SCRIPTS_URL=")
+        source_at = self.install.index('source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"')
+        self.assertLess(default_at, source_at)
+
+    def test_swap_armed_only_after_live_bundle_moved(self) -> None:
+        rm_at = self.deploy.index('rm -rf "${COLIBRI_PREVIOUS}"')
+        mv_live_at = self.deploy.index('mv "${COLIBRI_ROOT}" "${COLIBRI_PREVIOUS}"')
+        armed_at = self.deploy.index("COLIBRI_SWAPPED=1")
+        mv_stage_at = self.deploy.index('mv "${COLIBRI_STAGE}" "${COLIBRI_ROOT}"')
+        self.assertLess(rm_at, mv_live_at)
+        self.assertLess(mv_live_at, armed_at)
+        self.assertLess(armed_at, mv_stage_at)
+
+    def test_coli_wrapper_replaces_symlink_everywhere(self) -> None:
+        self.assertNotIn(
+            'ln -sfn "${COLIBRI_ROOT}/coli" /usr/local/bin/coli', self.deploy
+        )
+        self.assertIn("exec python3", self.deploy)
+        self.assertNotIn("ln -sf /opt/colibri/coli /usr/local/bin/coli", self.ct)
+        # Both ct rollback paths recreate the wrapper.
+        self.assertGreaterEqual(self.ct.count("exec python3"), 2)
+
+    def test_space_check_requires_only_remaining_bytes(self) -> None:
+        existing_at = self.install.index("COLI_EXISTING_BYTES=")
+        needed_at = self.install.index("COLI_NEEDED_BYTES=")
+        check_at = self.install.index("COLI_FREE_BYTES < COLI_NEEDED_BYTES")
+        self.assertLess(existing_at, needed_at)
+        self.assertLess(needed_at, check_at)
+        self.assertNotIn("COLI_FREE_BYTES < COLI_MODEL_EXPECTED_BYTES", self.install)
+
+    def test_import_completion_marker_is_separate_from_config(self) -> None:
+        self.assertNotIn(
+            'if [[ ! -f "${COLI_IMPORTED_DIR}/config.json" ]]', self.install
+        )
+        self.assertIn("COLI_IMPORT_MARKER", self.install)
+        self.assertIn(".import-complete", self.install)
+        import_at = self.install.index("coli import")
+        marker_at = self.install.index("COLI_IMPORT_MARKER", import_at)
+        stub_at = self.install.index("printf", import_at)
+        self.assertLess(import_at, marker_at)
+        self.assertLess(import_at, stub_at)
+
+    def test_model_alias_expansion_functional(self) -> None:
+        block = _extract_marked_block(
+            self.install,
+            "# colibri-model-aliases:start",
+            "# colibri-model-aliases:end",
+        )
+        cases = (
+            ("bonsai-4b", PINNED_MODELS["bonsai-4b"][0]),
+            ("bonsai-9b", PINNED_MODELS["bonsai-9b"][0]),
+            ("qwen3-coder-q3", PINNED_MODELS["qwen3-coder-q3"][0]),
+            (PINNED_MODELS["bonsai-4b"][0], PINNED_MODELS["bonsai-4b"][0]),
+            ("someone/unknown/model.gguf", "someone/unknown/model.gguf"),
+        )
+        for given, expected in cases:
+            with self.subTest(model=given):
+                harness = (
+                    f'COLIBRI_MODEL="{given}"\n'
+                    + block
+                    + '\nprintf "%s" "${COLIBRI_MODEL}"\n'
+                )
+                result = subprocess.run(
+                    ["bash", "-c", harness],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(result.stdout.strip(), expected)
+
+    def test_launcher_allows_insecure_bind_only_without_api_key(self) -> None:
+        self.assertIn("COLI_ALLOW_INSECURE_BIND", self.launch)
+        self.assertIn(
+            'export COLI_ALLOW_INSECURE_BIND="${COLI_ALLOW_INSECURE_BIND:-1}"',
+            self.launch,
+        )
+        key_at = self.launch.index("--api-key")
+        insecure_at = self.launch.index("COLI_ALLOW_INSECURE_BIND")
+        self.assertLess(key_at, insecure_at)
+
+    def test_docs_list_full_ids_and_container_update_entrypoint(self) -> None:
+        for _alias, (full_id, _rev, _sha, _size) in PINNED_MODELS.items():
+            self.assertIn(full_id, self.install)
+        self.assertNotIn("Run `/usr/bin/update` on the Proxmox host", self.install)
+        self.assertIn("/usr/bin/update", self.install)
+        self.assertIn("inside the container", self.install)
+        self.assertIn("does not restart", self.install)
+
+    def test_footer_uses_no_cleartext_scheme_literal(self) -> None:
+        # Sonar shell:S5332: LAN address printed without a scheme literal.
+        self.assertNotIn("http://${IP}", self.ct)
 
 
 if __name__ == "__main__":

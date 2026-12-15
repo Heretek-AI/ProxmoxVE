@@ -46,9 +46,9 @@ function update_script() {
     # service: any failure here leaves the running installation
     # completely untouched. Upstream tags are v-prefixed (e.g. v1.8.0);
     # the PyPI package version drops the "v".
-    PYTHON_VERSION="3.13" setup_uv
+    UV_PYTHON_INSTALL_DIR="/opt/theengs-gateway/uv-python" PYTHON_VERSION="3.13" setup_uv
     msg_info "Building ${APP} ${version} in a staging venv"
-    if ! $STD uv venv --clear "${stage}" || ! $STD uv pip install -p "${stage}/bin/python" "TheengsGateway==${version}"; then
+    if ! UV_PYTHON_INSTALL_DIR="/opt/theengs-gateway/uv-python" $STD uv venv --clear "${stage}" || ! $STD uv pip install -p "${stage}/bin/python" "TheengsGateway==${version}"; then
       msg_error "Failed to build ${APP} ${version} - aborting update, existing installation untouched"
       rm -rf "${stage}"
       exit 1
@@ -92,17 +92,39 @@ function update_script() {
       fi
       exit 1
     fi
-    rm -rf /opt/theengs-gateway/venv.prev
-    printf '%s\n' "${release}" >"$HOME/.theengs-gateway"
     msg_ok "Updated ${APP}"
 
     if [[ "${was_active}" -eq 1 ]]; then
       msg_info "Starting Service"
       systemctl start theengs-gateway
       msg_ok "Started Service"
+      # Bounded startup check: keep venv.prev and the prior version
+      # marker until the configured service proves it starts. A failed
+      # start restores the previous venv and marker so a retry is real.
+      local healthy=0
+      local attempt
+      for attempt in $(seq 1 15); do
+        if systemctl is-active --quiet theengs-gateway; then
+          healthy=1
+          break
+        fi
+        sleep 2
+      done
+      if [[ "${healthy}" != "1" ]]; then
+        msg_error "Updated ${APP} failed to start - restoring previous venv"
+        systemctl stop theengs-gateway >/dev/null 2>&1 || true
+        rm -rf /opt/theengs-gateway/venv
+        mv /opt/theengs-gateway/venv.prev /opt/theengs-gateway/venv || true
+        if [[ -d /opt/theengs-gateway/venv ]]; then
+          systemctl start theengs-gateway || true
+        fi
+        exit 1
+      fi
     else
-      msg_ok "Service was not running and stays stopped (enable it once a Bluetooth adapter is passed through)"
+      msg_ok "Service was not running and stays stopped (it is enabled and starts on the next container reboot, even without a Bluetooth adapter)"
     fi
+    rm -rf /opt/theengs-gateway/venv.prev
+    printf '%s\n' "${release}" >"$HOME/.theengs-gateway"
     msg_ok "Updated successfully!"
   fi
   exit
@@ -117,8 +139,7 @@ echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} No web interface - Theengs Gateway bridges BLE sensors to MQTT.${CL}"
 echo -e "${INFO}${YW} Edit /opt/theengs-gateway/theengsgw.conf (MQTT broker, topics) then restart:${CL}"
 echo -e "${TAB}systemctl restart theengs-gateway${CL}"
-echo -e "${INFO}${YW} A Bluetooth adapter must be passed through to this unprivileged LXC${CL}"
-echo -e "${INFO}${YW} (see the Theengs Gateway notes on the website for the host-side steps).${CL}"
-echo -e "${INFO}${YW} The service is enabled but not started until an adapter is present:${CL}"
-echo -e "${TAB}systemctl enable --now theengs-gateway${CL}"
+echo -e "${INFO}${YW} A Bluetooth adapter must be available to this container; USB passthrough to an LXC does not work (the kernel rejects Bluetooth sockets outside the initial network namespace) - see the Theengs Gateway notes on the website for supported host-side steps.${CL}"
+echo -e "${INFO}${YW} The service is enabled but left stopped by the installer; it starts on the next container reboot, even without a Bluetooth adapter. Once an adapter is available, restart it with:${CL}"
+echo -e "${TAB}systemctl restart theengs-gateway${CL}"
 echo -e "${INFO}${YW} Logs: journalctl -u theengs-gateway -f${CL}"

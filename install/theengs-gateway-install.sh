@@ -34,11 +34,14 @@ THEENGSGW_MQTT_PORT="${var_mqtt_port:-1883}"
 THEENGSGW_MQTT_USER="${var_mqtt_user:-}"
 THEENGSGW_MQTT_PASS="${var_mqtt_pass:-}"
 
-PYTHON_VERSION="3.13" setup_uv
+# Managed Python must live outside /root: the service unit sets
+# ProtectHome=yes, so an interpreter under ~/.local would be
+# inaccessible to ExecStart.
+UV_PYTHON_INSTALL_DIR="/opt/theengs-gateway/uv-python" PYTHON_VERSION="3.13" setup_uv
 
 msg_info "Installing Theengs Gateway v${THEENGSGW_VERSION}"
 mkdir -p /opt/theengs-gateway
-$STD uv venv --clear /opt/theengs-gateway/venv
+UV_PYTHON_INSTALL_DIR="/opt/theengs-gateway/uv-python" $STD uv venv --clear /opt/theengs-gateway/venv
 $STD uv pip install -p /opt/theengs-gateway/venv/bin/python "TheengsGateway==${THEENGSGW_VERSION}"
 if ! /opt/theengs-gateway/venv/bin/python -m TheengsGateway -h >/dev/null 2>&1; then
   msg_error "Installed Theengs Gateway does not run"

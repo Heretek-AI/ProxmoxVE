@@ -14,7 +14,7 @@
   "website": "https://github.com/theengs/gateway",
   "logo": null,
   "config_path": "/opt/theengs-gateway/theengsgw.conf",
-  "description": "Theengs Gateway is a multi-platform Bluetooth Low Energy (BLE) to MQTT gateway: it scans for BLE sensors (Xiaomi, RuuviTag, Govee, Qingping and many more), decodes their advertisements with the Theengs Decoder library and publishes readable JSON to an MQTT broker, using the same topic structure as OpenMQTTGateway. The script installs the pinned TheengsGateway 1.8.0 package from PyPI into an isolated venv at /opt/theengs-gateway/venv (its C++ decoder extension is compiled at install time), seeds /opt/theengs-gateway/theengsgw.conf with the MQTT broker given at install time, and adds a hardened systemd unit. On Linux the gateway talks to a local Bluetooth adapter through BlueZ/D-Bus (via bleak), so a Bluetooth adapter must be passed through to the container - see the notes below. There is no web interface.",
+  "description": "Theengs Gateway is a multi-platform Bluetooth Low Energy (BLE) to MQTT gateway: it scans for BLE sensors (Xiaomi, RuuviTag, Govee, Qingping and many more), decodes their advertisements with the Theengs Decoder library and publishes readable JSON to an MQTT broker, using the same topic structure as OpenMQTTGateway. The script installs the pinned TheengsGateway 1.8.0 package from PyPI into an isolated venv at /opt/theengs-gateway/venv (its C++ decoder extension is compiled at install time), seeds /opt/theengs-gateway/theengsgw.conf with the MQTT broker given at install time, and adds a hardened systemd unit. On Linux the gateway talks to a local Bluetooth adapter through BlueZ/D-Bus (via bleak), so a Bluetooth adapter must be available to the container (USB passthrough to an LXC does not work - see the notes below). There is no web interface.",
   "install_methods": [
     {
       "type": "default",
@@ -34,11 +34,7 @@
   },
   "notes": [
     {
-      "text": "Bluetooth hardware required: Theengs Gateway needs a local Bluetooth adapter, so a USB Bluetooth dongle must be passed through to this unprivileged LXC. On the Proxmox host: find the dongle with lsusb (e.g. 0bda:2838 style vendor:device), make its node writable (chmod 0666 /dev/bus/usb/<bus>/<device> or a udev rule with MODE=\"0666\"), then add to /etc/pve/lxc/<ctid>.conf: 'lxc.cgroup2.devices.allow: c 189:* rwm' and 'lxc.mount.entry: /dev/bus/usb/<bus>/<device> dev/bus/usb/<bus>/<device> none bind,optional,create=file'. BlueZ also needs to toggle the radio, so bind the host rfkill node as well: 'lxc.cgroup2.devices.allow: c 10:* rwm' and 'lxc.mount.entry: /dev/rfkill dev/rfkill none bind,optional,create=file'. Restart the container, then inside it run 'bluetoothctl list' to confirm the adapter appears, and start the service with: systemctl enable --now theengs-gateway",
-      "type": "warning"
-    },
-    {
-      "text": "If BlueZ / the gateway still report permission errors opening the Bluetooth adapter or rfkill inside the unprivileged container, recreate the container privileged (var_unprivileged=0) or use a VM with the dongle passed through instead; some hosts do not expose AF_BLUETOOTH/rfkill to unprivileged LXCs. A privileged container grants host-level device access, so treat it as trusted-only.",
+      "text": "Bluetooth hardware required: Theengs Gateway needs a local Bluetooth adapter (BlueZ/D-Bus via bleak). USB Bluetooth passthrough to an LXC does not work: the container runs in its own network namespace and the kernel rejects Bluetooth socket creation outside the initial namespace, so binding /dev/bus/usb or /dev/rfkill (privileged or not) cannot make bluetoothctl list an adapter. Supported approach: run the gateway in a VM with the USB dongle passed through (find it with lsusb on the host, then attach the USB device to the VM), or run bluetoothd on the Proxmox host and expose it to the LXC. Inside a VM, confirm with 'bluetoothctl list', then restart the service with: systemctl restart theengs-gateway",
       "type": "warning"
     },
     {
@@ -50,7 +46,7 @@
       "type": "info"
     },
     {
-      "text": "The service is enabled but not started by the installer, so a container without a passed-through adapter does not crash-loop. Once passthrough is in place, start it with: systemctl enable --now theengs-gateway (BlueZ's bluetooth service is already enabled by the installer).",
+      "text": "The service is enabled but not started by the installer; it starts on the next container reboot even without a Bluetooth adapter (the MQTT loop keeps it active but no BLE scanning happens until an adapter is present, so use restart, not enable --now, to resume scanning). Once an adapter is available, restart it with: systemctl restart theengs-gateway (BlueZ's bluetooth service is already enabled by the installer).",
       "type": "info"
     },
     {

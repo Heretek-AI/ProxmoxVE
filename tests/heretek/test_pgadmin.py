@@ -119,7 +119,9 @@ class TestPgAdminInstall(unittest.TestCase):
             "/usr/pgadmin4/venv/bin/python3 /usr/pgadmin4/web/setup.py setup-db",
             self.inst,
         )
-        self.assertIn("setup.py add-user", self.inst)
+        # add-user runs in-process via runpy (password via env, not argv).
+        self.assertIn('"add-user"', self.inst)
+        self.assertIn("runpy.run_path", self.inst)
         self.assertIn("--admin", self.inst)
         self.assertIn("PGADMIN_SETUP_EMAIL", self.inst)
         self.assertIn("PGADMIN_SETUP_PASSWORD", self.inst)
@@ -127,8 +129,10 @@ class TestPgAdminInstall(unittest.TestCase):
     def test_credentials_generated_once_mode_600(self) -> None:
         self.assertIn("openssl rand -base64 24", self.inst)
         self.assertIn('PGADMIN_CREDS_FILE="/root/.pgadmin-credentials"', self.inst)
-        # Only created when absent — reinstalls never rotate it.
-        self.assertIn('if [[ ! -f "${PGADMIN_CREDS_FILE}" ]]', self.inst)
+        # Provisioning/write guard: runs when the file is absent (or the
+        # DB was recreated this run, re-applying the preserved password);
+        # a live account's password is never rotated on reinstall.
+        self.assertIn('! -f "${PGADMIN_CREDS_FILE}"', self.inst)
         self.assertIn('chmod 600 "${PGADMIN_CREDS_FILE}"', self.inst)
         # No committed/hardcoded admin password anywhere in the pair.
         # (The generated value flows only via the PGADMIN_ADMIN_PASSWORD
@@ -219,6 +223,71 @@ class TestPgAdminUpdate(unittest.TestCase):
             self.assertNotIn(bad, self.update)
 
 
+class TestPgAdminCr846(unittest.TestCase):
+    """CodeRabbit round (PR #846): update snapshot race, credential
+    provisioning via environment only, already-exists handling, and
+    200-only readiness probes."""
+
+    def setUp(self) -> None:
+        self.ct = read(PGADMIN_CT)
+        self.inst = read(PGADMIN_INSTALL)
+        start = self.ct.index("function update_script() {")
+        end = self.ct.index("\n}\n\nstart", start)
+        self.update = self.ct[start:end]
+
+    def test_guest_url_default_before_functions_load(self) -> None:
+        default_at = self.inst.index('COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-')
+        load_at = self.inst.index('source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"')
+        self.assertLess(default_at, load_at)
+
+    def test_update_stops_service_before_either_snapshot(self) -> None:
+        stop_at = self.update.index("systemctl stop pgadmin4")
+        db_copy_at = self.update.index("cp -a /var/lib/pgadmin/pgadmin4.db")
+        storage_copy_at = self.update.index("cp -a /var/lib/pgadmin/storage")
+        self.assertLess(stop_at, db_copy_at)
+        self.assertLess(stop_at, storage_copy_at)
+        # Backup-failure paths restart the service they stopped.
+        backup_section = self.update[
+            stop_at : self.update.index("Backed Up pgAdmin Data")
+        ]
+        self.assertIn("systemctl restart pgadmin4", backup_section)
+
+    def test_credentials_generated_before_setup_db_with_env(self) -> None:
+        generated_at = self.inst.index('PGADMIN_ADMIN_PASSWORD="$(cat')
+        setup_db_at = self.inst.index("setup.py setup-db")
+        self.assertLess(generated_at, setup_db_at)
+        self.assertIn("export PGADMIN_SETUP_PASSWORD=", self.inst)
+
+    def test_password_never_passed_as_process_argument(self) -> None:
+        self.assertNotRegex(
+            self.inst,
+            r'setup\.py add-user "\$\{PGADMIN_ADMIN_EMAIL\}" "\$\{PGADMIN_ADMIN_PASSWORD\}"',
+        )
+        self.assertIn("runpy.run_path", self.inst)
+        self.assertNotIn("to root only", self.inst)
+
+    def test_already_exists_does_not_save_unapplied_password(self) -> None:
+        self.assertIn("PGADMIN_WRITE_CREDS=0", self.inst)
+        self.assertIn("PGADMIN_WRITE_CREDS=1", self.inst)
+        self.assertIn("was NOT applied and will not be saved", self.inst)
+        # The credentials file is only written under the WRITE_CREDS guard.
+        creds_write_at = self.inst.index("printf 'pgAdmin 4 administrator credentials")
+        guard_at = self.inst.rindex(
+            'if [[ "${PGADMIN_WRITE_CREDS}" == 1 ]]', 0, creds_write_at
+        )
+        self.assertLess(guard_at, creds_write_at)
+
+    def test_printed_update_user_command_uses_password_flag(self) -> None:
+        self.assertIn("update-user %s --password <new-password>", self.inst)
+        self.assertNotIn("update-user %s <new-password>", self.inst)
+
+    def test_readiness_probes_require_http_200(self) -> None:
+        self.assertIn('PGADMIN_CODE}" == "200"', self.inst)
+        self.assertNotIn('!= "000"', self.inst)
+        self.assertIn('pgadmin_code}" == "200"', self.update)
+        self.assertNotIn('!= "000"', self.update)
+
+
 class TestPgAdminFrontendJson(unittest.TestCase):
     def setUp(self) -> None:
         self.data = json.loads(read(PGADMIN_JSON))
@@ -247,6 +316,21 @@ class TestPgAdminFrontendJson(unittest.TestCase):
         creds = self.data["default_credentials"]
         self.assertIsNone(creds["username"])
         self.assertIsNone(creds["password"])
+
+    def test_notes_do_not_claim_https_proxy_sets_secure_cookie(self) -> None:
+        text = " ".join(n["text"] for n in self.data["notes"])
+        self.assertNotIn("enforces HTTPS-only cookies", text)
+        self.assertIn("SESSION_COOKIE_SECURE", text)
+
+    def test_notes_describe_package_as_unpinned(self) -> None:
+        text = " ".join(n["text"] for n in self.data["notes"])
+        self.assertNotIn("Installs pgadmin4-server 9.20 (latest", text)
+        self.assertIn("unpinned", text)
+
+    def test_notes_host_launcher_creates_another_container(self) -> None:
+        text = " ".join(n["text"] for n in self.data["notes"])
+        self.assertNotIn("preserves the existing database and credentials", text)
+        self.assertIn("creates another container", text)
 
     def test_notes_warn_about_http_and_credentials_file(self) -> None:
         text = " ".join(n["text"] for n in self.data["notes"])

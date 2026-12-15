@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://www.pgadmin.org
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -85,12 +86,62 @@ msg_ok "Installed pgAdmin 4"
 PGADMIN_DATA_DIR="/var/lib/pgadmin"
 PGADMIN_LOG_DIR="/var/log/pgadmin"
 PGADMIN_CREDS_FILE="/root/.pgadmin-credentials"
+PGADMIN_ADMIN_EMAIL="admin@pgadmin.local"
+PGADMIN_DB_WAS_MISSING=0
+if [[ ! -f "${PGADMIN_DATA_DIR}/pgadmin4.db" ]]; then
+  PGADMIN_DB_WAS_MISSING=1
+fi
+
+# First-run administrator password, obtained BEFORE setup-db so a fresh
+# database initialization receives PGADMIN_SETUP_EMAIL/PASSWORD through
+# its environment (pgAdmin 9.20 otherwise prompts for credentials during
+# the initial migration and fails with closed stdin). The password is
+# never committed, never rotated for a live account, and only written
+# to the root-only credentials file after provisioning actually applied
+# it (see the add-user handling below). When the credentials file
+# already exists its password is reused, so recreating a lost database
+# restores the same administrator password instead of rotating it.
+# pgAdmin enforces a 6+ character password; 24 random bytes
+# base64url-encoded also keeps the value safe to paste into the login
+# form (no quotes or backslashes).
+PGADMIN_ADMIN_PASSWORD=""
+PGADMIN_TEMP_CRED=""
+if [[ "${PGADMIN_DB_WAS_MISSING}" == 1 || ! -f "${PGADMIN_CREDS_FILE}" ]]; then
+  if [[ -f "${PGADMIN_CREDS_FILE}" ]]; then
+    PGADMIN_ADMIN_PASSWORD="$(awk '/^Password: / { print $2; exit }' "${PGADMIN_CREDS_FILE}")"
+  fi
+  if [[ -z "${PGADMIN_ADMIN_PASSWORD}" ]]; then
+    PGADMIN_TEMP_CRED="$(mktemp)"
+    chmod 600 "${PGADMIN_TEMP_CRED}"
+    if ! openssl rand -base64 24 | tr -d '\n' | tr '+/' '-_' >"${PGADMIN_TEMP_CRED}"; then
+      msg_error "Failed to generate the pgAdmin administrator password; refusing to continue."
+      rm -f "${PGADMIN_TEMP_CRED}"
+      exit 1
+    fi
+    PGADMIN_ADMIN_PASSWORD="$(cat "${PGADMIN_TEMP_CRED}")"
+    if [[ -z "${PGADMIN_ADMIN_PASSWORD}" || "${#PGADMIN_ADMIN_PASSWORD}" -lt 12 ]]; then
+      msg_error "Generated pgAdmin administrator password is too short; refusing to continue."
+      rm -f "${PGADMIN_TEMP_CRED}"
+      exit 1
+    fi
+  fi
+fi
+
 if [[ ! -f "${PGADMIN_DATA_DIR}/pgadmin4.db" ]]; then
   msg_info "Setting Up pgAdmin Database"
   mkdir -p "${PGADMIN_DATA_DIR}" "${PGADMIN_LOG_DIR}"
   chmod 700 "${PGADMIN_DATA_DIR}" "${PGADMIN_LOG_DIR}"
-  if ! $STD /usr/pgadmin4/venv/bin/python3 /usr/pgadmin4/web/setup.py setup-db; then
-    msg_error "pgAdmin database setup failed. Re-run: /usr/pgadmin4/venv/bin/python3 /usr/pgadmin4/web/setup.py setup-db"
+  # PGADMIN_SETUP_* travel in the environment only: process arguments
+  # are world-readable via /proc/<pid>/cmdline, environment is not.
+  if ! (
+    export PGADMIN_SETUP_EMAIL="${PGADMIN_ADMIN_EMAIL}" PGADMIN_SETUP_PASSWORD="${PGADMIN_ADMIN_PASSWORD}"
+    $STD /usr/pgadmin4/venv/bin/python3 /usr/pgadmin4/web/setup.py setup-db
+  ); then
+    msg_error "pgAdmin database setup failed. Re-run setup-db with PGADMIN_SETUP_EMAIL/PASSWORD set in its environment."
+    if [[ -n "${PGADMIN_TEMP_CRED}" ]]; then
+      rm -f "${PGADMIN_TEMP_CRED}"
+    fi
+    unset PGADMIN_ADMIN_PASSWORD
     exit 1
   fi
   # setup-db ran as root above; the server must own its state. Upstream's
@@ -105,62 +156,63 @@ else
   msg_ok "Preserved pgAdmin Database"
 fi
 
-# First-run administrator. The credentials are generated per install
-# (never committed), written once to a root-only file, and only created
-# when the file does not exist yet — a reinstall or update must never
-# rotate or reset the operator's password. pgAdmin enforces a 6+
-# character password; 24 random bytes base64url-encoded also keeps the
-# value safe to paste into the login form (no quotes or backslashes).
-if [[ ! -f "${PGADMIN_CREDS_FILE}" ]]; then
-  msg_info "Creating pgAdmin Administrator"
-  PGADMIN_ADMIN_EMAIL="admin@pgadmin.local"
-  PGADMIN_TEMP_CRED="$(mktemp)"
-  chmod 600 "${PGADMIN_TEMP_CRED}"
-  if ! openssl rand -base64 24 | tr -d '\n' | tr '+/' '-_' >"${PGADMIN_TEMP_CRED}"; then
-    msg_error "Failed to generate the pgAdmin administrator password; refusing to continue."
-    rm -f "${PGADMIN_TEMP_CRED}"
-    exit 1
-  fi
-  PGADMIN_ADMIN_PASSWORD="$(cat "${PGADMIN_TEMP_CRED}")"
-  if [[ -z "${PGADMIN_ADMIN_PASSWORD}" || "${#PGADMIN_ADMIN_PASSWORD}" -lt 12 ]]; then
-    msg_error "Generated pgAdmin administrator password is too short; refusing to continue."
-    rm -f "${PGADMIN_TEMP_CRED}"
-    exit 1
-  fi
-  # add-user is the upstream CLI (web/setup.py); the password is passed
-  # as argv, briefly visible in the guest's process list to root only —
-  # this is upstream's documented provisioning mechanism. setup-db
-  # already created the first user when PGADMIN_SETUP_* was present in
-  # its environment earlier in this run; if it did not (older/newer
-  # builds), add-user creates it. "User already exists" is not an error.
-  # add-user exits 0 in both the created and already-exists cases (the
-  # already-exists case prints "User already exists."); a genuine
-  # failure (bad password, unwritable DB) exits non-zero. Treat the
-  # exit status — not the human-readable text — as the verdict.
+# Create the administrator when the credentials file is missing, or
+# re-apply the preserved password when this run recreated the database.
+# add-user is the upstream CLI (web/setup.py), but its password argument
+# must not travel in argv (world-readable via /proc/<pid>/cmdline): the
+# password is exported into the environment of a tiny in-process
+# wrapper that sets setup.py's argv itself via runpy, so no process
+# argument list ever contains it. add-user exits 0 both when it creates
+# the user and when the user already exists (printing "User already
+# exists." without changing the password); a genuine failure exits
+# non-zero. Treat the exit status as the verdict, then branch on the
+# already-exists result: with a database recreated this run, setup-db
+# already applied this password, so saving it is correct; with a
+# pre-existing database the generated password was NOT applied and must
+# never be saved as if it were the live password.
+if [[ "${PGADMIN_DB_WAS_MISSING}" == 1 || ! -f "${PGADMIN_CREDS_FILE}" ]]; then
   PGADMIN_ADD_USER_RC=0
-  PGADMIN_ADD_USER_OUT="$(runuser -u www-data -- env HOME=/var/lib/pgadmin PGADMIN_SETUP_EMAIL="${PGADMIN_ADMIN_EMAIL}" PGADMIN_SETUP_PASSWORD="${PGADMIN_ADMIN_PASSWORD}" /usr/pgadmin4/venv/bin/python3 /usr/pgadmin4/web/setup.py add-user "${PGADMIN_ADMIN_EMAIL}" "${PGADMIN_ADMIN_PASSWORD}" --admin 2>&1)" || PGADMIN_ADD_USER_RC=$?
+  PGADMIN_ADD_USER_OUT="$(
+    export PGADMIN_SETUP_EMAIL="${PGADMIN_ADMIN_EMAIL}"
+    export PGADMIN_SETUP_PASSWORD="${PGADMIN_ADMIN_PASSWORD}"
+    runuser -u www-data -- env HOME=/var/lib/pgadmin /usr/pgadmin4/venv/bin/python3 -c 'import os,runpy,sys; sys.argv=["/usr/pgadmin4/web/setup.py","add-user",sys.argv[1],os.environ["PGADMIN_SETUP_PASSWORD"],"--admin"]; runpy.run_path("/usr/pgadmin4/web/setup.py",run_name="__main__")' "${PGADMIN_ADMIN_EMAIL}" 2>&1
+  )" || PGADMIN_ADD_USER_RC=$?
   if [[ "${PGADMIN_ADD_USER_RC}" =~ ^[0-9]+$ && "${PGADMIN_ADD_USER_RC}" != 0 ]]; then
     msg_error "Failed to create the pgAdmin administrator (exit ${PGADMIN_ADD_USER_RC}). Output: ${PGADMIN_ADD_USER_OUT}"
-    rm -f "${PGADMIN_TEMP_CRED}"
+    if [[ -n "${PGADMIN_TEMP_CRED}" ]]; then
+      rm -f "${PGADMIN_TEMP_CRED}"
+    fi
+    unset PGADMIN_ADMIN_PASSWORD
     exit 1
   fi
+  PGADMIN_WRITE_CREDS=0
   if [[ "${PGADMIN_ADD_USER_OUT}" == *"User already exists"* ]]; then
-    msg_ok "pgAdmin Administrator Already Exists"
+    if [[ "${PGADMIN_DB_WAS_MISSING}" == 1 ]]; then
+      msg_ok "pgAdmin Administrator Already Exists (password applied by this install)"
+      PGADMIN_WRITE_CREDS=1
+    else
+      msg_warn "pgAdmin Administrator Already Exists: the generated password was NOT applied and will not be saved (the existing password is unchanged). If you have lost it, set a new one with: /usr/pgadmin4/venv/bin/python3 /usr/pgadmin4/web/setup.py update-user ${PGADMIN_ADMIN_EMAIL} --password <new-password>"
+    fi
   else
     msg_ok "Created pgAdmin Administrator"
+    PGADMIN_WRITE_CREDS=1
   fi
-  {
-    printf 'pgAdmin 4 administrator credentials (generated at install)\n'
-    printf 'Email: %s\n' "${PGADMIN_ADMIN_EMAIL}"
-    printf 'Password: %s\n' "${PGADMIN_ADMIN_PASSWORD}"
-    printf '\nChange this password immediately after first login:\n'
-    printf '  pgAdmin UI: File > Preferences, or\n'
-    printf '  /usr/pgadmin4/venv/bin/python3 /usr/pgadmin4/web/setup.py update-user %s <new-password>\n' "${PGADMIN_ADMIN_EMAIL}"
-  } >"${PGADMIN_CREDS_FILE}"
-  chmod 600 "${PGADMIN_CREDS_FILE}"
-  rm -f "${PGADMIN_TEMP_CRED}"
+  if [[ "${PGADMIN_WRITE_CREDS}" == 1 ]]; then
+    {
+      printf 'pgAdmin 4 administrator credentials (generated at install)\n'
+      printf 'Email: %s\n' "${PGADMIN_ADMIN_EMAIL}"
+      printf 'Password: %s\n' "${PGADMIN_ADMIN_PASSWORD}"
+      printf '\nChange this password immediately after first login:\n'
+      printf '  pgAdmin UI: File > Preferences, or\n'
+      printf '  /usr/pgadmin4/venv/bin/python3 /usr/pgadmin4/web/setup.py update-user %s --password <new-password>\n' "${PGADMIN_ADMIN_EMAIL}"
+    } >"${PGADMIN_CREDS_FILE}"
+    chmod 600 "${PGADMIN_CREDS_FILE}"
+    msg_ok "Wrote pgAdmin Credentials to ${PGADMIN_CREDS_FILE} (mode 600)"
+  fi
+  if [[ -n "${PGADMIN_TEMP_CRED}" ]]; then
+    rm -f "${PGADMIN_TEMP_CRED}"
+  fi
   unset PGADMIN_ADMIN_PASSWORD
-  msg_ok "Wrote pgAdmin Credentials to ${PGADMIN_CREDS_FILE} (mode 600)"
 fi
 
 msg_info "Configuring pgAdmin Service"
@@ -201,12 +253,13 @@ msg_ok "Configured pgAdmin Service"
 
 msg_info "Starting pgAdmin 4"
 $STD systemctl enable -q --now pgadmin4
-# Bounded readiness probe: the login page must answer HTTP within 90s.
+# Bounded readiness probe: the login page must answer HTTP 200 within
+# 90s (a 5xx answer means the page is broken, not ready).
 PGADMIN_READY=0
 PGADMIN_DEADLINE=$((SECONDS + 90))
 while ((SECONDS < PGADMIN_DEADLINE)); do
   PGADMIN_CODE="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 http://127.0.0.1:5050/login 2>/dev/null || true)"
-  if [[ -n "${PGADMIN_CODE}" && "${PGADMIN_CODE}" != "000" ]]; then
+  if [[ "${PGADMIN_CODE}" == "200" ]]; then
     PGADMIN_READY=1
     break
   fi

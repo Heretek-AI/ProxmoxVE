@@ -90,11 +90,22 @@ EOF
   local pgadmin_backup_dir=""
   pgadmin_backup_dir="$(mktemp -d /var/lib/pgadmin/.update-backup.XXXXXX)"
 
+  # Stop pgAdmin before taking either snapshot and keep it stopped
+  # through package installation and restoration: a server saved while
+  # the service is still up would be overwritten by the older snapshot
+  # on restore and silently lost.
+  if ! systemctl stop pgadmin4; then
+    msg_error "Failed to stop pgadmin4 before backing up data; aborting update."
+    rm -rf "${pgadmin_backup_dir}"
+    exit 1
+  fi
+
   msg_info "Backing Up pgAdmin Data"
   if [[ -f /var/lib/pgadmin/pgadmin4.db ]]; then
     if ! cp -a /var/lib/pgadmin/pgadmin4.db "${pgadmin_backup_dir}/pgadmin4.db"; then
       msg_error "Failed to back up /var/lib/pgadmin/pgadmin4.db; aborting update."
       rm -rf "${pgadmin_backup_dir}"
+      systemctl restart pgadmin4 || true
       exit 1
     fi
   fi
@@ -102,6 +113,7 @@ EOF
     if ! cp -a /var/lib/pgadmin/storage "${pgadmin_backup_dir}/storage"; then
       msg_error "Failed to back up /var/lib/pgadmin/storage; aborting update."
       rm -rf "${pgadmin_backup_dir}"
+      systemctl restart pgadmin4 || true
       exit 1
     fi
   fi
@@ -175,14 +187,14 @@ EOF
   fi
   msg_ok "Restarted Service"
 
-  # Bounded readiness probe on the real login route (any HTTP answer
-  # counts; an unauthenticated /login is 200 by design).
+  # Bounded readiness probe on the real login route (only HTTP 200
+  # counts; a 5xx answer means the login page is broken, not ready).
   local pgadmin_ready=0
   local pgadmin_deadline=$((SECONDS + 90))
   local pgadmin_code=""
   while ((SECONDS < pgadmin_deadline)); do
     pgadmin_code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 http://127.0.0.1:5050/login 2>/dev/null || true)"
-    if [[ -n "${pgadmin_code}" && "${pgadmin_code}" != "000" ]]; then
+    if [[ "${pgadmin_code}" == "200" ]]; then
       pgadmin_ready=1
       break
     fi

@@ -8,7 +8,7 @@ import Link from "next/link";
 
 import type { CatalogScript } from "@/lib/script-meta";
 
-import { formatDate, installCommand, normalizedType, osLabel, primaryResources, scriptHref, TYPE_FILTERS } from "@/lib/script-meta";
+import { formatDate, installCommand, normalizedType, osFacetKey, osFacetOptions, osLabel, primaryResources, scriptHref, TYPE_FILTERS } from "@/lib/script-meta";
 import { cn } from "@/lib/utils";
 
 import { ResourceLine, ScriptCard } from "./script-card";
@@ -76,7 +76,7 @@ export function Catalog({ scripts, categories }: { scripts: CatalogScript[]; cat
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  const osOptions = useMemo(() => Array.from(new Set(scripts.map(osLabel).filter(Boolean) as string[])).sort((a, b) => a.localeCompare(b)), [scripts]);
+  const osOptions = useMemo(() => osFacetOptions(scripts), [scripts]);
 
   // Filters are applied in groups so each facet can show how many results it
   // would have with every *other* facet applied.
@@ -84,7 +84,8 @@ export function Catalog({ scripts, categories }: { scripts: CatalogScript[]; cat
     search: (s: CatalogScript) => matchesSearch(s, state.search),
     types: (s: CatalogScript) => !state.types.length || state.types.includes(normalizedType(s.type)),
     categories: (s: CatalogScript) => !state.categories.length || s.categories.some(id => state.categories.includes(id)),
-    os: (s: CatalogScript) => !state.os.length || state.os.includes(osLabel(s) ?? ""),
+    // Case-insensitive so pre-fix shared URLs (?os=Debian+13) still match.
+    os: (s: CatalogScript) => !state.os.length || state.os.some(o => o.trim().toLowerCase() === osFacetKey(s)),
     flags: (s: CatalogScript) =>
       (!state.updateable || s.updateable)
       && (!state.webui || s.interface_port != null)
@@ -120,7 +121,7 @@ export function Catalog({ scripts, categories }: { scripts: CatalogScript[]; cat
     ...(state.search ? [{ label: `“${state.search}”`, clear: () => setState({ search: null }) }] : []),
     ...state.types.map(t => ({ label: TYPE_FILTERS.find(f => f.value === t)?.label ?? t, clear: () => setState({ types: state.types.filter(x => x !== t) }) })),
     ...state.categories.map(id => ({ label: categories.find(c => c.id === id)?.name ?? `#${id}`, clear: () => setState({ categories: state.categories.filter(x => x !== id) }) })),
-    ...state.os.map(o => ({ label: o, clear: () => setState({ os: state.os.filter(x => x !== o) }) })),
+    ...state.os.map(o => ({ label: osOptions.find(x => x.key === o.trim().toLowerCase())?.label ?? o, clear: () => setState({ os: state.os.filter(x => x !== o) }) })),
     ...(state.updateable ? [{ label: "Self-updating", clear: () => setState({ updateable: null }) }] : []),
     ...(state.webui ? [{ label: "Has web UI", clear: () => setState({ webui: null }) }] : []),
     ...(state.creds ? [{ label: "Default login", clear: () => setState({ creds: null }) }] : []),
@@ -159,11 +160,11 @@ export function Catalog({ scripts, categories }: { scripts: CatalogScript[]; cat
         <FilterGroup title="Base OS">
           {osOptions.map(o => (
             <Check
-              key={o}
-              checked={state.os.includes(o)}
-              onChange={() => setState({ os: toggle(state.os, o) })}
-              label={o}
-              count={count("os", s => osLabel(s) === o)}
+              key={o.key}
+              checked={state.os.some(x => x.trim().toLowerCase() === o.key)}
+              onChange={() => setState({ os: toggle(state.os, o.key) })}
+              label={o.label}
+              count={count("os", s => osFacetKey(s) === o.key)}
             />
           ))}
         </FilterGroup>

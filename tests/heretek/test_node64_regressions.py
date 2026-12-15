@@ -6,6 +6,12 @@ Covers:
 - the capability note must describe the default unprivileged container
   (which keeps CAP_NET_BIND_SERVICE/CAP_NET_RAW/CAP_NET_ADMIN);
 - ``sha256sum`` is not an apt package (coreutils provides the binary);
+- round 3: the catalog OS facet compared labels exactly, splitting
+  ``Debian 13`` (newer entries, incl. node64) from ``debian 13``
+  (grandfathered gsqhalo/gufo entries). The facet is now normalized
+  case-insensitively in the frontend (``osFacetKey``/``osFacetOptions``
+  in ``lib/script-meta.ts``, used by ``catalog.tsx``) while display
+  (``osLabel``) and the editor value ``Debian`` stay unchanged;
 - the capability bit mapping (10=NET_BIND_SERVICE, 12=NET_ADMIN,
   13=NET_RAW) exercised against the real installer lines.
 """
@@ -13,7 +19,9 @@ Covers:
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -77,6 +85,82 @@ class Node64InstallTests(unittest.TestCase):
             {"CAP_NET_BIND_SERVICE", "CAP_NET_ADMIN", "CAP_NET_RAW"},
         )
         self.assertEqual(self._caps_for(0), [])
+
+
+class Node64OsFacetTests(unittest.TestCase):
+    """Round-3 regression: catalog OS facet must not split on case."""
+
+    META = REPO_ROOT / "frontend" / "src" / "lib" / "script-meta.ts"
+    CATALOG = (
+        REPO_ROOT
+        / "frontend"
+        / "src"
+        / "components"
+        / "heretek"
+        / "catalog.tsx"
+    )
+
+    def test_catalog_uses_case_insensitive_facet(self):
+        meta = self.META.read_text(encoding="utf-8")
+        catalog = self.CATALOG.read_text(encoding="utf-8")
+        self.assertRegex(meta, r"export function osFacetKey\(script: Script\)")
+        self.assertIn("toLowerCase()", meta)
+        self.assertRegex(meta, r"export function osFacetOptions")
+        self.assertIn("osFacetOptions(scripts)", catalog)
+        self.assertRegex(
+            catalog,
+            r"state\.os\.some\(o => o\.trim\(\)\.toLowerCase\(\) === osFacetKey\(s\)\)",
+        )
+        self.assertIn('count("os", s => osFacetKey(s) === o.key)', catalog)
+        # The exact-match facet wiring is gone.
+        self.assertNotIn("state.os.includes(osLabel(s)", catalog)
+        self.assertNotIn("new Set(scripts.map(osLabel)", catalog)
+        # Display path untouched: osLabel returns the raw metadata label.
+        self.assertIn('return `${r.os}${r.version ? ` ${r.version}` : ""}`;', meta)
+
+    def _facet_key(self, path: Path) -> str:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        r = data["install_methods"][0]["resources"]
+        return f"{r['os']} {r['version']}".strip().lower()
+
+    def test_node64_shares_facet_with_lowercase_legacy_entries(self):
+        base = REPO_ROOT / "frontend" / "public" / "json"
+        node64 = self._facet_key(base / "node64.json")
+        self.assertEqual(node64, "debian 13")
+        for legacy in ("gsqhalo.json", "gufo.json"):
+            path = base / legacy
+            if path.is_file():
+                self.assertEqual(self._facet_key(path), node64, legacy)
+
+    def test_facet_helpers_behavior_under_node(self):
+        node = shutil.which("node")
+        if node is None:
+            raise unittest.SkipTest("node not available for TS helper check")
+        driver = (
+            "const meta = await import(process.argv[2]);\n"
+            "const { osFacetKey, osFacetOptions, osLabel } = meta;\n"
+            "const mk = (os, version) => ({ install_methods: [{ resources: { os, version } }] });\n"
+            "const assert = (c, m) => { if (!c) { console.error('FAIL:', m); process.exit(1); } };\n"
+            "assert(osFacetKey(mk('Debian', '13')) === osFacetKey(mk('debian', '13')), 'facet keys equal across case');\n"
+            "assert(osLabel(mk('debian', '13')) === 'debian 13', 'display unchanged lowercase');\n"
+            "assert(osLabel(mk('Debian', '13')) === 'Debian 13', 'display unchanged Debian');\n"
+            "const opts = osFacetOptions([mk('Debian','13'), mk('debian','13'), mk('debian','13'), mk('ubuntu','24.04'), mk('Ubuntu','24.04')]);\n"
+            "assert(opts.length === 2, 'two facets');\n"
+            "assert(opts.find(o => o.key === 'debian 13').label === 'debian 13', 'majority label wins');\n"
+            "assert(opts.find(o => o.key === 'ubuntu 24.04').label === 'Ubuntu 24.04', 'capitalized tie-break');\n"
+            "console.log('ok');\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "driver.mjs"
+            script.write_text(driver, encoding="utf-8")
+            proc = subprocess.run(
+                [node, "--experimental-strip-types", str(script), str(self.META)],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("ok", proc.stdout)
 
 
 if __name__ == "__main__":

@@ -73,6 +73,10 @@ function update_script() {
   fi
 
   local version_file="${HOME:-/root}/.prestashop"
+  # Pending stamp (not the completion version marker): holds the
+  # pre-update version while an update is in flight and is cleared
+  # only by a run that gets past the post-update probe below.
+  local pending_file="${version_file}.pending"
   local admin_dir installed latest
   admin_dir="$(ps_detect_admin_dir)"
   installed="$(ps_installed_version)"
@@ -91,7 +95,7 @@ function update_script() {
   fi
 
   if [[ -n "$installed" && "$installed" == "$latest" && "${FORCE_UPDATE:-}" != "1" &&
-    ! -f "${version_file}.pending" ]]; then
+    ! -f "$pending_file" ]]; then
     msg_ok "${APP} ${latest} already installed"
     exit 0
   fi
@@ -118,7 +122,7 @@ function update_script() {
   # From here on a failure must restart Apache (see ps_exit_handler); the
   # pending marker mirrors core's deploy stamp semantics: only a run that
   # exits 0 (below) may clear it, a failed run redoes the update next time.
-  printf '%s' "$installed" >"${version_file}.pending" 2>/dev/null || true
+  printf '%s' "$installed" >"$pending_file" 2>/dev/null || true
 
   trap 'ps_exit_handler' EXIT
   msg_info "Stopping Service"
@@ -137,13 +141,22 @@ function update_script() {
   rm -rf /opt/prestashop/install
   rm -f /opt/prestashop/prestashop.zip /opt/prestashop/Install_PrestaShop.html
 
-  printf '%s' "$(ps_installed_version)" >"$version_file" 2>/dev/null || true
-  rm -f "${version_file}.pending"
-
   msg_info "Starting Service"
   systemctl start apache2
-  _ps_apache_stopped=0
   msg_ok "Started Service"
+
+  # Probe before recording completion: only a run whose Apache
+  # actually became active may advance the version marker and clear
+  # the pending stamp (the EXIT trap restarts Apache if this probe
+  # fails the run, and the next run redoes the update).
+  if ! systemctl is-active --quiet apache2; then
+    msg_error "${APP} update failed: apache2 did not become active after update (check: journalctl -u apache2)"
+    exit 1
+  fi
+
+  printf '%s' "$(ps_installed_version)" >"$version_file" 2>/dev/null || true
+  rm -f "$pending_file"
+  _ps_apache_stopped=0
   msg_ok "Updated successfully!"
   exit
 }

@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/BigBodyCobain/Shadowbroker
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -83,7 +84,7 @@ msg_info "Creating shadowbroker Compose File"
 # Adapted from upstream's docker-compose.yml, trimmed to the keys this
 # installer manages. Honest deviations, all documented in the site notes:
 # - LAN mode is on (BIND=0.0.0.0 + SHADOWBROKER_LAN_MODE=1 + CORS_ORIGINS
-#   pinned to this container's IP, mirroring upstream's `make up-lan`) so
+#   pinned to this container's IP, mirroring upstream's 'make up-lan') so
 #   the dashboard is reachable from the LAN instead of loopback-only.
 #   Without LAN mode anyone who can open a 0.0.0.0-bound dashboard gets
 #   full operator control (upstream README warning).

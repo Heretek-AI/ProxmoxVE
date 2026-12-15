@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/sunsettrack4/telerising-api
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -73,8 +74,8 @@ msg_info "Installing Telerising API ${TELERISING_TAG}"
 TELERISING_BASE_URL="https://github.com/sunsettrack4/telerising-api/releases/download/${TELERISING_TAG}"
 TELERISING_WORKDIR="$(mktemp -d)"
 # No EXIT trap here: catch_errors already installed the core on_exit handler,
-# and a bare `trap 'rm -rf ...' EXIT` would replace it (losing completion
-# reporting) while `trap - EXIT` would suppress it entirely. Instead every
+# and a bare trap 'rm -rf ...' EXIT would replace it (losing completion
+# reporting) while trap - EXIT would suppress it entirely. Instead every
 # fallible step below cleans up TELERISING_WORKDIR in its own failure branch,
 # so the core handler runs untouched on every path.
 

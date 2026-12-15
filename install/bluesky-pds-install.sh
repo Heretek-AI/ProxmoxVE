@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/bluesky-social/pds
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -43,7 +44,7 @@ BLUESKY_PDS_PORT="${BLUESKY_PDS_PORT:-18017}"
 TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
 # Stable state directory outside the versioned tap keg. It keeps the
 # formula's var/bluesky-pds layout (/opt/bluesky-pds/var/bluesky-pds)
-# while surviving `current` swaps: the standalone launcher default is
+# while surviving 'current' swaps: the standalone launcher default is
 # <package>/var/bluesky-pds inside the version directory, which a tap
 # update would orphan. PDS_DATA_DIRECTORY pins the stable path instead.
 BLUESKY_PDS_DATA_DIR="/opt/bluesky-pds/var/bluesky-pds"
@@ -54,6 +55,8 @@ case "$BLUESKY_PDS_PORT" in
 *[!0-9]* | '')
   msg_error "Invalid BLUESKY_PDS_PORT value: $BLUESKY_PDS_PORT"
   exit 1
+  ;;
+*)
   ;;
 esac
 if ((BLUESKY_PDS_PORT < 1 || BLUESKY_PDS_PORT > 65535)); then
@@ -87,6 +90,7 @@ bluesky_pds_env_port() {
   fi
   case "$port" in
   '' | *[!0-9]*) port="$BLUESKY_PDS_PORT" ;;
+  *) ;;
   esac
   if ((port < 1 || port > 65535)); then
     port="$BLUESKY_PDS_PORT"

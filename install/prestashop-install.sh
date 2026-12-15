@@ -8,6 +8,7 @@
 # FUNCTIONS_FILE_PATH injection (install.func), like every other
 # install/*-install.sh (e.g. install/ztnet-install.sh); the ct/
 # COMMUNITY_SCRIPTS_URL + build.func bootstrap does not apply here.
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6

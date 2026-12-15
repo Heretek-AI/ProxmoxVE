@@ -18,6 +18,12 @@ var_unprivileged="${var_unprivileged:-1}"
 
 header_info "$APP"
 variables
+# variables() derives NSAPP/var_install from APP by stripping spaces and
+# lowercasing ("signalclirestapi-install"); set the slug explicitly AFTER
+# variables() so core always resolves install/signal-cli-rest-api-install.sh
+# (cf. ct/albyhub.sh pattern).
+NSAPP="signal-cli-rest-api"
+var_install="${NSAPP}-install"
 color
 catch_errors
 

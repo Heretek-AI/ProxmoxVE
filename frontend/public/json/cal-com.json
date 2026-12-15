@@ -1,0 +1,56 @@
+{
+    "name": "Cal.com",
+    "slug": "cal-com",
+    "categories": [
+        19
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18020,
+    "documentation": "https://cal.com/docs/self-hosting",
+    "website": "https://cal.com/",
+    "logo": null,
+    "config_path": "/opt/cal-com/cal-com.env",
+    "description": "Cal.com (upstream calcom/cal.com 6.2.0): the open-source scheduling and booking platform (Calendly alternative) with booking pages, calendar integrations and team scheduling. This LXC consumes the Heretek-AI/homebrew-tap standalone cal-com package (tap-pkg.func, checksum-verified, no Linuxbrew; the Next.js standalone server from the formula launcher) and runs PostgreSQL 16 in the same container via the core helpers, with a generated calcom database/user password. The installer generates NEXTAUTH_SECRET and CALENDSO_ENCRYPTION_KEY once into the mode-0600 env file /opt/cal-com/cal-com.env, runs the keg-local prisma migrate deploy once before enabling the service (the formula deliberately does not migrate on boot), and gates install and update on a bounded /auth/login probe on the tap registry port 18020 loopback bind. Node is provisioned at the major the packaged deasync prebuild was built for, read back from the installed keg.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/cal-com.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials and no admin account is seeded. On first launch the app redirects to /auth/setup; create the first admin account there promptly, then configure calendars, SMTP (EMAIL_SERVER_*) and OAuth clients in /opt/cal-com/cal-com.env as needed (restart the service after editing).",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: the installer generates the PostgreSQL password once (openssl rand -hex 32), NEXTAUTH_SECRET (openssl rand -base64 32) and CALENDSO_ENCRYPTION_KEY (openssl rand -base64 24, exactly 32 Latin-1 bytes as the launcher enforces) into /opt/cal-com/cal-com.env (mode 0600) and writes an operator copy to /root/cal-com-credentials.txt (mode 0600, root only); values are never printed by the installer. It preserves an existing env file and never regenerates its secrets: a new CALENDSO_ENCRYPTION_KEY cannot decrypt credentials already stored in the database, and a new NEXTAUTH_SECRET invalidates sessions. Back up both files together with the PostgreSQL data, and keep them private.",
+            "type": "warning"
+        },
+        {
+            "text": "Public URL and TLS: NEXT_PUBLIC_WEBAPP_URL is baked into the staged static chunks on FIRST start only (the launcher mirrors upstream replace-placeholder.sh), so changing it later requires reinstalling the package. Set it correctly before creating the container: preset CAL_COM_WEBAPP_URL to your public origin (for example https://cal.example.com), or CAL_COM_HOSTNAME / var_cal_com_hostname to the bare domain and it seeds https://<hostname>. Empty seeds the loopback default http://127.0.0.1:18020, which only serves the local login probe. Front the loopback port with your own TLS reverse proxy on the public hostname (the server speaks plain HTTP and has no TLS listener); do not expose port 18020 raw to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Bind warning: the installer defaults to the tap formula loopback bind HOSTNAME=127.0.0.1 PORT=18020 in /opt/cal-com/cal-com.env, reachable only inside the container and through your reverse proxy. Editing HOSTNAME/PORT there exposes plain HTTP on that interface: reach it through your TLS reverse proxy and/or a host firewall on a trusted network only.",
+            "type": "warning"
+        },
+        {
+            "text": "Database and updates: PostgreSQL is external to the tap package (the formula never bundles it and never runs migrations on boot). The installer runs the keg-local prisma migrate deploy once before first enable, and updates via /usr/bin/update run tap_pkg_update (checksum-verified swap of /opt/cal-com/current from the per-package cal-com-latest release), stop the service, re-run migrate deploy with the new keg schema (idempotent, forward-only), restart, and gate on the /auth/login probe -- rolling back to the previous version when the probe or migration fails. The env file and the PostgreSQL data live outside the versioned tap keg so updates never orphan them. Until the standalone cal-com artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated.",
+            "type": "info"
+        }
+    ]
+}

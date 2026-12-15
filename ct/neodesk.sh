@@ -18,8 +18,9 @@ var_unprivileged="${var_unprivileged:-1}"
 # means the container's LAN address. Exported so the install script inside
 # the container sees the same value.
 export var_neodesk_hostname="${var_neodesk_hostname:-}"
-# Optional web-console admin password (at least 8 characters). Empty means
-# one is generated at install and stored in ~/neodesk.creds in the container.
+# Optional web-console admin password (8-128 UTF-16 units, the upstream
+# password rule). Empty means one is generated at install and stored in
+# ~/neodesk.creds in the container.
 export var_neodesk_admin_password="${var_neodesk_admin_password:-}"
 
 header_info "$APP"

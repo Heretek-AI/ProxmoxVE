@@ -71,6 +71,195 @@ neodesk_upsert_env() {
   fi
 }
 
+neodesk_is_utf8_cont() {
+  [[ "$1" -ge 128 && "$1" -le 191 ]]
+}
+
+# Length of $1 in UTF-16 code units, counted the way upstream's
+# PasswordLength counts (neodesk-server/auth/password_rule.go): a BMP
+# character counts 1, an astral character (4-byte UTF-8) counts 2, and a
+# byte that is not valid UTF-8 counts 1, as Go's range reports it.
+neodesk_utf16_units() {
+  local s="$1"
+  # Decimal byte tokens, one per input byte (od wraps lines, so a
+  # single read would truncate long inputs).
+  local -a bytes=()
+  local tok
+  for tok in $(printf '%s' "$s" | od -v -An -tu1); do
+    bytes+=("$tok")
+  done
+  local units=0 i=0 n=${#bytes[@]}
+  local b0 b1 b2 b3 lo hi
+  while [[ $i -lt $n ]]; do
+    b0="${bytes[i]}"
+    if [[ $b0 -lt 128 ]]; then
+      units=$((units + 1))
+      i=$((i + 1))
+    elif [[ $b0 -ge 194 && $b0 -le 223 && $((i + 1)) -lt $n ]] &&
+      neodesk_is_utf8_cont "${bytes[i + 1]}"; then
+      units=$((units + 1))
+      i=$((i + 2))
+    elif [[ $b0 -ge 224 && $b0 -le 239 && $((i + 2)) -lt $n ]]; then
+      b1="${bytes[i + 1]}"
+      b2="${bytes[i + 2]}"
+      lo=128
+      hi=191
+      if [[ $b0 -eq 224 ]]; then
+        lo=160
+      elif [[ $b0 -eq 237 ]]; then
+        hi=159
+      fi
+      if [[ $b1 -ge $lo && $b1 -le $hi ]] && neodesk_is_utf8_cont "$b2"; then
+        units=$((units + 1))
+        i=$((i + 3))
+      else
+        units=$((units + 1))
+        i=$((i + 1))
+      fi
+    elif [[ $b0 -ge 240 && $b0 -le 244 && $((i + 3)) -lt $n ]]; then
+      b1="${bytes[i + 1]}"
+      b2="${bytes[i + 2]}"
+      b3="${bytes[i + 3]}"
+      lo=128
+      hi=191
+      if [[ $b0 -eq 240 ]]; then
+        lo=144
+      elif [[ $b0 -eq 244 ]]; then
+        hi=143
+      fi
+      if [[ $b1 -ge $lo && $b1 -le $hi ]] &&
+        neodesk_is_utf8_cont "$b2" && neodesk_is_utf8_cont "$b3"; then
+        units=$((units + 2))
+        i=$((i + 4))
+      else
+        units=$((units + 1))
+        i=$((i + 1))
+      fi
+    else
+      units=$((units + 1))
+      i=$((i + 1))
+    fi
+  done
+  printf '%s\n' "$units"
+}
+
+# Whether $1 must be quoted to read back unchanged from a dotenv file,
+# mirroring upstream EnvValue (neodesk-server/console/serverinfo/
+# envmerge.go): an unquoted value reads back as-is unless it carries
+# leading/trailing white space, a space or tab followed by '#' (a
+# comment), or is itself a quoted value.
+neodesk_env_needs_quote() {
+  local value="$1"
+  case "$value" in
+  *$'\n'* | *$'\r'* | *" #"* | *$'\t#'*)
+    return 0
+    ;;
+  esac
+  # Leading/trailing JavaScript white space: the ASCII set plus the
+  # Unicode spaces upstream's jsTrim removes (CR/LF handled above).
+  local -a ws=(
+    ' ' $'\t' $'\v' $'\f'
+    $'\xc2\xa0' $'\xe1\x9a\x80'
+    $'\xe2\x80\x80' $'\xe2\x80\x81' $'\xe2\x80\x82' $'\xe2\x80\x83'
+    $'\xe2\x80\x84' $'\xe2\x80\x85' $'\xe2\x80\x86' $'\xe2\x80\x87'
+    $'\xe2\x80\x88' $'\xe2\x80\x89' $'\xe2\x80\x8a'
+    $'\xe2\x80\xa8' $'\xe2\x80\xa9' $'\xe2\x80\xaf'
+    $'\xe2\x81\x9f' $'\xe3\x80\x80' $'\xef\xbb\xbf'
+  )
+  local p
+  for p in "${ws[@]}"; do
+    if [[ "$value" == "$p"* || "$value" == *"$p" ]]; then
+      return 0
+    fi
+  done
+  # A quoted value (after any leading ASCII white space, already covered
+  # above for the Unicode spaces): EnvValue returns the unquoted inner
+  # text when only white space or a '#' comment follows the closing
+  # quote, which differs from the value as written.
+  local s="$value" first rest before after ch
+  local -a lead=(' ' $'\t' $'\v' $'\f' $'\r' $'\n')
+  local stripped=1
+  while [[ $stripped -eq 1 ]]; do
+    stripped=0
+    for p in "${lead[@]}"; do
+      if [[ "$s" == "$p"* ]]; then
+        s="${s:1}"
+        stripped=1
+      fi
+    done
+  done
+  first="${s:0:1}"
+  rest="${s:1}"
+  if [[ "$first" == "'" ]]; then
+    case "$rest" in
+    *"'"*)
+      before="${rest%%\'*}"
+      after="${rest:$((${#before} + 1))}"
+      while [[ "$after" == ' '* || "$after" == $'\t'* ]]; do
+        after="${after:1}"
+      done
+      if [[ -z "$after" || "$after" == '#'* ]]; then
+        return 0
+      fi
+      ;;
+    esac
+  elif [[ "$first" == '"' ]]; then
+    local j closed=0
+    after=""
+    for ((j = 0; j < ${#rest}; j++)); do
+      ch="${rest:j:1}"
+      if [[ "$ch" == '\' ]]; then
+        j=$((j + 1))
+        continue
+      fi
+      if [[ "$ch" == '"' ]]; then
+        closed=1
+        after="${rest:$((j + 1))}"
+        break
+      fi
+    done
+    if [[ $closed -eq 1 ]]; then
+      while [[ "$after" == ' '* || "$after" == $'\t'* ]]; do
+        after="${after:1}"
+      done
+      if [[ -z "$after" || "$after" == '#'* ]]; then
+        return 0
+      fi
+    fi
+  fi
+  return 1
+}
+
+# $1 as an env file holds it so it reads back unchanged, mirroring
+# upstream EnvQuote: as written when it reads back the same, else in
+# double quotes with backslashes, double quotes and line breaks escaped
+# as \\, \", \n and \r.
+neodesk_env_quote() {
+  local value="$1"
+  if ! neodesk_env_needs_quote "$value"; then
+    printf '%s' "$value"
+    return 0
+  fi
+  local out='"' ch i
+  local nl=$'\n' cr=$'\r'
+  for ((i = 0; i < ${#value}; i++)); do
+    ch="${value:i:1}"
+    if [[ "$ch" == '\' ]]; then
+      out+='\\'
+    elif [[ "$ch" == '"' ]]; then
+      out+='\"'
+    elif [[ "$ch" == "$nl" ]]; then
+      out+='\n'
+    elif [[ "$ch" == "$cr" ]]; then
+      out+='\r'
+    else
+      out+="$ch"
+    fi
+  done
+  out+='"'
+  printf '%s' "$out"
+}
+
 # Download a release binary into $2 and verify it against the release's
 # signed SHA256SUMS. Returns non-zero (after a message) on any mismatch.
 neodesk_fetch_verified() {
@@ -132,6 +321,19 @@ neodesk_wait_healthy() {
   done
   return 1
 }
+
+# Upstream's password rule is 8-128 UTF-16 units
+# (neodesk-server/auth/password_rule.go). Enforce it before installing
+# anything: on a rule break upstream silently substitutes a generated
+# password for INIT_ADMIN_PASS at first start, and the installer would
+# wrongly report that the supplied password applies.
+if [[ -n "$NEODESK_ADMIN_PASSWORD" ]]; then
+  PW_UNITS="$(neodesk_utf16_units "$NEODESK_ADMIN_PASSWORD")"
+  if [[ "$PW_UNITS" -lt 8 || "$PW_UNITS" -gt 128 ]]; then
+    msg_error "var_neodesk_admin_password must be 8-128 UTF-16 units (got ${PW_UNITS})"
+    exit 1
+  fi
+fi
 
 msg_info "Installing Dependencies"
 $STD apt-get install -y \
@@ -198,10 +400,6 @@ if [[ -z "$NEODESK_ADMIN_PASSWORD" ]]; then
   NEODESK_ADMIN_PASSWORD="$(openssl rand -hex 16)"
   ADMIN_GENERATED=true
 fi
-if [[ ${#NEODESK_ADMIN_PASSWORD} -lt 8 ]]; then
-  msg_error "var_neodesk_admin_password must be at least 8 characters"
-  exit 1
-fi
 SESSION_SECRET="$(openssl rand -hex 32)"
 VAULT_KEY="$(openssl rand -hex 32)"
 
@@ -233,7 +431,10 @@ if ! grep -q '"success":true' <<<"$MERGE_OUT"; then
 fi
 # First-admin credentials for the server's first start, and managed join
 # mode (new RustDesk clients wait for approval) as the first default.
-printf 'INIT_ADMIN_PASS=%s\n' "$NEODESK_ADMIN_PASSWORD" >>/opt/NeoDeskConsole/.env
+# The password goes through neodesk_env_quote (upstream EnvQuote): a
+# value carrying a space-plus-# would otherwise be read back truncated
+# at the comment, and upstream would substitute a generated password.
+printf 'INIT_ADMIN_PASS=%s\n' "$(neodesk_env_quote "$NEODESK_ADMIN_PASSWORD")" >>/opt/NeoDeskConsole/.env
 printf 'ENROLLMENT_MODE=managed\n' >>/opt/NeoDeskConsole/.env
 /opt/neodesk/neodesk-server upgrade-env --from /opt/NeoDeskConsole/.env --write --supervisor systemd >/dev/null
 # The fresh-install backup copy holds the same secrets; upstream removes it.
@@ -292,10 +493,12 @@ EOF
 chmod 0644 /etc/systemd/system/neodesk-server.service
 $STD systemctl daemon-reload
 
-# Update helper used by `update_script` (see ct/neodesk.sh). It re-downloads
-# the signed release binary, verifies it the same way, swaps it in while
-# keeping the previous binary for rollback, refreshes the configuration
-# template and restarts the service.
+# Update helper used by `update_script` (see ct/neodesk.sh). It serializes
+# updates with flock, re-downloads the signed release binary, verifies it
+# the same way, swaps it in while keeping the previous binary for rollback,
+# refreshes the configuration template and restarts the service. Any
+# failure from stopping the service through the health check restores the
+# previous binary and configuration and restarts the service.
 cat >/usr/local/bin/neodesk-update <<'HELPER'
 #!/usr/bin/env bash
 # NeoDesk updater: install a verified release binary and restart the service.
@@ -316,6 +519,15 @@ fail() {
 command -v jq >/dev/null 2>&1 || fail "jq is required but not installed"
 command -v openssl >/dev/null 2>&1 || fail "openssl is required but not installed"
 command -v curl >/dev/null 2>&1 || fail "curl is required but not installed"
+command -v flock >/dev/null 2>&1 || fail "flock is required but not installed"
+
+# Serialize updates: one exclusive lock, held from here until the script
+# exits (configuration, restart, health checks and any rollback), so two
+# direct invocations cannot overwrite each other's rollback binary.
+LOCK_FILE="${BIN_DIR}/.update.lock"
+[[ -w "${BIN_DIR}" ]] || fail "Cannot maintain the update lock in ${BIN_DIR}"
+exec 9>"${LOCK_FILE}" || fail "Cannot open update lock ${LOCK_FILE}"
+flock -n 9 || fail "Another neodesk-update is already running (lock ${LOCK_FILE})"
 
 RELEASE="${1:-}"
 if [[ -z "$RELEASE" ]]; then
@@ -334,7 +546,54 @@ ASSET="neodesk-server-linux-${ARCH_SUFFIX}"
 BASE="https://github.com/${REPO}/releases/download/${RELEASE}"
 
 WORK="$(mktemp -d)"
-trap 'rm -rf "${WORK:-}"' EXIT
+
+# Transaction state for the stop-to-healthy window below. Any failure
+# once the service is stopped (binary backup, staging, swap,
+# configuration refresh, permissions, restart or health check) exits
+# through the trap, which restores the previous binary and
+# configuration and restarts the service, instead of leaving NeoDesk
+# stopped on the new binary. The previous binary is restored only when
+# this run's backup completed; before that the live binary is untouched.
+TXN_ACTIVE=0
+BACKUP_DONE=0
+ENV_BACKED_UP=0
+
+rollback_and_restart() {
+  echo "neodesk-update: update failed; rolling back" >&2
+  if [[ "$BACKUP_DONE" == 1 && -f "${BIN}.prev" ]]; then
+    if install -o neodesk -g neodesk -m 0755 "${BIN}.prev" "${BIN_DIR}/.neodesk-server.rollback" &&
+      mv -f "${BIN_DIR}/.neodesk-server.rollback" "$BIN"; then
+      echo "neodesk-update: restored previous binary" >&2
+    else
+      echo "neodesk-update: WARNING: could not restore previous binary from ${BIN}.prev" >&2
+    fi
+  fi
+  if [[ "$ENV_BACKED_UP" == 1 && -f "${ENV_FILE}.pre-update" ]]; then
+    if mv -f "${ENV_FILE}.pre-update" "$ENV_FILE"; then
+      chown neodesk:neodesk "$ENV_FILE" || true
+      chmod 0600 "$ENV_FILE" || true
+    else
+      echo "neodesk-update: WARNING: could not restore previous configuration ${ENV_FILE}" >&2
+    fi
+  else
+    # No completed configuration backup to restore; drop any partial one.
+    rm -f "${ENV_FILE}.pre-update" || true
+  fi
+  systemctl restart neodesk-server || systemctl start neodesk-server || true
+}
+
+on_exit() {
+  local rc=$?
+  trap - EXIT INT TERM
+  if [[ "$TXN_ACTIVE" == 1 ]]; then
+    rollback_and_restart
+  fi
+  rm -rf "${WORK:-}" || true
+  exit "$rc"
+}
+trap on_exit EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 echo "Downloading ${ASSET} (${RELEASE})"
 curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 600 -o "${WORK}/${ASSET}" "${BASE}/${ASSET}"
@@ -358,11 +617,12 @@ ACTUAL="$(sha256sum "${WORK}/${ASSET}" | awk '{print $1}')"
 echo "Verified ${ASSET} against the signed SHA256SUMS"
 
 wait_healthy() {
-  local waited=0
+  local waited=0 port
+  port="$(https_port)"
   while [[ $waited -lt 90 ]]; do
     if systemctl is-active --quiet neodesk-server 2>/dev/null &&
       curl -fsS -o /dev/null --max-time 3 "http://127.0.0.1:21114/api/health" 2>/dev/null &&
-      curl -ksf -o /dev/null --max-time 3 "https://127.0.0.1:5443/health" 2>/dev/null &&
+      curl -ksf -o /dev/null --max-time 3 "https://127.0.0.1:${port}/health" 2>/dev/null &&
       ss -tln 2>/dev/null | grep -qE ':21116[[:space:]]' &&
       ss -tln 2>/dev/null | grep -qE ':21117[[:space:]]'; then
       return 0
@@ -379,26 +639,44 @@ env_value() {
   echo "$value"
 }
 
-rollback() {
-  echo "neodesk-update: health check failed; rolling back to the previous binary" >&2
-  if [[ -f "${BIN}.prev" ]]; then
-    install -o neodesk -g neodesk -m 0755 "${BIN}.prev" "${BIN_DIR}/.neodesk-server.rollback"
-    mv -f "${BIN_DIR}/.neodesk-server.rollback" "$BIN"
-    systemctl restart neodesk-server || true
+# The console port the preserved configuration actually serves on: an
+# operator may have edited HTTPS_PORT and restarted (the documented
+# workflow), and the non-fresh merge keeps that setting. Fall back to
+# the install default 5443 when it is unset or not a usable port.
+https_port() {
+  local port=""
+  port="$(env_value HTTPS_PORT)"
+  port="${port%%[[:space:]]*}"
+  port="${port#\"}"
+  port="${port%\"}"
+  port="${port#\'}"
+  port="${port%\'}"
+  while [[ "$port" == 0?* ]]; do
+    port="${port#0}"
+  done
+  if [[ "$port" =~ ^[0-9]+$ ]] && [[ "$port" -ge 1 && "$port" -le 65535 ]]; then
+    echo "$port"
+  else
+    echo "5443"
   fi
 }
 
 echo "Stopping neodesk-server"
+TXN_ACTIVE=1
 systemctl stop neodesk-server
 
 # Keep the running binary for rollback, then swap the new one in by rename.
 cp -a "$BIN" "${BIN}.prev"
+BACKUP_DONE=1
 install -o neodesk -g neodesk -m 0755 "${WORK}/${ASSET}" "${BIN_DIR}/.neodesk-server.new"
 mv -f "${BIN_DIR}/.neodesk-server.new" "$BIN"
 
 # Refresh the configuration template (adds missing keys only; existing
-# settings and generated secrets are preserved).
+# settings and generated secrets are preserved). Back the file up first
+# so the trap can restore it when any step below fails.
 if [[ -f "$ENV_FILE" ]]; then
+  cp -a "$ENV_FILE" "${ENV_FILE}.pre-update"
+  ENV_BACKED_UP=1
   EXISTING_SECRET="$(env_value SESSION_SECRET)"
   [[ -n "$EXISTING_SECRET" ]] || EXISTING_SECRET="$(openssl rand -hex 32)"
   EXISTING_VAULT="$(env_value REMOTE_TARGET_VAULT_KEY)"
@@ -433,9 +711,13 @@ echo "Starting neodesk-server"
 systemctl restart neodesk-server
 
 if ! wait_healthy; then
-  rollback
   fail "NeoDesk ${RELEASE} did not become healthy; previous binary restored"
 fi
+
+# Transaction committed (healthy on the new binary): drop the
+# configuration backup and disarm the rollback trap.
+rm -f "${ENV_FILE}.pre-update"
+TXN_ACTIVE=0
 
 printf '%s\n' "$RELEASE" >"${HOME:-/root}/.neodesk"
 echo "Updated NeoDesk to ${RELEASE}"

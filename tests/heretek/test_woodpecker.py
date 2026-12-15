@@ -22,6 +22,11 @@
    service, restarting the previous services if installation then fails.
 5. Docker socket access: the woodpecker user has no docker group, so the
    agent unit gains SupplementaryGroups=docker (no world-writable socket).
+6. Forge test stdin: run_forge inherits the terminal when run
+   interactively, and the extracted forge block's `read -rp` (no tty
+   guard) then waits for terminal input instead of taking the
+   Codeberg default. stdin=subprocess.DEVNULL disconnects it; empty
+   input reaches the default and non-empty URL cases never prompt.
 """
 
 from __future__ import annotations
@@ -194,6 +199,7 @@ class WoodpeckerUrlBlockTests(unittest.TestCase):
         return subprocess.run(
             ["bash", str(self.forge_script)],
             env=env,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=30,

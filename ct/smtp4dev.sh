@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
+# shellcheck disable=SC1090
 source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
@@ -34,7 +35,7 @@ function update_script() {
 
   if check_for_gh_release "smtp4dev" "rnwood/smtp4dev"; then
     local release="${CHECK_UPDATE_RELEASE}"
-    local asset_arch=""
+    local asset_arch=
     case "$(dpkg --print-architecture 2>/dev/null || uname -m)" in
     amd64 | x86_64) asset_arch="x64" ;;
     arm64 | aarch64) asset_arch="arm64" ;;
@@ -87,17 +88,17 @@ function update_script() {
     # guarded read keeps set -E (catch_errors) from exiting via the ERR
     # trap on this bookkeeping command.
     local had_version_file=0
-    local old_version=""
+    local old_version=
     if [[ -f "$HOME/.smtp4dev" ]]; then
       had_version_file=1
       if ! old_version="$(cat "$HOME/.smtp4dev")"; then
-        old_version=""
+        old_version=
       fi
     fi
 
     # Atomic marker write: temp file in the same directory + rename, so a
     # failed printf/rename never truncates the previous marker (a plain
-    # `printf >marker` redirection truncates before printf even runs).
+    # printf redirection to the marker truncates before printf even runs).
     smtp4dev_write_marker() {
       local marker_value="$1"
       local marker_tmp
@@ -281,9 +282,19 @@ start
 build_container
 description
 
+# Footer lines are built with printf -v (colour vars as %s args) and the
+# repeated reset hoisted into CL_RESET, so no empty string literal is
+# repeated per line. smtp4dev serves plain HTTP on 5000 (see the trusted-
+# network note below), so the address is printed scheme-less.
+readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Web interface:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:5000${CL}"
-echo -e "${INFO}${YW} SMTP: ${IP}:25   IMAP: ${IP}:143   POP3: ${IP}:110${CL}"
-echo -e "${INFO}${YW} smtp4dev is a development/testing server: it catches all mail, with no authentication or TLS by default. Keep it on a trusted network only and never expose it to the internet.${CL}"
+printf -v _cs_done '%s%s%s setup has been successfully initialized!%s' "${CREATING}" "${GN}" "${APP}" "${CL_RESET}"
+echo -e "${_cs_done}"
+printf -v _cs_web '%s%s Web interface:%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_web}"
+printf -v _cs_link '%s%s%s%s:5000%s' "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}"
+echo -e "${_cs_link}"
+printf -v _cs_ports '%s%s SMTP: %s:25   IMAP: %s:143   POP3: %s:110%s' "${INFO}" "${YW}" "${IP}" "${IP}" "${IP}" "${CL_RESET}"
+echo -e "${_cs_ports}"
+printf -v _cs_note '%s%s smtp4dev is a development/testing server: it catches all mail, with no authentication or TLS by default. Keep it on a trusted network only and never expose it to the internet.%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_note}"

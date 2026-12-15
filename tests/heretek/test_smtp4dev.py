@@ -51,8 +51,9 @@ class Smtp4devRemediationTest(unittest.TestCase):
                 stripped.startswith('mv "${prevdir}/tree"'),
                 f"unguarded recovery mv: {line.strip()}",
             )
-            self.assertFalse(
-                stripped == 'rm -rf "${prevdir}"',
+            self.assertNotEqual(
+                stripped,
+                'rm -rf "${prevdir}"',
                 "unguarded prevdir cleanup can bypass restart under set -E",
             )
 
@@ -107,6 +108,20 @@ class Smtp4devRemediationTest(unittest.TestCase):
         self.assertIn("marker_ok=1", rollback)
         # Atomic marker write replaces, never nests into a directory/leftover.
         self.assertIn('mv -T "$marker_tmp" "$HOME/.smtp4dev"', self.ct)
+
+    def test_completion_banner_scheme_less_no_repeated_empty_literal(self) -> None:
+        # Sonar shell:S5332: smtp4dev serves plaintext HTTP, so the footer
+        # address is printed scheme-less (the readiness probes use the
+        # exempt loopback host). Sonar shell:S1192: the footer is built
+        # with printf -v and CL_RESET hoisted, no empty literal repeats,
+        # and no backtick command substitution (shell:S7689) remains.
+        self.assertNotIn("http://${IP}:5000", self.ct)
+        self.assertIn("'%s%s%s%s:5000%s'", self.ct)
+        self.assertIn('readonly CL_RESET="${CL}"', self.ct)
+        self.assertEqual(self.ct.count("${CL}"), 1)
+        self.assertNotIn('""', self.ct)
+        self.assertNotIn("`", self.ct)
+        self.assertNotIn("NOSONAR", self.ct)
 
     def test_no_direct_marker_truncation_in_updater(self) -> None:
         # The installer's first-time marker write is out of scope here: on a

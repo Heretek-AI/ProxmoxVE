@@ -92,12 +92,30 @@ msg_info "Configuring Web Console"
 # Upstream default binds the web console to 127.0.0.1:7070, unreachable from
 # the LAN. Bind it to all interfaces so the console is reachable at the
 # container IP; the HTTP/SOCKS proxies stay on loopback (chains are
-# LAN-exposed open proxies if rebound — see frontend JSON notes).
+# LAN-exposed open proxies if rebound — see frontend JSON notes). i2pd also
+# enforces Host-header validation (http.strictheaders, default true): any
+# Host other than "localhost" or http.hostname is rejected with 403, so
+# permitting the container IP as http.hostname keeps validation enabled
+# while making the advertised http://<ip>:7070 URL usable.
+I2PD_CONSOLE_HOST="$(hostname -I | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) { print $i; exit } }')"
 sed -i '/^\[http\]/,/^\[httpproxy\]/ s/^# address = 127\.0\.0\.1/address = 0.0.0.0/' /etc/i2pd/i2pd.conf
+if [[ "${I2PD_CONSOLE_HOST}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  if grep -qE '^[#[:space:]]*hostname[[:space:]]*=' /etc/i2pd/i2pd.conf; then
+    sed -i "s|^[#[:space:]]*hostname[[:space:]]*=.*|hostname = ${I2PD_CONSOLE_HOST}|" /etc/i2pd/i2pd.conf
+  else
+    sed -i "/^address = 0\.0\.0\.0/a hostname = ${I2PD_CONSOLE_HOST}" /etc/i2pd/i2pd.conf
+  fi
+else
+  msg_warn "No IPv4 address detected; Web Console Host validation left at the upstream default (localhost)."
+fi
 msg_ok "Configured Web Console"
 
 msg_info "Enabling i2pd Service"
-$STD systemctl enable --now i2pd
+$STD systemctl enable i2pd
+# The package postinst may already have started i2pd with the upstream
+# loopback console bind; enable --now would not restart it or apply the
+# configuration above, so restart explicitly.
+$STD systemctl restart i2pd
 msg_ok "Started i2pd"
 
 motd_ssh

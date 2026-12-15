@@ -69,43 +69,117 @@ function update_script() {
     exit 1
   fi
   I2PD_DEB_NAME="i2pd_${I2PD_RELEASE}-1${I2PD_CODENAME}1_${I2PD_ARCH}.deb"
-  I2PD_DEB="/tmp/${I2PD_DEB_NAME}"
-  I2PD_SUMS="/tmp/i2pd_SHA512SUMS"
 
-  msg_info "Stopping Service"
-  systemctl stop i2pd
-  msg_ok "Stopped Service"
+  # Download and verify the package before stopping the router: a failed
+  # download or checksum must never leave i2pd stopped. Backups live in a
+  # per-attempt directory and are restored only when this attempt created
+  # them, so a stale backup from a failed attempt can never resurrect a
+  # configuration the operator intentionally removed.
+  I2PD_TMPDIR="$(mktemp -d)"
+  I2PD_DEB="${I2PD_TMPDIR}/${I2PD_DEB_NAME}"
+  I2PD_SUMS="${I2PD_TMPDIR}/SHA512SUMS"
+  I2PD_BACKUP_DIR="$(mktemp -d /etc/i2pd/.update-backup.XXXXXX)"
+  I2PD_CONF_BAK="${I2PD_BACKUP_DIR}/i2pd.conf.bak"
+  I2PD_TUNNELS_BAK="${I2PD_BACKUP_DIR}/tunnels.conf.bak"
+  I2PD_CONF_BACKED_UP=0
+  I2PD_TUNNELS_BACKED_UP=0
+  I2PD_STOPPED=0
 
-  msg_info "Backing up Configuration"
-  cp /etc/i2pd/i2pd.conf /etc/i2pd/i2pd.conf.bak 2>/dev/null || true
-  cp /etc/i2pd/tunnels.conf /etc/i2pd/tunnels.conf.bak 2>/dev/null || true
-  msg_ok "Backed up Configuration"
+  cleanup_i2pd_update() {
+    rm -rf "${I2PD_TMPDIR}" "${I2PD_BACKUP_DIR}" || true
+  }
 
-  msg_info "Updating i2pd"
-  curl_download "${I2PD_DEB}" "${I2PD_ASSET}"
-  curl_download "${I2PD_SUMS}" "${I2PD_SUMS_URL}"
-  if ! grep -E "[[:space:]]\*?${I2PD_DEB_NAME}$" "${I2PD_SUMS}" | (cd /tmp && sha512sum -c -); then
-    msg_error "Checksum verification failed for ${I2PD_DEB_NAME}."
-    rm -f "${I2PD_DEB}" "${I2PD_SUMS}"
+  recover_i2pd_update() {
+    msg_warn "Update failed; restoring configuration and restarting i2pd."
+    if [[ "${I2PD_CONF_BACKED_UP}" == 1 && -f "${I2PD_CONF_BAK}" ]]; then
+      cp "${I2PD_CONF_BAK}" /etc/i2pd/i2pd.conf || true
+    fi
+    if [[ "${I2PD_TUNNELS_BACKED_UP}" == 1 && -f "${I2PD_TUNNELS_BAK}" ]]; then
+      cp "${I2PD_TUNNELS_BAK}" /etc/i2pd/tunnels.conf || true
+    fi
+    if [[ "${I2PD_STOPPED}" == 1 ]]; then
+      systemctl start i2pd || true
+    fi
+    cleanup_i2pd_update
+  }
+
+  msg_info "Downloading i2pd ${I2PD_RELEASE}"
+  if ! curl_download "${I2PD_DEB}" "${I2PD_ASSET}"; then
+    msg_error "Failed to download ${I2PD_DEB_NAME}."
+    cleanup_i2pd_update
     exit 1
   fi
-  DEBIAN_FRONTEND=noninteractive $STD apt-get install -y "${I2PD_DEB}"
-  rm -f "${I2PD_DEB}" "${I2PD_SUMS}"
+  if ! curl_download "${I2PD_SUMS}" "${I2PD_SUMS_URL}"; then
+    msg_error "Failed to download SHA512SUMS for ${I2PD_RELEASE}."
+    cleanup_i2pd_update
+    exit 1
+  fi
+  if ! grep -E "[[:space:]]\*?${I2PD_DEB_NAME}$" "${I2PD_SUMS}" | (cd "${I2PD_TMPDIR}" && sha512sum -c -); then
+    msg_error "Checksum verification failed for ${I2PD_DEB_NAME}."
+    cleanup_i2pd_update
+    exit 1
+  fi
+  msg_ok "Downloaded and Verified i2pd ${I2PD_RELEASE}"
+
+  msg_info "Backing up Configuration"
+  if [[ -f /etc/i2pd/i2pd.conf ]]; then
+    if ! cp /etc/i2pd/i2pd.conf "${I2PD_CONF_BAK}"; then
+      msg_error "Failed to back up /etc/i2pd/i2pd.conf; aborting update."
+      cleanup_i2pd_update
+      exit 1
+    fi
+    I2PD_CONF_BACKED_UP=1
+  fi
+  if [[ -f /etc/i2pd/tunnels.conf ]]; then
+    if ! cp /etc/i2pd/tunnels.conf "${I2PD_TUNNELS_BAK}"; then
+      msg_error "Failed to back up /etc/i2pd/tunnels.conf; aborting update."
+      cleanup_i2pd_update
+      exit 1
+    fi
+    I2PD_TUNNELS_BACKED_UP=1
+  fi
+  msg_ok "Backed up Configuration"
+
+  msg_info "Stopping Service"
+  if ! systemctl stop i2pd; then
+    msg_error "Failed to stop i2pd; aborting update."
+    cleanup_i2pd_update
+    exit 1
+  fi
+  I2PD_STOPPED=1
+  msg_ok "Stopped Service"
+
+  msg_info "Updating i2pd"
+  if ! DEBIAN_FRONTEND=noninteractive $STD apt-get install -y "${I2PD_DEB}"; then
+    msg_error "Failed to install ${I2PD_DEB_NAME}."
+    recover_i2pd_update
+    exit 1
+  fi
   msg_ok "Updated i2pd"
 
   msg_info "Restoring Configuration"
-  if [[ -f /etc/i2pd/i2pd.conf.bak ]]; then
-    cp /etc/i2pd/i2pd.conf.bak /etc/i2pd/i2pd.conf
-    rm -f /etc/i2pd/i2pd.conf.bak
+  if [[ "${I2PD_CONF_BACKED_UP}" == 1 ]]; then
+    if ! cp "${I2PD_CONF_BAK}" /etc/i2pd/i2pd.conf; then
+      msg_error "Failed to restore /etc/i2pd/i2pd.conf."
+      recover_i2pd_update
+      exit 1
+    fi
   fi
-  if [[ -f /etc/i2pd/tunnels.conf.bak ]]; then
-    cp /etc/i2pd/tunnels.conf.bak /etc/i2pd/tunnels.conf
-    rm -f /etc/i2pd/tunnels.conf.bak
+  if [[ "${I2PD_TUNNELS_BACKED_UP}" == 1 ]]; then
+    if ! cp "${I2PD_TUNNELS_BAK}" /etc/i2pd/tunnels.conf; then
+      msg_error "Failed to restore /etc/i2pd/tunnels.conf."
+      recover_i2pd_update
+      exit 1
+    fi
   fi
   msg_ok "Restored Configuration"
+  cleanup_i2pd_update
 
   msg_info "Starting Service"
-  systemctl start i2pd
+  if ! systemctl start i2pd; then
+    msg_error "Failed to start i2pd after the update."
+    exit 1
+  fi
   msg_ok "Started Service"
   msg_ok "Updated successfully!"
   exit

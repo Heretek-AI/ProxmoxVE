@@ -113,6 +113,7 @@ class CiWorkflowMarkerTests(unittest.TestCase):
             "TYPOS_SHA256: e9f7ad767336661a22b4977e929bdb8fef3d3d1ddb630e0cace651058e762681",
             "LEFTHOOK_VERSION: v2.2.4",
             "sha256sum -c -",
+            "--proto '=https'",
             "command -v typos",
             "lefthook run pre-commit --job typos",
             "--diff-filter=AMR",

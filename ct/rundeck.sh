@@ -34,7 +34,7 @@ function rundeck_http_port() {
   local _port=""
   # Strip an optional leading quote (RDECK_HTTP_PORT="5555" is a valid
   # shell assignment that /etc/rundeck/profile honours) as well as
-  # trailing matter, without executing the file; `|| true` keeps a
+  # trailing matter, without executing the file; || true keeps a
   # missing file from tripping the ERR trap so the 4440 fallback runs.
   _port="$(awk '
     /^[[:space:]]*RDECK_HTTP_PORT[[:space:]]*=/ {
@@ -123,4 +123,4 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:4440${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:4440${CL}"

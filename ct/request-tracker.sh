@@ -128,10 +128,32 @@ function update_script() {
   # and skip every migration for an older database. Refuse to continue
   # when the version cannot be determined, before anything is replaced
   # (Apache is not stopped yet either).
-  INSTALLED_RT_VERSION="$(sed -n "s/.*VERSION = '\([0-9.]*\)';.*/\1/p" /opt/rt6/lib/RT/Generated.pm 2>/dev/null | head -n 1)"
-  if [[ ! "$INSTALLED_RT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    msg_error "Could not determine installed ${APP} version from /opt/rt6/lib/RT/Generated.pm; refusing to update."
-    exit 1
+  RT_PENDING_UPGRADE_FILE="/opt/rt6/etc/.pending-upgrade-from"
+  if [[ -f "$RT_PENDING_UPGRADE_FILE" ]]; then
+    # A previous attempt replaced the binaries but its database upgrade
+    # did not finish: Generated.pm now reports the target version, so
+    # trusting it would make rt-setup-database skip the missing
+    # migrations and report success. Resume from the recorded version.
+    INSTALLED_RT_VERSION="$(cat "$RT_PENDING_UPGRADE_FILE" 2>/dev/null || true)"
+    if [[ ! "$INSTALLED_RT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      msg_error "Pending ${APP} upgrade record at ${RT_PENDING_UPGRADE_FILE} is invalid ('${INSTALLED_RT_VERSION}'); refusing to update."
+      exit 1
+    fi
+  else
+    INSTALLED_RT_VERSION="$(sed -n "s/.*VERSION = '\([0-9.]*\)';.*/\1/p" /opt/rt6/lib/RT/Generated.pm 2>/dev/null | head -n 1)"
+    if [[ ! "$INSTALLED_RT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      msg_error "Could not determine installed ${APP} version from /opt/rt6/lib/RT/Generated.pm; refusing to update."
+      exit 1
+    fi
+    # Persist the starting version BEFORE `make install` replaces
+    # Generated.pm (etc/ survives the install, like RT_SiteConfig.pm);
+    # the record is removed only after the database upgrade succeeds.
+    mkdir -p "$(dirname "$RT_PENDING_UPGRADE_FILE")"
+    printf '%s\n' "$INSTALLED_RT_VERSION" >"$RT_PENDING_UPGRADE_FILE" ||
+      {
+        msg_error "Could not record pending ${APP} upgrade-from ${INSTALLED_RT_VERSION} at ${RT_PENDING_UPGRADE_FILE}; refusing to update."
+        exit 1
+      }
   fi
 
   msg_info "Updating ${APP} ${RT_VERSION}"
@@ -155,13 +177,34 @@ function update_script() {
   msg_ok "Updated ${APP} binaries, preserving /opt/rt6/etc/RT_SiteConfig.pm"
 
   msg_info "Upgrading ${APP} Database"
-  if ! /opt/rt6/sbin/rt-setup-database --action upgrade --upgrade-from "$INSTALLED_RT_VERSION" --dba-user root </dev/null >/dev/null 2>&1; then
-    msg_error "Database upgrade for ${APP} from ${INSTALLED_RT_VERSION} failed; run: /opt/rt6/sbin/rt-setup-database --action upgrade --upgrade-from ${INSTALLED_RT_VERSION}"
+  # A real version change needs RT's backup confirmation: upstream asks
+  # interactively unless --force is given, and </dev/null makes that
+  # prompt fail. Obtain explicit operator confirmation first; a
+  # same-version update bypasses upstream's prompt entirely, so it
+  # needs no confirmation here.
+  if [[ "$INSTALLED_RT_VERSION" != "$RT_VERSION" ]]; then
+    msg_warn "Upgrading the ${APP} database from ${INSTALLED_RT_VERSION} to ${RT_VERSION}. Back up the database first (for example mariadb-dump rt6 > /root/rt-backup.sql), then confirm."
+    RT_UPGRADE_CONFIRM=""
+    read -r -p "Continue with the database upgrade? [y/N] " RT_UPGRADE_CONFIRM || RT_UPGRADE_CONFIRM=""
+    case "$RT_UPGRADE_CONFIRM" in
+    y | Y | yes | YES) ;;
+    *)
+      msg_error "Database upgrade for ${APP} from ${INSTALLED_RT_VERSION} was not confirmed; aborting. The pending upgrade record at ${RT_PENDING_UPGRADE_FILE} is retained so a retry resumes the migration."
+      if [[ "$APACHE_WAS_ACTIVE" == "1" ]]; then
+        systemctl start apache2 >/dev/null 2>&1 || true
+      fi
+      exit 1
+      ;;
+    esac
+  fi
+  if ! /opt/rt6/sbin/rt-setup-database --action upgrade --upgrade-from "$INSTALLED_RT_VERSION" --dba-user root --force </dev/null >/dev/null 2>&1; then
+    msg_error "Database upgrade for ${APP} from ${INSTALLED_RT_VERSION} failed; run: /opt/rt6/sbin/rt-setup-database --action upgrade --upgrade-from ${INSTALLED_RT_VERSION} --force (the pending upgrade record is retained for a retry)"
     if [[ "$APACHE_WAS_ACTIVE" == "1" ]]; then
       systemctl start apache2 >/dev/null 2>&1 || true
     fi
     exit 1
   fi
+  rm -f "$RT_PENDING_UPGRADE_FILE"
   msg_ok "Upgraded ${APP} Database"
 
   msg_info "Restarting Apache"

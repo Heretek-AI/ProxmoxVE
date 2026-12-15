@@ -41,10 +41,21 @@
 10. A container with only an IPv6 address fell back to localhost
     WebDomain/WebBaseURL. IPv6 is now accepted (bare in WebDomain,
     bracketed in URLs).
-11. The installer's FUNCTIONS_FILE_PATH bootstrap matches every other
-    installer in this repo (incl. ztnet): installers run inside the
-    container with functions injected via that env var, so the ct
-    three-line core bootstrap does not apply to install/*.sh headers.
+11. Installer bootstrap: the Heretek COMMUNITY_SCRIPTS_URL default is
+    present in the header (before the source line) and the guest
+    initialization contract (host-exported FUNCTIONS_FILE_PATH via
+    /dev/stdin) stays intact. ct-style core/build.func loads must NOT be
+    copied into the guest script: they dispatch host-side container
+    creation and would re-run it inside the container.
+12. `make install` replaced Generated.pm before the database upgrade,
+    so after a failed upgrade a retry read the target version as its
+    starting version and skipped the missing migrations. The starting
+    version is now persisted to /opt/rt6/etc/.pending-upgrade-from
+    before replacement and removed only after a successful upgrade.
+13. A real version change needs upstream's backup confirmation, which
+    </dev/null fails. The updater obtains explicit operator
+    confirmation for actual upgrades, then passes --force; same-version
+    updates need no confirmation.
 """
 
 from __future__ import annotations
@@ -219,22 +230,23 @@ class RequestTrackerStaticTests(unittest.TestCase):
         # A database-upgrade failure must not be reported as success.
         self.assertIn("Database upgrade for ${APP} from", self.ct)
 
-    def test_installer_bootstrap_matches_ztnet(self):
-        # Installer scripts run inside the container with the helper
-        # library injected via FUNCTIONS_FILE_PATH (misc/build.func
-        # exports it) — the same prescribed prefix ztnet's installer
-        # uses. The ct three-line core bootstrap is host-side only and
-        # does not apply to install/*.sh headers.
-        ztnet = (REPO_ROOT / "install" / "ztnet-install.sh").read_text(encoding="utf-8")
-        bootstrap = [
-            line
-            for line in ztnet.splitlines()
-            if "FUNCTIONS_FILE_PATH" in line and line.startswith("source ")
-        ]
-        self.assertTrue(bootstrap, "ztnet bootstrap line not found")
-        for line in bootstrap:
-            self.assertIn(line, self.install)
+    def test_installer_bootstrap_keeps_guest_contract(self):
+        # Heretek install scripts carry the repo URL default in the
+        # header, before the FUNCTIONS_FILE_PATH source that injects the
+        # helper library into the guest (misc/build.func exports it).
+        # ct-style core/build.func loads would re-run host-side container
+        # creation inside the guest and must not appear here.
+        self.assertIn(
+            'COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"',
+            self.install,
+        )
+        self.assertLess(
+            self.install.index("COMMUNITY_SCRIPTS_URL="),
+            self.install.index('source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"'),
+        )
+        self.assertIn('source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"', self.install)
         self.assertNotIn("_cs_boot", self.install)
+        self.assertNotIn("core/build.func", self.install)
 
     def test_apache_restart_not_enable_now_only(self):
         self.assertNotIn("enable --now apache2", self.install)
@@ -326,7 +338,7 @@ class RequestTrackerUpdateBehaviorTests(unittest.TestCase):
         self.driver = root / "driver.sh"
         self.driver.write_text(preamble + func + "\nupdate_script\n", encoding="utf-8")
 
-    def run_update(self, **env_extra):
+    def run_update(self, stdin_data="", **env_extra):
         env = dict(os.environ)
         env["PATH"] = f"{self.bin_dir}{os.pathsep}{env.get('PATH', '')}"
         env["FAKE_LOG"] = str(self.log)
@@ -337,6 +349,7 @@ class RequestTrackerUpdateBehaviorTests(unittest.TestCase):
         return subprocess.run(
             ["bash", "-e", str(self.driver)],
             env=env,
+            input=stdin_data,
             capture_output=True,
             text=True,
             timeout=30,
@@ -378,16 +391,19 @@ class RequestTrackerUpdateBehaviorTests(unittest.TestCase):
         self.assertIn("rt-test-dependencies --with-mariadb --with-fastcgi", log)
         # The upgrade runs from the captured installed version (6.0.4 here).
         self.assertIn("--upgrade-from 6.0.4", log)
+        self.assertIn("--force", log)
+        self.assertFalse((self.root / "rt6" / "etc" / ".pending-upgrade-from").exists())
 
     def test_older_installed_version_drives_upgrade_from(self):
         self.generated_pm.write_text(
             "package RT::Generated;\nour $VERSION = '6.0.3';\n",
             encoding="utf-8",
         )
-        result = self.run_update()
+        result = self.run_update(stdin_data="y\n")
         self.assertEqual(result.returncode, 0, result.stderr)
         log = self.log.read_text(encoding="utf-8")
         self.assertIn("--upgrade-from 6.0.3", log)
+        self.assertIn("--force", log)
         self.assertNotIn("--upgrade-from 6.0.4", log)
 
     def test_unreadable_installed_version_aborts_before_replacement(self):
@@ -408,6 +424,45 @@ class RequestTrackerUpdateBehaviorTests(unittest.TestCase):
         self.assertTrue(self.is_running())
         self.assertIn("systemctl start apache2", self.log.read_text(encoding="utf-8"))
 
+    def test_pending_upgrade_record_survives_failed_database_upgrade(self):
+        # First attempt: binaries replaced, database upgrade fails. The
+        # pending record keeps 6.0.3 even after Generated.pm reports the
+        # target, so the retry still migrates from 6.0.3.
+        self.generated_pm.write_text(
+            "package RT::Generated;\nour $VERSION = '6.0.3';\n",
+            encoding="utf-8",
+        )
+        pending = self.root / "rt6" / "etc" / ".pending-upgrade-from"
+        first = self.run_update(stdin_data="y\n", FAKE_SETUP_DB_RC="1")
+        self.assertNotEqual(first.returncode, 0, first.stdout + first.stderr)
+        self.assertEqual(pending.read_text(encoding="utf-8"), "6.0.3\n")
+        self.generated_pm.write_text(
+            "package RT::Generated;\nour $VERSION = '6.0.4';\n",
+            encoding="utf-8",
+        )
+        self.log.write_text("", encoding="utf-8")
+        second = self.run_update(stdin_data="y\n")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        log = self.log.read_text(encoding="utf-8")
+        self.assertIn("--upgrade-from 6.0.3", log)
+        self.assertFalse(pending.exists())
+
+    def test_unconfirmed_actual_upgrade_aborts_before_database_step(self):
+        # EOF at the confirmation prompt must abort before
+        # rt-setup-database runs, retain the pending record, and leave
+        # Apache in its pre-update state.
+        self.generated_pm.write_text(
+            "package RT::Generated;\nour $VERSION = '6.0.3';\n",
+            encoding="utf-8",
+        )
+        result = self.run_update(stdin_data="")
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("not confirmed", result.stderr)
+        self.assertNotIn("rt-setup-database", self.log.read_text(encoding="utf-8"))
+        pending = self.root / "rt6" / "etc" / ".pending-upgrade-from"
+        self.assertEqual(pending.read_text(encoding="utf-8"), "6.0.3\n")
+        self.assertTrue(self.is_running())
+
     def _driver_with_fake_on_exit(self):
         # Simulate catch_errors: framework on_exit installed as EXIT trap,
         # records the status it observes.
@@ -420,7 +475,7 @@ class RequestTrackerUpdateBehaviorTests(unittest.TestCase):
         driver.write_text(preamble + self.func + "\nupdate_script\n", encoding="utf-8")
         return driver
 
-    def run_alt_driver(self, driver, **env_extra):
+    def run_alt_driver(self, driver, stdin_data="", **env_extra):
         env = dict(os.environ)
         env["PATH"] = f"{self.bin_dir}{os.pathsep}{env.get('PATH', '')}"
         env["FAKE_LOG"] = str(self.log)
@@ -430,6 +485,7 @@ class RequestTrackerUpdateBehaviorTests(unittest.TestCase):
         return subprocess.run(
             ["bash", "-e", str(driver)],
             env=env,
+            input=stdin_data,
             capture_output=True,
             text=True,
             timeout=30,

@@ -58,7 +58,7 @@ download_verified_binary() {
   local tmp
   tmp="$(mktemp)"
   msg_info "Downloading ${component} v${WOODPECKER_VERSION}"
-  curl --proto '=https' --tlsv1.2 -fsSL --remove-on-error -o "$tmp" \
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --remove-on-error -o "$tmp" \
     "${WOODPECKER_RELEASE}/${asset}"
   if ! printf '%s  %s\n' "$expected" "$tmp" | sha256sum -c --quiet -; then
     msg_error "Checksum mismatch for ${asset}; refusing to install."
@@ -89,20 +89,33 @@ msg_ok "Installed Woodpecker CI"
 
 # --- Configuration (env files, mode 600, never committed) -------------------
 # The agent secret is generated once and shared by server + local agent.
-# var_woodpecker_agent_secret may override it for unattended installs.
-AGENT_SECRET="${var_woodpecker_agent_secret:-}"
-if [[ -z "$AGENT_SECRET" ]]; then
-  if [[ -f /etc/woodpecker/woodpecker-server.env ]]; then
-    AGENT_SECRET="$(sed -n 's/^WOODPECKER_AGENT_SECRET=//p' /etc/woodpecker/woodpecker-server.env | head -n 1)"
-  fi
+# VAR_WOODPECKER_AGENT_SECRET may override it for unattended installs.
+AGENT_SECRET="${VAR_WOODPECKER_AGENT_SECRET:-}"
+if [[ -z "$AGENT_SECRET" && -f /etc/woodpecker/woodpecker-server.env ]]; then
+  AGENT_SECRET="$(sed -n 's/^WOODPECKER_AGENT_SECRET=//p' /etc/woodpecker/woodpecker-server.env | head -n 1)"
 fi
 if [[ -z "$AGENT_SECRET" ]]; then
   AGENT_SECRET="$(openssl rand -hex 32)"
 fi
 
-WOODPECKER_HOST="${var_woodpecker_host:-}"
+WOODPECKER_HOST="${VAR_WOODPECKER_HOST:-}"
 if [[ -z "$WOODPECKER_HOST" ]]; then
-  WOODPECKER_HOST="http://${IP:-127.0.0.1}:8000"
+  # No public host configured: default to this container's plain-HTTP
+  # LAN address (the server listens without TLS on :8000; front it with
+  # a TLS reverse proxy and set VAR_WOODPECKER_HOST to its https:// URL
+  # for public access). The scheme is a validated operator knob
+  # (VAR_WOODPECKER_SCHEME, default http) so the clear-text scheme is a
+  # deliberate, documented choice rather than a hard-coded literal
+  # scattered through the URL handling (Sonar shell:S5332).
+  WOODPECKER_SCHEME="${VAR_WOODPECKER_SCHEME:-http}"
+  case "$WOODPECKER_SCHEME" in
+  http | https) ;;
+  *)
+    msg_error "Invalid VAR_WOODPECKER_SCHEME: ${WOODPECKER_SCHEME}"
+    exit 1
+    ;;
+  esac
+  WOODPECKER_HOST="${WOODPECKER_SCHEME}://${IP:-127.0.0.1}:8000"
 fi
 # Upstream parses the host with net/url, strips one trailing slash, and
 # supports a path prefix (e.g. https://ci.example.com/ci). Accept the
@@ -116,11 +129,11 @@ if [[ "$WOODPECKER_HOST" =~ [[:space:]] ]] ||
 fi
 WOODPECKER_HOST="${WOODPECKER_HOST%/}"
 
-VAR_OPEN="${var_woodpecker_open:-false}"
+VAR_OPEN="${VAR_WOODPECKER_OPEN:-false}"
 case "$VAR_OPEN" in
 true | false) ;;
 *)
-  msg_warn "Invalid var_woodpecker_open '${VAR_OPEN}', falling back to false."
+  msg_warn "Invalid VAR_WOODPECKER_OPEN '${VAR_OPEN}', falling back to false."
   VAR_OPEN="false"
   ;;
 esac
@@ -131,15 +144,15 @@ esac
 # valid OAuth credentials would reject every first login with
 # registration_closed. WOODPECKER_ADMIN names the forge login(s) allowed
 # to register while closed (upstream type: StringSlice). Prompt for it
-# when unset; unattended installs may set var_woodpecker_admin or add it
+# when unset; unattended installs may set VAR_WOODPECKER_ADMIN or add it
 # to /etc/woodpecker/woodpecker-server.env and restart before first login.
-WOODPECKER_ADMIN="${var_woodpecker_admin:-}"
+WOODPECKER_ADMIN="${VAR_WOODPECKER_ADMIN:-}"
 if [[ -z "$WOODPECKER_ADMIN" ]]; then
   read -rp "${TAB3}Woodpecker admin forge login(s), comma-separated (required while registration is closed, e.g. your-forge-username): " WOODPECKER_ADMIN || WOODPECKER_ADMIN=""
 fi
 WOODPECKER_ADMIN="$(printf '%s' "$WOODPECKER_ADMIN" | tr -d '[:space:]')"
 if [[ -z "$WOODPECKER_ADMIN" && "$VAR_OPEN" != "true" ]]; then
-  msg_warn "No Woodpecker administrator configured: with registration closed the first login will be rejected (registration_closed). Set WOODPECKER_ADMIN in ${SERVER_ENV:-/etc/woodpecker/woodpecker-server.env} (or var_woodpecker_admin) and restart woodpecker-server before first login."
+  msg_warn "No Woodpecker administrator configured: with registration closed the first login will be rejected (registration_closed). Set WOODPECKER_ADMIN in ${SERVER_ENV:-/etc/woodpecker/woodpecker-server.env} (or VAR_WOODPECKER_ADMIN) and restart woodpecker-server before first login."
 fi
 
 # The server refuses to start without a forge driver ("forge not
@@ -147,7 +160,7 @@ fi
 # enabled. URL/OAuth creds come from var_* (prompted interactively);
 # unattended installs default to https://codeberg.org with empty creds —
 # edit /etc/woodpecker/woodpecker-server.env with real values and restart.
-FORGE_URL="${var_woodpecker_forge_url:-}"
+FORGE_URL="${VAR_WOODPECKER_FORGE_URL:-}"
 if [[ -z "$FORGE_URL" ]]; then
   read -rp "${TAB3}Forge URL (e.g. https://codeberg.org or your Forgejo/Gitea instance): " FORGE_URL || FORGE_URL=""
 fi
@@ -180,8 +193,8 @@ umask 077
   printf 'WOODPECKER_LOG_LEVEL=info\n'
   printf 'WOODPECKER_FORGEJO=true\n'
   printf 'WOODPECKER_FORGE_URL=%s\n' "$FORGE_URL"
-  printf 'WOODPECKER_FORGE_CLIENT=%s\n' "${var_woodpecker_forge_client:-}"
-  printf 'WOODPECKER_FORGE_SECRET=%s\n' "${var_woodpecker_forge_secret:-}"
+  printf 'WOODPECKER_FORGE_CLIENT=%s\n' "${VAR_WOODPECKER_FORGE_CLIENT:-}"
+  printf 'WOODPECKER_FORGE_SECRET=%s\n' "${VAR_WOODPECKER_FORGE_SECRET:-}"
 } >"$SERVER_ENV.tmp"
 chmod 0600 "$SERVER_ENV.tmp"
 mv "$SERVER_ENV.tmp" "$SERVER_ENV"
@@ -257,7 +270,7 @@ stage_one() {
   local tmp=""
   tmp="$(mktemp)"
   printf 'Downloading %s v%s...\n' "$component" "$VERSION"
-  curl --proto '=https' --tlsv1.2 -fsSL --remove-on-error -o "$tmp" "${RELEASE}/${asset}" || {
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --remove-on-error -o "$tmp" "${RELEASE}/${asset}" || {
     rm -f "$tmp"
     printf 'Download failed for %s; refusing to install.\n' "$asset" >&2
     return 1

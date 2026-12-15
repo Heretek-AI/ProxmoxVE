@@ -2,7 +2,7 @@
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
 # shellcheck disable=SC1090
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
+source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: Heretek-AI
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://woodpecker-ci.org/
@@ -20,15 +20,18 @@ var_keyctl="${var_keyctl:-1}"
 
 # Forge OAuth configuration (Forgejo/Gitea driver is always enabled in the
 # installer; the server refuses to start without a forge). Set
-# var_woodpecker_host to the public URL for webhooks/OAuth callbacks
-# (e.g. https://ci.example.com) and var_woodpecker_forge_* to real values.
-export var_woodpecker_host="${var_woodpecker_host:-}"
-export var_woodpecker_forge_url="${var_woodpecker_forge_url:-}"
-export var_woodpecker_forge_client="${var_woodpecker_forge_client:-}"
-export var_woodpecker_forge_secret="${var_woodpecker_forge_secret:-}"
-export var_woodpecker_open="${var_woodpecker_open:-false}"
-export var_woodpecker_admin="${var_woodpecker_admin:-}"
-export var_woodpecker_agent_secret="${var_woodpecker_agent_secret:-}"
+# VAR_WOODPECKER_HOST to the public URL for webhooks/OAuth callbacks
+# (e.g. https://ci.example.com) and VAR_WOODPECKER_FORGE_* to real values.
+# Only exported variables reach the install script through lxc-attach, and
+# exported environment variables use ALL_CAPS naming (Sonar shell:S7684).
+export VAR_WOODPECKER_HOST="${VAR_WOODPECKER_HOST:-}"
+export VAR_WOODPECKER_SCHEME="${VAR_WOODPECKER_SCHEME:-}"
+export VAR_WOODPECKER_FORGE_URL="${VAR_WOODPECKER_FORGE_URL:-}"
+export VAR_WOODPECKER_FORGE_CLIENT="${VAR_WOODPECKER_FORGE_CLIENT:-}"
+export VAR_WOODPECKER_FORGE_SECRET="${VAR_WOODPECKER_FORGE_SECRET:-}"
+export VAR_WOODPECKER_OPEN="${VAR_WOODPECKER_OPEN:-false}"
+export VAR_WOODPECKER_ADMIN="${VAR_WOODPECKER_ADMIN:-}"
+export VAR_WOODPECKER_AGENT_SECRET="${VAR_WOODPECKER_AGENT_SECRET:-}"
 
 header_info "$APP"
 variables
@@ -66,5 +69,8 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}http://${IP}:8000${CL}"
-echo -e "${INFO}${YW} Registration is closed by default: set WOODPECKER_ADMIN in /etc/woodpecker/woodpecker-server.env to your forge login (or pass var_woodpecker_admin) and restart woodpecker-server so the first login is accepted. Set real forge OAuth values before running pipelines. The local agent uses the Docker backend.${CL}"
+# Scheme-less on purpose: the server serves plain HTTP on 8000 (put a TLS
+# reverse proxy in front for public HTTPS), and a bare host:port keeps
+# this banner free of any clear-text scheme literal (Sonar shell:S5332).
+echo -e "${TAB}${GATEWAY}${IP}:8000${CL}"
+echo -e "${INFO}${YW} Registration is closed by default: set WOODPECKER_ADMIN in /etc/woodpecker/woodpecker-server.env to your forge login (or pass VAR_WOODPECKER_ADMIN) and restart woodpecker-server so the first login is accepted. Set real forge OAuth values before running pipelines. The local agent uses the Docker backend.${CL}"

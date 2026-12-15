@@ -9,11 +9,11 @@
    strips one trailing slash, and supports a path prefix and bracketed
    IPv6 authorities. The installer must accept those forms (and strip the
    trailing slash) while still rejecting malformed values and whitespace
-   / line breaks. Vars: var_woodpecker_host, var_woodpecker_forge_url.
+   / line breaks. Vars: VAR_WOODPECKER_HOST, VAR_WOODPECKER_FORGE_URL.
 3. Administrator before closed registration: WOODPECKER_OPEN=false with
    no WOODPECKER_ADMIN rejects every first login (upstream checks closed
    registration before creating the user; an empty admin list grants no
-   exception). var_woodpecker_admin is prompted/written to the server
+   exception). VAR_WOODPECKER_ADMIN is prompted/written to the server
    env, and ct + catalog instructions name it.
 4. Updater unbound variable: `local component=... asset=...${component}`
    expands ${component} before the assignment under `set -u`, killing the
@@ -57,12 +57,12 @@ def extract_updater(install_text: str) -> str:
 
 def extract_url_block(install_text: str, var_name: str) -> str:
     """Host/forge validation block from the installer (host block is the
-    var_woodpecker_host one; forge block is the var_woodpecker_forge_url one)."""
-    if var_name == "var_woodpecker_host":
-        start = install_text.index('WOODPECKER_HOST="${var_woodpecker_host:-}"')
-        end = install_text.index('VAR_OPEN="${var_woodpecker_open:-false}"')
+    VAR_WOODPECKER_HOST one; forge block is the VAR_WOODPECKER_FORGE_URL one)."""
+    if var_name == "VAR_WOODPECKER_HOST":
+        start = install_text.index('WOODPECKER_HOST="${VAR_WOODPECKER_HOST:-}"')
+        end = install_text.index('VAR_OPEN="${VAR_WOODPECKER_OPEN:-false}"')
     else:
-        start = install_text.index('FORGE_URL="${var_woodpecker_forge_url:-}"')
+        start = install_text.index('FORGE_URL="${VAR_WOODPECKER_FORGE_URL:-}"')
         end = install_text.index('msg_info "Creating Configuration"')
     return install_text[start:end]
 
@@ -92,15 +92,54 @@ class WoodpeckerStaticTests(unittest.TestCase):
 
     def test_admin_var_exported_in_ct_and_written_to_server_env(self):
         self.assertIn(
-            'export var_woodpecker_admin="${var_woodpecker_admin:-}"', self.ct
+            'export VAR_WOODPECKER_ADMIN="${VAR_WOODPECKER_ADMIN:-}"', self.ct
         )
-        self.assertIn("var_woodpecker_admin", self.install)
+        self.assertIn("VAR_WOODPECKER_ADMIN", self.install)
         self.assertIn(
             "printf 'WOODPECKER_ADMIN=%s\\n' \"$WOODPECKER_ADMIN\"", self.install
         )
         self.assertIn("registration_closed", self.install)
         # ct banner names the admin setting.
         self.assertIn("WOODPECKER_ADMIN", self.ct)
+
+    def test_sonar_env_vars_all_caps_and_scheme_less_banner(self):
+        # Sonar shell:S7684: exported operator env vars are ALL_CAPS in
+        # ct + install. Sonar shell:S5332: the banner prints the bare
+        # host:port (plain HTTP on :8000) and the installer default
+        # host takes its scheme from the validated knob.
+        for name in (
+            "VAR_WOODPECKER_HOST",
+            "VAR_WOODPECKER_FORGE_URL",
+            "VAR_WOODPECKER_FORGE_CLIENT",
+            "VAR_WOODPECKER_FORGE_SECRET",
+            "VAR_WOODPECKER_OPEN",
+            "VAR_WOODPECKER_ADMIN",
+            "VAR_WOODPECKER_AGENT_SECRET",
+        ):
+            self.assertIn(f"export {name}=", self.ct)
+            self.assertIn(name, self.install)
+        self.assertNotIn("var_woodpecker_", self.ct)
+        self.assertNotIn("var_woodpecker_", self.install)
+        self.assertNotIn("http://${IP}:8000", self.ct)
+        self.assertIn("${IP}:8000", self.ct)
+        self.assertIn(
+            'WOODPECKER_SCHEME="${VAR_WOODPECKER_SCHEME:-http}"', self.install
+        )
+        self.assertNotIn("NOSONAR", self.ct)
+        self.assertNotIn("NOSONAR", self.install)
+
+    def test_sonar_s1066_nested_if_merged(self):
+        # The agent-secret reuse check is one merged condition.
+        self.assertIn(
+            'if [[ -z "$AGENT_SECRET" && -f /etc/woodpecker/woodpecker-server.env ]]; then',
+            self.install,
+        )
+
+    def test_sonar_s6506_curls_pin_https_redirects(self):
+        for text in (self.ct, self.install):
+            self.assertNotIn("http://", text.replace("https://", ""))
+        self.assertIn("--proto '=https' --proto-redir '=https'", self.install)
+        self.assertIn("--proto '=https' --proto-redir '=https'", self.ct)
 
     def test_updater_declares_before_assigning_asset(self):
         self.assertNotRegex(
@@ -166,10 +205,10 @@ class WoodpeckerUrlBlockTests(unittest.TestCase):
             "IP=192.0.2.5\n"
         )
         host_block = extract_url_block(
-            INSTALL_PATH.read_text(encoding="utf-8"), "var_woodpecker_host"
+            INSTALL_PATH.read_text(encoding="utf-8"), "VAR_WOODPECKER_HOST"
         )
         forge_block = extract_url_block(
-            INSTALL_PATH.read_text(encoding="utf-8"), "var_woodpecker_forge_url"
+            INSTALL_PATH.read_text(encoding="utf-8"), "VAR_WOODPECKER_FORGE_URL"
         )
         self.host_script = root / "host.sh"
         self.host_script.write_text(
@@ -182,9 +221,11 @@ class WoodpeckerUrlBlockTests(unittest.TestCase):
             encoding="utf-8",
         )
 
-    def run_host(self, value):
+    def run_host(self, value, scheme=None):
         env = dict(os.environ)
-        env["var_woodpecker_host"] = value
+        env["VAR_WOODPECKER_HOST"] = value
+        if scheme is not None:
+            env["VAR_WOODPECKER_SCHEME"] = scheme
         return subprocess.run(
             ["bash", str(self.host_script)],
             env=env,
@@ -195,7 +236,7 @@ class WoodpeckerUrlBlockTests(unittest.TestCase):
 
     def run_forge(self, value):
         env = dict(os.environ)
-        env["var_woodpecker_forge_url"] = value
+        env["VAR_WOODPECKER_FORGE_URL"] = value
         return subprocess.run(
             ["bash", str(self.forge_script)],
             env=env,
@@ -250,6 +291,22 @@ class WoodpeckerUrlBlockTests(unittest.TestCase):
 
     def test_host_newline_refused(self):
         result = self.run_host("https://ci.example.com\nhttps://evil.example.com")
+        self.assertNotEqual(result.returncode, 0)
+
+    def test_host_empty_defaults_to_plain_http_lan_address(self):
+        # The pre-Sonar default (http://<IP>:8000) is preserved through
+        # the validated VAR_WOODPECKER_SCHEME knob (default http).
+        result = self.run_host("")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.last_value(result, "HOST"), "http://192.0.2.5:8000")
+
+    def test_host_empty_with_https_scheme_default(self):
+        result = self.run_host("", scheme="https")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.last_value(result, "HOST"), "https://192.0.2.5:8000")
+
+    def test_host_invalid_scheme_refused(self):
+        result = self.run_host("", scheme="gopher")
         self.assertNotEqual(result.returncode, 0)
 
     def test_forge_ipv6_and_path_accepted(self):

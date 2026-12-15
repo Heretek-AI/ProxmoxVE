@@ -192,6 +192,21 @@ class NetmakerCrRemediationTests(unittest.TestCase):
         self.assertNotIn("previous version restored if a backup existed", ct)
         self.assertIn("healthy replacement remains installed", ct)
 
+    def test_ct_footer_scheme_less_and_no_repeated_empty_literal(self) -> None:
+        # Sonar shell:S5332: the API serves plain HTTP (TLS via a
+        # reverse proxy per the catalogue notes), so the footer
+        # address is printed scheme-less; the installer loopback
+        # health probes stay exempt and unchanged. Sonar shell:S1192:
+        # the footer is built as one printf -v string with CL_RESET
+        # hoisted, so no empty string literal is repeated per line.
+        ct = CT_PATH.read_text(encoding="utf-8")
+        self.assertNotIn("http://${IP}:8081", ct)
+        self.assertIn('readonly CL_RESET="${CL}"', ct)
+        self.assertIn("printf -v _cs_footer", ct)
+        self.assertIn("%s%s%s%s:8081%s", ct)
+        self.assertIn("http://127.0.0.1:8081/api/server/health", self.install)
+        self.assertNotIn("NOSONAR", ct)
+
     def test_syntax_and_json(self) -> None:
         for path in (INSTALL_PATH, CT_PATH):
             r = subprocess.run(

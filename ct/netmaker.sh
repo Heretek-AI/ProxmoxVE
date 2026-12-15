@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
+# shellcheck source=/dev/null
 source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
@@ -63,10 +64,18 @@ start
 build_container
 description
 
+# The footer is built as one printf -v string (colour vars as %s
+# args, reset hoisted into CL_RESET) and printed with a single
+# echo, so no empty string literal is repeated per line. The API
+# serves plain HTTP (TLS via a reverse proxy, per the catalogue
+# notes), so the address is printed scheme-less.
+readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} API (plain HTTP - trusted network / reverse proxy only):${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8081${CL}"
-echo -e "${INFO}${YW} Config: /etc/netmaker/netmaker.env  Data: /opt/netmaker/data${CL}"
-echo -e "${INFO}${YW} Public deployments need TLS for api/broker/dashboard subdomains - see frontend notes.${CL}"
-echo -e "${INFO}${YW} Netclient enrollment needs a certificate-valid HTTPS endpoint (also on a LAN) - a bare-IP plain-HTTP install cannot enroll clients until a TLS proxy is configured; see frontend notes.${CL}"
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s API (plain HTTP - trusted network / reverse proxy only):%s\n%s%s%s%s:8081%s\n%s%s Config: /etc/netmaker/netmaker.env  Data: /opt/netmaker/data%s\n%s%s Public deployments need TLS for api/broker/dashboard subdomains - see frontend notes.%s\n%s%s Netclient enrollment needs a certificate-valid HTTPS endpoint (also on a LAN) - a bare-IP plain-HTTP install cannot enroll clients until a TLS proxy is configured; see frontend notes.%s' \
+  "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_footer}"

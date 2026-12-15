@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
+# shellcheck source=/dev/null
 source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
@@ -193,6 +194,21 @@ function update_script() {
   mv /opt/mira/venv.new /opt/mira/venv
   echo "${LATEST}" >/opt/mira/.update-pending
   chown mira:mira /opt/mira/.update-pending
+  # A venv is not relocatable: its console scripts embed the creation
+  # path (/opt/mira/venv.new/bin/python) in their shebangs, so after
+  # the rename ExecStart would fail with "bad interpreter". Regenerate
+  # the new release's scripts at the final path (deps are already in
+  # the moved venv; --no-deps keeps this offline) and prove the entry
+  # point runs before anything is marked complete.
+  if ! runuser -u mira -- env HOME=/opt/mira \
+    /opt/mira/venv/bin/python -m pip install --quiet --force-reinstall --no-deps "/opt/mira/src[serve]"; then
+    msg_error "Failed to finalize Mira ${LATEST} console scripts at /opt/mira/venv (pending marker kept for retry)"
+    exit 1
+  fi
+  if ! runuser -u mira -- env HOME=/opt/mira /opt/mira/venv/bin/mira --version >/dev/null 2>&1; then
+    msg_error "Mira ${LATEST} entry point does not run from /opt/mira/venv after update (pending marker kept for retry)"
+    exit 1
+  fi
   rm -rf "$MIRA_TMP"
   msg_ok "Updated Mira to ${LATEST}"
 

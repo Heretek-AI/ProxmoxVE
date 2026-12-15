@@ -41,7 +41,7 @@
             "type": "info"
         },
         {
-            "text": "SOCKS5 port 20170 and HTTP port 20171 (20172 applies routing rules to HTTP) are on the container itself (127.0.0.1 by default). Point other hosts at them only if you also bind the service beyond loopback — see /etc/default/v2raya (V2RAYA_ADDRESS).",
+            "text": "SOCKS5 port 20170 and HTTP port 20171 (20172 applies routing rules to HTTP) are on the container itself (127.0.0.1 by default). To reach them from other hosts, enable the Port Sharing setting in the v2rayA Web UI (Settings → Port Sharing), which binds the SOCKS5/HTTP listeners beyond loopback (0.0.0.0); do this only on a trusted LAN, since anyone who can reach those ports can use your proxy. Note V2RAYA_ADDRESS in /etc/default/v2raya changes only the Web UI listener, not the proxy listeners.",
             "type": "info"
         },
         {

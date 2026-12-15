@@ -28,7 +28,7 @@ function update_script() {
 
   if ! dpkg-query -W -f='${Status}' v2raya 2>/dev/null | grep -q "install ok installed"; then
     msg_error "No ${APP} Installation Found!"
-    exit
+    exit 1
   fi
 
   RELEASE="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 https://api.github.com/repos/v2rayA/v2rayA/releases/latest | jq -r .tag_name)"

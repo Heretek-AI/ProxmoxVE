@@ -28,7 +28,7 @@ NODE_VERSION="20" setup_nodejs
 
 msg_info "Installing Bun"
 export BUN_INSTALL="/root/.bun"
-curl -fsSL https://bun.sh/install | $STD bash
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 https://bun.sh/install | $STD bash
 ln -sf /root/.bun/bin/bun /usr/local/bin/bun
 ln -sf /root/.bun/bin/bunx /usr/local/bin/bunx
 msg_ok "Installed Bun"

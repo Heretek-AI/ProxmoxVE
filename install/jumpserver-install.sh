@@ -200,6 +200,7 @@ jms_update_on_exit() {
   fi
   exit "$ec"
 }
+_jms_updater_stopped=0
 trap jms_update_on_exit EXIT
 
 if [[ ! -f "$JMS_CONFIG_FILE" ]] || ! compgen -G "/opt/jumpserver-installer-v*/jmsctl.sh" >/dev/null; then
@@ -244,7 +245,19 @@ if [[ ! "$JMS_DIGEST" =~ ^[0-9a-f]{64}$ ]]; then
 fi
 
 JMS_UPDATE_TMP="$(mktemp -d)"
-trap 'rm -rf "$JMS_UPDATE_TMP"; jms_update_on_exit' EXIT
+# Capture the exit code BEFORE removing the temp dir: chaining
+# 'rm -rf ...; jms_update_on_exit' in a trap string would let rm's
+# success status mask the real failure (no restart, exit 0).
+jms_update_cleanup_tmp() {
+  local ec=$?
+  set +e
+  rm -rf "$JMS_UPDATE_TMP"
+  if [[ "$ec" -ne 0 && "${_jms_updater_stopped:-0}" == "1" ]]; then
+    systemctl start jumpserver >/dev/null 2>&1 || true
+  fi
+  exit "$ec"
+}
+trap jms_update_cleanup_tmp EXIT
 echo "Downloading JumpServer ${JMS_LATEST} installer"
 if ! curl -fsSL "${JMS_CURL_OPTS[@]}" -o "${JMS_UPDATE_TMP}/${JMS_TARBALL}" \
   "https://github.com/jumpserver/installer/releases/download/${JMS_LATEST}/${JMS_TARBALL}"; then
@@ -272,7 +285,10 @@ echo "Verified JumpServer ${JMS_LATEST} installer"
 # Verified and staged: now it is safe to stop the running stack.
 _jms_updater_stopped=0
 echo "Stopping JumpServer service"
-systemctl stop jumpserver
+if ! systemctl stop jumpserver; then
+  echo "Failed to stop the JumpServer service; aborting the update." >&2
+  exit 1
+fi
 _jms_updater_stopped=1
 
 rm -rf "$JMS_NEW_DIR"

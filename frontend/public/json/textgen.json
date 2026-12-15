@@ -1,0 +1,68 @@
+{
+  "name": "TextGen",
+  "slug": "textgen",
+  "categories": [
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 7860,
+  "documentation": "https://github.com/oobabooga/textgen/wiki",
+  "website": "https://github.com/oobabooga/text-generation-webui",
+  "logo": "https://cdn.jsdelivr.net/gh/oobabooga/textgen@main/css/icon.png",
+  "config_path": "/opt/textgen/user_data/CMD_FLAGS.txt",
+  "description": "TextGen (oobabooga/text-generation-webui) is a desktop/web app for local LLMs with chat, notebook and an OpenAI-compatible API. This installation uses the official portable Linux CPU build (bundled Python, llama.cpp CPU backend) - no GPU required. Models are GGUF files placed in user_data/models.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/textgen.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 4096,
+        "hdd": 12,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Access the Web UI at http://<IP>:7860",
+      "type": "info"
+    },
+    {
+      "text": "OpenAI-compatible API is enabled (--api): http://<IP>:7860/v1 - see the upstream wiki for chat/completions endpoints.",
+      "type": "info"
+    },
+    {
+      "text": "CPU-only portable build - no GPU is used. For CUDA/ROCm/Vulkan backends, missing Python packages, training or extensions, see the upstream full installation (start_linux.sh) docs.",
+      "type": "warning"
+    },
+    {
+      "text": "The service runs headless (no Electron window) via the portable launcher with --listen --nowebui, so it binds 0.0.0.0:7860. No --share tunnel is enabled.",
+      "type": "warning"
+    },
+    {
+      "text": "WARNING: the UI listens on the LAN without authentication by default (upstream warns about this). Restrict port 7860 to trusted clients (firewall/proxy) or add --gradio-auth user:password to /opt/textgen/user_data/CMD_FLAGS.txt and restart the textgen service.",
+      "type": "warning"
+    },
+    {
+      "text": "Downloaded models are not bundled. Place GGUF model files in /opt/textgen/user_data/models/ (symlink to the installed version's user_data) and load them from the UI or API.",
+      "type": "info"
+    },
+    {
+      "text": "Persistent flags (e.g. --listen-port, --gradio-auth) go in /opt/textgen/user_data/CMD_FLAGS.txt; edit /etc/systemd/system/textgen.service ExecStart for the launch mode, then: systemctl restart textgen",
+      "type": "info"
+    },
+    {
+      "text": "Logs: journalctl -fu textgen. Update: /usr/bin/update inside the container (user_data/ is preserved across version updates).",
+      "type": "info"
+    }
+  ]
+}

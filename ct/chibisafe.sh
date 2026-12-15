@@ -62,14 +62,17 @@ build_container
 description
 
 readonly CL_RESET="${CL}"
+cs_line() {
+  local text="$1" link="${2:-}"
+  if [[ -n "${link}" ]]; then
+    printf -v _cs_out '%s%s%s%s%s%s' "${INFO}" "${YW}" "${text}" "${TAB}" "${link}" "${CL_RESET}"
+  else
+    printf -v _cs_out '%s%s%s%s' "${INFO}" "${YW}" "${text}" "${CL_RESET}"
+  fi
+  echo -e "${_cs_out}"
+}
 msg_ok "Completed Successfully!\n"
-printf -v _cs_done '%s%s%s setup has been successfully initialized!%s' "${CREATING}" "${GN}" "${APP}" "${CL_RESET}"
-echo -e "${_cs_done}"
-printf -v _cs_url '%s%s Access it through your HTTPS reverse proxy (PUBLIC_ORIGIN in /opt/chibisafe/.env), which must forward to this container on port 24424:%s' "${INFO}" "${YW}" "${CL_RESET}"
-echo -e "${_cs_url}"
-printf -v _cs_link '%s%s%s%s:24424%s' "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}"
-echo -e "${_cs_link}"
-printf -v _cs_first '%s%s Sign in with the initial administrator credentials generated at install (~/chibisafe.creds); change the password after first login.%s' "${INFO}" "${YW}" "${CL_RESET}"
-echo -e "${_cs_first}"
-printf -v _cs_conf '%s%s Config (JWT_SECRET and image pin inside, mode 0600): /opt/chibisafe/.env%s' "${INFO}" "${YW}" "${CL_RESET}"
-echo -e "${_cs_conf}"
+cs_line "${CREATING}${GN}${APP} setup has been successfully initialized!"
+cs_line "Access it through your HTTPS reverse proxy (PUBLIC_ORIGIN in /opt/chibisafe/.env), which must forward to this container on port 24424:" "${GATEWAY}${BGN}${IP}:24424"
+cs_line "Sign in with the initial administrator credentials generated at install (~/chibisafe.creds); change the password after first login."
+cs_line "Config (JWT_SECRET and image pin inside, mode 0600): /opt/chibisafe/.env"

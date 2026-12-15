@@ -170,7 +170,7 @@ env_set() {
 resolve_tag() {
   local requested="$1" tag=""
   if [[ "${requested}" == "latest" ]]; then
-    tag="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
+    tag="$(curl -fsSL --proto=https --proto-redir=https --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
       https://api.github.com/repos/chibisafe/chibisafe/releases/latest | jq -r '.tag_name')"
   else
     tag="v${requested#v}"
@@ -184,9 +184,9 @@ resolve_tag() {
 # unparseable/missing digest aborts the update.
 resolve_digest() {
   local tag="$1" token=""
-  token="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 "${TOKEN_URL}" | jq -r '.token // empty')"
+  token="$(curl -fsSL --proto=https --proto-redir=https --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 "${TOKEN_URL}" | jq -r '.token // empty')"
   [[ -n "${token}" ]] || return 1
-  curl -fsSI --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
+  curl -fsSI --proto=https --proto-redir=https --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
     -H "Authorization: Bearer ${token}" \
     -H 'Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json' \
     "https://ghcr.io/v2/chibisafe/chibisafe/manifests/${tag}" \
@@ -359,7 +359,7 @@ INSTALL_TAG="${CHIBISAFE_VERSION_PINNED}"
 INSTALL_DIGEST="${CHIBISAFE_DIGEST_PINNED}"
 if [[ "${CHIBISAFE_REQUESTED_VERSION:-}" == "latest" || -n "${CHIBISAFE_REQUESTED_VERSION:-}" ]]; then
   if [[ "${CHIBISAFE_REQUESTED_VERSION}" == "latest" ]]; then
-    INSTALL_TAG="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
+    INSTALL_TAG="$(curl -fsSL --proto=https --proto-redir=https --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
       https://api.github.com/repos/chibisafe/chibisafe/releases/latest | jq -r '.tag_name')"
   else
     INSTALL_TAG="${CHIBISAFE_REQUESTED_VERSION}"
@@ -367,13 +367,13 @@ if [[ "${CHIBISAFE_REQUESTED_VERSION:-}" == "latest" || -n "${CHIBISAFE_REQUESTE
   # Resolve the multi-arch index digest from GHCR (same flow as the
   # updater); `docker manifest inspect` would report only a
   # single-arch child manifest digest.
-  GHCR_TOKEN="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
+  GHCR_TOKEN="$(curl -fsSL --proto=https --proto-redir=https --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
     'https://ghcr.io/token?service=ghcr.io&scope=repository:chibisafe/chibisafe:pull' | jq -r '.token // empty')"
   [[ -n "${GHCR_TOKEN}" ]] || {
     msg_error "Could not obtain a GHCR pull token to resolve the Chibisafe image digest"
     exit 1
   }
-  INSTALL_DIGEST="$(curl -fsSI --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
+  INSTALL_DIGEST="$(curl -fsSI --proto=https --proto-redir=https --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
     -H "Authorization: Bearer ${GHCR_TOKEN}" \
     -H 'Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json' \
     "https://ghcr.io/v2/chibisafe/chibisafe/manifests/${INSTALL_TAG}" |

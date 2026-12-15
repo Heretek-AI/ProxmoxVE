@@ -1,0 +1,56 @@
+{
+  "name": "FileGator",
+  "slug": "filegator",
+  "categories": [
+    11
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://docs.filegator.io/docs/install/",
+  "website": "https://filegator.io/",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/filegator.webp",
+  "config_path": "/opt/filegator/private",
+  "description": "FileGator is a free, open-source, self-hosted web file manager for local disk, SFTP and S3 storage, with multiple users, roles, home folders and per-folder permissions. This script installs the official v8 release archive (a single static Go binary, no PHP/Apache runtime) under a dedicated unprivileged filegator user, serving it via systemd on port 8080. Configuration and accounts live in /opt/filegator/private (mode 700); managed files live in /opt/filegator/repository.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/filegator.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Access the web interface at http://<IP>:8080. FileGator v8 is a single Go binary (no PHP/Apache); the published default password is never used here — a unique password is generated at install and stored inside the container at /opt/filegator/credentials.txt (mode 600). Change it after first login, and delete the file once done.",
+      "type": "warning"
+    },
+    {
+      "text": "Config and accounts (private/config.json, private/users.json) live in /opt/filegator/private (mode 700, owned by the filegator user); files managed through the UI live in /opt/filegator/repository. Updates back up both directories before swapping the binary.",
+      "type": "info"
+    },
+    {
+      "text": "The service listens on all interfaces (0.0.0.0:8080) over plain HTTP. For internet exposure put a TLS-terminating reverse proxy in front of it, set secure_cookies and trusted_ip_header in Admin -> Security, and firewall direct access to the port (see the upstream Behind a proxy docs).",
+      "type": "warning"
+    },
+    {
+      "text": "Guest access and public sharing links are off by default upstream; enable them only if you intend to publish files. The guest account has no permissions until you grant them in Admin -> Users.",
+      "type": "info"
+    },
+    {
+      "text": "Forgotten admin password: inside the container run /opt/filegator/filegator -list-admins, then -reset-admin-password <username>. Back up private/users.json before experimenting.",
+      "type": "info"
+    }
+  ]
+}

@@ -31,6 +31,8 @@ directory) in committed files.
 | `heretek/lib/tap-pkg.func` | Heretek | Consumes `Heretek-AI/homebrew-tap` release packages; see below. |
 | `heretek/scripts/sync_discussions.py` | Heretek | Discussion-to-issue sync engine; see below. |
 | `heretek/scripts/check_tap_manifest.py` | Heretek | Validates the tap `manifest.json` contract (v1). |
+| `heretek/scripts/check_embedded_shell.sh` | Heretek | Extracts shell heredoc bodies (updaters) from `ct/`+`install/` and ShellChecks them line-aligned to the source; wired into `lefthook-local.yml`. |
+| `heretek/scripts/check_sonar_patterns.sh` (+ `.allowlist`) | Heretek | Lefthook approximations of Sonar S5332/S6506/S131/S7689 + staged-diff suppression-marker ban; allowlist grandfathers pre-guard violations (shrink-only). |
 | `heretek/tests/e2e/` | Heretek | `bootstrap-dockur-pve.sh` + `run-ct-test.sh` unattended harness. |
 | `tests/heretek/` | Heretek | Python unit tests for the two scripts and `tap-pkg.func`. |
 | `tests/libosmos/` | Heretek | Fake-flow harness tests; do not break them. |

@@ -13,6 +13,17 @@
 # Every other check still runs at warning severity or stricter; only the
 # SC1090 false positive on the dynamic-source boot line is excluded,
 # mirroring CI exactly.
+#
+# Also wires the two shift-left guards for bugs that outer-file linting
+# cannot see (see heretek/scripts/):
+#   * embedded-shellcheck extracts shell heredoc bodies (updaters in
+#     ct/*.sh + install/*.sh) and ShellChecks them line-aligned.
+#   * sonar-patterns approximates SonarQube S5332/S6506/S131/S7689 plus
+#     a staged-diff ban on suppression markers, with a grandfather
+#     allowlist for violations that predate the guard. It runs without
+#     a glob so the staged-diff guard sees every commit; the script
+#     itself scopes the file rules to staged .sh/.json files (and
+#     skips non-shell files cheaply in awk).
 pre-commit:
   jobs:
     - name: shellcheck
@@ -27,3 +38,10 @@ pre-commit:
             bash -n "$f" || exit 1
           done
         fi
+
+    - name: embedded-shellcheck
+      glob: "{ct/*.sh,install/*.sh}"
+      run: heretek/scripts/check_embedded_shell.sh {staged_files}
+
+    - name: sonar-patterns
+      run: heretek/scripts/check_sonar_patterns.sh {staged_files}

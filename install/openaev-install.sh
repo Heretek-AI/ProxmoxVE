@@ -23,8 +23,8 @@ update_os
 msg_info "Resolving OpenAEV Release"
 OPENAEV_VERSION="${var_openaev_version:-}"
 if [[ -z "$OPENAEV_VERSION" ]]; then
-  OPENAEV_VERSION="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "https://api.github.com/repos/OpenAEV-Platform/openaev/releases/latest" \
-    | jq -r '.tag_name // empty')"
+  OPENAEV_VERSION="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "https://api.github.com/repos/OpenAEV-Platform/openaev/releases/latest" |
+    jq -r '.tag_name // empty')"
 fi
 if [[ -z "$OPENAEV_VERSION" || "$OPENAEV_VERSION" == "null" ]]; then
   OPENAEV_VERSION="3.261210.0"
@@ -75,6 +75,10 @@ gen_uuid() { cat /proc/sys/kernel/random/uuid; }
 
 POSTGRES_USER="openaev"
 POSTGRES_PASSWORD="$(gen_secret)"
+# The application role must differ from the bootstrap superuser role
+# (upstream xtm-docker enforces this): db-init ALTERs the app role's
+# password, which would invalidate POSTGRES_PASSWORD if they shared a name.
+OPENAEV_POSTGRES_USER="openaev_app"
 OPENAEV_POSTGRES_PASSWORD="$(gen_secret)"
 RABBITMQ_USER="openaev"
 RABBITMQ_PASSWORD="$(gen_secret)"
@@ -94,14 +98,21 @@ INJECTOR_NMAP_ID="$(gen_uuid)"
 INJECTOR_NUCLEI_ID="$(gen_uuid)"
 
 msg_info "Writing OpenAEV Configuration"
+# Create secret files (.env here and CREDENTIALS.txt below) with private
+# permissions from the start, not only via the later chmod 600 calls.
+umask 077
 cat <<EOF >/opt/openaev/.env
 OPENAEV_VERSION=${OPENAEV_VERSION}
 OPENAEV_PORT=${var_openaev_port:-8081}
 OPENAEV_HOST=${LOCAL_IP}
+# Advertised to external injectors (connection.host): must resolve outside
+# the Compose network, so use the LXC address (port 5672 is published).
+# Bundled injectors reach the same host:port via the published port.
+OPENAEV_RABBITMQ_HOSTNAME=${LOCAL_IP}
 ELASTIC_MEMORY_SIZE=${var_openaev_elastic_memory:-2G}
 POSTGRES_USER=${POSTGRES_USER}
 POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
-OPENAEV_POSTGRES_USER=openaev
+OPENAEV_POSTGRES_USER=${OPENAEV_POSTGRES_USER}
 OPENAEV_POSTGRES_PASSWORD=${OPENAEV_POSTGRES_PASSWORD}
 RABBITMQ_DEFAULT_USER=${RABBITMQ_USER}
 RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASSWORD}
@@ -159,6 +170,7 @@ services:
     command:
       - |
         [ -n "$$OPENAEV_POSTGRES_PASSWORD" ] || { echo "OPENAEV_POSTGRES_PASSWORD is not set in .env" >&2; exit 1; }
+        [ "$$OPENAEV_POSTGRES_USER" != "$$PGUSER" ] || { echo "OPENAEV_POSTGRES_USER must differ from POSTGRES_USER: OpenAEV needs a role of its own" >&2; exit 1; }
         psql -v ON_ERROR_STOP=1 -v role="$$OPENAEV_POSTGRES_USER" -v pw="$$OPENAEV_POSTGRES_PASSWORD" <<'SQL'
         SELECT format('CREATE ROLE %I LOGIN', :'role') WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'role') \gexec
         SELECT format('ALTER ROLE %I PASSWORD %L', :'role', :'pw') \gexec
@@ -244,7 +256,7 @@ services:
       - MINIO_ENDPOINT=rustfs
       - MINIO_ACCESS-KEY=${S3_ACCESS_KEY}
       - MINIO_ACCESS-SECRET=${S3_SECRET_KEY}
-      - OPENAEV_RABBITMQ_HOSTNAME=rabbitmq
+      - OPENAEV_RABBITMQ_HOSTNAME=${OPENAEV_RABBITMQ_HOSTNAME}
       - OPENAEV_RABBITMQ_USER=${RABBITMQ_DEFAULT_USER}
       - OPENAEV_RABBITMQ_PASS=${RABBITMQ_DEFAULT_PASS}
       - ENGINE_URL=http://elasticsearch:9200
@@ -414,7 +426,7 @@ Web Interface:
 PostgreSQL (shared instance):
   User: ${POSTGRES_USER}
   Password: ${POSTGRES_PASSWORD}
-  OpenAEV role: openaev / ${OPENAEV_POSTGRES_PASSWORD}
+  OpenAEV role: ${OPENAEV_POSTGRES_USER} / ${OPENAEV_POSTGRES_PASSWORD}
 
 RabbitMQ Management (${LOCAL_IP}:15672):
   User: ${RABBITMQ_USER}
@@ -428,8 +440,13 @@ IMPORTANT:
 1. Change the admin password after first login.
 2. This file contains sensitive credentials - secure it appropriately.
 3. Outbound agents and injectors must allow the platform URL above.
+4. External injectors connect to the RabbitMQ broker at ${LOCAL_IP}:5672 (the advertised OPENAEV_RABBITMQ_HOSTNAME).
 EOF
 chmod 600 /opt/openaev/CREDENTIALS.txt
+
+# Record the installed version where check_for_gh_release reads it on
+# updates ($HOME/.openaev, stored without the leading v).
+printf '%s\n' "${OPENAEV_VERSION#v}" >"${HOME:-/root}/.openaev"
 
 motd_ssh
 customize

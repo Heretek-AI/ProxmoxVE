@@ -31,22 +31,43 @@ function update_script() {
   fi
 
   if check_for_gh_release "openaev" "OpenAEV-Platform/openaev"; then
+    # Core exposes the release as CHECK_UPDATE_RELEASE. Validate it
+    # before stopping the
+    # service or touching .env, so an empty value can never be written.
+    local new_version="${CHECK_UPDATE_RELEASE#v}"
+    if [[ -z "${new_version}" ]]; then
+      msg_error "No release version returned for ${APP}; aborting update."
+      exit 1
+    fi
+    local previous_version
+    previous_version="$(sed -n 's/^OPENAEV_VERSION=//p' /opt/openaev/.env | head -n 1)"
+
     msg_info "Stopping ${APP} Services"
     systemctl stop openaev
     msg_ok "Stopped ${APP} Services"
 
     msg_info "Updating ${APP} Release"
-    sed -i "s/^OPENAEV_VERSION=.*/OPENAEV_VERSION=$(get_gh_release_from_repo openaev OpenAEV-Platform/openaev)/" /opt/openaev/.env
+    sed -i "s/^OPENAEV_VERSION=.*/OPENAEV_VERSION=${new_version}/" /opt/openaev/.env
     msg_ok "Updated ${APP} Release"
 
     msg_info "Pulling ${APP} Images"
     cd /opt/openaev || exit
-    $STD docker compose pull
+    if ! $STD docker compose pull; then
+      msg_error "Image pull failed; restoring OPENAEV_VERSION=${previous_version:-unknown} and restarting ${APP} Services"
+      if [[ -n "${previous_version}" ]]; then
+        sed -i "s/^OPENAEV_VERSION=.*/OPENAEV_VERSION=${previous_version}/" /opt/openaev/.env
+      fi
+      systemctl start openaev
+      exit 1
+    fi
     msg_ok "Pulled ${APP} Images"
 
     msg_info "Starting ${APP} Services"
     systemctl start openaev
     msg_ok "Started ${APP} Services"
+    # Record the installed version where check_for_gh_release reads it
+    # ($HOME/.openaev, stored without the leading v).
+    printf '%s\n' "${new_version}" >"$HOME/.openaev"
     msg_ok "Updated successfully!"
   fi
   exit

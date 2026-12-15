@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+
+# Author: BillyOutlast
+# License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
+# Source: https://github.com/spotDL/spotify-downloader
+
+source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
+color
+verb_ip6
+catch_errors
+setting_up_container
+network_check
+update_os
+
+msg_info "Installing Dependencies"
+$STD apt-get install -y \
+  ca-certificates \
+  curl \
+  ffmpeg \
+  jq
+msg_ok "Installed Dependencies"
+
+msg_info "Creating spotDL User"
+id spotdl &>/dev/null || useradd -r -M -d /opt/spotdl -s /usr/sbin/nologin spotdl
+mkdir -p /opt/spotdl/downloads
+chown -R spotdl:spotdl /opt/spotdl
+msg_ok "Created spotDL User"
+
+# Pinned upstream release binary (spotDL publishes a self-contained Linux
+# build). The SHA-256 is the digest of the spotdl-4.6.0-linux release asset;
+# updates resolve the newest release in ct/spotdl.sh and verify its digest
+# before replacing the binary.
+SPOTDL_VERSION="4.6.0"
+SPOTDL_SHA256="99eb14032e252af30f1c6bdc7461057c324754978afe30c6583ed6b3ec3257bf"
+SPOTDL_URL="https://github.com/spotDL/spotify-downloader/releases/download/v${SPOTDL_VERSION}/spotdl-${SPOTDL_VERSION}-linux"
+
+msg_info "Installing spotDL ${SPOTDL_VERSION}"
+SPOTDL_TMP=$(mktemp)
+curl -fsSL --proto '=https' --tlsv1.2 --retry 5 --connect-timeout 30 \
+  "$SPOTDL_URL" -o "$SPOTDL_TMP"
+echo "${SPOTDL_SHA256}  ${SPOTDL_TMP}" | sha256sum -c --quiet - || {
+  msg_error "The spotDL binary does not match its SHA-256"
+  exit 1
+}
+install -m 0755 "$SPOTDL_TMP" /opt/spotdl/spotdl
+rm -f "$SPOTDL_TMP"
+echo "$SPOTDL_VERSION" >/opt/spotdl/VERSION
+ln -sf /opt/spotdl/spotdl /usr/local/bin/spotdl
+/opt/spotdl/spotdl --version
+msg_ok "Installed spotDL ${SPOTDL_VERSION}"
+
+# Deno is strongly recommended by spotDL (some YouTube downloads need it);
+# let spotDL fetch its own build for the service user. Optional: spotDL
+# still works without it, so a failed fetch only warns.
+msg_info "Downloading Deno for spotDL"
+runuser -u spotdl -- env HOME=/opt/spotdl /opt/spotdl/spotdl --download-deno ||
+  msg_warn "Deno download failed; spotDL will run without it. Retry with: runuser -u spotdl -- spotdl --download-deno"
+msg_ok "Checked Deno"
+
+msg_info "Generating Default Config"
+runuser -u spotdl -- env HOME=/opt/spotdl /opt/spotdl/spotdl --generate-config ||
+  msg_warn "Config generation failed; spotDL will run with built-in defaults."
+msg_ok "Generated Default Config"
+
+msg_info "Creating Service"
+cat <<'EOF2' >/etc/systemd/system/spotdl.service
+[Unit]
+Description=spotDL web interface
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=spotdl
+Group=spotdl
+Environment=HOME=/opt/spotdl
+WorkingDirectory=/opt/spotdl/downloads
+ExecStart=/opt/spotdl/spotdl web --host 0.0.0.0 --port 8800 --keep-alive --web-use-output-dir --output "/opt/spotdl/downloads/{artists} - {title}.{output-ext}"
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/spotdl
+
+[Install]
+WantedBy=multi-user.target
+EOF2
+$STD systemctl enable --now spotdl
+msg_ok "Created Service"
+
+motd_ssh
+customize
+cleanup_lxc

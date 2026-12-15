@@ -45,7 +45,7 @@
       "type": "warning"
     },
     {
-      "text": "The site is served by nginx from /opt/fluidd on port 8080. Health check: http://<IP>:8080/healthz returns ok. Nginx config: /etc/nginx/sites-available/fluidd; test changes with: nginx -t && systemctl reload nginx",
+      "text": "The site is served by nginx from /opt/fluidd on port 8080. Health check: <IP>:8080/healthz returns ok. Nginx config: /etc/nginx/sites-available/fluidd; test changes with: nginx -t && systemctl reload nginx",
       "type": "info"
     },
     {

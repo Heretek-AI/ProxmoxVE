@@ -29,15 +29,16 @@ INSTALL_SCRIPT = REPO_ROOT / "install" / "oxidized-install.sh"
 CATALOG = REPO_ROOT / "frontend" / "public" / "json" / "oxidized.json"
 
 
-def _ruby_probe_body(text: str) -> str:
-    start = text.index("ruby - \"$1\" 2>/dev/null <<'RUBY'\n")
+def _ruby_probe_body(text: str, func: str = "oxidized_web_probe_ruby") -> str:
+    func_start = text.index(f"function {func}() {{")
+    start = text.index("ruby - \"$1\" 2>/dev/null <<'RUBY'\n", func_start)
     body_start = text.index("\n", start) + 1
     body_end = text.index("\nRUBY\n", body_start)
     return text[body_start:body_end] + "\n"
 
 
-def _run_probe(text: str, config: str) -> str:
-    code = _ruby_probe_body(text)
+def _run_ruby_func(text: str, config: str, func: str) -> tuple[str, str]:
+    code = _ruby_probe_body(text, func)
     with tempfile.TemporaryDirectory() as tmp:
         script = Path(tmp) / "probe.rb"
         script.write_text(code, encoding="utf-8")
@@ -54,9 +55,14 @@ def _run_probe(text: str, config: str) -> str:
             text=True,
             timeout=30,
         )
+        cfg_dir = str(cfg_path.parent)
     if result.returncode != 0:
         raise AssertionError(f"probe ruby failed: {result.stderr}")
-    return result.stdout.strip()
+    return result.stdout.strip(), cfg_dir
+
+
+def _run_probe(text: str, config: str, func: str = "oxidized_web_probe_ruby") -> str:
+    return _run_ruby_func(text, config, func)[0]
 
 
 class OxidizedCr785Tests(unittest.TestCase):
@@ -120,7 +126,68 @@ class OxidizedCr785Tests(unittest.TestCase):
         # updater parses; an unsafe_load fallback would instantiate
         # arbitrary tagged objects as root.
         self.assertNotIn("unsafe_load", self.ct)
-        self.assertIn("permitted_classes: [Regexp, Symbol]", self.ct)
+        self.assertIn("permitted_classes: [Regexp, Symbol, Date, Time]", self.ct)
+
+    @unittest.skipUnless(HAVE_RUBY, "ruby not installed on this host")
+    def test_probe_reads_endpoint_with_unquoted_date_scalar(self) -> None:
+        # A valid Oxidized config may carry unrelated unquoted YAML
+        # dates (parsed as Date scalars). The restricted load must
+        # permit those plain scalars instead of discarding the whole
+        # web section and probing the default endpoint.
+        out = _run_probe(
+            self.ct,
+            "last_reviewed: 2026-12-15\nextensions:\n  oxidized-web:\n    port: 9999\n",
+        )
+        self.assertEqual(out.split("\t"), ["127.0.0.1", "9999", "/"])
+
+    # --- effective CSV source file (behavioral, needs ruby) ---------------
+    @unittest.skipUnless(HAVE_RUBY, "ruby not installed on this host")
+    def test_effective_source_file_uses_configured_csv_file(self) -> None:
+        out = _run_probe(
+            self.ct,
+            "source:\n  default: csv\n  csv:\n    file: /custom/devices.csv\n",
+            func="oxidized_source_file_ruby",
+        )
+        self.assertEqual(out, "/custom/devices.csv")
+
+    @unittest.skipUnless(HAVE_RUBY, "ruby not installed on this host")
+    def test_effective_source_file_defaults_to_router_db(self) -> None:
+        out, cfg_dir = _run_ruby_func(
+            self.ct,
+            "source:\n  default: csv\n  csv:\n    delimiter: ':'\n",
+            "oxidized_source_file_ruby",
+        )
+        self.assertEqual(out, f"{cfg_dir}/router.db")
+
+    @unittest.skipUnless(HAVE_RUBY, "ruby not installed on this host")
+    def test_effective_source_file_empty_for_non_csv_source(self) -> None:
+        out = _run_probe(
+            self.ct,
+            "source:\n  default: sql\n  csv:\n    file: /custom/devices.csv\n",
+            func="oxidized_source_file_ruby",
+        )
+        self.assertEqual(out, "")
+
+    def test_verifier_bypass_uses_effective_source_file(self) -> None:
+        verifier = self.ct[
+            self.ct.index("function oxidized_start_and_verify") : self.ct.index(
+                "function update_script"
+            )
+        ]
+        # The empty-source bypass must key on the configured CSV
+        # source, not the installer-created router.db sibling: with
+        # a populated custom source.csv.file the empty router.db
+        # must not skip startup.
+        self.assertIn("oxidized_effective_source_file", verifier)
+        self.assertIn(
+            'if [[ -n "$_router_db" && -f "$_router_db" && ! -s "$_router_db" ]]',
+            verifier,
+        )
+        self.assertNotIn('_router_db="$(dirname', verifier)
+        self.assertLess(
+            verifier.index("oxidized_effective_source_file"),
+            verifier.index("systemctl start oxidized"),
+        )
 
     @unittest.skipUnless(HAVE_RUBY, "ruby not installed on this host")
     def test_probe_defaults_on_missing_config(self) -> None:

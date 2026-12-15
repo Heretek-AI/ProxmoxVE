@@ -31,6 +31,7 @@ catch_errors
 # OXIDIZED_CONFIG_FILE may override the config path (used by tests).
 function oxidized_web_probe_ruby() {
   ruby - "$1" 2>/dev/null <<'RUBY'
+require "date"
 require "yaml"
 
 path = ARGV[0]
@@ -41,9 +42,11 @@ begin
   # root from the updater. An unrestricted fallback would let a
   # service-written `!ruby/object:...` tag instantiate arbitrary
   # classes as root. Permitted classes cover what the shipped
-  # config requires (the `!ruby/regexp` prompt); every other tag
-  # rejects the load and falls back to the shipped defaults below.
-  cfg = YAML.load_file(path, aliases: true, permitted_classes: [Regexp, Symbol])
+  # config requires (the `!ruby/regexp` prompt) plus the plain
+  # Date/Time scalars YAML produces for unquoted timestamps in an
+  # otherwise valid Oxidized config; every other tag rejects the
+  # load and falls back to the shipped defaults below.
+  cfg = YAML.load_file(path, aliases: true, permitted_classes: [Regexp, Symbol, Date, Time])
   ext = cfg.is_a?(Hash) ? cfg["extensions"] : nil
   web = ext["oxidized-web"] if ext.is_a?(Hash)
 rescue StandardError
@@ -79,6 +82,50 @@ function oxidized_web_probe() {
   fi
 }
 
+function oxidized_source_file_ruby() {
+  ruby - "$1" 2>/dev/null <<'RUBY'
+require "date"
+require "yaml"
+
+path = ARGV[0]
+file = nil
+begin
+  # Same restricted load as the web probe: Date/Time scalars are
+  # permitted so a valid config carrying unquoted timestamps still
+  # parses, while disallowed tagged objects reject the load and no
+  # source file is reported (the verifier then attempts startup
+  # instead of taking the empty-source bypass).
+  cfg = YAML.load_file(path, aliases: true, permitted_classes: [Regexp, Symbol, Date, Time])
+  src = cfg.is_a?(Hash) ? cfg["source"] : nil
+  if src.is_a?(Hash)
+    # Oxidized's own default source is csv (see Config.load); any
+    # other configured source (e.g. sql) means the CSV file does
+    # not decide whether devices exist.
+    if src["default"].to_s.strip == "csv" || src["default"].to_s.strip.empty?
+      csv = src["csv"].is_a?(Hash) ? src["csv"] : {}
+      raw = csv["file"].to_s.strip
+      file = raw.empty? ? File.join(File.dirname(path), "router.db") : File.expand_path(raw, File.dirname(path))
+    end
+  else
+    file = File.join(File.dirname(path), "router.db")
+  end
+rescue StandardError
+  file = nil
+end
+puts file if file
+RUBY
+}
+
+# Print the effective CSV device-source file (source.csv.file,
+# defaulting to router.db beside the config) when the configured
+# source is csv; print nothing for a non-csv source or an
+# unloadable config. OXIDIZED_CONFIG_FILE may override the config
+# path (used by tests).
+function oxidized_effective_source_file() {
+  local _config="${OXIDIZED_CONFIG_FILE:-/home/oxidized/.config/oxidized/config}"
+  oxidized_source_file_ruby "$_config"
+}
+
 # Start (or restart) oxidized and verify the web/API endpoint answers
 # before reporting success. Type=simple reports active long before the
 # daemon has finished initializing, so is-active alone is not proof.
@@ -107,9 +154,14 @@ function oxidized_start_and_verify() {
   # must preserve that state instead of failing readiness forever:
   # keep the unit enabled, print the device-setup steps, and do
   # not require the service or endpoint until a device exists.
+  # The bypass keys on the EFFECTIVE csv source file
+  # (source.csv.file, default router.db): an operator may point
+  # that at a populated custom file while router.db stays empty,
+  # and that install must go through startup + readiness instead
+  # of being reported updated with the service left stopped.
   local _router_db
-  _router_db="$(dirname "${OXIDIZED_CONFIG_FILE:-/home/oxidized/.config/oxidized/config}")/router.db"
-  if [[ -f "$_router_db" && ! -s "$_router_db" ]]; then
+  _router_db="$(oxidized_effective_source_file)"
+  if [[ -n "$_router_db" && -f "$_router_db" && ! -s "$_router_db" ]]; then
     systemctl enable oxidized >/dev/null 2>&1 || true
     msg_info "No devices configured yet (empty ${_router_db}): Oxidized needs at least one node before it can start. Add devices to ${_router_db} (name:model:username:password:enable_password), then run: systemctl start oxidized"
     return 0

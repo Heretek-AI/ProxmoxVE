@@ -339,7 +339,13 @@ start) exit "${FAKE_START_RC:-0}" ;;
 is-active)
   if [[ -n "${FAKE_IS_ACTIVE_RC:-}" ]]; then exit "$FAKE_IS_ACTIVE_RC"; fi
   # Default: active only once a start was logged and the payload exists.
-  grep -q "^systemctl start" "$FAKE_LOG" && [[ -x "$RUNNER_DIR_STUB/bin/Runner.Listener" ]];
+  # Return the predicate's status: falling through to `exit 0` would
+  # report every unit as active, so the recovery poll would never see
+  # an inactive unit.
+  if grep -q "^systemctl start" "$FAKE_LOG" && [[ -x "$RUNNER_DIR_STUB/bin/Runner.Listener" ]]; then
+    exit 0
+  fi
+  exit 1
   ;;
 esac
 exit 0
@@ -360,6 +366,18 @@ full)
 partial)
   # Registration files restored by the updater must not be mistaken for
   # a runnable payload: no bin/, no run.sh.
+  exit 1
+  ;;
+inactive)
+  # Payload IS present (bin/Runner.Listener + executable run.sh) but
+  # .runner is omitted, so the updater takes the restore path, passes
+  # its payload guard, and reaches the is-active poll. Exits 1 so the
+  # restore branch runs.
+  mkdir -p "$RUNNER_DIR_STUB/bin"
+  printf 'listener\\n' >"$RUNNER_DIR_STUB/bin/Runner.Listener"
+  chmod +x "$RUNNER_DIR_STUB/bin/Runner.Listener"
+  printf 'run\\n' >"$RUNNER_DIR_STUB/run.sh"
+  chmod +x "$RUNNER_DIR_STUB/run.sh"
   exit 1
   ;;
 download) exit 1 ;;
@@ -499,6 +517,47 @@ class GithubRunnerUpdateBehaviorTests(unittest.TestCase):
         self.assertTrue(
             (self.root / "actions-runner.backup" / ".credentials").is_file()
         )
+
+    def test_postwipe_recovery_requires_active_unit(self):
+        # Payload restored but the unit never becomes active: the updater
+        # polls is-active up to five times and must neither report
+        # recovery nor drop the registration backup. FAKE_IS_ACTIVE_RC
+        # forces every is-active call to fail.
+        self._seed_registered_runner()
+        self._seed_unit_file()
+        result = self.run_update(FAKE_DEPLOY_MODE="inactive", FAKE_IS_ACTIVE_RC="3")
+        self.assertNotEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertNotIn("Restored and restarted", result.stdout + result.stderr)
+        self.assertIn("registration backup kept", result.stderr)
+        self.assertTrue(
+            (self.root / "actions-runner.backup" / ".credentials").is_file()
+        )
+        log = self.log.read_text(encoding="utf-8")
+        self.assertGreaterEqual(log.count("systemctl is-active"), 5)
+
+    def test_fake_is_active_returns_predicate_status(self):
+        # The fake must mirror systemctl: inactive (rc 1) until a start
+        # was logged AND the payload exists. The old fake evaluated the
+        # predicate then fell through to exit 0, reporting every unit
+        # active and leaving the recovery poll untestable.
+        env = dict(os.environ)
+        env["FAKE_LOG"] = str(self.log)
+        env["RUNNER_DIR_STUB"] = str(self.runner)
+
+        def is_active():
+            return subprocess.run(
+                ["bash", str(self.bin_dir / "systemctl"), "is-active", "x"],
+                env=env,
+            ).returncode
+
+        self.assertNotEqual(is_active(), 0)
+        listener = self.runner / "bin" / "Runner.Listener"
+        listener.parent.mkdir(parents=True)
+        listener.write_text("listener\n", encoding="utf-8")
+        listener.chmod(0o755)
+        self.assertNotEqual(is_active(), 0, "no start logged yet")
+        self.log.write_text("systemctl start x\n", encoding="utf-8")
+        self.assertEqual(is_active(), 0)
 
 
 if __name__ == "__main__":

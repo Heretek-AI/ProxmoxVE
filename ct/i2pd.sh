@@ -85,21 +85,36 @@ function update_script() {
   I2PD_TUNNELS_BACKED_UP=0
   I2PD_STOPPED=0
 
-  # Refresh the managed http.hostname from the current container address.
-  # The installer set it to the address at install time, but DHCP (the
-  # default network mode) can change that address; under i2pd's strict
-  # Host validation a stale hostname makes the console URL at the new IP
-  # fail with HTTP 403. Keep strict validation enabled and update the
-  # managed value instead. Only runs when there is a managed hostname
-  # line to refresh, and only an IPv4 result replaces it.
+  # Refresh the installer-managed http.hostname from the current
+  # container address. The installer set it to the address at install
+  # time and recorded that exact value in
+  # /etc/i2pd/.managed-console-hostname; DHCP (the default network
+  # mode) can change the address, and under i2pd's strict Host
+  # validation a stale hostname makes the console URL at the new IP
+  # fail with HTTP 403. Refresh ONLY while the [http] hostname still
+  # equals the installer-managed value: an operator override (e.g.
+  # hostname = console.example) is tracked separately by differing
+  # from that file and must be preserved. Legacy installs have no
+  # tracking file; the installer only ever wrote IPv4 literals there,
+  # so an IPv4 value is treated as managed and any other value is
+  # preserved. Only the [http] section is touched, strict Host
+  # validation stays enabled, and only an IPv4 result replaces it.
   refresh_i2pd_console_hostname() {
-    local current_ip managed_ip
+    local current_ip current_value managed_ip managed_file="/etc/i2pd/.managed-console-hostname"
     [[ -f /etc/i2pd/i2pd.conf ]] || return 0
-    grep -qE '^[#[:space:]]*hostname[[:space:]]*=' /etc/i2pd/i2pd.conf || return 0
-    managed_ip="$(sed -n 's/^[#[:space:]]*hostname[[:space:]]*=[[:space:]]*\([^[:space:]#;]*\).*/\1/p' /etc/i2pd/i2pd.conf | head -n 1)"
+    current_value="$(awk '/^\[http\]/ { in_http = 1; next } /^\[/ { in_http = 0 } in_http && /^[[:space:]]*hostname[[:space:]]*=/ { sub(/^[[:space:]]*hostname[[:space:]]*=[[:space:]]*/, ""); sub(/[[:space:]#;].*/, ""); print; exit }' /etc/i2pd/i2pd.conf)"
+    [[ -n "${current_value}" ]] || return 0
+    if [[ -f "${managed_file}" ]]; then
+      managed_ip="$(head -n 1 "${managed_file}" 2>/dev/null | tr -d '[:space:]')"
+      [[ "${current_value}" == "${managed_ip}" ]] || return 0
+    else
+      [[ "${current_value}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 0
+      managed_ip="${current_value}"
+    fi
     current_ip="$(hostname -I 2>/dev/null | awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) { print $i; exit } }')"
-    if [[ "${current_ip}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ && "${current_ip}" != "${managed_ip}" ]]; then
-      sed -i "s|^[#[:space:]]*hostname[[:space:]]*=.*|hostname = ${current_ip}|" /etc/i2pd/i2pd.conf || true
+    if [[ "${current_ip}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ && "${current_ip}" != "${current_value}" ]]; then
+      sed -i "/^\\[http\\]/,/^\\[/ s|^[[:space:]]*hostname[[:space:]]*=.*|hostname = ${current_ip}|" /etc/i2pd/i2pd.conf || true
+      printf '%s\n' "${current_ip}" >"${managed_file}" 2>/dev/null || true
     fi
   }
 

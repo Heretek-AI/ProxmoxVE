@@ -431,6 +431,65 @@ class I2pdUpdateFlowTests(SandboxCase):
         self.assertNotIn("192.0.2.50", text)
         self.assertIn("systemctl start i2pd", self.stub_calls())
 
+    def test_update_preserves_operator_console_hostname(self):
+        # Operator replaced the installer-managed IP with their own
+        # console hostname; neither successful update nor recovery may
+        # overwrite it (strict Host checking expects that hostname).
+        conf = self.write_config(
+            "i2pd.conf",
+            "[http]\naddress = 0.0.0.0\nhostname = console.example\nstrictheaders = true\n",
+        )
+        result = self.run_update(I2PD_STUB_HOSTNAME_I="192.0.2.51")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        text = conf.read_text(encoding="utf-8")
+        self.assertIn("hostname = console.example", text)
+        self.assertNotIn("192.0.2.51", text)
+        self.assertIn("strictheaders = true", text)
+
+    def test_recovery_preserves_operator_console_hostname(self):
+        conf = self.write_config("i2pd.conf", "[http]\nhostname = console.example\n")
+        result = self.run_update(
+            I2PD_STUB_FAIL_APT=1, I2PD_STUB_HOSTNAME_I="192.0.2.51"
+        )
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        text = conf.read_text(encoding="utf-8")
+        self.assertIn("hostname = console.example", text)
+        self.assertNotIn("192.0.2.51", text)
+
+    def test_tracked_managed_value_refreshes_but_operator_ipv4_preserved(self):
+        # Installer recorded 192.0.2.50 as managed. While the conf still
+        # holds that value it refreshes (and re-tracks) on DHCP change.
+        conf = self.write_config("i2pd.conf", "[http]\nhostname = 192.0.2.50\n")
+        (self.etc_i2pd / ".managed-console-hostname").write_text(
+            "192.0.2.50\n", encoding="utf-8"
+        )
+        result = self.run_update(I2PD_STUB_HOSTNAME_I="192.0.2.51")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("hostname = 192.0.2.51", conf.read_text(encoding="utf-8"))
+        self.assertEqual(
+            (self.etc_i2pd / ".managed-console-hostname").read_text(encoding="utf-8"),
+            "192.0.2.51\n",
+        )
+        # Operator changed the hostname to a different IPv4: that is no
+        # longer the tracked managed value, so it must be preserved.
+        conf.write_text("[http]\nhostname = 192.0.2.99\n", encoding="utf-8")
+        result = self.run_update(I2PD_STUB_HOSTNAME_I="192.0.2.52")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        text = conf.read_text(encoding="utf-8")
+        self.assertIn("hostname = 192.0.2.99", text)
+        self.assertNotIn("192.0.2.52", text)
+
+    def test_hostname_outside_http_section_is_not_refreshed(self):
+        conf = self.write_config(
+            "i2pd.conf",
+            "[http]\naddress = 0.0.0.0\n[httpproxy]\nhostname = 192.0.2.50\n",
+        )
+        result = self.run_update(I2PD_STUB_HOSTNAME_I="192.0.2.51")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        text = conf.read_text(encoding="utf-8")
+        self.assertIn("[httpproxy]\nhostname = 192.0.2.50", text)
+        self.assertNotIn("hostname = 192.0.2.51", text)
+
     def test_stale_backup_cannot_resurrect_removed_config(self):
         # Attempt 1 fails checksum (leaving a legacy-format .bak behind on
         # the pre-fix code). The operator then removes tunnels.conf; the
@@ -523,6 +582,10 @@ class I2pdInstallFlowTests(SandboxCase):
         end = source.index("\n", end) + 1
         block = source[start:end]
         block = block.replace(
+            "/etc/i2pd/.managed-console-hostname",
+            str(sandbox.etc_i2pd / ".managed-console-hostname"),
+        )
+        block = block.replace(
             "/etc/i2pd/i2pd.conf", str(sandbox.etc_i2pd / "i2pd.conf")
         )
         return block
@@ -538,6 +601,9 @@ class I2pdInstallFlowTests(SandboxCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("address = 0.0.0.0", conf)
         self.assertIn("hostname = 192.0.2.50", conf)
+        # The managed value is tracked separately for the update path.
+        managed = self.etc_i2pd / ".managed-console-hostname"
+        self.assertEqual(managed.read_text(encoding="utf-8"), "192.0.2.50\n")
         # Host validation stays enabled: strictheaders is never disabled.
         self.assertNotIn("strictheaders = false", conf)
         self.assertNotRegex(conf, r"(?m)^strictheaders\s*=\s*false")

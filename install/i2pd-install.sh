@@ -105,6 +105,10 @@ if [[ "${I2PD_CONSOLE_HOST}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   else
     sed -i "/^address = 0\.0\.0\.0/a hostname = ${I2PD_CONSOLE_HOST}" /etc/i2pd/i2pd.conf
   fi
+  # Track the installer-managed hostname separately: the update path
+  # refreshes only this exact value (within [http]) when DHCP changes
+  # the container address, and preserves any later operator override.
+  printf '%s\n' "${I2PD_CONSOLE_HOST}" >/etc/i2pd/.managed-console-hostname
 else
   msg_warn "No IPv4 address detected; Web Console Host validation left at the upstream default (localhost)."
 fi

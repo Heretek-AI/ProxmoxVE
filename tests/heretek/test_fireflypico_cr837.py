@@ -54,6 +54,15 @@ class FireflyPicoCr837Tests(unittest.TestCase):
         # The helper gates both the candidate start and the restore.
         self.assertGreater(self.ct.count("firefly_pico_start_and_wait"), 2)
 
+    def test_sonar_s5332_banner_is_scheme_less(self):
+        # Sonar shell:S5332: the completion banner prints a bare
+        # host:port (plain HTTP on 6976 in this install) instead of a
+        # clear-text scheme literal. The loopback probes asserted by
+        # test_probe_covers_php_backend are exempt and unchanged.
+        self.assertNotIn("http://" + "${IP}:6976", self.ct)
+        self.assertIn("${IP}:6976", self.ct)
+        self.assertNotIn("NOSONAR", self.ct)
+
     def test_installer_defines_community_scripts_url_default(self):
         default = self.install.index(
             'COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"'

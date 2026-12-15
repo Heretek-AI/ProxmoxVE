@@ -93,6 +93,15 @@ if [[ -n "$WHITELIST" ]]; then
       exit 1
     fi
   done
+  # A zero first octet makes upstream's numeric lower bound 0, and its
+  # if(whitelist_start) guard then disables filtering entirely, so e.g.
+  # 0.0.0.* would admit any client. Reject it; the explicit allow-all
+  # *.*.*.* remains the way to say "no restriction".
+  if [[ "$WHITELIST" != "*.*.*.*" && "${WHITELIST_PARTS[0]}" != "*" ]] &&
+    ((10#${WHITELIST_PARTS[0]} == 0)); then
+    msg_error "Invalid whitelist '${WHITELIST}' (a leading 0 octet disables filtering upstream; use *.*.*.* for allow-all)."
+    exit 1
+  fi
 fi
 
 msg_info "Installing Dependencies"
@@ -139,7 +148,7 @@ VALIDATE_LOG="${WORK_DIR}/validate.log"
 # ps3netsrv has no --help flag: with no arguments it prints usage (including
 # its build number) and exits non-zero. </dev/null ends its "Press ENTER"
 # prompt immediately; the checksum above already pins the exact bytes.
-timeout 5 /usr/local/bin/ps3netsrv </dev/null >"$VALIDATE_LOG" 2>&1 || true
+(cd "$WORK_DIR" && timeout 5 /usr/local/bin/ps3netsrv </dev/null >"$VALIDATE_LOG" 2>&1) || true
 if ! grep -q "Usage:" "$VALIDATE_LOG" || ! grep -q "build ${PS3NETSRV_RELEASE}" "$VALIDATE_LOG"; then
   msg_error "Installed ps3netsrv binary did not run as expected."
   rm -rf "$WORK_DIR"

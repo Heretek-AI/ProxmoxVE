@@ -99,7 +99,10 @@ function update_script() {
   # ps3netsrv has no --help flag: with no arguments it prints usage
   # (including its build number) and exits non-zero. </dev/null ends its
   # "Press ENTER" prompt immediately; timeout guards against a hang.
-  timeout 5 "$STAGED_BINARY" </dev/null >"$WORK_DIR/validate.log" 2>&1 || true
+  # Run from WORK_DIR, not the operator's cwd: upstream takes the server
+  # path instead of printing usage when the cwd holds a content folder
+  # such as GAMES or PS3ISO.
+  (cd "$WORK_DIR" && timeout 5 "$STAGED_BINARY" </dev/null >"$WORK_DIR/validate.log" 2>&1) || true
   if ! grep -q "Usage:" "$WORK_DIR/validate.log" || ! grep -q "build ${LATEST_TAG}" "$WORK_DIR/validate.log"; then
     rm -rf "$WORK_DIR"
     msg_error "Downloaded ${APP} binary did not run as expected; service left running"

@@ -119,7 +119,7 @@ dpkg-deb() {
   local dest=""
   for dest; do :; done
   mkdir -p "$dest/usr/local/bin"
-  printf '#!/bin/sh\\necho "Usage: ps3netsrv build 999"\\nexit 1\\n' > "$dest/usr/local/bin/ps3netsrv"
+  printf '#!/bin/sh\\nif [ -e ./GAMES ] || [ -e ./PS3ISO ]; then echo "server started"; exit 0; fi\\necho "Usage: ps3netsrv build 999"\\nexit 1\\n' > "$dest/usr/local/bin/ps3netsrv"
   chmod +x "$dest/usr/local/bin/ps3netsrv"
   return 0
 }
@@ -207,7 +207,9 @@ class Ps3NetSrvUpdateFlowTest(unittest.TestCase):
         self.harness = self.tmp / "harness.sh"
         self.harness.write_text(harness, encoding="utf-8")
 
-    def _run_update(self, **stub_env: str) -> tuple[int, list[str]]:
+    def _run_update(
+        self, cwd: Path | None = None, **stub_env: str
+    ) -> tuple[int, list[str]]:
         env = dict(os.environ)
         env.update({"LOG": str(self.log), "TMPDIR": str(self.stage_tmp)})
         env.update(stub_env)
@@ -216,6 +218,7 @@ class Ps3NetSrvUpdateFlowTest(unittest.TestCase):
             capture_output=True,
             text=True,
             env=env,
+            cwd=str(cwd) if cwd is not None else None,
             timeout=60,
             check=False,
         )
@@ -244,6 +247,15 @@ class Ps3NetSrvUpdateFlowTest(unittest.TestCase):
 
     def test_extract_failure_leaves_service_running(self) -> None:
         self._assert_service_untouched(STUB_UNZIP_FAIL="1")
+
+    def test_update_from_content_dir_still_validates_staged_binary(self) -> None:
+        # Upstream takes the server path (no "Usage:") when the cwd holds
+        # a content folder such as GAMES; the probe must run in WORK_DIR.
+        cwd = self.tmp / "operator-cwd"
+        (cwd / "GAMES").mkdir(parents=True)
+        rc, lines = self._run_update(cwd=cwd)
+        self.assertEqual(rc, 0, f"log={lines}")
+        self.assertIn("build 999", self.installed.read_text(encoding="utf-8"))
 
     def test_successful_update_stages_then_swaps(self) -> None:
         rc, lines = self._run_update()
@@ -337,6 +349,15 @@ class Ps3NetSrvInstallValidationTest(unittest.TestCase):
                 self.assertNotEqual(rc, 0, f"{whitelist} must be rejected: {out}")
                 self.assertNotIn("VALIDATION_OK", out)
 
+    def test_zero_lower_bound_whitelist_rejected(self) -> None:
+        # Upstream derives whitelist_start=0 for these and its
+        # if(whitelist_start) guard then disables filtering entirely.
+        for whitelist in ("0.0.0.*", "0.*.*.*", "0.0.0.0", "00.168.1.*"):
+            with self.subTest(whitelist=whitelist):
+                rc, out = self._run_validation(var_ps3netsrv_whitelist=whitelist)
+                self.assertNotEqual(rc, 0, f"{whitelist} must be rejected: {out}")
+                self.assertNotIn("VALIDATION_OK", out)
+
     def test_valid_inputs_accepted_and_canonicalized(self) -> None:
         cases = [
             ({"var_ps3netsrv_content_dir": "/srv/ps3netsrv"}, "/srv/ps3netsrv"),
@@ -345,6 +366,7 @@ class Ps3NetSrvInstallValidationTest(unittest.TestCase):
             ({"var_ps3netsrv_whitelist": "192.168.1.*"}, "/srv/ps3netsrv"),
             ({"var_ps3netsrv_whitelist": "192.168.*.*"}, "/srv/ps3netsrv"),
             ({"var_ps3netsrv_whitelist": "*.*.*.*"}, "/srv/ps3netsrv"),
+            ({"var_ps3netsrv_whitelist": "192.168.0.*"}, "/srv/ps3netsrv"),
             ({"var_ps3netsrv_whitelist": "192.168.1.5"}, "/srv/ps3netsrv"),
         ]
         for env_overrides, expected_dir in cases:

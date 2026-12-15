@@ -73,11 +73,26 @@ deploy_cleanup_on_exit() {
     # above; a failed rename leaves it outside $tmp, where the rm -rf
     # below would not reach it).
     rm -f "/usr/local/bin/freenet.tmp.$$" 2>/dev/null || true
+    if [[ -f "$tmp/backup/.credential" ]]; then
+      cp -a "$tmp/backup/.credential" "${HOME:-/root}/.freenet" 2>/dev/null || true
+    elif [[ -f "$tmp/backup/.absent-credential" ]]; then
+      rm -f "${HOME:-/root}/.freenet" 2>/dev/null || true
+    fi
     if command -v systemctl >/dev/null 2>&1; then
       systemctl start freenet 2>/dev/null || true
     fi
+  else
+    # The deploy succeeded, but the backup and previous version marker
+    # are kept for the caller: if the new binary then fails to start,
+    # the caller restores them via freenet-rollback (see
+    # ct/freenet.sh). The $tmp trap registered by freenet-rollback
+    # cleans up after a restore; on a successful start the caller runs
+    # freenet-rollback --commit, which deletes the backup itself.
+    keep_backup=1
   fi
-  rm -rf "$tmp" 2>/dev/null || true
+  if [[ "${keep_backup:-0}" -ne 1 ]]; then
+    rm -rf "$tmp" 2>/dev/null || true
+  fi
   exit "${status}"
 }
 trap deploy_cleanup_on_exit EXIT
@@ -87,7 +102,10 @@ curl -fsSL --proto '=https' --tlsv1.2 --retry 5 --connect-timeout 30 --speed-lim
   "$url" -o "$tmp/$asset"
 
 if [[ -z "$expected_sha" ]]; then
-  expected_sha=$(curl -fsSL --proto '=https' --tlsv1.2 \
+  # Bound the metadata request: on the update path the service is
+  # already stopped, so a stalled response must fail (empty digest ->
+  # refusal below) instead of blocking forever with the node down.
+  expected_sha=$(curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 \
     "https://api.github.com/repos/freenet/freenet-core/releases/tags/v${version}" |
     jq -r --arg asset "$asset" '.assets[] | select(.name == $asset) | .digest // empty' |
     sed 's/^sha256://')
@@ -121,16 +139,81 @@ if [[ -e /usr/local/bin/freenet ]]; then
 else
   : >"$tmp/backup/.absent-freenet"
 fi
+# Preserve the previous version marker with the backup: a caller-side
+# rollback (freenet-rollback) restores it so the stamp never claims a
+# version whose binary is not installed.
+if [[ -f "${HOME:-/root}/.freenet" ]]; then
+  cp -a "${HOME:-/root}/.freenet" "$tmp/backup/.credential"
+else
+  : >"$tmp/backup/.absent-credential"
+fi
 install -m 0755 "$tmp/extracted/freenet" "/usr/local/bin/freenet.tmp.$$"
 mv -f "/usr/local/bin/freenet.tmp.$$" /usr/local/bin/freenet
 
 echo "$version" >"${HOME:-/root}/.freenet"
 
 # Success path: no staging file remains (the rename consumed it), but
-# remove any straggler defensively.
+# remove any straggler defensively. The backup directory deliberately
+# survives (deploy_cleanup_on_exit keeps $tmp on success): the caller
+# decides when the new binary is proven by committing
+# (freenet-rollback --commit deletes it) or rolling back.
 rm -f "/usr/local/bin/freenet.tmp.$$"
+echo "$tmp" >"${HOME:-/root}/.freenet-backup-dir"
 EOF
 chmod +x /usr/local/bin/freenet-deploy
+
+# freenet-rollback <new-tmpdir> restores the previous binary and
+# version marker preserved by freenet-deploy; freenet-rollback
+# --commit <new-tmpdir> deletes that backup once the new binary is
+# proven running. The pointer file ${HOME}/.freenet-backup-dir holds
+# the temp directory freenet-deploy kept, so the caller (ct/freenet.sh
+# update_script and the fresh install below) can find the backup after
+# freenet-deploy exits.
+cat <<'EOF' >/usr/local/bin/freenet-rollback
+#!/usr/bin/env bash
+# Usage: freenet-rollback [--commit] <deploy-tmpdir>
+set -euo pipefail
+
+tmp="${1:-}"
+if [[ "${1:-}" == "--commit" ]]; then
+  tmp="${2:-}"
+  rm -rf "$tmp" 2>/dev/null || true
+  rm -f "${HOME:-/root}/.freenet-backup-dir" 2>/dev/null || true
+  exit 0
+fi
+[[ -n "$tmp" ]] || {
+  echo "usage: freenet-rollback [--commit] <deploy-tmpdir>" >&2
+  exit 1
+}
+
+rollback_cleanup_on_exit() {
+  local status=$?
+  trap - EXIT
+  if [[ "${status}" -ne 0 && -f "$tmp/backup/freenet" ]]; then
+    cp -a "$tmp/backup/freenet" /usr/local/bin/freenet 2>/dev/null || true
+  fi
+  rm -rf "$tmp" 2>/dev/null || true
+  rm -f "${HOME:-/root}/.freenet-backup-dir" 2>/dev/null || true
+  exit "${status}"
+}
+trap rollback_cleanup_on_exit EXIT
+
+systemctl stop freenet 2>/dev/null || true
+if [[ -f "$tmp/backup/freenet" ]]; then
+  cp -a "$tmp/backup/freenet" /usr/local/bin/freenet
+elif [[ -f "$tmp/backup/.absent-freenet" ]]; then
+  rm -f /usr/local/bin/freenet
+else
+  echo "No preserved previous binary in $tmp/backup; nothing to restore" >&2
+  exit 1
+fi
+if [[ -f "$tmp/backup/.credential" ]]; then
+  cp -a "$tmp/backup/.credential" "${HOME:-/root}/.freenet"
+elif [[ -f "$tmp/backup/.absent-credential" ]]; then
+  rm -f "${HOME:-/root}/.freenet"
+fi
+EOF
+chmod +x /usr/local/bin/freenet-rollback
 
 # Freenet v0.2.177 release tarballs (github.com/freenet/freenet-core tag
 # v0.2.177). The digests are the values published in the release's
@@ -147,6 +230,13 @@ esac
 
 msg_info "Installing Freenet ${FREENET_VERSION}"
 $STD /usr/local/bin/freenet-deploy "$FREENET_VERSION" "$FREENET_SHA256"
+# freenet-deploy keeps its rollback backup until startup is checked;
+# commit it now that the deploy succeeded (a first install has no
+# previous binary to restore, so --commit just removes the backup).
+FREENET_DEPLOY_TMP="$(cat "${HOME:-/root}/.freenet-backup-dir" 2>/dev/null)"
+if [[ -n "$FREENET_DEPLOY_TMP" ]]; then
+  $STD /usr/local/bin/freenet-rollback --commit "$FREENET_DEPLOY_TMP"
+fi
 msg_ok "Installed Freenet ${FREENET_VERSION}"
 
 msg_info "Creating Service"
@@ -187,7 +277,7 @@ Environment=HOME=/var/lib/freenet
 # it never exits 42 expecting a supervisor that is not there. /usr/bin/update
 # runs freenet-deploy instead, which verifies the new release's SHA-256
 # before anything is installed.
-ExecStart=/usr/local/bin/freenet network --disable-auto-update --ws-api-address ::
+ExecStart=/usr/local/bin/freenet network --disable-auto-update --ws-api-address :: --network-port 31337
 TimeoutStartSec=120
 Restart=always
 RestartSec=10

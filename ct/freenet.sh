@@ -36,13 +36,28 @@ function update_script() {
     # installation instead of staying stopped. freenet-deploy itself
     # verifies everything before touching /usr/local/bin and restores the
     # old binary on failure; this trap is the caller-side guarantee.
+    # freenet-deploy also preserves the previous binary and version
+    # marker (pointer file ${HOME}/.freenet-backup-dir) until the new
+    # binary is started, so a startup failure can roll back via
+    # freenet-rollback; the backup is committed (deleted) only after a
+    # successful start.
     local service_stopped=0
+    local deploy_tmp=""
+    fail_with_rollback() {
+      # stop, restore previous binary+marker, restart on it
+      /usr/local/bin/freenet-rollback "$deploy_tmp" || true
+      systemctl start freenet 2>/dev/null || true
+    }
     restart_on_failure() {
       local status=$?
       trap - EXIT
       if [[ "${status}" -ne 0 && "${service_stopped}" -eq 1 ]]; then
         msg_error "Update failed; restarting ${APP} service with the existing installation!"
-        systemctl start freenet 2>/dev/null || true
+        if [[ -n "$deploy_tmp" && -x /usr/local/bin/freenet-rollback ]]; then
+          fail_with_rollback
+        else
+          systemctl start freenet 2>/dev/null || true
+        fi
       fi
       exit "${status}"
     }
@@ -56,9 +71,18 @@ function update_script() {
     msg_info "Updating ${APP} to ${CHECK_UPDATE_RELEASE}"
     $STD /usr/local/bin/freenet-deploy "$CHECK_UPDATE_RELEASE" || exit 1
     msg_ok "Updated ${APP} to ${CHECK_UPDATE_RELEASE}"
+    deploy_tmp="$(cat "${HOME:-/root}/.freenet-backup-dir" 2>/dev/null)"
 
     msg_info "Starting Service"
-    systemctl start freenet || exit 1
+    if ! systemctl start freenet; then
+      msg_error "${APP} failed to start with the new binary; rolling back to the previous installation."
+      fail_with_rollback
+      exit 1
+    fi
+    # The new binary is running: commit the deploy and drop the backup.
+    if [[ -n "$deploy_tmp" && -x /usr/local/bin/freenet-rollback ]]; then
+      /usr/local/bin/freenet-rollback --commit "$deploy_tmp" || true
+    fi
     service_stopped=0
     trap - EXIT
     msg_ok "Started Service"

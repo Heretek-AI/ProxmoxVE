@@ -49,7 +49,7 @@ msg_info "Configuring Kali Environment"
 if [[ ! -f /etc/apt/sources.list.d/kali.list ]]; then
   cat <<EOF > /etc/apt/sources.list.d/kali.list
 # Kali Linux Repository
-deb http://http.kali.org/kali kali-rolling main contrib non-free non-free-firmware
+deb https://http.kali.org/kali kali-rolling main contrib non-free non-free-firmware
 EOF
 fi
 

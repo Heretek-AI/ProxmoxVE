@@ -144,7 +144,7 @@ cp -a "${tmp}/unpacked/humhub-${target}/." "${staging}/"
 # the optional .env. cp -a of a missing source fails, so guard each one.
 for preserved in protected/config protected/modules; do
   if [[ -d "${APP_DIR}/${preserved}" ]]; then
-    rm -rf "${staging}/${preserved}"
+    rm -rf "${staging:?}/${preserved}"
     mkdir -p "$(dirname "${staging}/${preserved}")"
     cp -a "${APP_DIR}/${preserved}" "${staging}/${preserved}"
   fi

@@ -197,7 +197,9 @@ should_run_intent() {
 }
 
 version_lt() {
-  local _a=(${1//./ }) _b=(${2//./ }) _i
+  local _a _b _i
+  read -ra _a <<<"${1//./ }"
+  read -ra _b <<<"${2//./ }"
   for _i in 0 1 2; do
     if ((10#${_a[_i]} < 10#${_b[_i]})); then
       return 0

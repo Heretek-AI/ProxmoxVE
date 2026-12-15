@@ -38,9 +38,11 @@ msg_info "Configuring InvoicePlane"
 # Pre-fill ipconfig.php so the setup wizard only asks for the admin user.
 # The database credentials come from setup_mariadb_db above; the wizard
 # writes ENCRYPTION_KEY and SETUP_COMPLETED itself when it finishes.
+# IP_URL uses https: Apache terminates TLS below with a generated
+# self-signed certificate (replace it with a CA-issued cert for production).
 cp /opt/invoiceplane/ipconfig.php.example /opt/invoiceplane/ipconfig.php
 sed -i \
-  -e "s|^IP_URL=.*|IP_URL=http://${LOCAL_IP}|" \
+  -e "s|^IP_URL=.*|IP_URL=https://${LOCAL_IP}|" \
   -e "s|^DB_HOSTNAME=.*|DB_HOSTNAME=localhost|" \
   -e "s|^DB_USERNAME=.*|DB_USERNAME=${MARIADB_DB_USER}|" \
   -e "s|^DB_PASSWORD=.*|DB_PASSWORD=${MARIADB_DB_PASS}|" \
@@ -76,10 +78,28 @@ chmod 664 /opt/invoiceplane/ipconfig.php
 msg_ok "Configured InvoicePlane"
 
 msg_info "Setting up Apache"
+# Self-signed certificate for the HTTPS vhost. Replace
+# /etc/ssl/certs/invoiceplane.crt and /etc/ssl/private/invoiceplane.key
+# with a CA-issued pair (and update ServerName below) for production use.
+$STD openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+  -keyout /etc/ssl/private/invoiceplane.key \
+  -out /etc/ssl/certs/invoiceplane.crt \
+  -subj "/C=US/O=InvoicePlane/OU=Certificate/CN=localhost" \
+  -addext "subjectAltName=DNS:localhost,IP:${LOCAL_IP}"
 cat <<EOF >/etc/apache2/sites-available/invoiceplane.conf
 <VirtualHost *:80>
   ServerName localhost
+  Redirect permanent "/" "https://${LOCAL_IP}/"
+</VirtualHost>
+
+<VirtualHost *:443>
+  ServerName localhost
   DocumentRoot /opt/invoiceplane
+
+  SSLEngine on
+  SSLCertificateFile /etc/ssl/certs/invoiceplane.crt
+  SSLCertificateKeyFile /etc/ssl/private/invoiceplane.key
+  SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1
 
   <Directory /opt/invoiceplane>
     Options -Indexes +FollowSymLinks
@@ -95,7 +115,7 @@ cat <<EOF >/etc/apache2/sites-available/invoiceplane.conf
   CustomLog \${APACHE_LOG_DIR}/invoiceplane_access.log combined
 </VirtualHost>
 EOF
-$STD a2enmod rewrite
+$STD a2enmod ssl rewrite
 $STD a2ensite invoiceplane.conf
 $STD a2dissite 000-default.conf
 $STD systemctl restart apache2

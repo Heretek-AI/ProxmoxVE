@@ -1,0 +1,62 @@
+{
+  "name": "Trailarr",
+  "slug": "trailarr",
+  "categories": [
+    13,
+    14,
+    11
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://github.com/trailarr/trailarr#readme",
+  "website": "https://github.com/trailarr/trailarr",
+  "logo": null,
+  "config_path": "/var/lib/trailarr/config/config.yml",
+  "description": "Trailarr automatically downloads movie and TV show extras (trailers, featurettes, scenes and more) for libraries managed by Radarr and Sonarr, with a React web UI, background sync tasks and history tracking. It connects to Radarr/Sonarr over their APIs (API keys are entered in the web UI) and stores its settings, BoltDB database, logs, media covers and the runtime-downloaded ffmpeg/yt-dlp binaries under /var/lib/trailarr. The script installs the official release binary, verified against the GitHub API asset SHA256 digest before unpacking, and runs it as a dedicated system user under systemd.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/trailarr.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Open http://<container-ip>:8080 and configure Radarr and Sonarr (URL + API key) and your TMDB API key in the web UI. Settings are stored in /var/lib/trailarr/config/config.yml together with those API keys - keep the file private and never commit it.",
+      "type": "info"
+    },
+    {
+      "text": "Trailarr downloads extras into the media folders of your Radarr/Sonarr libraries. Those folders must be writable by the trailarr service user: either share them with write access for that user, or change the service user to one that can write there. The download itself also needs outbound internet access (YouTube).",
+      "type": "warning"
+    },
+    {
+      "text": "Trailarr has no built-in login or password. Protect the web UI yourself (for example with a reverse proxy with authentication, or a firewall rule allowing only your LAN) before exposing port 8080 beyond a trusted network.",
+      "type": "warning"
+    },
+    {
+      "text": "yt-dlp and ffmpeg: Trailarr downloads and updates them at runtime into /var/lib/trailarr/bin (it also needs unzip and xz-utils to unpack them, which the installer provides). For full YouTube extraction yt-dlp also wants a JavaScript runtime such as Deno on PATH (upstream's Docker image preinstalls Deno v2.9.7); without one some downloads warn that a format is not available. Install Deno separately if you hit that, or pre-bake an ffmpeg binary - see the upstream README Configuration section.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run via /usr/bin/update inside the container: the new binary is verified against the GitHub API SHA256 digest and swapped in place, while /var/lib/trailarr (config, database, logs, downloaded ffmpeg/yt-dlp) is preserved. The service is only stopped for the final swap, so a failed download leaves Trailarr running.",
+      "type": "info"
+    },
+    {
+      "text": "Logs: journalctl -u trailarr -f (the app also writes /var/lib/trailarr/logs/trailarr.txt).",
+      "type": "info"
+    }
+  ]
+}

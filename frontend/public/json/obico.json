@@ -1,0 +1,78 @@
+{
+  "name": "Obico",
+  "slug": "obico",
+  "categories": [
+    3,
+    9,
+    15
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3334,
+  "documentation": "https://www.obico.io/docs/server-guides/",
+  "website": "https://www.obico.io",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/obico.webp",
+  "config_path": "/opt/obico/.env",
+  "description": "Obico is an open-source, AI-powered monitoring and control server for 3D printers running OctoPrint or Klipper: live webcam streaming, remote control and AI failure detection that can pause a failing print. This LXC runs the full upstream four-service stack under Docker Compose inside the container with no host Docker socket: web (Django/Daphne, the only published port, 3334), tasks (Celery worker with beat), Redis and the CPU inference API (ml_api, internal-only on the Compose network, model weights baked into the image). Images are the prebuilt GHCR releases upstream publishes for its Helm chart (obico-web and obico-ml-api-cpu 2026.12.5, digest-pinned; redis:7.2-alpine digest-pinned), with the SQLite database, beat schedule and media on persistent volumes under /opt/obico and per-install generated secrets.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/obico.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 25,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "root@example.com",
+    "password": "supersecret"
+  },
+  "app_vars": [
+    {
+      "name": "var_obico_version",
+      "label": "Obico Version (empty = pinned 2026.12.5, or a CalVer like 2026.12.5)",
+      "type": "text",
+      "default": ""
+    }
+  ],
+  "notes": [
+    {
+      "text": "First login: upstream's migrations seed a Django superuser root@example.com / supersecret. Log in at http://<IP>:3334/admin/ and change that password immediately (http://<IP>:3334/admin/app/user/1/password/) — it is a publicly documented default. Account sign-up is disabled by default (ACCOUNT_ALLOW_SIGN_UP=False in /opt/obico/.env); create further users from the Django admin or flip that setting and restart obico.",
+      "type": "warning"
+    },
+    {
+      "text": "Site address and plain HTTP: the installer registers the Django site for this container's <IP>:3334 (upstream's required step for non-localhost installs). If you reach Obico by a domain or reverse proxy, run: docker compose -p obico exec web python manage.py site --add <host>:<port>, set SITE_USES_HTTPS=True and CSRF_TRUSTED_ORIGINS in /opt/obico/.env, then restart obico. Obico itself serves plain HTTP on 3334 — put it behind a TLS reverse proxy (Caddy, nginx, Traefik) or reach it only over a VPN/mesh before exposing it beyond your LAN, and allow your printers to reach <IP>:3334.",
+      "type": "warning"
+    },
+    {
+      "text": "Database (honest upstream default): SQLite, as in upstream's compose file — the database file lives on the persistent /opt/obico/data volume shared by the web and tasks containers (sqlite:////data/db.sqlite3). SQLite is fine for a home lab but upstream's Helm chart warns it is evaluation-grade under load ('database is locked' when web and Celery write concurrently). For many printers, set DATABASE_URL to an external PostgreSQL DSN in /opt/obico/.env and restart obico; no PostgreSQL is bundled by this script. Back up /opt/obico/data, /opt/obico/media and /opt/obico/.env together before updates.",
+      "type": "warning"
+    },
+    {
+      "text": "Ports: only 3334 (web) is published, on this container's address. ml_api (3333) and Redis (6379) publish nothing and are reachable only on the Compose network — web and tasks call them by service name. ml_api additionally requires the generated ML_API_TOKEN (in /opt/obico/.env, mode 600) on its /p/ endpoint, and it fetches each webcam snapshot URL itself, so the snapshot addresses stored in Obico must be reachable from inside this container (the LXC's LAN routes apply). Only the slim CPU inference image is deployed: no GPU passthrough is needed or used; GPU users need upstream's obico-ml-api-gpu image with the NVIDIA container toolkit instead.",
+      "type": "info"
+    },
+    {
+      "text": "Secrets generated at install: DJANGO_SECRET_KEY and ML_API_TOKEN, stored in /opt/obico/.env (mode 600). Upstream otherwise auto-generates the Django key into a .django_secret_key file in its backend folder on first start; that file would not survive a container recreate with the prebuilt image, so the persisted key is passed by environment instead. Losing or changing DJANGO_SECRET_KEY logs every user out and invalidates signed media URLs. Docker runs inside this unprivileged LXC (installed by the installer; nesting and keyctl are enabled by this script). Disk grows with timelapses and captured media under /opt/obico/media.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: obico-update resolves the newest Obico CalVer release and both GHCR digests, refuses downgrades, moves only the pins in /opt/obico/.env, pulls while the old stack is still running (a failed pull restores the old pin), then restarts the stack. The web entrypoint runs migrate on start, so once a migrated database exists an older release cannot be assumed to read it — if an upgrade fails after that point, restore /opt/obico/data and /opt/obico/media from the pre-update backup and restore the old pins in .env; that backup is your rollback. The Redis pin is static on purpose; bump it in /opt/obico/docker-compose.yml manually.",
+      "type": "info"
+    },
+    {
+      "text": "Connecting printers: install the OctoPrint-Obico plugin or the Moonraker-Obico plugin on each printer and point it at this server (http://<IP>:3334) with an authorization token from the Obico web interface — the plugins connect outbound to the server. Camera snapshot URLs must be reachable from this container for AI detection (see the ML port note).",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this stack's needs (4 GB RAM, 25 GB disk for a four-image stack including the ~650 MB CPU inference image), and Docker-in-LXC there is triple-nested. The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body.",
+      "type": "info"
+    }
+  ]
+}

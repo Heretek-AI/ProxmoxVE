@@ -69,6 +69,6 @@ echo -e "${INFO}${YW} Authorise it once, as the onedrive user (tokens land in /h
 echo -e "${TAB}${GATEWAY}pct exec <CTID> -- su - onedrive${CL}"
 echo -e "${TAB}${GATEWAY}onedrive${CL}"
 echo -e "${INFO}${YW} Open the URL the client prints, sign in to Microsoft, then copy the full redirect URI from the browser address bar and paste it back into the terminal.${CL}"
-echo -e "${INFO}${YW} When authorisation finishes, leave the onedrive shell (exit), then start ongoing sync from the Proxmox host - systemctl there runs as root, whereas inside the onedrive shell it would need administrator authentication:${CL}"
+echo -e "${INFO}${YW} When authorisation finishes, leave the onedrive shell (exit). Then start ongoing sync from the Proxmox host - systemctl there runs as root, whereas inside the onedrive shell it would need administrator authentication:${CL}"
 echo -e "${TAB}${GATEWAY}pct exec <CTID> -- systemctl enable --now onedrive@onedrive${CL}"
 echo -e "${INFO}${YW} Synced files live in /home/onedrive/OneDrive. Protect the onedrive account's config directory: it holds the authorisation tokens for the Microsoft account.${CL}"

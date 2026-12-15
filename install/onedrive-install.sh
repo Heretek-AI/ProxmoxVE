@@ -91,6 +91,23 @@ msg_info "Creating OneDrive User and Directories"
 if ! id onedrive >/dev/null 2>&1; then
   $STD useradd --create-home --shell /bin/bash --groups users onedrive
 fi
+# Refuse symlinked path components before any privileged directory or
+# config operation: the final-config check below covers only the
+# config file itself, but a planted symlink at .config/onedrive (or
+# OneDrive) would make mkdir/chown/the config heredoc act on the link
+# target as root -- e.g. creating a config in a root-owned directory
+# and chowning it to onedrive. Components that do not exist yet pass
+# (mkdir below creates them as real directories).
+reject_symlinked_components() {
+  local _component
+  for _component in "$@"; do
+    if [[ -L "${_component}" ]]; then
+      msg_error "${_component} is a symbolic link; refusing to follow it. Remove it and rerun the installer."
+      exit 1
+    fi
+  done
+}
+reject_symlinked_components /home/onedrive /home/onedrive/.config /home/onedrive/.config/onedrive /home/onedrive/OneDrive
 mkdir -p /home/onedrive/.config/onedrive /home/onedrive/OneDrive
 chown -R onedrive:onedrive /home/onedrive/.config /home/onedrive/OneDrive
 chmod 750 /home/onedrive/.config/onedrive /home/onedrive/OneDrive
@@ -117,6 +134,10 @@ if [[ -e "$ONEDRIVE_CONFIG" && ! -f "$ONEDRIVE_CONFIG" ]]; then
   exit 1
 fi
 if [[ ! -f "$ONEDRIVE_CONFIG" ]]; then
+  # Re-check the ancestors immediately before the privileged write:
+  # they are service-owned by now, so re-verify no component was
+  # swapped for a symlink since the directory setup above.
+  reject_symlinked_components /home/onedrive/.config /home/onedrive/.config/onedrive
   msg_info "Writing default OneDrive configuration"
   cat <<'EOF' >/home/onedrive/.config/onedrive/config
 # OneDrive Client for Linux configuration.

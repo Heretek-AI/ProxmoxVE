@@ -110,15 +110,23 @@ class OneDriveTests(unittest.TestCase):
             self.install,
         )
         self.assertIn(
-            "if [[ ! -f /home/onedrive/.config/onedrive/config ]]; then",
+            'if [[ ! -f "$ONEDRIVE_CONFIG" ]]; then',
             self.install,
         )
-        guard = self.install.index(
-            "if [[ ! -f /home/onedrive/.config/onedrive/config ]]; then"
-        )
+        guard = self.install.index('if [[ ! -f "$ONEDRIVE_CONFIG" ]]; then')
         config_write = self.install.index(">/home/onedrive/.config/onedrive/config")
         self.assertLess(guard, config_write)
         self.assertIn('sync_dir = "/home/onedrive/OneDrive"', self.install)
+        # The symlinked final config file stays refused, and symlinked
+        # ancestors are rejected before any directory operation.
+        self.assertIn('if [[ -L "$ONEDRIVE_CONFIG" ]]; then', self.install)
+        ancestor_check = self.install.index(
+            "reject_symlinked_components /home/onedrive /home/onedrive/.config"
+        )
+        mkdir_cmd = self.install.index(
+            "mkdir -p /home/onedrive/.config/onedrive /home/onedrive/OneDrive"
+        )
+        self.assertLess(ancestor_check, mkdir_cmd)
 
     def test_update_uses_obs_apt_and_restarts_only_if_active(self) -> None:
         self.assertIn(
@@ -162,6 +170,73 @@ class OneDriveTests(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(result.returncode, 0, f"{script}: {result.stderr}")
+
+
+class OneDriveSymlinkAncestorTests(unittest.TestCase):
+    """reject_symlinked_components refuses symlinked path components."""
+
+    def _run(self, symlink_component: str | None) -> subprocess.CompletedProcess:
+        import tempfile
+
+        install = INSTALL_SCRIPT.read_text(encoding="utf-8")
+        start = install.index("reject_symlinked_components() {")
+        end = install.index("\n}\n", start) + len("\n}\n")
+        func = install[start:end]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / "home" / "onedrive"
+            (home / ".config" / "onedrive").mkdir(parents=True)
+            (home / "OneDrive").mkdir(parents=True)
+            if symlink_component == ".config/onedrive":
+                target = root / "target"
+                target.mkdir()
+                (home / ".config" / "onedrive").rmdir()
+                (home / ".config" / "onedrive").symlink_to(target)
+            elif symlink_component == ".config":
+                target = root / "target"
+                target.mkdir()
+                import shutil
+
+                shutil.rmtree(home / ".config")
+                (home / ".config").symlink_to(target)
+            elif symlink_component == "OneDrive":
+                target = root / "target"
+                target.mkdir()
+                (home / "OneDrive").rmdir()
+                (home / "OneDrive").symlink_to(target)
+            harness = root / "h.sh"
+            harness.write_text(
+                "#!/usr/bin/env bash\nset -u\n"
+                'msg_error() { echo "ERROR $*" >&2; }\n'
+                + func
+                + f'reject_symlinked_components "{home}" "{home}/.config" '
+                f'"{home}/.config/onedrive" "{home}/OneDrive"\n'
+                "echo OK\n",
+                encoding="utf-8",
+            )
+            return subprocess.run(
+                ["bash", str(harness)], capture_output=True, text=True
+            )
+
+    def test_symlinked_config_dir_refused(self):
+        result = self._run(".config/onedrive")
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("symbolic link", result.stderr)
+
+    def test_symlinked_config_parent_refused(self):
+        result = self._run(".config")
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("symbolic link", result.stderr)
+
+    def test_symlinked_sync_dir_refused(self):
+        result = self._run("OneDrive")
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("symbolic link", result.stderr)
+
+    def test_real_directories_accepted(self):
+        result = self._run(None)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("OK", result.stdout)
 
 
 if __name__ == "__main__":

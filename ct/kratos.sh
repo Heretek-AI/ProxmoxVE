@@ -167,5 +167,5 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URLs:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}Public API: http://${IP}:4433/health/ready${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}Public API: ${IP}:4433/health/ready${CL}"
 echo -e "${TAB}${GATEWAY}${BGN}Admin API:  loopback only inside the container (127.0.0.1:4434; reach via ssh -L)${CL}"

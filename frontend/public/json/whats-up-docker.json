@@ -34,7 +34,7 @@
   },
   "notes": [
     {
-      "text": "Admin credentials are generated per install: sign in as 'admin' with the password stored in /opt/whats-up-docker/.env (mode 600) inside the container — retrieve it with 'pct exec <CTID> -- cat /opt/whats-up-docker/.env', sign in at http://<IP>:3000. Before rotating the password, remove the bootstrap credentials from the env file and recreate the Compose service (systemctl restart whats-up-docker); only after that recreation, rotate the password (My Profile). Editing .env alone does not change the running container — a later Docker restart would reapply the bootstrap password and invalidate your sessions. WUD refuses to start without an initial admin account, and there is no well-known default password.",
+      "text": "Admin credentials are generated per install: sign in as 'admin' with the password stored in /opt/whats-up-docker/.env (mode 600) inside the container — retrieve it with 'pct exec <CTID> -- cat /opt/whats-up-docker/.env', sign in at <IP>:3000. Before rotating the password, remove the bootstrap credentials from the env file and recreate the Compose service (systemctl restart whats-up-docker); only after that recreation, rotate the password (My Profile). Editing .env alone does not change the running container — a later Docker restart would reapply the bootstrap password and invalidate your sessions. WUD refuses to start without an initial admin account, and there is no well-known default password.",
       "type": "warning"
     },
     {

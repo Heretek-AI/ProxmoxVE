@@ -1,0 +1,61 @@
+{
+  "name": "Headphones",
+  "slug": "headphones",
+  "categories": [
+    11,
+    14
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8181,
+  "documentation": "https://github.com/rembo10/headphones/wiki/Installation",
+  "website": "https://github.com/rembo10/headphones",
+  "logo": "https://avatars.githubusercontent.com/u/801525?v=4",
+  "config_path": "/var/lib/headphones/config.ini",
+  "description": "Headphones is an automated music downloader for NZB and Torrent (GPL-3.0, Python), supporting SABnzbd, NZBGet, Transmission, uTorrent, Deluge and Blackhole, with a companion web UI on port 8181. This script follows upstream's documented native Linux install (wiki/Installation: git clone to /opt/headphones, then python3 Headphones.py): it pinned-clones commit 62757c0 (tag v0.6.4, master HEAD of 2025-06-01) into /opt/headphones, creates /opt/headphones/venv with Debian 13's Python 3.13 (upstream vendors every runtime dependency under lib/ - there is no requirements.txt and nothing is pip-installed; the May 2025 upstream commits add the vendored cgi/imghdr backports that make it run on Python 3.13), and runs it as a hardened headphones systemd service. Code and state are separate: config.ini, headphones.db, cache and logs live in /var/lib/headphones, so code updates never touch state.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/headphones.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Login: open <IP>:8181 and sign in as admin - the password is generated at install time and lives only in /root/headphones-credentials (mode 600 inside the container) and in /var/lib/headphones/config.ini (mode 600). Nothing secret is committed to this repository. Rotate it in the web UI (Settings) or by editing http_username/http_password in config.ini and running systemctl restart headphones. Note the upstream quirk: when web auth is on, the /api path is exempt from basic auth and relies on the Headphones API key instead - the API is seeded disabled (api_enabled=0, the upstream default); if you enable it in the UI, set a strong API key, because config.ini then holds it in plaintext (mode 600).",
+      "type": "info"
+    },
+    {
+      "text": "Plain HTTP on the LAN: the web server binds 0.0.0.0:8181 inside the container (upstream's default host is localhost, which would be unreachable from the LAN) and is protected by the generated basic-auth password, but credentials and the UI still travel in cleartext HTTP, and config.ini stores the password and every companion-downloader API key in plaintext (mode 600). Keep this container on a trusted LAN only and front it with an HTTPS (TLS) reverse proxy before any wider exposure; never port-forward 8181 to the internet. In-app HTTPS is not enabled by this installer: upstream's enable_https path needs pyOpenSSL, which upstream does not vendor.",
+      "type": "warning"
+    },
+    {
+      "text": "Companion downloaders and media folders are NOT configured by the installer - that is deliberate, because only you know their hosts and keys. In the web UI (Settings) configure SABnzbd / NZBGet / Transmission / Deluge / uTorrent / qBittorrent or a Blackhole folder, plus download_dir, music_dir and destination_dir. The systemd service is hardened with ProtectSystem=strict and may only write under /var/lib/headphones, so for every media/download path outside it you must also grant access: run 'systemctl edit headphones', add a [Service] section with ReadWritePaths=<your-path> (one line, space-separated for several), then 'systemctl daemon-reload' and 'systemctl restart headphones', and make sure those paths are traversable/writable by the headphones service user. Unix permissions alone do not bypass the sandbox.",
+      "type": "warning"
+    },
+    {
+      "text": "Upstream maintenance is slow, honestly: the newest release tag is v0.6.4 (2025-07-01, pointing at the pinned 62757c0), master has not moved since 2025-06-01, and the newer develop branch (2025-08) is not used here. The app is not Python 2-only dead code as older guides suggest: Headphones.py requires Python >= 3.7 and master carries explicit Python 3.13 support commits, which is what Debian 13 ships. The installer seeds check_github=0 so the pinned install does not phone home or nag about being 'behind' master, and the app's own updater cannot replace the root-owned code tree (the service runs with /opt read-only) - updates go through /usr/bin/update inside the container instead.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run through /usr/bin/update inside the container: the newest upstream master commit is staged as a sibling tree with a fresh venv, smoke-tested against a throwaway datadir on a scratch port, and only then is the service stopped, the tree swapped (state in /var/lib/headphones preserved untouched) and a bounded web-UI probe (using the credentials from config.ini, or no auth if you disabled it) required - otherwise the previous tree is restored. If the service was stopped, the update leaves it stopped. Back up /var/lib/headphones before updating: config.ini holds the web password and all companion API keys, headphones.db the library state, plus cache/ and logs/. Logs: journalctl -u headphones -f.",
+      "type": "info"
+    },
+    {
+      "text": "Optional upstream extras are not installed: ffmpeg and other encoders/tagging tools are only needed if you enable transcoding or specific post-processing in the UI (music_encoder defaults off) - install them yourself (apt-get install ffmpeg) if you turn those features on. First start schedules a library scan (music_dir is empty until you set it) and MusicBrainz refreshes over the internet; outbound access to musicbrainz.org is required for artist/album metadata.",
+      "type": "info"
+    }
+  ]
+}

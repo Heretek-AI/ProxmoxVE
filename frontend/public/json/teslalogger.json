@@ -1,0 +1,57 @@
+{
+    "name": "TeslaLogger",
+    "slug": "teslalogger",
+    "categories": [
+        16,
+        9
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 8888,
+    "documentation": "https://github.com/bassmaster187/TeslaLogger/blob/master/docker_setup.md",
+    "website": "https://www.teslalogger.de",
+    "logo": null,
+    "config_path": "/opt/teslalogger",
+    "description": "TeslaLogger is a self-hosted data logger for Tesla Model S/3/X/Y/Cybertruck and Lucid vehicles: charging and driving statistics, battery degradation, maps and Grafana dashboards, with optional wallbox and ScanMyTesla data. This LXC runs upstream's documented Docker Compose stack from the NET8 branch (the .NET TeslaLogger app, MariaDB 10.4.7, Grafana and the PHP admin webserver) with Watchtower keeping the stack images current. The admin panel is on port 8888, Grafana on 3000 and the app itself on 5010.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/teslalogger.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "admin",
+        "password": "teslalogger"
+    },
+    "notes": [
+        {
+            "text": "Upstream's documented install is Docker (docker_setup.md on the NET8 branch): this installer downloads the pinned upstream docker-compose.yml and .env from NET8, verifies their SHA-256 hashes, and starts the stack with Docker Compose. First startup can take several minutes (MariaDB initialisation); wait for the sqlschema init in the database logs before judging it stuck.",
+            "type": "info"
+        },
+        {
+            "text": "First run: open the admin panel on port 8888 (/admin/) and enter your Tesla credentials under Settings / MyTesla Credentials (Fleet API tokens). Grafana is on port 3000 with the upstream default admin / teslalogger — change that password after first login; the MariaDB and Watchtower defaults are likewise the upstream teslalogger values in /opt/teslalogger/.env and the compose file.",
+            "type": "warning"
+        },
+        {
+            "text": "Data layout: MariaDB data in /opt/teslalogger/mysql, backups in /opt/teslalogger/backup and downloaded Tesla invoices in /opt/teslalogger/invoices (APPDATA_PATH in .env, default . = /opt/teslalogger), plus named volumes for Grafana data/dashboards/plugins and the app data directory. Back up /opt/teslalogger with the stack stopped (or snapshot the LXC).",
+            "type": "info"
+        },
+        {
+            "text": "Updates via /usr/bin/update re-download the upstream NET8 compose file, verify it against the pinned SHA-256, pull the new images while the stack is still running, and only then swap the file in and recreate the stack; your .env edits (timezone, APPDATA_PATH, ports, Watchtower token) are preserved, and a failed update automatically restarts the previous stack. Watchtower also keeps the teslalogger-stack images current on its own. Any future change to the declared ports must be made in /opt/teslalogger/.env (TESLALOGGER_PORT/GRAFANA_PORT/WEBSERVER_PORT); the database port 3306 is intentionally not published.",
+            "type": "info"
+        },
+        {
+            "text": "The admin panel and Grafana serve plain HTTP and the stack holds your Tesla credentials, so keep ports 8888/3000/5010 on a trusted LAN/VPN; put a TLS reverse proxy in front if you expose it beyond that.",
+            "type": "warning"
+        }
+    ]
+}

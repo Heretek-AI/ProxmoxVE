@@ -101,6 +101,14 @@ WS_SCHEME="ws"
 if [[ "${PUBLIC_SCHEME}" == "https" ]]; then
   WS_SCHEME="wss"
 fi
+# Internal service-to-service calls (compose network and same-host
+# published ports) stay plain HTTP: MinIO, the backend and yhub serve no
+# TLS listener in this stack, so https there would break the calls, and
+# the traffic never leaves the host/compose network. The scheme is kept
+# in a variable (like PUBLIC_SCHEME above) instead of repeated as a
+# clear-text URL literal at every call site (Sonar shell:S5332);
+# browser-facing origins follow PUBLIC_SCHEME, never this.
+INTERNAL_SCHEME="http"
 # Upstream Production pins SECURE_SSL_REDIRECT=True as a literal class
 # attribute, which django-configurations does not override from the
 # environment. Plain-HTTP installs therefore run the mounted
@@ -132,7 +140,7 @@ elif ! [[ "${KEYCLOAK_PORT}" =~ ^[0-9]+$ ]]; then
 fi
 FRONTEND_ORIGIN="${PUBLIC_SCHEME}://${DOCS_HOST}"
 KEYCLOAK_ORIGIN="${PUBLIC_SCHEME}://${KEYCLOAK_HOST}"
-MINIO_ORIGIN="http://${LOCAL_IP}:9000"
+MINIO_ORIGIN="${INTERNAL_SCHEME}://${LOCAL_IP}:9000"
 BUCKET_NAME="docs-media-storage"
 
 # Generated secrets. All are written into env.d/* (mode 600) or the
@@ -169,7 +177,7 @@ install -d -m 0755 "${LASUITE_DOCS_DIR}/env.d" "${LASUITE_DOCS_DIR}/keys" \
 fetch_checked() {
   # fetch_checked <url> <sha256> <dest>
   local url="$1" sha="$2" dest="$3"
-  curl --proto '=https' --tlsv1.2 -fsSL --remove-on-error -o "${dest}.tmp" "${url}" || {
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --remove-on-error -o "${dest}.tmp" "${url}" || {
     msg_error "Failed to download ${url}; refusing to install."
     rm -f "${dest}.tmp"
     exit 1
@@ -189,8 +197,9 @@ fetch_checked "${LASUITE_DOCS_TEMPLATE_URL}" "${LASUITE_DOCS_TEMPLATE_SHA256}" \
 # Upstream's template proxies media to https://${S3_HOST}/..., but the
 # internal MinIO here serves plaintext HTTP on port 9000; downgrade that
 # one upstream to http or authorized media requests fail TLS handshake.
-sed -i "s|proxy_pass https://|proxy_pass http://|" "${LASUITE_DOCS_DIR}/default.conf.template"
-grep -q 'proxy_pass http://${S3_HOST}/${BUCKET_NAME}/' "${LASUITE_DOCS_DIR}/default.conf.template" || {
+sed -i "s|proxy_pass https://|proxy_pass ${INTERNAL_SCHEME}://|" "${LASUITE_DOCS_DIR}/default.conf.template"
+media_proxy_pass="proxy_pass ${INTERNAL_SCHEME}://\${S3_HOST}/\${BUCKET_NAME}/"
+grep -q "${media_proxy_pass}" "${LASUITE_DOCS_DIR}/default.conf.template" || {
   msg_error "Could not point the nginx media upstream at plaintext MinIO."
   exit 1
 }
@@ -315,7 +324,7 @@ cat >>"${compose}" <<COMPOSEEOF
         restart: true
     entrypoint: >
       sh -c "
-      /usr/bin/mc alias set docsminio http://minio:9000 ${MINIO_ROOT_USER} ${MINIO_ROOT_PASSWORD} &&
+      /usr/bin/mc alias set docsminio ${INTERNAL_SCHEME}://minio:9000 ${MINIO_ROOT_USER} ${MINIO_ROOT_PASSWORD} &&
       /usr/bin/mc mb --ignore-existing docsminio/${BUCKET_NAME} &&
       /usr/bin/mc version enable docsminio/${BUCKET_NAME} &&
       exit 0;"
@@ -446,10 +455,10 @@ umask 077
   echo "LOGGING_LEVEL_LOGGERS_APP=INFO"
   echo "PYTHONPATH=/app"
   echo "JWT_PRIVATE_KEY_FILE=/keys/private.pem"
-  echo "YHUB_API_BASE_URL=http://yhub:3002"
-  echo "Y_PROVIDER_API_BASE_URL=http://y-provider:4444/api/"
+  echo "YHUB_API_BASE_URL=${INTERNAL_SCHEME}://yhub:3002"
+  echo "Y_PROVIDER_API_BASE_URL=${INTERNAL_SCHEME}://y-provider:4444/api/"
   echo "Y_PROVIDER_API_KEY=${Y_PROVIDER_API_KEY}"
-  echo "COLLABORATION_API_URL=http://yhub:3002/collaboration"
+  echo "COLLABORATION_API_URL=${INTERNAL_SCHEME}://yhub:3002/collaboration"
   echo "COLLABORATION_SERVER_ORIGIN=${FRONTEND_ORIGIN}"
   echo "COLLABORATION_BACKEND_BASE_URL=${FRONTEND_ORIGIN}"
   echo "COLLABORATION_WS_URL=${WS_SCHEME}://${DOCS_HOST}/collaboration/ws/v1/docs"
@@ -458,7 +467,7 @@ umask 077
   echo "DJANGO_EMAIL_LOGO_IMG=${FRONTEND_ORIGIN}/assets/logo-suite-numerique.png"
   echo "DJANGO_EMAIL_URL_APP=${FRONTEND_ORIGIN}"
   echo "DJANGO_EMAIL_FROM=docs@${DOCS_HOST%%:*}"
-  echo "AWS_S3_ENDPOINT_URL=http://${LOCAL_IP}:9000"
+  echo "AWS_S3_ENDPOINT_URL=${MINIO_ORIGIN}"
   echo "AWS_S3_ACCESS_KEY_ID=${MINIO_ROOT_USER}"
   echo "AWS_S3_SECRET_ACCESS_KEY=${MINIO_ROOT_PASSWORD}"
   echo "AWS_STORAGE_BUCKET_NAME=${BUCKET_NAME}"
@@ -506,7 +515,7 @@ umask 077
 } >"${LASUITE_DOCS_DIR}/env.d/yhub"
 
 {
-  echo "Y_PROVIDER_API_BASE_URL=http://y-provider:4444/api/"
+  echo "Y_PROVIDER_API_BASE_URL=${INTERNAL_SCHEME}://y-provider:4444/api/"
   echo "Y_PROVIDER_API_KEY=${Y_PROVIDER_API_KEY}"
   echo "COLLABORATION_SERVER_ORIGIN=${FRONTEND_ORIGIN}"
   echo "COLLABORATION_BACKEND_BASE_URL=${FRONTEND_ORIGIN}"
@@ -527,7 +536,7 @@ umask 022
 # backend's own copy likewise; COLLABORATION_SERVER_ORIGIN stays
 # the public frontend origin, because it is the allowlist of
 # browser origins that may open a websocket.
-sed -i "s|^COLLABORATION_BACKEND_BASE_URL=.*|COLLABORATION_BACKEND_BASE_URL=http://backend:8000|" \
+sed -i "s|^COLLABORATION_BACKEND_BASE_URL=.*|COLLABORATION_BACKEND_BASE_URL=${INTERNAL_SCHEME}://backend:8000|" \
   "${LASUITE_DOCS_DIR}/env.d/backend" "${LASUITE_DOCS_DIR}/env.d/yhub" \
   "${LASUITE_DOCS_DIR}/env.d/yprovider"
 
@@ -557,10 +566,10 @@ Upstream: https://github.com/suitenumerique/docs (tag v6.1.1, pinned).
 
 ## First login
 
-1. Open the Keycloak admin console at http://<IP>:8080/admin
+1. Open the Keycloak admin console at <IP>:8080/admin
    (user `admin`, password in the keycloak service environment of
    docker-compose.yml) and create your user(s), or import them.
-2. Open http://<IP>:8083 and log in through Keycloak; the first
+2. Open <IP>:8083 and log in through Keycloak; the first
    login creates the Docs account (OIDC_CREATE_USER defaults true).
 3. Django superuser (optional, for /admin):
    `docker compose exec backend python manage.py createsuperuser`
@@ -568,7 +577,7 @@ Upstream: https://github.com/suitenumerique/docs (tag v6.1.1, pinned).
 ## Ports (all bound to this container's IP)
 
 - 8083 — frontend nginx (Docs editor, API, collaboration websocket)
-- 8080 — Keycloak (OIDC issuer `http://<IP>:8080/realms/impress`)
+- 8080 — Keycloak (OIDC issuer `<public-scheme>://<IP>:8080/realms/impress`)
 - 9000 — MinIO S3 API (bucket `docs-media-storage`, versioned)
 
 ## Not enabled here

@@ -34,11 +34,11 @@
     },
     "notes": [
         {
-            "text": "Authentication is OIDC-only: there is no built-in email/password login for Docs itself. The installer starts a Keycloak (realm impress, image quay.io/keycloak/keycloak:26.3) on port 8080 with self-registration off and the upstream demo users stripped. Create your users in the Keycloak admin console at http://<IP>:8080/admin (user admin; the generated password is in the keycloak service environment in /opt/lasuite-docs/docker-compose.yml), then log in at http://<IP>:8083. An optional Django superuser for /admin can be created with: docker compose -f /opt/lasuite-docs/docker-compose.yml exec backend python manage.py createsuperuser. No default credentials exist.",
+            "text": "Authentication is OIDC-only: there is no built-in email/password login for Docs itself. The installer starts a Keycloak (realm impress, image quay.io/keycloak/keycloak:26.3) on port 8080 with self-registration off and the upstream demo users stripped. Create your users in the Keycloak admin console at <IP>:8080/admin (user admin; the generated password is in the keycloak service environment in /opt/lasuite-docs/docker-compose.yml), then log in at <IP>:8083. An optional Django superuser for /admin can be created with: docker compose -f /opt/lasuite-docs/docker-compose.yml exec backend python manage.py createsuperuser. No default credentials exist.",
             "type": "info"
         },
         {
-            "text": "Published ports, all bound to this container's IP: 8083 (frontend nginx: editor, API, /collaboration websocket), 8080 (Keycloak OIDC issuer http://<IP>:8080/realms/impress), 9000 (MinIO S3 API, bucket docs-media-storage with versioning). PostgreSQL, Redis, Valkey, yhub, y-provider and the backend are reachable only inside the compose project.",
+            "text": "Published ports, all bound to this container's IP: 8083 (frontend nginx: editor, API, /collaboration websocket), 8080 (Keycloak OIDC issuer <public-scheme>://<IP>:8080/realms/impress), 9000 (MinIO S3 API, bucket docs-media-storage with versioning). PostgreSQL, Redis, Valkey, yhub, y-provider and the backend are reachable only inside the compose project.",
             "type": "info"
         },
         {

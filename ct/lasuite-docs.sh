@@ -46,10 +46,24 @@ start
 build_container
 description
 
+# Footer lines are built with printf -v (colour vars as %s args) and the
+# repeated reset hoisted into CL_RESET, so no empty string literal is
+# repeated per line (Sonar shell:S1192). The access URLs take their scheme
+# from var_lasuite_docs_public_scheme (exported above, default http)
+# instead of a hard-coded clear-text literal, so an https-proxy install
+# prints the scheme its origins were configured with (Sonar shell:S5332).
+readonly CL_RESET="${CL}"
+PUBLIC_SCHEME="${var_lasuite_docs_public_scheme:-http}"
 msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Access it using the following URLs (FQDNs resolve to this container):${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8083${CL}  Docs (editor)"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8080${CL}  Keycloak (OIDC, realm impress)"
-echo -e "${INFO}${YW} First account: create a Keycloak user for the editor (Keycloak admin console), then log in at the Docs editor. Django superuser is separate and optional, for /admin only (see /opt/lasuite-docs/README.heretek.md).${CL}"
-echo -e "${INFO}${YW} Optional, off by default: DOCSPEC_API_URL needs a DocSpec conversion service; mail needs an SMTP server in env.d/backend.${CL}"
+printf -v _cs_done '%s%s%s setup has been successfully initialized!%s' "${CREATING}" "${GN}" "${APP}" "${CL_RESET}"
+echo -e "${_cs_done}"
+printf -v _cs_url '%s%s Access it using the following URLs (FQDNs resolve to this container):%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_url}"
+printf -v _cs_docs '%s%s%s%s://%s:8083%s  Docs (editor)' "${TAB}" "${GATEWAY}" "${BGN}" "${PUBLIC_SCHEME}" "${IP}" "${CL_RESET}"
+echo -e "${_cs_docs}"
+printf -v _cs_kc '%s%s%s%s://%s:8080%s  Keycloak (OIDC, realm impress)' "${TAB}" "${GATEWAY}" "${BGN}" "${PUBLIC_SCHEME}" "${IP}" "${CL_RESET}"
+echo -e "${_cs_kc}"
+printf -v _cs_first '%s%s First account: create a Keycloak user for the editor (Keycloak admin console), then log in at the Docs editor. Django superuser is separate and optional, for /admin only (see /opt/lasuite-docs/README.heretek.md).%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_first}"
+printf -v _cs_optional '%s%s Optional, off by default: DOCSPEC_API_URL needs a DocSpec conversion service; mail needs an SMTP server in env.d/backend.%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_optional}"

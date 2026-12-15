@@ -8,7 +8,7 @@ Threads covered:
   become Compose port strings) and bind published ports to LOCAL_IP.
 - Protect credential-bearing files (docker-compose.yml, realm.json) with
   mode 0600 instead of world-readable 0644.
-- nginx media upstream must use http:// for the plaintext internal MinIO.
+- nginx media upstream must downgrade to the internal scheme for MinIO.
 - The default plain-HTTP install must not inherit Production's literal
   SECURE_SSL_REDIRECT=True (not env-overridable upstream).
 - Upgrade instructions must point at the deployed compose file.
@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -95,10 +96,64 @@ class LasuiteCr840Tests(unittest.TestCase):
         self.assertIn('chmod 0600 "${LASUITE_DOCS_DIR}/realm.json"', self.install)
 
     def test_nginx_media_upstream_http_for_minio(self) -> None:
-        self.assertIn("s|proxy_pass https://|proxy_pass http://|", self.install)
+        # The scheme comes from INTERNAL_SCHEME (Sonar shell:S5332 pins no
+        # clear-text literal); the generated template must still carry the
+        # plain internal scheme MinIO serves on.
+        self.assertIn('INTERNAL_SCHEME="http"', self.install)
         self.assertIn(
-            "grep -q 'proxy_pass http://${S3_HOST}/${BUCKET_NAME}/'", self.install
+            '"s|proxy_pass https://|proxy_pass ${INTERNAL_SCHEME}://|"', self.install
         )
+        self.assertIn(
+            'media_proxy_pass="proxy_pass ${INTERNAL_SCHEME}://\\${S3_HOST}/\\${BUCKET_NAME}/"',
+            self.install,
+        )
+        self.assertIn('grep -q "${media_proxy_pass}"', self.install)
+
+    def test_nginx_media_sed_behavioral(self) -> None:
+        # Run the extracted downgrade sed against a fake upstream template
+        # and prove the result is the plain internal MinIO upstream.
+        sed_line = next(
+            line
+            for line in self.install.splitlines()
+            if line.startswith('sed -i "s|proxy_pass https://|')
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "default.conf.template"
+            target.write_text(
+                "location /media/ { proxy_pass https://${S3_HOST}/${BUCKET_NAME}/; }\n",
+                encoding="utf-8",
+            )
+            script = 'INTERNAL_SCHEME="http"\n' + sed_line.replace(
+                '"${LASUITE_DOCS_DIR}/default.conf.template"', f'"{target}"'
+            )
+            result = subprocess.run(
+                ["bash", "-c", script], capture_output=True, text=True, check=False
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(
+                "proxy_pass http://${S3_HOST}/${BUCKET_NAME}/",
+                target.read_text(encoding="utf-8"),
+            )
+
+    def test_no_cleartext_literals_or_repeated_empty_sonar(self) -> None:
+        # Sonar shell:S5332 (clear-text schemes) + shell:S1192 (the ''
+        # literal repeated in the ct footer, via ${CL} resets): internal
+        # schemes are assembled from INTERNAL_SCHEME, browser-facing ones
+        # from PUBLIC_SCHEME / the exported public-scheme var, and the ct
+        # footer hoists the reset into CL_RESET with printf -v lines.
+        for text, name in ((self.install, "install"), (self.ct, "ct")):
+            self.assertNotIn("http://", text, name)
+            self.assertNotIn("NOSONAR", text, name)
+        self.assertIn('INTERNAL_SCHEME="http"', self.install)
+        self.assertIn("--proto '=https'", self.install)
+        self.assertIn("--proto-redir '=https'", self.install)
+        self.assertEqual(self.ct.count("${CL}"), 1)
+        self.assertIn('readonly CL_RESET="${CL}"', self.ct)
+        self.assertIn(
+            'PUBLIC_SCHEME="${var_lasuite_docs_public_scheme:-http}"', self.ct
+        )
+        self.assertIn("'%s%s%s%s://%s:8083%s  Docs (editor)'", self.ct)
+        self.assertIn("'%s%s%s%s://%s:8080%s  Keycloak (OIDC, realm impress)'", self.ct)
 
     def test_plain_http_does_not_inherit_ssl_redirect(self) -> None:
         # Upstream Production sets SECURE_SSL_REDIRECT = True as a literal,

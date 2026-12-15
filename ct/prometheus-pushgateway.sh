@@ -30,15 +30,45 @@ function update_script() {
     exit
   fi
   if check_for_gh_release "prometheus-pushgateway" "prometheus/pushgateway"; then
+    # Preserve the previous installation BEFORE stopping or deploying.
+    # The deploy helper wipes the target (CLEAN_INSTALL=1) before
+    # copying the new payload in, so a placement failure after that
+    # wipe returns 252 with an empty target: restarting alone cannot
+    # recover the service, which needs the pushgateway binary. A
+    # failed snapshot aborts the update with the service untouched.
+    BACKUP_DIR="$(mktemp -d)" || {
+      msg_error "Could not create a backup directory for the previous ${APP} installation; update aborted, service left running"
+      exit 1
+    }
+    if ! cp -a /opt/prometheus_pushgateway/. "$BACKUP_DIR/"; then
+      rm -rf "$BACKUP_DIR"
+      msg_error "Failed to preserve the previous ${APP} installation; update aborted, service left running"
+      exit 1
+    fi
+
     msg_info "Stopping Service"
     systemctl stop prometheus-pushgateway
     msg_ok "Stopped Service"
 
     if ! CLEAN_INSTALL=1 fetch_and_deploy_gh_release "prometheus-pushgateway" "prometheus/pushgateway" "prebuild" "latest" "/opt/prometheus_pushgateway" "pushgateway-*linux-$(arch_resolve).tar.gz"; then
-      msg_error "Failed to update ${APP}; restarting service with the previous version."
+      msg_error "Failed to update ${APP}; restoring the previous installation."
+      # Wipe whatever partial payload the failed deploy left, using the
+      # same mountpoint-aware wipe the deploy itself performs, then put
+      # the preserved installation back before restarting it.
+      mkdir -p /opt/prometheus_pushgateway
+      find /opt/prometheus_pushgateway -mindepth 1 \( -type d -exec mountpoint -q {} \; -prune \) -o -print0 | xargs -0 -r rm -rf --
+      if ! cp -a "$BACKUP_DIR/." /opt/prometheus_pushgateway/ ||
+        [[ ! -f /opt/prometheus_pushgateway/pushgateway ]]; then
+        msg_error "Failed to restore the previous ${APP} installation; service not restarted with a partial install"
+        rm -rf "$BACKUP_DIR"
+        exit 1
+      fi
+      rm -rf "$BACKUP_DIR"
+      msg_error "Previous ${APP} installation restored; restarting service."
       systemctl start prometheus-pushgateway
       exit 1
     fi
+    rm -rf "$BACKUP_DIR"
 
     msg_info "Starting Service"
     systemctl start prometheus-pushgateway

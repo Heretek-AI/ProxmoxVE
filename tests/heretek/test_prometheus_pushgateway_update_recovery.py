@@ -3,9 +3,13 @@
 Behavioural: run the extracted ``update_script`` from
 ``ct/prometheus-pushgateway.sh`` with stubbed core helpers; when the release
 deploy fails, the service must be restarted with the previous binary instead
-of being left stopped. Static: the catalogue must not advertise the
-unsupported ``/-/reload`` endpoint, must describe authentication as disabled
-by default, and must include ``honor_labels: true`` in the scrape guidance.
+of being left stopped. A deploy that fails *after* wiping the target (the
+real helper's CLEAN_INSTALL placement failure, exit 252) must restore the
+preserved previous installation before that restart — the stub simulates
+the wipe by emptying the install dir. Static: the catalogue must not
+advertise the unsupported ``/-/reload`` endpoint, must describe
+authentication as disabled by default, and must include ``honor_labels:
+true`` in the scrape guidance.
 """
 
 from __future__ import annotations
@@ -29,8 +33,11 @@ def extract_update_script() -> str:
     return text[start : end + 3]
 
 
+ORIGINAL_BINARY = "#!/usr/bin/env bash\nexit 0\n"
+
+
 class PushgatewayUpdateRecoveryTests(unittest.TestCase):
-    def run_update(self, fake_fetch_exit: int):
+    def run_update(self, fake_fetch_exit: int, *, wreck_after_cleanup: bool = False):
         sandbox = Path(tempfile.mkdtemp(prefix="pushgateway-test-"))
         self.addCleanup(
             lambda: subprocess.run(["rm", "-rf", str(sandbox)], check=False)
@@ -39,9 +46,8 @@ class PushgatewayUpdateRecoveryTests(unittest.TestCase):
         log.touch()
         install_dir = sandbox / "opt" / "prometheus_pushgateway"
         install_dir.mkdir(parents=True)
-        (install_dir / "pushgateway").write_text(
-            "#!/usr/bin/env bash\nexit 0\n", encoding="utf-8"
-        )
+        (install_dir / "pushgateway").write_text(ORIGINAL_BINARY, encoding="utf-8")
+        self.install_dir = install_dir
 
         extracted = extract_update_script().replace(
             "/opt/prometheus_pushgateway", str(install_dir)
@@ -54,6 +60,7 @@ class PushgatewayUpdateRecoveryTests(unittest.TestCase):
                     "set -Eeuo pipefail",
                     "trap 'exit 1' ERR",
                     f'export LOG="{log}"',
+                    f'export INSTALL_DIR="{install_dir}"',
                     'APP="Prometheus Pushgateway"',
                     "header_info() { :; }",
                     "check_container_storage() { :; }",
@@ -64,7 +71,12 @@ class PushgatewayUpdateRecoveryTests(unittest.TestCase):
                     'systemctl() { echo "SYSTEMCTL $*" >> "$LOG"; }',
                     "check_for_gh_release() { return 0; }",
                     "arch_resolve() { echo amd64; }",
-                    'fetch_and_deploy_gh_release() { echo "FETCH $*" >> "$LOG"; return "${FAKE_FETCH_EXIT:-0}"; }',
+                    # FAKE_DEPLOY_WRECK=1 simulates the real helper failing
+                    # after its CLEAN_INSTALL wipe: target emptied, exit 252.
+                    'fetch_and_deploy_gh_release() { echo "FETCH $*" >> "$LOG";'
+                    ' if [[ "${FAKE_DEPLOY_WRECK:-0}" == "1" ]]; then'
+                    ' rm -rf "$INSTALL_DIR"/*; return 252; fi;'
+                    ' return "${FAKE_FETCH_EXIT:-0}"; }',
                     extracted,
                     "update_script",
                     "",
@@ -72,7 +84,11 @@ class PushgatewayUpdateRecoveryTests(unittest.TestCase):
             ),
             encoding="utf-8",
         )
-        env = dict(os.environ, FAKE_FETCH_EXIT=str(fake_fetch_exit))
+        env = dict(
+            os.environ,
+            FAKE_FETCH_EXIT=str(fake_fetch_exit),
+            FAKE_DEPLOY_WRECK="1" if wreck_after_cleanup else "0",
+        )
         result = subprocess.run(
             ["/bin/bash", str(harness)],
             capture_output=True,
@@ -96,6 +112,28 @@ class PushgatewayUpdateRecoveryTests(unittest.TestCase):
         result, calls = self.run_update(fake_fetch_exit=0)
         self.assertEqual(result.returncode, 0, calls + result.stdout + result.stderr)
         self.assertIn("SYSTEMCTL start prometheus-pushgateway", calls)
+
+    def test_deploy_failure_after_cleanup_restores_previous_installation(self):
+        # Regression: the deploy helper wipes the target before placing
+        # the new payload; a placement failure (252) left the binary
+        # gone and the restart could not recover it.
+        result, calls = self.run_update(fake_fetch_exit=0, wreck_after_cleanup=True)
+        self.assertNotEqual(result.returncode, 0, calls + result.stdout + result.stderr)
+        binary = self.install_dir / "pushgateway"
+        self.assertTrue(binary.is_file(), f"binary not restored; calls={calls}")
+        self.assertEqual(binary.read_text(encoding="utf-8"), ORIGINAL_BINARY)
+        self.assertIn("SYSTEMCTL start prometheus-pushgateway", calls)
+        self.assertLess(
+            calls.index("FETCH"),
+            calls.index("SYSTEMCTL start prometheus-pushgateway"),
+        )
+
+    def test_previous_installation_preserved_before_service_stop(self):
+        text = CT_SCRIPT.read_text(encoding="utf-8")
+        self.assertLess(
+            text.index("cp -a /opt/prometheus_pushgateway/."),
+            text.index("systemctl stop prometheus-pushgateway"),
+        )
 
 
 class PushgatewayCatalogTests(unittest.TestCase):

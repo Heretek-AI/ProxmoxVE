@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://znc.in
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -24,8 +25,10 @@ cat <<'EOF' >/usr/local/bin/znc-update
 #!/usr/bin/env bash
 # Downloads and verifies the official Debian znc package, and installs it
 # only after the download and its Debian repository SHA-256 hash check both
-# succeed. On a failed or pinned-version-unavailable update the running
-# service is restarted and left serving the previous binary untouched.
+# succeed. The previous package is preserved before installation; on a
+# failed install it is restored before the service is restarted, leaving
+# the previous binary serving. Failures before the install step (download,
+# checksum, preservation) leave the running service untouched.
 # Usage: znc-update [latest | <version>]
 # <version> is a Debian package version (e.g. 1.9.1-2+deb13u1), optionally
 # prefixed with "znc-".
@@ -47,10 +50,13 @@ trap 'rm -rf "${tmpdir}"' EXIT
 # newest package in the Debian archive; a pinned update fetches exactly
 # that version (apt-get download accepts a full <name>=<version> spec).
 apt-get update -qq
+# apt-get download writes into the current working directory (Dir::Cache
+# does not change that destination), so run each download in a subshell
+# inside tmpdir where the archive is looked up below.
 if [[ "${requested}" == "latest" ]]; then
-  apt-get download -qq znc -o Dir::Cache="${tmpdir}"
+  (cd "${tmpdir}" && apt-get download -qq znc)
 else
-  apt-get download -qq "znc=${requested}" -o Dir::Cache="${tmpdir}"
+  (cd "${tmpdir}" && apt-get download -qq "znc=${requested}")
 fi
 
 deb="$(find "${tmpdir}" -maxdepth 1 -type f -name 'znc_*.deb' -print -quit)"
@@ -62,17 +68,45 @@ deb="$(find "${tmpdir}" -maxdepth 1 -type f -name 'znc_*.deb' -print -quit)"
 # Verify the .deb against the SHA-256 hash published in the Debian archive
 # index before anything is installed. apt-get download already checks this,
 # but verify explicitly so a corrupted or tampered package cannot slip in.
-expected_hash="$(apt-cache show znc 2>/dev/null | awk '/^SHA256:/{print $2; exit}')"
+# apt-cache show znc returns records for every available version, so select
+# the SHA-256 from the exact stanza matching the downloaded version.
+deb_version="$(dpkg-deb -f "${deb}" Version)"
+expected_hash="$(apt-cache show znc 2>/dev/null | awk -v ver="${deb_version}" 'BEGIN { RS = ""; FS = "\n" } { v = ""; h = ""; for (i = 1; i <= NF; i++) { split($i, a, ": "); if (a[1] == "Version") v = a[2]; else if (a[1] == "SHA256") h = a[2]; } if (v == ver && h != "") { print h; exit } }')"
 actual_hash="$(sha256sum "${deb}" | awk '{print $1}')"
 if [[ -z "${expected_hash}" || "${expected_hash}" != "${actual_hash}" ]]; then
   echo "ERROR: SHA-256 verification failed for ${deb}" >&2
   exit 1
 fi
 
-# Download and verification are complete and the running service is
-# untouched until here. Stop it only for the swap, and restart it on any
-# failure after the stop (EXIT trap) so a failed update leaves the previous
-# binary serving instead of a stopped service.
+# Preserve a recoverable previous package before installation, while the
+# running service is still untouched. Restarting the service alone does
+# not roll back a half-unpacked new binary, so on failure below the
+# previous package is restored first and only then restarted (EXIT trap).
+# If the previous version is no longer downloadable, refuse to update
+# rather than swap without a rollback path.
+installed_version="$(dpkg-query -W -f='${Version}' znc 2>/dev/null || true)"
+previous_deb=""
+if [[ -n "${installed_version}" && "${installed_version}" != "${deb_version}" ]]; then
+  previous_dir="${tmpdir}/previous"
+  mkdir -p "${previous_dir}"
+  (cd "${previous_dir}" && apt-get download -qq "znc=${installed_version}") || {
+    echo "ERROR: could not preserve previous znc ${installed_version} package; refusing to update" >&2
+    exit 1
+  }
+  previous_deb="$(find "${previous_dir}" -maxdepth 1 -type f -name 'znc_*.deb' -print -quit)"
+  [[ -n "${previous_deb}" && -f "${previous_deb}" ]] || {
+    echo "ERROR: could not preserve previous znc ${installed_version} package; refusing to update" >&2
+    exit 1
+  }
+elif [[ -n "${installed_version}" ]]; then
+  previous_deb="${deb}"
+fi
+
+# Download, verification and preservation are complete and the running
+# service is untouched until here. Stop it only for the swap, and restart
+# it on any failure after the stop (EXIT trap); a failed install first
+# restores the preserved previous package (below), so the restart serves
+# the previous binary instead of a stopped or half-updated service.
 service_stopped=0
 restart_stopped_service() {
   if [[ "${service_stopped}" -eq 1 ]]; then
@@ -87,7 +121,21 @@ if systemctl is-active --quiet znc 2>/dev/null; then
   service_stopped=1
   systemctl stop znc
 fi
-apt-get install -y --no-install-recommends "${deb}"
+install_cmd=(apt-get install -y --no-install-recommends)
+if [[ "${requested}" != "latest" ]]; then
+  # Explicit version pin: the operator asked for exactly this version,
+  # even if it is a downgrade. Unpinned updates keep APT's restriction.
+  install_cmd+=(--allow-downgrades)
+fi
+if ! "${install_cmd[@]}" "${deb}"; then
+  echo "ERROR: failed to install znc ${deb_version}" >&2
+  if [[ -n "${previous_deb}" && "${previous_deb}" != "${deb}" ]]; then
+    echo "Restoring previous znc ${installed_version} package" >&2
+    apt-get install -y --allow-downgrades --no-install-recommends "${previous_deb}" ||
+      echo "ERROR: rollback to znc ${installed_version} failed" >&2
+  fi
+  exit 1
+fi
 if [[ "${was_active}" -eq 1 ]]; then
   systemctl start znc
   service_stopped=0
@@ -122,6 +170,10 @@ if [[ -z "${ZNC_PASS_HASH}" || "${#ZNC_PASS_HASH}" -ne 64 ]]; then
 fi
 
 mkdir -p /var/lib/znc/configs /var/lib/znc/modules
+# Create the config mode-0600 before writing it: the heredoc below would
+# otherwise create it world-readable under the inherited umask until the
+# later chmod, exposing the salted password hash to other local accounts.
+install -m 0600 /dev/null /var/lib/znc/configs/znc.conf
 cat >/var/lib/znc/configs/znc.conf <<EOF
 // Written by the ZNC LXC installer. Keep this file private: it contains
 // the salted password hash for user "${ZNC_ADMIN_USER}".
@@ -141,6 +193,7 @@ LoadModule = chansaver
 	Nick = ${ZNC_ADMIN_USER}
 	Ident = ${ZNC_ADMIN_USER}
 	realname = ZNC admin
+	LoadModule = savebuff
 </User>
 EOF
 chmod 0600 /var/lib/znc/configs/znc.conf

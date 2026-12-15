@@ -1,0 +1,52 @@
+{
+  "name": "MediathekViewWeb",
+  "slug": "mediathekviewweb",
+  "categories": [
+    13
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8000,
+  "documentation": "https://github.com/mediathekview/mediathekviewweb/wiki/Installation-of-the-MediathekViewWeb-Server-code",
+  "website": "https://mediathekviewweb.de",
+  "logo": "https://raw.githubusercontent.com/mediathekview/mediathekviewweb/master/images/logo.svg",
+  "config_path": "/opt/mediathekviewweb/.env",
+  "description": "MediathekViewWeb is the web interface for the MediathekView film list: fast full-text search over German public-service broadcast content (ARD, ZDF, Arte, ORF, SRF and more) with RSS feeds and an integrated player. Upstream publishes no releases; this script mirrors its official Containerfile build natively (Node 25, TypeScript server + Svelte/Vite client, npm ci from the lockfiles) into /opt/mediathekviewweb-runtime on port 8000, and runs upstream's two required backends — OpenSearch 3 (film-list index) and Valkey 9 (cache/state) — as Docker containers bound to loopback only, exactly as in upstream's docker-compose.yaml. On first start the app downloads the current film list and indexes it; search is available once that finishes.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/mediathekviewweb.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "debian",
+        "version": "12"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First start downloads the MediathekView film list and indexes it into OpenSearch; until that finishes the search UI is up but queries return nothing. Follow progress with `journalctl -u mediathekviewweb -f` inside the container (look for the indexing/state lines). The app then re-checks for a newer film list every 3 minutes itself.",
+      "type": "info"
+    },
+    {
+      "text": "Backends are loopback-only by design: OpenSearch (127.0.0.1:9200) and Valkey (127.0.0.1:6379) are published on 127.0.0.1 in /opt/mediathekviewweb/compose.yaml, not on the container IP, and OpenSearch runs with its security plugin disabled for the single-node local setup (its initial admin password is generated per-install into the compose file, mode 600, and never printed). Only port 8000 (the web UI) faces the network. Do not re-publish 9200/6379 beyond loopback without securing them.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates run through /usr/bin/update: it pulls fresh backend images (opensearchproject/opensearch:3, valkey/valkey:9-alpine), re-fetches the upstream sources (upstream publishes no GitHub releases, so updates are not version-gated), rebuilds with npm ci, and verifies the /stats endpoint before reporting success. Persistent state lives in the Docker volumes (opensearch, valkey) plus /opt/mediathekviewweb/data; back those up before major updates.",
+      "type": "info"
+    },
+    {
+      "text": "Configuration (contact imprint shown in the UI, port, data directory, backend hosts) lives in /opt/mediathekviewweb/.env (mode 600). Edit it and restart with `systemctl restart mediathekviewweb`. Logs: `journalctl -u mediathekviewweb`. Backends: `docker compose -f /opt/mediathekviewweb/compose.yaml ps|logs`.",
+      "type": "info"
+    }
+  ]
+}

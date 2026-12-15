@@ -1,0 +1,64 @@
+{
+  "name": "NeoDesk",
+  "slug": "neodesk",
+  "categories": [
+    6
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 5443,
+  "documentation": "https://neode.sk/docs/getting-started/linux",
+  "website": "https://neode.sk/",
+  "logo": "https://neode.sk/img/logo-on-light.svg",
+  "config_path": "/opt/NeoDeskConsole/.env",
+  "description": "NeoDesk is a self-hosted remote-desktop server that speaks the RustDesk protocol, so the stock RustDesk client (or the NeoDesk Desktop client) connects to it. One Go binary serves the ID, relay and API ports plus a web console with a device list, folders, tags, users and roles, two-factor sign-in and an activity log; data is stored in SQLite. The script installs the signed upstream release binary (signature and checksum verified at install and on update) as the systemd service neodesk-server, with a self-signed TLS certificate for the console.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/neodesk.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 4,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin",
+    "password": "Generated at install; see ~/neodesk.creds inside the container"
+  },
+  "notes": [
+    {
+      "text": "Web console: https://<IP>:5443 (self-signed certificate, so the browser warns once); http://<IP>:3375 redirects there. Put a TLS reverse proxy in front and set TRUST_PROXY=Y in /opt/NeoDeskConsole/.env before exposing the console to the internet.",
+      "type": "warning"
+    },
+    {
+      "text": "RustDesk clients: ID server <host>, Relay server <host>:21117, API server http://<host>:21121, and the server public key from /opt/neodesk/id_ed25519.pub (also printed in ~/neodesk.creds). The console's Home page shows all four values with copy buttons and a QR code.",
+      "type": "info"
+    },
+    {
+      "text": "Open ports 21114-21117 (21116 also UDP) and 21121 to the networks your devices connect from; 21115 is the NAT type test port. Open 21118/21119 (WebSocket clients), 21122 (CDAP device agents) and 21123 (relay nodes) only if you use them.",
+      "type": "info"
+    },
+    {
+      "text": "New RustDesk clients start in Managed join mode: a device waits under Devices > Waiting to join until someone approves it in the console.",
+      "type": "info"
+    },
+    {
+      "text": "By default clients are given the container's LAN address. Set var_neodesk_hostname to the public DNS name or IP when the server is reachable from outside the LAN; the name is added to the self-signed certificate.",
+      "type": "info"
+    },
+    {
+      "text": "Settings live in /opt/NeoDeskConsole/.env; after editing run: systemctl restart neodesk-server. Logs: journalctl -u neodesk-server -f",
+      "type": "info"
+    },
+    {
+      "text": "Updates run through /usr/bin/update: the signed latest stable release is downloaded, verified and swapped in, keeping the previous binary for automatic rollback if the health check fails.",
+      "type": "info"
+    }
+  ]
+}

@@ -36,13 +36,15 @@
       "name": "var_bettershift_version",
       "label": "BetterShift Version (latest or vX.Y.Z)",
       "type": "text",
-      "default": "latest"
+      "default": "latest",
+      "env": "var_bettershift_version"
     },
     {
       "name": "var_bettershift_tz",
       "label": "Timezone (IANA name, e.g. Europe/Berlin)",
       "type": "text",
-      "default": "Europe/Berlin"
+      "default": "Europe/Berlin",
+      "env": "var_bettershift_tz"
     }
   ],
   "notes": [
@@ -59,11 +61,11 @@
       "type": "warning"
     },
     {
-      "text": "Docker is installed inside the container (nested) — no host socket passthrough. The app listens on port 3000 over plain HTTP; put it behind an HTTPS reverse proxy for anything beyond a trusted LAN, and set TRUSTED_PROXY_HEADER in /opt/bettershift/.env so rate limits key off the real client IP.",
+      "text": "Docker is installed inside the container (nested) — no host socket passthrough. The app listens on port 3000 over plain HTTP; put it behind an HTTPS reverse proxy for anything beyond a trusted LAN. Direct installs set TRUSTED_PROXY_HEADER=none in /opt/bettershift/.env so clients cannot spoof X-Forwarded-For to bypass the auth rate limits; behind a reverse proxy, set TRUSTED_PROXY_HEADER to the header your proxy writes instead.",
       "type": "warning"
     },
     {
-      "text": "Update with /usr/bin/update inside the container. To pin a release: var_bettershift_version=v3.3.0 /usr/bin/update. The update pulls the new image before stopping anything, snapshots the SQLite database to data/sqlite.db.pre-update-<oldtag>-<timestamp> (kept for manual recovery), and rolls the image tag back if the app never becomes healthy. Check upstream's Upgrade Guide before crossing a major version.",
+      "text": "Selecting version/timezone: the catalogue's app_vars are not consumed by its install-command builders, so set them explicitly before installing — e.g. var_bettershift_version=v3.3.0 var_bettershift_tz=Europe/Berlin bash -c \"$(curl -fsSL https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/main/ct/bettershift.sh)\" (defaults: latest, Europe/Berlin). Update with /usr/bin/update inside the container. To pin a release: var_bettershift_version=v3.3.0 /usr/bin/update. The update pulls the new image before stopping anything, snapshots the SQLite database to data/sqlite.db.pre-update-<oldtag>-<timestamp> (kept for manual recovery), and rolls the image tag back if the app never becomes healthy. Check upstream's Upgrade Guide before crossing a major version.",
       "type": "info"
     },
     {

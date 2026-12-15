@@ -129,6 +129,10 @@ exit 0
             """\
 #!/usr/bin/env bash
 echo "systemctl $*" >> "$CALL_LOG"
+if [[ "${STUB_STOP_FAIL:-0}" == "1" && "$1" == "stop" ]]; then
+  echo "stop failed" >&2
+  exit 1
+fi
 exit 0
 """,
         )
@@ -208,10 +212,29 @@ exit 0
         backups = list((self.app_dir / "data").glob("sqlite.db.pre-update-v3.2.0-*"))
         self.assertEqual(len(backups), 1, self.calls())
         self.assertEqual(backups[0].read_bytes(), b"fake-sqlite")
+        # Pull happens before the service is stopped (a slow/failed pull
+        # leaves the running release untouched); the snapshot still
+        # stops the service before copying and precedes the swap.
+        self.assertLess(
+            self.calls().index("docker pull"),
+            self.calls().index("systemctl stop bettershift"),
+        )
         self.assertLess(
             self.calls().index("systemctl stop bettershift"),
-            self.calls().index("docker pull"),
+            self.calls().index("systemctl restart bettershift"),
         )
+
+    def test_stop_failure_aborts_before_copy(self) -> None:
+        # A failed stop must abort before the SQLite copy: no backup
+        # file, compose untouched, trap restarts the old release.
+        before = self.compose.read_text()
+        result = self.run_updater("v3.3.0", env_extra={"STUB_STOP_FAIL": "1"})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.compose.read_text(), before)
+        self.assertEqual(
+            list((self.app_dir / "data").glob("sqlite.db.pre-update-*")), []
+        )
+        self.assertIn("systemctl restart bettershift", self.calls())
 
     def test_latest_resolves_via_api(self) -> None:
         result = self.run_updater("latest", env_extra={"STUB_LATEST_TAG": "v9.9.9"})
@@ -223,9 +246,14 @@ exit 0
         result = self.run_updater("v3.3.0", env_extra={"STUB_PULL_FAIL": "1"})
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.compose.read_text(), before)
-        # The service was stopped for the (consistent) DB snapshot, but the
-        # rollback restart must have brought the old release back.
+        # The pull now precedes any stop, so the running release is
+        # never interrupted; the armed rollback trap still restarts it.
+        self.assertNotIn("systemctl stop bettershift", self.calls())
         self.assertIn("systemctl restart bettershift", self.calls())
+        # No snapshot was taken and no backup file left behind.
+        self.assertEqual(
+            list((self.app_dir / "data").glob("sqlite.db.pre-update-*")), []
+        )
 
     def test_unhealthy_new_release_rolls_tag_back(self) -> None:
         result = self.run_updater("v3.3.0", env_extra={"STUB_UNHEALTHY": "1"})

@@ -148,19 +148,8 @@ if [[ "${previous_tag}" == "${tag}" ]]; then
   exit 0
 fi
 
-# The entrypoint migrates the SQLite database in place on first start of
-# the new image. Snapshot it (stopped, so the copy is consistent) before
-# the swap; the snapshot is kept for manual recovery, never auto-restored
-# (a downgrade cannot read newer schema, and auto-restore would silently
-# discard writes accepted by the new version).
 backup_file=""
 data_dir="${BETTERSHIFT_DIR}/data"
-if [[ -f "${data_dir}/sqlite.db" ]]; then
-  backup_file="${data_dir}/sqlite.db.pre-update-${previous_tag:-unknown}-$(date +%Y%m%d%H%M%S)"
-  systemctl stop bettershift 2>/dev/null || true
-  cp -a "${data_dir}/sqlite.db" "${backup_file}"
-  echo "Database backup: ${backup_file}"
-fi
 
 rollback() {
   local why="$1"
@@ -174,11 +163,30 @@ rollback() {
   fi
 }
 
+# Recovery is armed before the service is stopped or any file is
+# copied, so a snapshot failure (e.g. disk full) restarts the unchanged
+# release instead of leaving it stopped. The lock-failure and earlier
+# validation exits above intentionally have no trap: nothing has been
+# touched yet.
 trap 'rc=$?; if [[ $rc -ne 0 ]]; then rollback "update failed (exit ${rc})"; fi' EXIT
 
-# Pull before touching the running service: a failed pull (unknown tag,
-# registry outage) leaves the current release serving.
+# Pull before touching the running service: a slow or failed pull
+# (unknown tag, registry outage) leaves the current release serving.
 docker pull "${IMAGE_REPO}:${tag}"
+
+# The entrypoint migrates the SQLite database in place on first start of
+# the new image. Snapshot it (stopped, so the copy is consistent) before
+# starting the new image; the snapshot is kept for manual recovery,
+# never auto-restored (a downgrade cannot read newer schema, and
+# auto-restore would silently discard writes accepted by the new
+# version). A failed stop aborts before the copy: never snapshot a live
+# database. The armed trap restarts the unchanged release.
+if [[ -f "${data_dir}/sqlite.db" ]]; then
+  backup_file="${data_dir}/sqlite.db.pre-update-${previous_tag:-unknown}-$(date +%Y%m%d%H%M%S)"
+  systemctl stop bettershift
+  cp -a "${data_dir}/sqlite.db" "${backup_file}"
+  echo "Database backup: ${backup_file}"
+fi
 
 compose_set_tag "${tag}"
 systemctl restart bettershift
@@ -265,6 +273,7 @@ TZ=${var_bettershift_tz}
 AUTH_ENABLED=true
 ALLOW_USER_REGISTRATION=true
 TELEMETRY_ENABLED=false
+TRUSTED_PROXY_HEADER=none
 EOF2
   )
   chmod 600 "${BETTERSHIFT_DIR}/.env"

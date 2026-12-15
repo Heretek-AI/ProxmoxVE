@@ -17,6 +17,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 INSTALLER = REPO_ROOT / "install" / "bettershift-install.sh"
+CT = REPO_ROOT / "ct" / "bettershift.sh"
 CATALOG = REPO_ROOT / "frontend" / "public" / "json" / "bettershift.json"
 
 
@@ -24,6 +25,7 @@ class TestBetterShiftCrRemediation(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.installer = INSTALLER.read_text()
+        cls.ct = CT.read_text()
         cls.catalog = json.loads(CATALOG.read_text())
 
     def test_trusted_proxy_header_none_for_direct_access(self) -> None:
@@ -39,6 +41,18 @@ class TestBetterShiftCrRemediation(unittest.TestCase):
             "request and port 3000 is blocked for direct clients",
             notes,
         )
+
+    def test_ct_footer_scheme_less_and_no_repeated_empty_literal(self) -> None:
+        # Sonar shell:S5332: BetterShift serves plaintext HTTP, so the
+        # footer address is printed scheme-less (the installer health
+        # probes use the exempt loopback host). Sonar shell:S1192: the
+        # footer is built with printf -v and CL_RESET hoisted, so no
+        # empty string literal is repeated per line.
+        self.assertNotIn("http://${IP}:3000", self.ct)
+        self.assertIn("'%s%s%s%s:3000%s'", self.ct)
+        self.assertIn('readonly CL_RESET="${CL}"', self.ct)
+        self.assertIn("http://127.0.0.1:3000/api/health", self.installer)
+        self.assertNotIn("NOSONAR", self.ct)
 
     def test_catalogue_notes_give_env_prefixed_commands(self) -> None:
         notes = " ".join(n["text"] for n in self.catalog["notes"])

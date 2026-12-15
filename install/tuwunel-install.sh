@@ -160,12 +160,19 @@ LATEST=$(curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 6
 echo "Updating Tuwunel -> ${LATEST}"
 # Download + verify BEFORE stopping the service: a failed download,
 # checksum, or decompress leaves the running service untouched.
-TUWUNEL_STAGED_BINARY="$(mktemp -d)/tuwunel.new"
+# Stage under /opt/tuwunel (the destination filesystem): if staging
+# lived in /tmp on another filesystem, the final mv would degrade to
+# a copy that truncates the destination before writing, destroying
+# the previous executable when the copy fails mid-way. Same-directory
+# rename is atomic; the EXIT trap removes the staging directory.
+mkdir -p /opt/tuwunel
+TUWUNEL_STAGED_DIR="$(mktemp -d /opt/tuwunel/.update.XXXXXX)"
+TUWUNEL_STAGED_BINARY="${TUWUNEL_STAGED_DIR}/tuwunel.new"
+trap 'rm -rf "${TUWUNEL_STAGED_DIR}"' EXIT
 tuwunel_download_release "$LATEST"
 systemctl stop tuwunel 2>/dev/null || true
 # Belt and braces: if the swap itself fails, try to restart the service.
 trap 'systemctl start tuwunel 2>/dev/null || true' ERR
-mkdir -p /opt/tuwunel
 mv "$TUWUNEL_STAGED_BINARY" /opt/tuwunel/tuwunel
 trap - ERR
 systemctl start tuwunel

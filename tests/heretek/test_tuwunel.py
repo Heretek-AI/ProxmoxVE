@@ -13,7 +13,13 @@
 4. Major: tuwunel.toml was chmod 600 root-owned while the service runs
    as User=tuwunel, so the service could not read its config. The file
    must be owned by the tuwunel user (or group-readable).
-5. Major: the installer enabled tuwunel.service but never started it.
+5. Major (round 3): the updater staged the download via a bare
+   `mktemp -d` (/tmp). When /tmp and /opt are different filesystems
+   the final `mv` degrades to a copy that truncates the destination
+   before writing, so a failed copy destroys the previous
+   executable. Staging must live under /opt/tuwunel so the swap is
+   a same-filesystem rename, with download+verify still before stop.
+6. Major: the installer enabled tuwunel.service but never started it.
    It must `systemctl start` with failure propagation.
 """
 
@@ -65,6 +71,30 @@ class TuwunelTests(unittest.TestCase):
         download_at = self.updater.index('tuwunel_download_release "$LATEST"')
         stop_at = self.updater.index("systemctl stop tuwunel")
         self.assertLess(download_at, stop_at)
+
+    def test_updater_stages_under_opt_same_filesystem(self):
+        # Round-3 regression: staging dir is created under /opt/tuwunel
+        # (template form), never a bare mktemp -d in /tmp.
+        self.assertRegex(
+            self.updater, r'mktemp -d /opt/tuwunel/\.update\.XXXXXX'
+        )
+        self.assertNotRegex(
+            self.updater, r'TUWUNEL_STAGED_BINARY="\$\(mktemp -d\)/'
+        )
+        self.assertIn(
+            'TUWUNEL_STAGED_BINARY="${TUWUNEL_STAGED_DIR}/tuwunel.new"',
+            self.updater,
+        )
+        # Order preserved: stage -> download/verify -> stop -> rename.
+        stage_at = self.updater.index("mktemp -d /opt/tuwunel/")
+        download_at = self.updater.index('tuwunel_download_release "$LATEST"')
+        stop_at = self.updater.index("systemctl stop tuwunel")
+        mv_at = self.updater.index('mv "$TUWUNEL_STAGED_BINARY" /opt/tuwunel/tuwunel')
+        self.assertLess(stage_at, download_at)
+        self.assertLess(download_at, stop_at)
+        self.assertLess(stop_at, mv_at)
+        # Staging directory is cleaned up on every exit path.
+        self.assertIn("trap 'rm -rf \"${TUWUNEL_STAGED_DIR}\"' EXIT", self.updater)
 
     def test_updater_restarts_on_failure_after_stop(self):
         stop_at = self.updater.index("systemctl stop tuwunel")

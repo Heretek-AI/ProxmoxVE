@@ -98,22 +98,26 @@ def extract_updater() -> str:
 
 
 class ChibisafeStaticTests(unittest.TestCase):
-    def test_ct_first_lines_fixed(self) -> None:
-        lines = CT_SCRIPT.read_text(encoding="utf-8").splitlines()
-        self.assertEqual(lines[0], "#!/usr/bin/env bash")
-        self.assertEqual(
-            lines[1],
-            'COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"',
+    def test_ct_contract_lines_and_docker(self) -> None:
+        head = CT_SCRIPT.read_text(encoding="utf-8").splitlines()[:4]
+        url_line = (
+            'COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-'
+            'https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"'
         )
-        self.assertTrue(lines[2].startswith("_cs_boot="))
-        self.assertIn("community-scripts/core/main}/core/build.func", lines[3])
-
-    def test_no_ascii_banner(self) -> None:
-        for path in (CT_SCRIPT, INSTALL_SCRIPT):
-            self.assertNotIn("figlet", path.read_text(encoding="utf-8"))
-
-    def test_setup_docker_used(self) -> None:
-        self.assertIn("setup_docker", INSTALL_SCRIPT.read_text(encoding="utf-8"))
+        checks = {
+            "shebang": head[0] == "#!/usr/bin/env bash",
+            "repo url": head[1] == url_line,
+            "core loader": head[2].startswith("_cs_boot=")
+            and "community-scripts/core/main}/core/build.func" in head[3],
+            "docker": "setup_docker" in INSTALL_SCRIPT.read_text(encoding="utf-8"),
+            "no banner": all(
+                "figlet" not in p.read_text(encoding="utf-8")
+                for p in (CT_SCRIPT, INSTALL_SCRIPT)
+            ),
+        }
+        for label, ok in checks.items():
+            with self.subTest(contract=label):
+                self.assertTrue(ok, label)
 
     def test_compose_adaptations_documented_and_applied(self) -> None:
         text = INSTALL_SCRIPT.read_text(encoding="utf-8")
@@ -283,28 +287,29 @@ class ChibisafeUpdaterTests(unittest.TestCase):
             }
         )
         env.update(env_extra or {})
-        return subprocess.run(
+        proc = subprocess.run(
             ["bash", str(self.updater), *args],
             env=env,
             capture_output=True,
             text=True,
             timeout=120,
         )
+        return proc
 
     def calls(self) -> str:
         return self.log.read_text(encoding="utf-8")
 
     def env_value(self, key: str) -> str:
-        for line in self.env_file.read_text(encoding="utf-8").splitlines():
-            if line.startswith(f"{key}="):
-                return line.split("=", 1)[1].strip()
-        return ""
+        pairs = dict(
+            line.split("=", 1)
+            for line in self.env_file.read_text(encoding="utf-8").splitlines()
+            if "=" in line
+        )
+        return pairs.get(key, "").strip()
 
     def snapshots(self) -> list[Path]:
         backups = self.app_dir / "backups"
-        if not backups.is_dir():
-            return []
-        return sorted(p for p in backups.iterdir() if p.is_dir())
+        return sorted(backups.iterdir()) if backups.is_dir() else []
 
     def test_happy_path_pins_new_tag_and_snapshots(self) -> None:
         result = self.run_updater(

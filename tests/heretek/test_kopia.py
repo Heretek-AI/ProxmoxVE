@@ -217,6 +217,27 @@ class KopiaUpdateBehaviorTests(unittest.TestCase):
         self.assertTrue(self.is_active(), "retry must start the deployed binary")
         self.assertFalse(self.state_file().exists())
 
+    def test_release_check_errors_other_than_no_update_propagate(self):
+        # check_for_gh_release returns 6 on e.g. DNS failure. Neither the
+        # update branch (0) nor the no-update recovery branch (1) handled
+        # it, so the bare exit reported success. Any other code must exit
+        # nonzero (with its own code) and touch nothing.
+        self.set_active(1)
+        for code in ("6", "22"):
+            with self.subTest(code=code):
+                result = self.run_update(FAKE_CHECK_RC=code)
+                self.assertEqual(
+                    result.returncode,
+                    int(code),
+                    result.stdout + result.stderr,
+                )
+                self.assertIn("Release check", result.stdout + result.stderr)
+                self.assertTrue(self.is_active())
+                self.assertEqual(
+                    self.binary.read_text(encoding="utf-8"), "old kopia binary\n"
+                )
+                self.assertNotIn("fetch", self.systemctl_log())
+
     def test_no_update_without_preserved_state_stays_stopped(self):
         self.set_active(0)
         result = self.run_update(FAKE_CHECK_RC="1")

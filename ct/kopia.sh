@@ -112,6 +112,14 @@ function update_script() {
       msg_error "Failed to start ${APP}; check journalctl -u kopia."
       exit 1
     fi
+  elif [[ "${check_rc}" -ne 1 ]]; then
+    # Codes other than 0 (update available) and 1 (no update) are real
+    # failures - e.g. 6 when DNS resolution fails inside
+    # check_for_gh_release. Propagate them instead of falling through
+    # to the bare exit below, which would report success (0) to the
+    # caller after a failed release check.
+    msg_error "Release check for ${APP} failed (exit ${check_rc}); aborting update."
+    exit "${check_rc}"
   fi
   exit
 }

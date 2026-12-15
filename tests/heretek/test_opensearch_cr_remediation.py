@@ -210,7 +210,22 @@ class OpenSearchJavaHomeTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("Confirmed explicit OPENSEARCH_JAVA_HOME", result.stdout)
 
+    def test_unquoted_interior_hash_preserved(self):
+        # systemd EnvironmentFile keeps an interior unquoted '#':
+        # it is not an inline comment, so /opt/java#jdk unquoted is
+        # a valid path and must not be truncated at the '#'.
+        with tempfile.TemporaryDirectory() as tmp:
+            jdk = Path(tmp) / "java#jdk"
+            jdk.mkdir()
+            result = _run_java_block(
+                default_text=f"OPENSEARCH_JAVA_HOME={jdk}\n", jdk_dir=jdk
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("Confirmed explicit OPENSEARCH_JAVA_HOME", result.stdout)
+
     def test_unquoted_trailing_comment_still_stripped(self):
+        # A '#' after whitespace in an unquoted value does start a
+        # comment and is still stripped.
         with tempfile.TemporaryDirectory() as tmp:
             jdk = Path(tmp) / "jdk"
             jdk.mkdir()

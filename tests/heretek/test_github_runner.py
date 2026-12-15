@@ -6,7 +6,11 @@ Invariants under test:
    var_github_runner_* inputs so they reach the container via lxc-attach.
 2. The registration token is declared secret in the frontend JSON
    (app_vars, type password) and is never load-bearing in logs: the
-   install script must not echo/print it or run with xtrace.
+   install script must not echo/print it or run with xtrace. It is passed
+   to config.sh via the ACTIONS_RUNNER_INPUT_TOKEN env input (upstream
+   Runner.Listener env-arg fallback), never as a process argument, and
+   the ct script marks it VAR_RESERVED so core's app-defaults saver never
+   persists it.
 3. Unattended registration happens in the install script via
    config.sh --unattended + svc.sh; with no URL/token (offline E2E) the
    install skips registration gracefully instead of failing/hanging.
@@ -66,6 +70,55 @@ class GithubRunnerCtTests(unittest.TestCase):
                 f"ct script must export {name} or it never reaches the container",
             )
 
+    def test_token_marked_reserved_never_saved_to_app_defaults(self):
+        # Core's saver collects exported var_* env vars except
+        # whitelisted/reserved/per-run keys; the script-declared
+        # VAR_RESERVED mechanism keeps the per-run token out of the
+        # saved app defaults (and out of later loads from such a file).
+        self.assertRegex(
+            self.ct,
+            r"(?m)^VAR_RESERVED\+=\(var_github_runner_token\)$",
+        )
+        # Reusable runner settings must stay savable defaults.
+        reserved_line = next(
+            line for line in self.ct.splitlines() if line.startswith("VAR_RESERVED+=")
+        )
+        for name in (
+            "var_github_runner_url",
+            "var_github_runner_name",
+            "var_github_runner_labels",
+            "var_github_runner_workdir",
+        ):
+            self.assertNotIn(name, reserved_line)
+
+    def test_token_unset_after_build_container(self):
+        # Host process drops the token once the container install has it.
+        build_at = self.ct.index("\nbuild_container\n")
+        unset_at = self.ct.index(f"\nunset {TOKEN_VAR}\n", build_at)
+        self.assertGreater(unset_at, build_at)
+
+    def test_update_preserves_generated_service_files(self):
+        # svc.sh/runsvc.sh/.service are generated at registration, absent
+        # from the release tarball, and wiped by the clean deploy; backup
+        # and restore must both carry them or ./svc.sh start fails.
+        for name in (".service", "runsvc.sh", "svc.sh"):
+            self.assertIn(name, self.ct)
+        self.assertIn("RUNNER_BACKUP_FILES=(", self.ct)
+        self.assertGreaterEqual(self.ct.count('"${RUNNER_BACKUP_FILES[@]}"'), 2)
+
+    def test_update_restarts_runner_on_deploy_failure(self):
+        # A download/extract failure precedes replacement of the target
+        # dir; the stopped previous install must be restarted, not left
+        # offline by the error-handler exit.
+        self.assertRegex(
+            self.ct,
+            r"if ! CLEAN_INSTALL=1 fetch_and_deploy_gh_release",
+        )
+        fail_at = self.ct.index("if ! CLEAN_INSTALL=1 fetch_and_deploy_gh_release")
+        block = self.ct[fail_at : self.ct.index("exit 1", fail_at)]
+        self.assertIn("./svc.sh start", block)
+        self.assertIn("restarting existing runner", block)
+
     def test_no_local_paths_or_agent_ready(self):
         for label, text in (("ct", self.ct), ("install", self.install)):
             self.assertNotIn("/home/", text, label)
@@ -121,10 +174,43 @@ class GithubRunnerInstallTests(unittest.TestCase):
 
     def test_unattended_registration_via_config_and_svc(self):
         self.assertIn("./config.sh", self.install)
-        for flag in ("--unattended", "--url", "--token", "--name", "--workdir"):
+        for flag in ("--unattended", "--url", "--name", "--workdir"):
             self.assertIn(flag, self.install, f"config.sh flag missing: {flag}")
         self.assertIn("./svc.sh install", self.install)
         self.assertIn("./svc.sh start", self.install)
+
+    def test_token_passed_via_env_not_process_args(self):
+        # Upstream Runner.Listener reads ACTIONS_RUNNER_INPUT_* env args
+        # (secret-masked, then removed from its env); a token flag would
+        # sit in /proc/<pid>/cmdline, readable by every local user.
+        # Actual registration invocations only (runuser ... config.sh);
+        # the printed manual-register instructions use a <TOKEN> placeholder.
+        config_lines = [
+            line
+            for line in self.install.splitlines()
+            if "./config.sh" in line and "runuser" in line
+        ]
+        self.assertTrue(config_lines, "config.sh invocation missing")
+        for line in config_lines:
+            self.assertNotIn("--token", line, f"token in process args: {line}")
+        # Both registration branches (with/without labels) use the env input.
+        self.assertGreaterEqual(self.install.count("ACTIONS_RUNNER_INPUT_TOKEN="), 2)
+        self.assertIn("export ACTIONS_RUNNER_INPUT_TOKEN=", self.install)
+
+    def test_install_bootstrap_matches_ztnet(self):
+        # Installer scripts run inside the container with the helper
+        # library injected via FUNCTIONS_FILE_PATH — the same prescribed
+        # prefix ztnet's installer uses. The ct three-line core bootstrap
+        # does not apply to install/*.sh headers.
+        ztnet = (REPO_ROOT / "install" / "ztnet-install.sh").read_text(encoding="utf-8")
+        bootstrap = [
+            line
+            for line in ztnet.splitlines()
+            if "FUNCTIONS_FILE_PATH" in line and line.startswith("source ")
+        ]
+        self.assertTrue(bootstrap, "ztnet bootstrap line not found")
+        for line in bootstrap:
+            self.assertIn(line, self.install)
 
     def test_prompt_pattern_reads_var_first(self):
         # CONTRIBUTING: read the var first, prompt only when unset.

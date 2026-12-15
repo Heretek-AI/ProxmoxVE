@@ -92,10 +92,20 @@ else
   msg_info "Registering runner with GitHub"
   mkdir -p "$var_github_runner_workdir"
   chown "$RUNNER_USER:$RUNNER_USER" "$var_github_runner_workdir"
+  # Pass the token via ACTIONS_RUNNER_INPUT_TOKEN (upstream Runner.Listener
+  # reads ACTIONS_RUNNER_INPUT_* env args as a fallback to flags, masks the
+  # value as a secret, and removes it from its environment) instead of a
+  # token flag: argv is world-readable via /proc/<pid>/cmdline while
+  # registration runs, whereas environ is owner-only. The export lives in
+  # the subshell only; runuser -u preserves env except HOME/SHELL. Residual:
+  # root and the runner user can still read the config process's environ
+  # during registration — accepted, token is single-use and short-lived.
   if [[ -n "${var_github_runner_labels:-}" ]]; then
-    (cd "$RUNNER_DIR" && runuser -u "$RUNNER_USER" -- ./config.sh --unattended --replace --url "$var_github_runner_url" --token "$var_github_runner_token" --name "$var_github_runner_name" --labels "$var_github_runner_labels" --workdir "$var_github_runner_workdir")
+    # shellcheck disable=SC2030,SC2031 # subshell-scoped export is intentional
+    (cd "$RUNNER_DIR" && export ACTIONS_RUNNER_INPUT_TOKEN="$var_github_runner_token" && runuser -u "$RUNNER_USER" -- ./config.sh --unattended --replace --url "$var_github_runner_url" --name "$var_github_runner_name" --labels "$var_github_runner_labels" --workdir "$var_github_runner_workdir")
   else
-    (cd "$RUNNER_DIR" && runuser -u "$RUNNER_USER" -- ./config.sh --unattended --replace --url "$var_github_runner_url" --token "$var_github_runner_token" --name "$var_github_runner_name" --workdir "$var_github_runner_workdir")
+    # shellcheck disable=SC2030,SC2031 # subshell-scoped export is intentional
+    (cd "$RUNNER_DIR" && export ACTIONS_RUNNER_INPUT_TOKEN="$var_github_runner_token" && runuser -u "$RUNNER_USER" -- ./config.sh --unattended --replace --url "$var_github_runner_url" --name "$var_github_runner_name" --workdir "$var_github_runner_workdir")
   fi
   msg_ok "Runner registered"
 

@@ -94,6 +94,40 @@ surrealdb_download_release() {
   )
 }
 
+# Bounded API readiness check: Type=simple reports active once the main
+# process is forked, before SurrealDB has initialized (and a bind failure
+# exits after systemctl start already returned 0), so is-active alone is
+# not proof. Polls the /health endpoint, which fails until the datastore
+# answers; --max-time is always >= 1 (0 would disable curl's timeout).
+surrealdb_wait_ready() {
+  local ready_deadline=$((SECONDS + 60))
+  local ready_remaining poll_timeout
+  while ((SECONDS < ready_deadline)); do
+    ready_remaining=$((ready_deadline - SECONDS))
+    if ((ready_remaining <= 0)); then
+      break
+    fi
+    poll_timeout=3
+    if ((ready_remaining < poll_timeout)); then
+      poll_timeout=$ready_remaining
+    fi
+    if systemctl is-active --quiet surrealdb &&
+      curl -fs --connect-timeout 2 --max-time "$poll_timeout" http://127.0.0.1:8000/health >/dev/null 2>&1; then
+      return 0
+    fi
+    ready_remaining=$((ready_deadline - SECONDS))
+    if ((ready_remaining <= 0)); then
+      break
+    fi
+    if ((ready_remaining < 2)); then
+      sleep "$ready_remaining"
+    else
+      sleep 2
+    fi
+  done
+  return 1
+}
+
 # Downloads, verifies, and installs a release in one step (initial
 # install; no service is running yet).
 # Args: <version-tag, e.g. v4.0.2>
@@ -127,7 +161,7 @@ msg_info() { echo "==> $*"; }
 msg_ok() { echo "OK: $*"; }
 msg_error() { echo "ERROR: $*" >&2; }
 HDR
-  declare -f surrealdb_release_arch surrealdb_download_release
+  declare -f surrealdb_release_arch surrealdb_download_release surrealdb_wait_ready
   cat <<'MAIN'
 LATEST=$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 https://api.github.com/repos/surrealdb/surrealdb/releases/latest | jq -r '.tag_name')
 [[ -n "$LATEST" && "$LATEST" != "null" ]] || { msg_error "Could not read the latest SurrealDB release"; exit 1; }
@@ -151,6 +185,9 @@ trap 'systemctl start surrealdb 2>/dev/null || true' ERR
 mv "$SURREALDB_STAGED_BINARY" /opt/surrealdb/surreal
 trap - ERR
 systemctl start surrealdb
+# Type=simple reports started before initialization finishes, so wait
+# (bounded) for the API to answer before claiming success.
+surrealdb_wait_ready || { msg_error "SurrealDB did not become ready on port 8000 after update; check: journalctl -u surrealdb"; exit 1; }
 echo "SurrealDB ${LATEST} installed"
 MAIN
 } >/usr/local/bin/surrealdb-update
@@ -233,7 +270,14 @@ systemctl daemon-reload
 systemctl enable -q surrealdb
 # Start now (failure propagates and fails the install) so the API on
 # port 8000 printed afterwards is live, not just enabled for next boot.
+# Type=simple reports started before initialization finishes, so wait
+# (bounded) for /health to answer; a startup failure must not print
+# "Created Service" while the API stays unavailable.
 systemctl start surrealdb
+surrealdb_wait_ready || {
+  msg_error "SurrealDB did not become ready on port 8000; check: journalctl -u surrealdb"
+  exit 1
+}
 msg_ok "Created Service"
 
 motd_ssh

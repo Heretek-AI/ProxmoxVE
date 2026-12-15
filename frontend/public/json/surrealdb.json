@@ -33,7 +33,7 @@
     },
     "notes": [
         {
-            "text": "No local web UI: port 8000 serves the HTTP/SQL/WebSocket API only, and the / path answers with a redirect to the hosted Surrealist at surrealdb.com (verified against the official binary). interface_port is therefore null. Connect with the surreal CLI or an SDK to <IP>:8000, for example: surreal sql --endpoint <IP>:8000 --user root (password in /etc/surrealdb/surrealdb.env).",
+            "text": "No local web UI: port 8000 serves the HTTP/SQL/WebSocket API only, and the / path answers with a redirect to the hosted Surrealist at surrealdb.com (verified against the official binary). interface_port is therefore null. Connect with the surreal CLI or an SDK to <IP>:8000. The CLI endpoint requires a scheme, and --user also requires a password (the CLI does not read the server's /etc/surrealdb/surrealdb.env): export SURREAL_PASS (read it as root inside the container) before running e.g. surreal sql --endpoint http://<IP>:8000 --user root.",
             "type": "info"
         },
         {

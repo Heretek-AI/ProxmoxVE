@@ -33,7 +33,7 @@
     },
     "notes": [
         {
-            "text": "Access the web terminal at http://<IP>:8080. Credentials are generated during installation and stored in /root/auto-mcs.creds (also in /etc/auto-mcs.env) inside the container.",
+            "text": "Access the web terminal at <IP>:8080. Credentials are generated during installation and stored in /root/auto-mcs.creds (also in /etc/auto-mcs.env) inside the container.",
             "type": "info"
         },
         {

@@ -46,7 +46,7 @@ EOF
 chmod 600 /etc/auto-mcs.env
 cat <<EOF >/root/auto-mcs.creds
 auto-mcs Web UI Credentials
-URL: http://<container-ip>:8080
+URL: <container-ip>:8080
 Username: ${WEB_USERNAME}
 Password: ${WEB_PASSWORD}
 EOF

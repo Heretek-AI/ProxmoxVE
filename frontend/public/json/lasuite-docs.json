@@ -42,15 +42,15 @@
             "type": "info"
         },
         {
-            "text": "Plain HTTP on an IP origin is for trusted/LAN deployments. For production, put a TLS reverse proxy in front, reinstall with var_lasuite_docs_host / var_lasuite_keycloak_host set to real DNS names, and the OIDC, redirect, websocket and media URLs follow them. Upstream's official production path is Kubernetes; the compose example is upstream's supported single-host example and is what this installer deploys.",
+            "text": "Plain HTTP on an IP origin is for trusted/LAN deployments. For production, put a TLS reverse proxy in front, reinstall with var_lasuite_docs_host / var_lasuite_keycloak_host set to real DNS names and var_lasuite_docs_public_scheme=https, and the OIDC, redirect, websocket (wss) and media URLs follow the scheme (bare DNS names publish the default ports 8083/8080 on the container IP; internal MinIO stays plaintext HTTP). Upstream's official production path is Kubernetes; the compose example is upstream's supported single-host example and is what this installer deploys.",
             "type": "warning"
         },
         {
-            "text": "Generated secrets live in /opt/lasuite-docs/env.d/* (mode 600) and the two RSA JWT keys in /opt/lasuite-docs/keys/*.pem (mode 600, one per signing direction: backend and yhub). Back both up with the data under /opt/lasuite-docs/data; losing the keys breaks service-to-service trust until both sides are re-keyed together. Mail (DJANGO_EMAIL_*) and DocSpec conversion (DOCSPEC_API_URL) are off by default — see /opt/lasuite-docs/README.heretek.md.",
+            "text": "Generated secrets live in /opt/lasuite-docs/env.d/* (mode 600), the two RSA JWT keys in /opt/lasuite-docs/keys/*.pem (mode 600, one per signing direction: backend and yhub), and /opt/lasuite-docs/docker-compose.yml plus realm.json are mode 600 (realm.json owned by container uid 1000; the compose file embeds the generated service passwords and the realm the OIDC client secret). Back both up with the data under /opt/lasuite-docs/data; losing the keys breaks service-to-service trust until both sides are re-keyed together. Mail (DJANGO_EMAIL_*) and DocSpec conversion (DOCSPEC_API_URL) are off by default — see /opt/lasuite-docs/README.heretek.md.",
             "type": "warning"
         },
         {
-            "text": "Images are pinned: lasuite/impress-{backend,frontend,yhub,y-provider}:v6.1.1, postgres:16, redis:8, valkey/valkey:8-alpine, pgsty/silo and pgsty/mc at RELEASE.2026-12-07T07-00-00Z, keycloak 26.3. The compose example, nginx template and realm import are verified against upstream v6.1.1 SHA-256 values recorded in the install script. To upgrade: read upstream UPGRADE.md for the target release (do not skip minor/major releases), bump the pinned tag, run python manage.py migrate and node dist/init-db.js --attempts=1 in the stack, then update.",
+            "text": "Images are pinned: lasuite/impress-{backend,frontend,yhub,y-provider}:v6.1.1, postgres:16, redis:8, valkey/valkey:8-alpine, pgsty/silo and pgsty/mc at RELEASE.2026-12-07T07-00-00Z, keycloak 26.3. The compose example, nginx template and realm import are verified against upstream v6.1.1 SHA-256 values recorded in the install script. To upgrade: read upstream UPGRADE.md for the target release (do not skip minor/major releases), bump the pinned tag in /opt/lasuite-docs/docker-compose.yml (editing the install script alone does not change the deployed stack), run python manage.py migrate and node dist/init-db.js --attempts=1 in the stack, then update.",
             "type": "info"
         }
     ]

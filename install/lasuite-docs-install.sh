@@ -63,7 +63,8 @@ setup_docker
 # 9000, all on the same host. The backend image assumes a TLS-only
 # world in a few places, so the values below are the http/IP adaptations
 # of env.d/production.dist/*: point DOCS_HOST/KEYCLOAK_HOST at real
-# DNS names and put a TLS reverse proxy in front to go to production.
+# DNS names, set var_lasuite_docs_public_scheme=https, and put a TLS
+# reverse proxy in front to go to production.
 # Hosts must not contain a scheme.
 LOCAL_IP="$(hostname -I | awk '{print $1}')"
 if [[ -z "${LOCAL_IP}" ]]; then
@@ -84,8 +85,53 @@ case "${KEYCLOAK_HOST}" in
   exit 1
   ;;
 esac
-FRONTEND_ORIGIN="http://${DOCS_HOST}"
-KEYCLOAK_ORIGIN="http://${KEYCLOAK_HOST}"
+# Public scheme is explicit: default http for the IP/LAN install; set
+# var_lasuite_docs_public_scheme=https when a TLS reverse proxy
+# terminates in front, so browser-facing origins and the collaboration
+# websocket (wss) follow the scheme. Internal service calls stay http.
+PUBLIC_SCHEME="${var_lasuite_docs_public_scheme:-http}"
+case "${PUBLIC_SCHEME}" in
+http | https) : ;;
+*)
+  msg_error "Invalid var_lasuite_docs_public_scheme '${PUBLIC_SCHEME}': expected http or https."
+  exit 1
+  ;;
+esac
+WS_SCHEME="ws"
+if [[ "${PUBLIC_SCHEME}" == "https" ]]; then
+  WS_SCHEME="wss"
+fi
+# Upstream Production pins SECURE_SSL_REDIRECT=True as a literal class
+# attribute, which django-configurations does not override from the
+# environment. Plain-HTTP installs therefore run the mounted
+# HeretekPlainHttp subclass (heretek-settings.py below) instead.
+if [[ "${PUBLIC_SCHEME}" == "https" ]]; then
+  DJANGO_CONFIGURATION_VALUE="Production"
+  DJANGO_SETTINGS_MODULE_VALUE="impress.settings"
+else
+  DJANGO_CONFIGURATION_VALUE="HeretekPlainHttp"
+  DJANGO_SETTINGS_MODULE_VALUE="heretek_settings"
+fi
+# Published listen ports stay numeric and separate from the public
+# authority: a bare DNS name publishes the default container port
+# (8083/8080, bound to LOCAL_IP below for a proxy to reach), while an
+# explicit host:port publishes that port.
+DOCS_PORT="${DOCS_HOST##*:}"
+if [[ "${DOCS_PORT}" == "${DOCS_HOST}" ]]; then
+  DOCS_PORT=8083
+elif ! [[ "${DOCS_PORT}" =~ ^[0-9]+$ ]]; then
+  msg_error "Invalid DOCS_HOST '${DOCS_HOST}': port must be numeric."
+  exit 1
+fi
+KEYCLOAK_PORT="${KEYCLOAK_HOST##*:}"
+if [[ "${KEYCLOAK_PORT}" == "${KEYCLOAK_HOST}" ]]; then
+  KEYCLOAK_PORT=8080
+elif ! [[ "${KEYCLOAK_PORT}" =~ ^[0-9]+$ ]]; then
+  msg_error "Invalid KEYCLOAK_HOST '${KEYCLOAK_HOST}': port must be numeric."
+  exit 1
+fi
+FRONTEND_ORIGIN="${PUBLIC_SCHEME}://${DOCS_HOST}"
+KEYCLOAK_ORIGIN="${PUBLIC_SCHEME}://${KEYCLOAK_HOST}"
 MINIO_ORIGIN="http://${LOCAL_IP}:9000"
 BUCKET_NAME="docs-media-storage"
 
@@ -140,6 +186,14 @@ fetch_checked "${LASUITE_DOCS_COMPOSE_URL}" "${LASUITE_DOCS_COMPOSE_SHA256}" \
   "${LASUITE_DOCS_DIR}/docker-compose.yml"
 fetch_checked "${LASUITE_DOCS_TEMPLATE_URL}" "${LASUITE_DOCS_TEMPLATE_SHA256}" \
   "${LASUITE_DOCS_DIR}/default.conf.template"
+# Upstream's template proxies media to https://${S3_HOST}/..., but the
+# internal MinIO here serves plaintext HTTP on port 9000; downgrade that
+# one upstream to http or authorized media requests fail TLS handshake.
+sed -i "s|proxy_pass https://|proxy_pass http://|" "${LASUITE_DOCS_DIR}/default.conf.template"
+grep -q 'proxy_pass http://${S3_HOST}/${BUCKET_NAME}/' "${LASUITE_DOCS_DIR}/default.conf.template" || {
+  msg_error "Could not point the nginx media upstream at plaintext MinIO."
+  exit 1
+}
 fetch_checked "${LASUITE_DOCS_REALM_URL}" "${LASUITE_DOCS_REALM_SHA256}" \
   "${LASUITE_DOCS_DIR}/realm.json.tmp"
 
@@ -171,6 +225,20 @@ grep -q "lasuite/impress-y-provider:${LASUITE_DOCS_TAG}" "${compose}" || {
 }
 grep -q "lasuite/impress-frontend:${LASUITE_DOCS_TAG}" "${compose}" || {
   msg_error "Could not pin the frontend image in the compose file."
+  exit 1
+}
+# The backend service pins DJANGO_CONFIGURATION=Production in its compose
+# environment (which overrides env_file); point it at the configuration
+# selected by the public scheme above, and mount the settings module the
+# plain-HTTP subclass lives in.
+sed -i "s|DJANGO_CONFIGURATION=Production|DJANGO_CONFIGURATION=${DJANGO_CONFIGURATION_VALUE}|" "${compose}"
+grep -q "DJANGO_CONFIGURATION=${DJANGO_CONFIGURATION_VALUE}" "${compose}" || {
+  msg_error "Could not set DJANGO_CONFIGURATION in the compose file."
+  exit 1
+}
+awk '/private\.pem:\/keys\/private\.pem:ro/ { print; print "      - ./heretek-settings.py:/app/heretek_settings.py:ro"; next } { print }' "${compose}" >"${compose}.tmp" && mv "${compose}.tmp" "${compose}"
+grep -q 'heretek_settings.py:/app/heretek_settings.py:ro' "${compose}" || {
+  msg_error "Could not mount heretek-settings.py into the backend service."
   exit 1
 }
 
@@ -211,7 +279,7 @@ cat >>"${compose}" <<COMPOSEEOF
     volumes:
       - ./realm.json:/opt/keycloak/data/import/realm.json:ro
     ports:
-      - "${KEYCLOAK_HOST##*:}:8080"
+      - "${LOCAL_IP}:${KEYCLOAK_PORT}:8080"
     depends_on:
       kc_postgresql:
         condition: service_healthy
@@ -265,7 +333,7 @@ if ! grep -q "^${frontend_anchor}\$" "${compose}"; then
 fi
 # awk, not sed a\: the one-line a\ form is a GNU extension whose
 # backslash-newline is ambiguous inside double quotes.
-awk -v port="${DOCS_HOST##*:}:8083" -v anchor="${frontend_anchor}" '
+awk -v port="${LOCAL_IP}:${DOCS_PORT}:8083" -v anchor="${frontend_anchor}" '
   $0 == anchor { print; print "    ports:"; printf "      - \"%s\"\n", port; next }
   { print }
 ' "${compose}" >"${compose}.tmp" && mv "${compose}.tmp" "${compose}"
@@ -294,8 +362,14 @@ jq --arg secret "${OIDC_RP_CLIENT_SECRET}" \
     exit 1
   }
 rm -f "${realm_tmp}"
-chmod 0644 "${LASUITE_DOCS_DIR}/realm.json" "${LASUITE_DOCS_DIR}/docker-compose.yml" \
-  "${LASUITE_DOCS_DIR}/default.conf.template"
+# docker-compose.yml embeds the generated Keycloak/MinIO/DB passwords and
+# realm.json the OIDC client secret: neither may be world-readable.
+# realm.json is bind-mounted into Keycloak (uid 1000), so it is owned by
+# that uid at mode 0600, like the JWT keys below.
+chmod 0600 "${LASUITE_DOCS_DIR}/docker-compose.yml"
+chown 1000:1000 "${LASUITE_DOCS_DIR}/realm.json"
+chmod 0600 "${LASUITE_DOCS_DIR}/realm.json"
+chmod 0644 "${LASUITE_DOCS_DIR}/default.conf.template"
 jq -e '.clients[] | select(.clientId == "impress") | .secret != null' \
   "${LASUITE_DOCS_DIR}/realm.json" >/dev/null || {
     msg_error "Adapted realm is missing the Docs client secret."
@@ -318,6 +392,28 @@ for keyfile in private.pem yhub-private.pem; do
   chmod 0600 "${LASUITE_DOCS_DIR}/keys/${keyfile}"
   chown 1000:1000 "${LASUITE_DOCS_DIR}/keys/${keyfile}" 2>/dev/null || true
 done
+
+cat >"${LASUITE_DOCS_DIR}/heretek-settings.py" <<'EOF'
+"""Heretek plain-HTTP settings: Production without the HTTPS redirect.
+
+Mounted into the backend container by docker-compose.yml and selected
+via DJANGO_CONFIGURATION=HeretekPlainHttp only when the public scheme
+is http. Upstream Production hard-codes SECURE_SSL_REDIRECT = True (a
+literal django-configurations does not override from the environment),
+which would redirect every plain-HTTP API request to https. Secure
+cookie flags follow the scheme for the same reason; HTTPS installs
+keep upstream Production unchanged.
+"""
+
+from impress.settings import Production
+
+
+class HeretekPlainHttp(Production):
+    SECURE_SSL_REDIRECT = False
+    CSRF_COOKIE_SECURE = False
+    SESSION_COOKIE_SECURE = False
+EOF
+chmod 0644 "${LASUITE_DOCS_DIR}/heretek-settings.py"
 
 # env.d files, adapted from env.d/production.dist/* to http + IP (see
 # above). Every value is written out in full (no ${...} placeholders
@@ -343,8 +439,8 @@ umask 077
 {
   echo "DJANGO_ALLOWED_HOSTS=*"
   echo "DJANGO_SECRET_KEY=${DJANGO_SECRET_KEY}"
-  echo "DJANGO_SETTINGS_MODULE=impress.settings"
-  echo "DJANGO_CONFIGURATION=Production"
+  echo "DJANGO_SETTINGS_MODULE=${DJANGO_SETTINGS_MODULE_VALUE}"
+  echo "DJANGO_CONFIGURATION=${DJANGO_CONFIGURATION_VALUE}"
   echo "LOGGING_LEVEL_HANDLERS_CONSOLE=INFO"
   echo "LOGGING_LEVEL_LOGGERS_ROOT=INFO"
   echo "LOGGING_LEVEL_LOGGERS_APP=INFO"
@@ -356,7 +452,7 @@ umask 077
   echo "COLLABORATION_API_URL=http://yhub:3002/collaboration"
   echo "COLLABORATION_SERVER_ORIGIN=${FRONTEND_ORIGIN}"
   echo "COLLABORATION_BACKEND_BASE_URL=${FRONTEND_ORIGIN}"
-  echo "COLLABORATION_WS_URL=ws://${DOCS_HOST}/collaboration/ws/v1/docs"
+  echo "COLLABORATION_WS_URL=${WS_SCHEME}://${DOCS_HOST}/collaboration/ws/v1/docs"
   echo "CONVERSION_UPLOAD_ENABLED=true"
   echo "DJANGO_EMAIL_BRAND_NAME=La Suite Numérique"
   echo "DJANGO_EMAIL_LOGO_IMG=${FRONTEND_ORIGIN}/assets/logo-suite-numerique.png"
@@ -449,7 +545,12 @@ Upstream: https://github.com/suitenumerique/docs (tag v6.1.1, pinned).
 - `keys/{private,yhub-private}.pem` — mode 600 RSA keys, one per
   signing direction. Never commit, never share between services.
 - `realm.json` — Keycloak realm `impress` imported on first start
-  (demo users stripped, registration off, client secret set).
+  (demo users stripped, registration off, client secret set); mode
+  600, owned by the Keycloak container uid (1000). docker-compose.yml
+  is also mode 600: it embeds the generated service passwords.
+- `heretek-settings.py` — Django settings subclass used only for
+  plain-HTTP installs (Production without SECURE_SSL_REDIRECT, which
+  upstream hard-codes and env vars cannot override).
 - `default.conf.template` — upstream frontend nginx template.
 - Data: `data/databases/backend` (PostgreSQL), `data/yhub-valkey`,
   `data/minio`, `data/keycloak`.
@@ -478,13 +579,18 @@ Upstream: https://github.com/suitenumerique/docs (tag v6.1.1, pinned).
   ghcr.io/docspec/api service beside this stack.
 - TLS: put a TLS reverse proxy in front and set
   var_lasuite_docs_host / var_lasuite_keycloak_host to real DNS
-  names on reinstall; the compose ports and OIDC URLs follow them.
+  names plus var_lasuite_docs_public_scheme=https on reinstall; the
+  OIDC, redirect and websocket (wss) URLs follow the scheme, bare
+  DNS names publish the default ports 8083/8080 on this container's
+  IP for the proxy to reach, and upstream Production settings apply.
 
 ## Upgrade
 
 Read upstream UPGRADE.md and the changelog for the target release,
-then bump the pinned tag in the install script / update helper,
-re-run the database migrations and the yhub schema:
+then bump the pinned image tags in the deployed
+/opt/lasuite-docs/docker-compose.yml (lasuite/impress-*:vX.Y.Z) —
+editing the install script alone does not change the deployed
+stack — re-run the database migrations and the yhub schema:
 `docker compose run --rm backend python manage.py migrate` and
 `docker compose run --rm yhub node dist/init-db.js --attempts=1`
 (the latter is idempotent and must run after every upgrade), then
@@ -497,8 +603,9 @@ msg_ok "Installed La Suite Docs ${LASUITE_DOCS_VERSION}"
 # pinned images in docker-compose.yml and recreates the stack; data
 # lives in bind mounts under data/, so no backup step is needed here.
 # It deliberately does not invent a version bump: check UPGRADE.md,
-# bump the tag in docker-compose.yml (and the install script), run
-# the migrations, then run this updater.
+# bump the pinned image tags in docker-compose.yml (the deployed
+# file — editing the install script alone changes nothing running),
+# run the migrations, then run this updater.
 cat >"${LASUITE_DOCS_DIR}/lasuite-docs-update.src" <<'UPDATEEOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -561,7 +668,7 @@ echo "======================================================================"
 echo " La Suite Docs Installation Complete!"
 echo "======================================================================"
 echo ""
-echo " Docs editor:   http://${DOCS_HOST}"
+echo " Docs editor:   ${FRONTEND_ORIGIN}"
 echo " Keycloak OIDC: ${KEYCLOAK_ORIGIN}/realms/impress"
 echo " Keycloak admin console: ${KEYCLOAK_ORIGIN}/admin (user admin;"
 echo "   password in the keycloak service environment in"

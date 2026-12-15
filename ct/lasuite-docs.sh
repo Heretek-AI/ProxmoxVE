@@ -16,6 +16,9 @@ var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
+# Only exported variables reach the install script through lxc-attach.
+export var_lasuite_docs_public_scheme="${var_lasuite_docs_public_scheme:-http}"
+
 header_info "$APP"
 variables
 color
@@ -48,5 +51,5 @@ echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URLs (FQDNs resolve to this container):${CL}"
 echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8083${CL}  Docs (editor)"
 echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8080${CL}  Keycloak (OIDC, realm impress)"
-echo -e "${INFO}${YW} First account: log in as the Keycloak user you created, or create the Django superuser (see /opt/lasuite-docs/README.heretek.md).${CL}"
+echo -e "${INFO}${YW} First account: create a Keycloak user for the editor (Keycloak admin console), then log in at the Docs editor. Django superuser is separate and optional, for /admin only (see /opt/lasuite-docs/README.heretek.md).${CL}"
 echo -e "${INFO}${YW} Optional, off by default: DOCSPEC_API_URL needs a DocSpec conversion service; mail needs an SMTP server in env.d/backend.${CL}"

@@ -17,9 +17,12 @@ installer (usmannasir/cyberpanel, cyberpanel.sh):
    and never sources host-side core/build.func inside the guest.
 4. CyberPanel upstream supports Ubuntu (18.04-26.04), not Debian, so the
    CT defaults and the frontend JSON must agree on ubuntu/24.04.
-5. Updates go through the upstream `cyberpanel upgrade` command (the
-   installer refuses to run over an existing installation), guarded by
-   the /usr/local/CyberCP presence check.
+5. Updates download and run upstream's cyberpanel_upgrade.sh with
+   checked download/execution results (the installer refuses to run
+   over an existing installation), guarded by the /usr/local/CyberCP
+   presence check. The `cyberpanel upgrade` / cyberpanel_utility
+   wrappers discard internal failures and exit zero, so they must not
+   be used; a missing panel or a failed download/run exits 1.
 """
 
 from __future__ import annotations
@@ -58,7 +61,7 @@ class CyberpanelMetadataTests(unittest.TestCase):
     def test_ubuntu_only_and_update_path_documented(self):
         self.assertIn("Ubuntu 24.04 only", self.notes)
         self.assertIn("not Debian", self.notes)
-        self.assertIn("cyberpanel upgrade", self.notes)
+        self.assertIn("cyberpanel_upgrade.sh", self.notes)
 
     def test_install_method_resources_match_ct_defaults(self):
         ct = CT_PATH.read_text(encoding="utf-8")
@@ -127,10 +130,29 @@ class CyberpanelStaticTests(unittest.TestCase):
         self.assertIn("https://${URL_HOST}:8090", self.install)
 
     def test_update_uses_upstream_upgrade_command(self):
+        # CodeRabbit #826: missing panel must fail, and the checked
+        # direct download+execute path replaces the false-success
+        # `cyberpanel upgrade` / cyberpanel_utility wrappers.
         self.assertIn("[[ ! -d /usr/local/CyberCP ]]", self.ct)
-        self.assertIn("command -v cyberpanel", self.ct)
-        self.assertIn("cyberpanel upgrade", self.ct)
-        self.assertIn("/usr/bin/cyberpanel_utility upgrade", self.ct)
+        missing = self.ct.index("No ${APP} Installation Found!")
+        self.assertIn("exit 1", self.ct[missing : missing + 200])
+        self.assertIn(
+            "https://raw.githubusercontent.com/usmannasir/cyberpanel/stable/cyberpanel_upgrade.sh",
+            self.ct,
+        )
+        self.assertIn(
+            "gitee.com/qtwrk/cyberpanel/raw/stable/cyberpanel_upgrade.sh", self.ct
+        )
+        download_guard = self.ct.index("if ! curl -fsSL")
+        run_guard = self.ct.index('if ! bash "$upgrade_script"')
+        success = self.ct.index('msg_ok "Updated ${APP} successfully!"')
+        self.assertLess(download_guard, run_guard)
+        self.assertLess(run_guard, success)
+        # Each failure path exits 1 before the success message.
+        for guard in (download_guard, run_guard):
+            self.assertIn("exit 1", self.ct[guard:success])
+        self.assertNotIn("cyberpanel upgrade\n", self.ct)
+        self.assertNotIn("/usr/bin/cyberpanel_utility upgrade", self.ct)
 
 
 if __name__ == "__main__":

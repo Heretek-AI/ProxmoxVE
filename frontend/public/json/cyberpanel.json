@@ -49,7 +49,7 @@
             "type": "warning"
         },
         {
-            "text": "Updates via /usr/bin/update run the upstream cyberpanel upgrade command; the upstream installer itself refuses to run over an existing installation.",
+            "text": "Updates via /usr/bin/update download and run upstream's cyberpanel_upgrade.sh with checked results (the cyberpanel upgrade / cyberpanel_utility wrappers hide internal failures); the upstream installer itself refuses to run over an existing installation.",
             "type": "info"
         }
     ]

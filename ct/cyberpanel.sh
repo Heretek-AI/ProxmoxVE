@@ -27,22 +27,39 @@ function update_script() {
 
   if [[ ! -d /usr/local/CyberCP ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit
-  fi
-
-  # Upstream updates through its own `cyberpanel upgrade` command (the
-  # utility the installer drops in as /usr/bin/cyberpanel_utility); the
-  # installer itself refuses to run over an existing installation.
-  if command -v cyberpanel >/dev/null 2>&1; then
-    msg_info "Updating ${APP}"
-    cyberpanel upgrade
-  elif [[ -x /usr/bin/cyberpanel_utility ]]; then
-    msg_info "Updating ${APP}"
-    /usr/bin/cyberpanel_utility upgrade
-  else
-    msg_error "Upstream cyberpanel command not found; cannot update ${APP}."
     exit 1
   fi
+
+  # Upstream `cyberpanel upgrade` (cli/cyberPanel.py) and
+  # /usr/bin/cyberpanel_utility both discard the upgrade result: the
+  # utility ignores download/execution failures and exits zero via its
+  # final `rm -f` + bare `exit`. Download and run upstream's
+  # cyberpanel_upgrade.sh directly with checked results instead (the
+  # installer itself refuses to run over an existing installation).
+  # The CN mirror selection mirrors cyberpanel_utility.sh.
+  msg_info "Updating ${APP}"
+  local upgrade_url="https://raw.githubusercontent.com/usmannasir/cyberpanel/stable/cyberpanel_upgrade.sh"
+  local server_country=""
+  # shellcheck disable=SC2312 # helper failure is intentionally non-fatal here
+  server_country="$(curl -fsSL --max-time 5 "https://cyberpanel.sh/?country" 2>/dev/null || true)"
+  if [[ "$server_country" == "CN" ]]; then
+    upgrade_url="https://gitee.com/qtwrk/cyberpanel/raw/stable/cyberpanel_upgrade.sh"
+  fi
+  local upgrade_tmpdir upgrade_script
+  upgrade_tmpdir="$(mktemp -d)"
+  upgrade_script="${upgrade_tmpdir}/cyberpanel_upgrade.sh"
+  if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
+    --retry 3 --remove-on-error -o "$upgrade_script" "$upgrade_url"; then
+    rm -rf "$upgrade_tmpdir"
+    msg_error "Failed to download ${APP} upgrade script; no update ran. Re-run update to retry."
+    exit 1
+  fi
+  if ! bash "$upgrade_script"; then
+    rm -rf "$upgrade_tmpdir"
+    msg_error "${APP} upgrade failed; see the upgrade output above and /var/log/cyberpanel_upgrade_debug.log. Re-run update to retry."
+    exit 1
+  fi
+  rm -rf "$upgrade_tmpdir"
   msg_ok "Updated ${APP} successfully!"
   exit
 }

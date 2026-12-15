@@ -82,7 +82,9 @@ msg_info "Creating Configuration"
 cat <<EOF >/opt/rtl433/rtl_433.conf
 # rtl_433 configuration - edit and restart the service to apply.
 # See https://github.com/merbanan/rtl_433/blob/master/docs/BUILDING.md and
-# $(rtl_433 -h) for every option. Lines are "keyword argument".
+# run 'rtl_433 -h' for every option. Lines are "keyword argument".
+# (Do not embed command output here: this heredoc must not execute
+# rtl_433, which is not on PATH during install.)
 
 # Receive frequency (default 433.92M). Add more -f lines to hop bands.
 frequency 433.92M
@@ -93,7 +95,12 @@ frequency 433.92M
 # environment variables in the systemd unit below.
 output ${RTL433_MQTT_BROKER}
 
-# Also print decoded events to the journal (journalctl -u rtl433 -f).
+# Also print decoded events as JSON to stdout/the journal
+# (journalctl -u rtl433 -f), and diagnostic log records to stderr.
+# NOTE: 'output log' alone prints diagnostics only - it drops decoded
+# sensor events, so the JSON event output above is what makes decoded
+# events visible in the journal.
+output json
 output log
 EOF
 msg_ok "Created Configuration"

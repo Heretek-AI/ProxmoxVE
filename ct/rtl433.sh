@@ -41,21 +41,27 @@ function update_script() {
     tmpdir="$(mktemp -d)"
     stage="$(mktemp -d /opt/.rtl433-new.XXXXXX)"
 
-    msg_info "Stopping Service"
-    systemctl stop rtl433
-    msg_ok "Stopped Service"
-
+    # Download, verify, unpack and run-check the replacement BEFORE
+    # stopping the service: any failure here leaves the running service
+    # and the working binary completely untouched.
     msg_info "Downloading ${APP} ${release}"
-    curl -fsSL --proto '=https' -o "${tmpdir}/${asset}" "${base_url}/${asset}"
+    if ! curl -fsSL --proto '=https' -o "${tmpdir}/${asset}" "${base_url}/${asset}"; then
+      msg_error "Failed to download ${asset} - aborting update, existing installation untouched"
+      rm -rf "${tmpdir}" "${stage}"
+      exit 1
+    fi
     msg_ok "Downloaded ${APP} ${release}"
 
     msg_info "Verifying SHA256 checksum"
-    expected="$(curl -fsSL --proto '=https' "https://api.github.com/repos/merbanan/rtl_433/releases/tags/${release}" | jq -r --arg asset "${asset}" '.assets[] | select(.name == $asset) | .digest | sub("^sha256:"; "")')"
+    if ! expected="$(curl -fsSL --proto '=https' "https://api.github.com/repos/merbanan/rtl_433/releases/tags/${release}" | jq -r --arg asset "${asset}" '.assets[] | select(.name == $asset) | .digest | sub("^sha256:"; "")')"; then
+      msg_error "Failed to fetch SHA256 digest for ${asset} - aborting update, existing installation untouched"
+      rm -rf "${tmpdir}" "${stage}"
+      exit 1
+    fi
     actual="$(sha256sum "${tmpdir}/${asset}" | awk '{print $1}')"
     if [[ -z "${expected}" || "${expected}" != "${actual}" ]]; then
       msg_error "SHA256 mismatch for ${asset} - aborting update, existing installation untouched"
       rm -rf "${tmpdir}" "${stage}"
-      systemctl start rtl433
       exit 1
     fi
     msg_ok "Verified SHA256 checksum"
@@ -64,13 +70,11 @@ function update_script() {
     if ! unzip -q "${tmpdir}/${asset}" -d "${stage}"; then
       msg_error "Failed to unpack ${asset} - aborting update, existing installation untouched"
       rm -rf "${tmpdir}" "${stage}"
-      systemctl start rtl433
       exit 1
     fi
     if [[ ! -x "${stage}/rtl_433" ]]; then
       msg_error "Unpacked archive contains no rtl_433 binary - aborting update, existing installation untouched"
       rm -rf "${tmpdir}" "${stage}"
-      systemctl start rtl433
       exit 1
     fi
     # The upstream Linux binary links against librtlsdr.so.2 (built on Ubuntu
@@ -81,11 +85,33 @@ function update_script() {
     if ! "${stage}/rtl_433" -V >/dev/null 2>&1; then
       msg_error "Updated ${APP} binary does not run - aborting update, existing installation untouched"
       rm -rf "${tmpdir}" "${stage}"
+      exit 1
+    fi
+
+    # The replacement is validated; only now stop the service for the swap.
+    msg_info "Stopping Service"
+    systemctl stop rtl433
+    msg_ok "Stopped Service"
+
+    # Guard the whole copy step: under set -e a failing cp in
+    # `cp ... && chmod ...` does not abort (cp is not the last command
+    # in the list), which would move a partial .new over the working
+    # binary. Rename only after copy+chmod both succeed; on failure
+    # drop .new and restart the previous service on the old binary.
+    if ! cp "${stage}/rtl_433" "/opt/rtl433/rtl_433.new" || ! chmod +x "/opt/rtl433/rtl_433.new"; then
+      msg_error "Failed to stage updated ${APP} binary - aborting update, existing binary untouched"
+      rm -f /opt/rtl433/rtl_433.new
+      rm -rf "${tmpdir}" "${stage}"
       systemctl start rtl433
       exit 1
     fi
-    cp "${stage}/rtl_433" "/opt/rtl433/rtl_433.new" && chmod +x "/opt/rtl433/rtl_433.new"
-    mv "/opt/rtl433/rtl_433.new" "/opt/rtl433/rtl_433"
+    if ! mv "/opt/rtl433/rtl_433.new" "/opt/rtl433/rtl_433"; then
+      msg_error "Failed to install updated ${APP} binary - aborting update, existing binary untouched"
+      rm -f /opt/rtl433/rtl_433.new
+      rm -rf "${tmpdir}" "${stage}"
+      systemctl start rtl433
+      exit 1
+    fi
     printf '%s\n' "${release}" >"$HOME/.rtl433"
     rm -rf "${tmpdir}" "${stage}"
     msg_ok "Updated ${APP}"

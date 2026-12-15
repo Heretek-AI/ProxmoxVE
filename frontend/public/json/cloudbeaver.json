@@ -1,0 +1,57 @@
+{
+  "name": "CloudBeaver",
+  "slug": "cloudbeaver",
+  "categories": [
+    8,
+    10
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8978,
+  "documentation": "https://github.com/dbeaver/cloudbeaver/wiki/CloudBeaver-Community-deployment-from-docker-image",
+  "website": "https://dbeaver.com/",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/cloudbeaver.webp",
+  "config_path": "/opt/cloudbeaver/docker-compose.yml",
+  "description": "CloudBeaver Community is a web-based database manager (SQL editor, data browser, schema/tools for many database engines). Upstream publishes it only as the official dbeaver/cloudbeaver Docker image, so this LXC installs Docker inside the container (no host socket passthrough) and runs the pinned image (26.3.0, digest-pinned from Docker Hub) under Docker Compose with a systemd wrapper (cloudbeaver.service), publishing port 8978 and persisting the workspace at /opt/cloudbeaver/workspace.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/cloudbeaver.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 12,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First start has no default administrator: upstream logs 'No auto configuration was found. Server must be configured manually'. Open http://<IP>:8978 and complete the first-run server configuration in the browser; the installer creates no credential for you.",
+      "type": "warning"
+    },
+    {
+      "text": "Docker runs inside this LXC (installed by the installer); there is no Docker socket passthrough from the Proxmox host. The Compose stack lives in /opt/cloudbeaver (docker-compose.yml plus a .env holding the image version/digest pin) and is managed by the cloudbeaver systemd service.",
+      "type": "info"
+    },
+    {
+      "text": "All state is the bind-mounted workspace at /opt/cloudbeaver/workspace (Community Edition default internal database and configuration live under it). Back the whole workspace up while the service is stopped (systemctl stop cloudbeaver) before updating: upstream does not support downgrades, and a new version may migrate the workspace in place.",
+      "type": "warning"
+    },
+    {
+      "text": "The image is pinned in /opt/cloudbeaver/.env as dbeaver/cloudbeaver:26.3.0@sha256:a5a7db2e9c0b7c657a148d97af1db8391f741124759278d8602f8ba4f4b636a0. Updates resolve the newest x.y.z tag and its published digest from Docker Hub, refuse downgrades, pull the new image, and restore the previous pin if the pull or the /status readiness check fails.",
+      "type": "info"
+    },
+    {
+      "text": "CloudBeaver serves plain HTTP on port 8978 and can reach your databases with stored credentials. Put it behind a TLS reverse proxy and keep it on a trusted network before adding production database connections.",
+      "type": "warning"
+    }
+  ]
+}

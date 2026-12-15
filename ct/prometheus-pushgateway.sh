@@ -34,7 +34,11 @@ function update_script() {
     systemctl stop prometheus-pushgateway
     msg_ok "Stopped Service"
 
-    CLEAN_INSTALL=1 fetch_and_deploy_gh_release "prometheus-pushgateway" "prometheus/pushgateway" "prebuild" "latest" "/opt/prometheus_pushgateway" "pushgateway-*linux-$(arch_resolve).tar.gz"
+    if ! CLEAN_INSTALL=1 fetch_and_deploy_gh_release "prometheus-pushgateway" "prometheus/pushgateway" "prebuild" "latest" "/opt/prometheus_pushgateway" "pushgateway-*linux-$(arch_resolve).tar.gz"; then
+      msg_error "Failed to update ${APP}; restarting service with the previous version."
+      systemctl start prometheus-pushgateway
+      exit 1
+    fi
 
     msg_info "Starting Service"
     systemctl start prometheus-pushgateway

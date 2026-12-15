@@ -33,15 +33,15 @@
   },
   "notes": [
     {
-      "text": "Pushed metrics are persisted to /var/lib/prometheus-pushgateway/pushgateway.data (--persistence.file) and survive service restarts. Other flags keep upstream defaults: the lifecycle (-/reload, -/quit) and admin APIs stay disabled. To enable them, add --web.enable-lifecycle and/or --web.enable-admin-api to ExecStart in /etc/systemd/system/prometheus-pushgateway.service, then run: systemctl daemon-reload && systemctl restart prometheus-pushgateway",
+      "text": "Pushed metrics are persisted to /var/lib/prometheus-pushgateway/pushgateway.data (--persistence.file) and survive service restarts. Other flags keep upstream defaults: the lifecycle shutdown endpoint (-/quit) and admin APIs stay disabled. To enable them, add --web.enable-lifecycle and/or --web.enable-admin-api to ExecStart in /etc/systemd/system/prometheus-pushgateway.service, then run: systemctl daemon-reload && systemctl restart prometheus-pushgateway",
       "type": "info"
     },
     {
-      "text": "The Pushgateway has no built-in authentication and accepts pushes from any client that can reach port 9091. Only expose it to trusted networks and restrict who can push metrics to it.",
+      "text": "The Pushgateway has authentication disabled by default (enable TLS/basic authentication with --web.config.file if needed) and accepts pushes from any client that can reach port 9091. Only expose it to trusted networks and restrict who can push metrics to it.",
       "type": "warning"
     },
     {
-      "text": "Configure Prometheus to scrape this Pushgateway (job_name: prometheus-pushgateway, static target <IP>:9091). Jobs push with e.g. curl --data-binary @metrics.txt <IP>:9091/metrics/job/<job_name>",
+      "text": "Configure Prometheus to scrape this Pushgateway (job_name: prometheus-pushgateway, static target <IP>:9091, and honor_labels: true so the pushed job and instance labels are preserved). Jobs push with e.g. curl --data-binary @metrics.txt <IP>:9091/metrics/job/<job_name>",
       "type": "info"
     },
     {

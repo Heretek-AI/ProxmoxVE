@@ -121,6 +121,31 @@ class EtcdCrTests(unittest.TestCase):
         self.assertIn("/health", self.ct)
         self.assertIn("rollback_etcd_update", self.ct[probe : cleanup + 200])
 
+    def test_rollback_stops_replacement_before_restoring_binaries(self) -> None:
+        # A started-but-unhealthy replacement must be stopped before the
+        # previous binaries are restored: overwriting the binaries of a
+        # running (Type=simple, Restart=on-failure retrying) replacement
+        # neither applies nor stops its retry loop. The rollback helper
+        # must stop etcd before the restore loop, and the readiness
+        # failure path must reach that helper.
+        helper_start = self.ct.index("rollback_etcd_update() {")
+        helper_end = self.ct.index("exit 1", helper_start)
+        helper = self.ct[helper_start:helper_end]
+        stop_at = helper.index("systemctl stop etcd")
+        restore_at = helper.index('install -m 0755 "${ETCD_PREVIOUS}/${rb_binary}"')
+        self.assertLess(stop_at, restore_at)
+        unhealthy = self.ct.index("did not become healthy within 30 seconds")
+        self.assertIn("rollback_etcd_update", self.ct[unhealthy : unhealthy + 200])
+
+    def test_update_health_probe_bounds_each_request(self) -> None:
+        # The updater's own readiness probe mirrors the installer's: each
+        # request is capped and a non-positive remaining budget stops the
+        # loop instead of handing curl --max-time 0 (timeout disabled).
+        probe = self.ct.index("ETCD_UPDATE_HEALTHY")
+        self.assertIn("--connect-timeout 2", self.ct[probe:])
+        self.assertIn('--max-time "${ETCD_UPDATE_MAX_TIME}"', self.ct[probe:])
+        self.assertIn("if ((ETCD_UPDATE_LEFT <= 0))", self.ct[probe:])
+
     def test_install_overrides_upstream_update_url_for_this_fork(self) -> None:
         # customize() (misc/install.func) writes /usr/bin/update with a
         # fixed community-scripts URL; this fork's installer must

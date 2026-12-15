@@ -115,6 +115,12 @@ function update_script() {
   # the previous version, and exit non-zero.
   rollback_etcd_update() {
     local rb_binary
+    # Stop the replacement first: it may be running (started, then failed
+    # the readiness probe). Overwriting its binaries underneath it does
+    # not apply, and Restart=on-failure could relaunch it - restoring the
+    # previous binaries only takes effect (and stops the retry loop)
+    # once the replacement is stopped.
+    systemctl stop etcd 2>/dev/null || true
     for rb_binary in etcd etcdctl etcdutl; do
       if [[ -f "${ETCD_PREVIOUS}/${rb_binary}" ]]; then
         install -m 0755 "${ETCD_PREVIOUS}/${rb_binary}" "/opt/etcd/.${rb_binary}.new" &&

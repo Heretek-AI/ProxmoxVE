@@ -1,0 +1,64 @@
+{
+  "name": "Urlaubsverwaltung",
+  "slug": "urlaubsverwaltung",
+  "categories": [
+    25
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://github.com/urlaubsverwaltung/urlaubsverwaltung#betrieb",
+  "website": "https://focus-shift.de",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/urlaubsverwaltung.webp",
+  "config_path": "/opt/urlaubsverwaltung/docker-compose.yml",
+  "description": "Urlaubsverwaltung (focus:shift) is an open-source, self-hosted absence management system: employees submit vacation requests that authorised people approve, reject or cancel, manage overtime, and maintain sick notes (Spring Boot, JDK 25). Upstream has no username/password login of its own — every web login is an OpenID Connect redirect — so this script installs upstream's documented Docker stack (.examples/with-docker-compose) inside an unprivileged LXC: the official urlaubsverwaltung/urlaubsverwaltung:6.29.2@sha256:41f6445b167aa712c07c5e27612d8a50740462ff9523fd69162affbeb6aa93c7 image (pinned by tag+digest) with PostgreSQL 18.6, a bundled Keycloak 26.8.2-4 acting as the OIDC provider, and Mailpit as the default mail catcher, all pinned in /opt/urlaubsverwaltung/.env with per-install generated secrets (mode 0600). Deviations from upstream's example, required for a LAN service: bridge networking with service DNS names instead of network_mode host + localhost, Keycloak persisted in its own PostgreSQL database instead of the ephemeral dev database, and only the upstream realm imported (patched to this container's address and generated client secret) — never upstream's demo users with known passwords.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/urlaubsverwaltung.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First login: open http://<container-ip>:8080 — you are redirected to the bundled Keycloak at http://<container-ip>:8090. Sign in to the Keycloak admin console (user 'admin', generated password in /opt/urlaubsverwaltung/.env as KEYCLOAK_ADMIN_PASSWORD) and create the first user, or register a user in the imported realm (self-registration is enabled there). The first person who signs in to Urlaubsverwaltung is created with the Office role and can then manage staff, departments and settings. No default Urlaubsverwaltung credential is created for you, and upstream's demo users (office@focus-shift.de etc. with the published password 'secret') are deliberately NOT imported.",
+      "type": "warning"
+    },
+    {
+      "text": "Secrets are generated per install and live only in /opt/urlaubsverwaltung/.env (mode 0600): POSTGRES_PASSWORD, KEYCLOAK_DB_PASSWORD, OIDC_CLIENT_SECRET and KEYCLOAK_ADMIN_PASSWORD (openssl rand -hex 32 each). Never commit or share this file, and never reuse the example values from upstream's .examples compose file (urlaubsverwaltung / urlaubsverwaltung-secret / admin). Rotating OIDC_CLIENT_SECRET requires patching the same value into the Keycloak realm import file and recreating the stack; rotating POSTGRES_PASSWORD or KEYCLOAK_DB_PASSWORD alone breaks database access. Back .env up with your database backups.",
+      "type": "info"
+    },
+    {
+      "text": "OIDC is mandatory: Urlaubsverwaltung cannot log users in without an identity provider. The bundled Keycloak is a first-run IdP — for production, point the SPRING_SECURITY_OAUTH2_CLIENT_* / SPRING_SECURITY_OAUTH2_RESOURCESERVER_* environment variables in /opt/urlaubsverwaltung/docker-compose.yml at your own OIDC provider (issuer must provide openid, profile and email claims; the first login there likewise becomes Office) and remove/ignore the bundled Keycloak service. The issuer URL and redirect URIs are pinned to the container's install-time IPv4 (UV_HOST_IP in .env); if the container IP changes, update UV_HOST_IP, patch redirectUris in keycloak/import/urlaubsverwaltung-realm.json, and recreate the stack (systemctl restart urlaubsverwaltung) — or simply access it by its install-time address. Put the container behind a TLS reverse proxy before exposing it beyond a trusted LAN (KC_HOSTNAME_STRICT_HTTPS=false and plain HTTP are the out-of-the-box settings).",
+      "type": "warning"
+    },
+    {
+      "text": "Mail: SPRING_MAIL_HOST defaults to the bundled Mailpit catcher (SMTP :1025, container-internal, no published ports), so no mail leaves the container until configured. Set SPRING_MAIL_HOST/SPRING_MAIL_PORT/UV_MAIL_FROM (commented lines in .env, or the defaults in docker-compose.yml) to a real SMTP server for password-reset and notification mail, and set UV_MAIL_APPLICATIONURL via UV_HOST_IP to the URL users actually use. Keycloak's own SMTP is seeded by the upstream realm import (host 'mailpit'); edit the realm's SMTP settings in the Keycloak admin console for anything else.",
+      "type": "info"
+    },
+    {
+      "text": "All state: the urlaubsverwaltung-db PostgreSQL volume (application database 'urlaubsverwaltung' plus Keycloak's 'keycloak' database in the same stack-internal PostgreSQL), /opt/urlaubsverwaltung/docker-compose.yml, .env and keycloak/import/urlaubsverwaltung-realm.json. PostgreSQL (5432) and Mailpit SMTP (1025) stay container-internal; only 8080 (app) and 8090 (Keycloak login) are published. Back up with pg_dump of both databases (the updater snapshots both plus .env and the realm file to /opt/urlaubsverwaltung/backups/pre-update-<tag>-<timestamp>/ before every upgrade) or a stopped-stack volume copy.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates resolve the newest GitHub release (urlaubsverwaltung-X.Y.Z tags), pull its Docker Hub index digest, refuse downgrades, snapshot both databases, rewrite only the UV_VERSION/UV_DIGEST pins in .env, recreate the stack (Liquibase migrations run during app startup) and roll the pin back if /actuator/health never comes up. Images are pinned in .env (UV_IMAGE/UV_VERSION/UV_DIGEST, POSTGRES_IMAGE/POSTGRES_DIGEST, KEYCLOAK_IMAGE/KEYCLOAK_DIGEST, MAILPIT_IMAGE/MAILPIT_DIGEST); the updater only ever moves the Urlaubsverwaltung pin — PostgreSQL, Keycloak and Mailpit stay at their install-time pins. Docker runs inside this LXC (installed by the installer); there is no Docker socket passthrough from the Proxmox host. urlaubsverwaltung.service is Type=oneshot wrapping docker compose up/down (After/Requires docker.service); manage with systemctl start/stop urlaubsverwaltung, logs via journalctl -u urlaubsverwaltung and docker compose logs.",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below even the app's own 4 GB container sizing and far below the combined Keycloak + Spring Boot + PostgreSQL + Mailpit stack running nested Docker-in-LXC-in-VM; first boot also includes Keycloak and Liquibase migrations. The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body.",
+      "type": "warning"
+    }
+  ]
+}

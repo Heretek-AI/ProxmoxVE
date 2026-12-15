@@ -38,17 +38,23 @@ jobs:
             echo "::error::The PAT_WORKFLOW secret is not set. See docs/FORK.md."
             exit 1
           fi
-          # Fail fast if the token cannot push. Without this a token missing
-          # Contents: write only surfaces after the merge, as a cryptic
+          # Fail fast if the token cannot push. The REST API reports the
+          # owner's effective permission (an org admin always shows
+          # permissions.push=true), not the fine-grained token's own scopes,
+          # so probe with a real git push of a throwaway branch and delete
+          # it. Without this, a token missing Contents: write only surfaces
+          # after the merge, as a cryptic
           # "Permission to Heretek-AI/ProxmoxVE.git denied to <user>" (403)
           # on git push, and the sync silently never happens.
-          push="$(GH_TOKEN="$PAT_WORKFLOW" gh api "repos/$GITHUB_REPOSITORY" --jq '.permissions.push' 2>/dev/null || true)"
-          if [ "$push" != "true" ]; then
-            echo "::error::PAT_WORKFLOW cannot push to $GITHUB_REPOSITORY (permissions.push=${push:-unavailable}). Recreate the fine-grained token with Contents, Pull requests, Issues and Workflows set to read and write for this repository only. See docs/FORK.md."
+          login="$(GH_TOKEN="$PAT_WORKFLOW" gh api user --jq '.login' 2>/dev/null || true)"
+          probe="sync-token-probe-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          if ! GH_TOKEN="$PAT_WORKFLOW" gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/heads/$probe" -f "sha=$GITHUB_SHA" >/dev/null 2>&1; then
+            echo "::error::PAT_WORKFLOW (as ${login:-unknown}) cannot write refs in $GITHUB_REPOSITORY — git push would fail with 403. Recreate the fine-grained token with Contents, Pull requests, Issues and Workflows set to read and write for this repository only. See docs/FORK.md."
             exit 1
           fi
-          login="$(GH_TOKEN="$PAT_WORKFLOW" gh api user --jq '.login' 2>/dev/null || true)"
-          echo "PAT_WORKFLOW authenticates as ${login:-unknown} and can push to $GITHUB_REPOSITORY."
+          GH_TOKEN="$PAT_WORKFLOW" gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$probe" >/dev/null 2>&1 || true
+          echo "PAT_WORKFLOW authenticates as ${login:-unknown} and can write refs in $GITHUB_REPOSITORY."
 
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:

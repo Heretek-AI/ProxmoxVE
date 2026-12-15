@@ -1,0 +1,69 @@
+{
+  "name": "K3s",
+  "slug": "k3s",
+  "categories": [
+    3,
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": true,
+  "interface_port": 6443,
+  "documentation": "https://docs.k3s.io/",
+  "website": "https://k3s.io",
+  "logo": null,
+  "config_path": "/etc/rancher/k3s/config.yaml",
+  "description": "K3s is a certified, lightweight Kubernetes distribution (CNCF sandbox) packaged as a single binary with an embedded containerd, kubelet, flannel CNI and CoreDNS. This script installs a single-node K3s server on Debian 13 (privileged LXC, see notes): the pinned v1.37.3+k3s1 release binary (amd64/arm64) is checksum-verified against the SHA-256 upstream publishes in sha256sum-amd64.txt / sha256sum-arm64.txt before install (never the floating get.k3s.io | sh installer), the node token is generated at install into /etc/rancher/k3s/config.yaml (mode 600, never printed or committed), Traefik and ServiceLB are disabled (bring your own ingress / LoadBalancer), br_netfilter/overlay/vxlan kernel modules are loaded and persisted in /etc/modules-load.d/k3s.conf, and the API server serves HTTPS on 6443 under upstream's systemd unit (Type=notify, Delegate=yes, KillMode=process). State persists in /var/lib/rancher/k3s; the admin kubeconfig is /etc/rancher/k3s/k3s.yaml (mode 0640).",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/k3s.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "app_vars": [
+    {
+      "name": "VAR_K3S_VERSION",
+      "label": "K3s Version (e.g. v1.37.3+k3s1)",
+      "type": "text",
+      "default": ""
+    }
+  ],
+  "notes": [
+    {
+      "text": "PRIVILEGED container (honest pattern, not an oversight): K3s runs containerd, kubelet and flannel on the host kernel and needs kernel modules (br_netfilter, overlay, vxlan), cgroup delegation and iptables/nft access. An unprivileged LXC cannot reliably load modules or own the cgroup delegation K3s requires, and upstream's own requirements doc calls out cgroup/module needs; the upstream script request (#8951) itself reports K3s working only on a full VM / with privilege. This installer therefore uses var_unprivileged=0 plus nesting/keyctl and fails loudly if modprobe fails, rather than pretending an unprivileged config is proven. A privileged container is host-root-equivalent if compromised: only run this on a PVE host you trust, keep the host patched, and prefer a VM for anything internet-facing.",
+      "type": "warning"
+    },
+    {
+      "text": "Access: the Kubernetes API serves HTTPS on 6443 (self-signed cluster CA). Copy the admin kubeconfig out of the container and use it as your workstation kubeconfig: pct exec <id> -- cat /etc/rancher/k3s/k3s.yaml > ~/.kube/config (mode 0640 on the host file; the embedded client key is a full cluster-admin credential - treat ~/.kube/config like a root key, never commit it). Verify inside the container with 'k3s kubectl cluster-info' and 'k3s kubectl get nodes'. Ingress/LoadBalancer are disabled by default (traefik/servicelb in config.yaml disable:): install your own ingress (e.g. ingress-nginx) or port-forward while developing. Pod CIDR 10.42.0.0/16 and service CIDR 10.43.0.0/16 are K3s defaults.",
+      "type": "info"
+    },
+    {
+      "text": "Node token: generated at install with openssl into /etc/rancher/k3s/config.yaml (mode 600, root-only, never printed, never committed). It authorizes agents joining this server and is baked into the server's credential bundle. Back up /etc/rancher/k3s together with /var/lib/rancher/k3s before updating - losing the token while agents keep it means they can no longer rejoin, and losing the server data means a new cluster identity. To add an agent node later, install K3s there manually with the token from this file (K3S_TOKEN env / --token) pointing at https://<this-host>:6443; this single-node installer does not join external agents automatically.",
+      "type": "warning"
+    },
+    {
+      "text": "Update with /usr/bin/update inside the container: it moves to the latest K3s release from github.com/k3s-io/k3s, verifies the binary against the release's published sha256sum-<arch>.txt (or the pinned digest for v1.37.3+k3s1) and smoke-tests the staged binary's version output before the running server is stopped; the previous binary is saved and restored if the new one fails to start or become ready, and downgrades are refused (cluster data migrated by a newer release may not run on an older binary - restore a matching /var/lib/rancher/k3s backup first). To install a specific version instead, run 'k3s-update v1.37.3+k3s1'. Config (/etc/rancher/k3s) and data (/var/lib/rancher/k3s) are never touched by updates. Snapshot the container before a major upgrade.",
+      "type": "info"
+    },
+    {
+      "text": "Single-node only: one server with embedded SQLite (K3s default datastore for a single server). Growing to HA (3 servers with embedded etcd) is an operator step: add servers with --server https://<first-server>:6443 --token from config.yaml and a shared datastore choice, update the token file consistently, and place the servers behind a load-balanced API endpoint - do not run two independently-initialized single-server installs as if they were one cluster.",
+      "type": "info"
+    },
+    {
+      "text": "Firewall: if you enable ufw/firewalld inside the container, K3s requires 6443/tcp (apiserver) plus the pod/service CIDRs (10.42.0.0/16, 10.43.0.0/16) trusted, per upstream's requirements doc; the default Debian container installs neither, so no host firewall rules are added by this installer. Restrict 6443 in your PVE firewall/LAN to trusted hosts - anyone holding the admin kubeconfig has full cluster-admin rights.",
+      "type": "warning"
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "name": "LootScraper",
+  "slug": "lootscraper",
+  "categories": [
+    24,
+    22
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": null,
+  "documentation": "https://github.com/eikowagenknecht/lootscraper/blob/main/README_DEV.md",
+  "website": "https://eikowagenknecht.com/lootscraper/",
+  "logo": null,
+  "config_path": "/opt/lootscraper/data/config.yaml",
+  "description": "LootScraper automatically tracks free games and loot across Amazon Prime, Epic Games (PC and Mobile), Steam, GOG, Humble Bundle, Fab, Apple App Store, Google Play and more, and notifies you via Telegram or Discord or publishes RSS/HTML feeds. Upstream publishes it only as the official eikowagenknecht/lootscraper Docker image (2.x is a TypeScript/Node rewrite; the old Python 1.x line is the legacy-python branch), so this LXC installs Docker inside the container (no host socket passthrough) and runs the pinned image (2.15.3, digest-pinned from Docker Hub) under Docker Compose with a systemd wrapper (lootscraper.service), persisting all state at /opt/lootscraper/data. The image serves no HTTP port: it scrapes on internal schedules and writes feed files into the data directory, so there is no web UI to open.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/lootscraper.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 12,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "There is no web interface and no listening port (interface_port is null because upstream exposes none). LootScraper scrapes offers on internal croner schedules and writes RSS (*.xml) and HTML feed files into /opt/lootscraper/data, plus the SQLite database loot.db. To read the feeds, serve that directory with your own static file server or reverse proxy, enable the FTP upload action in config.yaml, or enable the Telegram/Discord bot actions in config.yaml.",
+      "type": "warning"
+    },
+    {
+      "text": "Configuration lives in /opt/lootscraper/data/config.yaml (mode 0600 because it will hold bot tokens). The installer seeds it from upstream's template with scraping, game-info scraping and feed generation enabled; Telegram bot, Discord bot and FTP upload stay disabled with empty credentials. To enable them, edit config.yaml (Telegram: accessToken + botOwnerUserId; Discord: botToken + guildId; FTP: host/user/password), then restart with: systemctl restart lootscraper. The seeded feed urlPrefix/urlAlternate/idPrefix default to this container's IP - correct them in config.yaml if the feeds are served under a different host name.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this LXC (installed by the installer); there is no Docker socket passthrough from the Proxmox host. The Compose stack lives in /opt/lootscraper (docker-compose.yml plus a .env holding the image version/digest pin) and is managed by the lootscraper systemd service. Note the upstream image currently runs as root inside the container (its Dockerfile has a TODO for a non-root user); keep the container on a trusted network.",
+      "type": "info"
+    },
+    {
+      "text": "All state is the bind-mounted data directory at /opt/lootscraper/data (config.yaml, loot.db, generated feeds and logs). Back the whole directory up while the service is stopped (systemctl stop lootscraper) before updating: a new version may migrate the database in place, and downgrades are refused by the updater.",
+      "type": "warning"
+    },
+    {
+      "text": "The image is pinned in /opt/lootscraper/.env as eikowagenknecht/lootscraper:2.15.3@sha256:045a7ff7210c38888a614403616b4d630cca502c532ab355fa04c1eba86949ed. Updates resolve the newest x.y.z tag and its published digest from Docker Hub, refuse downgrades, snapshot the data directory and previous pin while stopped, pull the new image, and restore the previous pin and data snapshot if the pull or the startup readiness check (loot.db present plus the container startup log line) fails.",
+      "type": "info"
+    }
+  ]
+}

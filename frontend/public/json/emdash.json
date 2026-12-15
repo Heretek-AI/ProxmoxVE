@@ -1,0 +1,53 @@
+{
+  "name": "EmDash CMS",
+  "slug": "emdash",
+  "categories": [
+    25,
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 4321,
+  "documentation": "https://docs.emdashcms.com/deployment/nodejs/",
+  "website": "https://emdashcms.com",
+  "logo": null,
+  "config_path": "/opt/emdash/site/astro.config.mjs",
+  "description": "EmDash is a full-stack TypeScript CMS built on Astro (the spiritual successor to WordPress): admin panel, structured content collections, role-based auth with passkeys, media library, sandboxed plugins and a REST API, from the emdash-cms/emdash project. This LXC installs it natively on Node.js (no Docker, no Cloudflare account): the pinned create-emdash 1.8.0 scaffolder builds the Node starter template (emdash framework 1.8.0, SQLite), the installer rewrites the template's development paths to the documented production layout (/opt/emdash/site/data/emdash.db and data/uploads/), runs the production Astro build, and serves dist/server/entry.mjs under systemd as the dedicated emdash user on port 4321. Node 24 is provisioned via setup_nodejs (EmDash needs >=22.23.4 for production). First visit to /_emdash/admin/ runs the setup wizard, which creates the first administrator together with a passkey.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/emdash.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 15,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Passkeys need a secure origin: WebAuthn only works on localhost or over HTTPS with a hostname, never on a bare IP address. Open http://<container-ip>:4321/_emdash/admin/ and the setup wizard will offer email/magic-link sign-in, but to register the first passkey either (a) put the container behind a TLS-terminating reverse proxy with a hostname and set EMDASH_SITE_URL=https://<hostname> in the systemd unit environment, or (b) tunnel: ssh -L 4321:localhost:4321 <container>, set EMDASH_SITE_URL=http://localhost:4321, and open http://localhost:4321/_emdash/admin/ - the passkey is then bound to localhost only, and moving to an HTTPS hostname later means registering a new passkey. Upstream docs: https://docs.emdashcms.com/deployment/nodejs/#reverse-proxies-and-https. A production build also needs EMDASH_SITE_URL (or siteUrl) set before the setup wizard can run.",
+      "type": "warning"
+    },
+    {
+      "text": "Secrets and backups: the scaffolder generates an EMDASH_ENCRYPTION_KEY into /opt/emdash/site/.env (mode 0600, generated inside the container at install time, never committed anywhere). That key encrypts plugin secret settings and is NOT stored in the database - back it up separately from the site data, or losing it makes stored plugin secrets unreadable. Back up /opt/emdash/site/data/ (emdash.db SQLite file plus WAL files and media uploads) and /opt/emdash/site/.env before updating; stop the service before replacing either during a restore. The version marker lives at /opt/emdash/VERSION.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates via /usr/bin/update resolve the newest emdash release from the npm registry, stage the bumped site (npm install emdash@<new> + production build) in /opt/emdash/site-update while the old version keeps serving, and only then stop the service, swap the trees (carrying the live data/ directory and .env across), and restart. Any failure before the swap leaves the running version untouched; a failed start rolls back to the previous tree and polls the health endpoint again. Downgrades are refused. The health probe is GET /_emdash/api/health (HTTP 200 with product and version); it proves the Node process serves Astro routes, not that migrations, media storage or the plugin sandbox are healthy - verify those separately after an update (docs: https://docs.emdashcms.com/deployment/nodejs/#verify-before-sending-traffic).",
+      "type": "info"
+    },
+    {
+      "text": "Native install, no Docker and no host socket passthrough: the scaffolded Astro site lives at /opt/emdash/site (node_modules and dist/ included -- roughly 800 MB with dependencies), SQLite at data/emdash.db with media in data/uploads/, and the emdash systemd unit runs `node --env-file=.env ./dist/server/entry.mjs` as the unprivileged emdash user on port 4321. Manage it with: systemctl status|restart|stop emdash; logs via journalctl -u emdash. EmDash serves plain HTTP: put it behind a TLS-terminating reverse proxy before exposing it beyond a trusted LAN (forward WebSocket upgrades on /_emdash/api/content/<collection>/<id>/room if you enable co-editing). This installer ships the general-purpose Starter template on local SQLite + local files for a single node, per upstream's Node.js deployment guide; PostgreSQL/libSQL, S3/R2 storage, multi-process serving and the Cloudflare Workers deployment are upstream's other paths and are out of scope here. Sandboxed marketplace plugins additionally need the @emdash-cms/sandbox-workerd runner per upstream docs.",
+      "type": "info"
+    }
+  ]
+}

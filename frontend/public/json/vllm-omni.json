@@ -1,0 +1,56 @@
+{
+  "name": "vLLM-Omni",
+  "slug": "vllm-omni",
+  "categories": [
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8091,
+  "documentation": "https://docs.vllm.ai/projects/vllm-omni/en/latest/",
+  "website": "https://github.com/vllm-project/vllm-omni",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/vllm.webp",
+  "config_path": "/etc/systemd/system/vllm-omni.service",
+  "description": "vLLM-Omni is a framework for efficient omni-modality model inference and serving (text, image, audio, video and action) built on vLLM, with an OpenAI-compatible API server. This installer pins the matching vllm 0.34.0 (cu130) + vllm-omni 0.34.0 pair into a Python 3.12 venv and serves the default model Qwen/Qwen2.5-Omni-3B on port 8091 via `vllm serve --omni`.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/vllm-omni.sh",
+      "resources": {
+        "cpu": 8,
+        "ram": 16384,
+        "hdd": 80,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "GPU-only: vLLM-Omni requires an NVIDIA CUDA (compute capability 7.5+), AMD ROCm, Intel XPU or MThreads MUSA GPU passed through to the unprivileged container. There is no CPU serving path; without a GPU the service fails to start. The installer still completes and warns when no GPU is detected.",
+      "type": "warning"
+    },
+    {
+      "text": "OpenAI-compatible API base: <IP>:8091/v1 (e.g. chat completions and image generations).",
+      "type": "info"
+    },
+    {
+      "text": "NVIDIA passthrough needs the driver and nvidia-container-toolkit on the Proxmox host plus the /dev/nvidia* device lines; AMD ROCm needs /dev/kfd and /dev/dri/renderD128. Full snippets: /opt/vllm-omni/GPU_PASSTHROUGH.md inside the container.",
+      "type": "warning"
+    },
+    {
+      "text": "Default model is Qwen/Qwen2.5-Omni-3B, downloaded from Hugging Face on first start into /var/lib/vllm-omni/.cache/huggingface. Change it in the ExecStart line of /etc/systemd/system/vllm-omni.service and set HF_TOKEN there for gated models.",
+      "type": "info"
+    },
+    {
+      "text": "vLLM and vLLM-Omni must share the same major.minor version (0.34.0 pair here); the updater resolves and verifies both releases from PyPI before stopping the service.",
+      "type": "info"
+    }
+  ]
+}

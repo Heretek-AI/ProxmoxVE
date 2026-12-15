@@ -1,0 +1,46 @@
+{
+    "name": "Snapcast",
+    "slug": "snapcast",
+    "categories": [13],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 1780,
+    "documentation": "https://github.com/badaix/snapcast/blob/develop/doc/configuration.md",
+    "website": "https://github.com/badaix/snapcast",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/snapcast.webp",
+    "config_path": "/etc/snapserver.conf",
+    "description": "Snapcast is a multiroom client-server audio player where all clients are time synchronized with the server to play perfectly synced audio. This installer sets up the Snapcast server (snapserver) with the bundled Snapweb UI; feed it audio via the default /tmp/snapfifo pipe and point snapclients at this host.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/snapcast.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 1024,
+                "hdd": 6,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Server-only install: snapclient is not installed on this host (it needs a local sound device). Install snapclient on the playback devices and point them at tcp://<server-ip>:1704 (streaming) and tcp://<server-ip>:1705 (control).",
+            "type": "info"
+        },
+        {
+            "text": "Snapweb web UI is served on port 1780 by default. Configure audio sources (pipe, ALSA, TCP, file, ...) in /etc/snapserver.conf; the default source is pipe:///tmp/snapfifo.",
+            "type": "info"
+        },
+        {
+            "text": "Audio sources are fed into the server from players such as MPD or Mopidy; Snapcast itself is not a standalone player.",
+            "type": "info"
+        }
+    ]
+}

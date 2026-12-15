@@ -1,0 +1,46 @@
+{
+    "name": "iperf3",
+    "slug": "iperf3",
+    "categories": [4],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": null,
+    "documentation": "https://github.com/esnet/iperf",
+    "website": "https://software.es.net/iperf/",
+    "logo": null,
+    "config_path": null,
+    "description": "iperf3 network bandwidth measurement server. This LXC runs iperf3 in server mode on port 5201; run iperf3 -c <container-ip> from another host to measure throughput between the two systems.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/iperf3.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Server mode only: the container listens on TCP/UDP port 5201 (iperf3 -s -p 5201, service iperf3). There is no web interface. From the client host run: iperf3 -c <container-ip> -p 5201 (add -R for a reverse-direction test).",
+            "type": "info"
+        },
+        {
+            "text": "Build: upstream ESnet publishes iperf3 as a source tarball only, so the installer builds the pinned release 3.22.1 from source (SHA-256 verified against the digest published with the GitHub release) instead of using Debian 13's older iperf3 3.18 package. The build toolchain (build-essential, libssl-dev, libsctp-dev) is deliberately left installed so /usr/bin/update can rebuild newer releases the same way.",
+            "type": "info"
+        },
+        {
+            "text": "Versions are recorded in /opt/iperf3/VERSION. Server logs: journalctl -u iperf3 -f. Keep this container on a trusted LAN: iperf3 has no authentication by default and anyone who can reach port 5201 can run bandwidth tests against it (which can saturate the link).",
+            "type": "warning"
+        }
+    ]
+}

@@ -1,0 +1,56 @@
+{
+  "name": "Ferron",
+  "slug": "ferron",
+  "categories": [
+    21
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://ferron.sh/docs/v2/configuration/fundamentals",
+  "website": "https://www.ferronweb.org",
+  "logo": "https://raw.githubusercontent.com/ferronweb/ferron/main/wwwroot/img/logo.png",
+  "config_path": "/etc/ferron.kdl",
+  "description": "Ferron is a fast, memory-safe web server written in Rust. It serves static files and reverse-proxies to application backends, with automatic TLS when a host is configured by domain name. The script installs the official 2.8.1 release build (SHA-256 verified) and runs it as the unprivileged ferron user on port 80.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/ferron.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 512,
+        "hdd": 4,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "The default configuration serves the bundled welcome page from /var/www/ferron on http://<IP> (port 80). Put your own files there.",
+      "type": "info"
+    },
+    {
+      "text": "Configuration lives in /etc/ferron.kdl (KDL format). To get automatic HTTPS, replace the :80 host with your domain name pointing at this container, then run: systemctl reload ferron",
+      "type": "info"
+    },
+    {
+      "text": "Access and error logs are in /var/log/ferron/. The service runs as the ferron user and is granted CAP_NET_BIND_SERVICE so it can bind port 80 unprivileged.",
+      "type": "info"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: the new release ZIP's SHA-256 is verified against the digest published in the GitHub release metadata before anything is installed. Existing configuration and web root are preserved.",
+      "type": "info"
+    },
+    {
+      "text": "x86_64 and aarch64 only (the gnu Linux release assets). The ferron-passwd, ferron-precompress and ferron-yaml2kdl tools are installed alongside the server in /usr/sbin.",
+      "type": "info"
+    }
+  ]
+}

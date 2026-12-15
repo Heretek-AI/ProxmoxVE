@@ -84,7 +84,7 @@ These scripts are exclusive to this forge, focusing on AI/ML workloads and speci
 | **[GSQHalo.cpp](https://github.com/Aristo94/GSQHalo.cpp)** | llama.cpp fork for GSQ-RCO Qwen3.8-Flash-Next on Strix Halo, own ROCm 7.14.1 | 8 CPU / 64GB RAM + Strix Halo GPU |
 | **[SwarmUI](https://github.com/mcmonkeyprojects/SwarmUI)** | Stable Diffusion Swarm interface | 8 CPU / 16GB RAM + GPU |
 | **[LlamaCPP](https://github.com/ggml-org/llama.cpp)** | High-performance LLM inference engine with GPU acceleration | 4 CPU / 8GB RAM + GPU |
-| **[Gufo](https://github.com/gufo-org/gufo)** | Local inference engine tuned for AMD Strix Halo, OpenAI-compatible API | 8 CPU / 32GB RAM + Strix Halo GPU |
+| **[Gufo](https://github.com/gufo-org/gufo)** | Local inference engine tuned for AMD Strix Halo, OpenAI-compatible API | 8 CPU / 48GB RAM + Strix Halo GPU |
 | **[Kyojin](https://github.com/Yamz-Labs/kyojin)** | ExLlamaV3-based engine for Strix Halo serving Yamz's EXL3 Qwen3.8, GLM-5.3 and MiMo packs, OpenAI-compatible API | 8 CPU / 120GB RAM + Strix Halo GPU |
 | **[OpenClaw](https://github.com/openclaw/openclaw)** | AI-powered assistant and automation platform | 2 CPU / 4GB RAM |
 

@@ -1,0 +1,61 @@
+{
+  "name": "Mailu",
+  "slug": "mailu",
+  "categories": [
+    18,
+    3
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 443,
+  "documentation": "https://mailu.io/2024.06/compose/setup.html",
+  "website": "https://mailu.io",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/mailu.webp",
+  "config_path": "/opt/mailu/mailu.env",
+  "description": "Mailu is a simple yet full-featured mail server (SMTP/submission, IMAP, webmail, admin interface, antispam, optional antivirus) published by upstream only as a set of Docker images deployed with Docker Compose inside the container (no host Docker socket): front (nginx, the single entry point publishing 80/443/25/465/587/110/995/143/993/4190 on this container's address), admin, imap (Dovecot), smtp (Postfix), antispam (Rspamd) with oletools macro scanning, the internal unbound resolver Mailu requires, Redis and SnappyMail webmail — all ghcr.io/mailu/* 2024.06.79, digest-pinned per service from the upstream wizard's compose generation, with the redis:alpine digest recorded at pin time. Upstream minimums: 1 GB RAM + 1 GB swap without antivirus, 3 GB RAM + 1 GB swap with it (this installer ships without ClamAV and defaults to 4 GB RAM / 20 GB disk for the full nine-service stack). All state is bind-mounted under /opt/mailu; secrets (SECRET_KEY, API_TOKEN) are generated per install in /opt/mailu/mailu.env mode 0600 and never committed.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/mailu.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Hostname/domain: set var_mailu_hostname=<fqdn-you-own> and var_mailu_domain=<your-mail-domain> when creating the container. HOSTNAMES and DOMAIN in /opt/mailu/mailu.env come from them (domain defaults to the hostname minus its first label); their DNS A/AAAA records must point at this container and reverse DNS must point back before production use. Without the variables the container IP and the placeholder domain example.local are used — edit mailu.env, then restart mailu (systemctl restart mailu). Upstream also requires a dedicated hostname/IP: shared-hosting IP ranges are frequently blocklisted for outbound SMTP.",
+      "type": "info"
+    },
+    {
+      "text": "TLS certificates: the installer generates a self-signed pair in /opt/mailu/certs (cert.pem/key.pem, key mode 0600) with TLS_FLAVOR=cert so the stack can start; browsers and mail clients will warn. Replace it with a real certificate pair, or set TLS_FLAVOR=letsencrypt in mailu.env once DNS resolves to this container (LetsEncrypt issuance fails otherwise, upstream docs), then restart mailu. Ports: the front container is the only published entry point — 80/443 (web), 25 (SMTP), 465/587 (submission), 110/995 (POP3), 143/993 (IMAP), 4190 (managesieve), bound to this container's address, never a wildcard. Your network must not block outbound port 25 or delivery to other servers fails, and inbound 25 must reach the container for receiving mail.",
+      "type": "warning"
+    },
+    {
+      "text": "First administrator: no account is created for you. Inside the container run: docker compose -p mailu --project-directory /opt/mailu exec admin flask mailu admin me <your-domain> '<strong-password>' — then create a user or alias for postmaster@<domain> (POSTMASTER in mailu.env), add your mail domains/users in the admin interface at https://<hostname>/admin (webmail at /webmail), and publish the MX/SPF/DKIM/DMARC records Mailu shows you. The admin service requires its internal unbound resolver to do DNSSEC validation; if it refuses to start, check journalctl -t mailu-admin and that outbound DNS works.",
+      "type": "info"
+    },
+    {
+      "text": "Secrets and data: SECRET_KEY, API_TOKEN and the TLS key live only in /opt/mailu — mailu.env and certs/key.pem are mode 0600. Never commit or share them; anyone with mailu.env owns the installation. Back up the whole /opt/mailu tree (mailu.env, certs, data, dkim, mail, mailqueue, filter, redis, webmail) stopped (systemctl stop mailu) before every update. Feature choices are fixed at install to the documented set (resolver + oletools + admin + SnappyMail on; ClamAV antivirus, Radicale WebDAV, fetchmail, Tika and the API off — upstream needs 3 GB RAM with ClamAV): enabling them later means adding their services per the upstream setup utility, not only flipping mailu.env.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: mailu-update resolves the newest Mailu release and its per-service GHCR digests, refuses downgrades, moves only the MAILU_VERSION/*_DIGEST pin block in mailu.env, pulls, recreates the stack (upstream's docker compose pull && docker compose up -d) and verifies the admin interface answers. If pulling fails the old pin is restored; once new images are pulled, a failed restart leaves the new pin live with recovery instructions instead of a silent downgrade, so the backup above is your rollback. The redis:alpine digest and any compose-generation changes are bumped manually in /opt/mailu/docker-compose.yml. Docker runs inside this unprivileged LXC (nesting and keyctl enabled by the ct script); if a future Proxmox update breaks nested Docker, move the instance to a VM with the /opt/mailu tree.",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this nine-image stack's needs (upstream minimums are 1 GB RAM + 1 GB swap without antivirus, 3 GB with; the ct default is 4 GB/20 GB), and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body.",
+      "type": "info"
+    }
+  ]
+}

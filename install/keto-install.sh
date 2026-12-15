@@ -76,7 +76,11 @@ serve:
   write:
     port: 4467
 EOF
-  chmod 0644 /etc/keto/keto.yml
+  # 0640 root:keto from the start: operators switch the DSN here to
+  # PostgreSQL/MySQL, which can embed a password; the keto user stays
+  # able to read the file (migration + service) via its group.
+  chown root:keto /etc/keto/keto.yml
+  chmod 0640 /etc/keto/keto.yml
 fi
 msg_ok "Created Configuration"
 

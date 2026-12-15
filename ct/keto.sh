@@ -28,10 +28,10 @@ color
 catch_errors
 
 function keto_migrate_and_start() {
-  # $1 = pending-update marker file. Migrates, starts Keto, verifies it
-  # is active, and only then clears the marker. On any failure the
-  # marker is kept so a retry resumes here instead of reporting
-  # "No update required" from the already-replaced binary version.
+  # $1 = pending-update marker file. Migrates, starts Keto, verifies
+  # readiness (/health/ready), and only then clears the marker. On any
+  # failure the marker is kept so a retry resumes here instead of
+  # reporting "No update required" from the already-replaced binary.
   local pending_file="$1"
   msg_info "Running Database Migrations"
   if ! runuser -u keto -- /opt/keto/keto migrate up -y -c /etc/keto/keto.yml >/dev/null; then
@@ -43,6 +43,18 @@ function keto_migrate_and_start() {
   msg_info "Starting Service"
   if ! systemctl start keto || ! systemctl is-active --quiet keto; then
     msg_error "Keto failed to start after update (pending marker kept at ${pending_file}); check: journalctl -u keto"
+    return 1
+  fi
+  # Type=simple reports active before application initialization
+  # finishes, so is-active alone does not prove startup. Bounded
+  # readiness probe (same pattern as install/keto-install.sh):
+  # keep the pending marker unless Keto actually becomes ready.
+  for _ in $(seq 1 15); do
+    curl -fsS http://127.0.0.1:4466/health/ready >/dev/null 2>&1 && break
+    sleep 2
+  done
+  if ! curl -fsS http://127.0.0.1:4466/health/ready >/dev/null 2>&1; then
+    msg_error "Keto did not become ready on port 4466 after update (pending marker kept at ${pending_file}); check: journalctl -u keto"
     return 1
   fi
   msg_ok "Started Service"
@@ -63,18 +75,41 @@ function update_script() {
   # migration + verified startup. A previous attempt that replaced the
   # binary but failed later must resume migration/startup on retry —
   # the binary version alone cannot tell (it already equals latest).
-  local PENDING_FILE="/var/lib/keto/.update-pending"
+  # The marker lives in /etc/keto (root-owned, 0755 from the installer),
+  # NOT in /var/lib/keto: the keto user owns that directory and could
+  # plant a dangling symlink at the marker path that the root redirect
+  # below would follow to create an attacker-chosen file.
+  local PENDING_FILE="/etc/keto/.update-pending"
 
   msg_info "Checking for Updates"
   # Probe as the keto user (root only executes the binary for updates).
   CURRENT_VERSION="$(runuser -u keto -- /opt/keto/keto version | awk '/^Version:/ {print $2}')"
-  LATEST_VERSION="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 https://api.github.com/repos/ory/keto/releases/latest | jq -r .tag_name)"
 
-  if [[ -f "$PENDING_FILE" ]]; then
-    msg_info "Resuming pending Keto update"
-    keto_migrate_and_start "$PENDING_FILE" || exit 1
-    msg_ok "Updated successfully!"
-    exit
+  # Handle pending recovery BEFORE querying GitHub: resuming an
+  # already-swapped binary (or installing its recorded target) needs
+  # no release metadata, and a GitHub outage must not block recovery.
+  if [[ -f "$PENDING_FILE" && ! -L "$PENDING_FILE" ]]; then
+    local PENDING_VERSION=""
+    PENDING_VERSION="$(tr -d '[:space:]' <"$PENDING_FILE")"
+    if [[ -z "$PENDING_VERSION" ]]; then
+      msg_error "Pending Keto update marker is empty; keeping it at ${PENDING_FILE} for manual recovery"
+      exit 1
+    fi
+    if [[ "${PENDING_VERSION#v}" == "${CURRENT_VERSION#v}" ]]; then
+      # Recorded target is already installed: resume migration/startup.
+      msg_info "Resuming pending Keto update"
+      keto_migrate_and_start "$PENDING_FILE" || exit 1
+      msg_ok "Updated successfully!"
+      exit
+    fi
+    # Swap did not complete (installed binary is not the marker
+    # target): fall through to the install flow below with the
+    # recorded target, so it is installed before migration/startup
+    # and success is never reported for an uninstalled target.
+    msg_info "Resuming pending Keto update to ${PENDING_VERSION}: installed binary is ${CURRENT_VERSION}, installing pending target"
+    LATEST_VERSION="$PENDING_VERSION"
+  else
+    LATEST_VERSION="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 https://api.github.com/repos/ory/keto/releases/latest | jq -r .tag_name)"
   fi
 
   if [[ -z "$LATEST_VERSION" || "$CURRENT_VERSION" == "$LATEST_VERSION" ]]; then
@@ -114,6 +149,16 @@ function update_script() {
   if ! tar -xzf "${KETO_TMP}/${KETO_ASSET}" -C "${KETO_TMP}" keto; then
     rm -rf "${KETO_TMP}"
     msg_error "Failed to extract ${KETO_ASSET}; aborting update."
+    exit 1
+  fi
+
+  # Refuse a planted symlink before any root redirect writes the
+  # marker (the root-owned /etc/keto directory already prevents the
+  # keto user from planting one; this is defence in depth). Checked
+  # before stopping the service so a failure leaves Keto running.
+  mkdir -p /etc/keto
+  if [[ -L "$PENDING_FILE" ]]; then
+    msg_error "Pending Keto update marker ${PENDING_FILE} is a symlink; refusing to follow it"
     exit 1
   fi
 

@@ -24,6 +24,26 @@
 6. Minor (PRRT_kwDOT3k7I87ES6yC): DSN-switch instructions omitted
    database initialization; Keto refuses to serve with pending
    migrations. The note must include stop + migrate up + start.
+7. Major (PRRT_kwDOT3k7I87ETjDU): Type=simple + immediate is-active
+   does not prove Keto finished initializing, yet it cleared the
+   pending marker. A bounded /health/ready check (as in the
+   installer) must pass before the marker is cleared.
+8. Major (PRRT_kwDOT3k7I87ETjDf): pending recovery ran only after
+   querying GitHub for the latest release. Recovery of an
+   already-swapped binary needs no release metadata and must be
+   handled before that lookup.
+9. Minor (PRRT_kwDOT3k7I87ETjDm): pending recovery reported success
+   without verifying the marker target was actually installed. The
+   target must be compared with the installed binary; if the swap
+   did not complete, that target is installed before migration.
+10. Major (PRRT_kwDOT3k7I87ETjDx): the marker lived in keto-owned
+    /var/lib/keto, where the keto user could plant a dangling
+    symlink that a root redirect would follow. The marker must live
+    in a root-owned directory (/etc/keto).
+11. Major (PRRT_kwDOT3k7I87ETjD9): keto.yml was mode 0644, exposing
+    any DSN password to every local user. Operators must be told to
+    set root:keto 0640 before adding credentials (and the installer
+    must ship those perms).
 """
 
 from __future__ import annotations
@@ -85,15 +105,72 @@ class KetoTests(unittest.TestCase):
 
     # -- thread 3: pending marker ----------------------------------------
     def test_pending_marker_checked_before_no_update_exit(self):
-        pending_at = line_no(self.ct, r'^\s*if \[\[ -f "\$PENDING_FILE" \]\]; then$')
+        pending_at = line_no(
+            self.ct, r'if \[\[ -f "\$PENDING_FILE" && ! -L "\$PENDING_FILE" \]\]; then$'
+        )
         noupdate_at = line_no(self.ct, r'msg_ok "No update required\.')
         self.assertLess(pending_at, noupdate_at)
         resume = lines_between(
             self.ct,
-            r'if \[\[ -f "\$PENDING_FILE" \]\]; then',
+            r'if \[\[ -f "\$PENDING_FILE" && ! -L "\$PENDING_FILE" \]\]; then',
             r'msg_ok "No update required\.',
         )
         self.assertIn("keto_migrate_and_start", resume)
+
+    def test_pending_recovery_before_github_lookup(self):
+        # ETjDf: recovery must not depend on release metadata.
+        pending_at = line_no(
+            self.ct, r'if \[\[ -f "\$PENDING_FILE" && ! -L "\$PENDING_FILE" \]\]; then$'
+        )
+        github_at = line_no(self.ct, r"api\.github\.com/repos/ory/keto/releases/latest")
+        self.assertLess(pending_at, github_at)
+
+    def test_pending_target_verified_before_success(self):
+        # ETjDm: read marker target, resume only if already installed,
+        # otherwise fall through to install that recorded target.
+        resume = lines_between(
+            self.ct,
+            r'if \[\[ -f "\$PENDING_FILE" && ! -L "\$PENDING_FILE" \]\]; then',
+            r'msg_ok "No update required\.',
+        )
+        self.assertIn('PENDING_VERSION="$(tr -d', resume)
+        self.assertIn('"${PENDING_VERSION#v}" == "${CURRENT_VERSION#v}"', resume)
+        self.assertIn('LATEST_VERSION="$PENDING_VERSION"', resume)
+        self.assertIn("installing pending target", resume)
+        # Empty/corrupt marker is an error, not a silent success.
+        self.assertIn("is empty", resume)
+
+    def test_readiness_gate_before_clearing_marker(self):
+        # ETjDU: bounded /health/ready probe (installer pattern) must
+        # pass before rm of the marker; failure keeps the marker.
+        helper = lines_between(
+            self.ct,
+            r"function keto_migrate_and_start",
+            r"function update_script",
+        )
+        self.assertIn("http://127.0.0.1:4466/health/ready", helper)
+        self.assertIn("seq 1 15", helper)
+        ready_at = line_no(helper, r"/health/ready")
+        clear_at = line_no(helper, r'rm -f "\$pending_file"')
+        self.assertLess(ready_at, clear_at)
+        ready_fail = lines_between(
+            helper,
+            r"msg_ok \"Started Service\"|Starting Service",
+            r'rm -f "\$pending_file"',
+        )
+        self.assertIn("pending marker kept", ready_fail)
+        self.assertIn("return 1", ready_fail)
+
+    def test_marker_in_root_owned_directory(self):
+        # ETjDx: not in keto-owned /var/lib/keto; symlink guard before
+        # the root redirect that writes it.
+        self.assertIn('local PENDING_FILE="/etc/keto/.update-pending"', self.ct)
+        self.assertNotIn('"/var/lib/keto/.update-pending"', self.ct)
+        self.assertRegex(self.install, r"install -d -m 0755 /opt/keto /etc/keto")
+        guard_at = line_no(self.ct, r'\[\[ -L "\$PENDING_FILE" \]\]')
+        write_at = line_no(self.ct, r'>"\$PENDING_FILE"')
+        self.assertLess(guard_at, write_at)
+        self.assertIn("refusing to follow", self.ct)
 
     def test_pending_marker_written_before_swap_cleared_after_start(self):
         write_at = line_no(self.ct, r'>"\$PENDING_FILE"')
@@ -154,6 +231,20 @@ class KetoTests(unittest.TestCase):
             notes,
         )
         self.assertIn("systemctl start keto", notes)
+
+    def test_config_restricted_before_dsn_credentials(self):
+        # ETjD9: DSN may carry a password; restrict before adding it.
+        warnings = " ".join(
+            n.get("text", "")
+            for n in self.data.get("notes", [])
+            if n.get("type") == "warning"
+        )
+        self.assertIn("chown root:keto /etc/keto/keto.yml", warnings)
+        self.assertIn("chmod 0640 /etc/keto/keto.yml", warnings)
+        # Installer ships the restricted perms, not world-readable 0644.
+        self.assertIn("chown root:keto /etc/keto/keto.yml", self.install)
+        self.assertIn("chmod 0640 /etc/keto/keto.yml", self.install)
+        self.assertNotIn("chmod 0644 /etc/keto/keto.yml", self.install)
 
 
 if __name__ == "__main__":

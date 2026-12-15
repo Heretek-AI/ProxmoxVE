@@ -43,7 +43,7 @@
             "type": "info"
         },
         {
-            "text": "Switching the DSN to a new, empty PostgreSQL/MySQL database also requires initializing it: changing the DSN and restarting is not enough (Keto refuses to serve with pending migrations). Run: systemctl stop keto, edit dsn in /etc/keto/keto.yml, then runuser -u keto -- /opt/keto/keto migrate up -y -c /etc/keto/keto.yml, then systemctl start keto.",
+            "text": "Before adding a PostgreSQL/MySQL DSN (which can contain a password) to /etc/keto/keto.yml, restrict the file so other local users cannot read that password: chown root:keto /etc/keto/keto.yml and chmod 0640 /etc/keto/keto.yml (the keto user can still read it via its group for migration and service startup). Switching the DSN to a new, empty PostgreSQL/MySQL database also requires initializing it: changing the DSN and restarting is not enough (Keto refuses to serve with pending migrations). Run: systemctl stop keto, edit dsn in /etc/keto/keto.yml, then runuser -u keto -- /opt/keto/keto migrate up -y -c /etc/keto/keto.yml, then systemctl start keto.",
             "type": "warning"
         }
     ]

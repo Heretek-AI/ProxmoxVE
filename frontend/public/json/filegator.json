@@ -9,7 +9,7 @@
   "updateable": true,
   "privileged": false,
   "interface_port": 8080,
-  "documentation": "https://docs.filegator.io/docs/install/",
+  "documentation": "https://docs.filegator.io/install/",
   "website": "https://filegator.io/",
   "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/filegator.webp",
   "config_path": "/opt/filegator/private",
@@ -49,7 +49,7 @@
       "type": "info"
     },
     {
-      "text": "Forgotten admin password: inside the container run /opt/filegator/filegator -list-admins, then -reset-admin-password <username>. Back up private/users.json before experimenting.",
+      "text": "Forgotten admin password: inside the container run cd /opt/filegator first (FileGator resolves its config at the relative path private/config.json, so the absolute binary path alone does not find the installed configuration), then ./filegator -list-admins, then ./filegator -reset-admin-password <username>. Back up private/users.json before experimenting.",
       "type": "info"
     }
   ]

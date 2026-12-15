@@ -15,6 +15,12 @@ var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
+# Only exported variables reach the install script through lxc-attach.
+# var_opencut_site_url optionally pins the public site URL, e.g. an
+# https:// URL behind a TLS reverse proxy (secure context required
+# for browser OPFS media import); empty defaults to http://<ip>:3100.
+export var_opencut_site_url="${var_opencut_site_url:-}"
+
 header_info "$APP"
 variables
 color
@@ -45,5 +51,11 @@ description
 
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}http://${IP}:3100${CL}"
+if [[ -n "${var_opencut_site_url:-}" ]]; then
+  echo -e "${INFO}${YW} Access it using the following URL:${CL}"
+  echo -e "${TAB}${GATEWAY}${var_opencut_site_url}${CL}"
+else
+  echo -e "${INFO}${YW} Access it using the following URL:${CL}"
+  echo -e "${TAB}${GATEWAY}http://${IP}:3100${CL}"
+  echo -e "${INFO}${YW} Media import needs a secure context (https:// or http://localhost:3100) - at this http IP URL the editor loads but imports fail. See the OpenCut notes for var_opencut_site_url=${CL}"
+fi

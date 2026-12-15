@@ -37,7 +37,15 @@
       "type": "warning"
     },
     {
-      "text": "No account is pre-created. Open the web UI at http://<ip>:3100 after install and register the first account. Video projects are stored per browser (IndexedDB/OPFS); the server provides auth, the editor frontend, and health/feedback APIs.",
+      "text": "No account needed: the pinned classic build (cf5e79e) has no sign-up or login page (its privacy page states OpenCut does not currently require an account or login); open the web UI and use the landing page's 'Try early beta' button, which goes straight to /projects. Video projects are stored per browser (IndexedDB/OPFS); the server provides the editor frontend, and health/feedback APIs.",
+      "type": "info"
+    },
+    {
+      "text": "Media import needs a secure context: the editor stores imported media in browser OPFS (navigator.storage.getDirectory()), which browsers expose only on https:// or http://localhost origins - at the default http://<ip>:3100 the editor loads but media import fails. Serve OpenCut behind an HTTPS reverse proxy and install with var_opencut_site_url='https://<host>' (persisted for updates), or reach it via http://localhost:3100 (e.g. an SSH tunnel). The installer warns when the site URL is not a secure context.",
+      "type": "warning"
+    },
+    {
+      "text": "Database schema: the pinned image does not run migrations automatically, so the installer initializes PostgreSQL on first start (upstream migrations plus the feedback table, verified before success is reported); Send feedback depends on it. Updates re-run the same idempotent initialization.",
       "type": "info"
     },
     {

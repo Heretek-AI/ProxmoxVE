@@ -87,9 +87,91 @@ class CloudBeaverCr779Tests(unittest.TestCase):
     def test_snapshot_cleared_only_after_readiness(self):
         ready_check = self.ct.index("curl -fsS --connect-timeout 2")
         cleanup = self.ct.index(
-            'rm -rf /opt/cloudbeaver/workspace.pre-update\n  msg_ok "Started'
+            "rm -rf /opt/cloudbeaver/workspace.pre-update /opt/cloudbeaver/workspace.restore /opt/cloudbeaver/workspace.failed"
         )
         self.assertLess(ready_check, cleanup)
+
+    def test_rollback_requires_successful_copy_before_activation(self):
+        rollback = self.ct[
+            self.ct.index("rollback() {") : self.ct.index('msg_info "Updating')
+        ]
+        # cp -a must succeed (not || msg_error) before the restore
+        # copy is activated; a partial copy is never activated.
+        self.assertIn(
+            "elif ! cp -a /opt/cloudbeaver/workspace.pre-update/. /opt/cloudbeaver/workspace.restore/; then",
+            rollback,
+        )
+        self.assertNotIn(
+            "cp -a /opt/cloudbeaver/workspace.pre-update/. /opt/cloudbeaver/workspace.restore/ ||",
+            rollback,
+        )
+        cp_idx = rollback.index(
+            "cp -a /opt/cloudbeaver/workspace.pre-update/. /opt/cloudbeaver/workspace.restore/"
+        )
+        conf_idx = rollback.index(
+            "[[ ! -d /opt/cloudbeaver/workspace.restore/conf ]]"
+        )
+        activate_idx = rollback.index(
+            "mv /opt/cloudbeaver/workspace.restore /opt/cloudbeaver/workspace"
+        )
+        self.assertLess(cp_idx, conf_idx)
+        self.assertLess(conf_idx, activate_idx)
+        # Any prerequisite failure keeps snapshots, leaves the service
+        # stopped, and exits before the restart tail.
+        failed_gate = rollback.index('if [[ "$rollback_failed" -ne 0 ]]; then')
+        restart = rollback.index("docker compose --project-directory")
+        self.assertLess(failed_gate, restart)
+        self.assertIn("left stopped", rollback[failed_gate:restart])
+
+    def test_rollback_guards_stop_pin_and_moves(self):
+        rollback = self.ct[
+            self.ct.index("rollback() {") : self.ct.index('msg_info "Updating')
+        ]
+        self.assertIn("if ! systemctl stop cloudbeaver", rollback)
+        self.assertIn(
+            "elif ! cp /opt/cloudbeaver/.env.pre-update /opt/cloudbeaver/.env",
+            rollback,
+        )
+        self.assertNotIn(
+            "cp /opt/cloudbeaver/.env.pre-update /opt/cloudbeaver/.env 2>/dev/null || true",
+            rollback,
+        )
+        self.assertIn(
+            "if ! mv /opt/cloudbeaver/workspace /opt/cloudbeaver/workspace.failed",
+            rollback,
+        )
+        self.assertIn(
+            "elif ! mv /opt/cloudbeaver/workspace.restore /opt/cloudbeaver/workspace",
+            rollback,
+        )
+        self.assertNotIn(
+            "mv /opt/cloudbeaver/workspace.restore /opt/cloudbeaver/workspace ||",
+            rollback,
+        )
+
+    def test_unresolved_snapshot_blocks_new_update(self):
+        guard = self.ct.index("-e /opt/cloudbeaver/workspace.pre-update")
+        snapshot_rm = self.ct.index(
+            "rm -rf /opt/cloudbeaver/workspace.pre-update\n  if ! cp -a"
+        )
+        self.assertLess(guard, snapshot_rm)
+        self.assertIn("Refusing to update until recovery is resolved", self.ct)
+        # The guard must not start the service against a possibly
+        # migrated workspace.
+        guard_block = self.ct[guard : self.ct.index("fi", guard)]
+        self.assertNotIn("systemctl start", guard_block)
+
+    def test_successful_rollback_consumes_snapshot_failed_keeps_it(self):
+        rollback = self.ct[
+            self.ct.index("rollback() {") : self.ct.index('msg_info "Updating')
+        ]
+        restart = rollback.index("docker compose --project-directory")
+        consume = rollback.index(
+            "rm -rf /opt/cloudbeaver/workspace.pre-update", restart
+        )
+        self.assertLess(restart, consume)
+        # The failed-rollback exit precedes the consume step.
+        self.assertLess(rollback.index('did not complete'), consume)
 
 
 if __name__ == "__main__":

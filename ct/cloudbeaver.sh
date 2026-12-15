@@ -82,28 +82,83 @@ function update_script() {
   # service stayed stopped.
   rollback() {
     msg_error "${APP} ${latest_version} failed; restoring ${current_version} pin and workspace, then restarting."
-    systemctl stop cloudbeaver >/dev/null 2>&1 || true
-    cp /opt/cloudbeaver/.env.pre-update /opt/cloudbeaver/.env 2>/dev/null || true
-    if [[ -d /opt/cloudbeaver/workspace.pre-update ]]; then
-      # Copy back (not move) so the snapshot survives for inspection if
-      # restoring itself fails; it is removed only on the success path.
-      rm -rf /opt/cloudbeaver/workspace.restore
-      mkdir /opt/cloudbeaver/workspace.restore
-      cp -a /opt/cloudbeaver/workspace.pre-update/. /opt/cloudbeaver/workspace.restore/ ||
-        msg_error "Restoring the pre-update workspace failed; it is kept at /opt/cloudbeaver/workspace.pre-update - restore it manually before starting ${APP} ${current_version}."
-      if [[ -d /opt/cloudbeaver/workspace.restore/conf ]]; then
-        rm -rf /opt/cloudbeaver/workspace.failed
-        mv /opt/cloudbeaver/workspace /opt/cloudbeaver/workspace.failed 2>/dev/null || true
-        mv /opt/cloudbeaver/workspace.restore /opt/cloudbeaver/workspace ||
-          msg_error "Activating the restored workspace failed; snapshots are in /opt/cloudbeaver/workspace.failed and /opt/cloudbeaver/workspace.restore."
-      else
-        rm -rf /opt/cloudbeaver/workspace.restore
+    # Every prerequisite is checked: if the stop, the pin restore or
+    # any workspace move/copy fails, keep the snapshots, leave the
+    # service stopped and report manual recovery instead of starting
+    # the previous image against a partial workspace.
+    local rollback_failed=0
+    if ! systemctl stop cloudbeaver >/dev/null 2>&1; then
+      msg_error "Stopping ${APP} to restore the pre-update workspace failed; snapshots are kept in /opt/cloudbeaver/workspace.pre-update and /opt/cloudbeaver/workspace.restore - stop the service manually, restore the snapshot, then start ${APP} ${current_version}."
+      rollback_failed=1
+    fi
+    if [[ "$rollback_failed" -eq 0 ]]; then
+      if [[ ! -f /opt/cloudbeaver/.env.pre-update ]]; then
+        msg_error "Pre-update pin backup /opt/cloudbeaver/.env.pre-update is missing; snapshots are kept - restore the ${current_version} pin manually before starting ${APP}."
+        rollback_failed=1
+      elif ! cp /opt/cloudbeaver/.env.pre-update /opt/cloudbeaver/.env 2>/dev/null; then
+        msg_error "Restoring the ${current_version} pin from /opt/cloudbeaver/.env.pre-update failed; snapshots are kept - restore it manually before starting ${APP}."
+        rollback_failed=1
       fi
     fi
-    $STD docker compose --project-directory /opt/cloudbeaver -f /opt/cloudbeaver/docker-compose.yml up -d || true
-    systemctl start cloudbeaver >/dev/null 2>&1 || true
+    if [[ "$rollback_failed" -eq 0 && -d /opt/cloudbeaver/workspace.pre-update ]]; then
+      # Copy back (not move) so the snapshot survives for inspection if
+      # restoring itself fails; it is removed only on the success path.
+      # A partial copy (e.g. disk-full/EFBIG mid-cp) must never be
+      # activated: require cp -a to succeed before any move below.
+      rm -rf /opt/cloudbeaver/workspace.restore
+      if ! mkdir /opt/cloudbeaver/workspace.restore 2>/dev/null; then
+        msg_error "Creating /opt/cloudbeaver/workspace.restore failed; it is kept at /opt/cloudbeaver/workspace.pre-update - restore it manually before starting ${APP} ${current_version}."
+        rollback_failed=1
+      elif ! cp -a /opt/cloudbeaver/workspace.pre-update/. /opt/cloudbeaver/workspace.restore/; then
+        msg_error "Restoring the pre-update workspace failed; it is kept at /opt/cloudbeaver/workspace.pre-update - restore it manually before starting ${APP} ${current_version}."
+        rollback_failed=1
+      elif [[ ! -d /opt/cloudbeaver/workspace.restore/conf ]]; then
+        msg_error "Restored workspace is missing conf/; it is kept at /opt/cloudbeaver/workspace.pre-update - restore it manually before starting ${APP} ${current_version}."
+        rollback_failed=1
+      else
+        rm -rf /opt/cloudbeaver/workspace.failed
+        if ! mv /opt/cloudbeaver/workspace /opt/cloudbeaver/workspace.failed 2>/dev/null; then
+          msg_error "Preserving the failed live workspace failed; snapshots are in /opt/cloudbeaver/workspace.pre-update and /opt/cloudbeaver/workspace.restore - restore manually."
+          rollback_failed=1
+        elif ! mv /opt/cloudbeaver/workspace.restore /opt/cloudbeaver/workspace; then
+          msg_error "Activating the restored workspace failed; snapshots are in /opt/cloudbeaver/workspace.failed, /opt/cloudbeaver/workspace.pre-update and /opt/cloudbeaver/workspace.restore."
+          rollback_failed=1
+        fi
+      fi
+    fi
+    if [[ "$rollback_failed" -ne 0 ]]; then
+      msg_error "Rollback of ${APP} ${current_version} did not complete; the service was left stopped and recovery snapshots were kept. Resolve the errors above, restore /opt/cloudbeaver/workspace.pre-update (and /opt/cloudbeaver/.env.pre-update) manually, then start ${APP}. Re-running this updater while a snapshot remains will refuse to overwrite it."
+      exit 1
+    fi
+    if ! $STD docker compose --project-directory /opt/cloudbeaver -f /opt/cloudbeaver/docker-compose.yml up -d; then
+      msg_error "Restored pin/workspace but recreating the ${current_version} deployment failed; snapshots are kept in /opt/cloudbeaver/workspace.pre-update - recreate it manually (docker compose up -d in /opt/cloudbeaver), then remove the snapshot."
+      exit 1
+    fi
+    if ! systemctl start cloudbeaver >/dev/null 2>&1; then
+      msg_error "Restored pin/workspace but the ${current_version} service failed to restart; snapshots are kept in /opt/cloudbeaver/workspace.pre-update - check journalctl -u cloudbeaver, then remove the snapshot once running."
+      exit 1
+    fi
+    # Restoration and restart succeeded: the snapshot is consumed
+    # (the displaced migrated workspace stays in workspace.failed
+    # until the next proven update). A failed rollback above keeps
+    # workspace.pre-update, which blocks the next update below.
+    rm -rf /opt/cloudbeaver/workspace.pre-update
+    rm -f /opt/cloudbeaver/.env.pre-update
     exit 1
   }
+
+  # A leftover pre-update snapshot means a previous rollback did not
+  # complete (failed restore kept it for manual recovery). Refuse to
+  # start a new update BEFORE stopping the service, backing up .env or
+  # snapshotting: any of those would overwrite the retained recovery
+  # copies (the pristine pin backup and/or workspace) with the current
+  # live state. The operator resolves recovery manually, verifies the
+  # live workspace, removes the snapshots, then re-runs this updater;
+  # the service state is left untouched here.
+  if [[ -e /opt/cloudbeaver/workspace.pre-update || -e /opt/cloudbeaver/workspace.restore || -f /opt/cloudbeaver/.env.pre-update ]]; then
+    msg_error "A previous ${APP} update left recovery snapshots (/opt/cloudbeaver/workspace.pre-update, /opt/cloudbeaver/workspace.restore and/or /opt/cloudbeaver/.env.pre-update) from an unsuccessful rollback. Refusing to update until recovery is resolved: restore the snapshot manually, verify the live workspace, remove those snapshots once verified, then re-run this updater."
+    exit 1
+  fi
 
   msg_info "Updating ${APP} ${current_version} -> ${latest_version}"
 
@@ -122,7 +177,6 @@ function update_script() {
   # rollback that only restored the pin could restart the old image
   # against a migrated workspace. cp -a preserves the bind mount root
   # and permissions; the snapshot is kept until the update is proven.
-  rm -rf /opt/cloudbeaver/workspace.pre-update
   if ! cp -a /opt/cloudbeaver/workspace /opt/cloudbeaver/workspace.pre-update; then
     msg_error "Failed to snapshot the ${APP} workspace; aborting the update unchanged (a pre-update copy is required for safe rollback)."
     rm -rf /opt/cloudbeaver/workspace.pre-update
@@ -165,7 +219,7 @@ function update_script() {
     rollback
   fi
   rm -f /opt/cloudbeaver/.env.pre-update
-  rm -rf /opt/cloudbeaver/workspace.pre-update
+  rm -rf /opt/cloudbeaver/workspace.pre-update /opt/cloudbeaver/workspace.restore /opt/cloudbeaver/workspace.failed
   msg_ok "Started ${APP} Service"
   msg_ok "Updated successfully!"
   exit 0

@@ -1,0 +1,62 @@
+{
+    "name": "WebStudio",
+    "slug": "webstudio",
+    "categories": [
+        10,
+        3,
+        21
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 3000,
+    "documentation": "https://docs.webstudio.is/university/self-hosting",
+    "website": "https://webstudio.is",
+    "logo": null,
+    "config_path": "/opt/webstudio/.env",
+    "description": "WebStudio is an open-source visual website builder (Webflow alternative) for designing and publishing websites with full CSS control and any headless CMS. Upstream (webstudio-is/webstudio) publishes no Docker image or release tarball for self-hosting, so this deploys the community Docker Compose stack (webstudio-community/webstudio-self-host at commit 98950f1) under systemd in /opt/webstudio: Builder (Remix app, port 3000) + Publisher + PostgreSQL 15 + PostgREST + MinIO (S3 assets), with images pinned by digest. The compose file is SHA-256 verified before use.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/webstudio.sh",
+            "resources": {
+                "cpu": 4,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "admin@example.com",
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Builder login is upstream dev login by default: DEV_LOGIN_EMAIL (default admin@example.com, override at creation with var_webstudio_dev_login_email) and the password is the generated AUTH_SECRET recorded in /opt/webstudio/CREDENTIALS.txt (mode 600). Rotate it by changing AUTH_SECRET in /opt/webstudio/.env and restarting (systemctl restart webstudio). For real deployments replace DEV_LOGIN with GitHub/Google OAuth (GH_CLIENT_ID/GH_CLIENT_SECRET or GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET) in .env.",
+            "type": "info"
+        },
+        {
+            "text": "DEPLOYMENT_URL is required (upstream refuses to start empty) and defaults to http://<container-ip>:3000; set var_webstudio_deployment_url at creation time or edit /opt/webstudio/.env afterwards (no trailing slash). Upstream __Host- session cookies require HTTPS, so plain-HTTP LAN use is for trusted networks/testing only: put an HTTPS reverse proxy in front (or set DEPLOYMENT_URL to your public HTTPS Builder URL) for anything beyond that. Never set ALLOW_INSECURE_COOKIES=true with DEPLOYMENT_ENVIRONMENT=production.",
+            "type": "warning"
+        },
+        {
+            "text": "Stacks ports: Builder 3000 (this container, published), Publisher 80->4001 (published sites), MinIO 9000/9001 (published by the upstream compose; restrict them at your firewall/reverse proxy, they are not needed from the LAN unless you manage assets directly). PostgreSQL and PostgREST are internal-only in the compose network.",
+            "type": "info"
+        },
+        {
+            "text": "Publishing: the Publisher builds sites on Publish and serves them at <project>.PUBLISHER_HOST (needs var_webstudio_publisher_host plus a wildcard DNS record, and - for custom domains with TLS - Traefik/Let's Encrypt per the upstream self-host README). Without PUBLISHER_HOST the Builder runs normally but publishes to no public host. Published static sites can also be exported/hosted independently, per upstream docs.",
+            "type": "info"
+        },
+        {
+            "text": "docker-compose.yml is pinned to webstudio-self-host commit 98950f1bbf68fd2bb59a478eb97ec16aca5116bb (SHA-256 424f9054a570957b8c53b0d82e892709974751f62a003fa793e1424deb6cce4f); Builder/Publisher images are pinned by digest in /opt/webstudio/.env (the fork publishes only the latest tag). Re-verify the SHA-256 and digests against upstream before bumping. Updates (/usr/bin/update) only re-pull images and recreate containers.",
+            "type": "info"
+        },
+        {
+            "text": "All state lives in named Docker volumes (db-data, uploads, minio-data, published-sites, publisher-work) plus /opt/webstudio/.env and CREDENTIALS.txt. Include the volumes and .env in backups; never copy them while the stack is mid-migration. WebStudio core is AGPL-3.0-or-later (upstream); the optional sdk-components-animation package is proprietary under its own EULA.",
+            "type": "info"
+        }
+    ]
+}

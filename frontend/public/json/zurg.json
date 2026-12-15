@@ -38,7 +38,7 @@
             "type": "info"
         },
         {
-            "text": "WebDAV endpoint: http://<container-ip>:9999/dav/ (dashboard: /config/). Mount it with rclone, e.g. the example in /opt/zurg/rclone.conf.example. Set username/password in config.yml to protect /dav.",
+            "text": "WebDAV endpoint: http://<container-ip>:9999/dav/ (dashboard: /config/). Mount it with rclone, e.g. the example in /opt/zurg/rclone.conf.example. The generated username/password in config.yml gate the dashboard, WebDAV (/dav/) and API together - with both empty, zurg disables HTTP basic auth for every route, so anyone who can reach port 9999 could rewrite the token via the dashboard. The default bind is loopback (127.0.0.1); change host and the credentials before exposing 9999 beyond this container.",
             "type": "info"
         },
         {

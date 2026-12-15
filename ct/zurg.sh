@@ -76,7 +76,17 @@ function update_script() {
 
     msg_info "Downloading and Verifying Zurg ${ZURG_VERSION}"
     ZURG_TMP="$(mktemp -d)"
-    trap 'rm -rf "${ZURG_TMP}"' EXIT
+    # Preserve core's EXIT handler: catch_errors installed `trap on_exit EXIT`,
+    # and a bare trap would replace it (losing completion reporting and, on
+    # update, cleanup_lxc/update_motd_ip). Capture the exit status, clean up,
+    # restore the status, then delegate to on_exit (which itself exits with $?).
+    cleanup_zurg_tmp() {
+      local rc=$?
+      rm -rf "${ZURG_TMP}"
+      (exit "$rc")
+      on_exit
+    }
+    trap cleanup_zurg_tmp EXIT
     curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${ZURG_REPO}/${ZURG_ASSET}" -o "${ZURG_TMP}/${ZURG_ASSET}"
     printf '%s  %s\n' "$ZURG_DIGEST" "${ZURG_TMP}/${ZURG_ASSET}" >"${ZURG_TMP}/expected.sha256"
     sha256sum -c "${ZURG_TMP}/expected.sha256" >/dev/null || {
@@ -90,19 +100,28 @@ function update_script() {
     }
     msg_ok "Verified Zurg package checksum"
 
+    # Stage the replacement next to the installed binary BEFORE stopping
+    # the service: this copy can fail (e.g. disk full), and a failure here
+    # must leave the running service untouched. Only the rename below
+    # needs the service stopped, and a rename within one directory does
+    # not copy data. Only the binary is replaced; /opt/zurg/config.yml
+    # (which holds the operator's Real-Debrid token) is never touched.
+    install -m 0755 "${ZURG_TMP}/extracted/zurg" /opt/zurg/zurg.new
+
     msg_info "Stopping Service"
     systemctl stop zurg
     msg_ok "Stopped Service"
 
-    # Only the binary is replaced; /opt/zurg/config.yml (which holds the
-    # operator's Real-Debrid token) is never touched by an update.
-    install -m 0755 "${ZURG_TMP}/extracted/zurg" /opt/zurg/zurg.new
     mv /opt/zurg/zurg.new /opt/zurg/zurg
     msg_ok "Updated Zurg"
 
     msg_info "Starting Service"
     systemctl start zurg
     msg_ok "Started Service"
+    # Record the deployed release only after the replacement succeeded;
+    # check_for_gh_release compares against $HOME/.zurg, so without this
+    # marker every update would re-download and restart the same release.
+    printf '%s\n' "${ZURG_VERSION#v}" >"$HOME/.zurg"
     msg_ok "Updated successfully!"
   fi
   exit
@@ -114,7 +133,7 @@ description
 
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} WebDAV endpoint and dashboard:${CL}"
+echo -e "${INFO}${YW} WebDAV endpoint and dashboard (loopback bind by default; see config.yml host):${CL}"
 echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:9999/config/${CL}"
-echo -e "${INFO}${YW} Set your Real-Debrid token in /opt/zurg/config.yml, then restart:${CL}"
+echo -e "${INFO}${YW} Set your Real-Debrid token in /opt/zurg/config.yml (username/password there gate the dashboard, WebDAV and API), then restart:${CL}"
 echo -e "${TAB}${BGN}systemctl restart zurg${CL}"

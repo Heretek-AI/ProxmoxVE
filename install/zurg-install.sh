@@ -63,11 +63,19 @@ ZURG_DIGEST="$(printf '%s' "$ZURG_RELEASE_JSON" | jq -r --arg name "$ZURG_ASSET"
 
 msg_info "Downloading and Verifying Zurg ${ZURG_VERSION}"
 ZURG_TMP="$(mktemp -d)"
-trap 'rm -rf "${ZURG_TMP}"' EXIT
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${ZURG_REPO}/${ZURG_ASSET}" -o "${ZURG_TMP}/${ZURG_ASSET}"
+# No EXIT trap here: catch_errors already installed the core on_exit
+# handler (which writes the .done marker a detached install waits for);
+# a bare trap would replace it. Every failure branch below removes
+# ZURG_TMP explicitly, so the core handler runs untouched on every path.
+if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${ZURG_REPO}/${ZURG_ASSET}" -o "${ZURG_TMP}/${ZURG_ASSET}"; then
+  msg_error "Download of ${ZURG_ASSET} failed; refusing to install"
+  rm -rf "${ZURG_TMP}"
+  exit 1
+fi
 printf '%s  %s\n' "$ZURG_DIGEST" "${ZURG_TMP}/${ZURG_ASSET}" >"${ZURG_TMP}/expected.sha256"
 sha256sum -c "${ZURG_TMP}/expected.sha256" >/dev/null || {
   msg_error "SHA256 verification failed for ${ZURG_ASSET}; refusing to install"
+  rm -rf "${ZURG_TMP}"
   exit 1
 }
 msg_ok "Verified Zurg package checksum"
@@ -80,13 +88,23 @@ mkdir -p /opt/zurg/data /mnt/zurg
 msg_ok "Created Zurg User"
 
 msg_info "Installing Zurg"
-unzip -qo "${ZURG_TMP}/${ZURG_ASSET}" -d "${ZURG_TMP}/extracted"
+if ! unzip -qo "${ZURG_TMP}/${ZURG_ASSET}" -d "${ZURG_TMP}/extracted"; then
+  msg_error "Failed to extract ${ZURG_ASSET}; refusing to install"
+  rm -rf "${ZURG_TMP}"
+  exit 1
+fi
 [[ -f "${ZURG_TMP}/extracted/zurg" ]] || {
   msg_error "Unexpected Zurg archive layout: no zurg binary at archive root"
+  rm -rf "${ZURG_TMP}"
   exit 1
 }
 install -m 0755 "${ZURG_TMP}/extracted/zurg" /opt/zurg/zurg
+rm -rf "${ZURG_TMP}"
 chown -R zurg:zurg /opt/zurg /mnt/zurg
+# Record the deployed release; check_for_gh_release compares against
+# $HOME/.zurg on update, so without this marker every update check would
+# report the same release as available and re-download it.
+printf '%s\n' "${ZURG_VERSION#v}" >"$HOME/.zurg"
 msg_ok "Installed Zurg"
 
 msg_info "Writing Configuration Template"
@@ -94,19 +112,29 @@ CONFIG_FILE="/opt/zurg/config.yml"
 if [[ ! -f "$CONFIG_FILE" ]]; then
   # Template only: the Real-Debrid token placeholder below must be replaced
   # by the operator. The file is group-readable only (0640, owner zurg) and
-  # must never be committed with a real token.
-  cat <<'EOF' >"$CONFIG_FILE"
+  # must never be committed with a real token. The bind defaults to
+  # loopback and fresh credentials are generated below so that, once a real
+  # token is stored, no unauthenticated client can reach the dashboard,
+  # WebDAV, or API (which accept token writes via POST /config).
+  ZURG_USERNAME="zurg-$(LC_ALL=C od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+  ZURG_PASSWORD="$(LC_ALL=C od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+  cat <<EOF >"$CONFIG_FILE"
 # Zurg configuration. Docs: https://notes.debridmediamanager.com/zurg/
 # This file contains your Real-Debrid API token - keep it 0640 and never
-# commit it anywhere. Edit token (and optionally username/password), then run:
+# commit it anywhere. Edit token, then run:
 #   systemctl restart zurg
+# Change username/password below to your own before exposing port 9999
+# beyond loopback: they gate the dashboard (/config/), WebDAV (/dav/),
+# and the API together. With both empty, zurg disables HTTP basic auth
+# for every route, so anyone who can reach the listener could rewrite
+# the token through the dashboard.
 
 zurg: v1
 token: CHANGE_ME_REAL_DEBRID_TOKEN
-host: "[::]"
+host: "127.0.0.1"
 port: 9999
-# username:
-# password:
+username: "${ZURG_USERNAME}"
+password: "${ZURG_PASSWORD}"
 check_for_changes_every_secs: 10
 enable_repair: true
 
@@ -114,9 +142,10 @@ enable_repair: true
 # itself, see rclone_enabled below). Must match what your media server sees.
 mount_path: "/mnt/zurg"
 
-# Default false: mount zurg's WebDAV endpoint (http://<ip>:9999/dav/) with
-# your own rclone instead, e.g. the example in /opt/zurg/rclone.conf.example.
-# Set to true only if you want zurg to spawn and manage rclone itself; it
+# Default false: mount zurg's WebDAV endpoint with your own rclone
+# instead, e.g. the example in /opt/zurg/rclone.conf.example (point its
+# url at this container's IP and use the username/password above). Set to
+# true only if you want zurg to spawn and manage rclone itself; it
 # downloads rclone and ffprobe into /opt/zurg/bin on first run.
 # rclone_enabled: true
 
@@ -146,19 +175,22 @@ directories:
 EOF
   chown zurg:zurg "$CONFIG_FILE"
   chmod 640 "$CONFIG_FILE"
-  msg_ok "Wrote configuration template to ${CONFIG_FILE} (0640) - set your Real-Debrid token there"
+  msg_ok "Wrote configuration template to ${CONFIG_FILE} (0640, loopback bind with generated credentials) - set your Real-Debrid token there"
 else
   msg_ok "Keeping existing ${CONFIG_FILE}"
 fi
 
-# Example rclone remote for mounting this LXC's WebDAV endpoint elsewhere
-# (or from a Plex/Jellyfin host). No credentials: zurg serves /dav openly
-# unless username/password are set in config.yml.
+# Example rclone remote for mounting this LXC's WebDAV endpoint from
+# the same host (loopback). For a remote Plex/Jellyfin host, point url at
+# this container's IP, add pass = <password from config.yml>, change the
+# config.yml bind from 127.0.0.1, and restart zurg.
 cat <<'EOF' >/opt/zurg/rclone.conf.example
 [zurg]
 type = webdav
 url = http://127.0.0.1:9999/dav/
 vendor = other
+user = <username from config.yml>
+pass = <password from config.yml>
 pacer_min_sleep = 0
 EOF
 chmod 644 /opt/zurg/rclone.conf.example

@@ -62,7 +62,7 @@
       "type": "info"
     },
     {
-      "text": "The installer generates a self-signed TLS certificate (RSA-2048, SAN + serverAuth EKU, 825 days) for the container hostname/IP and sets TlsVerifyStrict=true. Replace server.crt/server.key in /etc/devolutions-gateway with a certificate from a trusted CA (for example Let's Encrypt fullchain.pem/privkey.pem), set var_dgw_hostname to the public name clients resolve so the SAN matches, and restart devolutions-gateway. Browsers and Remote Desktop Manager must trust the certificate for web sessions and recording.",
+      "text": "The installer generates a self-signed TLS certificate (RSA-2048, SAN + serverAuth EKU, 825 days) for the container hostname/IP and sets TlsVerifyStrict=true. Replace server.crt/server.key in /etc/devolutions-gateway with a certificate from a trusted CA (for example Let's Encrypt fullchain.pem/privkey.pem) whose SAN matches the public name clients resolve, set Hostname to that public name in /etc/devolutions-gateway/gateway.json (var_dgw_hostname is only read when the installer first writes gateway.json), and restart devolutions-gateway. Browsers and Remote Desktop Manager must trust the certificate for web sessions and recording.",
       "type": "warning"
     },
     {

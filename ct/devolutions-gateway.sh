@@ -57,6 +57,7 @@ function update_script() {
       systemctl start devolutions-gateway
       exit 1
     fi
+    echo "${CHECK_UPDATE_RELEASE#v}" >"${HOME:-/root}/.devolutions-gateway"
     msg_ok "Updated ${APP} ${CHECK_UPDATE_RELEASE}"
 
     msg_ok "Updated successfully!"

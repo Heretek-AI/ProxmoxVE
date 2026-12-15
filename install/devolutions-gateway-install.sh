@@ -32,7 +32,7 @@ if [[ ! "$var_dgw_user" =~ ^[A-Za-z0-9._-]+$ ]]; then
 fi
 dgw_generated_password=""
 if [[ -z "${var_dgw_password:-}" ]]; then
-  if [[ -r /dev/tty && -w /dev/tty ]]; then
+  if (: </dev/tty >/dev/tty) 2>/dev/null; then
     echo "${TAB3}Devolutions Gateway standalone webapp needs a password for user ${var_dgw_user}." >/dev/tty
     read -r -s -p "${TAB3}Password for ${var_dgw_user} (leave empty to generate one): " var_dgw_password </dev/tty
     echo >/dev/tty
@@ -101,15 +101,24 @@ devolutions_gateway_install_deb() {
   fi
   msg_ok "Verified ${asset}"
 
+  # The updater sets this so the service is stopped only after the
+  # package downloads and verifies, immediately before installation,
+  # instead of being down for the whole download/retry window.
+  if [[ "${DEVOLUTIONS_GATEWAY_STOP_BEFORE_INSTALL:-}" == "1" ]]; then
+    systemctl stop devolutions-gateway 2>/dev/null || true
+  fi
+
   msg_info "Installing Devolutions Gateway ${version}"
   DEBIAN_FRONTEND=noninteractive apt-get install -y "${workdir}/${asset}" || return 1
   msg_ok "Installed Devolutions Gateway ${version}"
 }
 
 # /usr/bin/update calls this: resolves e.g. 2027.1.0, downloads and
-# verifies the .deb, stops the service, and reinstalls. The .deb
-# postinst preserves /etc/devolutions-gateway and restarts the service
-# only when it was running, so the helper starts it explicitly.
+# verifies the .deb, stops the service immediately before installing,
+# and reinstalls. The .deb postinst preserves
+# /etc/devolutions-gateway and restarts the service only when it was
+# running, so the helper starts it explicitly and health-checks it
+# (Type=simple start can return 0 before the gateway reads its config).
 {
   cat <<'HDR'
 #!/usr/bin/env bash
@@ -126,9 +135,23 @@ v*) version="${version#v}" ;;
 esac
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { msg_error "Invalid Devolutions Gateway version: $version"; exit 1; }
 msg_info "Updating Devolutions Gateway -> ${version}"
-systemctl stop devolutions-gateway 2>/dev/null || true
+export DEVOLUTIONS_GATEWAY_STOP_BEFORE_INSTALL=1
 devolutions_gateway_install_deb "$version"
 systemctl start devolutions-gateway
+dgw_ready=0
+for _ in $(seq 1 30); do
+  if curl -fsSL --cacert /etc/devolutions-gateway/server.crt \
+    --connect-timeout 5 --max-time 10 \
+    https://127.0.0.1:7171/jet/health >/dev/null 2>&1; then
+    dgw_ready=1
+    break
+  fi
+  sleep 2
+done
+if [[ "${dgw_ready}" != "1" ]]; then
+  msg_error "Devolutions Gateway health endpoint did not become ready after update"
+  exit 1
+fi
 echo "Devolutions Gateway ${version} installed"
 MAIN
 } >/usr/local/bin/devolutions-gateway-update

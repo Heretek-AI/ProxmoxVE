@@ -18,7 +18,16 @@ Covers the six CodeRabbit findings on ``ct/piler.sh``,
 5. ``SITE_URL`` must default to the reachable container IP, not the
    container hostname;
 6. nginx must be config-tested and reloaded after the Piler site is
-   enabled, so a fresh install does not keep serving the old site.
+   enabled, so a fresh install does not keep serving the old site;
+7. the dpkg log must be allocated before the archive services are
+   stopped, so a mktemp failure (missing TMPDIR) leaves the running
+   archive untouched instead of aborting with services stopped;
+8. forward recovery must include service startup: the package scripts
+   do not start piler/piler-smtp, so repairing packages left needing
+   configuration must be followed by an explicit start (and the
+   'already up to date' retry path must start them too), while
+   automatic startup stays disabled while packages still need
+   configuration.
 
 Upstream defaults verified in ``jsuto/piler`` ``util/db-mysql.sql``
 (1.4.9): admin hash matches ``pilerrocks``, auditor hash matches
@@ -67,6 +76,7 @@ class PilerRemediationTests(unittest.TestCase):
         self.assertIn("piler_services_to_restore", ct)
         # The dpkg error is preserved (logged, re-emitted, exit code kept)
         # instead of aborting via the ERR trap with services stopped.
+        self.assertIn('dpkg_log="$(mktemp)"', ct)
         self.assertIn('if dpkg -i "${deb_file}" >"${dpkg_log}"', ct)
         self.assertIn('cat "${dpkg_log}" >&2', ct)
         self.assertIn('exit "${dpkg_rc}"', ct)
@@ -80,6 +90,47 @@ class PilerRemediationTests(unittest.TestCase):
         self.assertIn("apt-get install -f", ct)
         # The failure path must explain the package was kept for retry.
         self.assertIn("${deb_file} kept for retry", ct)
+
+    def test_dpkg_log_allocated_before_service_stop(self):
+        ct = self.ct
+        # mktemp runs before the services are stopped, so an allocation
+        # failure leaves the running archive unchanged.
+        self.assertLess(
+            ct.index('dpkg_log="$(mktemp)"'),
+            ct.index("systemctl stop piler piler-smtp"),
+        )
+        self.assertIn(
+            "Failed to allocate a temporary log file; aborting update with "
+            "${APP} services still running.",
+            ct,
+        )
+
+    def test_forward_recovery_starts_previously_running_services(self):
+        ct = self.ct
+        # Steps 1-3 repair the package but do not start the services;
+        # the guidance must start the previously running ones (the
+        # package scripts do not).
+        self.assertIn(
+            "then start the services that were running "
+            "(the package scripts do not start them)",
+            ct,
+        )
+        self.assertIn(
+            "systemctl start ${piler_services_to_restore[*]:-piler piler-smtp pilersearch}",
+            ct,
+        )
+        # The retry path must not exit as 'already up to date' before
+        # startup when the packages are repaired.
+        up_to_date = ct.index("is already up to date")
+        audit = ct.index("dpkg --audit", up_to_date)
+        self.assertLess(up_to_date, audit)
+        self.assertIn("systemctl start pilersearch piler piler-smtp", ct[audit:])
+        # Automatic startup stays disabled while packages still need
+        # configuration: that branch errors instead of starting.
+        self.assertIn(
+            "dpkg left packages needing configuration; run 'dpkg --configure -a'",
+            ct,
+        )
 
     def test_default_credentials_password_is_upstream_default(self):
         creds = self.catalog["default_credentials"]

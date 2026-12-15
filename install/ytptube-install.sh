@@ -85,10 +85,11 @@ msg_ok "Installed YTPTube ${YTPTUBE_RELEASE}"
 
 msg_info "Creating YTPTube User and Directories"
 if ! id -u ytptube >/dev/null 2>&1; then
-  $STD useradd --system --home-dir /opt/ytptube --shell /usr/sbin/nologin ytptube
+  $STD useradd --system --home-dir /opt/ytptube/cache --shell /usr/sbin/nologin ytptube
 fi
 mkdir -p \
   /opt/ytptube/app \
+  /opt/ytptube/cache \
   /opt/ytptube/config \
   /opt/ytptube/downloads/files \
   /opt/ytptube/downloads/tmp
@@ -98,9 +99,17 @@ cp -a "$YTPTUBE_STAGED/." /opt/ytptube/app/
 rm -rf "$YTPTUBE_TMP"
 chown -R root:root /opt/ytptube/app
 chmod 0755 /opt/ytptube/app/YTPTube
-chown -R ytptube:ytptube /opt/ytptube/config /opt/ytptube/downloads
-chown ytptube:ytptube /opt/ytptube
+chown -R ytptube:ytptube /opt/ytptube/config /opt/ytptube/downloads /opt/ytptube/cache
+# /opt/ytptube itself stays root-owned: the service user must not be able
+# to replace root-managed files in it (e.g. .installed-version) with
+# symlinks that the root updater would then follow. It owns only the
+# storage/cache directories it actually writes to.
+chown root:root /opt/ytptube
+chmod 0755 /opt/ytptube
+rm -f /opt/ytptube/.installed-version
 printf '%s\n' "$YTPTUBE_RELEASE" >/opt/ytptube/.installed-version
+chown root:root /opt/ytptube/.installed-version
+chmod 0644 /opt/ytptube/.installed-version
 msg_ok "Created YTPTube User and Directories"
 
 msg_info "Creating Service"
@@ -115,9 +124,9 @@ Type=simple
 User=ytptube
 Group=ytptube
 WorkingDirectory=/opt/ytptube/app
-Environment=HOME=/opt/ytptube
+Environment=HOME=/opt/ytptube/cache
 Environment=YTP_HOST=0.0.0.0
-Environment=YTP_PORT=8081
+Environment=YTP_PORT=8082
 Environment=YTP_NO_BROWSER=true
 Environment=YTP_DISABLE_AUTH=false
 Environment=YTP_CONFIG_PATH=/opt/ytptube/config
@@ -131,7 +140,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true
 ProtectSystem=strict
-ReadWritePaths=/opt/ytptube
+ReadWritePaths=/opt/ytptube/config /opt/ytptube/downloads /opt/ytptube/cache
 
 [Install]
 WantedBy=multi-user.target

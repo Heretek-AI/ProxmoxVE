@@ -9,7 +9,7 @@
   "type": "ct",
   "updateable": true,
   "privileged": false,
-  "interface_port": 8081,
+  "interface_port": 8082,
   "documentation": "https://github.com/arabcoders/ytptube/blob/master/docs/native-builds.md",
   "website": "https://github.com/arabcoders/ytptube",
   "logo": null,
@@ -23,7 +23,7 @@
         "cpu": 2,
         "ram": 2048,
         "hdd": 20,
-        "os": "debian",
+        "os": "Debian",
         "version": "13"
       }
     }
@@ -34,7 +34,7 @@
   },
   "notes": [
     {
-      "text": "Open <IP>:8081 and create the first local account. Authentication is enabled by the installer; do not expose YTPTube to untrusted networks without it, because authenticated users can pass yt-dlp options that execute commands.",
+      "text": "Open <IP>:8082 and create the first local account. Authentication is enabled by the installer; do not expose YTPTube to untrusted networks without it, because authenticated users can pass yt-dlp options that execute commands.",
       "type": "warning"
     },
     {

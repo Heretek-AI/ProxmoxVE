@@ -67,17 +67,40 @@ function update_script() {
   fi
   msg_ok "YTPTube ${RELEASE} is available (installed: ${CURRENT_RELEASE:-unknown})"
 
-  msg_info "Stopping Service"
-  systemctl stop ytptube
-  msg_ok "Stopped Service"
+  # Allocate the temporary directory BEFORE stopping the service: if
+  # mktemp fails (e.g. /tmp full) the running service must be left alone.
+  YTPTUBE_TMP="$(mktemp -d)" || {
+    msg_error "Could not create a temporary directory for the update"
+    exit 1
+  }
 
-  YTPTUBE_TMP="$(mktemp -d)"
+  # fail_update restarts the previous version. Once the app swap has
+  # happened (SWAPPED=1) it also puts the previous app back; the version
+  # marker is only advanced after the new version starts successfully,
+  # so the previous marker is still intact at that point (it is restored
+  # explicitly in case the commit write itself failed part-way).
+  SWAPPED=0
   fail_update() {
     msg_error "YTPTube update failed; restarting the previous version"
     rm -rf "$YTPTUBE_TMP"
+    if [[ "$SWAPPED" == "1" && -d /opt/ytptube/app.previous ]]; then
+      systemctl stop ytptube 2>/dev/null || true
+      rm -rf /opt/ytptube/app
+      mv /opt/ytptube/app.previous /opt/ytptube/app || true
+      rm -f /opt/ytptube/.installed-version
+      if [[ -n "$CURRENT_RELEASE" ]]; then
+        printf '%s\n' "$CURRENT_RELEASE" >/opt/ytptube/.installed-version
+        chown root:root /opt/ytptube/.installed-version 2>/dev/null || true
+        chmod 0644 /opt/ytptube/.installed-version 2>/dev/null || true
+      fi
+    fi
     systemctl start ytptube 2>/dev/null || true
     exit 1
   }
+
+  msg_info "Stopping Service"
+  systemctl stop ytptube
+  msg_ok "Stopped Service"
 
   msg_info "Downloading YTPTube ${RELEASE}"
   curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --max-time 600 \
@@ -93,26 +116,45 @@ function update_script() {
   [[ -x "$YTPTUBE_STAGED/YTPTube" ]] || fail_update
   mkdir -p "$YTPTUBE_TMP/app"
   cp -a "$YTPTUBE_STAGED/." "$YTPTUBE_TMP/app/" || fail_update
+  mkdir -p /opt/ytptube/cache /opt/ytptube/config /opt/ytptube/downloads/files /opt/ytptube/downloads/tmp || fail_update
+  chown -R ytptube:ytptube /opt/ytptube/config /opt/ytptube/downloads /opt/ytptube/cache || fail_update
+  # Keep /opt/ytptube root-owned (also repairs installs created with the
+  # old service-owned directory): the service user must not be able to
+  # replace root-managed files such as .installed-version with symlinks.
+  chown root:root /opt/ytptube || fail_update
+  chmod 0755 /opt/ytptube || fail_update
   rm -rf /opt/ytptube/app.previous
   mv /opt/ytptube/app /opt/ytptube/app.previous || fail_update
-  mv "$YTPTUBE_TMP/app" /opt/ytptube/app || {
-    rm -rf /opt/ytptube/app
-    mv /opt/ytptube/app.previous /opt/ytptube/app
-    fail_update
-  }
-  rm -rf "$YTPTUBE_TMP" /opt/ytptube/app.previous
-  chown -R root:root /opt/ytptube/app
-  chmod 0755 /opt/ytptube/app/YTPTube
-  mkdir -p /opt/ytptube/config /opt/ytptube/downloads/files /opt/ytptube/downloads/tmp
-  chown -R ytptube:ytptube /opt/ytptube/config /opt/ytptube/downloads
-  chown ytptube:ytptube /opt/ytptube
-  printf '%s\n' "$RELEASE" >/opt/ytptube/.installed-version
+  SWAPPED=1
+  mv "$YTPTUBE_TMP/app" /opt/ytptube/app || fail_update
+  chown -R root:root /opt/ytptube/app || fail_update
+  chmod 0755 /opt/ytptube/app/YTPTube || fail_update
   msg_ok "Updated YTPTube"
 
   msg_info "Starting Service"
-  systemctl daemon-reload
-  systemctl start ytptube
+  systemctl daemon-reload || fail_update
+  systemctl start ytptube || fail_update
+  START_OK=0
+  for _ in 1 2 3 4 5; do
+    if systemctl is-active --quiet ytptube; then
+      START_OK=1
+      break
+    fi
+    sleep 1
+  done
+  [[ "$START_OK" == "1" ]] || fail_update
   msg_ok "Started Service"
+
+  # Commit point: the new version is running, so advance the marker and
+  # drop the backup. rm -f first so the marker is recreated as a regular
+  # file and never written through a pre-existing symlink. If this write
+  # fails, fail_update rolls back to the previous app and marker.
+  rm -f /opt/ytptube/.installed-version || fail_update
+  printf '%s\n' "$RELEASE" >/opt/ytptube/.installed-version || fail_update
+  chown root:root /opt/ytptube/.installed-version || fail_update
+  chmod 0644 /opt/ytptube/.installed-version || fail_update
+  rm -rf "$YTPTUBE_TMP" /opt/ytptube/app.previous
+  SWAPPED=0
   msg_ok "Updated successfully!"
   exit 0
 }
@@ -124,5 +166,5 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}${IP}:8081${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:8082${CL}"
 echo -e "${INFO}${YW} Create the first local account in the web interface.${CL}"

@@ -99,6 +99,24 @@ class SimplexChatStaticTests(unittest.TestCase):
         combined = self.install + self.ct + json.dumps(self.data)
         self.assertIn("message transport encryption", combined)
 
+    def test_key_only_for_new_databases_not_existing_plaintext(self):
+        # CR PRRT_kwDOT3k7I87EUsva: --key sets the key for a new
+        # database; starting with --key on the pre-created plaintext
+        # databases does not encrypt them. Both instructions must say
+        # so and point at the in-app procedure for existing databases.
+        combined = self.install + self.ct + json.dumps(self.data)
+        self.assertIn("--key sets the key", combined)
+        self.assertIn("does not encrypt", combined)
+        self.assertIn("in-app database encryption procedure", combined)
+        for phrase in (
+            "pass --key to enable database encryption",
+            "use simplex-chat --key",
+            "to encrypt the databases at rest",
+            "database encryption needs explicit --key",
+            "database encryption requires explicit --key",
+        ):
+            self.assertNotIn(phrase, combined)
+
 
 class SimplexHelperBehaviorTests(unittest.TestCase):
     """Run the extracted helper with fake curl/dpkg/apt-get."""

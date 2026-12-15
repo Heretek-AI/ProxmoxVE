@@ -130,8 +130,10 @@ chmod +x /usr/local/bin/simplex-chat-update
 # -e/--execute with --user-display-name, which creates the databases
 # under ~/.simplex without entering the interactive TUI. No --key is
 # passed, so the default databases have no database-level encryption
-# (message transport encryption is separate); use simplex-chat --key …
-# explicitly to encrypt the databases at rest.
+# (message transport encryption is separate). --key sets the key for a
+# new database only; it does not encrypt an existing plaintext database.
+# To encrypt existing plaintext databases, use the in-app database
+# encryption procedure.
 # Verified locally: `/usr/bin/simplex-chat --user-display-name NAME
 # -e '/_get user'` creates simplex_v1_chat.db + simplex_v1_agent.db and
 # prints "Current user: NAME". Left unset by default: first interactive

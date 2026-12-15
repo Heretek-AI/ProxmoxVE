@@ -33,6 +33,52 @@ cat <<'EOF' >/usr/local/bin/code-server-update
 # against that digest BEFORE the running service is touched.
 set -euo pipefail
 
+CS_CONFIG="${CS_CONFIG:-/var/lib/code-server/.config/code-server/config.yaml}"
+
+# Derive the readiness probe target from the effective listener
+# configuration: this installer preserves an existing config.yaml
+# (bind-addr/cert edits survive updates) and the systemd unit reads
+# it, so probing a hardcoded 127.0.0.1:8080 would roll back a healthy
+# release whenever an operator moved the listener (e.g. :9090) or
+# enabled TLS. Loopback always reaches a 0.0.0.0/[::] bind; an explicit
+# loopback bind is probed directly; proxy binds (127.0.0.1) work too.
+# The scheme follows the cert setting (cert: false -> http, otherwise
+# https -- code-server warns and serves plain HTTP when cert is set
+# without cert/key, but probing https is the safe failure mode there).
+cs_probe_url() {
+  local cfg="${1:?cs_probe_url: config path required}"
+  local bind_raw="" cert_raw=""
+  if [[ -r "${cfg}" ]]; then
+    bind_raw="$(sed -n 's/^[[:space:]]*bind-addr:[[:space:]]*//p' "${cfg}" | head -n 1)"
+    cert_raw="$(sed -n 's/^[[:space:]]*cert:[[:space:]]*//p' "${cfg}" | head -n 1)"
+  fi
+  bind_raw="${bind_raw//\"/}"
+  bind_raw="${bind_raw//\'/}"
+  bind_raw="$(printf '%s' "${bind_raw}" | sed 's/[[:space:]]*$//')"
+  local hostport="${bind_raw:-8080}"
+  local addrport="${hostport##*@}"
+  local port="${addrport##*:}"
+  [[ "${port}" =~ ^[0-9]+$ ]] || port=8080
+  local host="${addrport%:*}"
+  [[ -n "${host}" ]] || host="127.0.0.1"
+  case "${host}" in
+    0.0.0.0 | "::" | "[::]" | "") host="127.0.0.1" ;;
+  esac
+  local scheme="http"
+  case "${cert_raw}" in
+    false | no | off | "") scheme="http" ;;
+    *) scheme="https" ;;
+  esac
+  printf '%s://%s:%s/login\n' "${scheme}" "${host}" "${port}"
+}
+
+cs_probe_ready() {
+  local cfg="${1:?cs_probe_ready: config path required}"
+  local url
+  url="$(cs_probe_url "${cfg}")"
+  curl -fsSk --connect-timeout 2 --max-time 5 -o /dev/null "${url}" 2>/dev/null
+}
+
 requested="${1:-latest}"
 if [[ "${requested}" == "latest" ]]; then
   tag="$(curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
@@ -134,7 +180,7 @@ if [[ "${was_active}" -eq 1 ]]; then
   if systemctl start code-server; then
     probe_deadline=$((SECONDS + 30))
     while [[ "${SECONDS}" -lt "${probe_deadline}" ]]; do
-      if curl -fsS --connect-timeout 2 --max-time 5 -o /dev/null http://127.0.0.1:8080/login 2>/dev/null; then
+      if cs_probe_ready "${CS_CONFIG}"; then
         ready=1
         break
       fi
@@ -276,11 +322,47 @@ $STD systemctl enable --now code-server
 # Wait briefly for the HTTP listener, then fail loudly instead of
 # reporting success for a dead service. Each probe is time-bounded
 # (--max-time) and the whole check has an overall deadline, and a
-# successful probe is required even if the process stays active.
+# successful probe is required even if the process stays active. The
+# probe target comes from the effective config (bind-addr/cert), which
+# an existing install preserves and the unit reads -- never a
+# hardcoded port (see cs_probe_url in the updater above).
+cs_config_file="/var/lib/code-server/.config/code-server/config.yaml"
+cs_probe_url() {
+  local cfg="${1:?cs_probe_url: config path required}"
+  local bind_raw="" cert_raw=""
+  if [[ -r "${cfg}" ]]; then
+    bind_raw="$(sed -n 's/^[[:space:]]*bind-addr:[[:space:]]*//p' "${cfg}" | head -n 1)"
+    cert_raw="$(sed -n 's/^[[:space:]]*cert:[[:space:]]*//p' "${cfg}" | head -n 1)"
+  fi
+  bind_raw="${bind_raw//\"/}"
+  bind_raw="${bind_raw//\'/}"
+  bind_raw="$(printf '%s' "${bind_raw}" | sed 's/[[:space:]]*$//')"
+  local hostport="${bind_raw:-8080}"
+  local addrport="${hostport##*@}"
+  local port="${addrport##*:}"
+  [[ "${port}" =~ ^[0-9]+$ ]] || port=8080
+  local host="${addrport%:*}"
+  [[ -n "${host}" ]] || host="127.0.0.1"
+  case "${host}" in
+  0.0.0.0 | "::" | "[::]" | "") host="127.0.0.1" ;;
+  esac
+  local scheme="http"
+  case "${cert_raw}" in
+  false | no | off | "") scheme="http" ;;
+  *) scheme="https" ;;
+  esac
+  printf '%s://%s:%s/login\n' "${scheme}" "${host}" "${port}"
+}
+cs_probe_ready() {
+  local cfg="${1:?cs_probe_ready: config path required}"
+  local url
+  url="$(cs_probe_url "${cfg}")"
+  curl -fsSk --connect-timeout 2 --max-time 5 -o /dev/null "${url}" 2>/dev/null
+}
 probe_ok=0
 probe_deadline=$((SECONDS + 30))
 while [[ "${SECONDS}" -lt "${probe_deadline}" ]]; do
-  if curl -fsS --connect-timeout 2 --max-time 5 -o /dev/null http://127.0.0.1:8080/login 2>/dev/null; then
+  if cs_probe_ready "${cs_config_file}"; then
     probe_ok=1
     break
   fi

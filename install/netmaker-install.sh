@@ -299,9 +299,15 @@ if [[ "$ready" != "1" ]]; then
   recovery_armed=0
   exit 1
 fi
+# Disarm rollback BEFORE deleting the backups: the replacement has
+# passed its health check, and the deletions invalidate the recovery
+# snapshot. If cleanup failed while recovery was still armed, the EXIT
+# handler would "roll back" the healthy replacement onto an incomplete
+# snapshot (deleting live data first). A cleanup failure must instead
+# leave the healthy replacement and its live data intact.
+recovery_armed=0
 rm -rf /opt/netmaker/data.pre-update
 rm -f /opt/netmaker/netmaker.pre-update
-recovery_armed=0
 echo "Netmaker v${VERSION} installed"
 MAIN
 } >/usr/local/bin/netmaker-update

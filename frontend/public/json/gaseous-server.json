@@ -41,13 +41,13 @@
     },
     {
       "name": "var_gaseous_igdb_client_id",
-      "label": "IGDB client ID (optional metadata lookup)",
+      "label": "IGDB client ID (required for metadata lookup)",
       "type": "text",
       "default": ""
     },
     {
       "name": "var_gaseous_igdb_client_secret",
-      "label": "IGDB client secret (optional; needs the client ID)",
+      "label": "IGDB client secret (required; needs the client ID)",
       "type": "password",
       "default": ""
     }
@@ -58,11 +58,11 @@
       "type": "warning"
     },
     {
-      "text": "Metadata lookup: Gaseous uses the Hasheous proxy by default (igdbusehasheousproxy=true), so an IGDB key is optional. To use your own IGDB client id/secret instead, set var_gaseous_igdb_client_id/var_gaseous_igdb_client_secret at install time (both required together) or edit /opt/gaseous-server/.env (mode 0600) and restart with: systemctl restart gaseous-server.",
+      "text": "Metadata lookup: the pinned v1.7.14 image has no credential-free IGDB lookup path - it does not read igdbusehasheousproxy and its only IGDB client takes igdbclientid/igdbclientsecret - so both var_gaseous_igdb_client_id and var_gaseous_igdb_client_secret are required at install time (get them from your Twitch developer application). To change them later, set both values in /opt/gaseous-server/.env (mode 0600) and restart with: systemctl restart gaseous-server.",
       "type": "info"
     },
     {
-      "text": "The MariaDB root password is generated at install time (openssl rand) and stored only in /opt/gaseous-server/.env (mode 0600); it is preserved across updates. There is no hardcoded default password. Back up /opt/gaseous-server/.env together with data/ and dbdata/ - losing it means losing database access.",
+      "text": "The MariaDB root password is generated at install time (openssl rand) and stored in /opt/gaseous-server/.env (mode 0600); it is preserved across updates. There is no hardcoded default password. The password is NOT only in .env: the pinned v1.7.14 application also writes it into data/config.json (and config.json.backup) and prints its full serialized configuration, secrets included, to stdout at startup, so it lands in the container logs (docker compose logs / journalctl -u gaseous-server). Treat data/config.json and any exported logs as secret-bearing files, back up /opt/gaseous-server/.env together with data/ and dbdata/, and never share unredacted logs - losing .env means losing database access.",
       "type": "warning"
     },
     {

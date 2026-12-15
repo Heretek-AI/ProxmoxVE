@@ -42,7 +42,7 @@ function update_script() {
 
   if [[ ! -f /opt/gaseous-server/docker-compose.yml ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit
+    exit 1
   fi
 
   msg_info "Updating ${APP}"

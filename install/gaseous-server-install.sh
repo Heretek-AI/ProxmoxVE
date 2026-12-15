@@ -41,20 +41,34 @@ msg_ok "Installed Dependencies"
 setup_docker
 
 # Host port published for the web UI (upstream default 5198). Validate
-# before it is baked into the compose file.
+# before it is baked into the compose file. Normalize as decimal first:
+# Bash arithmetic treats a leading zero as octal, so "0100000" would pass
+# as 32768 here while Compose parses it as decimal 100000 and rejects it.
+# Check the stripped length before any arithmetic so oversized input
+# cannot overflow into range.
 GASEOUS_HOST_PORT="${var_gaseous_host_port:-5198}"
-if ! [[ "$GASEOUS_HOST_PORT" =~ ^[0-9]+$ ]] || ((GASEOUS_HOST_PORT < 1 || GASEOUS_HOST_PORT > 65535)); then
+if ! [[ "$GASEOUS_HOST_PORT" =~ ^[0-9]+$ ]]; then
+  msg_error "Invalid Gaseous host port '${GASEOUS_HOST_PORT}': expected a number from 1 to 65535 (set var_gaseous_host_port, default 5198)."
+  exit 1
+fi
+GASEOUS_HOST_PORT="${GASEOUS_HOST_PORT#"${GASEOUS_HOST_PORT%%[!0]*}"}"
+if [[ -z "$GASEOUS_HOST_PORT" ]]; then
+  GASEOUS_HOST_PORT="0"
+fi
+if ((${#GASEOUS_HOST_PORT} > 5 || 10#$GASEOUS_HOST_PORT < 1 || 10#$GASEOUS_HOST_PORT > 65535)); then
   msg_error "Invalid Gaseous host port '${GASEOUS_HOST_PORT}': expected a number from 1 to 65535 (set var_gaseous_host_port, default 5198)."
   exit 1
 fi
 
-# Optional IGDB credentials, used upstream only for metadata lookup. They
-# are written to the root-only .env; leave them empty to configure (or
-# clear) them later in the Gaseous web UI / config.json.
+# IGDB credentials, used by the pinned v1.7.14 image for metadata lookup.
+# That image reads only igdbclientid/igdbclientsecret: it has no
+# credential-free proxy fallback (the igdbusehasheousproxy variable is
+# not read by it), so both values are required. They are written to the
+# root-only .env.
 GASEOUS_IGDB_CLIENT_ID="${var_gaseous_igdb_client_id:-}"
 GASEOUS_IGDB_CLIENT_SECRET="${var_gaseous_igdb_client_secret:-}"
-if [[ -n "$GASEOUS_IGDB_CLIENT_SECRET" && -z "$GASEOUS_IGDB_CLIENT_ID" ]]; then
-  msg_error "var_gaseous_igdb_client_id is required when var_gaseous_igdb_client_secret is set."
+if [[ -z "$GASEOUS_IGDB_CLIENT_ID" || -z "$GASEOUS_IGDB_CLIENT_SECRET" ]]; then
+  msg_error "Both var_gaseous_igdb_client_id and var_gaseous_igdb_client_secret are required (the pinned Gaseous v1.7.14 image has no credential-free IGDB lookup path)."
   exit 1
 fi
 if [[ "$GASEOUS_IGDB_CLIENT_ID$GASEOUS_IGDB_CLIENT_SECRET" == *$'\n'* || "$GASEOUS_IGDB_CLIENT_ID$GASEOUS_IGDB_CLIENT_SECRET" == *$'\r'* ]]; then
@@ -107,6 +121,42 @@ fi
 if [[ -z "$igdb_secret" ]]; then
   igdb_secret="$(current_value GASEOUS_IGDB_CLIENT_SECRET)"
 fi
+# Preserve the stored time zone across updates: an explicit TZ in the
+# calling environment wins, then the value already in .env, then UTC.
+tz_value="${TZ:-}"
+if [[ -z "$tz_value" ]]; then
+  tz_value="$(current_value TZ)"
+fi
+if [[ -z "$tz_value" ]]; then
+  tz_value="UTC"
+fi
+
+# Validate the resolved values before either file changes, so an update
+# with bad input cannot persist a configuration Compose will reject (and
+# then keep failing on). Empty arguments above already resolved to the
+# preserved .env values, so this checks the effective configuration.
+# Ports are normalized as decimal (see the installer check): Bash
+# arithmetic would otherwise read a leading zero as octal.
+if ! [[ "$host_port" =~ ^[0-9]+$ ]]; then
+  echo "ERROR: invalid Gaseous host port '${host_port}': expected a number from 1 to 65535." >&2
+  exit 1
+fi
+host_port="${host_port#"${host_port%%[!0]*}"}"
+if [[ -z "$host_port" ]]; then
+  host_port="0"
+fi
+if (( ${#host_port} > 5 )) || (( 10#$host_port < 1 || 10#$host_port > 65535 )); then
+  echo "ERROR: invalid Gaseous host port '${host_port}': expected a number from 1 to 65535." >&2
+  exit 1
+fi
+if [[ -z "$igdb_id" || -z "$igdb_secret" ]]; then
+  echo "ERROR: both IGDB client id and secret are required (the pinned Gaseous v1.7.14 image has no credential-free IGDB lookup path); pass both values or set both in ${env_file}." >&2
+  exit 1
+fi
+if [[ "$igdb_id$igdb_secret$tz_value" == *$'\n'* || "$igdb_id$igdb_secret$tz_value" == *$'\r'* ]]; then
+  echo "ERROR: IGDB client id/secret and TZ must not contain newlines." >&2
+  exit 1
+fi
 
 cat >"${GASEOUS_DIR}/docker-compose.yml" <<'COMPOSEOF'
 services:
@@ -128,7 +178,6 @@ services:
       - dbpass=${GASEOUS_DB_PASSWORD}
       - igdbclientid=${GASEOUS_IGDB_CLIENT_ID:-}
       - igdbclientsecret=${GASEOUS_IGDB_CLIENT_SECRET:-}
-      - igdbusehasheousproxy=true
   gsdb:
     container_name: gsdb
     image: mariadb:11.4
@@ -148,20 +197,26 @@ services:
       start_period: 30s
 COMPOSEOF
 
+# Create .env at mode 0600 before any secret is written: a plain
+# redirection would leave a first-created file at the inherited umask
+# (0644 under the common 022) until the chmod below ran.
+install -m 0600 /dev/null "$env_file"
 {
   echo "GASEOUS_HOST_PORT=${host_port}"
   echo "GASEOUS_DB_PASSWORD=${db_password}"
   echo "GASEOUS_IGDB_CLIENT_ID=${igdb_id}"
   echo "GASEOUS_IGDB_CLIENT_SECRET=${igdb_secret}"
-  echo "TZ=${TZ:-UTC}"
+  echo "TZ=${tz_value}"
 } >"$env_file"
 chmod 0600 "$env_file"
 WRITEOF
 chmod +x "${GASEOUS_DIR}/gaseous-write-stack.sh"
 
-# Seed the generated database password once; it lives only in the
-# root-only .env (mode 0600) and is preserved across updates. Never
-# hardcode the upstream example password "gaseous".
+# Seed the generated database password once; the writer keeps it in the
+# root-only .env (mode 0600) and it is preserved across updates (the
+# application also copies it into data/config.json and its startup logs;
+# see the JSON entry's warning). Never hardcode the upstream example
+# password "gaseous".
 if [[ -f "${GASEOUS_DIR}/.env" ]] && grep -q '^GASEOUS_DB_PASSWORD=.\+' "${GASEOUS_DIR}/.env"; then
   GASEOUS_DB_PASSWORD="$(sed -n 's/^GASEOUS_DB_PASSWORD=//p' "${GASEOUS_DIR}/.env" | tail -n1)"
 else

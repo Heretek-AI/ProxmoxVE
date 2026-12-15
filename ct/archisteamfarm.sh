@@ -43,13 +43,17 @@ function update_script() {
     stage="$(mktemp -d /opt/.archisteamfarm-new.XXXXXX)"
     prevdir="$(mktemp -d /opt/.archisteamfarm-prev.XXXXXX)"
 
-    msg_info "Stopping Service"
-    systemctl stop archisteamfarm
-    msg_ok "Stopped Service"
-
+    # Fetch, verify and stage the new tree BEFORE stopping the service, so a
+    # network/checksum failure leaves the running service untouched (and
+    # downtime is just the tree swap). catch_errors enables set -E, so a
+    # bare curl failure here aborts via the ERR trap without ever stopping.
     msg_info "Downloading ${APP} ${release}"
-    curl -fsSL --proto '=https' -o "${tmpdir}/${asset}" "${base_url}/${asset}"
-    curl -fsSL --proto '=https' -o "${tmpdir}/SHA512SUMS" "${base_url}/SHA512SUMS"
+    if ! curl -fsSL --proto '=https' -o "${tmpdir}/${asset}" "${base_url}/${asset}" ||
+      ! curl -fsSL --proto '=https' -o "${tmpdir}/SHA512SUMS" "${base_url}/SHA512SUMS"; then
+      msg_error "Download of ${APP} ${release} failed - aborting update, existing installation untouched"
+      rm -rf "${tmpdir}" "${stage}" "${prevdir}"
+      exit 1
+    fi
     msg_ok "Downloaded ${APP} ${release}"
 
     msg_info "Verifying SHA512 checksum"
@@ -58,7 +62,6 @@ function update_script() {
     if [[ -z "${expected}" || "${expected}" != "${actual}" ]]; then
       msg_error "SHA512 mismatch for ${asset} - aborting update, existing installation untouched"
       rm -rf "${tmpdir}" "${stage}" "${prevdir}"
-      systemctl start archisteamfarm
       exit 1
     fi
     msg_ok "Verified SHA512 checksum"
@@ -67,25 +70,62 @@ function update_script() {
     if ! unzip -q "${tmpdir}/${asset}" -d "${stage}"; then
       msg_error "Failed to unpack ${asset} - aborting update, existing installation untouched"
       rm -rf "${tmpdir}" "${stage}" "${prevdir}"
-      systemctl start archisteamfarm
       exit 1
     fi
     # Preserve user configuration (ASF.json, bot configs and databases)
     if [[ -d "${install_dir}/config" ]]; then
-      cp -a "${install_dir}/config/." "${stage}/config/"
+      if ! cp -a "${install_dir}/config/." "${stage}/config/"; then
+        msg_error "Failed to preserve config - aborting update, existing installation untouched"
+        rm -rf "${tmpdir}" "${stage}" "${prevdir}"
+        exit 1
+      fi
     fi
     chmod +x "${stage}/ArchiSteamFarm"
-    mv "${install_dir}" "${prevdir}/tree"
+    msg_ok "Updated ${APP}"
+
+    # From here the service is stopped: every non-success exit must start it
+    # again. Each mutation below is guarded (no bare commands under the
+    # set -E from catch_errors, which would abort via the ERR trap without
+    # restarting), and no trap is replaced -- the core ERR/EXIT handlers
+    # installed by catch_errors stay untouched on every path.
+    msg_info "Stopping Service"
+    if ! systemctl stop archisteamfarm; then
+      msg_error "Failed to stop ${APP} service - aborting update, existing installation untouched"
+      rm -rf "${tmpdir}" "${stage}" "${prevdir}"
+      exit 1
+    fi
+    msg_ok "Stopped Service"
+
+    if ! mv "${install_dir}" "${prevdir}/tree"; then
+      msg_error "Failed to stage previous ${APP} tree - aborting update, existing installation untouched"
+      rm -rf "${tmpdir}" "${stage}" "${prevdir}"
+      systemctl start archisteamfarm
+      exit 1
+    fi
     if ! mv "${stage}" "${install_dir}"; then
       mv "${prevdir}/tree" "${install_dir}"
       msg_error "Failed to install updated ${APP} - previous installation restored"
       rm -rf "${tmpdir}" "${prevdir}"
+      systemctl start archisteamfarm
       exit 1
     fi
-    chown -R archisteamfarm:archisteamfarm "${install_dir}"
-    printf '%s\n' "${release#v}" >"$HOME/.archisteamfarm"
+    if ! chown -R archisteamfarm:archisteamfarm "${install_dir}"; then
+      msg_error "Failed to fix ownership of updated ${APP} - previous installation restored"
+      rm -rf "${install_dir}"
+      mv "${prevdir}/tree" "${install_dir}"
+      rm -rf "${tmpdir}" "${prevdir}"
+      systemctl start archisteamfarm
+      exit 1
+    fi
+    if ! printf '%s\n' "${release#v}" >"$HOME/.archisteamfarm"; then
+      msg_error "Failed to record updated ${APP} version - previous installation restored"
+      rm -rf "${install_dir}"
+      mv "${prevdir}/tree" "${install_dir}"
+      rm -rf "${tmpdir}" "${prevdir}"
+      systemctl start archisteamfarm
+      exit 1
+    fi
     rm -rf "${tmpdir}" "${prevdir}"
-    msg_ok "Updated ${APP}"
 
     msg_info "Starting Service"
     systemctl start archisteamfarm
@@ -103,4 +143,5 @@ msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW}Configuration directory: /opt/archisteamfarm/config${CL}"
 echo -e "${INFO}${YW}Edit config/ASF.json and add bot configs there. They contain your Steam credentials - keep them private.${CL}"
-echo -e "${INFO}${YW}IPC/GUI is disabled by default. Set \"IPC\": true in config/ASF.json to enable it on port 1242, then restart the service.${CL}"
+echo -e "${INFO}${YW}IPC/GUI is disabled by default (installer seeds \"IPC\": false). Set \"IPC\": true in config/ASF.json and restart to enable; without config/IPC.config it listens on localhost:1242 only.${CL}"
+echo -e "${INFO}${YW}For network access, set IPCPassword and add config/IPC.config with a Kestrel endpoint; otherwise use SSH port forwarding.${CL}"

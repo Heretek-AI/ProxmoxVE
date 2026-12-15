@@ -37,27 +37,56 @@ fi
 ASSET="ASF-linux-$(arch_resolve "x64" "arm64").zip"
 BASE_URL="https://github.com/JustArchiNET/ArchiSteamFarm/releases/download/${RELEASE}"
 WORKDIR="$(mktemp -d)"
-trap 'rm -rf "${WORKDIR:-}"' EXIT
+# No EXIT trap here: catch_errors already installed the core on_exit handler,
+# and a bare `trap 'rm -rf ...' EXIT` would replace it (losing completion
+# reporting) while `trap - EXIT` would suppress it entirely. Instead every
+# fallible step below cleans up WORKDIR in its own failure branch, so the
+# core handler runs untouched on every path.
 
-curl -fsSL --proto '=https' -o "${WORKDIR}/${ASSET}" "${BASE_URL}/${ASSET}"
-curl -fsSL --proto '=https' -o "${WORKDIR}/SHA512SUMS" "${BASE_URL}/SHA512SUMS"
+if ! curl -fsSL --proto '=https' -o "${WORKDIR}/${ASSET}" "${BASE_URL}/${ASSET}" ||
+  ! curl -fsSL --proto '=https' -o "${WORKDIR}/SHA512SUMS" "${BASE_URL}/SHA512SUMS"; then
+  msg_error "Download of ${ASSET} failed - refusing to install"
+  rm -rf "${WORKDIR:-}"
+  exit 1
+fi
 
 msg_info "Verifying SHA512 checksum"
 EXPECTED="$(awk -v file="${ASSET}" '$2 == file {print $1}' "${WORKDIR}/SHA512SUMS")"
 ACTUAL="$(sha512sum "${WORKDIR}/${ASSET}" | awk '{print $1}')"
 if [[ -z "${EXPECTED}" || "${EXPECTED}" != "${ACTUAL}" ]]; then
   msg_error "SHA512 mismatch for ${ASSET} - refusing to install"
+  rm -rf "${WORKDIR:-}"
   exit 1
 fi
 msg_ok "Verified SHA512 checksum"
 
 mkdir -p /opt/archisteamfarm
-$STD unzip -q -o "${WORKDIR}/${ASSET}" -d /opt/archisteamfarm
-chmod +x /opt/archisteamfarm/ArchiSteamFarm
-$STD chown -R archisteamfarm:archisteamfarm /opt/archisteamfarm
+if ! $STD unzip -q -o "${WORKDIR}/${ASSET}" -d /opt/archisteamfarm ||
+  ! chmod +x /opt/archisteamfarm/ArchiSteamFarm ||
+  ! $STD chown -R archisteamfarm:archisteamfarm /opt/archisteamfarm; then
+  msg_error "Failed to install ${ASSET} - refusing to continue"
+  rm -rf "${WORKDIR:-}"
+  exit 1
+fi
+
+# Seed the global config before the first start. Upstream's DefaultIPC is
+# true, so without this file the service would start IPC immediately,
+# contradicting the "disabled by default" guidance. "UpdatePeriod": 0 only
+# disables ASF's own auto-apply (it still logs that a new version exists);
+# updates then happen solely through the SHA512-checked /usr/bin/update
+# flow. Seeded only when missing, so deliberate operator edits survive.
+if [[ ! -e /opt/archisteamfarm/config/ASF.json ]]; then
+  mkdir -p /opt/archisteamfarm/config
+  cat >/opt/archisteamfarm/config/ASF.json <<'EOF'
+{
+  "IPC": false,
+  "UpdatePeriod": 0
+}
+EOF
+  chown archisteamfarm:archisteamfarm /opt/archisteamfarm/config/ASF.json
+fi
 printf '%s\n' "${RELEASE#v}" >"$HOME/.archisteamfarm"
 rm -rf "${WORKDIR}"
-trap - EXIT
 msg_ok "Installed ArchiSteamFarm ${RELEASE}"
 
 msg_info "Creating Service"
@@ -74,7 +103,7 @@ User=archisteamfarm
 Group=archisteamfarm
 WorkingDirectory=/opt/archisteamfarm
 ExecStart=/opt/archisteamfarm/ArchiSteamFarm --no-restart --service --system-required
-Restart=on-failure
+Restart=on-success
 RestartSec=5
 RuntimeDirectory=archisteamfarm
 SyslogIdentifier=archisteamfarm
@@ -106,6 +135,13 @@ EOF
 $STD systemctl daemon-reload
 $STD systemctl enable -q --now archisteamfarm
 msg_ok "Created Service"
+# Restart semantics: --no-restart (as in upstream's own
+# ArchiSteamFarm@.service) stops ASF from spawning a sibling process itself;
+# systemd owns supervision. The seeded "UpdatePeriod": 0 above means ASF
+# never self-updates, so no clean self-update exit occurs in practice; but
+# an operator who re-enables updates relies on this: ASF exits 0 after
+# applying a Stable self-update, so Restart=on-success (not on-failure,
+# which never fires on a clean exit) is what would bring the new binary up.
 
 motd_ssh
 customize

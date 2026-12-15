@@ -33,7 +33,7 @@
   },
   "notes": [
     {
-      "text": "The IPC/GUI web interface is disabled by default. To enable it, set \"IPC\": true in /opt/archisteamfarm/config/ASF.json (port 1242) and restart the service. Set IPCPassword as well before exposing it to a network.",
+      "text": "The IPC/GUI web interface is disabled by default. To enable it, set \"IPC\": true in /opt/archisteamfarm/config/ASF.json and restart the service. With no IPC.config file, the interface listens on localhost:1242 only. To expose it to a network, set IPCPassword and add an IPC.config file with a Kestrel endpoint in /opt/archisteamfarm/config. Otherwise, use SSH port forwarding.",
       "type": "warning"
     },
     {
@@ -41,7 +41,7 @@
       "type": "warning"
     },
     {
-      "text": "First start generates the default config. Edit /opt/archisteamfarm/config/ASF.json and add your bot configs there, then run: systemctl restart archisteamfarm",
+      "text": "The installer seeds /opt/archisteamfarm/config/ASF.json with \"IPC\": false and \"UpdatePeriod\": 0, so ASF does not apply its own auto-updates (updates happen only via /usr/bin/update). Edit that file and add your bot configs there, then run: systemctl restart archisteamfarm",
       "type": "info"
     },
     {
@@ -49,7 +49,7 @@
       "type": "info"
     },
     {
-      "text": "Updates run via /usr/bin/update inside the container: the new release is verified against SHA512SUMS, your config directory is preserved, and the previous installation is kept until the swap succeeds.",
+      "text": "Updates run via /usr/bin/update inside the container: the new release is verified against SHA512SUMS, your config directory is preserved, and the previous installation is kept until the swap succeeds. The service is only stopped for the final swap, so a failed download leaves ASF running.",
       "type": "info"
     },
     {

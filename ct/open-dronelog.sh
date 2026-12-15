@@ -95,6 +95,30 @@ function update_script() {
     fi
     msg_ok "Started ${APP} Service"
 
+    # systemctl start only proves docker compose up was spawned: with
+    # Type=simple it returns before the containers run, so a port
+    # conflict or container startup error would pass this point while
+    # Restart=always keeps retrying a dead stack. Confirm the container
+    # is actually running before recording the release as installed;
+    # otherwise the marker would claim a failed deployment succeeded
+    # and /usr/bin/update would never retry it.
+    local started=0
+    local attempt
+    for attempt in $(seq 1 12); do
+      if docker inspect -f '{{.State.Running}}' open-dronelog 2>/dev/null | grep -qx true; then
+        started=1
+        break
+      fi
+      sleep 5
+    done
+    if [[ "${started}" -ne 1 ]]; then
+      msg_error "Failed to confirm ${APP} containers are running after start; restoring previous configuration and restarting."
+      cp "${ENV_BAK}" /opt/open-dronelog/.env || true
+      systemctl restart open-dronelog 2>/dev/null || systemctl start open-dronelog 2>/dev/null || true
+      rm -f "${ENV_BAK}"
+      exit 1
+    fi
+
     # Record the installed release only after a successful update:
     # check_for_gh_release reads ~/.open-dronelog, and without the
     # marker every later /usr/bin/update re-runs the whole sequence.

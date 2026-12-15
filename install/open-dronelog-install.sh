@@ -4,6 +4,13 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/arpanghosh8453/open-dronelog | https://www.opendronelog.com
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
+# Installer header block, like every Heretek install script: the repo URL
+# default above identifies this script's repository. The guest-side setup
+# stays the FUNCTIONS_FILE_PATH source below (exported by the host-side
+# core when it runs this script inside the container); the ct-style
+# core/build.func loads must NOT be copied in here - on the host they
+# dispatch container creation and would re-run it inside the guest.
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -152,6 +159,23 @@ msg_info "Starting Open DroneLog Service"
 systemctl daemon-reload
 $STD systemctl enable --now open-dronelog
 msg_ok "Started Open DroneLog Service"
+
+# systemctl enable --now succeeds once docker compose up was spawned; with
+# Type=simple it does not prove the container is running. Confirm it
+# before writing the version marker below, otherwise a failed first
+# deployment would be recorded as the installed release.
+started=0
+for attempt in $(seq 1 12); do
+  if docker inspect -f '{{.State.Running}}' open-dronelog 2>/dev/null | grep -qx true; then
+    started=1
+    break
+  fi
+  sleep 5
+done
+if [[ "${started}" -ne 1 ]]; then
+  msg_error "Open DroneLog container did not reach a running state after start; check: docker compose -f /opt/open-dronelog/docker-compose.yml logs"
+  exit 1
+fi
 
 # Version marker read by check_for_gh_release in ct/open-dronelog.sh
 # (~/.open-dronelog). Without it, an absent marker reads as "not

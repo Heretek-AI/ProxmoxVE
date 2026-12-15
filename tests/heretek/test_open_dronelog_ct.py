@@ -6,7 +6,11 @@ check_for_gh_release (CHECK_UPDATE_RELEASE, normalized) instead of the
 nonexistent get_gh_release_from_repo helper, recording the installed
 version marker (~/.open-dronelog) at install and after a successful
 update only, the completion message honoring var_open_dronelog_port,
-and the catalog backup/DJI_API_KEY guidance.
+and the catalog backup/DJI_API_KEY guidance. Also: the marker must not
+be written until the container is confirmed running (systemctl start
+with Type=simple returns before docker compose up succeeds), and the
+installer must carry the COMMUNITY_SCRIPTS_URL header default before
+the FUNCTIONS_FILE_PATH guest setup without host-side build.func loads.
 """
 
 from __future__ import annotations
@@ -37,7 +41,7 @@ class OpenDroneLogUpdateFlowTests(unittest.TestCase):
     """Drive the real update_script() with stubbed core helpers/docker."""
 
     def _run_update(
-        self, *, pull_rc: int, release: str = "v4.1.0"
+        self, *, pull_rc: int, release: str = "v4.1.0", running: bool = True
     ) -> tuple[int, list[str], Path, Path]:
         ct_text = CT_SCRIPT.read_text(encoding="utf-8")
         function_src = _extract_update_script(ct_text)
@@ -73,7 +77,8 @@ class OpenDroneLogUpdateFlowTests(unittest.TestCase):
             'msg_error() { printf "ERR %s\\n" "$*" >&2; }\n'
             'msg_warn() { printf "WARN %s\\n" "$*" >&2; }\n'
             'systemctl() { printf "systemctl %s\\n" "$*" >> "$CALLS_LOG"; return 0; }\n'
-            'docker() { printf "docker %s VERSION=${OPEN_DRONELOG_VERSION:-}\\n" "$*" >> "$CALLS_LOG"; return "${FAKE_PULL_RC:-0}"; }\n'
+            "sleep() { :; }\n"
+            'docker() { printf "docker %s VERSION=${OPEN_DRONELOG_VERSION:-}\\n" "$*" >> "$CALLS_LOG"; case "$*" in *inspect*) printf "%s\\n" "${FAKE_RUNNING:-true}"; return 0;; esac; return "${FAKE_PULL_RC:-0}"; }\n'
             f'check_for_gh_release() {{ CHECK_UPDATE_RELEASE="{release}"; return 0; }}\n'
             + function_src
             + "update_script\n",
@@ -81,6 +86,7 @@ class OpenDroneLogUpdateFlowTests(unittest.TestCase):
         )
         env = dict(os.environ)
         env["FAKE_PULL_RC"] = str(pull_rc)
+        env["FAKE_RUNNING"] = "true" if running else "false"
         env["HOME"] = str(home)
         result = subprocess.run(
             ["bash", str(harness)],
@@ -123,6 +129,21 @@ class OpenDroneLogUpdateFlowTests(unittest.TestCase):
         # Marker records the normalized installed version.
         self.assertEqual(marker.read_text(encoding="utf-8").strip(), "4.1.0")
 
+    def test_unconfirmed_start_restores_env_and_skips_marker(self):
+        # Type=simple: systemctl start returns before docker compose up
+        # proves the container runs. If it never reaches running, the
+        # previous .env must be restored and no marker recorded.
+        rc, calls, env_file, marker = self._run_update(pull_rc=0, running=False)
+        self.assertNotEqual(rc, 0)
+        joined = "\n".join(calls)
+        self.assertIn("docker inspect", joined)
+        self.assertIn("systemctl restart open-dronelog", joined)
+        self.assertEqual(
+            env_file.read_text(encoding="utf-8"),
+            "OPEN_DRONELOG_VERSION=4.0.0\nOPEN_DRONELOG_PORT=8080\n",
+        )
+        self.assertFalse(marker.exists())
+
 
 class OpenDroneLogContractTests(unittest.TestCase):
     def test_update_uses_selected_release_not_missing_helper(self):
@@ -134,6 +155,30 @@ class OpenDroneLogContractTests(unittest.TestCase):
         install_text = INSTALL_SCRIPT.read_text(encoding="utf-8")
         self.assertIn(".open-dronelog", install_text)
         self.assertIn("OPEN_DRONELOG_VERSION", install_text)
+
+    def test_marker_written_only_after_running_confirmation(self):
+        ct_text = CT_SCRIPT.read_text(encoding="utf-8")
+        self.assertLess(
+            ct_text.index("docker inspect"),
+            ct_text.index('/.open-dronelog"'),
+        )
+        install_text = INSTALL_SCRIPT.read_text(encoding="utf-8")
+        self.assertLess(
+            install_text.index("docker inspect"),
+            install_text.index('/.open-dronelog"'),
+        )
+
+    def test_installer_header_keeps_guest_contract(self):
+        install_text = INSTALL_SCRIPT.read_text(encoding="utf-8")
+        header = install_text.split("source /dev/stdin", 1)[0]
+        self.assertIn(
+            'COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"',
+            header,
+        )
+        self.assertIn('source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"', install_text)
+        # Host-side build.func loads dispatch container creation; they
+        # belong in ct/open-dronelog.sh, not in the guest-side installer.
+        self.assertNotIn("_cs_boot", install_text)
 
     def test_completion_message_uses_configured_port(self):
         ct_text = CT_SCRIPT.read_text(encoding="utf-8")

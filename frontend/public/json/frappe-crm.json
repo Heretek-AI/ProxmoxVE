@@ -1,0 +1,60 @@
+{
+  "name": "Frappe CRM",
+  "slug": "frappe-crm",
+  "categories": [
+    25
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://docs.frappe.io/crm",
+  "website": "https://frappe.io/crm",
+  "logo": null,
+  "config_path": "/opt/frappe-bench/sites/site1.local/site_config.json",
+  "description": "Frappe CRM (frappe/crm) is open-source, unlimited-user CRM software (leads, deals, kanban, activities, email and calling integrations, custom views) built on the Frappe Framework. Upstream crm v16 requires only Frappe (>=16.0.0,<17.0.0) — ERPNext is optional — so this script installs a standalone Frappe bench production site on Debian 13 (Frappe + CRM, version-16 branches, MariaDB utf8mb4, Redis, Node 24, Python 3.14 via uv) under supervisor/nginx on port 80, mirroring Heretek's Frappe HR bench installer without the ERPNext dependency.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/frappe-crm.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 8192,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "Administrator",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Standalone install: crm/hooks.py on version-16 has required_apps commented out and pyproject.toml requires only frappe >=16.0.0,<17.0.0, so this script installs Frappe + CRM only (no ERPNext). The installer follows the upstream CRM local setup order (bench get-app crm, bench new-site site1.local --install-app crm) adapted to bench production mode (nginx port 80), mirroring Heretek's Frappe HR script.",
+      "type": "info"
+    },
+    {
+      "text": "First login: open http://<container-ip> (nginx, port 80) and sign in as Administrator, then use the CRM app at /crm. The generated admin and MariaDB root passwords are in ~/frappe-crm.creds inside the container (mode 0600); change the Administrator password after first login and complete the CRM setup. Back up that file or store the passwords in a password manager.",
+      "type": "info"
+    },
+    {
+      "text": "Sensitive data: CRM records (leads, deals, contacts, call/email history) are business-sensitive. Keep this container on a trusted LAN or VPN only, never expose it directly to the public internet, and put it behind an HTTPS reverse proxy with access restrictions of your own. The frappe bench user is granted passwordless sudo (required by bench setup production, same as the upstream ERPNext script), so treat shell access to the container as admin-equivalent.",
+      "type": "warning"
+    },
+    {
+      "text": "Heavy install: bench init clones Frappe and CRM and builds frontend assets; the first run can take a long time and needs the default 4 CPU / 8 GiB RAM / 20 GiB disk (or more). Site and bench files live in /opt/frappe-bench; MariaDB data is in the container's MariaDB data directory.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run via /usr/bin/update inside the container: it takes a site backup (bench --site <site> backup), then runs bench update --reset and bench restart, which updates Frappe and CRM together (they are version-locked upstream). Logs are in /opt/frappe-bench/logs and via supervisorctl.",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this script's 4 CPU / 8 GB RAM / 20 GB disk defaults for a full bench init (clone + asset build + site creation). The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body.",
+      "type": "warning"
+    }
+  ]
+}

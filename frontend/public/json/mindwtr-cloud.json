@@ -1,0 +1,54 @@
+{
+    "name": "Mindwtr Cloud",
+    "slug": "mindwtr-cloud",
+    "categories": [12],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 8787,
+    "documentation": "https://docs.mindwtr.app/data-sync/cloud-deployment",
+    "website": "https://mindwtr.app",
+    "logo": "https://raw.githubusercontent.com/dongdongbh/Mindwtr/main/apps/mobile/assets/images/icon.png",
+    "config_path": "/etc/mindwtr-cloud/mindwtr-cloud.env",
+    "description": "Mindwtr Cloud is the self-hosted sync server for Mindwtr, the open-source GTD to-do app. This LXC runs the headless cloud sync server (port 8787) built from the upstream release source; Mindwtr desktop and mobile clients sync their tasks to it over the REST API.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/mindwtr-cloud.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 1024,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Server only: the Mindwtr desktop/mobile apps are separate installs on your devices. In Mindwtr, go to Settings > Sync > Self-Hosted and use this container's URL (http://<container-ip>:8787) plus the sync token shown at install.",
+            "type": "info"
+        },
+        {
+            "text": "The official .deb/AppImage release assets are the Tauri desktop app, not the server. This script builds the upstream cloud server (apps/cloud, same bundle as the official Docker image) from the GitHub release source tarball with a digest-verified Bun 1.4.5 runtime, and runs it under systemd on port 8787.",
+            "type": "info"
+        },
+        {
+            "text": "No default token is committed. A random sync token (64 hex chars) is generated at install, shown once, and stored in /etc/mindwtr-cloud/mindwtr-cloud.env inside the container (mode 0600). Edit it to rotate - every client must use the same token.",
+            "type": "info"
+        },
+        {
+            "text": "Sync data lives in /var/lib/mindwtr-cloud/data (one dataset per token). Keep the container on a trusted LAN: HTTP is fine for private IPs, but put the server behind an HTTPS reverse proxy before exposing it to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Updating rebuilds the server from the latest upstream release source and swaps the bundle in place; sync data and the auth token in /etc/mindwtr-cloud/mindwtr-cloud.env are preserved across updates.",
+            "type": "info"
+        }
+    ]
+}

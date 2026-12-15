@@ -1,0 +1,70 @@
+{
+  "name": "Atuin",
+  "slug": "atuin",
+  "categories": [
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8888,
+  "documentation": "https://docs.atuin.sh/latest/self-hosting/server-setup/",
+  "website": "https://github.com/atuinsh/atuin",
+  "logo": null,
+  "config_path": "/etc/atuin/server.toml",
+  "description": "Atuin is a shell history tool that records rich context for every command (directory, duration, exit code, host and session) and can sync it across machines, end-to-end encrypted. This script installs the official self-hosted atuin-server binary on Debian 13 with SQLite storage.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/atuin.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 4,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "app_vars": [
+    {
+      "name": "var_open_registration",
+      "label": "Open Registration",
+      "type": "boolean",
+      "default": "no"
+    },
+    {
+      "name": "var_atuin_version",
+      "label": "Atuin Version (latest or vX.Y.Z)",
+      "type": "text",
+      "default": "latest"
+    }
+  ],
+  "notes": [
+    {
+      "text": "The server has no built-in TLS, so passwords would be sent in plaintext. Put it behind a TLS reverse proxy (nginx, Caddy or Traefik) before exposing it beyond your LAN.",
+      "type": "warning"
+    },
+    {
+      "text": "Registration is off by default. Create accounts with: sudo -u atuin env ATUIN_CONFIG_DIR=/etc/atuin /opt/atuin/atuin-server admin user create --email you@example.com yourname — or set open_registration = true in /etc/atuin/server.toml temporarily, register, then turn it back off and restart the atuin service.",
+      "type": "info"
+    },
+    {
+      "text": "On each machine, install the Atuin client, set sync_address = \"http://<container-ip>:8888\" in ~/.config/atuin/config.toml, then run atuin register (or atuin login) followed by atuin sync.",
+      "type": "info"
+    },
+    {
+      "text": "Update with /usr/bin/update inside the container. To pin a release: var_atuin_version=v18.28.0 /usr/bin/update",
+      "type": "info"
+    },
+    {
+      "text": "History database: /var/lib/atuin/atuin.db (SQLite). Back up /var/lib/atuin together with /etc/atuin/server.toml.",
+      "type": "info"
+    }
+  ]
+}

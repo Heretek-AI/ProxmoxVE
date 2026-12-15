@@ -108,10 +108,11 @@ start
 build_container
 description
 
-EMPTY=""
+EMPTY_SUFFIX=""
+CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8080${CL}"
-echo -e "${INFO}${YW} The first start downloads the Python environments and models (several GB) and can take a while. Follow it with: journalctl -fu scriberr${EMPTY}${CL}"
-echo -e "${INFO}${YW} Configuration: /opt/scriberr/scriberr.env${EMPTY}${CL}"
+echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL_RESET}"
+echo -e "${INFO}${YW} Access it using the following URL:${CL_RESET}"
+echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8080${CL_RESET}"
+echo -e "${INFO}${YW} The first start downloads the Python environments and models (several GB) and can take a while. Follow it with: journalctl -fu scriberr${EMPTY_SUFFIX}${CL_RESET}"
+echo -e "${INFO}${YW} Configuration: /opt/scriberr/scriberr.env${EMPTY_SUFFIX}${CL_RESET}"

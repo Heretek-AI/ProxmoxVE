@@ -24,7 +24,7 @@ if ! getent group pulsarr >/dev/null; then
   $STD groupadd pulsarr
 fi
 if ! id pulsarr >/dev/null 2>&1; then
-  $STD useradd -r -s /usr/sbin/nologin -M pulsarr
+  $STD useradd -r -s /usr/sbin/nologin -M -g pulsarr pulsarr
 fi
 msg_ok "Created Pulsarr User"
 

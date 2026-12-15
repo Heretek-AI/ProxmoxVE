@@ -31,13 +31,65 @@ function update_script() {
   fi
 
   if check_for_gh_release "pulsarr" "jamcalli/Pulsarr"; then
+    local backup_store="${BACKUP_DIR:-/opt/pulsarr.backup}"
+    local version_file="${HOME:-/root}/.pulsarr"
+    local previous_version="" had_previous_version=0 new_version=""
+    local entrypoint_sum=""
+    if [[ -f "$version_file" ]]; then
+      had_previous_version=1
+      previous_version=$(<"$version_file")
+    fi
+    if [[ -f /opt/pulsarr/start.sh ]]; then
+      entrypoint_sum=$(sha256sum /opt/pulsarr/start.sh | cut -d' ' -f1)
+    fi
+
     msg_info "Stopping Service"
     systemctl stop pulsarr
     msg_ok "Stopped Service"
 
     create_backup /opt/pulsarr/data /opt/pulsarr/.env
 
-    CLEAN_INSTALL=1 fetch_and_deploy_gh_release "pulsarr" "jamcalli/Pulsarr" "prebuild" "latest" "/opt/pulsarr" "pulsarr-*-linux-$(arch_resolve x64 arm64).zip"
+    local deploy_rc=0
+    CLEAN_INSTALL=1 fetch_and_deploy_gh_release "pulsarr" "jamcalli/Pulsarr" "prebuild" "latest" "/opt/pulsarr" "pulsarr-*-linux-$(arch_resolve x64 arm64).zip" || deploy_rc=$?
+    if [[ $deploy_rc -ne 0 ]]; then
+      msg_error "Download or deployment failed - check network connectivity and GitHub API availability"
+      if [[ $had_previous_version -eq 1 ]]; then
+        printf '%s\n' "$previous_version" >"$version_file"
+      else
+        rm -f "$version_file"
+      fi
+      if [[ -n "$entrypoint_sum" && -f /opt/pulsarr/start.sh ]] &&
+        [[ "$(sha256sum /opt/pulsarr/start.sh | cut -d' ' -f1)" == "$entrypoint_sum" ]]; then
+        # The entrypoint is byte-identical: the helper failed before it
+        # changed the application tree, so the old service can restart.
+        if systemctl start pulsarr; then
+          msg_ok "Restarted the previously installed ${APP}"
+        else
+          msg_error "${APP} could not be restarted - reinstall it or restore the container from a backup"
+        fi
+      elif [[ -f "${backup_store}/.manifest" ]]; then
+        restore_backup
+        msg_error "Deployment was incomplete; previous ${APP} configuration and data were restored but the service was not started - fix the cause and retry the update"
+      else
+        msg_error "${APP} could not be restarted - reinstall it or restore the container from a backup"
+      fi
+      exit 250
+    fi
+
+    # fetch_and_deploy_gh_release records the new version as soon as the
+    # tree is deployed. Roll the marker back to the previous version until
+    # restore, configuration and startup have all succeeded, so a failure
+    # in those steps stays retryable: the next run still sees an update,
+    # redeploys, and restores the retained backup instead of reporting
+    # "no update" with the new tree missing its configuration.
+    if [[ -f "$version_file" ]]; then
+      new_version=$(<"$version_file")
+    fi
+    if [[ $had_previous_version -eq 1 ]]; then
+      printf '%s\n' "$previous_version" >"$version_file"
+    else
+      rm -f "$version_file"
+    fi
 
     restore_backup
 
@@ -58,6 +110,9 @@ function update_script() {
     msg_info "Starting Service"
     systemctl start pulsarr
     msg_ok "Started Service"
+    if [[ -n "$new_version" ]]; then
+      printf '%s\n' "$new_version" >"$version_file"
+    fi
     msg_ok "Updated successfully!"
   fi
   exit

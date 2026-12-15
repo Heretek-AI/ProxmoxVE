@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
+# shellcheck source=/dev/null
 source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
@@ -23,6 +24,12 @@ var_nesting="${var_nesting:-1}"
 
 header_info "$APP"
 variables
+# variables() derives NSAPP by lowercasing APP and stripping spaces only,
+# which yields "what'supdocker" here; pin the slug AFTER variables() so
+# core fetches the shipped install/whats-up-docker-install.sh instead of
+# a nonexistent install/what'supdocker-install.sh (cf. ct/albyhub.sh).
+NSAPP="whats-up-docker"
+var_install="${NSAPP}-install"
 color
 catch_errors
 

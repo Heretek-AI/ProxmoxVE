@@ -8,6 +8,7 @@
 # the host-side community-scripts/core build functions must not be sourced
 # here; the guest contract below is the initialization instead.
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -55,6 +56,14 @@ mkdir -p "$WUD_DIR/store"
 # group (https://getwud.app/docs/configuration/authentications/). Generate
 # a per-install admin password and a session secret (>= 32 chars) here and
 # keep both only in the mode-0600 env file; never print them to a log.
+# verb_ip6 enables `set -x` under dev_mode=trace, which would echo both
+# secrets to stderr; suspend tracing around secret handling and restore
+# the prior state afterwards.
+trace_was_on=0
+if [[ $- == *x* ]]; then
+  trace_was_on=1
+  set +x
+fi
 WUD_ADMIN_PASSWORD="$(openssl rand -hex 24)"
 WUD_SESSION_SECRET="$(openssl rand -hex 32)"
 ENV_TMP="$(mktemp)"
@@ -69,6 +78,7 @@ ENV_TMP="$(mktemp)"
 chmod 0600 "$ENV_TMP"
 mv "$ENV_TMP" "$WUD_DIR/.env"
 unset WUD_ADMIN_PASSWORD WUD_SESSION_SECRET
+if ((trace_was_on)); then set -x; fi
 
 cat >"$WUD_DIR/compose.yaml" <<EOF
 services:
@@ -128,9 +138,13 @@ $STD systemctl enable --now whats-up-docker || {
 msg_ok "Started What's Up Docker ${WUD_VERSION}"
 
 msg_info "Checking What's Up Docker Web UI"
+# Bounded both per request (--max-time, so an accepted-but-silent
+# connection cannot stall the loop) and overall (60s deadline matching
+# the warning below).
 ready=0
-for _try in $(seq 1 30); do
-  if curl -fsS -o /dev/null http://127.0.0.1:3000/health 2>/dev/null; then
+_health_deadline=$(($(date +%s) + 60))
+while (($(date +%s) < _health_deadline)); do
+  if curl -fsS --connect-timeout 2 --max-time 2 -o /dev/null http://127.0.0.1:3000/health 2>/dev/null; then
     ready=1
     break
   fi

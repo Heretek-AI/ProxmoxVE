@@ -10,6 +10,7 @@
 [[ -e /dev/stdin ]] || ln -s /proc/self/fd/0 /dev/stdin
 [[ -e /dev/stdout ]] || ln -s /proc/self/fd/1 /dev/stdout
 [[ -e /dev/stderr ]] || ln -s /proc/self/fd/2 /dev/stderr
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6

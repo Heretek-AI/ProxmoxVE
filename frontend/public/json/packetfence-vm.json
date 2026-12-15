@@ -42,7 +42,7 @@
       "type": "info"
     },
     {
-      "text": "One management NIC is upstream's minimum and supports out-of-band RADIUS (802.1X/MAB) enforcement. For registration/inline VLAN enforcement add a second NIC on a VLAN trunk (qm set <vmid> -net1 virtio,bridge=vmbr0,tag=<trunk-vlan>) and configure the registration/isolation interfaces in the admin UI.",
+      "text": "One management NIC is upstream's minimum and supports out-of-band RADIUS (802.1X/MAB) enforcement. For registration/inline VLAN enforcement add a second NIC on a VLAN trunk (qm set <vmid> -net1 virtio,bridge=vmbr0,trunks=<registration-vlan>;<isolation-vlan>) — the bridge must be VLAN-aware for the trunk to pass — and configure the registration/isolation interfaces in the admin UI.",
       "type": "info"
     },
     {

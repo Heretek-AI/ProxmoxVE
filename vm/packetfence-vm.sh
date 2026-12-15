@@ -36,9 +36,24 @@ THIN="discard=on,ssd=1,"
 
 set -e
 trap 'error_handler $LINENO "$BASH_COMMAND"' ERR
-trap cleanup EXIT
-trap 'post_update_to_api "failed" "INTERRUPTED"' SIGINT
-trap 'post_update_to_api "failed" "TERMINATED"' SIGTERM
+# customize_vm_image (core vm-app.func) copies the expanded image into
+# WORK_FILE, created with mktemp outside TEMP_DIR; core's cleanup only
+# removes TEMP_DIR, so a failed guest build would leave a partially
+# installed image in the host's /tmp. Chain the WORK_FILE removal in
+# front of core cleanup on every exit path, preserving its exit code.
+packetfence_cleanup() {
+  local _rc=$?
+  if [[ -n "${WORK_FILE:-}" && -f "${WORK_FILE}" ]]; then
+    rm -f "${WORK_FILE}"
+  fi
+  (exit "$_rc")
+  cleanup
+}
+trap packetfence_cleanup EXIT
+# Exit nonzero after reporting: returning from the handler would let
+# provisioning continue after the launcher was terminated.
+trap 'post_update_to_api "failed" "INTERRUPTED" || true; exit 130' SIGINT
+trap 'post_update_to_api "failed" "TERMINATED" || true; exit 143' SIGTERM
 
 function error_handler() {
   local exit_code="$?"
@@ -135,8 +150,8 @@ show_app_vm_summary
 
 echo -e "${INFO}${YW} Open the PacketFence configurator and finish the first-time setup (network, database, admin account):${CL}"
 echo -e "${TAB}${BGN}https://${VM_IP:-<IP>}:1443${CL}"
-echo -e "${INFO}${YW} This VM ships with one management NIC (upstream minimum). Out-of-band RADIUS enforcement works on it; for registration/inline VLAN enforcement add a second NIC on a VLAN trunk, e.g.:${CL}"
-echo -e "${TAB}${BGN}qm set ${VMID} -net1 virtio,bridge=vmbr0,tag=<trunk-vlan>${CL}"
+echo -e "${INFO}${YW} This VM ships with one management NIC (upstream minimum). Out-of-band RADIUS enforcement works on it; for registration/inline VLAN enforcement add a second NIC on a VLAN trunk (the bridge must be VLAN-aware), e.g.:${CL}"
+echo -e "${TAB}${BGN}qm set ${VMID} -net1 virtio,bridge=vmbr0,trunks=<registration-vlan>;<isolation-vlan>${CL}"
 echo -e "${INFO}${YW} Upstream requires Secure Boot disabled and AppArmor off inside the guest; the installer disables AppArmor and this VM template does not enable Secure Boot. Do not re-enable either for PacketFence.${CL}"
 echo -e "${INFO}${YW} Take a clean baseline snapshot once the configurator completes:${CL}"
 echo -e "${TAB}${BGN}qm snapshot ${VMID} baseline-clean${CL}"

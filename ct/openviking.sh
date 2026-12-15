@@ -45,7 +45,7 @@ function update_script() {
   check_container_resources
 
   local OV_BIN="/var/lib/openviking/.local/bin/openviking-server"
-  local OV_VERSION_FILE="/var/lib/openviking/VERSION"
+  local OV_VERSION_FILE="/etc/openviking/VERSION"
   if [[ ! -x "$OV_BIN" ]]; then
     msg_error "No ${APP} Installation Found!"
     exit 1
@@ -72,7 +72,7 @@ function update_script() {
   local CURRENT=""
   CURRENT="$(tr -d '[:space:]' <"$OV_VERSION_FILE" 2>/dev/null || true)"
   if [[ -z "$CURRENT" ]]; then
-    CURRENT="$("$OV_BIN" --version 2>/dev/null | awk '{print $NF}')"
+    CURRENT="$(runuser -u openviking -- env HOME=/var/lib/openviking "$OV_BIN" --version 2>/dev/null | awk '{print $NF}')"
   fi
   local LATEST=""
   if [[ -n "${var_openviking_version:-}" ]]; then
@@ -137,7 +137,11 @@ function update_script() {
   msg_ok "Updated OpenViking to ${LATEST}"
 
   msg_info "Starting OpenViking Service"
-  systemctl start openviking
+  if ! systemctl start openviking; then
+    msg_error "OpenViking failed to start after update"
+    ov_rollback
+    exit 1
+  fi
   msg_ok "Started OpenViking Service"
 
   msg_info "Waiting for OpenViking to become healthy"
@@ -148,7 +152,8 @@ function update_script() {
     exit 1
   fi
   printf '%s\n' "$LATEST" >"$OV_VERSION_FILE"
-  chown openviking:openviking "$OV_VERSION_FILE"
+  chown root:openviking "$OV_VERSION_FILE"
+  chmod 0640 "$OV_VERSION_FILE"
   msg_ok "OpenViking is healthy"
   msg_ok "Updated successfully!"
   exit 0
@@ -165,6 +170,6 @@ echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:1933${CL}"
 echo -e "${INFO}${YW} Web Studio:${CL}"
 echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:1933/studio${CL}"
 echo -e "${INFO}${YW} Root API key (admin only) is stored in:${CL}"
-echo -e "${TAB}${BGN}/etc/openviking/ov.conf${CL} ${YW}(mode 0600)${CL}"
+echo -e "${TAB}${BGN}/etc/openviking/ov.conf${CL} ${YW}(mode 0640)${CL}"
 echo -e "${INFO} Configure embedding/VLM models in that file, then restart:${CL}"
 echo -e "${TAB}${BGN}systemctl restart openviking${CL}"

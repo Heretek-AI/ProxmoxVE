@@ -17,6 +17,10 @@ APP_DIR="/var/lib/openviking"
 DATA_DIR="${APP_DIR}/data"
 CONFIG_DIR="/etc/openviking"
 CONFIG_FILE="${CONFIG_DIR}/ov.conf"
+# Installed-version state lives beside ov.conf in this root-owned
+# directory (0750 root:openviking): the service user cannot replace
+# the file or plant a symlink for the root updater to follow.
+OV_VERSION_FILE="/etc/openviking/VERSION"
 OV_BIN="${APP_DIR}/.local/bin/openviking-server"
 
 # Pinned upstream release (PyPI distribution `openviking`; upstream's
@@ -35,8 +39,8 @@ if [[ ! "${OV_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
 fi
 
 # Validate the operator-supplied values before anything is written.
-# Secrets land only in the 0600 ov.conf below, never in this
-# repository. Model endpoints supplied here are taken as
+# Secrets land only in the 0640 (root:openviking) ov.conf below,
+# never in this repository. Model endpoints supplied here are taken as
 # OpenAI-compatible (provider "openai"); for Volcengine/Ollama/local
 # providers edit ov.conf directly (see the JSON notes).
 if [[ -n "${var_openviking_embedding_dimension:-}" &&
@@ -85,14 +89,16 @@ if [[ ! -x "$OV_BIN" ]]; then
   exit 1
 fi
 runuser -u openviking -- env HOME="$APP_DIR" "$OV_BIN" --version >/dev/null
-printf '%s\n' "$OV_VERSION" >"${APP_DIR}/VERSION"
-chown openviking:openviking "${APP_DIR}/VERSION"
+printf '%s\n' "$OV_VERSION" >"${OV_VERSION_FILE}"
+chown root:openviking "${OV_VERSION_FILE}"
+chmod 0640 "${OV_VERSION_FILE}"
 msg_ok "Installed OpenViking ${OV_VERSION}"
 
 msg_info "Creating OpenViking Configuration"
 # Written only when missing (mira pattern) so a reinstall never
 # clobbers operator-edited models or the root key. Built in a
-# mode-0600 temp file and renamed into place only after every write
+# private temp file, set root:openviking 0640 (the service user must
+# be able to read it), and renamed into place only after every write
 # succeeds. JSON is emitted by python3 (values arrive via the
 # environment, never shell-interpolated into JSON text) so API keys
 # containing quotes or backslashes cannot corrupt the file.
@@ -178,11 +184,16 @@ PYEOF
     exit 1
   fi
   chown root:openviking "$CONFIG_TMP"
-  chmod 0600 "$CONFIG_TMP"
+  chmod 0640 "$CONFIG_TMP"
   mv "$CONFIG_TMP" "$CONFIG_FILE"
   unset OPENVIKING_ROOT_API_KEY_VALUE OPENVIKING_EMBEDDING_API_KEY_VALUE OPENVIKING_VLM_API_KEY_VALUE CONFIG_TMP_PATH
-  msg_ok "Created OpenViking configuration ${CONFIG_FILE} (mode 0600, root_api_key inside)"
+  msg_ok "Created OpenViking configuration ${CONFIG_FILE} (mode 0640, root_api_key inside)"
 else
+  # Repair installs from versions that shipped ov.conf mode 0600
+  # root:openviking, which the service user (systemd User=) could not
+  # read; the group must have read access.
+  chown root:openviking "$CONFIG_FILE"
+  chmod 0640 "$CONFIG_FILE"
   msg_ok "Keeping existing OpenViking configuration ${CONFIG_FILE}"
 fi
 

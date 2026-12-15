@@ -29,15 +29,15 @@
     ],
     "default_credentials": {
         "username": null,
-        "password": "root_api_key in /etc/openviking/ov.conf (mode 0600)"
+        "password": "root_api_key in /etc/openviking/ov.conf (mode 0640)"
     },
     "notes": [
         {
-            "text": "OpenViking serves over plain HTTP on port 1933 (API + Web Studio at /studio). Authentication is api_key mode: the generated root key in /etc/openviking/ov.conf (mode 0600, root:openviking) is for administration only and is rejected (403) on tenant data APIs. Put the container behind your HTTPS reverse proxy before exposing it beyond your LAN, and never commit ov.conf.",
+            "text": "OpenViking serves over plain HTTP on port 1933 (API + Web Studio at /studio). Authentication is api_key mode: the generated root key in /etc/openviking/ov.conf (mode 0640, root:openviking) is for administration only and is rejected (403) on tenant data APIs. Put the container behind your HTTPS reverse proxy before exposing it beyond your LAN, and never commit ov.conf.",
             "type": "warning"
         },
         {
-            "text": "Models: with nothing supplied the server uses upstream's built-in local embedding model (bge-small-zh-v1.5-f16 GGUF, downloaded on first use) and no VLM. Upstream requires a valid VLM (cluster vlm in ov.conf or per-account settings.vlm) before an account can be created, so tenant user keys stay unavailable until a VLM is configured. Create accounts/users (which return user keys) via the Admin API with the root key, e.g. POST /api/v1/admin/accounts. Configure models by editing /etc/openviking/ov.conf (embedding.dense / vlm sections, providers openai/volcengine/ollama/local/... per https://docs.openviking.ai/en/guides/01-configuration) and running: systemctl restart openviking. Validate with: runuser -u openviking -- env HOME=/var/lib/openviking OPENVIKING_CONFIG_FILE=/etc/openviking/ov.conf openviking-server doctor",
+            "text": "Models: with nothing supplied the server uses upstream's built-in local embedding model (bge-small-zh-v1.5-f16 GGUF, downloaded on first use) and no VLM. Upstream requires a valid VLM (cluster vlm in ov.conf or per-account settings.vlm) before an account can be created, so tenant user keys stay unavailable until a VLM is configured. Create accounts/users (which return user keys) via the Admin API with the root key, e.g. POST /api/v1/admin/accounts. Configure models by editing /etc/openviking/ov.conf (embedding.dense / vlm sections, providers openai/volcengine/ollama/local/... per https://docs.openviking.ai/en/guides/01-configuration) and running: systemctl restart openviking. Validate with: runuser -u openviking -- env HOME=/var/lib/openviking OPENVIKING_CONFIG_FILE=/etc/openviking/ov.conf /var/lib/openviking/.local/bin/openviking-server doctor",
             "type": "info"
         },
         {

@@ -1,0 +1,54 @@
+{
+    "name": "Rundeck",
+    "slug": "rundeck",
+    "categories": [19],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 4440,
+    "documentation": "https://docs.rundeck.com/docs/administration/install/system-requirements.html",
+    "website": "https://www.rundeck.com/",
+    "logo": null,
+    "config_path": "/etc/rundeck/rundeck-config.properties",
+    "description": "Rundeck by PagerDuty is an open-source runbook automation service with a web console, CLI tools and a WebAPI for standardizing and automating operational tasks across nodes. This LXC installs the official Rundeck .deb from the PackageCloud pagerduty/rundeck APT repository (upstream GitHub releases publish no install assets) with its Java runtime dependency, serving the web console on port 4440 against the embedded H2 database under /var/lib/rundeck/data.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/rundeck.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 10,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "admin",
+        "password": "admin"
+    },
+    "notes": [
+        {
+            "text": "The package ships the upstream default login admin/admin (admin:admin in /etc/rundeck/realm.properties). Change the admin password immediately after first login (and remove or change any other default/example accounts in realm.properties), then restart the service with: systemctl restart rundeckd. Rundeck administrators can execute commands on managed nodes, so treat this console as a privileged credential store.",
+            "type": "warning"
+        },
+        {
+            "text": "Embedded H2 database by default: dataSource.url in /etc/rundeck/rundeck-config.properties points at jdbc:h2:file:/var/lib/rundeck/data/rundeckdb, which suits small or evaluation setups. For production, configure PostgreSQL or MySQL/MariaDB there (dataSource.driverClassName/url/username/password) before relying on the instance — switching to a new empty database later starts empty unless you migrate the H2 content yourself. Restart rundeckd after changing the dataSource settings.",
+            "type": "info"
+        },
+        {
+            "text": "grails.serverURL defaults to http://localhost:4440 in the package. Set it in /etc/rundeck/rundeck-config.properties to the URL operators actually use to reach the console (for example http://<container-ip>:4440 or your reverse-proxy hostname) and restart rundeckd, so generated links and notifications point at the right place.",
+            "type": "info"
+        },
+        {
+            "text": "The service is rundeckd: the .deb ships a SysV init script (/etc/init.d/rundeckd) that systemd exposes as rundeckd.service via sysv-generator — manage it with systemctl and journalctl -u rundeckd. The HTTP port (RDECK_HTTP_PORT, default 4440) and JVM heap (RDECK_JVM_SETTINGS, upstream default -Xmx1024m -Xms256m) can be overridden by creating /etc/default/rundeckd (the package does not ship one; /etc/rundeck/profile sources it first); restart rundeckd after changing either. Do not edit /etc/rundeck/profile — package upgrades replace it.",
+            "type": "info"
+        },
+        {
+            "text": "Rundeck serves plain HTTP on port 4440. Put the container behind your HTTPS reverse proxy before exposing it beyond your LAN, and restrict network access to the container: anyone who can log in to Rundeck can run jobs on managed nodes over SSH with the configured node credentials.",
+            "type": "warning"
+        }
+    ]
+}

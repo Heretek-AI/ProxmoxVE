@@ -31,15 +31,37 @@ function update_script() {
   fi
 
   if check_for_gh_release "dmarc-report-viewer" "cry-inc/dmarc-report-viewer"; then
+    # Back up (and verify) the configuration BEFORE stopping the service.
+    # The CLEAN_INSTALL=1 update below wipes the target, .env included;
+    # without a backup that matches the current configuration the
+    # operator's IMAP/auth settings would be lost. Abort while the
+    # working service is still running if the backup cannot be made.
+    msg_info "Backing up Configuration"
+    if ! cp /opt/dmarc-report-viewer/dmarc-report-viewer.env /opt/dmarc-report-viewer_env_backup 2>/dev/null ||
+      ! cmp -s /opt/dmarc-report-viewer/dmarc-report-viewer.env /opt/dmarc-report-viewer_env_backup; then
+      rm -f /opt/dmarc-report-viewer_env_backup
+      msg_error "Configuration backup failed; aborting update, service left running"
+      exit 1
+    fi
+    msg_ok "Backed up Configuration"
+
     msg_info "Stopping Service"
     systemctl stop dmarc-report-viewer
     msg_ok "Stopped Service"
 
-    msg_info "Backing up Configuration"
-    cp /opt/dmarc-report-viewer/dmarc-report-viewer.env /opt/dmarc-report-viewer_env_backup 2>/dev/null || true
-    msg_ok "Backed up Configuration"
-
-    CLEAN_INSTALL=1 fetch_and_deploy_gh_release "dmarc-report-viewer" "cry-inc/dmarc-report-viewer" "prebuild" "latest" "/opt/dmarc-report-viewer" "linux-$(arch_resolve "x86_64" "aarch64").zip"
+    # On download failure the release helper returns before touching the
+    # installed files, but catch_errors (errexit) would exit before the
+    # service start below, leaving the working service stopped. Restart
+    # the unchanged installation on any failure here.
+    if ! CLEAN_INSTALL=1 fetch_and_deploy_gh_release "dmarc-report-viewer" "cry-inc/dmarc-report-viewer" "prebuild" "latest" "/opt/dmarc-report-viewer" "linux-$(arch_resolve "x86_64" "aarch64").zip"; then
+      if [[ -f /opt/dmarc-report-viewer_env_backup ]]; then
+        cp /opt/dmarc-report-viewer_env_backup /opt/dmarc-report-viewer/dmarc-report-viewer.env || true
+        chmod 600 /opt/dmarc-report-viewer/dmarc-report-viewer.env 2>/dev/null || true
+      fi
+      systemctl start dmarc-report-viewer || true
+      msg_error "Update failed; previous version left in place and service restarted (check: journalctl -u dmarc-report-viewer)"
+      exit 1
+    fi
 
     if [[ ! -x /opt/dmarc-report-viewer/dmarc-report-viewer ]]; then
       BIN_PATH="$(find /opt/dmarc-report-viewer -name dmarc-report-viewer -type f | head -n 1)"
@@ -51,7 +73,13 @@ function update_script() {
 
     msg_info "Restoring Configuration"
     if [[ -f /opt/dmarc-report-viewer_env_backup ]]; then
-      cp /opt/dmarc-report-viewer_env_backup /opt/dmarc-report-viewer/dmarc-report-viewer.env
+      # Keep the backup until the configuration is restored and verified;
+      # the service cannot start without its mandatory EnvironmentFile.
+      if ! cp /opt/dmarc-report-viewer_env_backup /opt/dmarc-report-viewer/dmarc-report-viewer.env ||
+        ! cmp -s /opt/dmarc-report-viewer_env_backup /opt/dmarc-report-viewer/dmarc-report-viewer.env; then
+        msg_error "Failed to restore configuration; backup kept at /opt/dmarc-report-viewer_env_backup, service left stopped"
+        exit 1
+      fi
       chmod 600 /opt/dmarc-report-viewer/dmarc-report-viewer.env
       rm -f /opt/dmarc-report-viewer_env_backup
     fi

@@ -1,0 +1,57 @@
+{
+  "name": "CodeProject.AI Server",
+  "slug": "codeproject-ai",
+  "categories": [
+    20,
+    15
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 32168,
+  "documentation": "https://codeproject.github.io/codeproject.ai/install/running_in_docker.html",
+  "website": "https://codeproject.github.io/codeproject.ai/",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/codeproject-ai-server.webp",
+  "config_path": "/opt/codeproject-ai/docker-compose.yml",
+  "description": "CodeProject.AI Server is a free, self-hosted AI microserver (object detection, face/scene recognition, background removal/blur, image enhancement, text/sentiment/sound analysis, generative modules) serving a REST API on port 32168 — commonly paired with AgentDVR/Frigate-style NVRs. Upstream publishes it as the official codeproject/ai-server Docker image, so this LXC installs Docker inside the container (no host socket passthrough) and runs the pinned CPU image (2.9.7, digest-pinned from Docker Hub) under Docker Compose with a systemd wrapper (codeproject-ai.service), publishing only 32168:32168, setting TZ from the container's /etc/timezone, and persisting the settings folder at /opt/codeproject-ai/data (-> /etc/codeproject/ai in the image) and downloaded modules at /opt/codeproject-ai/modules (-> /app/modules).",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/codeproject-ai.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 8192,
+        "hdd": 32,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First start: open <IP>:32168 and use the dashboard to install the AI modules you need (modules are downloaded into the persisted /opt/codeproject-ai/modules volume — each can be gigabytes, which is why the default disk is 32 GB). The server has no login by default and anyone who can reach port 32168 can call the inference API and change settings, so keep it on a trusted network.",
+      "type": "warning"
+    },
+    {
+      "text": "Docker runs inside this LXC (installed by the installer); there is no Docker socket passthrough from the Proxmox host. The Compose stack lives in /opt/codeproject-ai (docker-compose.yml plus a .env holding the image version/digest pin and TZ) and is managed by the codeproject-ai systemd service.",
+      "type": "info"
+    },
+    {
+      "text": "Only the plain x.y.z CPU (amd64) image is deployed — no privileged mode and no device mounts. Upstream also publishes cuda12_2-<version>, arm64-<version> and rpi64-<version> variants; the GPU variant needs NVIDIA passthrough (--gpus / nvidia device reservation) and the Coral-USB rpi64 example uses privileged mode with /dev/bus/usb mounted. Neither is set up by this installer (an unprivileged LXC has no GPU/USB to pass): if you need them, configure host passthrough first, then manually edit /opt/codeproject-ai/docker-compose.yml (image tag, devices/gpus, and only then any USB mount) — and note /usr/bin/update tracks only the CPU x.y.z tags, so a hand-switched variant image will not follow the updater's pin.",
+      "type": "warning"
+    },
+    {
+      "text": "The image is pinned in /opt/codeproject-ai/.env as codeproject/ai-server:2.9.7@sha256:fff2c957f91bda107df803e7db34257fcf16376a7a1d7e56da4c5363648fb768. Updates resolve the newest x.y.z tag and its published digest from Docker Hub, refuse downgrades, pull the new image BEFORE stopping the service, snapshot the pin and the settings directory (/opt/codeproject-ai/data) while stopped, rewrite only the two pin lines (TZ survives), and restore the previous pin+settings if the pull, start, or the bounded port-32168 readiness probe fails. Downloaded modules are not snapshotted by the updater (large and re-downloadable; the bind mount is left untouched) — back up /opt/codeproject-ai/data and .env yourself before manual changes while the service is stopped.",
+      "type": "info"
+    },
+    {
+      "text": "CodeProject.AI serves plain HTTP on port 32168. Put it behind a TLS reverse proxy and keep it on a trusted network before exposing it beyond your LAN; clients (AgentDVR, Blue Iris, Home Assistant, your own apps) point their CodeProject.AI integration at <IP>:32168.",
+      "type": "warning"
+    }
+  ]
+}

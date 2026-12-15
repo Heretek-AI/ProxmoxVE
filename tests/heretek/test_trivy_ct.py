@@ -3,7 +3,9 @@
 Covers: restoring the server's prior active state after an update
 (success and failure), the version marker living outside Trivy's own
 $HOME/.trivy directory, and the catalog/CLI wording for the cache
-location and the loopback client example.
+location and the loopback client example — including that CLI scans
+must not be directed at the server unit's /var/cache/trivy while the
+server runs (upstream fs cache backend is BoltDB: one process only).
 """
 
 from __future__ import annotations
@@ -223,6 +225,25 @@ class TrivyContractTests(unittest.TestCase):
         # use localhost rather than the container IP.
         self.assertIn("http://localhost:4954", blob)
         self.assertNotIn("http://<IP>:4954", blob)
+
+    def test_catalog_does_not_recommend_sharing_server_cache(self):
+        data = json.loads(CATALOG_JSON.read_text(encoding="utf-8"))
+        blob = (
+            data["description"]
+            + " "
+            + " ".join(note.get("text", "") for note in data.get("notes", []))
+        )
+        # The fs cache backend (BoltDB) admits one process at a time; a
+        # running trivy-server holds /var/cache/trivy, so recommending
+        # --cache-dir /var/cache/trivy (or TRIVY_CACHE_DIR) for CLI scans
+        # makes concurrent image scans block on the server's lock.
+        self.assertNotIn("--cache-dir /var/cache/trivy", blob)
+        self.assertNotIn("TRIVY_CACHE_DIR=/var/cache/trivy", blob)
+        self.assertNotIn("share the server unit's cache", blob)
+        self.assertNotIn("uses a shared cache", blob)
+        # The safe guidance must be present instead.
+        self.assertIn("only one process", blob)
+        self.assertIn("--cache-backend memory", blob)
 
     def test_ct_completion_banner_cache_wording(self):
         ct_text = CT_SCRIPT.read_text(encoding="utf-8")

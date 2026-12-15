@@ -1,0 +1,125 @@
+name: Main health
+
+# Main-red alerter: hourly (and on demand) run of the heretek suite on
+# main — the same invocation as the Static gates job in
+# heretek-script-test.yml. On failure it opens/updates a single tracking
+# issue (label `main-health`, title marker below) with the run link and
+# failing test names; on success it closes that issue. Uses only the
+# built-in GITHUB_TOKEN (no PAT_WORKFLOW — that secret is broken).
+#
+# NOTE: heretek-upstream-workflows.yml disables every non-heretek-*
+# workflow; it carries an explicit exception for this file, without
+# which this workflow would disable itself right after merging.
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: main-health
+  cancel-in-progress: false
+
+jobs:
+  main-health:
+    name: Heretek suite on main
+    if: github.repository == 'Heretek-AI/ProxmoxVE'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Run heretek test suite on main
+        id: tests
+        run: |
+          set +e
+          python3 -B -m unittest discover -s tests/heretek 2>&1 | tee test-output.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -eq 0 ]; then
+            echo "status=pass" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=fail" >> "$GITHUB_OUTPUT"
+          fi
+          exit 0
+
+      - name: Open or update tracking issue
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TEST_STATUS: ${{ steps.tests.outputs.status }}
+        run: |
+          label="main-health"
+          title="main-health: main is red"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          commit_sha="$(git rev-parse HEAD)"
+
+          # Ensure the dedupe label exists (idempotent). Best effort: if
+          # token perms ever refuse, fall back to the title-marker search.
+          gh label create "$label" --color B60205 \
+            --description "Main branch heretek suite is red" --force >/dev/null 2>&1 || \
+            echo "::warning::could not ensure the $label label; matching on title only"
+
+          # Single tracking issue: search open issues by label + title
+          # marker first, then by title marker alone (pre-label legacy).
+          existing="$(gh issue list --state open --label "$label" \
+            --search "in:title \"$title\"" --json number \
+            --jq '.[0].number // empty')"
+          if [ -z "$existing" ]; then
+            existing="$(gh issue list --state open \
+              --search "in:title \"$title\"" --json number \
+              --jq '.[0].number // empty')"
+          fi
+
+          if [ "$TEST_STATUS" != "pass" ]; then
+            {
+              echo "## main-health: main is red"
+              echo ""
+              echo "The \`tests/heretek\` suite failed on \`main\`."
+              echo ""
+              echo "- Run: $run_url"
+              echo "- Commit: $commit_sha"
+              echo ""
+              echo "### Failing tests"
+              echo '```'
+              grep -E '^(FAIL|ERROR):' test-output.log || echo "(no FAIL/ERROR lines captured; see the run log)"
+              echo '```'
+              echo ""
+              echo "<details><summary>Tail of test output</summary>"
+              echo ""
+              echo '```'
+              tail -n 80 test-output.log
+              echo '```'
+              echo "</details>"
+            } > issue-body.md
+
+            if [ -n "$existing" ]; then
+              gh issue comment "$existing" --body-file issue-body.md
+              echo "Updated tracking issue #$existing"
+            else
+              if ! gh issue create --title "$title" --label "$label" --body-file issue-body.md; then
+                gh issue create --title "$title" --body-file issue-body.md
+              fi
+              echo "Opened tracking issue for main-red"
+            fi
+            echo "::error::heretek suite is red on main; see $run_url"
+            exit 1
+          fi
+
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "main-health: the \`tests/heretek\` suite passed again. Run: $run_url"
+            gh issue close "$existing" --reason completed
+            echo "Closed tracking issue #$existing"
+          else
+            echo "Main is green; no tracking issue to close."
+          fi

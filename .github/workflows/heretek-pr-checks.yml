@@ -83,3 +83,94 @@ jobs:
           fi
           printf 'Checking %s\n' "${heretek[@]}"
           shellcheck --severity=warning --exclude=SC1090 "${heretek[@]}"
+
+  typos:
+    name: typos (lefthook, pinned)
+    # Same head-ref exclusions as upstream-files: those branches are
+    # machine-generated syncs whose content is gated elsewhere.
+    if: github.head_ref != 'upstream-sync' && github.head_ref != 'chore/sync-org-standards'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Pinned typos + lefthook, checksum-verified. This job runs the
+      # lefthook typos job, which fails closed when CI=true and typos is
+      # missing — so the binary MUST be installed here, pinned, never
+      # "latest". typos-cli v1.53.0 / lefthook v2.2.4 (lefthook.yml
+      # min_version). Bump both pins and the lefthook.yml hint together.
+      - name: Install pinned typos and lefthook
+        env:
+          TYPOS_VERSION: v1.53.0
+          TYPOS_SHA256: e9f7ad767336661a22b4977e929bdb8fef3d3d1ddb630e0cace651058e762681
+          LEFTHOOK_VERSION: v2.2.4
+          LEFTHOOK_SHA256: d2ab071d60703a3d3fdc3ea4ac4172cc151a97a3623b83f1003ce1a8eb68e2b3
+        run: |
+          bin_dir="$RUNNER_TEMP/pinned-tools"
+          mkdir -p "$bin_dir"
+          curl --proto '=https' -fsSL -o "$RUNNER_TEMP/typos.tar.gz" \
+            "https://github.com/crate-ci/typos/releases/download/$TYPOS_VERSION/typos-${TYPOS_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          echo "$TYPOS_SHA256  $RUNNER_TEMP/typos.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/typos.tar.gz" -C "$bin_dir" ./typos
+          curl --proto '=https' -fsSL -o "$RUNNER_TEMP/lefthook.gz" \
+            "https://github.com/evilmartians/lefthook/releases/download/$LEFTHOOK_VERSION/lefthook_${LEFTHOOK_VERSION#v}_Linux_x86_64.gz"
+          echo "$LEFTHOOK_SHA256  $RUNNER_TEMP/lefthook.gz" | sha256sum -c -
+          gzip -dc "$RUNNER_TEMP/lefthook.gz" > "$bin_dir/lefthook"
+          chmod +x "$bin_dir/typos" "$bin_dir/lefthook"
+          echo "$bin_dir" >> "$GITHUB_PATH"
+          export PATH="$bin_dir:$PATH"
+          # Fail loudly (never silently skip) if a pinned tool is absent.
+          command -v typos
+          command -v lefthook
+          typos --version
+          lefthook --version
+
+      - name: lefthook typos on files this pull request changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          # Explicit even though GitHub Actions sets CI=true itself: the
+          # lefthook typos job keys its fail-closed branch off this.
+          CI: "true"
+        run: |
+          if [ -z "${BASE_SHA:-}" ]; then
+            echo "No pull request base (workflow_dispatch); typos binary verified above, nothing to scope-check."
+            exit 0
+          fi
+          # Same file set lefthook pre-commit would see staged: files this
+          # PR adds/changes that still exist. Whole-repo typos would flag
+          # pre-existing upstream text and is deliberately not run.
+          # PR diff only, never BASE..HEAD two-dot: when main advances
+          # past this branch, a two-dot diff includes files merged to
+          # main in the meantime (with their pre-existing typos) and
+          # fails this PR for other people's text. On pull_request,
+          # checkout gives the PR merge commit, whose first parent is
+          # the base tip the merge was built on: HEAD^1..HEAD is exactly
+          # this PR's diff. Fall back to the merge-base (fetching
+          # BASE_SHA first — a merge-commit checkout need not contain
+          # the current base object) for a plain head checkout.
+          if git rev-parse --verify -q 'HEAD^2' >/dev/null 2>&1; then
+            diff_base='HEAD^1'
+          else
+            git fetch --no-tags origin "$BASE_SHA"
+            diff_base="$(git merge-base "$BASE_SHA" HEAD)"
+          fi
+          echo "PR diff base: $diff_base ($(git rev-parse --short "$diff_base"))"
+          mapfile -d '' -t changed < <(git diff --name-only -z --diff-filter=AMR "$diff_base" HEAD)
+          files=()
+          for f in "${changed[@]}"; do
+            if [ -n "$f" ] && [ -f "$f" ]; then
+              files+=("$f")
+            fi
+          done
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No changed files to spell-check."
+            exit 0
+          fi
+          printf 'Checking %s\n' "${files[@]}"
+          args=()
+          for f in "${files[@]}"; do
+            args+=(--file "$f")
+          done
+          lefthook run pre-commit --job typos --no-auto-install "${args[@]}"

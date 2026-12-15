@@ -4,7 +4,10 @@ name: Disable upstream workflows
 # upstream so syncs never conflict. Several of them have no repository guard
 # (PocketBase bots on self-hosted runners, issue lockers, branch cleanup), so
 # this disables every workflow that isn't a heretek-*.yml file. The enabled
-# state lives in the repository settings, not in git.
+# state lives in the repository settings, not in git. Sole exception:
+# main-health.yml (Heretek-owned main-red alerter, not a heretek-* name by
+# design) must stay enabled or it would disable itself on the push that
+# merges it.
 
 on:
   push:
@@ -31,6 +34,7 @@ jobs:
             while IFS=$'\t' read -r id path; do
               case "$path" in
                 .github/workflows/heretek-*) continue ;;
+                .github/workflows/main-health.yml) continue ;;
                 .github/workflows/*) ;;
                 *) continue ;; # dynamic workflows: Dependabot, CodeQL, Pages
               esac

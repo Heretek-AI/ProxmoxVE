@@ -48,9 +48,9 @@ function update_script() {
     $STD /usr/local/bin/code-server-update "${CHECK_UPDATE_RELEASE}"
     msg_ok "Updated ${APP}"
 
-    msg_info "Starting Service"
-    systemctl start code-server
-    msg_ok "Started Service"
+    # No unconditional start here: the updater restarts the service only
+    # if it was running before the update (was_active), preserving an
+    # intentionally stopped service.
     msg_ok "Updated successfully!"
   fi
   exit

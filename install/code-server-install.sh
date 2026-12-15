@@ -127,11 +127,26 @@ mv "${staging}" "${install_root}/current"
 ln -sfn "${install_root}/current/bin/code-server" /usr/local/bin/code-server
 
 if [[ "${was_active}" -eq 1 ]]; then
+  # Type=simple start can return 0 before code-server initializes, so
+  # require a bounded readiness probe before clearing service_stopped,
+  # deleting the previous tree, or recording the new version below.
+  ready=0
   if systemctl start code-server; then
+    probe_deadline=$((SECONDS + 30))
+    while [[ "${SECONDS}" -lt "${probe_deadline}" ]]; do
+      if curl -fsS --connect-timeout 2 --max-time 5 -o /dev/null http://127.0.0.1:8080/login 2>/dev/null; then
+        ready=1
+        break
+      fi
+      sleep 1
+    done
+  fi
+  if [[ "${ready}" -eq 1 ]]; then
     service_stopped=0
     rm -rf "${previous}"
   else
-    echo "ERROR: code-server ${version} failed to start; rolling back" >&2
+    echo "ERROR: code-server ${version} failed to start or become ready; rolling back" >&2
+    systemctl stop code-server 2>/dev/null || true
     rm -rf "${install_root}/current"
     if [[ -n "${previous}" ]]; then
       mv "${previous}" "${install_root}/current"
@@ -143,7 +158,7 @@ else
   rm -rf "${previous}"
 fi
 
-echo "${version}" >"${HOME:-/root}/.code-server-version"
+echo "${version}" >"${HOME:-/root}/.code-server"
 echo "Installed code-server ${version}"
 EOF
 chmod +x /usr/local/bin/code-server-update
@@ -240,6 +255,7 @@ Group=code-server
 Environment=HOME=/var/lib/code-server
 Environment=XDG_CONFIG_HOME=/var/lib/code-server/.config
 Environment=XDG_DATA_HOME=/var/lib/code-server/.local/share
+Environment=SHELL=/bin/bash
 ExecStart=/usr/local/bin/code-server --config /var/lib/code-server/.config/code-server/config.yaml
 Restart=on-failure
 RestartSec=5
@@ -258,13 +274,22 @@ $STD systemctl daemon-reload
 $STD systemctl enable --now code-server
 
 # Wait briefly for the HTTP listener, then fail loudly instead of
-# reporting success for a dead service.
-for _ in $(seq 1 30); do
-  if curl -fsS -o /dev/null http://127.0.0.1:8080/login 2>/dev/null; then
+# reporting success for a dead service. Each probe is time-bounded
+# (--max-time) and the whole check has an overall deadline, and a
+# successful probe is required even if the process stays active.
+probe_ok=0
+probe_deadline=$((SECONDS + 30))
+while [[ "${SECONDS}" -lt "${probe_deadline}" ]]; do
+  if curl -fsS --connect-timeout 2 --max-time 5 -o /dev/null http://127.0.0.1:8080/login 2>/dev/null; then
+    probe_ok=1
     break
   fi
   sleep 1
 done
+if [[ "${probe_ok}" != "1" ]]; then
+  msg_error "code-server login endpoint did not become ready; check: journalctl -u code-server"
+  exit 1
+fi
 if ! systemctl is-active --quiet code-server; then
   msg_error "code-server failed to start; check: journalctl -u code-server"
   exit 1

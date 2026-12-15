@@ -5,6 +5,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://mautic.org/
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -52,6 +53,12 @@ systemctl reload apache2
 msg_ok "Created Services"
 
 msg_info "Setting up Cron Jobs"
+# The cron jobs append to /var/log/mautic-cron.log as www-data; /var/log
+# is root-owned, so the file must exist with www-data ownership before
+# cron runs or the redirection fails and the job never starts.
+touch /var/log/mautic-cron.log
+chown www-data:www-data /var/log/mautic-cron.log
+chmod 640 /var/log/mautic-cron.log
 # Required Mautic cron jobs, staggered so they do not all fire on the same
 # minute (https://docs.mautic.org/en/7.3/configuration/cron_jobs.html).
 cat <<'EOF' >/etc/cron.d/mautic

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
+# shellcheck disable=SC1090
 source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: BillyOutlast
@@ -29,7 +30,7 @@ function update_script() {
 
   if [[ ! -d /var/www/html/mautic ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit
+    exit 1
   fi
 
   load_php_prefs 2>/dev/null || true
@@ -46,7 +47,10 @@ function update_script() {
       msg_error "Failed to check for ${APP} updates"
       exit 1
     }
-  $STD runuser -u www-data -- php bin/console mautic:update:apply --no-interaction --no-ansi ||
+  # --force is required noninteractively: Mautic asks for confirmation
+  # before applying (default false), and --no-interaction would take
+  # that default and abort. The --finish call below needs no --force.
+  $STD runuser -u www-data -- php bin/console mautic:update:apply --force --no-interaction --no-ansi ||
     {
       msg_error "Failed to apply ${APP} update"
       exit 1

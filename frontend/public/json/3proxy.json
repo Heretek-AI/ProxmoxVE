@@ -33,7 +33,7 @@
   },
   "notes": [
     {
-      "text": "WARNING: the default configuration uses `auth none`, so anyone who can reach ports 3128/1080 can use this proxy as an open relay. Keep it on a trusted network only. Before exposing it any further, add users (`users alice:CR:<md5-hash>`, generated with `3proxy_crypt md5 <user> <password>`), switch to `auth strong` and restrict with `allow` ACLs; a commented example is at the bottom of /etc/3proxy/3proxy.cfg (see also man 3proxy.cfg(5)).",
+      "text": "WARNING: the default configuration uses `auth none`, so anyone who can reach ports 3128/1080 can use this proxy as an open relay. Keep it on a trusted network only. Before exposing it any further, add users (`users \"alice:CR:$3$<salt>$<hash>\"`, generated with `3proxy_crypt <salt> <password>`), switch to `auth strong` and restrict with `allow` ACLs; a commented example is at the bottom of /etc/3proxy/3proxy.cfg (see also man 3proxy.cfg(5)).",
       "type": "warning"
     },
     {

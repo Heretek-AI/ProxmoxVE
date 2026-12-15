@@ -89,6 +89,40 @@ function update_script() {
     msg_error "Failed to restart 3proxy ${PROXY3_VERSION}. Check: journalctl -u 3proxy"
     exit 1
   fi
+
+  # systemctl restart can succeed for this Type=simple unit before
+  # 3proxy exits or fails to open a listener, so repeat the
+  # installer's readiness checks before reporting success: service
+  # active AND both configured ports accepting TCP connections.
+  # Ports are parsed from the operator config (last proxy/socks
+  # entry wins, -p recognized wherever it sits among the line's
+  # options, defaults 3128/1080 otherwise).
+  local PROXY3_HTTP_PORT="3128"
+  local PROXY3_SOCKS_PORT="1080"
+  local parsed_http_port parsed_socks_port
+  parsed_http_port="$(sed -n 's/^[[:space:]]*proxy[[:space:]][^#]*-p[[:space:]]*\([0-9][0-9]*\).*/\1/p' /etc/3proxy/3proxy.cfg | tail -n 1)"
+  if [[ "$parsed_http_port" =~ ^[0-9]+$ ]] && ((10#${parsed_http_port} >= 1 && 10#${parsed_http_port} <= 65535)); then
+    PROXY3_HTTP_PORT="$parsed_http_port"
+  fi
+  parsed_socks_port="$(sed -n 's/^[[:space:]]*socks[[:space:]][^#]*-p[[:space:]]*\([0-9][0-9]*\).*/\1/p' /etc/3proxy/3proxy.cfg | tail -n 1)"
+  if [[ "$parsed_socks_port" =~ ^[0-9]+$ ]] && ((10#${parsed_socks_port} >= 1 && 10#${parsed_socks_port} <= 65535)); then
+    PROXY3_SOCKS_PORT="$parsed_socks_port"
+  fi
+  local PROXY3_HEALTHY=""
+  local PROXY3_HEALTH_DEADLINE=$((SECONDS + 30))
+  while ((SECONDS < PROXY3_HEALTH_DEADLINE)); do
+    if systemctl is-active --quiet 3proxy &&
+      timeout 2 bash -c "exec 3<>/dev/tcp/127.0.0.1/${PROXY3_HTTP_PORT}" 2>/dev/null &&
+      timeout 2 bash -c "exec 3<>/dev/tcp/127.0.0.1/${PROXY3_SOCKS_PORT}" 2>/dev/null; then
+      PROXY3_HEALTHY="yes"
+      break
+    fi
+    sleep 1
+  done
+  if [[ -z "$PROXY3_HEALTHY" ]]; then
+    msg_error "3proxy ${PROXY3_VERSION} did not become healthy within 30 seconds after restart (HTTP proxy: ${PROXY3_HTTP_PORT}, SOCKS: ${PROXY3_SOCKS_PORT}). Check: journalctl -u 3proxy"
+    exit 1
+  fi
   msg_ok "Restarted 3proxy Service"
   msg_ok "Updated successfully!"
   exit

@@ -136,11 +136,15 @@ chmod 600 "$ONYX_DIR/docker_compose/.env"
 
 cat >"$ONYX_DIR/docker-compose.yml" <<'EOF'
 # Onyx — Heretek LXC compose entry. The canonical upstream stack is
-# deployment/docker_compose/docker-compose.yml; the nginx templates are
-# mounted from ../data instead of the upstream ../data path relative to
-# deployment/docker_compose. Everything else is upstream's file verbatim.
+# deployment/docker_compose/docker-compose.yml and is copied verbatim
+# below. This deployment mirrors upstream's layout under /opt/onyx
+# (docker_compose/ beside data/), so upstream's relative paths
+# (.env beside docker_compose/, ../data/nginx) resolve correctly as
+# long as Compose runs with --project-directory
+# /opt/onyx/docker_compose (see the systemd unit below); pointing
+# Compose at this entry file alone would resolve them one level up.
 EOF
-sed 's|\.\./data/nginx|../data/nginx|g' "$ONYX_DIR/docker_compose/docker-compose.yml" >>"$ONYX_DIR/docker-compose.yml"
+cat "$ONYX_DIR/docker_compose/docker-compose.yml" >>"$ONYX_DIR/docker-compose.yml"
 chmod 644 "$ONYX_DIR/docker-compose.yml"
 msg_ok "Generated Onyx Secrets"
 
@@ -148,11 +152,17 @@ msg_info "Creating Onyx Update Script"
 cat <<'UPDATEEOF' >/usr/local/bin/onyx-update
 #!/usr/bin/env bash
 # Onyx updater: resolve the latest upstream release, clone it next to
-# the live checkout, preserve the generated .env secrets, refresh the
-# compose entrypoint, and restart via the systemd unit. Failures before
-# the swap leave the running checkout intact; changing IMAGE_TAG is an
-# in-place edit of .env only (no data is touched) and a failed restart
-# restores the previous IMAGE_TAG.
+# the live checkout, stage and validate the complete replacement
+# (including a .env carrying the new IMAGE_TAG plus the generated
+# secrets) before touching anything live, then swap it in, restart
+# via the systemd unit, and health-check. The live deployment
+# (docker_compose/, data/, the top-level compose file and .env with
+# its credentials) is backed up under $ONYX_DIR/.update-backup
+# before the swap, outside the temp workdir; any failure after the
+# swap restores that backup and restarts the previous deployment.
+# IMAGE_TAG alone never counts as proof of installation: only
+# .installed-version, written after the health check passes, does,
+# so a failed update cannot make a retry skip deploying the target.
 # Usage: onyx-update [latest | vX.Y.Z]
 set -o pipefail
 
@@ -160,6 +170,15 @@ requested="${1:-latest}"
 ONYX_DIR="${ONYX_DIR:-/opt/onyx}"
 COMPOSE_FILE="$ONYX_DIR/docker-compose.yml"
 ENV_FILE="$ONYX_DIR/docker_compose/.env"
+DEPLOYED_FILE="$ONYX_DIR/.installed-version"
+COMPOSE_PROJECT_DIR="$ONYX_DIR/docker_compose"
+# Persistent backup of the live deployment, kept outside the temp
+# workdir so cleanup of the workdir can never destroy the only copy
+# of the generated secrets before a replacement has succeeded.
+BACKUP_DIR="$ONYX_DIR/.update-backup"
+update_complete=0
+replacement_started=0
+workdir=""
 
 if [[ ! -d "$ONYX_DIR" ]]; then
   echo "No Onyx installation found at $ONYX_DIR" >&2
@@ -181,52 +200,123 @@ if ! printf '%s' "$latest_tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
 fi
 
 current_tag=$(grep -E '^IMAGE_TAG=' "$ENV_FILE" | tail -n 1 | cut -d= -f2-)
-if [[ "$current_tag" == "$latest_tag" ]]; then
+deployed_tag="$(cat "$DEPLOYED_FILE" 2>/dev/null || true)"
+if [[ "$current_tag" == "$latest_tag" && "$deployed_tag" == "$latest_tag" ]]; then
   echo "Onyx $latest_tag is already installed; nothing to do"
   exit 0
 fi
 
+restore_previous() {
+  local ok=0
+  [[ -f "$BACKUP_DIR/env.backup" ]] || return 1
+  if [[ -d "$BACKUP_DIR/docker_compose" ]]; then
+    rm -rf "$ONYX_DIR/docker_compose" && cp -a "$BACKUP_DIR/docker_compose" "$ONYX_DIR/docker_compose" || ok=1
+  fi
+  if [[ -d "$BACKUP_DIR/data" ]]; then
+    rm -rf "$ONYX_DIR/data" && cp -a "$BACKUP_DIR/data" "$ONYX_DIR/data" || ok=1
+  fi
+  if [[ -f "$BACKUP_DIR/docker-compose.yml.backup" ]]; then
+    cp "$BACKUP_DIR/docker-compose.yml.backup" "$COMPOSE_FILE" || ok=1
+  fi
+  # Restored last so the live credentials (mode 600) win over the
+  # copies inside the restored docker_compose/ directory.
+  cp "$BACKUP_DIR/env.backup" "$ENV_FILE" && chmod 600 "$ENV_FILE" || ok=1
+  return "$ok"
+}
+
+on_exit() {
+  local status=$?
+  trap - EXIT
+  if [[ "$status" -ne 0 && "$update_complete" -ne 1 && -f "$BACKUP_DIR/complete" ]]; then
+    echo "Onyx update failed; restoring previous deployment from $BACKUP_DIR" >&2
+    if restore_previous; then
+      rm -rf "$BACKUP_DIR"
+    else
+      echo "Restore incomplete; backup retained at $BACKUP_DIR" >&2
+    fi
+    if [[ "$replacement_started" -eq 1 ]]; then
+      systemctl restart onyx || true
+    fi
+  fi
+  if [[ -n "$workdir" && -d "$workdir" ]]; then
+    rm -rf "$workdir"
+  fi
+  # Only a fully successful update drops the backup; on failure it
+  # was either consumed by a successful restore above or retained.
+  if [[ "$status" -eq 0 && "$update_complete" -eq 1 ]]; then
+    rm -rf "$BACKUP_DIR"
+  fi
+  exit "$status"
+}
+
 workdir=$(mktemp -d) || exit 1
-trap 'rm -rf "$workdir"' EXIT
+trap on_exit EXIT
 git clone --depth 1 --branch "$latest_tag" https://github.com/onyx-dot-app/onyx.git "$workdir/onyx" || exit 1
 
-backup_env="$workdir/env.backup"
-cp "$ENV_FILE" "$backup_env" || exit 1
-sed -i "s|^IMAGE_TAG=.*|IMAGE_TAG=${latest_tag}|" "$ENV_FILE" || exit 1
-current_tag_now=$(grep -E '^IMAGE_TAG=' "$ENV_FILE" | tail -n 1 | cut -d= -f2-)
-if [[ "$current_tag_now" != "$latest_tag" ]]; then
-  echo "Failed to pin IMAGE_TAG=$latest_tag in $ENV_FILE" >&2
-  cp "$backup_env" "$ENV_FILE" || exit 1
+# Stage and validate the complete replacement before deleting or
+# overwriting anything live, so credential loss is impossible here.
+staged_env="$workdir/env.new"
+staged_compose="$workdir/docker-compose.new"
+if [[ ! -f "$workdir/onyx/deployment/docker_compose/docker-compose.yml" || ! -d "$workdir/onyx/deployment/data" ]]; then
+  echo "Cloned $latest_tag is missing the expected deployment layout" >&2
+  exit 1
+fi
+cp "$ENV_FILE" "$staged_env" || exit 1
+sed -i "s|^IMAGE_TAG=.*|IMAGE_TAG=${latest_tag}|" "$staged_env" || exit 1
+if [[ "$(grep -E '^IMAGE_TAG=' "$staged_env" | tail -n 1 | cut -d= -f2-)" != "$latest_tag" ]]; then
+  echo "Failed to pin IMAGE_TAG=$latest_tag in the staged .env" >&2
+  exit 1
+fi
+chmod 600 "$staged_env" || exit 1
+cat >"$staged_compose" <<'COMPOSEEOF'
+# Onyx — Heretek LXC compose entry. The canonical upstream stack is
+# deployment/docker_compose/docker-compose.yml and is copied verbatim
+# below. This deployment mirrors upstream's layout under /opt/onyx
+# (docker_compose/ beside data/), so upstream's relative paths
+# (.env beside docker_compose/, ../data/nginx) resolve correctly as
+# long as Compose runs with --project-directory
+# /opt/onyx/docker_compose (see the systemd unit); pointing Compose
+# at this entry file alone would resolve them one level up.
+COMPOSEEOF
+cat "$workdir/onyx/deployment/docker_compose/docker-compose.yml" >>"$staged_compose" || exit 1
+if [[ ! -s "$staged_compose" ]]; then
+  echo "Staged compose file for $latest_tag is empty" >&2
   exit 1
 fi
 
+# Back up the live deployment (credentials included) persistently.
+# A leftover backup means a previous run died mid-update; refuse to
+# overwrite it so the recoverable copy is never destroyed blindly.
+if [[ -e "$BACKUP_DIR" ]]; then
+  echo "Refusing to update: a previous update backup remains at $BACKUP_DIR. If the live deployment is healthy, remove it and retry; to restore manually, copy docker_compose/, data/, docker-compose.yml and env.backup (as docker_compose/.env) back from it." >&2
+  exit 1
+fi
+install -d -m 0700 "$BACKUP_DIR" || exit 1
+cp "$ENV_FILE" "$BACKUP_DIR/env.backup" || exit 1
+chmod 600 "$BACKUP_DIR/env.backup" || exit 1
+cp -a "$ONYX_DIR/docker_compose" "$BACKUP_DIR/docker_compose" || exit 1
+cp -a "$ONYX_DIR/data" "$BACKUP_DIR/data" || exit 1
+cp "$COMPOSE_FILE" "$BACKUP_DIR/docker-compose.yml.backup" || exit 1
+# Sentinel last: restore only ever runs from a complete backup.
+: >"$BACKUP_DIR/complete" || exit 1
+
+replacement_started=1
 rm -rf "$ONYX_DIR/docker_compose" "$ONYX_DIR/data" || exit 1
 cp -a "$workdir/onyx/deployment/docker_compose" "$ONYX_DIR/docker_compose" || exit 1
 cp -a "$workdir/onyx/deployment/data" "$ONYX_DIR/data" || exit 1
-cp "$backup_env" "$ENV_FILE" || exit 1
-sed -i "s|^IMAGE_TAG=.*|IMAGE_TAG=${latest_tag}|" "$ENV_FILE" || exit 1
-chmod 600 "$ENV_FILE"
-
-cat >"$COMPOSE_FILE" <<'COMPOSEEOF'
-# Onyx — Heretek LXC compose entry. The canonical upstream stack is
-# deployment/docker_compose/docker-compose.yml; the nginx templates are
-# mounted from ../data instead of the upstream ../data path relative to
-# deployment/docker_compose. Everything else is upstream's file verbatim.
-COMPOSEEOF
-sed 's|\.\./data/nginx|../data/nginx|g' "$ONYX_DIR/docker_compose/docker-compose.yml" >>"$COMPOSE_FILE" || exit 1
-chmod 644 "$COMPOSE_FILE"
+cp "$staged_env" "$ENV_FILE" || exit 1
+chmod 600 "$ENV_FILE" || exit 1
+cp "$staged_compose" "$COMPOSE_FILE" || exit 1
+chmod 644 "$COMPOSE_FILE" || exit 1
 
 cd "$ONYX_DIR/docker_compose" || exit 1
-if ! docker compose -f "$COMPOSE_FILE" pull; then
-  echo "Onyx image pull failed for $latest_tag" >&2
-  cp "$backup_env" "$ENV_FILE" || exit 1
+if ! docker compose --project-directory "$COMPOSE_PROJECT_DIR" -f "$COMPOSE_FILE" pull; then
+  echo "Onyx image pull failed for $latest_tag; restoring previous deployment" >&2
   exit 1
 fi
 
 if ! systemctl restart onyx; then
-  echo "Onyx failed to restart on $latest_tag; restoring previous .env" >&2
-  cp "$backup_env" "$ENV_FILE" || exit 1
-  systemctl restart onyx || exit 1
+  echo "Onyx failed to restart on $latest_tag; restoring previous deployment" >&2
   exit 1
 fi
 
@@ -234,20 +324,28 @@ attempt=0
 until curl -fsS --max-time 5 --connect-timeout 3 127.0.0.1:3000/nginx-health >/dev/null 2>&1; do
   attempt=$((attempt + 1))
   if [[ $attempt -ge 24 ]]; then
-    echo "Onyx did not answer at 127.0.0.1:3000/nginx-health after update to $latest_tag" >&2
-    cp "$backup_env" "$ENV_FILE" || exit 1
-    systemctl restart onyx || exit 1
+    echo "Onyx did not answer at 127.0.0.1:3000/nginx-health after update to $latest_tag; restoring previous deployment" >&2
     exit 1
   fi
   sleep 5
 done
 
+# Only now — replacement deployed and health-checked — record the
+# tag as installed. The EXIT trap then drops the backup.
+printf '%s\n' "$latest_tag" >"$DEPLOYED_FILE" || exit 1
+update_complete=1
 echo "Onyx updated to $latest_tag"
 UPDATEEOF
 chmod 0755 /usr/local/bin/onyx-update
 msg_ok "Created Onyx Update Script"
 
 msg_info "Creating Systemd Service"
+# --project-directory pins Compose's project directory to
+# docker_compose/ (beside the generated .env and upstream's
+# ../data/nginx mounts) even though the -f entry file lives in
+# /opt/onyx; WorkingDirectory alone does not steer Compose's
+# project/env-file lookup, and without this the generated IMAGE_TAG
+# and secrets in docker_compose/.env would never be loaded.
 cat <<EOF >/etc/systemd/system/onyx.service
 [Unit]
 Description=Onyx - Open Source AI Platform
@@ -258,9 +356,9 @@ Requires=docker.service
 [Service]
 Type=simple
 WorkingDirectory=${ONYX_DIR}/docker_compose
-ExecStartPre=-/usr/bin/docker compose -f ${ONYX_DIR}/docker-compose.yml down
-ExecStart=/usr/bin/docker compose -f ${ONYX_DIR}/docker-compose.yml up
-ExecStop=/usr/bin/docker compose -f ${ONYX_DIR}/docker-compose.yml down
+ExecStartPre=-/usr/bin/docker compose --project-directory ${ONYX_DIR}/docker_compose -f ${ONYX_DIR}/docker-compose.yml down
+ExecStart=/usr/bin/docker compose --project-directory ${ONYX_DIR}/docker_compose -f ${ONYX_DIR}/docker-compose.yml up
+ExecStop=/usr/bin/docker compose --project-directory ${ONYX_DIR}/docker_compose -f ${ONYX_DIR}/docker-compose.yml down
 TimeoutStartSec=900
 TimeoutStopSec=180
 Restart=on-failure
@@ -278,6 +376,10 @@ systemctl start onyx || {
   msg_error "Failed to start Onyx; inspect: journalctl -u onyx -n 100 --no-pager"
   exit 1
 }
+# Deployment marker for onyx-update: recorded only once the pinned
+# deployment has actually been started, so the updater's
+# already-installed check never trusts IMAGE_TAG alone.
+printf '%s\n' "${ONYX_VERSION}" >"${ONYX_DIR}/.installed-version"
 attempt=0
 until curl -fsS --max-time 5 --connect-timeout 3 127.0.0.1:3000/nginx-health >/dev/null 2>&1; do
   attempt=$((attempt + 1))
@@ -305,6 +407,6 @@ echo ""
 echo "Configuration and generated secrets: ${ONYX_DIR}/docker_compose/.env (mode 600)"
 echo "Manage with:"
 echo "  systemctl status onyx"
-echo "  docker compose -f ${ONYX_DIR}/docker-compose.yml --env-file ${ONYX_DIR}/docker_compose/.env ps"
+echo "  docker compose --project-directory ${ONYX_DIR}/docker_compose -f ${ONYX_DIR}/docker-compose.yml --env-file ${ONYX_DIR}/docker_compose/.env ps"
 echo "  journalctl -u onyx -f"
 echo "=========================================="

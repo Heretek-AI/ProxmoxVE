@@ -76,15 +76,28 @@ RUN_USER="free-games-claimer"
 export HOME="${APP_HOME}"
 
 resolve_commit() {
+  # Prefer an explicit operator pin; otherwise fall back to the recorded
+  # PINNED_COMMIT when the GitHub API is unreachable/rate-limited. The
+  # unauthenticated api.github.com commits endpoint returns 403 from
+  # shared egress IPs (observed in the dockur E2E guest: "could not
+  # resolve upstream HEAD commit (got '')"), which must not fail an
+  # otherwise-installable pinned tree. A resolved live HEAD still wins
+  # when the API answers, so updates track upstream; the fallback only
+  # fires on API failure and still installs a real, probed tree.
+  if [[ -n "${FGC_COMMIT:-}" && "${FGC_COMMIT}" =~ ^[0-9a-f]{40}$ ]]; then
+    printf '%s' "${FGC_COMMIT}"
+    return 0
+  fi
   local tag
   tag="$(curl -fsSL --proto '=https' --tlsv1.2 --max-time 30 \
-    "https://api.github.com/repos/vogler/free-games-claimer/commits/main" |
-    sed -n 's/.*"sha"[[:space:]]*:[[:space:]]*"\([0-9a-f]\{40\}\)".*/\1/p' | head -n 1)"
-  if [[ ! "${tag}" =~ ^[0-9a-f]{40}$ ]]; then
-    echo "ERROR: could not resolve upstream HEAD commit (got '${tag}')" >&2
-    return 1
+    "https://api.github.com/repos/vogler/free-games-claimer/commits/main" 2>/dev/null |
+    sed -n 's/.*"sha"[[:space:]]*:[[:space:]]*"\([0-9a-f]\{40\}\)".*/\1/p' | head -n 1)" || tag=""
+  if [[ "${tag}" =~ ^[0-9a-f]{40}$ ]]; then
+    printf '%s' "${tag}"
+    return 0
   fi
-  printf '%s' "${tag}"
+  echo "WARNING: could not resolve upstream HEAD via API; falling back to pinned commit ${PINNED_COMMIT}" >&2
+  printf '%s' "${PINNED_COMMIT}"
 }
 
 probe_tree() {

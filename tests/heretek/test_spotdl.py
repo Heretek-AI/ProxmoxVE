@@ -110,12 +110,19 @@ class SpotdlUpdateTests(unittest.TestCase):
             "curl",
             "#!/usr/bin/env bash\n"
             'printf \'curl %s\\n\' "$*" >>"$MOCK_LOG"\n'
-            "out='' url=''\nprev=''\n"
+            "out='' url='' code_want=''\nprev=''\n"
             'for a in "$@"; do\n'
             '  if [[ "$prev" == \'-o\' ]]; then out="$a"; fi\n'
+            "  if [[ \"$a\" == '-w' ]]; then code_want=1; fi\n"
             '  case "$a" in https://*) url="$a" ;; esac\n'
             '  prev="$a"\n'
             "done\n"
+            # Readiness probe (curl -w %{http_code}): emit the mocked
+            # status code instead of a body.
+            "if [[ \"$code_want\" == '1' ]]; then\n"
+            "  printf '%s' \"${MOCK_HTTP_CODE:-200}\"\n"
+            '  exit "${MOCK_CURL_EXIT:-0}"\n'
+            "fi\n"
             "if [[ \"$url\" == *'api.github.com'* ]]; then\n"
             '  printf \'{"tag_name":"v9.9.9","assets":'
             '[{"name":"spotdl-9.9.9-linux","digest":"sha256:' + digest + "\"}]}\\n'\n"
@@ -134,7 +141,11 @@ class SpotdlUpdateTests(unittest.TestCase):
         )
         self._write_stub(
             "chown",
-            '#!/usr/bin/env bash\nprintf \'chown %s\\n\' "$*" >>"$MOCK_LOG"\nexit 0\n',
+            "#!/usr/bin/env bash\n"
+            'printf \'chown %s\\n\' "$*" >>"$MOCK_LOG"\n'
+            "if [[ \"${1:-}\" == 'root:root' && \"${MOCK_FAIL_CHOWN_ROOT:-0}\" == '1' ]];"
+            " then exit 1; fi\n"
+            "exit 0\n",
         )
         self._write_stub(
             "runuser",
@@ -174,7 +185,15 @@ class SpotdlUpdateTests(unittest.TestCase):
         self.harness = harness
 
     def run_update(
-        self, *, fail_start: bool = False, deno_exit: int = 0, stat_uid: str = "0"
+        self,
+        *,
+        fail_start: bool = False,
+        deno_exit: int = 0,
+        stat_uid: str = "0",
+        http_code: str = "200",
+        curl_exit: str = "0",
+        fail_chown_root: bool = False,
+        ready_timeout: str = "10",
     ):
         self.log.write_text("", encoding="utf-8")
         env = dict(os.environ)
@@ -185,6 +204,12 @@ class SpotdlUpdateTests(unittest.TestCase):
                 "MOCK_FAIL_START": "1" if fail_start else "0",
                 "MOCK_DENO_EXIT": str(deno_exit),
                 "MOCK_STAT_UID": stat_uid,
+                "MOCK_HTTP_CODE": http_code,
+                "MOCK_CURL_EXIT": curl_exit,
+                "MOCK_FAIL_CHOWN_ROOT": "1" if fail_chown_root else "0",
+                "SPOTDL_UPDATE_READY_TIMEOUT": ready_timeout,
+                "SPOTDL_UPDATE_READY_SLEEP": "0",
+                "SPOTDL_UPDATE_READY_CURL_TIMEOUT": "2",
                 "TMPDIR": str(self.tmp / "tmp"),
             }
         )
@@ -257,6 +282,10 @@ class SpotdlUpdateTests(unittest.TestCase):
         # Regression: the lock used to run only after the version check,
         # so a legacy install already at LATEST stayed service-writable
         # and the service could swap the binary a root shell would run.
+        # Start from 0o700 (not the fixture's umask-022 default 0o755)
+        # so the assertion below proves the updater's chmod, not the
+        # fixture's birth mode.
+        self.root.chmod(0o700)
         self._set_already_latest()
         result = self.run_update()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -346,6 +375,60 @@ class SpotdlUpdateTests(unittest.TestCase):
             f"must not chown through the VERSION symlink: {self.calls()}",
         )
         self.assertEqual(victim.read_text(encoding="utf-8"), "9.9.9\n")
+
+    def test_layout_rejection_on_update_path_leaves_service_running(self):
+        # Regression (PR #680): the layout checks used to run only
+        # AFTER `systemctl stop`, so a non-root .config aborted the
+        # update with the working service stopped (and the shared
+        # exit handler never restarts it). The read-only checks now
+        # run before the stop; a rejection must not stop the service.
+        (self.root / ".config").mkdir()
+        result = self.run_update(stat_uid="1000")
+        out = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0, out)
+        self.assertIn("is not root-owned", out)
+        calls = self.calls()
+        self.assertFalse(
+            any(c.startswith("systemctl") for c in calls),
+            f"service must not be stopped/started on layout rejection: {calls}",
+        )
+
+    def test_lock_mutation_failure_after_stop_restarts_service(self):
+        # Regression (PR #680): a failure inside the lock's mutation
+        # phase (here chown root) after the service was stopped must
+        # restart it via the EXIT trap, not leave it stopped. The old
+        # binary is still installed at this point, so the restart
+        # restores the previous service.
+        result = self.run_update(fail_chown_root=True)
+        out = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0, out)
+        self.assertEqual(self.version_marker(), "4.6.0")
+        calls = self.calls()
+        stop = next(i for i, c in enumerate(calls) if c.startswith("systemctl stop"))
+        # The trap's restart is the last systemctl start (after the
+        # failed chown); the update itself must not reach Deno/start.
+        self.assertFalse(any("--download-deno" in c for c in calls), calls)
+        starts = [i for i, c in enumerate(calls) if c.startswith("systemctl start")]
+        self.assertTrue(starts, calls)
+        self.assertLess(stop, starts[-1])
+
+    def test_unready_service_leaves_version_marker_unchanged(self):
+        # Regression (PR #680): Type=simple start success (fork) does
+        # not prove the web service is up. If the HTTPS endpoint never
+        # answers (e.g. downloads dir lacks search permission), the
+        # updater must not write VERSION — the next run must retry
+        # instead of exiting as "already at latest" with a dead service.
+        result = self.run_update(http_code="000", curl_exit="7", ready_timeout="3")
+        out = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0, out)
+        self.assertIn("did not become ready", out)
+        self.assertEqual(self.version_marker(), "4.6.0")
+        # The EXIT trap restarted the (new-binary) service for the
+        # operator to inspect instead of leaving it stopped.
+        calls = self.calls()
+        self.assertGreaterEqual(
+            sum(1 for c in calls if c.startswith("systemctl start")), 2, calls
+        )
 
     def test_non_root_owned_parent_is_rejected(self):
         self._set_already_latest()

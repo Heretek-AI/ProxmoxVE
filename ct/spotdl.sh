@@ -68,41 +68,52 @@ function update_script() {
   # The same applies to the binary and VERSION themselves: chowning a
   # symlinked binary would leave the link (and its target) in place for
   # a root shell to execute, and writing VERSION would follow the link.
-  spotdl_lock_install_tree() {
+  # Read-only layout checks (no mutation): every symlink / non-root-owner
+  # rejection lives here so the update path can run it BEFORE stopping
+  # the service. Returns non-zero instead of exiting so callers decide:
+  # pre-stop, a rejection leaves the running service untouched.
+  spotdl_check_install_tree_layout() {
     local data_path parent
     if [[ -L /opt/spotdl || -L /opt/spotdl/.config ]]; then
       msg_error "Refusing to repair spotDL ownership: /opt/spotdl or /opt/spotdl/.config is a symlink"
-      exit 1
+      return 1
     fi
     if [[ -L /opt/spotdl/spotdl ]]; then
       msg_error "Refusing to repair spotDL ownership: /opt/spotdl/spotdl is a symlink"
-      exit 1
+      return 1
     fi
     if [[ -L /opt/spotdl/VERSION ]]; then
       msg_error "Refusing to repair spotDL ownership: /opt/spotdl/VERSION is a symlink"
-      exit 1
+      return 1
     fi
     if [[ -e /opt/spotdl/.config &&
       "$(stat -c %u /opt/spotdl/.config)" != "0" ]]; then
       msg_error "Refusing to repair spotDL ownership: /opt/spotdl/.config is not root-owned"
-      exit 1
+      return 1
     fi
     for data_path in /opt/spotdl/downloads /opt/spotdl/.config/spotdl \
       /opt/spotdl/tls /opt/spotdl/.cache /opt/spotdl/.deno; do
       parent="${data_path%/*}"
       if [[ -L "$parent" ]]; then
         msg_error "Refusing to repair spotDL ownership: ${parent} is a symlink"
-        exit 1
+        return 1
       fi
       if [[ -e "$parent" && "$(stat -c %u "$parent")" != "0" ]]; then
         msg_error "Refusing to repair spotDL ownership: ${parent} is not root-owned"
-        exit 1
+        return 1
       fi
       if [[ -L "$data_path" ]]; then
         msg_error "Refusing to repair spotDL ownership: ${data_path} is a symlink"
-        exit 1
+        return 1
       fi
     done
+  }
+
+  spotdl_lock_install_tree() {
+    # Mutation checks retained: re-run the read-only layout checks
+    # under the lock step so nothing changed since the pre-stop check
+    # (or a direct no-update call) slips past.
+    spotdl_check_install_tree_layout || exit 1
     chown root:root /opt/spotdl || {
       msg_error "Failed to lock /opt/spotdl ownership to root"
       exit 1
@@ -136,6 +147,72 @@ function update_script() {
     fi
   }
 
+  # Restart-on-failure safety net for the stopped phase. If the update
+  # fails after the service was stopped but before the replacement was
+  # committed (lock mutation, install, start, readiness), restart the
+  # service instead of leaving it stopped: while the old binary is
+  # still in place that restores the previous service, and after the
+  # swap it retries the new binary the operator would otherwise have
+  # to start by hand. The flag is cleared once readiness passes, so
+  # the trap fires at most once and never on the success path.
+  SPOTDL_UPDATE_STOPPED=0
+  SPOTDL_TMP=''
+  # shellcheck disable=SC2329 # invoked only via the EXIT trap below
+  spotdl_update_exit_trap() {
+    local rc=$?
+    set +e
+    trap - EXIT
+    if [[ "$SPOTDL_UPDATE_STOPPED" == "1" && "$rc" != "0" ]]; then
+      msg_error "Update failed (exit ${rc}); restarting spotDL Service"
+      systemctl start spotdl || true
+      SPOTDL_UPDATE_STOPPED=0
+    fi
+    if [[ -n "$SPOTDL_TMP" ]]; then
+      rm -f "$SPOTDL_TMP"
+    fi
+    # Chain to the framework EXIT handler (on_exit from catch_errors,
+    # if any): it exits with the preserved code itself.
+    if declare -f on_exit >/dev/null 2>&1; then
+      (exit "$rc")
+      on_exit
+    fi
+    exit "$rc"
+  }
+  trap spotdl_update_exit_trap EXIT
+
+  # Bounded readiness gate for the replacement: `systemctl start` on
+  # this Type=simple unit returns as soon as the process forks, before
+  # systemd sets the working directory or execs spotDL, so a start-job
+  # success is not proof the web service is up (e.g. an existing
+  # downloads directory without search permission makes the child die
+  # after a "successful" start). Poll the HTTPS endpoint (self-signed
+  # cert, hence -k; loopback only) until it answers, bounded by
+  # SPOTDL_UPDATE_READY_TIMEOUT (default 60s). A service inactive
+  # three polls in a row (crash-looping under Restart=on-failure)
+  # fails fast. VERSION is written only after this passes.
+  spotdl_wait_ready() {
+    local timeout="${SPOTDL_UPDATE_READY_TIMEOUT:-60}"
+    local deadline=$((SECONDS + timeout)) inactive=0 code
+    local curl_max="${SPOTDL_UPDATE_READY_CURL_TIMEOUT:-5}"
+    local poll_sleep="${SPOTDL_UPDATE_READY_SLEEP:-2}"
+    while ((SECONDS < deadline)); do
+      if ! systemctl is-active --quiet spotdl; then
+        inactive=$((inactive + 1))
+        if ((inactive >= 3)); then
+          return 1
+        fi
+      else
+        inactive=0
+      fi
+      code=$(curl -ks -o /dev/null -w '%{http_code}' -m "$curl_max" "https://127.0.0.1:8800/" || true)
+      case "$code" in
+      2* | 3* | 401 | 403) return 0 ;;
+      esac
+      sleep "$poll_sleep"
+    done
+    return 1
+  }
+
   if [[ "$CURRENT" == "$LATEST" ]]; then
     spotdl_lock_install_tree
     msg_ok "No update required. Already at ${LATEST}."
@@ -155,6 +232,15 @@ function update_script() {
     msg_error "The spotDL ${LATEST} binary does not match its SHA-256"
     exit 1
   }
+  # Reject an unrepairable layout BEFORE stopping the service: the
+  # read-only checks fail here while spotDL is still running, instead
+  # of leaving the working service stopped. The EXIT trap covers any
+  # failure after the stop (including the lock's mutation checks).
+  if ! spotdl_check_install_tree_layout; then
+    rm -f "$SPOTDL_TMP"
+    exit 1
+  fi
+  SPOTDL_UPDATE_STOPPED=1
   systemctl stop spotdl
   spotdl_lock_install_tree
   install -m 0755 "$SPOTDL_TMP" /opt/spotdl/spotdl.new
@@ -176,8 +262,19 @@ function update_script() {
   }
   msg_ok "Started Service"
 
+  # A Type=simple start can report success at fork while the service
+  # then fails before exec (working-directory permission, crash on
+  # startup). Require an answering HTTPS endpoint before committing
+  # VERSION: leaving the old marker lets the next run retry instead of
+  # exiting via the version-equality check with a dead service.
+  if ! spotdl_wait_ready; then
+    msg_error "spotDL did not become ready; VERSION not updated, re-run update to retry"
+    exit 1
+  fi
+  SPOTDL_UPDATE_STOPPED=0
+
   # Record completion only now that the new binary is installed, Deno was
-  # refreshed (best effort), and the service restarted successfully. Writing
+  # refreshed (best effort), the service restarted, and it is ready. Writing
   # VERSION earlier would make an interrupted update look complete: the next
   # run would exit via the version-equality check with the service stopped.
   echo "$LATEST" >/opt/spotdl/VERSION

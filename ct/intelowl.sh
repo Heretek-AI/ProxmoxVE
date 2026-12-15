@@ -112,6 +112,6 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:80${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:80${CL}"
 echo -e "${INFO}${YW} Create the first user inside the container:${CL}"
 echo -e "${TAB}docker exec -it intelowl_uwsgi python3 manage.py createsuperuser${CL}"

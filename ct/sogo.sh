@@ -15,6 +15,10 @@ var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
+# Only exported variables reach the install script through lxc-attach.
+export var_sogo_external_scheme="${var_sogo_external_scheme:-http}"
+export var_sogo_external_port="${var_sogo_external_port:-80}"
+
 header_info "$APP"
 variables
 color
@@ -32,9 +36,10 @@ function update_script() {
 
   msg_info "Updating ${APP}"
   # sogo-update runs apt-get update && apt-get install -y sogo (Debian-main
-  # signed packages), re-applies the managed /etc/sogo/sogo.conf only when
-  # the stored database password has rotated, and restarts apache2, sogod
-  # and memcached. The PostgreSQL database and user accounts are untouched.
+  # signed packages), refreshes only managed sogo.conf values (database
+  # password URLs, SOGoPasswordChangeEnabled) when the package changes —
+  # operator-edited mail-server settings are preserved — and restarts
+  # apache2, sogo.service and memcached. The database/accounts are untouched.
   $STD /usr/local/bin/sogo-update
   msg_ok "Updated ${APP}"
 

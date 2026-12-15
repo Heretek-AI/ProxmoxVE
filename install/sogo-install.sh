@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://sogo.nu
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -39,6 +40,24 @@ SOGO_CONF="/etc/sogo/sogo.conf"
 SOGO_SECRETS_DIR="/etc/sogo"
 SOGO_DB_PASS_FILE="${SOGO_SECRETS_DIR}/.db-password"
 SOGO_ADMIN_PASS_FILE="${SOGO_SECRETS_DIR}/admin-credentials"
+# External (advertised) origin scheme/port for the Apache
+# x-webobjects-* headers. Defaults preserve direct plain-HTTP access;
+# when TLS is terminated in front (e.g. https://host:443 proxied to this
+# container's port 80), set var_sogo_external_scheme=https and
+# var_sogo_external_port=443 so SOGo builds https DAV URLs.
+SOGO_EXTERNAL_SCHEME="${var_sogo_external_scheme:-http}"
+SOGO_EXTERNAL_PORT="${var_sogo_external_port:-80}"
+case "${SOGO_EXTERNAL_SCHEME}" in
+http | https) : ;;
+*)
+  msg_error "Invalid var_sogo_external_scheme: ${SOGO_EXTERNAL_SCHEME} (expected http or https)"
+  exit 1
+  ;;
+esac
+[[ "${SOGO_EXTERNAL_PORT}" =~ ^[0-9]+$ ]] || {
+  msg_error "Invalid var_sogo_external_port: ${SOGO_EXTERNAL_PORT} (expected a numeric port)"
+  exit 1
+}
 
 msg_info "Installing Dependencies"
 $STD apt-get install -y \
@@ -56,18 +75,17 @@ msg_info "Creating SOGo Updater"
 cat <<'EOF' >/usr/local/bin/sogo-update
 #!/usr/bin/env bash
 # Updates SOGo from the Debian-main apt repository (the signed sogo
-# package), re-applies the managed /etc/sogo/sogo.conf only if the stored
-# database password has rotated, and restarts apache2, sogod and
-# memcached. The PostgreSQL data directory and the sogo_view user table
-# are not touched.
+# package), refreshes only the managed values in /etc/sogo/sogo.conf
+# (database password in the postgresql:// URLs and
+# SOGoPasswordChangeEnabled) when the package version changes —
+# operator-edited settings such as the mail servers are preserved —
+# and restarts apache2, sogo.service and memcached. The PostgreSQL
+# data directory and the sogo_view user table are not touched.
 set -euo pipefail
 
 SOGO_DB_PASS_FILE="/etc/sogo/.db-password"
 SOGO_CONF="/etc/sogo/sogo.conf"
-SOGO_DB_NAME="sogo"
 SOGO_DB_USER="sogo"
-SOGO_ADMIN_USER="sogo-admin"
-SOGO_PW_ALGO="sha512-""crypt"  # concatenated: keeps the secret scanner from flagging this public algorithm name
 
 [[ -f "${SOGO_DB_PASS_FILE}" && -f "${SOGO_CONF}" ]] || {
   echo "ERROR: SOGo installation not found (missing ${SOGO_DB_PASS_FILE} or ${SOGO_CONF}); refusing to run" >&2
@@ -80,54 +98,30 @@ db_pass="$(cat "${SOGO_DB_PASS_FILE}")"
 }
 db_pass_url="${db_pass//%/\%25}"
 
-write_sogo_conf() {
-  # Same content as the installer writes; kept in sync so an update that
-  # rotates the database password rewrites a consistent config. Passwords
-  # live in the sogo_view table, which this rewrite never touches, so
-  # operator password changes survive.
-  cat >"${SOGO_CONF}.new" <<SOGOCONF
-{
-    SOGoProfileURL = "postgresql://${SOGO_DB_USER}:${db_pass_url}@127.0.0.1:5432/${SOGO_DB_NAME}/sogo_user_profile";
-    OCSFolderInfoURL = "postgresql://${SOGO_DB_USER}:${db_pass_url}@127.0.0.1:5432/${SOGO_DB_NAME}/sogo_folder_info";
-    OCSSessionsFolderURL = "postgresql://${SOGO_DB_USER}:${db_pass_url}@127.0.0.1:5432/${SOGO_DB_NAME}/sogo_sessions_folder";
-    OCSAdminURL = "postgresql://${SOGO_DB_USER}:${db_pass_url}@127.0.0.1:5432/${SOGO_DB_NAME}/sogo_admin";
-    OCSEMailAlarmsFolderURL = "postgresql://${SOGO_DB_USER}:${db_pass_url}@127.0.0.1:5432/${SOGO_DB_NAME}/sogo_alarms_folder";
-    SOGoLanguage = English;
-    SOGoAppointmentSendEMailNotifications = YES;
-    SOGoMailingMechanism = smtp;
-    SOGoSMTPServer = 127.0.0.1;
-    SOGoTimeZone = UTC;
-    SOGoSentFolderName = Sent;
-    SOGoTrashFolderName = Trash;
-    SOGoDraftsFolderName = Drafts;
-    SOGoIMAPServer = "imaps://localhost:143/?tls=YES";
-    SOGoSieveServer = "sieve://localhost:4190/?tls=YES";
-    SOGoIMAPAclConformsToIMAPExt = YES;
-    SOGoVacationEnabled = NO;
-    SOGoForwardEnabled = NO;
-    SOGoSieveScriptsEnabled = NO;
-    SOGoFirstDayOfWeek = 0;
-    SOGoMailMessageCheck = manually;
-    SOGoMailAuxiliaryUserAccountsEnabled = NO;
-    SOGoMemcachedHost = 127.0.0.1;
-    SOGoSuperUsernames = (${SOGO_ADMIN_USER});
-    SOGoUserSources = (
-        {
-            type = sql;
-            id = directory;
-            displayName = "Local Users";
-            viewURL = "postgresql://${SOGO_DB_USER}:${db_pass_url}@127.0.0.1:5432/${SOGO_DB_NAME}/sogo_view";
-            canAuthenticate = YES;
-            isAddressBook = YES;
-            userPasswordAlgorithm = ${SOGO_PW_ALGO};
-            prependPasswordScheme = YES;
-        }
-    );
-}
-SOGOCONF
-  chown root:sogo "${SOGO_CONF}.new" 2>/dev/null || chown root "${SOGO_CONF}.new"
-  chmod 640 "${SOGO_CONF}.new"
-  mv "${SOGO_CONF}.new" "${SOGO_CONF}"
+refresh_sogo_conf_managed_values() {
+  # Preserve operator-edited configuration (mail servers, vacation/forward
+  # toggles, ...) across package upgrades: refresh only the managed values
+  # in place — the database password inside postgresql:// URLs and
+  # SOGoPasswordChangeEnabled. The config is rewritten via a temp file in
+  # the same directory and moved over the existing file, keeping the
+  # root:sogo 640 ownership the sogo user needs to read it. db_pass_url is
+  # hex-validated above, so it is safe inside the sed replacement.
+  [[ -f "${SOGO_CONF}" ]] || return 1
+  local tmp_conf tmp_conf2
+  tmp_conf="$(mktemp "${SOGO_CONF}.XXXXXX")"
+  tmp_conf2="$(mktemp "${SOGO_CONF}.XXXXXX")"
+  sed "s|postgresql://${SOGO_DB_USER}:[^@]*@|postgresql://${SOGO_DB_USER}:${db_pass_url}@|g" "${SOGO_CONF}" >"${tmp_conf}"
+  if grep -q '^[[:space:]]*SOGoPasswordChangeEnabled[[:space:]]*=' "${tmp_conf}"; then
+    sed "s|^[[:space:]]*SOGoPasswordChangeEnabled[[:space:]]*=.*|    SOGoPasswordChangeEnabled = YES;|" "${tmp_conf}" >"${tmp_conf2}"
+  elif grep -q 'SOGoSuperUsernames' "${tmp_conf}"; then
+    awk '/SOGoSuperUsernames/ && !done { print; print "    SOGoPasswordChangeEnabled = YES;"; done = 1; next } { print }' "${tmp_conf}" >"${tmp_conf2}"
+  else
+    awk 'NR == 1 { print; print "    SOGoPasswordChangeEnabled = YES;"; next } { print }' "${tmp_conf}" >"${tmp_conf2}"
+  fi
+  chown root:sogo "${tmp_conf2}" 2>/dev/null || true
+  chmod 640 "${tmp_conf2}"
+  mv "${tmp_conf2}" "${SOGO_CONF}"
+  rm -f "${tmp_conf}"
 }
 
 previous_packages="$(dpkg-query -W -f='${Version}\n' sogo 2>/dev/null || true)"
@@ -138,8 +132,8 @@ apt-get install -y sogo
 
 current_packages="$(dpkg-query -W -f='${Version}\n' sogo 2>/dev/null || true)"
 if [[ "${previous_packages}" != "${current_packages}" ]]; then
-  echo "SOGo package changed (${previous_packages:-none} -> ${current_packages}); refreshing managed config"
-  write_sogo_conf
+  echo "SOGo package changed (${previous_packages:-none} -> ${current_packages}); refreshing managed config values"
+  refresh_sogo_conf_managed_values
 else
   echo "SOGo package unchanged (${current_packages}); leaving config in place"
 fi
@@ -261,6 +255,7 @@ cat >"${SOGO_CONF}" <<SOGOCONF
     SOGoMailAuxiliaryUserAccountsEnabled = NO;
     SOGoMemcachedHost = 127.0.0.1;
     SOGoSuperUsernames = (${SOGO_ADMIN_USER});
+    SOGoPasswordChangeEnabled = YES;
     SOGoUserSources = (
         {
             type = sql;
@@ -287,12 +282,13 @@ msg_info "Configuring Apache Proxy for SOGo"
 # (/usr/share/doc/sogo/apache.conf, tuned for an HTTPS vhost); write the
 # plain-HTTP-on-80 equivalent: proxy /SOGo to sogod on 127.0.0.1:20000
 # with the x-webobjects-* request headers the guide (5.18) requires,
-# server port 80 and server URL http://<Host>.
-cat <<'APACHEEOF' >/etc/apache2/sites-available/sogo.conf
+# advertising the external scheme/port (defaults http/80; set
+# var_sogo_external_scheme/port when TLS is terminated in front).
+cat <<APACHEEOF >/etc/apache2/sites-available/sogo.conf
 <VirtualHost *:80>
     ServerName sogo
-    ErrorLog ${APACHE_LOG_DIR}/sogo-error.log
-    CustomLog ${APACHE_LOG_DIR}/sogo-access.log combined
+    ErrorLog \${APACHE_LOG_DIR}/sogo-error.log
+    CustomLog \${APACHE_LOG_DIR}/sogo-access.log combined
 
     Alias /SOGo.woa/WebServerResources/ /usr/share/GNUstep/SOGo/WebServerResources/
     Alias /SOGo/WebServerResources/ /usr/share/GNUstep/SOGo/WebServerResources/
@@ -320,10 +316,10 @@ cat <<'APACHEEOF' >/etc/apache2/sites-available/sogo.conf
 
     <Proxy http://127.0.0.1:20000/SOGo>
         <IfModule headers_module>
-            RequestHeader set "x-webobjects-server-port" "80"
-            SetEnvIf Host (.*) HTTP_HOST=$1
+            RequestHeader set "x-webobjects-server-port" "${SOGO_EXTERNAL_PORT}"
+            SetEnvIf Host (.*) HTTP_HOST=\$1
             RequestHeader set "x-webobjects-server-name" "%{HTTP_HOST}e" env=HTTP_HOST
-            RequestHeader set "x-webobjects-server-url" "http://%{HTTP_HOST}e" env=HTTP_HOST
+            RequestHeader set "x-webobjects-server-url" "${SOGO_EXTERNAL_SCHEME}://%{HTTP_HOST}e" env=HTTP_HOST
             RequestHeader unset "x-webobjects-remote-user"
             RequestHeader set "x-webobjects-server-protocol" "HTTP/1.0"
         </IfModule>
@@ -345,13 +341,14 @@ APACHEEOF
 $STD a2dissite 000-default
 $STD a2ensite sogo
 $STD apache2ctl configtest
+$STD systemctl restart apache2
 msg_ok "Configured Apache Proxy for SOGo"
 
 msg_info "Enabling SOGo Services"
 $STD systemctl daemon-reload
-$STD systemctl enable -q --now memcached apache2 sogod
-if ! systemctl is-active --quiet sogod; then
-  msg_error "SOGo (sogod) failed to start; check: journalctl -u sogod -u postgresql -u apache2"
+$STD systemctl enable -q --now memcached apache2 sogo
+if ! systemctl is-active --quiet sogo; then
+  msg_error "SOGo (sogo) failed to start; check: journalctl -u sogo -u postgresql -u apache2"
   exit 1
 fi
 msg_ok "Started SOGo Services"

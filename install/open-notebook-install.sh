@@ -149,14 +149,38 @@ install -d -m 0755 -o open-notebook -g open-notebook "$DATA_DIR"
 # and printed nowhere. OPEN_NOTEBOOK_PASSWORD stays empty (auth off) on a
 # trusted LAN, matching upstream's default; set it in .env (and restart)
 # before exposing the container to an untrusted network.
+# Parse a systemd-style EnvironmentFile literally: values are exported
+# without shell expansion, so a password containing a literal '$' (valid
+# for EnvironmentFile) cannot abort under `set -u` the way `source`
+# would. Surrounding single/double quotes are stripped.
+load_env_file() {
+  local env_file="$1" line key value
+  [[ -r "$env_file" ]] || return 1
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ "$line" =~ ^[[:space:]]*$ ]] && continue
+    [[ "$line" =~ ^[[:space:]]*# ]] && continue
+    [[ "$line" == *=* ]] || continue
+    key="${line%%=*}"
+    value="${line#*=}"
+    key="${key#"${key%%[![:space:]]*}"}"
+    key="${key%"${key##*[![:space:]]}"}"
+    case "$key" in
+      export[[:space:]]*) key="${key#export}"; key="${key#"${key%%[![:space:]]*}"}" ;;
+    esac
+    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    if [[ ${#value} -ge 2 && "${value:0:1}" == "${value: -1}" ]] &&
+      [[ "${value:0:1}" == '"' || "${value:0:1}" == "'" ]]; then
+      value="${value:1:-1}"
+    fi
+    export "${key}=${value}"
+  done <"$env_file"
+}
 msg_info "Creating Configuration"
 _old_umask="$(umask)"
 umask 077
 if [[ -f "$ONB_ENV_FILE" ]]; then
-  # shellcheck disable=SC1091
-  set -a
-  source "$ONB_ENV_FILE"
-  set +a
+  load_env_file "$ONB_ENV_FILE"
 fi
 OPEN_NOTEBOOK_ENCRYPTION_KEY_VALUE="${OPEN_NOTEBOOK_ENCRYPTION_KEY:-}"
 SURREAL_PASSWORD_VALUE="${SURREAL_PASSWORD:-}"
@@ -230,12 +254,13 @@ if [[ -n "$ONB_NEW_VERSION" ]]; then
   printf '%s\n' "$ONB_NEW_VERSION" >"$ONB_VERSION_FILE"
 fi
 
-# Updater used by update_script in ct/open-notebook.sh. It preserves .env
-# and data/, fetches the new release tarball alongside the code, backs up
-# the previous code tree (not the data) before stopping anything, rebuilds
-# venv + frontend, restarts the three units and rolls the code back on
-# failure. Restoring code does not roll back SurrealDB migrations the API
-# may already have applied on startup.
+# Updater used by update_script in ct/open-notebook.sh. It preserves live
+# .env and data/, fetches the new release tarball alongside the code,
+# backs up the previous code tree, builds in staging, stops the three
+# units, swaps the code tree (creating the venv at its final path),
+# restarts the units and rolls the code back on failure, preserving live
+# .env/data/ over the snapshot. Restoring code does not roll back
+# SurrealDB migrations the API may already have applied on startup.
 msg_info "Installing Updater"
 cat >/opt/open-notebook/open-notebook-update-src <<'UPDATEEOF'
 #!/usr/bin/env bash
@@ -262,13 +287,71 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# Parse a systemd-style EnvironmentFile literally: values are exported
+# without shell expansion, so a password containing a literal '$' (valid
+# for EnvironmentFile) cannot abort under `set -u` the way `source`
+# would. Surrounding single/double quotes are stripped.
+load_env_file() {
+  local env_file="$1" line key value
+  [[ -r "$env_file" ]] || return 1
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ "$line" =~ ^[[:space:]]*$ ]] && continue
+    [[ "$line" =~ ^[[:space:]]*# ]] && continue
+    [[ "$line" == *=* ]] || continue
+    key="${line%%=*}"
+    value="${line#*=}"
+    key="${key#"${key%%[![:space:]]*}"}"
+    key="${key%"${key##*[![:space:]]}"}"
+    case "$key" in
+      export[[:space:]]*) key="${key#export}"; key="${key#"${key%%[![:space:]]*}"}" ;;
+    esac
+    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    if [[ ${#value} -ge 2 && "${value:0:1}" == "${value: -1}" ]] &&
+      [[ "${value:0:1}" == '"' || "${value:0:1}" == "'" ]]; then
+      value="${value:1:-1}"
+    fi
+    export "${key}=${value}"
+  done <"$env_file"
+}
+
 rollback() {
   printf 'Rolling back Open Notebook code to the previous version...\n' >&2
+  # Stop first: `systemctl start` does not restart an already-active
+  # unit, so new (possibly unhealthy) processes would otherwise keep
+  # running against the restored files. SurrealDB is a separate unit
+  # and is left running.
+  systemctl stop open-notebook-api open-notebook-worker open-notebook 2>/dev/null || true
   if [[ "$have_backup" == "1" && -d "${backup}/code" ]]; then
+    # Preserve live persistent files: .env/.env.surreal/data/ may have
+    # changed since the backup snapshot (uploads accepted before the
+    # services stopped, config edits). Stash them beside APP_DIR (same
+    # filesystem), restore the code tree, then put the live copies back
+    # over the snapshot copies.
+    local persist="${backup}/live-persist"
+    mkdir -p "${persist}"
+    if [[ -e "${APP_DIR}/.env" ]]; then mv "${APP_DIR}/.env" "${persist}/.env"; fi
+    if [[ -e "${APP_DIR}/.env.surreal" ]]; then mv "${APP_DIR}/.env.surreal" "${persist}/.env.surreal"; fi
+    if [[ -e "${APP_DIR}/data" ]]; then mv "${APP_DIR}/data" "${persist}/data"; fi
     rm -rf "${APP_DIR}"
     mv "${backup}/code" "${APP_DIR}" || true
+    mkdir -p "${APP_DIR}"
+    if [[ -e "${persist}/.env" ]]; then rm -f "${APP_DIR}/.env"; mv "${persist}/.env" "${APP_DIR}/.env"; fi
+    if [[ -e "${persist}/.env.surreal" ]]; then rm -f "${APP_DIR}/.env.surreal"; mv "${persist}/.env.surreal" "${APP_DIR}/.env.surreal"; fi
+    if [[ -e "${persist}/data" ]]; then rm -rf "${APP_DIR}/data"; mv "${persist}/data" "${APP_DIR}/data"; fi
   fi
   systemctl start open-notebook-api open-notebook-worker open-notebook 2>/dev/null || true
+  local restored_ok=0
+  for _ in $(seq 1 15); do
+    if curl -fsS --max-time 5 http://127.0.0.1:5055/health >/dev/null 2>&1; then
+      restored_ok=1
+      break
+    fi
+    sleep 2
+  done
+  if [[ "$restored_ok" != "1" ]]; then
+    printf 'Warning: Open Notebook API did not answer on http://127.0.0.1:5055/health after rollback.\n' >&2
+  fi
   printf 'Previous Open Notebook code restored where safe (check: journalctl -u open-notebook -u open-notebook-api -u open-notebook-worker). Restoring code does not roll back database migrations the new version may have applied.\n' >&2
 }
 
@@ -291,21 +374,23 @@ cd "${workdir}/src"
 # Build in the staging tree first; a build failure leaves the running
 # install completely untouched.
 build_stage() {
+  # NOTE: build_stage is invoked in an `if !` condition, which disables
+  # errexit inside the function — every command that matters must
+  # return failure explicitly (`|| return 1`).
   runuser -u open-notebook -- env HOME=/opt/open-notebook UV_CACHE_DIR=/opt/open-notebook/data/.cache/uv \
-    -- "$UV_BIN" sync --frozen --no-dev --python 3.12 || return 1
+    "$UV_BIN" sync --frozen --no-dev --python 3.12 || return 1
   if [[ ! -f "${ENV_FILE}" ]]; then
     printf 'Missing %s; refusing to update.\n' "${ENV_FILE}" >&2
     return 1
   fi
-  # shellcheck disable=SC1091
-  set -a; source "${ENV_FILE}"; set +a
+  load_env_file "${ENV_FILE}" || return 1
   runuser -u open-notebook -- env TIKTOKEN_CACHE_DIR=/opt/open-notebook/data/tiktoken-cache \
-    -- .venv/bin/python -c "import tiktoken; tiktoken.get_encoding('o200k_base')" || return 1
-  cd "${FRONTEND_DIR}"
-  npm config set registry https://registry.npmjs.org/
-  npm config set fetch-retries 5
-  npm config set fetch-retry-mintimeout 20000
-  npm config set fetch-retry-maxtimeout 120000
+    .venv/bin/python -c "import tiktoken; tiktoken.get_encoding('o200k_base')" || return 1
+  cd "${FRONTEND_DIR}" || return 1
+  npm config set registry https://registry.npmjs.org/ || return 1
+  npm config set fetch-retries 5 || return 1
+  npm config set fetch-retry-mintimeout 20000 || return 1
+  npm config set fetch-retry-maxtimeout 120000 || return 1
   npm_ci_attempt=0
   until npm ci; do
     npm_ci_attempt=$((npm_ci_attempt + 1))
@@ -317,11 +402,11 @@ build_stage() {
     sleep 15
   done
   npm run build || return 1
-  rm -rf .next/standalone/.next/static .next/standalone/public
-  cp -r .next/static .next/standalone/.next/static
-  cp -r public .next/standalone/public
-  cp -f start-server.js .next/standalone/start-server.js
-  cd "${workdir}/src"
+  rm -rf .next/standalone/.next/static .next/standalone/public || return 1
+  cp -r .next/static .next/standalone/.next/static || return 1
+  cp -r public .next/standalone/public || return 1
+  cp -f start-server.js .next/standalone/start-server.js || return 1
+  cd "${workdir}/src" || return 1
 }
 
 # The staging build runs as root in ${workdir}; /opt/open-notebook stays
@@ -332,7 +417,10 @@ if ! build_stage; then
   exit 1
 fi
 
-# Back up the previous code tree (never data/, never .env) before the swap.
+# Back up the previous code tree before the swap. The copy is a
+# snapshot (it includes .env/data/ as of now), but rollback preserves
+# the live .env/data/ over it, so uploads/config accepted after this
+# point are not lost. Services are still running here.
 mkdir -p "${backup}"
 if ! cp -a "${APP_DIR}" "${backup}/code"; then
   printf 'Backing up the previous Open Notebook code failed; aborting update.\n' >&2
@@ -341,20 +429,46 @@ if ! cp -a "${APP_DIR}" "${backup}/code"; then
 fi
 have_backup=1
 
+# Stop the services before mutating the live tree, so no running
+# process executes half-replaced files. SurrealDB is separate and
+# keeps running.
+if ! systemctl stop open-notebook open-notebook-worker open-notebook-api; then
+  printf 'Stopping Open Notebook services failed; aborting update, running install left untouched.\n' >&2
+  rm -rf "${backup}"
+  exit 1
+fi
+
 # Swap: keep .env + data/ from the live tree, replace everything else.
-rm -rf "${APP_DIR}/frontend" "${APP_DIR}/.venv" "${APP_DIR}/api" "${APP_DIR}/open_notebook" \
-  "${APP_DIR}/commands" "${APP_DIR}/scripts" "${APP_DIR}/pyproject.toml" "${APP_DIR}/uv.lock" 2>/dev/null || true
-for item in api open_notebook commands scripts pyproject.toml uv.lock run_api.py supervisord.conf; do
-  if [[ -e "${workdir}/src/${item}" ]]; then
-    cp -a "${workdir}/src/${item}" "${APP_DIR}/${item}"
-  fi
-done
-cp -a "${workdir}/src/frontend" "${APP_DIR}/frontend"
-cp -a "${workdir}/src/.venv" "${APP_DIR}/.venv"
-chown -R open-notebook:open-notebook "${APP_DIR}" 2>/dev/null || true
+# Every failure after mutation begins routes through rollback (the
+# EXIT trap only removes staging).
+deploy_new_tree() {
+  rm -rf "${APP_DIR}/frontend" "${APP_DIR}/.venv" "${APP_DIR}/api" "${APP_DIR}/open_notebook" \
+    "${APP_DIR}/commands" "${APP_DIR}/scripts" "${APP_DIR}/pyproject.toml" "${APP_DIR}/uv.lock" || return 1
+  local item
+  for item in api open_notebook commands scripts pyproject.toml uv.lock run_api.py supervisord.conf; do
+    if [[ -e "${workdir}/src/${item}" ]]; then
+      cp -a "${workdir}/src/${item}" "${APP_DIR}/${item}" || return 1
+    fi
+  done
+  cp -a "${workdir}/src/frontend" "${APP_DIR}/frontend" || return 1
+  # Create the venv at its final path instead of copying the staged
+  # one: staged console scripts embed the staging interpreter path in
+  # their shebang and break once staging is deleted. The staging
+  # build already populated the shared uv cache under data/, so this
+  # sync needs no network.
+  (cd "${APP_DIR}" && runuser -u open-notebook -- env HOME=/opt/open-notebook UV_CACHE_DIR=/opt/open-notebook/data/.cache/uv \
+    "$UV_BIN" sync --frozen --no-dev --python 3.12) || return 1
+  [[ -x "${APP_DIR}/.venv/bin/uvicorn" && -x "${APP_DIR}/.venv/bin/surreal-commands-worker" ]] || return 1
+  "${APP_DIR}/.venv/bin/uvicorn" --version >/dev/null 2>&1 || return 1
+  chown -R open-notebook:open-notebook "${APP_DIR}" || return 1
+}
+if ! deploy_new_tree; then
+  printf 'Replacing the live Open Notebook tree failed; rolling back.\n' >&2
+  rollback
+  exit 1
+fi
 
 # Restart and verify; roll the code back if the new tree does not start.
-systemctl stop open-notebook open-notebook-worker open-notebook-api 2>/dev/null || true
 if ! systemctl start open-notebook-api open-notebook-worker open-notebook; then
   rollback
   exit 1
@@ -373,6 +487,10 @@ if [[ "$api_ok" != "1" ]]; then
   exit 1
 fi
 
+# Validation succeeded: record the deployed release so the next
+# check_for_gh_release does not offer this same release again. On
+# failure paths above the marker is left unchanged.
+printf '%s\n' "${version}" >"${HOME:-/root}/.open-notebook"
 rm -rf "${backup}"
 printf 'Open Notebook updated to %s.\n' "${version}"
 UPDATEEOF

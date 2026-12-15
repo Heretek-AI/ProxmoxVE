@@ -36,16 +36,44 @@ function update_script() {
     systemctl stop nginx php8.4-fpm
     msg_ok "Stopped Services"
 
+    # Isolate this attempt's backup transaction: the core backup helpers
+    # retain their manifest after a failure and skip paths already recorded
+    # there, so reusing the default store would restore a previous attempt's
+    # snapshot over uploads accepted since. A unique per-attempt store
+    # snapshots the current data; a failed attempt's store is retained for
+    # explicit manual recovery and never reused automatically.
+    local update_backup_dir="/opt/xbackbone.update-backup-$(date +%Y%m%d%H%M%S)-$$"
+    if compgen -G "/opt/xbackbone.update-backup-*" >/dev/null || [[ -d /opt/xbackbone.backup ]]; then
+      msg_warn "Previous failed-attempt backup snapshot(s) retained for manual recovery (/opt/xbackbone.update-backup-*, /opt/xbackbone.backup); this attempt uses an isolated backup"
+    fi
+
     msg_info "Creating Backup"
-    create_backup \
+    BACKUP_DIR="${update_backup_dir}" create_backup \
       /opt/xbackbone/config.php \
       /opt/xbackbone/resources/database \
       /opt/xbackbone/storage
     msg_ok "Backup Created"
 
     msg_info "Updating XBackBone"
-    fetch_and_deploy_gh_release "xbackbone" "SergiX44/XBackBone" "prebuild" "latest" "/opt/xbackbone" "release-*.zip"
-    restore_backup
+    # Run the deploy in a background subshell and collect its status with
+    # wait: the fetch itself stays out of an ||/if conditional context (which
+    # would disable errexit inside it), the subshell drops the inherited ERR
+    # trap so a deploy failure cannot exit before services are restarted,
+    # and catch_errors remains the sole owner of the parent shell's traps.
+    local fetch_status=0
+    (
+      trap - ERR
+      set -e
+      fetch_and_deploy_gh_release "xbackbone" "SergiX44/XBackBone" "prebuild" "latest" "/opt/xbackbone" "release-*.zip"
+    ) &
+    local fetch_pid=$!
+    wait "${fetch_pid}" || fetch_status=$?
+    if ((fetch_status != 0)); then
+      msg_error "XBackBone update failed (exit code ${fetch_status}); restarting services. Backup snapshot retained at ${update_backup_dir} for manual recovery."
+      systemctl start nginx php8.4-fpm
+      exit "${fetch_status}"
+    fi
+    BACKUP_DIR="${update_backup_dir}" restore_backup
     msg_ok "Updated XBackBone"
 
     msg_info "Migrating Database"

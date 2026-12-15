@@ -47,6 +47,35 @@ return [
 ];
 EOF
 $STD php /opt/xbackbone/bin/migrate --install
+
+# bin/migrate --install seeds the administrator with the published password
+# "admin". Replace it with a unique bootstrap secret before the site is
+# enabled, using the same password_hash() the app itself uses.
+msg_info "Setting bootstrap admin password"
+XBACKBONE_ADMIN_PASSWORD="$(head -c 32 /dev/urandom | base64 | tr -d '\n')"
+export XBACKBONE_ADMIN_PASSWORD
+$STD php <<'PHP'
+<?php
+$password = getenv("XBACKBONE_ADMIN_PASSWORD");
+if ($password === false || $password === "") {
+    fwrite(STDERR, "Bootstrap admin password is not set\n");
+    exit(1);
+}
+$pdo = new PDO("sqlite:/opt/xbackbone/resources/database/xbackbone.db");
+$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$statement = $pdo->prepare("UPDATE users SET password = :password WHERE username = :username");
+$statement->execute([
+    "password" => password_hash($password, PASSWORD_DEFAULT),
+    "username" => "admin",
+]);
+if ($statement->rowCount() !== 1) {
+    fwrite(STDERR, "Bootstrap admin user was not found\n");
+    exit(1);
+}
+PHP
+export -n XBACKBONE_ADMIN_PASSWORD
+msg_ok "Set bootstrap admin password"
+
 chown -R www-data:www-data /opt/xbackbone
 chmod -R ug+rwX /opt/xbackbone/resources/database \
   /opt/xbackbone/resources/cache \
@@ -73,16 +102,20 @@ server {
 
     error_page 404 /index.php;
 
+    # Protected directories must be denied before PHP handling: nginx
+    # applies the first matching regex location, so this block has to
+    # precede the \.php\$ location or an uploaded PHP file under
+    # storage/ would be executed by PHP-FPM instead of denied.
+    location ~ ^/(app|bin|bootstrap|resources|storage|vendor|logs)/ {
+        deny all;
+    }
+
     location ~ \.php\$ {
         fastcgi_pass unix:${PHP_SOCK};
         fastcgi_split_path_info ^(.+\.php)(/.+)\$;
         fastcgi_index index.php;
         fastcgi_param SCRIPT_FILENAME \$realpath_root\$fastcgi_script_name;
         include fastcgi_params;
-    }
-
-    location ~ ^/(app|bin|bootstrap|resources|storage|vendor|logs)/ {
-        deny all;
     }
 
     location = /CHANGELOG.md {
@@ -98,13 +131,15 @@ nginx_enable_site xbackbone
 msg_ok "Configured Nginx"
 
 msg_info "Saving Credentials"
+install -m 600 /dev/null ~/xbackbone.creds
 cat <<EOF >~/xbackbone.creds
 XBackBone Credentials
 Username: admin
-Password: admin
+Password: ${XBACKBONE_ADMIN_PASSWORD}
 Change the password immediately after your first login.
 EOF
 chmod 600 ~/xbackbone.creds
+unset XBACKBONE_ADMIN_PASSWORD
 msg_ok "Saved Credentials"
 
 motd_ssh

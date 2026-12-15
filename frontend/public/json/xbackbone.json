@@ -37,7 +37,7 @@
       "type": "info"
     },
     {
-      "text": "First login is admin/admin, also saved to ~/xbackbone.creds in the container. Change the password immediately after your first login.",
+      "text": "There is no published default login: a unique bootstrap admin password is generated during installation and saved to ~/xbackbone.creds in the container (mode 600). Change the password immediately after your first login.",
       "type": "warning"
     },
     {

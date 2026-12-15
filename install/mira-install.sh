@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/miracodeai/mira
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -134,13 +135,32 @@ echo "$MIRA_VERSION" >"${APP_DIR}/VERSION"
 chown mira:mira "${APP_DIR}/VERSION"
 
 msg_info "Creating Mira Configuration"
+# Serialize one value for systemd's EnvironmentFile format: single
+# quotes are literal in that format, so a backslash (including a
+# trailing one) can never mangle the value or swallow the next line.
+# Values containing a single quote are refused rather than corrupted.
+envfile_write() {
+  local key="$1" value="$2"
+  if [[ "$value" == *"'"* ]]; then
+    msg_error "Cannot safely serialize ${key}: values containing a single quote are not supported in the EnvironmentFile"
+    exit 1
+  fi
+  printf "%s='%s'\n" "$key" "$value" >>"$ENV_TMP"
+}
+
 # Secrets live only in the 0600 env file (never in the repository).
 # Written only when missing (keto pattern) so a reinstall never
 # clobbers operator-entered secrets; the var_mira_* values supplied
 # at container creation are baked in below, and the commented
-# template covers the GitLab/Forgejo/Bitbucket alternatives.
+# template covers the GitLab/Forgejo/Bitbucket alternatives. The file
+# is built in a mode-0600 temporary file and renamed into place only
+# after every credential write succeeds, so a failed attempt (e.g. an
+# invalid private key) never leaves a partial file that would make a
+# corrected retry skip the credential writes.
 if [[ ! -f "$ENV_FILE" ]]; then
-  cat <<'EOF' >"$ENV_FILE"
+  ENV_TMP="$(mktemp "${ENV_DIR}/.mira.env.XXXXXX")"
+  chmod 0600 "$ENV_TMP"
+  cat <<'EOF' >"$ENV_TMP"
 # Mira secrets (systemd EnvironmentFile, mode 0600). Never commit this file.
 # Set an LLM key and exactly one git platform, then restart the service:
 #   systemctl enable --now mira   (first time)
@@ -167,41 +187,52 @@ if [[ ! -f "$ENV_FILE" ]]; then
 #ADMIN_PASSWORD=
 EOF
   if [[ -n "${var_mira_openrouter_api_key:-}" ]]; then
-    printf 'OPENROUTER_API_KEY=%s\n' "$var_mira_openrouter_api_key" >>"$ENV_FILE"
+    envfile_write "OPENROUTER_API_KEY" "$var_mira_openrouter_api_key"
   fi
   if [[ -n "${var_mira_github_app_id:-}" ]]; then
-    printf 'MIRA_GITHUB_APP_ID=%s\n' "$var_mira_github_app_id" >>"$ENV_FILE"
+    printf 'MIRA_GITHUB_APP_ID=%s\n' "$var_mira_github_app_id" >>"$ENV_TMP"
   fi
   if [[ -n "${var_mira_webhook_secret:-}" ]]; then
-    printf 'MIRA_WEBHOOK_SECRET=%s\n' "$var_mira_webhook_secret" >>"$ENV_FILE"
+    envfile_write "MIRA_WEBHOOK_SECRET" "$var_mira_webhook_secret"
   fi
   if [[ -n "${var_mira_admin_password:-}" ]]; then
-    printf 'ADMIN_PASSWORD=%s\n' "$var_mira_admin_password" >>"$ENV_FILE"
+    envfile_write "ADMIN_PASSWORD" "$var_mira_admin_password"
   fi
   if [[ -n "${var_mira_github_private_key:-}" ]]; then
     # Accept a PEM literal (multiline, or with literal \n escapes as
     # passed through container-creation env vars) or an @path reference
     # to an existing key file. A literal PEM is written to a dedicated
     # 0640 root:mira file (the service runs as mira and reads it via
-    # the @path form; systemd only delivers the @path string).
+    # the @path form; systemd only delivers the @path string). The key
+    # is created mode 0600 under umask 077 before any secret byte is
+    # written; the final root:mira/0640 ownership is set only once it
+    # is complete and ready for the service to read.
     if [[ "${var_mira_github_private_key}" == @* ]]; then
-      printf 'MIRA_GITHUB_PRIVATE_KEY=%s\n' "$var_mira_github_private_key" >>"$ENV_FILE"
+      envfile_write "MIRA_GITHUB_PRIVATE_KEY" "$var_mira_github_private_key"
     elif [[ "${var_mira_github_private_key}" == *"BEGIN"* ]]; then
-      if [[ "${var_mira_github_private_key}" != *$'\n'* ]]; then
-        printf '%b\n' "$var_mira_github_private_key" >"$KEY_FILE"
-      else
-        printf '%s\n' "$var_mira_github_private_key" >"$KEY_FILE"
-      fi
+      KEY_TMP="$(mktemp "${ENV_DIR}/.github-private-key.XXXXXX")"
+      chmod 0600 "$KEY_TMP"
+      (
+        umask 077
+        if [[ "${var_mira_github_private_key}" != *$'\n'* ]]; then
+          printf '%b\n' "$var_mira_github_private_key" >"$KEY_TMP"
+        else
+          printf '%s\n' "$var_mira_github_private_key" >"$KEY_TMP"
+        fi
+      )
+      mv "$KEY_TMP" "$KEY_FILE"
       chown root:mira "$KEY_FILE"
       chmod 0640 "$KEY_FILE"
-      printf 'MIRA_GITHUB_PRIVATE_KEY=@%s\n' "$KEY_FILE" >>"$ENV_FILE"
+      envfile_write "MIRA_GITHUB_PRIVATE_KEY" "@${KEY_FILE}"
     else
+      rm -f "$ENV_TMP"
       msg_error "Invalid var_mira_github_private_key: expected a PEM key or an @path reference"
       exit 1
     fi
   fi
-  chown root:mira "$ENV_FILE"
-  chmod 0600 "$ENV_FILE"
+  chown root:mira "$ENV_TMP"
+  chmod 0600 "$ENV_TMP"
+  mv "$ENV_TMP" "$ENV_FILE"
   msg_ok "Created Mira env file ${ENV_FILE} (mode 0600)"
 fi
 

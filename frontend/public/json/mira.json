@@ -37,7 +37,7 @@
             "type": "warning"
         },
         {
-            "text": "No LLM key or platform credentials are needed to install: with none set, the mira service is installed but deliberately not enabled (mira serve refuses to start without one platform configured). Fill in /etc/mira/mira.env (mode 0600, root:mira - never commit it) with OPENROUTER_API_KEY (or OPENAI_API_KEY) plus one platform (MIRA_GITHUB_APP_ID + MIRA_GITHUB_PRIVATE_KEY + MIRA_WEBHOOK_SECRET, or the commented GitLab/Forgejo/Bitbucket variables), then run: systemctl enable --now mira. Model defaults live in /etc/mira/mira.yaml (default model anthropic/claude-sonnet-4-6; change var_mira_model at creation to override).",
+            "text": "No LLM key or platform credentials are needed to install: with none set, the mira service is installed but deliberately not enabled (mira serve refuses to start without one platform configured). Fill in /etc/mira/mira.env (mode 0600, root:mira - never commit it) with OPENROUTER_API_KEY plus one platform (to use an OpenAI key instead, set llm.base_url to https://api.openai.com/v1, llm.api_key_env to OPENAI_API_KEY and llm.model to an OpenAI model in /etc/mira/mira.yaml - setting only OPENAI_API_KEY does not work with the OpenRouter defaults) (MIRA_GITHUB_APP_ID + MIRA_GITHUB_PRIVATE_KEY + MIRA_WEBHOOK_SECRET, or the commented GitLab/Forgejo/Bitbucket variables), then run: systemctl enable --now mira. Model defaults live in /etc/mira/mira.yaml (default model anthropic/claude-sonnet-4-6; change var_mira_model at creation to override).",
             "type": "info"
         },
         {

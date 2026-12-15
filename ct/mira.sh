@@ -41,7 +41,21 @@ function update_script() {
 
   if [[ ! -x /opt/mira/venv/bin/mira ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit
+    exit 1
+  fi
+
+  # Serialize concurrent updates in this guest: the rollback backup
+  # (/opt/mira/src.prev, venv.prev) must not be overwritten by a second
+  # run while the first is still building. Hold the lock from before
+  # the version read until the update completes or rolls back.
+  local LOCK_FILE="/run/mira-update.lock"
+  exec 9>"${LOCK_FILE}" || {
+    msg_error "Cannot open update lock ${LOCK_FILE}"
+    exit 1
+  }
+  if ! flock -n 9; then
+    msg_error "Another Mira update is already running (lock ${LOCK_FILE} held); aborting"
+    exit 1
   fi
 
   # Upstream ships no release assets and no PyPI package (the v0.11.1
@@ -61,11 +75,11 @@ function update_script() {
   if [[ -n "${var_mira_version:-}" && "${var_mira_version}" != "latest" ]]; then
     LATEST="v${var_mira_version#v}"
   else
-    LATEST="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 \
+    LATEST="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 10 --max-time 30 \
       https://api.github.com/repos/miracodeai/mira/releases/latest 2>/dev/null |
       jq -r '.tag_name // empty' 2>/dev/null || true)"
     if [[ ! "${LATEST}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-      LATEST="$(curl -fsSI --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 \
+      LATEST="$(curl -fsSI --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 10 --max-time 30 \
         https://github.com/miracodeai/mira/releases/latest 2>/dev/null |
         grep -i '^location:' | head -n 1 | sed -E 's|.*/tag/([^[:space:]]+).*|\1|' || true)"
     fi
@@ -74,9 +88,13 @@ function update_script() {
     msg_error "Could not resolve the latest Mira release tag"
     exit 1
   fi
-  if [[ -n "$CURRENT" && "v${CURRENT#v}" == "$LATEST" ]]; then
+  # Fast path only for a confirmed-completed update: a pending marker
+  # is written after the swap but removed only once the service is
+  # healthy, so a same-tag retry after a failed start resumes
+  # activation instead of reporting "No update required".
+  if [[ -n "$CURRENT" && "v${CURRENT#v}" == "$LATEST" && ! -f /opt/mira/.update-pending ]]; then
     msg_ok "No update required. Already at ${LATEST}."
-    exit
+    exit 0
   fi
 
   # Download, verify (pinned release) and extract BEFORE stopping the
@@ -114,56 +132,71 @@ function update_script() {
   if systemctl is-enabled --quiet mira 2>/dev/null; then
     WAS_ENABLED=1
   fi
+  # Record the active state too: an operator-started (but not enabled)
+  # service must resume after the update instead of being left stopped.
+  local WAS_ACTIVE=0
+  if systemctl is-active --quiet mira 2>/dev/null; then
+    WAS_ACTIVE=1
+  fi
+  local SHOULD_RUN=0
+  if [[ "$WAS_ACTIVE" -eq 1 || "$WAS_ENABLED" -eq 1 ]]; then
+    SHOULD_RUN=1
+  fi
 
   msg_info "Stopping Service"
   systemctl stop mira
   msg_ok "Stopped Service"
 
-  # From here on, every failure branch restarts the previous release
-  # (explicit systemctl start, mirroring ct/keto.sh): an explicit stop
-  # is not recovered by Restart=on-failure, so a failed update must
-  # never leave the service stopped. The operator config
-  # (/etc/mira/mira.yaml) and secrets (/etc/mira/mira.env) are never
-  # touched by the update.
+  # Build the new release in a separate staging source tree + venv
+  # and keep the previous pair (/opt/mira/src + /opt/mira/venv) intact
+  # until the new pair is ready, so any build failure can restart the
+  # previous backend and dashboard together. From here on, every
+  # failure branch restarts the previous release (explicit systemctl
+  # start, mirroring ct/keto.sh): an explicit stop is not recovered by
+  # Restart=on-failure, so a failed update must never leave a running
+  # service stopped. The operator config (/etc/mira/mira.yaml) and
+  # secrets (/etc/mira/mira.env) are never touched by the update.
+  rollback_update() {
+    rm -rf /opt/mira/src.new /opt/mira/venv.new
+    rm -rf "$MIRA_TMP"
+    if [[ "$SHOULD_RUN" -eq 1 ]]; then
+      systemctl start mira || true
+    fi
+  }
   msg_info "Updating Mira to ${LATEST}"
-  rm -rf /opt/mira/src.prev
+  rm -rf /opt/mira/src.new /opt/mira/venv.new /opt/mira/src.prev /opt/mira/venv.prev
+  cp -a "${MIRA_TMP}/new" /opt/mira/src.new
+  chown -R mira:mira /opt/mira/src.new
+  if ! runuser -u mira -- env HOME=/opt/mira python3 -m venv /opt/mira/venv.new ||
+    ! runuser -u mira -- env HOME=/opt/mira \
+      /opt/mira/venv.new/bin/pip install --quiet "/opt/mira/src.new[serve]"; then
+    rollback_update
+    msg_error "Failed to install Mira ${LATEST} into the staging venv; restarting previous version"
+    exit 1
+  fi
+  if ! runuser -u mira -- env HOME=/opt/mira npm --prefix /opt/mira/src.new/ui/mira ci --no-audit --no-fund ||
+    ! runuser -u mira -- env HOME=/opt/mira npm --prefix /opt/mira/src.new/ui/mira run build; then
+    rollback_update
+    msg_error "Failed to build the Mira dashboard UI for ${LATEST}; restarting previous version"
+    exit 1
+  fi
+
+  # New pair is ready: swap it in, keeping the previous pair as the
+  # rollback backup until activation is confirmed healthy below.
   if [[ -d /opt/mira/src ]]; then
     mv /opt/mira/src /opt/mira/src.prev
   fi
-  cp -a "${MIRA_TMP}/new" /opt/mira/src
-  chown -R mira:mira /opt/mira/src
-  if ! runuser -u mira -- env HOME=/opt/mira \
-    /opt/mira/venv/bin/pip install --quiet --upgrade "/opt/mira/src[serve]"; then
-    rm -rf /opt/mira/src
-    if [[ -d /opt/mira/src.prev ]]; then
-      mv /opt/mira/src.prev /opt/mira/src
-    fi
-    rm -rf "$MIRA_TMP"
-    msg_error "Failed to install Mira ${LATEST} into the venv; restarting previous version"
-    if [[ "$WAS_ENABLED" -eq 1 ]]; then
-      systemctl start mira || true
-    fi
-    exit 1
+  if [[ -d /opt/mira/venv ]]; then
+    mv /opt/mira/venv /opt/mira/venv.prev
   fi
-  if ! runuser -u mira -- env HOME=/opt/mira npm --prefix /opt/mira/src/ui/mira ci --no-audit --no-fund ||
-    ! runuser -u mira -- env HOME=/opt/mira npm --prefix /opt/mira/src/ui/mira run build; then
-    rm -rf /opt/mira/src
-    if [[ -d /opt/mira/src.prev ]]; then
-      mv /opt/mira/src.prev /opt/mira/src
-    fi
-    rm -rf "$MIRA_TMP"
-    msg_error "Failed to build the Mira dashboard UI for ${LATEST}; restarting previous version"
-    if [[ "$WAS_ENABLED" -eq 1 ]]; then
-      systemctl start mira || true
-    fi
-    exit 1
-  fi
-  echo "${LATEST#v}" >/opt/mira/VERSION
-  chown mira:mira /opt/mira/VERSION
-  rm -rf /opt/mira/src.prev "$MIRA_TMP"
+  mv /opt/mira/src.new /opt/mira/src
+  mv /opt/mira/venv.new /opt/mira/venv
+  echo "${LATEST}" >/opt/mira/.update-pending
+  chown mira:mira /opt/mira/.update-pending
+  rm -rf "$MIRA_TMP"
   msg_ok "Updated Mira to ${LATEST}"
 
-  if [[ "$WAS_ENABLED" -eq 1 ]]; then
+  if [[ "$SHOULD_RUN" -eq 1 ]]; then
     msg_info "Starting Service"
     if ! systemctl start mira || ! systemctl is-active --quiet mira; then
       msg_error "Mira failed to start after update; check: journalctl -u mira"
@@ -202,8 +235,17 @@ function update_script() {
     fi
     msg_ok "Mira is healthy"
   else
-    msg_warn "Mira service is not enabled (no platform credentials configured yet); skipping restart. After editing /etc/mira/mira.env run: systemctl enable --now mira"
+    msg_warn "Mira service was not running and is not enabled (no platform credentials configured yet); skipping restart. After editing /etc/mira/mira.env run: systemctl enable --now mira"
   fi
+
+  # Activation confirmed: only now record the release as installed,
+  # drop the pending marker and the previous pair. A failure above
+  # leaves .update-pending in place so a same-tag retry resumes
+  # activation instead of claiming "No update required".
+  echo "${LATEST#v}" >/opt/mira/VERSION
+  chown mira:mira /opt/mira/VERSION
+  rm -f /opt/mira/.update-pending
+  rm -rf /opt/mira/src.prev /opt/mira/venv.prev
 
   msg_ok "Updated successfully!"
   exit

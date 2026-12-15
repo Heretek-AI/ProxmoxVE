@@ -247,16 +247,19 @@ scriberr_bootstrap_admin() {
 
   # Persist the generated credentials (0600) before registering, so the
   # password is recoverable even if a later step fails. One checked printf
-  # writes the whole file under a restrictive umask; both the write and the
-  # chmod must succeed, and both credential lines must be present, before
-  # registration proceeds — a partial write must never register an account
-  # whose password was not saved. (errexit is off inside `if !`, so every
-  # step here is explicitly checked.)
+  # writes the whole file under a restrictive umask; the redirect itself
+  # must live INSIDE the subshell — a redirect on the subshell is opened
+  # by the parent shell (with the parent's umask, typically 0644) before
+  # `umask 077` ever runs. Both the write and the chmod must succeed, and
+  # both credential lines must be present, before registration proceeds —
+  # a partial write must never register an account whose password was not
+  # saved. (errexit is off inside `if !`, so every step here is explicitly
+  # checked.)
   (umask 077 && printf '%s\n' \
     "Scriberr initial administrator (created by the installer)" \
     "Username: ${SCRIBERR_ADMIN_USER}" \
     "Password: ${password}" \
-    "Change this password after the first login.") >~/scriberr.creds || return 1
+    "Change this password after the first login." >~/scriberr.creds) || return 1
   chmod 600 ~/scriberr.creds || return 1
   grep -qxF "Username: ${SCRIBERR_ADMIN_USER}" ~/scriberr.creds || return 1
   grep -qxF "Password: ${password}" ~/scriberr.creds || return 1

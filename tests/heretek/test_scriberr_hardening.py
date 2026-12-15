@@ -129,7 +129,7 @@ class ScriberrStaticContractTests(unittest.TestCase):
 
     def test_update_success_start_clears_stopped_flag(self):
         start_at = self.update_body.index("systemctl start scriberr")
-        tail = self.update_body[start_at : start_at + 400]
+        tail = self.update_body[start_at : start_at + 900]
         self.assertIn("_SCRIBERR_UPDATE_STOPPED=0", tail)
 
     def test_trap_restarts_when_stopped_and_cleans_workdir(self):
@@ -240,7 +240,7 @@ class ScriberrStaticContractTests(unittest.TestCase):
         # Success path clears the flags and removes every backup.
         start_at = self.update_body.index("systemctl start scriberr")
         tail = self.update_body[start_at:]
-        self.assertIn("_SCRIBERR_UPDATE_REPLACED=0", tail[:400])
+        self.assertIn("_SCRIBERR_UPDATE_REPLACED=0", tail[:900])
         self.assertIn("rm -f /opt/scriberr/scriberr.bak", tail)
 
     # ---- PR #667 follow-up: wall-clock bootstrap deadline -----------------
@@ -277,6 +277,38 @@ class ScriberrStaticContractTests(unittest.TestCase):
         self.assertNotIn("/tmp/" + "opencode", src)
         self.assertNotIn('"' + "live" + "-" + "test" + "-" + "pass" + 'word-123"', src)
         self.assertIn("secrets.token_hex", src)
+
+    # ---- PR #667 follow-up: readiness gate + creds umask ordering ---------
+
+    def test_update_waits_for_readiness_before_clearing_recovery(self):
+        """Backups/flags must survive until the new service answers HTTP;
+        `systemctl start` on a Type=simple unit returns at fork."""
+        self.assertIn("scriberr_update_ready() {", self.ct)
+        start_at = self.update_body.index("systemctl start scriberr")
+        ready_at = self.update_body.index("scriberr_update_ready", start_at)
+        cleared_at = self.update_body.index("_SCRIBERR_UPDATE_REPLACED=0", start_at)
+        bak_at = self.update_body.index("rm -f /opt/scriberr/scriberr.bak", start_at)
+        self.assertLess(start_at, ready_at)
+        self.assertLess(ready_at, cleared_at)
+        self.assertLess(cleared_at, bak_at)
+        # Readiness failure must exit nonzero with the flags still set so
+        # the EXIT trap restores the prior installation.
+        gate = self.update_body[start_at:cleared_at]
+        self.assertIn("exit 1", gate)
+
+    def test_ready_check_is_bounded_and_probes_http(self):
+        body = _function_body(self.ct, "scriberr_update_ready")
+        self.assertIn("SCRIBERR_UPDATE_READY_TIMEOUT", body)
+        self.assertIn("deadline", body)
+        self.assertIn("is-active", body)
+        self.assertIn("http_code", body)
+
+    def test_creds_redirect_inside_umask_subshell(self):
+        """The `>` redirect must be inside the `(umask 077 && ...)`
+        subshell; outside it the shell creates the file with the parent
+        umask (0644 under 022) before the subshell runs."""
+        self.assertNotIn(") >~/scriberr.creds", self.install)
+        self.assertRegex(self.install, r"umask 077 && printf[\s\S]*?>~/scriberr\.creds")
 
     def test_ct_completion_prints_credentials_hint(self):
         self.assertIn("~/scriberr.creds", self.ct)
@@ -467,6 +499,88 @@ class ScriberrUpdateTrapRuntimeTests(unittest.TestCase):
             self.calls().count("systemctl start scriberr"), 1, self.calls()
         )
 
+    # ---- PR #667 follow-up: bounded readiness check before dropping backups
+
+    def _ready_scenario(self, extra_stubs: str = "") -> str:
+        ready_fn = _function_body(self.ct, "scriberr_update_ready").join(
+            ["scriberr_update_ready() {", "}\n"]
+        )
+        # Timeout knobs must be set BEFORE extra_stubs runs: callers pass
+        # the readiness invocation itself as extra_stubs.
+        return (
+            ready_fn
+            + "SCRIBERR_UPDATE_READY_TIMEOUT=5\n"
+            + "SCRIBERR_UPDATE_READY_CURL_TIMEOUT=1\n"
+            + "SCRIBERR_UPDATE_READY_SLEEP=0\n"
+            + extra_stubs
+        )
+
+    def test_ready_returns_zero_when_service_answers_http(self):
+        _write_stub(
+            self.bin / "curl",
+            'echo "${STUB_HTTP_CODE:-200}"\n',
+        )
+        r = self.run_scenario(self._ready_scenario("scriberr_update_ready\n"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("systemctl is-active", self.calls())
+
+    def test_ready_returns_nonzero_when_service_never_answers(self):
+        _write_stub(
+            self.bin / "curl",
+            'echo "000"\nexit 7\n',
+        )
+        # The systemctl stub exits 0 for every verb, so the service looks
+        # active; the HTTP probe is what must fail the gate. errexit is
+        # suppressed around the call so the READY_RC marker is observable.
+        r = self.run_scenario(
+            self._ready_scenario(
+                "set +e\n"
+                "scriberr_update_ready; rc=$?; echo READY_RC=$rc; exit $rc\n"
+            )
+        )
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("READY_RC=1", r.stdout + r.stderr)
+
+    def test_ready_failure_exits_with_flags_set_and_restores_prior(self):
+        """The update gate: readiness failure exits nonzero while the
+        recovery flags are still set, so the EXIT trap restores the prior
+        installation and restarts it (backups not yet dropped)."""
+        p = self._sandbox_update_tree()
+        _write_stub(
+            self.bin / "curl",
+            'echo "000"\nexit 7\n',
+        )
+        restore_env = (
+            f"_SCRIBERR_UPDATE_EXE_PATH='{p['exe']}'\n"
+            f"_SCRIBERR_UPDATE_BAK_PATH='{p['bak']}'\n"
+            f"_SCRIBERR_UPDATE_DATA_DIR='{p['data']}'\n"
+            f"_SCRIBERR_UPDATE_DATA_BACKUP='{p['data_backup']}'\n"
+            f"_SCRIBERR_UPDATE_VERSION_PATH='{p['version']}'\n"
+            f"_SCRIBERR_UPDATE_VERSION_BACKUP='{p['version_backup']}'\n"
+            f"_SCRIBERR_UPDATE_ENV_PATH='{p['env']}'\n"
+            f"_SCRIBERR_UPDATE_ENV_BACKUP='{p['env_backup']}'\n"
+        )
+        body = (
+            self._ready_scenario()
+            + restore_env
+            + "trap _scriberr_update_exit_trap EXIT\n"
+            "_SCRIBERR_UPDATE_STOPPED=1\n"
+            "_SCRIBERR_UPDATE_REPLACED=1\n"
+            "_SCRIBERR_UPDATE_BACKUP_DONE=1\n"
+            "if ! scriberr_update_ready; then\n"
+            '  echo "NOT READY: restoring prior" >&2\n'
+            "  exit 1\n"
+            "fi\n"
+            "echo SHOULD_NOT_REACH\n"
+        )
+        r = self.run_scenario(body)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertNotIn("SHOULD_NOT_REACH", r.stdout + r.stderr)
+        self.assertEqual(p["exe"].read_text(), "GOOD-OLD-EXE\n")
+        self.assertEqual(
+            self.calls().count("systemctl start scriberr"), 1, self.calls()
+        )
+
     def test_failed_restore_keeps_backups(self):
         p = self._sandbox_update_tree()
         p["bak"].unlink()
@@ -595,6 +709,19 @@ exit 0
         self.assertIn("Username: admin", text)
         self.assertIn("Password: " + self.stub_password[:16], text)
 
+    def test_creds_file_is_0600_at_creation_not_just_after_chmod(self):
+        """With chmod stubbed out and a 022 parent umask, scriberr.creds
+        must still be created 0600 — the redirect itself has to run under
+        the subshell's umask 077 (an outer redirect is opened by the
+        parent shell at 0644 before the subshell runs)."""
+        _write_stub(self.bin / "chmod", "exit 0\n")
+        r = self.run_bootstrap(body="umask 022\nscriberr_bootstrap_admin\n")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        creds = self.home / "scriberr.creds"
+        self.assertTrue(creds.is_file(), "scriberr.creds was not written")
+        mode = stat.S_IMODE(creds.stat().st_mode)
+        self.assertEqual(mode, 0o600, oct(mode))
+
     def test_already_registered_aborts_without_registering(self):
         r = self.run_bootstrap({"STUB_REG_STATE": "false"})
         self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -639,6 +766,52 @@ exit 0
         r = self.run_bootstrap({"HOME": str(blocker)})
         self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertNotIn("/auth/register", self.curl_args())
+
+    def test_creds_file_is_0600_during_the_write(self):
+        """Mode DURING the write, not just after the chmod: the redirect
+        must open the file inside the umask-077 subshell. A printf stub
+        records the mode mid-write (the parent-shell redirect opens the
+        file at 0644 under umask 022 before the subshell runs)."""
+        body = (
+            "umask 022\n"
+            "printf() {\n"
+            "  builtin printf '%s\\n' \"${@:2}\"\n"
+            '  stat -c %a "$HOME/scriberr.creds" > "$HOME/mode-during.txt" 2>/dev/null || true\n'
+            "  sleep 1\n"
+            "}\n"
+            "scriberr_bootstrap_admin\n"
+        )
+        r = subprocess.Popen(
+            ["bash", "-c", self.prelude + body],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env={
+                **os.environ,
+                "PATH": f"{self.bin}:{os.environ['PATH']}",
+                "HOME": str(self.home),
+                "CURL_LOG": str(self.curl_log),
+                "SCRIBERR_BOOTSTRAP_TIMEOUT": "10",
+            },
+            cwd=str(self.tmp),
+        )
+        mode_file = self.home / "mode-during.txt"
+        deadline = time.monotonic() + 15
+        mode_during = None
+        while time.monotonic() < deadline:
+            if mode_file.exists():
+                mode_during = mode_file.read_text().strip()
+                break
+            if r.poll() is not None:
+                break
+            time.sleep(0.05)
+        _out, err = r.communicate(timeout=30)
+        self.assertEqual(r.returncode, 0, err)
+        self.assertEqual(
+            mode_during,
+            "600",
+            f"creds file mode during write was {mode_during!r}, want 600",
+        )
 
     def test_registered_but_login_failed_marks_existing_account(self):
         r = self.run_bootstrap(

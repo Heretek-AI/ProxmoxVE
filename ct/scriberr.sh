@@ -78,6 +78,41 @@ _scriberr_update_restore_prior() {
   [[ "$restore_ok" == "1" ]]
 }
 
+# Readiness gate for the replacement binary. `systemctl start` on a
+# Type=simple unit returns as soon as the process forks; it does not wait
+# for Scriberr to finish initializing, so a binary that exits during
+# startup still reports a successful start. Poll the loopback
+# registration-status endpoint (the same probe the installer bootstrap
+# uses) until it answers 200, bounded by SCRIBERR_UPDATE_READY_TIMEOUT
+# (default 1800s, matching the installer bootstrap budget for the
+# first-start environment downloads). A service that goes inactive three
+# polls in a row (crash-looping under Restart=on-failure) fails fast
+# instead of burning the whole budget. Returns non-zero -> the caller
+# exits non-zero with the recovery flags still set, so the EXIT trap
+# restores the prior binary/data/env and restarts it.
+scriberr_update_ready() {
+  local timeout="${SCRIBERR_UPDATE_READY_TIMEOUT:-1800}"
+  local deadline=$((SECONDS + timeout)) inactive=0 code
+  local curl_max="${SCRIBERR_UPDATE_READY_CURL_TIMEOUT:-10}"
+  local poll_sleep="${SCRIBERR_UPDATE_READY_SLEEP:-2}"
+  while ((SECONDS < deadline)); do
+    if ! systemctl is-active --quiet scriberr; then
+      inactive=$((inactive + 1))
+      if ((inactive >= 3)); then
+        return 1
+      fi
+    else
+      inactive=0
+    fi
+    code=$(curl -s -o /dev/null -w '%{http_code}' -m "$curl_max" "http://127.0.0.1:8080/api/v1/auth/registration-status" || true)
+    if [[ "$code" == "200" ]]; then
+      return 0
+    fi
+    sleep "$poll_sleep"
+  done
+  return 1
+}
+
 # Restart-on-failure safety net for update_script(). Registered as the EXIT
 # trap while the update runs, so EVERY exit after the service has been
 # stopped (backup, download, checksum, extract, install, start — including
@@ -202,6 +237,12 @@ function update_script() {
 
   msg_info "Starting ${APP} Service"
   systemctl start scriberr
+  # A Type=simple start returns at fork, before initialization: require
+  # readiness before dropping recovery copies (trap restores on failure).
+  if ! scriberr_update_ready; then
+    msg_error "New ${APP} did not become ready; restoring the previous version"
+    exit 1
+  fi
   _SCRIBERR_UPDATE_STOPPED=0
   _SCRIBERR_UPDATE_REPLACED=0
   _SCRIBERR_UPDATE_BACKUP_DONE=0

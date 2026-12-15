@@ -50,11 +50,11 @@ confirm_external_installer "https://apt.gufo.blog/" "https://apt.gufo.blog/gufo-
 msg_info "Configuring Gufo Apt Repository"
 install -m 0755 -d /etc/apt/keyrings
 curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 \
-  https://stable.repo.amd.com/rocm/gpg/packages.gpg | gpg --dearmor -o /etc/apt/keyrings/amdrocm.gpg
+  https://stable.repo.amd.com/rocm/gpg/packages.gpg | gpg --batch --yes --dearmor -o /etc/apt/keyrings/amdrocm.gpg
 chmod a+r /etc/apt/keyrings/amdrocm.gpg
 printf 'deb [arch=amd64 signed-by=/etc/apt/keyrings/amdrocm.gpg] https://stable.repo.amd.com/rocm/core/packages/debian13/ stable main\n' \
   >/etc/apt/sources.list.d/amdrocm.list
-GUFO_KEYRING_TMP=$(mktemp)
+GUFO_KEYRING_TMP=$(mktemp --suffix=.deb)
 curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 \
   -o "$GUFO_KEYRING_TMP" https://apt.gufo.blog/gufo-archive-keyring.deb
 $STD apt-get install -y "$GUFO_KEYRING_TMP"
@@ -70,6 +70,9 @@ if [[ ! -x /usr/bin/gufo ]]; then
 fi
 GUFO_VERSION=$(dpkg-query -W -f='${Version}' gufo 2>/dev/null || true)
 msg_ok "Installed Gufo${GUFO_VERSION:+ ${GUFO_VERSION}}"
+# Seed the release marker with the upstream version (strip the Debian
+# revision) so check_for_gh_release compares 0.42.0 == 0.42.0 on update.
+[[ -n "$GUFO_VERSION" ]] && printf '%s\n' "${GUFO_VERSION%%-*}" >"${HOME:-/root}/.gufo"
 
 mkdir -p /opt/gufo/models
 export GUFO_MODELS_DIR=/opt/gufo/models

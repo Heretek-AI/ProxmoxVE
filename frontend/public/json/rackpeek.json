@@ -1,0 +1,46 @@
+{
+    "name": "RackPeek",
+    "slug": "rackpeek",
+    "categories": [12],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 8080,
+    "documentation": "https://timmoth.github.io/RackPeek/docs/install-guide",
+    "website": "https://github.com/Timmoth/RackPeek",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/rackpeek.webp",
+    "config_path": "/opt/rackpeek/config",
+    "description": "RackPeek is a self-hosted CLI and web app for documenting home labs and small IT environments. Track hardware, systems, services, and connections in a portable YAML inventory (config.yaml), discover existing infrastructure, and export data for tools such as Ansible.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/rackpeek.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Runs the upstream multi-arch Docker image aptacode/rackpeek (pinned to the latest GitHub release tag at install/update time) inside the LXC via Docker Compose.",
+            "type": "info"
+        },
+        {
+            "text": "Inventory is stored in config.yaml inside /opt/rackpeek/config, which is bind-mounted to /app/config (writable by container UID 1654). The file is created on first run.",
+            "type": "info"
+        },
+        {
+            "text": "The web UI has no built-in authentication; run it on a trusted network or behind an authenticating reverse proxy. Setting RPK_API_KEY in /opt/rackpeek/docker-compose.yml enables the inventory API and MCP endpoint (both return 503 until it is set).",
+            "type": "warning"
+        }
+    ]
+}

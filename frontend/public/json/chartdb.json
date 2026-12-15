@@ -1,0 +1,57 @@
+{
+  "name": "ChartDB",
+  "slug": "chartdb",
+  "categories": [
+    8,
+    10
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://github.com/chartdb/chartdb/blob/v1.21.0/README.md",
+  "website": "https://github.com/chartdb/chartdb",
+  "logo": "https://raw.githubusercontent.com/chartdb/chartdb/v1.21.0/src/assets/logo-light.png",
+  "config_path": "/opt/chartdb/config.js",
+  "description": "ChartDB is an open-source, web-based database diagram editor: visualize and design a database schema from a single Smart Query (PostgreSQL, MySQL, MariaDB, SQL Server, SQLite, CockroachDB, ClickHouse), edit it interactively, and export SQL or DBML. The script builds the pinned upstream release from source with Node 24 and serves the static frontend with nginx on port 8080 — there is no backend, database, account or sign-in.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/chartdb.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Native source build, no Docker: the installer clones upstream v1.21.0 (commit ee95448d154cfdcf65264c45745f440c0480ef84, verified after clone), builds it with Node 24 (tsc + vite build, producing dist/), and serves dist/ with nginx on port 8080 with SPA fallback — mirroring upstream's own Dockerfile (Node builder -> static files behind nginx). Upstream publishes no release assets or checksums and its `npm run build` currently fails its own eslint --max-warnings 0 gate on the pinned tag (580 warnings, 0 errors), so the installer and updater run the same compile steps (tsc -b && vite build) without the lint gate. The Vite build needs >2 GiB of Node heap (NODE_OPTIONS=--max-old-space-size=3072 is set by the scripts), hence the 4096 MiB container.",
+      "type": "info"
+    },
+    {
+      "text": "There is no backend, database or account: ChartDB is a purely client-side app and diagrams are stored in the browser's local IndexedDB database (Dexie). They are per-browser, are not synced or backed up by this container, and are lost when the browser profile/data is cleared — use the app's export feature for backups. There are no default credentials and no login at all; anyone who can reach port 8080 can use the editor, so restrict access at the network or reverse-proxy level if that matters.",
+      "type": "warning"
+    },
+    {
+      "text": "Fathom Analytics is disabled by default in this installer (VITE_DISABLE_ANALYTICS at build time and DISABLE_ANALYTICS in /config.js), unlike upstream's cloud and Docker defaults. To re-enable it, set DISABLE_ANALYTICS to \"\" in /opt/chartdb/config.js AND rebuild without VITE_DISABLE_ANALYTICS=true: the upstream page disables analytics if either condition is true, so with this installer's build-time flag baked into the bundle, editing config.js alone does not re-enable it.",
+      "type": "info"
+    },
+    {
+      "text": "Optional AI SQL export (cross-dialect DDL generation) is off until configured: set OPENAI_API_KEY, or OPENAI_API_ENDPOINT plus LLM_MODEL_NAME for a custom OpenAI-compatible endpoint, in /opt/chartdb/config.js (or preset var_chartdb_openai_api_key / var_chartdb_openai_api_endpoint / var_chartdb_llm_model_name before installing). Edits apply on the next page load; the file is preserved across /usr/bin/update. Upstream's design serves the key to the browser, which calls the provider directly, so anyone who can load the page can read it — use a restricted, spend-capped key. Without a key the editor, Smart Query import and SQL/DBML export all work; only the AI export is unavailable.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates (/usr/bin/update) fetch the newest upstream v* release tag, rebuild from source, and restart nginx; a completion marker (/opt/chartdb/.installed-version) prevents a failed build from being mistaken for a completed update, and nginx is restarted with the previous build on failure. Runtime settings live in /opt/chartdb/config.js (served at /config.js by nginx); the nginx site is /etc/nginx/sites-available/chartdb.",
+      "type": "info"
+    }
+  ]
+}

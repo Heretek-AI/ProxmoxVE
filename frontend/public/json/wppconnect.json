@@ -1,0 +1,57 @@
+{
+  "name": "WPPConnect Server",
+  "slug": "wppconnect",
+  "categories": [
+    18,
+    22
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 21465,
+  "documentation": "https://github.com/wppconnect-team/wppconnect-server#readme",
+  "website": "https://wppconnect.io/",
+  "logo": "https://avatars.githubusercontent.com/u/77944999?v=4",
+  "config_path": "/var/lib/wppconnect-server/.env",
+  "description": "WPPConnect Server is a self-hosted WhatsApp REST API (Apache-2.0, TypeScript/Node) for sending and receiving messages, managing contacts and groups, media and webhooks, with session pairing via QR code and a bundled Manager UI. This script follows upstream's documented native Node path (README: Node.js 22.22.2, Corepack/Yarn 4.14.1, Chromium): it pinned-clones v2.10.110 (commit 3a06d9c) into /opt/wppconnect-server, builds with `yarn install --immutable` + `yarn build` (system Chromium from Debian, no Puppeteer browser download), installs the pinned WPPConnect Manager v2.0.0 static bundle (SHA-256 checked), and runs it as a hardened wppconnect systemd service on port 21465. Code and state are separate: tokens/ (paired WhatsApp sessions), userDataDir/ (Chromium profiles), log/, uploads/, WhatsAppImages/ and .env (the SECRET_KEY) live in /var/lib/wppconnect-server, reached from the app dir through symlinks, so code updates never touch state.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/wppconnect.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Login: open <IP>:21465/manager/ and sign in with the SECRET_KEY generated at install time. It lives only in /root/wppconnect-credentials (mode 600 inside the container) and in /var/lib/wppconnect-server/.env (mode 600). Nothing secret is committed to this repository, and upstream's built-in default SECRET_KEY is never used. Create a session in the Manager, then scan its QR code with WhatsApp (Linked devices) to pair your number; API calls then use the per-session token issued by the Manager (Authorization: Bearer <session-token>). Swagger UI: <IP>:21465/api-docs. Health check: <IP>:21465/healthz.",
+      "type": "info"
+    },
+    {
+      "text": "Plain HTTP on the LAN: the server binds port 21465 inside the container and is protected by the generated SECRET_KEY and per-session tokens, but credentials, session tokens and messages still travel in cleartext HTTP, and tokens/ holds every paired WhatsApp session in plaintext. Keep this container on a trusted LAN only and front it with an HTTPS (TLS) reverse proxy before any wider exposure; never port-forward 21465 to the internet. Webhooks can call out to exact URLs you approve in WEBHOOK_ALLOWED_URLS / CHATWOOT_ALLOWED_URLS in .env (see upstream .env.example in the installed tree); a webhook URL carrying a session token in its path must be treated as a credential and redacted from proxy logs.",
+      "type": "warning"
+    },
+    {
+      "text": "Chromium honestly: unlike WAHA's NOWEB engine, WPPConnect Server drives the real WhatsApp Web in Chromium (headless). The wppconnect library defaults to headless:true and discovers the system Chromium via chrome-launcher (/usr/bin/chromium, PUPPETEER_EXECUTABLE_PATH); upstream's src/config.ts browserArgs already carry --no-sandbox, --disable-dev-shm-usage, --disable-gpu and the cache-off flags, because Chromium's sandbox does not work inside an unprivileged LXC. The installer proves only that Chromium launches headlessly as the service user - a real QR pairing needs your WhatsApp account and cannot be smoke-tested unattended. Each paired session runs its own Chromium profile under userDataDir/, so expect roughly 200-500 MB RAM per active session on top of the Node process; size the container (default 2 CPU / 4096 MB / 16 GB) accordingly if you pair many numbers. WhatsApp may restrict or ban numbers that automate the client against its terms - use a dedicated number. WPPConnect is independent of WhatsApp/Meta.",
+      "type": "warning"
+    },
+    {
+      "text": "Back up /var/lib/wppconnect-server before updating or moving the container: tokens/ holds the paired sessions (losing it means re-pairing every number by QR scan) and .env holds the SECRET_KEY (rotating it invalidates every issued session token, which must then be re-issued in the Manager). The install is pinned to upstream v2.10.110 (2026-12-13) built from source; updates via /usr/bin/update inside the container stage the newest upstream vX.Y.Z release, build it with a fresh yarn install, smoke-test it against throwaway state on a scratch port, and only then swap the code tree (state untouched) with rollback on a failed /healthz probe.",
+      "type": "warning"
+    },
+    {
+      "text": "Build prerequisites installed by the installer: build-essential, python3, libvips-dev and pkg-config (upstream's native build tools for bcrypt/sharp), plus Debian chromium. The Manager bundle (wppconnect-manager v2.0.0) is downloaded from the upstream GitHub release and verified against its pinned SHA-256 before extraction to /opt/wppconnect-server/manager. Redis/MongoDB token stores are not installed: upstream's default file token store is used (TOKEN_STORE_TYPE=file); if you need redis/mongodb, provision it yourself and set the corresponding variables in .env, then restart the service. Logs: journalctl -u wppconnect -f (and log/app.logg under the state dir).",
+      "type": "info"
+    }
+  ]
+}

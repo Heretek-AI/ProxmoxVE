@@ -1,0 +1,57 @@
+{
+  "name": "LifeForge",
+  "slug": "lifeforge",
+  "categories": [
+    10,
+    12
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 4173,
+  "documentation": "https://docs.lifeforge.dev/getting-started/installation",
+  "website": "https://lifeforge.dev",
+  "logo": null,
+  "config_path": "/opt/lifeforge/env/.env.local",
+  "description": "LifeForge is a self-hosted personal life-OS (Lifeforge-app/lifeforge): a modular productivity system (todo list, projects, idea box, pomodoro, wallet/budget, journal, calendar, notes, photos/books libraries and more) with a React client and an Express API backed by PostgreSQL via Drizzle. Upstream publishes no release binaries or Docker image on main (the documented Docker path still describes the retired PocketBase backend), so this script builds the pinned upstream commit from source with Node.js 24 + pnpm inside the LXC, provisions the schema with `pnpm forge db push`, and runs the API (port 3636) and the Vite preview web client (port 4173) as systemd services.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/lifeforge.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "No default account is created. Open the web UI at http://<container-ip>:4173 after install and register the first account. The API runs on port 3636; the web client talks to it via VITE_API_HOST, which is baked into the client bundle at build time with the container's install-time LAN address. If the container IP changes later, update VITE_API_HOST and CORS_ALLOWED_ORIGINS in /opt/lifeforge/env/.env.local, rebuild the client (pnpm exec turbo build --filter=@lifeforge/client), and restart both services (systemctl restart lifeforge lifeforge-web).",
+      "type": "info"
+    },
+    {
+      "text": "Secrets live in /opt/lifeforge/env/.env.local (mode 0640, root:lifeforge): MASTER_KEY (encrypts stored API keys - losing it voids encrypted data, back this file up), JWT_SIGNING_KEY and DATABASE_URL are generated at install and never committed. Upstream's own SOPS/age secrets flow (pnpm forge secrets hydrate) is bypassed deliberately: it needs an interactive age identity, while the server only requires those three variables in env/.env.local. If you later adopt upstream's SOPS flow, keep the same file location and permissions.",
+      "type": "warning"
+    },
+    {
+      "text": "Why a source build: upstream main has no Docker image, no compose file and no release assets (releases are branch snapshots: pocketbase-final, legacy-final). The installer clones Lifeforge-app/lifeforge at a pinned commit (913aa0610807, recorded in /opt/lifeforge/VERSION only after a verified start), installs with pnpm --frozen-lockfile, builds @lifeforge/server and @lifeforge/client with turbo, and runs upstream's production commands (pnpm run start for the API, pnpm run preview for the client). The dist-bundle entrypoint (start:prod) is deliberately not used: the bundled server cannot resolve the optional native sharp dependency from the bundle and crashes at boot (verified against the pinned tree), while the workspace runner resolves it correctly. PostgreSQL 17 runs inside the same container; the schema is provisioned (and re-provisioned on update) with upstream's `pnpm forge db push`, which only extends the database and never drops operator data. Extra modules are upstream's separate module repositories, installed afterwards with `pnpm forge modules install` inside /opt/lifeforge.",
+      "type": "info"
+    },
+    {
+      "text": "Updates (/usr/bin/update) resolve the newest commit on upstream main from the GitHub API before touching the service, build it in a staging tree, preserve env/.env.local across the swap, re-run `pnpm forge db push`, and roll back to the previous tree (kept until the new one answers on ports 3636/4173) if the pull, build, schema push or startup check fails. A failed rollback leaves /opt/lifeforge.cur for manual recovery and blocks further updates until resolved. Back up /opt/lifeforge/env/.env.local and the PostgreSQL database before updating.",
+      "type": "info"
+    },
+    {
+      "text": "LifeForge is licensed under the PolyForm Noncommercial License 1.0.0 upstream (noncommercial use only; commercial use needs a separate upstream license). The installer only fetches and builds the upstream sources; it does not redistribute them. Logs: journalctl -u lifeforge -u lifeforge-web. The API and database are reachable from the LAN by default - put the container behind your TLS reverse proxy before exposing it to the internet, and set CORS_ALLOWED_ORIGINS/VITE_API_HOST to the public origin if you do.",
+      "type": "warning"
+    }
+  ]
+}

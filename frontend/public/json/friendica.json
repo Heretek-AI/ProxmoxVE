@@ -1,0 +1,76 @@
+{
+  "name": "Friendica",
+  "slug": "friendica",
+  "categories": [
+    18
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://friendi.ca/resources/installation/",
+  "website": "https://friendi.ca/",
+  "logo": null,
+  "config_path": "/opt/friendica/config/local.config.php",
+  "description": "Friendica is a decentralized social communications platform for the Fediverse (ActivityPub, Diaspora, DFRN): posts, photos, events and groups federate with Mastodon, Lemmy, Pixelfed, PeerTube and thousands of other servers. This LXC serves the official release tarball (friendica-full, with bundled vendor/ and the addons archive overlaid) from /opt/friendica via nginx + PHP 8.4-FPM on port 80, backed by MariaDB, with `bin/console.php autoinstall` provisioning the database and config. The default install is pinned to Friendica 2026.05; tarball SHA-256 sums are verified against files.friendi.ca before deployment.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/friendica.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "app_vars": [
+    {
+      "name": "var_friendica_version",
+      "label": "Friendica version (latest, 2026.05, 2026.05-1, ...)",
+      "type": "text",
+      "default": "2026.05"
+    },
+    {
+      "name": "var_friendica_url",
+      "label": "Public base URL (system.url)",
+      "type": "text",
+      "default": ""
+    },
+    {
+      "name": "var_friendica_admin_email",
+      "label": "Admin email",
+      "type": "text",
+      "default": "admin@localhost"
+    }
+  ],
+  "notes": [
+    {
+      "text": "Federation needs a public hostname and the URL Friendica advertises must match what browsers and remote servers see. Put a TLS reverse proxy (for example Caddy or your usual nginx/Traefik front door) on your own domain/subdomain in front of http://<IP> (Friendica wants a top-level domain or subdomain, not a path), and set var_friendica_url=https://friendica.example.com before running the script — or edit system.url in /opt/friendica/config/local.config.php afterwards. The http://<IP> form only works for LAN testing; WebFinger and ActivityPub delivery to other instances use the configured URL.",
+      "type": "warning"
+    },
+    {
+      "text": "Create your admin account right after install: open http://<IP>, register the first account (it becomes the site admin), then close registration under Admin > Site (registration policy Closed, or `php bin/console.php config config register_policy 0`). Upstream's sample config defaults to OPEN registration; leaving it open on a reachable address invites spam account signups.",
+      "type": "warning"
+    },
+    {
+      "text": "The installer defaults to the pinned Friendica 2026.05 release from files.friendi.ca (SHA-256 checked against the published .sum256 sidecars; GitHub releases carry no assets). Pin another release with var_friendica_version (e.g. 2026.01) or track latest with var_friendica_version=latest. Updates go through /usr/bin/update: friendica-update re-downloads + verifies both tarballs, preserves config/local.config.php and storage/ (if present), runs `bin/console.php postupdate`, and restarts nginx. Database contents are never touched by a code swap beyond postupdate migrations.",
+      "type": "info"
+    },
+    {
+      "text": "Background federation jobs run every 5 minutes via friendica-worker.timer (`bin/console.php worker` as www-data). Check with: systemctl status friendica-worker.timer. MariaDB credentials are saved in ~/friendica.creds inside the container (mode 600).",
+      "type": "info"
+    },
+    {
+      "text": "TLS termination is left to your reverse proxy: the container serves plain HTTP on port 80. Friendica records system.url at install time; if you front it with HTTPS under a domain, set var_friendica_url accordingly (see the federation warning above) or federation callbacks and password-reset links will use the LAN address.",
+      "type": "warning"
+    }
+  ]
+}

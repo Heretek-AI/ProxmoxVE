@@ -19,7 +19,7 @@ var_unprivileged="${var_unprivileged:-1}"
 # var_odysseus_branch selects the upstream git branch to clone/track
 # (default: main, upstream's curated branch; dev is upstream's rolling
 # development branch).
-export var_odysseus_branch="${var_odysseus_branch:-main}"
+export var_odysseus_branch="${var_odysseus_branch:-}"
 
 header_info "$APP"
 variables
@@ -41,8 +41,11 @@ function update_script() {
     exit
   fi
 
-  local branch="${var_odysseus_branch:-main}"
   local app_home="/opt/odysseus"
+  # Track the branch checked out at creation unless explicitly
+  # overridden, so a `dev` install is not silently updated from main.
+  local branch="${var_odysseus_branch:-$(runuser -u odysseus -- git -C "${app_home}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo main)}"
+  [[ "${branch}" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "${branch}" != *".."* ]] || branch="main"
 
   msg_info "Stopping Service"
   systemctl stop odysseus
@@ -65,7 +68,11 @@ function update_script() {
   msg_ok "Updated ${APP} sources"
 
   msg_info "Installing Dependencies"
-  UV_PYTHON_INSTALL_DIR="/usr/local/lib/uv/python" PYTHON_VERSION="3.12" setup_uv
+  UV_PYTHON_INSTALL_DIR="/usr/local/lib/uv/python" PYTHON_VERSION="3.12" setup_uv || {
+    msg_error "uv setup failed - restarting the previous version"
+    systemctl start odysseus || true
+    exit 1
+  }
   if [[ ! -x "${app_home}/venv/bin/python" ]]; then
     runuser -u odysseus -- env HOME="${app_home}" UV_CACHE_DIR="${app_home}/.cache/uv" \
       UV_PYTHON_INSTALL_DIR="/usr/local/lib/uv/python" \

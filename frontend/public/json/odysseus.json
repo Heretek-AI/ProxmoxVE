@@ -33,7 +33,7 @@
   },
   "notes": [
     {
-      "text": "First login: user admin (or ODYSSEUS_ADMIN_USER if preset), password is the generated ODYSSEUS_ADMIN_PASSWORD in /opt/odysseus/.env (mode 600) — read it with: pct exec <CTID> -- cat /opt/odysseus/.env — then change it in Settings. The file is never overwritten on re-runs; to rotate, change the password in Settings or edit the file and re-run setup.py.",
+      "text": "First login: user admin (or ODYSSEUS_ADMIN_USER if preset), password is the generated ODYSSEUS_ADMIN_PASSWORD in /opt/odysseus/.env (mode 600) — read it with: pct exec <CTID> -- cat /opt/odysseus/.env — then change it in Settings. The file is never overwritten on re-runs; to rotate, change the password in Settings (editing .env and re-running setup.py does not change it once data/auth.json exists).",
       "type": "info"
     },
     {

@@ -1,0 +1,50 @@
+"""Regression tests for Odysseus CodeRabbit remediation (PR #781).
+
+Covers: update branch tracking the checkout (not forced main),
+``setup_uv`` failure restarting the service, password-rotation text
+keeping only the Settings procedure, and ``umask 077`` in the setup
+subshell so ``data/auth.json`` is not world-readable.
+"""
+
+from __future__ import annotations
+
+import json
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+CT_SCRIPT = ROOT / "ct" / "odysseus.sh"
+INSTALL_SCRIPT = ROOT / "install" / "odysseus-install.sh"
+CATALOG = ROOT / "frontend" / "public" / "json" / "odysseus.json"
+
+
+class OdysseusCr781Tests(unittest.TestCase):
+    def setUp(self):
+        self.ct = CT_SCRIPT.read_text(encoding="utf-8")
+        self.install = INSTALL_SCRIPT.read_text(encoding="utf-8")
+
+    def test_updates_track_checkout_branch(self):
+        self.assertIn('export var_odysseus_branch="${var_odysseus_branch:-}"', self.ct)
+        self.assertIn("rev-parse --abbrev-ref HEAD", self.ct)
+
+    def test_failed_setup_uv_restarts_service(self):
+        self.assertIn("setup_uv || {", self.ct)
+        start = self.ct.index("setup_uv || {")
+        self.assertIn("systemctl start odysseus", self.ct[start : start + 400])
+
+    def test_password_rotation_text_keeps_settings_only(self):
+        self.assertNotIn("edit this file and re-run setup.py", self.install)
+        self.assertNotIn("edit the file and re-run setup.py", self.install)
+        catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
+        text = "\n".join(note["text"] for note in catalog["notes"])
+        self.assertNotIn("or edit the file and re-run setup.py", text)
+        self.assertIn("change it in Settings", text)
+
+    def test_setup_subshell_restricts_umask(self):
+        self.assertIn(
+            '(cd "${APP_DIR}" && umask 077 && runuser -u odysseus', self.install
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

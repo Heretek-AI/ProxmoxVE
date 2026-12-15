@@ -112,8 +112,10 @@ msg_ok "Installed Python Dependencies"
 # even though the service binds 0.0.0.0 inside its own LXC. Model
 # providers, API keys and search endpoints are configured in the
 # Odysseus Settings UI afterwards. Never overwrite an existing file:
-# rotating the admin password is an operator action (change it in
-# Settings, or edit this file and re-run setup.py).
+# rotating the admin password is an operator action done in Settings
+# (upstream setup.py skips account creation when data/auth.json
+# already exists, so editing this file and re-running setup does not
+# change the password).
 msg_info "Generating Odysseus Configuration"
 if [[ ! -f "${ENV_FILE}" ]]; then
   admin_password="${ODYSSEUS_ADMIN_PASSWORD:-}"
@@ -143,7 +145,7 @@ fi
 msg_ok "Generated Odysseus Configuration"
 
 msg_info "Running Odysseus Setup"
-(cd "${APP_DIR}" && runuser -u odysseus -- env HOME="${APP_DIR}" \
+(cd "${APP_DIR}" && umask 077 && runuser -u odysseus -- env HOME="${APP_DIR}" \
   ./venv/bin/python setup.py </dev/null) || {
     msg_error "Odysseus setup failed"
     exit 1

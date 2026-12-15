@@ -30,14 +30,6 @@ function update_script() {
     exit
   fi
 
-  msg_info "Stopping Service"
-  systemctl stop snapserver
-  msg_ok "Stopped Service"
-
-  msg_info "Backing up Configuration"
-  cp /etc/snapserver.conf /etc/snapserver.conf.bak 2>/dev/null || true
-  msg_ok "Backed up Configuration"
-
   msg_info "Updating Snapcast Server"
   SNAPCAST_ARCH="$(dpkg --print-architecture)"
   SNAPCAST_CODENAME="$(
@@ -65,16 +57,40 @@ function update_script() {
   fi
   SNAPCAST_VERSION="${SNAPCAST_RELEASE#v}"
   SNAPCAST_DEB="/tmp/snapserver_${SNAPCAST_VERSION}-1_${SNAPCAST_ARCH}_${SNAPCAST_CODENAME}.deb"
-  curl_download "${SNAPCAST_DEB}" "https://github.com/snapcast/snapcast/releases/download/${SNAPCAST_RELEASE}/snapserver_${SNAPCAST_VERSION}-1_${SNAPCAST_ARCH}_${SNAPCAST_CODENAME}.deb"
-  $STD apt-get install -y "${SNAPCAST_DEB}"
+  curl_download "${SNAPCAST_DEB}" "https://github.com/snapcast/snapcast/releases/download/${SNAPCAST_RELEASE}/snapserver_${SNAPCAST_VERSION}-1_${SNAPCAST_ARCH}_${SNAPCAST_CODENAME}.deb" || {
+    msg_error "Failed to download the Snapcast package."
+    exit 1
+  }
+
+  msg_info "Backing up Configuration"
+  rm -f /etc/snapserver.conf.bak
+  if ! cp /etc/snapserver.conf /etc/snapserver.conf.bak; then
+    msg_error "Failed to back up /etc/snapserver.conf; aborting update."
+    rm -f "${SNAPCAST_DEB}"
+    exit 1
+  fi
+  msg_ok "Backed up Configuration"
+
+  msg_info "Stopping Service"
+  systemctl stop snapserver
+  msg_ok "Stopped Service"
+
+  if ! $STD apt-get install -y "${SNAPCAST_DEB}"; then
+    msg_error "Failed to install Snapcast package; restarting service with the previous version."
+    rm -f "${SNAPCAST_DEB}"
+    systemctl start snapserver
+    exit 1
+  fi
   rm -f "${SNAPCAST_DEB}"
   msg_ok "Updated Snapcast Server"
 
   msg_info "Restoring Configuration"
-  if [[ -f /etc/snapserver.conf.bak ]]; then
-    cp /etc/snapserver.conf.bak /etc/snapserver.conf
-    rm -f /etc/snapserver.conf.bak
+  if ! cp /etc/snapserver.conf.bak /etc/snapserver.conf; then
+    msg_error "Failed to restore /etc/snapserver.conf from backup."
+    systemctl start snapserver
+    exit 1
   fi
+  rm -f /etc/snapserver.conf.bak
   msg_ok "Restored Configuration"
 
   msg_info "Starting Service"

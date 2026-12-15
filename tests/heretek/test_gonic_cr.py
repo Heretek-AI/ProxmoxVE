@@ -35,6 +35,10 @@
    admin/admin) was enabled as-is. A failed fresh bootstrap must
    remove the seeded database, and a rerun must probe the default
    credentials on a pre-existing database before enabling.
+9. The readiness curl had no transfer timeout: a replacement that
+   accepts the connection but stalls its response blocked the probe
+   loop forever and the rollback below was never reached. Each probe
+   needs --max-time and the loop needs an overall deadline.
 """
 
 from __future__ import annotations
@@ -250,6 +254,22 @@ class UpdateScriptTests(unittest.TestCase):
         self.assertEqual(
             self.marker.read_text(encoding="utf-8"), f"{PREVIOUS_VERSION}\n"
         )
+
+
+class ReadinessProbeTests(unittest.TestCase):
+    def setUp(self):
+        self.ct = CT_PATH.read_text(encoding="utf-8")
+
+    def test_readiness_probe_is_bounded(self):
+        # A stalled response must not block rollback: per-request
+        # --max-time plus an overall loop deadline.
+        self.assertIn(
+            "curl --connect-timeout 2 --max-time 5 -fsS -o /dev/null "
+            "http://127.0.0.1:4747/admin/login",
+            self.ct,
+        )
+        self.assertIn("ready_deadline=$((SECONDS + 90))", self.ct)
+        self.assertIn("$SECONDS -ge $ready_deadline", self.ct)
 
 
 class MusicPathTests(unittest.TestCase):

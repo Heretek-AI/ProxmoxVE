@@ -112,8 +112,15 @@ function update_script() {
     local ready=0 start_ok=0
     if systemctl start gonic; then
       start_ok=1
+      # Bound each probe (--max-time) and the whole loop (deadline): a
+      # replacement that accepts the connection but stalls its response
+      # must not block reaching the rollback below.
+      local ready_deadline=$((SECONDS + 90))
       for _try in $(seq 1 30); do
-        if curl -fsS -o /dev/null http://127.0.0.1:4747/admin/login 2>/dev/null; then
+        if [[ $SECONDS -ge $ready_deadline ]]; then
+          break
+        fi
+        if curl --connect-timeout 2 --max-time 5 -fsS -o /dev/null http://127.0.0.1:4747/admin/login 2>/dev/null; then
           ready=1
           break
         fi

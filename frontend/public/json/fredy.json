@@ -30,11 +30,11 @@
     ],
     "default_credentials": {
         "username": "admin",
-        "password": "admin"
+        "password": null
     },
     "notes": [
         {
-            "text": "First sign-in: admin / admin. Change the password immediately after first login - Fredy also warns about the default password in its logs. Anyone who can read the service journal can reset accounts (the one-time recovery code is written there), so treat journal access like database access.",
+            "text": "First sign-in: username admin with the generated password saved mode 600 to /root/.fredy-credentials inside the container (the installer replaces Fredy's known admin/admin bootstrap password headlessly before the service is enabled). Sign in and change it immediately, then delete the file — the generated password is live until changed, so treat the file like the database. Anyone who can read the service journal can reset accounts (the one-time recovery code is written there), so treat journal access like database access too.",
             "type": "warning"
         },
         {
@@ -46,7 +46,7 @@
             "type": "info"
         },
         {
-            "text": "Scraping: Fredy downloads a stealth Chromium (Clearcote) on first start into /var/lib/fredy/.cache/clearcote and fetches listing pages with it. Outbound internet access to the real-estate portals is required for jobs to return results; keep this container on a trusted LAN and change the default admin password.",
+            "text": "Scraping: Fredy downloads a stealth Chromium (Clearcote) on first start into /var/lib/fredy/.cache/clearcote and fetches listing pages with it. Outbound internet access to the real-estate portals is required for jobs to return results; keep this container on a trusted LAN and protect the generated first-admin password in /root/.fredy-credentials until it is changed.",
             "type": "warning"
         },
         {

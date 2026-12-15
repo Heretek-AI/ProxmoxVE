@@ -23,6 +23,27 @@ variables
 color
 catch_errors
 
+# Fredy recovery for the update path: once we stop fredy, any failure
+# must put it back. Core's on_exit ends with exit, so it must run last;
+# prime $? with the captured code before calling it. Signal exits run
+# this EXIT wrapper too (core's INT/TERM/HUP handlers exit the script),
+# so a SIGTERM during the backup still attempts the restart instead of
+# leaving Fredy stopped.
+_fredy_stopped=0
+fredy_restart_on_exit() {
+  if [[ "$_fredy_stopped" == "1" ]]; then
+    systemctl start fredy >/dev/null 2>&1 || true
+    _fredy_stopped=0
+  fi
+}
+fredy_update_exit_handler() {
+  local ec=$?
+  set +e
+  fredy_restart_on_exit
+  (exit "$ec")
+  on_exit
+}
+
 function update_script() {
   header_info
   check_container_storage
@@ -50,13 +71,18 @@ function update_script() {
     }
     msg_ok "Ensured Node.js 24"
 
+    trap 'fredy_update_exit_handler' EXIT
     msg_info "Stopping Service"
+    _fredy_stopped=1
     systemctl stop fredy
     msg_ok "Stopped Service"
 
     # Everything below the stop can leave the service down, so every
-    # failure path restarts it before exiting.
+    # failure path restarts it before exiting. The EXIT wrapper above
+    # is the backstop for exits that never reach abort_update (signals
+    # handled by core, unexpected failures of unguarded commands).
     abort_update() {
+      _fredy_stopped=0
       systemctl start fredy || true
       msg_error "${APP} update failed; previous version restart attempted (check: journalctl -u fredy)"
       exit 1
@@ -64,7 +90,7 @@ function update_script() {
 
     msg_info "Backing up Data"
     local backup_dir="/opt/fredy-backup-$$"
-    rm -rf "${backup_dir}"
+    rm -rf "${backup_dir}" || abort_update
     mkdir -p "${backup_dir}/db" "${backup_dir}/conf" || abort_update
     if [[ -d /var/lib/fredy/db ]]; then
       cp -a /var/lib/fredy/db/. "${backup_dir}/db/" || abort_update
@@ -130,11 +156,12 @@ function update_script() {
       cp -a "${backup_dir}/clearcote" /var/lib/fredy/.cache/clearcote || abort_update
     fi
     chown -R fredy:fredy /var/lib/fredy || abort_update
-    rm -rf "${backup_dir}"
+    rm -rf "${backup_dir}" || abort_update
     msg_ok "Restored Data"
 
     msg_info "Starting Service"
     systemctl start fredy || abort_update
+    _fredy_stopped=0
     msg_ok "Started Service"
     msg_ok "Updated successfully!"
   fi
@@ -149,4 +176,4 @@ msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
 echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:9998${CL}"
-echo -e "${INFO}${YW} Sign in with admin / admin and change the password immediately.${CL}"
+echo -e "${INFO}${YW} Administrator credentials are in /root/.fredy-credentials inside the container (mode 600). Sign in and change the password immediately.${CL}"

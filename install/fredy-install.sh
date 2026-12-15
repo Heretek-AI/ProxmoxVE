@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/orangecoding/fredy
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -163,6 +164,91 @@ LockPersonality=true
 WantedBy=multi-user.target
 EOF
 $STD systemctl daemon-reload
+
+# Replace Fredy's known bootstrap password before the service can
+# accept connections: on a fresh database Fredy creates admin/admin
+# (accepted by the login route with no forced change) and listens on
+# 0.0.0.0:9998, so anyone reaching the port before the owner signs in
+# owns the instance. Run upstream's own storage init headlessly (no
+# HTTP listener): migrations + ensureAdminUserExists create the admin
+# account exactly as first start would, then the password is replaced
+# only if it still verifies as the known default - an existing
+# operator password is never rotated. The generated password travels
+# in the environment only (never argv) and is saved mode 600 only when
+# actually applied. Any failure refuses to enable the service instead
+# of exposing the known default.
+FREDY_CREDS_FILE="/root/.fredy-credentials"
+if [[ ! -f "${FREDY_CREDS_FILE}" ]]; then
+  msg_info "Setting Fredy Administrator Password"
+  FREDY_NODE_BIN="$(command -v node || true)"
+  if [[ -z "${FREDY_NODE_BIN}" ]]; then
+    msg_error "Node.js not found; refusing to enable fredy with the known default administrator password"
+    exit 1
+  fi
+  FREDY_TEMP_CRED="$(mktemp)"
+  chmod 600 "${FREDY_TEMP_CRED}"
+  if ! openssl rand -base64 24 | tr -d '\n' | tr '+/' '-_' >"${FREDY_TEMP_CRED}"; then
+    msg_error "Failed to generate the Fredy administrator password; refusing to enable fredy with the known default administrator password"
+    rm -f "${FREDY_TEMP_CRED}"
+    exit 1
+  fi
+  FREDY_BOOTSTRAP_PASSWORD="$(cat "${FREDY_TEMP_CRED}")"
+  if [[ -z "${FREDY_BOOTSTRAP_PASSWORD}" || "${#FREDY_BOOTSTRAP_PASSWORD}" -lt 12 ]]; then
+    msg_error "Generated Fredy administrator password is too short; refusing to enable fredy with the known default administrator password"
+    rm -f "${FREDY_TEMP_CRED}"
+    unset FREDY_BOOTSTRAP_PASSWORD
+    exit 1
+  fi
+  FREDY_BOOTSTRAP_RC=0
+  FREDY_BOOTSTRAP_OUT="$(
+    export FREDY_BOOTSTRAP_PASSWORD="${FREDY_BOOTSTRAP_PASSWORD}"
+    cd /opt/fredy || exit 1
+    runuser -u fredy -- env HOME=/var/lib/fredy NODE_ENV=production "${FREDY_NODE_BIN}" --input-type=module -e '
+const pw = process.env.FREDY_BOOTSTRAP_PASSWORD;
+if (!pw || pw.length < 12) { console.error("bootstrap password missing or too short"); process.exit(2); }
+const SqliteConnection = (await import("file:///opt/fredy/lib/services/storage/SqliteConnection.js")).default;
+const { runMigrations } = await import("file:///opt/fredy/lib/services/storage/migrations/migrate.js");
+const userStorage = await import("file:///opt/fredy/lib/services/storage/userStorage.js");
+const hasher = await import("file:///opt/fredy/lib/services/security/hash.js");
+await SqliteConnection.init();
+await runMigrations();
+await userStorage.ensureAdminUserExists();
+const admin = userStorage.getUserWithSecretsByUsername(userStorage.ADMIN_USERNAME);
+if (!admin || !(await hasher.verify(userStorage.DEFAULT_ADMIN_PASSWORD, admin.password))) {
+  console.log("FREDY_BOOTSTRAP_PRESERVED");
+} else {
+  userStorage.updatePasswordHash({ userId: admin.id, passwordHash: await hasher.hash(pw) });
+  const updated = userStorage.getUserWithSecretsByUsername(userStorage.ADMIN_USERNAME);
+  if (!updated || !(await hasher.verify(pw, updated.password))) {
+    console.error("bootstrap password verification failed");
+    process.exit(3);
+  }
+  console.log("FREDY_BOOTSTRAP_APPLIED");
+}
+' 2>&1
+  )" || FREDY_BOOTSTRAP_RC=$?
+  if [[ "${FREDY_BOOTSTRAP_RC}" != 0 || "${FREDY_BOOTSTRAP_OUT}" != *"FREDY_BOOTSTRAP_"* ]]; then
+    msg_error "Failed to replace the Fredy default administrator password (exit ${FREDY_BOOTSTRAP_RC}); refusing to enable fredy with the known default administrator password. Output: ${FREDY_BOOTSTRAP_OUT}"
+    rm -f "${FREDY_TEMP_CRED}"
+    unset FREDY_BOOTSTRAP_PASSWORD
+    exit 1
+  fi
+  if [[ "${FREDY_BOOTSTRAP_OUT}" == *"FREDY_BOOTSTRAP_APPLIED"* ]]; then
+    {
+      printf 'Fredy administrator credentials (generated at install)\n'
+      printf 'Username: admin\n'
+      printf 'Password: %s\n' "${FREDY_BOOTSTRAP_PASSWORD}"
+      printf '\nSign in and change this password immediately, then delete this file.\n'
+    } >"${FREDY_CREDS_FILE}"
+    chmod 600 "${FREDY_CREDS_FILE}"
+    msg_ok "Wrote Fredy Credentials to ${FREDY_CREDS_FILE} (mode 600)"
+  else
+    msg_warn "Existing Fredy administrator password preserved (no known-default password replaced); no credentials file written"
+  fi
+  rm -f "${FREDY_TEMP_CRED}"
+  unset FREDY_BOOTSTRAP_PASSWORD
+fi
+
 $STD systemctl enable --now fredy
 msg_ok "Created Service"
 

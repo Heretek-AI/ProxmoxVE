@@ -5,6 +5,10 @@
 # Source: https://temps.sh/
 
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
+# Installer exception to the ct bootstrap rule (AGENTS.md): this script
+# runs inside the guest, fed FUNCTIONS_FILE_PATH by the host launcher, so
+# the host-side community-scripts/core build functions must not be sourced
+# here; the guest contract below is the initialization instead.
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -274,8 +278,10 @@ fi
 # before its fallible settings writes; if it fails after the administrator
 # commit, a retry must reuse the same password (upstream preserves an
 # existing administrator's password). Never overwrite on a healthy
-# reinstall, where no setup is pending below.
-if [[ ! -f "$TEMPS_CREDS_FILE" ]]; then
+# reinstall, where no setup is pending below. A pre-existing file with no
+# usable password is repaired, or the generated password would be lost
+# on every retry exactly as if the file had never been written.
+if [[ ! -f "$TEMPS_CREDS_FILE" ]] || ! grep -q '^admin_password=.' "$TEMPS_CREDS_FILE"; then
   cat >"$TEMPS_CREDS_FILE" <<EOF
 # Temps installer-generated credentials (root only). The database password
 # lives in /etc/temps/temps.env (also root only, mode 0600).

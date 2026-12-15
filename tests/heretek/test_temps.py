@@ -96,6 +96,11 @@ class TempsStaticTests(unittest.TestCase):
         self.assertIn('source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"', self.install)
         self.assertNotIn('source "$_cs_boot"', self.install)
         self.assertNotIn("core/build.func", self.install)
+        # The guest-only FUNCTIONS_FILE_PATH load is the documented
+        # installer exception to the host-side ct bootstrap rule, not an
+        # oversight: build functions must not be sourced in the guest.
+        self.assertIn("Installer exception to the ct bootstrap rule", header)
+        self.assertIn("must not be sourced", header)
 
     def test_readyz_used_for_readiness(self):
         self.assertIn(
@@ -120,12 +125,14 @@ class TempsStaticTests(unittest.TestCase):
         self.assertNotIn("SELECT count(*) FROM users'", self.install)
 
     def test_creds_persisted_before_setup(self):
-        creds_write_at = self.install.index('if [[ ! -f "$TEMPS_CREDS_FILE" ]]; then')
+        creds_write_at = self.install.index('if [[ ! -f "$TEMPS_CREDS_FILE" ]]')
         setup_at = self.install.index("runuser -u temps -- env HOME=/var/lib/temps")
         self.assertLess(creds_write_at, setup_at)
+        # An existing file without a usable password must be repaired.
+        self.assertIn("grep -q '^admin_password=.'", self.install)
         block = extract_between(
             self.install,
-            'if [[ ! -f "$TEMPS_CREDS_FILE" ]]; then',
+            'if [[ ! -f "$TEMPS_CREDS_FILE" ]]',
             "fi\n\nTEMPS_DATA_DIR",
         )
         self.assertIn("chmod 600", block)
@@ -184,6 +191,52 @@ class TempsIpBlockTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("Could not determine the container IP address.", result.stderr)
         self.assertNotIn("IP=127.0.0.1", result.stdout)
+
+
+class TempsCredsPersistBlockTests(unittest.TestCase):
+    """Run the creds-persist block: write missing, keep healthy, repair empty."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.install = INSTALL_PATH.read_text(encoding="utf-8")
+        cls.block = extract_between(
+            cls.install,
+            'if [[ ! -f "$TEMPS_CREDS_FILE" ]]',
+            "fi\n\nTEMPS_DATA_DIR",
+        )
+
+    def _run(self, existing: str | None):
+        with tempfile.TemporaryDirectory() as tmp:
+            creds = Path(tmp) / "temps.creds"
+            if existing is not None:
+                creds.write_text(existing, encoding="utf-8")
+            body = (
+                f'TEMPS_CREDS_FILE="{creds}"\n'
+                'TEMPS_ADMIN_EMAIL="admin@192.0.2.10"\n'
+                'TEMPS_ADMIN_PASSWORD="generated-password"\n'
+                + self.block
+                + "fi\n"
+                + f"cat {creds}\n"
+            )
+            return run_bash(body)
+
+    def test_missing_file_is_written(self):
+        result = self._run(None)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("admin_password=generated-password", result.stdout)
+
+    def test_healthy_file_is_not_overwritten(self):
+        result = self._run("admin_email=a@b.c\nadmin_password=original\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("admin_password=original", result.stdout)
+        self.assertNotIn("generated-password", result.stdout)
+
+    def test_empty_password_file_is_repaired(self):
+        # Pre-fix code only wrote when the file was absent, so a file
+        # with an empty password lost every generated password again.
+        result = self._run("admin_email=a@b.c\nadmin_password=\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("admin_password=generated-password", result.stdout)
 
 
 class TempsEnvFileBlockTests(unittest.TestCase):

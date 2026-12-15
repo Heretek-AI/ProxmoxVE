@@ -13,6 +13,11 @@
    /opt/traefik-manager under root-owned /opt, so the initial git clone
    failed with Permission denied. The installer must create the checkout
    directory owned by the service user before cloning as that user.
+4. ct/traefik-manager.sh recorded the new version marker immediately
+   after checkout, before dependencies, assets and the service restart.
+   A failure in any of those steps left the marker at the new version,
+   so the next run treated the unfinished update as already applied.
+   The marker must only be written after the whole update succeeds.
 """
 
 from __future__ import annotations
@@ -57,9 +62,18 @@ check_for_gh_release() {
 }
 runuser() {
   echo "runuser $*" >>"$CALL_LOG"
+  if [[ -n "${FAKE_FAIL:-}" && "$*" == *"$FAKE_FAIL"* ]]; then
+    return 1
+  fi
   return 0
 }
-systemctl() { echo "systemctl $*" >>"$CALL_LOG"; return 0; }
+systemctl() {
+  echo "systemctl $*" >>"$CALL_LOG"
+  if [[ -n "${FAKE_FAIL:-}" && "$*" == *"$FAKE_FAIL"* ]]; then
+    return 1
+  fi
+  return 0
+}
 """
 
 
@@ -92,8 +106,11 @@ class UpdateScriptTests(unittest.TestCase):
         )
         self.script = script
 
-    def run_update(self):
+    def run_update(self, env_extra=None):
         env = dict(os.environ)
+        env.pop("FAKE_FAIL", None)
+        if env_extra:
+            env.update(env_extra)
         return subprocess.run(
             ["/bin/bash", str(self.script)],
             capture_output=True,
@@ -114,6 +131,23 @@ class UpdateScriptTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         marker = (self.home / ".traefik-manager").read_text(encoding="utf-8")
         self.assertEqual(marker, "1.2.4\n")
+
+    def test_failed_dependency_install_keeps_previous_version_marker(self):
+        marker = self.home / ".traefik-manager"
+        marker.write_text("1.1.0\n", encoding="utf-8")
+        result = self.run_update({"FAKE_FAIL": "pip install"})
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(
+            "checkout --quiet v1.2.4", self.call_log.read_text(encoding="utf-8")
+        )
+        self.assertEqual(marker.read_text(encoding="utf-8"), "1.1.0\n")
+
+    def test_failed_service_restart_keeps_previous_version_marker(self):
+        marker = self.home / ".traefik-manager"
+        marker.write_text("1.1.0\n", encoding="utf-8")
+        result = self.run_update({"FAKE_FAIL": "restart traefik-manager"})
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(marker.read_text(encoding="utf-8"), "1.1.0\n")
 
 
 class InstallScriptTests(unittest.TestCase):

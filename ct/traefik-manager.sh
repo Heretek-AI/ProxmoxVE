@@ -35,7 +35,6 @@ function update_script() {
     # CHECK_UPDATE_RELEASE is already the raw release tag (e.g. v1.2.4);
     # prefixing another v would check out vv1.2.4, which does not exist.
     runuser -u traefik-manager -- git -C /opt/traefik-manager checkout --quiet "$CHECK_UPDATE_RELEASE"
-    printf '%s\n' "${CHECK_UPDATE_RELEASE#v}" >"${HOME:-/root}/.traefik-manager"
 
     msg_info "Reinstalling Dependencies and Assets"
     runuser -u traefik-manager -- /opt/traefik-manager/venv/bin/pip install --quiet --upgrade -r /opt/traefik-manager/requirements.txt gunicorn
@@ -49,6 +48,11 @@ function update_script() {
     msg_info "Removing Python Cache"
     find /opt/traefik-manager -type d -name __pycache__ -prune -exec rm -rf {} +
     msg_ok "Removed Python Cache"
+    # Record the new version only now that checkout, dependencies, assets
+    # and the service restart have all succeeded. Recording it earlier
+    # would make a failed step look like a completed update to the next
+    # release check, which would then skip the unfinished update.
+    printf '%s\n' "${CHECK_UPDATE_RELEASE#v}" >"${HOME:-/root}/.traefik-manager"
     msg_ok "Updated successfully!"
   fi
   exit

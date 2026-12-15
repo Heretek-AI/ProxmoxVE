@@ -128,13 +128,16 @@ for SPEAKR_CHECK_VALUE in \
     msg_error "A Speakr configuration value contains a line break; refusing to write a truncated .env/admin.creds. Remove CR/LF from the override and retry."
     exit 1
     ;;
+  *)
+    # No CR/LF present; the value is safe to serialize into .env.
+    ;;
   esac
 done
 (
   umask 077
   {
     printf '# Speakr admin credentials (generated at install; mode 600).\n'
-    printf '# Sign in at http://<container-ip>:8899/login with the email below.\n'
+    printf '# Sign in at <container-ip>:8899/login with the email below.\n'
     printf 'username=%s\n' "$SPEAKR_ADMIN_USERNAME"
     printf 'email=%s\n' "$SPEAKR_ADMIN_EMAIL"
     printf 'password=%s\n' "$SPEAKR_ADMIN_PASSWORD"

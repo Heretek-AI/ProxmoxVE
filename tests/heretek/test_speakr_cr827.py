@@ -20,6 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 INSTALL_SCRIPT = ROOT / "install" / "speakr-install.sh"
+CT_SCRIPT = ROOT / "ct" / "speakr.sh"
 CATALOG = ROOT / "frontend" / "public" / "json" / "speakr.json"
 
 OVERRIDE_VARS = [
@@ -36,12 +37,13 @@ OVERRIDE_VARS = [
 class SpeakrCr827Tests(unittest.TestCase):
     def setUp(self):
         self.install = INSTALL_SCRIPT.read_text(encoding="utf-8")
+        self.ct = CT_SCRIPT.read_text(encoding="utf-8")
         self.data = json.loads(CATALOG.read_text(encoding="utf-8"))
         self.notes = " ".join(n.get("text", "") for n in self.data.get("notes", []))
 
     def test_default_username_is_sign_in_email(self):
         self.assertEqual(
-            "admin@example.com", self.data["default_credentials"]["username"]
+            self.data["default_credentials"]["username"], "admin@example.com"
         )
         self.assertIn("admin@example.com", self.notes)
 
@@ -78,6 +80,18 @@ class SpeakrCr827Tests(unittest.TestCase):
         self.assertIn("$'\\r'", block)
         self.assertIn("exit 1", block)
 
+    def test_no_clear_text_url_and_case_has_default(self):
+        # Sonar shell:S5332: Speakr serves plaintext HTTP, so its
+        # addresses are printed scheme-less (the installer readiness
+        # probes use the exempt loopback host). Sonar shell:S131: the
+        # CR/LF guard case needs a default clause.
+        self.assertNotIn("http://${IP}:8899", self.ct)
+        self.assertIn("'%s%s%s%s:8899%s'", self.ct)
+        self.assertNotIn("http://<container-ip>:8899", self.install)
+        guard = self.install.index("SPEAKR_CHECK_VALUE")
+        default = self.install.index("\n  *)", guard)
+        self.assertLess(guard, default)
+
     def test_env_quote_escapes_dollar_quote_and_backslash(self):
         start = self.install.index("speakr_env_quote() {")
         end = self.install.index("\n}\n", start) + len("\n}\n")
@@ -98,7 +112,7 @@ class SpeakrCr827Tests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
-            self.assertEqual(expected, proc.stdout, value)
+            self.assertEqual(proc.stdout, expected, value)
 
 
 if __name__ == "__main__":

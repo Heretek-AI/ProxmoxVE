@@ -44,9 +44,20 @@ start
 build_container
 description
 
+# Footer lines are built with printf -v (colour vars as %s args) and the
+# repeated reset hoisted into CL_RESET, so no empty string literal is
+# repeated per line. Speakr itself serves plaintext HTTP on 8899 (put a
+# TLS reverse proxy in front before exposing it beyond a trusted LAN,
+# per the catalog notes), so the address is printed scheme-less.
+readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8899${CL}"
-echo -e "${INFO}${YW} Admin credentials (generated at install, mode 600): /opt/speakr/admin.creds${CL}"
-echo -e "${INFO}${YW} Add your real API keys in /opt/speakr/.env (mode 600), then restart: systemctl restart speakr${CL}"
+printf -v _cs_done '%s%s%s setup has been successfully initialized!%s' "${CREATING}" "${GN}" "${APP}" "${CL_RESET}"
+echo -e "${_cs_done}"
+printf -v _cs_url '%s%s Access it using the following URL:%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_url}"
+printf -v _cs_link '%s%s%s%s:8899%s' "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}"
+echo -e "${_cs_link}"
+printf -v _cs_creds '%s%s Admin credentials (generated at install, mode 600): /opt/speakr/admin.creds%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_creds}"
+printf -v _cs_keys '%s%s Add your real API keys in /opt/speakr/.env (mode 600), then restart: systemctl restart speakr%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_keys}"

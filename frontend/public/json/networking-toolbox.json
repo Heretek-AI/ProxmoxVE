@@ -45,7 +45,7 @@
       "type": "warning"
     },
     {
-      "text": "Behind a TLS reverse proxy, set ORIGIN in /etc/systemd/system/networking-toolbox.service to the public URL (e.g. Environment=ORIGIN=https://toolbox.example.com) so SvelteKit form-action origin checks pass; direct LAN access on http://<IP>:3000 needs no change. The app has no built-in authentication — do not expose it to the internet without an authenticating proxy.",
+      "text": "Behind a TLS reverse proxy, set ORIGIN in /etc/systemd/system/networking-toolbox.service to the public URL (e.g. Environment=ORIGIN=https://toolbox.example.com) so SvelteKit form-action origin checks pass; direct LAN access on <IP>:3000 needs no change. The app has no built-in authentication — do not expose it to the internet without an authenticating proxy.",
       "type": "warning"
     },
     {

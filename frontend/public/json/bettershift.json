@@ -61,7 +61,7 @@
       "type": "warning"
     },
     {
-      "text": "Docker is installed inside the container (nested) — no host socket passthrough. The app listens on port 3000 over plain HTTP; put it behind an HTTPS reverse proxy for anything beyond a trusted LAN. Direct installs set TRUSTED_PROXY_HEADER=none in /opt/bettershift/.env so clients cannot spoof X-Forwarded-For to bypass the auth rate limits; behind a reverse proxy, set TRUSTED_PROXY_HEADER to the header your proxy writes instead.",
+      "text": "Docker is installed inside the container (nested) — no host socket passthrough. The app listens on port 3000 over plain HTTP; put it behind an HTTPS reverse proxy for anything beyond a trusted LAN. Direct installs set TRUSTED_PROXY_HEADER=none in /opt/bettershift/.env so clients cannot spoof X-Forwarded-For to bypass the auth rate limits. Behind a reverse proxy, set TRUSTED_PROXY_HEADER to the header your proxy writes only after the proxy overwrites that header on every request and port 3000 is blocked for direct clients.",
       "type": "warning"
     },
     {

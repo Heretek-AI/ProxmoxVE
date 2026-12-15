@@ -30,6 +30,15 @@ class TestBetterShiftCrRemediation(unittest.TestCase):
         self.assertIn("TRUSTED_PROXY_HEADER=none", self.installer)
         notes = " ".join(n["text"] for n in self.catalog["notes"])
         self.assertIn("TRUSTED_PROXY_HEADER=none", notes)
+        # Enabling a proxy header is conditioned on BOTH: the proxy
+        # overwrites the header on every request AND direct port-3000
+        # access is blocked (the installer publishes 3000 on all
+        # interfaces, so direct clients could spoof the header).
+        self.assertIn(
+            "only after the proxy overwrites that header on every "
+            "request and port 3000 is blocked for direct clients",
+            notes,
+        )
 
     def test_catalogue_notes_give_env_prefixed_commands(self) -> None:
         notes = " ".join(n["text"] for n in self.catalog["notes"])

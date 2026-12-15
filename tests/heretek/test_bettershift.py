@@ -148,6 +148,24 @@ exit 0
 """,
         )
         self._stub(
+            "cp",
+            """\
+#!/usr/bin/env bash
+echo "cp $*" >> "$CALL_LOG"
+case " $* " in
+*"sqlite.db "*)
+  if [[ "${STUB_CP_FAIL:-0}" == "1" ]]; then
+    for last; do :; done
+    printf 'partial' > "$last"
+    echo "cp: write failed" >&2
+    exit 1
+  fi
+  ;;
+esac
+exec /bin/cp "$@"
+""",
+        )
+        self._stub(
             "jq",
             """\
 #!/usr/bin/env bash
@@ -235,6 +253,23 @@ exit 0
             list((self.app_dir / "data").glob("sqlite.db.pre-update-*")), []
         )
         self.assertIn("systemctl restart bettershift", self.calls())
+        # No copy was attempted, so no snapshot may be reported retained.
+        self.assertNotIn("backup retained at", result.stderr + result.stdout)
+
+    def test_copy_failure_reports_incomplete_not_retained(self) -> None:
+        # A failed snapshot copy leaves at most a partial candidate: it
+        # must be reported incomplete, never as a retained backup. The
+        # stop was attempted, so the trap still restarts the old release.
+        before = self.compose.read_text()
+        result = self.run_updater("v3.3.0", env_extra={"STUB_CP_FAIL": "1"})
+        self.assertNotEqual(result.returncode, 0)
+        output = result.stderr + result.stdout
+        self.assertIn("Incomplete pre-update database copy", output)
+        self.assertNotIn("backup retained at", output)
+        self.assertEqual(self.compose.read_text(), before)
+        self.assertIn("systemctl restart bettershift", self.calls())
+        partials = list((self.app_dir / "data").glob("sqlite.db.pre-update-*"))
+        self.assertEqual(len(partials), 1, self.calls())
 
     def test_latest_resolves_via_api(self) -> None:
         result = self.run_updater("latest", env_extra={"STUB_LATEST_TAG": "v9.9.9"})
@@ -247,9 +282,10 @@ exit 0
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.compose.read_text(), before)
         # The pull now precedes any stop, so the running release is
-        # never interrupted; the armed rollback trap still restarts it.
+        # never interrupted; with no stop attempted and no tag change,
+        # the rollback trap must NOT restart it either.
         self.assertNotIn("systemctl stop bettershift", self.calls())
-        self.assertIn("systemctl restart bettershift", self.calls())
+        self.assertNotIn("systemctl restart bettershift", self.calls())
         # No snapshot was taken and no backup file left behind.
         self.assertEqual(
             list((self.app_dir / "data").glob("sqlite.db.pre-update-*")), []

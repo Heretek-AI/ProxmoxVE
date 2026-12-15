@@ -149,6 +149,12 @@ if [[ "${previous_tag}" == "${tag}" ]]; then
 fi
 
 backup_file=""
+backup_candidate=""
+# Set once the running service may have been disturbed (a stop was
+# attempted) or the pinned tag changed; only then does rollback
+# restart the service. A failed pull leaves the old release serving,
+# and restarting it (compose down/up) would interrupt it for nothing.
+recovery_needed=0
 data_dir="${BETTERSHIFT_DIR}/data"
 
 rollback() {
@@ -156,10 +162,14 @@ rollback() {
   echo "ERROR: ${why}; rolling back image tag to ${previous_tag:-<none>}" >&2
   if [[ -n "${previous_tag}" ]]; then
     compose_set_tag "${previous_tag}" || true
-    systemctl restart bettershift 2>/dev/null || true
+    if [[ "${recovery_needed}" == "1" ]]; then
+      systemctl restart bettershift 2>/dev/null || true
+    fi
   fi
   if [[ -n "${backup_file}" ]]; then
     echo "Pre-update database backup retained at ${backup_file} for manual recovery." >&2
+  elif [[ -n "${backup_candidate}" && -e "${backup_candidate}" ]]; then
+    echo "Incomplete pre-update database copy at ${backup_candidate} (not a usable snapshot); retained for inspection." >&2
   fi
 }
 
@@ -182,13 +192,23 @@ docker pull "${IMAGE_REPO}:${tag}"
 # version). A failed stop aborts before the copy: never snapshot a live
 # database. The armed trap restarts the unchanged release.
 if [[ -f "${data_dir}/sqlite.db" ]]; then
-  backup_file="${data_dir}/sqlite.db.pre-update-${previous_tag:-unknown}-$(date +%Y%m%d%H%M%S)"
+  # Candidate path only: backup_file is assigned after the copy
+  # succeeds, so a failed stop/copy never reports a snapshot that
+  # does not (fully) exist. recovery_needed is armed before the stop
+  # so stop and snapshot failures still restart the old release.
+  backup_candidate="${data_dir}/sqlite.db.pre-update-${previous_tag:-unknown}-$(date +%Y%m%d%H%M%S)"
+  recovery_needed=1
   systemctl stop bettershift
-  cp -a "${data_dir}/sqlite.db" "${backup_file}"
+  cp -a "${data_dir}/sqlite.db" "${backup_candidate}"
+  backup_file="${backup_candidate}"
   echo "Database backup: ${backup_file}"
 fi
 
 compose_set_tag "${tag}"
+# The pinned tag changed on disk: any failure from here needs the
+# rollback restart (covers installs with no database snapshot, where
+# no stop was attempted above).
+recovery_needed=1
 systemctl restart bettershift
 
 # Type=simple + compose: `systemctl restart` returns once the compose

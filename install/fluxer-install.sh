@@ -4,6 +4,10 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/fluxerapp/fluxer
 
+# Install scripts run inside the container via core's FUNCTIONS_FILE_PATH
+# injection (install.func), like every other install/*-install.sh (e.g.
+# install/ztnet-install.sh); the ct/ COMMUNITY_SCRIPTS_URL + build.func
+# bootstrap does not apply here.
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -21,7 +25,7 @@ msg_ok "Installed Dependencies"
 # --- Fluxer domain -----------------------------------------------------------
 # FLUXER_DOMAIN is the one setting upstream requires in fluxer.env: the name
 # (or IP address) people open Fluxer at. Default to this container's first
-# IP; override at create time with var_fluxer_domain=chat.example.org.
+# IP; override at create time with var_fluxer_domain=<hostname-you-own>.
 # Upstream refuses its own example domain, so fail here instead of at first
 # container start.
 FLUXER_DOMAIN_VALUE="${var_fluxer_domain:-}"
@@ -39,13 +43,90 @@ if [[ "${domain_lower}" == "example.com" || "${domain_lower}" == *.example.com |
   msg_error "Invalid var_fluxer_domain: ${FLUXER_DOMAIN_VALUE} (reserved example domain; upstream Fluxer refuses to start with it)"
   exit 1
 fi
-if [[ ! "${FLUXER_DOMAIN_VALUE}" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$ &&
-  ! "${FLUXER_DOMAIN_VALUE}" =~ ^\[?[0-9a-fA-F]*:[0-9a-fA-F:]+\]?$ ]]; then
+# Strict IPv6 check (bare or [bracketed]): at most one "::" compression,
+# 1-4 hex digits per group, exactly 8 groups uncompressed (an embedded
+# IPv4 tail counts as 2), and brackets only as a matched pair.
+is_valid_ipv6() {
+  local addr="$1" rest="" v4_groups=0 compressed=0
+  if [[ "${addr}" == \[*\] ]]; then
+    addr="${addr#\[}"
+    addr="${addr%\]}"
+  elif [[ "${addr}" == '['* || "${addr}" == *']' ]]; then
+    return 1
+  fi
+  [[ -n "${addr}" ]] || return 1
+  if [[ "${addr}" == *"::"* ]]; then
+    compressed=1
+    [[ "${addr}" != *:::* ]] || return 1
+    rest="${addr#*::}"
+    [[ "${rest}" != *"::"* ]] || return 1
+  fi
+  if [[ "${addr}" == *.* ]]; then
+    local v4="${addr##*:}" octet
+    [[ "${v4}" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
+    for octet in "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}"; do
+      ((10#${octet} <= 255)) || return 1
+    done
+    # Placeholder group for the IPv4 tail (counts as the second group).
+    addr="${addr%:*}:0"
+    v4_groups=1
+    [[ -n "${addr}" ]] || return 1
+  fi
+  # read drops a trailing empty field, so reject a lone edge colon here.
+  if [[ "${addr}" == :* && "${addr}" != ::* ]]; then
+    return 1
+  fi
+  if [[ "${addr}" == *: && "${addr}" != *:: ]]; then
+    return 1
+  fi
+  local -a parts=()
+  local old_ifs="${IFS}"
+  IFS=':'
+  read -ra parts <<<"${addr}"
+  IFS="${old_ifs}"
+  local part groups=0 idx
+  for idx in "${!parts[@]}"; do
+    part="${parts[$idx]}"
+    if [[ -z "${part}" ]]; then
+      # An empty group is only legal as the gap a "::" makes at an edge.
+      if [[ "${compressed}" -ne 1 ]]; then
+        return 1
+      fi
+      if [[ "${idx}" -eq 0 && "${addr}" == ::* ]]; then
+        continue
+      fi
+      if [[ "${idx}" -eq $((${#parts[@]} - 1)) && "${addr}" == *:: ]]; then
+        continue
+      fi
+      if [[ "${idx}" -gt 0 && "${idx}" -lt $((${#parts[@]} - 1)) ]]; then
+        continue
+      fi
+      return 1
+    fi
+    [[ "${part}" =~ ^[0-9a-fA-F]{1,4}$ ]] || return 1
+    groups=$((groups + 1))
+  done
+  groups=$((groups + v4_groups))
+  if [[ "${compressed}" -eq 1 ]]; then
+    ((groups <= 7))
+  else
+    ((groups == 8))
+  fi
+}
+if [[ ! "${FLUXER_DOMAIN_VALUE}" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$ ]] &&
+  ! is_valid_ipv6 "${FLUXER_DOMAIN_VALUE}"; then
   msg_error "Invalid var_fluxer_domain: ${FLUXER_DOMAIN_VALUE} (expected a bare hostname or IP address, no scheme, port or path)"
   exit 1
 fi
+# fluxer.env always carries the bare address; URL displays re-bracket IPv6.
+FLUXER_DOMAIN_VALUE="${FLUXER_DOMAIN_VALUE#\[}"
+FLUXER_DOMAIN_VALUE="${FLUXER_DOMAIN_VALUE%\]}"
+FLUXER_URL_HOST="${FLUXER_DOMAIN_VALUE}"
+if [[ "${FLUXER_URL_HOST}" == *:* ]]; then
+  FLUXER_URL_HOST="[${FLUXER_URL_HOST}]"
+fi
 if [[ "${FLUXER_DOMAIN_VALUE}" =~ ^(10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2[0-9]|3[01])\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.) ]]; then
-  msg_warn "FLUXER_DOMAIN is a private IP address: Fluxer serves a certificate from its own authority, so browsers warn until each device trusts it (http://${FLUXER_DOMAIN_VALUE}/fluxer-root.crt), and passkeys do not work on an IP address."
+  msg_warn "FLUXER_DOMAIN is a private IP address: Fluxer serves a certificate from its own authority, so browsers warn until each device trusts it (http://${FLUXER_URL_HOST}/fluxer-root.crt), and passkeys do not work on an IP address."
 fi
 
 msg_info "Installing Docker"
@@ -123,11 +204,6 @@ current="$(grep -oP 'ghcr\.io/fluxerapp/fluxer:\K[0-9][0-9.]*' "${compose_file}"
   echo "ERROR: cannot read the current Fluxer version from ${compose_file}" >&2
   exit 1
 }
-if [[ "${current}" == "${version}" ]]; then
-  echo "Fluxer ${version} is already installed"
-  exit 0
-fi
-
 wait_healthy() {
   local _attempt
   for _attempt in {1..24}; do
@@ -139,6 +215,32 @@ wait_healthy() {
   done
   return 1
 }
+
+if [[ "${current}" == "${version}" ]]; then
+  # The tag in compose.yaml can already match after an update that failed
+  # its health check (that path leaves the new tag live). Verify the
+  # running deployment before reporting success: start it if stopped, and
+  # restart it once if it is up but unhealthy, so a retry can repair it.
+  if ! systemctl is-active --quiet fluxer 2>/dev/null; then
+    if ! systemctl start fluxer; then
+      echo "ERROR: Fluxer ${version} is the pinned tag but the fluxer service failed to start; see journalctl -u fluxer" >&2
+      exit 1
+    fi
+  fi
+  if ! wait_healthy; then
+    echo "Fluxer ${version} is not healthy; restarting the fluxer service"
+    if ! systemctl restart fluxer; then
+      echo "ERROR: failed to restart fluxer on ${version}; see journalctl -u fluxer" >&2
+      exit 1
+    fi
+    if ! wait_healthy; then
+      echo "ERROR: Fluxer ${version} did not become healthy; see journalctl -u fluxer" >&2
+      exit 1
+    fi
+  fi
+  echo "Fluxer ${version} is already installed and healthy"
+  exit 0
+fi
 
 backup="$(mktemp)"
 trap 'rm -f "${backup}"' EXIT
@@ -192,7 +294,19 @@ msg_info "Downloading Fluxer ${FLUXER_VERSION} Compose Configuration"
 # refuse to run without FLUXER_VERSION set). Downloads land in a scratch
 # directory and are verified before anything is installed into /opt/fluxer.
 download_dir="$(mktemp -d)"
-trap 'rm -rf "${download_dir}"' EXIT
+# catch_errors (above) installed core's on_exit as the EXIT trap; it writes
+# the container failure artifact and must keep running. Chain the scratch
+# cleanup in front of it instead of replacing the trap, preserving the
+# exit status on_exit reads on entry ($?): save it, clean up with errexit
+# off, restore it via the subshell, then call on_exit.
+_fluxer_install_exit() {
+  local _rc=$?
+  set +e
+  rm -rf "${download_dir}"
+  (exit "$_rc")
+  on_exit
+}
+trap _fluxer_install_exit EXIT
 release_base="https://github.com/fluxerapp/fluxer/releases/download/fluxer-release%40${FLUXER_VERSION}"
 curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 120 \
   -o "${download_dir}/compose.yaml" "${release_base}/compose.yaml"
@@ -311,6 +425,14 @@ done
 # wizard, which creates the first admin account. Save it mode 600 for the
 # operator (like the sharkord owner token), never print it to the build log.
 setup_token_output=""
+# Core traces with set -x under DEV_MODE_TRACE=true; its xtrace would print
+# the expanded setup token on stderr. Keep tracing off from capture until
+# the token is safely in the mode-600 file, then restore the prior state.
+fluxer_trace_was_on=0
+case "$-" in
+*x*) fluxer_trace_was_on=1 ;;
+esac
+set +x
 if [[ "${fluxer_healthy}" -eq 1 ]]; then
   setup_token_output="$(cd /opt/fluxer && docker compose exec -T fluxer \
     fluxerd setup-token 2>/dev/null || true)"
@@ -320,20 +442,26 @@ if [[ -n "${setup_token_output}" ]]; then
   {
     printf 'Fluxer setup token (first launch; the setup wizard asks for it):\n\n'
     printf '%s\n\n' "${setup_token_output}"
-    printf 'Open https://%s and paste the token to create the first admin account.\n' "${FLUXER_DOMAIN_VALUE}"
+    printf 'Open https://%s and paste the token to create the first admin account.\n' "${FLUXER_URL_HOST}"
     printf 'Anyone holding this token can finish first-time setup, so use it promptly, store it safely, then delete this file.\n'
     printf 'Reprint it any time with: docker compose -f /opt/fluxer/compose.yaml exec fluxer fluxerd setup-token\n'
   } >/root/fluxer.creds
   chmod 0600 /root/fluxer.creds
+  if [[ "${fluxer_trace_was_on}" -eq 1 ]]; then
+    set -x
+  fi
   msg_ok "Saved setup token to /root/fluxer.creds"
 else
   {
     printf 'The setup token could not be read during install (Fluxer may still be starting).\n\n'
     printf 'When it is healthy, print the token with:\n'
     printf '  docker compose -f /opt/fluxer/compose.yaml exec fluxer fluxerd setup-token\n'
-    printf 'Then open https://%s and paste it into the setup wizard to create the first admin account.\n' "${FLUXER_DOMAIN_VALUE}"
+    printf 'Then open https://%s and paste it into the setup wizard to create the first admin account.\n' "${FLUXER_URL_HOST}"
   } >/root/fluxer.creds
   chmod 0600 /root/fluxer.creds
+  if [[ "${fluxer_trace_was_on}" -eq 1 ]]; then
+    set -x
+  fi
   msg_warn "Fluxer is not healthy yet and no setup token was saved; see /root/fluxer.creds and journalctl -u fluxer"
 fi
 

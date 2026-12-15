@@ -65,11 +65,12 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-if [[ -n "${var_fluxer_domain:-}" ]]; then
-  echo -e "${TAB}${GATEWAY}${BGN}https://${var_fluxer_domain}${CL}"
-else
-  echo -e "${TAB}${GATEWAY}${BGN}https://${IP}${CL}"
+# Bare IPv6 is a valid FLUXER_DOMAIN, but a URL host must bracket it.
+fluxer_url_host="${var_fluxer_domain:-${IP}}"
+if [[ "${fluxer_url_host}" == *:* && "${fluxer_url_host}" != \[*\] ]]; then
+  fluxer_url_host="[${fluxer_url_host}]"
 fi
+echo -e "${TAB}${GATEWAY}${BGN}https://${fluxer_url_host}${CL}"
 echo -e "${INFO}${YW} First-launch setup token (inside the container):${CL}"
 echo -e "${TAB}cat /root/fluxer.creds${CL}"
 echo -e "${INFO}${YW} Voice and video also need 7881/tcp and 7882/udp reachable.${CL}"

@@ -33,7 +33,7 @@
     },
     "notes": [
         {
-            "text": "FLUXER_DOMAIN: set var_fluxer_domain=chat.example.org when creating the container to serve Fluxer at your own domain (point its A record at the container's public address first, leave out the AAAA record for Docker). Without it, the container's IP is used: a public IP gets a Let's Encrypt certificate, but passkeys never work on an IP address, and a private IP gets a certificate from Fluxer's own authority — browsers warn until each device trusts it via http://<IP>/fluxer-root.crt. The reserved example domains upstream refuses (chat.example.com and friends) are rejected at install time.",
+            "text": "FLUXER_DOMAIN: set var_fluxer_domain=<hostname-you-own> when creating the container to serve Fluxer at your own domain (point its A record at the container's public address first, leave out the AAAA record for Docker). Without it, the container's IP is used: a public IP gets a Let's Encrypt certificate, but passkeys never work on an IP address, and a private IP gets a certificate from Fluxer's own authority — browsers warn until each device trusts it via http://<IP>/fluxer-root.crt. The reserved example domains upstream refuses (chat.example.com and friends) are rejected at install time.",
             "type": "info"
         },
         {

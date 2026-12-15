@@ -13,7 +13,7 @@
   "website": "https://github.com/spotDL/spotify-downloader",
   "logo": null,
   "config_path": "/opt/spotdl/.config/spotdl/config.json",
-  "description": "spotDL finds songs from Spotify playlists on YouTube and downloads them with album art, lyrics and metadata. The script installs the pinned upstream Linux binary (v4.6.0, SHA-256 verified) with ffmpeg and Deno, and serves spotDL's built-in web interface on port 8800 as a dedicated spotdl user; the full CLI (download, sync, save, meta, url) is available inside the container.",
+  "description": "spotDL finds songs from Spotify playlists on YouTube and downloads them with album art, lyrics and metadata. The script installs the pinned upstream Linux binary (v4.6.0, SHA-256 verified) with ffmpeg and Deno, and serves spotDL's built-in web interface over HTTPS on port 8800 (self-signed certificate, generated at install) as a dedicated spotdl user; the full CLI (download, sync, save, meta, url) is available inside the container.",
   "install_methods": [
     {
       "type": "default",
@@ -33,7 +33,7 @@
   },
   "notes": [
     {
-      "text": "Web interface: http://<IP>:8800 (single-song downloads). It has no authentication, so only expose it on a trusted network.",
+      "text": "Web interface: https://<IP>:8800 (single-song downloads) with a self-signed certificate generated at install time for the container IP — expect a browser warning on first visit. It has no authentication, so only expose it on a trusted network.",
       "type": "warning"
     },
     {

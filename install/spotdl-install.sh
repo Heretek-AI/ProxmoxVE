@@ -17,7 +17,8 @@ $STD apt-get install -y \
   ca-certificates \
   curl \
   ffmpeg \
-  jq
+  jq \
+  openssl
 msg_ok "Installed Dependencies"
 
 msg_info "Creating spotDL User"
@@ -62,6 +63,21 @@ runuser -u spotdl -- env HOME=/opt/spotdl /opt/spotdl/spotdl --generate-config |
   msg_warn "Config generation failed; spotDL will run with built-in defaults."
 msg_ok "Generated Default Config"
 
+# The web UI has no authentication, so it serves HTTPS with a self-signed
+# certificate for this container's IP. Browsers will warn on first visit;
+# the certificate and key live in /opt/spotdl/tls (key restricted to the
+# spotdl user) and survive binary updates.
+msg_info "Generating TLS Certificate"
+mkdir -p /opt/spotdl/tls
+CONTAINER_IP=$(hostname -I | awk '{print $1}')
+openssl req -x509 -newkey rsa:2048 -nodes \
+  -keyout /opt/spotdl/tls/key.pem -out /opt/spotdl/tls/cert.pem \
+  -days 3650 -subj "/CN=spotdl" \
+  -addext "subjectAltName=IP:${CONTAINER_IP},DNS:localhost" </dev/null
+chown -R spotdl:spotdl /opt/spotdl/tls
+chmod 0600 /opt/spotdl/tls/key.pem
+msg_ok "Generated TLS Certificate"
+
 msg_info "Creating Service"
 cat <<'EOF2' >/etc/systemd/system/spotdl.service
 [Unit]
@@ -75,7 +91,7 @@ User=spotdl
 Group=spotdl
 Environment=HOME=/opt/spotdl
 WorkingDirectory=/opt/spotdl/downloads
-ExecStart=/opt/spotdl/spotdl web --host 0.0.0.0 --port 8800 --keep-alive --web-use-output-dir --output "/opt/spotdl/downloads/{artists} - {title}.{output-ext}"
+ExecStart=/opt/spotdl/spotdl web --host 0.0.0.0 --port 8800 --keep-alive --web-use-output-dir --enable-tls --cert-file /opt/spotdl/tls/cert.pem --key-file /opt/spotdl/tls/key.pem --output "/opt/spotdl/downloads/{artists} - {title}.{output-ext}"
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=yes

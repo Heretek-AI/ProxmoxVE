@@ -1,0 +1,56 @@
+{
+  "name": "Deceptifeed",
+  "slug": "deceptifeed",
+  "categories": [
+    6
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 9000,
+  "documentation": "https://github.com/r-smith/deceptifeed#installation",
+  "website": "https://github.com/r-smith/deceptifeed",
+  "logo": "https://raw.githubusercontent.com/r-smith/deceptifeed/main/assets/logo-light.svg",
+  "config_path": "/opt/deceptifeed/etc/config.xml",
+  "description": "Deceptifeed is a honeypot and threat feed server. It runs multiple deceptive network services (SSH, HTTP and HTTPS honeypots by default) while the threat feed lists IP addresses that have interacted with the honeypots, for ingestion by firewalls and other security tools. The script installs the pinned official v0.69.0 release (SHA-256 verified), which runs as the dedicated deceptifeed system user under systemd from /opt/deceptifeed.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/deceptifeed.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Threat feed web interface and API on port 9000 (plain text, CSV, JSON, STIX and TAXII at e.g. http://<ip>:9000/json). Upstream recommends keeping the threat feed private for internal tools while exposing only the honeypot ports.",
+      "type": "info"
+    },
+    {
+      "text": "Default honeypots from /opt/deceptifeed/etc/config.xml: SSH on 2222, HTTP on 8080, HTTPS on 8443 (plus disabled TCP/UDP examples). The honeypots are low-interaction: authentication attempts (interactions) are logged and reported to the threat feed, but no shell or environment is ever offered to attackers. Plain connections that close before authentication are not logged or reported by default (logConnections/reportConnections are false; set them to true in config.xml to log and report connections too). Publish the honeypot ports where you want to observe hostile traffic, and exclude them from any automatic blocking rules driven by the feed.",
+      "type": "info"
+    },
+    {
+      "text": "Runs as the dedicated deceptifeed system user (created by the verified upstream installer) with cap_net_bind_service on the binary, so the honeypots work on unprivileged ports without root. Edit /opt/deceptifeed/etc/config.xml and restart with: systemctl restart deceptifeed",
+      "type": "info"
+    },
+    {
+      "text": "Logs and feed database live under /opt/deceptifeed/logs (honeypot.log, threatfeed.csv, history.json). Back up /opt/deceptifeed/etc/config.xml and /opt/deceptifeed/certs with the container.",
+      "type": "info"
+    },
+    {
+      "text": "Installs are pinned to the official r-smith/deceptifeed v0.69.0 Linux tarball (x64 or ARM64, selected by architecture) and verified against its published SHA-256 before extraction. Updates re-run the upstream installer in upgrade mode, preserving config, certs and logs.",
+      "type": "info"
+    }
+  ]
+}

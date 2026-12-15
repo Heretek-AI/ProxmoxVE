@@ -1,0 +1,60 @@
+{
+  "name": "Switchyard",
+  "slug": "switchyard",
+  "categories": [
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 4000,
+  "documentation": "https://github.com/NVIDIA-NeMo/Switchyard/blob/main/docs/operations/local_evaluation.md",
+  "website": "https://github.com/NVIDIA-NeMo/Switchyard",
+  "logo": "https://raw.githubusercontent.com/NVIDIA-NeMo/Switchyard/main/assets/logo.png",
+  "config_path": "/etc/switchyard/routes.toml",
+  "description": "NVIDIA NeMo Switchyard is an LLM routing gateway: it chooses between an efficient and a capable model for each agent request (Auto/Stage routing by recent tool activity, or classifier/composite routing), translates between OpenAI and Anthropic APIs, and records metrics and per-request routing decisions. This script builds the pinned switchyard-server 0.4.0 from crates.io with cargo (upstream publishes no prebuilt server binary; the Python wheel's embedded server is loopback-only), installs a template OpenRouter Auto route in /etc/switchyard/routes.toml, and keeps provider keys in /etc/switchyard/switchyard.env (mode 0600, referenced by name via api_key_env). The standalone server is upstream's demo/evaluation deployment, not a supported production path.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/switchyard.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Before first use, set a provider key in /etc/switchyard/switchyard.env (mode 0600; the template routes.toml references OPENROUTER_API_KEY) and your models in /etc/switchyard/routes.toml, validate with /opt/switchyard/bin/switchyard-server --config /etc/switchyard/routes.toml --dry-run, then run: systemctl enable --now switchyard",
+      "type": "warning"
+    },
+    {
+      "text": "No key at install time is an offline waiver: the service is installed but deliberately not enabled, because switchyard-server refuses to start while any api_key_env in routes.toml is unset. Supply var_switchyard_openrouter_api_key at container creation to enable it immediately.",
+      "type": "info"
+    },
+    {
+      "text": "The server has no built-in client authentication and binds 0.0.0.0:4000 over plain HTTP while holding your provider keys. Restrict network access to trusted clients only (e.g. firewall rules for port 4000) and put an HTTPS reverse proxy in front before exposing it beyond your LAN.",
+      "type": "warning"
+    },
+    {
+      "text": "OpenAI-compatible API: http://<IP>:4000/v1 (call model 'switchyard'), Anthropic Messages at /v1/messages. Liveness: GET /health, model list: GET /v1/models, Prometheus metrics: GET /metrics.",
+      "type": "info"
+    },
+    {
+      "text": "Change models, providers, or routing algorithms in /etc/switchyard/routes.toml and provider keys in /etc/switchyard/switchyard.env, then run: systemctl restart switchyard",
+      "type": "info"
+    },
+    {
+      "text": "Upstream documents the standalone server as demos and local evaluation only, not a supported production deployment path. For production agent traffic, prefer embedding libsy in your gateway (Rust/Python) or the Agent Router / OpenRouter integrations.",
+      "type": "info"
+    }
+  ]
+}

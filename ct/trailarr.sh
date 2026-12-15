@@ -151,28 +151,19 @@ function update_script() {
     systemctl start trailarr
     exit 1
   fi
-  if ! printf '%s\n' "${release#v}" >"$HOME/.trailarr"; then
-    msg_error "Failed to record updated ${APP} version - restoring previous installation"
-    if cp -a "${prevbin}" "${binary}"; then
-      if [[ -n "${prev_version}" ]]; then
-        printf '%s\n' "${prev_version}" >"$HOME/.trailarr" || true
-      else
-        rm -f "$HOME/.trailarr" || true
-      fi
-      rm -rf "${tmpdir}" || true
-    else
-      msg_error "Failed to restore previous ${APP} binary - backup kept at ${prevbin}"
-    fi
-    systemctl start trailarr
-    exit 1
-  fi
+  # The new version marker is deliberately NOT written yet: it is
+  # written only after the readiness check below passes. Writing it
+  # here meant a failed readiness check followed by a failed restore
+  # left the marker naming the failed release as current, so the next
+  # run reported "no update available" and never retried. Deferred,
+  # the marker still holds prev_version on every failure path, so the
+  # next run offers this release again.
 
   # Keep the previous binary (in tmpdir) until the updated service
   # answers on its HTTP port: the unit is Type=simple, so a bare
   # `systemctl start` can succeed before the binary is ready. On any
-  # failure, restore the previous binary and version marker and
-  # restart the previous service; delete the backup only after the
-  # readiness check passes.
+  # failure, restore the previous binary and restart the previous
+  # service; delete the backup only after the readiness check passes.
   msg_info "Starting Service"
   local trailarr_ready="" http_code=""
   if systemctl start trailarr; then
@@ -187,6 +178,24 @@ function update_script() {
   fi
   if [[ -z "${trailarr_ready}" ]]; then
     msg_error "Updated ${APP} did not become ready - restoring previous version"
+    systemctl stop trailarr 2>/dev/null || true
+    # No marker rewrite: the marker never advanced past prev_version
+    # (see above), so even if this restore copy fails the next run
+    # offers the release again instead of reporting the failed binary
+    # as current. The backup is kept (and named) in that case.
+    if cp -a "${prevbin}" "${binary}"; then
+      rm -rf "${tmpdir}" || true
+    else
+      msg_error "Failed to restore previous ${APP} binary - backup kept at ${prevbin}"
+    fi
+    systemctl start trailarr || true
+    exit 1
+  fi
+  # Readiness confirmed: only now record the new version marker. If
+  # that write fails the update is not complete, so stop the new
+  # service, restore the previous binary and marker, and restart.
+  if ! printf '%s\n' "${release#v}" >"$HOME/.trailarr"; then
+    msg_error "Failed to record updated ${APP} version - restoring previous installation"
     systemctl stop trailarr 2>/dev/null || true
     if cp -a "${prevbin}" "${binary}"; then
       if [[ -n "${prev_version}" ]]; then

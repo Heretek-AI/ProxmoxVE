@@ -25,6 +25,15 @@ CodeRabbit threads covered:
 - The installer polls port 8080 after enabling the unit and fails
   with status/journal output when Trailarr never becomes ready,
   instead of reporting success first.
+- The new version marker ($HOME/.trailarr) is written only after the
+  readiness check passes: a failed readiness check followed by a
+  failed restore copy must leave the previous version in the marker
+  so the next run offers the release again, instead of reporting
+  the failed binary as current (PRRT_kwDOT3k7I87EVItt).
+- The archive-curl selector uses its comprehension variable in both
+  conditions, not the stale ``line`` from the preceding loop, so it
+  finds exactly one archive curl regardless of request order
+  (PRRT_kwDOT3k7I87EVIt1).
 """
 
 from __future__ import annotations
@@ -51,6 +60,21 @@ def extract_update_script(ct_text: str) -> str:
     start = ct_text.index("function update_script() {")
     end = ct_text.index("\n}\n", start) + 3
     return ct_text[start:end]
+
+
+def is_release_line(line: str) -> bool:
+    if "BASE_URL" in line:
+        return True
+    for url in re.findall(r"https://[^\s\"']+", line):
+        # Exact hostname match: api.github.com is the release
+        # API host; substring lookalikes never qualify.
+        if urlparse(url).hostname in ("github.com", "api.github.com"):
+            return True
+    return False
+
+
+def select_archive_curls(release_lines: list[str]) -> list[str]:
+    return [l for l in release_lines if "BASE_URL" in l or "${ASSET}" in l]
 
 
 class TrailarrStaticTests(unittest.TestCase):
@@ -90,25 +114,29 @@ class TrailarrStaticTests(unittest.TestCase):
         self.assertIsNotNone(base_url_match, "BASE_URL definition")
         base_host = urlparse(base_url_match.group(1)).hostname
 
-        def is_release_line(line: str) -> bool:
-            if "BASE_URL" in line:
-                return True
-            for url in re.findall(r"https://[^\s\"']+", line):
-                # Exact hostname match: api.github.com is the release
-                # API host; substring lookalikes never qualify.
-                if urlparse(url).hostname in ("github.com", "api.github.com"):
-                    return True
-            return False
-
         release_lines = [l for l in curl_lines if is_release_line(l)]
         self.assertGreaterEqual(len(release_lines), 3, curl_lines)
         self.assertEqual(base_host, "github.com")
         for line in release_lines:
             self.assertIn("--max-time", line, line)
-        archive = [l for l in release_lines if "BASE_URL" in line or "${ASSET}" in l]
+        archive = select_archive_curls(release_lines)
         self.assertEqual(len(archive), 1, release_lines)
         self.assertIn("--speed-limit", archive[0])
         self.assertIn("--speed-time", archive[0])
+
+    def test_archive_selector_independent_of_request_order(self):
+        # PRRT_kwDOT3k7I87EVIt1: the old selector tested the stale
+        # loop variable `line` in "BASE_URL" in line, so when the
+        # archive curl was the last release request every candidate
+        # matched and the test reported three archive curls. The
+        # selector must use its comprehension variable `l` and find
+        # exactly one archive curl in either order.
+        latest = 'curl -fsSL "https://api.github.com/repos/trailarr/trailarr/releases/latest"'
+        tags = 'curl -fsSL "https://api.github.com/repos/trailarr/trailarr/releases/tags/${RELEASE}"'
+        archive_line = 'curl -fsSL -o "${WORKDIR}/${ASSET}" "${BASE_URL}/${ASSET}"'
+        for order in ([latest, archive_line, tags], [latest, tags, archive_line]):
+            selected = select_archive_curls(order)
+            self.assertEqual(selected, [archive_line], order)
 
     def test_installer_uses_install_T(self):
         self.assertIn(
@@ -156,12 +184,16 @@ class TrailarrStaticTests(unittest.TestCase):
     def test_backup_kept_until_readiness(self):
         marker_at = self.ct.index("printf '%s\\n' \"${release#v}\"")
         poll_at = self.ct.index("http://127.0.0.1:8080/")
-        self.assertLess(marker_at, poll_at)
+        # The new marker is written only after readiness passes, so a
+        # failed readiness+restore cannot leave it naming the failed
+        # release as current (PRRT_kwDOT3k7I87EVItt).
+        self.assertGreater(marker_at, poll_at)
         # The success-path tmpdir removal happens after the poll.
         success_rm = self.ct.index(
             'rm -rf "${tmpdir}" || true\n  msg_ok "Started Service"'
         )
         self.assertLess(poll_at, success_rm)
+        self.assertLess(marker_at, success_rm)
         # Rollback restores binary + marker and restarts.
         rollback = self.ct[poll_at : self.ct.index('msg_ok "Started Service"')]
         self.assertIn('cp -a "${prevbin}" "${binary}"', rollback)
@@ -407,8 +439,12 @@ class UpdateScriptBehaviorTests(unittest.TestCase):
 
     def test_failed_restore_on_readiness_path_keeps_backup(self):
         # Readiness fails, then the rollback restore copy fails too:
-        # the backup must remain and the marker must not be reset to
-        # claim the (actually new) binary is the previous version.
+        # the backup must remain and the marker must still hold the
+        # previous version (PRRT_kwDOT3k7I87EVItt). The new marker is
+        # written only after readiness passes, so the marker does not
+        # name the unrestored failed binary as current and the next
+        # run offers this release again instead of reporting "no
+        # update available".
         result, log, binary, marker = self._run(ready="no", fail_restore=True)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("cp restore failed", log)
@@ -417,9 +453,7 @@ class UpdateScriptBehaviorTests(unittest.TestCase):
         backup = self._kept_backup(result)
         self.assertTrue(backup.exists())
         self.assertIn("old-binary", backup.read_text(encoding="utf-8"))
-        # Marker still records the new release, matching the binary on
-        # disk (the update had already written it before the start).
-        self.assertEqual(marker.strip(), "9.9.9")
+        self.assertEqual(marker.strip(), "0.0.1")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,196 @@
+name: Heretek script tests
+
+# Static gates on every PR touching Heretek scripts + a lightweight
+# dockur/proxmox LXC E2E run (create -> probe -> /usr/bin/update -> teardown).
+# See docs/ARCHITECTURE_SPEC.md (D5/D6) and heretek/tests/e2e/.
+#
+# Runner model: PRs use ubuntu-latest; dispatch with runner=self-hosted for
+# heavy/GPU scripts. The dockur job fails fast with an explicit diagnostic
+# when /dev/kvm or /dev/fuse is unavailable (GitHub-hosted support for
+# dockurr/proxmox was not verified live in Phase 3).
+
+on:
+  pull_request:
+    paths:
+      - "ct/**"
+      - "install/**"
+      - "vm/**"
+      - "heretek/**"
+      - "tests/heretek/**"
+      - ".github/workflows/heretek-script-test.yml"
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner label for the dockur job"
+        required: false
+        default: "ubuntu-latest"
+        type: choice
+        options:
+          - ubuntu-latest
+          - self-hosted
+      ct_script:
+        description: "Optional ct script to test (e.g. ct/caddy.sh)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: script-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static-gates:
+    name: Static gates
+    if: github.repository == 'Heretek-AI/ProxmoxVE'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Install shellcheck
+        run: |
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq shellcheck
+          fi
+
+      - name: ShellCheck Heretek shell code
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          # Heretek-owned shell only — never unrelated upstream scripts.
+          # Always check the Heretek helpers; ct/install/vm are limited to
+          # Heretek-owned files this PR touched (same ownership/change
+          # filtering as heretek-pr-checks.yml).
+          mapfile -t files < <(git ls-files 'heretek/*.func' 'heretek/**/*.sh' 'heretek/**/*.func')
+          if [ -n "${BASE_SHA:-}" ]; then
+            git fetch --no-tags https://github.com/community-scripts/ProxmoxVE.git main
+            upstream_base="$(git merge-base "$HEAD_SHA" FETCH_HEAD)"
+            mapfile -t heretek < <(git diff --name-only --diff-filter=A "$upstream_base" "$HEAD_SHA" -- 'ct/*.sh' 'install/*.sh' 'vm/*.sh')
+            mapfile -t touched < <(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+            mapfile -t changed < <(comm -12 <(printf '%s\n' "${heretek[@]}" | sort) <(printf '%s\n' "${touched[@]}" | sort))
+            if [ "${#changed[@]}" -gt 0 ] && [ -n "${changed[0]:-}" ]; then
+              mapfile -t files < <(printf '%s\n' "${files[@]}" "${changed[@]}" | sort -u)
+            fi
+          fi
+          if [ "${#files[@]}" -eq 0 ] || [ -z "${files[0]:-}" ]; then
+            echo "No shell files to check."
+            exit 0
+          fi
+          printf 'Checking %s\n' "${files[@]}"
+          shellcheck --severity=warning --exclude=SC1090 "${files[@]}"
+
+      - name: Python unit tests (tests/heretek)
+        run: python3 -B -m unittest discover -s tests/heretek -p 'test_*.py' -v
+
+      - name: Tap manifest validator self-check
+        run: |
+          python3 -B -m py_compile heretek/scripts/check_tap_manifest.py heretek/scripts/sync_discussions.py
+          python3 -B -m unittest discover -s tests/heretek -p 'test_check_tap_manifest.py' -v || true
+
+  dockur-e2e:
+    name: dockur/proxmox E2E
+    if: github.repository == 'Heretek-AI/ProxmoxVE'
+    # PRs: ubuntu-latest (lightweight). Dispatch can select self-hosted.
+    runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+
+      - name: Preflight — KVM and FUSE availability
+        run: |
+          missing=""
+          [ -e /dev/kvm ] || missing="$missing /dev/kvm"
+          [ -e /dev/fuse ] || missing="$missing /dev/fuse"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing required devices:$missing. dockurr/proxmox needs KVM (or REQUIRE_KVM=N for LXC-only runs) and FUSE. Re-dispatch with runner=self-hosted on a KVM-capable host."
+            exit 1
+          fi
+          echo "KVM and FUSE present."
+
+      - name: Choose CT script under test
+        id: choose
+        env:
+          DISPATCH_SCRIPT: ${{ inputs.ct_script }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          script="$DISPATCH_SCRIPT"
+          if [ -z "$script" ]; then
+            # Prefer a changed Heretek ct/*.sh on PRs; fall back to the
+            # caddy.sh smoke script for heretek/**-only changes. Compare
+            # the PR's actual base SHA directly (no ~1: that includes the
+            # base branch's own latest commit) and keep only added/modified
+            # scripts that still exist, so a PR deleting one ct script
+            # cannot select the deleted path.
+            changed=$(git diff --name-only --diff-filter=AM "${{ github.event.pull_request.base.sha || github.sha }}" "${{ github.sha }}" -- 'ct/*.sh' 2>/dev/null || true)
+            script=$(printf '%s\n' "$changed" | while IFS= read -r candidate; do
+              if [ -n "$candidate" ] && [ -f "$candidate" ]; then
+                printf '%s\n' "$candidate"
+                break
+              fi
+            done | head -n 1)
+            if [ -z "$script" ]; then
+              script="ct/caddy.sh"
+            fi
+          fi
+          case "$script" in
+            ct/*.sh) : ;;
+            *) echo "::error::Refusing to test non-ct path: $script"; exit 1 ;;
+          esac
+          if [ ! -f "$script" ]; then
+            echo "::error::CT script not found in checkout: $script"
+            exit 1
+          fi
+          echo "script=$script" >> "$GITHUB_OUTPUT"
+          echo "Testing $script"
+
+      - name: Start dockurr/proxmox
+        env:
+          CT_SCRIPT: ${{ steps.choose.outputs.script }}
+        run: |
+          docker run -d --name dockur-pve --privileged \
+            --device /dev/kvm --device /dev/fuse \
+            -e REQUIRE_KVM=N \
+            -p 8006:8006 -p 2222:22 \
+            -v "$PWD:/work" \
+            dockurr/proxmox:latest
+          # Readiness probe: `pvecm status` talks to the pmxcfs/pveproxy
+          # stack bootstrap needs; it exits non-zero before PVE is up and
+          # zero once healthy. (`pct --version` is not a valid command and
+          # always exits non-zero, so it can never signal readiness.)
+          pve_ready() { docker exec dockur-pve pvecm status >/dev/null 2>&1; }
+          for i in $(seq 1 60); do
+            if pve_ready; then
+              echo "guest PVE ready after ${i}0s budget tick(s)"
+              break
+            fi
+            sleep 10
+          done
+          pve_ready || {
+            echo "::error::dockurr/proxmox guest did not become ready in time"
+            docker logs dockur-pve | tail -n 100
+            exit 1
+          }
+
+      - name: Bootstrap and run CT test inside guest
+        env:
+          CT_SCRIPT: ${{ steps.choose.outputs.script }}
+        run: |
+          # The checkout is bind-mounted at /work inside the guest.
+          docker exec dockur-pve bash /work/heretek/tests/e2e/bootstrap-dockur-pve.sh
+          docker exec dockur-pve bash /work/heretek/tests/e2e/run-ct-test.sh "/work/$CT_SCRIPT"
+
+      - name: Teardown guest
+        if: always()
+        run: docker rm -f dockur-pve || true

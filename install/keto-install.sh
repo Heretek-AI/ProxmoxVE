@@ -42,7 +42,7 @@ arm64)
 esac
 
 KETO_TMP="$(mktemp -d)"
-$STD curl -fsSL -o "${KETO_TMP}/${KETO_ASSET}" \
+$STD curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "${KETO_TMP}/${KETO_ASSET}" \
   "https://github.com/ory/keto/releases/download/v${KETO_VERSION}/${KETO_ASSET}"
 echo "${KETO_SHA256}  ${KETO_TMP}/${KETO_ASSET}" | sha256sum -c - >/dev/null || {
   msg_error "Checksum mismatch for ${KETO_ASSET}; refusing to install."

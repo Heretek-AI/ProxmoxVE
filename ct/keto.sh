@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
+source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/ory/keto | Docs: https://www.ory.com/docs/keto/reference/configuration
@@ -32,7 +32,7 @@ function update_script() {
 
   msg_info "Checking for Updates"
   CURRENT_VERSION="$(/opt/keto/keto version | awk '/^Version:/ {print $2}')"
-  LATEST_VERSION="$(curl -fsSL https://api.github.com/repos/ory/keto/releases/latest | jq -r .tag_name)"
+  LATEST_VERSION="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 https://api.github.com/repos/ory/keto/releases/latest | jq -r .tag_name)"
 
   if [[ -z "$LATEST_VERSION" || "$CURRENT_VERSION" == "$LATEST_VERSION" ]]; then
     msg_ok "No update required. Already at ${CURRENT_VERSION}."
@@ -56,8 +56,8 @@ function update_script() {
   msg_info "Updating Ory Keto to ${LATEST_VERSION}"
   KETO_TMP="$(mktemp -d)"
   RELEASE_URL="https://github.com/ory/keto/releases/download/${LATEST_VERSION}"
-  curl -fsSL -o "${KETO_TMP}/${KETO_ASSET}" "${RELEASE_URL}/${KETO_ASSET}"
-  curl -fsSL -o "${KETO_TMP}/checksums.txt" "${RELEASE_URL}/checksums.txt"
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "${KETO_TMP}/${KETO_ASSET}" "${RELEASE_URL}/${KETO_ASSET}"
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "${KETO_TMP}/checksums.txt" "${RELEASE_URL}/checksums.txt"
   EXPECTED_SHA256="$(awk -v f="${KETO_ASSET}" '$2 == f {print $1}' "${KETO_TMP}/checksums.txt")"
   ACTUAL_SHA256="$(sha256sum "${KETO_TMP}/${KETO_ASSET}" | awk '{print $1}')"
   if [[ -z "$EXPECTED_SHA256" || "$EXPECTED_SHA256" != "$ACTUAL_SHA256" ]]; then
@@ -90,6 +90,6 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Read (check) API:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:4466${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:4466${CL}"
 echo -e "${INFO}${YW} Write (admin) API:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:4467${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:4467${CL}"

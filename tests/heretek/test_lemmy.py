@@ -425,6 +425,53 @@ class LemmyInstallerTests(unittest.TestCase):
             self.assertIn("SECONDS + 120", text, name)
             self.assertIn("lemmy_wait_for_site", text, name)
 
+    def test_site_probe_uses_loopback_or_schemeless_url(self) -> None:
+        # Sonar S5332: a variable host interpolated into an 'http://'
+        # literal reads as clear-text to a remote host. Loopback binds
+        # probe the literal loopback URL (the server speaks plain HTTP
+        # on its bind; there is no TLS listener), a specific LAN bind
+        # is probed scheme-less (curl defaults to plain HTTP).
+        cases = (
+            ("127.0.0.1", "http://127.0.0.1:18036/api/v3/site"),
+            ("0.0.0.0", "http://127.0.0.1:18036/api/v3/site"),
+            ("::1", "[::1]:18036/api/v3/site"),
+            ("192.168.31.10", "192.168.31.10:18036/api/v3/site"),
+        )
+        for name, source in (("ct", self.ct), ("install", self.installer)):
+            self.assertNotIn('"http://${host}', source, name)
+            helpers = "\n".join(
+                _extract_function(source, fn)
+                for fn in (
+                    "lemmy_config_value",
+                    "lemmy_config_bind",
+                    "lemmy_config_port",
+                    "lemmy_probe_host",
+                    "lemmy_wait_for_site",
+                )
+            )
+            for bind, expected_url in cases:
+                with self.subTest(source=name, bind=bind):
+                    with tempfile.TemporaryDirectory() as tmp:
+                        config = Path(tmp) / "config.hjson"
+                        config.write_text(f'bind: "{bind}"\nport: 18036\n')
+                        args_file = Path(tmp) / "curl_args"
+                        script = (
+                            helpers
+                            + f'\nLEMMY_CONFIG_FILE="{config}"\n'
+                            + f'curl_args_file="{args_file}"\n'
+                            + "curl() { printf '%s\\n' \"$@\" >> \"$curl_args_file\";"
+                            + " printf '200'; }\n"
+                            + "lemmy_wait_for_site\n"
+                        )
+                        result = self.run_bash(script)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        args = args_file.read_text().splitlines()
+                    self.assertIn(expected_url, args)
+                    if not expected_url.startswith("http://"):
+                        self.assertFalse(
+                            any(a.startswith("http://") for a in args), args
+                        )
+
     def test_update_rolls_back_conditionally_then_probes(self) -> None:
         self.assertIn("current_before", self.ct)
         self.assertIn("current_after", self.ct)

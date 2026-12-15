@@ -33,7 +33,7 @@ color
 catch_errors
 
 # Stable editable config outside the versioned tap keg (mirrors the
-# formula etc/lemmy/config.hjson, but survives `current` swaps). It
+# formula etc/lemmy/config.hjson, but survives 'current' swaps). It
 # holds the PostgreSQL password, so it is mode 0600.
 LEMMY_CONFIG_FILE="/opt/lemmy/etc/lemmy/config.hjson"
 
@@ -55,6 +55,9 @@ lemmy_config_bind() {
   '' | *[!A-Za-z0-9.:-]*)
     bind="127.0.0.1"
     ;;
+  *)
+    # Validated bind characters pass through unchanged.
+    ;;
   esac
   printf '%s\n' "$bind"
 }
@@ -67,6 +70,9 @@ lemmy_config_port() {
   case "$port" in
   '' | *[!0-9]*)
     port="18036"
+    ;;
+  *)
+    # All-digit port passes through; the range check below applies.
     ;;
   esac
   if ((port < 1 || port > 65535)); then
@@ -98,13 +104,21 @@ lemmy_probe_host() {
 # describes the public scheme for federation URLs; the server itself
 # speaks plain HTTP on its bind/port behind your TLS reverse proxy.
 lemmy_wait_for_site() {
-  local bind port host deadline code
+  local bind port host deadline code probe_url
   bind="$(lemmy_config_bind)"
   port="$(lemmy_config_port)"
   host="$(lemmy_probe_host "$bind")"
+  case "$host" in
+  127.0.0.1)
+    probe_url="http://127.0.0.1:${port}/api/v3/site"
+    ;;
+  *)
+    probe_url="${host}:${port}/api/v3/site"
+    ;;
+  esac
   deadline=$((SECONDS + 120))
   while ((SECONDS < deadline)); do
-    code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "http://${host}:${port}/api/v3/site" 2>/dev/null || true)"
+    code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
     if [[ "$code" == "200" ]]; then
       return 0
     fi
@@ -140,10 +154,10 @@ function update_script() {
   source /usr/local/lib/heretek/tap-pkg.func
 
   msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps `current` after download + checksum pass, so
+  # tap_pkg_update only swaps 'current' after download + checksum pass, so
   # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed `current`; an unconditional
-  # rollback would silently downgrade to `.previous` on a transient fetch
+  # back only when this attempt actually changed 'current'; an unconditional
+  # rollback would silently downgrade to '.previous' on a transient fetch
   # or verification failure.
   local current_before=""
   current_before=$(readlink /opt/lemmy/current 2>/dev/null || true)

@@ -50,7 +50,7 @@ LEMMY_BIND="${LEMMY_BIND:-127.0.0.1}"
 LEMMY_PORT="${LEMMY_PORT:-18036}"
 TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
 # Stable editable config outside the versioned tap keg. It mirrors
-# the formula etc/lemmy/config.hjson path but survives `current`
+# the formula etc/lemmy/config.hjson path but survives 'current'
 # swaps, which would orphan a config kept inside the keg. It holds
 # the PostgreSQL password, so it is mode 0600.
 LEMMY_CONFIG_FILE="/opt/lemmy/etc/lemmy/config.hjson"
@@ -74,6 +74,9 @@ lemmy_bind_valid() {
   0.0.0.0 | ::1 | localhost)
     return 0
     ;;
+  *)
+    # Anything else falls through to the dotted-quad IPv4 check below.
+    ;;
   esac
   if [[ "$bind" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
     o1="${BASH_REMATCH[1]}"
@@ -95,6 +98,9 @@ case "$LEMMY_PORT" in
   msg_error "Invalid LEMMY_PORT value: $LEMMY_PORT"
   exit 1
   ;;
+*)
+  # All-digit port passes through; the range check below applies.
+  ;;
 esac
 if ((LEMMY_PORT < 1 || LEMMY_PORT > 65535)); then
   msg_error "LEMMY_PORT out of range (1-65535): $LEMMY_PORT"
@@ -108,11 +114,9 @@ if ! lemmy_bind_valid "$LEMMY_BIND"; then
   msg_error "Invalid LEMMY_BIND value: $LEMMY_BIND (expected an IP address such as 127.0.0.1, 0.0.0.0, or ::1)"
   exit 1
 fi
-if [[ "$LEMMY_VERSION" != "latest" ]]; then
-  if [[ ! "$LEMMY_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$LEMMY_VERSION" == *".."* ]]; then
-    msg_error "Invalid LEMMY_VERSION value: $LEMMY_VERSION"
-    exit 1
-  fi
+if [[ "$LEMMY_VERSION" != "latest" && ( ! "$LEMMY_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$LEMMY_VERSION" == *".."* ) ]]; then
+  msg_error "Invalid LEMMY_VERSION value: $LEMMY_VERSION"
+  exit 1
 fi
 
 # Read one quoted key from the editable config without printing
@@ -132,6 +136,9 @@ lemmy_config_bind() {
   '' | *[!A-Za-z0-9.:-]*)
     bind="127.0.0.1"
     ;;
+  *)
+    # Validated bind characters pass through unchanged.
+    ;;
   esac
   printf '%s\n' "$bind"
 }
@@ -144,6 +151,9 @@ lemmy_config_port() {
   case "$port" in
   '' | *[!0-9]*)
     port="18036"
+    ;;
+  *)
+    # All-digit port passes through; the range check below applies.
     ;;
   esac
   if ((port < 1 || port > 65535)); then
@@ -172,13 +182,21 @@ lemmy_probe_host() {
 # Bounded site probe: Lemmy answers GET /api/v3/site with HTTP 200
 # once it is serving (unauthenticated).
 lemmy_wait_for_site() {
-  local bind port host deadline code
+  local bind port host deadline code probe_url
   bind="$(lemmy_config_bind)"
   port="$(lemmy_config_port)"
   host="$(lemmy_probe_host "$bind")"
+  case "$host" in
+  127.0.0.1)
+    probe_url="http://127.0.0.1:${port}/api/v3/site"
+    ;;
+  *)
+    probe_url="${host}:${port}/api/v3/site"
+    ;;
+  esac
   deadline=$((SECONDS + 120))
   while ((SECONDS < deadline)); do
-    code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "http://${host}:${port}/api/v3/site" 2>/dev/null || true)"
+    code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
     if [[ "$code" == "200" ]]; then
       return 0
     fi

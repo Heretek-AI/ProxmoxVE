@@ -221,6 +221,26 @@ class DmarcUpdateFlowTest(unittest.TestCase):
         self.assertEqual(self.backup_file.read_text(encoding="utf-8"), ENV_CONTENT)
         self.assertEqual(self.env_file.read_text(encoding="utf-8"), "IMAP_HOST=other\n")
 
+    def test_pending_backup_differing_from_env_aborts_and_preserves_both(
+        self,
+    ) -> None:
+        # PR #685 round 3: a backup retained by an earlier failed
+        # update holds config A; the operator has since edited the
+        # installed env to B. Pending recovery must NOT silently
+        # replace B with A — it aborts before stopping anything and
+        # preserves both copies for manual reconciliation.
+        edited = ENV_CONTENT + "IMAP_PORT=995\n"
+        self.env_file.write_text(edited, encoding="utf-8")
+        self.backup_file.write_text(ENV_CONTENT, encoding="utf-8")
+        rc, lines, err = self._run_update()
+        self.assertNotEqual(rc, 0, f"update must fail: {lines}")
+        self.assertIn("differs from retained backup", err)
+        self.assertIn("both copies preserved", err)
+        self.assertNotIn("systemctl stop dmarc-report-viewer", lines)
+        self.assertFalse(any(line.startswith("fetch_and_deploy") for line in lines))
+        self.assertEqual(self.env_file.read_text(encoding="utf-8"), edited)
+        self.assertEqual(self.backup_file.read_text(encoding="utf-8"), ENV_CONTENT)
+
     def test_late_fetch_failure_restores_env_but_never_starts_without_binary(
         self,
     ) -> None:

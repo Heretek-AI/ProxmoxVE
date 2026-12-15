@@ -34,12 +34,22 @@ function update_script() {
   # without ever truncating it in place: an in-place `cp` that fails
   # mid-write (disk full, file-size limit) leaves a partial file, and
   # the previous `|| true` then started the service with incomplete
-  # IMAP/auth settings. If the installed file already matches the
-  # backup (the early-fetch-failure case, where nothing wiped it),
-  # leave it untouched; otherwise write a temp file in the same
-  # directory, verify contents and 0600 mode, and rename it over the
-  # installed file only after verification succeeds. Returns non-zero
-  # on any failure, leaving the backup and the installed file intact.
+  # IMAP/auth settings. Semantics by installed-file state:
+  #   * matches the backup (early-fetch-failure case, nothing wiped
+  #     it): leave untouched, just enforce 0600;
+  #   * missing (a failed restore is the only copy left): write a temp
+  #     file in the same directory, verify contents and 0600 mode, and
+  #     rename it into place only after verification succeeds;
+  #   * exists but DIFFERS from the backup: refuse. The operator may
+  #     have edited the installed file after the backup was retained;
+  #     silently replacing newer settings with the retained copy would
+  #     lose them irrecoverably (the fresh backup below would then
+  #     record the old contents). The caller keeps both copies for
+  #     manual reconciliation. On the fresh-update path the installed
+  #     file was just wiped by CLEAN_INSTALL, so this case never fires
+  #     there — the backup being restored is the config just taken.
+  # Returns non-zero on any failure/conflict, leaving the backup and
+  # the installed file intact.
   dmarc_restore_env_backup() {
     local backup="/opt/dmarc-report-viewer_env_backup"
     local env_file="/opt/dmarc-report-viewer/dmarc-report-viewer.env"
@@ -51,6 +61,9 @@ function update_script() {
       chmod 600 "$env_file" || return 1
       [[ "$(stat -c %a "$env_file")" == "600" ]] || return 1
       return 0
+    fi
+    if [[ -e "$env_file" ]]; then
+      return 2
     fi
     tmp_file="$(mktemp "$(dirname "$env_file")/.dmarc-env.XXXXXX")" || return 1
     if ! cp "$backup" "$tmp_file" || ! cmp -s "$backup" "$tmp_file"; then
@@ -76,9 +89,19 @@ function update_script() {
     # update may be the ONLY copy of the operator's configuration
     # (the installed env file can be missing after a failed restore).
     # Never delete or overwrite it while creating a new backup —
-    # restore and verify it, or abort without touching it.
+    # restore and verify it, or abort without touching it. If the
+    # installed env file exists and DIFFERS from the retained backup,
+    # the operator edited it after the backup was taken: abort and
+    # preserve BOTH copies for manual reconciliation instead of
+    # silently reverting the newer settings (restore returns 2).
     if [[ -f /opt/dmarc-report-viewer_env_backup ]]; then
-      if ! dmarc_restore_env_backup; then
+      dmarc_rc=0
+      dmarc_restore_env_backup || dmarc_rc=$?
+      if [[ "$dmarc_rc" == "2" ]]; then
+        msg_error "Installed configuration differs from retained backup /opt/dmarc-report-viewer_env_backup (edited since the backup was taken?); aborting update — both copies preserved, reconcile manually then remove the backup to retry (check: journalctl -u dmarc-report-viewer)"
+        dmarc_rc=1
+      fi
+      if [[ "$dmarc_rc" != "0" ]]; then
         msg_error "Retained configuration backup at /opt/dmarc-report-viewer_env_backup could not be restored; aborting update, backup kept (check: journalctl -u dmarc-report-viewer)"
         exit 1
       fi

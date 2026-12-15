@@ -1,0 +1,56 @@
+{
+    "name": "Bluesky PDS",
+    "slug": "bluesky-pds",
+    "categories": [
+        18
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18017,
+    "documentation": "https://github.com/bluesky-social/pds",
+    "website": "https://github.com/bluesky-social/pds",
+    "logo": null,
+    "config_path": "/opt/bluesky-pds/bluesky-pds.env",
+    "description": "Bluesky Personal Data Server (upstream bluesky-social/pds @atproto/pds): a self-hosted AT Protocol server for one Bluesky domain, with SQLite account/sequencer state and a disk blobstore under /opt/bluesky-pds/var/bluesky-pds (mode 0700). This LXC consumes the Heretek-AI/homebrew-tap standalone bluesky-pds package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs it as a systemd service on the tap registry port 18017 with Node 24 on PATH (the packaged better-sqlite3 addon ABI; the launcher enforces major 24). A bounded /xrpc/_health probe on 127.0.0.1:18017 gates both install and update.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/bluesky-pds.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 2048,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials. The installer generates PDS_JWT_SECRET, PDS_ADMIN_PASSWORD and PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX once (openssl rand -hex 32) into /opt/bluesky-pds/bluesky-pds.env (mode 0600) and writes an operator copy to /root/bluesky-pds-credentials.txt (mode 0600, root only); values are never printed by the installer. Read the admin password inside the container and keep both files private. Invite codes are required by default upstream (PDS_INVITE_REQUIRED): create accounts and invites through the XRPC admin API using PDS_ADMIN_PASSWORD (the upstream goat CLI ships only in the Docker image and is not bundled).",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: reuse exactly the same PDS_JWT_SECRET and PLC rotation key for an existing data directory. The installer and the updater preserve an existing env file and never regenerate its secrets; regenerating the JWT secret invalidates existing access tokens and regenerating the PLC key mismatches the rotation key recorded for existing accounts. Back up /opt/bluesky-pds/bluesky-pds.env and /root/bluesky-pds-credentials.txt together with /opt/bluesky-pds/var/bluesky-pds.",
+            "type": "warning"
+        },
+        {
+            "text": "Public hostname and TLS are mandatory for real federation, and neither is bundled: set PDS_HOSTNAME in /opt/bluesky-pds/bluesky-pds.env to your public domain (for example pds.example.com; preset var_bluesky_pds_hostname or BLUESKY_PDS_HOSTNAME before creating the container), put the domain's A record plus a wildcard A record for its subdomains on this host, then restart the service (systemctl restart bluesky-pds). Front port 18017 with your own TLS reverse proxy (upstream's compose stack uses Caddy, which is not packaged here) so https://<PDS_HOSTNAME>/xrpc/_health answers; hosted handles live under the service domain. The installer default bluesky-pds.local is a placeholder that only serves the local health probe.",
+            "type": "warning"
+        },
+        {
+            "text": "Bind warning: upstream passes only the port to listen(), so there is no loopback-bind knob and port 18017 binds all interfaces. Do not expose it raw to the internet; reach it through your TLS reverse proxy and/or a host firewall on a trusted network only.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and updates: all PDS_* settings live in /opt/bluesky-pds/bluesky-pds.env (PDS_HOSTNAME, PDS_JWT_SECRET, PDS_ADMIN_PASSWORD, PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX, PDS_DATA_DIRECTORY=/opt/bluesky-pds/var/bluesky-pds, PDS_BLOBSTORE_DISK_LOCATION under it, PDS_PORT=18017); apply edits with systemctl restart bluesky-pds. Updates via /usr/bin/update run tap_pkg_update (checksum-verified swap of /opt/bluesky-pds/current), restart the service, and gate on the /xrpc/_health probe, rolling back to the previous version when the probe fails. Data lives outside the versioned tap keg so updates never orphan it. Optional upstream variables such as PDS_EMAIL_SMTP_URL / PDS_EMAIL_FROM_ADDRESS can be added to the env file for mail delivery.",
+            "type": "info"
+        }
+    ]
+}

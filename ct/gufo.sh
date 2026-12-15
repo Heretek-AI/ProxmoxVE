@@ -25,8 +25,11 @@ catch_errors
 function update_script() {
   header_info
   check_container_storage
-  check_container_resources
 
+  # Resource gate applies only to the legacy source-build path below. The
+  # Homebrew bottle upgrade needs no build resources, and the raised
+  # var_cpu/var_ram defaults must not block unattended updates of existing
+  # LXCs provisioned smaller than the new defaults.
   if [[ -x /home/linuxbrew/.linuxbrew/bin/brew ]] && su - linuxbrew -c "/home/linuxbrew/.linuxbrew/bin/brew list heretek-ai/tap/gufo" &>/dev/null; then
     msg_info "Updating ${APP} via Homebrew"
     if ! su - linuxbrew -c "HOMEBREW_NO_AUTO_UPDATE=0 /home/linuxbrew/.linuxbrew/bin/brew update && /home/linuxbrew/.linuxbrew/bin/brew upgrade heretek-ai/tap/gufo"; then
@@ -52,6 +55,8 @@ function update_script() {
     msg_error "No ${APP} Installation Found!"
     exit
   fi
+
+  check_container_resources
 
   if check_for_gh_release "gufo" "gufo-org/gufo"; then
     msg_info "Building ${APP} ${CHECK_UPDATE_RELEASE} (can take a while if not cached)"

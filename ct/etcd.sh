@@ -187,16 +187,18 @@ function update_script() {
     # pass there and would roll back a healthy replacement on every
     # retry. Accept the HTTPS health endpoint too (verification skipped:
     # the operator's CA is unknown to the container), and failing that,
-    # any completed TLS/HTTP response (e.g. 401 when client certificates
-    # are required - curl reports http_code 000 only when no response was
-    # received at all) as proof the replacement initialized its listener.
+    # an authentication rejection (401/403 when client certificates are
+    # required) as proof the replacement initialized its listener. An
+    # explicit 503 is etcd reporting UNHEALTHY (no leader / failed range
+    # read), so it must never count as readiness; 000 means no response
+    # was received at all.
     if curl -fsS --connect-timeout 2 --max-time "${ETCD_UPDATE_MAX_TIME}" "http://127.0.0.1:2379/health" >/dev/null 2>&1 ||
       curl -fsS --insecure --connect-timeout 2 --max-time "${ETCD_UPDATE_MAX_TIME}" "https://127.0.0.1:2379/health" >/dev/null 2>&1; then
       ETCD_UPDATE_HEALTHY="yes"
       break
     fi
     ETCD_UPDATE_CODE=$(curl -s --insecure --connect-timeout 2 --max-time "${ETCD_UPDATE_MAX_TIME}" -o /dev/null -w '%{http_code}' "https://127.0.0.1:2379/health" 2>/dev/null) || true
-    if [[ -n "${ETCD_UPDATE_CODE}" && "${ETCD_UPDATE_CODE}" != "000" ]]; then
+    if [[ "${ETCD_UPDATE_CODE}" == "401" || "${ETCD_UPDATE_CODE}" == "403" ]]; then
       ETCD_UPDATE_HEALTHY="yes"
       break
     fi

@@ -171,10 +171,16 @@ class EtcdCrTests(unittest.TestCase):
         root = Path(tmp.name)
         opt_etcd = root / "opt" / "etcd"
         opt_etcd.mkdir(parents=True)
-        previous = root / "previous"
-        previous.mkdir()
+        # Production keeps ETCD_PREVIOUS under ETCD_TMP: placing it
+        # beside etcd-tmp let a regression that deletes
+        # ${ETCD_TMP}/previous after a failed restore pass the
+        # retention test, and modeling the successful restore against
+        # an empty directory never checked deletion of a directory
+        # that holds backups.
         etcd_tmp = root / "etcd-tmp"
         etcd_tmp.mkdir()
+        previous = etcd_tmp / "previous"
+        previous.mkdir()
         for name in ("etcd", "etcdctl", "etcdutl"):
             (previous / name).write_text(f"prev-{name}\n", encoding="utf-8")
             (opt_etcd / name).write_text(f"new-{name}\n", encoding="utf-8")
@@ -248,8 +254,12 @@ class EtcdCrTests(unittest.TestCase):
         # probe alone could never pass there, so every retry rolled back a
         # healthy replacement. The probe must also try HTTPS (skipping
         # verification: the operator's CA is unknown to the container) and
-        # accept a completed TLS/HTTP response (e.g. 401 when client
-        # certificates are required) as proof the listener is up.
+        # accept an authentication rejection (401/403 when client
+        # certificates are required) as proof the listener is up. An
+        # explicit 503 is etcd reporting unhealthy (no leader / failed
+        # range read), so readiness must reject it - accepting any
+        # non-000 code made the updater delete the previous binaries
+        # while etcd reported unhealthy.
         probe = self.ct.index("ETCD_UPDATE_HEALTHY")
         body = self.ct[probe:]
         http_at = body.index('"http://127.0.0.1:2379/health"')
@@ -257,7 +267,11 @@ class EtcdCrTests(unittest.TestCase):
         self.assertLess(http_at, https_at)
         self.assertIn("--insecure", body)
         self.assertIn("%{http_code}", body)
-        self.assertIn('!= "000"', body)
+        acceptance = body[body.index("if [[", body.index("%{http_code}")) :]
+        self.assertIn('"401"', acceptance)
+        self.assertIn('"403"', acceptance)
+        self.assertNotIn('"503"', acceptance)
+        self.assertNotIn('!= "000"', acceptance)
 
     def test_update_health_probe_bounds_each_request(self) -> None:
         # The updater's own readiness probe mirrors the installer's: each

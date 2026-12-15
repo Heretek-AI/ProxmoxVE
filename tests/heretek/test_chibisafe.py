@@ -196,7 +196,7 @@ class ChibisafeStaticTests(unittest.TestCase):
         self.assertEqual(data["install_methods"][0]["script"], "ct/chibisafe.sh")
         self.assertEqual(
             data["install_methods"][0]["resources"],
-            {"cpu": 2, "ram": 2048, "hdd": 16, "os": "debian", "version": "13"},
+            {"cpu": 2, "ram": 2048, "hdd": 16, "os": "Debian", "version": "13"},
         )
         self.assertFalse(data["privileged"])
         self.assertTrue(data["updateable"])

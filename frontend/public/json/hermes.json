@@ -16,13 +16,13 @@
   "description": "Hermes Agent is a self-improving AI agent built by Nous Research with persistent memory, autonomous skill creation, computer-use (CUA) support, and multi-platform gateway integration. This enhanced Heretek build includes pre-configured passwordless sudo for the hermes user, native X11/input shared libraries for cua-driver, and Docker Engine with Buildx and Compose v2.",
   "install_methods": [
     {
-      "type": "ct",
+      "type": "default",
       "script": "ct/hermes.sh",
       "resources": {
         "cpu": 4,
         "ram": 8192,
         "hdd": 32,
-        "os": "debian",
+        "os": "Debian",
         "version": "13"
       }
     }

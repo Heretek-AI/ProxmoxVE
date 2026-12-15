@@ -22,7 +22,7 @@
                 "cpu": 2,
                 "ram": 2048,
                 "hdd": 15,
-                "os": "ubuntu",
+                "os": "Ubuntu",
                 "version": "24.04"
             }
         }

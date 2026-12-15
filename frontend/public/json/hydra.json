@@ -16,7 +16,7 @@
   "description": "Ory Hydra is an internet-scale, OpenID Certified OAuth2.1 and OpenID Connect server that integrates with your user management through headless APIs. This installer runs the upstream v26.2.0 SQLite build as a systemd service with a generated system secret, serving the public API on port 4444 and the admin API on port 4445.",
   "install_methods": [
     {
-      "type": "ct",
+      "type": "default",
       "script": "ct/hydra.sh",
       "resources": {
         "cpu": 1,

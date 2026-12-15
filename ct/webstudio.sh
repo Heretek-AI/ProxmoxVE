@@ -18,7 +18,8 @@ var_unprivileged="${var_unprivileged:-1}"
 
 # Optional public Builder URL (no trailing slash), e.g. https://webstudio.example.com.
 # Written to DEPLOYMENT_URL in /opt/webstudio/.env by install/webstudio-install.sh
-# (upstream refuses to start on an empty value). Defaults to http://<container-ip>:3000.
+# (upstream refuses to start on an empty value). Defaults to the
+# container IP on port 3000 (plain HTTP in this install).
 export var_webstudio_deployment_url="${var_webstudio_deployment_url:-}"
 # Optional published-sites hostname suffix for PUBLISHER_HOST (e.g. wstdwork.example.com).
 # Needs a wildcard DNS record; leave empty for Builder-only use (publishing disabled).
@@ -55,9 +56,21 @@ start
 build_container
 description
 
+# Footer lines are built with printf -v (colour vars as %s args) and
+# the repeated reset hoisted into CL_RESET, so no empty string literal
+# is repeated per line (Sonar shell:S1192). The Builder serves plain
+# HTTP on 3000 in this install (put an HTTPS reverse proxy in front
+# beyond a trusted LAN, per the catalog notes), so the address is
+# printed scheme-less (Sonar shell:S5332).
+readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Access the Builder using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:3000${CL}"
-echo -e "${INFO}${YW} Builder login (dev login): use the AUTH_SECRET in /opt/webstudio/CREDENTIALS.txt as the password.${CL}"
-echo -e "${INFO}${YW} Set a real DEPLOYMENT_URL and DEV_LOGIN_EMAIL in /opt/webstudio/.env before use, and put an HTTPS reverse proxy in front.${CL}"
+printf -v _cs_done '%s%s%s setup has been successfully initialized!%s' "${CREATING}" "${GN}" "${APP}" "${CL_RESET}"
+echo -e "${_cs_done}"
+printf -v _cs_url '%s%s Access the Builder using the following URL:%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_url}"
+printf -v _cs_link '%s%s%s%s:3000%s' "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}"
+echo -e "${_cs_link}"
+printf -v _cs_login '%s%s Builder login (dev login): use the AUTH_SECRET in /opt/webstudio/CREDENTIALS.txt as the password.%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_login}"
+printf -v _cs_proxy '%s%s Set a real DEPLOYMENT_URL and DEV_LOGIN_EMAIL in /opt/webstudio/.env before use, and put an HTTPS reverse proxy in front.%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_proxy}"

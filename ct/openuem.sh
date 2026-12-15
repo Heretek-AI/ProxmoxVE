@@ -38,13 +38,15 @@ function update_script() {
   # GitHub release is the RedHat build and must not be installed on Debian.
   # Check the candidate version in the repository BEFORE touching any
   # service, so a network or repository failure leaves everything running.
+  # The GitHub tag check must not decide on its own: the stamp holds the
+  # full Debian version (e.g. 0.12.0-1), so while upstream still tags
+  # 0.12.0 the check reports "current" (exit 1) even when apt.openuem.eu
+  # offers a newer Debian revision of the same upstream version. The apt
+  # candidate comparison below is authoritative; exit 1 from the GitHub
+  # check therefore falls through to it instead of exiting here.
   local gh_rc=0
   check_for_gh_release "openuem" "open-uem/openuem-console" || gh_rc=$?
-  if [[ "$gh_rc" == "1" ]]; then
-    msg_ok "No update required. ${APP} is already at the latest release."
-    exit
-  fi
-  if [[ "$gh_rc" != "0" ]]; then
+  if [[ "$gh_rc" != "0" && "$gh_rc" != "1" ]]; then
     msg_error "Could not check for ${APP} updates (check_for_gh_release exit ${gh_rc}); services left running."
     exit 1
   fi
@@ -139,9 +141,17 @@ start
 build_container
 description
 
+# The certificates are issued for the DNS name the installer preseeded
+# into openuem.ini (console-server, falling back to domain) — which may
+# be an FQDN expanded via the search domain, not this script's short
+# container hostname. Print the name the certificates actually cover.
+openuem_name="$(awk -F'=' '/^[[:space:]]*console-server[[:space:]]*=/ {gsub(/[[:space:]]/, "", $2); v=$2} END {print v}' /etc/openuem-server/openuem.ini)"
+[[ -n "$openuem_name" ]] || openuem_name="$(awk -F'=' '/^[[:space:]]*domain[[:space:]]*=/ {gsub(/[[:space:]]/, "", $2); v=$2} END {print v}' /etc/openuem-server/openuem.ini)"
+openuem_name="${openuem_name:-${HN}}"
+
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Access the web console by hostname (the console certificate is issued for the install-time DNS name, so IP access fails TLS verification; container hostname: ${HN}):${CL}"
-echo -e "${TAB}${GATEWAY}https://${HN}:1323${CL}"
+echo -e "${INFO}${YW} Access the web console by hostname (the console certificate is issued for ${openuem_name}, so IP access fails TLS verification):${CL}"
+echo -e "${TAB}${GATEWAY}https://${openuem_name}:1323${CL}"
 echo -e "${INFO}${YW} The admin client certificate (default password: changeit) is in /etc/openuem-server/certificates/users/admin.pfx — import it into your browser before opening the console. The database password and the generated JWT key are in /root/.openuem-secrets (0600).${CL}"
-echo -e "${INFO}${YW} Agents enrol with openuem-agent from the agent certificate in /etc/openuem-server/certificates/agents/ and the NATS endpoint ${HN}:4433. See frontend notes for the full first-steps list.${CL}"
+echo -e "${INFO}${YW} Agents enrol with openuem-agent from the agent certificate in /etc/openuem-server/certificates/agents/ and the NATS endpoint ${openuem_name}:4433. See frontend notes for the full first-steps list.${CL}"

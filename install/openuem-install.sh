@@ -4,6 +4,10 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://openuem.eu
 
+# Install scripts run inside the container via core's
+# FUNCTIONS_FILE_PATH injection (install.func), like every other
+# install/*-install.sh (e.g. install/ztnet-install.sh); the ct/
+# COMMUNITY_SCRIPTS_URL + build.func bootstrap does not apply here.
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -109,7 +113,7 @@ msg_ok "Installed Dependencies"
 # --- upstream signed apt repository --------------------------------------------
 msg_info "Adding OpenUEM Repository"
 curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL \
-  https://apt.openuem.eu/pgp-key.public | gpg --dearmor -o /usr/share/keyrings/openuem.gpg
+  https://apt.openuem.eu/pgp-key.public | gpg --batch --yes --dearmor -o /usr/share/keyrings/openuem.gpg
 printf 'deb [arch=%s signed-by=/usr/share/keyrings/openuem.gpg] https://apt.openuem.eu stable main\n' \
   "$OPENUEM_ARCH" >/etc/apt/sources.list.d/openuem.list
 $STD apt-get update
@@ -136,20 +140,10 @@ fi
 if [[ -z "${OPENUEM_JWT_KEY:-}" ]]; then
   OPENUEM_JWT_KEY="$(openssl rand -hex 16)"
 fi
-# Persist for re-runs. Each assignment is written with the restrictive
-# umask already in effect and the file is later chmod 0600.
-if [[ ! -f "$OPENUEM_SECRETS_FILE" ]]; then
-  {
-    printf 'OPENUEM_DB_PASSWORD=%s\n' "$OPENUEM_DB_PASSWORD"
-    printf 'OPENUEM_JWT_KEY=%s\n' "$OPENUEM_JWT_KEY"
-  } >"$OPENUEM_SECRETS_FILE"
-fi
-chmod 0600 "$OPENUEM_SECRETS_FILE"
-umask 022
-
 # DB/JWT values flow into debconf-set-selections heredocs below: keep
 # them to hex/alnum so a poisoned secrets file cannot inject extra
-# debconf answers or break the SQL literal quoting.
+# debconf answers or break the SQL literal quoting. Validate first, then
+# persist, then touch PostgreSQL.
 if [[ ! "$OPENUEM_DB_PASSWORD" =~ ^[A-Za-z0-9]{8,128}$ ]]; then
   msg_error "Refusing unsafe database password value in ${OPENUEM_SECRETS_FILE}."
   exit 1
@@ -158,6 +152,23 @@ if [[ ! "$OPENUEM_JWT_KEY" =~ ^[A-Za-z0-9]{32}$ ]]; then
   msg_error "Refusing unsafe JWT key value in ${OPENUEM_SECRETS_FILE}."
   exit 1
 fi
+
+# Persist the effective values for re-runs BEFORE PostgreSQL is touched:
+# an interrupted earlier write can leave the file empty or half-written,
+# and a later run must never generate a fresh password it then applies
+# via ALTER ROLE while openuem.ini still holds the previous one. Write
+# both values atomically (temp file in the same directory + rename);
+# existing values are preserved because they were sourced above and only
+# missing ones were generated. Each write runs under the restrictive
+# umask set above.
+{
+  printf 'OPENUEM_DB_PASSWORD=%s\n' "$OPENUEM_DB_PASSWORD"
+  printf 'OPENUEM_JWT_KEY=%s\n' "$OPENUEM_JWT_KEY"
+} >"${OPENUEM_SECRETS_FILE}.tmp.$$"
+chmod 0600 "${OPENUEM_SECRETS_FILE}.tmp.$$"
+mv -f "${OPENUEM_SECRETS_FILE}.tmp.$$" "$OPENUEM_SECRETS_FILE"
+chmod 0600 "$OPENUEM_SECRETS_FILE"
+umask 022
 
 # Create the role + database idempotently as the postgres superuser.
 runuser -u postgres -- psql -v ON_ERROR_STOP=1 -q <<SQL

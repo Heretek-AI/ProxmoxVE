@@ -30,7 +30,7 @@
   ],
   "default_credentials": {
     "username": "admin (client certificate)",
-    "password": "changeit (default admin.pfx password; see notes)"
+    "password": "changeit"
   },
   "notes": [
     {

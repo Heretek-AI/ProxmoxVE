@@ -52,20 +52,33 @@ function update_script() {
     [[ -f /opt/actions-runner/.runner ]] && registered=1
     local runner_unit="" restore_ok=1
 
-    # Resolve the systemd unit name before touching anything: .service
-    # holds the unit name written by `svc.sh install`, with a
-    # list-units fallback. svc.sh itself lives in the runner-owned
-    # install dir — a workflow running as `runner` could replace it,
-    # and this updater runs as root, so it must never execute svc.sh.
-    # systemctl on the root-controlled unit in /etc/systemd/system is
-    # equivalent (svc.sh start/stop are thin systemctl wrappers) and
-    # the unit runs runsvc.sh as the runner user, not root.
+    # Resolve the systemd unit name before touching anything. svc.sh
+    # itself lives in the runner-owned install dir — a workflow running
+    # as `runner` could replace it, and this updater runs as root, so it
+    # must never execute svc.sh (svc.sh start/stop are thin systemctl
+    # wrappers; the unit runs runsvc.sh as the runner user, not root).
+    # The unit *identity* must be equally trusted: `.service` in the
+    # runner dir is runner-writable (svc.sh install chowns it to the
+    # runner user), so never read the name from there — a workflow could
+    # point root's systemctl at an arbitrary unit. Take the name from
+    # the unit file `svc.sh install` created in root-owned
+    # /etc/systemd/system (UNIT_PATH in the svc.sh template), preferring
+    # the one whose WorkingDirectory is this runner dir, with a
+    # list-units fallback; either way the name must match the strict
+    # actions.runner.*.service pattern.
     if [[ "$registered" == "1" ]]; then
-      if [[ -f /opt/actions-runner/.service ]]; then
-        runner_unit=$(head -n 1 /opt/actions-runner/.service 2>/dev/null | tr -d '\r' || true)
-      fi
-      if [[ -z "$runner_unit" ]]; then
+      local _unit_file
+      for _unit_file in /etc/systemd/system/actions.runner.*.service; do
+        [[ -f "$_unit_file" && ! -L "$_unit_file" ]] || continue
+        if grep -q '^WorkingDirectory=/opt/actions-runner$' "$_unit_file" 2>/dev/null; then
+          runner_unit="${_unit_file##*/}"
+          break
+        fi
+        [[ -n "$runner_unit" ]] || runner_unit="${_unit_file##*/}"
+      done
+      if [[ ! "$runner_unit" =~ ^actions\.runner\.[A-Za-z0-9._-]+\.service$ ]]; then
         runner_unit=$(systemctl list-units --type=service --no-legend --no-pager 'actions.runner.*' 2>/dev/null | awk 'NR==1 {print $1}')
+        [[ "$runner_unit" =~ ^actions\.runner\.[A-Za-z0-9._-]+\.service$ ]] || runner_unit=""
       fi
     fi
 

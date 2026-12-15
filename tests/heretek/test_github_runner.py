@@ -131,13 +131,20 @@ class GithubRunnerCtTests(unittest.TestCase):
     def test_update_never_executes_svc_sh_as_root(self):
         # svc.sh lives in the runner-owned install dir; a workflow as
         # `runner` could replace it, so the root updater must drive the
-        # trusted systemd unit (name from .service) via systemctl only.
+        # trusted systemd unit via systemctl only. The unit *identity*
+        # must also be root-controlled: `.service` in the runner dir is
+        # runner-writable (svc.sh install chowns it to the runner user),
+        # so reading the unit name from it would let a workflow point
+        # root's systemctl at an arbitrary unit. Resolve the name from
+        # the unit file in root-owned /etc/systemd/system instead.
         start = self.ct.index("function update_script()")
         body = self.ct[start : self.ct.index("\n}\n", start)]
         self.assertNotIn("./svc.sh", body)
         self.assertIn('systemctl stop "$runner_unit"', body)
         self.assertGreaterEqual(body.count('systemctl start "$runner_unit"'), 2)
-        self.assertIn("/opt/actions-runner/.service", body)
+        self.assertIn("/etc/systemd/system/actions.runner.", body)
+        self.assertIn("WorkingDirectory=/opt/actions-runner", body)
+        self.assertNotIn("head -n 1 /opt/actions-runner/.service", body)
 
     def test_backup_kept_until_restored_runner_starts(self):
         rest = self.ct.index('msg_info "Restoring runner configuration"')

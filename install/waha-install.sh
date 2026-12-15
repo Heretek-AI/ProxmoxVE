@@ -79,6 +79,10 @@ WAHA_API_KEY=$(openssl rand -hex 32)
 WAHA_DASHBOARD_PASSWORD=$(openssl rand -hex 16)
 WHATSAPP_SWAGGER_PASSWORD=$(openssl rand -hex 16)
 
+# Create .env private from the first write: with the inherited umask
+# 022 the redirection would create it 0644 inside the 0755 directory,
+# readable by other local users until a later chmod could apply.
+umask 077
 cat <<EOF >"${WAHA_DIR}/.env"
 # WAHA environment. Generated at install time; the secrets below are
 # unique to this container — never commit them elsewhere.
@@ -97,9 +101,14 @@ WHATSAPP_SWAGGER_USERNAME=admin
 WHATSAPP_SWAGGER_PASSWORD=${WHATSAPP_SWAGGER_PASSWORD}
 
 WAHA_LOG_LEVEL=info
+# Store received media in the bind-mounted ./media directory
+# (/app/.media in the container) instead of WAHA's in-container
+# default /tmp/whatsapp-files, so it survives container recreation.
+WHATSAPP_FILES_FOLDER=/app/.media
 # QR codes are shown in the Dashboard instead of the container logs.
 WAHA_PRINT_QR=False
 EOF
+umask 022
 chmod 600 "${WAHA_DIR}/.env"
 
 cat <<EOF >"${WAHA_DIR}/docker-compose.yml"
@@ -128,15 +137,56 @@ services:
 EOF
 chmod 644 "${WAHA_DIR}/docker-compose.yml"
 
-# Re-download/updater used by update_script in ct/waha.sh. It re-pulls
-# the pinned image and recreates the container; sessions and media live
-# in the bind-mounted sessions/ and media/ directories, so no data
-# backup step is needed here (back up sessions/ before bumping the
-# pinned digest — it holds the paired WhatsApp credentials).
+# Updater used by update_script in ct/waha.sh. An existing install's
+# compose file still carries the image digest pin from its own
+# install day, so pulling alone could never move to a newer WAHA
+# release: the updater fetches the current architecture-specific
+# pin from the installer in this repository, rewrites only the
+# image: line (with the previous compose file restored if the edit
+# fails validation), then pulls and recreates the container. .env
+# and the bind-mounted sessions/ + media/ directories are never
+# touched (back up sessions/ before bumping the pinned digest
+# upstream — it holds the paired WhatsApp credentials).
 cat >"${WAHA_DIR}/waha-update.src" <<'UPDATEEOF'
 #!/usr/bin/env bash
 set -euo pipefail
 cd /opt/waha
+installer_url="https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main/install/waha-install.sh"
+installer_src=$(curl -fsSL --max-time 30 --proto '=https' --proto-redir '=https' --tlsv1.2 "$installer_url") || {
+  printf 'Failed to fetch the current WAHA image pin from %s\n' "$installer_url" >&2
+  exit 1
+}
+waha_version=$(printf '%s\n' "$installer_src" | sed -n 's/^WAHA_VERSION="\([^"]*\)"$/\1/p' | head -n 1)
+case "$(dpkg --print-architecture)" in
+  amd64) image_template=$(printf '%s\n' "$installer_src" | sed -n 's/^WAHA_IMAGE_AMD64="\([^"]*\)"$/\1/p' | head -n 1) ;;
+  arm64) image_template=$(printf '%s\n' "$installer_src" | sed -n 's/^WAHA_IMAGE_ARM64="\([^"]*\)"$/\1/p' | head -n 1) ;;
+  *)
+    printf 'Unsupported architecture: %s\n' "$(dpkg --print-architecture)" >&2
+    exit 1
+    ;;
+esac
+waha_image="${image_template//\$\{WAHA_VERSION\}/$waha_version}"
+if [[ -z "$waha_version" || -z "$image_template" ]] || ! printf '%s' "$waha_image" | grep -Eq '^devlikeapro/waha:noweb(-arm)?-[0-9]+(\.[0-9]+)*@sha256:[0-9a-f]{64}$'; then
+  printf 'Could not resolve a valid WAHA image pin from %s\n' "$installer_url" >&2
+  exit 1
+fi
+compose_file=/opt/waha/docker-compose.yml
+cp "$compose_file" "${compose_file}.pre-update"
+restore_compose() {
+  mv "${compose_file}.pre-update" "$compose_file"
+}
+if ! sed -i "s|^[[:space:]]*image:.*|    image: ${waha_image}|" "$compose_file"; then
+  restore_compose
+  printf 'Failed to update the WAHA image in %s; restored previous compose file\n' "$compose_file" >&2
+  exit 1
+fi
+if ! grep -q "image: ${waha_image}" "$compose_file" || ! docker compose config -q; then
+  restore_compose
+  printf 'Updated compose file failed validation; restored previous image pin\n' >&2
+  exit 1
+fi
+rm -f "${compose_file}.pre-update"
+printf 'Updating WAHA to %s\n' "$waha_image"
 if ! docker compose pull; then
   printf 'docker compose pull failed; check journalctl -u waha.\n' >&2
   exit 1
@@ -175,10 +225,14 @@ msg_ok "Started WAHA"
 
 msg_info "Waiting for WAHA health check"
 WAHA_HEALTHY=0
-for _ in $(seq 1 60); do
+# Overall five-minute deadline, and every probe is individually
+# bounded: curl has no default transfer timeout, so an accepted but
+# never-completed response must not stall the loop indefinitely.
+WAHA_DEADLINE=$(($(date +%s) + 300))
+while [[ "$WAHA_HEALTHY" != "1" && $(date +%s) -lt $WAHA_DEADLINE ]]; do
   # /ping is the unauthenticated liveness endpoint (no API key needed),
   # so the probe never puts a secret in the process list.
-  if curl -fsS http://127.0.0.1:3000/ping >/dev/null 2>&1; then
+  if curl -fsS --max-time 5 --connect-timeout 3 http://127.0.0.1:3000/ping >/dev/null 2>&1; then
     WAHA_HEALTHY=1
     break
   fi

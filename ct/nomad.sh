@@ -122,6 +122,48 @@ function update_script() {
     abort_update "Failed to preserve the previous ${APP} binary"
   fi
 
+  # Rewrite the systemd unit to Type=notify (as the installer writes
+  # it) before stopping: an existing install may still carry a
+  # Type=simple unit, under which `systemctl start` returns at fork
+  # and a binary that fails during initialization would be reported
+  # as a successful update. Nomad sends READY=1 once its agent and
+  # HTTP servers are up, so a failed start now reaches the rollback
+  # below; the /v1/status/leader probe remains the second check.
+  # Only the unit is rewritten — config and data are untouched, and
+  # a failure here aborts while the service is still running.
+  msg_info "Updating ${APP} Service Unit"
+  cat <<'EOF' >"/etc/systemd/system/.nomad.service.new.$$"
+[Unit]
+Description=HashiCorp Nomad
+Documentation=https://developer.hashicorp.com/nomad/docs
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=nomad
+Group=nomad
+Type=notify
+NoNewPrivileges=true
+PrivateTmp=true
+ExecStart=/usr/local/bin/nomad agent -config=/etc/nomad.d/nomad.hcl
+ExecReload=/bin/kill -HUP $MAINPID
+ExecStop=/bin/kill $MAINPID
+KillMode=process
+KillSignal=SIGINT
+LimitNOFILE=65536
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  if ! mv "/etc/systemd/system/.nomad.service.new.$$" /etc/systemd/system/nomad.service ||
+    ! systemctl daemon-reload; then
+    rm -f "/etc/systemd/system/.nomad.service.new.$$"
+    abort_update "Failed to update the ${APP} systemd unit"
+  fi
+  msg_ok "Updated ${APP} Service Unit"
+
   msg_info "Stopping Service"
   systemctl stop nomad
   msg_ok "Stopped Service"

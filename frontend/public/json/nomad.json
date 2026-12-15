@@ -37,7 +37,7 @@
       "type": "warning"
     },
     {
-      "text": "No workloads run on this box: there is deliberately no client block, so jobs submitted here stay pending until a client joins. Nomad clients must run as root on separate hosts/VMs (the exec and java drivers must run as root, raw_exec is disabled by default, and the docker driver needs a Docker host), pointed at this server with a client block like: client { enabled = true; servers = [\"<IP>:4647\"] } (the RPC port — clients do not use the 4646 HTTP API port, and servers = [...] only works inside a client block). Enabling client mode here after the fact would register a 'ready' node with no healthy drivers in a clean container.",
+      "text": "No workloads run on this box: there is deliberately no client block, so jobs submitted here stay pending until a client joins. Nomad clients must run as root on separate hosts/VMs (the exec and java drivers must run as root, raw_exec is disabled by default, and the docker driver needs a Docker host), pointed at this server with a client block like:\nclient {\n  enabled = true\n  servers = [\"<IP>:4647\"]\n}\n(the RPC port — clients do not use the 4646 HTTP API port, and servers = [...] only works inside a client block). Enabling client mode here after the fact would register a 'ready' node with no healthy drivers in a clean container.",
       "type": "info"
     },
     {

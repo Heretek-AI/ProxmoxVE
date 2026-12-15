@@ -83,8 +83,10 @@ Restart=on-failure
 RestartSec=5
 SyslogIdentifier=theengs-gateway
 NoNewPrivileges=yes
-# PrivateDevices must stay off so a host rfkill node bound into this
-# container (/dev/rfkill) remains visible to BlueZ.
+# PrivateDevices must stay off so the BLE devices BlueZ exposes stay
+# visible to the gateway. (USB Bluetooth passthrough to an LXC cannot
+# work - the container's own network namespace rejects Bluetooth
+# sockets - so a host rfkill bind does not help either; use a VM.)
 PrivateDevices=no
 PrivateTmp=yes
 ProtectClock=yes

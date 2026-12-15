@@ -12,6 +12,16 @@ comments/progress messages mentioning ``ddev hostname`` must not satisfy
 them; the unrestricted-grant check is whitespace-normalized; and the
 ``mkcert -install`` ban matches the continued ``runuser -u ddev -- env
 CAROOT=... mkcert`` invocation with its ``env`` assignments flattened.
+
+Round 5 (PR #686 follow-up threads): the round-4 predicates were still
+too loose — the sudoers regex accepted a grant that kept
+``hostname *`` but added ``, /usr/bin/tee *``, and the ``mkcert`` ban
+only caught ``-install`` immediately after ``mkcert``. The sudoers
+check now fullmatches the complete printf format (exactly one command,
+no additions) and the ``mkcert`` check tokenizes the whole invocation
+(up to the command boundary), so ``-install`` is rejected wherever it
+appears in it. Synthetic mutations prove both predicates reject what
+the round-4 versions accepted.
 """
 
 from __future__ import annotations
@@ -24,6 +34,39 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 INSTALLER = REPO_ROOT / "install" / "ddev-install.sh"
 CATALOG = REPO_ROOT / "frontend" / "public" / "json" / "ddev.json"
+
+# The complete, exact sudoers grant format the installer must write:
+# user ddev may run-as any user, NOPASSWD, and exactly one command
+# ("<ddev binary> hostname *") and nothing else. Fullmatched against
+# the printf format string, so any additional command (e.g.
+# ", /usr/bin/tee *") fails.
+_SUDOERS_FORMAT_RE = re.compile(r"ddev ALL=\(ALL\) NOPASSWD: %s hostname \*\\n")
+
+
+def _sudoers_format_is_exact(grant_line: str) -> bool:
+    match = re.search(r"printf\s+'([^']+)'", grant_line)
+    if match is None:
+        return False
+    return _SUDOERS_FORMAT_RE.fullmatch(match.group(1)) is not None
+
+
+def _mkcert_invocation_has_install(flat_text: str) -> bool:
+    # Extract the whole ``runuser -u ddev -- [env K=V ...] mkcert ...``
+    # invocation up to the command boundary (newline/;/&/|) and check
+    # its argument tokens, so ``-install`` is caught after other mkcert
+    # options (e.g. -key-file) too, not only immediately after mkcert.
+    match = re.search(
+        r"runuser\s+-u\s+ddev\s+--\s+"
+        r"(?:env\s+(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*)?"
+        r"mkcert\b([^\n;&|]*)",
+        flat_text,
+    )
+    if match is None:
+        return False
+    return any(
+        token == "-install" or token.startswith("-install=")
+        for token in match.group(1).split()
+    )
 
 
 class DdevCrRemediationTests(unittest.TestCase):
@@ -63,11 +106,31 @@ class DdevCrRemediationTests(unittest.TestCase):
             grant_lines,
             "no printf writing /etc/sudoers.d/90-ddev-nopasswd found",
         )
-        grant = "\n".join(grant_lines)
         # The grant itself — not a comment or progress message — scopes
         # sudo to "<resolved ddev binary> hostname *" for user ddev.
-        self.assertIn("ddev ALL=(ALL)", grant)
-        self.assertRegex(grant, r"NOPASSWD:\s*%s\s+hostname\s+\*")
+        # Validate the COMPLETE grant format: exactly one printf writes
+        # it, its format fullmatches the hostname-only grant, and any
+        # additional command in the list is rejected. (The round-4
+        # substring regex still matched "... hostname *, /usr/bin/tee *".)
+        self.assertEqual(len(grant_lines), 1, grant_lines)
+        self.assertTrue(
+            _sudoers_format_is_exact(grant_lines[0]),
+            f"sudoers grant is not exactly 'ddev ALL=(ALL) NOPASSWD: "
+            f"%s hostname *': {grant_lines[0]}",
+        )
+        for mutated in (
+            # CR probe: hostname grant retained, tee appended.
+            "printf 'ddev ALL=(ALL) NOPASSWD: %s hostname *, "
+            '/usr/bin/tee *\\n\' "$DDEV_BIN" '
+            ">/etc/sudoers.d/90-ddev-nopasswd",
+            # Two commands where the second is unrestricted-ish.
+            "printf 'ddev ALL=(ALL) NOPASSWD: %s hostname *, %s *\\n' "
+            '"$DDEV_BIN" "$DDEV_BIN" >/etc/sudoers.d/90-ddev-nopasswd',
+        ):
+            self.assertFalse(
+                _sudoers_format_is_exact(mutated),
+                f"complete-format check must reject extra commands: {mutated}",
+            )
         # The sudoers grant must be validated and locked down.
         self.assertIn("visudo -cf", self.installer)
         self.assertIn("0440", self.installer)
@@ -78,14 +141,34 @@ class DdevCrRemediationTests(unittest.TestCase):
         # even through the installer's `runuser -u ddev -- env CAROOT=...`
         # form: flatten continuations and skip its env assignments.
         flat = self._flattened_installer()
-        self.assertIsNone(
-            re.search(
-                r"runuser\s+-u\s+ddev\s+--\s+"
-                r"(?:env\s+(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*)?"
-                r"mkcert\s+-install\b",
-                flat,
+        # Check the complete invocation's argument tokens for -install,
+        # not just the token right after mkcert: "-key-file .. -install"
+        # must be rejected too (the round-4 regex missed that), while a
+        # -install token in a *later, separate* command is not this
+        # invocation's business and must not false-positive.
+        self.assertFalse(
+            _mkcert_invocation_has_install(flat),
+            "mkcert -install must not run as the ddev user (anywhere in "
+            "the invocation)",
+        )
+        for mutated in (
+            # CR probe: -install inserted after -key-file, before localhost.
+            "runuser -u ddev -- env CAROOT=/x mkcert -cert-file a.pem "
+            "-key-file b.pem -install localhost",
+            # Immediate -install (round-4 form) still rejected.
+            "runuser -u ddev -- env CAROOT=/x mkcert -install localhost",
+        ):
+            self.assertTrue(
+                _mkcert_invocation_has_install(mutated),
+                f"token check must reject -install in invocation: {mutated}",
+            )
+        self.assertFalse(
+            _mkcert_invocation_has_install(
+                "runuser -u ddev -- env CAROOT=/x mkcert -cert-file a.pem "
+                "-key-file b.pem localhost\necho -install"
             ),
-            "mkcert -install must not run as the ddev user",
+            "-install in a separate later command must not be attributed "
+            "to the mkcert invocation",
         )
         # The current certificate-generation invocation stays allowed:
         # env CAROOT=... mkcert -cert-file ... (no -install).

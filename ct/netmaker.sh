@@ -49,7 +49,7 @@ function update_script() {
     if /usr/local/bin/netmaker-update; then
       msg_ok "Updated ${APP} successfully!"
     else
-      msg_error "Update failed; previous version restored if a backup existed. Check: journalctl -u netmaker -u mosquitto"
+      msg_error "Update failed; check whether the previous version was restored or the healthy replacement remains installed (a late backup-cleanup failure does not roll back). Check: journalctl -u netmaker -u mosquitto; /opt/netmaker/netmaker.pre-update and data.pre-update if present"
       exit 1
     fi
   else

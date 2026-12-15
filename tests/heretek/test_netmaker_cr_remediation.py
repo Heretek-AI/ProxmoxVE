@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -27,6 +28,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 INSTALL_PATH = REPO_ROOT / "install" / "netmaker-install.sh"
 JSON_PATH = REPO_ROOT / "frontend" / "public" / "json" / "netmaker.json"
+CT_PATH = REPO_ROOT / "ct" / "netmaker.sh"
 
 
 def updater_body(install: str) -> str:
@@ -71,6 +73,30 @@ class NetmakerCrRemediationTests(unittest.TestCase):
         self.assertLess(disarm_at, bin_rm_at)
         armed_at = active.index("recovery_armed=1")
         self.assertLess(armed_at, ready_at)
+        # Recovery must stay armed through replacement AND the
+        # health-check loop. The only disarms before the cleanup
+        # disarm are the failure-path ones, each immediately after an
+        # explicit rollback_update (start failure, readiness failure);
+        # any other intervening disarm would silently disable
+        # rollback for a failed health check.
+        active_lines = active.splitlines()
+        armed_line = active[:armed_at].count("\n")
+        disarm_line = active[:disarm_at].count("\n")
+        for idx in range(armed_line + 1, disarm_line):
+            if active_lines[idx].strip() == "recovery_armed=0":
+                prev = next(
+                    active_lines[j].strip()
+                    for j in range(idx - 1, -1, -1)
+                    if active_lines[j].strip()
+                )
+                self.assertEqual(
+                    prev,
+                    "rollback_update",
+                    f"intervening disarm at updater line {idx} not after rollback",
+                )
+        readyzero_at = active.index("ready=0", armed_at)
+        self.assertLess(armed_at, readyzero_at)
+        self.assertLess(readyzero_at, ready_at)
 
     def test_cleanup_failure_leaves_healthy_replacement_intact(self) -> None:
         lines = self.updater.splitlines(keepends=True)
@@ -106,23 +132,28 @@ class NetmakerCrRemediationTests(unittest.TestCase):
             staged.mkdir()
 
             def retarget(text: str) -> str:
-                return text.replace("/opt/netmaker", str(opt))
+                # Shell-quote the replacement so a temp root containing
+                # spaces stays a single operand in the cleanup lines.
+                return text.replace("/opt/netmaker", shlex.quote(str(opt)))
 
+            sentinel = root / "cleanup-failed.sentinel"
             harness = (
                 "#!/usr/bin/env bash\n"
                 "set -euo pipefail\n"
-                f"STAGED_DIR={staged}\n"
+                f"STAGED_DIR={shlex.quote(str(staged))}\n"
                 "VERSION=9.9.9\nCURRENT=1.8.0\nready=1\n"
                 "recovery_armed=1\nbackups_complete=1\nreplacement_done=1\n"
                 # Rollback stub mirrors the production destructive restore
                 # (delete live data, move the backup into its place).
-                + f'rollback_update() {{ echo ROLLBACK_CALLED; command rm -rf "{opt}/data"; command mv "{opt}/data.pre-update" "{opt}/data"; }}\n'
+                + f"rollback_update() {{ echo ROLLBACK_CALLED; command rm -rf {shlex.quote(str(opt / 'data'))}; command mv {shlex.quote(str(opt / 'data.pre-update'))} {shlex.quote(str(opt / 'data'))}; }}\n"
                 + handler_block.replace(
-                    'rm -rf "${STAGED_DIR}"', f'command rm -rf "{staged}"'
+                    'rm -rf "${STAGED_DIR}"',
+                    f"command rm -rf {shlex.quote(str(staged))}",
                 )
                 + "\n"
-                # rm stub: backup cleanup fails, everything else delegates.
-                + 'rm() { case " $* " in *data.pre-update*) return 1;; esac; command rm "$@"; }\n'
+                # rm stub: backup cleanup fails (leaving a sentinel so
+                # the test proves THIS failure happened), else delegates.
+                + f'rm() {{ case " $* " in *data.pre-update*) echo CLEANUP_RM_FAILED; : > {shlex.quote(str(sentinel))}; return 1;; esac; command rm "$@"; }}\n'
                 + retarget(tail)
             )
             script = root / "update-tail.sh"
@@ -134,8 +165,11 @@ class NetmakerCrRemediationTests(unittest.TestCase):
                 timeout=30,
                 env=dict(os.environ),
             )
-            # Cleanup failed, so the run exits nonzero - but rollback
-            # must NOT have run and the live data must be intact.
+            # The injected cleanup failure really happened (sentinel +
+            # marker), the run exits nonzero - but rollback must NOT
+            # have run and the live data must be intact.
+            self.assertTrue(sentinel.exists(), r.stdout + r.stderr)
+            self.assertIn("CLEANUP_RM_FAILED", r.stdout + r.stderr)
             self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertNotIn("ROLLBACK_CALLED", r.stdout + r.stderr)
             self.assertEqual(
@@ -150,11 +184,20 @@ class NetmakerCrRemediationTests(unittest.TestCase):
         # The TLS note must say SERVER_HTTP_HOST is not var_server_host.
         self.assertIn("not var_server_host", self.notes)
 
+    def test_caller_message_does_not_claim_restoration(self) -> None:
+        # A late cleanup failure leaves the healthy replacement
+        # installed, so the caller must not claim the previous
+        # version was restored.
+        ct = CT_PATH.read_text(encoding="utf-8")
+        self.assertNotIn("previous version restored if a backup existed", ct)
+        self.assertIn("healthy replacement remains installed", ct)
+
     def test_syntax_and_json(self) -> None:
-        r = subprocess.run(
-            ["bash", "-n", str(INSTALL_PATH)], capture_output=True, text=True
-        )
-        self.assertEqual(r.returncode, 0, r.stderr)
+        for path in (INSTALL_PATH, CT_PATH):
+            r = subprocess.run(
+                ["bash", "-n", str(path)], capture_output=True, text=True
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
         json.loads(JSON_PATH.read_text(encoding="utf-8"))
 
 

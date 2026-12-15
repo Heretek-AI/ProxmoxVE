@@ -57,13 +57,13 @@ function update_script() {
     # untouched. (Node setup can replace the node executable in place;
     # the already-running process is unaffected, whereas a stopped
     # service could not be restarted with a half-upgraded node.)
-    # create_backup exits the script itself on failure, so run it in a
-    # subshell and handle its exit code here.
-    if ! (create_backup /opt/blinko/.env /opt/blinko/.blinko); then
-      restore_version_file
-      msg_error "Backup failed; aborting ${APP} update, service left running"
-      exit 1
-    fi
+    # The mutable-data snapshot (.env/.blinko) is deliberately NOT taken
+    # here: the service is still accepting uploads, so a snapshot taken
+    # now would be stale when restored later and would silently delete
+    # uploads accepted in between. It is captured after the stop below,
+    # once the data is quiescent. No backup exists during preparation,
+    # so a failed preparation cannot leave a manifest behind for a
+    # retry to reuse (create_backup skips paths already recorded).
 
     msg_info "Preparing Node.js (service keeps running)"
     if ! NODE_VERSION="20" setup_nodejs; then
@@ -89,32 +89,30 @@ function update_script() {
     fi
     msg_ok "Installed Bun"
 
-    # Fetch the new sources into /opt/blinko while the service still
-    # runs from /opt/blinko-runtime. CLEAN_INSTALL keeps .env/.blinko,
-    # and restore_backup below puts the backed-up copies back.
-    if ! CLEAN_INSTALL=1 CLEAN_INSTALL_KEEP=".env .blinko" fetch_and_deploy_gh_release "blinko" "blinkospace/blinko" "tarball"; then
-      restore_version_file
-      msg_error "Failed to download ${APP} release; service left running"
-      exit 1
-    fi
-    # The fetch recorded the new version; hold it back and restore the
-    # previous marker until the rebuild and migrations succeed.
-    if [[ -f "$version_file" ]]; then
-      new_version="$(cat "$version_file")"
-    fi
-    restore_version_file
+    # --- Point of no return: stop, snapshot, fetch, rebuild ------------
+    # Isolate this attempt's backup transaction. A unique per-attempt
+    # store guarantees the snapshot always reflects the data as of this
+    # attempt's stop: a store left behind by an earlier failed attempt
+    # is never reused (create_backup skips manifest-recorded paths) and
+    # is never restored over uploads accepted since.
+    local update_backup_dir="/opt/blinko.update-backup-$(date +%Y%m%d%H%M%S)-$$"
+    local backup_taken=0
 
-    # --- Point of no return: stop, then rebuild/assemble/migrate -------
     msg_info "Stopping Service"
     systemctl stop blinko
     msg_ok "Stopped Service"
 
     # Best-effort rollback: previous marker and configuration back,
     # previous runtime swapped back if assembly already replaced it,
-    # and the previous service restarted when safe to do so.
+    # and the previous service restarted when safe to do so. The
+    # attempt store is retired only once its snapshot has been restored
+    # (restore_backup deletes the store itself); before that point the
+    # snapshot is retained for manual recovery and never reused.
     abort_update() {
       restore_version_file
-      restore_backup || true
+      if [[ "$backup_taken" == "1" ]]; then
+        BACKUP_DIR="${update_backup_dir}" restore_backup || true
+      fi
       if [[ -d /opt/blinko-runtime.old ]]; then
         rm -rf /opt/blinko-runtime
         mv /opt/blinko-runtime.old /opt/blinko-runtime || true
@@ -124,7 +122,32 @@ function update_script() {
       exit 1
     }
 
-    if ! restore_backup; then
+    # Snapshot the mutable data now that the service is stopped and the
+    # data is quiescent. create_backup exits the script itself on
+    # failure, so run it in a subshell and handle its exit code here;
+    # a failed snapshot retires the partial attempt store and rolls
+    # back instead of leaving the service stopped.
+    if ! (BACKUP_DIR="${update_backup_dir}" create_backup /opt/blinko/.env /opt/blinko/.blinko); then
+      rm -rf "${update_backup_dir}"
+      abort_update
+    fi
+    backup_taken=1
+
+    # Fetch the new sources into /opt/blinko (the service is stopped;
+    # it runs from /opt/blinko-runtime). CLEAN_INSTALL wipes the tree
+    # including dotfiles; restore_backup below puts the just-taken
+    # snapshot back, so no upload accepted during preparation is lost.
+    if ! CLEAN_INSTALL=1 CLEAN_INSTALL_KEEP=".env .blinko" fetch_and_deploy_gh_release "blinko" "blinkospace/blinko" "tarball"; then
+      abort_update
+    fi
+    # The fetch recorded the new version; hold it back and restore the
+    # previous marker until the rebuild and migrations succeed.
+    if [[ -f "$version_file" ]]; then
+      new_version="$(cat "$version_file")"
+    fi
+    restore_version_file
+
+    if ! BACKUP_DIR="${update_backup_dir}" restore_backup; then
       abort_update
     fi
 

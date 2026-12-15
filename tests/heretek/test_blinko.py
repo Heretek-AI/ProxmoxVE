@@ -4,11 +4,14 @@
 Covers CodeRabbit threads on ``ct/blinko.sh`` and
 ``install/blinko-install.sh``:
 
-* A failed backup / Node setup / Bun install / source download during
-  update preparation must leave the working Blinko service running
-  (preparation happens before ``systemctl stop``), and a failure after
-  the stop must restore the previous version marker and old runtime and
-  attempt to restart the previous service.
+* A failed Node setup / Bun install during update preparation must
+  leave the working Blinko service running and must not leave any
+  backup snapshot behind (preparation happens before ``systemctl
+  stop``). The mutable-data snapshot is captured only after the stop
+  into a per-attempt store, so uploads accepted during preparation
+  survive the update; a failure after the stop (backup, fetch, build,
+  migrations) must restore the previous version marker and old runtime
+  and attempt to restart the previous service.
 * ``fetch_and_deploy_gh_release`` writes the ``~/.blinko`` version marker
   before the rebuild/migrations run; the previous marker must be
   preserved until the update completes (likewise on fresh install, where
@@ -50,13 +53,47 @@ check_container_resources() { :; }
 systemctl() { echo "systemctl $*" >> "$LOG"; return 0; }
 create_backup() {
   echo "create_backup $*" >> "$LOG"
-  # Mirror the real helper: on failure it exits the script itself.
+  # Mirror the real helper: on failure it exits the script itself, and
+  # paths already recorded in the store manifest are skipped.
   if [[ "${STUB_BACKUP_FAIL:-0}" == "1" ]]; then exit 1; fi
+  local store="${BACKUP_DIR:-__BACKUP_DEFAULT__}" manifest dest path
+  mkdir -p "$store" || exit 1
+  manifest="$store/.manifest"
+  touch "$manifest" || exit 1
+  for path in "$@"; do
+    path="${path%/}"
+    grep -qxF "$path" "$manifest" 2>/dev/null && continue
+    [[ -e "$path" ]] || continue
+    dest="${store}/files${path}"
+    mkdir -p "$(dirname "$dest")" || exit 1
+    cp -a "$path" "$dest" || exit 1
+    echo "$path" >> "$manifest"
+  done
 }
-restore_backup() { echo "restore_backup" >> "$LOG"; return 0; }
+restore_backup() {
+  echo "restore_backup" >> "$LOG"
+  # Mirror the real helper: copy every manifest path back, delete the store.
+  local store="${BACKUP_DIR:-__BACKUP_DEFAULT__}" manifest path src
+  manifest="$store/.manifest"
+  [[ -f "$manifest" ]] || return 0
+  while IFS= read -r path; do
+    [[ -z "$path" ]] && continue
+    src="${store}/files${path}"
+    [[ -e "$src" ]] || continue
+    mkdir -p "$(dirname "$path")"
+    rm -rf "$path"
+    cp -a "$src" "$path"
+  done < "$manifest"
+  rm -rf "$store"
+}
 setup_nodejs() {
   echo "setup_nodejs" >> "$LOG"
   if [[ "${STUB_NODE_FAIL:-0}" == "1" ]]; then return 1; fi
+  # Simulate an upload accepted while preparation runs and the service
+  # is still up.
+  if [[ "${STUB_UPLOAD_DURING_PREP:-0}" == "1" ]]; then
+    echo "uploaded-during-prep" > "__OPT_BLINKO__/.blinko/upload.txt"
+  fi
   return 0
 }
 check_for_gh_release() { CHECK_UPDATE_RELEASE="2.0.0"; return 0; }
@@ -71,6 +108,10 @@ fetch_and_deploy_gh_release() {
   # Mirror the real helper: it records the new version before returning.
   echo "2.0.0" > "$HOME/.blinko"
   local target="__OPT_BLINKO__"
+  # Simulate a CLEAN_INSTALL wipe that does not preserve .env/.blinko.
+  if [[ "${STUB_FETCH_WIPES_DATA:-0}" == "1" ]]; then
+    rm -rf "$target/.blinko" "$target/.env"
+  fi
   mkdir -p "$target/dist" "$target/server" "$target/prisma" "$target/node_modules/.prisma/client"
   echo "new-dist" > "$target/dist/index.html"
   echo "lute" > "$target/server/lute.min.js"
@@ -145,8 +186,10 @@ class BlinkoUpdateFlowTest(unittest.TestCase):
         update_script = update_script.replace(
             "/usr/local/bin/bun", str(self.bin_dir / "bun")
         )
-        harness = HARNESS_TEMPLATE.replace("__OPT_BLINKO__", str(self.opt_dir)).replace(
-            "__UPDATE_SCRIPT__", update_script
+        harness = (
+            HARNESS_TEMPLATE.replace("__OPT_BLINKO__", str(self.opt_dir))
+            .replace("__BACKUP_DEFAULT__", str(self.tmp / "opt" / "blinko.backup"))
+            .replace("__UPDATE_SCRIPT__", update_script)
         )
         self.harness = self.tmp / "harness.sh"
         self.harness.write_text(harness, encoding="utf-8")
@@ -200,14 +243,26 @@ class BlinkoUpdateFlowTest(unittest.TestCase):
         self.assertEqual(self._runtime_index(), "old-runtime-index\n")
         self.assertFalse((self.tmp / "opt" / "blinko-runtime.old").exists())
 
-    def test_backup_failure_leaves_service_running(self) -> None:
-        self._assert_prep_failure(STUB_BACKUP_FAIL="1")
+    def test_backup_failure_after_stop_restarts_previous_service(self) -> None:
+        # The mutable-data snapshot is taken only after the stop, so a
+        # backup failure is a post-stop failure: the partial attempt
+        # store is retired, the previous marker is restored, and the
+        # previous service is restarted.
+        self._assert_post_stop_failure_restores(STUB_BACKUP_FAIL="1")
 
     def test_node_setup_failure_leaves_service_running(self) -> None:
         self._assert_prep_failure(STUB_NODE_FAIL="1")
+        # Preparation must not create any backup snapshot at all: a
+        # snapshot taken while the service is still accepting uploads
+        # would be stale by the time it is restored.
+        _, lines = self._run_update(STUB_NODE_FAIL="1")
+        self.assertFalse(
+            any(line.startswith("create_backup") for line in lines),
+            f"prep failure must not leave a backup snapshot behind: {lines}",
+        )
 
-    def test_fetch_failure_leaves_service_running(self) -> None:
-        self._assert_prep_failure(STUB_FETCH_FAIL="1")
+    def test_fetch_failure_after_stop_restores_previous_service(self) -> None:
+        self._assert_post_stop_failure_restores(STUB_FETCH_FAIL="1")
 
     def test_build_failure_restores_marker_and_runtime(self) -> None:
         self._assert_post_stop_failure_restores(STUB_BUILD_FAIL="1")
@@ -215,13 +270,44 @@ class BlinkoUpdateFlowTest(unittest.TestCase):
     def test_migration_failure_restores_marker_and_runtime(self) -> None:
         self._assert_post_stop_failure_restores(STUB_MIGRATE_FAIL="1")
 
+    def test_upload_accepted_during_preparation_survives_update(self) -> None:
+        # An upload accepted while preparation runs (service still up)
+        # must survive the update even when the fetch wipes
+        # .env/.blinko: the snapshot restored after the fetch is taken
+        # after the stop, so it includes the upload. A backup taken
+        # during preparation would restore over it and lose the upload.
+        (self.opt_dir / ".blinko" / "existing.txt").write_text(
+            "existing\n", encoding="utf-8"
+        )
+        rc, lines = self._run_update(
+            STUB_UPLOAD_DURING_PREP="1", STUB_FETCH_WIPES_DATA="1"
+        )
+        self.assertEqual(rc, 0, f"log={lines}")
+        data_dir = self.opt_dir / ".blinko"
+        self.assertEqual(
+            (data_dir / "upload.txt").read_text(encoding="utf-8"),
+            "uploaded-during-prep\n",
+        )
+        self.assertEqual(
+            (data_dir / "existing.txt").read_text(encoding="utf-8"), "existing\n"
+        )
+        self.assertEqual(
+            (self.opt_dir / ".env").read_text(encoding="utf-8"), "FOO=bar\n"
+        )
+
     def test_successful_update_records_version_after_migrations(self) -> None:
         rc, lines = self._run_update()
         self.assertEqual(rc, 0, f"log={lines}")
         fetch_at = next(
             i for i, line in enumerate(lines) if line.startswith("fetch_and_deploy")
         )
-        self.assertLess(fetch_at, lines.index("systemctl stop blinko"))
+        backup_at = next(
+            i for i, line in enumerate(lines) if line.startswith("create_backup")
+        )
+        # The snapshot must be captured after the stop (quiescent data)
+        # and before the fetch wipes/restores the runtime tree.
+        self.assertLess(lines.index("systemctl stop blinko"), backup_at)
+        self.assertLess(backup_at, fetch_at)
         self.assertLess(
             lines.index("systemctl stop blinko"), lines.index("systemctl start blinko")
         )

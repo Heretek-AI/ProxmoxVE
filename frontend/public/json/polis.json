@@ -1,0 +1,52 @@
+{
+  "name": "Ory Polis",
+  "slug": "polis",
+  "categories": [
+    6
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 5225,
+  "documentation": "https://www.ory.com/docs/polis",
+  "website": "https://www.ory.com/polis",
+  "logo": null,
+  "config_path": "/opt/polis/.env",
+  "description": "Ory Polis is an enterprise SSO service supporting SAML and OpenID Connect, plus Directory Sync (SCIM 2.0) for automatic user/group provisioning. Upstream publishes no Linux binary tarballs, so this installer deploys the official boxyhq/jackson:26.2.0 image (pinned by digest) with a digest-pinned Postgres 18.4 database as a Docker Compose stack under systemd (polis.service) in /opt/polis, serving on port 5225.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/polis.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "All secrets (API keys, NextAuth secret, database password and encryption key, Admin Portal credentials) are generated at install time and stored only in /opt/polis/.env (mode 600) inside the container. Never commit them. Read NEXTAUTH_ADMIN_CREDENTIALS there for the Admin Portal login.",
+      "type": "info"
+    },
+    {
+      "text": "EXTERNAL_URL and NEXTAUTH_URL in /opt/polis/.env default to https://<container-ip> and are embedded in SAML/OIDC callbacks: nginx terminates TLS on 443 with a self-signed certificate generated at install (/etc/nginx/ssl/polis.crt — replace it with a CA-issued cert for production) and proxies to the plain-HTTP Jackson listener on 5225. To use an external TLS proxy instead, set POLIS_PUBLIC_URL to its https:// URL at install time (or edit .env and restart the polis service) before configuring SSO connections.",
+      "type": "warning"
+    },
+    {
+      "text": "Images are pinned by digest (boxyhq/jackson:26.2.0 and postgres:18.4). To move an existing installation to a new Polis release: export a database backup first, then bump the tag and digest together (pull the digest from the registry manifest for the new tag) in /opt/polis/docker-compose.yml — keep the existing /opt/polis/.env unchanged, it holds the generated secrets — and apply with: cd /opt/polis && docker compose pull && docker compose up -d (or run Update, which runs /opt/polis/polis-update.src against that Compose file). Editing install/polis-install.sh alone only affects fresh installs.",
+      "type": "info"
+    },
+    {
+      "text": "Postgres data lives in the polis_pgdata Docker volume and its port is not published — the database is reachable only from the Polis container on the internal compose network.",
+      "type": "info"
+    }
+  ]
+}

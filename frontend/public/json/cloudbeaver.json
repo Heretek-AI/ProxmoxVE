@@ -34,7 +34,7 @@
   },
   "notes": [
     {
-      "text": "First start has no default administrator: upstream logs 'No auto configuration was found. Server must be configured manually'. Open http://<IP>:8978 and complete the first-run server configuration in the browser; the installer creates no credential for you.",
+      "text": "First start has no default administrator: upstream logs 'No auto configuration was found. Server must be configured manually'. Open <IP>:8978 and complete the first-run server configuration in the browser; the installer creates no credential for you.",
       "type": "warning"
     },
     {

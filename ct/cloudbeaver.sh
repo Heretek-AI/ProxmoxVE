@@ -77,7 +77,7 @@ function update_script() {
   # previous version pin and the pre-update workspace snapshot (copied
   # back only while the service is stopped), then recreates the previous
   # deployment. Every start in the update path is guarded through here:
-  # catch_errors sets errexit, so a bare `systemctl start` failure would
+  # catch_errors sets errexit, so a bare systemctl start failure would
   # exit before any rollback ran and leave the new pin recorded while the
   # service stayed stopped.
   rollback() {
@@ -139,7 +139,7 @@ function update_script() {
       exit 1
     fi
     # The systemd unit is oneshot (docker compose up -d), so a
-    # successful `systemctl start` does not prove the restored
+    # successful systemctl start does not prove the restored
     # server accepts requests. Poll /status with the same bounded
     # window the update path uses, and consume the recovery files
     # ONLY after the restored service is ready: if it never becomes
@@ -255,5 +255,5 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8978${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:8978${CL}"
 echo -e "${INFO}${YW} Complete the first-run server configuration in your browser (no default administrator credential is created for you).${CL}"

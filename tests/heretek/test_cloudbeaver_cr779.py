@@ -21,6 +21,17 @@ class CloudBeaverCr779Tests(unittest.TestCase):
     def setUp(self):
         self.ct = CT_SCRIPT.read_text(encoding="utf-8")
 
+    def test_sonar_shell_backticks_and_cleartext_footer(self):
+        # Sonar shell:S7689: no backticks anywhere in the shell script
+        # (the two hits were backtick-quoted words in comments).
+        # Sonar shell:S5332: CloudBeaver serves plain HTTP, so the
+        # completion address is printed scheme-less; the loopback
+        # /status probes keep their exempt http://127.0.0.1 form.
+        self.assertNotIn("`", self.ct)
+        self.assertNotIn("http://${IP}:8978", self.ct)
+        self.assertIn("${IP}:8978", self.ct)
+        self.assertIn("http://127.0.0.1:8978/status", self.ct)
+
     def test_new_service_start_is_guarded_into_rollback(self):
         # Every bare start of the new deployment must route through
         # recovery; a bare `systemctl start cloudbeaver` after the

@@ -62,6 +62,7 @@ class TextgenCrRemediationTests(unittest.TestCase):
         mode: str,
         same_version: bool,
         fail_at: str = "",
+        service_active: bool = True,
     ) -> tuple[subprocess.CompletedProcess, Path]:
         opt = None
         with tempfile.TemporaryDirectory() as tmp:
@@ -84,12 +85,14 @@ class TextgenCrRemediationTests(unittest.TestCase):
                 "staged-placeholder\n", encoding="utf-8"
             )
             (staged / "textgen").write_text("new\n", encoding="utf-8")
-            # Fake systemctl: is-active ok, stop ok, start fails in fail mode.
+            # Fake systemctl: is-active ok (or inactive when
+            # service_active=False), stop ok, start fails in fail mode.
+            is_active_rc = "0" if service_active else "3"
             fake = (
                 "#!/usr/bin/env bash\n"
                 'echo "systemctl $*" >>"$TG_LOG"\n'
                 'case "$1" in\n'
-                "  is-active) exit 0 ;;\n"
+                f"  is-active) exit {is_active_rc} ;;\n"
                 "  stop) exit 0 ;;\n"
                 '  start) [[ "${TG_MODE:-ok}" == fail ]] && exit 1; exit 0 ;;\n'
                 "esac\n"
@@ -274,6 +277,43 @@ class TextgenCrRemediationTests(unittest.TestCase):
             live="previous",
             live_id="previous-tree",
             starts=1,
+        )
+
+    def test_failed_promotion_with_inactive_service_restores_previous_tree(
+        self,
+    ) -> None:
+        # Direct same-version update while the service is inactive:
+        # the previous tree is moved to .old, then promotion fails.
+        # The EXIT trap must restore the moved-aside tree even though
+        # this run never stopped the service (service_stopped=0) -
+        # otherwise `current` points at the missing live tree and a
+        # retry deletes the preserved .old/user data. Restoration must
+        # NOT start a service that was already stopped (starts=0).
+        _r, snap = self._run(
+            "ok", same_version=True, fail_at="promotion", service_active=False
+        )
+        self._assert_snapshot(
+            snap,
+            rc=97,
+            current="textgen-4.9",
+            live="previous",
+            live_id="previous-tree",
+            starts=0,
+        )
+
+    def test_successful_update_with_inactive_service_does_not_start_it(
+        self,
+    ) -> None:
+        # Inactive-service success path: the swap commits normally and
+        # the service stays stopped (the trap must not start it).
+        _r, snap = self._run("ok", same_version=False, service_active=False)
+        self._assert_snapshot(
+            snap,
+            rc=0,
+            current="textgen-5.0",
+            live="previous",
+            live_id="new",
+            starts=0,
         )
 
     def test_syntax(self) -> None:

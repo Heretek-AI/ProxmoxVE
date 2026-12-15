@@ -165,17 +165,22 @@ restore_previous_installation() {
   fi
 }
 restart_stopped_service() {
-  if [[ "${service_stopped}" -eq 1 ]]; then
-    # Activation of the new tree failed (or an earlier step failed
-    # after a tree/link mutation): restore each completed mutation
-    # before restarting instead of retrying the replacement or
-    # starting through a link to a moved-away tree. Never restore
-    # over a succeeded activation.
-    if [[ "${update_succeeded}" -ne 1 ]]; then
-      if [[ "${tree_moved}" -eq 1 || "${current_link_changed}" -eq 1 || "${user_data_link_changed}" -eq 1 ]]; then
-        restore_previous_installation
-      fi
+  # Activation of the new tree failed (or an earlier step failed after
+  # a tree/link mutation): restore each completed mutation instead of
+  # retrying the replacement or starting through a link to a
+  # moved-away tree. Never restore over a succeeded activation.
+  # Restoration runs even when the service was already inactive when
+  # this run started (direct same-version update, service_stopped=0):
+  # gating it on the stop would strand the previous tree in .old
+  # behind a link to the missing live tree, and a retry would delete
+  # the preserved user data. Only the restart stays gated, so a
+  # service that was stopped before this run is not started by it.
+  if [[ "${update_succeeded}" -ne 1 ]]; then
+    if [[ "${tree_moved}" -eq 1 || "${current_link_changed}" -eq 1 || "${user_data_link_changed}" -eq 1 ]]; then
+      restore_previous_installation
     fi
+  fi
+  if [[ "${service_stopped}" -eq 1 ]]; then
     systemctl start textgen 2>/dev/null || true
   fi
 }

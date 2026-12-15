@@ -165,6 +165,6 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8080${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:8080${CL}"
 echo -e "${INFO}${YW}Point your exporters at this container: NetFlow UDP 2055, IPFIX UDP 4739, sFlow UDP 6343.${CL}"
 echo -e "${INFO}${YW}Optional BMP route feed: TCP 10179. Edit /etc/akvorado/akvorado.yaml, then restart akvorado-orchestrator.${CL}"

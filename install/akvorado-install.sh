@@ -39,6 +39,9 @@ arm64)
   ;;
 esac
 
+# HTTPS-only curl options shared by every download below.
+CURL_HTTPS_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2)
+
 # Bounded readiness probes. The TCP probe uses a subshell so the test
 # connection is closed immediately; the HTTP probe accepts any HTTP
 # response (the orchestrator/console root paths are not health endpoints).
@@ -83,7 +86,7 @@ msg_info "Installing ClickHouse"
 # on loopback by default, which is all the single-host layout below needs:
 # nothing else in this container is reachable from outside except the
 # Akvorado console (8080) and the flow/BMP listeners.
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "https://packages.clickhouse.com/rpm/lts/repodata/repomd.xml.key" | gpg --dearmor -o /usr/share/keyrings/clickhouse-keyring.gpg
+curl -fsSL "${CURL_HTTPS_OPTS[@]}" "https://packages.clickhouse.com/rpm/lts/repodata/repomd.xml.key" | gpg --dearmor -o /usr/share/keyrings/clickhouse-keyring.gpg
 cat <<EOF >/etc/apt/sources.list.d/clickhouse.sources
 Types: deb
 URIs: https://packages.clickhouse.com/deb
@@ -111,7 +114,7 @@ KAFKA_TMP="$(mktemp -d)"
 # handler, which writes the .done marker a detached install waits for.
 # Replacing it (and then clearing it) would break that reporting, so
 # every failure branch below cleans up its temp directory explicitly.
-if ! $STD curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "${KAFKA_TMP}/${KAFKA_TARBALL}" "$KAFKA_URL"; then
+if ! $STD curl -fsSL "${CURL_HTTPS_OPTS[@]}" -o "${KAFKA_TMP}/${KAFKA_TARBALL}" "$KAFKA_URL"; then
   msg_error "Download of ${KAFKA_TARBALL} failed; refusing to install"
   rm -rf "$KAFKA_TMP"
   exit 1
@@ -224,7 +227,7 @@ msg_info "Installing Akvorado ${AKVORADO_VERSION}"
 AKVORADO_BIN="akvorado-${AKVORADO_ARCH}"
 AKVORADO_URL="https://github.com/akvorado/akvorado/releases/download/v${AKVORADO_VERSION}/${AKVORADO_BIN}"
 AKVORADO_TMP="$(mktemp -d)"
-if ! $STD curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "${AKVORADO_TMP}/akvorado" "$AKVORADO_URL"; then
+if ! $STD curl -fsSL "${CURL_HTTPS_OPTS[@]}" -o "${AKVORADO_TMP}/akvorado" "$AKVORADO_URL"; then
   msg_error "Download of ${AKVORADO_BIN} failed; refusing to install"
   rm -rf "$AKVORADO_TMP"
   exit 1
@@ -500,7 +503,7 @@ if ! wait_for_http_port 8080; then
   msg_error "Akvorado console did not become healthy within 60 seconds. Check: journalctl -u akvorado-console -u akvorado-inlet -u akvorado-outlet"
   exit 1
 fi
-msg_ok "Akvorado console is healthy (http://${LOCAL_IP}:8080)"
+msg_ok "Akvorado console is healthy (${LOCAL_IP}:8080)"
 
 motd_ssh
 customize

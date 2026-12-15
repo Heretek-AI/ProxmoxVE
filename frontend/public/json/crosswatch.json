@@ -1,0 +1,52 @@
+{
+  "name": "CrossWatch",
+  "slug": "crosswatch",
+  "categories": [
+    13
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8787,
+  "documentation": "https://github.com/cenodude/CrossWatch/blob/v0.16.4/README.md",
+  "website": "https://www.crosswatch.app/",
+  "logo": "https://raw.githubusercontent.com/cenodude/CrossWatch/v0.16.4/images/CrossWatch-icon-only.png",
+  "config_path": "/opt/crosswatch/config/config.json",
+  "description": "CrossWatch syncs watchlists, ratings, history, playback progress and collections across media servers (Plex, Jellyfin, Emby, Kodi) and trackers (Trakt, SIMKL, AniList, MyAnimeList, Kitsu and others), with a web UI, Watcher scrobbling and scheduled sync pairs.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/crosswatch.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Installs upstream v0.16.4 from a pinned git tag (no release assets are published; upstream ships Docker images only). Updates re-resolve the newest release tag with /usr/bin/update.",
+      "type": "info"
+    },
+    {
+      "text": "Open the web UI, connect your media servers and trackers, create a sync pair, then run it or add a schedule. Configuration and state are stored under /opt/crosswatch/config.",
+      "type": "info"
+    },
+    {
+      "text": "Syncs briefly need significantly more RAM than idle (upstream reports peaks above 1 GiB for large libraries); 2048 MiB is allocated by default, so do not lower it for large libraries.",
+      "type": "info"
+    },
+    {
+      "text": "Runs as the unprivileged crosswatch systemd user. Restart with: systemctl restart crosswatch.",
+      "type": "info"
+    }
+  ]
+}

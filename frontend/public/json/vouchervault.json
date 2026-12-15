@@ -1,0 +1,60 @@
+{
+  "name": "VoucherVault",
+  "slug": "vouchervault",
+  "categories": [
+    23
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8000,
+  "documentation": "https://github.com/l4rm4nd/VoucherVault/wiki/01-%E2%80%90-Installation",
+  "website": "https://github.com/l4rm4nd/VoucherVault",
+  "logo": "https://raw.githubusercontent.com/l4rm4nd/VoucherVault/main/myapp/static/assets/img/logo.svg",
+  "config_path": "/opt/vouchervault",
+  "description": "VoucherVault is a self-hosted Django web application to store and manage vouchers, coupons, loyalty cards and gift cards digitally, with PWA support, offline caching, expiry notifications via Apprise, transaction history, file uploads and optional OIDC SSO. This script deploys upstream's documented Docker Compose stack (docker/docker-compose-sqlite.yml: l4rm4nd/vouchervault plus redis:7-alpine, SQLite) with Docker Compose inside an unprivileged Debian 13 LXC on port 8000; data lives in /opt/vouchervault/volume-data/database.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/vouchervault.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Deploys upstream's documented Docker Compose stack (the SQLite variant from the README): l4rm4nd/vouchervault pinned to the 1.32.x series tag upstream recommends (not latest), plus redis:7-alpine for Celery expiry tasks, via VOUCHERVAULT_IMAGE_TAG / REDIS_IMAGE_TAG in /opt/vouchervault/.env. Updating with /usr/bin/update re-pulls those series lines and recreates the containers; SQLite/PostgreSQL is NOT switched and the optional Postgres variant (docker-compose-psql.yml) is not enabled. To move to a new minor series, edit VOUCHERVAULT_IMAGE_TAG in /opt/vouchervault/.env after backing up /opt/vouchervault/volume-data.",
+      "type": "info"
+    },
+    {
+      "text": "Open http://<IP>:8000 after install. The first account is 'admin' with an auto-generated password that upstream prints only once, in the container logs on first start: retrieve it inside the container with 'docker compose -f /opt/vouchervault/docker-compose.yml --env-file /opt/vouchervault/.env logs app' (look for the password line), sign in, and change it. There is no well-known default password.",
+      "type": "warning"
+    },
+    {
+      "text": "DOMAIN defaults to the container IP (validated as an FQDN/IP list) and defines Django ALLOWED_HOSTS/CSRF_TRUSTED_ORIGINS. To use a name, set var_vouchervault_domain before running ct/vouchervault.sh or edit DOMAIN in /opt/vouchervault/.env and restart the service (systemctl restart vouchervault). SECURE_COOKIES defaults to False; set it to True in the same .env file when serving behind a TLS reverse proxy.",
+      "type": "info"
+    },
+    {
+      "text": "A random Django SECRET_KEY is generated at install and stored only in /opt/vouchervault/.env inside the container (mode 600), so sessions survive restarts instead of being invalidated by upstream's per-start auto-generated key. Back that file up together with the data; never commit it.",
+      "type": "info"
+    },
+    {
+      "text": "All application data (SQLite database and uploads) lives in the bind mount /opt/vouchervault/volume-data/database (container path /opt/app/database), owned by www-data (33:33) as upstream requires — the redis container has no persistent volume, matching upstream. Back up the whole volume-data directory before updating; follow upstream's SQLite backup guidance.",
+      "type": "info"
+    },
+    {
+      "text": "Timezone defaults to UTC for unattended installs (upstream's compose default is Europe/Berlin): set var_vouchervault_tz before running ct/vouchervault.sh or edit TZ in /opt/vouchervault/.env and restart. EXPIRY_THRESHOLD_DAYS defaults to 90, following upstream's docker-compose-sqlite.yml; expiry notifications themselves are configured per-user with Apprise URLs in the web UI (checked daily at 9AM upstream).",
+      "type": "info"
+    }
+  ]
+}

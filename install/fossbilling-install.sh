@@ -63,7 +63,21 @@ chown www-data:www-data /opt/fossbilling
 # installer copies it to settings_data.json when missing, but after the
 # root-owned deploy the config directory is root-owned 0755, so
 # www-data cannot create the file and browser setup fails. Create the
-# required config here with www-data ownership.
+# required config here with www-data ownership. Huraga also writes at
+# runtime: theme save requires assets/ writable and settings
+# regeneration dumps into config/ (Symfony dumpFile needs write access
+# to the containing directory), so grant www-data ownership of just
+# those runtime directories and of settings_data.json itself when it
+# already exists; application code stays root-owned.
+if [[ -d /opt/fossbilling/themes/huraga/assets ]]; then
+  chown www-data:www-data /opt/fossbilling/themes/huraga/assets
+fi
+if [[ -d /opt/fossbilling/themes/huraga/config ]]; then
+  chown www-data:www-data /opt/fossbilling/themes/huraga/config
+  if [[ -e /opt/fossbilling/themes/huraga/config/settings_data.json ]]; then
+    chown www-data:www-data /opt/fossbilling/themes/huraga/config/settings_data.json
+  fi
+fi
 if [[ -f /opt/fossbilling/themes/huraga/config/settings_data.json.example &&
   ! -e /opt/fossbilling/themes/huraga/config/settings_data.json ]]; then
   install -o www-data -g www-data -m 0644 \

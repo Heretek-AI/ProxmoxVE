@@ -52,6 +52,18 @@ function update_script() {
     systemctl stop apache2
     msg_ok "Stopped Apache2"
 
+    # Authoritative snapshot after writes stop: an upload completing
+    # between the preliminary copy above and the stop is committed to
+    # the database but absent from that copy, and restore_backup would
+    # replace data/ with the earlier tree, deleting the accepted file.
+    # create_backup is idempotent per manifest path and cp -a into an
+    # existing destination directory nests instead of replacing, so
+    # clear the whole backup store before re-copying.
+    rm -rf "$BACKUP_DIR"
+    msg_info "Backing up ${APP} (final, uploads stopped)"
+    create_backup /opt/fossbilling/config.php \
+      /opt/fossbilling/data
+
     # fetch_and_deploy_gh_release downloads and unpacks the release before
     # it wipes the target, so a download failure leaves the intact
     # application in place. Guard it: on failure restore the backup,
@@ -71,9 +83,25 @@ function update_script() {
     msg_info "Setting up Permissions"
     chown -R www-data:www-data /opt/fossbilling/data
     chown www-data:www-data /opt/fossbilling
-    # The web installer copies themes/huraga/config/settings_data.json.example
-    # to settings_data.json only if it is missing; after a clean deploy the
-    # config directory is root-owned again, so www-data cannot create it.
+    # Huraga writes at runtime: theme save requires assets/ writable and
+    # settings regeneration dumps into config/ (Symfony dumpFile needs
+    # write access to the containing directory). After a clean deploy
+    # both directories are root-owned again, so grant www-data ownership
+    # of just those runtime directories (application code stays
+    # root-owned), and of settings_data.json itself when it already
+    # exists. The web installer copies
+    # themes/huraga/config/settings_data.json.example to
+    # settings_data.json only if it is missing; create it with
+    # www-data ownership when it is.
+    if [[ -d /opt/fossbilling/themes/huraga/assets ]]; then
+      chown www-data:www-data /opt/fossbilling/themes/huraga/assets
+    fi
+    if [[ -d /opt/fossbilling/themes/huraga/config ]]; then
+      chown www-data:www-data /opt/fossbilling/themes/huraga/config
+      if [[ -e /opt/fossbilling/themes/huraga/config/settings_data.json ]]; then
+        chown www-data:www-data /opt/fossbilling/themes/huraga/config/settings_data.json
+      fi
+    fi
     if [[ -f /opt/fossbilling/themes/huraga/config/settings_data.json.example &&
       ! -e /opt/fossbilling/themes/huraga/config/settings_data.json ]]; then
       install -o www-data -g www-data -m 0644 \

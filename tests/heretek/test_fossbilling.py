@@ -29,6 +29,17 @@
    Apache; enabling the vhost + rewrite afterwards requires an explicit
    restart, because `systemctl enable --now` does not reload an active
    service.
+7. Authoritative backup after writes stop: uploads accepted between
+   the preliminary backup and `systemctl stop apache2` are committed
+   to the database under data/uploads but absent from the preliminary
+   copy. The update clears the backup store (create_backup skips
+   manifest paths and cp -a into an existing dest nests) and re-copies
+   config.php + data after Apache stops, before deployment.
+8. Huraga runtime directories: theme save requires assets/ writable
+   and settings regeneration dumps into config/; both are root-owned
+   after deploy, so www-data could not write. Both paths grant
+   www-data ownership of assets/ and config/ only, plus
+   settings_data.json itself when it already exists.
 """
 
 from __future__ import annotations
@@ -72,6 +83,44 @@ class FossbillingStaticTests(unittest.TestCase):
         backup = self.ct.index("create_backup /opt/fossbilling/config.php")
         stop = self.ct.index("systemctl stop apache2")
         self.assertLess(backup, stop)
+
+    def test_update_recaptures_backup_after_stopping_apache(self):
+        stop = self.ct.index("systemctl stop apache2")
+        # The backup store must be cleared between the stop and the
+        # second copy: create_backup skips paths already recorded in
+        # its manifest, and cp -a into an existing destination nests.
+        clear = self.ct.index('rm -rf "$BACKUP_DIR"', stop)
+        second = self.ct.index("create_backup /opt/fossbilling/config.php", stop)
+        deploy = self.ct.index("fetch_and_deploy_gh_release", stop)
+        self.assertLess(stop, clear)
+        self.assertLess(clear, second)
+        self.assertLess(second, deploy)
+        snippet = self.ct[second : second + 200]
+        self.assertIn("/opt/fossbilling/data", snippet)
+
+    def test_huraga_runtime_dirs_writable_in_both_paths(self):
+        for text, name in ((self.install, "install"), (self.ct, "ct update")):
+            self.assertIn(
+                "chown www-data:www-data /opt/fossbilling/themes/huraga/assets",
+                text,
+                name,
+            )
+            self.assertIn(
+                "chown www-data:www-data /opt/fossbilling/themes/huraga/config\n",
+                text,
+                name,
+            )
+            # settings_data.json itself is covered even when it already
+            # exists (not only via the create-when-missing install).
+            self.assertIn(
+                "chown www-data:www-data /opt/fossbilling/themes/huraga/config/settings_data.json",
+                text,
+                name,
+            )
+            # Narrow scope: no recursive chown of the theme tree.
+            self.assertNotIn(
+                "chown -R www-data:www-data /opt/fossbilling/themes", text, name
+            )
 
     def test_update_deploy_failure_restarts_apache_and_exits(self):
         guard = 'if ! CLEAN_INSTALL=1 CLEAN_INSTALL_KEEP="themes modules" fetch_and_deploy_gh_release'

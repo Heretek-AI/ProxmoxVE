@@ -60,6 +60,27 @@ class YtptubeCrRemediationTests(unittest.TestCase):
         self.assertIn("is-active", self.ct)
         self.assertIn("fail_update", self.ct)
 
+    # --- round 2: staging mkdir guard + readiness before commit ---
+    def test_staging_mkdir_failure_routes_through_fail_update(self):
+        # Regression: the unguarded mkdir exited via the catch_errors
+        # trap after the service stop, leaving YTPTube stopped with
+        # the rollback path never run.
+        self.assertIn('mkdir -p "$YTPTUBE_TMP/app" || fail_update', self.ct)
+
+    def test_readiness_probe_gates_commit(self):
+        # Type=simple + first is-active result must not commit the
+        # update: an HTTP readiness probe on the service port must
+        # succeed first, and the marker/backup removal must come after.
+        probe_pos = self.ct.index("http://127.0.0.1:8082/")
+        self.assertIn("seq 1 30", self.ct)
+        self.assertIn("systemctl is-active --quiet ytptube", self.ct)
+        marker_pos = self.ct.index(
+            "printf '%s\\n' \"$RELEASE\" >/opt/ytptube/.installed-version"
+        )
+        backup_rm_pos = self.ct.index('rm -rf "$YTPTUBE_TMP" /opt/ytptube/app.previous')
+        self.assertLess(probe_pos, marker_pos)
+        self.assertLess(marker_pos, backup_rm_pos)
+
     # --- thread PRRT_kwDOT3k7I87ESsBF: editor OS name is "Debian" ---
     def test_catalog_os_name_matches_editor(self):
         resources = self.catalog["install_methods"][0]["resources"]

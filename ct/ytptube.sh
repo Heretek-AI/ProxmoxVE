@@ -114,7 +114,11 @@ function update_script() {
   unzip -q -o "$YTPTUBE_TMP/${YTPTUBE_ASSET}" -d "$YTPTUBE_TMP/extract" || fail_update
   YTPTUBE_STAGED="$YTPTUBE_TMP/extract/dist/YTPTube-${RELEASE}"
   [[ -x "$YTPTUBE_STAGED/YTPTube" ]] || fail_update
-  mkdir -p "$YTPTUBE_TMP/app"
+  # Guarded like every other post-stop staging step: an unguarded
+  # failure (e.g. /tmp inodes exhausted by the extraction above) would
+  # exit through the error trap and leave the service stopped, with
+  # the rollback path never running.
+  mkdir -p "$YTPTUBE_TMP/app" || fail_update
   cp -a "$YTPTUBE_STAGED/." "$YTPTUBE_TMP/app/" || fail_update
   mkdir -p /opt/ytptube/cache /opt/ytptube/config /opt/ytptube/downloads/files /opt/ytptube/downloads/tmp || fail_update
   chown -R ytptube:ytptube /opt/ytptube/config /opt/ytptube/downloads /opt/ytptube/cache || fail_update
@@ -134,9 +138,19 @@ function update_script() {
   msg_info "Starting Service"
   systemctl daemon-reload || fail_update
   systemctl start ytptube || fail_update
+  # Type=simple only proves the process started, not that application
+  # initialization finished. Probe the HTTP interface (bounded) and
+  # require a real response before committing: advancing the version
+  # marker and deleting app.previous on the first is-active result
+  # would strand a candidate that fails during initialization, with
+  # no way back. A failed probe rolls back via fail_update.
   START_OK=0
-  for _ in 1 2 3 4 5; do
-    if systemctl is-active --quiet ytptube; then
+  for _ in $(seq 1 30); do
+    if ! systemctl is-active --quiet ytptube; then
+      START_OK=0
+      break
+    fi
+    if curl -fsS --max-time 3 -o /dev/null "http://127.0.0.1:8082/"; then
       START_OK=1
       break
     fi

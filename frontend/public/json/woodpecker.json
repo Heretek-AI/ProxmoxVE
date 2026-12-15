@@ -33,7 +33,7 @@
     },
     "notes": [
         {
-            "text": "Server listens on HTTP :8000 and agent gRPC on :9000. Set var_woodpecker_host to the public URL (e.g. https://ci.example.com) so OAuth callbacks and webhooks resolve; set var_woodpecker_forge_url, var_woodpecker_forge_client and var_woodpecker_forge_secret to your Forgejo/Gitea instance. The server refuses to start without a forge driver (verified on v3.21.0), so the installer always enables the Forgejo driver, defaulting to https://codeberg.org with empty OAuth credentials for unattended installs — replace them in /etc/woodpecker/woodpecker-server.env and restart woodpecker-server before running pipelines.",
+            "text": "Server listens on HTTP :8000 and agent gRPC on :9000. Set var_woodpecker_host to the public URL (e.g. https://ci.example.com, or with a path prefix such as https://ci.example.com/ci) so OAuth callbacks and webhooks resolve; set var_woodpecker_forge_url, var_woodpecker_forge_client and var_woodpecker_forge_secret to your Forgejo/Gitea instance. Registration is closed by default (WOODPECKER_OPEN=false): set var_woodpecker_admin (or WOODPECKER_ADMIN in /etc/woodpecker/woodpecker-server.env) to your forge login and restart woodpecker-server before first login, otherwise the first login is rejected with registration_closed. The server refuses to start without a forge driver (verified on v3.21.0), so the installer always enables the Forgejo driver, defaulting to https://codeberg.org with empty OAuth credentials for unattended installs — replace them in /etc/woodpecker/woodpecker-server.env and restart woodpecker-server before running pipelines.",
             "type": "info"
         },
         {

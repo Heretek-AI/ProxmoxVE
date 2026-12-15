@@ -104,10 +104,17 @@ WOODPECKER_HOST="${var_woodpecker_host:-}"
 if [[ -z "$WOODPECKER_HOST" ]]; then
   WOODPECKER_HOST="http://${IP:-127.0.0.1}:8000"
 fi
-if [[ ! "$WOODPECKER_HOST" =~ ^https?://[A-Za-z0-9._-]+(:[0-9]+)?$ ]]; then
+# Upstream parses the host with net/url, strips one trailing slash, and
+# supports a path prefix (e.g. https://ci.example.com/ci). Accept the
+# URL forms upstream supports -- scheme + (DNS, IPv4 or [IPv6]) authority
+# with an optional port and path prefix -- while rejecting whitespace,
+# line breaks, userinfo and other malformed values.
+if [[ "$WOODPECKER_HOST" =~ [[:space:]] ]] ||
+  [[ ! "$WOODPECKER_HOST" =~ ^https?://(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9._-]+)(:[0-9]+)?(/[^[:space:]@#?]*[^[:space:]@#?/])?/?$ ]]; then
   msg_error "Invalid WOODPECKER_HOST: ${WOODPECKER_HOST}"
   exit 1
 fi
+WOODPECKER_HOST="${WOODPECKER_HOST%/}"
 
 VAR_OPEN="${var_woodpecker_open:-false}"
 case "$VAR_OPEN" in
@@ -117,6 +124,23 @@ true | false) ;;
   VAR_OPEN="false"
   ;;
 esac
+
+# Registration stays closed by default (WOODPECKER_OPEN=false), but
+# upstream checks closed registration before creating the user and an
+# empty administrator list grants no exception -- a fresh install with
+# valid OAuth credentials would reject every first login with
+# registration_closed. WOODPECKER_ADMIN names the forge login(s) allowed
+# to register while closed (upstream type: StringSlice). Prompt for it
+# when unset; unattended installs may set var_woodpecker_admin or add it
+# to /etc/woodpecker/woodpecker-server.env and restart before first login.
+WOODPECKER_ADMIN="${var_woodpecker_admin:-}"
+if [[ -z "$WOODPECKER_ADMIN" ]]; then
+  read -rp "${TAB3}Woodpecker admin forge login(s), comma-separated (required while registration is closed, e.g. your-forge-username): " WOODPECKER_ADMIN || WOODPECKER_ADMIN=""
+fi
+WOODPECKER_ADMIN="$(printf '%s' "$WOODPECKER_ADMIN" | tr -d '[:space:]')"
+if [[ -z "$WOODPECKER_ADMIN" && "$VAR_OPEN" != "true" ]]; then
+  msg_warn "No Woodpecker administrator configured: with registration closed the first login will be rejected (registration_closed). Set WOODPECKER_ADMIN in ${SERVER_ENV:-/etc/woodpecker/woodpecker-server.env} (or var_woodpecker_admin) and restart woodpecker-server before first login."
+fi
 
 # The server refuses to start without a forge driver ("forge not
 # configured", verified on v3.21.0), so the Forgejo driver is always
@@ -131,10 +155,15 @@ if [[ -z "$FORGE_URL" ]]; then
   FORGE_URL="https://codeberg.org"
   msg_warn "No forge URL given; using ${FORGE_URL} placeholder. Set WOODPECKER_FORGE_URL/CLIENT/SECRET in /etc/woodpecker/woodpecker-server.env before running pipelines."
 fi
-if [[ ! "$FORGE_URL" =~ ^https?://[A-Za-z0-9._-]+(:[0-9]+)?(/.*)?$ ]]; then
+# Same authority forms as WOODPECKER_HOST above (DNS, IPv4, bracketed
+# IPv6, optional port and path); reject whitespace/line breaks, userinfo
+# and other malformed values.
+if [[ "$FORGE_URL" =~ [[:space:]] ]] ||
+  [[ ! "$FORGE_URL" =~ ^https?://(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9._-]+)(:[0-9]+)?(/[^[:space:]@#?]*[^[:space:]@#?/])?/?$ ]]; then
   msg_error "Invalid forge URL: ${FORGE_URL}"
   exit 1
 fi
+FORGE_URL="${FORGE_URL%/}"
 
 msg_info "Creating Configuration"
 SERVER_ENV="/etc/woodpecker/woodpecker-server.env"
@@ -143,6 +172,7 @@ umask 077
   printf 'WOODPECKER_AGENT_SECRET=%s\n' "$AGENT_SECRET"
   printf 'WOODPECKER_HOST=%s\n' "$WOODPECKER_HOST"
   printf 'WOODPECKER_OPEN=%s\n' "$VAR_OPEN"
+  printf 'WOODPECKER_ADMIN=%s\n' "$WOODPECKER_ADMIN"
   printf 'WOODPECKER_SERVER_ADDR=:8000\n'
   printf 'WOODPECKER_GRPC_ADDR=:9000\n'
   printf 'WOODPECKER_DATABASE_DRIVER=sqlite3\n'
@@ -163,12 +193,13 @@ AGENT_ENV="/etc/woodpecker/woodpecker-agent.env"
   printf 'WOODPECKER_BACKEND=docker\n'
   printf 'WOODPECKER_MAX_WORKFLOWS=2\n'
   printf 'WOODPECKER_LOG_LEVEL=info\n'
+  printf 'WOODPECKER_AGENT_CONFIG_FILE=/var/lib/woodpecker/agent.conf\n'
 } >"$AGENT_ENV.tmp"
 chmod 0600 "$AGENT_ENV.tmp"
 mv "$AGENT_ENV.tmp" "$AGENT_ENV"
 umask 022
 chown woodpecker:woodpecker "$SERVER_ENV" "$AGENT_ENV"
-unset AGENT_SECRET
+unset AGENT_SECRET WOODPECKER_HOST WOODPECKER_ADMIN FORGE_URL VAR_OPEN
 msg_ok "Created Configuration"
 
 # --- Updater ----------------------------------------------------------------
@@ -200,24 +231,77 @@ case "$(uname -m)" in
     ;;
 esac
 
-update_one() {
-  local component="$1" dest="$2" expected="$3" asset="woodpecker-${component}_linux_${ARCH_SUFFIX}.tar.gz"
-  local tmp
+STAGED_DIR="$(mktemp -d)"
+declare -a STAGED_BINS=()
+
+cleanup_staged() {
+  rm -rf "$STAGED_DIR"
+}
+trap cleanup_staged EXIT
+
+# Download, checksum-verify and stage-extract one binary while the
+# services keep running. Nothing is installed until every download has
+# been verified, so a failed update leaves the working services up.
+stage_one() {
+  local component="$1" expected="$2"
+  local dest="" asset=""
+  case "$component" in
+    server) dest="/usr/local/bin/woodpecker-server" ;;
+    agent) dest="/usr/local/bin/woodpecker-agent" ;;
+    *)
+      printf 'Unknown component: %s\n' "$component" >&2
+      return 1
+      ;;
+  esac
+  asset="woodpecker-${component}_linux_${ARCH_SUFFIX}.tar.gz"
+  local tmp=""
   tmp="$(mktemp)"
-  trap 'rm -f "$tmp"' RETURN
-  printf 'Updating %s to v%s...\n' "$component" "$VERSION"
-  curl --proto '=https' --tlsv1.2 -fsSL --remove-on-error -o "$tmp" "${RELEASE}/${asset}"
-  printf '%s  %s\n' "$expected" "$tmp" | sha256sum -c --quiet - || {
-    printf 'Checksum mismatch for %s; refusing to install.\n' "$asset" >&2
-    exit 1
+  printf 'Downloading %s v%s...\n' "$component" "$VERSION"
+  curl --proto '=https' --tlsv1.2 -fsSL --remove-on-error -o "$tmp" "${RELEASE}/${asset}" || {
+    rm -f "$tmp"
+    printf 'Download failed for %s; refusing to install.\n' "$asset" >&2
+    return 1
   }
-  tar -xzf "$tmp" -C "$(dirname "$dest")"
-  chmod 0755 "$dest"
+  if ! printf '%s  %s\n' "$expected" "$tmp" | sha256sum -c --quiet -; then
+    rm -f "$tmp"
+    printf 'Checksum mismatch for %s; refusing to install.\n' "$asset" >&2
+    return 1
+  fi
+  local subdir=""
+  subdir="$(mktemp -d "${STAGED_DIR}/XXXXXX")" || {
+    rm -f "$tmp"
+    printf 'Could not create staging directory.\n' >&2
+    return 1
+  }
+  if ! tar -xzf "$tmp" -C "$subdir"; then
+    rm -f "$tmp"
+    printf 'Could not extract %s.\n' "$asset" >&2
+    return 1
+  fi
+  rm -f "$tmp"
+  local staged=""
+  staged="$(find "$subdir" -name "woodpecker-${component}" -type f | head -n 1)"
+  if [[ -z "$staged" ]]; then
+    printf 'Staged archive %s contains no woodpecker-%s binary.\n' "$asset" "$component" >&2
+    return 1
+  fi
+  STAGED_BINS+=("${staged}:${dest}")
 }
 
+stage_one server "$SERVER_SHA256"
+stage_one agent "$AGENT_SHA256"
+
 systemctl stop woodpecker-agent woodpecker-server 2>/dev/null || true
-update_one server /usr/local/bin/woodpecker-server "$SERVER_SHA256"
-update_one agent /usr/local/bin/woodpecker-agent "$AGENT_SHA256"
+for entry in "${STAGED_BINS[@]}"; do
+  src="${entry%%:*}"
+  dst="${entry##*:}"
+  if ! install -m 0755 "$src" "$dst"; then
+    printf 'Failed to install %s; restarting the previous services.\n' "$dst" >&2
+    systemctl start woodpecker-server woodpecker-agent 2>/dev/null || true
+    exit 1
+  fi
+done
+
 if ! systemctl start woodpecker-server woodpecker-agent; then
   printf 'Failed to start Woodpecker after update; check journalctl -u woodpecker-server -u woodpecker-agent.\n' >&2
   exit 1
@@ -263,6 +347,7 @@ Requires=docker.service
 Type=simple
 User=woodpecker
 Group=woodpecker
+SupplementaryGroups=docker
 WorkingDirectory=/var/lib/woodpecker
 EnvironmentFile=/etc/woodpecker/woodpecker-agent.env
 ExecStart=/usr/local/bin/woodpecker-agent

@@ -1,0 +1,70 @@
+{
+  "name": "SafeLine",
+  "slug": "safeline",
+  "categories": [
+    4,
+    6
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": true,
+  "interface_port": 9443,
+  "documentation": "https://docs.waf.chaitin.com/en/GetStarted/Deploy",
+  "website": "https://github.com/chaitin/SafeLine",
+  "logo": null,
+  "config_path": "/opt/safeline/.env",
+  "description": "SafeLine is a self-hosted Web Application Firewall / reverse proxy (chaitin/SafeLine) protecting web apps against SQL injection, XSS, code/command injection, SSRF, path traversal, brute force and HTTP floods, with rate limiting, anti-bot and authentication challenges and dynamic HTML/JS protection. This privileged LXC deploys upstream's official seven-container Docker Compose stack (PostgreSQL, management, detector, tengine, luigi, fvm, chaos) with Docker inside the container: tengine runs with host networking and owns ports 80/443 of this container, the HTTPS management console listens on 9443. Data persists in /opt/safeline/resources (PostgreSQL under resources/postgres/data).",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/safeline.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 20,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "app_vars": [
+    {
+      "name": "var_safeline_version",
+      "label": "SafeLine Image Tag (latest or X.Y.Z)",
+      "type": "text",
+      "default": "9.4.7",
+      "env": "var_safeline_version"
+    }
+  ],
+  "notes": [
+    {
+      "text": "Privileged container, honestly: upstream's tengine uses network_mode: host and the nested Docker daemon must create bridges and iptables rules in this container's network namespace exactly as on the bare-metal Docker host upstream documents, so ct/safeline.sh defaults to var_unprivileged=0. Treat this LXC as host-equivalent. Give it a dedicated network segment, and firewall the management port 9443 to trusted sources only — only the WAF listeners on 80/443 face untrusted clients. Do not expose 9443 to the internet.",
+      "type": "warning"
+    },
+    {
+      "text": "Ports 80 and 443 of this container belong to SafeLine's tengine (host networking): they must be free (no other proxy inside the LXC), and each protected domain's DNS must point at this container's IP. After install, open https://<container-ip>:9443, complete the first-run console setup there (this script creates no default account), then add each application with its upstream server. Blocks arrive only for applications added in the console.",
+      "type": "warning"
+    },
+    {
+      "text": "Architecture: SafeLine CE (-g) Docker images are linux/amd64 only and the detection engine requires an x86_64 CPU with SSSE3. The installer refuses other architectures or CPUs without SSSE3 instead of failing at pull time. ARM64 needs upstream Pro images, which this script does not deploy.",
+      "type": "warning"
+    },
+    {
+      "text": "Selecting a version: the catalogue's app_vars are not consumed by its install-command builders, so set the variable explicitly before installing — e.g. var_safeline_version=9.4.7 bash -c \"$(curl -fsSL https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/main/ct/safeline.sh)\" (default: 9.4.7, the current stable international-edition tag; 'latest' follows Docker Hub's latest tag). Update with /usr/bin/update inside the container. To pin a release: var_safeline_version=9.4.8 /usr/bin/update. The update rewrites only IMAGE_TAG in /opt/safeline/.env, pulls the new images before restarting anything, polls the management API health endpoint, and rolls the tag back if the new release never becomes healthy. Check upstream's release notes before crossing versions, and back up /opt/safeline/resources/postgres/data plus /opt/safeline/.env first.",
+      "type": "info"
+    },
+    {
+      "text": "A random PostgreSQL password is generated at install and stored in /opt/safeline/.env inside the container (mode 600). It is never committed. If you change SUBNET_PREFIX or MGT_PORT, do so in that file and restart the safeline service; changing the PostgreSQL password in .env alone does not change the password inside the already-initialized database.",
+      "type": "info"
+    },
+    {
+      "text": "Logs: journalctl -u safeline -f (or docker compose logs in /opt/safeline). Back up /opt/safeline/resources and /opt/safeline/.env together — the database alone cannot be reconnected without its password. REVIEW upstream's license terms for your intended use before production deployment; this script only installs upstream's published images and compose file.",
+      "type": "info"
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "name": "Formbricks",
+  "slug": "formbricks",
+  "categories": [
+    19
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3000,
+  "documentation": "https://formbricks.com/docs/self-hosting/setup/docker-compose",
+  "website": "https://formbricks.com/",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/formbricks.webp",
+  "config_path": "/opt/formbricks/docker-compose.yml",
+  "description": "Formbricks is an open-source experience-management platform for collecting customer, user and employee feedback through surveys (link, website and in-app), with analysis dashboards on top. Upstream publishes it as a Docker Compose stack (app + PostgreSQL + Redis/Valkey), so this LXC installs Docker inside the container (no host socket passthrough) and runs the pinned stack under Compose with a systemd wrapper (formbricks.service), publishing port 3000. The installer pins Formbricks 4.7.5 by tag and GHCR digest (ghcr.io/formbricks/formbricks:4.7.5@sha256:6254fcf5c0046abddb13d4d6e62f7ffb762d958e6f2f02c02bb3451dd62065ba), the last release whose upstream docker-compose.yml is exactly that core three-service stack; postgres uses pgvector/pgvector:pg17 and redis uses valkey/valkey, both digest-pinned. All secrets (PostgreSQL password, NEXTAUTH_SECRET, ENCRYPTION_KEY, CRON_SECRET) are generated fresh at install time into /opt/formbricks/.env at mode 600 and are never committed.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/formbricks.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "No default administrator is created. Open <IP>:3000 and complete the first-run sign-up in the browser. Email sending is not configured by this installer (EMAIL_VERIFICATION_DISABLED=1, PASSWORD_RESET_DISABLED=1 as upstream defaults it); add SMTP settings to /opt/formbricks/.env and restart the formbricks service before relying on invitation or password-reset mail.",
+      "type": "info"
+    },
+    {
+      "text": "WEBAPP_URL and NEXTAUTH_URL are pinned to the container address recorded as FORMBRICKS_WEBAPP_URL in /opt/formbricks/.env. If you later reach Formbricks via another hostname or a reverse proxy, update that line to the exact public URL (no trailing slash) and run: systemctl restart formbricks. Do not use a mismatch between the browser address and WEBAPP_URL: authentication will fail silently.",
+      "type": "warning"
+    },
+    {
+      "text": "Docker runs inside this LXC (installed by the installer); there is no Docker socket passthrough from the Proxmox host. The Compose stack lives in /opt/formbricks (docker-compose.yml plus a mode-600 .env holding the secrets and the image pin) and is managed by the formbricks systemd service. Only port 3000 is published; PostgreSQL and Redis/Valkey stay on the internal Compose network.",
+      "type": "info"
+    },
+    {
+      "text": "Back up /opt/formbricks/.env together with the database: ENCRYPTION_KEY decrypts 2FA secrets and single-use link-survey URLs, so losing it makes that data unreadable after a restore. The updater keeps a pg_dump snapshot per update in /opt/formbricks/backups (mode 600 files), but that is a recovery aid, not a backup strategy.",
+      "type": "warning"
+    },
+    {
+      "text": "The app image is pinned in /opt/formbricks/.env as Formbricks 4.7.5 by tag + GHCR digest. Updates via /usr/bin/update resolve the newest release and its digest before touching the running stack, refuse downgrades, pull the new image, snapshot the database, swap only the pin, and restore the previous pin if the new release never answers on /health. Newer upstream releases (5.x/6.x) additionally require Hub, Cube and SpiceDB/AuthZed services to boot; those are deliberately not deployed by this installer, so do not bump the pin past 4.7.5 manually without adding them.",
+      "type": "info"
+    },
+    {
+      "text": "Formbricks serves plain HTTP on port 3000. Put it behind a TLS reverse proxy before exposing it beyond a trusted LAN, and set FORMBRICKS_WEBAPP_URL to the public HTTPS URL in that case.",
+      "type": "warning"
+    }
+  ]
+}

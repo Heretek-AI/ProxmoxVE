@@ -1,0 +1,57 @@
+{
+  "name": "Ecowitt2MQTT",
+  "slug": "ecowitt2mqtt",
+  "categories": [
+    16,
+    18
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://github.com/bachya/ecowitt2mqtt#docker",
+  "website": "https://github.com/bachya/ecowitt2mqtt",
+  "logo": null,
+  "config_path": "/opt/ecowitt2mqtt/ecowitt2mqtt.env",
+  "description": "Ecowitt2MQTT is a small Python web server/CLI (bachya/ecowitt2mqtt) that receives data from Fine Offset weather stations and gateways (Ecowitt, Ambient Weather, Froggit and their many white-label equivalents) over HTTP and republishes it to one or more MQTT brokers, with optional unit conversion, calculated sensors (dew point, feels-like, wind chill and more) and Home Assistant MQTT Discovery. Upstream documents both a PyPI package (pip install ecowitt2mqtt) and published Docker images; this LXC takes the pinned Docker path (upstream supports Python 3.10-3.12 while Debian 13 ships a newer interpreter) and runs the official bachya/ecowitt2mqtt image (2026.01.0, digest-pinned, Python 3.11, non-root uid 1000) under Docker Compose inside the container with a systemd wrapper (ecowitt2mqtt.service), publishing port 8080. Point the station's custom upload target at this container (port 8080, path /data/report/) and set the MQTT broker in /opt/ecowitt2mqtt/ecowitt2mqtt.env.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/ecowitt2mqtt.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "There is no web interface to browse: interface_port 8080 is the upload endpoint your weather station/gateway posts to (POST /data/report/ for the Ecowitt input format; GET for Ambient Weather / Wunderground formats). In the station app (WS View for Ecowitt, awnet for Ambient Weather) set the custom upload server to this container's IP address, port 8080, path /data/report/ (protocol type matching the brand), with a short upload interval (16 seconds is upstream's suggested starting point). Browsing the port yourself returns 404/405 by design - that is Ecowitt2MQTT working as intended, not a fault. The upload endpoint accepts unauthenticated posts by upstream design (the station upload protocol carries no credentials), so keep this container on a trusted LAN and do not port-forward 8080 to the internet.",
+      "type": "warning"
+    },
+    {
+      "text": "Placeholder configuration, honestly: upstream refuses to start without an MQTT broker plus at least one of a topic or Home Assistant discovery, so the installer seeds /opt/ecowitt2mqtt/ecowitt2mqtt.env (mode 0600, it will hold broker credentials) with broker 127.0.0.1 and topic ecowitt2mqtt/device_1 and no credentials at all. The HTTP listener starts and accepts station uploads even with no reachable broker (upstream connects to MQTT lazily on the first payload and retries with backoff), so a fresh install proves the serving path - it does NOT prove end-to-end MQTT delivery. Edit the env file with your real broker (host, port, and username/password as a pair or neither - upstream rejects a lone one - plus TLS/retain if needed), then restart with: systemctl restart ecowitt2mqtt. Never commit real credentials anywhere.",
+      "type": "warning"
+    },
+    {
+      "text": "Input formats and units default to upstream's: input format ecowitt, unit systems imperial in and out. Set ECOWITT2MQTT_INPUT_DATA_FORMAT (ecowitt, ambient_weather or wunderground) to match your brand, and ECOWITT2MQTT_INPUT_UNIT_SYSTEM / ECOWITT2MQTT_OUTPUT_UNIT_SYSTEM and the per-category output-unit variables in the env file to get the units you want (for example metric output: degrees C, mm/h, hPa, km, W/m2). Set ECOWITT2MQTT_HASS_DISCOVERY=true to publish Home Assistant MQTT Discovery entities (the topic is then optional). Multiple gateways with different brokers/settings are supported upstream via a YAML/JSON config file (ECOWITT2MQTT_CONFIG) keyed by gateway PASSKEY - see upstream's configuration docs.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this LXC (installed by the installer); there is no Docker socket passthrough from the Proxmox host. The Compose stack lives in /opt/ecowitt2mqtt (docker-compose.yml, a .env holding only the image version/digest pin, and ecowitt2mqtt.env as the env_file) and is managed by the ecowitt2mqtt systemd service. The upstream image runs as uid 1000 (non-root). Manage it with: systemctl status|restart|stop ecowitt2mqtt; logs via journalctl -u ecowitt2mqtt or docker logs ecowitt2mqtt. Set ECOWITT2MQTT_VERBOSE=true in the env file to see received payloads (including each gateway's PASSKEY) in the log.",
+      "type": "info"
+    },
+    {
+      "text": "The image is pinned in /opt/ecowitt2mqtt/.env as bachya/ecowitt2mqtt:2026.01.0@sha256:1aedec1314962c00e5a6add05a62f29b7e55753b8884a9aca405dd98ce25851e and the installed version is recorded in /opt/ecowitt2mqtt/VERSION, written only after a verified start. Updates via /usr/bin/update resolve the newest x.y.z tag and its published digest from Docker Hub before stopping the service, refuse downgrades, back up the previous pin while stopped, pull the new image, and restore the previous pin if the pull or the startup readiness check (container startup log line plus HTTP 200 on /openapi.json) fails. Back up ecowitt2mqtt.env before updating - it is untouched by updates but holds your MQTT credentials.",
+      "type": "info"
+    }
+  ]
+}

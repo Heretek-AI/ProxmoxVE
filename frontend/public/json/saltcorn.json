@@ -1,0 +1,58 @@
+{
+  "name": "Saltcorn",
+  "slug": "saltcorn",
+  "categories": [
+    8,
+    10,
+    25
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3000,
+  "documentation": "https://github.com/saltcorn/saltcorn#install-from-npm-packages",
+  "website": "https://saltcorn.com",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/saltcorn.webp",
+  "config_path": "/home/saltcorn/.config/.saltcorn",
+  "description": "Saltcorn is an extensible open-source no-code database application builder: build web database applications with a point-and-click, drag-and-drop interface — tables, fields, views, pages and actions — without writing a single line of code. This script installs Saltcorn exactly as upstream documents for a Linux server (Node.js 24, npm global @saltcorn/cli pinned to 1.6.4 under a dedicated saltcorn user, PostgreSQL 17 in the same container, systemd service on port 3000). Upstream's Docker image (saltcorn/saltcorn) is amd64-only, so the npm path is used natively instead of nesting Docker in the LXC. The database schema is created with `saltcorn reset-schema -f` on the fresh database; updates run `saltcorn migrate` and never reset.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/saltcorn.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First-run: open http://<container-ip>:3000 and register. No default account is created for you; the first account you register becomes the administrator. Disable open registration in the app settings afterwards if you do not want strangers signing up.",
+      "type": "warning"
+    },
+    {
+      "text": "Secrets are generated per install and live only in /home/saltcorn/.config/.saltcorn and /opt/saltcorn/saltcorn.env (both mode 0600): the Saltcorn session_secret, jwt_secret and the PostgreSQL password (openssl rand -hex 32 each; the database password is also in ~/saltcorn.creds). Never commit or share these files, and never reuse upstream's sample values. Rotating session_secret/jwt_secret logs out every user; rotating the PostgreSQL password without updating both files breaks database access. Back both files up with your database backups.",
+      "type": "info"
+    },
+    {
+      "text": "All state: the PostgreSQL saltcorn database in the same container, and Saltcorn's file store under the saltcorn user (uploads and generated files in /home/saltcorn). Back up with a stopped service (systemctl stop saltcorn) or a pg_dumpall taken while stopped; the in-container updater snapshots the config files to /opt/saltcorn/backups/pre-update-<version>-<timestamp>/ before every upgrade and keeps it for manual recovery (it is never auto-restored).",
+      "type": "warning"
+    },
+    {
+      "text": "Updates install the newest stable @saltcorn/cli from npm (or the version pinned via var_saltcorn_version), refuse downgrades, snapshot the config, then run `saltcorn migrate`. A failed migration leaves the service stopped and the snapshot retained — restore the previous CLI version manually if rollback is needed; a downgrade may not read a migrated schema.",
+      "type": "info"
+    },
+    {
+      "text": "Saltcorn runs as the unprivileged saltcorn system user under systemd (saltcorn.service, `saltcorn serve -p 3000`), with PostgreSQL 17 on loopback (5432, container-internal). Only port 3000 is published, on all interfaces of the container network. Put the container behind a TLS reverse proxy before exposing it beyond a trusted LAN (Saltcorn's socket.io features need websocket upgrade proxying — see upstream deployment tips). Mobile-app building (capacitor-builder Docker image) is upstream's optional extra and is not installed by this script.",
+      "type": "info"
+    }
+  ]
+}

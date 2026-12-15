@@ -1,0 +1,53 @@
+{
+  "name": "WeeWX",
+  "slug": "weewx",
+  "categories": [
+    9,
+    16
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": null,
+  "documentation": "https://weewx.com/docs/5.6/quickstarts/debian/",
+  "website": "https://weewx.com",
+  "logo": null,
+  "config_path": "/etc/weewx/weewx.conf",
+  "description": "WeeWX is a free, open-source Python weather-station system: it collects data from a weather station, stores it in a local database and generates graphs, HTML pages and summary reports with its report engine (Seasons skin by default), and can upload to weather services. This LXC installs upstream's Debian package (currently 5.6.0-3) from the official weewx.com apt repository (deb822 source signed-by /etc/apt/keyrings/weewx.gpg, both published keys fingerprint-verified at install time) and seeds the configuration with the simulator driver so the daemon runs with synthetic data and no hardware attached. WeeWX has no web UI or listening port of its own (interface_port is null): it writes static reports to /var/www/html/weewx/ for serving by your own web server.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/weewx.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 6,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Simulator seed, honestly: the container starts with the upstream simulator driver (station_type = Simulator, driver = weewx.drivers.simulator in /etc/weewx/weewx.conf, lat/lon 0.0/0.0 placeholder). Simulator readings are synthetic — not real weather. Before real data can flow, edit the [Station] stanza (station_type, location, latitude, longitude, altitude) and the matching hardware stanza's driver/options in /etc/weewx/weewx.conf — or run 'weectl station reconfigure', stop weewx, delete the old database (/var/lib/weewx/weewx.sdb) and start it again, per upstream's Debian quickstart. Real USB/serial stations must be passed through to the container by the host operator.",
+      "type": "info"
+    },
+    {
+      "text": "No bundled web server: reports are static files generated into /var/www/html/weewx/ (index.html from the Seasons skin) after the first archive interval (~5 minutes by default). Point your own web server (e.g. nginx/apache on this or another host) at that directory to publish them, or enable the FTP/RSYNC report in StdReport to push them elsewhere. interface_port is null because WeeWX itself opens no port.",
+      "type": "info"
+    },
+    {
+      "text": "Config is /etc/weewx/weewx.conf (mode 0660, owned weewx:weewx — it holds upload-service passwords once enabled); the SQLite database and skins live under /var/lib/weewx and /etc/weewx. Back both up before updating. Uploads (Weather Underground, CWOP, PWSweather, MQTT/Influx via extensions, ...) are disabled by default (enable = false with placeholder credentials) — set real values in [StdRESTful] to turn them on.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates run through /usr/bin/update, which runs apt-get upgrade of the weewx package only (with --force-confold, so your weewx.conf is kept — upstream's documented default) and restarts weewx.service if it was running. Manage the service with: systemctl status|restart weewx; logs via journalctl -u weewx. The installer verifies the seeded simulator stanza is present in weewx.conf and that weewx.service is active before finishing.",
+      "type": "info"
+    }
+  ]
+}

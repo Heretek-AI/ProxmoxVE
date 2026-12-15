@@ -140,7 +140,12 @@ jobs:
           # Same file set lefthook pre-commit would see staged: files this
           # PR adds/changes that still exist. Whole-repo typos would flag
           # pre-existing upstream text and is deliberately not run.
-          mapfile -t changed < <(git diff --name-only --diff-filter=AMR "$BASE_SHA" HEAD)
+          # Diff from the merge-base (three-dot semantics), not BASE..HEAD:
+          # when main advances past this branch, a two-dot diff includes
+          # files merged to main in the meantime (with their pre-existing
+          # typos) and fails this PR for other people's text.
+          merge_base="$(git merge-base "$BASE_SHA" HEAD)"
+          mapfile -t changed < <(git diff --name-only --diff-filter=AMR "$merge_base" HEAD)
           files=()
           for f in "${changed[@]}"; do
             if [ -n "$f" ] && [ -f "$f" ]; then

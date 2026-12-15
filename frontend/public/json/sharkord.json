@@ -1,0 +1,60 @@
+{
+    "name": "Sharkord",
+    "slug": "sharkord",
+    "categories": [
+        18
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 4991,
+    "documentation": "https://sharkord.com/docs",
+    "website": "https://github.com/Sharkord/sharkord",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/sharkord.webp",
+    "config_path": "/var/lib/sharkord/config.ini",
+    "description": "Sharkord is a lightweight, self-hosted, open-source Discord alternative with voice, video, screen sharing, text channels and direct messages, built for small groups who want privacy and full control over their data. The script installs the official standalone Linux binary under systemd with a dedicated service user; the data directory (database, uploads and config) lives in /var/lib/sharkord.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/sharkord.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 10,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Sharkord is alpha software: upstream warns that bugs, incomplete features and breaking changes are to be expected.",
+            "type": "warning"
+        },
+        {
+            "text": "On first launch the server prints a one-time owner access token and never shows it again. The installer saves it to /root/sharkord.creds (mode 600) inside the container; it is also in the journal (journalctl -u sharkord). Use it in the web UI to claim the owner role, store it securely, then delete the file. Anyone with the token can take over the server.",
+            "type": "warning"
+        },
+        {
+            "text": "Web UI and API: port 4991 TCP. Voice and video (WebRTC/media) also need port 40000 open for both TCP and UDP.",
+            "type": "info"
+        },
+        {
+            "text": "Behind NAT, set webRtc.announcedAddress in /var/lib/sharkord/config.ini (or the SHARKORD_WEBRTC_ANNOUNCED_ADDRESS environment variable) to the address clients should use for voice media, then restart the service. Without it, the server detects its public IP at startup.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration: /var/lib/sharkord/config.ini (created on first run). Environment variables override it (SHARKORD_PORT, SHARKORD_WEBRTC_PORT, SHARKORD_DATA_PATH and the rest are listed in the upstream configuration docs). Serve HTTPS with a reverse proxy in front of port 4991; see the upstream proxy guides.",
+            "type": "info"
+        },
+        {
+            "text": "Updates replace only the binary in /opt/sharkord (sha256-verified against the checksum in the release metadata) and leave /var/lib/sharkord untouched. The server's built-in autoupdate stays off, so updates remain operator-controlled via /usr/bin/update.",
+            "type": "info"
+        }
+    ]
+}

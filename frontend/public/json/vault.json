@@ -1,0 +1,64 @@
+{
+  "name": "HashiCorp Vault",
+  "slug": "vault",
+  "categories": [
+    6
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8200,
+  "documentation": "https://developer.hashicorp.com/vault/docs/install",
+  "website": "https://www.vaultproject.io",
+  "logo": null,
+  "config_path": "/etc/vault.d/vault.hcl",
+  "description": "HashiCorp Vault is a secrets management tool for storing, accessing and distributing sensitive data (secrets, tokens and credentials) with encryption as a service. This script installs the official Vault binary on Debian 13 in production mode (never -dev): the pinned release zip is checksum-verified against HashiCorp's published SHA256SUMS before install, data persists in /opt/vault/data (file storage), and a TLS listener serves port 8200 under a systemd service running as the vault user. Vault starts sealed; initialization and unsealing are operator steps that this installer never performs.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/vault.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "app_vars": [
+    {
+      "name": "var_vault_version",
+      "label": "Vault Version (X.Y.Z)",
+      "type": "text",
+      "default": "2.2.2"
+    }
+  ],
+  "notes": [
+    {
+      "text": "Vault is sealed after install and after every restart — that is expected, not a failure. Initialize it once as the operator, inside the container: export VAULT_ADDR=https://127.0.0.1:8200 VAULT_CACERT=/etc/vault.d/tls/vault-cert.pem, then run 'vault operator init -key-shares=5 -key-threshold=3' and store the root token and unseal keys somewhere safe offline — never commit them to a repository. Unseal after each restart with 'vault operator unseal' (threshold times). This installer never initializes or unseals Vault, so it never sees your unseal keys or root token.",
+      "type": "warning"
+    },
+    {
+      "text": "The TLS listener on port 8200 serves a self-signed certificate generated at install time (SAN: localhost, 127.0.0.1, and the container IP). Clients must trust it — VAULT_CACERT=/etc/vault.d/tls/vault-cert.pem — or replace vault-cert.pem/vault-key.pem in /etc/vault.d/tls with a real certificate for your hostname, restart the service (systemctl restart vault), and unseal again. Do not expose Vault beyond your LAN while it serves the self-signed certificate without understanding that trade-off.",
+      "type": "warning"
+    },
+    {
+      "text": "This is production mode, never 'vault server -dev': data persists in /opt/vault/data (file storage) across restarts and updates. Single-node only — HA clustering (raft integrated storage, Consul, etc.) is not configured. disable_mlock = true is set in /etc/vault.d/vault.hcl because LXC containers normally cannot grant CAP_IPC_LOCK.",
+      "type": "info"
+    },
+    {
+      "text": "Update with /usr/bin/update inside the container: it moves to the latest release from releases.hashicorp.com, verifies the zip against the published SHA256SUMS and smoke-tests the binary before the service is stopped, and keeps the previous version serving if any step fails. To install a specific version instead, run 'vault-update X.Y.Z' (e.g. 'vault-update 2.2.2'). After an update the service restarts sealed — unseal it as the operator. Back up /opt/vault/data together with /etc/vault.d before updating.",
+      "type": "info"
+    },
+    {
+      "text": "Config: /etc/vault.d/vault.hcl (mode 0640, owned root:vault). Data: /opt/vault/data. The TLS private key at /etc/vault.d/tls/vault-key.pem (mode 0600) is sensitive — include /etc/vault.d in backups and never commit it.",
+      "type": "info"
+    }
+  ]
+}

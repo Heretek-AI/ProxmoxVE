@@ -1,0 +1,56 @@
+{
+  "name": "Codex",
+  "slug": "codex",
+  "categories": [
+    13
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 9810,
+  "documentation": "https://codex-comic-reader.readthedocs.io/DOCKER/",
+  "website": "https://codex-reader.app/",
+  "logo": null,
+  "config_path": "/opt/codex/config/codex.toml",
+  "description": "Codex is a web-based comic archive browser and reader for CBZ, CBR, CB7, CBT and PDF comics, with publishers/imprints/series/volumes/folder browsing, full-text search, reading lists, OPDS 1 & 2 syndication, KOReader progress sync and optional OIDC/Remote-User SSO. This LXC installs Docker inside the container (no host socket passthrough) and runs the pinned official ghcr.io/ajslater/codex image (2.8.7, OCI-index digest-pinned) under Docker Compose with a systemd wrapper (codex.service), publishing port 9810 and persisting state at /opt/codex/config (upstream /config) and the library at /opt/codex/comics (upstream /comics). The native pip path is deliberately not used: Codex 2.8.x installs from a Python 3.15 wheel with the dependency closure pinned from uv.lock (some Rust-backed sdists need maturin at build time) and CBR reading needs RARLAB unrar, neither of which a stock Debian 13 LXC provides reliably, while the pinned image is upstream's primary documented deployment (the old docker.io image is deprecated upstream).",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/codex.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 12,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin",
+    "password": "admin"
+  },
+  "notes": [
+    {
+      "text": "First login: upstream ships a default administrator account admin/admin (documented in the upstream README). Change the password immediately in the Admin Panel (Users tab, lock button) and keep this container on a trusted LAN until you have. This installer neither creates nor changes that credential, and there is no generated password to find inside the container. If you lose every admin password, upstream's documented recovery is to start Codex once with CODEX_RESET_ADMIN=1, which restores the default admin account. Anonymous browsing, registration mode, private libraries and groups are all configured in the Admin Panel; a library with no groups is readable by everyone including anonymous users, so review those settings before exposing the port beyond your LAN.",
+      "type": "warning"
+    },
+    {
+      "text": "Comics library: Codex reads archives from /opt/codex/comics inside the container (empty at install). For a real library, bind-mount host storage there (a Proxmox LXC mount point over /opt/codex/comics), then add a library in the Admin Panel (Libraries tab) pointing at /comics. Mounting read-only is safe for browsing and reading; editing tags writes back into the comic files, so remove read-only and make sure the container user (see PUID/PGID note) can write. Upstream states Codex creates no analysis/temp files and no cover/thumbnail directories inside the comics directory, respects your existing folder order/structure, and watches the filesystem to auto-import new or changed comics. Renaming/moving a library folder later breaks bookmark reattachment by path - keep the container path stable and move the host side instead.",
+      "type": "info"
+    },
+    {
+      "text": "Configuration and state live in /opt/codex/config (mounted as /config): codex.toml (server host/port, logging, cache, auth flags; created from upstream's default on first start), codex.sqlite3 (main database), user_data.sqlite (the user-data sidecar: accounts, bookmarks, reading lists, library definitions - snapshotted nightly by the Janitor sweep and on demand via Admin Panel Restore tab, and the file to back up offsite), plus cache/, logs/ and thumbnails. Back up the whole config directory while the service is stopped (systemctl stop codex) before updating; comic metadata inside codex.sqlite3 can be rebuilt by rescanning, but user data cannot. Logs: journalctl -u codex and docker logs codex (Codex also keeps file logs under /opt/codex/config/logs).",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this LXC (installed by the installer); there is no Docker socket passthrough from the Proxmox host. The image entrypoint remaps its abc user to PUID/PGID when set (otherwise it runs as root); this installer creates a local codex system user, writes its numeric ids as CODEX_PUID/CODEX_PGID in /opt/codex/.env, and owns /opt/codex/config and /opt/codex/comics with that user. If your bind-mounted comics storage uses different numeric ids on the host mapping, edit CODEX_PUID/CODEX_PGID in /opt/codex/.env, chown the directories to match, then restart with: systemctl restart codex. The Compose stack lives in /opt/codex (docker-compose.yml plus the .env pin) and is managed by the codex systemd service; the web UI is at http://<container-ip>:9810, OPDS under /opds/, and the health probe at /health.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run through /usr/bin/update inside the container: the newest GitHub release tag and its GHCR index digest are resolved over https-only curl before anything stops, downgrades are refused, and the service is stopped while the full config directory and the .env pin are snapshotted. Only the two pin lines in /opt/codex/.env are rewritten (your PUID/PGID lines survive), the new image is pulled and started, and success requires codex.sqlite3 present plus the /health endpoint answering - otherwise the previous pin and config snapshot are restored and proven ready before the snapshots are consumed. Codex applies Django migrations on startup (forward-only), which is why the pre-update config snapshot is taken while stopped; a leftover snapshot blocks further updates until you resolve recovery manually. The image is pinned in /opt/codex/.env as ghcr.io/ajslater/codex:2.8.7@sha256:2b7cf2cf579b12d511b502616cdb1f0136a116431249c1d53f266cd5dc9f5479 (re-verify against the GHCR manifests endpoint for tag 2.8.7 before bumping).",
+      "type": "info"
+    }
+  ]
+}

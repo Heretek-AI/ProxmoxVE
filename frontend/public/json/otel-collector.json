@@ -1,0 +1,48 @@
+{
+  "name": "OpenTelemetry Collector",
+  "slug": "otel-collector",
+  "categories": [
+    9
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": null,
+  "documentation": "https://opentelemetry.io/docs/collector/",
+  "website": "https://github.com/open-telemetry/opentelemetry-collector",
+  "logo": null,
+  "config_path": "/etc/otelcol-contrib/config.yaml",
+  "description": "The OpenTelemetry Collector receives, processes and exports telemetry (traces, metrics and logs) in a vendor-agnostic way, replacing the need to run and maintain multiple agents or collectors. This script installs the official contrib distribution (otelcol-contrib, pinned v0.167.0) as an unprivileged LXC: the /usr/bin/otelcol-contrib binary, its sample /etc/otelcol-contrib/config.yaml and the otelcol-contrib systemd service under a dedicated otelcol-contrib system user. There is no web UI, so there is no interface port; the listening ports follow the configuration (OTLP gRPC 4317, OTLP HTTP 4318, internal metrics 8888).",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/otel-collector.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 6,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Configure receivers, processors, exporters and pipelines in /etc/otelcol-contrib/config.yaml (the sample shipped by the package writes everything to the debug exporter). Validate with /usr/bin/otelcol-contrib validate --config /etc/otelcol-contrib/config.yaml, then apply changes with systemctl restart otelcol-contrib. Existing configuration is kept across updates (the .deb conffile defaults), so /usr/bin/update only swaps the binary.",
+      "type": "info"
+    },
+    {
+      "text": "No authentication or TLS is enabled by default: anyone who can reach the OTLP ports (4317 gRPC, 4318 HTTP) can send telemetry, and the sample configuration also listens on Jaeger, Zipkin, pprof/zpages and the internal metrics endpoint (8888, bound to localhost in the sample service.telemetry by default). Restrict the collector to trusted networks, review whatever receivers and extensions the sample config enables for your exposure, and enable TLS/authentication before exposing it any further.",
+      "type": "warning"
+    },
+    {
+      "text": "Point senders at the OTLP endpoints: gRPC <IP>:4317 or HTTP <IP>:4318 (for example OTEL_EXPORTER_OTLP_ENDPOINT=http://<IP>:4318). Internal collector metrics are scraped from <IP>:8888/metrics (readers are localhost-bound in the sample config; adjust service.telemetry in /etc/otelcol-contrib/config.yaml if you need them off-host). Health check: http://<IP>:13133 (health_check extension in the sample config).",
+      "type": "info"
+    }
+  ]
+}

@@ -122,9 +122,20 @@ probe_tree() {
 
 install_tree() {
   local tree="$1"
+  # Sanity-check the extracted tree before invoking npm: a truncated or
+  # wrong archive must fail here with a clear message, not as a cryptic
+  # "no package-lock.json" from npm ci (observed in the dockur E2E guest).
+  if [[ ! -f "${tree}/package.json" || ! -f "${tree}/package-lock.json" ]]; then
+    echo "ERROR: extracted tree ${tree} is missing package.json/package-lock.json (archive download or extraction failed)" >&2
+    return 1
+  fi
   # npm install needs network and writes the Playwright browser cache under
   # $HOME; run it as the service user so cache/profile ownership is right.
-  sudo -u "${RUN_USER}" env HOME="${APP_HOME}" npm --prefix "${tree}" ci --omit=dev
+  # cd into the tree first: `npm --prefix` alone resolves the lockfile
+  # relative to the (sudo-reset) cwd in some npm versions, so the explicit
+  # cd makes the lookup cwd-independent.
+  sudo -u "${RUN_USER}" env HOME="${APP_HOME}" \
+    bash -c "cd '${tree}' && npm ci --omit=dev"
   # playwright-firefox's npm "install" script (node install.js) downloads
   # the patched Firefox build into the user's cache
   # (~/.cache/ms-playwright/firefox-*), but `npm ci` may skip lifecycle
@@ -134,7 +145,7 @@ install_tree() {
   # -> playwright-core program) to install Firefox, then verify the binary
   # exists on disk rather than trusting exit codes alone.
   sudo -u "${RUN_USER}" env HOME="${APP_HOME}" \
-    npm --prefix "${tree}" exec -- playwright install firefox
+    bash -c "cd '${tree}' && npm exec -- playwright install firefox"
   if ! sudo -u "${RUN_USER}" env HOME="${APP_HOME}" \
     bash -c 'compgen -G "$HOME/.cache/ms-playwright/firefox-*/firefox/firefox" >/dev/null'; then
     echo "ERROR: Playwright Firefox binary missing after install (expected under \$HOME/.cache/ms-playwright/firefox-*/firefox/firefox)" >&2

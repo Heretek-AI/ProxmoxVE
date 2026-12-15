@@ -11,7 +11,7 @@
     "interface_port": 4433,
     "documentation": "https://www.ory.com/docs/kratos",
     "website": "https://github.com/ory/kratos",
-    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/ory-kratos.webp",
+    "logo": null,
     "config_path": "/etc/kratos/kratos.yaml",
     "description": "Ory Kratos is a headless, API-first identity and user management system written in Go. It provides self-service login, registration, recovery, verification, MFA and profile flows over HTTP APIs — pair it with your own self-service UI or Ory Hydra for OAuth2/OIDC.",
     "install_methods": [
@@ -37,8 +37,12 @@
             "type": "info"
         },
         {
-            "text": "Public API on port 4433, Admin API on port 4434 (/health/ready on both). Restrict the admin port to trusted callers only.",
-            "type": "info"
+            "text": "Public API on port 4433. The Admin API (port 4434) is bound to loopback inside the container only (127.0.0.1) because it has no access control; reach it via pct exec or an SSH tunnel, and only set serve.admin.host to a routable address behind a protected proxy.",
+            "type": "warning"
+        },
+        {
+            "text": "Browser login needs HTTPS: Kratos marks session/CSRF cookies Secure, so browsers will not send them over the default plain-HTTP public URL. Terminate TLS in front of the container (reverse proxy) and set serve.public.base_url and the selfservice ui_url values in /etc/kratos/kratos.yaml to the public https:// URL. Do not enable --dev to work around this.",
+            "type": "warning"
         },
         {
             "text": "Default deployment uses a local SQLite database at /var/lib/kratos/db.sqlite. Configure an external PostgreSQL DSN in kratos.yaml for production or clustered use.",

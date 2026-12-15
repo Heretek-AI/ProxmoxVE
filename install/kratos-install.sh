@@ -30,6 +30,17 @@ msg_ok "Installed Kratos"
 KRATOS_HOST="${LOCAL_IP:-$(hostname -I 2>/dev/null | awk '{print $1}')}"
 [[ -n "$KRATOS_HOST" ]] || KRATOS_HOST="127.0.0.1"
 
+# Kratos sets Secure on session/CSRF cookies outside --dev, so browsers
+# only send them over HTTPS. For browser auth to work, the public URL
+# below must be an https:// URL reached through a TLS-terminating proxy
+# in front of this container (the listener itself stays plain HTTP).
+# Override with KRATOS_PUBLIC_URL=https://kratos.example.com/ when that
+# proxy hostname is known; never use --dev to work around this.
+KRATOS_PUBLIC_URL="${KRATOS_PUBLIC_URL:-http://${KRATOS_HOST}:4433/}"
+if [[ "${KRATOS_PUBLIC_URL}" != https://* ]]; then
+  msg_warn "Public URL is plain HTTP - Kratos session/CSRF cookies keep the Secure attribute and browsers will not send them over HTTP. Put Kratos behind a TLS-terminating proxy and set KRATOS_PUBLIC_URL to its https:// URL (see /etc/kratos/kratos.yaml)."
+fi
+
 msg_info "Creating Kratos Configuration"
 mkdir -p /etc/kratos /var/lib/kratos
 
@@ -92,40 +103,50 @@ cat <<EOF >/etc/kratos/kratos.yaml
 # Point the selfservice ui_url values at your own self-service UI (login,
 # registration, settings, recovery and verification pages), and configure
 # courier.smtp before relying on email verification or account recovery.
+# IMPORTANT (cookies): Kratos marks session/CSRF cookies Secure outside
+# --dev, so browsers only send them over HTTPS. If the public base_url
+# below is http://, browser login will not stick: terminate TLS in front
+# of this container (reverse proxy) and set public base_url (and the
+# ui_url values) to the public https:// URL. Do not enable --dev.
 dsn: sqlite:///var/lib/kratos/db.sqlite?_fk=true&_journal=WAL&mode=rwc
 
 serve:
   public:
-    base_url: http://${KRATOS_HOST}:4433/
+    base_url: ${KRATOS_PUBLIC_URL}
     cors:
       enabled: true
   admin:
-    base_url: http://${KRATOS_HOST}:4434/
+    # Bound to loopback: the Admin API has no access control, so it must
+    # never listen on a routable interface by default. Reach it from
+    # inside the container (or via an SSH tunnel); set host explicitly
+    # only behind a protected proxy.
+    host: 127.0.0.1
+    base_url: http://127.0.0.1:4434/
 
 selfservice:
-  default_browser_return_url: http://${KRATOS_HOST}:4433/
+  default_browser_return_url: ${KRATOS_PUBLIC_URL}
   methods:
     password:
       enabled: true
   flows:
     error:
-      ui_url: http://${KRATOS_HOST}:4433/error
+      ui_url: ${KRATOS_PUBLIC_URL}error
     login:
-      ui_url: http://${KRATOS_HOST}:4433/login
+      ui_url: ${KRATOS_PUBLIC_URL}login
     registration:
-      ui_url: http://${KRATOS_HOST}:4433/registration
+      ui_url: ${KRATOS_PUBLIC_URL}registration
     settings:
-      ui_url: http://${KRATOS_HOST}:4433/settings
+      ui_url: ${KRATOS_PUBLIC_URL}settings
       privileged_session_max_age: 15m
     recovery:
       enabled: true
-      ui_url: http://${KRATOS_HOST}:4433/recovery
+      ui_url: ${KRATOS_PUBLIC_URL}recovery
     verification:
       enabled: true
-      ui_url: http://${KRATOS_HOST}:4433/verification
+      ui_url: ${KRATOS_PUBLIC_URL}verification
     logout:
       after:
-        default_browser_return_url: http://${KRATOS_HOST}:4433/login
+        default_browser_return_url: ${KRATOS_PUBLIC_URL}login
 
 identity:
   default_schema_id: default
@@ -155,7 +176,10 @@ EOF
 chown -R kratos:kratos /etc/kratos /var/lib/kratos
 chmod 750 /etc/kratos
 chmod 600 /etc/kratos/kratos.yaml
-chmod 755 /var/lib/kratos
+# Owner+group only: the SQLite identity store (credential hashes, WAL,
+# SHM) sits here, and SQLite creates files 0644 under a 022 umask. A 0755
+# data dir would let any local account traverse it and read the database.
+chmod 750 /var/lib/kratos
 msg_ok "Created Kratos Configuration"
 
 msg_info "Migrating Kratos Database"

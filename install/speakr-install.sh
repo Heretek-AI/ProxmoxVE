@@ -101,6 +101,35 @@ SPEAKR_TRANSCRIPTION_API_KEY="${var_speakr_transcription_api_key:-sk-REPLACE-WIT
 SPEAKR_TEXT_MODEL_API_KEY="${var_speakr_text_model_api_key:-sk-or-REPLACE-WITH-YOUR-OPENROUTER-API-KEY}"
 SPEAKR_TRANSCRIPTION_MODEL="${var_speakr_transcription_model:-gpt-4o-transcribe-diarize}"
 SPEAKR_TEXT_MODEL_NAME="${var_speakr_text_model_name:-openai/gpt-4o-mini}"
+
+# Docker Compose dotenv parsing interpolates $VAR/${VAR} in unquoted
+# (and plain double-quoted) values and truncates at " #", so a custom
+# password such as 'Correct$horse2026' would reach Speakr as just
+# 'Correct' -- and fail upstream's minimum length -- while admin.creds
+# recorded the original. Serialize every override literally:
+# double-quote it and escape backslash, double-quote and dollar
+# (verified against `docker compose config`: Compose decodes exactly
+# those escapes, so the value Speakr receives equals admin.creds).
+# Line breaks cannot round-trip through the line-based .env/admin.creds
+# files, so reject them explicitly instead of silently mangling them.
+speakr_env_quote() {
+  local v="$1"
+  v=${v//\\/\\\\}
+  v=${v//\"/\\\"}
+  v=${v//\$/\\\$}
+  printf '"%s"' "$v"
+}
+for SPEAKR_CHECK_VALUE in \
+  "$SPEAKR_ADMIN_USERNAME" "$SPEAKR_ADMIN_EMAIL" "$SPEAKR_ADMIN_PASSWORD" \
+  "$SPEAKR_TRANSCRIPTION_API_KEY" "$SPEAKR_TEXT_MODEL_API_KEY" \
+  "$SPEAKR_TRANSCRIPTION_MODEL" "$SPEAKR_TEXT_MODEL_NAME"; do
+  case "$SPEAKR_CHECK_VALUE" in
+  *$'\n'* | *$'\r'*)
+    msg_error "A Speakr configuration value contains a line break; refusing to write a truncated .env/admin.creds. Remove CR/LF from the override and retry."
+    exit 1
+    ;;
+  esac
+done
 (
   umask 077
   {
@@ -115,16 +144,16 @@ SPEAKR_TEXT_MODEL_NAME="${var_speakr_text_model_name:-openai/gpt-4o-mini}"
     printf '#   systemctl restart speakr\n'
     printf '# Placeholder keys let the app boot; transcription and summaries\n'
     printf '# fail until real keys are set here.\n'
-    printf 'ADMIN_USERNAME=%s\n' "$SPEAKR_ADMIN_USERNAME"
-    printf 'ADMIN_EMAIL=%s\n' "$SPEAKR_ADMIN_EMAIL"
-    printf 'ADMIN_PASSWORD=%s\n' "$SPEAKR_ADMIN_PASSWORD"
+    printf 'ADMIN_USERNAME=%s\n' "$(speakr_env_quote "$SPEAKR_ADMIN_USERNAME")"
+    printf 'ADMIN_EMAIL=%s\n' "$(speakr_env_quote "$SPEAKR_ADMIN_EMAIL")"
+    printf 'ADMIN_PASSWORD=%s\n' "$(speakr_env_quote "$SPEAKR_ADMIN_PASSWORD")"
     printf 'ALLOW_REGISTRATION=false\n'
-    printf 'TRANSCRIPTION_API_KEY=%s\n' "$SPEAKR_TRANSCRIPTION_API_KEY"
+    printf 'TRANSCRIPTION_API_KEY=%s\n' "$(speakr_env_quote "$SPEAKR_TRANSCRIPTION_API_KEY")"
     printf 'TRANSCRIPTION_BASE_URL=https://api.openai.com/v1\n'
-    printf 'TRANSCRIPTION_MODEL=%s\n' "$SPEAKR_TRANSCRIPTION_MODEL"
+    printf 'TRANSCRIPTION_MODEL=%s\n' "$(speakr_env_quote "$SPEAKR_TRANSCRIPTION_MODEL")"
     printf 'TEXT_MODEL_BASE_URL=https://openrouter.ai/api/v1\n'
-    printf 'TEXT_MODEL_API_KEY=%s\n' "$SPEAKR_TEXT_MODEL_API_KEY"
-    printf 'TEXT_MODEL_NAME=%s\n' "$SPEAKR_TEXT_MODEL_NAME"
+    printf 'TEXT_MODEL_API_KEY=%s\n' "$(speakr_env_quote "$SPEAKR_TEXT_MODEL_API_KEY")"
+    printf 'TEXT_MODEL_NAME=%s\n' "$(speakr_env_quote "$SPEAKR_TEXT_MODEL_NAME")"
   } >"${SPEAKR_DIR}/.env"
 ) || {
   msg_error "Failed to write Speakr configuration"
@@ -135,9 +164,11 @@ msg_ok "Generated Admin Credentials"
 
 # Re-pull/update helper used by update_script in ct/speakr.sh. Data lives
 # in named volumes, so no backup step is needed; it only re-pulls the
-# pinned image and recreates the container. The pinned image tag is the
-# version gate: bump SPEAKR_VERSION (and the compose SHA-256) in
-# install/speakr-install.sh to move releases.
+# image named in the installed docker-compose.yml and recreates the
+# container. That installed file is the version gate for existing
+# installs: edit its image tag there (then run the update) to move
+# releases. Bumping SPEAKR_VERSION (and the compose SHA-256) in this
+# installer only affects new installations.
 cat >"${SPEAKR_DIR}/speakr-update.src" <<'UPDATEEOF'
 #!/usr/bin/env bash
 set -euo pipefail

@@ -30,7 +30,7 @@
         }
     ],
     "default_credentials": {
-        "username": "admin",
+        "username": "admin@example.com",
         "password": null
     },
     "notes": [
@@ -51,7 +51,7 @@
             "type": "info"
         },
         {
-            "text": "Port 8899 is plaintext HTTP. Put a TLS reverse proxy in front (and set SESSION_COOKIE_SECURE=true in /opt/speakr/.env) before exposing it beyond a trusted LAN. Updates re-pull the pinned image and recreate the container; bump SPEAKR_VERSION in the installer to move releases.",
+            "text": "Port 8899 is plaintext HTTP. Put a TLS reverse proxy in front (and set SESSION_COOKIE_SECURE=true in /opt/speakr/.env) before exposing it beyond a trusted LAN. Updates re-pull the image named in the installed /opt/speakr/docker-compose.yml and recreate the container; changing SPEAKR_VERSION in install/speakr-install.sh affects new installations only. To move an existing installation to another release, edit the image tag in /opt/speakr/docker-compose.yml, run /usr/bin/update (which pulls and recreates from that file) or `cd /opt/speakr && docker compose pull && docker compose up -d --remove-orphans`, then verify the login page loads inside the container (curl -fs http://127.0.0.1:8899/login).",
             "type": "warning"
         }
     ]

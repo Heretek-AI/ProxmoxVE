@@ -66,10 +66,13 @@ msg_ok "Created etcd User and Data Directory"
 
 ETCD_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | grep -oP 'src \K\S+' || true)"
 if [[ -z "$ETCD_IP" ]]; then
-  ETCD_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  # Fall back to the first IPv4 address hostname reports; never take an
+  # unbracketed IPv6 address, which the IPv4 listeners below cannot serve.
+  ETCD_IP="$(hostname -I 2>/dev/null | grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}' | head -n 1 || true)"
 fi
 if [[ -z "$ETCD_IP" ]]; then
-  ETCD_IP="127.0.0.1"
+  msg_error "etcd requires an IPv4 address (the service binds IPv4 listeners on ports 2379/2380); no IPv4 address found. IPv6-only containers are not supported by this installer."
+  exit 1
 fi
 
 msg_info "Creating etcd Service"
@@ -112,12 +115,24 @@ msg_ok "Created etcd Service"
 
 msg_info "Waiting for etcd to become healthy"
 ETCD_HEALTHY=""
-for _ in $(seq 1 30); do
-  if curl -fsS "http://${ETCD_IP}:2379/health" >/dev/null 2>&1; then
+ETCD_HEALTH_DEADLINE=$((SECONDS + 30))
+while ((SECONDS < ETCD_HEALTH_DEADLINE)); do
+  ETCD_TIME_LEFT=$((ETCD_HEALTH_DEADLINE - SECONDS))
+  ETCD_CURL_MAX_TIME="${ETCD_TIME_LEFT}"
+  if ((ETCD_CURL_MAX_TIME > 5)); then
+    ETCD_CURL_MAX_TIME=5
+  fi
+  if curl -fsS --connect-timeout 2 --max-time "${ETCD_CURL_MAX_TIME}" "http://${ETCD_IP}:2379/health" >/dev/null 2>&1; then
     ETCD_HEALTHY="yes"
     break
   fi
-  sleep 1
+  ETCD_TIME_LEFT=$((ETCD_HEALTH_DEADLINE - SECONDS))
+  if ((ETCD_TIME_LEFT > 1)); then
+    ETCD_TIME_LEFT=1
+  fi
+  if ((ETCD_TIME_LEFT > 0)); then
+    sleep "${ETCD_TIME_LEFT}"
+  fi
 done
 if [[ -n "$ETCD_HEALTHY" ]]; then
   msg_ok "etcd is healthy on http://${ETCD_IP}:2379"

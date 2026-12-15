@@ -37,7 +37,7 @@
       "type": "warning"
     },
     {
-      "text": "Single-node bootstrap: the unit advertises this container's IP for both the client endpoint (2379) and the peer endpoint (2380). If the container IP changes, update --advertise-client-urls, --initial-advertise-peer-urls and --initial-cluster in /etc/systemd/system/etcd.service, then run: systemctl daemon-reload && systemctl restart etcd",
+      "text": "Single-node bootstrap: the unit advertises this container's IP for both the client endpoint (2379) and the peer endpoint (2380). If the container IP changes, first update the persisted peer membership through a reachable endpoint: find this member's ID with `etcdctl member list`, then run `etcdctl --endpoints=http://<reachable-endpoint>:2379 member update <member-id> --peer-urls=http://<new-IP>:2380` (editing the unit alone does not change the stored peer URL). Then update --advertise-client-urls, --initial-advertise-peer-urls and --initial-cluster in /etc/systemd/system/etcd.service, run: systemctl daemon-reload && systemctl restart etcd, and verify with `etcdctl member list`.",
       "type": "info"
     },
     {
@@ -49,7 +49,7 @@
       "type": "info"
     },
     {
-      "text": "To join this node to an existing cluster instead of a fresh single node, wipe /var/lib/etcd, set --initial-cluster to the full member list and --initial-cluster-state=existing in the unit, then restart the service.",
+      "text": "To join this node to an existing cluster instead of a fresh single node: stop the service (systemctl stop etcd), then register this node from an existing member with `etcdctl --endpoints=http://<existing-member>:2379 member add <unique-name> --peer-urls=http://<this-IP>:2380`. Set --name=<unique-name>, --initial-cluster to the full member list returned by `member add`, and --initial-cluster-state=existing in the unit, prepare an empty data directory, run `systemctl daemon-reload`, and start the service. Warning: wiping /var/lib/etcd discards this node's existing single-node store — only do it when no data must be kept.",
       "type": "info"
     }
   ]

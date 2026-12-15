@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/bassmaster187/TeslaLogger
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -21,14 +22,21 @@ update_os
 # documented standalone "dotnet publish" server install, so this installer
 # deploys that documented stack inside the LXC with Docker.
 #
-# Pin the exact upstream stack files by hash (verified live against the
-# NET8 branch). Re-verify before bumping:
-#   curl -fsSL https://raw.githubusercontent.com/bassmaster187/TeslaLogger/NET8/docker-compose.yml | sha256sum
-#   curl -fsSL https://raw.githubusercontent.com/bassmaster187/TeslaLogger/NET8/.env | sha256sum
+# Pin the exact upstream stack files by hash AND by upstream commit, so
+# the moving NET8 branch advancing cannot break verification (the files
+# at this commit are immutable and hash to the values below; verified
+# live when pinned). Re-verify before bumping the commit:
+#   curl -fsSL https://raw.githubusercontent.com/bassmaster187/TeslaLogger/02e20499f2ff245c1d5241b24156ab29001e6259/docker-compose.yml | sha256sum
+#   curl -fsSL https://raw.githubusercontent.com/bassmaster187/TeslaLogger/02e20499f2ff245c1d5241b24156ab29001e6259/.env | sha256sum
+# ct/teslalogger.sh passes these same maintained values to the updater
+# (TESLALOGGER_COMPOSE_URL / _SHA256, TESLALOGGER_ENV_URL / _SHA256), so
+# existing installations pick up pin bumps on their next update instead
+# of only ever using the hashes embedded at install time.
 TESLALOGGER_DIR="/opt/teslalogger"
-TESLALOGGER_COMPOSE_URL="https://raw.githubusercontent.com/bassmaster187/TeslaLogger/NET8/docker-compose.yml"
+TESLALOGGER_UPSTREAM_COMMIT="02e20499f2ff245c1d5241b24156ab29001e6259"
+TESLALOGGER_COMPOSE_URL="https://raw.githubusercontent.com/bassmaster187/TeslaLogger/${TESLALOGGER_UPSTREAM_COMMIT}/docker-compose.yml"
 TESLALOGGER_COMPOSE_SHA256="c9555ba59051ec6a41c6a8adc64a030c1b7e1beb619b352e67224f863504cc26"
-TESLALOGGER_ENV_URL="https://raw.githubusercontent.com/bassmaster187/TeslaLogger/NET8/.env"
+TESLALOGGER_ENV_URL="https://raw.githubusercontent.com/bassmaster187/TeslaLogger/${TESLALOGGER_UPSTREAM_COMMIT}/.env"
 TESLALOGGER_ENV_SHA256="cf55258a79a449c86a0f4fd1e958ed609621e83b49e8e133b239537d5802599b"
 
 msg_info "Installing Dependencies"
@@ -52,11 +60,13 @@ install -d -m 0755 \
   "${TESLALOGGER_DIR}/backup" \
   "${TESLALOGGER_DIR}/mysql" \
   "${TESLALOGGER_DIR}/invoices"
-# Upstream's Docker setup creates backup/, mysql/ and invoices/ with mode
-# 0777 and the NET8 compose binds them into the app and MariaDB
+# Upstream's Docker setup creates backup/, mysql/ and invoices/ world-writable
+# and the NET8 compose binds them into the app and MariaDB
 # containers; both run as root inside the container (which maps to an
-# unprivileged UID in this LXC), so they must stay writable there.
-chmod 0777 \
+# unprivileged UID in this LXC). Owner (root) write is all they need —
+# world-write would let any local user tamper with or delete the
+# database, backups and invoices, so use 0700.
+chmod 0700 \
   "${TESLALOGGER_DIR}/backup" \
   "${TESLALOGGER_DIR}/mysql" \
   "${TESLALOGGER_DIR}/invoices"
@@ -77,10 +87,17 @@ set -euo pipefail
 TESLALOGGER_DIR="/opt/teslalogger"
 COMPOSE_FILE="${TESLALOGGER_DIR}/docker-compose.yml"
 ENV_FILE="${TESLALOGGER_DIR}/.env"
-COMPOSE_URL="https://raw.githubusercontent.com/bassmaster187/TeslaLogger/NET8/docker-compose.yml"
-COMPOSE_SHA256="c9555ba59051ec6a41c6a8adc64a030c1b7e1beb619b352e67224f863504cc26"
-ENV_URL="https://raw.githubusercontent.com/bassmaster187/TeslaLogger/NET8/.env"
-ENV_SHA256="cf55258a79a449c86a0f4fd1e958ed609621e83b49e8e133b239537d5802599b"
+# Maintained pins are passed in by ct/teslalogger.sh on every update
+# (TESLALOGGER_COMPOSE_URL etc.), so existing installs track pin bumps
+# in this repository instead of only the hashes embedded at install
+# time. The commit-pinned defaults below are this install's fallback.
+# Note the ${VAR:-default} form must not be quoted away — the caller
+# exports these variables.
+TESLALOGGER_UPSTREAM_COMMIT="02e20499f2ff245c1d5241b24156ab29001e6259"
+COMPOSE_URL="${TESLALOGGER_COMPOSE_URL:-https://raw.githubusercontent.com/bassmaster187/TeslaLogger/02e20499f2ff245c1d5241b24156ab29001e6259/docker-compose.yml}"
+COMPOSE_SHA256="${TESLALOGGER_COMPOSE_SHA256:-c9555ba59051ec6a41c6a8adc64a030c1b7e1beb619b352e67224f863504cc26}"
+ENV_URL="${TESLALOGGER_ENV_URL:-https://raw.githubusercontent.com/bassmaster187/TeslaLogger/02e20499f2ff245c1d5241b24156ab29001e6259/.env}"
+ENV_SHA256="${TESLALOGGER_ENV_SHA256:-cf55258a79a449c86a0f4fd1e958ed609621e83b49e8e133b239537d5802599b}"
 
 cd "${TESLALOGGER_DIR}"
 
@@ -90,17 +107,51 @@ if ! systemctl is-active --quiet teslalogger 2>/dev/null; then
   was_active=0
 fi
 
+# Rollback state is armed only after THIS attempt's backups exist
+# (deployment_started=1) and uses attempt-unique backup names, so a
+# failed download in a later attempt can never overwrite the live
+# configuration B with a stale backup A left by an earlier failure.
+deployment_started=0
+attempt_id="$(date +%s)-$$"
+backup_compose="${TESLALOGGER_DIR}/.docker-compose.yml.bak.${attempt_id}"
+backup_env="${TESLALOGGER_DIR}/.env.bak.${attempt_id}"
+
 restore_previous() {
+  if [[ "${deployment_started}" -ne 1 ]]; then
+    return 0
+  fi
+  trap - ERR
   printf 'teslalogger-update: failed; restoring the previous configuration.\n' >&2
-  cp "${TESLALOGGER_DIR}/.docker-compose.yml.bak" "${COMPOSE_FILE}" 2>/dev/null || true
-  cp "${TESLALOGGER_DIR}/.env.bak" "${ENV_FILE}" 2>/dev/null || true
+  if ! cp "${backup_compose}" "${COMPOSE_FILE}" 2>/dev/null; then
+    printf 'teslalogger-update: ERROR: failed to restore previous docker-compose.yml from %s\n' "${backup_compose}" >&2
+    return 1
+  fi
+  if [[ -f "${backup_env}.had" ]]; then
+    if ! cp "${backup_env}" "${ENV_FILE}" 2>/dev/null; then
+      printf 'teslalogger-update: ERROR: failed to restore previous .env from %s\n' "${backup_env}" >&2
+      return 1
+    fi
+    chmod 0600 "${ENV_FILE}" 2>/dev/null || true
+  else
+    rm -f "${ENV_FILE}"
+  fi
   if [[ "${was_active}" -eq 1 ]]; then
-    systemctl start teslalogger 2>/dev/null \
-      || printf 'teslalogger-update: WARNING: failed to restart teslalogger with the previous configuration; check: journalctl -u teslalogger\n' >&2
+    if ! systemctl start teslalogger 2>/dev/null; then
+      printf 'teslalogger-update: WARNING: failed to restart teslalogger with the previous configuration; check: journalctl -u teslalogger\n' >&2
+      return 1
+    fi
   fi
 }
 
-trap restore_previous ERR
+on_err() {
+  # restore_previous itself must never retrigger the trap.
+  trap - ERR
+  restore_previous
+  exit 1
+}
+# NOTE: the ERR trap is armed only after this attempt's backups
+# exist (step 4) — never before, so early failures (download,
+# validation) exit without touching the live configuration.
 
 # 1. Download and verify the candidate stack files.
 tmpdir="$(mktemp -d)"
@@ -118,37 +169,108 @@ echo "${ENV_SHA256}  ${tmpdir}/.env.new" | sha256sum -c --quiet - || {
   exit 1
 }
 
-# 2. Validate the candidate compose file before deploying it.
-docker compose -f "${tmpdir}/docker-compose.yml" --env-file "${tmpdir}/.env.new" config >/dev/null
-
-# 3. Back up the live configuration for rollback.
-cp "${COMPOSE_FILE}" "${TESLALOGGER_DIR}/.docker-compose.yml.bak"
+# 2. Stage the effective environment as ${tmpdir}/.env: the upstream
+# compose file requires service-level `env_file: .env`, which Compose
+# resolves relative to the compose file — `--env-file` alone does not
+# satisfy it. Prefer the operator's live .env (preserved edits) when
+# staging for validation/pull; otherwise stage the verified new env.
 if [[ -f "${ENV_FILE}" ]]; then
-  cp "${ENV_FILE}" "${TESLALOGGER_DIR}/.env.bak"
+  cp "${ENV_FILE}" "${tmpdir}/.env"
 else
-  : >"${TESLALOGGER_DIR}/.env.bak"
+  cp "${tmpdir}/.env.new" "${tmpdir}/.env"
+fi
+chmod 0600 "${tmpdir}/.env"
+
+# 3. Validate the candidate compose file before deploying it, with
+# the same project directory / env the pull below uses.
+docker compose --project-directory "${tmpdir}" -f "${tmpdir}/docker-compose.yml" config >/dev/null
+
+# 4. Back up the live configuration for THIS attempt (unique names),
+# then arm rollback: from here on a failure restores these copies.
+cp "${COMPOSE_FILE}" "${backup_compose}"
+if [[ -f "${ENV_FILE}" ]]; then
+  cp "${ENV_FILE}" "${backup_env}"
+  chmod 0600 "${backup_env}"
+  : >"${backup_env}.had"
+else
+  : >"${backup_env}"
+  chmod 0600 "${backup_env}"
+fi
+# Backups complete: arm rollback from here on.
+trap on_err ERR
+# NOTE: deployment_started stays 0 until the moment of the swap
+# itself (step 7): failures before the swap (validation, pinning,
+# pull) must leave the live configuration and the running stack
+# completely untouched.
+
+# 5. Pin every running image by identity BEFORE the pull retargets
+# the mutable :latest tags: for each service image in the live
+# compose file, record its current image ID and tag it locally as
+# <repo>:rollback-<short-id>, then rewrite the backup compose to
+# reference those rollback tags. Restoring the backup then restarts
+# the images that were running before this update — not the ones
+# the pull just installed under :latest. (The MariaDB image is
+# already version-pinned upstream; tagging it too is harmless.)
+pin_previous_images() {
+  local img repo rollback_ref image_id failures=0
+  while IFS= read -r img; do
+    [[ -n "${img}" ]] || continue
+    repo="${img%:*}"
+    image_id="$(docker image inspect -f '{{.Id}}' "${img}" 2>/dev/null || true)"
+    if [[ ! "${image_id}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+      printf 'teslalogger-update: WARNING: could not resolve image ID for %s.\n' "${img}" >&2
+      failures=1
+      continue
+    fi
+    rollback_ref="${repo}:rollback-${image_id:7:12}"
+    if docker tag "${image_id}" "${rollback_ref}" 2>/dev/null; then
+      # Rewrite this exact image reference in the backup only.
+      sed -i -E "s|(image:[[:space:]]*)${img//\//\\/}(:[A-Za-z0-9._-]+)?|\1${rollback_ref}|" "${backup_compose}"
+    else
+      printf 'teslalogger-update: WARNING: failed to create rollback tag for %s.\n' "${img}" >&2
+      failures=1
+    fi
+  done < <(sed -n 's/^[[:space:]]*image:[[:space:]]*//p' "${COMPOSE_FILE}" | tr -d '\r' | awk '{print $1}')
+  return "${failures}"
+}
+if ! pin_previous_images; then
+  if [[ "${was_active}" -eq 1 ]]; then
+    # Without a pinned previous image a post-swap rollback could
+    # restart the failed candidate (it owns :latest by then), so
+    # refuse to proceed — before the pull, with the stack running.
+    echo "ERROR: failed to pin previous image(s) for rollback; refusing to update" >&2
+    exit 1
+  fi
+  echo "teslalogger-update: WARNING: previous image pinning incomplete; continuing files-only update of the stopped service" >&2
 fi
 
-# 4. Pull the new images while the current stack is still running.
-docker compose -f "${tmpdir}/docker-compose.yml" --env-file "${tmpdir}/.env.new" pull
+# 6. Pull the new images while the current stack is still running.
+# A failed pull leaves the running stack untouched — the ERR trap
+# would restore the (already-pinned) backup and restart via systemd
+# only when the service was active; when stopped it must not start
+# containers or the unit (see step 7).
+docker compose --project-directory "${tmpdir}" -f "${tmpdir}/docker-compose.yml" pull
 
-# 5. Point of no return: swap in the verified files (keep the operator's
-# .env edits — APPDATA_PATH, ports, timezone, Watchtower token — if one
-# already exists) and recreate the stack.
+# 7. Point of no return: swap in the verified compose file (keep the
+# operator's .env edits — APPDATA_PATH, ports, timezone, Watchtower
+# token — if one already exists). A stopped service stays stopped:
+# never run `docker compose up` outside systemd here, or containers
+# would run while teslalogger.service reports inactive.
+deployment_started=1
 cp "${tmpdir}/docker-compose.yml" "${COMPOSE_FILE}"
 if [[ ! -f "${ENV_FILE}" ]]; then
-  cp "${tmpdir}/.env.new" "${ENV_FILE}"
+  install -m 0600 "${tmpdir}/.env.new" "${ENV_FILE}"
+else
+  chmod 0600 "${ENV_FILE}"
 fi
 if [[ "${was_active}" -eq 1 ]]; then
   systemctl restart teslalogger
-else
-  docker compose up -d --remove-orphans
 fi
 
 # The candidate is live; drop the rollback backups and the ERR trap.
 trap - ERR
-rm -f "${TESLALOGGER_DIR}/.docker-compose.yml.bak" "${TESLALOGGER_DIR}/.env.bak"
-printf 'TeslaLogger stack updated (compose file refreshed from upstream NET8; data and settings preserved).\n'
+rm -f "${backup_compose}" "${backup_env}" "${backup_env}.had"
+printf 'TeslaLogger stack updated (compose file refreshed from upstream commit %s; data and settings preserved).\n' "${TESLALOGGER_UPSTREAM_COMMIT}"
 UPDATEEOF
 chmod 0755 "${TESLALOGGER_DIR}/teslalogger-update"
 msg_ok "Created TeslaLogger Updater"
@@ -173,7 +295,10 @@ if ! echo "${TESLALOGGER_ENV_SHA256}  ${TESLALOGGER_DIR}/.env.tmp" | sha256sum -
   exit 1
 fi
 mv "${TESLALOGGER_DIR}/.env.tmp" "${TESLALOGGER_DIR}/.env"
-chmod 0644 "${TESLALOGGER_DIR}/docker-compose.yml" "${TESLALOGGER_DIR}/.env"
+# .env can acquire a real Watchtower token: operator-only (0600).
+# The compose file carries no secret and stays 0644.
+chmod 0644 "${TESLALOGGER_DIR}/docker-compose.yml"
+chmod 0600 "${TESLALOGGER_DIR}/.env"
 msg_ok "Installed TeslaLogger stack files"
 
 msg_info "Creating TeslaLogger Service"

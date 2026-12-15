@@ -37,12 +37,28 @@ function update_script() {
   fi
 
   msg_info "Updating ${APP}"
-  # teslalogger-update downloads the upstream NET8 docker-compose.yml and
+  # Maintained upstream pins (commit-pinned URLs + SHA-256), passed to
+  # the helper so EXISTING installations use the current pins from
+  # this fetched script instead of only the hashes embedded when
+  # they were installed. The helper keeps its own copies as defaults
+  # for direct invocation. Commit-pinned (not the moving NET8 branch)
+  # so upstream advancing the branch cannot break hash verification.
+  local TESLALOGGER_COMPOSE_URL="https://raw.githubusercontent.com/bassmaster187/TeslaLogger/02e20499f2ff245c1d5241b24156ab29001e6259/docker-compose.yml"
+  local TESLALOGGER_COMPOSE_SHA256="c9555ba59051ec6a41c6a8adc64a030c1b7e1beb619b352e67224f863504cc26"
+  local TESLALOGGER_ENV_URL="https://raw.githubusercontent.com/bassmaster187/TeslaLogger/02e20499f2ff245c1d5241b24156ab29001e6259/.env"
+  local TESLALOGGER_ENV_SHA256="cf55258a79a449c86a0f4fd1e958ed609621e83b49e8e133b239537d5802599b"
+  # teslalogger-update downloads the pinned docker-compose.yml and
   # .env, verifies them against the pinned SHA-256 hashes, and only then
   # pulls the new images. The live compose file and the operator's .env
   # are replaced only after verification and a successful pull; on any
-  # failure the previously working stack is restarted (see the updater).
-  $STD /opt/teslalogger/teslalogger-update
+  # failure after the swap the previously working stack (with its
+  # pre-pull images pinned by ID) is restarted (see the updater).
+  $STD env \
+    TESLALOGGER_COMPOSE_URL="${TESLALOGGER_COMPOSE_URL}" \
+    TESLALOGGER_COMPOSE_SHA256="${TESLALOGGER_COMPOSE_SHA256}" \
+    TESLALOGGER_ENV_URL="${TESLALOGGER_ENV_URL}" \
+    TESLALOGGER_ENV_SHA256="${TESLALOGGER_ENV_SHA256}" \
+    /opt/teslalogger/teslalogger-update
   msg_ok "Updated ${APP}"
 
   msg_ok "Updated successfully!"

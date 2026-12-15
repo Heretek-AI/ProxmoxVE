@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
+source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/aldostools/ps3netsrv
@@ -43,7 +43,7 @@ function update_script() {
   # its build number) and exits non-zero. </dev/null ends its "Press ENTER"
   # prompt immediately; timeout guards against a hang.
   CURRENT_BUILD=$(timeout 5 /usr/local/bin/ps3netsrv </dev/null 2>&1 | grep -oE 'build [0-9]+[a-z]?' | awk '{print $2}' || true)
-  RELEASE_JSON=$(curl -fsSL https://api.github.com/repos/aldostools/ps3netsrv/releases/latest)
+  RELEASE_JSON=$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 https://api.github.com/repos/aldostools/ps3netsrv/releases/latest)
   LATEST_TAG=$(printf '%s' "$RELEASE_JSON" | jq -r '.tag_name // empty')
   if [[ -z "$LATEST_TAG" ]]; then
     msg_error "Could not determine the latest ${APP} release."
@@ -69,7 +69,7 @@ function update_script() {
   msg_ok "Stopped Service"
 
   msg_info "Updating ${APP} to ${LATEST_TAG}"
-  curl -fsSL --proto '=https' --tlsv1.2 --retry 5 --connect-timeout 30 -o "$WORK_DIR/$ASSET_NAME" "$ASSET_URL"
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 5 --connect-timeout 30 -o "$WORK_DIR/$ASSET_NAME" "$ASSET_URL"
   printf '%s  %s\n' "$ASSET_DIGEST" "$WORK_DIR/$ASSET_NAME" | sha256sum -c --quiet -
   $STD unzip -q -o "$WORK_DIR/$ASSET_NAME" -d "$WORK_DIR/extracted"
   mkdir -p "$WORK_DIR/deb"

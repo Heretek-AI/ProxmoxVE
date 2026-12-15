@@ -77,7 +77,7 @@ msg_ok "Installed Dependencies"
 msg_info "Downloading PS3 NET Server ${PS3NETSRV_RELEASE}"
 WORK_DIR=$(mktemp -d)
 ZIP="${WORK_DIR}/ps3netsrv_${PS3NETSRV_RELEASE}_linux.zip"
-curl -fsSL --proto '=https' --tlsv1.2 --retry 5 --connect-timeout 30 \
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 5 --connect-timeout 30 \
   -o "$ZIP" "https://github.com/aldostools/ps3netsrv/releases/download/${PS3NETSRV_RELEASE}/ps3netsrv_${PS3NETSRV_RELEASE}_linux.zip"
 if ! printf '%s  %s\n' "$PS3NETSRV_SHA256" "$ZIP" | sha256sum -c --quiet -; then
   msg_error "Downloaded ps3netsrv archive does not match its pinned SHA-256."

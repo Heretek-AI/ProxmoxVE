@@ -41,15 +41,15 @@ function update_script() {
 
   # Debian ships the service as named.service (alias bind9.service);
   # resolve the unit that actually exists on this system.
-  local BIND9_SERVICE="named"
+  local bind9_service="named"
   if ! systemctl cat named.service >/dev/null 2>&1; then
-    BIND9_SERVICE="bind9"
+    bind9_service="bind9"
   fi
 
   # Record the pre-update state so an intentionally stopped service
   # stays stopped; only a running named is restarted and re-probed.
   local was_active=0
-  if systemctl is-active --quiet "${BIND9_SERVICE}"; then
+  if systemctl is-active --quiet "${bind9_service}"; then
     was_active=1
   fi
 
@@ -72,8 +72,8 @@ function update_script() {
 
   if [[ "${was_active}" -eq 1 ]]; then
     msg_info "Restarting Service"
-    if ! $STD systemctl restart "${BIND9_SERVICE}"; then
-      msg_error "Failed to restart ${BIND9_SERVICE} ${APP}. Check: journalctl -u ${BIND9_SERVICE}"
+    if ! $STD systemctl restart "${bind9_service}"; then
+      msg_error "Failed to restart ${bind9_service} ${APP}. Check: journalctl -u ${bind9_service}"
       exit 1
     fi
     # Bounded dig readiness probe: named must answer on loopback
@@ -89,7 +89,7 @@ function update_script() {
       sleep 1
     done
     if [[ "${dig_out}" != *"127.0.0.1"* ]]; then
-      msg_error "${APP} did not answer dig @127.0.0.1 localhost within 30 seconds after restart. Check: journalctl -u ${BIND9_SERVICE}"
+      msg_error "${APP} did not answer dig @127.0.0.1 localhost within 30 seconds after restart. Check: journalctl -u ${bind9_service}"
       exit 1
     fi
     msg_ok "Restarted Service"

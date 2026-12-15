@@ -50,7 +50,7 @@ msg_ok "Installed Dependencies"
 
 msg_info "Installing Deno ${DENO_RELEASE}"
 DENO_TMP="$(mktemp -d)"
-curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 300 \
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --max-time 300 \
   "https://github.com/denoland/deno/releases/download/${DENO_RELEASE}/deno-${DENO_ARCH}-unknown-linux-gnu.zip" \
   -o "$DENO_TMP/deno.zip"
 printf '%s  %s\n' "$DENO_SHA256" "$DENO_TMP/deno.zip" | sha256sum -c --quiet - || {
@@ -66,7 +66,7 @@ msg_ok "Installed Deno ${DENO_RELEASE}"
 msg_info "Installing YTPTube ${YTPTUBE_RELEASE}"
 YTPTUBE_ASSET="ytptube-Linux-${YTPTUBE_ARCH}-${YTPTUBE_RELEASE}.zip"
 YTPTUBE_TMP="$(mktemp -d)"
-curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 600 \
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --max-time 600 \
   "https://github.com/arabcoders/ytptube/releases/download/${YTPTUBE_RELEASE}/${YTPTUBE_ASSET}" \
   -o "$YTPTUBE_TMP/${YTPTUBE_ASSET}"
 printf '%s  %s\n' "$YTPTUBE_SHA256" "$YTPTUBE_TMP/${YTPTUBE_ASSET}" | sha256sum -c --quiet - || {

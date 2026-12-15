@@ -34,7 +34,7 @@
   },
   "notes": [
     {
-      "text": "Open http://<IP>:8081 and create the first local account. Authentication is enabled by the installer; do not expose YTPTube to untrusted networks without it, because authenticated users can pass yt-dlp options that execute commands.",
+      "text": "Open <IP>:8081 and create the first local account. Authentication is enabled by the installer; do not expose YTPTube to untrusted networks without it, because authenticated users can pass yt-dlp options that execute commands.",
       "type": "warning"
     },
     {

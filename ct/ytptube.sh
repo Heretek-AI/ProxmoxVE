@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
+source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/arabcoders/ytptube
@@ -41,7 +41,7 @@ function update_script() {
   esac
 
   msg_info "Checking for a new ${APP} release"
-  RELEASE_JSON="$(curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 \
+  RELEASE_JSON="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 \
     https://api.github.com/repos/arabcoders/ytptube/releases/latest)" || {
       msg_error "Could not read the latest YTPTube release"
       exit 1
@@ -80,7 +80,7 @@ function update_script() {
   }
 
   msg_info "Downloading YTPTube ${RELEASE}"
-  curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 600 \
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --max-time 600 \
     "https://github.com/arabcoders/ytptube/releases/download/${RELEASE}/${YTPTUBE_ASSET}" \
     -o "$YTPTUBE_TMP/${YTPTUBE_ASSET}" || fail_update
   printf '%s  %s\n' "$EXPECTED_SHA256" "$YTPTUBE_TMP/${YTPTUBE_ASSET}" |
@@ -124,5 +124,5 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8081${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:8081${CL}"
 echo -e "${INFO}${YW} Create the first local account in the web interface.${CL}"

@@ -41,10 +41,10 @@ if [[ -n "${NODE64_SRC_DIR:-}" ]]; then
   }
   SUMS_FILE="$NODE64_SRC_DIR/node64-deb.sha256"
   NODE64_VERSION=$(dpkg-deb -f "$DEB_FILE" Version)
-  msg_info "Installing ${APP:-Node64} ${NODE64_VERSION} from local package"
+  msg_info "Installing Node64 ${NODE64_VERSION}"
 else
   msg_info "Installing ${APP:-Node64}"
-  NODE64_VERSION=$(curl -fsSL https://api.github.com/repos/${REPO}/releases/latest |
+  NODE64_VERSION=$(curl -fsSL --proto '=https' --tlsv1.2 https://api.github.com/repos/${REPO}/releases/latest |
     grep -o '"tag_name": *"v[^"]*"' | head -n 1 | sed 's/.*"v\([^"]*\)"/\1/')
   [[ -n "$NODE64_VERSION" ]] || {
     msg_error "Could not determine the latest Node64 release!"
@@ -52,13 +52,13 @@ else
   }
   DEB_FILE="$DEB_TMP/node64_${NODE64_VERSION}_amd64.deb"
   SUMS_FILE="$DEB_TMP/node64-deb.sha256"
-  msg_info "Downloading Node64 ${NODE64_VERSION} (amd64)"
-  curl -fsSL --retry 3 -o "$DEB_FILE" \
+  msg_info "Downloading Node64 ${NODE64_VERSION}"
+  curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$DEB_FILE" \
     "https://github.com/${REPO}/releases/download/v${NODE64_VERSION}/node64_${NODE64_VERSION}_amd64.deb" || {
       msg_error "Download of Node64 ${NODE64_VERSION} failed!"
       exit 1
     }
-  curl -fsSL --retry 3 -o "$SUMS_FILE" \
+  curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$SUMS_FILE" \
     "https://github.com/${REPO}/releases/download/v${NODE64_VERSION}/node64-deb.sha256" || {
       msg_error "Download of the checksum file failed!"
       exit 1

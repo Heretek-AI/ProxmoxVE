@@ -57,10 +57,10 @@ function update_script() {
     }
     SUMS_FILE="$NODE64_SRC_DIR/node64-deb.sha256"
     NEW_VERSION=$(dpkg-deb -f "$LOCAL_DEB" Version)
-    msg_info "Updating ${APP} (${NEW_VERSION}) from local package"
+    msg_info "Updating ${APP} (${NEW_VERSION})"
   else
-    msg_info "Checking for Updates"
-    LATEST_TAG=$(curl -fsSL https://api.github.com/repos/ipv64net/node64/releases/latest |
+    msg_info "Checking for updates"
+    LATEST_TAG=$(curl -fsSL --proto '=https' --tlsv1.2 https://api.github.com/repos/ipv64net/node64/releases/latest |
       grep -o '"tag_name": *"v[^"]*"' | head -n 1 | sed 's/.*"v\([^"]*\)"/\1/')
     [[ -n "$LATEST_TAG" ]] || {
       msg_error "Could not determine the latest ${APP} release!"
@@ -70,20 +70,20 @@ function update_script() {
     NEW_VERSION="$LATEST_TAG"
     CURRENT_VERSION=$(dpkg-query -W -f '${Version}' node64 2>/dev/null || echo "")
     if [[ "$CURRENT_VERSION" == "$NEW_VERSION" ]]; then
-      msg_ok "No update required. Already at ${NEW_VERSION}."
+      msg_ok "No update required; already at ${NEW_VERSION}."
       rm -rf "$DEB_TMP"
       exit
     fi
-    msg_info "Downloading ${APP} ${NEW_VERSION} (amd64)"
+    msg_info "Downloading ${APP} ${NEW_VERSION}"
     LOCAL_DEB="$DEB_TMP/node64_${NEW_VERSION}_amd64.deb"
     SUMS_FILE="$DEB_TMP/node64-deb.sha256"
-    curl -fsSL --retry 3 -o "$LOCAL_DEB" \
+    curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$LOCAL_DEB" \
       "https://github.com/ipv64net/node64/releases/download/v${NEW_VERSION}/node64_${NEW_VERSION}_amd64.deb" || {
         msg_error "Download of ${APP} ${NEW_VERSION} failed!"
         rm -rf "$DEB_TMP"
         exit 1
       }
-    curl -fsSL --retry 3 -o "$SUMS_FILE" \
+    curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$SUMS_FILE" \
       "https://github.com/ipv64net/node64/releases/download/v${NEW_VERSION}/node64-deb.sha256" || {
         msg_error "Download of the checksum file failed!"
         rm -rf "$DEB_TMP"

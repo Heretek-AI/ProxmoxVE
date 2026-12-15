@@ -95,12 +95,21 @@ function update_script() {
   # Preserve the running image's immutable identity before pulling: if
   # both installs use the mutable "latest" tag, restoring the Compose
   # file alone would reselect the candidate image. Resolve the running
-  # container's image ID now, and pin it in the backup so recovery
-  # restores the original image, not just the original tag text.
+  # container's image ID now, create a valid local rollback tag for it
+  # (aptacode/rackpeek:rollback-<short-id> — a Docker tag cannot contain
+  # the second colon of "aptacode/rackpeek:sha256:…"), and pin that tag
+  # in the backup so recovery restores the original image, not just the
+  # original tag text. If tagging fails, backup-tag pinning is skipped
+  # (the pull-failure path still restores the unmodified backup).
   local previous_image_id=""
   previous_image_id="$(docker inspect -f '{{.Image}}' rackpeek 2>/dev/null || true)"
-  if [[ "$previous_image_id" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-    sed -i -E "s@(image:[[:space:]]*aptacode/rackpeek:)[A-Za-z0-9._-]+@\1${previous_image_id}@" /opt/rackpeek_compose_backup
+  if [[ "$previous_image_id" =~ ^sha256:([0-9a-f]{12})[0-9a-f]{52}$ ]]; then
+    local rollback_tag="rollback-${BASH_REMATCH[1]}"
+    if docker tag "${previous_image_id}" "aptacode/rackpeek:${rollback_tag}" 2>/dev/null; then
+      sed -i -E "s@(image:[[:space:]]*aptacode/rackpeek:)([A-Za-z0-9._-]+)?@\1${rollback_tag}@" /opt/rackpeek_compose_backup
+    else
+      msg_warn "Failed to create rollback tag for ${previous_image_id}; backup keeps its original image tag."
+    fi
   fi
 
   # Pull the candidate image BEFORE stopping the service: a failed pull

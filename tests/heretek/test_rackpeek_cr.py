@@ -47,6 +47,24 @@ case "$1" in
     exit 0
     ;;
   start)
+    # Simulated Compose boundary: systemd start consumes the live
+    # Compose file here, so an invalid image reference (e.g. a
+    # sha256:... tag with a second colon) fails the start for every
+    # caller, including all rollback restarts.
+    if [ -n "${FAKE_COMPOSE_FILE:-}" ] && [ -f "$FAKE_COMPOSE_FILE" ]; then
+      _img="$(sed -n 's/.*image:[[:space:]]*//p' "$FAKE_COMPOSE_FILE" | head -n 1 | tr -d ' \\r')"
+      case "$_img" in
+        aptacode/rackpeek:*)
+          _ref_tag="${_img#aptacode/rackpeek:}"
+          case "$_ref_tag" in
+            *:*|*/*|"")
+              echo "Error parsing reference: $_img is not a valid repository/tag" >&2
+              exit 1
+              ;;
+          esac
+          ;;
+      esac
+    fi
     fails="$(cat "$FAKE_STATE_DIR/start_fails" 2>/dev/null || echo 0)"
     if [ "$fails" -gt 0 ]; then
       printf '%s\\n' "$((fails - 1))" > "$FAKE_STATE_DIR/start_fails"
@@ -71,11 +89,52 @@ case "$1" in
     printf 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n'
     exit 0
     ;;
+  tag)
+    # Emulate: docker tag <id> aptacode/rackpeek:<valid-tag>
+    case "${3:-}" in
+      aptacode/rackpeek:*) ;;
+      *) echo "Error: invalid reference format" >&2; exit 1 ;;
+    esac
+    _tag="${3#aptacode/rackpeek:}"
+    case "$_tag" in
+      *:*|*/*) echo "Error: invalid reference format" >&2; exit 1 ;;
+    esac
+    if [ "${FAKE_TAG_FAIL:-0}" = "1" ]; then
+      echo "Error: simulated tag failure" >&2
+      exit 1
+    fi
+    printf '%s\\n' "$3" >> "$FAKE_STATE_DIR/tags"
+    exit 0
+    ;;
+  compose)
+    # Simulated Compose boundary: read the live compose file (cwd is
+    # /opt/rackpeek in the driver) and reject an invalid image
+    # reference on pull/up — e.g. aptacode/rackpeek:sha256:... whose
+    # tag contains a forbidden second colon. The candidate-pull
+    # failure knob applies only to the pull of the NEW tag.
+    _img="$(sed -n 's/.*image:[[:space:]]*//p' ./docker-compose.yml 2>/dev/null | head -n 1 | tr -d ' \\r')"
+    case "$_img" in
+      aptacode/rackpeek:*)
+        _ref_tag="${_img#aptacode/rackpeek:}"
+        case "$_ref_tag" in
+          *:*|*/*|"")
+            echo "Error parsing reference: $_img is not a valid repository/tag" >&2
+            exit 1
+            ;;
+        esac
+        ;;
+      "")
+        echo "Error: no image reference in compose" >&2
+        exit 1
+        ;;
+    esac
+    if [ "$2" = "pull" ] && [ "${FAKE_PULL_FAIL:-0}" = "1" ]; then
+      echo "Error response from daemon: simulated pull failure" >&2
+      exit 1
+    fi
+    exit 0
+    ;;
 esac
-if [ "${FAKE_PULL_FAIL:-0}" = "1" ]; then
-  echo "Error response from daemon: simulated pull failure" >&2
-  exit 1
-fi
 exit 0
 """
 
@@ -111,6 +170,7 @@ header_info() { :; }
 check_container_storage() { :; }
 check_container_resources() { :; }
 msg_info() { echo "INFO $*"; }
+msg_warn() { echo "WARN $*" >&2; }
 msg_ok() { echo "OK $*"; }
 msg_error() { echo "ERROR $*" >&2; }
 STD=""
@@ -175,6 +235,7 @@ class RackPeekUpdateBehaviorTests(unittest.TestCase):
         env["PATH"] = f"{self.bin_dir}{os.pathsep}{env.get('PATH', '')}"
         env["FAKE_LOG"] = str(self.log)
         env["FAKE_STATE_DIR"] = str(self.state_dir)
+        env["FAKE_COMPOSE_FILE"] = str(self.compose)
         for key, value in env_extra.items():
             env[key] = value
         return subprocess.run(
@@ -202,13 +263,44 @@ class RackPeekUpdateBehaviorTests(unittest.TestCase):
 
     def assertPinnedToPreviousImage(self):
         text = self.compose_text()
+        # Valid local rollback tag for the captured image ID
+        # (sha256:aaaa... -> rollback-aaaaaaaaaaaa); the forbidden
+        # aptacode/rackpeek:sha256:... form must never appear.
         self.assertIn(
-            "aptacode/rackpeek:sha256:" + "a" * 64,
+            "aptacode/rackpeek:rollback-" + "a" * 12,
             text,
-            "rollback must pin the pre-pull running image ID, not the mutable tag",
+            "rollback must pin a valid local tag for the pre-pull image, "
+            "not the mutable tag and not image:sha256:...",
         )
+        self.assertNotIn("aptacode/rackpeek:sha256:", text)
         self.assertNotIn("aptacode/rackpeek:v1.2.3", text)
         self.assertNotIn("aptacode/rackpeek:v0.9.0", text)
+        # The tag was actually created for the captured image ID, and
+        # the simulated Compose boundary accepts the rollback file:
+        # validate its image reference the same way `docker compose`
+        # would (a second colon in the tag is invalid).
+        tags = (self.state_dir / "tags").read_text(encoding="utf-8")
+        self.assertIn(
+            "docker tag sha256:" + "a" * 64 + " aptacode/rackpeek:rollback-" + "a" * 12,
+            self.calls_log(),
+        )
+        self.assertIn("aptacode/rackpeek:rollback-" + "a" * 12, tags)
+        image_lines = [
+            ln.split("image:", 1)[1].strip()
+            for ln in text.splitlines()
+            if "image:" in ln
+        ]
+        self.assertEqual(len(image_lines), 1, image_lines)
+        ref = image_lines[0]
+        self.assertTrue(ref.startswith("aptacode/rackpeek:"), ref)
+        tag = ref.split(":", 1)[1]
+        # Split once more on the repository separator only: a valid
+        # tag contains no further colon or slash.
+        repo, _, tag_part = ref.rpartition(":")
+        self.assertEqual(repo, "aptacode/rackpeek", ref)
+        self.assertNotIn(":", tag_part, f"invalid Docker reference: {ref}")
+        self.assertNotIn("/", tag_part, f"invalid Docker reference: {ref}")
+        self.assertRegex(tag_part, r"^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$")
 
     def test_failed_pull_never_stops_service_and_restores_compose(self):
         self.set_active(1)
@@ -262,7 +354,28 @@ class RackPeekUpdateBehaviorTests(unittest.TestCase):
             log.index("docker compose pull"),
             "running image ID must be captured before the candidate pull retargets latest",
         )
+        self.assertLess(
+            log.index("docker inspect"),
+            log.index("docker tag sha256:"),
+        )
+        self.assertLess(
+            log.index("docker tag sha256:"),
+            log.index("docker compose pull"),
+            "valid rollback tag must exist before the candidate pull",
+        )
         self.assertPinnedToPreviousImage()
+
+    def test_failed_rollback_tag_keeps_original_backup_not_invalid_ref(self):
+        # If docker tag fails, no invalid sha256: reference is written;
+        # the backup keeps its original tag and recovery still runs.
+        self.set_active(1)
+        result = self.run_update(FAKE_PULL_FAIL="1", FAKE_TAG_FAIL="1")
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        text = self.compose_text()
+        self.assertIn("aptacode/rackpeek:v0.9.0", text)
+        self.assertNotIn("aptacode/rackpeek:sha256:", text)
+        self.assertNotIn("aptacode/rackpeek:rollback-", text)
+        self.assertIn("Failed to create rollback tag", result.stdout + result.stderr)
 
     def test_failed_recovery_start_is_reported_not_unconditional_success(self):
         self.set_active(1)

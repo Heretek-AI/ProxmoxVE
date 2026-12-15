@@ -12,6 +12,13 @@ can never resurrect an intentionally removed config on a later retry; the
 installer must permit the container IP as the web console Host (i2pd
 strictheaders rejects other Hosts with 403) without disabling validation;
 and it must restart (not just enable --now) i2pd after changing config.
+Recovery must track restore-copy failures: a copy that fails after a
+partial write leaves a truncated destination, and the intact backup must
+be retained (path reported) instead of deleted by cleanup. The managed
+console hostname must be refreshed from the current container address
+when an update applies the restored configuration, because DHCP (the
+default network mode) can change the address and strict Host validation
+would otherwise 403 the new IP URL.
 
 The shell tests extract update_script() / the console-config block from the
 production scripts and run them in a sandbox with stubbed core helpers,
@@ -231,17 +238,70 @@ class SandboxCase(unittest.TestCase):
 def i2pd_update_harness(sandbox: SandboxCase) -> str:
     source = I2PD_CT.read_text(encoding="utf-8")
     update_fn = extract_function(source, "update_script")
-    # Redirect container-absolute paths into the sandbox tree.
+    # Redirect container-absolute paths into the sandbox tree. Order
+    # matters: the sandbox paths inserted here may themselves start
+    # with "/tmp/ (when the sandbox root is under /tmp, the CI
+    # default), so the /tmp rewrites must run BEFORE any substitution
+    # that inserts a sandbox path — otherwise '"/tmp/' re-matches the
+    # just-inserted prefix and doubles it (e.g.
+    # /tmp/<sandbox>/tmp/<sandbox>/etc/i2pd/...), leaving refresh
+    # paths pointing at directories that do not exist.
     i2pd_dir = str(sandbox.etc_i2pd)
     tmp_dir = str(sandbox.tmp_dir)
-    update_fn = update_fn.replace("/etc/i2pd", i2pd_dir)
-    update_fn = update_fn.replace("/etc/os-release", f"{tmp_dir}/os-release")
     update_fn = update_fn.replace('"/tmp/', f'"{tmp_dir}/')
     update_fn = update_fn.replace("(cd /tmp ", f"(cd {tmp_dir} ")
     update_fn = update_fn.replace("(cd /tmp)", f"(cd {tmp_dir})")
+    update_fn = update_fn.replace("/etc/os-release", f"{tmp_dir}/os-release")
+    update_fn = update_fn.replace("/etc/i2pd", i2pd_dir)
     release_json = json.dumps(RELEASE_JSON)
     curl_stub = "curl_with_retry() { printf '%s\\n' \"$2\"; }\n"
     curl_stub += CURL_DOWNLOAD_STUB
+    # Restore copies (backup .bak -> live conf) can be forced to fail after
+    # a partial write, mirroring a full disk mid-copy: the destination is
+    # truncated and cp exits non-zero. Backup copies (-> *.bak) delegate
+    # to the real cp so the attempt backup itself always succeeds.
+    curl_stub += (
+        "sed() {\n"
+        '  if [ "${I2PD_STUB_FAIL_SED:-0}" = 1 ]; then\n'
+        '    echo "stub sed failure" >&2\n'
+        "    return 153\n"
+        "  fi\n"
+        '  command sed "$@"\n'
+        "}\n"
+        "export -f sed\n"
+    )
+    curl_stub += (
+        "mv() {\n"
+        '  local dest="${@: -1}"\n'
+        '  case "$dest" in\n'
+        '    *".managed-console-hostname")\n'
+        '      if [ "${I2PD_STUB_MARKER_FAIL:-0}" = 1 ]; then\n'
+        '        echo "stub marker mv failure" >&2\n'
+        "        return 1\n"
+        "      fi\n"
+        '      command mv "$@"\n'
+        "      ;;\n"
+        "    *)\n"
+        '      command mv "$@"\n'
+        "      ;;\n"
+        "  esac\n"
+        "}\n"
+    )
+    curl_stub += (
+        "cp() {\n"
+        '  local dest="${@: -1}"\n'
+        '  case "$dest" in\n'
+        '    *.bak) command cp "$@" ;;\n'
+        "    *)\n"
+        '      if [ "${I2PD_STUB_FAIL_RESTORE:-0}" = 1 ]; then\n'
+        "        printf 'part' > \"$dest\"\n"
+        "        return 1\n"
+        "      fi\n"
+        '      command cp "$@"\n'
+        "      ;;\n"
+        "  esac\n"
+        "}\n"
+    )
     return (
         "#!/usr/bin/env bash\n"
         "set -Ee -o pipefail\n"
@@ -343,6 +403,198 @@ class I2pdUpdateFlowTests(SandboxCase):
         self.assertEqual(tunnels.read_text(encoding="utf-8"), "user tunnels.conf\n")
         self.assertEqual(self.leftover_backups(), [])
 
+    def test_failed_restore_copy_retains_backup_and_reports_path(self):
+        # Install fails, then the recovery restore copy fails after a
+        # partial write. Cleanup must not delete the intact backup: its
+        # directory is retained and reported for manual recovery.
+        conf = self.write_config("i2pd.conf", "user i2pd.conf\n")
+        tunnels = self.write_config("tunnels.conf", "user tunnels.conf\n")
+        result = self.run_update(I2PD_STUB_FAIL_APT=1, I2PD_STUB_FAIL_RESTORE=1)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        output = result.stdout + result.stderr
+        self.assertIn("backups retained at", output)
+        retained = [
+            p
+            for p in self.etc_i2pd.iterdir()
+            if p.is_dir() and p.name.startswith(".update-backup")
+        ]
+        self.assertEqual(len(retained), 1, f"retained dirs: {retained}")
+        self.assertIn(str(retained[0]), output)
+        self.assertEqual(
+            (retained[0] / "i2pd.conf.bak").read_text(encoding="utf-8"),
+            "user i2pd.conf\n",
+        )
+        self.assertEqual(
+            (retained[0] / "tunnels.conf.bak").read_text(encoding="utf-8"),
+            "user tunnels.conf\n",
+        )
+        # The failed copy left its partial write behind (proves the
+        # failure really occurred rather than being skipped).
+        self.assertEqual(conf.read_text(encoding="utf-8"), "part")
+        self.assertEqual(tunnels.read_text(encoding="utf-8"), "part")
+
+    def test_update_refreshes_stale_console_hostname_from_current_ip(self):
+        # Installed when the container IP was 192.0.2.50; DHCP has since
+        # changed it to .51 (the hostname stub reports the new address).
+        # The update restores the backed-up config, so the managed
+        # hostname must be refreshed before the service starts, with
+        # strict Host validation left enabled.
+        conf = self.write_config(
+            "i2pd.conf",
+            "[http]\naddress = 0.0.0.0\nhostname = 192.0.2.50\nstrictheaders = true\n",
+        )
+        result = self.run_update(I2PD_STUB_HOSTNAME_I="192.0.2.51 2001:db8::1")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        text = conf.read_text(encoding="utf-8")
+        self.assertIn("hostname = 192.0.2.51", text)
+        self.assertNotIn("192.0.2.50", text)
+        self.assertIn("strictheaders = true", text)
+        self.assertIn("systemctl start i2pd", self.stub_calls())
+
+    def test_recovery_refreshes_stale_console_hostname(self):
+        # Same stale-hostname refresh on the failure-recovery path: the
+        # restored configuration must not restart i2pd with a hostname
+        # that strict validation will 403 at the current address.
+        conf = self.write_config("i2pd.conf", "[http]\nhostname = 192.0.2.50\n")
+        result = self.run_update(
+            I2PD_STUB_FAIL_APT=1, I2PD_STUB_HOSTNAME_I="192.0.2.51"
+        )
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        text = conf.read_text(encoding="utf-8")
+        self.assertIn("hostname = 192.0.2.51", text)
+        self.assertNotIn("192.0.2.50", text)
+        self.assertIn("systemctl start i2pd", self.stub_calls())
+
+    def test_update_preserves_operator_console_hostname(self):
+        # Operator replaced the installer-managed IP with their own
+        # console hostname; neither successful update nor recovery may
+        # overwrite it (strict Host checking expects that hostname).
+        conf = self.write_config(
+            "i2pd.conf",
+            "[http]\naddress = 0.0.0.0\nhostname = console.example\nstrictheaders = true\n",
+        )
+        result = self.run_update(I2PD_STUB_HOSTNAME_I="192.0.2.51")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        text = conf.read_text(encoding="utf-8")
+        self.assertIn("hostname = console.example", text)
+        self.assertNotIn("192.0.2.51", text)
+        self.assertIn("strictheaders = true", text)
+
+    def test_recovery_preserves_operator_console_hostname(self):
+        conf = self.write_config("i2pd.conf", "[http]\nhostname = console.example\n")
+        result = self.run_update(
+            I2PD_STUB_FAIL_APT=1, I2PD_STUB_HOSTNAME_I="192.0.2.51"
+        )
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        text = conf.read_text(encoding="utf-8")
+        self.assertIn("hostname = console.example", text)
+        self.assertNotIn("192.0.2.51", text)
+
+    def test_tracked_managed_value_refreshes_but_operator_ipv4_preserved(self):
+        # Installer recorded 192.0.2.50 as managed. While the conf still
+        # holds that value it refreshes (and re-tracks) on DHCP change.
+        conf = self.write_config("i2pd.conf", "[http]\nhostname = 192.0.2.50\n")
+        (self.etc_i2pd / ".managed-console-hostname").write_text(
+            "192.0.2.50\n", encoding="utf-8"
+        )
+        result = self.run_update(I2PD_STUB_HOSTNAME_I="192.0.2.51")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("hostname = 192.0.2.51", conf.read_text(encoding="utf-8"))
+        self.assertEqual(
+            (self.etc_i2pd / ".managed-console-hostname").read_text(encoding="utf-8"),
+            "192.0.2.51\n",
+        )
+        # Operator changed the hostname to a different IPv4: that is no
+        # longer the tracked managed value, so it must be preserved.
+        conf.write_text("[http]\nhostname = 192.0.2.99\n", encoding="utf-8")
+        result = self.run_update(I2PD_STUB_HOSTNAME_I="192.0.2.52")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        text = conf.read_text(encoding="utf-8")
+        self.assertIn("hostname = 192.0.2.99", text)
+        self.assertNotIn("192.0.2.52", text)
+
+    def test_failed_sed_does_not_advance_marker(self):
+        # PR #712: if the config edit fails but the marker write succeeds,
+        # the marker points at the new IP while the config still holds
+        # the old one — later refreshes then see an "operator override"
+        # and never refresh again. Neither side may advance alone.
+        conf = self.write_config("i2pd.conf", "[http]\nhostname = 192.0.2.50\n")
+        (self.etc_i2pd / ".managed-console-hostname").write_text(
+            "192.0.2.50\n", encoding="utf-8"
+        )
+        result = self.run_update(
+            I2PD_STUB_HOSTNAME_I="192.0.2.51", I2PD_STUB_FAIL_SED=1
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("hostname = 192.0.2.50", conf.read_text(encoding="utf-8"))
+        self.assertEqual(
+            (self.etc_i2pd / ".managed-console-hostname").read_text(encoding="utf-8"),
+            "192.0.2.50\n",
+        )
+        self.assertFalse(
+            any(
+                p.name.startswith(".managed-console-hostname.tmp")
+                for p in self.etc_i2pd.iterdir()
+            )
+        )
+
+    def test_failed_sed_recovery_does_not_advance_marker(self):
+        # Same consistency rule on the recovery path: a failed sed during
+        # recovery must not advance the marker either.
+        conf = self.write_config("i2pd.conf", "[http]\nhostname = 192.0.2.50\n")
+        (self.etc_i2pd / ".managed-console-hostname").write_text(
+            "192.0.2.50\n", encoding="utf-8"
+        )
+        result = self.run_update(
+            I2PD_STUB_FAIL_APT=1,
+            I2PD_STUB_HOSTNAME_I="192.0.2.51",
+            I2PD_STUB_FAIL_SED=1,
+        )
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("hostname = 192.0.2.50", conf.read_text(encoding="utf-8"))
+        self.assertEqual(
+            (self.etc_i2pd / ".managed-console-hostname").read_text(encoding="utf-8"),
+            "192.0.2.50\n",
+        )
+
+    def test_failed_marker_write_does_not_advance_hostname(self):
+        # Reverse mismatch: the marker write fails after a successful
+        # sed. The config must not be left at the new IP with a stale
+        # marker — the next refresh must still see a managed value.
+        conf = self.write_config("i2pd.conf", "[http]\nhostname = 192.0.2.50\n")
+        marker = self.etc_i2pd / ".managed-console-hostname"
+        marker.write_text("192.0.2.50\n", encoding="utf-8")
+        # Make the marker path unwritable by replacing it with a directory
+        # after the first read: the stubbed mv fails, sed already ran.
+        result = self.run_update(
+            I2PD_STUB_HOSTNAME_I="192.0.2.51", I2PD_STUB_MARKER_FAIL=1
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        text = conf.read_text(encoding="utf-8")
+        marker_text = marker.read_text(encoding="utf-8")
+        # Consistent pair: either both advanced or neither did.
+        consistent = (
+            "hostname = 192.0.2.51" in text and marker_text == "192.0.2.51\n"
+        ) or ("hostname = 192.0.2.50" in text and marker_text == "192.0.2.50\n")
+        self.assertTrue(consistent, f"conf={text!r} marker={marker_text!r}")
+        self.assertFalse(
+            any(
+                p.name.startswith(".managed-console-hostname.tmp")
+                for p in self.etc_i2pd.iterdir()
+            )
+        )
+
+    def test_hostname_outside_http_section_is_not_refreshed(self):
+        conf = self.write_config(
+            "i2pd.conf",
+            "[http]\naddress = 0.0.0.0\n[httpproxy]\nhostname = 192.0.2.50\n",
+        )
+        result = self.run_update(I2PD_STUB_HOSTNAME_I="192.0.2.51")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        text = conf.read_text(encoding="utf-8")
+        self.assertIn("[httpproxy]\nhostname = 192.0.2.50", text)
+        self.assertNotIn("hostname = 192.0.2.51", text)
+
     def test_stale_backup_cannot_resurrect_removed_config(self):
         # Attempt 1 fails checksum (leaving a legacy-format .bak behind on
         # the pre-fix code). The operator then removes tunnels.conf; the
@@ -435,6 +687,10 @@ class I2pdInstallFlowTests(SandboxCase):
         end = source.index("\n", end) + 1
         block = source[start:end]
         block = block.replace(
+            "/etc/i2pd/.managed-console-hostname",
+            str(sandbox.etc_i2pd / ".managed-console-hostname"),
+        )
+        block = block.replace(
             "/etc/i2pd/i2pd.conf", str(sandbox.etc_i2pd / "i2pd.conf")
         )
         return block
@@ -450,6 +706,9 @@ class I2pdInstallFlowTests(SandboxCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("address = 0.0.0.0", conf)
         self.assertIn("hostname = 192.0.2.50", conf)
+        # The managed value is tracked separately for the update path.
+        managed = self.etc_i2pd / ".managed-console-hostname"
+        self.assertEqual(managed.read_text(encoding="utf-8"), "192.0.2.50\n")
         # Host validation stays enabled: strictheaders is never disabled.
         self.assertNotIn("strictheaders = false", conf)
         self.assertNotRegex(conf, r"(?m)^strictheaders\s*=\s*false")

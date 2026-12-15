@@ -1,0 +1,56 @@
+{
+    "name": "pgAdmin 4",
+    "slug": "pgadmin",
+    "categories": [
+        8
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 5050,
+    "documentation": "https://www.pgadmin.org/docs/pgadmin4/latest/server_deployment.html",
+    "website": "https://www.pgadmin.org",
+    "logo": null,
+    "config_path": "/var/lib/pgadmin/pgadmin4.db",
+    "description": "pgAdmin 4 is the official open-source web administration and development platform for PostgreSQL: servers, databases, schemas, tables, query tool, backups and user management from the browser. This installer installs the official pgadmin4-server package from the signed pgAdmin APT repository (amd64, Debian 12/13) and serves it with upstream's standalone Gunicorn hosting on port 5050 (single worker, as pgAdmin requires). pgAdmin itself needs no local PostgreSQL server — add remote servers in the UI.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/pgadmin.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Web UI at http://<IP>:5050 (plain HTTP, gunicorn). Put it behind a TLS reverse proxy (nginx/Caddy/Traefik/Cloudflare Tunnel) for anything beyond a trusted LAN — pgAdmin holds database credentials for every server you register. An HTTPS proxy alone does not make pgAdmin set the Secure attribute on its session cookie (SESSION_COOKIE_SECURE defaults to False): set SESSION_COOKIE_SECURE=True in pgAdmin's configuration for HTTPS deployments so the cookie is never sent over plain HTTP to the same host.",
+            "type": "warning"
+        },
+        {
+            "text": "First administrator is generated at install: email admin@pgadmin.local, password in /root/.pgadmin-credentials inside the container (mode 600, created once — updates never rotate it). Log in and change the password immediately; additional users are managed in the UI (File > Preferences / User Management).",
+            "type": "warning"
+        },
+        {
+            "text": "Installs the repository's current pgadmin4-server candidate (unpinned — 9.20 was the latest at the time of writing) from the official signed repository https://ftp.postgresql.org/pub/pgadmin/pgadmin4/apt/<codename> (Debian 12 bookworm / 13 trixie, amd64 only — the repo publishes no arm64/armhf builds). The pgadmin4 meta package and pgadmin4-web (Apache/mod_wsgi) are not in the current signed index, so the UI runs under upstream's documented standalone Gunicorn instead of Apache; postgresql-client is pulled in as a package Recommend.",
+            "type": "info"
+        },
+        {
+            "text": "State lives in /var/lib/pgadmin (SQLite config database pgadmin4.db 0600, sessions, per-user storage) and /var/log/pgadmin; code and the bundled Python venv live in /usr/pgadmin4. Back up pgadmin4.db to preserve registered servers and accounts. No local PostgreSQL server is required or installed.",
+            "type": "info"
+        },
+        {
+            "text": "Update with /usr/bin/update inside the container: it upgrades pgadmin4-server from the same signed repo, backing up and restoring pgadmin4.db and storage, then restarts pgadmin4 and probes http://127.0.0.1:5050/login. Rerunning ct/pgadmin.sh does not reinstall into the existing container — it creates another container with a fresh database and fresh credentials; use /usr/bin/update inside the existing container to upgrade it in place.",
+            "type": "info"
+        }
+    ]
+}

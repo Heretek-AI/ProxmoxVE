@@ -137,14 +137,14 @@ msg_ok "Installed EXO ${EXO_VERSION} source to ${SRC_DIR}"
 
 msg_info "Building EXO Dashboard"
 export PATH="/root/.cargo/bin:/usr/local/bin:$PATH"
-if ! (cd "${SRC_DIR}/dashboard" && npm install --no-audit --no-fund && npm run build); then
+if ! (cd "${SRC_DIR}/dashboard" && npm install --ignore-scripts --no-audit --no-fund && npm run build); then
   msg_error "Failed to build the EXO dashboard; refusing to install"
   exit 1
 fi
 msg_ok "Built EXO Dashboard"
 
 msg_info "Installing EXO Python Environment"
-if ! UV_PROJECT_ENVIRONMENT="$VENV_DIR" uv sync --project "$SRC_DIR" --extra mlx-cpu; then
+if ! UV_PROJECT_ENVIRONMENT="$VENV_DIR" uv sync --project "$SRC_DIR" --extra mlx-cpu --no-build; then
   msg_error "uv sync failed for EXO ${EXO_VERSION}; refusing to install"
   exit 1
 fi
@@ -238,6 +238,7 @@ while ((SECONDS < EXO_HEALTH_DEADLINE)); do
   EXO_CODE="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "http://127.0.0.1:52415/" 2>/dev/null || true)"
   case "${EXO_CODE}" in
   2* | 3*) EXO_HEALTHY="yes" ;;
+  *) ;;
   esac
   if [[ -n "${EXO_HEALTHY}" ]]; then
     break

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
+readonly CURL_HTTPS_PROTO="=https"
 # shellcheck source=/dev/null
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
+source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/exo-explore/exo
@@ -86,11 +87,11 @@ function update_script() {
   if [[ -n "${var_exo_version:-}" && "${var_exo_version}" != "latest" ]]; then
     LATEST="v${var_exo_version#v}"
   else
-    LATEST="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 10 --max-time 30 \
+    LATEST="$(curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 --retry 3 --connect-timeout 10 --max-time 30 \
       https://api.github.com/repos/exo-explore/exo/releases/latest 2>/dev/null |
       jq -r '.tag_name // empty' 2>/dev/null || true)"
     if [[ ! "${LATEST}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-      LATEST="$(curl -fsSI --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 10 --max-time 30 \
+      LATEST="$(curl -fsSI --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 --retry 3 --connect-timeout 10 --max-time 30 \
         https://github.com/exo-explore/exo/releases/latest 2>/dev/null |
         grep -i '^location:' | head -n 1 | sed -E 's|.*/tag/([^[:space:]]+).*|\1|' || true)"
     fi
@@ -115,7 +116,7 @@ function update_script() {
   local EXO_TMP=""
   EXO_TMP="$(mktemp -d)"
   local EXO_TGZ="exo-${LATEST}.tar.gz"
-  if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 600 \
+  if ! curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 600 \
     "https://github.com/exo-explore/exo/archive/refs/tags/${LATEST}.tar.gz" -o "${EXO_TMP}/${EXO_TGZ}"; then
     rm -rf "$EXO_TMP"
     msg_error "Failed to download EXO ${LATEST}; service left running on previous version"
@@ -139,28 +140,28 @@ function update_script() {
     exit 1
   fi
   msg_info "Building EXO dashboard for ${LATEST}"
-  if ! (cd "${EXO_TMP}/new/dashboard" && npm install --no-audit --no-fund && npm run build); then
+  if ! (cd "${EXO_TMP}/new/dashboard" && npm install --ignore-scripts --no-audit --no-fund && npm run build); then
     rm -rf "$EXO_TMP"
     msg_error "Failed to build the EXO dashboard for ${LATEST}; service left running on previous version"
     exit 1
   fi
   msg_ok "Built EXO dashboard for ${LATEST}"
 
-  local WAS_ENABLED=0
+  local was_enabled=0
   if systemctl is-enabled --quiet exo 2>/dev/null; then
-    WAS_ENABLED=1
+    was_enabled=1
   fi
   # Record the active state too: an operator-started (but not enabled)
   # service must resume after the update instead of being left stopped.
-  local WAS_ACTIVE=0
+  local was_active=0
   if systemctl is-active --quiet exo 2>/dev/null; then
-    WAS_ACTIVE=1
+    was_active=1
   fi
-  local SHOULD_RUN=0
-  if [[ "$WAS_ACTIVE" -eq 1 || "$WAS_ENABLED" -eq 1 ]]; then
-    SHOULD_RUN=1
+  local should_run=0
+  if [[ "$was_active" -eq 1 || "$was_enabled" -eq 1 ]]; then
+    should_run=1
   fi
-  local VENV_TOUCHED=0
+  local venv_touched=0
 
   # From here on, every failure branch rolls back to the previous
   # source tree (kept at /opt/exo/src.prev), re-syncs its environment
@@ -179,13 +180,12 @@ function update_script() {
       rm -rf /opt/exo/src
       mv /opt/exo/src.prev /opt/exo/src
     fi
-    if [[ "${VENV_TOUCHED}" -eq 1 && -d /opt/exo/src ]]; then
-      if ! UV_PROJECT_ENVIRONMENT=/opt/exo/.venv uv sync --project /opt/exo/src --extra mlx-cpu; then
-        msg_error "Rollback re-sync of the previous EXO version failed; check: journalctl -u exo"
-      fi
+    if [[ "${venv_touched}" -eq 1 && -d /opt/exo/src ]] &&
+      ! UV_PROJECT_ENVIRONMENT=/opt/exo/.venv uv sync --project /opt/exo/src --extra mlx-cpu --no-build; then
+      msg_error "Rollback re-sync of the previous EXO version failed; check: journalctl -u exo"
     fi
     rm -rf "${EXO_TMP}"
-    if [[ "${SHOULD_RUN}" -eq 1 ]]; then
+    if [[ "${should_run}" -eq 1 ]]; then
       systemctl start exo || true
     fi
   }
@@ -207,8 +207,8 @@ function update_script() {
     mv /opt/exo/src /opt/exo/src.prev
   fi
   mv /opt/exo/src.new /opt/exo/src
-  VENV_TOUCHED=1
-  if ! UV_PROJECT_ENVIRONMENT=/opt/exo/.venv uv sync --project /opt/exo/src --extra mlx-cpu; then
+  venv_touched=1
+  if ! UV_PROJECT_ENVIRONMENT=/opt/exo/.venv uv sync --project /opt/exo/src --extra mlx-cpu --no-build; then
     rollback_update
     msg_error "Failed to install EXO ${LATEST} into /opt/exo/.venv; previous version restarted (pending marker kept for retry)"
     exit 1
@@ -221,7 +221,7 @@ function update_script() {
   rm -rf "${EXO_TMP}"
   msg_ok "Updated EXO to ${LATEST}"
 
-  if [[ "${SHOULD_RUN}" -eq 1 ]]; then
+  if [[ "${should_run}" -eq 1 ]]; then
     msg_info "Starting Service"
     if ! systemctl start exo || ! exo_wait_healthy; then
       rollback_update

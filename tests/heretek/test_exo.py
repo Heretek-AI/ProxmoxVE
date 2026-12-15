@@ -81,13 +81,20 @@ class ExoTests(unittest.TestCase):
         self.assertGreaterEqual(self.ct.count("rollback_update\n"), 3)
 
     def test_https_only_external_curls(self):
+        # ct hoists the https-only proto into CURL_HTTPS_PROTO (Sonar S1192);
+        # pin its value so the variable form cannot weaken the restriction.
+        self.assertIn('CURL_HTTPS_PROTO="=https"', self.ct)
         for text in (self.ct, self.install):
             # Join backslash continuations so multi-line curls are one unit.
             logical = text.replace("\\\n", " ")
             for line in logical.splitlines():
                 stripped = line.strip()
                 if re.search(r"\bcurl\s+-", stripped) and "127.0.0.1" not in stripped:
-                    self.assertIn("--proto '=https'", stripped, stripped)
+                    self.assertTrue(
+                        "--proto '=https'" in stripped
+                        or '--proto "${CURL_HTTPS_PROTO}"' in stripped,
+                        stripped,
+                    )
 
     # -- 3: pending marker -------------------------------------------------
     def test_pending_marker_guards_no_update_exit_and_cleared_after_health(self):

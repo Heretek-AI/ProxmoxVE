@@ -293,12 +293,12 @@ msg_ok "Added Restart-On-Failure Policy"
 msg_info "Verifying OpenUEM Services"
 openuem_services_failed=""
 declare -A openuem_component_of=(
-  [openuem - console]="Console"
-  [openuem - agent - worker]="AgentWorker"
-  [openuem - cert - manager - worker]="CertManagerWorker"
-  [openuem - notification - worker]="NotificationWorker"
-  [openuem - nats]="NATS"
-  [openuem - ocsp - responder]="OCSP"
+  [openuem-console]="Console"
+  [openuem-agent-worker]="AgentWorker"
+  [openuem-cert-manager-worker]="CertManagerWorker"
+  [openuem-notification-worker]="NotificationWorker"
+  [openuem-nats]="NATS"
+  [openuem-ocsp-responder]="OCSP"
 )
 for openuem_unit in \
   openuem-console \

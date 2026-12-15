@@ -92,18 +92,72 @@ function update_script() {
     # shellcheck disable=SC1091
     source /usr/local/lib/heretek/tap-pkg.func
     msg_info "Updating ${APP} from the Heretek tap"
+    # Snapshot the accepted targets before updating: tap_pkg_update
+    # swaps `current` on checksum alone, so a candidate that cannot
+    # load must roll both packages back to these targets (the service
+    # keeps running on the old binary; no restart happens).
+    gufo_saved_target=""
+    gufo_saved_previous=""
+    for gufo_saved_pkg in rocm-runtime gufo; do
+      if [[ -L "${TAP_ROOT}/${gufo_saved_pkg}/current" ]]; then
+        gufo_saved_target+="${gufo_saved_pkg}:$(readlink "${TAP_ROOT}/${gufo_saved_pkg}/current")"$'\n'
+      else
+        gufo_saved_target+="${gufo_saved_pkg}:"$'\n'
+      fi
+      if [[ -s "${TAP_ROOT}/${gufo_saved_pkg}/.previous" ]]; then
+        gufo_saved_previous+="${gufo_saved_pkg}:$(cat "${TAP_ROOT}/${gufo_saved_pkg}/.previous")"$'\n'
+      else
+        gufo_saved_previous+="${gufo_saved_pkg}:"$'\n'
+      fi
+    done
+    # Restore one package to its snapshotted target/.previous (see the
+    # snapshot loop above). A swap overwrites .previous with the
+    # outgoing target, so .previous is restored after `current`.
+    gufo_tap_restore_previous() {
+      local restore_pkg="$1" restore_target="" restore_name=""
+      while IFS=: read -r restore_name restore_value; do
+        [[ "$restore_name" == "$restore_pkg" ]] && restore_target="$restore_value"
+      done <<<"$gufo_saved_target"
+      if [[ -z "$restore_target" ]]; then
+        rm -f "${TAP_ROOT}/${restore_pkg}/current"
+      else
+        rm -f "${TAP_ROOT}/${restore_pkg}/.current.new"
+        ln -s "$restore_target" "${TAP_ROOT}/${restore_pkg}/.current.new"
+        mv -Tf "${TAP_ROOT}/${restore_pkg}/.current.new" "${TAP_ROOT}/${restore_pkg}/current"
+      fi
+      while IFS=: read -r restore_name restore_value; do
+        [[ "$restore_name" == "$restore_pkg" ]] && restore_target="$restore_value"
+      done <<<"$gufo_saved_previous"
+      if [[ -z "$restore_target" ]]; then
+        rm -f "${TAP_ROOT}/${restore_pkg}/.previous"
+      else
+        printf '%s\n' "$restore_target" >"${TAP_ROOT}/${restore_pkg}/.previous"
+      fi
+    }
     if tap_pkg_update rocm-runtime && tap_pkg_update gufo; then
       mkdir -p "${TAP_ROOT}/gufo/current/lib"
       cp -a "${TAP_ROOT}/rocm-runtime/current/lib/." "${TAP_ROOT}/gufo/current/lib/"
-      ln -sf "${TAP_ROOT}/gufo/current/bin/gufo" /usr/local/bin/gufo
-      printf '%s\n' "$TAP_ROOT" >"$gufo_tap_root_file"
-      echo "tap" >"${HOME:-/root}/.gufo"
-      msg_ok "Updated ${APP}"
-      msg_info "Restarting Service"
-      systemctl restart gufo
-      msg_ok "Restarted Service"
-      msg_ok "Updated successfully!"
-      exit
+      # Same loadability gate as the installer: ldd must exit 0 and
+      # report no missing library, checked on the merged candidate
+      # before restarting. On failure restore the accepted targets
+      # and keep the running service untouched.
+      if [[ -x "$gufo_tap_bin" ]] && ldd_output="$(ldd "$gufo_tap_bin" 2>&1)" && ! grep -q 'not found' <<<"$ldd_output"; then
+        ln -sf "${TAP_ROOT}/gufo/current/bin/gufo" /usr/local/bin/gufo
+        printf '%s\n' "$TAP_ROOT" >"$gufo_tap_root_file"
+        echo "tap" >"${HOME:-/root}/.gufo"
+        msg_ok "Updated ${APP}"
+        msg_info "Restarting Service"
+        systemctl restart gufo
+        msg_ok "Restarted Service"
+        msg_ok "Updated successfully!"
+        exit
+      fi
+      gufo_tap_restore_previous gufo
+      gufo_tap_restore_previous rocm-runtime
+      msg_error "Updated ${APP} binary does not load cleanly; restored the previous version"
+    else
+      gufo_tap_restore_previous gufo
+      gufo_tap_restore_previous rocm-runtime
     fi
     msg_error "Tap update failed; keeping the current ${APP} install"
     exit 1

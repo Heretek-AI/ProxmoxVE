@@ -245,6 +245,173 @@ class GufoTapInstallTests(unittest.TestCase):
             self.assertNotEqual(accepts("missing"), 0)  # "not found": reject
             self.assertEqual(accepts("clean"), 0)  # exit 0, nothing missing: accept
 
+    def test_ct_update_validates_binary_before_restart_and_restores_on_failure(self):
+        # Regression (CodeRabbit PRRT_kwDOT3k7I87ESrDb): tap_pkg_update
+        # swaps `current` on checksum alone. The update path must run
+        # the same ldd gate as the installer (exit 0 AND no "not found")
+        # on the merged candidate BEFORE restarting, and on failure
+        # restore the pre-update package targets (current + .previous)
+        # and leave the running service alone (no restart).
+        lines = self.ct.splitlines()
+        start = next(
+            i
+            for i, ln in enumerate(lines)
+            if ln.strip().startswith("gufo_saved_target=")
+        )
+        end = next(
+            i for i, ln in enumerate(lines) if 'msg_error "Tap update failed' in ln
+        )
+        # Include the closing `exit 1` of the update-failure path.
+        segment = "\n".join(lines[start : end + 2])
+        self.assertIn('ldd_output="$(ldd "$gufo_tap_bin" 2>&1)"', segment)
+        self.assertIn("gufo_tap_restore_previous gufo", segment)
+        self.assertIn("gufo_tap_restore_previous rocm-runtime", segment)
+        # Snapshot precedes the updates; validation precedes the restart.
+        self.assertLess(
+            segment.index("gufo_saved_target="),
+            segment.index("tap_pkg_update rocm-runtime"),
+        )
+        self.assertLess(
+            segment.index("ldd_output="),
+            segment.index("systemctl restart gufo"),
+        )
+        segment = segment.replace("/usr/local/bin/gufo", "$LINK")
+
+        ldd_stub = (
+            "#!/bin/sh\n"
+            'case "$LDD_MODE" in\n'
+            "  fail) echo 'not a dynamic executable' >&2; exit 1 ;;\n"
+            "  missing) echo 'libamdhip64.so => not found'; exit 0 ;;\n"
+            "  clean) echo 'libamdhip64.so => /lib/libamdhip64.so'; exit 0 ;;\n"
+            "esac\n"
+        )
+        update_stub = (
+            "tap_pkg_update() {\n"
+            '  local pkg="$1"\n'
+            '  if [[ "${UPDATE_FAIL_PKG:-}" == "$pkg" ]]; then return 1; fi\n'
+            "  local cur\n"
+            '  cur="$(basename "$(readlink "$TAP_ROOT/$pkg/current")")"\n'
+            '  printf \'%s\\n\' "$cur" >"$TAP_ROOT/$pkg/.previous"\n'
+            '  rm -f "$TAP_ROOT/$pkg/.current.new"\n'
+            '  ln -s "versions/v2-x86_64" "$TAP_ROOT/$pkg/.current.new"\n'
+            '  mv -Tf "$TAP_ROOT/$pkg/.current.new" "$TAP_ROOT/$pkg/current"\n'
+            "}\n"
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tap_root = root / "opt/gufo-tap"
+            for pkg in ("gufo", "rocm-runtime"):
+                for ver in ("v1-x86_64", "v2-x86_64"):
+                    pkg_dir = tap_root / pkg / "versions" / ver
+                    (pkg_dir / "bin").mkdir(parents=True)
+                    (pkg_dir / "lib").mkdir(parents=True)
+                    binary = pkg_dir / "bin" / "gufo"
+                    binary.write_text("#!/bin/sh\n", encoding="utf-8")
+                    binary.chmod(0o755)
+                    (pkg_dir / "lib" / "libamdhip64.so").write_text(
+                        "stub\n", encoding="utf-8"
+                    )
+                (tap_root / pkg / "current").symlink_to("versions/v1-x86_64")
+                (tap_root / pkg / ".previous").write_text(
+                    "v0-x86_64\n", encoding="utf-8"
+                )
+            link = root / "usr/local/bin/gufo"
+            link.parent.mkdir(parents=True)
+            link.symlink_to(tap_root / "gufo/current/bin/gufo")
+            root_file = root / "gufo-tap-root"
+            root_file.write_text(f"{tap_root}\n", encoding="utf-8")
+            stub_dir = root / "stubbin"
+            stub_dir.mkdir()
+            for name, body in (
+                (
+                    "ldd",
+                    ldd_stub,
+                ),
+                (
+                    "systemctl",
+                    '#!/bin/sh\nprintf \'%s\\n\' "$*" >>"$SYSTEMCTL_LOG"\n',
+                ),
+            ):
+                stub = stub_dir / name
+                stub.write_text(body, encoding="utf-8")
+                stub.chmod(0o755)
+            systemctl_log = root / "systemctl.log"
+
+            def run_scenario(mode: str, fail_pkg: str = "") -> int:
+                for pkg in ("gufo", "rocm-runtime"):
+                    current = tap_root / pkg / "current"
+                    current.unlink()
+                    current.symlink_to("versions/v1-x86_64")
+                    (tap_root / pkg / ".previous").write_text(
+                        "v0-x86_64\n", encoding="utf-8"
+                    )
+                marker = root / ".gufo"
+                if marker.exists():
+                    marker.unlink()
+                systemctl_log.write_text("", encoding="utf-8")
+                prelude = (
+                    "msg_info() { :; }\nmsg_ok() { :; }\n"
+                    'msg_error() { printf "MSG_ERROR: %s\\n" "$*" >&2; }\n'
+                    f"{update_stub}"
+                    f'TAP_ROOT="{tap_root}"\nAPP=Gufo\n'
+                    f'gufo_tap_root_file="{root_file}"\n'
+                    f'gufo_tap_bin="{tap_root}/gufo/current/bin/gufo"\n'
+                    f'LINK="{link}"\nHOME="{root}"\n'
+                )
+                env = {
+                    **os.environ,
+                    "PATH": f"{stub_dir}:{os.environ['PATH']}",
+                    "LDD_MODE": mode,
+                    "UPDATE_FAIL_PKG": fail_pkg,
+                    "SYSTEMCTL_LOG": str(systemctl_log),
+                }
+                return subprocess.run(
+                    ["bash", "-c", prelude + segment],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                ).returncode
+
+            def current_target(pkg: str) -> str:
+                target = os.readlink(tap_root / pkg / "current")
+                return target
+
+            def previous_content(pkg: str) -> str:
+                return (tap_root / pkg / ".previous").read_text(encoding="utf-8")
+
+            # Clean load: update accepted, service restarted.
+            self.assertEqual(run_scenario("clean"), 0)
+            for pkg in ("gufo", "rocm-runtime"):
+                self.assertEqual(current_target(pkg), "versions/v2-x86_64")
+            self.assertIn("restart gufo", systemctl_log.read_text(encoding="utf-8"))
+            self.assertEqual((root / ".gufo").read_text(encoding="utf-8"), "tap\n")
+
+            # Missing library (ldd exit 0 but "not found"): reject,
+            # restore both packages, do not restart, keep old marker state.
+            self.assertEqual(run_scenario("missing"), 1)
+            for pkg in ("gufo", "rocm-runtime"):
+                self.assertEqual(current_target(pkg), "versions/v1-x86_64")
+                self.assertEqual(previous_content(pkg), "v0-x86_64\n")
+            self.assertEqual(systemctl_log.read_text(encoding="utf-8"), "")
+            self.assertFalse((root / ".gufo").exists())
+
+            # ldd failure (exit != 0, no "not found" text): same rejection.
+            self.assertEqual(run_scenario("fail"), 1)
+            for pkg in ("gufo", "rocm-runtime"):
+                self.assertEqual(current_target(pkg), "versions/v1-x86_64")
+                self.assertEqual(previous_content(pkg), "v0-x86_64\n")
+            self.assertEqual(systemctl_log.read_text(encoding="utf-8"), "")
+
+            # Partial update (rocm swapped, gufo fetch fails): the
+            # already-swapped package is restored too, no restart.
+            self.assertEqual(run_scenario("clean", fail_pkg="gufo"), 1)
+            for pkg in ("gufo", "rocm-runtime"):
+                self.assertEqual(current_target(pkg), "versions/v1-x86_64")
+                self.assertEqual(previous_content(pkg), "v0-x86_64\n")
+            self.assertEqual(systemctl_log.read_text(encoding="utf-8"), "")
+
     def _ct_tap_gate_harness(self) -> tuple[str, str]:
         # Extract the TAP_ROOT derivation block and the tap gate condition
         # verbatim from ct/gufo.sh (absolute container paths swapped for

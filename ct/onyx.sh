@@ -48,10 +48,18 @@ start
 build_container
 description
 
+# The footer is built as one printf -v string (colour vars as %s
+# args, reset hoisted into CL_RESET) and printed with a single echo,
+# so no string literal is repeated per line. Onyx serves plain HTTP
+# on 3000 as the trusted-LAN default, so the address is printed
+# scheme-less.
+readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:3000${CL}"
-echo -e "${INFO}${YW} Sign up in the browser — the first user becomes the admin (no default credentials).${CL}"
-echo -e "${INFO}${YW} Configuration and generated secrets live in /opt/onyx/docker_compose/.env (mode 600).${CL}"
-echo -e "${INFO}${YW} Configure an LLM provider (e.g. OpenAI, Anthropic, Ollama) in the admin panel after sign-up.${CL}"
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Access it using the following URL:%s\n%s%s%s%s:3000%s\n%s%s Sign up in the browser — the first user becomes the admin (no default credentials).%s\n%s%s Configuration and generated secrets live in /opt/onyx/docker_compose/.env (mode 600).%s\n%s%s Configure an LLM provider (e.g. OpenAI, Anthropic, Ollama) in the admin panel after sign-up.%s' \
+  "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_footer}"

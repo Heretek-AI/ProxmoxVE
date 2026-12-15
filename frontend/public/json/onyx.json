@@ -34,7 +34,7 @@
   },
   "notes": [
     {
-      "text": "Access the web UI at http://<IP>:3000 and sign up in the browser — the first user becomes the admin (no default credentials). Then configure an LLM provider (OpenAI, Anthropic, Ollama, etc.) in Admin Panel > Organization > LLM Providers. Onyx is plain HTTP by default: keep port 3000 (and 80, the second nginx bind) on a trusted LAN/VPN and put TLS in front before any wider exposure.",
+      "text": "Access the web UI at <IP>:3000 and sign up in the browser — the first user becomes the admin (no default credentials). Then configure an LLM provider (OpenAI, Anthropic, Ollama, etc.) in Admin Panel > Organization > LLM Providers. Onyx is plain HTTP by default: keep port 3000 (and 80, the second nginx bind) on a trusted LAN/VPN and put TLS in front before any wider exposure.",
       "type": "info"
     },
     {

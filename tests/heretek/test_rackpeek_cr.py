@@ -1,14 +1,26 @@
 #!/usr/bin/env python3
-"""Regression tests for the CodeRabbit thread on PR #718 (RackPeek).
+"""Regression tests for the CodeRabbit threads on PR #718 (RackPeek).
 
-update_script stopped the service, backed up the Compose file, rewrote the
-image tag and ran `docker compose pull`. If the pull failed, catch_errors
-(set -E) exited before the restart lines, leaving the working installation
-stopped, and the Compose file already pointed at the new (unpulled) tag.
+Round 1: update_script stopped the service, backed up the Compose file,
+rewrote the image tag and ran `docker compose pull`. If the pull failed,
+catch_errors (set -E) exited before the restart lines, leaving the working
+installation stopped, and the Compose file already pointed at the new
+(unpulled) tag. Fix: back up first, pull the candidate image before
+stopping the service, and on any post-stop failure restore the original
+Compose file and restart the working installation.
 
-Fix: back up first, pull the candidate image before stopping the service,
-and on any post-stop failure restore the original Compose file and restart
-the working installation.
+Round 2:
+- If both installs use `latest`, restoring the Compose file does not
+  restore the original image (the pull retargets the tag). Fix: resolve
+  the running container's image ID before pulling and pin it in the
+  rollback backup.
+- Failed recovery printed unconditional success. Fix: check the config
+  restore and the restart; print "Restarted Service" only on success.
+- Type=simple start returns before Compose/RackPeek is up, so a
+  candidate that fails during startup was reported as a successful
+  update. Fix: a bounded loopback reachability probe gates both the
+  success path and the rollback restart; on probe failure the candidate
+  is stopped and rolled back.
 
 The shell tests extract update_script() from ct/rackpeek.sh and run it
 against fake systemctl/docker/curl/jq stubs in a temp sandbox. No network,
@@ -50,6 +62,16 @@ exit 0
 
 FAKE_DOCKER = """#!/bin/sh
 echo "docker $*" >> "$FAKE_LOG"
+case "$1" in
+  inspect)
+    if [ "${FAKE_INSPECT_FAIL:-0}" = "1" ]; then
+      echo "Error: No such object: rackpeek" >&2
+      exit 1
+    fi
+    printf 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n'
+    exit 0
+    ;;
+esac
 if [ "${FAKE_PULL_FAIL:-0}" = "1" ]; then
   echo "Error response from daemon: simulated pull failure" >&2
   exit 1
@@ -58,7 +80,24 @@ exit 0
 """
 
 FAKE_CURL = """#!/bin/sh
-printf '%s\\n' '{"tag_name":"RackPeek-v1.2.3"}'
+echo "curl $*" >> "$FAKE_LOG"
+case " $* " in
+  *api.github.com*)
+    printf '%s\\n' '{"tag_name":"RackPeek-v1.2.3"}'
+    ;;
+  *)
+    # The loopback reachability probe is the only other curl call.
+    if [ "${FAKE_PROBE_FAIL:-0}" = "1" ]; then
+      echo "curl: (7) Failed to connect: simulated unreachable app" >&2
+      exit 7
+    fi
+    printf 'rackpeek-ok\\n'
+    ;;
+esac
+exit 0
+"""
+
+FAKE_SLEEP = """#!/bin/sh
 exit 0
 """
 
@@ -117,6 +156,7 @@ class RackPeekUpdateBehaviorTests(unittest.TestCase):
             ("docker", FAKE_DOCKER),
             ("curl", FAKE_CURL),
             ("jq", FAKE_JQ),
+            ("sleep", FAKE_SLEEP),
         ):
             stub = self.bin_dir / name
             stub.write_text(body, encoding="utf-8")
@@ -160,6 +200,16 @@ class RackPeekUpdateBehaviorTests(unittest.TestCase):
     def compose_text(self):
         return self.compose.read_text(encoding="utf-8")
 
+    def assertPinnedToPreviousImage(self):
+        text = self.compose_text()
+        self.assertIn(
+            "aptacode/rackpeek:sha256:" + "a" * 64,
+            text,
+            "rollback must pin the pre-pull running image ID, not the mutable tag",
+        )
+        self.assertNotIn("aptacode/rackpeek:v1.2.3", text)
+        self.assertNotIn("aptacode/rackpeek:v0.9.0", text)
+
     def test_failed_pull_never_stops_service_and_restores_compose(self):
         self.set_active(1)
         result = self.run_update(FAKE_PULL_FAIL="1")
@@ -170,7 +220,7 @@ class RackPeekUpdateBehaviorTests(unittest.TestCase):
             self.calls_log(),
             "candidate must be pulled before the service is stopped",
         )
-        self.assertEqual(self.compose_text(), ORIGINAL_COMPOSE)
+        self.assertPinnedToPreviousImage()
         self.assertTrue(self.is_active())
 
     def test_failed_start_restores_compose_and_restarts_old_image(self):
@@ -185,7 +235,7 @@ class RackPeekUpdateBehaviorTests(unittest.TestCase):
             log.index("docker compose pull"), log.index("systemctl stop rackpeek")
         )
         self.assertEqual(log.count("systemctl start rackpeek"), 2)
-        self.assertEqual(self.compose_text(), ORIGINAL_COMPOSE)
+        self.assertPinnedToPreviousImage()
         self.assertTrue(self.is_active())
 
     def test_successful_update_pulls_before_stop_and_starts(self):
@@ -202,6 +252,40 @@ class RackPeekUpdateBehaviorTests(unittest.TestCase):
         )
         self.assertIn("aptacode/rackpeek:v1.2.3", self.compose_text())
         self.assertTrue(self.is_active())
+
+    def test_running_image_id_captured_before_pull_and_pinned_in_backup(self):
+        result = self.run_update(FAKE_PULL_FAIL="1")
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        log = self.calls_log()
+        self.assertLess(
+            log.index("docker inspect"),
+            log.index("docker compose pull"),
+            "running image ID must be captured before the candidate pull retargets latest",
+        )
+        self.assertPinnedToPreviousImage()
+
+    def test_failed_recovery_start_is_reported_not_unconditional_success(self):
+        self.set_active(1)
+        # Every historical start fails, including the rollback restart.
+        self.set_start_fails(10)
+        result = self.run_update(FAKE_PULL_FAIL="0")
+        out = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("Restarted Service", out)
+        self.assertNotIn("Updated successfully!", out)
+        self.assertIn("Failed to restart", out)
+
+    def test_unreachable_candidate_is_stopped_and_rolled_back(self):
+        self.set_active(1)
+        result = self.run_update(FAKE_PULL_FAIL="0", FAKE_PROBE_FAIL="1")
+        out = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("Updated successfully!", out)
+        self.assertNotIn("Restarted Service", out)
+        self.assertIn("did not become reachable", out)
+        # Initial stop plus the candidate stop before rollback.
+        self.assertGreaterEqual(self.calls_log().count("systemctl stop rackpeek"), 2)
+        self.assertPinnedToPreviousImage()
 
 
 if __name__ == "__main__":

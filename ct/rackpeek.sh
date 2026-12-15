@@ -47,12 +47,61 @@ function update_script() {
     release_tag="latest"
   fi
 
+  # Restore the backed-up Compose file and restart. Both operations are
+  # checked: diagnostics are preserved and "Restarted Service" is printed
+  # only when the restore and the start actually succeeded. The restored
+  # file pins the previous image by immutable ID (see below), so recovery
+  # selects the original image even when both installs used the mutable
+  # "latest" tag.
+  rackpeek_start_and_wait() {
+    # Type=simple with ExecStart=docker compose up: systemd returns as
+    # soon as the compose process forks; it does not wait for Compose or
+    # RackPeek itself. Observe the application over loopback with a
+    # bounded probe and report failure so the caller can roll back
+    # instead of declaring success for a candidate that never came up.
+    local wait_left
+    for attempt in {1..30}; do
+      if curl -fsS --connect-timeout 2 --max-time 2 "http://127.0.0.1:8080/" >/dev/null 2>&1; then
+        return 0
+      fi
+      wait_left=$((30 - attempt))
+      if ((wait_left > 1)); then
+        wait_left=1
+      fi
+      if ((wait_left > 0)); then
+        sleep "${wait_left}"
+      fi
+    done
+    return 1
+  }
+
   rackpeek_restore_service() {
-    cp /opt/rackpeek_compose_backup /opt/rackpeek/docker-compose.yml 2>/dev/null || true
+    if ! cp /opt/rackpeek_compose_backup /opt/rackpeek/docker-compose.yml; then
+      msg_error "Failed to restore the previous ${APP} configuration; check /opt/rackpeek_compose_backup."
+      return 1
+    fi
     msg_info "Restarting Service"
-    systemctl start rackpeek 2>/dev/null || true
+    if ! systemctl start rackpeek; then
+      msg_error "Failed to restart ${APP} with the previous image."
+      return 1
+    fi
+    if ! rackpeek_start_and_wait; then
+      msg_error "${APP} did not become reachable after restart; check journalctl -u rackpeek."
+      return 1
+    fi
     msg_ok "Restarted Service"
   }
+
+  # Preserve the running image's immutable identity before pulling: if
+  # both installs use the mutable "latest" tag, restoring the Compose
+  # file alone would reselect the candidate image. Resolve the running
+  # container's image ID now, and pin it in the backup so recovery
+  # restores the original image, not just the original tag text.
+  local previous_image_id=""
+  previous_image_id="$(docker inspect -f '{{.Image}}' rackpeek 2>/dev/null || true)"
+  if [[ "$previous_image_id" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+    sed -i -E "s@(image:[[:space:]]*aptacode/rackpeek:)[A-Za-z0-9._-]+@\1${previous_image_id}@" /opt/rackpeek_compose_backup
+  fi
 
   # Pull the candidate image BEFORE stopping the service: a failed pull
   # then leaves the running installation untouched.
@@ -73,6 +122,17 @@ function update_script() {
   msg_info "Starting Service"
   if ! systemctl start rackpeek; then
     msg_error "Failed to start ${APP} with the new image; restoring the previous configuration."
+    systemctl stop rackpeek 2>/dev/null || true
+    rackpeek_restore_service
+    exit 1
+  fi
+  # Type=simple: the start above can succeed before Compose/RackPeek is
+  # actually up. Verify reachability before declaring success; if the
+  # candidate never comes up, stop it (so Restart=always cannot keep
+  # retrying it) and roll back to the previous image.
+  if ! rackpeek_start_and_wait; then
+    msg_error "${APP} did not become reachable with the new image; restoring the previous configuration."
+    systemctl stop rackpeek 2>/dev/null || true
     rackpeek_restore_service
     exit 1
   fi

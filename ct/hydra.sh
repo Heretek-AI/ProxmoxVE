@@ -6,7 +6,10 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/ory/hydra | Docs: https://www.ory.sh/hydra/docs/
 
-APP="Ory Hydra"
+# APP doubles as the install-script slug: core builds
+# install/<lowercased APP with spaces removed>-install.sh, so APP="Ory Hydra"
+# would look for install/oryhydra-install.sh. Keep it "Hydra" (= hydra slug).
+APP="Hydra"
 var_tags="${var_tags:-oauth2;oidc;authentication;security}"
 var_cpu="${var_cpu:-1}"
 var_ram="${var_ram:-1024}"

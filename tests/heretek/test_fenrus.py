@@ -158,6 +158,60 @@ class FenrusTests(unittest.TestCase):
         self.assertIn("plain HTTP", notes)
         self.assertIn(EXPECTED_COMMIT, catalog["description"])
 
+    def test_build_failure_message_does_not_claim_running(self) -> None:
+        # The helper may fail to restart the restored service, so the
+        # ct failure path must not claim the previous version is
+        # running; it must direct the operator to check service state.
+        self.assertNotIn("left or restored running", self.ct)
+        self.assertNotIn("previous version was left", self.ct)
+        self.assertIn("check the service state", self.ct)
+        self.assertIn("systemctl status fenrus", self.ct)
+
+    def test_helper_health_check_inside_transaction_before_commit(self) -> None:
+        # Health validation lives in the helper's deployment
+        # transaction: the PREV snapshot is taken, the new build is
+        # started, then HTTP health is probed, and only on success is
+        # the new commit recorded. A health failure flips DEPLOY_OK
+        # so the rollback below restores the previous files.
+        snapshot = self.helper.index('PREV="$WORK/prev-app"')
+        start = self.helper.index('systemctl start "$SERVICE" || DEPLOY_OK=0')
+        health = self.helper.index(
+            'curl -fsS --connect-timeout 2 --max-time "${FENRUS_HELPER_CURL_MAX}" "http://127.0.0.1:3000/"'
+        )
+        rollback_gate = self.helper.index('if [[ "$DEPLOY_OK" -ne 1 ]]; then')
+        commit = self.helper.index('>"$INSTALL_DIR/.fenrus-commit"', health)
+        self.assertLess(snapshot, start)
+        self.assertLess(start, health)
+        self.assertLess(health, rollback_gate)
+        self.assertLess(rollback_gate, commit)
+        health_block = self.helper[health:rollback_gate]
+        self.assertIn("DEPLOY_OK=0", health_block)
+        self.assertIn("did not become healthy", health_block)
+
+    def test_helper_stops_installed_unit_even_when_activating(self) -> None:
+        # A unit waiting in RestartSec is "activating", not "active":
+        # the pre-copy stop must key on the installed unit file (and
+        # require success), while WAS_ACTIVE (which now also counts
+        # activating) stays separate for the rollback restart.
+        self.assertIn("activating", self.helper)
+        self.assertIn(
+            'if [[ -f "$SERVICE_FILE" ]]; then\n  if ! systemctl stop "$SERVICE"; then',
+            self.helper,
+        )
+        self.assertNotIn(
+            'if [[ "$WAS_ACTIVE" -eq 1 ]]; then\n  if ! systemctl stop',
+            self.helper,
+        )
+        stop = self.helper.index('systemctl stop "$SERVICE"')
+        swap = self.helper.index('cp -a "$STAGE/." "$INSTALL_DIR/"')
+        self.assertLess(stop, swap)
+
+    def test_already_current_path_keeps_startup_and_health_checks(self) -> None:
+        already = self.update.index("already at the latest commit")
+        healthy_wait = self.update.index("Waiting for Fenrus to become healthy")
+        self.assertLess(already, healthy_wait)
+        self.assertIn("systemctl start fenrus", self.update)
+
     def test_scripts_syntax_catalog_json_and_helper_syntax(self) -> None:
         json.loads(CATALOG.read_text(encoding="utf-8"))
         for script in (CT_SCRIPT, INSTALL_SCRIPT):

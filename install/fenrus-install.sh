@@ -51,7 +51,9 @@ msg_ok "Created Fenrus User and Data Directory"
 # service again. A failed clone or publish therefore leaves a running
 # Fenrus untouched, and a failed deployment after the stop restores the
 # snapshot of the previous application files and restarts the previous
-# service; the commit marker is written only after a successful start.
+# service; the commit marker is written only after a successful start
+# and health check, so the previous files stay recoverable until the
+# new build actually answers HTTP.
 # `fenrus-build --latest` prints the current master SHA.
 msg_info "Creating Fenrus Build Helper"
 cat <<'EOF2' >/usr/local/bin/fenrus-build
@@ -126,12 +128,25 @@ if [[ -f "$INSTALL_DIR/Fenrus.dll" ]]; then
   PREV_COMMIT="$(cat "$INSTALL_DIR/.fenrus-commit" 2>/dev/null || true)"
 fi
 WAS_ACTIVE=0
-if [[ -f "$SERVICE_FILE" ]] && systemctl is-active --quiet "$SERVICE"; then
-  WAS_ACTIVE=1
+if [[ -f "$SERVICE_FILE" ]]; then
+  # A unit waiting in RestartSec reports "activating", not "active";
+  # treat any live or pending state as was-active for the rollback
+  # restart policy below.
+  ACTIVE_STATE="$(systemctl is-active "$SERVICE" 2>/dev/null || true)"
+  case "$ACTIVE_STATE" in
+    active | activating | deactivating | reloading) WAS_ACTIVE=1 ;;
+  esac
+  if systemctl is-active --quiet "$SERVICE" 2>/dev/null; then
+    WAS_ACTIVE=1
+  fi
 fi
 
 DEPLOY_OK=1
-if [[ "$WAS_ACTIVE" -eq 1 ]]; then
+# Stop whenever the unit is installed, even if it is only waiting to
+# restart (activating): a pending restart must not launch Fenrus
+# while the swap below is replacing its files. WAS_ACTIVE above
+# stays separate and governs only the rollback restart.
+if [[ -f "$SERVICE_FILE" ]]; then
   if ! systemctl stop "$SERVICE"; then
     echo "fenrus-build: failed to stop $SERVICE before deployment; previous files untouched" >&2
     exit 1
@@ -146,6 +161,42 @@ if [[ "$DEPLOY_OK" -eq 1 ]]; then
 fi
 if [[ "$DEPLOY_OK" -eq 1 && -f "$SERVICE_FILE" ]]; then
   systemctl start "$SERVICE" || DEPLOY_OK=0
+fi
+if [[ "$DEPLOY_OK" -eq 1 && -f "$SERVICE_FILE" ]]; then
+  # Health is part of the deployment transaction: keep the PREV
+  # snapshot (in $WORK, removed only by the EXIT trap) until the new
+  # build actually answers HTTP, and let the rollback below restore
+  # the previous files and restart the previous service on timeout
+  # instead of recording a broken commit as current. Skipped when no
+  # unit is installed yet (initial install creates it afterwards and
+  # health-checks it there).
+  FENRUS_HELPER_HEALTHY=""
+  FENRUS_HELPER_DEADLINE=$((SECONDS + 30))
+  while ((SECONDS < FENRUS_HELPER_DEADLINE)); do
+    FENRUS_HELPER_LEFT=$((FENRUS_HELPER_DEADLINE - SECONDS))
+    if ((FENRUS_HELPER_LEFT <= 0)); then
+      break
+    fi
+    FENRUS_HELPER_CURL_MAX="${FENRUS_HELPER_LEFT}"
+    if ((FENRUS_HELPER_CURL_MAX > 5)); then
+      FENRUS_HELPER_CURL_MAX=5
+    fi
+    if curl -fsS --connect-timeout 2 --max-time "${FENRUS_HELPER_CURL_MAX}" "http://127.0.0.1:3000/" >/dev/null 2>&1; then
+      FENRUS_HELPER_HEALTHY="yes"
+      break
+    fi
+    FENRUS_HELPER_LEFT=$((FENRUS_HELPER_DEADLINE - SECONDS))
+    if ((FENRUS_HELPER_LEFT > 1)); then
+      FENRUS_HELPER_LEFT=1
+    fi
+    if ((FENRUS_HELPER_LEFT > 0)); then
+      sleep "${FENRUS_HELPER_LEFT}"
+    fi
+  done
+  if [[ -z "$FENRUS_HELPER_HEALTHY" ]]; then
+    echo "fenrus-build: $SERVICE did not become healthy within 30 seconds after deployment; restoring previous Fenrus files" >&2
+    DEPLOY_OK=0
+  fi
 fi
 if [[ "$DEPLOY_OK" -ne 1 ]]; then
   echo "fenrus-build: deployment failed; restoring previous Fenrus files" >&2
@@ -171,8 +222,10 @@ if [[ "$DEPLOY_OK" -ne 1 ]]; then
   fi
   exit 1
 fi
-# Record the commit only after the new service started successfully, so a
-# failed start cannot make the next update skip deployment as "current".
+# Record the commit only after the new service started successfully
+# AND answered healthy above, so a failed start or health check cannot
+# make the next update skip deployment as "current". The PREV snapshot
+# in $WORK is deleted by the EXIT trap only after this point.
 printf '%s\n' "$COMMIT" >"$INSTALL_DIR/.fenrus-commit"
 echo "$COMMIT"
 EOF2

@@ -58,7 +58,7 @@ function update_script() {
   else
     msg_info "Building and installing the latest Fenrus (${LATEST:0:12}) (patience)"
     if ! $STD /usr/local/bin/fenrus-build "$LATEST"; then
-      msg_error "Fenrus build failed; the previous version was left or restored running. Check: journalctl -u fenrus"
+      msg_error "Fenrus build failed; check the service state before relying on it: systemctl status fenrus; journalctl -u fenrus"
       exit 1
     fi
     msg_ok "Installed the latest Fenrus"

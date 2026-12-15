@@ -13,12 +13,18 @@ Covers:
   in ``lib/script-meta.ts``, used by ``catalog.tsx``) while display
   (``osLabel``) and the editor value ``Debian`` stay unchanged;
 - the capability bit mapping (10=NET_BIND_SERVICE, 12=NET_ADMIN,
-  13=NET_RAW) exercised against the real installer lines.
+  13=NET_RAW) exercised against the real installer lines;
+- round 4: clearing a checked OS facet from a shared URL carrying a
+  differently-cased value (``?os=Debian+13``) must remove every
+  normalized match instead of appending a duplicate;
+- round 4: the TS helper check needs ``node --experimental-strip-types``
+  (Node >= 22.6); older runtimes skip explicitly instead of failing.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -91,14 +97,7 @@ class Node64OsFacetTests(unittest.TestCase):
     """Round-3 regression: catalog OS facet must not split on case."""
 
     META = REPO_ROOT / "frontend" / "src" / "lib" / "script-meta.ts"
-    CATALOG = (
-        REPO_ROOT
-        / "frontend"
-        / "src"
-        / "components"
-        / "heretek"
-        / "catalog.tsx"
-    )
+    CATALOG = REPO_ROOT / "frontend" / "src" / "components" / "heretek" / "catalog.tsx"
 
     def test_catalog_uses_case_insensitive_facet(self):
         meta = self.META.read_text(encoding="utf-8")
@@ -112,6 +111,15 @@ class Node64OsFacetTests(unittest.TestCase):
             r"state\.os\.some\(o => o\.trim\(\)\.toLowerCase\(\) === osFacetKey\(s\)\)",
         )
         self.assertIn('count("os", s => osFacetKey(s) === o.key)', catalog)
+        # Round 4: clearing a checked OS box from a differently-cased
+        # shared URL (?os=Debian+13) removes every normalized match
+        # instead of exact-equal toggling (which appended a duplicate).
+        self.assertRegex(
+            catalog,
+            r"state\.os\.filter\(o => o\.trim\(\)\.toLowerCase\(\) !== key\)",
+        )
+        self.assertIn("toggleOs(o.key)", catalog)
+        self.assertNotIn("toggle(state.os, o.key)", catalog)
         # The exact-match facet wiring is gone.
         self.assertNotIn("state.os.includes(osLabel(s)", catalog)
         self.assertNotIn("new Set(scripts.map(osLabel)", catalog)
@@ -132,10 +140,26 @@ class Node64OsFacetTests(unittest.TestCase):
             if path.is_file():
                 self.assertEqual(self._facet_key(path), node64, legacy)
 
+    def _node_version(self, node: str) -> tuple[int, int, int] | None:
+        proc = subprocess.run(
+            [node, "--version"], capture_output=True, text=True, timeout=30
+        )
+        match = re.search(r"v(\d+)\.(\d+)\.(\d+)", proc.stdout)
+        return tuple(map(int, match.groups())) if match else None
+
     def test_facet_helpers_behavior_under_node(self):
         node = shutil.which("node")
         if node is None:
             raise unittest.SkipTest("node not available for TS helper check")
+        # --experimental-strip-types exists only on Node >= 22.6; the
+        # frontend README documents Node 18+, so older runtimes must
+        # skip explicitly rather than fail on the flag itself.
+        version = self._node_version(node)
+        if version is None or version < (22, 6, 0):
+            raise unittest.SkipTest(
+                "--experimental-strip-types requires Node >= 22.6 "
+                f"(found {version}); skipping TS helper check"
+            )
         driver = (
             "const meta = await import(process.argv[2]);\n"
             "const { osFacetKey, osFacetOptions, osLabel } = meta;\n"

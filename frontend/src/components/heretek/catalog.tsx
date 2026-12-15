@@ -115,6 +115,15 @@ export function Catalog({ scripts, categories }: { scripts: CatalogScript[]; cat
 
   const toggle = <T,>(list: T[], value: T) => (list.includes(value) ? list.filter(v => v !== value) : [...list, value]);
 
+  // OS facet keys are normalized (trimmed/lowercase); a shared URL may
+  // carry a differently-cased value (?os=Debian+13) that still checks
+  // the box, so clearing must remove every normalized match rather
+  // than exact-equal one (which would append a duplicate instead).
+  const toggleOs = (key: string) =>
+    state.os.some(o => o.trim().toLowerCase() === key)
+      ? state.os.filter(o => o.trim().toLowerCase() !== key)
+      : [...state.os, key];
+
   const unavailableCount = scripts.filter(s => !s.available).length;
 
   const chips: { label: string; clear: () => void }[] = [
@@ -162,7 +171,7 @@ export function Catalog({ scripts, categories }: { scripts: CatalogScript[]; cat
             <Check
               key={o.key}
               checked={state.os.some(x => x.trim().toLowerCase() === o.key)}
-              onChange={() => setState({ os: toggle(state.os, o.key) })}
+              onChange={() => setState({ os: toggleOs(o.key) })}
               label={o.label}
               count={count("os", s => osFacetKey(s) === o.key)}
             />

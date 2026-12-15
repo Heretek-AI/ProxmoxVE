@@ -27,11 +27,11 @@
     ],
     "default_credentials": {
         "username": "admin",
-        "password": "admin"
+        "password": null
     },
     "notes": [
         {
-            "text": "Default login is admin/admin; change the password in the web interface after first sign-in.",
+            "text": "The installer generates a unique admin password (no well-known default credential) and stores it in /root/gonic-bootstrap-password inside the container (mode 0600). Sign in with it, change the password in the web interface, then delete that file.",
             "type": "info"
         },
         {

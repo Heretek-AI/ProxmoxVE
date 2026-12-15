@@ -36,10 +36,20 @@ $STD adduser --system --no-create-home --group gonic
 msg_ok "Created Gonic User"
 
 prompt="${var_gonic_music_path:-}"
-[[ -n "$prompt" ]] || read -r -p "${TAB3}Music directory (default: /srv/audio/music): " prompt
+# read returns non-zero on EOF (non-interactive stdin); tolerate it so the
+# default applies instead of aborting the unattended install under set -e.
+[[ -n "$prompt" ]] || read -r -p "${TAB3}Music directory (default: /srv/audio/music): " prompt || true
 GONIC_MUSIC_PATH="${prompt:-/srv/audio/music}"
 if [[ "$GONIC_MUSIC_PATH" != /* ]]; then
   msg_warn "Music path must be absolute; using /srv/audio/music"
+  GONIC_MUSIC_PATH="/srv/audio/music"
+fi
+# Gonic's config parser expands $VAR references in values (flagconf), so a
+# literal dollar sign would be rewritten (e.g. /srv/AC$DC -> /srv/AC), and
+# whitespace would split the config line. Only pass through paths that
+# survive the config file unchanged.
+if [[ "$GONIC_MUSIC_PATH" == *'$'* || "$GONIC_MUSIC_PATH" =~ [[:space:]] ]]; then
+  msg_warn "Music path must not contain a dollar sign or whitespace; using /srv/audio/music"
   GONIC_MUSIC_PATH="/srv/audio/music"
 fi
 
@@ -79,6 +89,72 @@ RestartSec=10
 [Install]
 WantedBy=multi-user.target
 EOF
+
+# Gonic seeds a privileged admin/admin account on first start. Replace it
+# with a generated password through a temporary loopback-only instance
+# before the service is enabled, so the well-known default credential is
+# never reachable from the network. The generated password is stored in
+# /root/gonic-bootstrap-password (mode 0600) for the operator to use once.
+bootstrap_dir=""
+bootstrap_pid=""
+gonic_bootstrap_stop() {
+  [[ -n "${bootstrap_pid:-}" ]] || return 0
+  pkill -TERM -P "$bootstrap_pid" 2>/dev/null || true
+  kill "$bootstrap_pid" 2>/dev/null || true
+  wait "$bootstrap_pid" 2>/dev/null || true
+  bootstrap_pid=""
+}
+gonic_bootstrap_fail() {
+  gonic_bootstrap_stop
+  msg_error "Failed to set the initial Gonic admin password (see ${bootstrap_dir}/server.log); the service was not enabled"
+  exit 1
+}
+
+msg_info "Setting Initial Admin Password"
+if [[ -f /var/lib/gonic/gonic.db ]]; then
+  msg_ok "Existing Gonic database found; keeping its admin credentials"
+else
+  GONIC_BOOTSTRAP_PASSWORD="$(openssl rand -hex 24)"
+  bootstrap_dir="$(mktemp -d)"
+  chmod 755 "$bootstrap_dir"
+  sed 's|^listen-addr .*|listen-addr 127.0.0.1:4747|' /etc/gonic/config >"$bootstrap_dir/config"
+  chown gonic:gonic "$bootstrap_dir/config"
+  runuser -u gonic -- /usr/local/bin/gonic -config-path "$bootstrap_dir/config" >"$bootstrap_dir/server.log" 2>&1 &
+  bootstrap_pid=$!
+  ready=0
+  for _try in $(seq 1 30); do
+    if curl -fsS -o /dev/null http://127.0.0.1:4747/admin/login 2>/dev/null; then
+      ready=1
+      break
+    fi
+    sleep 1
+  done
+  [[ $ready -eq 1 ]] || gonic_bootstrap_fail
+
+  login_location=$(curl -s -o /dev/null -w '%{redirect_url}' -c "$bootstrap_dir/cookies" \
+    --data-urlencode "username=admin" --data-urlencode "password=admin" \
+    http://127.0.0.1:4747/admin/login_do) || gonic_bootstrap_fail
+  [[ "$login_location" == */admin/home ]] || gonic_bootstrap_fail
+
+  curl -s -o /dev/null -b "$bootstrap_dir/cookies" -c "$bootstrap_dir/cookies" \
+    --data-urlencode "password_one=${GONIC_BOOTSTRAP_PASSWORD}" \
+    --data-urlencode "password_two=${GONIC_BOOTSTRAP_PASSWORD}" \
+    "http://127.0.0.1:4747/admin/change_password_do?user=admin" || gonic_bootstrap_fail
+
+  verify_location=$(curl -s -o /dev/null -w '%{redirect_url}' -c "$bootstrap_dir/verify-cookies" \
+    --data-urlencode "username=admin" --data-urlencode "password=${GONIC_BOOTSTRAP_PASSWORD}" \
+    http://127.0.0.1:4747/admin/login_do) || gonic_bootstrap_fail
+  [[ "$verify_location" == */admin/home ]] || gonic_bootstrap_fail
+
+  gonic_bootstrap_stop
+  install -m 600 /dev/null /root/gonic-bootstrap-password
+  printf 'username: admin\npassword: %s\n' "$GONIC_BOOTSTRAP_PASSWORD" >/root/gonic-bootstrap-password
+  unset GONIC_BOOTSTRAP_PASSWORD
+  rm -rf "$bootstrap_dir"
+  bootstrap_dir=""
+  msg_ok "Generated a unique admin password in /root/gonic-bootstrap-password (mode 0600); sign in, change it, then delete that file"
+fi
+
 systemctl daemon-reload
 systemctl enable -q --now gonic
 msg_ok "Created Service"

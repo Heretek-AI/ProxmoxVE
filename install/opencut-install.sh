@@ -64,6 +64,10 @@ opencut_patch_compose() {
   local auth_secret="${OPENCUT_BETTER_AUTH_SECRET:?OPENCUT_BETTER_AUTH_SECRET unset}"
   local srh_token="${OPENCUT_SRH_TOKEN:?OPENCUT_SRH_TOKEN unset}"
   local site_url="${OPENCUT_SITE_URL:?OPENCUT_SITE_URL unset}"
+  # Restrict before patching: the sed below writes the real secrets,
+  # and sed -i recreates the file, so 0600 must be set first to avoid
+  # any world-readable window (and re-asserted afterwards).
+  chmod 600 "$compose"
   sed -i -E \
     -e "s|POSTGRES_PASSWORD: [^[:space:]]*|POSTGRES_PASSWORD: ${pg_pass}|" \
     -e "s|postgresql://opencut:[^@[:space:]]*@db|postgresql://opencut:${pg_pass}@db|" \

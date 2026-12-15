@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
+source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/browserless/browserless
@@ -61,10 +61,17 @@ start
 build_container
 description
 
+readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:3000${CL}"
-echo -e "${INFO}${YW} API token (inside the container, mode 600):${CL}"
-echo -e "${TAB}cat /opt/browserless/.env${CL}"
-echo -e "${INFO}${YW} Health check: http://${IP}:3000/pressure?token=<TOKEN>${CL}"
+printf -v _cs_done '%s%s%s setup has been successfully initialized!%s' "${CREATING}" "${GN}" "${APP}" "${CL_RESET}"
+echo -e "${_cs_done}"
+printf -v _cs_url '%s%s Access it using the following URL:%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_url}"
+printf -v _cs_link '%s%s%s%s:3000%s' "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}"
+echo -e "${_cs_link}"
+printf -v _cs_token '%s%s API token (inside the container, mode 600):%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_token}"
+printf -v _cs_token_cmd '%s%s%s' "${TAB}" "cat /opt/browserless/.env" "${CL_RESET}"
+echo -e "${_cs_token_cmd}"
+printf -v _cs_health '%s%s Health check: %s:3000/pressure?token=<TOKEN>%s' "${INFO}" "${YW}" "${IP}" "${CL_RESET}"
+echo -e "${_cs_health}"

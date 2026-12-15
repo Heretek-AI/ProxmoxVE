@@ -1,0 +1,58 @@
+{
+  "name": "Node64",
+  "slug": "node64",
+  "categories": [
+    9,
+    4,
+    5
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://github.com/ipv64net/node64#readme",
+  "website": "https://node64.de/",
+  "logo": "https://raw.githubusercontent.com/ipv64net/node64/main/internal/web/static/img/node64.svg",
+  "config_path": "/etc/default/node64",
+  "description": "Node64 by ipv64.net is a lightweight, self-hosted monitoring and network management node: healthchecks and uptime monitoring, Monitor64 for Proxmox VE and Docker, DynDNS updates for ipv64 domains, DNS64 as a local DNS resolver with blocklists, the PROXY64 reverse proxy with CDN64, IPAM64, VPN64 and certificates — in one Go binary with an embedded web UI and SQLite. It runs standalone or linked to an ipv64.net account. The script installs the official amd64 Debian package (checksum-verified against the upstream release) as the node64 systemd service; data lives in /var/lib/node64.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/node64.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 512,
+        "hdd": 2,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Web interface: https://<IP>:8080 (self-signed certificate, confirm it in the browser; http:// redirects there). The first start runs a setup wizard for language and the admin account — there is no default password.",
+      "type": "info"
+    },
+    {
+      "text": "Settings live in /etc/default/node64; apply changes with: systemctl restart node64. Logs: journalctl -u node64. Data (SQLite database): /var/lib/node64.",
+      "type": "info"
+    },
+    {
+      "text": "This is an unprivileged container, so the Node64 service runs without CAP_NET_RAW/CAP_NET_ADMIN. Features needing ports below 1024 (DNS64 on 53, PROXY64 on 80/443) or raw sockets (ICMP checks) are not available here; the web UI on 8080 works. For those, use a privileged container or a VM.",
+      "type": "warning"
+    },
+    {
+      "text": "The installer downloads the amd64 .deb (node64_<version>_amd64.deb) from the newest ipv64net/node64 GitHub release and verifies it against the release's signed checksum file (node64-deb.sha256) before installing. Updates fetch the newest release the same way and keep /etc/default/node64. Node64 also offers an in-UI self-update; /usr/bin/update here replaces it with the tested package path.",
+      "type": "info"
+    },
+    {
+      "text": "Optional ipv64.net account linking, DynDNS and DNS64 are configured in the web UI under Settings. No account is required to run Node64 locally.",
+      "type": "info"
+    }
+  ]
+}

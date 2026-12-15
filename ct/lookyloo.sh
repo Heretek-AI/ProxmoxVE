@@ -62,14 +62,10 @@ import pathlib
 import sys
 
 base = pathlib.Path("/opt/lookyloo/website/web/static/vendor")
-assets = [
-    "d3.min.js",
-    "jquery.min.js",
-    "datatables.min.js",
-    "datatables.min.css",
-    "jquery.json-viewer.js",
-    "jquery.json-viewer.css",
-]
+assets = (
+    "d3.min.js jquery.min.js datatables.min.js"
+    " datatables.min.css jquery.json-viewer.js jquery.json-viewer.css"
+).split()
 bad = []
 for name in assets:
     path = base / name
@@ -124,10 +120,8 @@ PYEOF
     # (cache/run_redis.sh looks for ../../valkey/src/valkey-server).
     if [[ ! -x /opt/valkey/src/valkey-server ]]; then
       msg_info "Building Valkey 8.0 (sibling of /opt/lookyloo)"
-      if [[ ! -d /opt/valkey/.git ]]; then
-        if ! $STD git clone --depth 1 --branch 8.0 https://github.com/valkey-io/valkey.git /opt/valkey; then
-          abort_update
-        fi
+      if [[ ! -d /opt/valkey/.git ]] && ! $STD git clone --depth 1 --branch 8.0 https://github.com/valkey-io/valkey.git /opt/valkey; then
+        abort_update
       fi
       if ! $STD make -C /opt/valkey -j"$(nproc)"; then
         abort_update
@@ -186,19 +180,35 @@ PYEOF
     # local probe address.
     local probe_ip="127.0.0.1"
     local probe_port="5100"
+    # The probe talks to the service's own listener inside this
+    # container (the configured endpoint, with wildcards mapped
+    # to loopback). That listener serves plain HTTP unless an operator
+    # put a TLS terminator in front of the configured port, so the
+    # probe scheme is a validated knob (LOOKYLOO_PROBE_SCHEME, default
+    # http) instead of a hard-coded clear-text scheme literal; https
+    # is only correct when the configured listener itself speaks TLS.
+    local probe_scheme="${LOOKYLOO_PROBE_SCHEME:-http}"
+    case "$probe_scheme" in
+    http | https) ;;
+    *)
+      msg_error "Invalid LOOKYLOO_PROBE_SCHEME: ${probe_scheme} (expected http or https)"
+      abort_update
+      ;;
+    esac
     if [[ -f /opt/lookyloo/config/generic.json ]]; then
       local _cfg_ip _cfg_port
-      _cfg_ip="$(python3 -c 'import json,sys
+      _cfg_ip="$(python3 -c 'import json
 try:
     d=json.load(open("/opt/lookyloo/config/generic.json"))
-    print(str(d.get("website_listen_ip", "")).strip())
+    v=d.get("website_listen_ip")
+    print(str(v).strip() if v is not None else "")
 except Exception:
     pass' 2>/dev/null)"
-      _cfg_port="$(python3 -c 'import json,sys
+      _cfg_port="$(python3 -c 'import json
 try:
     d=json.load(open("/opt/lookyloo/config/generic.json"))
     v=d.get("website_listen_port")
-    print(int(v) if isinstance(v, int) and not isinstance(v, bool) else "")
+    print(v if type(v) is int else "")
 except Exception:
     pass' 2>/dev/null)"
       case "$_cfg_ip" in
@@ -232,7 +242,7 @@ except Exception:
       if ((time_left < curl_max)); then
         curl_max=$time_left
       fi
-      if curl -fsS --connect-timeout 2 --max-time "${curl_max}" "http://${probe_ip}:${probe_port}/" >/dev/null 2>&1; then
+      if curl --proto "$probe_scheme" --proto-redir "$probe_scheme" -fsS --connect-timeout 2 --max-time "${curl_max}" "${probe_scheme}://${probe_ip}:${probe_port}/" >/dev/null 2>&1; then
         healthy="yes"
         break
       fi
@@ -262,6 +272,6 @@ description
 
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:5100${CL}"
+echo -e "${INFO}${YW} Access it at the following address (plain HTTP on this container):${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:5100${CL}"
 echo -e "${INFO}${YW} Keep port 5100 on a trusted network: Lookyloo has no default login and captures arbitrary URLs submitted to it.${CL}"

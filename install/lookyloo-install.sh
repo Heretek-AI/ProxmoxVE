@@ -149,14 +149,10 @@ import pathlib
 import sys
 
 base = pathlib.Path("/opt/lookyloo/website/web/static/vendor")
-assets = [
-    "d3.min.js",
-    "jquery.min.js",
-    "datatables.min.js",
-    "datatables.min.css",
-    "jquery.json-viewer.js",
-    "jquery.json-viewer.css",
-]
+assets = (
+    "d3.min.js jquery.min.js datatables.min.js"
+    " datatables.min.css jquery.json-viewer.js jquery.json-viewer.css"
+).split()
 bad = []
 for name in assets:
     path = base / name
@@ -219,7 +215,9 @@ while ((SECONDS < LOOKYLOO_HEALTH_DEADLINE)); do
   if ((LOOKYLOO_TIME_LEFT < LOOKYLOO_CURL_MAX_TIME)); then
     LOOKYLOO_CURL_MAX_TIME=$LOOKYLOO_TIME_LEFT
   fi
-  if curl -fsS --connect-timeout 2 --max-time "${LOOKYLOO_CURL_MAX_TIME}" "http://127.0.0.1:5100/" >/dev/null 2>&1; then
+  # Loopback-only probe of the plain-HTTP listener installed above;
+  # pin the protocol so a future redirect flag cannot downgrade it.
+  if curl --proto '=http' -fsS --connect-timeout 2 --max-time "${LOOKYLOO_CURL_MAX_TIME}" "http://127.0.0.1:5100/" >/dev/null 2>&1; then
     LOOKYLOO_HEALTHY="yes"
     break
   fi

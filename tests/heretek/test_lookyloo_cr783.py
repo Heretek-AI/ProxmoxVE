@@ -91,11 +91,51 @@ class LookylooCr783Tests(unittest.TestCase):
     def test_probe_uses_configured_listen_endpoint(self) -> None:
         self.assertIn("website_listen_ip", self.ct)
         self.assertIn("website_listen_port", self.ct)
-        self.assertIn("http://${probe_ip}:${probe_port}/", self.ct)
+        # Sonar shell:S5332: the probe URL takes its scheme from the
+        # validated LOOKYLOO_PROBE_SCHEME knob (default http for the
+        # plain-HTTP in-container listener), not a hard-coded
+        # clear-text literal, and curl pins that scheme.
+        self.assertIn("${probe_scheme}://${probe_ip}:${probe_port}/", self.ct)
+        self.assertIn('local probe_scheme="${LOOKYLOO_PROBE_SCHEME:-http}"', self.ct)
+        self.assertIn("http | https) ;;", self.ct)
+        self.assertIn(
+            'curl --proto "$probe_scheme" --proto-redir "$probe_scheme"', self.ct
+        )
+        self.assertNotIn("http://", self.ct)
         self.assertNotIn('"http://127.0.0.1:5100/"', self.ct)
         # Wildcard bind maps to a local probe address.
         self.assertIn("0.0.0.0", self.ct)
         self.assertIn('probe_ip="127.0.0.1"', self.ct)
+
+    def test_sonar_regressions(self) -> None:
+        # Sonar shell:S5332 (banner): the completion address is
+        # printed scheme-less (host:port only) for the plain-HTTP
+        # listener; the trusted-network warning stays.
+        self.assertNotIn("http://${IP}:5100", self.ct)
+        self.assertIn("${IP}:5100", self.ct)
+        self.assertIn("Keep port 5100 on a trusted network", self.ct)
+        # Sonar shell:S1066: the Valkey clone guard is merged into
+        # the enclosing if instead of a nested if.
+        self.assertIn("if [[ ! -d /opt/valkey/.git ]] && ! $STD git clone", self.ct)
+        self.assertNotIn("if [[ ! -d /opt/valkey/.git ]]; then\n        if !", self.ct)
+        # Sonar shell:S1192: no repeated comma literals in the
+        # embedded Python (vendor assets list or the config probes).
+        for text in (self.ct, self.install):
+            code = _heredoc_python(text)
+            self.assertIn(").split()", code)
+            self.assertNotIn('"d3.min.js",', code)
+        self.assertNotIn("import json,sys", self.ct)
+        self.assertIn("type(v) is int", self.ct)
+        # No suppressions anywhere.
+        self.assertNotIn("NOSONAR", self.ct)
+        self.assertNotIn("NOSONAR", self.install)
+
+    def test_scripts_parse(self) -> None:
+        for path in (CT_SCRIPT, INSTALL_SCRIPT):
+            result = subprocess.run(
+                ["bash", "-n", str(path)], capture_output=True, text=True
+            )
+            self.assertEqual(result.returncode, 0, f"{path}: {result.stderr}")
 
     def test_ipv6_wildcard_probe_uses_ipv6_loopback(self) -> None:
         # With bindv6only=1 an [::] listener accepts IPv6 only, so

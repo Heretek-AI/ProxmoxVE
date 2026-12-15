@@ -23,6 +23,60 @@ catch_errors
 
 _SCRIBERR_UPDATE_STOPPED=0
 _SCRIBERR_UPDATE_WORK_DIR=''
+_SCRIBERR_UPDATE_REPLACED=0
+_SCRIBERR_UPDATE_BACKUP_DONE=0
+
+# Restore the pre-update executable, version marker and data after a failed
+# replacement. Returns 0 when there is nothing to restore (no replacement
+# happened yet, so the binary in place is still the prior one) or when the
+# restore completed; returns 1 without touching anything recoverable when
+# the backup never completed, so the caller keeps every backup for manual
+# recovery. Paths default to the production layout and may be overridden
+# (used by the hermetic tests). Backups are removed only after a fully
+# successful restore.
+_scriberr_update_restore_prior() {
+  local exe bak data_dir data_backup env_file env_backup version_file version_backup restore_ok
+  exe="${_SCRIBERR_UPDATE_EXE_PATH:-/opt/scriberr/scriberr}"
+  bak="${_SCRIBERR_UPDATE_BAK_PATH:-/opt/scriberr/scriberr.bak}"
+  data_dir="${_SCRIBERR_UPDATE_DATA_DIR:-/opt/scriberr/data}"
+  data_backup="${_SCRIBERR_UPDATE_DATA_BACKUP:-/opt/scriberr_data_backup}"
+  env_file="${_SCRIBERR_UPDATE_ENV_PATH:-/opt/scriberr/scriberr.env}"
+  env_backup="${_SCRIBERR_UPDATE_ENV_BACKUP:-/opt/scriberr_env_backup}"
+  version_file="${_SCRIBERR_UPDATE_VERSION_PATH:-/opt/scriberr/.version}"
+  version_backup="${_SCRIBERR_UPDATE_VERSION_BACKUP:-/opt/scriberr_version_backup}"
+  restore_ok=1
+
+  if [[ "$_SCRIBERR_UPDATE_REPLACED" != "1" ]]; then
+    return 0
+  fi
+  if [[ "$_SCRIBERR_UPDATE_BACKUP_DONE" != "1" || ! -f "$bak" ]]; then
+    return 1
+  fi
+
+  systemctl stop scriberr || true
+  install -m 0755 "$bak" "${exe}.new" || restore_ok=0
+  if [[ "$restore_ok" == "1" ]]; then
+    mv "${exe}.new" "$exe" || restore_ok=0
+  fi
+  if [[ -f "$version_backup" ]]; then
+    cp -a "$version_backup" "$version_file" || restore_ok=0
+  else
+    rm -f -- "$version_file" || restore_ok=0
+  fi
+  if [[ -d "$data_backup" ]]; then
+    rm -rf -- "$data_dir" || restore_ok=0
+    cp -a "$data_backup" "$data_dir" || restore_ok=0
+  fi
+  if [[ -f "$env_backup" ]]; then
+    cp -a "$env_backup" "$env_file" || restore_ok=0
+  fi
+
+  if [[ "$restore_ok" == "1" ]]; then
+    rm -rf -- "$data_backup" "$env_backup" "$version_backup"
+    rm -f -- "$bak"
+  fi
+  [[ "$restore_ok" == "1" ]]
+}
 
 # Restart-on-failure safety net for update_script(). Registered as the EXIT
 # trap while the update runs, so EVERY exit after the service has been
@@ -37,8 +91,12 @@ _scriberr_update_exit_trap() {
   set +e
   trap - EXIT ERR
   if [[ "$_SCRIBERR_UPDATE_STOPPED" == "1" ]]; then
-    msg_error "Update failed (exit ${rc}); restarting ${APP} Service"
-    systemctl start scriberr || true
+    msg_error "Update failed (exit ${rc}); restoring ${APP} Service"
+    if _scriberr_update_restore_prior; then
+      systemctl start scriberr || true
+    else
+      msg_error "${APP} update recovery failed; backups kept for manual recovery"
+    fi
     _SCRIBERR_UPDATE_STOPPED=0
   fi
   if [[ -n "$_SCRIBERR_UPDATE_WORK_DIR" ]]; then
@@ -92,6 +150,8 @@ function update_script() {
   # run before the stop, so a failure there never interrupts the service.
   _SCRIBERR_UPDATE_STOPPED=0
   _SCRIBERR_UPDATE_WORK_DIR=''
+  _SCRIBERR_UPDATE_REPLACED=0
+  _SCRIBERR_UPDATE_BACKUP_DONE=0
   trap _scriberr_update_exit_trap EXIT
 
   msg_info "Downloading ${APP} ${tag}"
@@ -123,14 +183,19 @@ function update_script() {
   msg_ok "Stopped ${APP} Service"
 
   msg_info "Backing up ${APP} Data"
-  rm -rf /opt/scriberr_data_backup
+  rm -rf /opt/scriberr_data_backup /opt/scriberr_env_backup /opt/scriberr_version_backup
   cp -a /opt/scriberr/data /opt/scriberr_data_backup
   cp -a /opt/scriberr/scriberr.env /opt/scriberr_env_backup 2>/dev/null || true
+  if [[ -f /opt/scriberr/.version ]]; then
+    cp -a /opt/scriberr/.version /opt/scriberr_version_backup
+  fi
   cp -a /opt/scriberr/scriberr /opt/scriberr/scriberr.bak
+  _SCRIBERR_UPDATE_BACKUP_DONE=1
   msg_ok "Backed up ${APP} Data"
 
   msg_info "Updating ${APP} to ${tag}"
   install -m 0755 "$_SCRIBERR_UPDATE_WORK_DIR/extract/scriberr" /opt/scriberr/scriberr.new
+  _SCRIBERR_UPDATE_REPLACED=1
   mv /opt/scriberr/scriberr.new /opt/scriberr/scriberr
   printf '%s\n' "$tag" >/opt/scriberr/.version
   msg_ok "Updated ${APP} to ${tag}"
@@ -138,11 +203,14 @@ function update_script() {
   msg_info "Starting ${APP} Service"
   systemctl start scriberr
   _SCRIBERR_UPDATE_STOPPED=0
+  _SCRIBERR_UPDATE_REPLACED=0
+  _SCRIBERR_UPDATE_BACKUP_DONE=0
   msg_ok "Started ${APP} Service"
 
   rm -rf -- "$_SCRIBERR_UPDATE_WORK_DIR"
   _SCRIBERR_UPDATE_WORK_DIR=''
-  rm -rf /opt/scriberr_data_backup /opt/scriberr_env_backup
+  rm -rf /opt/scriberr_data_backup /opt/scriberr_env_backup /opt/scriberr_version_backup
+  rm -f /opt/scriberr/scriberr.bak
   msg_ok "Updated successfully!"
   exit 0
 }

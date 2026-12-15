@@ -18,8 +18,8 @@ Covers two threads from the review:
 The tests are hermetic: they extract the relevant shell functions and run
 them in a stubbed environment (fake systemctl/curl/mktemp/cp/tar/...) plus
 the live binary when available. No network access is required, except the
-optional live-binary test which downloads the pinned v1.2.0 release if
-``SCRIBERR_BINARY`` (or a cached copy) is provided.
+optional live-binary test which runs only when ``SCRIBERR_BINARY`` is set
+to a pinned v1.2.0 binary path.
 
 Requires: bash, python3 (+ stdlib). Optional live test needs curl+tar.
 """
@@ -29,6 +29,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import shutil
 import stat
 import subprocess
@@ -80,6 +81,8 @@ class ScriberrStaticContractTests(unittest.TestCase):
         cls.install = _read(INSTALL_SCRIPT)
         cls.update_body = _function_body(cls.ct, "update_script")
         cls.trap_body = _function_body(cls.ct, "_scriberr_update_exit_trap")
+        cls.restore_body = _function_body(cls.ct, "_scriberr_update_restore_prior")
+        cls.wait_body = _function_body(cls.install, "scriberr_wait_for_registration")
 
     # ---- PR #667 Minor: restart-on-failure ---------------------------------
 
@@ -186,6 +189,15 @@ class ScriberrStaticContractTests(unittest.TestCase):
         self.assertIn("chmod 600 ~/scriberr.creds", self.install)
         self.assertIn("Username: ${SCRIBERR_ADMIN_USER}", self.install)
         self.assertIn("Password: ${password}", self.install)
+        # One checked printf writes the whole file; write AND chmod must
+        # succeed and both credential lines must be verified present before
+        # registration (errexit is off under `if !`, so [[ -s ]] alone
+        # would accept a partial write without the password).
+        self.assertIn("printf '%s\\n'", self.install)
+        self.assertIn("chmod 600 ~/scriberr.creds || return 1", self.install)
+        self.assertIn('grep -qxF "Username:', self.install)
+        self.assertIn('grep -qxF "Password:', self.install)
+        self.assertNotIn("[[ -s ~/scriberr.creds ]]", self.install)
 
     def test_install_failure_keeps_loopback_forever_in_script(self):
         """On bootstrap failure the script exits before the sed flip and before
@@ -196,6 +208,75 @@ class ScriberrStaticContractTests(unittest.TestCase):
             self.install.index("exit 1", flip_at - 3000) if flip_at > 3000 else 0,
             flip_at,
         )
+
+    # ---- PR #667 follow-up: failed replacement must restore the prior ----
+
+    def test_restore_prior_restores_exe_version_and_data(self):
+        self.assertIn("_SCRIBERR_UPDATE_REPLACED", self.restore_body)
+        self.assertIn("scriberr.bak", self.restore_body)
+        self.assertIn('install -m 0755 "$bak"', self.restore_body)
+        self.assertIn("version_backup", self.restore_body)
+        self.assertIn("data_backup", self.restore_body)
+        # Backups are dropped only after a successful restore; on failure
+        # the helper returns non-zero and the trap keeps them.
+        self.assertIn('rm -rf -- "$data_backup"', self.restore_body)
+        self.assertIn('[[ "$restore_ok" == "1" ]]', self.restore_body)
+        self.assertIn("_scriberr_update_restore_prior", self.trap_body)
+
+    def test_update_marks_replacement_only_after_verified_backup(self):
+        bak_at = self.update_body.index(
+            "cp -a /opt/scriberr/scriberr /opt/scriberr/scriberr.bak"
+        )
+        self.assertLess(
+            bak_at, self.update_body.index("_SCRIBERR_UPDATE_BACKUP_DONE=1")
+        )
+        self.assertLess(bak_at, self.update_body.index("_SCRIBERR_UPDATE_REPLACED=1"))
+        self.assertLess(
+            self.update_body.index("_SCRIBERR_UPDATE_REPLACED=1"),
+            self.update_body.index("mv /opt/scriberr/scriberr.new"),
+        )
+        # The prior .version marker is backed up alongside data/executable.
+        self.assertIn("/opt/scriberr_version_backup", self.update_body)
+        # Success path clears the flags and removes every backup.
+        start_at = self.update_body.index("systemctl start scriberr")
+        tail = self.update_body[start_at:]
+        self.assertIn("_SCRIBERR_UPDATE_REPLACED=0", tail[:400])
+        self.assertIn("rm -f /opt/scriberr/scriberr.bak", tail)
+
+    # ---- PR #667 follow-up: wall-clock bootstrap deadline -----------------
+
+    def test_wait_uses_wall_clock_deadline_bounded_requests(self):
+        self.assertIn("SECONDS", self.wait_body)
+        self.assertIn("deadline", self.wait_body)
+        self.assertNotIn("elapsed", self.wait_body)
+        # Each poll is bounded by the remaining budget and the sleep is
+        # capped by what is left, so request time counts toward the timeout.
+        self.assertIn('scriberr_registration_state "$remaining"', self.wait_body)
+        self.assertIn('sleep "$poll_sleep"', self.wait_body)
+        self.assertIn('-m "$curl_timeout"', self.install)
+
+    # ---- PR #667 follow-up: recovery text distinguishes existing account -
+
+    def test_failure_recovery_distinguishes_existing_account(self):
+        call_at = self.install.index("if ! scriberr_bootstrap_admin; then")
+        flip_at = self.install.index("s/^HOST=.*/HOST=0.0.0.0/")
+        fail_block = self.install[call_at:flip_at]
+        self.assertIn("_SCRIBERR_ADMIN_ACCOUNT_EXISTS", fail_block)
+        exists_at = fail_block.index("already exists")
+        register_at = fail_block.index("register via")
+        # Saved-credentials advice for the existing-account case comes
+        # before the register-manually instruction (no-account case).
+        self.assertLess(fail_block.index("~/scriberr.creds"), register_at)
+        self.assertLess(exists_at, register_at)
+        # Bootstrap tracks the case: 201-but-login-failed and pre-existing
+        # accounts both mark an existing account.
+        self.assertIn("_SCRIBERR_ADMIN_ACCOUNT_EXISTS=1", self.install)
+
+    def test_no_machine_local_paths_or_password_literals_in_tests(self):
+        src = Path(__file__).read_text(encoding="utf-8")
+        self.assertNotIn("/tmp/" + "opencode", src)
+        self.assertNotIn('"' + "live" + "-" + "test" + "-" + "pass" + 'word-123"', src)
+        self.assertIn("secrets.token_hex", src)
 
     def test_ct_completion_prints_credentials_hint(self):
         self.assertIn("~/scriberr.creds", self.ct)
@@ -235,16 +316,21 @@ class ScriberrUpdateTrapRuntimeTests(unittest.TestCase):
             'echo "systemctl $*" >>"$CALL_LOG"\n',
         )
         # Trap handler prelude (framework on_exit stand-in) + the real
-        # function extracted verbatim from ct/scriberr.sh.
+        # functions extracted verbatim from ct/scriberr.sh.
         self.prelude = (
             "set -Ee -o pipefail\n"
             'APP="Scriberr"\n'
             'msg_error() { echo "MSG_ERROR: $*" >&2; }\n'
             'on_exit() { local rc=$?; echo "FRAMEWORK_ON_EXIT rc=$rc" >>"$CALL_LOG"; exit "$rc"; }\n'
             "trap on_exit EXIT\n"
-            # globals + real trap function
+            # globals + real functions
             "_SCRIBERR_UPDATE_STOPPED=0\n"
             "_SCRIBERR_UPDATE_WORK_DIR=''\n"
+            "_SCRIBERR_UPDATE_REPLACED=0\n"
+            "_SCRIBERR_UPDATE_BACKUP_DONE=0\n"
+            + _function_body(self.ct, "_scriberr_update_restore_prior").join(
+                ["_scriberr_update_restore_prior() {", "}\n"]
+            )
             + _function_body(self.ct, "_scriberr_update_exit_trap").join(
                 ["_scriberr_update_exit_trap() {", "}\n"]
             )
@@ -313,12 +399,84 @@ class ScriberrUpdateTrapRuntimeTests(unittest.TestCase):
         r = self.run_scenario(
             "trap _scriberr_update_exit_trap EXIT\n"
             f"_SCRIBERR_UPDATE_WORK_DIR='{self.tmp}/work'\n"
-            'mkdir -p "$SCRIBERR_WORK" 2>/dev/null || true\n'
+            'mkdir -p "$_SCRIBERR_UPDATE_WORK_DIR"\n'
+            '[[ -d "$_SCRIBERR_UPDATE_WORK_DIR" ]] || exit 99\n'
             "_SCRIBERR_UPDATE_STOPPED=1\n"
             "exit 1\n"
         )
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertFalse((self.tmp / "work").exists())
+
+    def _sandbox_update_tree(self) -> dict[str, Path]:
+        """Prior/new exe+version+data in a tmp tree, paths via overrides."""
+        root = self.tmp / "opt"
+        (root / "data").mkdir(parents=True)
+        (root / "data" / "marker.txt").write_text("new-data\n")
+        exe = root / "scriberr"
+        exe.write_text("BAD-NEW-EXE\n")
+        (root / "scriberr.bak").write_text("GOOD-OLD-EXE\n")
+        (root / ".version").write_text("v2-new\n")
+        (root / "scriberr.env").write_text("HOST=new\n")
+        data_backup = self.tmp / "data_backup"
+        (data_backup).mkdir()
+        (data_backup / "marker.txt").write_text("old-data\n")
+        version_backup = self.tmp / "version_backup"
+        version_backup.write_text("v1-old\n")
+        env_backup = self.tmp / "env_backup"
+        env_backup.write_text("HOST=old\n")
+        return {
+            "exe": exe,
+            "bak": root / "scriberr.bak",
+            "data": root / "data",
+            "data_backup": data_backup,
+            "version": root / ".version",
+            "version_backup": version_backup,
+            "env": root / "scriberr.env",
+            "env_backup": env_backup,
+        }
+
+    def _restore_scenario(self, paths: dict[str, Path]) -> str:
+        return (
+            "trap _scriberr_update_exit_trap EXIT\n"
+            f"_SCRIBERR_UPDATE_EXE_PATH='{paths['exe']}'\n"
+            f"_SCRIBERR_UPDATE_BAK_PATH='{paths['bak']}'\n"
+            f"_SCRIBERR_UPDATE_DATA_DIR='{paths['data']}'\n"
+            f"_SCRIBERR_UPDATE_DATA_BACKUP='{paths['data_backup']}'\n"
+            f"_SCRIBERR_UPDATE_VERSION_PATH='{paths['version']}'\n"
+            f"_SCRIBERR_UPDATE_VERSION_BACKUP='{paths['version_backup']}'\n"
+            f"_SCRIBERR_UPDATE_ENV_PATH='{paths['env']}'\n"
+            f"_SCRIBERR_UPDATE_ENV_BACKUP='{paths['env_backup']}'\n"
+            "_SCRIBERR_UPDATE_BACKUP_DONE=1\n"
+            "_SCRIBERR_UPDATE_REPLACED=1\n"
+            "_SCRIBERR_UPDATE_STOPPED=1\n"
+            "exit 1\n"
+        )
+
+    def test_failed_replacement_restores_prior_exe_version_and_data(self):
+        p = self._sandbox_update_tree()
+        r = self.run_scenario(self._restore_scenario(p))
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(p["exe"].read_text(), "GOOD-OLD-EXE\n")
+        self.assertEqual(p["version"].read_text(), "v1-old\n")
+        self.assertEqual((p["data"] / "marker.txt").read_text(), "old-data\n")
+        self.assertEqual(p["env"].read_text(), "HOST=old\n")
+        # Successful restore drops the backups and restarts.
+        self.assertFalse(p["bak"].exists())
+        self.assertFalse(p["data_backup"].exists())
+        self.assertEqual(
+            self.calls().count("systemctl start scriberr"), 1, self.calls()
+        )
+
+    def test_failed_restore_keeps_backups(self):
+        p = self._sandbox_update_tree()
+        p["bak"].unlink()
+        r = self.run_scenario(self._restore_scenario(p))
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        # Bad replacement untouched, backups kept for manual recovery.
+        self.assertEqual(p["exe"].read_text(), "BAD-NEW-EXE\n")
+        self.assertTrue((p["data_backup"] / "marker.txt").exists())
+        self.assertTrue(p["version_backup"].exists())
+        self.assertIn("backups kept", r.stderr)
 
 
 class ScriberrBootstrapRuntimeTests(unittest.TestCase):
@@ -391,7 +549,8 @@ exit 0
         self.prelude = (
             "set -Ee -o pipefail\n"
             'SCRIBERR_ADMIN_USER="admin"\n'
-            'SCRIBERR_BOOTSTRAP_URL="http://127.0.0.1:8080"\n' + msgs + funcs + "\n"
+            'SCRIBERR_BOOTSTRAP_URL="http://127.0.0.1:8080"\n'
+            "_SCRIBERR_ADMIN_ACCOUNT_EXISTS=0\n" + msgs + funcs + "\n"
         )
 
     def run_bootstrap(
@@ -455,20 +614,52 @@ exit 0
         self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertNotIn("/auth/register", self.curl_args())
 
+    def test_wait_deadline_counts_request_time(self):
+        """A request that burns the whole budget must end the wait: with a
+        3s wall-clock deadline and ~1s-per-request stub, the old
+        sleep-only accounting would have looped far past the budget."""
+        _write_stub(
+            self.bin / "curl",
+            "#!/usr/bin/env bash\nsleep 1\nexit 7\n",
+        )
+        start = time.monotonic()
+        r = self.run_bootstrap(
+            {"SCRIBERR_BOOTSTRAP_TIMEOUT": "3"},
+            body="scriberr_wait_for_registration\n",
+        )
+        elapsed = time.monotonic() - start
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertLess(elapsed, 9, f"wait overran deadline: {elapsed:.1f}s")
+
+    def test_partial_creds_write_aborts_before_register(self):
+        """HOME is a regular file: the redirect fails after writing nothing
+        usable; bootstrap must abort and never reach registration."""
+        blocker = self.tmp / "not-a-dir"
+        blocker.write_text("x")
+        r = self.run_bootstrap({"HOME": str(blocker)})
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("/auth/register", self.curl_args())
+
+    def test_registered_but_login_failed_marks_existing_account(self):
+        r = self.run_bootstrap(
+            {"STUB_REGISTER_CODE": "201", "STUB_LOGIN_CODE": "401"},
+            body=(
+                "scriberr_bootstrap_admin || true\n"
+                'echo "ACCOUNT_EXISTS=$_SCRIBERR_ADMIN_ACCOUNT_EXISTS"\n'
+            ),
+        )
+        self.assertIn("ACCOUNT_EXISTS=1", r.stdout + r.stderr)
+
 
 @unittest.skipUnless(
-    os.environ.get("SCRIBERR_BINARY")
-    or Path("/tmp/opencode/scriberr-v1.2.0/scriberr").exists(),
-    "live-binary test needs SCRIBERR_BINARY or a cached v1.2.0 binary",
+    os.environ.get("SCRIBERR_BINARY"),
+    "live-binary test needs SCRIBERR_BINARY set to a v1.2.0 binary path",
 )
 class ScriberrLiveBinaryBootstrapTests(unittest.TestCase):
     """End-to-end proof against the real v1.2.0 binary on loopback."""
 
     def test_register_then_registration_closed(self):
-        binary = (
-            os.environ.get("SCRIBERR_BINARY")
-            or "/tmp/opencode/scriberr-v1.2.0/scriberr"
-        )
+        binary = os.environ["SCRIBERR_BINARY"]
         if shutil.which("curl") is None:
             self.skipTest("requires curl")
         tmp = Path(tempfile.mkdtemp(prefix="scriberr-live-"))
@@ -553,11 +744,14 @@ class ScriberrLiveBinaryBootstrapTests(unittest.TestCase):
         self.assertEqual(code, "200", body)
         self.assertIn('"registration_enabled":true', body.replace(" ", ""))
 
+        # Generated at runtime, never a literal: scanners must not see a
+        # clear-text password constant in this test (CodeQL ES-c4).
+        live_password = secrets.token_hex(16)
         payload = json.dumps(
             {
                 "username": "admin",
-                "password": "live-test-password-123",
-                "confirmPassword": "live-test-password-123",
+                "password": live_password,
+                "confirmPassword": live_password,
             }
         )
         # Register right after first start can transiently 500 ("Failed to
@@ -608,7 +802,7 @@ class ScriberrLiveBinaryBootstrapTests(unittest.TestCase):
                 "-H",
                 "Content-Type: application/json",
                 "-d",
-                json.dumps({"username": "admin", "password": "live-test-password-123"}),
+                json.dumps({"username": "admin", "password": live_password}),
             )
             if code == "200":
                 break

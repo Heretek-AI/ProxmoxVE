@@ -178,12 +178,18 @@ msg_ok "Pre-installed Python 3.11"
 # server begins listening.
 SCRIBERR_ADMIN_USER="admin"
 SCRIBERR_BOOTSTRAP_URL="http://127.0.0.1:8080"
+# Set to 1 by scriberr_bootstrap_admin once the installer's own registration
+# has created (or confirmed) an account; used only to word the failure
+# recovery instructions honestly.
+_SCRIBERR_ADMIN_ACCOUNT_EXISTS=0
 
 # Echoes nothing; returns 0 when registration is open, 2 when an account
-# already exists, 1 when the service has not answered (yet).
+# already exists, 1 when the service has not answered (yet). $1 optionally
+# bounds the request (-m seconds); defaults to 10.
 scriberr_registration_state() {
-  local resp rc=0
-  resp=$(curl -fsS -m 10 "$SCRIBERR_BOOTSTRAP_URL/api/v1/auth/registration-status" 2>/dev/null) || rc=$?
+  local resp rc=0 curl_timeout="${1:-10}"
+  [[ "$curl_timeout" =~ ^[0-9]+$ ]] && ((curl_timeout > 0)) || curl_timeout=10
+  resp=$(curl -fsS -m "$curl_timeout" "$SCRIBERR_BOOTSTRAP_URL/api/v1/auth/registration-status" 2>/dev/null) || rc=$?
   if [[ $rc -ne 0 ]]; then
     return 1
   fi
@@ -197,17 +203,26 @@ scriberr_registration_state() {
 }
 
 # Polls until registration opens (0), an account already exists (2), or the
-# SCRIBERR_BOOTSTRAP_TIMEOUT budget is exhausted (1).
+# SCRIBERR_BOOTSTRAP_TIMEOUT budget is exhausted (1). The budget is a
+# wall-clock deadline (SECONDS): request time counts against it, and each
+# request/sleep is bounded by the time remaining so a slow service cannot
+# stretch the wait past the configured timeout.
 scriberr_wait_for_registration() {
-  local timeout="${SCRIBERR_BOOTSTRAP_TIMEOUT:-1800}" elapsed=0 rc=1
-  while [[ $elapsed -le $timeout ]]; do
+  local timeout="${SCRIBERR_BOOTSTRAP_TIMEOUT:-1800}" deadline rc=1 remaining poll_sleep
+  [[ "$timeout" =~ ^[0-9]+$ ]] || timeout=1800
+  deadline=$((SECONDS + timeout))
+  while ((SECONDS < deadline)); do
+    remaining=$((deadline - SECONDS))
     rc=0
-    scriberr_registration_state || rc=$?
+    scriberr_registration_state "$remaining" || rc=$?
     if [[ $rc -ne 1 ]]; then
       return "$rc"
     fi
-    sleep 5
-    elapsed=$((elapsed + 5))
+    remaining=$((deadline - SECONDS))
+    ((remaining > 0)) || break
+    poll_sleep=5
+    ((poll_sleep > remaining)) && poll_sleep=$remaining
+    sleep "$poll_sleep"
   done
   return 1
 }
@@ -225,26 +240,33 @@ scriberr_verify_admin_login() {
 # exposing the service if anything fails; the caller must then abort the
 # install (leaving HOST=127.0.0.1) instead of flipping the bind.
 scriberr_bootstrap_admin() {
-  local password http_code wait_rc=0
+  local password http_code wait_rc=0 state_rc=0
+  _SCRIBERR_ADMIN_ACCOUNT_EXISTS=0
   password=$(openssl rand -hex 24) || return 1
   [[ -n "$password" ]] || return 1
 
   # Persist the generated credentials (0600) before registering, so the
-  # password is recoverable even if a later step fails.
-  {
-    echo "Scriberr initial administrator (created by the installer)"
-    echo "Username: ${SCRIBERR_ADMIN_USER}"
-    echo "Password: ${password}"
-    echo "Change this password after the first login."
-  } >~/scriberr.creds
-  chmod 600 ~/scriberr.creds
-  [[ -s ~/scriberr.creds ]] || return 1
+  # password is recoverable even if a later step fails. One checked printf
+  # writes the whole file under a restrictive umask; both the write and the
+  # chmod must succeed, and both credential lines must be present, before
+  # registration proceeds — a partial write must never register an account
+  # whose password was not saved. (errexit is off inside `if !`, so every
+  # step here is explicitly checked.)
+  (umask 077 && printf '%s\n' \
+    "Scriberr initial administrator (created by the installer)" \
+    "Username: ${SCRIBERR_ADMIN_USER}" \
+    "Password: ${password}" \
+    "Change this password after the first login.") >~/scriberr.creds || return 1
+  chmod 600 ~/scriberr.creds || return 1
+  grep -qxF "Username: ${SCRIBERR_ADMIN_USER}" ~/scriberr.creds || return 1
+  grep -qxF "Password: ${password}" ~/scriberr.creds || return 1
 
   msg_info "Waiting for Scriberr to accept the initial admin registration (loopback only)"
   scriberr_wait_for_registration || wait_rc=$?
   case "$wait_rc" in
   0) ;;
   2)
+    _SCRIBERR_ADMIN_ACCOUNT_EXISTS=1
     msg_error "Scriberr already has a user account; refusing to guess its credentials."
     return 1
     ;;
@@ -264,13 +286,25 @@ scriberr_bootstrap_admin() {
     # example its response was lost); accept only if the generated password
     # from ~/scriberr.creds actually logs in.
     if ! scriberr_verify_admin_login "$password"; then
+      # Distinguish "an account exists (maybe with an unknown password)"
+      # from "no account was created" for the recovery instructions: only a
+      # still-open registration proves no account exists.
+      scriberr_registration_state || state_rc=$?
+      if [[ "$state_rc" != "0" ]]; then
+        _SCRIBERR_ADMIN_ACCOUNT_EXISTS=1
+      fi
       msg_error "Initial admin registration failed (HTTP ${http_code:-000})."
       return 1
     fi
+    _SCRIBERR_ADMIN_ACCOUNT_EXISTS=1
   elif ! scriberr_verify_admin_login "$password"; then
+    # Registration returned 201, so the account now exists with the saved
+    # password; registration is closed from here on.
+    _SCRIBERR_ADMIN_ACCOUNT_EXISTS=1
     msg_error "Initial admin registration did not produce a working login."
     return 1
   fi
+  _SCRIBERR_ADMIN_ACCOUNT_EXISTS=1
   msg_ok "Created initial Scriberr admin (see ~/scriberr.creds)"
 }
 
@@ -308,7 +342,14 @@ msg_ok "Created Service"
 # exposing a zero-user instance that anyone could claim as admin.
 if ! scriberr_bootstrap_admin; then
   msg_error "Scriberr admin bootstrap failed; the service remains bound to 127.0.0.1 only."
-  msg_error "Finish manually once the service is up: register via http://127.0.0.1:8080, then set HOST=0.0.0.0 in /opt/scriberr/scriberr.env and run: systemctl restart scriberr"
+  if [[ "$_SCRIBERR_ADMIN_ACCOUNT_EXISTS" == "1" ]]; then
+    # An account already exists (registration is closed), so registering a
+    # new one is impossible: try the saved generated credentials first.
+    msg_error "An administrator account already exists. Try the credentials in ~/scriberr.creds first (cat ~/scriberr.creds) at http://127.0.0.1:8080."
+    msg_error "If those do not work, reset the password (see the upstream Scriberr docs) while keeping the loopback bind. Only once a working login is verified: set HOST=0.0.0.0 in /opt/scriberr/scriberr.env and run: systemctl restart scriberr"
+  else
+    msg_error "No administrator account was created. Finish manually once the service is up: register via http://127.0.0.1:8080, then set HOST=0.0.0.0 in /opt/scriberr/scriberr.env and run: systemctl restart scriberr"
+  fi
   exit 1
 fi
 

@@ -41,11 +41,11 @@
       "type": "warning"
     },
     {
-      "text": "Configure Prometheus to scrape this Pushgateway (job_name: prometheus-pushgateway, static target <IP>:9091). Jobs push with e.g. curl --data-binary @metrics.txt http://<IP>:9091/metrics/job/<job_name>",
+      "text": "Configure Prometheus to scrape this Pushgateway (job_name: prometheus-pushgateway, static target <IP>:9091). Jobs push with e.g. curl --data-binary @metrics.txt <IP>:9091/metrics/job/<job_name>",
       "type": "info"
     },
     {
-      "text": "Web UI and metrics endpoint: http://<IP>:9091",
+      "text": "Web UI and metrics endpoint: <IP>:9091",
       "type": "info"
     }
   ]

@@ -133,30 +133,65 @@ set -u
 cd /opt/twitch-miner/app || exit 1
 if [[ "${TWITCH_MINER_ALLOW_INTERACTIVE_LOGIN:-0}" != "1" ]]; then
   # Upstream selects cookies/<username>.pkl from the run.py constructor
-  # argument, not from the environment. Check the same account run.py
-  # uses (TwitchChannelPointsMiner(username=...)), falling back to
-  # TWITCH_USERNAME only when run.py has no literal username. A mismatch
-  # (e.g. run.py edited to Bob while TWITCH_USERNAME stays Alice) must
-  # refuse to start rather than fall into interactive device-code login.
-  RUN_USERNAME="$(/opt/twitch-miner/venv/bin/python -c '
-import ast, pathlib
+  # argument, not from the environment. Resolve the account(s) run.py
+  # actually constructs TwitchChannelPointsMiner with — a literal
+  # username=... keyword, a literal positional string, or a qualified
+  # module.TwitchChannelPointsMiner(...) call — and require a cookie
+  # for each. Anything else (a variable or other expression, **kwargs,
+  # no username argument, or no miner call at all) is UNRESOLVED and
+  # refused: falling back to TWITCH_USERNAME could pass for a
+  # different account than the one run.py will log in as (e.g.
+  # username=name with name="bob" while TWITCH_USERNAME=alice), which
+  # would silently start that account's interactive device-code login.
+  RUN_USERNAMES="$(/opt/twitch-miner/venv/bin/python -c '
+import ast, pathlib, sys
 tree = ast.parse(pathlib.Path("/opt/twitch-miner/app/run.py").read_text())
+usernames = []
+unresolved = False
+found = False
 for node in ast.walk(tree):
-    if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "TwitchChannelPointsMiner":
-        for kw in node.keywords:
-            if kw.arg == "username" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
-                print(kw.value.value)
-                raise SystemExit
-' 2>/dev/null || true)"
-  COOKIE_USERNAME="${RUN_USERNAME:-${TWITCH_USERNAME:-}}"
-  if [[ -z "${COOKIE_USERNAME}" ]]; then
-    echo "twitch-miner: no username found in run.py and TWITCH_USERNAME is not set in /etc/twitch-miner/twitch-miner.env; refusing to start." >&2
+    if not isinstance(node, ast.Call):
+        continue
+    func = node.func
+    if isinstance(func, ast.Name):
+        is_miner = func.id == "TwitchChannelPointsMiner"
+    elif isinstance(func, ast.Attribute):
+        is_miner = func.attr == "TwitchChannelPointsMiner"
+    else:
+        is_miner = False
+    if not is_miner:
+        continue
+    found = True
+    kw_expr = None
+    for kw in node.keywords:
+        if kw.arg == "username":
+            kw_expr = kw.value
+    pos_expr = node.args[0] if node.args else None
+    if kw_expr is not None and pos_expr is not None:
+        unresolved = True
+        continue
+    expr = kw_expr if kw_expr is not None else pos_expr
+    if isinstance(expr, ast.Constant) and isinstance(expr.value, str) and expr.value:
+        usernames.append(expr.value)
+    else:
+        unresolved = True
+if unresolved or not found or not usernames:
+    sys.exit(2)
+for username in usernames:
+    print(username)
+' 2>/dev/null)"
+  scan_status=$?
+  if [[ "${scan_status}" -ne 0 || -z "${RUN_USERNAMES}" ]]; then
+    echo "twitch-miner: could not resolve a literal username from a TwitchChannelPointsMiner(...) call in run.py; refusing to start rather than risk an interactive login for an unchecked account. Use a literal username in run.py (username=\"...\" or a positional string), or set TWITCH_MINER_ALLOW_INTERACTIVE_LOGIN=1 in /etc/twitch-miner/twitch-miner.env to opt in explicitly." >&2
     exit 1
   fi
-  if [[ ! -f "/opt/twitch-miner/app/cookies/${COOKIE_USERNAME}.pkl" ]]; then
-    echo "twitch-miner: no cookie for '${COOKIE_USERNAME}' (/opt/twitch-miner/app/cookies/${COOKIE_USERNAME}.pkl, the account configured in run.py); complete the manual interactive login first, or set TWITCH_MINER_ALLOW_INTERACTIVE_LOGIN=1 in /etc/twitch-miner/twitch-miner.env." >&2
-    exit 1
-  fi
+  while IFS= read -r COOKIE_USERNAME; do
+    [[ -n "${COOKIE_USERNAME}" ]] || continue
+    if [[ ! -f "/opt/twitch-miner/app/cookies/${COOKIE_USERNAME}.pkl" ]]; then
+      echo "twitch-miner: no cookie for '${COOKIE_USERNAME}' (/opt/twitch-miner/app/cookies/${COOKIE_USERNAME}.pkl, the account configured in run.py); complete the manual interactive login first, or set TWITCH_MINER_ALLOW_INTERACTIVE_LOGIN=1 in /etc/twitch-miner/twitch-miner.env." >&2
+      exit 1
+    fi
+  done <<< "${RUN_USERNAMES}"
 fi
 exec /opt/twitch-miner/venv/bin/python run.py
 EOF
@@ -177,6 +212,11 @@ cat <<'EOF' >/etc/twitch-miner/twitch-miner.env
 # Complete the manual interactive login first (see the installer
 # footer / frontend notes), then: systemctl enable --now twitch-miner
 TWITCH_USERNAME=
+# NOTE: the startup guard resolves the account from the literal
+# username in run.py (username="..." or a positional string); this
+# variable alone does not authorize startup, and an unresolved
+# run.py username expression is refused rather than checked against
+# TWITCH_USERNAME.
 # Set to 1 ONLY if you want the service itself to run the interactive
 # device-code login prompt (requires a TTY on the service):
 # TWITCH_MINER_ALLOW_INTERACTIVE_LOGIN=0

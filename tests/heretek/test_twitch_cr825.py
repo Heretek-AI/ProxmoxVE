@@ -2,7 +2,7 @@
 """Regression tests for CodeRabbit threads on PR #825 (TwitchMiner)."""
 
 from __future__ import annotations
-import json, os, re, stat, subprocess, tempfile, unittest
+import json, os, re, shutil, stat, subprocess, tempfile, unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -116,16 +116,40 @@ class TwitchUpdateTests(unittest.TestCase):
             (self.app / "cookies" / "alice.pkl").read_text(), "COOKIE-DATA"
         )
 
+    def write_install_stub(self):
+        # Stub `install` (first on PATH via self.bin) to fail ONLY
+        # when the env-file destination is a target argument, and
+        # pass everything else through to the real install. Unlike
+        # read-only permission bits, this fails deterministically
+        # even when the tests run as root (root bypasses mode bits,
+        # which made the previous chmod-based failure evaporate).
+        real_install = shutil.which("install")
+        self.assertIsNotNone(real_install)
+        stub = self.bin / "install"
+        stub.write_text(
+            "#!/bin/sh\n"
+            'for a in "$@"; do\n'
+            '  if [ -n "${FAKE_ENV_DEST:-}" ] && [ "$a" = "$FAKE_ENV_DEST" ]; then\n'
+            '    echo "simulated env restore failure" >&2; exit 1\n'
+            "  fi\n"
+            "done\n"
+            f'exec "{real_install}" "$@"\n'
+        )
+        stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
+        return stub
+
     def test_restore_failure_keeps_backup_and_reports_location(self):
-        # env restore must fail: destination dir read-only + dest file
-        # read-only makes `install` fail deterministically.
+        # env restore must fail identically for root and non-root:
+        # stub `install` to fail only for the env destination.
+        self.write_install_stub()
         dest = self.etc / "twitch-miner.env"
-        dest.chmod(0o444)
-        self.etc.chmod(0o555)
-        self.addCleanup(lambda: self.etc.chmod(0o755))
-        r = self.run_update()
+        r = self.run_update(FAKE_ENV_DEST=str(dest))
         out = r.stdout + r.stderr
         self.assertNotEqual(r.returncode, 0, out)
+        # The failure must be reported as manual-restore/reuse, not
+        # a bare "re-run to retry" (a rerun used to back up the
+        # partial live files over the only complete backup).
+        self.assertIn("Restore the live files", out)
         m = re.search(r"(?:kept at|retained under) (/[^ \n]+)", out)
         self.assertIsNotNone(m, out)
         bdir = Path(m.group(1))
@@ -139,6 +163,31 @@ class TwitchUpdateTests(unittest.TestCase):
         found = list(cand.rglob("alice.pkl"))
         self.assertTrue(found, f"credential lost; backup tree={list(cand.rglob('*'))}")
         self.assertEqual(found[0].read_text(), "COOKIE-DATA")
+
+    def test_rerun_reuses_retained_backup_not_partial_live(self):
+        # After a failed restore the live files are partial. A rerun
+        # must reuse the retained complete backup, NOT back up the
+        # partial live state over it (the old "re-run to retry"
+        # behaviour destroyed the only complete cookie copy).
+        stub = self.write_install_stub()
+        dest = self.etc / "twitch-miner.env"
+        r1 = self.run_update(FAKE_ENV_DEST=str(dest))
+        self.assertNotEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+        # Simulate the partial live state left by the failed restore.
+        (self.app / "cookies" / "alice.pkl").write_text("PARTIAL")
+        (self.app / "run.py").write_text("# partial run.py\n")
+        stub.unlink()
+        r2 = self.run_update()
+        out2 = r2.stdout + r2.stderr
+        self.assertEqual(r2.returncode, 0, out2)
+        self.assertIn("Reusing protected backup", out2)
+        # Restored from the RETAINED backup, not the partial live files.
+        self.assertEqual(
+            (self.app / "cookies" / "alice.pkl").read_text(), "COOKIE-DATA"
+        )
+        self.assertEqual((self.app / "run.py").read_text(), "# operator run.py\n")
+        # Backup is consumed only after a fully successful restore.
+        self.assertFalse((self.opt / ".update-backup").exists())
 
 
 class StaticTests(unittest.TestCase):
@@ -220,6 +269,10 @@ class GuardBehaviorTests(unittest.TestCase):
             script.chmod(script.stat().st_mode | stat.S_IEXEC)
             env = dict(os.environ)
             env["TWITCH_USERNAME"] = "alice"
+            # Explicit login policy: a caller's exported
+            # TWITCH_MINER_ALLOW_INTERACTIVE_LOGIN=1 must not leak
+            # in and turn this missing-cookie refusal into a run.
+            env["TWITCH_MINER_ALLOW_INTERACTIVE_LOGIN"] = "0"
             r = subprocess.run(
                 ["bash", str(script)],
                 env=env,
@@ -242,6 +295,98 @@ class GuardBehaviorTests(unittest.TestCase):
             )
             self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
             self.assertIn("MINER_EXECUTED", r2.stdout + r2.stderr)
+
+    def run_guard(self, run_py, cookie_names, **env_extra):
+        install = INSTALL_PATH.read_text()
+        src = self.extract_start_sh(install)
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            app = root / "opt" / "twitch-miner" / "app"
+            app.mkdir(parents=True)
+            (app / "cookies").mkdir()
+            for name in cookie_names:
+                (app / "cookies" / f"{name}.pkl").write_text("x")
+            (app / "run.py").write_text(run_py)
+            venv = root / "opt" / "twitch-miner" / "venv" / "bin"
+            venv.mkdir(parents=True)
+            py = venv / "python"
+            py.write_text(
+                '#!/bin/sh\nif [ "$1" = "-c" ]; then shift; exec /usr/bin/python3 -c "$1"; fi\necho MINER_EXECUTED\n'
+            )
+            py.chmod(py.stat().st_mode | stat.S_IEXEC)
+            script = root / "start.sh"
+            script.write_text(
+                src.replace("/opt/twitch-miner", str(root / "opt" / "twitch-miner"))
+            )
+            script.chmod(script.stat().st_mode | stat.S_IEXEC)
+            env = dict(os.environ)
+            env["TWITCH_USERNAME"] = "alice"
+            env["TWITCH_MINER_ALLOW_INTERACTIVE_LOGIN"] = "0"
+            env.update(env_extra)
+            r = subprocess.run(
+                ["bash", str(script)],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            return r.returncode, r.stdout + r.stderr
+
+    def test_guard_rejects_unresolved_variable_username(self):
+        # CR thread @151: username=name (name="bob") is unresolved;
+        # it must NOT fall back to TWITCH_USERNAME=alice and pass on
+        # alice.pkl while run.py logs in as bob without a cookie.
+        rc, out = self.run_guard(
+            'name = "bob"\nTwitchChannelPointsMiner(username=name)\n', ["alice"]
+        )
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("literal", out)
+        self.assertNotIn("MINER_EXECUTED", out)
+
+    def test_guard_positional_literal_username(self):
+        rc, out = self.run_guard('TwitchChannelPointsMiner("bob")\n', ["alice"])
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("bob", out)
+        self.assertNotIn("MINER_EXECUTED", out)
+        rc, out = self.run_guard('TwitchChannelPointsMiner("bob")\n', ["bob"])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("MINER_EXECUTED", out)
+
+    def test_guard_qualified_call_username(self):
+        rc, out = self.run_guard(
+            'mod.TwitchChannelPointsMiner(username="bob")\n', ["alice"]
+        )
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("bob", out)
+        self.assertNotIn("MINER_EXECUTED", out)
+        rc, out = self.run_guard(
+            'mod.TwitchChannelPointsMiner(username="bob")\n', ["bob"]
+        )
+        self.assertEqual(rc, 0, out)
+        self.assertIn("MINER_EXECUTED", out)
+
+    def test_guard_rejects_positional_variable_and_missing_call(self):
+        rc, out = self.run_guard(
+            'name = "bob"\nTwitchChannelPointsMiner(name)\n', ["alice", "bob"]
+        )
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("literal", out)
+        self.assertNotIn("MINER_EXECUTED", out)
+        rc, out = self.run_guard("# no miner call at all\n", ["alice"])
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("literal", out)
+        self.assertNotIn("MINER_EXECUTED", out)
+
+    def test_guard_interactive_override_still_allowed(self):
+        # The explicit opt-in must keep working even for an
+        # unresolved run.py expression.
+        rc, out = self.run_guard(
+            'name = "bob"\nTwitchChannelPointsMiner(username=name)\n',
+            [],
+            TWITCH_MINER_ALLOW_INTERACTIVE_LOGIN="1",
+        )
+        self.assertEqual(rc, 0, out)
+        self.assertIn("MINER_EXECUTED", out)
 
 
 if __name__ == "__main__":

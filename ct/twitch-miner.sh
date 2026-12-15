@@ -53,32 +53,50 @@ function update_script() {
   # operator edits (upstream has no config.json), and the cookie file
   # is the login credential. Restore all of it after the update; a
   # failed backup aborts instead of overwriting operator state.
-  local backup_dir
-  backup_dir="$(mktemp -d)"
-  local backup_ok=1
-  if [[ -e /opt/twitch-miner/app/run.py ]]; then
-    cp -a /opt/twitch-miner/app/run.py "${backup_dir}/run.py" || backup_ok=0
-  fi
-  if [[ -d /opt/twitch-miner/app/cookies ]]; then
-    cp -a /opt/twitch-miner/app/cookies "${backup_dir}/cookies" || backup_ok=0
-  fi
-  if [[ -f /etc/twitch-miner/twitch-miner.env ]]; then
-    cp -a /etc/twitch-miner/twitch-miner.env "${backup_dir}/twitch-miner.env" || backup_ok=0
-  fi
-  if [[ "${backup_ok}" != "1" ]]; then
-    msg_error "Failed to back up ${APP} configuration; aborting update."
+  # The backup lives at a FIXED path and is removed only after every
+  # restore below has succeeded. If a previous attempt failed after
+  # checkout (e.g. a restore error left the live files partial), its
+  # complete backup is still here, marked .complete: reuse it on
+  # this rerun instead of backing up the partial live files over the
+  # only complete copy. A backup dir without the marker was
+  # interrupted mid-backup — before checkout touched anything — so
+  # repopulating it from the still-intact live files is safe.
+  local backup_dir="/opt/twitch-miner/.update-backup"
+  local backup_marker="${backup_dir}/.complete"
+  if [[ -f "${backup_marker}" ]]; then
+    msg_info "Reusing protected backup retained at ${backup_dir} from the failed previous update."
+  else
     rm -rf "${backup_dir}"
-    exit 1
+    if ! install -d -m 0700 "${backup_dir}"; then
+      msg_error "Failed to create protected backup directory ${backup_dir}; aborting update."
+      exit 1
+    fi
+    local backup_ok=1
+    if [[ -e /opt/twitch-miner/app/run.py ]]; then
+      cp -a /opt/twitch-miner/app/run.py "${backup_dir}/run.py" || backup_ok=0
+    fi
+    if [[ -d /opt/twitch-miner/app/cookies ]]; then
+      cp -a /opt/twitch-miner/app/cookies "${backup_dir}/cookies" || backup_ok=0
+    fi
+    if [[ -f /etc/twitch-miner/twitch-miner.env ]]; then
+      cp -a /etc/twitch-miner/twitch-miner.env "${backup_dir}/twitch-miner.env" || backup_ok=0
+    fi
+    if [[ "${backup_ok}" != "1" ]]; then
+      msg_error "Failed to back up ${APP} configuration; aborting update."
+      rm -rf "${backup_dir}"
+      exit 1
+    fi
+    : >"${backup_marker}"
   fi
 
   msg_info "Updating ${APP} ${CURRENT:-unknown} -> ${LATEST_TAG}"
   $STD runuser -u twitch-miner -- git checkout "${LATEST_TAG}" || {
-    msg_error "Failed to check out ${APP} ${LATEST_TAG}; protected backup retained at ${backup_dir} (re-run the update to retry)."
+    msg_error "Failed to check out ${APP} ${LATEST_TAG}; protected backup retained at ${backup_dir} (re-running the update reuses it; do not delete it)."
     exit 1
   }
   CHECKED_OUT_COMMIT="$(runuser -u twitch-miner -- git rev-parse HEAD)"
   if [[ "${CHECKED_OUT_COMMIT}" != "${LATEST_COMMIT}" ]]; then
-    msg_error "Checked-out commit ${CHECKED_OUT_COMMIT} does not match ${LATEST_TAG} (${LATEST_COMMIT}); protected backup retained at ${backup_dir} (re-run the update to retry)."
+    msg_error "Checked-out commit ${CHECKED_OUT_COMMIT} does not match ${LATEST_TAG} (${LATEST_COMMIT}); protected backup retained at ${backup_dir} (re-running the update reuses it; do not delete it)."
     exit 1
   fi
 
@@ -90,7 +108,9 @@ function update_script() {
   # fails (e.g. cookies restored, then env restore fails -> the
   # credential backup is gone and re-running cannot recover it).
   # On any failure the whole protected backup is kept (and its
-  # location reported) so re-running the update can recover.
+  # location reported); a rerun reuses it (see backup creation
+  # above) instead of backing up the partial live files, and the
+  # operator can also restore the live files from it manually.
   local restore_failed=0
   if [[ -e "${backup_dir}/run.py" ]]; then
     if ! cp -a "${backup_dir}/run.py" /opt/twitch-miner/app/run.py; then
@@ -112,7 +132,7 @@ function update_script() {
     fi
   fi
   if [[ "${restore_failed}" == "1" ]]; then
-    msg_error "Failed to restore ${APP} configuration after update; protected backup(s) retained under ${backup_dir} (re-run the update to retry)."
+    msg_error "Failed to restore ${APP} configuration after update; protected backup(s) retained under ${backup_dir}. Restore the live files (run.py, cookies/, twitch-miner.env) from that backup before re-running the update — or simply re-run it: the update reuses the retained backup instead of backing up the partial live files. Do not delete ${backup_dir} until an update succeeds."
     exit 1
   fi
   rm -rf "${backup_dir}"

@@ -1,0 +1,56 @@
+{
+  "name": "Ory Hydra",
+  "slug": "hydra",
+  "categories": [
+    6
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 4444,
+  "documentation": "https://www.ory.sh/hydra/docs/",
+  "website": "https://www.ory.com/hydra",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/hydra.webp",
+  "config_path": "/opt/hydra/hydra.yaml",
+  "description": "Ory Hydra is an internet-scale, OpenID Certified OAuth2.1 and OpenID Connect server that integrates with your user management through headless APIs. This installer runs the upstream v26.2.0 SQLite build as a systemd service with a generated system secret, serving the public API on port 4444 and the admin API on port 4445.",
+  "install_methods": [
+    {
+      "type": "ct",
+      "script": "ct/hydra.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 4,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Hydra is headless: it ships no login or consent UI. Point urls.login, urls.consent and urls.logout in /opt/hydra/hydra.yaml at your own login/consent application, otherwise authorization flows fail with Hydra's fallback error page.",
+      "type": "warning"
+    },
+    {
+      "text": "A system secret is generated at install time and stored only in /opt/hydra/hydra.yaml (mode 600) inside the container. Never commit it.",
+      "type": "info"
+    },
+    {
+      "text": "The issuer is https://<container-ip>:4444/ because Hydra refuses an http issuer; the service itself listens on plain HTTP. Put it behind a TLS reverse proxy and set urls.self.issuer/public to the public URL.",
+      "type": "info"
+    },
+    {
+      "text": "The admin API on port 4445 can create OAuth2 clients and approve flows. Keep it on your internal network only; do not expose it publicly.",
+      "type": "warning"
+    },
+    {
+      "text": "Uses the SQLite build (hydra_26.2.0-linux_sqlite_*) because the plain linux_64bit build cannot open a SQLite database. For production scale, switch dsn in hydra.yaml to Postgres/MySQL and re-run: hydra migrate sql up -e --yes -c /opt/hydra/hydra.yaml",
+      "type": "info"
+    }
+  ]
+}

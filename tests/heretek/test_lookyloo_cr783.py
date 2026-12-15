@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Regression tests for Lookyloo CodeRabbit remediation (PR #783).
+
+Covers: abort_update restarting the service after a failed update,
+the health probe using the configured listen endpoint (wildcard ->
+127.0.0.1) instead of a hard-coded port 5100, the vendor-asset
+validation that rejects CDN error pages saved by upstream
+tools/3rdparty.py before SRI generation / version markers (the
+validator Python is executed against synthetic asset trees), the
+SaneJS privacy disclosure, the https share-link caveat, and the
+AGENTS.md install-script bootstrap exception.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+CT_SCRIPT = REPO_ROOT / "ct" / "lookyloo.sh"
+INSTALL_SCRIPT = REPO_ROOT / "install" / "lookyloo-install.sh"
+CATALOG = REPO_ROOT / "frontend" / "public" / "json" / "lookyloo.json"
+AGENTS = REPO_ROOT / "AGENTS.md"
+
+VENDOR_ASSETS = [
+    "d3.min.js",
+    "jquery.min.js",
+    "datatables.min.js",
+    "datatables.min.css",
+    "jquery.json-viewer.js",
+    "jquery.json-viewer.css",
+]
+
+
+def _heredoc_python(text: str) -> str:
+    start = text.index("python3 - <<'PYEOF'\nimport pathlib\nimport sys")
+    body_start = text.index("\n", start) + 1
+    body_end = text.index("\nPYEOF\n", body_start)
+    return text[body_start:body_end] + "\n"
+
+
+def _run_validator(
+    script_text: str, files: dict[str, bytes]
+) -> subprocess.CompletedProcess:
+    code = _heredoc_python(script_text)
+    with tempfile.TemporaryDirectory() as tmp:
+        vendor = Path(tmp) / "website" / "web" / "static" / "vendor"
+        vendor.mkdir(parents=True)
+        for name, data in files.items():
+            (vendor / name).write_bytes(data)
+        code = code.replace(
+            'pathlib.Path("/opt/lookyloo/website/web/static/vendor")',
+            f'pathlib.Path("{vendor}")',
+        )
+        return subprocess.run(
+            ["python3", "-c", code], capture_output=True, text=True, timeout=30
+        )
+
+
+class LookylooCr783Tests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.ct = CT_SCRIPT.read_text(encoding="utf-8")
+        cls.install = INSTALL_SCRIPT.read_text(encoding="utf-8")
+        cls.catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
+
+    # --- abort_update restarts the service ------------------------------
+    def test_abort_update_restarts_service_before_exiting(self) -> None:
+        abort = self.ct[self.ct.index("abort_update() {") :]
+        abort = abort[: abort.index('msg_info "Stopping Service"')]
+        self.assertIn("restore_version_file", abort)
+        self.assertIn("systemctl start lookyloo", abort)
+        self.assertLess(abort.index("systemctl start lookyloo"), abort.index("exit 1"))
+
+    # --- health probe uses configured listen endpoint -------------------
+    def test_probe_uses_configured_listen_endpoint(self) -> None:
+        self.assertIn("website_listen_ip", self.ct)
+        self.assertIn("website_listen_port", self.ct)
+        self.assertIn("http://${probe_ip}:${probe_port}/", self.ct)
+        self.assertNotIn('"http://127.0.0.1:5100/"', self.ct)
+        # Wildcard bind maps to a local probe address.
+        self.assertIn("0.0.0.0", self.ct)
+        self.assertIn('probe_ip="127.0.0.1"', self.ct)
+
+    # --- vendor asset validation ---------------------------------------
+    def test_ct_validates_vendor_assets_between_download_and_sri(self) -> None:
+        download = self.ct.index("tools/3rdparty.py")
+        validate = self.ct.index("check_vendor_assets; then")
+        sri = self.ct.index("tools/generate_sri.py")
+        self.assertLess(download, validate)
+        self.assertLess(validate, sri)
+
+    def test_install_validates_vendor_assets_before_sri_and_marker(self) -> None:
+        download = self.install.index("tools/3rdparty.py")
+        validate = self.install.index("vendor asset validation failed")
+        sri = self.install.index("tools/generate_sri.py", download)
+        marker = self.install.index("""printf '%s\\n' "$LOOKYLOO_NEW_VERSION\"""")
+        self.assertLess(download, validate)
+        self.assertLess(validate, sri)
+        self.assertLess(validate, marker)
+
+    def test_validator_rejects_html_error_page(self) -> None:
+        files = {name: b"x" * 5000 for name in VENDOR_ASSETS}
+        files["d3.min.js"] = (
+            b"<html><head><title>404</title></head></html>" + b" " * 500
+        )
+        result = _run_validator(self.ct, files)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("d3.min.js", result.stderr)
+
+    def test_validator_rejects_missing_and_tiny_assets(self) -> None:
+        files = {name: b"x" * 5000 for name in VENDOR_ASSETS}
+        del files["jquery.min.js"]
+        files["datatables.min.css"] = b"body{}"
+        result = _run_validator(self.install, files)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("jquery.min.js", result.stderr)
+        self.assertIn("datatables.min.css", result.stderr)
+
+    def test_validator_accepts_plausible_assets(self) -> None:
+        files = {name: b"/* asset */\n" + b"x" * 5000 for name in VENDOR_ASSETS}
+        result = _run_validator(self.ct, files)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    # --- SaneJS disclosure ----------------------------------------------
+    def test_catalog_discloses_sanejs_hash_lookups(self) -> None:
+        notes = " ".join(n["text"] for n in self.catalog["notes"])
+        self.assertIn("SaneJS", notes)
+        self.assertIn("SHA-512", notes)
+        self.assertNotIn("searches no external service", notes)
+
+    # --- https share-link caveat -----------------------------------------
+    def test_https_share_link_caveat_documented(self) -> None:
+        notes = " ".join(n["text"] for n in self.catalog["notes"])
+        self.assertIn("https://<public_domain>/", notes)
+        self.assertIn("443", notes)
+        self.assertIn("https://{public_domain}/tree/", self.install)
+
+    # --- bootstrap exception documented ----------------------------------
+    def test_agents_documents_install_bootstrap_exception(self) -> None:
+        agents = AGENTS.read_text(encoding="utf-8")
+        self.assertIn("source /dev/stdin", agents)
+        self.assertIn("FUNCTIONS_FILE_PATH", agents)
+        self.assertIn("must not load the host-side core files", agents)
+
+
+if __name__ == "__main__":
+    unittest.main()

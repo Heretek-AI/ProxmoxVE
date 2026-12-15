@@ -51,9 +51,49 @@ function update_script() {
         rm -f "$version_file"
       fi
     }
+    # Upstream tools/3rdparty.py writes each CDN response body without
+    # checking its HTTP status, so a transient CDN error page is saved
+    # as the asset and the script still exits 0. Validate the files
+    # before SRI generation/version markers: each must exist, be
+    # non-trivial, and not look like an HTML error page.
+    check_vendor_assets() {
+      python3 - <<'PYEOF'
+import pathlib
+import sys
+
+base = pathlib.Path("/opt/lookyloo/website/web/static/vendor")
+assets = [
+    "d3.min.js",
+    "jquery.min.js",
+    "datatables.min.js",
+    "datatables.min.css",
+    "jquery.json-viewer.js",
+    "jquery.json-viewer.css",
+]
+bad = []
+for name in assets:
+    path = base / name
+    try:
+        data = path.read_bytes()
+    except OSError:
+        bad.append(f"{name}: missing")
+        continue
+    if len(data) < 200:
+        bad.append(f"{name}: suspiciously small ({len(data)} bytes)")
+    elif data.lstrip()[:1] == b"<":
+        bad.append(f"{name}: looks like an HTML error page")
+if bad:
+    print("vendor asset validation failed: " + "; ".join(bad), file=sys.stderr)
+    sys.exit(1)
+PYEOF
+    }
+
     abort_update() {
       restore_version_file
-      msg_error "${APP} update failed; previous version marker restored for retry (check: journalctl -u lookyloo)"
+      # The service was stopped at the top of the update; restart it so
+      # a failed fetch/build does not leave a working install down.
+      systemctl start lookyloo >/dev/null 2>&1 || true
+      msg_error "${APP} update failed; previous version restored and service restarted for retry (check: journalctl -u lookyloo)"
       exit 1
     }
 
@@ -117,7 +157,13 @@ function update_script() {
     # installer deploys release tarballs, not a git clone): dependencies,
     # Playwright browsers, config validate/update, 3rd-party and SRI.
     msg_info "Installing Dependencies (Patience)"
-    if ! runuser -u lookyloo -- env HOME=/home/lookyloo PATH=/home/lookyloo/.local/bin:/usr/local/bin:/usr/bin:/bin bash -c 'set -e; cd /opt/lookyloo; poetry config virtualenvs.in-project true; poetry install; poetry run playwright install; poetry run tools/validate_config_files.py --update; poetry run tools/validate_config_files.py --check; poetry run tools/3rdparty.py; poetry run tools/generate_sri.py'; then
+    if ! runuser -u lookyloo -- env HOME=/home/lookyloo PATH=/home/lookyloo/.local/bin:/usr/local/bin:/usr/bin:/bin bash -c 'set -e; cd /opt/lookyloo; poetry config virtualenvs.in-project true; poetry install; poetry run playwright install; poetry run tools/validate_config_files.py --update; poetry run tools/validate_config_files.py --check; poetry run tools/3rdparty.py'; then
+      abort_update
+    fi
+    if ! check_vendor_assets; then
+      abort_update
+    fi
+    if ! runuser -u lookyloo -- env HOME=/home/lookyloo PATH=/home/lookyloo/.local/bin:/usr/local/bin:/usr/bin:/bin bash -c 'set -e; cd /opt/lookyloo; poetry run tools/generate_sri.py'; then
       abort_update
     fi
     msg_ok "Installed Dependencies"
@@ -127,6 +173,36 @@ function update_script() {
       abort_update
     fi
     msg_ok "Started Service"
+
+    # Probe the configured listen endpoint, not a hard-coded 5100: an
+    # operator may have changed website_listen_port in generic.json
+    # (preserved across tarball updates), and wildcard binds map to a
+    # local probe address.
+    local probe_ip="127.0.0.1"
+    local probe_port="5100"
+    if [[ -f /opt/lookyloo/config/generic.json ]]; then
+      local _cfg_ip _cfg_port
+      _cfg_ip="$(python3 -c 'import json,sys
+try:
+    d=json.load(open("/opt/lookyloo/config/generic.json"))
+    print(str(d.get("website_listen_ip", "")).strip())
+except Exception:
+    pass' 2>/dev/null)"
+      _cfg_port="$(python3 -c 'import json,sys
+try:
+    d=json.load(open("/opt/lookyloo/config/generic.json"))
+    v=d.get("website_listen_port")
+    print(int(v) if isinstance(v, int) and not isinstance(v, bool) else "")
+except Exception:
+    pass' 2>/dev/null)"
+      case "$_cfg_ip" in
+      "" | 0.0.0.0 | :: | "[::]") probe_ip="127.0.0.1" ;;
+      *) probe_ip="$_cfg_ip" ;;
+      esac
+      if [[ "$_cfg_port" =~ ^[0-9]+$ ]] && ((_cfg_port >= 1 && _cfg_port <= 65535)); then
+        probe_port="$_cfg_port"
+      fi
+    fi
 
     msg_info "Waiting for ${APP} to become healthy"
     local healthy=""
@@ -141,7 +217,7 @@ function update_script() {
       if ((time_left < curl_max)); then
         curl_max=$time_left
       fi
-      if curl -fsS --connect-timeout 2 --max-time "${curl_max}" "http://127.0.0.1:5100/" >/dev/null 2>&1; then
+      if curl -fsS --connect-timeout 2 --max-time "${curl_max}" "http://${probe_ip}:${probe_port}/" >/dev/null 2>&1; then
         healthy="yes"
         break
       fi

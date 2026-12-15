@@ -97,6 +97,11 @@ fi
 # the upstream default port 5100, and point public_domain at the CT IP
 # so generated links work without a DNS name. Edit config/generic.json
 # afterwards for public_domain, auth or proxy settings.
+# Caveat: upstream builds share/comparator links (og:url, og:image) as
+# https://{public_domain}/tree/... with no port, so resolving them
+# needs an HTTPS reverse proxy on port 443 serving public_domain in
+# front of this container; direct http://<IP>:5100 access works
+# regardless. Changing public_domain alone cannot fix the scheme/port.
 if [[ -f /opt/lookyloo/config/generic.json ]] && command -v python3 >/dev/null 2>&1; then
   LOCAL_IP_VALUE="${LOCAL_IP:-$(hostname -I | awk '{print $1}')}"
   python3 - <<PYEOF
@@ -129,7 +134,48 @@ msg_ok "Installed Poetry"
 # playwright install-deps installs); this script deliberately does not
 # run playwright install-deps itself so updates stay reproducible.
 msg_info "Installing ${APP:-Lookyloo} (Patience)"
-runuser -u lookyloo -- env HOME=/home/lookyloo PATH=/home/lookyloo/.local/bin:/usr/local/bin:/usr/bin:/bin bash -c 'set -e; cd /opt/lookyloo; poetry config virtualenvs.in-project true; poetry install; poetry run playwright install; poetry run tools/validate_config_files.py --update; poetry run tools/validate_config_files.py --check; poetry run tools/3rdparty.py; poetry run tools/generate_sri.py'
+runuser -u lookyloo -- env HOME=/home/lookyloo PATH=/home/lookyloo/.local/bin:/usr/local/bin:/usr/bin:/bin bash -c 'set -e; cd /opt/lookyloo; poetry config virtualenvs.in-project true; poetry install; poetry run playwright install; poetry run tools/validate_config_files.py --update; poetry run tools/validate_config_files.py --check; poetry run tools/3rdparty.py'
+
+# Upstream tools/3rdparty.py saves each CDN response without checking
+# its HTTP status, so a transient CDN error page is saved as the
+# asset while the script exits 0; SRI hashing and the root-page probe
+# would still pass and the version marker would record a broken
+# install. Validate the downloaded files before SRI generation and
+# version markers. A rerun re-runs tools/3rdparty.py, which
+# unconditionally re-downloads and overwrites every asset.
+msg_info "Validating vendor assets"
+python3 - <<'PYEOF'
+import pathlib
+import sys
+
+base = pathlib.Path("/opt/lookyloo/website/web/static/vendor")
+assets = [
+    "d3.min.js",
+    "jquery.min.js",
+    "datatables.min.js",
+    "datatables.min.css",
+    "jquery.json-viewer.js",
+    "jquery.json-viewer.css",
+]
+bad = []
+for name in assets:
+    path = base / name
+    try:
+        data = path.read_bytes()
+    except OSError:
+        bad.append(f"{name}: missing")
+        continue
+    if len(data) < 200:
+        bad.append(f"{name}: suspiciously small ({len(data)} bytes)")
+    elif data.lstrip()[:1] == b"<":
+        bad.append(f"{name}: looks like an HTML error page")
+if bad:
+    print("vendor asset validation failed: " + "; ".join(bad), file=sys.stderr)
+    sys.exit(1)
+PYEOF
+msg_ok "Vendor assets valid"
+
+runuser -u lookyloo -- env HOME=/home/lookyloo PATH=/home/lookyloo/.local/bin:/usr/local/bin:/usr/bin:/bin bash -c 'set -e; cd /opt/lookyloo; poetry run tools/generate_sri.py'
 msg_ok "Installed ${APP:-Lookyloo}"
 
 msg_info "Creating Service"

@@ -34,7 +34,7 @@
   },
   "notes": [
     {
-      "text": "Access the web UI at http://<IP>:5100 (upstream default port). The shipped config/generic.json is pinned to website_listen_ip 0.0.0.0, port 5100 and public_domain set to the container IP during install; edit it afterwards for a real domain, authentication, proxies or mail.",
+      "text": "Access the web UI at http://<IP>:5100 (upstream default port). The shipped config/generic.json is pinned to website_listen_ip 0.0.0.0, port 5100 and public_domain set to the container IP during install; edit it afterwards for a real domain, authentication, proxies or mail. Note: generated share/comparator links (og:url, og:image) use https://<public_domain>/ with no port, so they resolve only behind an HTTPS reverse proxy on port 443 serving that domain; direct http://<IP>:5100 access is unaffected.",
       "type": "info"
     },
     {
@@ -46,7 +46,7 @@
       "type": "info"
     },
     {
-      "text": "Captures run headless Chromium (Playwright) inside the container, so captures make outbound HTTP(S), DNS and Tor-proxy connections (when configured) from the LXC. Use the unprivileged container default; a private capture searches no external service unless you configure lookups.",
+      "text": "Captures run headless Chromium (Playwright) inside the container, so captures make outbound HTTP(S), DNS and Tor-proxy connections (when configured) from the LXC. Use the unprivileged container default. Privacy note: by default the investigation popup sends SHA-512 hashes of captured resources to the public SaneJS service (upstream modules.json.sample enables SaneJS, and allow_auto_trigger does not govern it) — set enabled to false in the SaneJS section of config/modules.json to stop these lookups. Only hashes are sent, not raw capture content.",
       "type": "info"
     },
     {

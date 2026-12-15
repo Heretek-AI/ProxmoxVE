@@ -2,7 +2,10 @@
 
 Behavioural: run the extracted ``update_script`` from ``ct/scrutiny.sh`` with
 stubbed core helpers; a failing binary download must restart the services
-with the previous version (an ERR trap must not leave them stopped).
+(an ERR trap must not leave them stopped). The failure message must not
+claim the previous version is restored: the install helper replaces both
+binaries before extracting the frontend, so a frontend failure leaves
+new binaries with the old frontend/markers — no rollback happens here.
 Static: the installer must not emit the InfluxDB 1.x ``bind-address`` key,
 must move the frontend ``dist/`` contents (not ``dist/.`` itself), must write
 the ``$HOME/.scrutiny`` marker the release checker reads, and must wait for
@@ -94,6 +97,18 @@ class ScrutinyUpdateRecoveryTests(unittest.TestCase):
             timeout=30,
         )
         return result, log.read_text(encoding="utf-8")
+
+    def test_failure_message_does_not_claim_previous_version(self):
+        # The helper installs the new binaries before the frontend
+        # extraction that can fail (e.g. ENOSPC), and this branch
+        # restores neither — claiming "previous version" would lie.
+        text = CT_SCRIPT.read_text(encoding="utf-8")
+        self.assertNotIn("with the previous version", text)
+        self.assertIn('restarting services."', text)
+        result, _calls = self.run_update(fake_install_exit=1)
+        output = result.stdout + result.stderr
+        self.assertIn("restarting services.", output)
+        self.assertNotIn("previous version", output)
 
     def test_failed_download_restarts_services_and_exits_nonzero(self):
         result, calls = self.run_update(fake_install_exit=1)

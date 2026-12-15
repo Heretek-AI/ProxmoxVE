@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
+# shellcheck source=/dev/null
 source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
@@ -42,7 +43,7 @@ function update_script() {
 
     msg_info "Updating ${APP} ${CHECK_UPDATE_RELEASE}"
     if ! $STD /usr/local/bin/scrutiny-install-binaries "${CHECK_UPDATE_RELEASE#v}"; then
-      msg_error "Failed to update ${APP}; restarting services with the previous version."
+      msg_error "Failed to update ${APP}; restarting services."
       systemctl start scrutiny-web
       systemctl start scrutiny-collector.timer
       exit 1

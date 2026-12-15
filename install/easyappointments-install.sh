@@ -4,6 +4,11 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://easyappointments.org | Github: https://github.com/alextselegidis/easyappointments
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
+# Installer exception to the ct bootstrap rule (AGENTS.md): this script
+# runs inside the guest, fed FUNCTIONS_FILE_PATH by the host launcher, so
+# the host-side community-scripts/core build functions must not be sourced
+# here; the guest contract below is the initialization instead.
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -86,7 +91,13 @@ $STD a2dissite 000-default.conf
 $STD a2ensite easyappointments.conf
 $STD a2enmod rewrite
 $STD systemctl enable -q apache2
-if ! systemctl is-active --quiet apache2; then
+# setup_php already started Apache with the default vhost before this site
+# was written (and 000-default was just disabled), so a plain start would
+# be skipped as already-active and the new vhost would never load: restart
+# to pick up the site configuration.
+if systemctl is-active --quiet apache2; then
+  $STD systemctl restart apache2
+else
   $STD systemctl start apache2
 fi
 if ! systemctl is-active --quiet apache2; then

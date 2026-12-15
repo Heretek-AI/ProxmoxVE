@@ -1,0 +1,66 @@
+{
+  "name": "Initiative",
+  "slug": "initiative",
+  "categories": [
+    12
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 443,
+  "documentation": "https://beyonders-studio.github.io/initiative/en/running-a-server/native-packages/",
+  "website": "https://beyonders-studio.github.io/initiative/",
+  "logo": null,
+  "config_path": "/etc/initiative/server.env",
+  "description": "Initiative is a self-hosted shared workspace for communities, households and teams, with projects, tasks, documents, calendars and dashboards, live document collaboration and configurable permissions. This script installs the official native initiative-server Debian package (Python application with bundled web UI) on Debian 13, with a local PostgreSQL 17 database and the included NGINX HTTPS reverse proxy on port 443 in front of the loopback-only backend (127.0.0.1:8173).",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/initiative.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "app_vars": [
+    {
+      "name": "var_initiative_version",
+      "label": "Initiative Version (latest or vX.Y.Z)",
+      "type": "text",
+      "default": "latest"
+    },
+    {
+      "name": "var_app_url",
+      "label": "Public URL (APP_URL, leave empty for https://<container-ip>)",
+      "type": "text",
+      "default": ""
+    }
+  ],
+  "notes": [
+    {
+      "text": "The HTTPS certificate is self-signed: accept the browser warning or replace /etc/nginx/ssl/initiative.crt and /etc/nginx/ssl/initiative.key with your own and restart nginx. Claim the first account immediately on a private network -- the first account registered becomes the owner, and public registration is disabled afterwards (ENABLE_PUBLIC_REGISTRATION=false).",
+      "type": "warning"
+    },
+    {
+      "text": "Secrets live in /etc/initiative/server.env (SECRET_KEY and the database password, generated during install and never printed). Back that file up privately off the container together with /var/lib/initiative (uploads and the daily database dumps) and the local PostgreSQL data: without SECRET_KEY, everything it encrypted is unrecoverable. If you point Initiative at an external database or storage instead, arrange those backups separately.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run through /usr/bin/update: the verified server package is installed with the existing /etc/initiative/server.env and /var/lib/initiative preserved, then the service must answer its readiness probe (a degraded answer is reported as a warning). Database migrations are forward-only -- to roll back, restore the backup taken before the update. Pin a release with var_initiative_version=vX.Y.Z.",
+      "type": "info"
+    },
+    {
+      "text": "The backend listens on 127.0.0.1:8173 only; NGINX serves HTTPS on 443 (with WebSockets) and redirects HTTP on 80 to HTTPS. To serve a domain instead of the container IP, set APP_URL to that https address in /etc/initiative/server.env, put a matching certificate in place, and restart initiative-server. Passkeys only work on an https domain name, not an IP address.",
+      "type": "info"
+    }
+  ]
+}

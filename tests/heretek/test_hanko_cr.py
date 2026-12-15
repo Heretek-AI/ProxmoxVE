@@ -24,6 +24,16 @@
    update could not recover the stopped service. A validated retained
    store must be reachable past the guard, restored before any fresh
    snapshot, and redeploy the binary when it is missing too.
+6. Recovery consumed the retained backup before the destructive
+   CLEAN_INSTALL redeployment, which wipes /opt/hanko - so a restored
+   configuration was deleted again, and a download failure before the
+   wipe left a restored config with the store already gone. Recovery
+   must keep the backup through deployment and restore it before
+   migration, preserving it when deployment fails.
+7. restore_backup called inside `if !` runs with errexit disabled, so
+   a failed copy still deleted the store and reported success. The
+   recovery path must use a checked restore that stops on copy
+   failure and retains the store.
 """
 
 from __future__ import annotations
@@ -41,11 +51,34 @@ INSTALL_PATH = REPO_ROOT / "install" / "hanko-install.sh"
 JSON_PATH = REPO_ROOT / "frontend" / "public" / "json" / "hanko.json"
 
 
+FAKE_BINARY = """#!/bin/sh
+echo "hanko-binary $*" >>"$CALL_LOG"
+config=""
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "--config" ]; then config="$a"; fi
+  prev="$a"
+done
+if [ -n "$config" ]; then
+  if [ ! -f "$config" ]; then echo "missing config: $config" >&2; exit 1; fi
+  cat "$config" >/dev/null || exit 1
+fi
+exit "${FAKE_MIGRATE_RC:-0}"
+"""
+
+
 def extract_update_script(ct_text: str) -> str:
-    match = re.search(r"(function update_script\(\) \{.*?\n\})", ct_text, re.S)
-    if not match:
-        raise AssertionError("update_script() not found in ct/hanko.sh")
-    return match.group(1)
+    start = ct_text.index("function update_script()")
+    brace = ct_text.index("{", start)
+    depth = 0
+    for i in range(brace, len(ct_text)):
+        if ct_text[i] == "{":
+            depth += 1
+        elif ct_text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return ct_text[start : i + 1]
+    raise AssertionError("update_script() not found in ct/hanko.sh")
 
 
 HARNESS = r"""
@@ -93,16 +126,42 @@ restore_backup() {
   done <"$store/.manifest"
   rm -rf "$store"
 }
+# NOTE: no restore_checked stub - ct/hanko.sh defines the checked restore
+# itself inside update_script(), and the tests exercise that real routine
+# (its ordering is proven via the wipe-stub + config-rejecting migration).
 fetch_and_deploy_gh_release() {
   echo "fetch_and_deploy_gh_release $*" >>"$CALL_LOG"
-  if [[ "${FAKE_FETCH_RECREATE_BINARY:-0}" == "1" ]]; then
-    printf '%s\n' '#!/bin/sh' 'echo "hanko-binary $*" >>"$CALL_LOG"' 'exit "${FAKE_MIGRATE_RC:-0}"' >"$ROOT/opt/hanko/hanko"
+  local rc="${FAKE_FETCH_RC:-0}"
+  if [[ "$rc" == "0" ]]; then
+    # Mirror the real helper: CLEAN_INSTALL=1 wipes the target contents
+    # before placing the payload, so anything restored into /opt/hanko
+    # before deployment is gone afterwards. A successful deployment
+    # always places the binary.
+    if [[ "${CLEAN_INSTALL:-0}" == "1" ]]; then
+      find "$ROOT/opt/hanko" -mindepth 1 -delete
+    fi
+    mkdir -p "$ROOT/opt/hanko"
+    cat >"$ROOT/opt/hanko/hanko" <<'FAKEBIN'
+#!/bin/sh
+echo "hanko-binary $*" >>"$CALL_LOG"
+config=""
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "--config" ]; then config="$a"; fi
+  prev="$a"
+done
+if [ -n "$config" ]; then
+  if [ ! -f "$config" ]; then echo "missing config: $config" >&2; exit 1; fi
+  cat "$config" >/dev/null || exit 1
+fi
+exit "${FAKE_MIGRATE_RC:-0}"
+FAKEBIN
     chmod 755 "$ROOT/opt/hanko/hanko"
   fi
   if [[ "${FAKE_FETCH_WIPE_CONFIG:-0}" == "1" ]]; then
     rm -f "$ROOT/opt/hanko/config/config.yaml"
   fi
-  return "${FAKE_FETCH_RC:-0}"
+  return "$rc"
 }
 """
 
@@ -116,10 +175,7 @@ class UpdateScriptTests(unittest.TestCase):
         self.config.parent.mkdir(parents=True)
         self.config.write_text("live-config\n", encoding="utf-8")
         binary = self.root / "opt" / "hanko" / "hanko"
-        binary.write_text(
-            '#!/bin/sh\necho "hanko-binary $*" >>"$CALL_LOG"\nexit "${FAKE_MIGRATE_RC:-0}"\n',
-            encoding="utf-8",
-        )
+        binary.write_text(FAKE_BINARY, encoding="utf-8")
         binary.chmod(0o755)
         self.call_log = Path(self.tmp.name) / "calls.log"
         self.call_log.touch()
@@ -210,33 +266,72 @@ class UpdateScriptTests(unittest.TestCase):
     def test_interrupted_deployment_recovers_on_next_attempt(self):
         # Deployment removed the live config and failed; the retained
         # store is the only copy. The retry must restore it (before any
-        # fresh snapshot) and start the service.
+        # fresh snapshot) and start the service. The binary still exists
+        # here, so no redeployment happens and the restore happens
+        # straight away.
         self._seed_retained_store()
         self.config.unlink()
         result = self.run_update({"FAKE_FETCH_RC": "0"})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.config.read_text(encoding="utf-8"), "retained-config\n")
         calls = self.calls()
-        self.assertLess(
-            calls.index("restore_backup"), calls.index("systemctl start hanko")
-        )
+        self.assertIn("systemctl start hanko", calls)
         self.assertNotIn("create_backup", calls)
         self.assertIn("Restored Hanko configuration", result.stdout)
 
+    def test_recovery_copy_failure_retains_store(self):
+        # The destination directory is replaced by a regular file so the
+        # checked restore's mkdir/cp fails. The retained store must
+        # survive (not be deleted as if the restore succeeded) and the
+        # updater must report the failure instead of success.
+        store = self._seed_retained_store()
+        self.config.unlink()
+        self.config.parent.rmdir()
+        self.config.parent.write_text("blocker\n", encoding="utf-8")
+        result = self.run_update(
+            {"FAKE_FETCH_RC": "0", "FAKE_FETCH_RECREATE_BINARY": "1"}
+        )
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue((store / ".manifest").is_file())
+        self.assertIn("could not be restored", result.stderr)
+        self.assertNotIn("Restored Hanko configuration", result.stdout)
+
+    def test_recovery_deploy_failure_preserves_retained_backup(self):
+        # The redeploy download fails before the wipe: the retained store
+        # (and a later retry) must remain available, with Hanko stopped
+        # rather than reported recovered with no binary.
+        store = self._seed_retained_store()
+        self.config.unlink()
+        (self.root / "opt" / "hanko" / "hanko").unlink()
+        result = self.run_update(
+            {"FAKE_FETCH_RC": "250", "FAKE_FETCH_RECREATE_BINARY": "1"}
+        )
+        self.assertEqual(result.returncode, 250, result.stdout + result.stderr)
+        self.assertTrue((store / ".manifest").is_file())
+        self.assertIn("will be restored on retry", result.stderr)
+        self.assertNotIn("systemctl start hanko", self.calls())
+
     def test_recovery_redeploys_missing_binary(self):
         # The interrupted deployment removed the binary as well; recovery
-        # redeploys it and migrates before starting.
+        # redeploys it (CLEAN_INSTALL wipes /opt/hanko, so the retained
+        # config must be restored after deployment, before migration)
+        # and migrates before starting. The fake migration fails if the
+        # --config file is missing, so a restore-before-deploy regression
+        # fails here instead of silently passing.
         self._seed_retained_store()
         self.config.unlink()
         (self.root / "opt" / "hanko" / "hanko").unlink()
         result = self.run_update({"FAKE_FETCH_RECREATE_BINARY": "1"})
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.config.read_text(encoding="utf-8"), "retained-config\n")
         calls = self.calls()
         self.assertIn("fetch_and_deploy_gh_release", calls)
-        self.assertLess(
-            calls.index("fetch_and_deploy_gh_release"),
-            calls.index("systemctl start hanko"),
-        )
+        # The wipe stub deleted anything under /opt/hanko during deploy;
+        # the migration (which rejects a missing --config) only passes
+        # if the config was restored after deployment.
+        migrate_at = calls.index("hanko-binary migrate")
+        self.assertLess(calls.index("fetch_and_deploy_gh_release"), migrate_at)
+        self.assertLess(migrate_at, calls.index("systemctl start hanko"))
         self.assertTrue((self.root / "opt" / "hanko" / "hanko").exists())
 
     def test_missing_config_without_valid_store_is_not_recovered(self):

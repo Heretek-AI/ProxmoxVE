@@ -72,6 +72,16 @@ function update_script() {
   # config (/opt/deceptifeed/etc/config.xml), certs and logs are preserved.
   (cd "${workdir}/deceptifeed" && ./install.sh --yes)
   rm -rf "${workdir}"
+  # The upstream upgrade exits 0 after `systemctl start` even when the
+  # restarted application stops at once (e.g. a malformed config.xml makes
+  # the new binary log a config error and return from main), so verify the
+  # installed unit (deceptifeed.service, per the upstream installer's
+  # systemd_unit) is actually active before claiming success. The check is
+  # after the upgrade so a valid retained configuration completes normally.
+  if ! systemctl is-active --quiet deceptifeed; then
+    msg_error "${APP} service is not active after the update; check: journalctl -u deceptifeed"
+    exit 1
+  fi
   msg_ok "Updated ${APP} to v${DF_VERSION}"
 
   msg_ok "Updated successfully!"

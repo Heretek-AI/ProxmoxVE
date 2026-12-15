@@ -37,7 +37,7 @@
       "type": "info"
     },
     {
-      "text": "Default honeypots from /opt/deceptifeed/etc/config.xml: SSH on 2222, HTTP on 8080, HTTPS on 8443 (plus disabled TCP/UDP examples). The honeypots are low-interaction: connections are logged and reported to the threat feed, but no shell or environment is ever offered to attackers. Publish the honeypot ports where you want to observe hostile traffic, and exclude them from any automatic blocking rules driven by the feed.",
+      "text": "Default honeypots from /opt/deceptifeed/etc/config.xml: SSH on 2222, HTTP on 8080, HTTPS on 8443 (plus disabled TCP/UDP examples). The honeypots are low-interaction: authentication attempts (interactions) are logged and reported to the threat feed, but no shell or environment is ever offered to attackers. Plain connections that close before authentication are not logged or reported by default (logConnections/reportConnections are false; set them to true in config.xml to log and report connections too). Publish the honeypot ports where you want to observe hostile traffic, and exclude them from any automatic blocking rules driven by the feed.",
       "type": "info"
     },
     {

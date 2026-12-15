@@ -297,9 +297,30 @@ cp -a "$ENV_FILE" "${workdir}/env.bak"
 
 rollback() {
   echo "openseo-update: update failed; restoring previous OpenSEO stack" >&2
-  cp -a "${workdir}/docker-compose.yml.bak" "$COMPOSE_FILE" 2>/dev/null || true
-  cp -a "${workdir}/env.bak" "$ENV_FILE" 2>/dev/null || true
-  docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" up -d --remove-orphans >/dev/null 2>&1 || true
+  # Check both restoration copies and the restart before clearing
+  # recovery state: if any step fails (e.g. the filesystem went
+  # read-only mid-update), rollback_pending stays 1 so the EXIT trap
+  # preserves ${workdir} and its backups instead of deleting the
+  # only remaining copies of the previous configuration.
+  local rollback_failed=0
+  if ! cp -a "${workdir}/docker-compose.yml.bak" "$COMPOSE_FILE"; then
+    echo "openseo-update: ERROR: could not restore ${COMPOSE_FILE} from ${workdir}/docker-compose.yml.bak" >&2
+    rollback_failed=1
+  fi
+  if ! cp -a "${workdir}/env.bak" "$ENV_FILE"; then
+    echo "openseo-update: ERROR: could not restore ${ENV_FILE} from ${workdir}/env.bak" >&2
+    rollback_failed=1
+  fi
+  if [[ "$rollback_failed" -eq 0 ]] && ! docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" up -d --remove-orphans >/dev/null 2>&1; then
+    echo "openseo-update: ERROR: restored the previous config but the previous stack failed to restart" >&2
+    rollback_failed=1
+  fi
+  if [[ "$rollback_failed" -ne 0 ]]; then
+    rollback_pending=1
+    echo "openseo-update: ERROR: rollback incomplete; backups preserved in ${workdir} (docker-compose.yml.bak, env.bak)" >&2
+    echo "openseo-update: manual recovery: fix the error above, then run: cp -a ${workdir}/docker-compose.yml.bak ${COMPOSE_FILE} && cp -a ${workdir}/env.bak ${ENV_FILE} && docker compose -f ${COMPOSE_FILE} --env-file ${ENV_FILE} up -d --remove-orphans && rm -rf ${workdir}" >&2
+    return 1
+  fi
   rollback_pending=0
 }
 
@@ -309,11 +330,20 @@ rollback() {
 # tag recorded in .env for a later run to treat as already installed.
 rollback_pending=1
 on_exit() {
+  # Preserve the original exit status: an explicit "rollback; exit 1"
+  # or an errexit abort must stay non-zero whether recovery succeeds
+  # or fails, and the backup directory is removed only after a
+  # successful rollback (rollback_pending cleared inside rollback).
+  local exit_status=$?
   if [[ "${rollback_pending:-0}" == "1" && -n "${workdir:-}" ]]; then
-    rollback
-    rollback_pending=0
+    rollback || true
+  fi
+  if [[ "${rollback_pending:-0}" == "1" ]]; then
+    echo "openseo-update: ERROR: recovery incomplete; backups preserved in ${workdir:-} - see manual recovery instructions above" >&2
+    exit "${exit_status}"
   fi
   rm -rf "${workdir:-}"
+  exit "${exit_status}"
 }
 trap on_exit EXIT
 
@@ -327,17 +357,17 @@ install -m 0644 "${workdir}/docker-compose.yml" "$COMPOSE_FILE"
 
 if ! docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" config -q >/dev/null 2>&1; then
   echo "openseo-update: new compose file failed validation for ${latest_tag}" >&2
-  rollback
+  rollback || true
   exit 1
 fi
 if ! docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" pull; then
   echo "openseo-update: failed to pull OpenSEO ${latest_tag} images" >&2
-  rollback
+  rollback || true
   exit 1
 fi
 if ! docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" up -d --remove-orphans; then
   echo "openseo-update: failed to start OpenSEO ${latest_tag}" >&2
-  rollback
+  rollback || true
   exit 1
 fi
 
@@ -355,7 +385,7 @@ for _ in $(seq 1 60); do
 done
 if [[ "$ready" != "1" ]]; then
   echo "openseo-update: OpenSEO ${latest_tag} did not become healthy on port ${health_port}" >&2
-  rollback
+  rollback || true
   exit 1
 fi
 

@@ -1,0 +1,57 @@
+{
+  "name": "Oxidized",
+  "slug": "oxidized",
+  "categories": [
+    4,
+    7
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8888,
+  "documentation": "https://github.com/ytti/oxidized/blob/master/docs/Configuration.md",
+  "website": "https://github.com/ytti/oxidized",
+  "logo": null,
+  "config_path": "/home/oxidized/.config/oxidized/config",
+  "description": "Oxidized is a network device configuration backup tool and a RANCID replacement. It polls over 130 network operating system types (IOS, JunOS, NX-OS and more) over SSH/Telnet, stores every configuration change in a versioned git repository, and serves a web UI and REST API (oxidized-web) on port 8888. The script installs the upstream oxidized 0.38.1 and oxidized-web 0.19.0 gems on Debian with a dedicated oxidized user and a CSV device source backed by git output.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/oxidized.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Add your devices to /home/oxidized/.config/oxidized/router.db (one per line: name:model:username:password:enable_password), then restart the service: systemctl restart oxidized. Configurations are committed to the git repository at /home/oxidized/.config/oxidized/oxidized.git on every change; Oxidized polls every 3600 seconds by default.",
+      "type": "info"
+    },
+    {
+      "text": "The shipped config carries the upstream placeholder device credential (oxidized/password). Edit username/password in /home/oxidized/.config/oxidized/config (or per-device in router.db) before first backup, and keep the file at mode 0600 so device passwords are not readable by other local users.",
+      "type": "warning"
+    },
+    {
+      "text": "Web UI and REST API (oxidized-web): <IP>:8888 — GET /nodes lists devices, /node/fetch/<node> and PUT /node/next/<node> trigger an immediate backup. There is no built-in authentication: keep port 8888 on a trusted network only and put it behind a reverse proxy with auth/TLS before exposing it further.",
+      "type": "warning"
+    },
+    {
+      "text": "The installer pins the live-verified oxidized 0.38.1 and oxidized-web 0.19.0 gems from rubygems.org; running the container update moves to the latest released gems. The gem build compiles native extensions (rugged/libgit2, net-ssh, bcrypt_pbkdf) and takes several minutes on first install.",
+      "type": "info"
+    },
+    {
+      "text": "Optional upstream companions are not installed: oxidized-script (script-based input/output) and git-crypt output (deprecated upstream). Add them with gem install if needed.",
+      "type": "info"
+    }
+  ]
+}

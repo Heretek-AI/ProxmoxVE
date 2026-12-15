@@ -1,0 +1,46 @@
+{
+    "name": "Ory Keto",
+    "slug": "keto",
+    "categories": [6],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 4466,
+    "documentation": "https://www.ory.com/docs/keto/reference/configuration",
+    "website": "https://github.com/ory/keto",
+    "logo": null,
+    "config_path": "/etc/keto/keto.yml",
+    "description": "Ory Keto is a headless, API-first permissions server implementing Google's Zanzibar model for ACL/RBAC-style relation tuples. The installer deploys the official sqlite-enabled v26.2.0 binary with a single 'default' namespace on SQLite, serving the read (check) API on port 4466 and the write (admin) API on port 4467.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/keto.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 1024,
+                "hdd": 4,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Headless API only: read/check API on port 4466, write/admin API on port 4467. There is no web UI and no authentication; keep it on a trusted network.",
+            "type": "info"
+        },
+        {
+            "text": "A single 'default' namespace (id 0) is preconfigured in /etc/keto/keto.yml on SQLite (/var/lib/keto/keto.sqlite). Edit the namespaces there and restart the keto service to add namespaces.",
+            "type": "info"
+        },
+        {
+            "text": "For multi-instance or high-availability deployments, switch the DSN in /etc/keto/keto.yml to PostgreSQL or MySQL.",
+            "type": "info"
+        }
+    ]
+}

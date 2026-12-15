@@ -67,13 +67,45 @@ function update_script() {
 
   # Upstream does not support downgrades, and a new server version may
   # migrate the workspace in place. Never move to an older tag than the
-  # one installed (e.g. after a manual pin), and say plainly that the
-  # workspace should be backed up (while stopped) before updating.
+  # one installed (e.g. after a manual pin).
   if [[ "$(printf '%s\n%s\n' "$current_version" "$latest_version" | sort -V | tail -n 1)" != "$latest_version" ]]; then
     msg_error "Resolved latest ${APP} ${latest_version} is older than installed ${current_version}; refusing to downgrade."
     exit 1
   fi
-  msg_info "Back up /opt/cloudbeaver/workspace before updating (upstream does not support downgrades); ${APP} ${current_version} -> ${latest_version}"
+
+  # Recovery helper, usable once the update below has begun: restores the
+  # previous version pin and the pre-update workspace snapshot (copied
+  # back only while the service is stopped), then recreates the previous
+  # deployment. Every start in the update path is guarded through here:
+  # catch_errors sets errexit, so a bare `systemctl start` failure would
+  # exit before any rollback ran and leave the new pin recorded while the
+  # service stayed stopped.
+  rollback() {
+    msg_error "${APP} ${latest_version} failed; restoring ${current_version} pin and workspace, then restarting."
+    systemctl stop cloudbeaver >/dev/null 2>&1 || true
+    cp /opt/cloudbeaver/.env.pre-update /opt/cloudbeaver/.env 2>/dev/null || true
+    if [[ -d /opt/cloudbeaver/workspace.pre-update ]]; then
+      # Copy back (not move) so the snapshot survives for inspection if
+      # restoring itself fails; it is removed only on the success path.
+      rm -rf /opt/cloudbeaver/workspace.restore
+      mkdir /opt/cloudbeaver/workspace.restore
+      cp -a /opt/cloudbeaver/workspace.pre-update/. /opt/cloudbeaver/workspace.restore/ ||
+        msg_error "Restoring the pre-update workspace failed; it is kept at /opt/cloudbeaver/workspace.pre-update - restore it manually before starting ${APP} ${current_version}."
+      if [[ -d /opt/cloudbeaver/workspace.restore/conf ]]; then
+        rm -rf /opt/cloudbeaver/workspace.failed
+        mv /opt/cloudbeaver/workspace /opt/cloudbeaver/workspace.failed 2>/dev/null || true
+        mv /opt/cloudbeaver/workspace.restore /opt/cloudbeaver/workspace ||
+          msg_error "Activating the restored workspace failed; snapshots are in /opt/cloudbeaver/workspace.failed and /opt/cloudbeaver/workspace.restore."
+      else
+        rm -rf /opt/cloudbeaver/workspace.restore
+      fi
+    fi
+    $STD docker compose --project-directory /opt/cloudbeaver -f /opt/cloudbeaver/docker-compose.yml up -d || true
+    systemctl start cloudbeaver >/dev/null 2>&1 || true
+    exit 1
+  }
+
+  msg_info "Updating ${APP} ${current_version} -> ${latest_version}"
 
   msg_info "Stopping ${APP} Service"
   systemctl stop cloudbeaver
@@ -84,6 +116,18 @@ function update_script() {
     systemctl start cloudbeaver
     exit 1
   }
+
+  # Snapshot the workspace while the service is stopped, before the new
+  # version can migrate it: upstream does not support downgrades, so a
+  # rollback that only restored the pin could restart the old image
+  # against a migrated workspace. cp -a preserves the bind mount root
+  # and permissions; the snapshot is kept until the update is proven.
+  rm -rf /opt/cloudbeaver/workspace.pre-update
+  if ! cp -a /opt/cloudbeaver/workspace /opt/cloudbeaver/workspace.pre-update; then
+    msg_error "Failed to snapshot the ${APP} workspace; aborting the update unchanged (a pre-update copy is required for safe rollback)."
+    systemctl start cloudbeaver
+    exit 1
+  fi
 
   {
     printf 'CLOUDBEAVER_VERSION=%s\n' "$latest_version"
@@ -101,12 +145,15 @@ function update_script() {
   msg_ok "Pulled ${APP} ${latest_version} Image"
 
   msg_info "Starting ${APP} Service"
-  systemctl start cloudbeaver
+  # Guarded: a failed start must restore the previous pin/workspace
+  # instead of exiting through catch_errors (errexit) with the new pin
+  # recorded and the service stopped.
+  systemctl start cloudbeaver || rollback
 
   # The systemd unit is oneshot (docker compose up -d), so is-active
   # proves little: wait until CloudBeaver's own /status endpoint
   # answers before reporting success. On timeout restore the previous
-  # pin and restart it, rather than claiming a broken update worked.
+  # pin and workspace, rather than claiming a broken update worked.
   local ready=0 deadline
   deadline=$(($(date +%s) + 180))
   while (($(date +%s) < deadline)); do
@@ -117,14 +164,11 @@ function update_script() {
     sleep 3
   done
   if [[ "$ready" != "1" ]]; then
-    msg_error "${APP} ${latest_version} did not become ready on port 8978; restoring ${current_version} pin and restarting (check: journalctl -u cloudbeaver -n 50)."
-    cp /opt/cloudbeaver/.env.pre-update /opt/cloudbeaver/.env
-    rm -f /opt/cloudbeaver/.env.pre-update
-    $STD docker compose --project-directory /opt/cloudbeaver -f /opt/cloudbeaver/docker-compose.yml up -d
-    systemctl start cloudbeaver
-    exit 1
+    msg_error "${APP} ${latest_version} did not become ready on port 8978 (check: journalctl -u cloudbeaver -n 50)."
+    rollback
   fi
   rm -f /opt/cloudbeaver/.env.pre-update
+  rm -rf /opt/cloudbeaver/workspace.pre-update
   msg_ok "Started ${APP} Service"
   msg_ok "Updated successfully!"
   exit 0

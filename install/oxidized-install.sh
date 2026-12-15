@@ -46,13 +46,15 @@ msg_info "Installing Oxidized"
 # Pin the live-verified latest rubygems versions (oxidized 0.38.1,
 # oxidized-web 0.19.0 at install time). update_script() moves the
 # container to the latest released gems. The gems are fetched over
-# HTTPS with protocol pinning instead of a bare `gem install` so a
+# HTTPS with protocol pinning instead of a bare gem install so a
 # redirect cannot downgrade the transfer to plaintext.
+# HTTPS-only curl protocol pin shared by every download below.
+readonly CURL_HTTPS_PROTO="=https"
 OXIDIZED_VERSION="0.38.1"
 OXIDIZED_WEB_VERSION="0.19.0"
 OXIDIZED_TMP="$(mktemp -d)"
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "${OXIDIZED_TMP}/oxidized-${OXIDIZED_VERSION}.gem" "https://rubygems.org/gems/oxidized-${OXIDIZED_VERSION}.gem"
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "${OXIDIZED_TMP}/oxidized-web-${OXIDIZED_WEB_VERSION}.gem" "https://rubygems.org/gems/oxidized-web-${OXIDIZED_WEB_VERSION}.gem"
+curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 -o "${OXIDIZED_TMP}/oxidized-${OXIDIZED_VERSION}.gem" "https://rubygems.org/gems/oxidized-${OXIDIZED_VERSION}.gem"
+curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 -o "${OXIDIZED_TMP}/oxidized-web-${OXIDIZED_WEB_VERSION}.gem" "https://rubygems.org/gems/oxidized-web-${OXIDIZED_WEB_VERSION}.gem"
 [[ -s "${OXIDIZED_TMP}/oxidized-${OXIDIZED_VERSION}.gem" && -s "${OXIDIZED_TMP}/oxidized-web-${OXIDIZED_WEB_VERSION}.gem" ]] || {
   rm -rf "${OXIDIZED_TMP}"
   msg_error "Downloaded Oxidized artifacts are missing or empty; aborting install"
@@ -67,7 +69,7 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "${OXIDIZED_TMP}
 msg_info "Staging Oxidized runtime dependencies"
 _dep_list="$({
   for _spec in "oxidized=${OXIDIZED_VERSION}" "oxidized-web=${OXIDIZED_WEB_VERSION}"; do
-    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "https://rubygems.org/api/v2/rubygems/${_spec%%=*}/versions/${_spec#*=}.json" |
+    curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 "https://rubygems.org/api/v2/rubygems/${_spec%%=*}/versions/${_spec#*=}.json" |
       jq -r '.dependencies.runtime[]? | "\(.name)\t\(.requirements)"'
   done
 } | sort -u)"
@@ -79,10 +81,11 @@ fi
 while IFS=$'\t' read -r _dep_name _dep_req; do
   [[ -n "$_dep_name" ]] || continue
   # Exclude the application gems themselves (oxidized-web declares
-  # `oxidized >= ...`): only true dependencies are staged here; the
+  # oxidized >= ...): only true dependencies are staged here; the
   # pinned targets install from the verified local artifacts below.
   case "$_dep_name" in
   oxidized | oxidized-web) continue ;;
+  *) ;;
   esac
   $STD gem install --no-document -v "$_dep_req" "$_dep_name"
 done <<<"$_dep_list"

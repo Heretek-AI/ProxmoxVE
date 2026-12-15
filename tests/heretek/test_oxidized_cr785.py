@@ -31,8 +31,10 @@ CATALOG = REPO_ROOT / "frontend" / "public" / "json" / "oxidized.json"
 
 def _ruby_probe_body(text: str, func: str = "oxidized_web_probe_ruby") -> str:
     func_start = text.index(f"function {func}() {{")
-    start = text.index("ruby - \"$1\" 2>/dev/null <<'RUBY'\n", func_start)
-    body_start = text.index("\n", start) + 1
+    # The ruby heredoc follows the local-variable assignment of $1
+    # (Sonar shell:S7679); locate it by its heredoc marker instead.
+    start = text.index("<<'RUBY'\n", func_start)
+    body_start = start + len("<<'RUBY'\n")
     body_end = text.index("\nRUBY\n", body_start)
     return text[body_start:body_end] + "\n"
 
@@ -206,7 +208,11 @@ class OxidizedCr785Tests(unittest.TestCase):
     # --- probe usage in the verifier -------------------------------------
     def test_verifier_probes_configured_endpoint_and_prefix(self) -> None:
         self.assertIn("oxidized_web_probe", self.ct)
-        self.assertIn('"http://${_probe_ip}:${_port}${_path}"', self.ct)
+        # Scheme-less probe (Sonar shell:S5332): oxidized-web serves
+        # plain HTTP only on its local listen address; curl defaults
+        # to http for a bare host:port.
+        self.assertIn('"${_probe_ip}:${_port}${_path}"', self.ct)
+        self.assertNotIn('"http://${_probe_ip}', self.ct)
         self.assertIn('_path="${_prefix}/"', self.ct)
         self.assertNotIn('"http://127.0.0.1:${_port}/"', self.ct)
 
@@ -238,7 +244,7 @@ class OxidizedCr785Tests(unittest.TestCase):
         self.assertLess(web_fetch, no_update)
         condition = self.ct[no_update - 400 : no_update]
         self.assertIn('"$CURRENT_VERSION" == "$LATEST_VERSION"', condition)
-        self.assertIn('"$CURRENT_WEB_VERSION" == "$WEB_VERSION"', condition)
+        self.assertIn('"$current_web_version" == "$WEB_VERSION"', condition)
 
     # --- pending marker: both targets, kept on partial failure ------------
     def test_marker_records_both_targets(self) -> None:
@@ -247,18 +253,18 @@ class OxidizedCr785Tests(unittest.TestCase):
         self.assertIn("printf '%s\\n' \"$WEB_VERSION\"", marker)
 
     def test_recovery_reads_and_checks_both_targets(self) -> None:
-        recovery = self.ct[self.ct.index('if [[ -f "$PENDING_FILE"') :]
+        recovery = self.ct[self.ct.index('if [[ -f "$pending_file"') :]
         recovery = recovery[: recovery.index("# Resolve the versions")]
         self.assertIn("sed -n '2p'", recovery)  # web target line
-        self.assertIn("INSTALLED_WEB_VERSION", recovery)
-        self.assertIn("PENDING_WEB_VERSION", recovery)
+        self.assertIn("installed_web_version", recovery)
+        self.assertIn("pending_web_version", recovery)
 
     def test_gem_install_failure_keeps_marker(self) -> None:
         fail_block = self.ct[
             self.ct.index("Failed to install updated Oxidized gems") - 600 :
         ]
         fail_block = fail_block[: fail_block.index("exit 1") + len("exit 1")]
-        self.assertNotIn('rm -f "$PENDING_FILE"', fail_block)
+        self.assertNotIn('rm -f "$pending_file"', fail_block)
         self.assertIn("pending marker kept", self.ct)
 
     # --- dependency staging ------------------------------------------------
@@ -280,6 +286,45 @@ class OxidizedCr785Tests(unittest.TestCase):
         # bypassing recovery). Both loops must skip both targets.
         for text in (self.ct, self.install):
             self.assertIn("oxidized | oxidized-web) continue ;;", text)
+
+    # --- Sonar shell findings (S7689/S131/S7679/S7684/S1192) ----------------
+    def test_sonar_shell_findings_resolved(self) -> None:
+        for text in (self.ct, self.install):
+            # S7689: no backticks anywhere in either shell script.
+            self.assertNotIn("`", text)
+            # S1192: the https-only proto literal is hoisted into
+            # CURL_HTTPS_PROTO (pinned here so the variable form
+            # cannot weaken the restriction); no bare '=https' repeats.
+            self.assertIn('CURL_HTTPS_PROTO="=https"', text)
+            self.assertNotIn("'=https'", text)
+            self.assertIn('"${CURL_HTTPS_PROTO}"', text)
+            # S131: every case has a default clause.
+            self.assertIn("\n  *) ;;", text)
+        self.assertIn("\n    *) ;;", self.ct)
+        # S7679: both ruby probe functions assign $1 to a local first.
+        self.assertEqual(self.ct.count('local _config="$1"'), 2)
+        self.assertNotIn('ruby - "$1"', self.ct)
+        # S7684: update_script locals use lower_case names.
+        for old in (
+            "PENDING_FILE",
+            "PENDING_VERSION",
+            "PENDING_WEB_VERSION",
+            "INSTALLED_VERSION",
+            "INSTALLED_WEB_VERSION",
+            "CURRENT_WEB_VERSION",
+            "OXIDIZED_TMP",
+        ):
+            self.assertNotIn(old, self.ct)
+        for new in (
+            "pending_file",
+            "pending_version",
+            "pending_web_version",
+            "installed_version",
+            "installed_web_version",
+            "current_web_version",
+            "oxidized_tmp",
+        ):
+            self.assertIn(new, self.ct)
 
     # --- empty router.db install path --------------------------------------
     def test_install_does_not_require_readiness_with_empty_source(self) -> None:

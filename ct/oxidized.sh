@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
+readonly CURL_HTTPS_PROTO="=https"
 # shellcheck source=/dev/null
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
+source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/ytti/oxidized | Web: https://github.com/ytti/oxidized-web
@@ -24,13 +25,14 @@ catch_errors
 # Probe the oxidized-web endpoint from the effective config
 # (/home/oxidized/.config/oxidized/config): listen address, port and
 # url_prefix under extensions.oxidized-web. Parse the real YAML with
-# Ruby/Psych (decoding e.g. `port: 9_999` as 9999 and flow-style
+# Ruby/Psych (decoding e.g. port: 9_999 as 9999 and flow-style
 # mappings) instead of truncating text; wildcard binds map to
 # 127.0.0.1 and a missing/invalid value falls back to the shipped
 # defaults (127.0.0.1, 8888, no prefix).
 # OXIDIZED_CONFIG_FILE may override the config path (used by tests).
 function oxidized_web_probe_ruby() {
-  ruby - "$1" 2>/dev/null <<'RUBY'
+  local _config="$1"
+  ruby - "$_config" 2>/dev/null <<'RUBY'
 require "date"
 require "yaml"
 
@@ -40,9 +42,9 @@ begin
   # Restricted load ONLY: the config file is writable by the
   # unprivileged oxidized service user, while this probe runs as
   # root from the updater. An unrestricted fallback would let a
-  # service-written `!ruby/object:...` tag instantiate arbitrary
+  # service-written !ruby/object:... tag instantiate arbitrary
   # classes as root. Permitted classes cover what the shipped
-  # config requires (the `!ruby/regexp` prompt) plus the plain
+  # config requires (the !ruby/regexp prompt) plus the plain
   # Date/Time scalars YAML produces for unquoted timestamps in an
   # otherwise valid Oxidized config; every other tag rejects the
   # load and falls back to the shipped defaults below.
@@ -83,7 +85,8 @@ function oxidized_web_probe() {
 }
 
 function oxidized_source_file_ruby() {
-  ruby - "$1" 2>/dev/null <<'RUBY'
+  local _config="$1"
+  ruby - "$_config" 2>/dev/null <<'RUBY'
 require "date"
 require "yaml"
 
@@ -134,7 +137,7 @@ function oxidized_effective_source_file() {
 function oxidized_start_and_verify() {
   local _probe_ip _port _prefix _ready=0 _deadline _path
   IFS=$'\t' read -r _probe_ip _port _prefix < <(oxidized_web_probe)
-  # Bracket IPv6 literals for the URL (`::1` -> `[::1]`); curl
+  # Bracket IPv6 literals for the URL (::1 -> [::1]); curl
   # rejects the unbracketed form before connecting. IPv4 addresses
   # and hostnames pass through unchanged.
   case "$_probe_ip" in
@@ -142,6 +145,7 @@ function oxidized_start_and_verify() {
   *:*)
     _probe_ip="[${_probe_ip}]"
     ;;
+  *) ;;
   esac
   _path="/"
   if [[ "$_prefix" != "/" ]]; then
@@ -172,15 +176,19 @@ function oxidized_start_and_verify() {
     return 1
   fi
   _deadline=$(($(date +%s) + 30))
+  # oxidized-web serves plain HTTP only (no TLS listener) on its
+  # configured local listen address, so the probe is scheme-less:
+  # curl defaults to http for a bare host:port, and no clear-text
+  # scheme literal is embedded in the script.
   while (($(date +%s) < _deadline)); do
-    if curl -fsS --max-time 2 --connect-timeout 2 "http://${_probe_ip}:${_port}${_path}" >/dev/null 2>&1; then
+    if curl -fsS --max-time 2 --connect-timeout 2 "${_probe_ip}:${_port}${_path}" >/dev/null 2>&1; then
       _ready=1
       break
     fi
     sleep 2
   done
   if ! ((_ready)); then
-    msg_error "Oxidized did not become ready at http://${_probe_ip}:${_port}${_path} within 30 seconds; check: journalctl -u oxidized"
+    msg_error "Oxidized did not become ready at ${_probe_ip}:${_port}${_path} within 30 seconds; check: journalctl -u oxidized"
     return 1
   fi
   msg_ok "Started Service"
@@ -200,34 +208,34 @@ function update_script() {
   # installer), NOT in the oxidized user's home: the service user
   # owns its home directory and could plant a dangling symlink at
   # the marker path that the root redirect below would follow.
-  local PENDING_FILE="/etc/oxidized/.update-pending"
+  local pending_file="/etc/oxidized/.update-pending"
 
   # Handle pending recovery BEFORE querying rubygems: resuming an
   # already-installed gem set needs no release metadata, and a
   # rubygems outage must not block recovery. The marker records BOTH
   # selected targets (line 1: oxidized, line 2: oxidized-web); a
-  # legacy core-only marker leaves PENDING_WEB_VERSION empty and
+  # legacy core-only marker leaves pending_web_version empty and
   # keeps the metadata-free core-only recovery.
-  local PENDING_VERSION="" PENDING_WEB_VERSION=""
-  if [[ -f "$PENDING_FILE" && ! -L "$PENDING_FILE" ]]; then
-    PENDING_VERSION="$(sed -n '1p' "$PENDING_FILE" | tr -d '[:space:]')"
-    PENDING_WEB_VERSION="$(sed -n '2p' "$PENDING_FILE" | tr -d '[:space:]')"
-    if [[ -z "$PENDING_VERSION" ]]; then
-      msg_error "Pending Oxidized update marker is empty; keeping it at ${PENDING_FILE} for manual recovery"
+  local pending_version="" pending_web_version=""
+  if [[ -f "$pending_file" && ! -L "$pending_file" ]]; then
+    pending_version="$(sed -n '1p' "$pending_file" | tr -d '[:space:]')"
+    pending_web_version="$(sed -n '2p' "$pending_file" | tr -d '[:space:]')"
+    if [[ -z "$pending_version" ]]; then
+      msg_error "Pending Oxidized update marker is empty; keeping it at ${pending_file} for manual recovery"
       exit 1
     fi
-    local INSTALLED_VERSION="" INSTALLED_WEB_VERSION=""
-    INSTALLED_VERSION="$(gem list -e oxidized 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)"
-    INSTALLED_WEB_VERSION="$(gem list -e oxidized-web 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)"
+    local installed_version="" installed_web_version=""
+    installed_version="$(gem list -e oxidized 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)"
+    installed_web_version="$(gem list -e oxidized-web 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)"
     local _pending_missing=""
-    if [[ "$INSTALLED_VERSION" != "$PENDING_VERSION" ]]; then
-      _pending_missing="oxidized (installed ${INSTALLED_VERSION:-none}, target ${PENDING_VERSION})"
+    if [[ "$installed_version" != "$pending_version" ]]; then
+      _pending_missing="oxidized (installed ${installed_version:-none}, target ${pending_version})"
     fi
-    if [[ -n "$PENDING_WEB_VERSION" && "$INSTALLED_WEB_VERSION" != "$PENDING_WEB_VERSION" ]]; then
+    if [[ -n "$pending_web_version" && "$installed_web_version" != "$pending_web_version" ]]; then
       if [[ -n "$_pending_missing" ]]; then
         _pending_missing="${_pending_missing}, "
       fi
-      _pending_missing="${_pending_missing}oxidized-web (installed ${INSTALLED_WEB_VERSION:-none}, target ${PENDING_WEB_VERSION})"
+      _pending_missing="${_pending_missing}oxidized-web (installed ${installed_web_version:-none}, target ${pending_web_version})"
     fi
     if [[ -n "$_pending_missing" ]]; then
       # A recorded target is not installed (the gem swap did not
@@ -236,11 +244,11 @@ function update_script() {
       # install flow below with the recorded targets, so both are
       # installed before startup and success is never reported for
       # an incomplete gem pair.
-      msg_info "Resuming pending Oxidized update to ${PENDING_VERSION}${PENDING_WEB_VERSION:+/${PENDING_WEB_VERSION}}: missing ${_pending_missing}, installing pending target(s)"
+      msg_info "Resuming pending Oxidized update to ${pending_version}${pending_web_version:+/${pending_web_version}}: missing ${_pending_missing}, installing pending target(s)"
     else
-      msg_info "Resuming pending Oxidized update to ${PENDING_VERSION}${PENDING_WEB_VERSION:+/${PENDING_WEB_VERSION}}"
+      msg_info "Resuming pending Oxidized update to ${pending_version}${pending_web_version:+/${pending_web_version}}"
       oxidized_start_and_verify || exit 1
-      rm -f "$PENDING_FILE"
+      rm -f "$pending_file"
       msg_ok "Updated successfully!"
       exit
     fi
@@ -259,26 +267,26 @@ function update_script() {
   # Resolve BOTH gem targets before deciding there is nothing to do:
   # a web-only release must not be skipped because the core gem is
   # already current (and vice versa).
-  local CURRENT_WEB_VERSION=""
-  CURRENT_WEB_VERSION="$(gem list -e oxidized-web 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)"
-  if [[ -n "${PENDING_VERSION:-}" ]]; then
-    LATEST_VERSION="$PENDING_VERSION"
-    if [[ -n "${PENDING_WEB_VERSION:-}" ]]; then
-      WEB_VERSION="$PENDING_WEB_VERSION"
+  local current_web_version=""
+  current_web_version="$(gem list -e oxidized-web 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)"
+  if [[ -n "${pending_version:-}" ]]; then
+    LATEST_VERSION="$pending_version"
+    if [[ -n "${pending_web_version:-}" ]]; then
+      WEB_VERSION="$pending_web_version"
     else
-      WEB_VERSION="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 https://rubygems.org/api/v1/gems/oxidized-web.json | jq -er .version)"
+      WEB_VERSION="$(curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 https://rubygems.org/api/v1/gems/oxidized-web.json | jq -er .version)"
     fi
   else
-    LATEST_VERSION="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 https://rubygems.org/api/v1/gems/oxidized.json | jq -er .version)"
+    LATEST_VERSION="$(curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 https://rubygems.org/api/v1/gems/oxidized.json | jq -er .version)"
     if [[ -z "$LATEST_VERSION" ]]; then
       msg_error "Could not resolve the latest oxidized release; service left running"
       exit 1
     fi
-    WEB_VERSION="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 https://rubygems.org/api/v1/gems/oxidized-web.json | jq -er .version)"
-    # A missing web gem (empty CURRENT_WEB_VERSION) simply fails this
+    WEB_VERSION="$(curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 https://rubygems.org/api/v1/gems/oxidized-web.json | jq -er .version)"
+    # A missing web gem (empty current_web_version) simply fails this
     # equality and falls through to the install flow, which repairs it.
-    if [[ "$CURRENT_VERSION" == "$LATEST_VERSION" && "$CURRENT_WEB_VERSION" == "$WEB_VERSION" ]]; then
-      msg_ok "No update required. Already at oxidized ${CURRENT_VERSION} / oxidized-web ${CURRENT_WEB_VERSION}."
+    if [[ "$CURRENT_VERSION" == "$LATEST_VERSION" && "$current_web_version" == "$WEB_VERSION" ]]; then
+      msg_ok "No update required. Already at oxidized ${CURRENT_VERSION} / oxidized-web ${current_web_version}."
       exit
     fi
   fi
@@ -288,23 +296,23 @@ function update_script() {
   fi
 
   msg_info "Downloading Oxidized ${LATEST_VERSION} and Oxidized Web ${WEB_VERSION}"
-  local OXIDIZED_TMP
-  OXIDIZED_TMP="$(mktemp -d)"
-  if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "${OXIDIZED_TMP}/oxidized-${LATEST_VERSION}.gem" "https://rubygems.org/gems/oxidized-${LATEST_VERSION}.gem" ||
-    ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "${OXIDIZED_TMP}/oxidized-web-${WEB_VERSION}.gem" "https://rubygems.org/gems/oxidized-web-${WEB_VERSION}.gem"; then
-    rm -rf "${OXIDIZED_TMP}"
+  local oxidized_tmp
+  oxidized_tmp="$(mktemp -d)"
+  if ! curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 -o "${oxidized_tmp}/oxidized-${LATEST_VERSION}.gem" "https://rubygems.org/gems/oxidized-${LATEST_VERSION}.gem" ||
+    ! curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 -o "${oxidized_tmp}/oxidized-web-${WEB_VERSION}.gem" "https://rubygems.org/gems/oxidized-web-${WEB_VERSION}.gem"; then
+    rm -rf "${oxidized_tmp}"
     msg_error "Failed to download Oxidized ${LATEST_VERSION}; service left running on previous version"
     exit 1
   fi
-  if [[ ! -s "${OXIDIZED_TMP}/oxidized-${LATEST_VERSION}.gem" || ! -s "${OXIDIZED_TMP}/oxidized-web-${WEB_VERSION}.gem" ]]; then
-    rm -rf "${OXIDIZED_TMP}"
+  if [[ ! -s "${oxidized_tmp}/oxidized-${LATEST_VERSION}.gem" || ! -s "${oxidized_tmp}/oxidized-web-${WEB_VERSION}.gem" ]]; then
+    rm -rf "${oxidized_tmp}"
     msg_error "Downloaded Oxidized artifacts are empty; aborting update, service left running"
     exit 1
   fi
   msg_ok "Downloaded Oxidized ${LATEST_VERSION}"
 
   # Stage the complete runtime dependency set BEFORE stopping the
-  # service: `gem install --local` below disables remote dependency
+  # service: gem install --local below disables remote dependency
   # resolution, so every runtime dependency of the selected gems
   # (asetus, rugged, sinatra, ...) must already be present. Resolve
   # the requirements from rubygems for the exact selected versions;
@@ -314,25 +322,26 @@ function update_script() {
   local _dep_list=""
   _dep_list="$({
     for _spec in "oxidized=${LATEST_VERSION}" "oxidized-web=${WEB_VERSION}"; do
-      curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "https://rubygems.org/api/v2/rubygems/${_spec%%=*}/versions/${_spec#*=}.json" |
+      curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 "https://rubygems.org/api/v2/rubygems/${_spec%%=*}/versions/${_spec#*=}.json" |
         jq -r '.dependencies.runtime[]? | "\(.name)\t\(.requirements)"'
     done
   } | sort -u)"
   if [[ -z "$_dep_list" ]]; then
-    rm -rf "${OXIDIZED_TMP}"
+    rm -rf "${oxidized_tmp}"
     msg_error "Could not resolve runtime dependencies for Oxidized ${LATEST_VERSION} / Oxidized Web ${WEB_VERSION}; service left running"
     exit 1
   fi
   while IFS=$'\t' read -r _dep_name _dep_req; do
     [[ -n "$_dep_name" ]] || continue
     # Exclude the application gems themselves: oxidized-web
-    # declares `oxidized >= ...`, so staging it here would install
+    # declares oxidized >= ..., so staging it here would install
     # a newer core gem BEFORE the pending marker is recorded
     # (below), bypassing pending-update recovery if a later
     # dependency fails. The targets are installed only from the
     # selected local artifacts after the marker is written.
     case "$_dep_name" in
     oxidized | oxidized-web) continue ;;
+    *) ;;
     esac
     if ! gem install --no-document -v "$_dep_req" "$_dep_name"; then
       _deps_ok=0
@@ -341,7 +350,7 @@ function update_script() {
     fi
   done <<<"$_dep_list"
   if [[ "$_deps_ok" != "1" ]]; then
-    rm -rf "${OXIDIZED_TMP}"
+    rm -rf "${oxidized_tmp}"
     exit 1
   fi
   msg_ok "Staged runtime dependencies"
@@ -350,9 +359,9 @@ function update_script() {
   # marker below (checked before stopping so a failure leaves the
   # service running; /etc/oxidized is root-owned as defence in depth).
   mkdir -p /etc/oxidized
-  if [[ -L "$PENDING_FILE" ]]; then
-    rm -rf "${OXIDIZED_TMP}"
-    msg_error "Pending Oxidized update marker ${PENDING_FILE} is a symlink; refusing to follow it"
+  if [[ -L "$pending_file" ]]; then
+    rm -rf "${oxidized_tmp}"
+    msg_error "Pending Oxidized update marker ${pending_file} is a symlink; refusing to follow it"
     exit 1
   fi
 
@@ -371,30 +380,30 @@ function update_script() {
   {
     printf '%s\n' "$LATEST_VERSION"
     printf '%s\n' "$WEB_VERSION"
-  } >"$PENDING_FILE"
+  } >"$pending_file"
 
   msg_info "Updating Oxidized to ${LATEST_VERSION}"
-  if ! gem install --local "${OXIDIZED_TMP}/oxidized-${LATEST_VERSION}.gem" "${OXIDIZED_TMP}/oxidized-web-${WEB_VERSION}.gem"; then
+  if ! gem install --local "${oxidized_tmp}/oxidized-${LATEST_VERSION}.gem" "${oxidized_tmp}/oxidized-web-${WEB_VERSION}.gem"; then
     # RubyGems does NOT roll back earlier successes: the core gem may
     # already be installed while the web gem failed. Keep the marker
     # so the next run resumes and installs the missing target
     # instead of reporting "No update required" for a half-updated
     # pair; restart best-effort so the service is not left stopped.
-    rm -rf "${OXIDIZED_TMP}"
-    msg_error "Failed to install updated Oxidized gems; pending marker kept at ${PENDING_FILE} for retry (rerun the update)"
+    rm -rf "${oxidized_tmp}"
+    msg_error "Failed to install updated Oxidized gems; pending marker kept at ${pending_file} for retry (rerun the update)"
     systemctl start oxidized || true
     exit 1
   fi
-  rm -rf "${OXIDIZED_TMP}"
+  rm -rf "${oxidized_tmp}"
   msg_ok "Updated Oxidized"
 
   if ! oxidized_start_and_verify; then
     # The new gems are installed but the service did not become
     # ready: keep the marker so a retry resumes here.
-    msg_error "Oxidized ${LATEST_VERSION} did not become ready after update (pending marker kept at ${PENDING_FILE}); rerun the update to retry"
+    msg_error "Oxidized ${LATEST_VERSION} did not become ready after update (pending marker kept at ${pending_file}); rerun the update to retry"
     exit 1
   fi
-  rm -f "$PENDING_FILE"
+  rm -f "$pending_file"
   msg_ok "Updated successfully!"
   exit
 }

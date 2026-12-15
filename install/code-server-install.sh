@@ -52,21 +52,50 @@ cs_probe_url() {
     bind_raw="$(sed -n 's/^[[:space:]]*bind-addr:[[:space:]]*//p' "${cfg}" | head -n 1)"
     cert_raw="$(sed -n 's/^[[:space:]]*cert:[[:space:]]*//p' "${cfg}" | head -n 1)"
   fi
-  bind_raw="${bind_raw//\"/}"
-  bind_raw="${bind_raw//\'/}"
-  bind_raw="$(printf '%s' "${bind_raw}" | sed 's/[[:space:]]*$//')"
-  local hostport="${bind_raw:-8080}"
+  # code-server parses config.yaml as YAML before interpreting these
+  # values: strip surrounding quotes and inline comments so that
+  # `cert: "false"`, `cert: false # HTTP` and
+  # `bind-addr: 0.0.0.0:9090 # LAN` derive the served listener scheme/
+  # port instead of falling back to https/8080. Quoted strings keep
+  # everything up to the closing quote; plain scalars drop a
+  # whitespace-introduced ` #...` comment (YAML rule).
+  bind_raw="$(printf '%s' "${bind_raw}" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+  case "${bind_raw}" in
+    \"*) bind_raw="${bind_raw#\"}"; bind_raw="${bind_raw%%\"*}" ;;
+    \'*) bind_raw="${bind_raw#\'}"; bind_raw="${bind_raw%%\'*}" ;;
+    *) bind_raw="${bind_raw%%[[:space:]]#*}"; bind_raw="$(printf '%s' "${bind_raw}" | sed 's/[[:space:]]*$//')" ;;
+  esac
+  cert_raw="$(printf '%s' "${cert_raw}" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+  case "${cert_raw}" in
+    \"*) cert_raw="${cert_raw#\"}"; cert_raw="${cert_raw%%\"*}" ;;
+    \'*) cert_raw="${cert_raw#\'}"; cert_raw="${cert_raw%%\'*}" ;;
+    *) cert_raw="${cert_raw%%[[:space:]]#*}"; cert_raw="$(printf '%s' "${cert_raw}" | sed 's/[[:space:]]*$//')" ;;
+  esac
+  cert_raw="${cert_raw,,}"
+  # code-server's default listener when bind-addr is omitted is
+  # localhost:8080 -- the fallback must carry a host so the derived
+  # host is not the bare port ("8080").
+  local hostport="${bind_raw:-localhost:8080}"
   local addrport="${hostport##*@}"
-  local port="${addrport##*:}"
+  local port="" host=""
+  case "${addrport}" in
+    *:*)
+      port="${addrport##*:}"
+      host="${addrport%:*}"
+      ;;
+    *)
+      port="${addrport}"
+      host="127.0.0.1"
+      ;;
+  esac
   [[ "${port}" =~ ^[0-9]+$ ]] || port=8080
-  local host="${addrport%:*}"
   [[ -n "${host}" ]] || host="127.0.0.1"
   case "${host}" in
     0.0.0.0 | "::" | "[::]" | "") host="127.0.0.1" ;;
   esac
   local scheme="http"
   case "${cert_raw}" in
-    false | no | off | "") scheme="http" ;;
+    false | no | off | null | "~" | "") scheme="http" ;;
     *) scheme="https" ;;
   esac
   printf '%s://%s:%s/login\n' "${scheme}" "${host}" "${port}"
@@ -334,21 +363,68 @@ cs_probe_url() {
     bind_raw="$(sed -n 's/^[[:space:]]*bind-addr:[[:space:]]*//p' "${cfg}" | head -n 1)"
     cert_raw="$(sed -n 's/^[[:space:]]*cert:[[:space:]]*//p' "${cfg}" | head -n 1)"
   fi
-  bind_raw="${bind_raw//\"/}"
-  bind_raw="${bind_raw//\'/}"
-  bind_raw="$(printf '%s' "${bind_raw}" | sed 's/[[:space:]]*$//')"
-  local hostport="${bind_raw:-8080}"
+  # code-server parses config.yaml as YAML before interpreting these
+  # values: strip surrounding quotes and inline comments so that
+  # `cert: "false"`, `cert: false # HTTP` and
+  # `bind-addr: 0.0.0.0:9090 # LAN` derive the served listener scheme/
+  # port instead of falling back to https/8080. Quoted strings keep
+  # everything up to the closing quote; plain scalars drop a
+  # whitespace-introduced ` #...` comment (YAML rule).
+  bind_raw="$(printf '%s' "${bind_raw}" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+  case "${bind_raw}" in
+  \"*)
+    bind_raw="${bind_raw#\"}"
+    bind_raw="${bind_raw%%\"*}"
+    ;;
+  \'*)
+    bind_raw="${bind_raw#\'}"
+    bind_raw="${bind_raw%%\'*}"
+    ;;
+  *)
+    bind_raw="${bind_raw%%[[:space:]]#*}"
+    bind_raw="$(printf '%s' "${bind_raw}" | sed 's/[[:space:]]*$//')"
+    ;;
+  esac
+  cert_raw="$(printf '%s' "${cert_raw}" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+  case "${cert_raw}" in
+  \"*)
+    cert_raw="${cert_raw#\"}"
+    cert_raw="${cert_raw%%\"*}"
+    ;;
+  \'*)
+    cert_raw="${cert_raw#\'}"
+    cert_raw="${cert_raw%%\'*}"
+    ;;
+  *)
+    cert_raw="${cert_raw%%[[:space:]]#*}"
+    cert_raw="$(printf '%s' "${cert_raw}" | sed 's/[[:space:]]*$//')"
+    ;;
+  esac
+  cert_raw="${cert_raw,,}"
+  # code-server's default listener when bind-addr is omitted is
+  # localhost:8080 -- the fallback must carry a host so the derived
+  # host is not the bare port ("8080").
+  local hostport="${bind_raw:-localhost:8080}"
   local addrport="${hostport##*@}"
-  local port="${addrport##*:}"
+  local port="" host=""
+  case "${addrport}" in
+  *:*)
+    port="${addrport##*:}"
+    host="${addrport%:*}"
+    ;;
+  *)
+    port="${addrport}"
+    host="127.0.0.1"
+    ;;
+  esac
   [[ "${port}" =~ ^[0-9]+$ ]] || port=8080
-  local host="${addrport%:*}"
   [[ -n "${host}" ]] || host="127.0.0.1"
   case "${host}" in
   0.0.0.0 | "::" | "[::]" | "") host="127.0.0.1" ;;
   esac
   local scheme="http"
   case "${cert_raw}" in
-  false | no | off | "") scheme="http" ;;
+  false | no | off | null | "~" | "") scheme="http" ;;
   *) scheme="https" ;;
   esac
   printf '%s://%s:%s/login\n' "${scheme}" "${host}" "${port}"

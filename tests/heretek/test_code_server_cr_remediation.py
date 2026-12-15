@@ -51,6 +51,13 @@ class CodeServerCRTests(unittest.TestCase):
             "cs_probe_url",
             self.install.split("chmod +x /usr/local/bin/code-server-update", 1)[1],
         )
+        # Both copies (updater heredoc + installer) must carry the
+        # YAML-aware parsing and the complete localhost:8080 default.
+        self.assertEqual(
+            self.install.count('local hostport="${bind_raw:-localhost:8080}"'), 2
+        )
+        self.assertEqual(self.install.count('cert_raw="${cert_raw,,}"'), 2)
+        self.assertEqual(self.install.count("%%[[:space:]]#*"), 4)
 
     def test_probe_url_derivation_behaviour(self) -> None:
         # Extract cs_probe_url + cs_probe_ready from the embedded
@@ -82,6 +89,54 @@ class CodeServerCRTests(unittest.TestCase):
                 "bind-addr: '[::]:9091'\ncert: false\n",
                 "http://127.0.0.1:9091/login",
             ),
+            "cert-inline-comment": (
+                "bind-addr: 0.0.0.0:9090\ncert: false # HTTP, no TLS\n",
+                "http://127.0.0.1:9090/login",
+            ),
+            "cert-double-quoted": (
+                'bind-addr: 0.0.0.0:9090\ncert: "false"\n',
+                "http://127.0.0.1:9090/login",
+            ),
+            "cert-single-quoted": (
+                "bind-addr: 0.0.0.0:9090\ncert: 'false'\n",
+                "http://127.0.0.1:9090/login",
+            ),
+            "cert-true-comment": (
+                "bind-addr: 0.0.0.0:8443\ncert: true # TLS enabled\n",
+                "https://127.0.0.1:8443/login",
+            ),
+            "cert-path": (
+                "bind-addr: 0.0.0.0:8443\ncert: /etc/ssl/code-server.pem # TLS\n",
+                "https://127.0.0.1:8443/login",
+            ),
+            "cert-upper-false": (
+                "bind-addr: 0.0.0.0:9090\ncert: FALSE\n",
+                "http://127.0.0.1:9090/login",
+            ),
+            "bind-inline-comment": (
+                "bind-addr: 0.0.0.0:9090 # LAN only\ncert: false\n",
+                "http://127.0.0.1:9090/login",
+            ),
+            "bind-quoted-comment": (
+                'bind-addr: "0.0.0.0:9090" # LAN only\ncert: false\n',
+                "http://127.0.0.1:9090/login",
+            ),
+            "omitted-bind": (
+                "auth: password\ncert: false\n",
+                "http://localhost:8080/login",
+            ),
+            "omitted-bind-tls": (
+                "cert: true\n",
+                "https://localhost:8080/login",
+            ),
+            "empty-config": (
+                "",
+                "http://localhost:8080/login",
+            ),
+            "port-only-bind": (
+                "bind-addr: 18080\ncert: false\n",
+                "http://127.0.0.1:18080/login",
+            ),
         }
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -108,6 +163,65 @@ class CodeServerCRTests(unittest.TestCase):
             )
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertEqual([l for l in r.stdout.splitlines() if l.strip()], expected)
+
+    def test_both_probe_copies_handle_yaml_and_default(self) -> None:
+        # The updater heredoc and the installer-proper probe are two
+        # copies of cs_probe_url; both must parse YAML values and use
+        # the complete localhost:8080 default.
+        starts = []
+        idx = 0
+        while True:
+            try:
+                idx = self.install.index("cs_probe_url() {", idx)
+            except ValueError:
+                break
+            starts.append(idx)
+            idx += 1
+        self.assertEqual(len(starts), 2)
+        helpers = []
+        for s in starts:
+            end = self.install.index("cs_probe_ready() {", s)
+            helpers.append(self.install[s:end])
+        cases = {
+            "bind-quoted-comment": 'bind-addr: "0.0.0.0:9090" # LAN\ncert: false\n',
+            "cert-inline-comment": "bind-addr: 0.0.0.0:9090\ncert: false # HTTP\n",
+            "cert-quoted": 'bind-addr: 0.0.0.0:9090\ncert: "false"\n',
+            "omitted-bind": "cert: false\n",
+        }
+        expected = [
+            "http://127.0.0.1:9090/login",
+            "http://127.0.0.1:9090/login",
+            "http://127.0.0.1:9090/login",
+            "http://localhost:8080/login",
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for hi, helper in enumerate(helpers):
+                script = root / f"probe{hi}.sh"
+                script.write_text(
+                    "#!/usr/bin/env bash\nset -euo pipefail\n"
+                    + helper
+                    + '\nfor c in "$@"; do cs_probe_url "$c"; echo; done\n',
+                    encoding="utf-8",
+                )
+                paths = []
+                for name, content in cases.items():
+                    p = root / f"{name}.yaml"
+                    p.write_text(content, encoding="utf-8")
+                    paths.append(str(p))
+                script.chmod(0o755)
+                r = subprocess.run(
+                    ["bash", str(script), *paths],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(
+                    [l for l in r.stdout.splitlines() if l.strip()],
+                    expected,
+                    f"probe copy {hi}",
+                )
 
     def test_updater_probe_targets_configured_port_behaviour(self) -> None:
         # End-to-end on the embedded updater (fakes for curl/systemctl/
@@ -178,12 +292,17 @@ case "$*" in
   *) printf '%s\n' "$input" ;;
 esac
 """
+            # Deterministic architecture: stub uname so an ARM64 dev
+            # host still selects the amd64 fixture (FAKE_ASSET/fake
+            # tar tree below are amd64) instead of the real `uname -m`.
+            fake_uname = "#!/usr/bin/env bash\nprintf 'x86_64\\n'\n"
             for name, text in (
                 ("curl", fake_curl),
                 ("systemctl", fake_systemctl),
                 ("tar", fake_tar),
                 ("sleep", "#!/usr/bin/env bash\nexit 0\n"),
                 ("jq", fake_jq),
+                ("uname", fake_uname),
             ):
                 p = bindir / name
                 p.write_text(text, encoding="utf-8")

@@ -48,11 +48,27 @@ jobs:
           # on git push, and the sync silently never happens.
           login="$(GH_TOKEN="$PAT_WORKFLOW" gh api user --jq '.login' 2>/dev/null || true)"
           probe="sync-token-probe-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          # Capture the probe output instead of discarding it: a network or
+          # API error (DNS, 401, rate limit, 5xx) is not a permission denial,
+          # and reporting it as "git push would fail with 403" sends the
+          # operator down the wrong recovery path. Only an HTTP 403 whose
+          # message names the permission/resource confirms a token-scope
+          # problem; anything else is reported as a generic probe failure
+          # with the preserved gh diagnostic.
+          probe_err_file="$(mktemp)"
           if ! GH_TOKEN="$PAT_WORKFLOW" gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" \
-            -f "ref=refs/heads/$probe" -f "sha=$GITHUB_SHA" >/dev/null 2>&1; then
-            echo "::error::PAT_WORKFLOW (as ${login:-unknown}) cannot write refs in $GITHUB_REPOSITORY — git push would fail with 403. Recreate the fine-grained token with Contents, Pull requests, Issues and Workflows set to read and write for this repository only. See docs/FORK.md."
+            -f "ref=refs/heads/$probe" -f "sha=$GITHUB_SHA" >/dev/null 2>"$probe_err_file"; then
+            probe_err="$(cat "$probe_err_file" 2>/dev/null || true)"
+            rm -f "$probe_err_file"
+            if printf '%s' "$probe_err" | grep -qiE 'HTTP 403|"status": *"403"' &&
+              printf '%s' "$probe_err" | grep -qiE 'permission|not accessible|denied|forbidden'; then
+              echo "::error::PAT_WORKFLOW (as ${login:-unknown}) cannot write refs in $GITHUB_REPOSITORY — the API confirmed a permission denial (HTTP 403): git push would fail the same way. Recreate the fine-grained token with Contents, Pull requests, Issues and Workflows set to read and write for this repository only. See docs/FORK.md. Probe output: $probe_err"
+            else
+              echo "::error::PAT_WORKFLOW probe failed (as ${login:-unknown}) while creating a throwaway ref in $GITHUB_REPOSITORY; this is not confirmed as a permission denial, so the token may be fine. Probe output: $probe_err"
+            fi
             exit 1
           fi
+          rm -f "$probe_err_file"
           GH_TOKEN="$PAT_WORKFLOW" gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$probe" >/dev/null 2>&1 || true
           echo "PAT_WORKFLOW authenticates as ${login:-unknown} and can write refs in $GITHUB_REPOSITORY."
 

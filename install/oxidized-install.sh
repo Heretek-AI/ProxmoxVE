@@ -58,6 +58,29 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "${OXIDIZED_TMP}
   msg_error "Downloaded Oxidized artifacts are missing or empty; aborting install"
   exit 1
 }
+# Stage the complete runtime dependency set (asetus, rugged, sinatra,
+# ...) with remote resolution BEFORE the pinned --local install:
+# --local disables remote dependency lookup, so on a fresh container
+# the two application gems alone cannot install. Requirements are
+# resolved from rubygems for the exact pinned versions; the
+# application gems themselves stay pinned via the --local files.
+msg_info "Staging Oxidized runtime dependencies"
+_dep_list="$({
+  for _spec in "oxidized=${OXIDIZED_VERSION}" "oxidized-web=${OXIDIZED_WEB_VERSION}"; do
+    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "https://rubygems.org/api/v2/rubygems/${_spec%%=*}/versions/${_spec#*=}.json" |
+      jq -r '.dependencies.runtime[]? | "\(.name)\t\(.requirements)"'
+  done
+} | sort -u)"
+if [[ -z "$_dep_list" ]]; then
+  rm -rf "${OXIDIZED_TMP}"
+  msg_error "Could not resolve Oxidized runtime dependencies; aborting install"
+  exit 1
+fi
+while IFS=$'\t' read -r _dep_name _dep_req; do
+  [[ -n "$_dep_name" ]] || continue
+  $STD gem install --no-document -v "$_dep_req" "$_dep_name"
+done <<<"$_dep_list"
+msg_ok "Staged Oxidized runtime dependencies"
 $STD gem install --local "${OXIDIZED_TMP}/oxidized-${OXIDIZED_VERSION}.gem" "${OXIDIZED_TMP}/oxidized-web-${OXIDIZED_WEB_VERSION}.gem"
 rm -rf "${OXIDIZED_TMP}"
 # Upstream's unit expects the binary in /usr/local/bin (a path
@@ -149,23 +172,35 @@ systemctl daemon-reload
 msg_ok "Created Service"
 
 msg_info "Starting Service"
-$STD systemctl enable -q --now oxidized
-# Type=simple reports active before initialization finishes, so
-# verify the web/API endpoint actually answers (bounded deadline,
-# per-request timeout) instead of trusting is-active alone.
-OXIDIZED_READY=0
-for _ in $(seq 1 15); do
-  if curl -fsS --max-time 2 --connect-timeout 2 http://127.0.0.1:8888/ >/dev/null 2>&1; then
-    OXIDIZED_READY=1
-    break
+# Oxidized raises NoNodesFound before starting the web server when
+# the CSV source has no nodes, so with the empty shipped router.db
+# the daemon cannot answer yet. Enable the unit, then require
+# readiness only when router.db already holds a device; with an
+# empty source, complete the install (motd/customize/cleanup) and
+# print the exact steps: add a device, then start the service.
+$STD systemctl enable -q oxidized
+if [[ -s /home/oxidized/.config/oxidized/router.db ]]; then
+  $STD systemctl start oxidized
+  # Type=simple reports active before initialization finishes, so
+  # verify the web/API endpoint actually answers (bounded deadline,
+  # per-request timeout) instead of trusting is-active alone.
+  OXIDIZED_READY=0
+  for _ in $(seq 1 15); do
+    if curl -fsS --max-time 2 --connect-timeout 2 http://127.0.0.1:8888/ >/dev/null 2>&1; then
+      OXIDIZED_READY=1
+      break
+    fi
+    sleep 2
+  done
+  if [[ "$OXIDIZED_READY" != "1" ]]; then
+    msg_error "Oxidized did not become ready on port 8888 within 30 seconds; check: journalctl -u oxidized"
+    exit 1
   fi
-  sleep 2
-done
-if [[ "$OXIDIZED_READY" != "1" ]]; then
-  msg_error "Oxidized did not become ready on port 8888 within 30 seconds; check: journalctl -u oxidized"
-  exit 1
+  msg_ok "Started Oxidized"
+else
+  msg_info "No devices configured yet (empty router.db): Oxidized needs at least one node before it can start. Add devices to /home/oxidized/.config/oxidized/router.db (name:model:username:password:enable_password), then run: systemctl start oxidized"
+  msg_ok "Oxidized installed; service enabled and will start once the first device is added"
 fi
-msg_ok "Started Oxidized"
 
 motd_ssh
 customize

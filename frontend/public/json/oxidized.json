@@ -42,7 +42,7 @@
       "type": "warning"
     },
     {
-      "text": "Web UI and REST API (oxidized-web): <IP>:8888 — GET /nodes lists devices, /node/fetch/<node> and PUT /node/next/<node> trigger an immediate backup. There is no built-in authentication: keep port 8888 on a trusted network only and put it behind a reverse proxy with auth/TLS before exposing it further.",
+      "text": "Web UI and REST API (oxidized-web): <IP>:8888 — GET /nodes lists devices; GET /node/fetch/<node> returns the stored configuration, and PUT /node/next/<node> requests an immediate backup. There is no built-in authentication: keep port 8888 on a trusted network only and put it behind a reverse proxy with auth/TLS before exposing it further.",
       "type": "warning"
     },
     {
@@ -50,7 +50,7 @@
       "type": "info"
     },
     {
-      "text": "Optional upstream companions are not installed: oxidized-script (script-based input/output) and git-crypt output (deprecated upstream). Add them with gem install if needed.",
+      "text": "Optional upstream companions are not installed: oxidized-script (script-based input/output) — add it separately with: gem install oxidized-script. The GitCrypt output is already included in the pinned Oxidized gem, but using it needs two further dependencies: the Ruby git gem (gem install git) and the git-crypt system executable at /usr/bin/git-crypt (e.g. apt-get install git-crypt).",
       "type": "info"
     }
   ]

@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/dograh-hq/dograh
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -73,14 +74,17 @@ mv "${DOGRAH_DIR}/docker-compose.yaml.tmp" "${DOGRAH_DIR}/docker-compose.yaml"
 # postgres (5432), redis (6379) and api (8000) ports are reachable by
 # anyone on the container network. The file is owner-only (0600): it holds
 # the deployment secrets.
-{
-  echo "OSS_JWT_SECRET=$(openssl rand -hex 32)"
-  echo "POSTGRES_PASSWORD=$(openssl rand -hex 32)"
-  echo "REDIS_PASSWORD=$(openssl rand -hex 32)"
-  echo "MINIO_ROOT_USER=dograh$(openssl rand -hex 6)"
-  echo "MINIO_ROOT_PASSWORD=$(openssl rand -hex 32)"
-  echo "ENABLE_TELEMETRY=false"
-} >"${DOGRAH_DIR}/.env"
+(
+  umask 077
+  {
+    echo "OSS_JWT_SECRET=$(openssl rand -hex 32)"
+    echo "POSTGRES_PASSWORD=$(openssl rand -hex 32)"
+    echo "REDIS_PASSWORD=$(openssl rand -hex 32)"
+    echo "MINIO_ROOT_USER=dograh$(openssl rand -hex 6)"
+    echo "MINIO_ROOT_PASSWORD=$(openssl rand -hex 32)"
+    echo "ENABLE_TELEMETRY=false"
+  } >"${DOGRAH_DIR}/.env"
+)
 chmod 0600 "${DOGRAH_DIR}/.env"
 
 # Re-download/updater used by update_script in ct/dograh.sh. It re-pulls
@@ -126,6 +130,9 @@ set_dotenv_value() {
     printf '%s=%s\n' "$key" "$value" >.env
   fi
 }
+# Secret files (.env / .env.tmp.$$) must be created restrictive, not
+# chmodded afterwards: under umask 022 they would briefly be 0644.
+umask 077
 [[ -n "$(dotenv_value OSS_JWT_SECRET || true)" ]] || set_dotenv_value OSS_JWT_SECRET "$(openssl rand -hex 32)"
 [[ -n "$(dotenv_value POSTGRES_PASSWORD || true)" ]] || set_dotenv_value POSTGRES_PASSWORD "$(openssl rand -hex 32)"
 [[ -n "$(dotenv_value REDIS_PASSWORD || true)" ]] || set_dotenv_value REDIS_PASSWORD "$(openssl rand -hex 32)"
@@ -133,10 +140,23 @@ set_dotenv_value() {
 [[ -n "$(dotenv_value MINIO_ROOT_PASSWORD || true)" ]] || set_dotenv_value MINIO_ROOT_PASSWORD "$(openssl rand -hex 32)"
 [[ -n "$(dotenv_value ENABLE_TELEMETRY || true)" ]] || set_dotenv_value ENABLE_TELEMETRY "false"
 chmod 0600 .env
+# Pull images before changing the persisted database password: a failed
+# pull must leave the running deployment's credentials unchanged.
+if ! docker compose --profile tunnel pull; then
+  printf 'docker compose pull failed; check journalctl -u dograh.\n' >&2
+  exit 1
+fi
 # Mirror upstream start_docker.sh: if a postgres data volume already
 # exists, its password is baked into the volume on first init and does not
-# follow .env, so sync it or the api cannot connect after an update.
-POSTGRES_PASSWORD="$(dotenv_value POSTGRES_PASSWORD)"
+# follow .env, so sync it or the api cannot connect after an update. Read
+# the password Compose resolved for postgres (quoted .env values are
+# unquoted by Compose; the raw dotenv parser above would keep the quotes).
+POSTGRES_PASSWORD="$(docker compose --profile tunnel config --format json 2>/dev/null | python3 -c 'import json, sys
+env = json.load(sys.stdin).get("services", {}).get("postgres", {}).get("environment", {})
+if isinstance(env, dict):
+    print(env.get("POSTGRES_PASSWORD", ""))
+else:
+    print(next((e.split("=", 1)[1] for e in env if e.startswith("POSTGRES_PASSWORD=")), ""))' 2>/dev/null || true)"
 POSTGRES_VOLUME="$(docker compose --profile tunnel config --format json 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin).get("volumes", {}).get("postgres_data", {}).get("name", ""))' 2>/dev/null || true)"
 if [[ -n "$POSTGRES_VOLUME" ]] && docker volume inspect "$POSTGRES_VOLUME" >/dev/null 2>&1; then
   docker compose --profile tunnel up -d postgres >/dev/null
@@ -146,10 +166,6 @@ if [[ -n "$POSTGRES_VOLUME" ]] && docker volume inspect "$POSTGRES_VOLUME" >/dev
   done
   printf '%s\n' "ALTER USER postgres WITH PASSWORD :'dograh_password';" |
     docker compose --profile tunnel exec -T postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1 -v "dograh_password=$POSTGRES_PASSWORD" >/dev/null
-fi
-if ! docker compose --profile tunnel pull; then
-  printf 'docker compose pull failed; check journalctl -u dograh.\n' >&2
-  exit 1
 fi
 docker compose --profile tunnel up -d --remove-orphans
 UPDATEEOF

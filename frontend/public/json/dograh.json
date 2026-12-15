@@ -39,7 +39,7 @@
             "type": "warning"
         },
         {
-            "text": "This LXC runs the upstream local/tunnel deployment (cloudflared --profile tunnel quick tunnel for inbound telephony webhooks), not the remote-server profile: there is no nginx/Coturn/TURN and no TLS termination here. Put the container behind your own reverse proxy/TLS if you need a stable public HTTPS host; for a named Cloudflare tunnel set CLOUDFLARE_TUNNEL_TOKEN and CLOUDFLARED_COMMAND in /opt/dograh/.env instead.",
+            "text": "This LXC runs the upstream local/tunnel deployment (cloudflared --profile tunnel quick tunnel for inbound telephony webhooks), not the remote-server profile: there is no nginx/Coturn/TURN and no TLS termination here. Put the container behind your own reverse proxy/TLS if you need a stable public HTTPS host; for a named Cloudflare tunnel set CLOUDFLARE_TUNNEL_TOKEN, CLOUDFLARED_COMMAND=\"tunnel run\" and BACKEND_API_ENDPOINT=https://<named-hostname> in /opt/dograh/.env (without BACKEND_API_ENDPOINT the API generates webhook URLs with http://localhost:8000), point the tunnel ingress at http://api:8000 in the Cloudflare dashboard, then run the update (/usr/bin/update) to apply these settings.",
             "type": "info"
         },
         {

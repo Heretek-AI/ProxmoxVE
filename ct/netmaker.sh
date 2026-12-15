@@ -69,3 +69,4 @@ echo -e "${INFO}${YW} API (plain HTTP - trusted network / reverse proxy only):${
 echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8081${CL}"
 echo -e "${INFO}${YW} Config: /etc/netmaker/netmaker.env  Data: /opt/netmaker/data${CL}"
 echo -e "${INFO}${YW} Public deployments need TLS for api/broker/dashboard subdomains - see frontend notes.${CL}"
+echo -e "${INFO}${YW} Netclient enrollment needs a certificate-valid HTTPS endpoint (also on a LAN) - a bare-IP plain-HTTP install cannot enroll clients until a TLS proxy is configured; see frontend notes.${CL}"

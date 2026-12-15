@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/gravitl/netmaker
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -48,6 +49,9 @@ fi
 if [[ ! "$var_server_host" =~ ^[A-Za-z0-9._-]+$ ]] || [[ "$var_server_host" == *..* ]] || [[ "$var_server_host" == -* ]] || [[ "$var_server_host" == *. ]]; then
   msg_error "Invalid server host: ${var_server_host}"
   exit 1
+fi
+if [[ "$var_server_host" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  msg_info "WARNING: var_server_host is a bare IP. Netclient enrollment requires a certificate-valid HTTPS endpoint (enrollment tokens build an https:// URL on port 443), so enrollment will fail until a TLS reverse proxy for this host is configured and SERVER_API_CONN_STRING/BROKER_ENDPOINT point at it - see frontend/public/json/netmaker.json notes. The local plain-HTTP API health check passing does not make enrollment work."
 fi
 
 # Architecture/microarchitecture selection shared by the downloader
@@ -186,6 +190,12 @@ msg_error() { echo "ERROR: $*" >&2; }
 HDR
   declare -f netmaker_release_arch netmaker_download_release netmaker_record_version
   cat <<'MAIN'
+# Serialize updaters before the version check: two processes must not
+# share the data.pre-update / netmaker.pre-update backup paths. The
+# lock is held on fd 9 until this process exits (rollback or cleanup).
+mkdir -p /opt/netmaker
+exec 9>/opt/netmaker/.update.lock
+flock -x 9 || { msg_error "Could not acquire Netmaker update lock"; exit 1; }
 LATEST="$(curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 https://api.github.com/repos/gravitl/netmaker/releases/latest | jq -r '.tag_name')"
 [[ -n "$LATEST" && "$LATEST" != "null" ]] || { msg_error "Could not read the latest Netmaker release"; exit 1; }
 VERSION="${LATEST#v}"
@@ -202,7 +212,29 @@ mkdir -p /opt/netmaker
 # is atomic, unlike a cross-filesystem move that could truncate the
 # live binary if the copy failed mid-way.
 STAGED_DIR="$(mktemp -d /opt/netmaker/.update.XXXXXX)"
-trap 'rm -rf "${STAGED_DIR}"' EXIT
+# Failure recovery, armed before the service is stopped below: if a
+# backup copy, the swap, or any later step fails under set -e, restart
+# the unchanged binary when no complete backup+replacement exists
+# (never restore an incomplete backup), or roll back when both
+# completed. rollback_update is defined below and looked up at exit.
+recovery_armed=0
+backups_complete=0
+replacement_done=0
+update_exit_handler() {
+  rc=$?
+  trap - EXIT
+  rm -rf "${STAGED_DIR}"
+  if [[ "${rc}" -ne 0 && "${recovery_armed:-0}" -eq 1 ]]; then
+    if [[ "${backups_complete:-0}" -eq 1 && "${replacement_done:-0}" -eq 1 ]]; then
+      rollback_update || true
+    else
+      msg_error "Update failed before replacement completed; restarting unchanged Netmaker binary"
+      systemctl start netmaker 2>/dev/null || true
+    fi
+  fi
+  exit "${rc}"
+}
+trap update_exit_handler EXIT
 netmaker_download_release "$VERSION" "${STAGED_DIR}/netmaker.new"
 
 rollback_update() {
@@ -237,6 +269,7 @@ rollback_update() {
   fi
 }
 
+recovery_armed=1
 systemctl stop netmaker
 rm -rf /opt/netmaker/data.pre-update
 rm -f /opt/netmaker/netmaker.pre-update
@@ -244,10 +277,13 @@ if [[ -d /opt/netmaker/data ]]; then
   cp -a /opt/netmaker/data /opt/netmaker/data.pre-update
 fi
 cp -a /opt/netmaker/netmaker /opt/netmaker/netmaker.pre-update
+backups_complete=1
 mv "${STAGED_DIR}/netmaker.new" /opt/netmaker/netmaker
+replacement_done=1
 netmaker_record_version "$VERSION"
 if ! systemctl start netmaker; then
   rollback_update
+  recovery_armed=0
   exit 1
 fi
 ready=0
@@ -260,10 +296,12 @@ for _ in $(seq 1 30); do
 done
 if [[ "$ready" != "1" ]]; then
   rollback_update
+  recovery_armed=0
   exit 1
 fi
 rm -rf /opt/netmaker/data.pre-update
 rm -f /opt/netmaker/netmaker.pre-update
+recovery_armed=0
 echo "Netmaker v${VERSION} installed"
 MAIN
 } >/usr/local/bin/netmaker-update

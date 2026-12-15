@@ -1,0 +1,61 @@
+{
+  "name": "PacketFence VM",
+  "slug": "packetfence-vm",
+  "categories": [
+    4,
+    6
+  ],
+  "date_created": "2026-12-15",
+  "type": "vm",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 1443,
+  "documentation": "https://www.packetfence.org/doc/PacketFence_Installation_Guide.html",
+  "website": "https://www.packetfence.com",
+  "logo": null,
+  "config_path": "/usr/local/pf/conf",
+  "description": "PacketFence VM is the upstream-supported form factor for the PacketFence NAC appliance: a dedicated Debian 12 (Bookworm) virtual machine with 4 cores, 16 GB RAM and a 200 GB disk, installing the official PacketFence 15.2 apt repository packages (MariaDB, FreeRADIUS, PacketFence DHCP and the captive-portal stack included). It provides 802.1X/RADIUS network access control, captive-portal registration and remediation, wired/wireless device management and layer-2 isolation of problematic devices. There is deliberately no LXC variant: upstream requires its own kernel headers, AppArmor disabled and its own iptables/DHCP networking with a second NIC recommended, none of which a container sharing the Proxmox host kernel and AppArmor profile can honestly provide.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "vm/packetfence-vm.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 16384,
+        "hdd": 200,
+        "os": "debian",
+        "version": "12"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "VM-only by design, not an oversight: PacketFence 15.2 requires Debian 12 on its own kernel with linux-headers installed, AppArmor disabled inside the guest, Secure Boot disabled, and PacketFence-managed iptables/DHCP. An LXC shares the host kernel (Debian has no linux-headers package for the Proxmox host kernel) and remains under the host LXC AppArmor profile regardless of in-guest settings, so upstream's prerequisites cannot be met in a container.",
+      "type": "warning"
+    },
+    {
+      "text": "Finish first-time setup in the web configurator at https://<VM-IP>:1443 (define the management interface, create the PacketFence database and admin account, optional Fingerbank key). There are no preset credentials; the configurator creates the admin account.",
+      "type": "info"
+    },
+    {
+      "text": "One management NIC is upstream's minimum and supports out-of-band RADIUS (802.1X/MAB) enforcement. For registration/inline VLAN enforcement add a second NIC on a VLAN trunk (qm set <vmid> -net1 virtio,bridge=vmbr0,tag=<trunk-vlan>) and configure the registration/isolation interfaces in the admin UI.",
+      "type": "info"
+    },
+    {
+      "text": "Keep Secure Boot disabled on this VM and do not re-enable AppArmor inside the guest: upstream states PacketFence will not work properly with either enabled. The installer disables AppArmor; this VM template does not enable Secure Boot.",
+      "type": "warning"
+    },
+    {
+      "text": "Sizing follows upstream minimums (4 cores, 16 GB RAM, 200 GB disk, RAID-1 recommended upstream; this template provisions a single 200 GB disk — mirror or back up accordingly). Configuration lives under /usr/local/pf/conf.",
+      "type": "info"
+    },
+    {
+      "text": "After the configurator completes and services are healthy, take a clean baseline snapshot: qm snapshot <vmid> baseline-clean",
+      "type": "info"
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "name": "OpenCut",
+  "slug": "opencut",
+  "categories": [
+    13
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3100,
+  "documentation": "https://github.com/OpenCut-app/opencut-classic",
+  "website": "https://opencut.app",
+  "logo": "https://raw.githubusercontent.com/OpenCut-app/opencut-classic/main/apps/web/public/logos/opencut/icon.svg",
+  "config_path": "/opt/opencut",
+  "description": "OpenCut is a free, open-source CapCut alternative (web video editor) that runs locally on your own server. This script deploys the archived classic codebase (OpenCut-app/opencut-classic, pinned commit cf5e79e919144200294fb9fed22a222592a0aeea) with its canonical upstream Docker Compose stack (Next.js web app built from apps/web/Dockerfile, PostgreSQL 17, Redis, serverless-redis-http) under systemd (opencut.service) in /opt/opencut, served on port 3100. The repository named in the original request, OpenCut-app/OpenCut, is being rewritten from the ground up and currently publishes only dev servers and Cloudflare Workers deployments with no self-host install path, so the classic codebase — which opencut.app still runs — is the self-hostable release.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/opencut.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Upstream status: OpenCut-app/OpenCut is being rewritten (dev-only via proto/moon, production deploys are Cloudflare Workers) and has no self-host install path today. This script installs the previous codebase from OpenCut-app/opencut-classic, which upstream archived and no longer maintains (last push 2026-05-17) but which still documents a Docker self-host: docker compose up -d, app on port 3100. Expect no upstream fixes; when the rewrite ships a supported self-host path, this script should be repointed.",
+      "type": "warning"
+    },
+    {
+      "text": "No account is pre-created. Open the web UI at http://<ip>:3100 after install and register the first account. Video projects are stored per browser (IndexedDB/OPFS); the server provides auth, the editor frontend, and health/feedback APIs.",
+      "type": "info"
+    },
+    {
+      "text": "The upstream compose file ships placeholder secrets (PostgreSQL password 'opencut', BETTER_AUTH_SECRET 'your-production-secret-key-here', serverless-redis-http token 'example_token'). The installer generates fresh hex secrets, patches them into the local compose copy in /opt/opencut, and refuses to start if any placeholder survives. Secrets persist in /opt/opencut/.opencut-secrets (mode 600); PostgreSQL and SRH credentials are also listed in ~/opencut.creds inside the container. Changing BETTER_AUTH_SECRET logs out every user.",
+      "type": "info"
+    },
+    {
+      "text": "Only TCP 3100 (web UI) is published on the LAN. PostgreSQL 5432, Redis 6379 and serverless-redis-http 8079 are stripped from host ports by /opt/opencut/docker-compose.override.yml and stay on the internal compose network. The three pulled images are pinned by digest (postgres, redis, serverless-redis-http); the web image is built locally from the pinned source.",
+      "type": "info"
+    },
+    {
+      "text": "The first install builds the Next.js production image with Docker (several minutes; 4 CPU / 4096 MB are the script defaults). Optional Freesound API keys for sound search can be added as FREESOUND_CLIENT_ID / FREESOUND_API_KEY in /opt/opencut/.env and the stack rebuilt; they are empty by default.",
+      "type": "info"
+    },
+    {
+      "text": "Application data lives in the postgres_data Docker volume. Updating (ct/opencut.sh via /usr/bin/update) fetches the tip of upstream main, re-applies the secret/digest patch and port override, then rebuilds and recreates the stack; /opt/opencut/.opencut-secrets and the volume are preserved.",
+      "type": "info"
+    }
+  ]
+}

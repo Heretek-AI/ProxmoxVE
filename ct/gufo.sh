@@ -131,7 +131,7 @@ function update_script() {
     while IFS=: read -r restore_name restore_value; do
       [[ "$restore_name" == "gufo" ]] && gufo_saved_gufo_target="$restore_value"
     done <<<"$gufo_saved_target"
-    gufo_lib_backup_dir="$(mktemp -d "${TMPDIR:-/tmp}/gufo-lib-backup.XXXXXX")" || {
+    gufo_lib_backup_dir="$(mktemp -d --suffix=.deb "${TMPDIR:-/tmp}/gufo-lib-backup.XXXXXX")" || {
       msg_error "Could not snapshot the current Gufo libraries; aborting tap update"
       exit 1
     }

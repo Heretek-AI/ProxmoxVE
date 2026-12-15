@@ -560,7 +560,13 @@ class GufoSizingMetadataTests(unittest.TestCase):
     def test_ct_completion_note_states_no_key_generated(self):
         self.assertIn("ignores API keys", self.ct)
         self.assertNotIn("gufo.creds", self.ct)
-        self.assertNotIn("--api-key", self.ct)
+        # No key is generated or passed by ct. The one legitimate
+        # --api-key mention is the #51 migration strip that removes a
+        # legacy key from an old env file before restarting on the
+        # Debian package; it must never appear as a passed argument.
+        self.assertNotIn("GUFO_SERVER_ARGS=--api-key", self.ct)
+        self.assertNotIn("${GUFO_API_KEY}", self.ct)
+        self.assertNotIn("--api-key ${", self.ct)
 
 
 if __name__ == "__main__":

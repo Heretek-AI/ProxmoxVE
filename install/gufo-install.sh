@@ -186,7 +186,7 @@ if [[ "$GUFO_TAP_OK" != "1" && "$GUFO_INSTALLED" != "1" && "${GUFO_BREW_OK:-0}" 
   confirm_external_installer "https://nixos.org/" "https://nixos.org/nix/install"
 
   msg_info "Installing Nix"
-  NIX_INSTALLER=$(mktemp)
+  NIX_INSTALLER=$(mktemp --suffix=.deb)
   curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 300 https://nixos.org/nix/install -o "$NIX_INSTALLER"
   $STD sh "$NIX_INSTALLER" --daemon --yes
   rm -f "$NIX_INSTALLER"
@@ -229,6 +229,23 @@ if [[ ! -e /dev/kfd ]]; then
 fi
 if ! ls /dev/dri/renderD* >/dev/null 2>&1; then
   msg_error "Warning: no /dev/dri/renderD* node found inside the container; Gufo needs GPU passthrough for ROCm"
+fi
+
+# Detect gfx1151 (Strix Halo) for the ROCm override, like install/unsloth-studio-install.sh.
+# rocminfo ships in the amdrocm-base10.1 dependency chain under
+# /opt/rocm/core-<ver>/bin and is not necessarily on PATH, so fall back
+# to the versioned path (newest first) when `command -v` finds nothing.
+HSA_GFX_VERSION=""
+ROCMINFO_BIN="$(command -v rocminfo 2>/dev/null || true)"
+if [[ -z "$ROCMINFO_BIN" ]]; then
+  ROCMINFO_BIN="$(printf '%s\n' /opt/rocm/core-*/bin/rocminfo 2>/dev/null | sort -Vr | head -1 || true)"
+  [[ -x "$ROCMINFO_BIN" ]] || ROCMINFO_BIN=""
+fi
+if [[ -n "$ROCMINFO_BIN" ]]; then
+  GFX_ARCH=$("$ROCMINFO_BIN" 2>/dev/null | grep -oP 'gfx\w+' | head -1 || true)
+  [[ "$GFX_ARCH" == "gfx1151" ]] && HSA_GFX_VERSION="11.5.1"
+else
+  msg_warn "rocminfo not found on PATH or under /opt/rocm/core-*/bin; skipping ROCm GPU detection (HSA_OVERRIDE_GFX_VERSION unset)"
 fi
 
 msg_info "Configuring Gufo"
@@ -317,6 +334,11 @@ LimitMEMLOCK=infinity
 [Install]
 WantedBy=multi-user.target
 EOF
+# Apply the detected Strix Halo override only (from #51); the env file
+# keeps the commented example for other ROCm builds.
+if [[ -n "${HSA_GFX_VERSION:-}" ]]; then
+  sed -i "/^ExecStartPre=/i Environment=\"HSA_OVERRIDE_GFX_VERSION=${HSA_GFX_VERSION}\"" /etc/systemd/system/gufo.service
+fi
 # The unit template names the stable /usr/local/bin/gufo path; point it at
 # the Debian package binary when that path installed Gufo instead.
 if [[ "$GUFO_BIN" != "/usr/local/bin/gufo" ]]; then

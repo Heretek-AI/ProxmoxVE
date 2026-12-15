@@ -56,8 +56,13 @@
             "default": "docker"
         },
         {
+            "name": "var_gitlab_runner_ssh_host",
+            "label": "SSH host (required for the ssh executor)",
+            "type": "text"
+        },
+        {
             "name": "var_gitlab_runner_docker_image",
-            "label": "Default Docker image (docker executor)",
+            "label": "Default Docker image (docker, docker-autoscaler, docker+machine executors)",
             "type": "text",
             "default": "alpine:latest"
         },
@@ -66,11 +71,6 @@
             "label": "Run Docker executor privileged (Docker-in-Docker)",
             "type": "text",
             "default": "false"
-        },
-        {
-            "name": "var_gitlab_runner_tags",
-            "label": "Runner tags (comma-separated)",
-            "type": "text"
         }
     ],
     "notes": [
@@ -89,6 +89,10 @@
         {
             "text": "Only point private projects at self-hosted runners; a fork pipeline from a public repository can execute arbitrary code on it. Service management: systemctl status|start|stop gitlab-runner. Updates via /usr/bin/update run apt with NO_DOCKER_PRUNE=1 so the runner's Docker images are not pruned mid-update.",
             "type": "warning"
+        },
+        {
+            "text": "Runner tags are configured on the runner in GitLab when it is created: authentication-token registration rejects server-side options such as --tag-list, so the installer never passes tags. Automatic registration covers the docker, docker-autoscaler and docker+machine executors (which require --docker-image), shell, and ssh (which requires var_gitlab_runner_ssh_host); instance, parallels, virtualbox, kubernetes and custom executors need host-specific settings and are left for the manual register command printed at install time.",
+            "type": "info"
         }
     ]
 }

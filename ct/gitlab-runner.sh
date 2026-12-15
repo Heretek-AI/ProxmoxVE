@@ -24,7 +24,7 @@ export var_gitlab_runner_name="${var_gitlab_runner_name:-}"
 export var_gitlab_runner_executor="${var_gitlab_runner_executor:-docker}"
 export var_gitlab_runner_docker_image="${var_gitlab_runner_docker_image:-alpine:latest}"
 export var_gitlab_runner_docker_privileged="${var_gitlab_runner_docker_privileged:-false}"
-export var_gitlab_runner_tags="${var_gitlab_runner_tags:-}"
+export var_gitlab_runner_ssh_host="${var_gitlab_runner_ssh_host:-}"
 
 # The runner authentication token is a per-run secret, not a reusable app
 # setting. Core's app-defaults saver collects every exported var_* from the
@@ -61,7 +61,10 @@ function update_script() {
   msg_ok "Updated ${APP}"
 
   msg_info "Starting Service"
-  systemctl restart gitlab-runner || true
+  if ! systemctl restart gitlab-runner; then
+    msg_error "Failed to restart ${APP} after update; check: journalctl -xeu gitlab-runner"
+    exit 1
+  fi
   msg_ok "Started Service"
   msg_ok "Updated successfully!"
   exit

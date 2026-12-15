@@ -4,6 +4,7 @@
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://gitlab.com/gitlab-org/gitlab-runner | Docs: https://docs.gitlab.com/runner/
 
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -31,20 +32,21 @@ fi
 if [[ -z "${var_gitlab_runner_executor:-}" && -t 0 ]]; then
   read -r -p "${TAB3}Runner executor [docker]: " var_gitlab_runner_executor
 fi
+if [[ "${var_gitlab_runner_executor:-}" == "ssh" && -z "${var_gitlab_runner_ssh_host:-}" && -t 0 ]]; then
+  read -r -p "${TAB3}SSH host for the ssh executor: " var_gitlab_runner_ssh_host
+fi
 if [[ -z "${var_gitlab_runner_docker_image:-}" && -t 0 ]]; then
   read -r -p "${TAB3}Default Docker image [alpine:latest]: " var_gitlab_runner_docker_image
 fi
 if [[ -z "${var_gitlab_runner_docker_privileged:-}" && -t 0 ]]; then
   read -r -p "${TAB3}Run Docker executor privileged? [false] (needed for Docker-in-Docker): " var_gitlab_runner_docker_privileged
 fi
-if [[ -z "${var_gitlab_runner_tags:-}" && -t 0 ]]; then
-  read -r -p "${TAB3}Runner tags (comma-separated, blank for defaults): " var_gitlab_runner_tags
-fi
 
 var_gitlab_runner_name="${var_gitlab_runner_name:-$(hostname)}"
 var_gitlab_runner_executor="${var_gitlab_runner_executor:-docker}"
 var_gitlab_runner_docker_image="${var_gitlab_runner_docker_image:-alpine:latest}"
 var_gitlab_runner_docker_privileged="${var_gitlab_runner_docker_privileged:-false}"
+var_gitlab_runner_ssh_host="${var_gitlab_runner_ssh_host:-}"
 
 msg_info "Installing Dependencies"
 $STD apt-get install -y \
@@ -85,20 +87,16 @@ if [[ -z "${var_gitlab_runner_url:-}" || -z "${var_gitlab_runner_token:-}" ]]; t
   msg_warn "  sudo gitlab-runner register --non-interactive --url <URL> --token <TOKEN> --name <NAME> --executor docker --docker-image alpine:latest"
   msg_warn "  sudo systemctl restart gitlab-runner"
 else
-  if ! [[ "$var_gitlab_runner_url" =~ ^https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?$ ]]; then
-    msg_error "Invalid runner URL (expected https://<host>[:<port>]): ${var_gitlab_runner_url}"
+  if ! [[ "$var_gitlab_runner_url" =~ ^https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]+)?(/[^[:space:]]*)?$ ]]; then
+    msg_error "Invalid runner URL (expected https://<host>[:<port>][/path]): ${var_gitlab_runner_url}"
     exit 1
   fi
-  if ! [[ "$var_gitlab_runner_token" =~ ^glrt-[A-Za-z0-9_-]+$ ]]; then
+  if ! [[ "$var_gitlab_runner_token" =~ ^glrt-[A-Za-z0-9._-]+$ ]]; then
     msg_error "Invalid runner authentication token (expected glrt-...)."
     exit 1
   fi
   if ! [[ "$var_gitlab_runner_name" =~ ^[A-Za-z0-9._-]{1,64}$ ]]; then
     msg_error "Invalid runner name."
-    exit 1
-  fi
-  if ! [[ "$var_gitlab_runner_executor" =~ ^[a-z][a-z0-9-]*$ ]]; then
-    msg_error "Invalid runner executor."
     exit 1
   fi
   case "$var_gitlab_runner_executor" in
@@ -108,11 +106,15 @@ else
     exit 1
     ;;
   esac
-  if [[ "$var_gitlab_runner_executor" == "docker" ]]; then
+  case "$var_gitlab_runner_executor" in
+  docker | docker-autoscaler | docker+machine)
     if ! [[ "$var_gitlab_runner_docker_image" =~ ^[A-Za-z0-9][A-Za-z0-9._/:@-]*$ ]]; then
       msg_error "Invalid Docker image reference."
       exit 1
     fi
+    ;;
+  esac
+  if [[ "$var_gitlab_runner_executor" == "docker" ]]; then
     case "$var_gitlab_runner_docker_privileged" in
     true | false) : ;;
     *)
@@ -121,9 +123,18 @@ else
       ;;
     esac
   fi
-  if [[ -n "${var_gitlab_runner_tags:-}" ]] && ! [[ "$var_gitlab_runner_tags" =~ ^[A-Za-z0-9][A-Za-z0-9,._-]*$ ]]; then
-    msg_error "Invalid runner tags."
-    exit 1
+  if [[ "$var_gitlab_runner_executor" == "ssh" ]]; then
+    if [[ -z "${var_gitlab_runner_ssh_host}" ]]; then
+      msg_error "The ssh executor requires var_gitlab_runner_ssh_host (the host jobs run on); refusing to register without it."
+      exit 1
+    fi
+    if ! [[ "$var_gitlab_runner_ssh_host" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]; then
+      msg_error "Invalid SSH host."
+      exit 1
+    fi
+  fi
+  if [[ -n "${var_gitlab_runner_tags:-}" ]]; then
+    msg_warn "var_gitlab_runner_tags is not passed at registration: authentication-token registration rejects server-side options such as --tag-list. Configure tags on the runner in GitLab when creating it."
   fi
 
   msg_info "Registering runner with GitLab"
@@ -136,28 +147,34 @@ else
   # for the docker executor (namespace docker); it defaults to false and is
   # passed explicitly so the config.toml is unambiguous. NOTE: privileged
   # job containers run with host-level privileges — only enable it for
-  # Docker-in-Docker on a dedicated, trusted runner.
-  if [[ "$var_gitlab_runner_executor" == "docker" ]]; then
-    if [[ -n "${var_gitlab_runner_tags:-}" ]]; then
-      # shellcheck disable=SC2030,SC2031 # subshell-scoped export is intentional
-      (export CI_SERVER_TOKEN="$var_gitlab_runner_token" &&
-        gitlab-runner register --non-interactive --url "$var_gitlab_runner_url" --name "$var_gitlab_runner_name" --executor "$var_gitlab_runner_executor" --docker-image "$var_gitlab_runner_docker_image" --docker-privileged="$var_gitlab_runner_docker_privileged" --docker-pull-policy if-not-present --tag-list "$var_gitlab_runner_tags")
-    else
-      # shellcheck disable=SC2030,SC2031 # subshell-scoped export is intentional
-      (export CI_SERVER_TOKEN="$var_gitlab_runner_token" &&
-        gitlab-runner register --non-interactive --url "$var_gitlab_runner_url" --name "$var_gitlab_runner_name" --executor "$var_gitlab_runner_executor" --docker-image "$var_gitlab_runner_docker_image" --docker-privileged="$var_gitlab_runner_docker_privileged" --docker-pull-policy if-not-present)
-    fi
-  else
-    if [[ -n "${var_gitlab_runner_tags:-}" ]]; then
-      # shellcheck disable=SC2030,SC2031 # subshell-scoped export is intentional
-      (export CI_SERVER_TOKEN="$var_gitlab_runner_token" &&
-        gitlab-runner register --non-interactive --url "$var_gitlab_runner_url" --name "$var_gitlab_runner_name" --executor "$var_gitlab_runner_executor" --tag-list "$var_gitlab_runner_tags")
-    else
-      # shellcheck disable=SC2030,SC2031 # subshell-scoped export is intentional
-      (export CI_SERVER_TOKEN="$var_gitlab_runner_token" &&
-        gitlab-runner register --non-interactive --url "$var_gitlab_runner_url" --name "$var_gitlab_runner_name" --executor "$var_gitlab_runner_executor")
-    fi
-  fi
+  # Docker-in-Docker on a dedicated, trusted runner. Runner tags are never
+  # passed: token registration rejects server-side options (--tag-list);
+  # configure tags on the runner in GitLab when creating it.
+  register_runner() {
+    # shellcheck disable=SC2030,SC2031 # subshell-scoped export is intentional
+    (export CI_SERVER_TOKEN="$var_gitlab_runner_token" &&
+      gitlab-runner register --non-interactive --url "$var_gitlab_runner_url" --name "$var_gitlab_runner_name" --executor "$var_gitlab_runner_executor" "$@")
+  }
+  case "$var_gitlab_runner_executor" in
+  docker)
+    register_runner --docker-image "$var_gitlab_runner_docker_image" --docker-privileged="$var_gitlab_runner_docker_privileged" --docker-pull-policy if-not-present
+    ;;
+  docker-autoscaler | docker+machine)
+    # Both executors require --docker-image at non-interactive
+    # registration; without it gitlab-runner aborts before registering.
+    register_runner --docker-image "$var_gitlab_runner_docker_image"
+    ;;
+  shell)
+    register_runner
+    ;;
+  ssh)
+    register_runner --ssh-host "$var_gitlab_runner_ssh_host"
+    ;;
+  *)
+    msg_warn "Executor ${var_gitlab_runner_executor} needs executor-specific settings this installer does not supply; skipping automatic registration. Register manually inside the container with those settings:"
+    msg_warn "  CI_SERVER_TOKEN=<TOKEN> gitlab-runner register --non-interactive --url ${var_gitlab_runner_url} --name ${var_gitlab_runner_name} --executor ${var_gitlab_runner_executor} <executor-specific-options>"
+    ;;
+  esac
   msg_ok "Runner registered"
 
   # The token itself now lives only in config.toml (written by register);

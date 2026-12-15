@@ -65,10 +65,21 @@ function update_script() {
   # that link and hand the target to the service account, hence every
   # path is checked without following symlinks first, and a symlink or
   # a non-root-owned parent aborts the update instead of being repaired.
+  # The same applies to the binary and VERSION themselves: chowning a
+  # symlinked binary would leave the link (and its target) in place for
+  # a root shell to execute, and writing VERSION would follow the link.
   spotdl_lock_install_tree() {
     local data_path parent
     if [[ -L /opt/spotdl || -L /opt/spotdl/.config ]]; then
       msg_error "Refusing to repair spotDL ownership: /opt/spotdl or /opt/spotdl/.config is a symlink"
+      exit 1
+    fi
+    if [[ -L /opt/spotdl/spotdl ]]; then
+      msg_error "Refusing to repair spotDL ownership: /opt/spotdl/spotdl is a symlink"
+      exit 1
+    fi
+    if [[ -L /opt/spotdl/VERSION ]]; then
+      msg_error "Refusing to repair spotDL ownership: /opt/spotdl/VERSION is a symlink"
       exit 1
     fi
     if [[ -e /opt/spotdl/.config &&

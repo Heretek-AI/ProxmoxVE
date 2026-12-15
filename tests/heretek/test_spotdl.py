@@ -307,6 +307,46 @@ class SpotdlUpdateTests(unittest.TestCase):
         self.assertIn("is a symlink", out)
         self.assertFalse(any("spotdl:spotdl" in c for c in self.calls()), self.calls())
 
+    def test_symlinked_binary_is_rejected_not_chowned(self):
+        # Regression: chown root:root follows a symlink, so a legacy
+        # service-planted /opt/spotdl/spotdl -> <attacker executable>
+        # would survive the lock and still run as root from a root
+        # shell. The lock must refuse it instead of chowning through.
+        self._set_already_latest()
+        victim = self.tmp / "victim-bin"
+        victim.write_bytes(b"attacker binary\n")
+        victim.chmod(0o755)
+        (self.root / "spotdl").unlink()
+        os.symlink(victim, self.root / "spotdl")
+        result = self.run_update()
+        out = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0, out)
+        self.assertIn("/spotdl is a symlink", out)
+        self.assertFalse(
+            any(c == f"chown root:root {self.root}/spotdl" for c in self.calls()),
+            f"must not chown through the binary symlink: {self.calls()}",
+        )
+        self.assertEqual(victim.read_bytes(), b"attacker binary\n")
+
+    def test_symlinked_version_is_rejected_not_chowned(self):
+        # Regression: writing VERSION (and chowning it) follows a
+        # symlink, so a planted VERSION -> <file> would let the root
+        # updater truncate/write the target. Refuse it like the other
+        # service-created links.
+        victim = self.tmp / "victim-version"
+        victim.write_text("9.9.9\n", encoding="utf-8")
+        (self.root / "VERSION").unlink()
+        os.symlink(victim, self.root / "VERSION")
+        result = self.run_update()
+        out = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0, out)
+        self.assertIn("VERSION is a symlink", out)
+        self.assertFalse(
+            any(c == f"chown root:root {self.root}/VERSION" for c in self.calls()),
+            f"must not chown through the VERSION symlink: {self.calls()}",
+        )
+        self.assertEqual(victim.read_text(encoding="utf-8"), "9.9.9\n")
+
     def test_non_root_owned_parent_is_rejected(self):
         self._set_already_latest()
         (self.root / ".config").mkdir()

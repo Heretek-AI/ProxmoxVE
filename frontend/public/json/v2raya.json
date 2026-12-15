@@ -1,0 +1,60 @@
+{
+    "name": "v2rayA",
+    "slug": "v2raya",
+    "categories": [
+        4
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 2017,
+    "documentation": "https://github.com/v2rayA/v2rayA#readme",
+    "website": "https://github.com/v2rayA/v2rayA",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/v2raya.webp",
+    "config_path": "/etc/v2raya",
+    "description": "v2rayA is a web GUI proxy client of Project V (Xray-based core) supporting VMess, VLESS, Shadowsocks, Trojan, TUIC, Juicity and AnyTLS. Import subscriptions or share links, group nodes, and route traffic with local SOCKS5/HTTP ports or transparent proxy modes.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/v2raya.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 1024,
+                "hdd": 6,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "WARNING — first account becomes administrator: v2rayA serves its Web UI on port 2017 and registration needs no login, so the first registered account becomes the administrator. Restrict access to this port (LAN/VPN only, never the internet) BEFORE registering on a shared network.",
+            "type": "warning"
+        },
+        {
+            "text": "Access the Web UI at http://<IP>:2017 and register the first administrator account, then import a subscription or share link and add nodes to a group.",
+            "type": "info"
+        },
+        {
+            "text": "SOCKS5 port 20170 and HTTP port 20171 (20172 applies routing rules to HTTP) are on the container itself (127.0.0.1 by default). Point other hosts at them only if you also bind the service beyond loopback — see /etc/default/v2raya (V2RAYA_ADDRESS).",
+            "type": "info"
+        },
+        {
+            "text": "TUN device passthrough is enabled by the script (/dev/net/tun). TUN/transparent modes (tun, tproxy, redirect) additionally need root inside the container plus iptables/nftables and iproute2 (installed), and in an unprivileged container TUN routing may still require host-side ip_forward / CAP_NET_ADMIN. If TUN fails, use the SOCKS/HTTP proxy ports instead.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and database live in /etc/v2raya (SQLite v2raya.db); logs at /var/log/v2raya/v2raya.log. Upgrade v2raya and v2raya_core together (the .deb ships both).",
+            "type": "info"
+        },
+        {
+            "text": "Service: v2raya (systemctl status v2raya); environment overrides in /etc/default/v2raya.",
+            "type": "info"
+        }
+    ]
+}

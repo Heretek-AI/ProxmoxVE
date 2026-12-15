@@ -91,9 +91,10 @@ jobs:
     if: github.head_ref != 'upstream-sync' && github.head_ref != 'chore/sync-org-standards'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       # Pinned typos + lefthook, checksum-verified. This job runs the
       # lefthook typos job, which fails closed when CI=true and typos is
@@ -156,7 +157,7 @@ jobs:
             diff_base="$(git merge-base "$BASE_SHA" HEAD)"
           fi
           echo "PR diff base: $diff_base ($(git rev-parse --short "$diff_base"))"
-          mapfile -t changed < <(git diff --name-only --diff-filter=AMR "$diff_base" HEAD)
+          mapfile -d '' -t changed < <(git diff --name-only -z --diff-filter=AMR "$diff_base" HEAD)
           files=()
           for f in "${changed[@]}"; do
             if [ -n "$f" ] && [ -f "$f" ]; then

@@ -117,6 +117,14 @@ class CiWorkflowMarkerTests(unittest.TestCase):
             "command -v typos",
             "lefthook run pre-commit --job typos",
             "--diff-filter=AMR",
+            # NUL-delimited filenames: quoted (non-ASCII/quote) names from
+            # a plain --name-only would fail the `-f` test and be dropped.
+            "--name-only -z",
+            "mapfile -d '' -t changed",
+            # Full-version comment for the pinned checkout SHA (v5.1.0)
+            # and no persisted credentials (this job never pushes).
+            "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0",
+            "persist-credentials: false",
             "HEAD^2",
             "HEAD^1",
             'git merge-base "$BASE_SHA" HEAD',
@@ -133,6 +141,8 @@ class CiWorkflowMarkerTests(unittest.TestCase):
             "contents: read",
             "issues: write",
             "secrets.GITHUB_TOKEN",
+            "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0",
+            "persist-credentials: false",
             "ref: main",
             "python3 -B -m unittest discover -s tests/heretek",
             "main-health: main is red",

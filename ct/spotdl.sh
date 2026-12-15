@@ -70,17 +70,28 @@ function update_script() {
   install -m 0755 "$SPOTDL_TMP" /opt/spotdl/spotdl.new
   mv /opt/spotdl/spotdl.new /opt/spotdl/spotdl
   rm -f "$SPOTDL_TMP"
-  echo "$LATEST" >/opt/spotdl/VERSION
-  msg_ok "Updated spotDL"
 
   msg_info "Refreshing Deno"
-  runuser -u spotdl -- env HOME=/opt/spotdl /opt/spotdl/spotdl --download-deno ||
+  # Upstream prompts via input() when Deno is already installed ("download
+  # it anyway? (y/N)"); answer no so the update never blocks on stdin. A
+  # missing Deno is downloaded without prompting.
+  printf 'n\n' | runuser -u spotdl -- env HOME=/opt/spotdl /opt/spotdl/spotdl --download-deno ||
     msg_warn "Deno download failed; spotDL will run without it."
   msg_ok "Checked Deno"
 
   msg_info "Starting Service"
-  systemctl start spotdl
+  systemctl start spotdl || {
+    msg_error "Failed to start spotDL; VERSION not updated, re-run update to retry"
+    exit 1
+  }
   msg_ok "Started Service"
+
+  # Record completion only now that the new binary is installed, Deno was
+  # refreshed (best effort), and the service restarted successfully. Writing
+  # VERSION earlier would make an interrupted update look complete: the next
+  # run would exit via the version-equality check with the service stopped.
+  echo "$LATEST" >/opt/spotdl/VERSION
+  msg_ok "Updated spotDL to ${LATEST}"
   msg_ok "Updated successfully!"
   exit
 }
@@ -94,4 +105,4 @@ echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access the web interface using the following URL:${CL}"
 echo -e "${TAB}${GATEWAY}${BGN}https://${IP}:8800${CL}"
 echo -e "${INFO}${YW} Download from the CLI with:${CL}"
-echo -e "${TAB}pct exec ${CTID} -- runuser -u spotdl -- spotdl download '<Spotify URL>'${CL}"
+echo -e "${TAB}pct exec ${CTID} -- runuser -u spotdl -- spotdl download --output '/opt/spotdl/downloads/{artists} - {title}.{output-ext}' '<Spotify URL>'${CL}"

@@ -22,7 +22,7 @@
         "cpu": 1,
         "ram": 2048,
         "hdd": 8,
-        "os": "debian",
+        "os": "Debian",
         "version": "13"
       }
     }
@@ -37,7 +37,7 @@
       "type": "warning"
     },
     {
-      "text": "CLI usage inside the container: pct exec <CTID> -- runuser -u spotdl -- spotdl download '<Spotify URL>'. Downloads land in /opt/spotdl/downloads.",
+      "text": "CLI usage inside the container: pct exec <CTID> -- runuser -u spotdl -- spotdl download --output '/opt/spotdl/downloads/{artists} - {title}.{output-ext}' '<Spotify URL>'. Downloads land in /opt/spotdl/downloads.",
       "type": "info"
     },
     {

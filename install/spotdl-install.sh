@@ -54,14 +54,28 @@ msg_ok "Installed spotDL ${SPOTDL_VERSION}"
 # let spotDL fetch its own build for the service user. Optional: spotDL
 # still works without it, so a failed fetch only warns.
 msg_info "Downloading Deno for spotDL"
-runuser -u spotdl -- env HOME=/opt/spotdl /opt/spotdl/spotdl --download-deno ||
+# Upstream prompts via input() when Deno is already installed ("download it
+# anyway? (y/N)"); answer no so the install never blocks on stdin. A missing
+# Deno is downloaded without prompting.
+printf 'n\n' | runuser -u spotdl -- env HOME=/opt/spotdl /opt/spotdl/spotdl --download-deno ||
   msg_warn "Deno download failed; spotDL will run without it. Retry with: runuser -u spotdl -- spotdl --download-deno"
 msg_ok "Checked Deno"
 
 msg_info "Generating Default Config"
-runuser -u spotdl -- env HOME=/opt/spotdl /opt/spotdl/spotdl --generate-config ||
-  msg_warn "Config generation failed; spotDL will run with built-in defaults."
-msg_ok "Generated Default Config"
+# Upstream 4.6.0 has no non-interactive --generate-config: its entry point
+# first auto-creates the default config on any run, then --generate-config
+# prompts "Config file already exists. Overwrite? (y/N)" via input(), which
+# blocks (or consumes the installer's stdin). Verified live against the
+# pinned 4.6.0 binary: a fresh HOME prompts, </dev/null raises EOFError,
+# and --version alone creates ~/.config/spotdl/config.json with the same
+# defaults. Pre-seed via --version as the spotdl user instead, stdin closed.
+runuser -u spotdl -- env HOME=/opt/spotdl /opt/spotdl/spotdl --version </dev/null >/dev/null ||
+  msg_warn "Default config pre-seed failed; spotDL will run with built-in defaults."
+if [[ -f /opt/spotdl/.config/spotdl/config.json ]]; then
+  msg_ok "Generated Default Config"
+else
+  msg_warn "Default config was not created; spotDL will run with built-in defaults."
+fi
 
 # The web UI has no authentication, so it serves HTTPS with a self-signed
 # certificate for this container's IP. Browsers will warn on first visit;

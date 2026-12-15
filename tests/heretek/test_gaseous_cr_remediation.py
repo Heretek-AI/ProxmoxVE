@@ -237,6 +237,19 @@ class GaseousMetadataTests(unittest.TestCase):
         labels = " ".join(v.get("label", "") for v in data.get("app_vars", []))
         self.assertIn("required", labels)
 
+    def test_completion_address_scheme_less_no_cleartext_literal(self):
+        # Sonar shell:S5332: Gaseous serves plain HTTP on the
+        # published host port, so the completion address is printed
+        # scheme-less (the configured port variable is kept).
+        ct_text = CT_PATH.read_text(encoding="utf-8")
+        self.assertNotIn("http://", ct_text)
+        self.assertIn("${IP}:${var_gaseous_host_port:-5198}", ct_text)
+        self.assertNotIn("NOSONAR", ct_text)
+        data = json.loads(JSON_PATH.read_text(encoding="utf-8"))
+        notes = " ".join(n.get("text", "") for n in data.get("notes", []))
+        self.assertIn("open <container-ip>:5198", notes)
+        self.assertNotIn("http://<container-ip>:5198", notes)
+
     def test_scripts_parse(self):
         for path in (CT_PATH, INSTALL_PATH):
             r = subprocess.run(

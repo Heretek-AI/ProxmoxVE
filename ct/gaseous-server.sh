@@ -61,7 +61,7 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL (complete the first-run setup wizard to create the administrator account):${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:${var_gaseous_host_port:-5198}${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:${var_gaseous_host_port:-5198}${CL}"
 echo -e "${INFO}${YW} (5198 is the default; a customised var_gaseous_host_port changes it.)${CL}"
 echo -e "${INFO}${YW} Configuration (database password inside, mode 0600): /opt/gaseous-server/.env${CL}"
 echo -e "${INFO}${YW} Application data: /opt/gaseous-server/data (config.json, ROMs, saves)${CL}"

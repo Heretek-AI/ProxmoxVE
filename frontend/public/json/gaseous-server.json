@@ -54,7 +54,7 @@
   ],
   "notes": [
     {
-      "text": "First run: open http://<container-ip>:5198 (or your var_gaseous_host_port) and complete the setup wizard - the first person to complete it becomes the administrator. Do not expose the server to the internet before that, and upstream recommends a VPN or a reverse proxy with HTTPS for remote access. Only you should be able to complete the wizard on a fresh install.",
+      "text": "First run: open <container-ip>:5198 (or your var_gaseous_host_port) and complete the setup wizard - the first person to complete it becomes the administrator. Do not expose the server to the internet before that, and upstream recommends a VPN or a reverse proxy with HTTPS for remote access. Only you should be able to complete the wizard on a fresh install.",
       "type": "warning"
     },
     {

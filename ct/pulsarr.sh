@@ -35,6 +35,15 @@ function update_script() {
     local version_file="${HOME:-/root}/.pulsarr"
     local previous_version="" had_previous_version=0 new_version=""
     local entrypoint_sum=""
+    local had_pending_manifest=0
+    # A restoration manifest left by an interrupted earlier update means
+    # the live data may be incomplete and the retained backup is still
+    # the recovery copy. Record that before create_backup merges this
+    # attempt into the same store, so a pre-deployment download failure
+    # on this run cannot mistake the pending backup for a redundant one.
+    if [[ -f "${backup_store}/.manifest" ]]; then
+      had_pending_manifest=1
+    fi
     if [[ -f "$version_file" ]]; then
       had_previous_version=1
       previous_version=$(<"$version_file")
@@ -62,11 +71,25 @@ function update_script() {
         [[ "$(sha256sum /opt/pulsarr/start.sh | cut -d' ' -f1)" == "$entrypoint_sum" ]]; then
         # The entrypoint is byte-identical: the helper failed before it
         # changed the application tree, so the old service can restart.
-        # Retire the now-redundant backup before restarting: leaving its
-        # manifest in place would let the next update silently restore
-        # this stale copy over newer data and configuration. Recovery
-        # artifacts are preserved in the branches below, where the
-        # deployment or the restoration remains incomplete.
+        if [[ "${had_pending_manifest}" -eq 1 ]]; then
+          # An earlier restoration is still incomplete: the retained
+          # backup is the only intact copy of the original data, so it
+          # must not be retired as redundant. Complete that recovery
+          # (restore_backup) before any restart, and keep the service
+          # stopped if the restore cannot finish - the next retry will
+          # redeploy and try again, with the backup still in place.
+          if restore_backup; then
+            msg_ok "Completed the pending ${APP} data restoration"
+          else
+            msg_error "Pending ${APP} restoration could not be completed; backup preserved at ${backup_store} - fix the cause and retry the update"
+          fi
+          exit 250
+        fi
+        # Retire the backup taken by this attempt before restarting:
+        # leaving its manifest in place would let the next update
+        # silently restore this stale copy over newer data and
+        # configuration. Recovery artifacts are preserved in the
+        # branches below, where deployment or restoration is incomplete.
         rm -rf "$backup_store"
         if systemctl start pulsarr; then
           msg_ok "Restarted the previously installed ${APP}"

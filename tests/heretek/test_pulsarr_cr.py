@@ -22,6 +22,12 @@
    over newer data. The backup must be retired before the unaffected
    service restarts, while remaining preserved when deployment or
    restoration is incomplete.
+5. That retirement is only safe when the backup was created by this
+   attempt. If a manifest already existed before the update (an
+   earlier restoration still pending), a download failure must not
+   delete it: complete the pending recovery first, or preserve the
+   intact backup for the next retry, instead of restarting over
+   possibly-incomplete live data.
 """
 
 from __future__ import annotations
@@ -191,6 +197,65 @@ class UpdateScriptTests(unittest.TestCase):
         # its manifest behind would let a later update restore stale data
         # over newer files. It must be retired before the restart above.
         self.assertFalse(self.store_manifest.exists())
+
+    def _seed_pending_manifest(self):
+        # Seed a retained backup manifest (as left by an interrupted
+        # restoration) whose snapshot of the live .env/data predates
+        # this run, with contents distinguishable from the live files.
+        store = self.root / "opt" / "pulsarr.backup"
+        store.mkdir(parents=True, exist_ok=True)
+        (store / ".manifest").write_text(
+            f"{self.root}/opt/pulsarr/data {self.root}/opt/pulsarr/.env\n".replace(
+                " ", "\n"
+            ),
+            encoding="utf-8",
+        )
+        env_snap = Path(str(store / "files") + str(self.root / "opt/pulsarr"))
+        env_snap.mkdir(parents=True, exist_ok=True)
+        (env_snap / ".env").write_text("pending-env\n", encoding="utf-8")
+        db_snap = Path(str(store / "files") + str(self.root / "opt/pulsarr/data/db"))
+        db_snap.mkdir(parents=True, exist_ok=True)
+        (db_snap / "pulsarr.sqlite3").write_text("pending-db\n", encoding="utf-8")
+        return store
+
+    def test_download_failure_with_pending_restoration_recovers_first(self):
+        # A manifest retained by an earlier interrupted restoration
+        # means the backup is still the recovery copy: even when this
+        # run's download fails before any deployment, the pending
+        # restoration must be completed (not the backup deleted and the
+        # service restarted with possibly incomplete live data).
+        store = self._seed_pending_manifest()
+        app_dir = self.root / "opt" / "pulsarr"
+        (app_dir / ".env").write_text("partial-env\n", encoding="utf-8")
+        (app_dir / "data" / "db" / "pulsarr.sqlite3").write_text(
+            "partial-db\n", encoding="utf-8"
+        )
+        result = self.run_update({"FAKE_FETCH_RC": "250"})
+        self.assertEqual(result.returncode, 250, result.stdout + result.stderr)
+        self.assertIn("restore_backup", self.calls())
+        self.assertNotIn("systemctl start pulsarr", self.calls())
+        self.assertEqual(
+            (app_dir / ".env").read_text(encoding="utf-8"), "pending-env\n"
+        )
+        self.assertEqual(
+            (app_dir / "data" / "db" / "pulsarr.sqlite3").read_text(encoding="utf-8"),
+            "pending-db\n",
+        )
+        self.assertIn("Completed the pending", result.stdout)
+        # Successful restore consumed the store.
+        self.assertFalse(self.store_manifest.exists())
+
+    def test_download_failure_pending_restore_failure_retains_backup(self):
+        # If completing the pending restoration also fails, the backup
+        # must be retained (not deleted) and the service left stopped.
+        store = self._seed_pending_manifest()
+        app_dir = self.root / "opt" / "pulsarr"
+        result = self.run_update({"FAKE_FETCH_RC": "250", "FAKE_RESTORE_FAIL": "1"})
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(self.store_manifest.is_file())
+        self.assertNotIn("systemctl start pulsarr", self.calls())
+        self.assertIn("could not be completed", result.stderr)
+        self.assertIn("preserved at", result.stderr)
 
     def test_incomplete_deployment_preserves_backup_for_recovery(self):
         result = self.run_update(

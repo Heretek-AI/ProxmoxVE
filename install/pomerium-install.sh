@@ -1,0 +1,226 @@
+#!/usr/bin/env bash
+
+# Author: BillyOutlast
+# License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
+# Source: https://www.pomerium.com
+
+source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
+color
+verb_ip6
+catch_errors
+setting_up_container
+network_check
+update_os
+
+msg_info "Installing Dependencies"
+$STD apt-get install -y \
+  ca-certificates \
+  curl \
+  jq \
+  openssl
+msg_ok "Installed Dependencies"
+
+msg_info "Creating Pomerium Updater"
+cat <<'POMERIUM_UPDATE_EOF' >/usr/local/bin/pomerium-update
+#!/usr/bin/env bash
+# Downloads the official Pomerium Debian package for the requested
+# release, verifies it against upstream's published SHA-256 checksums
+# (pomerium_checksums.txt), and installs it with --force-confold so
+# /etc/pomerium/config.yaml -- including the generated secrets and the
+# operator's IdP settings -- is preserved across updates. The service
+# is restarted only if it was running before the update.
+# Usage: pomerium-update [latest | vX.Y.Z]
+set -euo pipefail
+
+requested="${1:-latest}"
+tmpdir="$(mktemp -d)"
+trap 'rm -rf "${tmpdir}"' EXIT
+
+curl_flags=(--proto '=https' --tlsv1.2 --retry 3 --connect-timeout 30)
+if [[ "${requested}" == "latest" ]]; then
+  curl -fsSL "${curl_flags[@]}" --max-time 60 \
+    https://api.github.com/repos/pomerium/pomerium/releases/latest \
+    -o "${tmpdir}/release.json"
+else
+  tag="v${requested#v}"
+  [[ "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+    echo "ERROR: invalid Pomerium release tag: ${tag}" >&2
+    exit 1
+  }
+  curl -fsSL "${curl_flags[@]}" --max-time 60 \
+    "https://api.github.com/repos/pomerium/pomerium/releases/tags/${tag}" \
+    -o "${tmpdir}/release.json"
+fi
+
+tag="$(jq -r '.tag_name // empty' "${tmpdir}/release.json")"
+[[ "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+  echo "ERROR: invalid Pomerium release tag: ${tag}" >&2
+  exit 1
+}
+
+case "$(dpkg --print-architecture)" in
+amd64) arch="amd64" ;;
+arm64) arch="arm64" ;;
+*)
+  echo "ERROR: unsupported architecture: $(dpkg --print-architecture)" >&2
+  exit 1
+  ;;
+esac
+
+asset="$(jq -r --arg suffix "_${arch}.deb" '.assets[].name | select(endswith($suffix))' "${tmpdir}/release.json")"
+[[ -n "${asset}" ]] || {
+  echo "ERROR: no Pomerium .deb asset for architecture ${arch} in release ${tag}" >&2
+  exit 1
+}
+case "${asset}" in
+*$'\n'*)
+  echo "ERROR: multiple Pomerium .deb assets for architecture ${arch} in release ${tag}" >&2
+  exit 1
+  ;;
+esac
+
+asset_url="$(jq -r --arg name "${asset}" '.assets[] | select(.name == $name) | .browser_download_url' "${tmpdir}/release.json")"
+[[ -n "${asset_url}" ]] || {
+  echo "ERROR: download URL for ${asset} missing in release ${tag}" >&2
+  exit 1
+}
+
+curl -fsSL "${curl_flags[@]}" --max-time 600 \
+  "${asset_url}" -o "${tmpdir}/${asset}"
+curl -fsSL "${curl_flags[@]}" --max-time 60 \
+  "https://github.com/pomerium/pomerium/releases/download/${tag}/pomerium_checksums.txt" \
+  -o "${tmpdir}/pomerium_checksums.txt"
+
+awk -v name="${asset}" '$2 == name' "${tmpdir}/pomerium_checksums.txt" >"${tmpdir}/asset.sha256"
+[[ -s "${tmpdir}/asset.sha256" ]] || {
+  echo "ERROR: no SHA-256 checksum published for ${asset}" >&2
+  exit 1
+}
+(cd "${tmpdir}" && sha256sum -c --quiet "${tmpdir}/asset.sha256") || {
+  echo "ERROR: SHA-256 verification failed for ${asset}" >&2
+  exit 1
+}
+
+config_backup=""
+if [[ -f /etc/pomerium/config.yaml ]]; then
+  config_backup="${tmpdir}/config.yaml"
+  cp -p /etc/pomerium/config.yaml "${config_backup}"
+fi
+
+was_active=0
+if systemctl is-active --quiet pomerium; then
+  was_active=1
+fi
+
+# SYSTEMD_OFFLINE=1 prevents systemd-tmpfiles failures in unprivileged
+# LXC (Debian 13+/systemd 257+), matching community-scripts/core.
+DEBIAN_FRONTEND=noninteractive SYSTEMD_OFFLINE=1 apt-get install -y \
+  -o Dpkg::Options::=--force-confold "${tmpdir}/${asset}" ||
+  SYSTEMD_OFFLINE=1 dpkg -i --force-confold "${tmpdir}/${asset}"
+
+if [[ -n "${config_backup}" && -f "${config_backup}" ]]; then
+  install -m 0600 -o pomerium -g pomerium "${config_backup}" /etc/pomerium/config.yaml
+elif [[ -f /etc/pomerium/config.yaml ]]; then
+  chown pomerium:pomerium /etc/pomerium/config.yaml
+  chmod 0600 /etc/pomerium/config.yaml
+fi
+if [[ -d /etc/pomerium ]]; then
+  chown pomerium:pomerium /etc/pomerium
+  chmod 0750 /etc/pomerium
+fi
+
+if [[ "${was_active}" == "1" ]]; then
+  systemctl restart pomerium
+  systemctl is-active --quiet pomerium || {
+    echo "ERROR: Pomerium failed to restart after update; check: journalctl -u pomerium" >&2
+    exit 1
+  }
+fi
+
+echo "${tag#v}" >"${HOME:-/root}/.pomerium"
+echo "Installed Pomerium ${tag}"
+POMERIUM_UPDATE_EOF
+chmod +x /usr/local/bin/pomerium-update
+msg_ok "Created Pomerium Updater"
+
+msg_info "Installing Pomerium"
+$STD /usr/local/bin/pomerium-update latest
+msg_ok "Installed Pomerium"
+
+msg_info "Creating Configuration"
+mkdir -p /etc/pomerium
+chown pomerium:pomerium /etc/pomerium
+chmod 0750 /etc/pomerium
+
+CONFIG_FILE="/etc/pomerium/config.yaml"
+if [[ -f "$CONFIG_FILE" ]] && grep -q '^# Generated by the Heretek Pomerium installer' "$CONFIG_FILE"; then
+  msg_info "Keeping existing configuration at ${CONFIG_FILE}"
+else
+  shared_secret="$(openssl rand -base64 32)"
+  cookie_secret="$(openssl rand -base64 32)"
+  if [[ -z "${shared_secret}" || -z "${cookie_secret}" ]]; then
+    msg_error "Failed to generate Pomerium secrets"
+    exit 1
+  fi
+
+  config_tmp="$(mktemp)"
+  cat <<EOF >"$config_tmp"
+# Generated by the Heretek Pomerium installer. Contains secrets
+# (shared_secret, cookie_secret): back this file up privately and
+# never commit it to version control.
+#
+# OPERATOR REQUIRED before real use:
+# 1) Set authenticate_service_url to a public HTTPS URL (a DNS name
+#    that resolves to this instance and serves port 8443, or a
+#    reverse proxy / port mapping in front of it).
+# 2) Create an OAuth2/OIDC application at your identity provider
+#    (for example Google or GitHub; this installer does not create
+#    one) with redirect URI "<authenticate_service_url>/oauth2/callback",
+#    then set idp_provider, idp_client_id and idp_client_secret
+#    below. For a generic OIDC provider also set idp_provider_url.
+# 3) Add routes (see the commented example) whose policy allows
+#    only the users/groups you intend, then restart the service:
+#      systemctl restart pomerium
+#
+# No certificates block is shipped: Pomerium obtains certificates
+# via autocert (AUTOCERT_DIR=/etc/pomerium in the unit) for public
+# hostnames. For LAN/IP-only use, terminate TLS in front of this
+# instance or supply cert.pem/key.pem and add a certificates:
+# block -- see https://www.pomerium.com/docs/reference/server
+address: :8443
+authenticate_service_url: https://authenticate.localhost.pomerium.io
+shared_secret: "${shared_secret}"
+cookie_secret: "${cookie_secret}"
+idp_provider: "google"
+idp_client_id: ""
+idp_client_secret: ""
+routes: []
+# Example route (uncomment and adapt):
+# routes:
+#   - from: https://yoursite.example.com
+#     to: http://internal-app:8080
+#     policy:
+#       - allow:
+#           or:
+#             - user:
+#                 is: user@example.com
+EOF
+  install -m 0600 -o pomerium -g pomerium "$config_tmp" "$CONFIG_FILE"
+  rm -f "$config_tmp"
+  unset shared_secret cookie_secret
+fi
+chmod 0600 "$CONFIG_FILE"
+chown pomerium:pomerium "$CONFIG_FILE"
+msg_ok "Created Configuration"
+
+msg_info "Enabling Service"
+$STD systemctl enable -q --now pomerium
+if ! systemctl is-active --quiet pomerium; then
+  msg_error "Pomerium failed to start; check: journalctl -u pomerium"
+  exit 1
+fi
+msg_ok "Created Service"
+
+motd_ssh
+customize
+cleanup_lxc

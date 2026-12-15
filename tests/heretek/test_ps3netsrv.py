@@ -16,6 +16,11 @@ Covers CodeRabbit threads on ``ct/ps3netsrv.sh`` and
   range, admitting addresses outside the intended pattern.
 * Content directories under ``/tmp`` or ``/var/tmp`` must be rejected:
   ``PrivateTmp=true`` would hide them from the service.
+* With a relative ``TMPDIR``, ``WORK_DIR=$(mktemp -d)`` is a relative
+  path; after ``cd "$WORK_DIR"`` the derived binary/log paths resolve
+  against the work dir again and the validation log redirect fails.
+  ``WORK_DIR`` must be canonicalized to an absolute path in both the
+  updater and the installer probe.
 
 The functional tests extract the real shell code, redirect install paths
 into a temp dir, stub the network/system helpers, and drive it. The
@@ -159,6 +164,19 @@ class Ps3NetSrvStaticTest(unittest.TestCase):
                 f"{needle} must happen before systemctl stop",
             )
 
+    def test_work_dir_canonicalized_in_both_scripts(self) -> None:
+        # Both probes cd into WORK_DIR and address paths through it; a
+        # relative TMPDIR would make those paths resolve twice. The
+        # canonicalization must immediately follow each mktemp.
+        for script in (CT_SCRIPT, INSTALL_SCRIPT):
+            source = script.read_text(encoding="utf-8")
+            mktemp_at = source.index("WORK_DIR=$(mktemp -d)")
+            canon_at = source.index('WORK_DIR="$(realpath "$WORK_DIR")"', mktemp_at)
+            cd_at = source.index('cd "$WORK_DIR"', mktemp_at)
+            self.assertLess(
+                canon_at, cd_at, f"{script}: WORK_DIR must be canonicalized before cd"
+            )
+
     def test_scripts_pass_bash_syntax_check(self) -> None:
         if shutil.which("bash") is None:
             self.skipTest("bash not available")
@@ -208,10 +226,10 @@ class Ps3NetSrvUpdateFlowTest(unittest.TestCase):
         self.harness.write_text(harness, encoding="utf-8")
 
     def _run_update(
-        self, cwd: Path | None = None, **stub_env: str
+        self, cwd: Path | None = None, tmpdir: str | None = None, **stub_env: str
     ) -> tuple[int, list[str]]:
         env = dict(os.environ)
-        env.update({"LOG": str(self.log), "TMPDIR": str(self.stage_tmp)})
+        env.update({"LOG": str(self.log), "TMPDIR": tmpdir or str(self.stage_tmp)})
         env.update(stub_env)
         proc = subprocess.run(
             ["bash", str(self.harness)],
@@ -256,6 +274,18 @@ class Ps3NetSrvUpdateFlowTest(unittest.TestCase):
         rc, lines = self._run_update(cwd=cwd)
         self.assertEqual(rc, 0, f"log={lines}")
         self.assertIn("build 999", self.installed.read_text(encoding="utf-8"))
+
+    def test_update_with_relative_tmpdir_still_validates(self) -> None:
+        # TMPDIR=temps makes mktemp -d return a relative path. Without
+        # canonicalizing WORK_DIR, the probe's cd makes the staged-binary
+        # and validate.log paths resolve inside the work dir a second
+        # time, the log redirect fails, and the update aborts.
+        rel_tmp = self.tmp / "temps"
+        rel_tmp.mkdir()
+        rc, lines = self._run_update(cwd=self.tmp, tmpdir="temps")
+        self.assertEqual(rc, 0, f"log={lines}")
+        self.assertIn("build 999", self.installed.read_text(encoding="utf-8"))
+        self.assertEqual(list(rel_tmp.iterdir()), [])
 
     def test_successful_update_stages_then_swaps(self) -> None:
         rc, lines = self._run_update()

@@ -114,6 +114,10 @@ msg_ok "Installed Dependencies"
 
 msg_info "Downloading PS3 NET Server ${PS3NETSRV_RELEASE}"
 WORK_DIR=$(mktemp -d)
+# mktemp honors TMPDIR, which may be relative: canonicalize before any
+# cd so "$WORK_DIR/..." paths (staged binary, validate log) keep
+# resolving to the work directory after the probe's cd.
+WORK_DIR="$(realpath "$WORK_DIR")"
 ZIP="${WORK_DIR}/ps3netsrv_${PS3NETSRV_RELEASE}_linux.zip"
 curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 5 --connect-timeout 30 \
   -o "$ZIP" "https://github.com/aldostools/ps3netsrv/releases/download/${PS3NETSRV_RELEASE}/ps3netsrv_${PS3NETSRV_RELEASE}_linux.zip"

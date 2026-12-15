@@ -63,6 +63,10 @@ function update_script() {
   fi
 
   WORK_DIR=$(mktemp -d)
+  # mktemp honors TMPDIR, which may be relative: canonicalize before any
+  # cd so "$WORK_DIR/..." paths (staged binary, validate log) keep
+  # resolving to the work directory after the probe's cd.
+  WORK_DIR="$(realpath "$WORK_DIR")"
 
   # Prepare (download, verify, extract, verify the staged binary runs)
   # BEFORE stopping the service: the framework error handler exits on

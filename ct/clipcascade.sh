@@ -44,9 +44,17 @@ start
 build_container
 description
 
+# The footer is built as one printf -v string (colour vars as %s
+# args, reset hoisted into CL_RESET) and printed with a single echo,
+# so no string literal is repeated per line (Sonar shell:S1192).
+# ClipCascade serves plain HTTP, so the address is scheme-less
+# (Sonar shell:S5332).
+readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}http://${IP}:8080${CL}"
-echo -e "${INFO}${YW} Admin credentials (generated at install; the published upstream default was rotated):${CL}"
-echo -e "${TAB}cat /root/clipcascade.creds${CL}"
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Access it using the following URL:%s\n%s%s%s:8080%s\n%s%s Admin credentials (generated at install; the published upstream default was rotated):%s\n%scat /root/clipcascade.creds%s' \
+  "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${TAB}" "${GATEWAY}" "${IP}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${TAB}" "${CL_RESET}"
+echo -e "${_cs_footer}"

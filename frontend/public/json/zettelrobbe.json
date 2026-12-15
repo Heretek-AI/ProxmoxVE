@@ -1,0 +1,57 @@
+{
+  "name": "Zettelrobbe",
+  "slug": "zettelrobbe",
+  "categories": [
+    12,
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3000,
+  "documentation": "https://zettelrob.be/getting-started/first-setup/",
+  "website": "https://zettelrob.be/",
+  "logo": "https://raw.githubusercontent.com/admonstrator/zettelrobbe/main/logo.png",
+  "config_path": "/etc/zettelrobbe/zettelrobbe.env",
+  "description": "Zettelrobbe is the maintained fork of Paperless-AI for Paperless-ngx (MIT): on a schedule it sends new documents to an AI provider of your choice (OpenAI, Anthropic, Azure, Ollama or any OpenAI-compatible endpoint) and writes title, tags, correspondent, document type and custom fields back through the Paperless-ngx API, with an OCR rescue queue (Mistral or a local vision model, multi-page PDFs), failed/ignored queues, one-click rescan and restore-original history, MFA/passkeys and OIDC/Cloudflare Access sign-on. The script installs it natively (no Docker): Node.js 26 from nodejs.org verified against SHASUMS256, a shallow clone of the latest upstream release tag, npm ci --omit=dev, and a systemd unit serving port 3000 with SQLite data in /opt/zettelrobbe/data. A separate running Paperless-ngx instance and an AI provider are required and configured in the first-run wizard.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/zettelrobbe.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Open http://<IP>:3000 after install and complete the setup wizard: create the Zettelrobbe admin account, then enter your Paperless-ngx base URL (without /api, e.g. http://<paperless-ip>:8000) and an API token and run Test Paperless connection, then your AI provider URL, model and key. Upstream recommends a first test with Always scan all documents switched off, one scope tag and 5-10 tagged documents before widening scope. Paperless-ngx must be reachable from this container; localhost here means this container, not your Paperless host.",
+      "type": "warning"
+    },
+    {
+      "text": "ALLOW_REMOTE_SETUP=yes is set in /etc/zettelrobbe/zettelrobbe.env so the wizard is reachable over the LAN (upstream only allows localhost until setup is done). Remove that line (or set it to no) and restart the service once setup is complete. Never expose Zettelrobbe to the internet: it has a single admin account that can change the metadata of every document, so keep it on your LAN, a VPN or behind an authenticating TLS proxy. COOKIE_SECURE_MODE=never is preset for plain-HTTP LAN access; behind a TLS proxy set COOKIE_SECURE_MODE=auto and TRUST_PROXY=1 in the same file instead.",
+      "type": "warning"
+    },
+    {
+      "text": "Configuration: /etc/zettelrobbe/zettelrobbe.env (mode 600) holds container-scope variables and wins over the Settings page; wizard settings are stored in /opt/zettelrobbe/data/runtime-overrides.json. Persistent data lives in /opt/zettelrobbe/data (SQLite documents.db with processing history, restore snapshots, the admin account and its MFA secret, plus JWT secret and logs). Back up that directory together with Paperless-ngx before the first scan over your whole archive - Restore Original only works while its history entry exists and is not a backup.",
+      "type": "info"
+    },
+    {
+      "text": "Honest deviations from upstream's Docker image: PM2 is replaced by the systemd unit (node server.js as the zettelrobbe system user), and the entrypoint's PUID/PGID privilege drop is unnecessary natively. Everything else mirrors upstream's Dockerfile.base: Node.js 26 (>= 26.13.1, upstream's security floor from nodejs.org, SHA-256 verified against the published SHASUMS256.txt), production dependencies only, and poppler-utils for local-vision OCR rendering of multi-page PDFs (upstream's bare-metal note). Upstream publishes no release assets or checksums, so source comes from an HTTPS git clone of the pinned release tag.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run through /usr/bin/update: the data directory is snapshotted, /usr/local/bin/zettelrobbe-update checks out the latest release tag and reinstalls dependencies, the service restarts and /health is verified, with rollback to the previous data on failure. Document text is sent only to the AI/OCR providers you configure (Mistral OCR is a paid API; a local Ollama/vision model keeps documents on your LAN). Zettelrobbe asks GitHub daily whether a new release exists - set UPDATE_CHECK_ENABLED=no in the env file to switch that off. Locked out of MFA? As root: cd /opt/zettelrobbe && runuser -u zettelrobbe -- /usr/local/bin/node scripts/mfa-reset.js --user <username> --yes",
+      "type": "info"
+    }
+  ]
+}

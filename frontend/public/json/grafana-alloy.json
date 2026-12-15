@@ -1,0 +1,52 @@
+{
+    "name": "Grafana Alloy",
+    "slug": "grafana-alloy",
+    "categories": [
+        9
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 12345,
+    "documentation": "https://grafana.com/docs/alloy/latest/",
+    "website": "https://github.com/grafana/alloy",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/grafana-alloy.webp",
+    "config_path": "/etc/alloy/config.alloy",
+    "description": "Grafana Alloy is an open-source telemetry collector — an OpenTelemetry Collector distribution with built-in Prometheus pipelines and native support for backends like Loki, Tempo, and Pyroscope. It sits between your servers/apps and your observability backends, collecting, processing, and forwarding metrics, logs, traces, and profiles.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/grafana-alloy.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 1024,
+                "hdd": 4,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Access the web UI at http://<IP>:12345 (component graph and debug endpoints). The installer binds the UI to 0.0.0.0:12345 (upstream default is loopback 127.0.0.1:12345) — there is NO authentication, so keep port 12345 on a trusted LAN/VPN only, never the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration lives in /etc/alloy/config.alloy. The installer ships the upstream sample config unchanged: it collects host metrics (prometheus.exporter.unix) and self-metrics but forwards nowhere until you add a destination (e.g. prometheus.remote_write, loki.write). See https://grafana.com/docs/alloy/latest/reference/config-language/ for the config language.",
+            "type": "info"
+        },
+        {
+            "text": "Service: alloy (systemctl status alloy); environment overrides in /etc/default/alloy (CUSTOM_ARGS sets the listen address). After editing the config, run: systemctl restart alloy — or reload without restarting via curl http://<IP>:12345/-/reload.",
+            "type": "info"
+        },
+        {
+            "text": "The installer downloads the official grafana/alloy .deb for amd64/arm64, verifies it against the release SHA256SUMS before installing, and enables the upstream alloy.service (runs as the dedicated alloy user).",
+            "type": "info"
+        }
+    ]
+}

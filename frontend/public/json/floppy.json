@@ -1,0 +1,56 @@
+{
+  "name": "Floppy",
+  "slug": "floppy",
+  "categories": [
+    13
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8000,
+  "documentation": "https://github.com/dannyvfilms/Floppy/wiki",
+  "website": "https://github.com/dannyvfilms/Floppy",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/floppy.webp",
+  "config_path": "/opt/floppy-data/floppy.env",
+  "description": "Floppy is a self-hosted, all-in-one media tracker and personal media diary — a private alternative to Trakt, Letterboxd and TV Time for movies, TV, anime, books, games, music and podcasts, with progress tracking, stats, shareable lists and sync from Plex, Jellyfin, Emby and more. The script installs the upstream release natively on Debian with a uv-managed Python 3.12 venv: SQLite storage, a dedicated loopback Redis, and nginx proxying to gunicorn under one systemd service.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/floppy.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 10,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Native source install, following upstream's own Debian/systemd installer: the GitHub release tarball is synced into a uv-locked venv in /opt/floppy, and one supervisord group (started by floppy.service) runs a dedicated loopback Redis on 6479, nginx on public port 8000 proxying to gunicorn on 127.0.0.1:8001, and the Celery workers. All mutable state (SQLite database, signing key, backups, logs, Redis data) lives in /opt/floppy-data, outside the code tree an update replaces.",
+      "type": "info"
+    },
+    {
+      "text": "No default account is created. Open the web UI and register the first account — sign-up lands in the /setup/ wizard. To make that account the instance owner, run: set -a; . /opt/floppy-data/floppy.env; set +a; cd /opt/floppy/src; /opt/floppy/.venv/bin/python manage.py promote_superuser <username>. Afterwards set REGISTRATION='False' in /opt/floppy-data/floppy.env and restart the floppy service so strangers cannot sign up.",
+      "type": "info"
+    },
+    {
+      "text": "The Django signing key is generated at install into /opt/floppy-data/db/secret_key (mode 600) and referenced from floppy.env via SECRET_FILE. Keep it secret and back it up together with the database: changing it makes previously saved integration credentials unreadable. Background daily SQLite snapshots land in /opt/floppy-data/backups.",
+      "type": "info"
+    },
+    {
+      "text": "Metadata and integration keys (TMDB, TVDB, MAL, IGDB, Steam, Trakt, Last.fm, ...) are optional and are entered in the UI under Settings; Floppy works without them. Private-profile Trakt imports additionally need a Trakt OAuth app (TRAKT_API / TRAKT_API_SECRET): Trakt only accepts HTTPS redirect URIs, so set URLS to your public HTTPS URL behind a reverse proxy, or use Trakt's device-code flow on a plain-LAN install.",
+      "type": "info"
+    },
+    {
+      "text": "The first install takes several minutes (uv sync of the locked dependencies plus all migrations); idle memory measured about 900 MiB RSS across the supervised processes. If the build is killed, raise the container memory and re-run creation. Updating snapshots the database first and rolls code and data back if the sync or migrations fail.",
+      "type": "warning"
+    }
+  ]
+}

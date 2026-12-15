@@ -1,0 +1,48 @@
+{
+  "name": "PS3 NET Server",
+  "slug": "ps3netsrv",
+  "categories": [
+    24
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": null,
+  "documentation": "https://github.com/aldostools/webMAN-MOD/wiki/~-PS3-NET-Server",
+  "website": "https://github.com/aldostools/ps3netsrv",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/playstation.webp",
+  "config_path": "/etc/systemd/system/ps3netsrv.service",
+  "description": "ps3netsrv streams PS3 game ISOs and folders from this container to a PlayStation 3 (webMAN/netiso) over the LAN on TCP port 38008.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/ps3netsrv.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 1024,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Upstream publishes amd64 Linux builds only; this script refuses to install on other architectures.",
+      "type": "info"
+    },
+    {
+      "text": "Bind-mount your PS3 game library onto the content directory (/srv/ps3netsrv by default, override with var_ps3netsrv_content_dir). PS3ISO, GAMES and PSXISO subdirectories are created for you.",
+      "type": "info"
+    },
+    {
+      "text": "The ps3netsrv protocol has no authentication. Keep the container on a trusted LAN and optionally restrict source IPs with var_ps3netsrv_whitelist (e.g. 192.168.1.*). The listening port defaults to 38008 and can be changed with var_ps3netsrv_port.",
+      "type": "warning"
+    }
+  ]
+}

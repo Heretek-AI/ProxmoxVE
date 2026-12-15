@@ -1,0 +1,57 @@
+{
+  "name": "Cypht",
+  "slug": "cypht",
+  "categories": [
+    18,
+    25
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://cypht.org/install/",
+  "website": "https://cypht.org",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/cypht.webp",
+  "config_path": "/opt/cypht/.env",
+  "description": "Cypht is a lightweight open-source webmail aggregator (PHP/JS) that combines IMAP/SMTP, JMAP and Exchange (EWS) accounts into one unified inbox and also works as a news/feed reader. The script installs the official Cypht 2.15.0 release tarball (vendored dependencies and prebuilt site included) on Apache + PHP 8.4 + MariaDB inside the container, following the native upstream path: the shipped .env template pointed at the local database, scripts/setup_database.php initializes the schema, and scripts/config_gen.php rebuilds site/ with this container's APP_PATH.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/cypht.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Open http://<IP>/ in a browser and log in as admin - the generated password is in /root/cypht-db-credentials inside the container (admin_password). Your login password encrypts your saved settings, so keep it safe. Then add your mail servers under Settings > Accounts (IMAP/SMTP, JMAP or EWS). No mail server is installed in the container - Cypht is a client/aggregator for existing accounts (e.g. Gmail, Outlook, your own IMAP server).",
+      "type": "info"
+    },
+    {
+      "text": "Configuration lives in /opt/cypht/.env (mode 0640, contains the database password). Database and initial admin credentials are also written to /root/cypht-db-credentials inside the container (mode 0600: db_name=cypht_db, db_user=cypht, db_password=<generated>, admin_username=admin, admin_password=<generated>, host 127.0.0.1, port 3306). Never commit or share either file. User settings and attachments live outside the web root in /var/lib/cypht/users and /var/lib/cypht/attachments.",
+      "type": "warning"
+    },
+    {
+      "text": "Apache serves the built /opt/cypht/site directory on port 80 (upstream Docker layout); .env, vendor/, modules/ and scripts/ are not web-accessible. HTTPS is not configured by the installer; put the container behind a reverse proxy with TLS for production use, and do not expose it naked to the internet.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates run via /usr/bin/update inside the container: it backs up .env, deploys the latest official cypht.tar.gz release (SHA-pinned assets are only used at install time), restores .env, runs scripts/setup_database.php (schema init/migrations) and scripts/config_gen.php (site rebuild) as www-data. Take a backup of /opt/cypht and the database before updating; if the update fails the previous version marker is restored so it can be retried.",
+      "type": "info"
+    },
+    {
+      "text": "No cron job is installed: upstream Cypht 2.15 ships no cron script (scheduled-send/IMAP housekeeping are in-page handlers), so there is no background job to schedule. Logs: Apache error log at /var/log/apache2/error.log. Cypht 2.15 requires PHP >= 8.1; the script installs PHP 8.4 with imap/soap extensions plus MariaDB.",
+      "type": "info"
+    }
+  ]
+}

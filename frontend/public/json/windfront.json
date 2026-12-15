@@ -1,0 +1,53 @@
+{
+  "name": "Zigbee2MQTT Windfront",
+  "slug": "windfront",
+  "categories": [
+    17,
+    10
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://github.com/Nerivec/zigbee2mqtt-windfront/wiki",
+  "website": "https://github.com/Nerivec/zigbee2mqtt-windfront",
+  "logo": null,
+  "config_path": "/etc/windfront/windfront.env",
+  "description": "Standalone web UI for Zigbee2MQTT (the Nerivec/zigbee2mqtt-windfront frontend) served by nginx on port 8080 from the official release tarball. This container is the frontend only: Zigbee2MQTT itself (with its coordinator hardware) runs elsewhere and is not installed or managed here. Point the UI at your instance in /etc/windfront/windfront.env (Z2M_API_URLS as a scheme-less host:port/api value, e.g. zigbee2mqtt.lan:8080/api), then re-run the update script to apply it; with USE_PROXY=true (default) browser WebSockets are proxied through this container to that instance. To use Windfront inside Zigbee2MQTT instead, point Zigbee2MQTT's frontend.path at these files and keep its own frontend on its usual port.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/windfront.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 512,
+        "hdd": 4,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Frontend only. Zigbee2MQTT (and its Zigbee coordinator) is not installed by this script; it runs on another host or in its own container. Set Z2M_API_URLS in /etc/windfront/windfront.env to that instance as a scheme-less host:port/api value (for example zigbee2mqtt.lan:8080/api), then run the update script inside the container to re-apply the configuration.",
+      "type": "warning"
+    },
+    {
+      "text": "With USE_PROXY=true (the default here) the browser connects its WebSocket through this container's /ws-proxy/ location to the Z2M_API_URLS host, so no direct browser-to-Zigbee2MQTT connection is needed. Set USE_PROXY=false to have the browser connect to Zigbee2MQTT directly instead.",
+      "type": "info"
+    },
+    {
+      "text": "Alternatively, Windfront can be served by Zigbee2MQTT itself: copy /opt/windfront into Zigbee2MQTT's data directory and set frontend.path to it in Zigbee2MQTT's configuration.yaml, then use Zigbee2MQTT's own frontend port. This LXC then is not needed; do not run both against the same instance expecting different data.",
+      "type": "info"
+    },
+    {
+      "text": "The site is served by nginx from /opt/windfront on port 8080. Health check: /healthz returns ok. Runtime values live in /etc/windfront/windfront.env and are substituted into the served envs asset at install/update time; the installed version is recorded in /etc/windfront/version.",
+      "type": "info"
+    }
+  ]
+}

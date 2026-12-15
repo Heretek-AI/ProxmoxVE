@@ -1,0 +1,52 @@
+{
+    "name": "Ory Kratos",
+    "slug": "kratos",
+    "categories": [
+        6
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 4433,
+    "documentation": "https://www.ory.com/docs/kratos",
+    "website": "https://github.com/ory/kratos",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/ory-kratos.webp",
+    "config_path": "/etc/kratos/kratos.yaml",
+    "description": "Ory Kratos is a headless, API-first identity and user management system written in Go. It provides self-service login, registration, recovery, verification, MFA and profile flows over HTTP APIs — pair it with your own self-service UI or Ory Hydra for OAuth2/OIDC.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/kratos.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Headless API-only service: Kratos ships no UI. Point the selfservice ui_url values in /etc/kratos/kratos.yaml at your own login/registration UI.",
+            "type": "info"
+        },
+        {
+            "text": "Public API on port 4433, Admin API on port 4434 (/health/ready on both). Restrict the admin port to trusted callers only.",
+            "type": "info"
+        },
+        {
+            "text": "Default deployment uses a local SQLite database at /var/lib/kratos/db.sqlite. Configure an external PostgreSQL DSN in kratos.yaml for production or clustered use.",
+            "type": "info"
+        },
+        {
+            "text": "Configure courier.smtp in kratos.yaml before relying on email verification or account recovery.",
+            "type": "info"
+        }
+    ]
+}

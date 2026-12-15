@@ -17,6 +17,12 @@ var_unprivileged="${var_unprivileged:-1}"
 
 header_info "$APP"
 variables
+# variables() derives NSAPP/var_install from APP by stripping spaces
+# ("withingssync-install"), which does not match the real installer
+# path install/withings-sync-install.sh. Set the slug AFTER variables()
+# (pattern: ct/netboot-xyz.sh).
+NSAPP="withings-sync"
+var_install="${NSAPP}-install"
 color
 catch_errors
 
@@ -59,25 +65,32 @@ function update_script() {
   fi
 
   msg_info "Updating withings-sync ${CURRENT} -> ${LATEST}"
-  WHEEL_TMP=$(mktemp)
+  # Stage the wheel under its complete filename in a private directory:
+  # pip rejects a suffixless path and validates the wheel filename, and
+  # a bare mktemp file is root-owned 0600, unreadable by the withings
+  # user pip runs as. Hand the staging directory to withings after the
+  # checksum check (permissions stay restrictive; removed after pip).
+  WHEEL_DIR=$(mktemp -d)
+  WHEEL_TMP="${WHEEL_DIR}/${WHEEL_NAME}"
   curl -fsSL --proto '=https' --tlsv1.2 --retry 5 --connect-timeout 30 \
     "$WHEEL_URL" -o "$WHEEL_TMP" || {
-      rm -f "$WHEEL_TMP"
+      rm -rf "$WHEEL_DIR"
       msg_error "Failed to download withings-sync ${LATEST}"
       exit 1
     }
   echo "${EXPECTED_SHA256}  ${WHEEL_TMP}" | sha256sum -c --quiet - || {
-    rm -f "$WHEEL_TMP"
+    rm -rf "$WHEEL_DIR"
     msg_error "The withings-sync wheel does not match its SHA-256"
     exit 1
   }
+  chown -R withings:withings "$WHEEL_DIR"
   runuser -u withings -- env HOME=/opt/withings-sync \
     /opt/withings-sync/venv/bin/pip install --quiet --upgrade "$WHEEL_TMP" || {
-      rm -f "$WHEEL_TMP"
+      rm -rf "$WHEEL_DIR"
       msg_error "Failed to install withings-sync ${LATEST} into the venv"
       exit 1
     }
-  rm -f "$WHEEL_TMP"
+  rm -rf "$WHEEL_DIR"
   echo "$LATEST" >/opt/withings-sync/VERSION
   chown withings:withings /opt/withings-sync/VERSION
   msg_ok "Updated withings-sync"
@@ -97,6 +110,6 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} One-time interactive authorization is required before scheduling:${CL}"
-echo -e "${TAB}pct exec ${CTID} -- runuser -u withings -- env HOME=/opt/withings-sync /opt/withings-sync/venv/bin/withings-sync --config-folder /opt/withings-sync/config${CL}"
+echo -e "${TAB}pct exec ${CTID} -- runuser -u withings -- bash -c 'set -a; . /opt/withings-sync/withings-sync.env; set +a; exec env HOME=/opt/withings-sync /opt/withings-sync/venv/bin/withings-sync --config-folder /opt/withings-sync/config'${CL}"
 echo -e "${INFO}${YW} Then enable the periodic sync timer:${CL}"
 echo -e "${TAB}pct exec ${CTID} -- systemctl enable --now withings-sync.timer${CL}"

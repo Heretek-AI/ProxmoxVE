@@ -42,18 +42,26 @@ WITHINGS_SHA256="7751d3ac56ea64bbadbdff6f9b8f66e1de7b988864f6c9ae100482d93996503
 WITHINGS_URL="https://files.pythonhosted.org/packages/py3/w/withings-sync/${WITHINGS_WHEEL}"
 
 msg_info "Installing withings-sync ${WITHINGS_VERSION}"
-WHEEL_TMP=$(mktemp)
+# Stage the wheel under its complete filename in a private directory:
+# pip rejects a suffixless path and validates the wheel filename, and a
+# bare mktemp file is root-owned 0600, unreadable by the withings user
+# pip runs as. Hand the staging directory to withings after the checksum
+# check (permissions stay restrictive; removed after pip).
+WHEEL_DIR=$(mktemp -d)
+WHEEL_TMP="${WHEEL_DIR}/${WITHINGS_WHEEL}"
 curl -fsSL --proto '=https' --tlsv1.2 --retry 5 --connect-timeout 30 \
   "$WITHINGS_URL" -o "$WHEEL_TMP"
 echo "${WITHINGS_SHA256}  ${WHEEL_TMP}" | sha256sum -c --quiet - || {
   msg_error "The withings-sync wheel does not match its SHA-256"
+  rm -rf "$WHEEL_DIR"
   exit 1
 }
+chown -R withings:withings "$WHEEL_DIR"
 runuser -u withings -- env HOME="$APP_DIR" \
   python3 -m venv "${APP_DIR}/venv"
 runuser -u withings -- env HOME="$APP_DIR" \
   "${APP_DIR}/venv/bin/pip" install --quiet "$WHEEL_TMP"
-rm -f "$WHEEL_TMP"
+rm -rf "$WHEEL_DIR"
 echo "$WITHINGS_VERSION" >"${APP_DIR}/VERSION"
 chown withings:withings "${APP_DIR}/VERSION"
 ln -sf "${APP_DIR}/venv/bin/withings-sync" /usr/local/bin/withings-sync
@@ -68,9 +76,14 @@ msg_info "Creating Credentials Template"
 # reuses the saved session tokens in the config folder.
 cat <<'EOF2' >"${APP_DIR}/withings-sync.env"
 # withings-sync credentials (systemd EnvironmentFile, mode 0600).
-# Fill in the accounts you sync to, then run the one-time authorization:
-#   pct exec <CTID> -- runuser -u withings -- env HOME=/opt/withings-sync \
-#     /opt/withings-sync/venv/bin/withings-sync --config-folder /opt/withings-sync/config
+# Fill in the accounts you sync to, then run the one-time authorization.
+# The CLI reads credentials from its process environment, so the env file
+# must be loaded into the environment first (the systemd service does this
+# via EnvironmentFile; interactively, source it as below):
+#   pct exec <CTID> -- runuser -u withings -- bash -c \
+#     'set -a; . /opt/withings-sync/withings-sync.env; set +a; \
+#      exec env HOME=/opt/withings-sync \
+#      /opt/withings-sync/venv/bin/withings-sync --config-folder /opt/withings-sync/config'
 #GARMIN_USERNAME=
 #GARMIN_PASSWORD=
 #TRAINERROAD_USERNAME=
@@ -111,7 +124,7 @@ cat <<'EOF2' >/etc/systemd/system/withings-sync.timer
 Description=Run withings-sync every 3 hours
 
 [Timer]
-OnCalendar=*-*-* *:0/3:00
+OnCalendar=*-*-* 00/3:00:00
 RandomizedDelaySec=10min
 Persistent=true
 Unit=withings-sync.service

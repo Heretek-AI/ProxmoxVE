@@ -22,7 +22,7 @@
         "cpu": 1,
         "ram": 2048,
         "hdd": 8,
-        "os": "debian",
+        "os": "Debian",
         "version": "13"
       }
     }
@@ -33,15 +33,15 @@
   },
   "notes": [
     {
-      "text": "One-time manual authorization is required before scheduling: fill in /opt/withings-sync/withings-sync.env (mode 0600) with your Garmin and/or TrainerRoad credentials, then run interactively: pct exec <CTID> -- runuser -u withings -- env HOME=/opt/withings-sync /opt/withings-sync/venv/bin/withings-sync --config-folder /opt/withings-sync/config . The first run prints a Withings OAuth URL; open it, sign in, and paste the code back within 30 seconds. A Garmin MFA prompt may follow. Session tokens are then saved in /opt/withings-sync/config (.withings_user.json, .garmin_session.json) and reused by later runs.",
+      "text": "One-time manual authorization is required before scheduling: fill in /opt/withings-sync/withings-sync.env (mode 0600) with your Garmin and/or TrainerRoad credentials, then run interactively (the CLI reads credentials from its process environment, so load the env file first — the systemd service does this via EnvironmentFile): pct exec <CTID> -- runuser -u withings -- bash -c 'set -a; . /opt/withings-sync/withings-sync.env; set +a; exec env HOME=/opt/withings-sync /opt/withings-sync/venv/bin/withings-sync --config-folder /opt/withings-sync/config' . The first run prints a Withings OAuth URL; open it, sign in, and paste the code back within 30 seconds. A Garmin MFA prompt may follow. Session tokens are then saved in /opt/withings-sync/config (.withings_user.json, .garmin_session.json) and reused by later runs.",
       "type": "warning"
     },
     {
-      "text": "After authorization, enable the periodic sync: pct exec <CTID> -- systemctl enable --now withings-sync.timer . The timer runs withings-sync.service every 3 hours (OnCalendar=*-*-* *:0/3:00, randomized up to 10 minutes). Upstream recommends roughly 8-10 runs per day; running much more often can trigger Garmin SSO rate-limit errors (401/403). Adjust the timer with systemctl edit withings-sync.timer if needed.",
+      "text": "After authorization, enable the periodic sync: pct exec <CTID> -- systemctl enable --now withings-sync.timer . The timer runs withings-sync.service every 3 hours (OnCalendar=*-*-* 00/3:00:00, randomized up to 10 minutes). Upstream recommends roughly 8-10 runs per day; running much more often can trigger Garmin SSO rate-limit errors (401/403). Adjust the timer with systemctl edit withings-sync.timer if needed.",
       "type": "info"
     },
     {
-      "text": "Manual one-shot runs: pct exec <CTID> -- runuser -u withings -- withings-sync --config-folder /opt/withings-sync/config --fromdate 2026-12-01 --todate 2026-12-15 . Useful flags: --to-json / --to-fit (write a local file instead of uploading), --no-upload, --features BLOOD_PRESSURE, --dump-raw. Run withings-sync --help inside the container for the full list.",
+      "text": "Manual one-shot runs (load the env file first so credentials reach the process environment): pct exec <CTID> -- runuser -u withings -- bash -c 'set -a; . /opt/withings-sync/withings-sync.env; set +a; exec /opt/withings-sync/venv/bin/withings-sync --config-folder /opt/withings-sync/config --fromdate 2026-12-01 --todate 2026-12-15' . Useful flags: --output <basename> --to-json --no-upload (or the --to-fit form) writes a local file without uploading; --to-json/--to-fit alone only select the format and still upload unless --no-upload is given. Also: --features BLOOD_PRESSURE, --dump-raw. Run withings-sync --help inside the container for the full list.",
       "type": "info"
     },
     {

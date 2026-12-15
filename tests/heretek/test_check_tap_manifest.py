@@ -3,7 +3,11 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -89,6 +93,23 @@ class ValidateManifestTests(unittest.TestCase):
     def test_non_object_entry(self):
         errors = ctm.validate_manifest(manifest(packages=["nope"]))
         self.assertTrue(any("must be an object" in e for e in errors))
+
+
+class MainPathGuardTests(unittest.TestCase):
+    def test_manifest_outside_cwd_refused(self):
+        # A manifest path that escapes the working directory must be
+        # refused with exit 2 before any read (path-traversal guard).
+        with contextlib.redirect_stderr(io.StringIO()):
+            rc = ctm.main(["../outside.json"])
+        self.assertEqual(rc, 2)
+
+    def test_manifest_inside_cwd_accepted(self):
+        with tempfile.TemporaryDirectory(dir=".") as tmp:
+            target = Path(tmp) / "manifest.json"
+            target.write_text(json.dumps(manifest()), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = ctm.main([str(target)])
+        self.assertEqual(rc, 0)
 
 
 if __name__ == "__main__":

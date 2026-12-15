@@ -77,7 +77,7 @@ fi
 # Upstream core allocates the next free CTID itself; snapshot `pct list`
 # before/after so teardown only ever destroys the CT this run created.
 list_ids() { pct list 2>/dev/null | awk 'NR > 1 {print $1}' | sort -n; }
-BEFORE_IDS="$(list_ids)"
+BEFORE_IDS="$(list_ids)" || fail "could not list CTs before creating the test CT"
 log "running $CT_SCRIPT unattended (APP=$APP_NAME)"
 if ! mode=default \
      PHS_SILENT=1 \

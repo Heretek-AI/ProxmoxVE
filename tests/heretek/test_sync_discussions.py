@@ -256,6 +256,49 @@ class PlanTests(unittest.TestCase):
                          "[Upstream request] Foo")
 
 
+class MalformedInputRegressionTests(unittest.TestCase):
+    def test_overlong_marker_number_is_ignored(self):
+        body = "<!-- upstream-discussion:{} -->".format("9" * 5000)
+        self.assertIsNone(sd.extract_marker_number(body))
+
+    def test_overlong_stars_degrade_to_unknown(self):
+        huge = "9" * 400
+        self.assertIsNone(sd.parse_stars(huge))
+        self.assertIsNone(sd.parse_stars(huge + "k"))
+        body = FULL_BODY.replace("2,500", huge)
+        d = discussion(body=body)
+        sections = sd.parse_template_body(body)
+        self.assertEqual(sd.eligibility_label(d, sections), "upstream-deferred")
+
+    def test_clean_title_capped_at_256_bytes(self):
+        sections = {"application_name": "a" * 300}
+        title = sd.clean_title(None, sections)
+        self.assertLessEqual(len(title.encode("utf-8")), 256)
+        self.assertTrue(title.startswith("[Upstream request] "))
+        # Non-ASCII truncation must still decode cleanly.
+        sections = {"application_name": "é" * 300}
+        title = sd.clean_title(None, sections)
+        self.assertLessEqual(len(title.encode("utf-8")), 256)
+
+    def test_landed_script_without_existing_mirror_creates_nothing(self):
+        plan = sd.build_plan([discussion()], [], [], {"myapp"})
+        self.assertEqual(plan["counts"]["create"], 0)
+        self.assertEqual(plan["counts"]["close"], 0)
+
+    def test_closed_mirror_identity_retained(self):
+        closed = issue(5001, 101)
+        closed["state"] = "closed"
+        plan = sd.build_plan([discussion()], [], [closed], set())
+        self.assertEqual(plan["counts"]["create"], 0)
+        self.assertEqual(plan["counts"]["update"], 0)
+        self.assertEqual(plan["counts"]["close"], 0)
+
+    def test_heading_with_trailing_spaces_still_parses(self):
+        body = "### Application Name   \n\nSpaced\n"
+        sections = sd.parse_template_body(body)
+        self.assertEqual(sections["application_name"], "Spaced")
+
+
 class ScanSlugsTests(unittest.TestCase):
     def test_scan_existing_slugs(self):
         slugs = sd.scan_existing_slugs(REPO_ROOT)

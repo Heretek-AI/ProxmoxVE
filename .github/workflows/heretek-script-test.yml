@@ -64,15 +64,31 @@ jobs:
           fi
 
       - name: ShellCheck Heretek shell code
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
         run: |
-          files=$(git ls-files 'heretek/*.func' 'heretek/**/*.sh' 'heretek/**/*.func' 'ct/*.sh' 'install/*.sh' 'vm/*.sh' | sort -u)
-          if [ -z "$files" ]; then
+          # Heretek-owned shell only — never unrelated upstream scripts.
+          # Always check the Heretek helpers; ct/install/vm are limited to
+          # Heretek-owned files this PR touched (same ownership/change
+          # filtering as heretek-pr-checks.yml).
+          mapfile -t files < <(git ls-files 'heretek/*.func' 'heretek/**/*.sh' 'heretek/**/*.func')
+          if [ -n "${BASE_SHA:-}" ]; then
+            git fetch --no-tags https://github.com/community-scripts/ProxmoxVE.git main
+            upstream_base="$(git merge-base "$HEAD_SHA" FETCH_HEAD)"
+            mapfile -t heretek < <(git diff --name-only --diff-filter=A "$upstream_base" "$HEAD_SHA" -- 'ct/*.sh' 'install/*.sh' 'vm/*.sh')
+            mapfile -t touched < <(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+            mapfile -t changed < <(comm -12 <(printf '%s\n' "${heretek[@]}" | sort) <(printf '%s\n' "${touched[@]}" | sort))
+            if [ "${#changed[@]}" -gt 0 ] && [ -n "${changed[0]:-}" ]; then
+              mapfile -t files < <(printf '%s\n' "${files[@]}" "${changed[@]}" | sort -u)
+            fi
+          fi
+          if [ "${#files[@]}" -eq 0 ] || [ -z "${files[0]:-}" ]; then
             echo "No shell files to check."
             exit 0
           fi
-          printf 'Checking %s\n' $files
-          # shellcheck disable=SC2086  # word-splitting of the file list is intended
-          shellcheck --severity=warning --exclude=SC1090 $files
+          printf 'Checking %s\n' "${files[@]}"
+          shellcheck --severity=warning --exclude=SC1090 "${files[@]}"
 
       - name: Python unit tests (tests/heretek)
         run: python3 -B -m unittest discover -s tests/heretek -p 'test_*.py' -v
@@ -112,9 +128,18 @@ jobs:
           script="$DISPATCH_SCRIPT"
           if [ -z "$script" ]; then
             # Prefer a changed Heretek ct/*.sh on PRs; fall back to the
-            # caddy.sh smoke script for heretek/**-only changes.
-            changed=$(git diff --name-only "${{ github.event.pull_request.base.sha || github.sha }}~1" "${{ github.sha }}" -- 'ct/*.sh' 2>/dev/null || true)
-            script=$(printf '%s\n' "$changed" | grep -E '^ct/[^/]+\.sh$' | head -n 1 || true)
+            # caddy.sh smoke script for heretek/**-only changes. Compare
+            # the PR's actual base SHA directly (no ~1: that includes the
+            # base branch's own latest commit) and keep only added/modified
+            # scripts that still exist, so a PR deleting one ct script
+            # cannot select the deleted path.
+            changed=$(git diff --name-only --diff-filter=AM "${{ github.event.pull_request.base.sha || github.sha }}" "${{ github.sha }}" -- 'ct/*.sh' 2>/dev/null || true)
+            script=$(printf '%s\n' "$changed" | while IFS= read -r candidate; do
+              if [ -n "$candidate" ] && [ -f "$candidate" ]; then
+                printf '%s\n' "$candidate"
+                break
+              fi
+            done | head -n 1)
             if [ -z "$script" ]; then
               script="ct/caddy.sh"
             fi
@@ -140,14 +165,19 @@ jobs:
             -p 8006:8006 -p 2222:22 \
             -v "$PWD:/work" \
             dockurr/proxmox:latest
+          # Readiness probe: `pvecm status` talks to the pmxcfs/pveproxy
+          # stack bootstrap needs; it exits non-zero before PVE is up and
+          # zero once healthy. (`pct --version` is not a valid command and
+          # always exits non-zero, so it can never signal readiness.)
+          pve_ready() { docker exec dockur-pve pvecm status >/dev/null 2>&1; }
           for i in $(seq 1 60); do
-            if docker exec dockur-pve pct --version >/dev/null 2>&1; then
+            if pve_ready; then
               echo "guest PVE ready after ${i}0s budget tick(s)"
               break
             fi
             sleep 10
           done
-          docker exec dockur-pve pct --version || {
+          pve_ready || {
             echo "::error::dockurr/proxmox guest did not become ready in time"
             docker logs dockur-pve | tail -n 100
             exit 1

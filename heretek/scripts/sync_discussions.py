@@ -85,7 +85,7 @@ SECTIONS = [
     ("installation_notes", "Installation Notes"),
     ("exception", "Justification for an exception"),
 ]
-_HEADING_RE = re.compile(r"^###\s+(.+?)\s*$")
+_HEADING_RE = re.compile(r"^###[ \t]+(\S.*)$")
 _MARKER_RE = re.compile(r"<!--\s*upstream-discussion:(\d+)\s*-->")
 _STARS_RE = re.compile(r"([\d][\d,.\s]*)")
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
@@ -99,7 +99,14 @@ def extract_marker_number(body: str | None) -> int | None:
     if not body:
         return None
     m = _MARKER_RE.search(body)
-    return int(m.group(1)) if m else None
+    if not m:
+        return None
+    try:
+        return int(m.group(1))
+    except ValueError:
+        # An overlong digit run exceeds Python's int-string conversion
+        # limit; treat it as a malformed marker, not a fatal error.
+        return None
 
 
 def slugify(name: str | None) -> str:
@@ -124,13 +131,15 @@ def parse_stars(text: str | None) -> int | None:
         if "k" in cleaned[m.end():m.end() + 2]:
             return int(round(float(raw) * 1000))
         return int(float(raw))
-    except ValueError:
+    except (ValueError, OverflowError):
+        # OverflowError covers non-finite magnitudes (float() -> inf);
+        # both mean "unknown star count" -> upstream-deferred fallback.
         return None
 
 
 def parse_template_body(body: str | None) -> dict[str, str]:
     """Split a discussion body into the structured template sections."""
-    sections: dict[str, str] = {key: "" for key, _ in SECTIONS}
+    sections: dict[str, str] = dict.fromkeys((key for key, _ in SECTIONS), "")
     if not body:
         return sections
     heading_to_key = {heading.lower(): key for key, heading in SECTIONS}
@@ -183,13 +192,19 @@ def labels_for(discussion: dict, sections: dict[str, str]) -> list[str]:
     return sorted([LABEL_REQUEST, eligibility_label(discussion, sections)])
 
 
+def _cap_title(text: str) -> str:
+    # GitHub rejects titles over 256 characters. A UTF-8 byte cap bounds
+    # every plausible counting unit; mirrors match by marker, not title.
+    return text.encode("utf-8")[:256].decode("utf-8", errors="ignore")
+
+
 def clean_title(title: str | None, sections: dict[str, str]) -> str:
     app = (sections.get("application_name") or "").strip()
     if app:
-        return f"[Upstream request] {app}"
+        return _cap_title(f"[Upstream request] {app}")
     raw = (title or "Untitled request").strip()
     raw = re.sub(r"^\[Script request\]:\s*", "", raw, flags=re.IGNORECASE)
-    return f"[Upstream request] {raw}" if raw else "[Upstream request] Untitled request"
+    return _cap_title(f"[Upstream request] {raw}" if raw else "[Upstream request] Untitled request")
 
 
 def build_issue_body(discussion: dict, sections: dict[str, str]) -> str:
@@ -208,10 +223,7 @@ def build_issue_body(discussion: dict, sections: dict[str, str]) -> str:
     ]
     for key, heading in SECTIONS:
         value = (sections.get(key) or "").strip()
-        lines.append(f"### {heading}")
-        lines.append("")
-        lines.append(value if value else "_Not provided._")
-        lines.append("")
+        lines.extend([f"### {heading}", "", value if value else "_Not provided._", ""])
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -240,33 +252,45 @@ def _issue_labels(issue: dict) -> list[str]:
     return names
 
 
-def build_plan(
-    discussions: list[dict],
-    closed_discussions: list[dict],
-    issues: list[dict],
-    existing_slugs: set[str],
-) -> dict:
-    """Compute the deterministic create/update/close/unchanged plan."""
-    closed_numbers = {int(d["number"]) for d in closed_discussions if d.get("number") is not None}
-    answered_numbers = {
-        int(d["number"])
-        for d in closed_discussions
-        if d.get("number") is not None and d.get("isAnswered")
-    }
+def _index_issues_by_marker(issues: list[dict]) -> tuple[dict[int, dict], set[int]]:
+    """Index local issues by upstream-discussion marker.
 
-    # Index open local issues by upstream-discussion marker.
+    Open issues go into ``by_marker`` (actionable); closed mirrors keep
+    their marker in ``closed_markers`` so a completed mirror's identity
+    is retained and no duplicate mirror is ever created for it.
+    """
     by_marker: dict[int, dict] = {}
+    closed_markers: set[int] = set()
     for issue in issues:
-        if issue.get("state", "open") != "open" or "pull_request" in issue:
+        if "pull_request" in issue:
             continue
         num = extract_marker_number(issue.get("body") or "")
-        if num is not None:
+        if num is None:
+            continue
+        if issue.get("state", "open") == "open":
             by_marker[num] = issue
+        else:
+            closed_markers.add(num)
+    return by_marker, closed_markers
 
-    open_by_number = {
-        int(d["number"]): d for d in discussions if d.get("number") is not None
+
+def _plan_entry(number: int, title: str, body: str, labels: list[str], slug: str) -> dict:
+    return {
+        "discussion_number": number,
+        "title": title,
+        "body": body,
+        "labels": labels,
+        "slug": slug,
     }
 
+
+def _plan_open_discussions(
+    open_by_number: dict[int, dict],
+    by_marker: dict[int, dict],
+    closed_markers: set[int],
+    existing_slugs: set[str],
+) -> tuple[list[dict], list[dict], list[dict], list[int]]:
+    """Decide create/update/close/unchanged for every open discussion."""
     create: list[dict] = []
     update: list[dict] = []
     close: list[dict] = []
@@ -280,64 +304,89 @@ def build_plan(
         body = build_issue_body(discussion, sections)
         labels = labels_for(discussion, sections)
         existing = by_marker.get(number)
+        landed = bool(slug) and slug in existing_slugs
 
-        if existing is not None and slug and slug in existing_slugs:
-            close.append(
-                {
-                    "discussion_number": number,
-                    "issue_number": existing["number"],
-                    "reason": "script-exists",
-                    "state_reason": "completed",
-                }
-            )
+        if landed:
+            # Script already in the tree: close any open mirror and never
+            # create a new one for this slug.
+            if existing is not None:
+                close.append(
+                    {
+                        "discussion_number": number,
+                        "issue_number": existing["number"],
+                        "reason": "script-exists",
+                        "state_reason": "completed",
+                    }
+                )
             continue
-
         if existing is None:
-            create.append(
-                {
-                    "discussion_number": number,
-                    "title": title,
-                    "body": body,
-                    "labels": labels,
-                    "slug": slug,
-                }
-            )
-        elif (
+            if number not in closed_markers:
+                create.append(_plan_entry(number, title, body, labels, slug))
+            continue
+        if (
             existing.get("title") != title
             or (existing.get("body") or "") != body
             or sorted(_issue_labels(existing)) != labels
         ):
             update.append(
-                {
-                    "discussion_number": number,
-                    "issue_number": existing["number"],
-                    "title": title,
-                    "body": body,
-                    "labels": labels,
-                    "slug": slug,
-                }
+                {"issue_number": existing["number"], **_plan_entry(number, title, body, labels, slug)}
             )
         else:
             unchanged.append(number)
+    return create, update, close, unchanged
 
-    # Auto-close local issues whose upstream discussion closed/was answered.
-    planned_close_issues = {c["issue_number"] for c in close}
+
+def _plan_upstream_closures(
+    by_marker: dict[int, dict],
+    open_by_number: dict[int, dict],
+    closed_numbers: set[int],
+    answered_numbers: set[int],
+    planned_close_issues: set[int],
+) -> list[dict]:
+    """Auto-close open mirrors whose upstream discussion closed/was answered."""
+    planned: list[dict] = []
     for number in sorted(by_marker):
-        if number in open_by_number:
-            continue
-        issue = by_marker[number]
-        if issue["number"] in planned_close_issues:
+        if number in open_by_number or by_marker[number]["number"] in planned_close_issues:
             continue
         if number in closed_numbers or number in answered_numbers:
-            close.append(
+            planned.append(
                 {
                     "discussion_number": number,
-                    "issue_number": issue["number"],
+                    "issue_number": by_marker[number]["number"],
                     "reason": "upstream-answered" if number in answered_numbers else "upstream-closed",
                     "state_reason": "completed" if number in answered_numbers else "not_planned",
                 }
             )
+    return planned
 
+
+def build_plan(
+    discussions: list[dict],
+    closed_discussions: list[dict],
+    issues: list[dict],
+    existing_slugs: set[str],
+) -> dict:
+    """Compute the deterministic create/update/close/unchanged plan."""
+    closed_numbers = {int(d["number"]) for d in closed_discussions if d.get("number") is not None}
+    answered_numbers = {
+        int(d["number"])
+        for d in closed_discussions
+        if d.get("number") is not None and d.get("isAnswered")
+    }
+    by_marker, closed_markers = _index_issues_by_marker(issues)
+    open_by_number = {
+        int(d["number"]): d for d in discussions if d.get("number") is not None
+    }
+
+    create, update, close, unchanged = _plan_open_discussions(
+        open_by_number, by_marker, closed_markers, existing_slugs
+    )
+    planned_close_issues = {c["issue_number"] for c in close}
+    close.extend(
+        _plan_upstream_closures(
+            by_marker, open_by_number, closed_numbers, answered_numbers, planned_close_issues
+        )
+    )
     close.sort(key=lambda c: (c["discussion_number"], c["issue_number"]))
     return {
         "create": create,
@@ -440,13 +489,19 @@ def _rest(token: str, method: str, path: str, payload: dict | None = None) -> di
 
 
 def fetch_local_issues(token: str, owner: str, repo: str) -> list[dict]:
+    """Fetch local issues in every state (open + closed).
+
+    Closed mirrors are retained (their marker identity blocks duplicate
+    creation in ``build_plan``); closed issues are never updated or
+    re-closed because ``build_plan`` keeps them out of the actionable set.
+    """
     issues: list[dict] = []
     page = 1
     while True:
         batch = _rest(
             token,
             "GET",
-            f"/repos/{owner}/{repo}/issues?state=open&per_page=100&page={page}",
+            f"/repos/{owner}/{repo}/issues?state=all&per_page=100&page={page}",
         )
         if not isinstance(batch, list) or not batch:
             break
@@ -496,7 +551,11 @@ def apply_plan(token: str, owner: str, repo: str, plan: dict) -> dict:
 
 
 def load_fixture(path: Path) -> tuple[list[dict], list[dict], list[dict]]:
-    data = json.loads(path.read_text(encoding="utf-8"))
+    """Load a fixture JSON restricted to files inside the working directory."""
+    resolved = path.resolve()
+    if not resolved.is_relative_to(Path.cwd().resolve()):
+        raise ValueError(f"fixture path escapes the working directory: {path}")
+    data = json.loads(resolved.read_text(encoding="utf-8"))
     return (
         list(data.get("discussions") or []),
         list(data.get("closed_discussions") or []),
@@ -521,7 +580,11 @@ def main(argv: list[str] | None = None) -> int:
     existing_slugs = scan_existing_slugs(args.repo_root)
 
     if args.fixture is not None:
-        discussions, closed_discussions, issues = load_fixture(args.fixture)
+        try:
+            discussions, closed_discussions, issues = load_fixture(args.fixture)
+        except (OSError, UnicodeDecodeError, ValueError) as exc:
+            print(f"error: cannot load fixture: {exc}", file=sys.stderr)
+            return 2
     else:
         token = os.environ.get("GITHUB_TOKEN", "")
         if not token:

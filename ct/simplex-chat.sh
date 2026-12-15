@@ -8,6 +8,13 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-r
 # Source: https://github.com/simplex-chat/simplex-chat
 
 APP="SimpleX Chat"
+
+# Pinned updater values. update_script passes these to the in-container
+# helper, so a pin bump here takes effect on existing containers without
+# reinstalling; keep in sync with install/simplex-chat-install.sh.
+SIMPLEX_CHAT_VERSION="v7.1.7"
+SIMPLEX_CHAT_SHA256_X86_64="febcf69f281a0a239873084341c61259c775430521c9df998d7aff9e36ea13e9"
+SIMPLEX_CHAT_SHA256_AARCH64="7970c8db0b5d5ad4a304e79ef04957f17feb229c2b769fd5480b40b06afdd54f"
 var_tags="${var_tags:-messenger;privacy;simplex;terminal}"
 var_cpu="${var_cpu:-1}"
 var_ram="${var_ram:-1024}"
@@ -28,11 +35,11 @@ function update_script() {
 
   if [[ ! -x /usr/bin/simplex-chat ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit
+    exit 1
   fi
 
   msg_info "Updating ${APP}"
-  if ! /usr/local/bin/simplex-chat-update; then
+  if ! /usr/local/bin/simplex-chat-update "${SIMPLEX_CHAT_VERSION}" "${SIMPLEX_CHAT_SHA256_X86_64}" "${SIMPLEX_CHAT_SHA256_AARCH64}"; then
     msg_error "Update failed for ${APP}."
     exit 1
   fi
@@ -48,8 +55,8 @@ msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} This is the terminal (CLI) client - there is no web interface, service or port. Connect over SSH and run:${CL}"
 echo -e "${TAB}${GATEWAY}simplex-chat${CL}"
-echo -e "${INFO}${YW} The first run creates your profile and encrypted databases under ~/.simplex (for root: /root/.simplex).${CL}"
+echo -e "${INFO}${YW} The first run creates your profile and databases under ~/.simplex (for root: /root/.simplex). The default databases are not encrypted at rest; pass --key to enable database encryption.${CL}"
 echo -e "${INFO}${YW} To pre-create a profile unattended, reinstall with var_simplex_display_name set (see the script notes).${CL}"
 echo -e "${INFO}${YW} The SimpleX desktop GUI is not included: this package is the CLI client (per its control Description). For the GUI use a desktop X/Wayland session with display passthrough - a headless LXC has no display to show it on.${CL}"
 echo -e "${INFO}${YW} Different from the self-hosted SMP/XFTP servers (ct/simplex-xftp.sh from simplex-chat/simplexmq): this container is an end-user client talking to the SimpleX network.${CL}"
-echo -e "${INFO}${YW} Back up ~/.simplex - it holds your profile identity and encrypted chat databases.${CL}"
+echo -e "${INFO}${YW} Back up ~/.simplex - it holds your profile identity and chat databases (protect the backup; database encryption needs explicit --key configuration).${CL}"

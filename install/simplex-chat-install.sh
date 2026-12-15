@@ -75,16 +75,19 @@ fi
 msg_ok "Installed ${APP:-SimpleX Chat}"
 
 # Pinned re-download updater used by `update_script` in ct/simplex-chat.sh.
-# Upstream publishes no checksum file for this release, so the per-asset
-# SHA-256 digests for v7.1.7 are baked in (same pins as above). Bump the
-# version and both digests together after re-verifying against the release.
+# The ct script passes the current pinned version and both per-asset
+# SHA-256 digests as arguments, so a pin bump takes effect on existing
+# containers without reinstalling; the values below are only the
+# install-time fallback pins (same pins as above) when no arguments are
+# given. Keep all three in sync and re-verify against the release asset
+# digests before bumping.
 cat >/usr/local/bin/simplex-chat-update <<'UPDATEEOF'
 #!/usr/bin/env bash
 set -euo pipefail
-VERSION="v7.1.7"
+VERSION="${1:-v7.1.7}"
+SHA256_X86_64="${2:-febcf69f281a0a239873084341c61259c775430521c9df998d7aff9e36ea13e9}"
+SHA256_AARCH64="${3:-7970c8db0b5d5ad4a304e79ef04957f17feb229c2b769fd5480b40b06afdd54f}"
 RELEASE="https://github.com/simplex-chat/simplex-chat/releases/download/${VERSION}"
-SHA256_X86_64="febcf69f281a0a239873084341c61259c775430521c9df998d7aff9e36ea13e9"
-SHA256_AARCH64="7970c8db0b5d5ad4a304e79ef04957f17feb229c2b769fd5480b40b06afdd54f"
 
 case "$(dpkg --print-architecture 2>/dev/null || uname -m)" in
 amd64 | x86_64)
@@ -124,8 +127,11 @@ chmod +x /usr/local/bin/simplex-chat-update
 # Optional unattended profile creation. The CLI is interactive on first
 # run; with var_simplex_display_name set we create the profile headlessly
 # for the login user (root in this container) by running one command via
-# -e/--execute with --user-display-name, which creates the encrypted
-# databases under ~/.simplex without entering the interactive TUI.
+# -e/--execute with --user-display-name, which creates the databases
+# under ~/.simplex without entering the interactive TUI. No --key is
+# passed, so the default databases have no database-level encryption
+# (message transport encryption is separate); use simplex-chat --key …
+# explicitly to encrypt the databases at rest.
 # Verified locally: `/usr/bin/simplex-chat --user-display-name NAME
 # -e '/_get user'` creates simplex_v1_chat.db + simplex_v1_agent.db and
 # prints "Current user: NAME". Left unset by default: first interactive

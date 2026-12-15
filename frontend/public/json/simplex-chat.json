@@ -14,7 +14,7 @@
     "website": "https://simplex.chat",
     "logo": null,
     "config_path": "/root/.simplex",
-    "description": "SimpleX Chat terminal (CLI) client v7.1.7 from simplex-chat/simplex-chat, installed from the upstream Ubuntu 22.04 .deb as /usr/bin/simplex-chat. Run it interactively over SSH (simplex-chat); profile and encrypted chat/agent databases live under ~/.simplex. This is the end-user client, not the self-hosted SMP/XFTP servers (see ct/simplex-xftp.sh).",
+    "description": "SimpleX Chat terminal (CLI) client v7.1.7 from simplex-chat/simplex-chat, installed from the upstream Ubuntu 22.04 .deb as /usr/bin/simplex-chat. Run it interactively over SSH (simplex-chat); profile and chat/agent databases live under ~/.simplex (not encrypted at rest by default; database encryption needs an explicit --key). This is the end-user client, not the self-hosted SMP/XFTP servers (see ct/simplex-xftp.sh).",
     "install_methods": [
         {
             "type": "default",
@@ -50,7 +50,7 @@
             "type": "info"
         },
         {
-            "text": "Back up ~/.simplex (for root: /root/.simplex) - it holds your profile identity and encrypted chat databases. Losing it means losing the profile.",
+            "text": "Back up ~/.simplex (for root: /root/.simplex) - it holds your profile identity and chat databases. The default databases are not encrypted at rest; database encryption requires explicit --key configuration (separate from message transport encryption). Losing it means losing the profile.",
             "type": "warning"
         },
         {

@@ -1,0 +1,57 @@
+{
+    "name": "Peergos",
+    "slug": "peergos",
+    "categories": [
+        11,
+        18
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18023,
+    "documentation": "https://peergos.org/",
+    "website": "https://peergos.org/",
+    "logo": null,
+    "config_path": "/opt/peergos/var/peergos/config",
+    "description": "Peergos (upstream Peergos/Peergos server, tap pin 1.46.0): a peer-to-peer, end-to-end encrypted file storage server and social network with its web interface. This LXC consumes the Heretek-AI/homebrew-tap standalone peergos package (tap-pkg.func, checksum-verified, no Linuxbrew) -- upstream's pinned fat Peergos.jar built by Peergos/web-ui (the same artifact upstream's Docker image runs) plus the formula launcher wrapper. The package bundles no JRE: the launcher resolves java from PATH (PEERGOS_JAVA overrides), so the installer provisions Temurin JDK 25 via the core setup_java helper and verifies Java >= 25 before enabling the service, exactly as the formula's openjdk@25 dependency does under Homebrew. The daemon binds the loopback NAME localhost on the tap registry port 18023 (-useIPFS false, so blocks go to the local disk blockstore) with PEERGOS_PATH=/opt/peergos/var/peergos outside the versioned tap keg, and generates its config, identity keys and stores on first start -- nothing is seeded. A bounded probe requiring HTTP 200 at http://localhost:18023/ gates both install and update.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/peergos.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First sign-up: there are no default credentials. The service passes -generate-token true, so every start prints a signup URL with a fresh single-use token to the journal (journalctl -u peergos); mint additional tokens with PEERGOS_PATH=/opt/peergos/var/peergos peergos quota token create. New users get the upstream default 1 GiB quota (peergos quota set to change it).",
+            "type": "info"
+        },
+        {
+            "text": "Loopback warning: the service binds the name localhost:18023 only (the tap formula service bind; upstream default 8000) and speaks plain HTTP with no TLS listener, reachable inside the container and through your reverse proxy. The name matters: upstream's web handler treats an IP-literal listen host (127.0.0.1) as a domain name and serves the web UI from a sandbox subpath that 404s at the root, so keep -listen-host localhost and browse to localhost:18023, never the IP literal.",
+            "type": "warning"
+        },
+        {
+            "text": "Public use is a deliberate manual step, not bundled: keep the loopback bind, put a TLS reverse proxy on your public domain in front of http://localhost:18023/ (upstream's nginx example proxies port 8000; use 18023 here), and add -public-domain <domain> -public-server true to the ExecStart line in /etc/systemd/system/peergos.service, then run systemctl daemon-reload && systemctl restart peergos. Do not expose the plain-HTTP port raw to the internet. Command-line flags in the unit win over the generated config file, so config edits to those keys alone have no effect.",
+            "type": "warning"
+        },
+        {
+            "text": "Java runtime: the standalone package ships only the jar and its launcher (the Homebrew formula instead depends on openjdk@25). To run it, the host must provide Java >= 25 -- the installer provisions Temurin JDK 25 via setup_java and refuses to continue below 25, and the updater re-checks before touching the tap package. Set PEERGOS_JAVA in the unit environment to point the launcher at a specific java binary.",
+            "type": "info"
+        },
+        {
+            "text": "Data, configuration and updates: the daemon creates its generated config (with the server identity), SQLite stores, signup tokens and local blockstore under /opt/peergos/var/peergos (PEERGOS_PATH, mode 0700, service UMask 0077) on first start; nothing is seeded by the installer, and the whole directory -- generated config and identity together -- is the backup unit. -useIPFS false keeps blocks on that local disk blockstore instead of an external IPFS node (run peergos daemon manually without it to use your own node). Updates via /usr/bin/update run tap_pkg_update (checksum-verified swap of /opt/peergos/current from the per-package peergos-latest release), restart the service, and gate on the http://localhost:18023/ HTTP 200 probe, rolling back to the previous version when the probe fails. Data lives outside the versioned tap keg so updates never orphan it. Until the standalone peergos artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated.",
+            "type": "info"
+        }
+    ]
+}

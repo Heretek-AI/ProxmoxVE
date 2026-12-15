@@ -127,13 +127,29 @@ chmod 0644 "${OPENSEO_DIR}/docker-compose.yml"
 # app; the HTTPS requirement above is what makes that safe to offer.
 # The updater (/opt/openseo/openseo-update) reapplies the same rule
 # based on BETTER_AUTH_URL in .env.
-if [[ -n "$OPENSEO_PUBLIC_URL" ]]; then
+# On a reinstall the operator may omit var_openseo_public_url while the
+# preserved .env still carries the public HTTPS origin. Derive the
+# effective bind from that preserved file too (Compose-style unquoting,
+# never sourced); fresh installs without a public origin stay loopback.
+OPENSEO_EFFECTIVE_PUBLIC_URL="$OPENSEO_PUBLIC_URL"
+OPENSEO_PRESERVED_ENV="${OPENSEO_DIR}/.env"
+if [[ -z "$OPENSEO_EFFECTIVE_PUBLIC_URL" && -r "$OPENSEO_PRESERVED_ENV" ]]; then
+  OPENSEO_PRESERVED_AUTH_URL="$(grep -m1 '^BETTER_AUTH_URL=' "$OPENSEO_PRESERVED_ENV" 2>/dev/null | cut -d= -f2- || true)"
+  OPENSEO_PRESERVED_AUTH_URL="${OPENSEO_PRESERVED_AUTH_URL%\"}"
+  OPENSEO_PRESERVED_AUTH_URL="${OPENSEO_PRESERVED_AUTH_URL#\"}"
+  OPENSEO_PRESERVED_AUTH_URL="${OPENSEO_PRESERVED_AUTH_URL%\'}"
+  OPENSEO_PRESERVED_AUTH_URL="${OPENSEO_PRESERVED_AUTH_URL#\'}"
+  case "$OPENSEO_PRESERVED_AUTH_URL" in
+  https://*) OPENSEO_EFFECTIVE_PUBLIC_URL="$OPENSEO_PRESERVED_AUTH_URL" ;;
+  esac
+fi
+if [[ -n "$OPENSEO_EFFECTIVE_PUBLIC_URL" ]]; then
   sed -i 's|127.0.0.1:${PORT:-3001}:80|${PORT:-3001}:80|' "${OPENSEO_DIR}/docker-compose.yml"
   grep -q '"${PORT:-3001}:80"' "${OPENSEO_DIR}/docker-compose.yml" || {
-    msg_error "Failed to rebind the OpenSEO web port for the public URL; refusing to install a loopback-only stack behind ${OPENSEO_PUBLIC_URL}"
+    msg_error "Failed to rebind the OpenSEO web port for the public URL; refusing to install a loopback-only stack behind ${OPENSEO_EFFECTIVE_PUBLIC_URL}"
     exit 1
   }
-  msg_warn "Public URL ${OPENSEO_PUBLIC_URL} set: the web port is bound on all interfaces and auth requires this HTTPS origin. Put TLS termination for it in front of this container."
+  msg_warn "Public URL ${OPENSEO_EFFECTIVE_PUBLIC_URL} set: the web port is bound on all interfaces and auth requires this HTTPS origin. Put TLS termination for it in front of this container."
 fi
 msg_ok "Installed OpenSEO ${OPENSEO_VERSION}"
 
@@ -229,14 +245,28 @@ latest_tag="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --ret
   exit 1
 }
 
-current_image="$(grep -m1 '^OPENSEO_IMAGE=' "$ENV_FILE" 2>/dev/null | cut -d= -f2- || true)"
+# Read dotenv values the way Compose does (strip one pair of matching
+# surrounding quotes) without ever sourcing the operator-editable file.
+env_value() {
+  local raw
+  raw="$(grep -m1 "^$1=" "$ENV_FILE" 2>/dev/null | cut -d= -f2- || true)"
+  if [[ ${#raw} -ge 2 ]]; then
+    case "$raw" in
+    \"*\") raw="${raw:1:-1}" ;;
+    \'*\') raw="${raw:1:-1}" ;;
+    esac
+  fi
+  printf '%s' "$raw"
+}
+
+current_image="$(env_value OPENSEO_IMAGE)"
 current_tag="${current_image##*:}"
 if [[ "$current_tag" == "$latest_tag" ]]; then
   echo "OpenSEO ${latest_tag} already installed; nothing to do."
   exit 0
 fi
 
-health_port="$(grep -m1 '^PORT=' "$ENV_FILE" 2>/dev/null | cut -d= -f2- || true)"
+health_port="$(env_value PORT)"
 [[ "$health_port" =~ ^[0-9]+$ ]] || health_port="3001"
 
 workdir="$(mktemp -d)"
@@ -255,7 +285,7 @@ fi
 
 # Mirror the installer's bind rule: a public HTTPS BETTER_AUTH_URL
 # needs the web port on all interfaces, loopback otherwise.
-auth_url="$(grep -m1 '^BETTER_AUTH_URL=' "$ENV_FILE" 2>/dev/null | cut -d= -f2- || true)"
+auth_url="$(env_value BETTER_AUTH_URL)"
 case "$auth_url" in
 https://*)
   sed -i 's|127.0.0.1:${PORT:-3001}:80|${PORT:-3001}:80|' "${workdir}/docker-compose.yml"
@@ -270,7 +300,22 @@ rollback() {
   cp -a "${workdir}/docker-compose.yml.bak" "$COMPOSE_FILE" 2>/dev/null || true
   cp -a "${workdir}/env.bak" "$ENV_FILE" 2>/dev/null || true
   docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" up -d --remove-orphans >/dev/null 2>&1 || true
+  rollback_pending=0
 }
+
+# Failure recovery must cover the config writes below: register the
+# guard before the first live-file mutation and keep the backups until
+# the health check succeeds, so a failed write cannot leave the new
+# tag recorded in .env for a later run to treat as already installed.
+rollback_pending=1
+on_exit() {
+  if [[ "${rollback_pending:-0}" == "1" && -n "${workdir:-}" ]]; then
+    rollback
+    rollback_pending=0
+  fi
+  rm -rf "${workdir:-}"
+}
+trap on_exit EXIT
 
 new_image="ghcr.io/every-app/open-seo-standalone:${latest_tag}"
 if grep -q '^OPENSEO_IMAGE=' "$ENV_FILE"; then
@@ -314,6 +359,7 @@ if [[ "$ready" != "1" ]]; then
   exit 1
 fi
 
+rollback_pending=0
 echo "Updated OpenSEO to ${latest_tag}"
 UPDATEEOF
 chmod 0750 "${OPENSEO_DIR}/openseo-update"

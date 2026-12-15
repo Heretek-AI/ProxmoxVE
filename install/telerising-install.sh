@@ -89,16 +89,15 @@ if [[ -z "${TELERISING_ACTUAL}" || "${TELERISING_EXPECTED}" != "${TELERISING_ACT
 fi
 msg_ok "Verified SHA256 checksum"
 
-mkdir -p /opt/telerising
 if ! $STD unzip -q -o "${TELERISING_WORKDIR}/${TELERISING_ASSET}" -d /opt/.telerising-install.$$ ||
-  ! mv /opt/.telerising-install.$$/telerising/. /opt/telerising/ ||
+  ! mv /opt/.telerising-install.$$/telerising /opt/telerising ||
   ! chmod +x /opt/telerising/api ||
   ! $STD chown -R telerising:telerising /opt/telerising; then
   msg_error "Failed to install ${TELERISING_ASSET} - refusing to continue"
   rm -rf "${TELERISING_WORKDIR:-}" "/opt/.telerising-install.$$"
   exit 1
 fi
-rmdir "/opt/.telerising-install.$$/telerising" "/opt/.telerising-install.$$" 2>/dev/null || true
+rmdir "/opt/.telerising-install.$$" 2>/dev/null || true
 printf '%s\n' "${TELERISING_VERSION}" >"$HOME/.telerising"
 rm -rf "${TELERISING_WORKDIR}"
 msg_ok "Installed Telerising API ${TELERISING_TAG}"

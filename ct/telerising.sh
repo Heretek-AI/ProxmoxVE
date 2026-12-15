@@ -6,7 +6,7 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/sunsettrack4/telerising-api
 
-APP="Telerising API"
+APP="Telerising"
 var_tags="${var_tags:-media;iptv;streaming;zattoo}"
 var_cpu="${var_cpu:-2}"
 var_ram="${var_ram:-2048}"
@@ -65,13 +65,13 @@ function update_script() {
   if check_for_gh_release "telerising" "sunsettrack4/telerising-api"; then
     local release="${CHECK_UPDATE_RELEASE}"
     local version="${release#v}"
-    local resolved tmpdir stage prevdir asset expected actual state_file
+    local resolved tmpdir stage prevdir asset expected actual state_file prev_version="" telerising_ready telerising_deadline
     tmpdir="$(mktemp -d)"
     stage="$(mktemp -d /opt/.telerising-new.XXXXXX)"
     prevdir="$(mktemp -d /opt/.telerising-prev.XXXXXX)"
 
     resolved="$(telerising_asset "${version}")" || {
-      msg_error "No pinned SHA256 for Telerising API ${release} on this architecture - refusing to update unverified. Set TELERISING_SHA256 to the release zip hash (and TELERISING_VERSION to pin a version) after verifying it yourself."
+      msg_error "No pinned SHA256 for Telerising API ${release} on this architecture - refusing to update unverified. Set TELERISING_SHA256 to the release zip hash after verifying it yourself; it must match the upstream release ${release} zip for this architecture."
       rm -rf "${tmpdir}" "${stage}" "${prevdir}"
       exit 1
     }
@@ -172,6 +172,9 @@ function update_script() {
       systemctl start telerising
       exit 1
     fi
+    if [[ -f "$HOME/.telerising" ]]; then
+      prev_version="$(cat "$HOME/.telerising")"
+    fi
     if ! printf '%s\n' "${version}" >"$HOME/.telerising"; then
       msg_error "Failed to record updated ${APP} version - previous installation restored"
       rm -rf "${install_dir}"
@@ -180,11 +183,42 @@ function update_script() {
       systemctl start telerising
       exit 1
     fi
-    rm -rf "${tmpdir}" "${prevdir}"
 
+    # Retain the previous tree (and its version marker) until the new
+    # service is confirmed running: Type=simple can let `systemctl
+    # start` succeed before a broken new binary exits, so poll
+    # is-active on a bounded deadline and restore on failure instead
+    # of deleting the only fallback and recording a broken update.
     msg_info "Starting Service"
-    systemctl start telerising
+    telerising_ready=0
+    if systemctl start telerising; then
+      telerising_deadline=$((SECONDS + 30))
+      while ((SECONDS < telerising_deadline)); do
+        if systemctl is-active --quiet telerising; then
+          telerising_ready=1
+          break
+        fi
+        sleep 1
+      done
+    fi
+    if [[ "${telerising_ready}" -ne 1 ]]; then
+      msg_error "Updated ${APP} service did not start - restoring previous installation"
+      systemctl stop telerising 2>/dev/null || true
+      rm -rf "${install_dir}"
+      mv "${prevdir}/tree" "${install_dir}"
+      if [[ -n "${prev_version}" ]]; then
+        printf '%s\n' "${prev_version}" >"$HOME/.telerising"
+      else
+        rm -f "$HOME/.telerising"
+      fi
+      rm -rf "${tmpdir}" "${prevdir}"
+      if ! systemctl start telerising; then
+        msg_error "Failed to restart previous ${APP} service - check: journalctl -u telerising"
+      fi
+      exit 1
+    fi
     msg_ok "Started Service"
+    rm -rf "${tmpdir}" "${prevdir}"
     msg_ok "Updated successfully!"
   fi
   exit

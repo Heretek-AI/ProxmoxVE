@@ -22,7 +22,7 @@
         "cpu": 2,
         "ram": 2048,
         "hdd": 8,
-        "os": "debian",
+        "os": "Debian",
         "version": "13"
       }
     }
@@ -33,7 +33,7 @@
   },
   "notes": [
     {
-      "text": "The kopia.service ships disabled. First create or connect a repository as the kopia user, for example: su - kopia -c 'kopia repository create filesystem --path /srv/kopia/repository' (or an s3/webdav/sftp repository, see https://kopia.io/docs/repositories/). Kopia prompts for the repository password and persists it in /home/kopia/.config/kopia/repository.config.",
+      "text": "The kopia.service ships disabled. First create or connect a repository as the kopia user, for example: su - kopia -c 'kopia repository create filesystem --path /srv/kopia/repository' (or an s3/webdav/sftp repository, see https://kopia.io/docs/repositories/). Kopia prompts for the repository password and persists it separately in /home/kopia/.config/kopia/repository.config.kopia-password (not inside repository.config).",
       "type": "info"
     },
     {

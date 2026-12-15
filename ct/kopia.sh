@@ -32,22 +32,57 @@ function update_script() {
   fi
 
   if check_for_gh_release "kopia" "kopia/kopia"; then
+    # Record the pre-update running state before stopping the service. If
+    # the deploy fails, catch_errors (set -E) exits before the success-path
+    # restart below, so the failure branches restart the still-intact old
+    # binary themselves. was_active=1 is also persisted: if even that
+    # restart fails, a retry must restore the original state instead of
+    # re-detecting "inactive" (the service is stopped at that point) and
+    # leaving Kopia stopped after a successful retry. The state file is
+    # cleared as soon as the service is confirmed running again, and an
+    # intentionally inactive service (was_active=0) is never started.
     local was_active=0
-    if systemctl is-active --quiet kopia; then
+    local update_state_file="/var/lib/kopia/update-was-active"
+    if [[ "$(cat "$update_state_file" 2>/dev/null || true)" == "1" ]] ||
+      systemctl is-active --quiet kopia; then
       was_active=1
+      mkdir -p "$(dirname "$update_state_file")" 2>/dev/null || true
+      printf '1\n' >"$update_state_file" 2>/dev/null || true
     fi
+
+    kopia_restore_service() {
+      if [[ "$was_active" == "1" && -x /opt/kopia/kopia ]]; then
+        msg_info "Restarting Service"
+        if systemctl start kopia; then
+          msg_ok "Restarted Service"
+          rm -f "$update_state_file" 2>/dev/null || true
+          return 0
+        fi
+        msg_error "Failed to restart ${APP} after a failed update; its pre-update active state is preserved for a retry."
+      fi
+      return 0
+    }
 
     msg_info "Stopping Service"
     systemctl stop kopia 2>/dev/null || true
     msg_ok "Stopped Service"
 
-    fetch_and_deploy_gh_release "kopia" "kopia/kopia" "prebuild" "latest" "/opt/kopia" "kopia-*-linux-$(arch_resolve x64 arm64).tar.gz"
-    chmod +x /opt/kopia/kopia
+    if ! fetch_and_deploy_gh_release "kopia" "kopia/kopia" "prebuild" "latest" "/opt/kopia" "kopia-*-linux-$(arch_resolve x64 arm64).tar.gz"; then
+      msg_error "Updating ${APP} failed; the previous binary was kept."
+      kopia_restore_service
+      exit 1
+    fi
+    if ! chmod +x /opt/kopia/kopia; then
+      msg_error "Updating ${APP} failed; could not make the new binary executable."
+      kopia_restore_service
+      exit 1
+    fi
 
     if [[ "$was_active" == "1" ]]; then
       msg_info "Starting Service"
       systemctl start kopia
       msg_ok "Started Service"
+      rm -f "$update_state_file" 2>/dev/null || true
     fi
     msg_ok "Updated successfully!"
   fi

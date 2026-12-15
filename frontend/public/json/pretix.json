@@ -1,0 +1,68 @@
+{
+  "name": "pretix",
+  "slug": "pretix",
+  "categories": [
+    25
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8000,
+  "documentation": "https://docs.pretix.eu/self-hosting/installation/manual_smallscale/",
+  "website": "https://pretix.eu/",
+  "logo": null,
+  "config_path": "/etc/pretix/pretix.cfg",
+  "description": "pretix is the flexible open-source ticketing system for events: sell tickets through your own shop, manage orders, check-in lists and invoices from the control panel. This script installs pretix from PyPI into a venv under a dedicated pretix user on Debian 13 (upstream's small-scale manual layout): PostgreSQL and redis on the same host, gunicorn behind nginx on port 8000, a celery worker, and a cron.d runperiodic entry.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/pretix.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin@localhost",
+    "password": null
+  },
+  "app_vars": [
+    {
+      "name": "var_pretix_version",
+      "label": "pretix Version (latest or X.Y.Z)",
+      "type": "text",
+      "default": "latest"
+    }
+  ],
+  "notes": [
+    {
+      "text": "First sign-in: open <container-ip>:8000/control/ as admin@localhost. Upstream's initial migration seeds that account with a well-known default password; this installer replaces it with a generated one stored only in /root/pretix.creds inside the container (mode 0600, read it with pct exec <ctid> -- cat /root/pretix.creds). Change the password immediately after the first login, then create your organizer and event.",
+      "type": "info"
+    },
+    {
+      "text": "pretix handles personal data and ticket payments and upstream requires HTTPS in production. This container serves plain HTTP on port 8000 behind nginx for trusted LAN/VPN use only - put it behind an HTTPS reverse proxy with a real certificate (and adjust url= in /etc/pretix/pretix.cfg) before exposing it to the internet.",
+      "type": "warning"
+    },
+    {
+      "text": "Back up before every update: the PostgreSQL database (pg_dump) and /var/pretix/data (uploads, invoices, ticket PDFs). The [django] secret and database password live in /etc/pretix/pretix.cfg (mode 0600) - back that file up too, losing the secret invalidates sessions and password-reset links. The updater takes a pg_dump snapshot before each upgrade and keeps it next to the data directory for manual recovery.",
+      "type": "warning"
+    },
+    {
+      "text": "Mail is not configured by default ([mail] in /etc/pretix/pretix.cfg carries placeholder localhost values): set your SMTP host, sender address and credentials there before sending order confirmations or invoices. Registration of new admin accounts stays off by default.",
+      "type": "info"
+    },
+    {
+      "text": "Update with /usr/bin/update inside the container. To pin a release: var_pretix_version=2026.10.1 /usr/bin/update. The update downloads the new wheels and takes a database backup before stopping pretix-web/pretix-worker, then migrates, rebuilds static files and restarts only previously active services.",
+      "type": "info"
+    },
+    {
+      "text": "Logs: journalctl -u pretix-web -u pretix-worker -f. Configuration (url, currency, database, redis, celery, mail): /etc/pretix/pretix.cfg - edit it there, never in the systemd units. Health endpoint for monitoring: /healthcheck/ on port 8000.",
+      "type": "info"
+    }
+  ]
+}

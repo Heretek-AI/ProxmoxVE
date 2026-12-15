@@ -1,0 +1,57 @@
+{
+  "name": "OpenMRS",
+  "slug": "openmrs",
+  "categories": [
+    3,
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://o3-docs.openmrs.org/en-US/docs/recipes/deploy-to-production/",
+  "website": "https://openmrs.org/",
+  "logo": null,
+  "config_path": "/opt/openmrs/docker-compose.yml",
+  "description": "OpenMRS 3.x Reference Application (O3) is an open-source electronic medical record (EMR) system running on a Java backend (Tomcat) with the React O3 frontend, REST and FHIR2 APIs. Upstream deploys it as a Docker Compose stack (openmrs/openmrs-reference-application-3-gateway + frontend + backend images from openmrs/openmrs-distro-referenceapplication, plus MariaDB 10.11.7), so this script installs Docker inside an unprivileged LXC (no host socket passthrough) and runs the pinned 3.8.0 images by digest under Docker Compose, publishing the gateway on 8080:80. The installer generates the MariaDB user/root passwords and the first-boot OpenMRS admin password per install (mode 0600 in /opt/openmrs/.env), disables module management through the web UI (upstream production guidance), and polls the gateway health endpoint (http://<ip>:8080/openmrs/health/started) before claiming success. OpenMRS serves plain HTTP: put it behind a TLS-terminating reverse proxy before exposing it beyond a trusted LAN.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/openmrs.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 8192,
+        "hdd": 30,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First login: user admin with the generated initial password (not a fixed default - Admin123 is upstream's documented backend-image default, deliberately overridden here). Read it from the mode-0600 env file after install: grep OMRS_ADMIN_USER_PASSWORD /opt/openmrs/.env - then sign in at http://<container-ip>:8080/openmrs/spa, choose a login location and change the password immediately. The demo content package provides Outpatient Clinic and Inpatient Ward locations. The generated password is never committed anywhere.",
+      "type": "warning"
+    },
+    {
+      "text": "Secrets are generated per install and live only in /opt/openmrs/.env (mode 0600): OMRS_DB_PASSWORD, MYSQL_ROOT_PASSWORD and OMRS_ADMIN_USER_PASSWORD (openssl rand -hex). Never commit or share this file, and never reuse upstream's sample value 'openmrs'. Changing OMRS_DB_PASSWORD or MYSQL_ROOT_PASSWORD after the MariaDB volume is initialized does not rotate the live database passwords (MariaDB only applies them on an empty data directory); the admin password should be rotated inside OpenMRS after first login. Back .env up with your database backups.",
+      "type": "info"
+    },
+    {
+      "text": "Resources honestly: upstream's production guide lists 4 cores / 8 GB RAM minimum (16 GB+ recommended) and 100 GB+ SSD for production deployments. The default here (4 CPU / 8192 MB / 30 GB disk) runs a small single-instance O3 with the demo content - adequate for evaluation and small clinics, not for a busy hospital. The database (db-data volume) and OpenMRS data (openmrs-data volume) grow with patient records; grow the disk rather than filling it, and raise RAM if the backend is swapped. First start initializes the schema, runs Liquibase migrations and loads demo content - allow several minutes before judging the container broken.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates via /usr/bin/update resolve the newest stable X.Y.Z tag and its three image digests from Docker Hub, pull before touching the running stack, refuse downgrades, snapshot .env to /opt/openmrs/backups/pre-update-<tag>-<timestamp>/, recreate the stack and poll /openmrs/health/started, rolling the pin back if the new release never becomes healthy. Honest caveat: a backend upgrade can migrate the MariaDB schema in place on first start, after which the previous images cannot read it - back up the db-data/openmrs-data volumes (or a mysqldump) before updating; the retained snapshot is for manual recovery, never auto-restored. The MariaDB image pin (10.11.7) is never bumped by an application update. This installer ships the upstream demo-content profile (SPA_CONFIG_URLS config-core_demo.json, auto-create/auto-update database on first start) for evaluation; production implementers should replace the demo profile and harden the backend per upstream's production guide.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this LXC (installed by the installer); there is no Docker socket passthrough from the Proxmox host. openmrs.service is Type=oneshot wrapping docker compose up/down (After/Requires docker.service). Only the gateway port 8080 is published; the backend (internal 8080) and MariaDB (3306) stay container-internal on the Compose network. Manage the stack with systemctl start/stop openmrs or docker compose in /opt/openmrs; logs via journalctl -u openmrs and docker compose logs backend. Paths: O3 UI http://<ip>:8080/openmrs/spa, legacy UI http://<ip>:8080/openmrs/admin, REST http://<ip>:8080/openmrs/ws/rest/v1, FHIR2 http://<ip>:8080/openmrs/ws/fhir2/R4.",
+      "type": "info"
+    }
+  ]
+}

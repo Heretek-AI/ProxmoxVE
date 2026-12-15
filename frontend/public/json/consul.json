@@ -1,0 +1,68 @@
+{
+  "name": "HashiCorp Consul",
+  "slug": "consul",
+  "categories": [
+    6
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8500,
+  "documentation": "https://developer.hashicorp.com/consul/docs/install",
+  "website": "https://www.consul.io",
+  "logo": null,
+  "config_path": "/etc/consul.d/server.hcl",
+  "description": "HashiCorp Consul is a service discovery, configuration and segmentation tool (service registry, DNS, health checking, key/value store and Connect service mesh). This script installs the official Consul binary on Debian 13 as a single-node server (never -dev): the pinned release zip is checksum-verified against HashiCorp's published SHA256SUMS before install, Raft state persists in /opt/consul/data, ACLs are enabled with a deny-by-default policy, serf gossip is encrypted with a per-install key (mode 600, never printed), and the HTTP API/UI serves port 8500 under a hardened systemd unit running as the consul user.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/consul.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "app_vars": [
+    {
+      "name": "var_consul_version",
+      "label": "Consul Version (X.Y.Z)",
+      "type": "text",
+      "default": "2.1.1"
+    }
+  ],
+  "notes": [
+    {
+      "text": "ACLs are enabled with default_policy = \"deny\", so the anonymous token can do nothing until you bootstrap the first admin token (the installer never creates or prints one): inside the container run 'consul acl bootstrap' once, store the returned SecretID somewhere safe offline (never commit it), then use it for 'consul acl token list' / UI login. Evidence: before bootstrap the anonymous token is denied with \"Permission denied: anonymous token lacks permission 'agent:read'\" while the node still elects itself leader. enable_token_persistence = true keeps the bootstrap token on disk across restarts. Note bootstrap closes after the first success — to re-run it, the ACL data must be reset, so guard the SecretID like a root credential.",
+      "type": "warning"
+    },
+    {
+      "text": "The HTTP API/UI listener on port 8500 (client_addr 0.0.0.0) is plain HTTP on your LAN — there is intentionally no HTTPS listener (ports.https = -1): Consul's TLS mode verifies peers against a CA, so a throwaway self-signed certificate would break agent-to-agent RPC and client verification instead of helping. Treat the LAN as the trust boundary: restrict 8500/8600/8300 in your firewall to trusted hosts, and put Consul behind a TLS-terminating reverse proxy (with its own CA) before any non-LAN exposure. The DNS listener (8600), server/Raft port (8300) and serf gossip ports (8301 LAN, 8302 WAN, TCP+UDP) are documented in server.hcl; open 8301/8302 only when you grow beyond this single node.",
+      "type": "warning"
+    },
+    {
+      "text": "Single-node only: bootstrap_expect = 1 elects this container as the sole server and Raft state persists in /opt/consul/data across restarts (never -dev). Growing to a 3- or 5-node cluster is an operator step: set server count/consul join (retry_join) consistently on every node, keep the SAME gossip encryption key on all nodes, and keep ACL/tokens in sync. bind_addr/advertise_addr use {{ GetPrivateIP }} so the container's primary private IPv4 is advertised automatically.",
+      "type": "info"
+    },
+    {
+      "text": "Gossip encryption key: generated at install with 'consul keygen' into /etc/consul.d/encrypt.hcl (mode 600, root:consul, never printed). Back up /etc/consul.d together with /opt/consul/data before updating — losing the key while other nodes keep it means the cluster can no longer gossip. Rotate with 'consul keyring': 'consul keyring -install <new-key>' on every node, restart/reload, verify with 'consul keyring -list', then 'consul keyring -remove <old-key>'; never leave two different primary keys on a running cluster.",
+      "type": "warning"
+    },
+    {
+      "text": "Update with /usr/bin/update inside the container: it moves to the latest release from releases.hashicorp.com, verifies the zip against the published SHA256SUMS and smoke-tests the binary before the service is stopped, and restarts the previous binary if any step fails; data and configuration are never touched. To install a specific version instead, run 'consul-update X.Y.Z' (e.g. 'consul-update 2.1.1'). Snapshot /opt/consul/data and /etc/consul.d first (Consul snapshots: 'consul snapshot save').",
+      "type": "info"
+    },
+    {
+      "text": "Config: /etc/consul.d/server.hcl (mode 0640, root:consul) plus /etc/consul.d/encrypt.hcl (mode 0600, the gossip key — treat as secret). Data: /opt/consul/data (Raft). Verify health without a token via http://127.0.0.1:8500/v1/status/leader (returns the leader address once elected) and 'consul members' / 'consul info' with your ACL token.",
+      "type": "info"
+    }
+  ]
+}

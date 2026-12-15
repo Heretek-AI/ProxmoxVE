@@ -1,0 +1,69 @@
+{
+  "name": "OpenShip",
+  "slug": "openship",
+  "categories": [
+    3,
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": true,
+  "interface_port": 3001,
+  "documentation": "https://openship.io/docs",
+  "website": "https://openship.io",
+  "logo": null,
+  "config_path": "/root/.openship/compose/.env",
+  "description": "OpenShip is an Apache-2.0 self-hosted deployment platform (Heroku/Vercel/Coolify class): point it at a Git repo and it builds, runs, routes, and TLS-terminates your app. This script installs the checksum-verified v2.1.1 CLI payload with Node 22 and Docker, then drives upstream's documented headless path (openship up --compose --non-interactive) to bring up the pull-based Compose stack from ghcr.io/oblien images: private Postgres 16 and Redis, the api on 4000, the dashboard on 3001 (bound to this container's LAN IP via its public URL), and the bundled OpenResty edge on 80/443. The container is privileged with nesting+keyctl because the api mounts the in-LXC Docker socket (Docker-out-of-Docker) and the edge uses host networking; upstream warns that access makes the container effectively host-root-equivalent, so run it only on a trusted host.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/openship.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 20,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin@openship.local",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First admin: a random password is generated at install (openssl rand -hex 18, never committed) and stored mode 600 in /root/openship.creds inside the container together with the dashboard URL. The install script reads it back and passes it only via the OPENSHIP_ADMIN_PASSWORD environment variable (never argv) to the headless bootstrap; tracing is off while it is in a variable. Log in at http://<container-ip>:3001, store the password safely, then delete /root/openship.creds. Public signup stays disabled; everyone after joins by invite. Lost password: run openship reset-admin-password inside the container.",
+      "type": "info"
+    },
+    {
+      "text": "Host-control / SSH decision (explicit): host control stays ENABLED (upstream default). The Compose stack provisions an SSH key inside the api container and reaches this container itself over host.docker.internal:22 for host operations (port takeover, edge/mail host ops, host terminal), so this script installs and enables openssh-server inside the LXC and upstream authorizes its key for root during `openship up`. That key is restricted to private source ranges by upstream. Upstream's --no-host-control hardening (which drops This Server as a deploy target and loses :80/:443 takeover) is NOT passed by this script; the Docker socket mount that makes the api privileged remains either way. If you only manage remote servers, re-run `openship up --no-host-control` manually inside the container.",
+      "type": "warning"
+    },
+    {
+      "text": "Privileged container: this LXC must stay privileged with nesting=1 and keyctl=1 (same shape as the dokploy script). The api container mounts the Docker socket to build and run your deployed apps as containers on this box, and the edge container uses host networking to bind 80/443 of this container. Anyone who can reach the Docker socket or the dashboard admin can run code as root inside this container; keep the dashboard and ports 80/443 on a trusted network and do not expose them beyond it.",
+      "type": "warning"
+    },
+    {
+      "text": "Dashboard binding and login origin: by default the dashboard binds loopback and login fails off-box with 403 ORIGIN_REJECTED. This script passes --public-url http://<container-ip>:3001 (override at create time with var_openship_public_url=<https://name-you-own...>), which binds the dashboard on all interfaces and trusts that exact origin. Behind a reverse proxy, set var_openship_public_url to the public https origin, set TRUST_PROXY=true in /root/.openship/compose/.env (and make the proxy overwrite X-Real-IP), then re-run openship up or restart the stack.",
+      "type": "info"
+    },
+    {
+      "text": "Docker data-root and Postgres: Docker keeps its default data-root on this container's ext4 rootfs, which is the layout upstream recommends (its initdb EPERM failure is on LXC/OpenVZ hosts with ZFS/NFS/FUSE data-roots; the CLI also keeps PGDATA in a volume subdirectory for fresh installs). Do not bind-mount a ZFS/NFS path as the Docker data-root or the postgres container may fail to initialise. If first boot still fails with could not write to file pg_wal/xlogtemp, upstream's documented recovery is docker compose down -v for the openship stack and retry (this deletes the half-initialised database volume only).",
+      "type": "warning"
+    },
+    {
+      "text": "What gets installed where: the CLI payload (openship-cli-v2.1.1.tar.gz, SHA-256 pinned and verified before install; an operator var_openship_version override is verified against its published .sha256 sidecar) lives in /root/.openship/cli with the stable launcher at /root/.openship/bin/openship (also linked from /usr/local/bin/openship). `openship up` then writes the generated Compose stack and its secrets (POSTGRES_PASSWORD, BETTER_AUTH_SECRET, INTERNAL_TOKEN) to /root/.openship/compose/ and pulls ghcr.io/oblien api/dashboard/edge images at the CLI version. The updater (/usr/local/bin/openship-update, used by /usr/bin/update) re-runs that same headless up with the recorded flags and never rewrites the compose .env, so data and encrypted env vars stay valid.",
+      "type": "info"
+    },
+    {
+      "text": "Edge on 80/443: the bundled OpenResty edge binds this container's 80 and 443 (--edge cancel means a foreign proxy already on those ports is left untouched instead of being migrated or stopped). Deployed apps are published on loopback inside this container and routed by the edge. To serve OpenShip itself at a domain with automatic TLS, re-run openship up with --public-url https://your-domain --managed-edge (plus --acme-email) inside the container after pointing DNS at this container.",
+      "type": "info"
+    },
+    {
+      "text": "Uninstall (manual, upstream semantics): `openship uninstall` inside the container removes the OpenShip stack, its data (database, certs, edge config) and images, and ~/.openship, but deliberately leaves deployed app containers running. This script adds no uninstall wrapper; to remove a project and its workloads, delete the project in the dashboard first.",
+      "type": "info"
+    }
+  ]
+}

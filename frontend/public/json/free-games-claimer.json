@@ -1,0 +1,65 @@
+{
+  "name": "Free Games Claimer",
+  "slug": "free-games-claimer",
+  "categories": [
+    24,
+    19
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": null,
+  "documentation": "https://github.com/vogler/free-games-claimer#configuration--options",
+  "website": "https://github.com/vogler/free-games-claimer",
+  "logo": "https://avatars.githubusercontent.com/u/493741?v=4",
+  "config_path": "/opt/free-games-claimer/data/config.env",
+  "description": "Free Games Claimer (upstream vogler/free-games-claimer, AGPL-3.0): a headless Node.js job that periodically claims free games and DLC on the Epic Games Store, Amazon Prime Gaming (including Unreal Engine marketplace assets via the Epic login) and GOG, driven by a Playwright Firefox browser. There is no web interface (interface_port is null): the LXC installs upstream at the exact pinned commit 99c1f05302aeece21a628797cfdffb561ee38956 (upstream's latest GitHub release v1.8 ships tag-only with no assets or checksum file, so the installer pins commit tarballs over HTTPS instead of a SHA512-verified archive), runs `npm ci --omit=dev` plus the playwright-firefox Firefox download as a dedicated system user, and schedules a daily systemd timer (free-games-claimer.timer -> free-games-claimer.service) that runs `node epic-games.js; node prime-gaming.js; node gog.js` headlessly (SHOW=0 forced) and exits. Store logins, OTP keys and Apprise NOTIFY URLs live only in the seeded /opt/free-games-claimer/data/config.env (mode 0600, directory 0700, never committed or overwritten by updates); the persistent browser profile and claimed-games JSON under data/ are preserved across updates. Chromium is not used: upstream drives Firefox via playwright-firefox, so no X server, VNC or novnc is installed.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/free-games-claimer.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First login is manual and headless runs cannot complete it: before the first claim, edit /opt/free-games-claimer/data/config.env inside the container (pct exec <CTID> -- nano /opt/free-games-claimer/data/config.env) and set EMAIL/PASSWORD (or the per-store EG_/PG_/GOG_ variants, plus EG_OTPKEY/PG_OTPKEY if you use an authenticator app). Until then each store script waits for a browser login and, headless, exits 1 with 'Run SHOW=1 node epic-games to login in the opened browser' — that journal line on a fresh install is expected, not a broken install. The timer is enabled but deliberately not started at install time. If a store then presents a captcha or interactive 2FA that the OTP key cannot answer, log in once interactively from a desktop checkout (SHOW=1 node <store>) against the same data/browser profile (or copy that profile into data/browser/) so cookies persist; see upstream's README/login troubleshooting.",
+      "type": "warning"
+    },
+    {
+      "text": "Secrets stay inside the container only: data/config.env holds store passwords, OTP keys and NOTIFY URLs (mode 0600, data/ mode 0700, service UMask 0077). Never commit that file, paste it into issues/PRs, or share screenshots/recordings from data/. Prefer a generated unique password: upstream warns that storing clear-text passwords/OTP keys in config.env is a security risk.",
+      "type": "warning"
+    },
+    {
+      "text": "E2E waiver (playwright-firefox, no service probe): the dockurr/proxmox E2E harness creates the CT, then probes with `pct exec true` (the unit is a oneshot timer job, not a listening service, so there is no port and no `systemctl is-active` probe target) and runs /usr/bin/update. The install deliberately does NOT auto-run a claim during setup: upstream's scripts need real store logins/captchas and network-bound store sites, so an E2E claim run would be flaky and could lock accounts. Instead the installer probes the staged tree (imports src/config.js as the service user, which requires node_modules + the playwright-firefox binary to resolve) and only reports success when that probe passes. The E2E `/usr/bin/update` step is a no-op re-pin when upstream HEAD is unchanged, which is the correct behaviour for this script.",
+      "type": "info"
+    },
+    {
+      "text": "Keep it private and headless: the service forces SHOW=0 (headless), disables the timer while an update swaps trees, and enables it again afterwards (Persistent=true, so a missed daily run catches up at boot). Do not set SHOW=1 in config.env for timer runs — there is no display in the LXC. To change the schedule, edit OnCalendar/RandomizedDelaySec in /etc/systemd/system/free-games-claimer.timer and run: systemctl daemon-reload && systemctl restart free-games-claimer.timer. Manual one-off run: systemctl start free-games-claimer.service; logs: journalctl -u free-games-claimer.service -f.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run through /usr/bin/update inside the container (ct update_script -> /usr/local/bin/free-games-claimer-update): the new upstream HEAD commit tarball is downloaded, `npm ci` + the Firefox download run in staging, the staged tree is probe-tested, and only then swapped in (your data/ — config.env, browser cookies/profile, claimed-games JSON, screenshots — is preserved; a failed probe or swap restores the previous tree). The ~/.free-games-claimer marker is not used; the installed commit is recorded in /opt/free-games-claimer/.fgc-commit. Upstream ships no release checksums, so the integrity anchor is the exact 40-hex commit pin fetched over HTTPS, re-resolved from upstream HEAD on each update.",
+      "type": "info"
+    },
+    {
+      "text": "Notifications are optional: upstream shells out to the external `apprise` CLI only when NOTIFY is set in config.env (src/util.js notify()). The installer installs python3-apprise via apt when this Debian release carries it; if it does not, notifications fail with upstream's 'Run pip install apprise' message in the journal while claiming still works. Prime Gaming keys for external stores redeemed via PG_REDEEM are printed to the journal, included in notifications, and saved under data/prime-gaming.json.",
+      "type": "info"
+    },
+    {
+      "text": "Back up: /opt/free-games-claimer/data (config.env secrets, browser profile/cookies, claimed-games JSON, screenshots) and /var/lib/free-games-claimer (the Playwright Firefox cache under the service user's HOME). Node 20 and the Firefox build stay installed because updates re-run npm ci in place — that is part of the 16 GB disk allocation (4096 MB RAM is for the Firefox claim runs).",
+      "type": "info"
+    }
+  ]
+}

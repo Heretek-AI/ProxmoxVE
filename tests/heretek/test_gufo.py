@@ -120,19 +120,32 @@ class GufoServiceContractTests(unittest.TestCase):
         self.assertIn("--host ${GUFO_HOST}", args)
         self.assertLess(args.index("--host"), args.index("$GUFO_MODALITY"))
         self.assertLess(args.index("$GUFO_MODALITY"), args.index("--model"))
+        # Derive each backend's GUFO_BIN from the installer text itself
+        # (default assignment + backend-specific override), so deleting
+        # an override — e.g. the Debian /usr/bin/gufo assignment or the
+        # /usr/local/bin/gufo default the tap/Nix paths rely on — fails
+        # here instead of passing on a hardcoded simulation.
+        default_match = re.search(r"^GUFO_BIN=(\S+)$", self.install, re.MULTILINE)
+        self.assertIsNotNone(default_match, "GUFO_BIN default assignment missing")
+        default_bin = default_match.group(1)
+        self.assertEqual(default_bin, "/usr/local/bin/gufo")
+        deb_match = re.search(
+            r"apt-get install -y gufo.*?GUFO_BIN=(\S+)",
+            self.install,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(
+            deb_match, "Debian backend must assign GUFO_BIN after install"
+        )
+        deb_bin = deb_match.group(1)
+        self.assertEqual(deb_bin, "/usr/bin/gufo")
         for backend, expected_bin in (
             ("tap", "/usr/local/bin/gufo"),
             ("nix", "/usr/local/bin/gufo"),
             ("homebrew", "/usr/local/bin/gufo"),
             ("debian", "/usr/bin/gufo"),
         ):
-            # Simulate the installer's GUFO_BIN default + backend assignment,
-            # tied to the actual assignments in the installer text.
-            self.assertIn("GUFO_BIN=/usr/local/bin/gufo", self.install)
-            self.assertIn("GUFO_BIN=/usr/bin/gufo", self.install)
-            gufo_bin = "/usr/local/bin/gufo"
-            if backend == "debian":
-                gufo_bin = "/usr/bin/gufo"
+            gufo_bin = deb_bin if backend == "debian" else default_bin
             final = (
                 template_exec
                 if gufo_bin == "/usr/local/bin/gufo"

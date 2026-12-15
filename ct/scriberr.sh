@@ -78,7 +78,7 @@ _scriberr_update_restore_prior() {
   [[ "$restore_ok" == "1" ]]
 }
 
-# Readiness gate for the replacement binary. `systemctl start` on a
+# Readiness gate for the replacement binary. 'systemctl start' on a
 # Type=simple unit returns as soon as the process forks; it does not wait
 # for Scriberr to finish initializing, so a binary that exits during
 # startup still reports a successful start. Poll the loopback
@@ -96,7 +96,7 @@ _scriberr_update_restore_prior() {
 # what Scriberr binds. Probing the compiled-in 8080 would wait out the
 # full budget and roll back a healthy replacement. The last PORT=
 # assignment in the env file wins (systemd EnvironmentFile semantics,
-# including leading whitespace and whitespace before `=`); quoted values
+# including leading whitespace and whitespace before '='); quoted values
 # are unquoted; SCRIBERR_UPDATE_PORT overrides for tests; unset/invalid
 # falls back to 8080.
 scriberr_update_ready() {
@@ -138,7 +138,7 @@ scriberr_update_ready() {
 # Restart-on-failure safety net for update_script(). Registered as the EXIT
 # trap while the update runs, so EVERY exit after the service has been
 # stopped (backup, download, checksum, extract, install, start — including
-# `set -e` aborts from catch_errors() and explicit `exit 1` paths) restarts
+# 'set -e' aborts from catch_errors() and explicit 'exit 1' paths) restarts
 # the service before control returns to the framework's on_exit handler.
 # Callers must not duplicate these restarts: the flag is cleared as soon as
 # the service has been started again, so the trap fires at most once.
@@ -288,7 +288,7 @@ printf -v _cs_done '%s%s%s setup has been successfully initialized!%s' "${CREATI
 echo -e "${_cs_done}"
 printf -v _cs_url '%s%s Access it using the following URL:%s' "${INFO}" "${YW}" "${CL_RESET}"
 echo -e "${_cs_url}"
-printf -v _cs_link '%s%s%shttp://%s:8080%s' "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}"
+printf -v _cs_link '%s%s%s%s:8080%s' "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}"
 echo -e "${_cs_link}"
 printf -v _cs_first '%s%s The first start downloads the Python environments and models (several GB) and can take a while. Follow it with: journalctl -fu scriberr%s' "${INFO}" "${YW}" "${CL_RESET}"
 echo -e "${_cs_first}"

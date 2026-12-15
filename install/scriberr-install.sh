@@ -250,10 +250,10 @@ scriberr_bootstrap_admin() {
   # writes the whole file under a restrictive umask; the redirect itself
   # must live INSIDE the subshell — a redirect on the subshell is opened
   # by the parent shell (with the parent's umask, typically 0644) before
-  # `umask 077` ever runs. Both the write and the chmod must succeed, and
+  # 'umask 077' ever runs. Both the write and the chmod must succeed, and
   # both credential lines must be present, before registration proceeds —
   # a partial write must never register an account whose password was not
-  # saved. (errexit is off inside `if !`, so every step here is explicitly
+  # saved. (errexit is off inside 'if !', so every step here is explicitly
   # checked.)
   (umask 077 && printf '%s\n' \
     "Scriberr initial administrator (created by the installer)" \

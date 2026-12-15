@@ -1,0 +1,56 @@
+{
+  "name": "ISC Kea DHCP",
+  "slug": "kea-dhcp",
+  "categories": [
+    4
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": null,
+  "documentation": "https://kea.readthedocs.io/en/stable/",
+  "website": "https://www.isc.org/kea/",
+  "logo": null,
+  "config_path": "/etc/kea/kea-dhcp4.conf",
+  "description": "ISC Kea DHCPv4 server installed from ISC's official Cloudsmith apt repository (the kea-3-0 LTS branch; Debian's isc-dhcp-server package is the legacy ISC DHCP server, not Kea) as an unprivileged LXC, running as the Debian _kea service user via the isc-kea-dhcp4-server systemd unit with the package's ambient CAP_NET_BIND_SERVICE/CAP_NET_RAW capabilities. The seeded /etc/kea/kea-dhcp4.conf deliberately defines no subnet: Kea starts and answers its loopback management API, but leases nothing until you add a subnet4 block for your LAN (a commented example is included). Management uses Kea 3.x's per-daemon direct API (loopback HTTP on port 8004 plus the Unix control socket); the old kea-ctrl-agent (port 8000) was deprecated in Kea 3.0 and removed in Kea 3.2, so it is not installed. DHCP itself has no web UI (interface_port is null): it serves UDP 67/68 on the container interface.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/kea-dhcp.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 512,
+        "hdd": 4,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Layer-2 requirement: DHCPv4 clients discover the server by broadcast (UDP 67/68), with no IP address yet, so Kea must share a broadcast segment with the clients it serves. Attach this container to a vmbr bridge on the target LAN (not a NAT/routed network), and run exactly one DHCP server per segment: disable DHCP on your router or any other server on that VLAN first, or the two will race and clients will get inconsistent leases. An unprivileged LXC is sufficient: the Debian unit runs Kea as _kea with ambient CAP_NET_BIND_SERVICE and CAP_NET_RAW, and the container's veth on the bridge carries the broadcast traffic. If clients are on other VLANs, put a DHCP relay (helper address) on those VLANs pointing at this container instead.",
+      "type": "warning"
+    },
+    {
+      "text": "Fresh installs lease nothing on purpose: the seeded /etc/kea/kea-dhcp4.conf has no subnet4 block (it listens on all interfaces, memfile lease storage with persist=true). Uncomment the example subnet4 block in that file, set the subnet, pool, routers and domain-name-servers values to your LAN, then validate with `kea-dhcp4 -t /etc/kea/kea-dhcp4.conf` and apply with `systemctl restart isc-kea-dhcp4-server`. Leases persist in /var/lib/kea/kea-leases4.csv; logs: `journalctl -u isc-kea-dhcp4-server`.",
+      "type": "info"
+    },
+    {
+      "text": "Management API: Kea 3.x removed the kea-ctrl-agent, so this installer does not install it. The daemon exposes its own direct API instead: a Unix socket at /var/run/kea/kea4-ctrl-socket and an HTTP socket bound to loopback only (127.0.0.1:8004), e.g. `curl -X POST -H 'Content-Type: application/json' -d '{\"command\":\"version-get\"}' http://127.0.0.1:8004/`. The installer verifies that loopback probe before reporting success. Keep the HTTP socket on loopback (or secure it) if you edit the config: anyone who can reach the API can reconfigure the server. ISC Stork (a separate web GUI/monitoring product with its own agent) can manage Kea across hosts if you want a dashboard; it is optional and not installed here.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run through /usr/bin/update: it refuses to proceed if the ISC apt keyring installed at setup is missing, rewrites the kea-3-0 LTS sources entry, refreshes apt, downloads the upgrade (--download-only) and validates /etc/kea/kea-dhcp4.conf BEFORE stopping a running server, then upgrades isc-kea-dhcp4/isc-kea-common with --force-confold so your subnets, pools and options are kept, restarts if the service was running, and re-probes the loopback API. The /usr/share/keyrings/isc-kea-3-0-archive-keyring.gpg keyring is fingerprint-verified at install time (pinned ISC Cloudsmith key). Back up /etc/kea before updating.",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness runs this script in a nested guest whose vmbr0 has no external LAN peer, so broadcast DHCPDISCOVER/OFFER traffic to real clients cannot be exercised there; the CI E2E can therefore only prove container creation, not DHCP serving. The installer instead verifies the daemon with the loopback direct-API probe (version-get on 127.0.0.1:8004), and the seed configuration plus probe were verified against the real Kea 3.0.5 package binaries (see the PR body). Test serving on a real LAN bridge with a client: renew a lease on a test machine and confirm it receives an address from your subnet4 pool.",
+      "type": "info"
+    }
+  ]
+}

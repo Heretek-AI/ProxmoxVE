@@ -143,23 +143,56 @@ class KetoTests(unittest.TestCase):
     def test_readiness_gate_before_clearing_marker(self):
         # ETjDU: bounded /health/ready probe (installer pattern) must
         # pass before rm of the marker; failure keeps the marker.
+        # Ports are parameterized: keto_config_port parses the
+        # effective config (serve.read.port / serve.write.port) with
+        # the 4466/4467 defaults, and BOTH APIs must report ready
+        # (joined with &&) before the marker is cleared — Keto can
+        # report read readiness while the write listener failed.
         helper = lines_between(
             self.ct,
             r"function keto_migrate_and_start",
             r"function update_script",
         )
-        self.assertIn("http://127.0.0.1:4466/health/ready", helper)
-        self.assertIn("seq 1 15", helper)
+        self.assertIn("function keto_config_port()", self.ct)
+        self.assertIn('_keto_read_port="$(keto_config_port read 4466)"', helper)
+        self.assertIn('_keto_write_port="$(keto_config_port write 4467)"', helper)
+        read_probe = (
+            "curl -fsS --max-time 2 --connect-timeout 2 "
+            '"http://127.0.0.1:${_keto_read_port}/health/ready" >/dev/null 2>&1 &&'
+        )
+        write_probe = (
+            "curl -fsS --max-time 2 --connect-timeout 2 "
+            '"http://127.0.0.1:${_keto_write_port}/health/ready" >/dev/null 2>&1'
+        )
+        self.assertIn(read_probe, helper)
+        self.assertIn(write_probe, helper)
+        # Both probes bounded; neither port hard-coded in the URL.
+        self.assertEqual(2, helper.count("--max-time 2 --connect-timeout 2"))
+        self.assertNotIn("127.0.0.1:4466", helper)
+        self.assertNotIn("127.0.0.1:4467", helper)
+        # Bounded overall: two attempts, 30s deadline per attempt.
+        self.assertIn("seq 1 2", helper)
+        self.assertIn("_keto_deadline=$(($(date +%s) + 30))", helper)
+        self.assertIn("sleep 2", helper)
+        # Config-derived ports are resolved before they are probed.
+        derive_at = line_no(helper, r"keto_config_port read 4466")
+        probe_at = line_no(helper, r"\$\{_keto_read_port\}/health/ready")
+        self.assertLess(derive_at, probe_at)
         ready_at = line_no(helper, r"/health/ready")
         clear_at = line_no(helper, r'rm -f "\$pending_file"')
         self.assertLess(ready_at, clear_at)
-        ready_fail = lines_between(
+        # Marker clearing is gated on BOTH APIs: the not-ready branch
+        # keeps the marker and returns before rm is reachable.
+        gate_at = line_no(helper, r"if ! \(\(_keto_ready\)\); then")
+        self.assertLess(gate_at, clear_at)
+        gate = lines_between(
             helper,
-            r"msg_ok \"Started Service\"|Starting Service",
+            r"if ! \(\(_keto_ready\)\); then",
             r'rm -f "\$pending_file"',
         )
-        self.assertIn("pending marker kept", ready_fail)
-        self.assertIn("return 1", ready_fail)
+        self.assertIn("did not become ready on both APIs", gate)
+        self.assertIn("pending marker kept", gate)
+        self.assertIn("return 1", gate)
 
     def test_marker_in_root_owned_directory(self):
         # ETjDx: not in keto-owned /var/lib/keto; symlink guard before

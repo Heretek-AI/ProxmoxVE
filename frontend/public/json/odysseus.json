@@ -1,0 +1,60 @@
+{
+  "name": "Odysseus",
+  "slug": "odysseus",
+  "categories": [
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 7000,
+  "documentation": "https://github.com/odysseus-dev/odysseus/blob/main/website/setup.md",
+  "website": "https://github.com/odysseus-dev/odysseus",
+  "logo": null,
+  "config_path": "/opt/odysseus/.env",
+  "description": "Odysseus is a self-hosted AI workspace for chat, agents, research, documents, email, notes, calendar and local model workflows — a local-first alternative to hosted AI chat UIs, driven by your own API or local model endpoints. This script follows upstream's native Linux install: a git clone of the curated main branch in /opt/odysseus, a Python 3.12 venv created with uv, requirements.txt, upstream setup.py, and uvicorn app:app under systemd on port 7000, running as the dedicated odysseus user.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/odysseus.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 12,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin",
+    "password": "See /opt/odysseus/.env (ODYSSEUS_ADMIN_PASSWORD)"
+  },
+  "notes": [
+    {
+      "text": "First login: user admin (or ODYSSEUS_ADMIN_USER if preset), password is the generated ODYSSEUS_ADMIN_PASSWORD in /opt/odysseus/.env (mode 600) — read it with: pct exec <CTID> -- cat /opt/odysseus/.env — then change it in Settings. The file is never overwritten on re-runs; to rotate, change the password in Settings (editing .env and re-running setup.py does not change it once data/auth.json exists).",
+      "type": "info"
+    },
+    {
+      "text": "No model is bundled. Configure a model endpoint in Settings (Ollama, LM Studio, OpenAI-compatible API, etc.) and point Odysseus at it — local inference (Cookbook) needs tmux (installed) plus your own hardware/GPU passthrough, and the embeddings/RAG fallback downloads a small fastembed model on first use.",
+      "type": "info"
+    },
+    {
+      "text": "Not bundled: the upstream Docker Compose services SearXNG (web search) and ChromaDB (vector store). This native install runs the app alone — web search and vector features degrade until you set SEARXNG_INSTANCE / CHROMADB_HOST in /opt/odysseus/.env to your own instances and restart the service (systemctl restart odysseus).",
+      "type": "warning"
+    },
+    {
+      "text": "Authentication is on (AUTH_ENABLED=true) and the loopback bypass stays off (LOCALHOST_BYPASS=false) even though the service binds 0.0.0.0 inside the container. Odysseus agents can run shell/tool actions as the odysseus user — keep the container on a trusted network and put it behind a TLS reverse proxy before exposing it beyond your LAN/VPN; do not expose port 7000 directly to the internet.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: git fetch + fast-forward-only merge of the tracked branch (main by default; create/update with var_odysseus_branch=dev to track upstream's rolling development branch), dependency reinstall into the venv, and a re-run of upstream setup.py. The generated .env and the data/ directory (SQLite database, auth.json, uploads, settings) are untracked and untouched by updates — back up /opt/odysseus/data after stopping the service.",
+      "type": "info"
+    },
+    {
+      "text": "App and data live together in /opt/odysseus (code, venv/, .env, data/). The systemd unit is hardened (ProtectSystem=strict with only /opt/odysseus writable, NoNewPrivileges, empty capability set, UMask=0027).",
+      "type": "info"
+    }
+  ]
+}

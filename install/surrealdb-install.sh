@@ -101,8 +101,10 @@ surrealdb_download_release() {
 # Bounded API readiness check: Type=simple reports active once the main
 # process is forked, before SurrealDB has initialized (and a bind failure
 # exits after systemctl start already returned 0), so is-active alone is
-# not proof. Polls the /health endpoint, which fails until the datastore
-# answers; --max-time is always >= 1 (0 would disable curl's timeout).
+# not proof. Polls /ready (available since v3.2.0; this installer always
+# fetches the latest release), which returns 503 until startup has
+# finished -- /health already returns 200 while query/auth endpoints
+# still answer 503. --max-time is always >= 1 (0 disables curl's timeout).
 surrealdb_wait_ready() {
   local ready_deadline=$((SECONDS + 60))
   local ready_remaining poll_timeout
@@ -116,7 +118,7 @@ surrealdb_wait_ready() {
       poll_timeout=$ready_remaining
     fi
     if systemctl is-active --quiet surrealdb &&
-      curl -fs --connect-timeout 2 --max-time "$poll_timeout" http://127.0.0.1:8000/health >/dev/null 2>&1; then
+      curl -fs --connect-timeout 2 --max-time "$poll_timeout" http://127.0.0.1:8000/ready >/dev/null 2>&1; then
       return 0
     fi
     ready_remaining=$((ready_deadline - SECONDS))
@@ -275,7 +277,7 @@ systemctl enable -q surrealdb
 # Start now (failure propagates and fails the install) so the API on
 # port 8000 printed afterwards is live, not just enabled for next boot.
 # Type=simple reports started before initialization finishes, so wait
-# (bounded) for /health to answer; a startup failure must not print
+# (bounded) for /ready to answer; a startup failure must not print
 # "Created Service" while the API stays unavailable.
 systemctl start surrealdb
 surrealdb_wait_ready || {

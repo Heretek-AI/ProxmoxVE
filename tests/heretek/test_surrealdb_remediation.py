@@ -11,6 +11,9 @@ Contracts:
 * Both the installer and the emitted updater wait (bounded) for the
   API on port 8000 to answer after ``systemctl start`` and fail
   nonzero otherwise; Type=simple reports started before init ends.
+  The probe is ``/ready`` (503 until startup finishes), not
+  ``/health`` (200 from storage reachability while query/auth
+  endpoints still return 503).
 * The install script keeps the standard install bootstrap
   (``source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"``) shared by every
   install/*.sh, with the exception documented at the load (prestashop
@@ -48,7 +51,11 @@ class SurrealdbRemediationTest(unittest.TestCase):
 
     def test_readiness_waits_in_installer_and_updater(self) -> None:
         self.assertIn("surrealdb_wait_ready()", self.install)
-        self.assertIn("http://127.0.0.1:8000/health", self.install)
+        # /ready, not /health: /health answers 200 on storage
+        # reachability while startup is still running (query/auth
+        # endpoints 503), so probing it reports success too early.
+        self.assertIn("http://127.0.0.1:8000/ready", self.install)
+        self.assertNotIn("http://127.0.0.1:8000/health", self.install)
         updater = self.install[self.install.index("declare -f") :]
         self.assertIn("surrealdb_wait_ready", updater.split("cat <<'MAIN'")[0])
         # Installer: readiness before the success message.

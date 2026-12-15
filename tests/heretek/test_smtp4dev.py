@@ -6,7 +6,9 @@ Contracts:
 * Old version marker is read before the service is stopped, and written
   atomically (tempfile + rename) so a failed write cannot truncate it.
 * Post-stop recovery moves/cleanups are guarded so a bookkeeping failure
-  cannot bypass the restart via the ERR trap.
+  cannot bypass the restart via the ERR trap. Every ``rm`` at/after the
+  successful stop (including multi-argument ``rm -rf`` forms) must carry
+  ``|| true``/handler or sit in an ``if`` condition.
 * Application readiness (HTTP probe) gates deletion of the previous
   tree on both the update and rollback paths.
 * The installer fails when the service stopped during the readiness
@@ -51,11 +53,49 @@ class Smtp4devRemediationTest(unittest.TestCase):
                 stripped.startswith('mv "${prevdir}/tree"'),
                 f"unguarded recovery mv: {line.strip()}",
             )
-            self.assertNotEqual(
-                stripped,
-                'rm -rf "${prevdir}"',
-                "unguarded prevdir cleanup can bypass restart under set -E",
+
+        # Every rm cleanup executed after the service has successfully
+        # stopped must carry a failure guard (|| true/handler, or an
+        # if/elif condition): under set -E a bare rm failure aborts via
+        # the ERR trap before `systemctl start` can run. Checking only
+        # the exact single-arg 'rm -rf "${prevdir}"' missed multi-arg
+        # forms such as the stage-failure cleanup below. Pre-stop
+        # cleanups (download/stage/stop-failure branches, above
+        # "Stopped Service") are exempt: the service is still up there,
+        # so aborting on failure is the intended outcome.
+        stop_at = self.ct.index("systemctl stop smtp4dev")
+        stopped_at = self.ct.index('msg_ok "Stopped Service"')
+        self.assertLess(stop_at, stopped_at)
+        post_stop = [
+            line
+            for line in self.ct[stopped_at:].splitlines()
+            if re.search(r"\brm\s+-\w+", line)
+        ]
+        # 13 `rm -rf ... || true` + 3 `if rm -f ...` at HEAD; the floor
+        # keeps the sweep non-vacuous if the anchor or slice breaks.
+        self.assertGreaterEqual(len(post_stop), 16)
+        for line in post_stop:
+            stripped = line.strip()
+            rm_at = re.search(r"\brm\s+-\w+", stripped)
+            self.assertIsNotNone(rm_at, f"post-stop rm not matched: {stripped}")
+            assert rm_at is not None  # for type checkers; proven above
+            guarded = stripped.startswith(("if ", "elif ", "while ")) or (
+                "||" in stripped[rm_at.start() :]
             )
+            self.assertTrue(
+                guarded,
+                f"unguarded post-stop rm can bypass restart: {stripped}",
+            )
+        # The multi-argument cleanup explicitly: dropping its guard must
+        # fail here even though no single-arg form changed.
+        multi = [
+            line.strip()
+            for line in post_stop
+            if 'rm -rf "${tmpdir}" "${stage}" "${prevdir}"' in line
+        ]
+        self.assertTrue(multi, "expected multi-arg post-stop cleanup not found")
+        for stripped in multi:
+            self.assertIn("|| true", stripped)
 
     def test_readiness_gates_prevdir_deletion(self) -> None:
         self.assertIn("http://127.0.0.1:5000/", self.ct)

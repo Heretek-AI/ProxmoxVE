@@ -1,0 +1,53 @@
+{
+  "name": "NZBHydra 2",
+  "slug": "nzbhydra2",
+  "categories": [
+    14,
+    11
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 5076,
+  "documentation": "https://github.com/theotherp/nzbhydra2/blob/master/readme.md",
+  "website": "https://github.com/theotherp/nzbhydra2",
+  "logo": null,
+  "config_path": "/opt/nzbhydra2/data/nzbhydra.yml",
+  "description": "NZBHydra 2 is a meta search for Newznab indexers and Torznab trackers. It merges results from all your indexers into one place and exposes a single Newznab/Torznab API source for Sonarr, Radarr, Lidarr and other *arr tools, with duplicate filtering, media-ID query generation, search/download history and stats.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/nzbhydra2.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Configuration is created on first run at /opt/nzbhydra2/data/nzbhydra.yml. Open <IP>:5076 (plain HTTP) to add your indexers and downloaders and to copy the API key that Sonarr/Radarr use to talk to NZBHydra 2.",
+      "type": "info"
+    },
+    {
+      "text": "Authentication defaults to NONE upstream, so anyone who can reach port 5076 can use the web UI. Restrict access (firewall/VPN/reverse proxy) or enable authentication in the web UI before exposing this port beyond a trusted LAN.",
+      "type": "warning"
+    },
+    {
+      "text": "Both the amd64 and arm64 ZIPs ship a native `core` binary and need no Java; the generic JAR (lib/*.jar, Java 17) is a separate -generic.zip asset this installer does not fetch. The service runs as the dedicated nzbhydra2 system user from /opt/nzbhydra2 with data in /opt/nzbhydra2/data and a hardened systemd unit (ProtectSystem=strict, only /opt/nzbhydra2 writable).",
+      "type": "info"
+    },
+    {
+      "text": "Updates replace the application payload in /opt/nzbhydra2 but never the data directory: nzbhydra.yml, the H2 database and history under /opt/nzbhydra2/data are preserved across /usr/bin/update runs.",
+      "type": "info"
+    }
+  ]
+}

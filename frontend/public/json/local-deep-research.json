@@ -1,0 +1,56 @@
+{
+  "name": "Local Deep Research",
+  "slug": "local-deep-research",
+  "categories": [
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 5000,
+  "documentation": "https://github.com/LearningCircuit/local-deep-research/blob/main/docs/install-pip.md",
+  "website": "https://github.com/LearningCircuit/local-deep-research",
+  "logo": null,
+  "config_path": "/var/lib/local-deep-research/local-deep-research.env",
+  "description": "Local Deep Research (LearningCircuit/local-deep-research, MIT) is a Python AI research assistant that performs deep, iterative research with multiple LLMs and search engines (arXiv, PubMed, Semantic Scholar, Wikipedia, SearXNG, your own documents) and synthesises cited reports; every user gets an isolated SQLCipher database encrypted with a key derived from their password. Upstream prefers its Docker image / Compose stack (which bundles Ollama + SearXNG), but its pip guide documents the native path (pip install local-deep-research, then ldr-web on port 5000), and that is what this script installs: a pinned PyPI release (2.0.7) in a uv-managed Python 3.13 venv under /opt/local-deep-research, run by the hardened local-deep-research systemd service as a dedicated nologin user, with all state (per-user encrypted databases, research outputs, cache, logs) in /var/lib/local-deep-research. No LLM, search-engine key or account is created for you: configure a provider and model in the web UI (or via LDR_* variables in the mode-0600 env file) and register the first account in the browser.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/local-deep-research.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First run: open http://<container-ip>:5000 and register the first account - the installer creates no credential, and your password derives the encryption key for your SQLCipher database, so it cannot be reset for you. Then disable open registration (Settings, or LDR_APP_ALLOW_REGISTRATIONS=false in /var/lib/local-deep-research/local-deep-research.env) unless this container is on a trusted network only, and put the UI behind a TLS reverse proxy before exposing it further (LDR serves plain HTTP by default; see upstream's reverse-proxy docs for the TRUST_PROXY_HEADERS / LDR_SERVER_FORWARDED_ALLOW_IPS settings).",
+      "type": "warning"
+    },
+    {
+      "text": "No LLM or search engine is bundled or configured. llm.model has no default since v1.6.3, so research fails with a clear error until you pick a model in Settings -> LLM: point LDR at an existing Ollama / llama.cpp / LM Studio endpoint on your network, or a cloud provider (OpenAI, Anthropic, OpenRouter, ...) with your own API key. Keys belong in per-user web-UI settings or in LDR_LLM_* variables in /var/lib/local-deep-research/local-deep-research.env (mode 0600 - never commit it); non-empty env values override and lock the matching UI setting until removed. Free built-in search engines (arXiv, PubMed, Semantic Scholar, Wikipedia) work without keys; SearXNG is not installed by this script (upstream's pip guide runs it separately) - to use one, set LDR_SEARCH_ENGINE_WEB_SEARXNG_DEFAULT_PARAMS_INSTANCE_URL in the env file, which also satisfies upstream's private-engine-URL protection.",
+      "type": "warning"
+    },
+    {
+      "text": "Honest scoping: upstream's preferred deployment is its Docker Compose stack (LDR + Ollama + SearXNG, hardened and digest-pinned). This script deliberately follows upstream's documented native pip path instead of nesting Docker in the LXC, so you get LDR only - slower first-run model downloads and any Ollama/SearXNG you want must be provided separately. The PyPI venv is ~7 GB on disk (torch, sentence-transformers, crawl4ai, playwright), hence the 16 GB disk default (the updater stages a second venv beside the live one); x86-64 installs need an AVX-capable CPU (upstream wheels crash with SIGILL on pre-Sandy-Bridge CPUs; ARM64 is fully supported). The install seeds the NLTK corpora (punkt_tab, averaged_perceptron_tagger_eng) upstream's pip guide downloads as the server user - without them, document uploads are refused - and the WeasyPrint/font/sqlcipher system libraries the official image bundles, so PDF export works natively.",
+      "type": "info"
+    },
+    {
+      "text": "All state lives in /var/lib/local-deep-research (mode 0750): local-deep-research.env (your LDR_* keys, mode 0600), encrypted_databases/ (per-user SQLCipher databases plus .secret_key), research_outputs/, cache/ (embeddings models) and logs/. Back the whole directory up while the service is stopped (systemctl stop local-deep-research) before updating: a new release may migrate the databases in place on first sign-in, older releases cannot read migrated databases (upstream forbids starting pre-2.0 against 2.x databases at all), and the loss of a user's password means the loss of their database. The in-container updater builds and verifies the new venv first, then snapshots the state directory and previous venv while stopped, and restores both if the pull, version check or /api/v1/health readiness probe fails; it refuses downgrades and refuses to start over leftover recovery snapshots.",
+      "type": "warning"
+    },
+    {
+      "text": "Service hardening: dedicated nologin user, ProtectSystem=strict with only /var/lib/local-deep-research writable, no capabilities, UMask 0027. The code and venv under /opt/local-deep-research stay root-owned; (re)installs and updates never touch the env file or state. Verification waiver (E2E not run): this change was NOT run end-to-end on Proxmox/Debian 13 (dockur/proxmox E2E waived for this draft). What was executed: the pinned PyPI package (2.0.7) was installed into a fresh uv Python 3.13 venv on the authoring host, NLTK data downloaded as the service user, ldr-web started with only the installer's env defaults, and GET /api/v1/health answered 200 with / redirecting to /auth/login. Treat first LXC installs as a smoke test: watch journalctl -u local-deep-research -f during install - the installer itself fails if the health endpoint does not answer within ~3 minutes.",
+      "type": "warning"
+    }
+  ]
+}

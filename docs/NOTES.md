@@ -61,6 +61,28 @@ for the contract. Branch: `feat/request-sync-tap-ci`.
   `actions/setup-python`, then `python3 heretek/scripts/sync_discussions.py`.
 - Acceptance: `yaml.safe_load` parses (permissions `{'contents': 'read',
   'issues': 'write'}`, cron `0 */6 * * *`); checkout pin present (1 match).
+
+## Milestone 4 — heretek/lib/tap-pkg.func & check_tap_manifest.py
+
+- `tap-pkg.func`: `tap_pkg_install` / `tap_pkg_update` / `tap_pkg_rollback`.
+  Strict allowlist (`^[a-z0-9][a-z0-9._-]{0,63}$`, no `..`/leading dot) on
+  pkg/version/arch; `flock -n` on `/opt/<pkg>/.update.lock`; downloads
+  `manifest.json` + `.tar.zst` + `SHA256SUMS` from
+  `Heretek-AI/homebrew-tap` latest release (overridable via
+  `TAP_RELEASE_BASE`); refuses install when SHA256SUMS and manifest disagree
+  or when no checksum is recorded; verifies sha256 before extraction;
+  extracts to staging then renames; atomic `current` symlink swap via
+  `.current.new` + `mv -Tf`; outgoing version preserved in `.previous`.
+- `check_tap_manifest.py`: contract v1 validator (`schema == 1`, non-empty
+  `packages`/`artifacts`, name/version/arch allowlist, 64-hex sha256,
+  `file == <name>-<version>-<arch>.tar.zst`); duplicates are warnings unless
+  `--strict-duplicates`; exit 0/1/2.
+- Acceptance: `bash -n` + `shellcheck --severity=warning` exit 0;
+  `py_compile` exit 0.
+- Local smoke (scratch `/tmp/opencode/taprel`, `file://` base): install
+  1.0.0 → update 2.0.0 (`.previous=1.0.0-x86_64`) → rollback → 1.0.0;
+  `../evil` refused; corrupted SHA256SUMS refused (`manifest/SHA256SUMS
+  mismatch`); held `flock` refuses concurrent install, succeeds after release.
 - CLI: `--dry-run`, `--max-pages N`, `--fixture <path>` (offline planning),
   `--repo-root`. Live mode uses `GITHUB_TOKEN` and ensures the 5 labels.
 - Acceptance: `python3 -B -m py_compile heretek/scripts/sync_discussions.py`

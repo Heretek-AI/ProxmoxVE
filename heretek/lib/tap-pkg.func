@@ -1,0 +1,287 @@
+#!/usr/bin/env bash
+# tap-pkg.func — consume Heretek-AI/homebrew-tap standalone release packages
+# (manifest.json + <pkg>-<version>-<arch>.tar.zst + SHA256SUMS) as root inside
+# an LXC, with checksum verification, flock locking, atomic symlink swaps,
+# and one-step rollback. No Linuxbrew is installed or required.
+#
+# Usage (source this file, then call):
+#   tap_pkg_install  <pkg> [version] [arch]
+#   tap_pkg_update   <pkg> [version] [arch]
+#   tap_pkg_rollback <pkg>
+#
+# Environment overrides (all optional):
+#   TAP_RELEASE_BASE  Release base URL (default: homebrew-tap latest release)
+#   TAP_ROOT          Install root (default: /opt)
+#   TAP_CACHE_DIR     Download cache (default: /var/cache/heretek-tap)
+#   TAP_ARCH          Default arch (default: mapped from `uname -m`)
+#
+# Layout per package:
+#   $TAP_ROOT/<pkg>/versions/<version>-<arch>/   extracted payload
+#   $TAP_ROOT/<pkg>/current                      symlink -> active version
+#   $TAP_ROOT/<pkg>/.previous                    previous version (rollback)
+#   $TAP_ROOT/<pkg>/.update.lock                 flock(2) lock file
+
+TAP_RELEASE_BASE="${TAP_RELEASE_BASE:-https://github.com/Heretek-AI/homebrew-tap/releases/latest/download}"
+TAP_ROOT="${TAP_ROOT:-/opt}"
+TAP_CACHE_DIR="${TAP_CACHE_DIR:-/var/cache/heretek-tap}"
+
+_tap_pkg_default_arch() {
+  case "$(uname -m)" in
+    x86_64|amd64) printf '%s\n' "x86_64" ;;
+    aarch64|arm64) printf '%s\n' "aarch64" ;;
+    armv7l|armhf) printf '%s\n' "armv7l" ;;
+    *) printf '%s\n' "$(uname -m)" ;;
+  esac
+}
+
+_tap_pkg_validate_name() {
+  # Strict allowlist: lowercase alnum start, then alnum / . _ - ; max 64.
+  local value="$1" kind="$2"
+  if [[ ! "$value" =~ ^[a-z0-9][a-z0-9._-]{0,63}$ ]]; then
+    printf 'tap-pkg: invalid %s: %s\n' "$kind" "$value" >&2
+    return 1
+  fi
+  # Block path traversal / dotfile tricks even within the allowlist.
+  case "$value" in
+    *..*|.*) printf 'tap-pkg: invalid %s: %s\n' "$kind" "$value" >&2; return 1 ;;
+  esac
+  return 0
+}
+
+_tap_pkg_fetch() {
+  # _tap_pkg_fetch <url> <dest>
+  local url="$1" dest="$2"
+  mkdir -p "$(dirname "$dest")"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --retry 3 -o "$dest" "$url"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q -O "$dest" "$url"
+  else
+    printf 'tap-pkg: curl or wget is required\n' >&2
+    return 1
+  fi
+}
+
+_tap_pkg_manifest_sha() {
+  # _tap_pkg_manifest_sha <manifest.json> <pkg> <version> <arch>
+  # Prints the recorded sha256 for the exact artifact, or nothing.
+  local manifest="$1" pkg="$2" version="$3" arch="$4"
+  if command -v jq >/dev/null 2>&1; then
+    jq -r --arg p "$pkg" --arg v "$version" --arg a "$arch" '
+      (.packages // .artifacts // [])
+      | map(select((.name // .pkg // "") == $p
+                   and ((.version // "") | tostring) == $v
+                   and (.arch // "") == $a))
+      | .[0] | (.sha256 // "")' "$manifest"
+  else
+    # jq fallback: python3 stdlib (always present on supported images).
+    python3 - "$manifest" "$pkg" "$version" "$arch" <<'PY'
+import json, sys
+path, pkg, version, arch = sys.argv[1:5]
+data = json.load(open(path, encoding="utf-8"))
+items = data.get("packages") or data.get("artifacts") or []
+for item in items:
+    name = item.get("name") or item.get("pkg") or ""
+    if name == pkg and str(item.get("version", "")) == version and (item.get("arch") or "") == arch:
+        print(item.get("sha256") or "")
+        break
+PY
+  fi
+}
+
+_tap_pkg_resolve_version() {
+  # _tap_pkg_resolve_version <pkg> <arch> <manifest.json>
+  # Prints the latest version recorded for <pkg>/<arch>, or nothing.
+  local pkg="$1" arch="$2" manifest="$3"
+  if command -v jq >/dev/null 2>&1; then
+    jq -r --arg p "$pkg" --arg a "$arch" '
+      (.packages // .artifacts // [])
+      | map(select((.name // .pkg // "") == $p and (.arch // "") == $a))
+      | (.version // empty) | tostring' "$manifest" | sort -V | tail -n 1
+  else
+    python3 - "$manifest" "$pkg" "$arch" <<'PY'
+import json, re, sys
+path, pkg, arch = sys.argv[1:4]
+data = json.load(open(path, encoding="utf-8"))
+items = data.get("packages") or data.get("artifacts") or []
+versions = [str(i.get("version", "")) for i in items
+            if (i.get("name") or i.get("pkg") or "") == pkg and (i.get("arch") or "") == arch]
+def key(v):
+    parts = re.split(r"[.\-+_]", v)
+    out = []
+    for p in parts:
+        out.append((0, int(p)) if p.isdigit() else (1, p))
+    return out
+print(sorted(versions, key=key)[-1] if versions else "")
+PY
+  fi
+}
+
+_tap_pkg_with_lock() {
+  # _tap_pkg_with_lock <pkg> <command...>
+  local pkg="$1"
+  shift
+  local pkg_dir="$TAP_ROOT/$pkg"
+  mkdir -p "$pkg_dir"
+  exec 9>"$pkg_dir/.update.lock"
+  if ! flock -n 9; then
+    printf 'tap-pkg: %s is locked by another tap-pkg operation\n' "$pkg" >&2
+    return 1
+  fi
+  "$@"
+  local rc=$?
+  flock -u 9
+  exec 9>&-
+  return "$rc"
+}
+
+_tap_pkg_swap() {
+  # _tap_pkg_swap <pkg> <target_dir> — atomic current swap + .previous update.
+  local pkg="$1" target="$2"
+  local pkg_dir="$TAP_ROOT/$pkg"
+  local current_link="$pkg_dir/current"
+  if [[ -L "$current_link" ]]; then
+    local prev
+    prev="$(readlink "$current_link")"
+    if [[ "$prev" != "$target" && -n "$prev" ]]; then
+      # Preserve the outgoing target as the rollback point (relative name).
+      printf '%s\n' "$(basename "$prev")" >"$pkg_dir/.previous.tmp"
+      mv -f "$pkg_dir/.previous.tmp" "$pkg_dir/.previous"
+    fi
+  fi
+  local tmp_link="$pkg_dir/.current.new"
+  rm -f "$tmp_link"
+  ln -s "$target" "$tmp_link"
+  mv -Tf "$tmp_link" "$current_link"
+}
+
+_tap_pkg_do_install() {
+  # _tap_pkg_do_install <pkg> <version|latest> <arch>
+  local pkg="$1" version="$2" arch="$3"
+  _tap_pkg_validate_name "$pkg" "package name" || return 1
+  if [[ "$version" != "latest" ]]; then
+    _tap_pkg_validate_name "$version" "version" || return 1
+  fi
+  _tap_pkg_validate_name "$arch" "arch" || return 1
+
+  local work_dir
+  work_dir="$(mktemp -d)"
+  # shellcheck disable=SC2064
+  trap "rm -rf -- '$work_dir'" RETURN
+
+  local manifest="$work_dir/manifest.json"
+  _tap_pkg_fetch "$TAP_RELEASE_BASE/manifest.json" "$manifest" || return 1
+
+  if [[ "$version" == "latest" ]]; then
+    version="$(_tap_pkg_resolve_version "$pkg" "$arch" "$manifest")"
+    if [[ -z "$version" ]]; then
+      printf 'tap-pkg: no %s/%s entry in manifest\n' "$pkg" "$arch" >&2
+      return 1
+    fi
+    _tap_pkg_validate_name "$version" "version" || return 1
+  fi
+
+  local artifact="${pkg}-${version}-${arch}.tar.zst"
+  local sums="$work_dir/SHA256SUMS"
+  local tarball="$work_dir/$artifact"
+  _tap_pkg_fetch "$TAP_RELEASE_BASE/$artifact" "$tarball" || return 1
+  _tap_pkg_fetch "$TAP_RELEASE_BASE/SHA256SUMS" "$sums" || return 1
+
+  # Verify against SHA256SUMS first (authoritative release checksum list)...
+  local recorded=""
+  recorded="$(awk -v f="$artifact" '$2 == f || $2 == "*" f {print $1; exit}' "$sums")"
+  # ...and cross-check the manifest record when one exists. Refuse on mismatch.
+  local manifest_sha=""
+  manifest_sha="$(_tap_pkg_manifest_sha "$manifest" "$pkg" "$version" "$arch")"
+  if [[ -n "$manifest_sha" && -n "$recorded" && "$manifest_sha" != "$recorded" ]]; then
+    printf 'tap-pkg: manifest/SHA256SUMS mismatch for %s\n' "$artifact" >&2
+    return 1
+  fi
+  if [[ -z "$recorded" && -z "$manifest_sha" ]]; then
+    printf 'tap-pkg: no checksum recorded for %s; refusing to install\n' "$artifact" >&2
+    return 1
+  fi
+  local expected="${recorded:-$manifest_sha}"
+  local actual
+  actual="$(sha256sum "$tarball" | awk '{print $1}')"
+  if [[ "$actual" != "$expected" ]]; then
+    printf 'tap-pkg: checksum mismatch for %s (expected %s, got %s)\n' \
+      "$artifact" "$expected" "$actual" >&2
+    return 1
+  fi
+  printf 'tap-pkg: verified %s sha256=%s\n' "$artifact" "$actual"
+
+  local versions_dir="$TAP_ROOT/$pkg/versions"
+  local dest_dir="$versions_dir/${version}-${arch}"
+  mkdir -p "$versions_dir"
+  if [[ ! -d "$dest_dir" ]]; then
+    # Extract to a staging dir, then rename into place (no partial installs).
+    local staging
+    staging="$(mktemp -d "$versions_dir/.staging.XXXXXX")"
+    if ! tar --use-compress-program=unzstd -xf "$tarball" -C "$staging"; then
+      rm -rf -- "$staging"
+      printf 'tap-pkg: extraction failed for %s\n' "$artifact" >&2
+      return 1
+    fi
+    mv "$staging" "$dest_dir"
+  fi
+
+  _tap_pkg_swap "$pkg" "versions/${version}-${arch}"
+  printf 'tap-pkg: %s %s (%s) is now current\n' "$pkg" "$version" "$arch"
+  return 0
+}
+
+tap_pkg_install() {
+  # tap_pkg_install <pkg> [version] [arch]
+  local pkg="${1:-}" version="${2:-latest}" arch="${3:-${TAP_ARCH:-$(_tap_pkg_default_arch)}}"
+  if [[ -z "$pkg" ]]; then
+    printf 'usage: tap_pkg_install <pkg> [version] [arch]\n' >&2
+    return 2
+  fi
+  _tap_pkg_validate_name "$pkg" "package name" || return 1
+  _tap_pkg_with_lock "$pkg" _tap_pkg_do_install "$pkg" "$version" "$arch"
+}
+
+tap_pkg_update() {
+  # tap_pkg_update <pkg> [version] [arch] — same safe path as install;
+  # resolves "latest" from the manifest when no version is given and keeps
+  # the outgoing version in .previous for tap_pkg_rollback.
+  local pkg="${1:-}" version="${2:-latest}" arch="${3:-${TAP_ARCH:-$(_tap_pkg_default_arch)}}"
+  if [[ -z "$pkg" ]]; then
+    printf 'usage: tap_pkg_update <pkg> [version] [arch]\n' >&2
+    return 2
+  fi
+  _tap_pkg_validate_name "$pkg" "package name" || return 1
+  _tap_pkg_with_lock "$pkg" _tap_pkg_do_install "$pkg" "$version" "$arch"
+}
+
+tap_pkg_rollback() {
+  # tap_pkg_rollback <pkg> — repoint current at .previous (atomic swap).
+  local pkg="${1:-}"
+  if [[ -z "$pkg" ]]; then
+    printf 'usage: tap_pkg_rollback <pkg>\n' >&2
+    return 2
+  fi
+  _tap_pkg_validate_name "$pkg" "package name" || return 1
+  _tap_pkg_with_lock "$pkg" _tap_pkg_do_rollback "$pkg"
+}
+
+_tap_pkg_do_rollback() {
+  local pkg="$1"
+  local pkg_dir="$TAP_ROOT/$pkg"
+  if [[ ! -s "$pkg_dir/.previous" ]]; then
+    printf 'tap-pkg: no previous version recorded for %s\n' "$pkg" >&2
+    return 1
+  fi
+  local prev_name
+  prev_name="$(head -n 1 "$pkg_dir/.previous")"
+  _tap_pkg_validate_name "$prev_name" "previous version" || return 1
+  local target="versions/$prev_name"
+  if [[ ! -d "$pkg_dir/$target" ]]; then
+    printf 'tap-pkg: previous version %s is missing on disk\n' "$prev_name" >&2
+    return 1
+  fi
+  _tap_pkg_swap "$pkg" "$target"
+  printf 'tap-pkg: %s rolled back to %s\n' "$pkg" "$prev_name"
+  return 0
+}

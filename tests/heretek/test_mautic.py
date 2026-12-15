@@ -70,6 +70,11 @@ class MauticStaticTests(unittest.TestCase):
         self.assertIn('source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"', self.install)
         self.assertNotIn('source "$_cs_boot"', self.install)
         self.assertNotIn("core/build.func", self.install)
+        # The guest-only FUNCTIONS_FILE_PATH load is the documented
+        # installer exception to the host-side ct bootstrap rule, not an
+        # oversight: build functions must not be sourced in the guest.
+        self.assertIn("Installer exception to the ct bootstrap rule", header)
+        self.assertIn("must not be sourced", header)
 
     def test_cron_log_created_www_data_before_cron_file(self):
         log_at = self.install.index("touch /var/log/mautic-cron.log")

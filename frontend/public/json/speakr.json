@@ -1,0 +1,58 @@
+{
+    "name": "Speakr",
+    "slug": "speakr",
+    "categories": [
+        20,
+        12,
+        3
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 8899,
+    "documentation": "https://murtaza-nasir.github.io/speakr/getting-started/installation/",
+    "website": "https://github.com/murtaza-nasir/speakr",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/speakr.webp",
+    "config_path": "/opt/speakr",
+    "description": "Self-hosted AI transcription and intelligent note-taking: record or upload audio, get searchable transcripts with speaker diarization, summaries, per-recording chat and semantic search across your library. The script deploys upstream's pinned v0.12.2 Docker Compose stack (learnedmachine/speakr:0.12.2-lite) under systemd (speakr.service) in /opt/speakr, with named volumes for uploads and the SQLite instance database.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/speakr.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "admin",
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Sign in at http://<container-ip>:8899/login with the email admin@example.com and the generated password in /opt/speakr/admin.creds (mode 600, read it as root inside the container). Unattended overrides: var_speakr_admin_email, var_speakr_admin_username, var_speakr_admin_password.",
+            "type": "info"
+        },
+        {
+            "text": "Set real API keys before transcribing: edit TRANSCRIPTION_API_KEY (OpenAI speech-to-text; TRANSCRIPTION_MODEL defaults to gpt-4o-transcribe-diarize) and TEXT_MODEL_API_KEY (OpenRouter text model for summaries/chat; TEXT_MODEL_NAME defaults to openai/gpt-4o-mini) in /opt/speakr/.env, then run systemctl restart speakr. The installer writes clearly-marked placeholder keys so the app boots unattended (verified: empty keys make it restart-loop); transcription and summaries fail until real keys are set. Unattended overrides: var_speakr_transcription_api_key, var_speakr_text_model_api_key, var_speakr_transcription_model, var_speakr_text_model_name.",
+            "type": "warning"
+        },
+        {
+            "text": "Image: learnedmachine/speakr:0.12.2-lite (~350 MB, no PyTorch; Inquire Mode falls back to text search unless EMBEDDING_BASE_URL points at an embedding provider). docker-compose.yml is pinned to upstream tag v0.12.2 (SHA-256 b18d0f1ed5cb2b1b6e8a1c55d5d195b04421e50fcf520a2765c4dd19f7c9ea3c) with the image pinned to 0.12.2-lite; re-verify the SHA-256 against the upstream tag before bumping.",
+            "type": "info"
+        },
+        {
+            "text": "Data lives in the Docker named volumes speakr-uploads (/data/uploads) and speakr-instance (/data/instance, SQLite database + persisted session key). Named volumes are used instead of upstream's ./uploads + ./instance bind mounts because the entrypoint chmod fails on bind mounts whose owner differs from the container user. Include both volumes in backups.",
+            "type": "info"
+        },
+        {
+            "text": "Port 8899 is plaintext HTTP. Put a TLS reverse proxy in front (and set SESSION_COOKIE_SECURE=true in /opt/speakr/.env) before exposing it beyond a trusted LAN. Updates re-pull the pinned image and recreate the container; bump SPEAKR_VERSION in the installer to move releases.",
+            "type": "warning"
+        }
+    ]
+}

@@ -26,7 +26,7 @@ directory) in committed files.
 
 | Path | Owned by | Notes |
 | --- | --- | --- |
-| `ct/<app>.sh`, `install/<app>-install.sh` | Heretek (new apps only) | `ct/<app>.sh`: first three lines are fixed — `COMMUNITY_SCRIPTS_URL` defaults to this repo, then the two `community-scripts/core` loads. `install/<app>-install.sh` exception: it runs inside the guest fed `FUNCTIONS_FILE_PATH` by the host launcher, so it keeps the `COMMUNITY_SCRIPTS_URL` default and loads that guest contract instead; the host-side `core/build.func` loads must not be sourced in the guest. No ASCII banner (core only serves banners for its own catalogue). |
+| `ct/<app>.sh`, `install/<app>-install.sh` | Heretek (new apps only) | `ct/<app>.sh`: first three lines are fixed — `COMMUNITY_SCRIPTS_URL` defaults to this repo, then the two `community-scripts/core` loads. `install/<app>-install.sh` exception: it runs inside the guest/container fed `FUNCTIONS_FILE_PATH` by the host launcher/framework, so it keeps the `COMMUNITY_SCRIPTS_URL` default where present and starts with `source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"` to load that guest contract instead; the host-side `core/build.func` loads must not be sourced in the guest, and installers must not load the host-side core files. No ASCII banner (core only serves banners for its own catalogue). |
 | `vm/<app>-vm.sh` | Heretek | Same URL default; installs via `core`'s `pve/vm-app.func`. Copy `vm/re-agent-vm.sh`. |
 | `heretek/lib/tap-pkg.func` | Heretek | Consumes `Heretek-AI/homebrew-tap` release packages; see below. |
 | `heretek/scripts/sync_discussions.py` | Heretek | Discussion-to-issue sync engine; see below. |

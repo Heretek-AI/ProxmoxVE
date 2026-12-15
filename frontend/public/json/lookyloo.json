@@ -1,0 +1,65 @@
+{
+  "name": "Lookyloo",
+  "slug": "lookyloo",
+  "categories": [
+    6,
+    9
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 5100,
+  "documentation": "https://www.lookyloo.eu/docs/main/index.html",
+  "website": "https://www.lookyloo.eu",
+  "logo": "https://raw.githubusercontent.com/Lookyloo/lookyloo/main/website/web/static/images/ui/lookyloo.jpeg",
+  "config_path": "/opt/lookyloo/config/generic.json",
+  "description": "Lookyloo is a web interface that captures a webpage and displays a tree of the domains that call each other, mapping redirects and third-party trackers. This script follows upstream's native install guide: Valkey 8.0 built from source as a sibling checkout, Lookyloo installed from its GitHub release tarball with Poetry (Debian 13 Python 3.13, inside upstream's supported >=3.11,<3.16 range), Playwright Chromium for captures, and the upstream systemd unit (poetry run start) serving on port 5100.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/lookyloo.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Access the web UI at http://<IP>:5100 (upstream default port). The shipped config/generic.json is pinned to website_listen_ip 0.0.0.0, port 5100 and public_domain set to the container IP during install; edit it afterwards for a real domain, authentication, proxies or mail. Note: generated share/comparator links (og:url, og:image) use https://<public_domain>/ with no port, so they resolve only behind an HTTPS reverse proxy on port 443 serving that domain; direct http://<IP>:5100 access is unaffected.",
+      "type": "info"
+    },
+    {
+      "text": "No default credentials are created. Lookyloo has no built-in login unless configured in config/generic.json (users key): keep port 5100 on a trusted network and do not expose it to the internet unprotected — anyone who can reach it can submit arbitrary capture URLs.",
+      "type": "danger"
+    },
+    {
+      "text": "Redis/Valkey: Lookyloo needs Valkey 8.0 (the shipped cache/run_redis.sh refuses v7). This installer builds Valkey 8.0 from source at /opt/valkey and runs its two instances (cache, indexing, unix sockets) via poetry run start — no system redis package is used. The optional kvrocks full indexer is disabled in the shipped config; enable index_everything only after installing kvrocks separately.",
+      "type": "info"
+    },
+    {
+      "text": "Captures run headless Chromium (Playwright) inside the container, so captures make outbound HTTP(S), DNS and Tor-proxy connections (when configured) from the LXC. Use the unprivileged container default. Privacy note: by default the investigation popup sends SHA-512 hashes of captured resources to the public SaneJS service (upstream modules.json.sample enables SaneJS, and allow_auto_trigger does not govern it) — set enabled to false in the SaneJS section of config/modules.json to stop these lookups. Only hashes are sent, not raw capture content.",
+      "type": "info"
+    },
+    {
+      "text": "The first install takes several minutes (Valkey compile, poetry install, Playwright browser download). Increase container memory/disk if the build is killed. Playwright system libraries are installed from apt packages mirroring playwright install-deps; the script does not run install-deps itself.",
+      "type": "warning"
+    },
+    {
+      "text": "Updating deploys the latest upstream release tarball over /opt/lookyloo without wiping operator config, .env or captures, rebuilds Valkey 8.0 only if its binary is missing, re-runs poetry install + Playwright browsers + config validation, and restarts the service. Config lives in /opt/lookyloo/config, captures in /opt/lookyloo/scraped and archived_captures, logs in /var/log/lookyloo_message.log and lookyloo_error.log.",
+      "type": "info"
+    },
+    {
+      "text": "Alternatives upstream: the Docker Compose stack (lookyloo + two valkey containers on 5100) and the from-source guide. This script uses the documented native systemd path — same poetry run start entry point as the production docs — without requiring Docker inside the LXC.",
+      "type": "info"
+    }
+  ]
+}

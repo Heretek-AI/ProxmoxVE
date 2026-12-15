@@ -32,17 +32,45 @@ SITE_CONFIG_PATH = REPO_ROOT / "frontend" / "src" / "config" / "site-config.tsx"
 
 
 def editor_os_names() -> list[str]:
+    """Top-level OS names only, tracked by brace depth.
+
+    A flat ``name: "..."`` scan also captures the nested version names
+    ("12", "13", "22.04", ...), which would let resources.os="13" pass
+    the membership assertions even though the editor then finds no
+    matching OS. Collect only names at depth 1 (direct entries of the
+    OperatingSystems array), not inside their ``versions`` lists.
+    """
     text = SITE_CONFIG_PATH.read_text(encoding="utf-8")
-    match = re.search(r"OperatingSystems[^=]*=\s*\[(.*?)\n\];", text, re.S)
+    match = re.search(r"OperatingSystems[^=]*=\s*\[", text)
     if not match:
         raise AssertionError("OperatingSystems list not found in site-config.tsx")
-    return re.findall(r'name:\s*"([^"]+)"', match.group(1))
+    names: list[str] = []
+    depth = 0
+    for token in re.finditer(r'[{}[\]]|\bname:\s*"([^"]+)"', text[match.end() :]):
+        symbol = token.group(0)
+        if symbol == "{":
+            depth += 1
+        elif symbol == "}":
+            depth -= 1
+        elif symbol == "]" and depth == 0:
+            break  # end of the OperatingSystems array
+        elif symbol == "[":
+            continue
+        elif depth == 1 and token.group(1) is not None:
+            names.append(token.group(1))
+    return names
 
 
 class CatalogTests(unittest.TestCase):
     def setUp(self):
         self.data = json.loads(JSON_PATH.read_text(encoding="utf-8"))
         self.notes = " ".join(note["text"] for note in self.data["notes"])
+
+    def test_os_extraction_excludes_nested_version_names(self):
+        names = editor_os_names()
+        self.assertEqual(names, ["Debian", "Ubuntu"])
+        for version in ("12", "13", "22.04", "24.04"):
+            self.assertNotIn(version, names)
 
     def test_os_value_matches_editor_option_exactly(self):
         names = editor_os_names()

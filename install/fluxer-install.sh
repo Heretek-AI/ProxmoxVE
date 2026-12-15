@@ -227,6 +227,30 @@ if [[ "${current}" == "${version}" ]]; then
       exit 1
     fi
   fi
+  # The tag can also match while the running container still uses an older
+  # image (a pull or restart failed last time) and could report healthy on
+  # that old code. Pull the expected image if it is missing or differs from
+  # the running container's, and restart onto it.
+  expected_image_id="$(docker image inspect --format '{{.Id}}' \
+    "ghcr.io/fluxerapp/fluxer:${version}" 2>/dev/null || true)"
+  running_container="$(cd /opt/fluxer && docker compose ps -q fluxer 2>/dev/null |
+    head -n 1 || true)"
+  running_image_id=""
+  if [[ -n "${running_container}" ]]; then
+    running_image_id="$(docker inspect --format '{{.Image}}' \
+      "${running_container}" 2>/dev/null || true)"
+  fi
+  if [[ -z "${expected_image_id}" || "${running_image_id}" != "${expected_image_id}" ]]; then
+    echo "Running Fluxer image does not match ${version}; pulling and restarting"
+    if ! (cd /opt/fluxer && docker compose pull); then
+      echo "ERROR: pulling ghcr.io/fluxerapp/fluxer:${version} failed; see journalctl -u fluxer" >&2
+      exit 1
+    fi
+    if ! systemctl restart fluxer; then
+      echo "ERROR: failed to restart fluxer on ${version}; see journalctl -u fluxer" >&2
+      exit 1
+    fi
+  fi
   if ! wait_healthy; then
     echo "Fluxer ${version} is not healthy; restarting the fluxer service"
     if ! systemctl restart fluxer; then

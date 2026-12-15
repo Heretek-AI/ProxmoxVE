@@ -29,6 +29,11 @@ Disposition gates (in order):
    close as ``upstream-inactive``; unverifiable sources never create a
    new mirror and leave existing mirrors untouched (a one-off triage may
    have resolved the source by search; the sync must not undo it).
+6. Dedupe by stated source repository across all candidate discussions:
+   the open/newest discussion is primary; losers never create or reopen
+   a mirror, and an open loser mirror closes as ``upstream-duplicate``.
+   Weak rejection wording loses to a DevScripts/in-progress pointer in
+   the same comment; strong rejection wording (``_REJECT_STRONG``) wins.
 
 An open discussion whose maintainer comment is neither an obvious
 rejection nor obvious in-progress work is *unclassified-answered*: no new
@@ -143,6 +148,17 @@ _REJECT_WORDS = (
 )
 _DEV_WORDS = ("devscripts", "already in dev", "already in the dev",
               "in dev branch", "moved to dev", "ready for testing")
+
+# Strong rejection wording: beats a DevScripts/in-progress pointer in the
+# same last maintainer comment (e.g. "moved to the script grave — nearly
+# unusable"). Weak wording (the long list above) loses to dev handling
+# (e.g. "I built a dev script but I dont get it — nothing works").
+_REJECT_STRONG = (
+    "won't", "wont", "will never", "will not added", "will not be added",
+    "not planned", "out of scope", "declin", "reject", "not to proceed",
+    "not gonna happen", "grave", "security concern", "paid subscription",
+    "requires a license", "require a license",
+)
 
 # Template headings from .github/DISCUSSION_TEMPLATE/request-script.yml,
 # in template order, mapped to stable keys.
@@ -274,6 +290,15 @@ def is_maintainer_rejected(discussion: dict) -> bool:
         return True
     text = _last_member_text(discussion)
     return bool(text) and any(word in text for word in _REJECT_WORDS)
+
+
+def is_strong_rejection(discussion: dict) -> bool:
+    """Strong-tier rejection (wontdo label or strong wording, last comment)."""
+    lowered = {name.lower() for name in discussion_labels(discussion)}
+    if lowered & _WONTDO_LABELS:
+        return True
+    text = _last_member_text(discussion)
+    return bool(text) and any(word in text for word in _REJECT_STRONG)
 
 
 def is_dev_handling(discussion: dict) -> bool:
@@ -515,11 +540,14 @@ def _classify_open_discussion(
 
     rejected = is_maintainer_rejected(discussion)
     members = member_comments(discussion)
+    if members and is_dev_handling(discussion) and not is_strong_rejection(discussion):
+        # Upstream dev work in progress beats weak rejection wording
+        # ("built a dev script but I dont get it"); a strong rejection in
+        # the same breath ("moved to the script grave") still wins below.
+        if existing is None:
+            return "skip", None
+        return "close", _close_entry(number, existing["number"], "upstream-dev", "not_planned")
     if members and not rejected:
-        if is_dev_handling(discussion):
-            if existing is None:
-                return "skip", None
-            return "close", _close_entry(number, existing["number"], "upstream-dev", "not_planned")
         # Unclassified maintainer answer (question/conditional): upstream
         # has responded, so this is neither unanswered nor a clear
         # rejection. Preserve any existing mirror exactly as triaged.
@@ -649,10 +677,37 @@ def build_plan(
         if is_maintainer_rejected(d):
             effective[int(num)] = d
 
+    # Dedupe by stated source repo: multiple discussions often request the
+    # same project (re-request after a closed rejection, app/server repo
+    # variants). Primary = open discussion preferred, then newest number.
+    # Losers never create/reopen a mirror; an open loser mirror closes as
+    # upstream-duplicate. Without this the 6-hourly cron would resurrect
+    # duplicates a human triage already closed.
+    repo_groups: dict[str, list[int]] = {}
+    for num, d in effective.items():
+        repo = extract_github_repo(
+            d.get("body") or "", parse_template_body(d.get("body") or ""))
+        if repo:
+            repo_groups.setdefault(repo.lower(), []).append(num)
+    duplicate_losers: dict[int, int] = {}
+    for nums in repo_groups.values():
+        if len(nums) < 2:
+            continue
+        primary = max(nums, key=lambda n: (n in open_by_number, n))
+        for n in nums:
+            if n != primary:
+                duplicate_losers[n] = primary
+                del effective[n]
+
     create, update, close, unchanged = _plan_open_discussions(
         effective, by_marker, closed_by_marker, existing_slugs, now, activity_resolver
     )
     planned_close_issues = {c["issue_number"] for c in close}
+    for num in sorted(duplicate_losers):
+        iss = by_marker.get(num)
+        if iss is not None and iss["number"] not in planned_close_issues:
+            close.append(_close_entry(num, iss["number"], "upstream-duplicate", "not_planned"))
+            planned_close_issues.add(iss["number"])
     close.extend(
         _plan_upstream_closures(
             by_marker, effective, closed_numbers, answered_numbers, planned_close_issues

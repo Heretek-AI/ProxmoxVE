@@ -25,13 +25,28 @@ class TheengsCr782Tests(unittest.TestCase):
 
     def test_rollback_venv_kept_until_startup_succeeds(self):
         # The version marker and backup removal must come after the
-        # bounded is-active startup loop.
-        loop = self.ct.index("systemctl is-active --quiet theengs-gateway")
+        # bounded is-active startup loop. Pin the *post-start* loop:
+        # the first is-active match is the pre-stop was_active check,
+        # so index again after the "Starting Service" block.
+        first = self.ct.index("systemctl is-active --quiet theengs-gateway")
+        loop = self.ct.index("systemctl is-active --quiet theengs-gateway", first + 1)
+        self.assertGreater(loop, self.ct.index("Starting Service"))
         marker = self.ct.index(
             'printf \'%s\\n\' "${release}" >"$HOME/.theengs-gateway"'
         )
         self.assertLess(loop, marker)
-        self.assertIn("restoring previous venv", self.ct)
+        # The failed-start branch specifically must restore the
+        # previous venv (not just any earlier "restoring" branch).
+        failed = self.ct.index("failed to start - restoring previous venv")
+        self.assertLess(loop, failed)
+        self.assertLess(failed, marker)
+        rollback = self.ct[failed : failed + 600]
+        self.assertIn("rm -rf /opt/theengs-gateway/venv", rollback)
+        self.assertIn(
+            "mv /opt/theengs-gateway/venv.prev /opt/theengs-gateway/venv",
+            rollback,
+        )
+        self.assertIn("systemctl start theengs-gateway", rollback)
 
     def test_next_boot_message(self):
         self.assertIn("starts on the next container reboot", self.ct)
@@ -58,6 +73,17 @@ class TheengsCr782Tests(unittest.TestCase):
         self.assertNotIn("systemctl enable --now theengs-gateway", text)
         self.assertIn("systemctl restart theengs-gateway", text)
         self.assertIn("network namespace", text)
+
+    def test_catalog_vm_fix_installs_unit_before_restart(self):
+        # The VM restart must not assume a unit the LXC installer never
+        # creates on a VM: install instructions precede the restart.
+        catalog = json.loads(CATALOG.read_text(encoding="utf-8"))
+        text = "\n".join(note["text"] for note in catalog["notes"])
+        self.assertIn("no VM installer", text)
+        self.assertIn("first install TheengsGateway on the VM itself", text)
+        install_at = text.index("first install TheengsGateway on the VM itself")
+        restart_at = text.index("systemctl restart theengs-gateway", install_at)
+        self.assertLess(install_at, restart_at)
 
 
 if __name__ == "__main__":

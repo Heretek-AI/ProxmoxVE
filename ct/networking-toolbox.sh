@@ -17,6 +17,12 @@ var_unprivileged="${var_unprivileged:-1}"
 
 header_info "$APP"
 variables
+# variables() derives NSAPP/var_install from APP by stripping spaces
+# ("networkingtoolbox-install"), which does not match the real installer
+# path install/networking-toolbox-install.sh. Set the slug AFTER
+# variables() (pattern: ct/netboot-xyz.sh).
+NSAPP="networking-toolbox"
+var_install="${NSAPP}-install"
 color
 catch_errors
 
@@ -31,31 +37,94 @@ function update_script() {
   fi
 
   if check_for_gh_release "networking-toolbox" "lissy93/networking-toolbox"; then
+    NODE_VERSION="22" setup_nodejs
+
+    # Networking Toolbox is stateless (preferences live in the browser),
+    # so there is no config or data to migrate across the swap. Build the
+    # replacement in a staging directory first: the running deployment
+    # (and service) stay untouched until the new build has been fetched,
+    # built and validated. fetch_and_deploy_gh_release records the new
+    # version in ~/.networking-toolbox as soon as it deploys into the
+    # staging dir, so abort paths restore the previous version marker to
+    # keep the next update attempt eligible.
+    local stage_dir prev_dir prev_version
+    stage_dir="$(mktemp -d /opt/.networking-toolbox-staging.XXXXXX)"
+    prev_version=""
+    if [[ -f "$HOME/.networking-toolbox" ]]; then
+      prev_version="$(cat "$HOME/.networking-toolbox")"
+    fi
+
+    ntb_restore_version_file() {
+      if [[ -n "${prev_version:-}" ]]; then
+        printf '%s\n' "$prev_version" >"$HOME/.networking-toolbox"
+      else
+        rm -f "$HOME/.networking-toolbox"
+      fi
+    }
+
+    ntb_abort_update() {
+      msg_error "$1"
+      rm -rf "${stage_dir:-}"
+      ntb_restore_version_file
+      exit 1
+    }
+
+    if ! fetch_and_deploy_gh_release "networking-toolbox" "lissy93/networking-toolbox" "tarball" "latest" "$stage_dir"; then
+      ntb_abort_update "Failed to fetch ${APP} ${CHECK_UPDATE_RELEASE} into staging; existing installation untouched"
+    fi
+
+    msg_info "Building ${APP} (Patience)"
+    cd "$stage_dir" || ntb_abort_update "Failed to enter staging directory; existing installation untouched"
+    if ! $STD npm ci --no-audit --no-fund; then
+      ntb_abort_update "npm ci failed in staging; existing installation untouched"
+    fi
+    if ! $STD npm run build:node; then
+      ntb_abort_update "Node build failed in staging; existing installation untouched"
+    fi
+    if [[ ! -f "${stage_dir}/build/handler.js" ]]; then
+      ntb_abort_update "Node build output missing (build/handler.js) in staging; existing installation untouched"
+    fi
+    if ! $STD npm prune --omit=dev --no-audit --no-fund; then
+      ntb_abort_update "npm prune failed in staging; existing installation untouched"
+    fi
+    chown -R networking-toolbox:networking-toolbox "$stage_dir"
+    msg_ok "Built ${APP} in staging"
+
+    # The staged build validated; swap it into place, keeping the
+    # previous deployment until the new service is confirmed running.
     msg_info "Stopping Service"
     systemctl stop networking-toolbox
     msg_ok "Stopped Service"
 
-    NODE_VERSION="22" setup_nodejs
-
-    # Networking Toolbox is stateless (preferences live in the browser), so
-    # there is no config or data to preserve across the clean install.
-    CLEAN_INSTALL=1 fetch_and_deploy_gh_release "networking-toolbox" "lissy93/networking-toolbox" "tarball" "latest" "/opt/networking-toolbox"
-
-    msg_info "Building ${APP} (Patience)"
-    cd /opt/networking-toolbox || exit
-    $STD npm ci --no-audit --no-fund
-    $STD npm run build:node
-    if [[ ! -f /opt/networking-toolbox/build/handler.js ]]; then
-      msg_error "Node build output missing (build/handler.js); refusing to start a static build"
+    prev_dir="$(mktemp -du /opt/.networking-toolbox-prev.XXXXXX)"
+    if ! mv /opt/networking-toolbox "$prev_dir"; then
+      msg_error "Failed to set aside current ${APP} deployment; attempting to restart it"
+      rm -rf "$stage_dir"
+      ntb_restore_version_file
+      systemctl start networking-toolbox || true
       exit 1
     fi
-    $STD npm prune --omit=dev --no-audit --no-fund
-    chown -R networking-toolbox:networking-toolbox /opt/networking-toolbox
-    msg_ok "Updated ${APP}"
+    if ! mv "$stage_dir" /opt/networking-toolbox; then
+      msg_error "Failed to install updated ${APP} deployment; restoring previous deployment"
+      mv "$prev_dir" /opt/networking-toolbox || true
+      ntb_restore_version_file
+      systemctl start networking-toolbox || true
+      exit 1
+    fi
 
     msg_info "Starting Service"
-    systemctl start networking-toolbox
+    if ! systemctl start networking-toolbox || ! systemctl is-active --quiet networking-toolbox; then
+      msg_error "Updated ${APP} failed to start; restoring previous deployment"
+      rm -rf /opt/networking-toolbox
+      mv "$prev_dir" /opt/networking-toolbox || true
+      ntb_restore_version_file
+      systemctl start networking-toolbox || true
+      exit 1
+    fi
     msg_ok "Started Service"
+
+    rm -rf "$prev_dir"
+    msg_ok "Updated ${APP}"
     msg_ok "Updated successfully!"
   fi
   exit

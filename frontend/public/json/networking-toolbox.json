@@ -13,7 +13,7 @@
   "website": "https://networking-toolbox.as93.net",
   "logo": "https://raw.githubusercontent.com/lissy93/networking-toolbox/main/static/icon.png",
   "config_path": "",
-  "description": "Networking Toolbox is a free, open-source, offline-first collection of 100+ networking utilities for sysadmins and network engineers — subnet calculators, CIDR converters, DNS and WHOIS lookups, port references, chassis and cable helpers, and more, all running locally in the browser with no third-party calls. The script builds the upstream SvelteKit app from source with Node 22 (the documented non-Docker path) and serves it under systemd on port 3000.",
+  "description": "Networking Toolbox is a free, open-source, offline-first collection of 100+ networking utilities for sysadmins and network engineers — subnet calculators, CIDR converters, DNS and WHOIS lookups, port references, chassis and cable helpers, and more. The utilities themselves run locally in the browser, but upstream enables privacy-friendly analytics by default: ordinary page loads request an external script from no-track.as93.net unless analytics is disabled with NTB_ANALYTICS_DOMAIN=false / NTB_ANALYTICS_DSN=false (see notes). The script builds the upstream SvelteKit app from source with Node 22 (the documented non-Docker path) and serves it under systemd on port 3000.",
   "install_methods": [
     {
       "type": "default",
@@ -22,7 +22,7 @@
         "cpu": 2,
         "ram": 4096,
         "hdd": 10,
-        "os": "debian",
+        "os": "Debian",
         "version": "13"
       }
     }
@@ -33,7 +33,7 @@
   },
   "notes": [
     {
-      "text": "No login or configuration file: the app is stateless and offline-first. Layouts, themes, bookmarks and preferences are stored in your browser (localStorage), so updates never lose server-side data.",
+      "text": "No login or configuration file: the app is stateless and offline-first. Layouts, themes, bookmarks and preferences are stored in your browser (localStorage), so updates never lose server-side data. Analytics caveat: upstream v1.6.0 enables analytics by default, so ordinary page loads request an external script (https://no-track.as93.net/js/script.js) from a third party; this installer does not disable it. To turn analytics off entirely, set NTB_ANALYTICS_DOMAIN=false and NTB_ANALYTICS_DSN=false in the service environment (e.g. a systemd drop-in) and restart the service. The networking utilities themselves run locally in the browser.",
       "type": "info"
     },
     {
@@ -49,7 +49,7 @@
       "type": "warning"
     },
     {
-      "text": "Updating rebuilds from the latest upstream release source tarball and prunes dev dependencies, mirroring upstream's Dockerfile runtime stage (production node_modules only).",
+      "text": "Updating fetches the latest upstream release source tarball into a staging directory, builds it there (npm ci, build:node, then prune dev dependencies, mirroring upstream's Dockerfile runtime stage with production node_modules only), and only swaps it into /opt/networking-toolbox after the build validates (build/handler.js present). The previous deployment is set aside and kept until the new service is confirmed active, so a failed build or failed start leaves the running app untouched.",
       "type": "info"
     }
   ]

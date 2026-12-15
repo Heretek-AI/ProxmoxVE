@@ -77,7 +77,8 @@ function update_script() {
   # what defines "latest" here. A metadata failure leaves the running shop
   # (and Apache) completely untouched.
   msg_info "Checking for ${APP} updates"
-  latest="$(curl -fsSL "https://api.github.com/repos/PrestaShop/PrestaShop/releases?per_page=30" |
+  latest="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 \
+    "https://api.github.com/repos/PrestaShop/PrestaShop/releases?per_page=30" |
     jq -r '[.[] | select(any(.assets[]?; .name | test("^prestashop_.*[.]zip$"))) | .tag_name][0] // empty')"
   if [[ -z "$latest" ]]; then
     msg_error "Could not determine the latest ${APP} release"

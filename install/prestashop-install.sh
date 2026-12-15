@@ -65,33 +65,86 @@ msg_ok "Created Apache VirtualHost"
 
 # The gsitemap module flushes 25,000 links per chunk, then continues via
 # an HTTP Refresh/redirect to gsitemap-cron.php?continue=1&... — a bare CLI
-# run just stops after the first chunk and the next hourly run starts over.
-# This runner performs the first pass in-process, then follows the
-# continuation URL over HTTP (same protocol, same token) until the module
-# finishes a full pass without redirecting. The token is Tools::hash()
-# truncated to 10 chars, i.e. md5(_COOKIE_KEY_ . 'gsitemap/cron')[0:10];
-# _COOKIE_KEY_ is read from the shop's own settings file.
+# run just stops after the first chunk (in CLI SAPI header() is a no-op, so
+# the continuation URL is discarded) and the next hourly run starts over.
+# The module's HTTP token cannot drive the continuation either: it is
+# substr(Tools::hash('gsitemap/cron'), 0, 10), and PrestaShop 8.2's
+# Tools::hash() is bcrypt with a random salt, so no token computed outside
+# the generating request ever validates. The token check is skipped only
+# for CLI requests (Tools::isPHPCLI()), so this runner serves the shop
+# from a throwaway loopback-only `php -S` with an auto-prepend that makes
+# the request look like CLI — capturing the module's real Refresh/Location
+# continuation headers and following them (state params included) until a
+# full pass completes without redirecting.
 cat <<'RUNNER' >/usr/local/bin/prestashop-gsitemap-cron.sh
 #!/usr/bin/env bash
 set -euo pipefail
 PS_ROOT="/opt/prestashop"
-php "$PS_ROOT/modules/gsitemap/gsitemap-cron.php" >/dev/null 2>&1 || true
-COOKIE_KEY="$(sed -n "s/.*define('_COOKIE_KEY_', *'\([^']*\)'.*/\1/p" "$PS_ROOT/config/settings.inc.php" | head -n 1)"
-[[ -n "$COOKIE_KEY" ]] || exit 0
-TOKEN="$(printf '%s' "${COOKIE_KEY}gsitemap/cron" | md5sum | cut -c1-10)"
-DOMAIN="$(php -r "require '$PS_ROOT/config/config.inc.php'; echo Tools::getShopDomain(false, true);")"
-BASE_URI="$(php -r "require '$PS_ROOT/config/config.inc.php'; echo __PS_BASE_URI__;")"
-URL="http://${DOMAIN}${BASE_URI}modules/gsitemap/gsitemap-cron.php?continue=1&token=${TOKEN}"
-for _ in $(seq 1 200); do
-  HEADERS="$(curl -fsS -D - -o /dev/null "$URL" 2>/dev/null)" || break
-  NEXT=""
-  if grep -qi '^refresh:' <<<"$HEADERS"; then
-    NEXT="$(grep -i '^refresh:' <<<"$HEADERS" | head -n 1 | sed 's/.*url=//I; s/\r$//' | tr -d '[:space:]')"
-  elif grep -qi '^location:' <<<"$HEADERS"; then
-    NEXT="$(grep -i '^location:' <<<"$HEADERS" | head -n 1 | sed 's/^[^:]*: *//I; s/\r$//' | tr -d '[:space:]')"
+PORT="18099"
+BASE="http://127.0.0.1:${PORT}"
+
+# Never overlap two sitemap generations (next hourly run included).
+# The lock file lives in the shop root: this runner executes as www-data
+# via cron.d and cannot create root-owned lock files under /var/lock.
+exec 9>"${PS_ROOT}/.prestashop-gsitemap.lock"
+if ! flock -n 9; then
+  exit 0
+fi
+
+# auto_prepend scrub: define STDIN so Tools::isPHPCLI() is true inside the
+# private server (token check skipped, as for a real CLI cron run).
+PREPEND_TMP="$(mktemp -d)"
+cat >"${PREPEND_TMP}/prepend.php" <<'PHP'
+<?php
+if (!defined('STDIN')) {
+    define('STDIN', fopen('php://stdin', 'r'));
+}
+PHP
+
+SRV_PID=""
+cleanup() {
+  if [[ -n "${SRV_PID}" ]]; then
+    kill "${SRV_PID}" 2>/dev/null || true
   fi
-  [[ -n "$NEXT" ]] || break
-  case "$NEXT" in http://* | https://*) URL="$NEXT" ;; *) URL="http://${DOMAIN}${NEXT}" ;; esac
+  rm -rf "${PREPEND_TMP}"
+}
+trap cleanup EXIT
+
+php -d auto_prepend_file="${PREPEND_TMP}/prepend.php" -S "127.0.0.1:${PORT}" -t "${PS_ROOT}" >/dev/null 2>&1 &
+SRV_PID=$!
+
+# Wait for the loopback server (static probe: no PHP execution).
+READY=""
+for _ in $(seq 1 50); do
+  if curl -s -o /dev/null "${BASE}/modules/gsitemap/logo.png" 2>/dev/null; then
+    READY="1"
+    break
+  fi
+  sleep 0.2
+done
+if [[ -z "${READY}" ]]; then
+  # Fall back to a plain CLI pass (still completes small shops).
+  php "${PS_ROOT}/modules/gsitemap/gsitemap-cron.php" >/dev/null 2>&1 || true
+  exit 0
+fi
+
+# First request has no continue param: the module empties previous
+# sitemaps and flushes the first chunk. Follow its Refresh/Location
+# continuation URLs (rewritten onto the loopback server) to completion.
+PATH_Q="/modules/gsitemap/gsitemap-cron.php"
+for _ in $(seq 1 200); do
+  HEADERS="$(curl -sS -D - -o /dev/null "${BASE}${PATH_Q}" 2>/dev/null)" || break
+  NEXT=""
+  if grep -qi '^refresh:' <<<"${HEADERS}"; then
+    NEXT="$(grep -i '^refresh:' <<<"${HEADERS}" | head -n 1 | sed 's/.*url=//I; s/\r$//' | tr -d '[:space:]')"
+  elif grep -qi '^location:' <<<"${HEADERS}"; then
+    NEXT="$(grep -i '^location:' <<<"${HEADERS}" | head -n 1 | sed 's/^[^:]*: *//I; s/\r$//' | tr -d '[:space:]')"
+  fi
+  [[ -n "${NEXT}" ]] || break
+  # Absolute shop-domain URLs -> loopback path; relative -> root-relative.
+  NEXT_PATH="$(printf '%s' "${NEXT}" | sed -E 's#^https?://[^/]+##')"
+  [[ "${NEXT_PATH}" == /* ]] || NEXT_PATH="/${NEXT_PATH}"
+  PATH_Q="${NEXT_PATH}"
   sleep 5
 done
 RUNNER

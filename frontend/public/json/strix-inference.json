@@ -1,0 +1,56 @@
+{
+  "name": "Strix Inference",
+  "slug": "strix-inference",
+  "categories": [
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 13310,
+  "documentation": "https://github.com/Heretek-AI/ProxmoxVE/blob/main/docs/FORK.md",
+  "website": "https://github.com/jaedync/crucible-strix-halo",
+  "logo": null,
+  "config_path": "/opt/crucible/crucible.env",
+  "description": "Combined Strix Halo inference container: Crucible serves chat completions and Anthropic messages from the AMD iGPU (gfx1151, default ProCreations/Qwen4-35B-A3B-EXL3-5.05bpw with PLE host mode, vision and a tiered SSD KV cache), and Artlite serves embeddings, reranking, decisions and audio from the XDNA 2 NPU. One router on :13310 forwards chat to Crucible (:13309), embeddings, rerank, systemone, classify and audio to Artlite (:13307), and merges both backends for /v1/models and /health, so existing Gufo consumers keep the same request shapes. Packages install from Heretek-AI/homebrew-tap release packages through heretek/lib/tap-pkg.func; no model files are downloaded by the installer.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/strix-inference.sh",
+      "resources": {
+        "cpu": 8,
+        "ram": 32768,
+        "hdd": 80,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Requires AMD Strix Halo with both devices passed through: the iGPU (/dev/dri/renderD128, /dev/dri/card0, /dev/kfd, set up by core GPU passthrough when var_gpu=yes) and the XDNA 2 NPU (/dev/accel/accel0, added by the ct script after creation together with unlimited memlock). Without them the matching engine cannot start.",
+      "type": "warning"
+    },
+    {
+      "text": "The installer downloads the crucible and artlite tap packages and the uv toolchain. It downloads no models: point CRUCIBLE_MODEL in /opt/crucible/crucible.env at a local checkpoint (or a repo id the engine can load) and put Artlite GGUF files in /opt/artlite/models, then run: systemctl restart crucible-llm artlite-npu inference-router. First starts download and load models and JIT-compile Artlite kernels; follow with: journalctl -fu inference-router",
+      "type": "info"
+    },
+    {
+      "text": "Unified API: http://<IP>:13310/v1 - /v1/chat/completions and /v1/messages go to Crucible; /v1/embeddings, /v1/rerank, /v1/systemone, /classify, /v1/audio/transcriptions and /v1/audio/speech go to Artlite; /v1/models and /health merge both backends. The router forwards the client Authorization header unchanged.",
+      "type": "info"
+    },
+    {
+      "text": "The router listens on all interfaces with no authentication of its own. Any device that can reach :13310 can use both engines. Keep it on a trusted network or put it behind an authenticated reverse proxy.",
+      "type": "warning"
+    },
+    {
+      "text": "Change model, port or server options in /opt/crucible/crucible.env and /opt/artlite/artlite.env, then run: systemctl restart crucible-llm (or artlite-npu).",
+      "type": "info"
+    }
+  ]
+}

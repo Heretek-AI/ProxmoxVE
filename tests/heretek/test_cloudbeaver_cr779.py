@@ -108,9 +108,7 @@ class CloudBeaverCr779Tests(unittest.TestCase):
         cp_idx = rollback.index(
             "cp -a /opt/cloudbeaver/workspace.pre-update/. /opt/cloudbeaver/workspace.restore/"
         )
-        conf_idx = rollback.index(
-            "[[ ! -d /opt/cloudbeaver/workspace.restore/conf ]]"
-        )
+        conf_idx = rollback.index("[[ ! -d /opt/cloudbeaver/workspace.restore/conf ]]")
         activate_idx = rollback.index(
             "mv /opt/cloudbeaver/workspace.restore /opt/cloudbeaver/workspace"
         )
@@ -157,7 +155,11 @@ class CloudBeaverCr779Tests(unittest.TestCase):
         # new update: stopping, the .env backup cp (which would
         # overwrite the retained pin backup) and the workspace
         # snapshot (whose rm must never delete a retained copy).
-        guard_block = self.ct[guard : self.ct.index("fi", guard)]
+        # End the slice at the guard's closing `fi` as a complete
+        # line (the first bare "fi" substring sits inside
+        # "verified" in the error message and would skip the tail).
+        guard_end = self.ct.index("\n  fi\n", guard) + len("\n  fi\n")
+        guard_block = self.ct[guard:guard_end]
         self.assertNotIn("systemctl start", guard_block)
         stop = self.ct.index('msg_info "Stopping ${APP} Service"')
         env_backup = self.ct.index(
@@ -169,7 +171,9 @@ class CloudBeaverCr779Tests(unittest.TestCase):
         self.assertLess(guard, stop)
         self.assertLess(guard, env_backup)
         self.assertLess(guard, snapshot)
-        self.assertIn("-f /opt/cloudbeaver/.env.pre-update", self.ct[guard : guard + 300])
+        self.assertIn(
+            "-f /opt/cloudbeaver/.env.pre-update", self.ct[guard : guard + 300]
+        )
         # No rm of the retained snapshot before the snapshot cp; the
         # only pre-update rm on the update path is the partial-copy
         # cleanup inside the snapshot-failure branch.
@@ -197,6 +201,24 @@ class CloudBeaverCr779Tests(unittest.TestCase):
         # Failed-rollback exits precede the consume step.
         self.assertLess(rollback.index("did not complete"), consume_ws)
 
+    def test_rollback_consumes_snapshot_only_after_status_ready(self):
+        rollback = self.ct[
+            self.ct.index("rollback() {") : self.ct.index('msg_info "Updating')
+        ]
+        restart = rollback.index("docker compose --project-directory")
+        tail = rollback[restart:]
+        # The oneshot unit's successful start proves little: the
+        # restored service must answer /status (bounded poll)
+        # before the recovery files are consumed.
+        status_poll = tail.index("127.0.0.1:8978/status")
+        consume = tail.index("rm -rf /opt/cloudbeaver/workspace.pre-update")
+        self.assertLess(status_poll, consume)
+        self.assertIn("restore_deadline", tail)
+        # A never-ready restore keeps both snapshots and exits
+        # before the consume step.
+        self.assertIn("did not become ready on port 8978", tail)
+        self.assertLess(tail.index("did not become ready"), consume)
+
     def test_successful_rollback_consumes_snapshot_failed_keeps_it(self):
         rollback = self.ct[
             self.ct.index("rollback() {") : self.ct.index('msg_info "Updating')
@@ -207,7 +229,7 @@ class CloudBeaverCr779Tests(unittest.TestCase):
         )
         self.assertLess(restart, consume)
         # The failed-rollback exit precedes the consume step.
-        self.assertLess(rollback.index('did not complete'), consume)
+        self.assertLess(rollback.index("did not complete"), consume)
 
 
 if __name__ == "__main__":

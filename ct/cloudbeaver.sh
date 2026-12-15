@@ -138,7 +138,28 @@ function update_script() {
       msg_error "Restored pin/workspace but the ${current_version} service failed to restart; snapshots are kept in /opt/cloudbeaver/workspace.pre-update - check journalctl -u cloudbeaver, then remove the snapshot once running."
       exit 1
     fi
-    # Restoration and restart succeeded: the snapshot is consumed
+    # The systemd unit is oneshot (docker compose up -d), so a
+    # successful `systemctl start` does not prove the restored
+    # server accepts requests. Poll /status with the same bounded
+    # window the update path uses, and consume the recovery files
+    # ONLY after the restored service is ready: if it never becomes
+    # ready, keep both snapshots (which block the next update via
+    # the guard below) instead of deleting the pristine copy and
+    # letting a retry snapshot the unready workspace over it.
+    local restored=0 restore_deadline
+    restore_deadline=$(($(date +%s) + 180))
+    while (($(date +%s) < restore_deadline)); do
+      if curl -fsS --connect-timeout 2 --max-time 5 http://127.0.0.1:8978/status >/dev/null 2>&1; then
+        restored=1
+        break
+      fi
+      sleep 3
+    done
+    if [[ "$restored" != "1" ]]; then
+      msg_error "Restored pin/workspace but ${APP} ${current_version} did not become ready on port 8978; snapshots are kept in /opt/cloudbeaver/workspace.pre-update and /opt/cloudbeaver/.env.pre-update - check journalctl -u cloudbeaver -n 50, verify the workspace, remove the snapshots once running, then re-run the updater if needed."
+      exit 1
+    fi
+    # Restoration and restart proven: the snapshot is consumed
     # (the displaced migrated workspace stays in workspace.failed
     # until the next proven update). A failed rollback above keeps
     # workspace.pre-update, which blocks the next update below.

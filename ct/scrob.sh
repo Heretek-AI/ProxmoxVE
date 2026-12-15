@@ -38,6 +38,9 @@ function update_script() {
   # report "No update required" and leave the services stopped.
   local version_marker="/opt/scrob/.installed-version"
   local services_stopped=0
+  # Only a backup copy that completed in this attempt may be restored
+  # from; a failed/partial backup must never overwrite the intact .env.
+  local backup_valid=0
 
   # On any failure after the services were stopped, restore the backed-up
   # configuration and restart the services (with whatever code is on
@@ -49,7 +52,9 @@ function update_script() {
     trap - EXIT
     if [[ "${status}" -ne 0 && "${services_stopped}" -eq 1 ]]; then
       msg_error "Update failed; restoring configuration and restarting services!"
-      cp /opt/scrob_env_backup /opt/scrob/.env 2>/dev/null || true
+      if [[ "${backup_valid}" -eq 1 ]]; then
+        cp /opt/scrob_env_backup /opt/scrob/.env 2>/dev/null || true
+      fi
       systemctl start scrob-backend scrob-frontend 2>/dev/null || true
     fi
     exit "${status}"
@@ -80,7 +85,13 @@ function update_script() {
   msg_ok "Stopped Services"
 
   msg_info "Backing up Configuration"
-  cp /opt/scrob/.env /opt/scrob_env_backup 2>/dev/null || true
+  if ! cp /opt/scrob/.env /opt/scrob_env_backup; then
+    # Abort before checkout/dependency changes; the EXIT handler restarts
+    # the services with the untouched .env (backup_valid stays 0).
+    msg_error "Failed to back up configuration; update aborted"
+    exit 1
+  fi
+  backup_valid=1
   msg_ok "Backed up Configuration"
 
   if [[ "${CURRENT_COMMIT}" != "${LATEST_COMMIT}" ]]; then
@@ -114,8 +125,18 @@ function update_script() {
   msg_ok "Built Frontend"
 
   msg_info "Restoring Configuration"
-  cp /opt/scrob_env_backup /opt/scrob/.env 2>/dev/null || true
-  rm -f /opt/scrob_env_backup
+  if [[ "${backup_valid}" -eq 1 ]]; then
+    if ! cp /opt/scrob_env_backup /opt/scrob/.env; then
+      # Retain the backup and skip the completion marker: the EXIT handler
+      # restarts the services, and a retry must re-run the update rather
+      # than report "No update required" with configuration unrestored.
+      backup_valid=0
+      msg_error "Failed to restore configuration; backup retained at /opt/scrob_env_backup"
+      exit 1
+    fi
+    rm -f /opt/scrob_env_backup
+    backup_valid=0
+  fi
   chown -R scrob:scrob /opt/scrob || exit 1
   msg_ok "Restored Configuration"
 

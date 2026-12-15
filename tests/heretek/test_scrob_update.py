@@ -209,6 +209,78 @@ class ScrobUpdateRegressionTests(unittest.TestCase):
         self.assertGreaterEqual(services, 0)
         self.assertGreater(marker, services)
 
+    # --- backup-validity / restore-failure regressions (CodeRabbit
+    # PRRT_kwDOT3k7I87ES-_B / PRRT_kwDOT3k7I87ES-_M) ---
+
+    def _install_cp_stub(self) -> Path:
+        """cp stub: fails the backup copy (env_source -> backup) when
+        FAKE_CP_BACKUP_EXIT is set, the restore copy (backup -> .env) when
+        FAKE_CP_RESTORE_EXIT is set; otherwise delegates to the real cp."""
+        real_cp = shutil.which("cp")
+        stub = self.bindir / "cp"
+        stub.write_text(
+            "#!/usr/bin/env bash\n"
+            f'REAL_CP="{real_cp}"\n'
+            'src="${1:-}"\n'
+            'dest="${2:-}"\n'
+            'case "$dest" in\n'
+            "  */scrob_env_backup)\n"
+            '    if [[ -n "${FAKE_CP_BACKUP_EXIT:-}" ]]; then\n'
+            '      printf "partial" > "$dest"; exit "${FAKE_CP_BACKUP_EXIT}"; fi ;;\n'
+            "  */.env)\n"
+            '    if [[ -n "${FAKE_CP_RESTORE_EXIT:-}" ]]; then\n'
+            '      exit "${FAKE_CP_RESTORE_EXIT}"; fi ;;\n'
+            "esac\n"
+            'exec "$REAL_CP" "$@"\n'
+        )
+        stub.chmod(0o755)
+        return self.tmp / "scrob_env_backup"
+
+    def test_failed_backup_is_not_restored_over_intact_env(self):
+        """A partial/failed backup must never overwrite the intact .env:
+        the failure handler restarts services with the original config."""
+        backup = self._install_cp_stub()
+        r = self.run_update({"FAKE_CP_BACKUP_EXIT": "1", "FAKE_NPM_EXIT": "9"})
+        out = r.stdout + r.stderr
+        self.assertNotEqual(r.returncode, 0, out)
+        self.assertEqual(
+            (self.sandbox / ".env").read_text(),
+            "DATABASE_URL=orig\nSECRET_KEY=orig\n",
+        )
+        self.assertIn("systemctl start scrob-backend scrob-frontend", self.calls())
+        self.assertFalse(self.marker.exists())
+
+    def test_failed_backup_aborts_before_checkout(self):
+        """Backup failure is detected before checkout/deps: no tag move,
+        no marker, services restarted with the untouched .env."""
+        self._install_cp_stub()
+        r = self.run_update({"FAKE_CP_BACKUP_EXIT": "1"})
+        out = r.stdout + r.stderr
+        self.assertNotEqual(r.returncode, 0, out)
+        self.assertEqual(
+            (self.sandbox / ".env").read_text(),
+            "DATABASE_URL=orig\nSECRET_KEY=orig\n",
+        )
+        self.assertEqual(
+            (self.state / "head").read_text().strip(),
+            "oldcommit000000000000000000000000000000",
+        )
+        self.assertNotIn("git checkout", self.calls())
+        self.assertFalse(self.marker.exists())
+
+    def test_failed_restore_retains_backup_and_skips_marker(self):
+        """If the success-path restore copy fails, the backup is retained
+        and the completion marker is NOT written (retry must re-run)."""
+        backup = self._install_cp_stub()
+        intact_env = (self.sandbox / ".env").read_text()
+        r = self.run_update({"FAKE_CP_RESTORE_EXIT": "1"})
+        out = r.stdout + r.stderr
+        self.assertNotEqual(r.returncode, 0, out)
+        self.assertFalse(self.marker.exists(), "marker written despite failed restore")
+        self.assertTrue(backup.is_file(), "backup deleted despite failed restore")
+        self.assertEqual(backup.read_text(), intact_env)
+        self.assertIn("systemctl start scrob-backend scrob-frontend", self.calls())
+
     def test_update_marker_written_only_after_service_start(self):
         source = CT_SCROB.read_text(encoding="utf-8")
         start = source.find("systemctl start scrob-backend scrob-frontend || exit 1")

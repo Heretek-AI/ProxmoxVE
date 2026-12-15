@@ -1,0 +1,57 @@
+{
+    "name": "La Suite Docs",
+    "slug": "lasuite-docs",
+    "categories": [
+        12,
+        3
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 8083,
+    "documentation": "https://github.com/suitenumerique/docs/blob/main/documentation/installation/compose.md",
+    "website": "https://github.com/suitenumerique/docs",
+    "logo": null,
+    "config_path": "/opt/lasuite-docs",
+    "description": "Docs is an open-source collaborative text editor from La Suite Numérique (French government/DINUM): real-time collaboration, cleanly structured documents and sub-documents, full data ownership. Django + React frontend, deployed here as upstream's pinned v6.1.1 Docker Compose example (backend, yhub collaboration server, y-provider converter, frontend nginx, PostgreSQL, Redis, dedicated Valkey) plus Keycloak OIDC and an internal MinIO S3 store, under systemd (lasuite-docs.service) in /opt/lasuite-docs. Docker is installed inside the container.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/lasuite-docs.sh",
+            "resources": {
+                "cpu": 4,
+                "ram": 8192,
+                "hdd": 32,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Authentication is OIDC-only: there is no built-in email/password login for Docs itself. The installer starts a Keycloak (realm impress, image quay.io/keycloak/keycloak:26.3) on port 8080 with self-registration off and the upstream demo users stripped. Create your users in the Keycloak admin console at <IP>:8080/admin (user admin; the generated password is in the keycloak service environment in /opt/lasuite-docs/docker-compose.yml), then log in at <IP>:8083. An optional Django superuser for /admin can be created with: docker compose -f /opt/lasuite-docs/docker-compose.yml exec backend python manage.py createsuperuser. No default credentials exist.",
+            "type": "info"
+        },
+        {
+            "text": "Published ports, all bound to this container's IP: 8083 (frontend nginx: editor, API, /collaboration websocket), 8080 (Keycloak OIDC issuer <public-scheme>://<IP>:8080/realms/impress), 9000 (MinIO S3 API, bucket docs-media-storage with versioning). PostgreSQL, Redis, Valkey, yhub, y-provider and the backend are reachable only inside the compose project.",
+            "type": "info"
+        },
+        {
+            "text": "Plain HTTP on an IP origin is for trusted/LAN deployments. For production, put a TLS reverse proxy in front, reinstall with var_lasuite_docs_host / var_lasuite_keycloak_host set to real DNS names and var_lasuite_docs_public_scheme=https, and the OIDC, redirect, websocket (wss) and media URLs follow the scheme (bare DNS names publish the default ports 8083/8080 on the container IP; internal MinIO stays plaintext HTTP). Upstream's official production path is Kubernetes; the compose example is upstream's supported single-host example and is what this installer deploys.",
+            "type": "warning"
+        },
+        {
+            "text": "Generated secrets live in /opt/lasuite-docs/env.d/* (mode 600), the two RSA JWT keys in /opt/lasuite-docs/keys/*.pem (mode 600, one per signing direction: backend and yhub), and /opt/lasuite-docs/docker-compose.yml plus realm.json are mode 600 (realm.json owned by container uid 1000; the compose file embeds the generated service passwords and the realm the OIDC client secret). Back both up with the data under /opt/lasuite-docs/data; losing the keys breaks service-to-service trust until both sides are re-keyed together. Mail (DJANGO_EMAIL_*) and DocSpec conversion (DOCSPEC_API_URL) are off by default — see /opt/lasuite-docs/README.heretek.md.",
+            "type": "warning"
+        },
+        {
+            "text": "Images are pinned: lasuite/impress-{backend,frontend,yhub,y-provider}:v6.1.1, postgres:16, redis:8, valkey/valkey:8-alpine, pgsty/silo and pgsty/mc at RELEASE.2026-12-07T07-00-00Z, keycloak 26.3. The compose example, nginx template and realm import are verified against upstream v6.1.1 SHA-256 values recorded in the install script. To upgrade: read upstream UPGRADE.md for the target release (do not skip minor/major releases), bump the pinned tag in /opt/lasuite-docs/docker-compose.yml (editing the install script alone does not change the deployed stack), run python manage.py migrate and node dist/init-db.js --attempts=1 in the stack, then update.",
+            "type": "info"
+        }
+    ]
+}

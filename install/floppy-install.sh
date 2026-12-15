@@ -158,6 +158,11 @@ cat <<'EOF' >/opt/floppy-data/run/nginx.conf
 # Mirrors upstream's listener: one access log at the reverse-proxy
 # boundary with no URLs or referrers, since even path segments can carry
 # bearer tokens.
+# Workers must run as www-data (this config sets no other user): the
+# compiled default `nobody` cannot write the www-data-owned 0750 temp
+# tree, so any body over client_body_buffer_size would fail with a 500
+# when nginx tries to spool it to client-body temp files.
+user www-data;
 worker_processes 1;
 pid "/opt/floppy-data/run/nginx.pid";
 error_log "/opt/floppy-data/logs/nginx-error.log" warn;

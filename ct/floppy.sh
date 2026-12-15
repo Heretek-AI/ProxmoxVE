@@ -157,6 +157,19 @@ function update_script() {
     # snapshot has been restored successfully.
     abort_update() {
       restore_version_file
+      # The service may have been started for the readiness check
+      # (Type=simple only tracks supervisord, which can stay active
+      # while nginx/gunicorn are broken). Stop it and verify it is
+      # stopped before restoring data or replacing the code tree, so
+      # no process keeps serving the failed release during rollback.
+      # A failed stop leaves the service state unknown: never restore
+      # under a possibly running service, and never fake a restart.
+      if systemctl is-active --quiet floppy; then
+        if ! systemctl stop floppy || systemctl is-active --quiet floppy; then
+          msg_error "${APP} update failed and the service could not be stopped; snapshot retained at ${update_backup_dir}. Stop it manually (systemctl stop floppy), restore from the snapshot if needed, then start it (systemctl start floppy)."
+          exit 1
+        fi
+      fi
       local restore_failed=0
       if [[ "$backup_taken" == "1" ]]; then
         if ! restore_checked_backup; then
@@ -168,11 +181,16 @@ function update_script() {
         mv /opt/floppy.old /opt/floppy || true
       fi
       if [[ "$restore_failed" == "1" ]]; then
-        # Never start against missing/partial data: keep the service
-        # stopped and tell the operator where the snapshot is.
+        # Never start against missing/partial data: the service was
+        # stopped (and verified) above, so report it left stopped and
+        # tell the operator where the snapshot is.
         msg_error "${APP} update failed and database restoration failed; service left stopped. Retained snapshot: ${update_backup_dir} (restore manually, then start with: systemctl start floppy)"
         exit 1
       fi
+      # Restoration succeeded and the service is stopped (verified
+      # above): restart it — a bare `start` would be a no-op against a
+      # unit left active by the failed release, which is exactly the
+      # state the stop+verify above eliminates.
       systemctl start floppy || true
       msg_error "${APP} update failed; previous version restored where safe and service restart attempted (check: journalctl -u floppy)"
       exit 1

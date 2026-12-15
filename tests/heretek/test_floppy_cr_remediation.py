@@ -60,6 +60,20 @@ class FloppyCrStaticTests(unittest.TestCase):
         self.assertIn("/opt/floppy-data/nginx-tmp", self.installer)
         self.assertIn("www-data", self.installer)
 
+    def test_nginx_workers_run_as_www_data(self) -> None:
+        # The generated nginx.conf must pin the worker user: without a
+        # `user` directive the root master spawns workers as the
+        # compiled default (nobody), which cannot write the www-data
+        # owned 0750 temp tree, so bodies over client_body_buffer_size
+        # fail with 500s despite client_max_body_size 512M.
+        self.assertIn("\nuser www-data;", self.installer)
+        self.assertLess(
+            self.installer.index("\nuser www-data;"),
+            self.installer.index("worker_processes 1;"),
+        )
+        self.assertIn("client_max_body_size 512M", self.installer)
+        self.assertIn("client_body_buffer_size 256k", self.installer)
+
     def test_allowed_hosts_not_wildcard(self) -> None:
         self.assertNotIn("ALLOWED_HOSTS='*'", self.installer)
         self.assertIn("FLOPPY_ALLOWED_HOSTS", self.installer)
@@ -124,7 +138,21 @@ class FloppyUpdateFunctionalTests(unittest.TestCase):
             p.write_text("#!/usr/bin/env bash\n" + body)
             p.chmod(0o755)
 
-        stub("systemctl", 'echo "systemctl $*" >> "$CALL_LOG"\nexit 0\n')
+        # Stateful systemctl stub: tracks active/inactive so tests can
+        # assert the FINAL service state, not just call counts. The
+        # service starts out active (a running install being updated).
+        service_state = sandbox / "service-state"
+        service_state.write_text("active\n", encoding="utf-8")
+        stub(
+            "systemctl",
+            'echo "systemctl $*" >> "$CALL_LOG"\n'
+            'case "$*" in\n'
+            '  *"stop floppy"*) echo inactive > "$SERVICE_STATE"; exit 0 ;;\n'
+            '  *"start floppy"*|*"restart floppy"*) echo active > "$SERVICE_STATE"; exit 0 ;;\n'
+            '  *"is-active"*) [[ "$(cat "$SERVICE_STATE")" == "active" ]] ;;\n'
+            "  *) exit 0 ;;\n"
+            "esac\n",
+        )
         stub(
             "uv",
             'echo "uv $*" >> "$CALL_LOG"\nexit "${STUB_UV_FAIL:-0}"\n',
@@ -179,6 +207,7 @@ class FloppyUpdateFunctionalTests(unittest.TestCase):
         )
         harness.chmod(0o755)
         env = dict(os.environ)
+        env["SERVICE_STATE"] = str(service_state)
         if env_extra:
             env.update(env_extra)
         env.pop("STUB_RESTORE_FAIL", None)
@@ -210,10 +239,10 @@ class FloppyUpdateFunctionalTests(unittest.TestCase):
             env=env,
             timeout=60,
         )
-        return result, log.read_text(encoding="utf-8"), data, home
+        return result, log.read_text(encoding="utf-8"), data, home, service_state
 
     def test_concurrent_update_fails_fast_on_lock(self) -> None:
-        result, calls, _data, _home = self._run_update(hold_lock=True)
+        result, calls, _data, _home, _state = self._run_update(hold_lock=True)
         output = result.stdout + result.stderr
         self.assertNotEqual(result.returncode, 0, output + calls)
         self.assertIn("Another Floppy update is already running", output)
@@ -221,7 +250,7 @@ class FloppyUpdateFunctionalTests(unittest.TestCase):
     def test_restore_failure_keeps_live_db_and_service_stopped(self) -> None:
         # Supervisor readiness fails, so abort_update runs the restore;
         # the staged copy then fails (STUB_RESTORE_FAIL).
-        result, calls, data, _home = self._run_update(
+        result, calls, data, _home, state = self._run_update(
             env_extra={"STUB_RESTORE_FAIL": "1", "STUB_SUPERVISOR_FAIL": "1"}
         )
         output = result.stdout + result.stderr
@@ -230,20 +259,26 @@ class FloppyUpdateFunctionalTests(unittest.TestCase):
         self.assertEqual((data / "db" / "db.sqlite3").read_bytes(), b"live-db")
         self.assertIn("database restoration failed", output)
         self.assertIn(".update-backup-", output)
-        # Service must not be (re)started against unrestored data: the
-        # pre-readiness start is the only one allowed in the log.
-        self.assertEqual(calls.count("systemctl start floppy"), 1, calls)
+        # Final service state must be stopped: rollback stops the
+        # just-started service before restoring, and a failed restore
+        # must not leave it running the failed release. (A start-count
+        # assertion would accept the old bug: one pre-readiness start,
+        # never stopped again, final state active.)
+        self.assertEqual(state.read_text(encoding="utf-8").strip(), "inactive", calls)
         # Snapshot store retained for manual recovery.
         stores = list(data.glob(".update-backup-*"))
         self.assertTrue(stores, "snapshot store must be retained")
 
     def test_unready_app_rolls_back_before_commit(self) -> None:
-        result, calls, _data, home = self._run_update(
+        result, calls, _data, home, state = self._run_update(
             env_extra={"STUB_SUPERVISOR_FAIL": "1"}
         )
         output = result.stdout + result.stderr
         self.assertNotEqual(result.returncode, 0, output + calls)
         self.assertIn("did not become ready", output)
+        # Restoration succeeded, so the previous release is restarted
+        # (only after restoration) and ends active.
+        self.assertEqual(state.read_text(encoding="utf-8").strip(), "active", calls)
         # Version marker must not claim the new release.
         marker = home / ".floppy"
         self.assertFalse(marker.exists() and marker.read_text().strip() == "v9.9.9")

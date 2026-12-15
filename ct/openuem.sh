@@ -145,8 +145,8 @@ description
 # into openuem.ini (console-server, falling back to domain) — which may
 # be an FQDN expanded via the search domain, not this script's short
 # container hostname. Print the name the certificates actually cover.
-openuem_name="$(awk -F'=' '/^[[:space:]]*console-server[[:space:]]*=/ {gsub(/[[:space:]]/, "", $2); v=$2} END {print v}' /etc/openuem-server/openuem.ini)"
-[[ -n "$openuem_name" ]] || openuem_name="$(awk -F'=' '/^[[:space:]]*domain[[:space:]]*=/ {gsub(/[[:space:]]/, "", $2); v=$2} END {print v}' /etc/openuem-server/openuem.ini)"
+openuem_name="$(pct exec "$CTID" -- awk -F'=' '/^[[:space:]]*console-server[[:space:]]*=/ {gsub(/[[:space:]]/, "", $2); v=$2} END {print v}' /etc/openuem-server/openuem.ini 2>/dev/null || true)"
+[[ -n "$openuem_name" ]] || openuem_name="$(pct exec "$CTID" -- awk -F'=' '/^[[:space:]]*domain[[:space:]]*=/ {gsub(/[[:space:]]/, "", $2); v=$2} END {print v}' /etc/openuem-server/openuem.ini 2>/dev/null || true)"
 openuem_name="${openuem_name:-${HN}}"
 
 msg_ok "Completed Successfully!\n"

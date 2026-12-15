@@ -134,6 +134,33 @@ if [[ -f "$OPENUEM_SECRETS_FILE" ]]; then
   # shellcheck disable=SC1090
   . "$OPENUEM_SECRETS_FILE"
 fi
+# Recovery before generation (PRRT_kwDOT3k7I87EVb4j): on a re-run over
+# an existing install the secrets file may be empty/missing while
+# /etc/openuem-server/openuem.ini still holds the live credentials
+# ([DB] PostgresPassword, [JWT] Key). Generating a replacement here was
+# then persisted, applied via ALTER ROLE below, and — when the apt
+# candidate matched the installed package — the INI was left unchanged,
+# so the running server kept authenticating with the OLD password
+# against a database that now expected the NEW one. Recover the
+# configured values into the secrets file instead; if the INI yields
+# nothing usable, stop BEFORE touching PostgreSQL and let the operator
+# restore the secrets file (fresh installs have no INI and skip this).
+ini_db_val=""
+ini_jwt_val=""
+if [[ -f /etc/openuem-server/openuem.ini ]]; then
+  ini_db_val="$(awk -F'=' '/^[[:space:]]*PostgresPassword[[:space:]]*=/ {v=$2; sub(/^[[:space:]]+/,"",v); sub(/[[:space:]]+$/,"",v)} END {print v}' /etc/openuem-server/openuem.ini 2>/dev/null || true)"
+  ini_jwt_val="$(awk -F'=' '/^[[:space:]]*Key[[:space:]]*=/ && in_jwt {v=$2; sub(/^[[:space:]]+/,"",v); sub(/[[:space:]]+$/,"",v)} /^\[JWT\]/ {in_jwt=1} /^\[/ && !/^\[JWT\]/ {in_jwt=0} END {print v}' /etc/openuem-server/openuem.ini 2>/dev/null || true)"
+fi
+if [[ -z "${OPENUEM_DB_PASSWORD:-}" && -n "$ini_db_val" ]]; then
+  OPENUEM_DB_PASSWORD="$ini_db_val"
+fi
+if [[ -z "${OPENUEM_JWT_KEY:-}" && -n "$ini_jwt_val" ]]; then
+  OPENUEM_JWT_KEY="$ini_jwt_val"
+fi
+if [[ -f /etc/openuem-server/openuem.ini && -z "${OPENUEM_DB_PASSWORD:-}" ]]; then
+  msg_error "Existing OpenUEM configuration found (/etc/openuem-server/openuem.ini) but no database password could be recovered from ${OPENUEM_SECRETS_FILE} or the INI ([DB] PostgresPassword). Refusing to generate a replacement, persist it, and ALTER ROLE — that would strand the installed server authenticating with the old password. Restore the password in ${OPENUEM_SECRETS_FILE} (OPENUEM_DB_PASSWORD=...) or in the INI, then re-run; PostgreSQL has not been touched."
+  exit 1
+fi
 if [[ -z "${OPENUEM_DB_PASSWORD:-}" ]]; then
   OPENUEM_DB_PASSWORD="$(openssl rand -hex 24)"
 fi
@@ -168,7 +195,15 @@ fi
 chmod 0600 "${OPENUEM_SECRETS_FILE}.tmp.$$"
 mv -f "${OPENUEM_SECRETS_FILE}.tmp.$$" "$OPENUEM_SECRETS_FILE"
 chmod 0600 "$OPENUEM_SECRETS_FILE"
-umask 022
+# Deliberately no `umask 022` reset here (PRRT_kwDOT3k7I87EVb4o): the
+# restrictive 077 mask stays in force through the openuem-server package
+# install below, whose postinst creates the CA and component private
+# keys without setting a mask. Under 022 they would be created 0644 in
+# 0755 directories — world-readable until the postinst's final
+# chmod -R ug+rwX,o-rwx — letting any local account copy the CA key and
+# sign trusted certificates. Under 077 they are born 0600 in 0700 dirs.
+# Later writes that need broader access set modes explicitly (e.g. the
+# install -d -m 0755 systemd drop-in dirs below).
 
 # Create the role + database idempotently as the postgres superuser.
 runuser -u postgres -- psql -v ON_ERROR_STOP=1 -q <<SQL

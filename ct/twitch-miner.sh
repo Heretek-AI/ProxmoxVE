@@ -112,11 +112,10 @@ function update_script() {
   # above) instead of backing up the partial live files, and the
   # operator can also restore the live files from it manually.
   local restore_failed=0
-  if [[ -e "${backup_dir}/run.py" ]]; then
-    if ! cp -a "${backup_dir}/run.py" /opt/twitch-miner/app/run.py; then
-      restore_failed=1
-      msg_error "Failed to restore run.py; protected backup kept at ${backup_dir}"
-    fi
+  if [[ -e "${backup_dir}/run.py" ]] &&
+    ! cp -a "${backup_dir}/run.py" /opt/twitch-miner/app/run.py; then
+    restore_failed=1
+    msg_error "Failed to restore run.py; protected backup kept at ${backup_dir}"
   fi
   if [[ -d "${backup_dir}/cookies" ]]; then
     rm -rf /opt/twitch-miner/app/cookies
@@ -125,11 +124,10 @@ function update_script() {
       msg_error "Failed to restore cookies; protected backup kept at ${backup_dir}"
     fi
   fi
-  if [[ -f "${backup_dir}/twitch-miner.env" ]]; then
-    if ! install -m 0600 "${backup_dir}/twitch-miner.env" /etc/twitch-miner/twitch-miner.env; then
-      restore_failed=1
-      msg_error "Failed to restore twitch-miner.env; protected backup kept at ${backup_dir}"
-    fi
+  if [[ -f "${backup_dir}/twitch-miner.env" ]] &&
+    ! install -m 0600 "${backup_dir}/twitch-miner.env" /etc/twitch-miner/twitch-miner.env; then
+    restore_failed=1
+    msg_error "Failed to restore twitch-miner.env; protected backup kept at ${backup_dir}"
   fi
   if [[ "${restore_failed}" == "1" ]]; then
     msg_error "Failed to restore ${APP} configuration after update; protected backup(s) retained under ${backup_dir}. Restore the live files (run.py, cookies/, twitch-miner.env) from that backup before re-running the update — or simply re-run it: the update reuses the retained backup instead of backing up the partial live files. Do not delete ${backup_dir} until an update succeeds."

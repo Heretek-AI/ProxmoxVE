@@ -246,55 +246,21 @@ class GuardBehaviorTests(unittest.TestCase):
         return m.group(1) + "\n"
 
     def test_guard_checks_runpy_account_not_env(self):
-        install = INSTALL_PATH.read_text()
-        src = self.extract_start_sh(install)
-        with tempfile.TemporaryDirectory() as td:
-            root = Path(td)
-            app = root / "opt" / "twitch-miner" / "app"
-            app.mkdir(parents=True)
-            (app / "cookies").mkdir()
-            (app / "cookies" / "alice.pkl").write_text("x")
-            (app / "run.py").write_text('TwitchChannelPointsMiner(username="bob")\n')
-            venv = root / "opt" / "twitch-miner" / "venv" / "bin"
-            venv.mkdir(parents=True)
-            py = venv / "python"
-            py.write_text(
-                '#!/bin/sh\nif [ "$1" = "-c" ]; then shift; exec /usr/bin/python3 -c "$1"; fi\necho MINER_EXECUTED\n'
-            )
-            py.chmod(py.stat().st_mode | stat.S_IEXEC)
-            script = root / "start.sh"
-            script.write_text(
-                src.replace("/opt/twitch-miner", str(root / "opt" / "twitch-miner"))
-            )
-            script.chmod(script.stat().st_mode | stat.S_IEXEC)
-            env = dict(os.environ)
-            env["TWITCH_USERNAME"] = "alice"
-            # Explicit login policy: a caller's exported
-            # TWITCH_MINER_ALLOW_INTERACTIVE_LOGIN=1 must not leak
-            # in and turn this missing-cookie refusal into a run.
-            env["TWITCH_MINER_ALLOW_INTERACTIVE_LOGIN"] = "0"
-            r = subprocess.run(
-                ["bash", str(script)],
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=30,
-            )
-            out = r.stdout + r.stderr
-            self.assertNotEqual(r.returncode, 0, out)
-            self.assertIn("bob", out)
-            self.assertNotIn("MINER_EXECUTED", out)
-            # now give bob his cookie -> guard passes and miner execs
-            (app / "cookies" / "bob.pkl").write_text("x")
-            r2 = subprocess.run(
-                ["bash", str(script)],
-                env=env,
-                capture_output=True,
-                text=True,
-                timeout=30,
-            )
-            self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
-            self.assertIn("MINER_EXECUTED", r2.stdout + r2.stderr)
+        # run_guard pins TWITCH_MINER_ALLOW_INTERACTIVE_LOGIN=0, so an
+        # exported opt-in cannot leak in and mask the missing-cookie
+        # refusal below.
+        rc, out = self.run_guard(
+            'TwitchChannelPointsMiner(username="bob")\n', ["alice"]
+        )
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("bob", out)
+        self.assertNotIn("MINER_EXECUTED", out)
+        # now give bob his cookie -> guard passes and miner execs
+        rc, out = self.run_guard(
+            'TwitchChannelPointsMiner(username="bob")\n', ["alice", "bob"]
+        )
+        self.assertEqual(rc, 0, out)
+        self.assertIn("MINER_EXECUTED", out)
 
     def run_guard(self, run_py, cookie_names, **env_extra):
         install = INSTALL_PATH.read_text()

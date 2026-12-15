@@ -96,6 +96,13 @@ jobs:
       - name: Python unit tests (tests/heretek)
         run: python3 -B -m unittest discover -s tests/heretek -p 'test_*.py' -v
 
+      # Hermetic rerun: a stripped environment with TMPDIR=/tmp, exactly
+      # like CI. A test-harness bug (i2pd) passed for weeks on developer
+      # machines whose TMPDIR sits outside /tmp while failing here, so
+      # the suite must also pass with no inherited env beyond PATH/HOME.
+      - name: Python unit tests (tests/heretek, hermetic rerun)
+        run: env -i PATH="$PATH" HOME="$HOME" TMPDIR=/tmp python3 -B -m unittest discover -s tests/heretek
+
       - name: Tap manifest validator self-check
         run: |
           python3 -B -m py_compile heretek/scripts/check_tap_manifest.py heretek/scripts/sync_discussions.py

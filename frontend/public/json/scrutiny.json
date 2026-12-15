@@ -1,0 +1,60 @@
+{
+  "name": "Scrutiny",
+  "slug": "scrutiny",
+  "categories": [
+    9
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://github.com/AnalogJ/scrutiny/blob/master/docs/INSTALL_MANUAL.md",
+  "website": "https://github.com/AnalogJ/scrutiny",
+  "logo": "https://raw.githubusercontent.com/AnalogJ/scrutiny/master/webapp/frontend/src/assets/images/logo/scrutiny-logo-dark.png",
+  "config_path": "/opt/scrutiny/config/scrutiny.yaml",
+  "description": "Scrutiny is a hard drive health dashboard and S.M.A.R.T monitoring solution that merges manufacturer SMART metrics with real-world failure rates to track historical attribute trends and predict drive failures. The script installs the official Scrutiny web and collector binaries (pinned to v0.10.0, checksum-verified) together with InfluxDB 2.x, which Scrutiny auto-provisions on first start.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/scrutiny.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 4,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Scrutiny needs InfluxDB 2.x for SMART metrics and auto-provisions it on first start. The installer installs influxdb2 from the official InfluxData apt repository bound to localhost (127.0.0.1:8086) and stores the generated credentials in /opt/scrutiny/config/scrutiny.yaml, so keep that file backed up.",
+      "type": "info"
+    },
+    {
+      "text": "An unprivileged LXC cannot see the Proxmox host's physical disks by default. Scrutiny inside the container only monitors devices it can access (for example devices passed through to the container), so pass the host disks through to see host SMART data.",
+      "type": "warning"
+    },
+    {
+      "text": "The collector runs as the restricted scrutiny user (disk group) with CAP_SYS_RAWIO via systemd, matching upstream's rootless manual-install guidance. NVMe devices may additionally need CAP_SYS_ADMIN and a udev rule; see upstream docs/INSTALL_MANUAL.md.",
+      "type": "info"
+    },
+    {
+      "text": "The collector is scheduled daily at 02:00 by scrutiny-collector.timer (Persistent=true). Run it on demand with: systemctl start scrutiny-collector.service",
+      "type": "info"
+    },
+    {
+      "text": "Scrutiny has no login by default. Put it behind a reverse proxy with authentication if it is reachable beyond your trusted network.",
+      "type": "warning"
+    },
+    {
+      "text": "Binaries for v0.10.0 are pinned and SHA256-verified against the digests published with the GitHub release. Updates re-download the web, collector and frontend assets and restart the services, preserving the config files.",
+      "type": "info"
+    }
+  ]
+}

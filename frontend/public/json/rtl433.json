@@ -1,0 +1,57 @@
+{
+  "name": "RTL433",
+  "slug": "rtl433",
+  "categories": [
+    16,
+    18
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": null,
+  "documentation": "https://github.com/merbanan/rtl_433/blob/master/README.md",
+  "website": "https://github.com/merbanan/rtl_433",
+  "logo": null,
+  "config_path": "/opt/rtl433/rtl_433.conf",
+  "description": "rtl_433 is a generic data receiver that decodes radio transmissions from ISM-band devices (433 MHz, 868 MHz, 315 MHz, 915 MHz and more) using an RTL-SDR USB dongle, publishing decoded sensor events to MQTT or stdout. The script installs the pinned official 25.12 release binary (SHA-256 verified against the digest GitHub publishes for the asset) with a systemd unit reading /opt/rtl433/rtl_433.conf. The upstream Linux binary links librtlsdr.so.2 while Debian 13 ships SONAME librtlsdr.so.0, so the installer rewrites that one DT_NEEDED entry in place (identical symbol set, verified live) and refuses to continue if the patched binary does not run.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/rtl433.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 4,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "USB passthrough required: rtl_433 talks directly to an RTL-SDR dongle over USB, so the dongle must be passed through to this unprivileged LXC. On the Proxmox host: blacklist the DVB kernel modules so the host does not claim the dongle (create /etc/modprobe.d/blacklist-rtlsdr.conf with 'blacklist dvb_core', 'blacklist dvb_usb_rtl2832u', 'blacklist dvb_usb_rtl28xxu', 'blacklist dvb_usb_v2', 'blacklist r820t', 'blacklist rtl2830', 'blacklist rtl2832', 'blacklist rtl2832_sdr', 'blacklist rtl2838', unload them, then run depmod -a and update-initramfs -u), find the dongle with lsusb (e.g. 0bda:2838), make its node writable (chmod 0666 /dev/bus/usb/<bus>/<device> or a udev rule with MODE=\"0666\"), then add to /etc/pve/lxc/<ctid>.conf: 'lxc.cgroup2.devices.allow: c 189:* rwm' and 'lxc.mount.entry: /dev/bus/usb/<bus>/<device> dev/bus/usb/<bus>/<device> none bind,optional,create=file', and restart the container. USB bus/device numbers can change across reboots - update the mount entry to match lsusb output.",
+      "type": "warning"
+    },
+    {
+      "text": "No web interface. rtl_433 is a CLI daemon: decoded events go to MQTT and the journal. Edit /opt/rtl433/rtl_433.conf (frequency, MQTT broker, gain), then run: systemctl restart rtl433. Logs: journalctl -u rtl433 -f",
+      "type": "info"
+    },
+    {
+      "text": "The MQTT broker is configurable at install time with var_mqtt_broker (default mqtt://127.0.0.1:1883), e.g. var_mqtt_broker='mqtt://broker.lan:1883,user=rtl433,pass=secret,retain=1'. Broker credentials can also be supplied via the MQTT_USERNAME / MQTT_PASSWORD environment variables in the systemd unit. Change the broker later by editing the 'output' line in /opt/rtl433/rtl_433.conf.",
+      "type": "info"
+    },
+    {
+      "text": "The service is enabled but not started by the installer, so a container without a passed-through dongle does not crash-loop. Once USB passthrough is in place, start it with: systemctl enable --now rtl433",
+      "type": "info"
+    },
+    {
+      "text": "Updates run via /usr/bin/update inside the container: the new release is SHA-256 verified against the digest GitHub publishes, your rtl_433.conf is preserved, and the previous binary stays in place until the new one passes its run check.",
+      "type": "info"
+    }
+  ]
+}

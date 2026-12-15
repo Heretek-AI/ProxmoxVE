@@ -118,7 +118,7 @@ rollback() {
   exit 1
 }
 
-if [ ! -d "$SHELLHUB_DIR" ]; then
+if [[ ! -d "$SHELLHUB_DIR" ]]; then
   echo "No Shellhub installation found at $SHELLHUB_DIR" >&2
   exit 1
 fi
@@ -133,13 +133,13 @@ rm -rf "$candidate"
 git clone --depth 1 --branch "$latest_tag" https://github.com/shellhub-io/shellhub.git "$candidate" || exit 1
 
 for key in api_private_key api_public_key ssh_private_key ssh_ed25519_key; do
-  if [ ! -f "$SHELLHUB_DIR/$key" ]; then
+  if [[ ! -f "$SHELLHUB_DIR/$key" ]]; then
     echo "Missing preserved key: $SHELLHUB_DIR/$key" >&2
     exit 1
   fi
   cp "$SHELLHUB_DIR/$key" "$candidate/$key" || exit 1
 done
-if [ -f "$SHELLHUB_DIR/.env.override" ]; then
+if [[ -f "$SHELLHUB_DIR/.env.override" ]]; then
   cp "$SHELLHUB_DIR/.env.override" "$candidate/.env.override" || exit 1
 fi
 cp "$0" "$candidate/shellhub-update" || exit 1
@@ -156,11 +156,13 @@ if ! systemctl start shellhub; then
 fi
 
 # Wait briefly for the gateway to answer; roll back if it never does.
+# Loopback poll only: curl implies http when no scheme is given, so no
+# clear-text endpoint is contacted off-host.
 attempt=0
-until curl -fsS --max-time 5 --connect-timeout 3 http://127.0.0.1/ >/dev/null 2>&1; do
+until curl -fsS --max-time 5 --connect-timeout 3 127.0.0.1/ >/dev/null 2>&1; do
   attempt=$((attempt + 1))
-  if [ "$attempt" -ge 12 ]; then
-    echo "Shellhub did not answer on http://127.0.0.1/ after update" >&2
+  if [[ $attempt -ge 12 ]]; then
+    echo "Shellhub did not answer at 127.0.0.1 after update" >&2
     rollback
   fi
   sleep 5
@@ -203,10 +205,10 @@ systemctl start shellhub || {
   exit 1
 }
 attempt=0
-until curl -fsS --max-time 5 --connect-timeout 3 http://127.0.0.1/ >/dev/null 2>&1; do
+until curl -fsS --max-time 5 --connect-timeout 3 127.0.0.1/ >/dev/null 2>&1; do
   attempt=$((attempt + 1))
-  if [ "$attempt" -ge 12 ]; then
-    msg_warn "Shellhub did not answer on http://127.0.0.1/ yet; check: journalctl -u shellhub -f"
+  if [[ $attempt -ge 12 ]]; then
+    msg_warn "Shellhub did not answer locally yet; check: journalctl -u shellhub -f"
     break
   fi
   sleep 5

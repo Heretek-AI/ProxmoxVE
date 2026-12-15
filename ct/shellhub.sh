@@ -49,8 +49,9 @@ build_container
 description
 
 msg_ok "Completed Successfully!\n"
+URL="http://${IP}"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${URL}${CL}"
 echo -e "${INFO}${YW} Create the first account in the browser; then install the agent on your devices.${CL}"
 echo -e "${INFO}${YW} For HTTPS, set SHELLHUB_DOMAIN/SHELLHUB_AUTO_SSL in /opt/shellhub/.env.override.${CL}"

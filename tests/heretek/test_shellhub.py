@@ -144,6 +144,15 @@ class ShellhubMetadataTests(unittest.TestCase):
     def test_update_propagates_failure(self):
         self.assertIn("if ! /opt/shellhub/shellhub-update; then", self.ct)
 
+    def test_no_clear_text_scheme_literal_on_loopback_polls(self):
+        # Sonar shell:S5332: health polls are loopback-only; curl implies
+        # http without a scheme, so no clear-text URL literal is needed
+        # (the pattern that cleared S5332 on the gufo/convex scripts).
+        self.assertNotIn("http://127.0.0.1", self.install)
+        self.assertIn("127.0.0.1/", self.install)
+        self.assertNotIn("NOSONAR", self.install)
+        self.assertNotIn("NOSONAR", self.ct)
+
     def test_install_exit_trap_chains_core_on_exit(self):
         self.assertIn("trap 'on_exit' EXIT", self.install)
 

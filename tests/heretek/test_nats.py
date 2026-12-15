@@ -129,10 +129,21 @@ class NatsTests(unittest.TestCase):
     def test_update_validates_config_before_restart_and_awaits_health(self) -> None:
         validate = self.update.index("nats-server -t -c /etc/nats/nats.conf")
         restart = self.update.index("systemctl restart nats-server")
-        health = self.update.index("http://127.0.0.1:8222/healthz")
+        health = self.update.index("http://127.0.0.1:${NATS_MONITOR_PORT}/healthz")
         self.assertLess(validate, restart)
         self.assertLess(restart, health)
         self.assertLess(health, self.update.index("Updated successfully!"))
+
+    def test_update_reads_operator_monitor_port_for_readiness(self) -> None:
+        # PRRT...UVaA: an operator-changed monitor_port must be the
+        # readiness target; 8222 remains only the default.
+        self.assertIn("monitor_port", self.update)
+        self.assertIn('NATS_MONITOR_PORT="8222"', self.update)
+        self.assertIn("http://127.0.0.1:${NATS_MONITOR_PORT}/healthz", self.update)
+        self.assertNotIn("http://127.0.0.1:8222/healthz", self.update)
+        parse = self.update.index("monitor_port[[:space:]]*:")
+        restart = self.update.index("systemctl restart nats-server")
+        self.assertLess(parse, restart)
 
     def test_install_preserves_core_exit_trap(self) -> None:
         self.assertNotIn("trap '", self.install)

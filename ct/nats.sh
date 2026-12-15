@@ -90,6 +90,20 @@ function update_script() {
     msg_ok "Validated NATS configuration"
   fi
 
+  # Readiness must target the operator's monitoring endpoint, not a
+  # hardcoded port: an operator may have changed monitor_port in the
+  # preserved config (default 8222). Parse the effective value (last
+  # uncommented monitor_port wins in NATS config semantics for a scalar;
+  # fall back to 8222 when absent or not a plain port number).
+  local NATS_MONITOR_PORT="8222"
+  if [[ -f /etc/nats/nats.conf ]]; then
+    local _parsed_port
+    _parsed_port="$(sed -n 's/^[[:space:]]*monitor_port[[:space:]]*:[[:space:]]*["'"'"']\?\([0-9][0-9]*\)["'"'"']\?[[:space:]]*\(#.*\)\?$/\1/p' /etc/nats/nats.conf | tail -n 1)"
+    if [[ "$_parsed_port" =~ ^[0-9]+$ ]] && ((10#${_parsed_port} >= 1 && 10#${_parsed_port} <= 65535)); then
+      NATS_MONITOR_PORT="$_parsed_port"
+    fi
+  fi
+
   msg_info "Restarting NATS Service"
   if ! systemctl restart nats-server; then
     msg_error "Failed to restart nats-server ${NATS_VERSION}. Check: journalctl -u nats-server"
@@ -110,7 +124,7 @@ function update_script() {
     if ((NATS_CURL_MAX_TIME > 5)); then
       NATS_CURL_MAX_TIME=5
     fi
-    if curl -fsS --connect-timeout 2 --max-time "${NATS_CURL_MAX_TIME}" "http://127.0.0.1:8222/healthz" >/dev/null 2>&1; then
+    if curl -fsS --connect-timeout 2 --max-time "${NATS_CURL_MAX_TIME}" "http://127.0.0.1:${NATS_MONITOR_PORT}/healthz" >/dev/null 2>&1; then
       NATS_HEALTHY="yes"
       break
     fi

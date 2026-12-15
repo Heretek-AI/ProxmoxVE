@@ -48,13 +48,43 @@ function update_script() {
 
   # Keep the previous Compose file for rollback: the candidate image is
   # pulled before anything running is touched, and a failed start
-  # restores this copy (which pins the previous image tag) instead of
-  # leaving the service offline. The env file (which holds AUTH_KEY)
+  # restores this copy (pinned to the previous image by rollback tag
+  # below) instead of leaving the service offline. The env file (which holds AUTH_KEY)
   # and the bind-mounted data directory are never touched by an update.
   local backup_compose="/opt/signal-cli-rest-api/docker-compose.yml.bak"
   msg_info "Backing up Configuration"
   cp /opt/signal-cli-rest-api/docker-compose.yml "${backup_compose}"
   msg_ok "Backed up Configuration"
+
+  # Pin the rollback backup to the running image's identity BEFORE any
+  # pull: the backup otherwise preserves only the tag text, so after an
+  # earlier update installed the floating ":latest" tag, a later failed
+  # candidate pulled under that same tag would be reselected by a
+  # rollback that restores the backup text. Capture the running
+  # container's image ID (falling back to the configured local image
+  # when the container is absent, e.g. the service is stopped), tag it
+  # locally as rollback-<short-id>, and write that tag into the backup
+  # so both restore branches start the previously working image. If the
+  # previous image cannot be preserved, abort before pulling anything.
+  local previous_image_id=""
+  previous_image_id="$(docker inspect -f '{{.Image}}' signal-cli-rest-api 2>/dev/null || true)"
+  if [[ ! "${previous_image_id}" =~ ^sha256:([0-9a-f]{12})[0-9a-f]{52}$ ]]; then
+    local configured_image=""
+    configured_image="$(sed -n 's/^[[:space:]]*image:[[:space:]]*//p' "${backup_compose}" | head -n 1 | awk '{print $1}')"
+    if [[ -n "${configured_image}" ]]; then
+      previous_image_id="$(docker image inspect -f '{{.Id}}' "${configured_image}" 2>/dev/null || true)"
+    fi
+  fi
+  if [[ ! "${previous_image_id}" =~ ^sha256:([0-9a-f]{12})[0-9a-f]{52}$ ]]; then
+    msg_error "Could not resolve the currently installed ${APP} image; aborting update before pulling."
+    exit 1
+  fi
+  local rollback_tag="rollback-${previous_image_id:7:12}"
+  if ! docker tag "${previous_image_id}" "bbernhard/signal-cli-rest-api:${rollback_tag}" 2>/dev/null; then
+    msg_error "Failed to create a rollback tag for the current ${APP} image; aborting update before pulling."
+    exit 1
+  fi
+  sed -i -E "s|(image:[[:space:]]*bbernhard/signal-cli-rest-api:)[A-Za-z0-9._-]+|\1${rollback_tag}|" "${backup_compose}"
 
   # Resolve the newest upstream release: GitHub tag "0.102" is also the
   # Docker Hub tag "0.102" (verified: both pointed at the same image

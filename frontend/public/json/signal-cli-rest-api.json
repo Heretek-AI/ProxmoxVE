@@ -45,7 +45,7 @@
             "type": "info"
         },
         {
-            "text": "MODE=json-rpc (the upstream default daemon mode: one long-running signal-cli JVM serves every request) is set in the env file; upstream also offers MODE=normal and MODE=native (lower memory, slower per call) and MODE=json-rpc-native. AUTO_RECEIVE_SCHEDULE and the other upstream env vars documented at https://github.com/bbernhard/signal-cli-rest-api#advanced-settings can be added to the env file.",
+            "text": "MODE=json-rpc (the upstream default daemon mode: one long-running signal-cli JVM serves every request) is set in the env file; upstream also offers MODE=normal and MODE=native (lower memory, slower per call) and MODE=json-rpc-native. AUTO_RECEIVE_SCHEDULE can be added to the env file only with MODE=normal or MODE=native: upstream refuses to start when it is set together with MODE=json-rpc, so remove it before switching back to json-rpc. The other upstream env vars documented at https://github.com/bbernhard/signal-cli-rest-api#advanced-settings can be added to the env file.",
             "type": "info"
         },
         {

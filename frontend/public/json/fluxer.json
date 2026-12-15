@@ -1,0 +1,64 @@
+{
+    "name": "Fluxer",
+    "slug": "fluxer",
+    "categories": [
+        18
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 443,
+    "documentation": "https://docs.fluxer.com/operator/docker/",
+    "website": "https://fluxer.com",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/fluxer.webp",
+    "config_path": "/opt/fluxer/fluxer.env",
+    "description": "Fluxer is a free and open-source instant messaging and VoIP chat app for friends, groups and communities — a self-hosted Discord alternative. This LXC runs the upstream single-container Docker Compose release (pinned ghcr.io/fluxerapp/fluxer:2026.1215.42847, SHA-256-verified compose.yaml and fluxer.env from the GitHub release) under a systemd unit, with Caddy as the edge inside the container, all data in the fluxer-data Docker volume, and voice/video on 7881/tcp + 7882/udp. Upstream minimums: 2 vCPU, 4 GB RAM (2 GB bare minimum), 20 GB disk.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/fluxer.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "FLUXER_DOMAIN: set var_fluxer_domain=chat.example.org when creating the container to serve Fluxer at your own domain (point its A record at the container's public address first, leave out the AAAA record for Docker). Without it, the container's IP is used: a public IP gets a Let's Encrypt certificate, but passkeys never work on an IP address, and a private IP gets a certificate from Fluxer's own authority — browsers warn until each device trusts it via http://<IP>/fluxer-root.crt. The reserved example domains upstream refuses (chat.example.com and friends) are rejected at install time.",
+            "type": "info"
+        },
+        {
+            "text": "First launch: after the container turns healthy, open https://<domain-or-IP> and paste the setup token from /root/fluxer.creds inside the container (mode 600; reprint any time with: docker compose -f /opt/fluxer/compose.yaml exec fluxer fluxerd setup-token) into the setup wizard to create the first admin account. The wizard's username-vs-email sign-in choice cannot be changed later — without SMTP configured, pick usernames. Anyone holding the token can finish first-time setup, so use it promptly and delete the file.",
+            "type": "warning"
+        },
+        {
+            "text": "Ports the container publishes: 80/tcp (certificate checks, redirect to HTTPS), 443/tcp + 443/udp (HTTP/3), 7881/tcp and 7882/udp (voice/video media — these always connect directly, also behind a reverse proxy or Cloudflare Tunnel). Forward all of them publicly, or route the hostname to the container's Caddy and forward only the voice ports.",
+            "type": "info"
+        },
+        {
+            "text": "Docker in an unprivileged LXC: this script enables nesting and keyctl on the container, which upstream's Proxmox Docker route requires. Proxmox still recommends Docker in a VM; if a future Proxmox update breaks Docker in the LXC, move the instance with a Fluxer backup (fluxerd backup) to the systemd or VM route upstream documents. Never put the fluxer-data volume on NFS/SMB — PostgreSQL runs inside it.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration lives in /opt/fluxer/fluxer.env (mode 600) next to /opt/fluxer/compose.yaml. Edit it, then restart with: systemctl restart fluxer. No secret is generated or committed by this installer — Fluxer creates its database passwords and keys itself inside the fluxer-data volume on first start. Backups fluxerd takes (including its certificate authority key) live in that same volume, so protect them like the container itself.",
+            "type": "info"
+        },
+        {
+            "text": "Updates go through /usr/bin/update: one helper resolves the newest fluxer-release, changes only the image tag in compose.yaml (upstream's documented compose upgrade), pulls and restarts — fluxerd backs up its database, passwords and keys before upgrading them. fluxer.env is preserved untouched. An older release cannot run on a newer database, so after a failed upgrade follow upstream's rollback procedure (restore the pre-upgrade backup) instead of downgrading the tag blindly.",
+            "type": "info"
+        },
+        {
+            "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below both Fluxer's minimums and the multi-GB image pull, and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body.",
+            "type": "warning"
+        }
+    ]
+}

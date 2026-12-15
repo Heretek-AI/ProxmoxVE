@@ -29,6 +29,17 @@
 6. Major (PRRT_kwDOT3k7I87ES3bP): /var/lib/kratos was chmod 755, so
    any local user could traverse to the 0644 SQLite identity store.
    Must be restricted to owner+group (750).
+7. Major (PRRT_kwDOT3k7I87ETYUS): the rerun deleted the pre-update
+   recovery snapshot before downloading, so a download failure on
+   retry left no snapshot at all. Each attempt must take a fresh,
+   separate snapshot without deleting the previous failed snapshot.
+8. Major (PRRT_kwDOT3k7I87ETYUY): backup/install failures after
+   staging restarted the old binary but kept the new version stamp,
+   so the next update reported no update. Both branches must restore
+   the previous stamp before exiting.
+9. Minor (PRRT_kwDOT3k7I87ETYUi): KRATOS_PUBLIC_URL without a trailing
+   slash produced broken ui_urls (https://hostlogin). The base URL
+   must be normalized to end with / before deriving endpoint URLs.
 """
 
 from __future__ import annotations
@@ -104,11 +115,49 @@ class KratosUpdateTests(unittest.TestCase):
 
     # -- thread 2: fresh backup, no restore on success -------------------
     def test_fresh_backup_per_attempt(self):
-        # Stale store from a previous failed attempt is dropped before use.
-        self.assertRegex(
+        # ETYUS: a fresh, separate snapshot per attempt (mktemp dir);
+        # the previous failed attempt's snapshot is NOT deleted first.
+        self.assertNotRegex(
             self.ct,
             r'rm -rf "\$\{_kratos_backup_store\}"\n\n  if check_for_gh_release',
         )
+        self.assertIn('mktemp -d "${_kratos_backup_prefix}.XXXXXXXX"', self.ct)
+        mktemp_at = line_no(self.ct, r'mktemp -d "\$\{_kratos_backup_prefix\}')
+        stop_at = line_no(self.ct, r"systemctl stop kratos")
+        self.assertGreater(mktemp_at, stop_at)
+
+    def test_failed_snapshot_kept_and_only_attempt_store_discarded(self):
+        # Migration failure keeps the attempt snapshot for recovery...
+        migrate_fail = lines_between(
+            self.ct, r"migrate sql", r'msg_ok "Migrated Database"'
+        )
+        self.assertIn("backup kept at ${_kratos_backup_store}", migrate_fail)
+        self.assertNotIn('rm -rf "${_kratos_backup_store}"', migrate_fail)
+        # ...and success discards only that attempt's store (retained
+        # from test_no_restore_on_success_path).
+        between = lines_between(
+            self.ct,
+            r'msg_ok "Started Service"',
+            r'msg_ok "Updated successfully!"',
+        )
+        self.assertIn('rm -rf "${_kratos_backup_store}"', between)
+
+    def test_backup_and_install_failures_restore_version_stamp(self):
+        # ETYUY: both pre-install failure branches restore the stamp.
+        backup_fail = lines_between(
+            self.ct,
+            r"Backing up Configuration and Data",
+            r'msg_ok "Backed up Configuration and Data"',
+        )
+        self.assertIn("kratos_restore_version_stamp", backup_fail)
+        self.assertIn("exit 1", backup_fail)
+        install_fail = lines_between(
+            self.ct,
+            r"install -m 0755 \"\$\{_kratos_stage\}/kratos\" /opt/kratos/kratos\.new",
+            r'msg_ok "Updated Kratos binary"',
+        )
+        self.assertIn("kratos_restore_version_stamp", install_fail)
+        self.assertIn("exit 1", install_fail)
 
     def test_no_restore_on_success_path(self):
         # No invocation of the manifest-based helpers (names may still
@@ -162,6 +211,17 @@ class KratosUpdateTests(unittest.TestCase):
         # Advertised URL must not point operators at the routable IP.
         self.assertNotIn("http://${IP}:4434", self.ct)
         self.assertIn("loopback only", self.ct)
+
+    # -- thread 9: public URL trailing-slash normalization ----------------
+    def test_public_url_normalized_before_deriving_ui_urls(self):
+        norm_at = line_no(
+            self.install,
+            r'\[\[ "\$\{KRATOS_PUBLIC_URL\}" == \*/ \]\] \|\| KRATOS_PUBLIC_URL="\$\{KRATOS_PUBLIC_URL\}/"',
+        )
+        warn_at = line_no(self.install, r'msg_warn "Public URL is plain HTTP')
+        ui_at = line_no(self.install, r"ui_url: \$\{KRATOS_PUBLIC_URL\}error")
+        self.assertLess(norm_at, warn_at)
+        self.assertLess(norm_at, ui_at)
 
     # -- thread 6: data dir perms ----------------------------------------
     def test_data_dir_restricted_before_migration(self):

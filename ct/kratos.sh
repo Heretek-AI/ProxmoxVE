@@ -46,15 +46,18 @@ function update_script() {
   # previous stamp and restore it on any post-stage failure: otherwise the
   # checker would report "no update" on retry and skip the migration.
   local _kratos_prev_stamp="" _kratos_stamp_existed=0
-  local _kratos_backup_store="/opt/${NSAPP:-kratos}.backup"
+  local _kratos_backup_prefix="/opt/${NSAPP:-kratos}.backup"
+  local _kratos_backup_store=""
   if [[ -f "${HOME}/.kratos" ]]; then
     _kratos_prev_stamp="$(<"${HOME}/.kratos")"
     _kratos_stamp_existed=1
   fi
-  # Fresh backup per attempt: drop any store left by a previous failed
-  # attempt (create_backup keeps paths already in its manifest, so a
-  # stale store would be reused instead of re-snapshotting current data).
-  rm -rf "${_kratos_backup_store}"
+  # Fresh snapshot per attempt, kept separate from any previous failed
+  # attempt's snapshot: do NOT delete an earlier recovery snapshot here.
+  # If this attempt then fails while downloading (before a new snapshot
+  # is taken), the earlier snapshot must still exist for manual recovery.
+  # The attempt store below is created with mktemp after the service
+  # stops, and only that store is discarded on success.
 
   if check_for_gh_release "kratos" "ory/kratos"; then
     # Stage BEFORE stopping the service: deploy into a temp dir and
@@ -86,25 +89,34 @@ function update_script() {
     fi
     msg_ok "Stopped Service"
 
-    # Fresh snapshot with the service stopped (consistent DB copy). The
-    # binary-only deployment never replaces /etc/kratos or
-    # /var/lib/kratos, so this backup is a safety net only: it is
-    # discarded after a successful update, never restored over current
-    # data on the success path.
+    # Fresh snapshot with the service stopped (consistent DB copy), in a
+    # new mktemp store separate from any previous failed attempt's
+    # snapshot. The binary-only deployment never replaces /etc/kratos or
+    # /var/lib/kratos, so this backup is a safety net only: this attempt's
+    # store is discarded after a successful update, never restored over
+    # current data on the success path, and earlier failed snapshots are
+    # left in place for manual recovery.
     msg_info "Backing up Configuration and Data"
+    _kratos_backup_store="$(mktemp -d "${_kratos_backup_prefix}.XXXXXXXX")"
     if ! mkdir -p "${_kratos_backup_store}/etc" "${_kratos_backup_store}/var" ||
       ! cp -a /etc/kratos "${_kratos_backup_store}/etc/kratos" ||
       ! cp -a /var/lib/kratos "${_kratos_backup_store}/var/kratos"; then
+      # Staging already wrote the new version stamp: restore the previous
+      # stamp so a retry re-runs the update instead of reporting no update.
+      kratos_restore_version_stamp "${_kratos_stamp_existed}" "${_kratos_prev_stamp}"
       msg_error "Backup failed; restarting Kratos on the previous version"
       systemctl start kratos || true
-      rm -rf "${_kratos_stage}"
+      rm -rf "${_kratos_stage}" "${_kratos_backup_store}"
       exit 1
     fi
     msg_ok "Backed up Configuration and Data"
 
     if ! install -m 0755 "${_kratos_stage}/kratos" /opt/kratos/kratos.new ||
       ! mv -f /opt/kratos/kratos.new /opt/kratos/kratos; then
-      msg_error "Failed to install updated Kratos binary; restarting previous version"
+      # Staging already wrote the new version stamp: restore the previous
+      # stamp so a retry re-runs the update instead of reporting no update.
+      kratos_restore_version_stamp "${_kratos_stamp_existed}" "${_kratos_prev_stamp}"
+      msg_error "Failed to install updated Kratos binary; restarting previous version (backup kept at ${_kratos_backup_store})"
       systemctl start kratos || true
       rm -rf "${_kratos_stage}"
       exit 1

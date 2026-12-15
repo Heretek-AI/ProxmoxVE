@@ -37,6 +37,10 @@ KRATOS_HOST="${LOCAL_IP:-$(hostname -I 2>/dev/null | awk '{print $1}')}"
 # Override with KRATOS_PUBLIC_URL=https://kratos.example.com/ when that
 # proxy hostname is known; never use --dev to work around this.
 KRATOS_PUBLIC_URL="${KRATOS_PUBLIC_URL:-http://${KRATOS_HOST}:4433/}"
+# Endpoint ui_urls below are derived by appending paths to this base
+# (e.g. ${KRATOS_PUBLIC_URL}login), so normalize it to end with /
+# first: https://kratos.example.com must not become ...comlogin.
+[[ "${KRATOS_PUBLIC_URL}" == */ ]] || KRATOS_PUBLIC_URL="${KRATOS_PUBLIC_URL}/"
 if [[ "${KRATOS_PUBLIC_URL}" != https://* ]]; then
   msg_warn "Public URL is plain HTTP - Kratos session/CSRF cookies keep the Secure attribute and browsers will not send them over HTTP. Put Kratos behind a TLS-terminating proxy and set KRATOS_PUBLIC_URL to its https:// URL (see /etc/kratos/kratos.yaml)."
 fi

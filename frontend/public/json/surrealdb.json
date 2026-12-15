@@ -1,0 +1,56 @@
+{
+    "name": "SurrealDB",
+    "slug": "surrealdb",
+    "categories": [
+        8
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": null,
+    "documentation": "https://surrealdb.com/docs",
+    "website": "https://surrealdb.com",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/surrealdb.webp",
+    "config_path": "/etc/surrealdb/surrealdb.env",
+    "description": "SurrealDB is a multi-model database combining documents, relational, graph and time-series data with SurrealQL. The script installs the official surreal binary release (Linux amd64/arm64 tarball, SHA-256 verified against the digest published with the GitHub release) as a native LXC service. The HTTP, SQL and WebSocket API listens on port 8000; there is no locally served web UI.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/surrealdb.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 10,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "root",
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "No local web UI: port 8000 serves the HTTP/SQL/WebSocket API only, and the / path answers with a redirect to the hosted Surrealist at surrealdb.com (verified against the official binary). interface_port is therefore null. Connect with the surreal CLI or an SDK to <IP>:8000, for example: surreal sql --endpoint <IP>:8000 --user root (password in /etc/surrealdb/surrealdb.env).",
+            "type": "info"
+        },
+        {
+            "text": "The root password is generated at install (openssl rand -hex 24) and stored as SURREAL_PASS in /etc/surrealdb/surrealdb.env (mode 600, root-owned; read it as root inside the container). The installer never starts SurrealDB with a published upstream default. Root credentials are only applied when the datastore is new: editing the env file later does not change an existing root password, so rotate with ALTER USER / DEFINE USER OVERWRITE over SQL and update the file to match.",
+            "type": "warning"
+        },
+        {
+            "text": "Binary: /opt/surrealdb/surreal. Data: /var/lib/surrealdb/data (SurrealKV). The surrealdb service runs as the surrealdb system user, reads its root credentials and bind address (0.0.0.0:8000) from /etc/surrealdb/surrealdb.env via systemd EnvironmentFile, and restarts on failure.",
+            "type": "info"
+        },
+        {
+            "text": "Updates re-download the latest release, verify it against the SHA-256 digest published with the GitHub release before stopping the service, then swap the binary and restart (attempting a restart if the swap fails). Config, credentials and data are untouched.",
+            "type": "info"
+        },
+        {
+            "text": "Port 8000 is plaintext HTTP/WebSocket with no TLS in the container. Put a TLS reverse proxy in front if it is reachable beyond your trusted network, and do not expose the root credentials.",
+            "type": "warning"
+        }
+    ]
+}

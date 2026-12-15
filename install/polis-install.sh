@@ -1,0 +1,198 @@
+#!/usr/bin/env bash
+
+# Author: BillyOutlast
+# License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
+# Source: https://github.com/ory/polis | Docs: https://www.ory.com/docs/polis
+
+source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
+color
+verb_ip6
+catch_errors
+setting_up_container
+network_check
+update_os
+
+msg_info "Installing Dependencies"
+$STD apt-get install -y \
+  ca-certificates \
+  curl \
+  gnupg \
+  openssl
+msg_ok "Installed Dependencies"
+
+# docker-ce/docker-ce-cli/containerd.io/docker-compose-plugin are only
+# published in Docker's official apt repository, which a fresh Debian 13
+# container does not have. setup_docker (loaded by update_os) adds that
+# repository, refreshes apt and installs the packages itself; asking
+# apt-get for them before that fails. It also enables and starts docker.
+setup_docker
+
+# Ory Polis publishes no Linux binary tarballs (the GitHub releases for
+# ory/polis carry no assets); the supported self-hosted delivery is the
+# official Docker image documented at
+# https://www.ory.com/docs/polis/guides/service (boxyhq/jackson) plus its
+# Postgres database. Both images are pinned by digest below — bump the
+# tag AND digest together when moving to a new Polis release, and pull
+# the digest from the registry manifest for the new tag before doing so.
+POLIS_VERSION="26.2.0"
+POLIS_IMAGE="boxyhq/jackson:${POLIS_VERSION}@sha256:9165f3db9d9f5d3262f23446e860f4929f462d1d9c954af13f3bb44910c3a699"
+POSTGRES_IMAGE="postgres:18.4@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636"
+POLIS_DIR="/opt/polis"
+
+get_lxc_ip
+
+# EXTERNAL_URL/NEXTAUTH_URL are the public URLs embedded in SAML/OIDC
+# callbacks and Admin Portal links. For browser auth to work from
+# outside, they must be the URL users actually reach. Override with
+# POLIS_PUBLIC_URL=https://polis.example.com when Polis sits behind a
+# TLS-terminating reverse proxy; never expose the plain-HTTP listener
+# directly for production SSO.
+POLIS_PUBLIC_URL="${POLIS_PUBLIC_URL:-http://${LOCAL_IP}:5225}"
+if [[ "${POLIS_PUBLIC_URL}" != https://* ]]; then
+  msg_warn "Public URL is plain HTTP (${POLIS_PUBLIC_URL}). Put Polis behind a TLS-terminating proxy and set POLIS_PUBLIC_URL to its https:// URL before configuring SSO connections (see /opt/polis/.env)."
+fi
+
+msg_info "Installing Ory Polis ${POLIS_VERSION}"
+# Private from the start: .env holds the API keys, the NextAuth secret,
+# the database password/encryption key and the Admin Portal credentials.
+install -d -m 0700 "$POLIS_DIR"
+
+# Generated at install time and stored only in this container's .env.
+# All secret values are hex/base64 from openssl, so they need no URL
+# encoding when interpolated into DB_URL.
+POLIS_DB_PASSWORD=$(openssl rand -hex 32)
+POLIS_API_KEY=$(openssl rand -hex 32)
+POLIS_NEXTAUTH_SECRET=$(openssl rand -hex 32)
+POLIS_DB_ENCRYPTION_KEY=$(openssl rand -base64 32)
+POLIS_ADMIN_PASSWORD=$(openssl rand -hex 16)
+
+cat <<EOF >"${POLIS_DIR}/.env"
+# Ory Polis environment. Generated at install time; the secrets below
+# are unique to this container — never commit them elsewhere.
+# Restart the stack after editing: systemctl restart polis
+# Override the public URLs (with a trailing-free https:// URL) when
+# Polis is reached through a TLS-terminating reverse proxy.
+EXTERNAL_URL=${POLIS_PUBLIC_URL}
+NEXTAUTH_URL=${POLIS_PUBLIC_URL}
+
+HOSTNAME=0.0.0.0
+PORT=5225
+POLIS_NO_ANALYTICS=1
+
+API_KEYS=${POLIS_API_KEY}
+JACKSON_API_KEYS=${POLIS_API_KEY}
+NEXTAUTH_SECRET=${POLIS_NEXTAUTH_SECRET}
+NEXTAUTH_ADMIN_CREDENTIALS=admin@polis.local:${POLIS_ADMIN_PASSWORD}
+
+DB_ENGINE=sql
+DB_TYPE=postgres
+DB_URL=postgres://polis:${POLIS_DB_PASSWORD}@postgres:5432/polis
+DB_ENCRYPTION_KEY=${POLIS_DB_ENCRYPTION_KEY}
+
+# Interpolated by Docker Compose for the postgres service below.
+POLIS_DB_PASSWORD=${POLIS_DB_PASSWORD}
+EOF
+chmod 600 "${POLIS_DIR}/.env"
+
+cat <<EOF >"${POLIS_DIR}/docker-compose.yml"
+# Ory Polis stack, generated at install time. Secrets live only in
+# ${POLIS_DIR}/.env (mode 600), referenced via env_file/POLIS_DB_PASSWORD.
+# The database port is deliberately not published: Postgres is reachable
+# only from the polis service on the internal compose network.
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: polis
+      POSTGRES_USER: polis
+      POSTGRES_PASSWORD: \${POLIS_DB_PASSWORD}
+    volumes:
+      # postgres:18+ stores data below /var/lib/postgresql (not the
+      # pre-18 /var/lib/postgresql/data mount point).
+      - polis_pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U polis -d polis"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  polis:
+    image: ${POLIS_IMAGE}
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: true
+    ports:
+      - "5225:5225"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  polis_pgdata:
+EOF
+chmod 644 "${POLIS_DIR}/docker-compose.yml"
+
+# Re-download/updater used by update_script in ct/polis.sh. It re-pulls
+# the pinned images and recreates the containers; data lives in the
+# polis_pgdata volume, so no data backup step is needed here (export a
+# database backup before bumping the pinned digests).
+cat >"${POLIS_DIR}/polis-update.src" <<'UPDATEEOF'
+#!/usr/bin/env bash
+set -euo pipefail
+cd /opt/polis
+if ! docker compose pull; then
+  printf 'docker compose pull failed; check journalctl -u polis.\n' >&2
+  exit 1
+fi
+docker compose up -d --remove-orphans
+UPDATEEOF
+chmod 755 "${POLIS_DIR}/polis-update.src"
+msg_ok "Installed Ory Polis ${POLIS_VERSION}"
+
+msg_info "Creating Service"
+cat <<'EOF' >/etc/systemd/system/polis.service
+[Unit]
+Description=Ory Polis SSO service (Docker Compose stack)
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/polis
+ExecStart=/usr/bin/docker compose up -d --remove-orphans
+ExecStop=/usr/bin/docker compose down
+TimeoutStartSec=0
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+msg_ok "Created Service"
+
+msg_info "Starting Ory Polis"
+$STD docker compose -f "${POLIS_DIR}/docker-compose.yml" pull
+$STD systemctl enable --now polis
+msg_ok "Started Ory Polis"
+
+msg_info "Waiting for Ory Polis health check"
+POLIS_HEALTHY=0
+for _ in $(seq 1 60); do
+  if curl -fsS http://127.0.0.1:5225/api/health >/dev/null 2>&1; then
+    POLIS_HEALTHY=1
+    break
+  fi
+  sleep 5
+done
+if [[ "$POLIS_HEALTHY" != "1" ]]; then
+  msg_error "Ory Polis did not answer http://127.0.0.1:5225/api/health within 5 minutes; check: journalctl -u polis, docker compose -f ${POLIS_DIR}/docker-compose.yml logs"
+  exit 1
+fi
+msg_ok "Ory Polis is healthy"
+
+motd_ssh
+customize
+cleanup_lxc

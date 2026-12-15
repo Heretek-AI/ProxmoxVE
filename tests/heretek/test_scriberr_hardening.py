@@ -534,12 +534,46 @@ class ScriberrUpdateTrapRuntimeTests(unittest.TestCase):
         # suppressed around the call so the READY_RC marker is observable.
         r = self.run_scenario(
             self._ready_scenario(
-                "set +e\n"
-                "scriberr_update_ready; rc=$?; echo READY_RC=$rc; exit $rc\n"
+                "set +e\nscriberr_update_ready; rc=$?; echo READY_RC=$rc; exit $rc\n"
             )
         )
         self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("READY_RC=1", r.stdout + r.stderr)
+
+    def test_ready_probes_configured_port_from_env_file(self):
+        # Regression (PR #667): an operator PORT=9090 in scriberr.env is
+        # what the systemd unit passes to Scriberr; probing hardcoded
+        # 8080 would burn the whole readiness budget and roll back a
+        # healthy replacement. Quoted value exercises the trim.
+        p = self._sandbox_update_tree()
+        p["env"].write_text('HOST=0.0.0.0\nPORT="9090"\n', encoding="utf-8")
+        _write_stub(
+            self.bin / "curl",
+            'echo "curl $*" >>"$CALL_LOG"\n'
+            'case "$*" in *":9090/"*) echo 200 ;; *) echo 000; exit 7 ;; esac\n',
+        )
+        body = f"_SCRIBERR_UPDATE_ENV_PATH='{p['env']}'\n" + self._ready_scenario(
+            "scriberr_update_ready\n"
+        )
+        r = self.run_scenario(body)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("127.0.0.1:9090/api/v1/auth/registration-status", self.calls())
+        self.assertNotIn("127.0.0.1:8080/", self.calls())
+
+    def test_ready_defaults_to_8080_without_valid_port(self):
+        # No usable PORT in scriberr.env -> the historical 8080 default.
+        p = self._sandbox_update_tree()
+        p["env"].write_text("HOST=127.0.0.1\nPORT=notaport\n", encoding="utf-8")
+        _write_stub(
+            self.bin / "curl",
+            'echo "curl $*" >>"$CALL_LOG"\necho "${STUB_HTTP_CODE:-200}"\n',
+        )
+        body = f"_SCRIBERR_UPDATE_ENV_PATH='{p['env']}'\n" + self._ready_scenario(
+            "scriberr_update_ready\n"
+        )
+        r = self.run_scenario(body)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("127.0.0.1:8080/api/v1/auth/registration-status", self.calls())
 
     def test_ready_failure_exits_with_flags_set_and_restores_prior(self):
         """The update gate: readiness failure exits nonzero while the
@@ -776,7 +810,10 @@ exit 0
             "umask 022\n"
             "printf() {\n"
             "  builtin printf '%s\\n' \"${@:2}\"\n"
-            '  stat -c %a "$HOME/scriberr.creds" > "$HOME/mode-during.txt" 2>/dev/null || true\n'
+            # Write to a temp file and rename only after stat succeeds:
+            # a direct redirect creates mode-during.txt (empty) before
+            # stat writes, and the polling reader would stop on "".
+            '  stat -c %a "$HOME/scriberr.creds" > "$HOME/.mode-during.tmp" 2>/dev/null && mv "$HOME/.mode-during.tmp" "$HOME/mode-during.txt" || true\n'
             "  sleep 1\n"
             "}\n"
             "scriberr_bootstrap_admin\n"

@@ -90,11 +90,32 @@ _scriberr_update_restore_prior() {
 # instead of burning the whole budget. Returns non-zero -> the caller
 # exits non-zero with the recovery flags still set, so the EXIT trap
 # restores the prior binary/data/env and restarts it.
+#
+# The probe port is the effective service port: the systemd unit loads
+# scriberr.env via EnvironmentFile, so an operator's PORT=9090 there is
+# what Scriberr binds. Probing the compiled-in 8080 would wait out the
+# full budget and roll back a healthy replacement. The last PORT=
+# assignment in the env file wins (systemd EnvironmentFile semantics);
+# SCRIBERR_UPDATE_PORT overrides for tests; unset/invalid falls back to
+# 8080.
 scriberr_update_ready() {
   local timeout="${SCRIBERR_UPDATE_READY_TIMEOUT:-1800}"
   local deadline=$((SECONDS + timeout)) inactive=0 code
   local curl_max="${SCRIBERR_UPDATE_READY_CURL_TIMEOUT:-10}"
   local poll_sleep="${SCRIBERR_UPDATE_READY_SLEEP:-2}"
+  local port="${SCRIBERR_UPDATE_PORT:-}" env_file="${_SCRIBERR_UPDATE_ENV_PATH:-/opt/scriberr/scriberr.env}"
+  if [[ -z "$port" && -r "$env_file" ]]; then
+    port=$(awk -F= '/^PORT=/{value=$2} END{print value}' "$env_file" 2>/dev/null || true)
+    port="${port#"${port%%[![:space:]]*}"}"
+    port="${port%"${port##*[![:space:]]}"}"
+    port="${port%\"}"
+    port="${port#\"}"
+    port="${port%\'}"
+    port="${port#\'}"
+  fi
+  if [[ ! "$port" =~ ^[0-9]+$ ]]; then
+    port=8080
+  fi
   while ((SECONDS < deadline)); do
     if ! systemctl is-active --quiet scriberr; then
       inactive=$((inactive + 1))
@@ -104,7 +125,7 @@ scriberr_update_ready() {
     else
       inactive=0
     fi
-    code=$(curl -s -o /dev/null -w '%{http_code}' -m "$curl_max" "http://127.0.0.1:8080/api/v1/auth/registration-status" || true)
+    code=$(curl -s -o /dev/null -w '%{http_code}' -m "$curl_max" "http://127.0.0.1:${port}/api/v1/auth/registration-status" || true)
     if [[ "$code" == "200" ]]; then
       return 0
     fi

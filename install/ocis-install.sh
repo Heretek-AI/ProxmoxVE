@@ -293,6 +293,12 @@ if [[ "${service_stopped}" -eq 1 ]]; then
   probe_bind="127.0.0.1:9200"
   if [[ -r /etc/ocis/ocis.env ]]; then
     env_bind="$(awk -F= '/^PROXY_HTTP_ADDR=/{print substr($0, index($0, "=") + 1); exit}' /etc/ocis/ocis.env)"
+    # systemd strips surrounding quotes from EnvironmentFile values when
+    # loading ocis.env; mirror that here or the probe URL below keeps
+    # the literal quote characters and curl rejects it.
+    case "${env_bind}" in
+      \"*\" | \'*\') env_bind="${env_bind:1:${#env_bind}-2}" ;;
+    esac
     if [[ -n "${env_bind}" ]]; then
       probe_bind="${env_bind}"
     fi

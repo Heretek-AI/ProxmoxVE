@@ -213,7 +213,8 @@ class OcisCrTests(unittest.TestCase):
             etc_ocis.mkdir(parents=True)
             # Wildcard bind exercises the wildcard -> loopback probe.
             (etc_ocis / "ocis.env").write_text(
-                "PROXY_HTTP_ADDR=0.0.0.0:9200\n", encoding="utf-8"
+                kw.get("env_bind", "PROXY_HTTP_ADDR=0.0.0.0:9200\n"),
+                encoding="utf-8",
             )
             tmpbase = root / "tmpbase"
             tmpbase.mkdir()
@@ -330,6 +331,20 @@ class OcisCrTests(unittest.TestCase):
         self.assertEqual(snap["version_file"], "8.2.4\n", snap["output"])
         self.assertNotIn("Installed ownCloud Infinite Scale", snap["output"])
         self.assertEqual(snap["running"], "old-binary\n", snap["output"])
+
+    def test_quoted_listener_value_is_probed_without_quotes(self):
+        # systemd strips surrounding quotes from EnvironmentFile values
+        # when loading ocis.env, so a quoted PROXY_HTTP_ADDR is valid
+        # config; the readiness probe must drop the quote characters
+        # instead of building a URL curl rejects (which would exhaust
+        # the retries and roll back a healthy update).
+        for quoted in ('"127.0.0.1:9300"', "'127.0.0.1:9300'"):
+            with self.subTest(quoted=quoted):
+                snap = self._run_update_segment(env_bind=f"PROXY_HTTP_ADDR={quoted}\n")
+                self.assertEqual(snap["rc"], 0, snap["output"])
+                self.assertIn("https://127.0.0.1:9300/", snap["curl_log"])
+                self.assertNotIn('"127.0.0.1', snap["curl_log"])
+                self.assertNotIn("'127.0.0.1", snap["curl_log"])
 
     def test_successful_update_commits_new_binary(self):
         snap = self._run_update_segment()

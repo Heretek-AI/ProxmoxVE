@@ -1,0 +1,64 @@
+{
+  "name": "Decluttarr",
+  "slug": "decluttarr",
+  "categories": [
+    13
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": null,
+  "documentation": "https://github.com/ManiMatter/decluttarr#readme",
+  "website": "https://github.com/ManiMatter/decluttarr",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/decluttarr.webp",
+  "config_path": "/opt/decluttarr/config/config.yaml",
+  "description": "Decluttarr watches the Sonarr/Radarr (also Lidarr, Readarr, Whisparr, Sportarr) download queues and removes stalled, failed, orphaned or otherwise unneeded downloads, optionally searching again for replacements. Upstream deploys it as the official ghcr.io/manimatter/decluttarr Docker image (a headless Python worker: main.py on python:3.10.13-slim, no HTTP server and no listening port - verified 2026-12-15 against the v2.2.0 image), so this LXC installs Docker inside the container and runs the pinned image (ghcr.io/manimatter/decluttarr:v2.2.0@sha256:fd3dc206c17df32190cda1bed2ef3ee1cb9726bd108aa7e97e83e47cb3e72d78) under Docker Compose with a systemd wrapper (decluttarr.service), bind-mounting /opt/decluttarr/config (config.yaml, mode 0600) to /app/config and /opt/decluttarr/logs to /app/logs. Follow it with journalctl -u decluttarr -f or docker logs -f decluttarr; there is no web UI to open.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/decluttarr.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 512,
+        "hdd": 6,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First-run configuration is manual and required before anything is cleaned: edit /opt/decluttarr/config/config.yaml on this host (replace the placeholder Sonarr base_url http://sonarr:8989 with your real Sonarr URL, or delete that entry and add your real Sonarr/Radarr/etc. instances), put the matching API keys in /opt/decluttarr/secrets.env (both files mode 0600; the config references keys via !ENV tags, so no key ever sits in the YAML), list the jobs you want under jobs: (upstream runs a job only when it is listed), leave test_run: true until you have reviewed VERBOSE logs, then systemctl restart decluttarr. Until a real instance is configured the placeholder entry is simply unreachable and Decluttarr retries it each cycle.",
+      "type": "warning"
+    },
+    {
+      "text": "Secrets: /opt/decluttarr/secrets.env (mode 0600) holds SONARR_API_KEY, RADARR_API_KEY, LIDARR_API_KEY, READARR_API_KEY, WHISPARR_API_KEY, SPORTARR_API_KEY and QBITTORRENT_API_KEY as empty placeholders the installer generates - no key is created, defaulted or committed by this installer. Compose passes the file to the container with env_file and Decluttarr resolves the !ENV tags in config.yaml from its environment (upstream also supports api_key_file: <path> in the YAML). The version pin in /opt/decluttarr/.env (DECLUTTARR_VERSION/DECLUTTARR_DIGEST, mode 0600) holds no secrets. Never commit secrets.env or a config.yaml with inlined keys.",
+      "type": "info"
+    },
+    {
+      "text": "The image is pinned in /opt/decluttarr/.env as ghcr.io/manimatter/decluttarr:v2.2.0@sha256:fd3dc206c17df32190cda1bed2ef3ee1cb9726bd108aa7e97e83e47cb3e72d78 (the GHCR index digest for v2.2.0; :latest resolved to the same digest when verified on 2026-12-15). Updates resolve the newest vX.Y.Z tag and its index digest from GHCR, refuse downgrades, pull the new image, recreate the container, verify it stays running, and restore the previous pin on pull/start/readiness failure. config/config.yaml, logs/ and secrets.env are never touched by an update; back up config.yaml and secrets.env before manual pin changes.",
+      "type": "info"
+    },
+    {
+      "text": "Decluttarr is headless: it listens on no port and has no login. It reaches your *arr instances and download clients (Sonarr 8989, Radarr 7878, Lidarr 8686, Readarr 8787, Whisparr 6969, qBittorrent 8080 upstream defaults) over the LAN using the base_url values in config.yaml - use real LAN hostnames/IPs, not the docker-compose service names from upstream's examples, which do not resolve inside this LXC. Keep this container on a trusted network: anyone who can read secrets.env or edit config.yaml controls what Decluttarr removes from your queues, and its API keys can also act in the *arr apps.",
+      "type": "warning"
+    },
+    {
+      "text": "Optional detect_deletions job: upstream needs Decluttarr to see your media folders at paths identical to those configured in Sonarr/Radarr. This installer deliberately does NOT bind-mount any media path and leaves the job disabled; if you enable it, add the identical media mount to /opt/decluttarr/docker-compose.yml yourself (and note remove_download can delete the related torrent's data, including cross-seeded copies). Likewise qBittorrent is optional: without it, slow-detection uses the less accurate *arr-reported speeds and protected_tag / private-tracker handling / remove_bad_files do not work.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this LXC (installed by the installer); there is no Docker socket passthrough from the Proxmox host. The container runs as root inside the image (upstream's Python image has no PUID/PGID remapping, despite upstream's compose example setting them) with only /opt/decluttarr/config and /opt/decluttarr/logs bind-mounted, so nothing outside those trees persists across recreate. Enable jobs deliberately: a listed removal job deletes downloads and files in your download client.",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness now has resources to spare for this app (VAR_RAM=1024/VAR_DISK=8 in run-ct-test.sh defaults exceed this installer's 512 MiB / 6 GB), and the installer only needs the container to stay up retrying its unreachable placeholder Sonarr, so CI E2E create + update is expected to pass without any external *arr service. What E2E cannot prove is queue cleanup itself, which needs a real Sonarr/Radarr pair with credentials - that path was verified separately against the pinned image with a throwaway config (test_run mode, unreachable instance retried, config file honoured) and is not exercised by the harness. See the PR body.",
+      "type": "warning"
+    }
+  ]
+}

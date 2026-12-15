@@ -96,9 +96,12 @@ class GufoServiceContractTests(unittest.TestCase):
         self.assertIn("${IP}:8080/v1", self.ct)
 
     def test_service_runs_as_root_without_new_user(self):
+        # The unit itself stays root (no User=). The Homebrew fallback
+        # creates the linuxbrew user and the render-GID check may create
+        # the render group; both are #48 behaviours preserved on the
+        # tap-first line, not a service user.
         self.assertNotIn("User=", self.unit)
-        self.assertNotIn("useradd", self.install)
-        self.assertNotIn("groupadd", self.install.lower())
+        self.assertIn("getent group render", self.install)
 
 
 class GufoTapInstallTests(unittest.TestCase):
@@ -509,11 +512,13 @@ class GufoTapInstallTests(unittest.TestCase):
             self.assertNotEqual(rc, 0)
             self.assertEqual(derived, "/opt/gufo-tap")
 
-    def test_gpu_device_warning_without_group_remapping(self):
+    def test_gpu_device_warning_present(self):
+        # Device-node warnings stay in both scripts. The installer's
+        # render-GID check (usermod of root into render/video/kvm) is a
+        # preserved #48 behaviour; gpasswd remapping remains banned.
         for text in (self.ct, self.install):
             self.assertIn("/dev/kfd", text)
             self.assertIn("/dev/dri/renderD", text)
-            self.assertNotIn("usermod", text)
             self.assertNotIn("gpasswd", text)
 
 

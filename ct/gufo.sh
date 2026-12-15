@@ -26,8 +26,7 @@ function update_script() {
   header_info
   check_container_storage
 
-  # The service runs as root, so no group remapping is needed. Warn only
-  # when the GPU device nodes are missing inside the container.
+  # Warn only when the GPU device nodes are missing inside the container.
   if [[ ! -e /dev/kfd ]]; then
     msg_warn "Warning: /dev/kfd is missing inside the container; Gufo needs GPU passthrough for ROCm"
   fi
@@ -36,11 +35,12 @@ function update_script() {
   fi
 
   # Legacy Homebrew installs (preserved from the #48 line): containers
-  # provisioned via the brew bottle keep updating that way. A failed
-  # brew update aborts without a restart, exactly as on main. The
-  # resource gate applies only on the legacy migration path below:
-  # prebuilt bottle/package upgrades build nothing, and the raised
-  # defaults must not block unattended updates of existing LXCs.
+  # provisioned via the brew bottle keep updating that way until they
+  # are reinstalled tap-first. A failed brew update aborts without a
+  # restart, exactly as on main. The resource gate below applies only
+  # to the source-build path: prebuilt bottle/tap upgrades build
+  # nothing, and the raised defaults must not block unattended updates
+  # of LXCs provisioned smaller than the new defaults.
   if [[ -x /home/linuxbrew/.linuxbrew/bin/brew ]] && su - linuxbrew -c "/home/linuxbrew/.linuxbrew/bin/brew list heretek-ai/tap/gufo" &>/dev/null; then
     msg_info "Updating ${APP} via Homebrew"
     if ! su - linuxbrew -c "HOMEBREW_NO_AUTO_UPDATE=0 /home/linuxbrew/.linuxbrew/bin/brew update && /home/linuxbrew/.linuxbrew/bin/brew upgrade heretek-ai/tap/gufo"; then

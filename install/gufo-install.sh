@@ -139,6 +139,8 @@ if [[ "$GUFO_TAP_OK" != "1" && "$GUFO_INSTALLED" != "1" ]]; then
   # heretek-ai/tap bottle as linuxbrew when the tap and Debian
   # packages are unavailable. update_script() keeps both backends
   # updatable.
+  # A failed brew bootstrap/install aborts under errexit, matching the
+  # Homebrew line on main.
   GUFO_BREW_OK=0
   msg_info "Installing Homebrew & Gufo (${HERETEK_TAP:-heretek-ai/tap})"
   if ! id -u linuxbrew >/dev/null 2>&1; then
@@ -201,9 +203,9 @@ EOF
   msg_ok "Built Gufo ${RELEASE}"
 fi
 
-# GPU passthrough check. The service runs as root, so no group remapping
-# is needed; warn only when the device nodes are missing inside the
-# container, which causes a silent CPU fallback or a device-open error.
+# GPU passthrough check. Render GID alignment ran above; warn only when
+# the device nodes are missing inside the container, which causes a
+# silent CPU fallback or a device-open error.
 if [[ ! -e /dev/kfd ]]; then
   msg_error "Warning: /dev/kfd is missing inside the container; Gufo needs GPU passthrough for ROCm"
 fi

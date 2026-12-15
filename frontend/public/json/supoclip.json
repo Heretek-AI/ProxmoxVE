@@ -1,0 +1,60 @@
+{
+  "name": "SupoClip",
+  "slug": "supoclip",
+  "categories": [
+    13
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3107,
+  "documentation": "https://github.com/FujiwaraChoki/supoclip/blob/main/docs/README.md",
+  "website": "https://www.supoclip.com/",
+  "logo": "https://avatars.githubusercontent.com/u/78088687?v=4",
+  "config_path": "/opt/supoclip/.env",
+  "description": "SupoClip is an open-source, AI-powered video clipping tool (an OpusClip alternative): give it a long video (YouTube, Twitch, Kick or an upload) and it selects the most clip-worthy segments with an LLM, scores them, and renders vertical 9:16 clips with face-centered cropping, word-synced subtitles and hook titles. This script follows upstream's documented Docker deployment honestly: the repository is cloned at a pinned commit into /opt/supoclip and the five-service Compose stack (Next.js frontend, FastAPI backend, render worker, PostgreSQL, Redis) is built from source. Self-hosting is free for noncommercial and individual use under the SupoClip Noncommercial Source License; companies, agencies and team use need the author's written permission.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/supoclip.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 8192,
+        "hdd": 20,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "License first: SupoClip is NOT MIT/Apache. The SupoClip Noncommercial Source License (v1.1) allows free noncommercial self-hosting and individual creators (including monetized channels), but companies, agencies, team/internal business use and paid hosting require written permission from Yves Computer Company LLC (support@supoclip.com). Only install this for use the license permits.",
+      "type": "warning"
+    },
+    {
+      "text": "Access follows upstream's template: the frontend binds to this container's loopback only (127.0.0.1:3107, backend API on 127.0.0.1:8000). Reach it through an SSH tunnel (ssh -L 3107:127.0.0.1:3107 -L 8000:127.0.0.1:8000 root@<IP>, then open http://localhost:3107) or put your own reverse proxy in front; for a public proxy, set NEXT_PUBLIC_APP_URL, BETTER_AUTH_URL and CORS_ORIGINS in /opt/supoclip/.env to its HTTPS origin, then rebuild the frontend (NEXT_PUBLIC_* are build-time values): cd /opt/supoclip && docker compose up -d --build frontend.",
+      "type": "info"
+    },
+    {
+      "text": "Video processing needs provider credentials that are not bundled: an AssemblyAI API key for transcription (upstream default; alternatives documented upstream include local Whisper) and one LLM provider key (Google/OpenAI/Anthropic/OpenRouter, or a local Ollama). Set var_supoclip_assemblyai_api_key, var_supoclip_llm and var_supoclip_llm_api_key before creating the container, or edit /opt/supoclip/.env (mode 600) after install and restart with: systemctl restart supoclip. The stack starts and the UI loads without them, but renders need them.",
+      "type": "warning"
+    },
+    {
+      "text": "There are no default credentials: open the UI and the first visitor creates the account. Generated auth/Redis secrets live only in /opt/supoclip/.env; back that file up with the postgres/uploads/clips volumes - losing APP_SETTINGS_ENCRYPTION_KEY makes saved provider settings unrecoverable.",
+      "type": "info"
+    },
+    {
+      "text": "Upstream publishes no releases or prebuilt images, so the installer clones the repository at the pinned commit 1fec2975 and builds the Compose stack from source (first build takes several minutes; the frontend uses upstream's development build target exactly as documented). BACKEND_CPU_ONLY=true selects upstream's CPU-only Torch build for this host (linux/arm64 on ARM hosts); no GPU is configured. Sizing (4 vCPU / 8 GB / 20 GB) covers the five-service build plus render temp files and clip storage - raise disk if you keep many clips/uploads.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run through /usr/bin/update, which fast-forwards /opt/supoclip to upstream main, rebuilds the stack and health-checks the web UI; on failure it resets the tracked sources to the previous commit and rebuilds (.env is untracked and preserved). Manage the stack with systemctl status|restart|stop supoclip or docker compose logs from /opt/supoclip. Back up /opt/supoclip/.env and the postgres_data/uploads/clips volumes before updating.",
+      "type": "info"
+    }
+  ]
+}

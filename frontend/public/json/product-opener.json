@@ -1,0 +1,61 @@
+{
+    "name": "Product Opener",
+    "slug": "product-opener",
+    "categories": [
+        8,
+        3
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 80,
+    "documentation": "https://github.com/openfoodfacts/openfoodfacts-server/blob/main/docs/dev/how-to-quick-start-guide.md",
+    "website": "https://openfoodfacts.org",
+    "logo": null,
+    "config_path": "/opt/product-opener",
+    "description": "Open Food Facts server (Product Opener): the Perl/Mojolicious product database behind openfoodfacts.org, deployed as its upstream multi-stack Docker Compose setup on one host — server (Apache/mod_perl backend, nginx frontend, memcached, PostgreSQL/Minion, incron, redis-listener) from prebuilt GHCR images, plus the sibling openfoodfacts-shared-services stack (MongoDB, Redis, PostgreSQL) and openfoodfacts-auth Keycloak, under systemd (product-opener.service). Clones are pinned to server 6e63051, shared-services 2c231da and auth 44343961 (2026-12-15); application images track upstream's floating latest (server) and main (Keycloak) tags. Includes taxonomy/language init and the ~45-product sample dataset; the production dump is not imported by default.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/product-opener.sh",
+            "resources": {
+                "cpu": 4,
+                "ram": 8192,
+                "hdd": 32,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "root",
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "You will be prompted for the Product Opener domain during installation (default openfoodfacts.localhost; unattended installs can set var_product_opener_domain). Product Opener serves world.<domain>, auth.<domain>, static.<domain> etc. and Keycloak is reached as auth.<domain>, so the value must be a DNS name — an IP address is refused. Point DNS for the domain and its subdomains at the container IP, or add /etc/hosts entries (world., auth., static., images., ssl-api., fr.) on your client. The site is then at http://world.<domain>.",
+            "type": "info"
+        },
+        {
+            "text": "Credentials are generated at install time (Keycloak admin root, database and service passwords) and written to the root-only .env files under /opt/product-opener, /opt/product-opener-shared and /opt/product-opener-auth; the Keycloak admin password is shown once at the end of installation. Account verification e-mails are captured by the local smtp4dev container on loopback port 5605 inside the container (e.g. via an SSH tunnel to http://127.0.0.1:5605/).",
+            "type": "info"
+        },
+        {
+            "text": "Optional upstream companion services are not deployed: Robotoff (OCR), Query (search indexing), Folksonomy, Google Cloud Vision and GeoLite2. Their URLs keep upstream defaults in /opt/product-opener/.env; product pages and the v3 API serve from local MongoDB/PostgreSQL without them (verified against the sample dataset).",
+            "type": "info"
+        },
+        {
+            "text": "Data lives in named Docker volumes: po_off_* (users, products, product_images, orgs, podata, html_data, export_files, build_cache), off_shared_* (MongoDB dbdata, redisdata, pg_data) and the auth smtpdata volume. Include them in backups. The base install imports only the ~45-product sample data with MongoDB cache capped at 1 GB; importing the ~4M-product production dump needs substantially more RAM and disk (see upstream docs).",
+            "type": "info"
+        },
+        {
+            "text": "The backend/frontend Docker healthchecks may report unhealthy (their in-image checks do not traverse the frontend vhost routing) even though the site serves normally; this was observed during pre-merge verification against GHCR latest images. The API health endpoint at /api/v3/health requires the generated HEALTH_CHECK_API_KEY from /opt/product-opener/.env as an API-Key header.",
+            "type": "warning"
+        },
+        {
+            "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this app's minimums (upstream recommends 8 GB RAM dedicated to Docker) and its multi-GB image pulls across three stacks, and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). The CI E2E for this script is therefore expected to fail or time out on resources alone; the installer steps were instead verified by a full compose bring-up on a Docker host (see the PR body).",
+            "type": "info"
+        }
+    ]
+}

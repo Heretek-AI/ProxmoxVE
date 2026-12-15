@@ -1,0 +1,52 @@
+{
+    "name": "EXO",
+    "slug": "exo",
+    "categories": [
+        20
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 52415,
+    "documentation": "https://github.com/exo-explore/exo",
+    "website": "https://exolabs.net/",
+    "logo": "https://raw.githubusercontent.com/exo-explore/exo/main/docs/imgs/exo-logo-transparent.png",
+    "config_path": "/etc/exo/exo.env",
+    "description": "EXO connects every device running it into one local AI cluster: nodes discover each other automatically on the same network and split large models across them with topology-aware tensor/pipeline parallelism, served through a built-in dashboard plus OpenAI-, Claude-, Responses- and Ollama-compatible APIs. This LXC installs the pinned upstream v1.0.71 source release (SHA-256 verified; upstream publishes no Linux release assets or PyPI package) per upstream's Linux-from-source instructions: Node.js builds the dashboard, then uv sync --extra mlx-cpu creates the native Python 3.13 environment at /opt/exo/.venv (the exo-rs Rust bindings are compiled with a rustup stable toolchain). The exo systemd unit runs as the exo system user on port 52415, with models, config, cache and logs under /var/lib/exo (XDG defaults).",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/exo.sh",
+            "resources": {
+                "cpu": 4,
+                "ram": 8192,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "On Linux EXO currently runs inference on CPU only (upstream: GPU support for Linux is under development); this script installs the mlx-cpu backend exactly as upstream's Linux instructions prescribe. Models are large (tens of GB for frontier models) and download on demand into /var/lib/exo/.local/share/exo/models - size the disk for the models you plan to load.",
+            "type": "warning"
+        },
+        {
+            "text": "EXO has no built-in authentication: the dashboard and APIs on port 52415 are plain HTTP and anyone who can reach the container can chat with (and load/delete instances of) your models. Keep it on a trusted LAN, restrict port 52415 by firewall to your clients, or put it behind an HTTPS reverse proxy.",
+            "type": "warning"
+        },
+        {
+            "text": "Cluster discovery: every node must run the same EXO version and the same cluster namespace, or devices silently do not join each other (a node on another version shows up in the dashboard as on another EXO version). The default namespace is 'exo'; set EXO_ZENOH_NAMESPACE in /etc/exo/exo.env (identically on every node, then systemctl restart exo) to run separate clusters on one network. Guest Wi-Fi and some office networks block the discovery traffic - prefer Ethernet or a flat trusted LAN segment.",
+            "type": "info"
+        },
+        {
+            "text": "Optionally pin a different upstream release at creation time with the exported environment variable var_exo_version (default 1.0.71; upstream publishes no source-tarball digest for other tags, so those fetches rely on HTTPS-only transport). Updates via /usr/bin/update download and verify the new tarball and rebuild the dashboard before the service is stopped, swap the source tree, re-sync /opt/exo/.venv with uv (--extra mlx-cpu), and roll back to the previous release on any failure. /etc/exo/exo.env and everything under /var/lib/exo (models, config, logs in .cache/exo/exo_log/) are preserved across updates.",
+            "type": "info"
+        }
+    ]
+}

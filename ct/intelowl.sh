@@ -35,27 +35,68 @@ function update_script() {
     exit
   fi
 
+  # Back up the configuration first, while the service is still running.
+  # A failed backup aborts the update before anything is stopped or
+  # changed; the backup is kept until both restores below succeed.
+  msg_info "Backing up Configuration"
+  mkdir -p /opt/intelowl_backup
+  if ! cp /opt/intelowl/docker/env_file_app /opt/intelowl/docker/env_file_postgres /opt/intelowl_backup/; then
+    msg_error "Backup of ${APP} configuration failed; update aborted, ${APP} left running"
+    exit 1
+  fi
+  msg_ok "Backed up Configuration"
+
+  # Fetch and verify the pinned upstream release into a staging directory
+  # while the service keeps running, so a download or checksum failure
+  # leaves the working installation untouched and running.
+  staging_dir="/opt/.intelowl-staging.$$"
+  msg_info "Staging ${APP} v6.8.0"
+  if ! INTELLOWL_UPDATE=1 INTELLOWL_STAGE_ONLY=1 INTELLOWL_STAGING_DIR="$staging_dir" bash /opt/intelowl/update_intelowl.sh; then
+    msg_error "Staging ${APP} v6.8.0 failed; update aborted, ${APP} left running (configuration backup kept at /opt/intelowl_backup)"
+    rm -rf "$staging_dir"
+    exit 1
+  fi
+  msg_ok "Staged ${APP} v6.8.0"
+
+  # Verified files are ready: stop the service only now, then apply them.
   msg_info "Stopping ${APP} Services"
   systemctl stop intelowl
   msg_ok "Stopped ${APP} Services"
 
-  msg_info "Backing up Configuration"
-  mkdir -p /opt/intelowl_backup
-  cp /opt/intelowl/docker/env_file_app /opt/intelowl/docker/env_file_postgres /opt/intelowl_backup/ 2>/dev/null || true
-  msg_ok "Backed up Configuration"
-
   msg_info "Updating ${APP} to v6.8.0"
-  # Re-fetch the pinned upstream release and restore the local secrets
-  # afterwards; env_file_app / env_file_postgres are never overwritten.
-  INTELLOWL_UPDATE=1 bash /opt/intelowl/update_intelowl.sh
+  # Apply the staged tree over /opt/intelowl and restore the local
+  # secrets afterwards; env_file_app / env_file_postgres are never
+  # overwritten by the staged tree.
+  if ! INTELLOWL_UPDATE=1 INTELLOWL_APPLY=1 INTELLOWL_STAGING_DIR="$staging_dir" bash /opt/intelowl/update_intelowl.sh; then
+    msg_error "Applying staged ${APP} v6.8.0 failed; restarting ${APP} (configuration backup kept at /opt/intelowl_backup)"
+    rm -rf "$staging_dir"
+    systemctl start intelowl || true
+    exit 1
+  fi
+  rm -rf "$staging_dir"
   msg_ok "Updated ${APP}"
 
   msg_info "Restoring Configuration"
-  cp /opt/intelowl_backup/env_file_app /opt/intelowl/docker/env_file_app 2>/dev/null || true
-  cp /opt/intelowl_backup/env_file_postgres /opt/intelowl/docker/env_file_postgres 2>/dev/null || true
-  chmod 600 /opt/intelowl/docker/env_file_app /opt/intelowl/docker/env_file_postgres 2>/dev/null || true
-  rm -rf /opt/intelowl_backup
-  msg_ok "Restored Configuration"
+  # Restore each file through a temporary file and move it into place
+  # only after the copy and chmod succeed, so a failed copy can never
+  # truncate a live secret file. The backup is deleted only when both
+  # restores succeed.
+  restore_ok=1
+  for f in env_file_app env_file_postgres; do
+    tmp="/opt/intelowl/docker/${f}.tmp"
+    if cp "/opt/intelowl_backup/${f}" "$tmp" && chmod 600 "$tmp" && mv -f "$tmp" "/opt/intelowl/docker/${f}"; then
+      :
+    else
+      rm -f "$tmp"
+      restore_ok=0
+    fi
+  done
+  if [[ "$restore_ok" -eq 1 ]]; then
+    rm -rf /opt/intelowl_backup
+    msg_ok "Restored Configuration"
+  else
+    msg_error "Restoring ${APP} configuration failed; backup kept at /opt/intelowl_backup"
+  fi
 
   msg_info "Starting ${APP} Services"
   systemctl start intelowl

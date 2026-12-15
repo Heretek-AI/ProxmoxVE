@@ -79,44 +79,74 @@ msg_ok "Installed IntelOwl ${INTELLOWL_VERSION}"
 # container without re-downloading the ct script.
 cat >/opt/intelowl/update_intelowl.sh <<'EOS'
 #!/usr/bin/env bash
-# Re-fetch the pinned IntelOwl release into /opt/intelowl (used by update).
+# Re-fetch the pinned IntelOwl release (used by update). Modes:
+#   INTELLOWL_STAGE_ONLY=1 INTELLOWL_STAGING_DIR=D  download + verify +
+#     extract into D/extracted, leaving the live tree (and service) alone
+#   INTELLOWL_APPLY=1 INTELLOWL_STAGING_DIR=D       copy D/extracted over
+#     /opt/intelowl (caller stops the service first)
+#   (neither)                                       download + verify +
+#     extract directly into /opt/intelowl
 set -euo pipefail
 INTELLOWL_VERSION="v6.8.0"
 INTELLOWL_TARBALL_SHA256="e2ac37c88203a2f09488e0019affda2f3eab554af794ba51db97c7949fd7514d"
 CURL_HTTPS_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2)
+if [[ "${INTELLOWL_APPLY:-}" == "1" ]]; then
+  if [[ -z "${INTELLOWL_STAGING_DIR:-}" || ! -d "${INTELLOWL_STAGING_DIR}/extracted" ]]; then
+    printf 'No staged IntelOwl tree at %s; refusing to apply.\n' "${INTELLOWL_STAGING_DIR:-<unset>}" >&2
+    exit 1
+  fi
+  cp -a "${INTELLOWL_STAGING_DIR}/extracted/." /opt/intelowl/
+  exit 0
+fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 curl -fsSL "${CURL_HTTPS_OPTS[@]}" -o "$tmp/intelowl.tar.gz" \
   "https://codeload.github.com/intelowlproject/IntelOwl/tar.gz/refs/tags/${INTELLOWL_VERSION}"
 echo "${INTELLOWL_TARBALL_SHA256}  $tmp/intelowl.tar.gz" | sha256sum -c - >/dev/null
-tar -xzf "$tmp/intelowl.tar.gz" -C /opt/intelowl --strip-components=1
+if [[ "${INTELLOWL_STAGE_ONLY:-}" == "1" ]]; then
+  if [[ -z "${INTELLOWL_STAGING_DIR:-}" ]]; then
+    printf 'INTELLOWL_STAGING_DIR is required for staging.\n' >&2
+    exit 1
+  fi
+  mkdir -p "${INTELLOWL_STAGING_DIR}/extracted"
+  tar -xzf "$tmp/intelowl.tar.gz" -C "${INTELLOWL_STAGING_DIR}/extracted" --strip-components=1
+else
+  tar -xzf "$tmp/intelowl.tar.gz" -C /opt/intelowl --strip-components=1
+fi
 EOS
 chmod 0750 /opt/intelowl/update_intelowl.sh
 
 msg_info "Generating IntelOwl Configuration"
 cd /opt/intelowl/docker || exit 1
-# Env files from the upstream templates, created exactly once.
-cp -n env_file_app_template env_file_app
-cp -n env_file_postgres_template env_file_postgres
-cp -n env_file_integrations_template env_file_integrations
+# Env files from the upstream templates, created exactly once. Under
+# umask 077 so the (soon secret-bearing) copies are never briefly 0644 if
+# the install stops before the chmod 600 below.
+(
+  umask 077
+  cp -n env_file_app_template env_file_app
+  cp -n env_file_postgres_template env_file_postgres
+  cp -n env_file_integrations_template env_file_integrations
+)
 cp -n .env.start.test.template .env.start.test 2>/dev/null || true
 
-# Generated secrets (only where still empty) — never overwrite real values.
+# Generated secrets (only where still empty / template default) — never overwrite real values.
 DJANGO_SECRET="$(openssl rand -base64 48 | tr -dc 'a-zA-Z0-9!@#$%^&*(-_=+)' | head -c 50)"
 if ! grep -qE '^DJANGO_SECRET=\S{50,}$' env_file_app; then
   sed -i "s|^DJANGO_SECRET=.*|DJANGO_SECRET=${DJANGO_SECRET}|" env_file_app
 fi
-if ! grep -qE '^DB_PASSWORD=\S+' env_file_app; then
+# The upstream templates ship public defaults (DB_PASSWORD=password,
+# POSTGRES_PASSWORD=password, FLOWER_PWD=flower): a merely non-empty
+# value is the template default on a fresh install, so replace it.
+# Values an earlier run generated are kept. The database password is
+# generated once and written to both files so they always match.
+if grep -qE '^DB_PASSWORD=(password)?$' env_file_app || grep -qE '^POSTGRES_PASSWORD=(password)?$' env_file_postgres; then
   DB_PASSWORD="$(openssl rand -base64 36 | tr -dc 'a-zA-Z0-9' | head -c 32)"
   sed -i "s|^DB_PASSWORD=.*|DB_PASSWORD=${DB_PASSWORD}|" env_file_app
-fi
-if ! grep -qE '^POSTGRES_PASSWORD=\S+' env_file_postgres; then
-  POSTGRES_PASSWORD="$(openssl rand -base64 36 | tr -dc 'a-zA-Z0-9' | head -c 32)"
-  sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=${POSTGRES_PASSWORD}|" env_file_postgres
+  sed -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=${DB_PASSWORD}|" env_file_postgres
 fi
 # FLOWER_USER/FLOWER_PWD default to flower/flower in the template; the
 # Flower override is not enabled by default, but rotate them anyway.
-if ! grep -qE '^FLOWER_PWD=\S+' env_file_app; then
+if grep -qE '^FLOWER_PWD=(flower)?$' env_file_app; then
   FLOWER_PWD="$(openssl rand -base64 24 | tr -dc 'a-zA-Z0-9' | head -c 24)"
   sed -i "s|^FLOWER_PWD=.*|FLOWER_PWD=${FLOWER_PWD}|" env_file_app
 fi

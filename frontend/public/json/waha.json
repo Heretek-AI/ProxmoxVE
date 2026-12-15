@@ -1,0 +1,61 @@
+{
+    "name": "WAHA",
+    "slug": "waha",
+    "categories": [
+        18,
+        22
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 3000,
+    "documentation": "https://waha.devlike.pro/docs/how-to/install/",
+    "website": "https://waha.devlike.pro/",
+    "logo": null,
+    "config_path": "/opt/waha/.env",
+    "description": "WAHA is a WhatsApp HTTP API (REST API) server for sending and receiving WhatsApp messages programmatically and via webhooks. Upstream publishes no Linux binary tarballs, so this installer deploys the official devlikeapro/waha NOWEB image (pinned by digest; NO WEB browser engine — it talks to WhatsApp Web over a WebSocket) as a Docker Compose stack under systemd (waha.service) in /opt/waha, serving the API, Swagger UI and Dashboard on port 3000.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/waha.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 10,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: open http://<IP>:3000 to reach the Dashboard/Swagger UI, create a session (for example \"default\"), then scan its QR code with WhatsApp (Linked devices) to pair your number. Send messages via POST /api/sendText with the X-Api-Key header. Each named session is a separate WhatsApp account inside the one container.",
+            "type": "info"
+        },
+        {
+            "text": "All secrets (WAHA_API_KEY, Dashboard and Swagger passwords) are generated at install time and stored only in /opt/waha/.env (mode 600) inside the container. Never commit them. Upstream additionally recommends storing the API key in hashed sha512: form if the environment may be exposed — see the upstream security docs.",
+            "type": "info"
+        },
+        {
+            "text": "Sessions (paired WhatsApp credentials) live in /opt/waha/sessions (container /app/.sessions) and media files in /opt/waha/media (container /app/.media). Back up sessions/ before changing the pinned image digest; losing it means re-pairing every session by QR scan.",
+            "type": "warning"
+        },
+        {
+            "text": "WAHA_BASE_URL in /opt/waha/.env defaults to http://<container-ip>:3000 and is embedded in webhook/file URLs. The listener is plain HTTP: keep port 3000 on a trusted LAN/VPN, or put WAHA behind a TLS-terminating reverse proxy and set WAHA_PUBLIC_URL to its https:// URL at install time (or edit .env and restart the waha service).",
+            "type": "warning"
+        },
+        {
+            "text": "Engine: NOWEB (WHATSAPP_DEFAULT_ENGINE=NOWEB) with the devlikeapro/waha noweb image — no Chromium/browser is installed or run, which keeps CPU/memory use low. If you need another engine (WEBJS/WPP/GOWS), edit /opt/waha/.env and restart the waha service (the browser-based engines need their matching image variant). WhatsApp may restrict or ban numbers that automate the official client against its terms — use a dedicated number.",
+            "type": "info"
+        },
+        {
+            "text": "Image is pinned by digest (devlikeapro/waha:noweb-2026.11.1 for amd64, noweb-arm-2026.11.1 for arm64). Bump tag and digest together in install/waha-install.sh when moving to a new WAHA release; updates via /usr/bin/update re-pull the pinned image and recreate the container without touching .env, sessions/ or media/.",
+            "type": "info"
+        }
+    ]
+}

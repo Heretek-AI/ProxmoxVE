@@ -1,0 +1,61 @@
+{
+  "name": "Open Notebook",
+  "slug": "open-notebook",
+  "categories": [
+    12,
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8502,
+  "documentation": "https://github.com/lfnovo/open-notebook/blob/main/docs/1-INSTALLATION/index.md",
+  "website": "https://www.open-notebook.ai",
+  "logo": "https://raw.githubusercontent.com/lfnovo/open-notebook/main/docs/assets/hero.svg",
+  "config_path": "/opt/open-notebook/.env",
+  "description": "Open Notebook (lfnovo/open-notebook) is a self-hosted, privacy-focused alternative to Google NotebookLM: organize PDFs, web pages, audio and video into notebooks, chat with citations, and generate podcasts with 20+ AI providers (cloud or local Ollama/LM Studio). This script installs it natively on Debian 13 — no Docker: pinned SurrealDB v2.7.0 binary, Python 3.12 venv (FastAPI API on 5055 + surreal-commands worker), and the Next.js standalone frontend on 8502, each under its own systemd unit.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/open-notebook.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "After install, open http://<container-ip>:8502, go to Manage > Models, add at least one provider (OpenAI, Anthropic, Google, or a local Ollama/OpenAI-compatible server), add a Language model and an Embedding model, then Auto-assign Defaults. Chat and source processing do nothing until default models are set. The REST API docs are at http://<container-ip>:5055/docs.",
+      "type": "info"
+    },
+    {
+      "text": "There is no password by default (upstream behavior): anyone who can reach the container can use the UI and API, including saving provider keys. To require a password, set OPEN_NOTEBOOK_PASSWORD in /opt/open-notebook/.env (0600) and restart: systemctl restart open-notebook open-notebook-api. Do this before exposing the container outside a trusted LAN.",
+      "type": "warning"
+    },
+    {
+      "text": "OPEN_NOTEBOOK_ENCRYPTION_KEY in /opt/open-notebook/.env encrypts every provider API key you save in the UI. Changing or losing it makes saved keys undecryptable. It is generated at install (64-hex, stored 0600, never printed) — back up .env with your container backups.",
+      "type": "warning"
+    },
+    {
+      "text": "SurrealDB (the database) runs bound to 127.0.0.1:8000 only — it is never published on the LAN, matching upstream's compose file. Its data lives in /var/lib/open-notebook/surrealdb; app uploads/podcasts and caches live in /opt/open-notebook/data. Back up both directories (services stopped) plus .env.",
+      "type": "info"
+    },
+    {
+      "text": "Pinned components: SurrealDB v2.7.0 (last 2.x release; upstream compose uses surrealdb/surrealdb:v2) verified against upstream's published SHA-256 digests, Python 3.12 via uv (upstream requires >=3.11.5,<3.13; Debian 13 ships 3.13), Node 22 (upstream requires >=22.12.0). The heavy opt-in runtimes (Docling, local Crawl4AI) are disabled, matching upstream's defaults; enable them only via the documented environment variables.",
+      "type": "info"
+    },
+    {
+      "text": "Updating rebuilds from the latest upstream GitHub release (uv sync --frozen + npm ci + Next build) and preserves .env and data/; a failed build leaves the running install untouched, and a failed restart rolls the code back. Restoring code does not roll back SurrealDB migrations the new version may already have applied.",
+      "type": "info"
+    }
+  ]
+}

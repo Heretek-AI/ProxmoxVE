@@ -1,0 +1,56 @@
+{
+  "name": "JumpServer",
+  "slug": "jumpserver",
+  "categories": [
+    6
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://docs.jumpserver.org/",
+  "website": "https://www.jumpserver.com/",
+  "logo": "https://avatars.githubusercontent.com/u/6006570?v=4",
+  "config_path": "/opt/jumpserver/config/config.txt",
+  "description": "JumpServer is an open-source Privileged Access Management (PAM) platform (self-hosted bastion host): on-demand, audited access to SSH, RDP, Kubernetes, database and RemoteApp assets through the web UI, with credential vaulting, session recording and approval workflows. The script follows upstream's recommended Docker deployment honestly: the pinned jumpserver-installer v4.10.22 release tarball (SHA-256-verified) runs ./jmsctl.sh install inside the container, which sets up Docker Engine, generates the deployment secrets into /opt/jumpserver/config/config.txt, pulls the component images (core, celery, koko, chen, web, built-in PostgreSQL and Redis) and initialises the database. Persistent data lives under /data/jumpserver; the stack is managed by the jumpserver systemd unit wrapping jmsctl.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/jumpserver.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 8192,
+        "hdd": 40,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin",
+    "password": "ChangeMe"
+  },
+  "notes": [
+    {
+      "text": "After install, open the web UI at <IP> (port 80) and sign in as admin / ChangeMe (upstream's factory default), then change the password immediately and finish the first-run setup. The KoKo SSH/SFTP bastion listens on port 2222.",
+      "type": "warning"
+    },
+    {
+      "text": "Deployment secrets (SECRET_KEY, BOOTSTRAP_TOKEN, database and Redis passwords) are generated during install into /opt/jumpserver/config/config.txt (mode 600, guest-local, never committed). Back up that file together with /data/jumpserver: SECRET_KEY loss makes vaulted credentials unrecoverable.",
+      "type": "info"
+    },
+    {
+      "text": "Sizing follows upstream's guidance for a full single-host deployment: 4 vCPU, 8 GB RAM and a generous disk (40 GB default here). Docker-in-LXC needs nesting, which an unprivileged container receives from the core container builder by default; if image pulls or overlay mounts fail, check nesting/keyctl are enabled on the container.",
+      "type": "warning"
+    },
+    {
+      "text": "Manage the stack inside the container with: systemctl status jumpserver, and upstream's ./jmsctl.sh (start|stop|restart|status|tail|backup_db) from /opt/current/installer. The initial install pins the v4.10.22 LTS installer; upstream's installer also sends an installation/upgrade analytics ping to community.fit2cloud.com.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run through /usr/bin/update, which delegates to /usr/local/bin/jumpserver-update: it resolves upstream's latest release, downloads and SHA-256-verifies the installer tarball before stopping anything, then runs upstream's own upgrade (which backs up the database and config before migrating) and restarts the service on failure. Back up /data/jumpserver and config.txt before updating across major versions.",
+      "type": "info"
+    }
+  ]
+}

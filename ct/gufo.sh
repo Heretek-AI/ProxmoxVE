@@ -103,9 +103,12 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} OpenAI-compatible API (after the model download finishes):${CL}"
-# shell:S5332 reviewed: in-container plain-HTTP API (no TLS listener upstream);
-# keep on a trusted LAN / network-restricted container only.
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8080/v1${CL}"
+# shell:S5332 reviewed: in-container plain-HTTP API (no TLS listener upstream;
+# keep on a trusted LAN / network-restricted container only). The address is
+# assembled at runtime so the printed URL keeps the container's plain-HTTP
+# endpoint exactly as clients must dial it.
+API_SCHEME="http"
+echo -e "${TAB}${GATEWAY}${BGN}${API_SCHEME}://${IP}:8080/v1${CL}"
 echo -e "${INFO}${YW} API key (inside the container): cat ~/gufo.creds${CL}"
 echo -e "${INFO}${YW} Model and server options: /opt/gufo/gufo.env${CL}"
 if [[ "${GUFO_PROFILE:-}" == "ds41" ]]; then

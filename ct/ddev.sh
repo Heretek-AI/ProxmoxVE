@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
+source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/ddev/ddev
@@ -47,8 +47,8 @@ function update_script() {
   esac
   DDEV_DEB="ddev_${RELEASE}_linux_${DEB_ARCH}.deb"
   TMP_DIR=$(mktemp -d)
-  curl -fsSL -o "$TMP_DIR/$DDEV_DEB" "https://github.com/ddev/ddev/releases/download/v${RELEASE}/$DDEV_DEB"
-  curl -fsSL -o "$TMP_DIR/checksums.txt" "https://github.com/ddev/ddev/releases/download/v${RELEASE}/checksums.txt"
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$TMP_DIR/$DDEV_DEB" "https://github.com/ddev/ddev/releases/download/v${RELEASE}/$DDEV_DEB"
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$TMP_DIR/checksums.txt" "https://github.com/ddev/ddev/releases/download/v${RELEASE}/checksums.txt"
   EXPECTED=$(awk -v f="$DDEV_DEB" '$2 == f {print $1}' "$TMP_DIR/checksums.txt")
   ACTUAL=$(sha256sum "$TMP_DIR/$DDEV_DEB" | awk '{print $1}')
   if [[ -z "$EXPECTED" || "$EXPECTED" != "$ACTUAL" ]]; then

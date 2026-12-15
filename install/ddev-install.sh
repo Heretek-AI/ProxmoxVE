@@ -46,8 +46,8 @@ amd64 | arm64) DEB_ARCH=$(dpkg --print-architecture) ;;
 esac
 DDEV_DEB="ddev_${RELEASE}_linux_${DEB_ARCH}.deb"
 TMP_DIR=$(mktemp -d)
-curl -fsSL -o "$TMP_DIR/$DDEV_DEB" "https://github.com/ddev/ddev/releases/download/v${RELEASE}/$DDEV_DEB"
-curl -fsSL -o "$TMP_DIR/checksums.txt" "https://github.com/ddev/ddev/releases/download/v${RELEASE}/checksums.txt"
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$TMP_DIR/$DDEV_DEB" "https://github.com/ddev/ddev/releases/download/v${RELEASE}/$DDEV_DEB"
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$TMP_DIR/checksums.txt" "https://github.com/ddev/ddev/releases/download/v${RELEASE}/checksums.txt"
 EXPECTED=$(awk -v f="$DDEV_DEB" '$2 == f {print $1}' "$TMP_DIR/checksums.txt")
 ACTUAL=$(sha256sum "$TMP_DIR/$DDEV_DEB" | awk '{print $1}')
 if [[ -z "$EXPECTED" || "$EXPECTED" != "$ACTUAL" ]]; then

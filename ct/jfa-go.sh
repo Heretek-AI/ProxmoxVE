@@ -64,8 +64,15 @@ function update_script() {
   # release-check error (250 = pinned version not found upstream, 22 =
   # GitHub API rejection, 6/7/73 = network/temp errors) and must fail
   # the update instead of falling through to the successful bare exit.
-  check_for_gh_release "jfa-go" "hrfee/jfa-go" "$jfa_go_pin"
-  local jfa_go_check_rc=$?
+  # Capture inside the if condition: a bare call returning 1 would
+  # trip core's errexit/ERR trap (catch_errors) and fail an
+  # already-current update instead of skipping it.
+  local jfa_go_check_rc
+  if check_for_gh_release "jfa-go" "hrfee/jfa-go" "$jfa_go_pin"; then
+    jfa_go_check_rc=0
+  else
+    jfa_go_check_rc=$?
+  fi
   if [[ "$jfa_go_check_rc" -ne 0 && "$jfa_go_check_rc" -ne 1 ]]; then
     msg_error "Release check for ${APP} failed (status ${jfa_go_check_rc}); aborting update"
     exit 1

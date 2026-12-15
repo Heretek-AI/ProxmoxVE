@@ -82,6 +82,11 @@ HARNESS_TEMPLATE = """\
 #!/usr/bin/env bash
 APP="jfa-go"
 FAKE_ZIP="__FAKE_ZIP__"
+# The update runs in a subshell below that enables the production
+# error mode (core catch_errors: set -Ee + ERR trap), so a bare
+# status-1 helper call aborts there exactly as in production; the
+# ERR trap records any firing so tests can assert none occurred on
+# the graceful paths.
 msg_info() { :; }
 msg_ok() { :; }
 msg_error() { echo "ERROR: $*" >&2; }
@@ -162,8 +167,21 @@ unzip() {
 }
 __STAGING_HANDLER__
 __UPDATE_SCRIPT__
-( update_script )
-echo "exit:$?" >> "$LOG"
+# update_script runs in a subshell under the production error mode
+# (set -Ee + ERR trap, as core catch_errors installs it), so errexit
+# semantics match the real top-level invocation. The parent disables
+# errexit only around the subshell so it can record the status after
+# a failure; a || guard would instead suppress errexit inside the
+# subshell too and mask exactly the failures being tested.
+set +e
+(
+  set -Ee -o pipefail
+  trap 'echo "ERR_TRAP" >>"$LOG"' ERR
+  update_script
+)
+rc=$?
+set -e
+echo "exit:$rc" >> "$LOG"
 """
 
 
@@ -265,7 +283,12 @@ class JfaGoStaticTest(unittest.TestCase):
         self.assertLess(pin_at, check_at)
         # The helper status is preserved: 0 deploys, 1 skips, anything
         # else (250 unavailable pin, 22 API, 6/7/73 network/temp) fails.
-        self.assertIn("local jfa_go_check_rc=$?", update)
+        # The call is captured inside an if/else: under core's
+        # set -Ee a bare status-1 return trips errexit/ERR trap and
+        # fails an already-current update instead of skipping it.
+        self.assertIn('if check_for_gh_release "jfa-go" "hrfee/jfa-go"', update)
+        self.assertIn("jfa_go_check_rc=0", update)
+        self.assertIn("jfa_go_check_rc=$?", update)
         self.assertIn('"$jfa_go_check_rc" -ne 1', update)
         self.assertLess(check_at, update.index("jfa_go_check_rc=$?"))
         self.assertLess(
@@ -495,8 +518,12 @@ class JfaGoUpdateFlowTest(unittest.TestCase):
     def test_release_check_no_update_status_skips_successfully(self) -> None:
         # Status 1 means already at the target (incl. pinned == installed):
         # skip the deployment and exit 0 without downloading anything.
+        # The harness runs under core's set -Ee + ERR trap (production
+        # error mode), so a bare helper call would abort here; the
+        # if/else capture must also never fire the ERR trap.
         rc, lines = self._run_update(check_rc="1", jfa_go_version="9.9.9")
         self.assertEqual(rc, 0, f"log={lines}")
+        self.assertNotIn("ERR_TRAP", lines)
         self.assertFalse(any(line.startswith("curl ") for line in lines), lines)
         self.assertNotIn("systemctl stop jfa-go", lines)
         self.assertIn("1.0.0", self.installed.read_text(encoding="utf-8"))

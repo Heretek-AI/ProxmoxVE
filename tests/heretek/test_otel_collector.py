@@ -114,6 +114,19 @@ class OtelCollectorStaticTests(unittest.TestCase):
         self.assertIn("Heretek-AI/ProxmoxVE/refs/heads/main", lines[1])
         self.assertIn("core/build.func", lines[2])
 
+    def test_slug_pinned_after_variables(self) -> None:
+        # Regression guard (dockur E2E on PR #789): variables() derives
+        # var_install from APP by stripping spaces, which resolves to the
+        # nonexistent install/opentelemetrycollector-install.sh. The ct
+        # script must pin NSAPP/var_install after variables() (albyhub
+        # pattern) so core resolves install/otel-collector-install.sh.
+        text = CT_SCRIPT.read_text(encoding="utf-8")
+        self.assertIn('NSAPP="otel-collector"', text)
+        self.assertIn('var_install="${NSAPP}-install"', text)
+        self.assertGreater(
+            text.index('NSAPP="otel-collector"'), text.index("\nvariables\n")
+        )
+
     def test_install_pins_contrib_deb_and_enables_package_unit(self) -> None:
         text = INSTALL_SCRIPT.read_text(encoding="utf-8")
         self.assertIn("open-telemetry/opentelemetry-collector-releases", text)

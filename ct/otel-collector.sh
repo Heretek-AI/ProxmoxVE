@@ -17,6 +17,12 @@ var_unprivileged="${var_unprivileged:-1}"
 
 header_info "$APP"
 variables
+# variables() derives NSAPP/var_install from APP by stripping spaces and
+# lowercasing ("opentelemetrycollector-install"); set the slug explicitly
+# AFTER variables() so core always resolves install/otel-collector-install.sh
+# (cf. ct/albyhub.sh, ct/keto.sh pattern).
+NSAPP="otel-collector"
+var_install="${NSAPP}-install"
 color
 catch_errors
 

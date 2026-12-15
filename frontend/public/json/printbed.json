@@ -1,0 +1,52 @@
+{
+    "name": "PrintBed",
+    "slug": "printbed",
+    "categories": [
+        11
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 4040,
+    "documentation": "https://github.com/prosthetichead/printBed#readme",
+    "website": "https://github.com/prosthetichead/printBed",
+    "logo": null,
+    "config_path": "/opt/printbed/docker-compose.yml",
+    "description": "PrintBed is a self-hosted asset management web app for organising, searching and categorising a large collection of 3D printer model files. This LXC runs upstream's only documented install method — the prosthetichead/printbed:latest Docker image (ASP.NET Core, published 4040:8080) under Docker Compose and a systemd unit — with the SQLite database and uploaded images in /opt/printbed/appdata and the model files themselves in /opt/printbed/print-files. PrintBed catalogues files on disk; it does not connect to a printer, so no serial, USB or GPU passthrough is needed.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/printbed.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Upstream states PrintBed is currently in Alpha and only available via Docker: this installer mirrors upstream's README compose (prosthetichead/printbed:latest, host port 4040 to container 8080, /appdata and /print-files volumes) instead of inventing a native package. Features may change or break without notice between image updates — back up /opt/printbed/appdata (the SQLite PrintBed.db and images) and /opt/printbed/print-files before updating, and stop the service (systemctl stop printbed) before copying the database.",
+            "type": "warning"
+        },
+        {
+            "text": "The published image is linux/amd64 only (Docker Hub manifest for tag latest lists no arm64 variant), so this script does not offer an ARM64 install. Docker in an unprivileged LXC: this script enables nesting and keyctl on the container, which Docker-in-LXC needs for overlay2. Proxmox still recommends Docker in a VM; if a future Proxmox update breaks Docker in the LXC, move the two bind-mounted directories (/opt/printbed/appdata and /opt/printbed/print-files) to a Docker host running the same compose file. The 20 GB default disk is for your model files — grow the container disk or replace /opt/printbed/print-files with a mount to a larger dataset if your collection outgrows it.",
+            "type": "info"
+        },
+        {
+            "text": "PrintBed has no built-in authentication (no auth services in upstream Program.cs and no [Authorize] controllers), and it serves plain HTTP on port 4040. Anyone who can reach the container can browse, add and delete models, so run it on a trusted LAN only or put an authenticating HTTPS reverse proxy in front of it. Never expose port 4040 directly to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this script's 2 GB RAM / 20 GB disk defaults for model files, and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body.",
+            "type": "warning"
+        }
+    ]
+}

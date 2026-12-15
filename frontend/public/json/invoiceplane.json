@@ -1,0 +1,45 @@
+{
+    "name": "InvoicePlane",
+    "slug": "invoiceplane",
+    "categories": [
+        23,
+        25
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": false,
+    "privileged": false,
+    "interface_port": 443,
+    "documentation": "https://wiki.invoiceplane.com/en/1.6/getting-started/installation",
+    "website": "https://invoiceplane.com/",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/invoiceplane.webp",
+    "config_path": "/opt/invoiceplane/ipconfig.php",
+    "description": "Free, open-source invoicing application for managing clients, quotes, invoices and payments. Self-hosted PHP/CodeIgniter app with MariaDB backing store; a browser setup wizard finishes installation.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/invoiceplane.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Open https://<host>/index.php/setup in a browser to create the admin user and finish installation. Database credentials are written to ~/invoiceplane.creds inside the container.",
+            "type": "info"
+        },
+        {
+            "text": "Served by Apache on HTTPS port 443 from /opt/invoiceplane (PHP 8.4, MariaDB); port 80 only redirects to HTTPS. The certificate is self-signed; replace it with a CA-issued certificate for production use.",
+            "type": "info"
+        }
+    ]
+}

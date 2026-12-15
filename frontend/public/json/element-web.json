@@ -1,0 +1,53 @@
+{
+    "name": "Element Web",
+    "slug": "element-web",
+    "categories": [
+        18,
+        10
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 80,
+    "documentation": "https://github.com/element-hq/element-web/blob/develop/docs/install.md",
+    "website": "https://element.io",
+    "logo": null,
+    "config_path": "/opt/element-web/config.json",
+    "description": "Element Web is the official Matrix web client: secure, end-to-end encrypted chat, voice and video from the browser. This LXC serves the upstream prebuilt release tarball (element-vX.tar.gz, SHA-256 verified against the GitHub release digest) from /opt/element-web via nginx on port 80, with no build step.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/element-web.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 512,
+                "hdd": 5,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Default homeserver is https://matrix-client.matrix.org (matrix.org), the upstream default. Create the container with var_element_web_homeserver_url=https://matrix.example.org to pin the client to your own homeserver; users can still switch servers at the login screen unless you set disable_custom_urls in /opt/element-web/config.json.",
+            "type": "info"
+        },
+        {
+            "text": "Element is only a client: it does not include a Matrix homeserver. Run Synapse (ct/elementsynapse.sh) or another homeserver separately and point this client at it.",
+            "type": "info"
+        },
+        {
+            "text": "Serve Element over HTTPS in production: browsers restrict WebRTC (calls/video) to secure contexts, and upstream recommends a dedicated hostname for Element, separate from your homeserver domain. Put the container behind your usual HTTPS reverse proxy.",
+            "type": "warning"
+        },
+        {
+            "text": "Updates go through /usr/bin/update: the new release tarball's SHA-256 is verified against the digest published in the GitHub release metadata before anything is installed, and /opt/element-web/config.json is preserved across the update.",
+            "type": "info"
+        }
+    ]
+}

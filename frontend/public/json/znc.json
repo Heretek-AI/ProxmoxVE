@@ -1,0 +1,60 @@
+{
+  "name": "ZNC",
+  "slug": "znc",
+  "categories": [
+    18
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 6697,
+  "documentation": "https://wiki.znc.in/Configuration",
+  "website": "https://znc.in",
+  "logo": null,
+  "config_path": "/var/lib/znc/configs/znc.conf",
+  "description": "ZNC is an advanced IRC bouncer: it stays connected to IRC networks, buffers messages and channels, and serves multiple clients (webadmin included) over plaintext or TLS. This script installs ZNC from the official Debian 13 repositories (znc package) as a hardened systemd service on port 6697 with TLS and a self-signed certificate generated at install.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/znc.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 512,
+        "hdd": 4,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin",
+    "password": "Generated at install; see /root/znc.creds"
+  },
+  "app_vars": [
+    {
+      "name": "var_znc_version",
+      "label": "ZNC Version (latest or Debian package version, e.g. 1.9.1-2)",
+      "type": "text",
+      "default": "latest"
+    }
+  ],
+  "notes": [
+    {
+      "text": "The admin user is seeded with a randomly generated password stored only in /root/znc.creds (mode 600). Read it with: cat /root/znc.creds — then sign in to the webadmin at https://<container-ip>:6697 (self-signed certificate; expect a browser warning) and change the password. The znc.conf file holds only the salted SHA-256 hash, never the plaintext.",
+      "type": "info"
+    },
+    {
+      "text": "There is no prebuilt upstream binary for Debian: this script installs the official Debian 13 znc package (signed by the Debian archive) and update downloads, hash-verifies and installs the .deb before touching the running service. /usr/bin/update preserves /var/lib/znc/configs/znc.conf and the TLS certificate.",
+      "type": "info"
+    },
+    {
+      "text": "Add IRC networks and channels in the webadmin, or edit /var/lib/znc/configs/znc.conf and run: systemctl restart znc. To pin a version: var_znc_version=1.9.1-2 /usr/bin/update",
+      "type": "warning"
+    },
+    {
+      "text": "Data directory: /var/lib/znc (config, TLS key, buffered messages, modules). Back it up together with /root/znc.creds.",
+      "type": "info"
+    }
+  ]
+}

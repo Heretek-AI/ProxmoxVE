@@ -127,9 +127,15 @@ start
 build_container
 description
 
+readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}https://${IP}:8080${CL}"
-echo -e "${INFO}${YW} First start asks for language and an admin account (no default password). Confirm the self-signed certificate.${CL}"
-echo -e "${INFO}${YW} Settings: /etc/default/node64 — then: systemctl restart node64${CL}"
+printf -v _cs_done '%s%s%s setup has been successfully initialized!%s' "${CREATING}" "${GN}" "${APP}" "${CL_RESET}"
+echo -e "${_cs_done}"
+printf -v _cs_url '%s%s Access it using the following URL:%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_url}"
+printf -v _cs_link '%s%s%shttps://%s:8080%s' "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}"
+echo -e "${_cs_link}"
+printf -v _cs_first '%s%s First start asks for language and an admin account (no default password). Confirm the self-signed certificate.%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_first}"
+printf -v _cs_conf '%s%s Settings: /etc/default/node64 — then: systemctl restart node64%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_conf}"

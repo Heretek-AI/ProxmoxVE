@@ -1,0 +1,56 @@
+{
+    "name": "LLM Gateway",
+    "slug": "llmgateway",
+    "categories": [
+        20
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 3002,
+    "documentation": "https://github.com/theopenco/llmgateway#readme",
+    "website": "https://llmgateway.io",
+    "logo": null,
+    "config_path": "/etc/llmgateway/llmgateway.env",
+    "description": "LLM Gateway (github.com/theopenco/llmgateway, AGPLv3) is an open-source API gateway for large language models: it routes requests to multiple providers (OpenAI, Anthropic, Google Vertex AI and others) behind a single OpenAI-compatible API, centralizes provider API keys, and tracks token usage, costs and latency in a web dashboard. This LXC runs the official upstream all-in-one unified image (ghcr.io/theopenco/llmgateway-unified) via Docker Compose: PostgreSQL initdb's inside the container, Redis runs alongside, and supervisord serves the dashboard UI on 3002, the playground on 3003, the OpenAI-compatible gateway on 4001 and the API on 4002 (plus code/docs/admin/airside on 3004-3007).",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/llmgateway.sh",
+            "resources": {
+                "cpu": 4,
+                "ram": 4096,
+                "hdd": 32,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: open http://<IP>:3002 and create your account in the dashboard onboarding; there are no default credentials. The OpenAI-compatible endpoint is http://<IP>:4001/v1 (e.g. POST /v1/chat/completions with your LLM Gateway API key as the Bearer token).",
+            "type": "info"
+        },
+        {
+            "text": "Secrets live only in /etc/llmgateway/llmgateway.env (root-only, mode 600): AUTH_SECRET (session signing), GATEWAY_API_KEY_HASH_SECRET (hashes logged provider keys and encrypts BYOK provider tokens at rest), and POSTGRES_PASSWORD are generated at install — never rotate AUTH_SECRET or GATEWAY_API_KEY_HASH_SECRET afterwards or existing sessions and stored provider-key ciphertexts break. Provider API keys (LLM_OPENAI_API_KEY, LLM_ANTHROPIC_API_KEY, ...) are empty by default; fill in the ones you use and run 'llmgateway-update'. Never commit a copy of this file.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration: the compose file is /opt/llmgateway/compose.yaml. Postgres and Redis persist in the named Docker volumes llmgateway_postgres (/var/lib/postgresql/data) and llmgateway_redis (/var/lib/redis) — upstream explicitly warns against bind-mounting a host directory onto the Postgres data dir because initdb needs to set permissions there. Back up those two volumes while the container is stopped.",
+            "type": "info"
+        },
+        {
+            "text": "Updates via /usr/bin/update run /usr/local/bin/llmgateway-update, which pulls the image pinned by release digest (ghcr.io/theopenco/llmgateway-unified v1.30.0, sha256:4e471736…), verifies the digest against the registry before starting, and recreates the container; the named volumes and the env file are preserved. To move to a newer release, review it first, then update the pinned digest in both /usr/local/bin/llmgateway-update and /opt/llmgateway/compose.yaml together.",
+            "type": "info"
+        },
+        {
+            "text": "The gateway serves plain HTTP. Keep its ports (3002-3007, 4001, 4002) on a trusted LAN/VPN or behind your reverse proxy with TLS, and never expose the container to the internet directly.",
+            "type": "warning"
+        }
+    ]
+}

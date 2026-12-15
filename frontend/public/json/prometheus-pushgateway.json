@@ -1,0 +1,52 @@
+{
+  "name": "Prometheus Pushgateway",
+  "slug": "prometheus-pushgateway",
+  "categories": [
+    9
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 9091,
+  "documentation": "https://prometheus.io/docs/instrumenting/pushing/",
+  "website": "https://github.com/prometheus/pushgateway",
+  "logo": null,
+  "config_path": "/etc/systemd/system/prometheus-pushgateway.service",
+  "description": "Prometheus Pushgateway allows ephemeral and batch jobs to expose their metrics to Prometheus. Jobs that do not live long enough to be scraped push their metrics to the Pushgateway instead, and Prometheus scrapes the Pushgateway as usual. The script installs the official Prometheus Pushgateway release binary (v1.11.4) under a dedicated prometheus system user, listening on port 9091 with pushed metrics persisted to disk so they survive restarts.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/prometheus-pushgateway.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 512,
+        "hdd": 2,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Pushed metrics are persisted to /var/lib/prometheus-pushgateway/pushgateway.data (--persistence.file) and survive service restarts. Other flags keep upstream defaults: the lifecycle shutdown endpoint (-/quit) and admin APIs stay disabled. To enable them, add --web.enable-lifecycle and/or --web.enable-admin-api to ExecStart in /etc/systemd/system/prometheus-pushgateway.service, then run: systemctl daemon-reload && systemctl restart prometheus-pushgateway",
+      "type": "info"
+    },
+    {
+      "text": "The Pushgateway has authentication disabled by default (enable TLS/basic authentication with --web.config.file if needed) and accepts pushes from any client that can reach port 9091. Only expose it to trusted networks and restrict who can push metrics to it.",
+      "type": "warning"
+    },
+    {
+      "text": "Configure Prometheus to scrape this Pushgateway (job_name: prometheus-pushgateway, static target <IP>:9091, and honor_labels: true so the pushed job and instance labels are preserved). Jobs push with e.g. curl --data-binary @metrics.txt <IP>:9091/metrics/job/<job_name>",
+      "type": "info"
+    },
+    {
+      "text": "Web UI and metrics endpoint: <IP>:9091",
+      "type": "info"
+    }
+  ]
+}

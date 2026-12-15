@@ -1,0 +1,57 @@
+{
+    "name": "LabCA",
+    "slug": "labca",
+    "categories": [
+        6,
+        3
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 443,
+    "documentation": "https://github.com/hakwerk/labca",
+    "website": "https://github.com/hakwerk/labca",
+    "logo": null,
+    "config_path": "/opt/labca",
+    "description": "Private lab Certificate Authority based on Let's Encrypt Boulder (ACME): hakwerk/labca v26.04 deployed as its upstream multi-container Docker Compose stack (boulder, gui, control, nginx, mariadb, consul, redis, pkimetal) under systemd (labca.service) in /opt/labca. The labca-gui_26.04_amd64.deb release asset is the GUI binary packaged for the gui image, not a standalone server, so the installer deploys the compose stack with pinned 26.04 images.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/labca.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "You will be prompted for the LabCA FQDN during installation; it is written to /opt/labca/.env (LABCA_FQDN) and must resolve in local DNS to this container for Boulder to issue. Unattended installs can set var_labca_fqdn. An IP address is refused: upstream requires a DNS name with a dot and persists the first value into config.json at the root of the labca_ldata volume (/opt/labca/data/config.json in the control container), so editing .env alone cannot fix an IP install. To recover an existing IP install, stop the stack (systemctl stop labca), edit the \"fqdn\" key in config.json at the root of the labca_ldata volume, set LABCA_FQDN in /opt/labca/.env to the same DNS name, then start it again (systemctl start labca).",
+            "type": "info"
+        },
+        {
+            "text": "After first start, complete the browser setup wizard at https://<fqdn>, then back up the Root and Issuer certificates/keys from the Manage page (Certificates tab) and the LabCA Backup tab to an offline location. Root key must stay online since v25.02.",
+            "type": "warning"
+        },
+        {
+            "text": "Publishes TCP 80/443 (nginx) and ACME TCP 4001/4003 (Boulder SFE). Configure ACME clients with the directory URL https://<fqdn>/directory and trust the LabCA root certificate on client machines.",
+            "type": "info"
+        },
+        {
+            "text": "docker-compose.yml is pinned to upstream tag v26.04 (SHA-256 db282b3a77102f064180ad1a4dca592b86615474fcdbb3891ace94c6f8f4cf76) and LabCA images to 26.04 via LABCA_IMAGE_VERSION in /opt/labca/.env. Re-verify the SHA-256 against the upstream tag before bumping.",
+            "type": "info"
+        },
+        {
+            "text": "All CA data lives in named Docker volumes (dbdata, boulder_data, certificates, softhsm, ldata). Include them in backups; the compose update path only re-pulls images and recreates containers.",
+            "type": "info"
+        }
+    ]
+}

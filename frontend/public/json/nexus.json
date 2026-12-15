@@ -1,0 +1,53 @@
+{
+  "name": "Nexus Repository",
+  "slug": "nexus",
+  "categories": [
+    3,
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8081,
+  "documentation": "https://help.sonatype.com/en/sonatype-nexus-repository.html",
+  "website": "https://www.sonatype.com/products/nexus-repository",
+  "logo": null,
+  "config_path": "/opt/sonatype/sonatype-work/nexus3/etc/nexus.properties",
+  "description": "Sonatype Nexus Repository Manager 3 (Community Edition) is a self-hosted artifact repository manager for Maven, npm, NuGet, Docker/OCI, PyPI, raw files and many other formats, with hosted, proxy and group repositories. This LXC installs the pinned official Sonatype tarball (3.99.2-01, SHA-256-verified against Sonatype's published .sha256 sidecar for linux-x86_64 or linux-aarch_64) natively under systemd as the dedicated nexus user on port 8081. The tarball bundles its own Temurin runtime (25.0.5.1+2 in the pinned 3.99.2-01 tarball), so no system Java is installed. JVM heap is sized from the container's cgroup RAM limit (half of RAM as -Xms/-Xmx, a quarter as direct memory, floored at Sonatype's 2703m minimum), by default 4096m/2048m for the default 8192 MB container. Nexus uses its embedded H2 database and local blob storage in /opt/sonatype/sonatype-work; back that directory up before updating.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/nexus.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 8192,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First login: user admin with the generated initial password (not a fixed default - admin/admin123 has not been upstream's default since 3.17). Read it from the data directory after install: cat /opt/sonatype/sonatype-work/nexus3/admin.password - then sign in at http://<container-ip>:8081 and follow the setup wizard to set a new password. Nexus deletes the admin.password file once the password is changed. The generated password is never committed anywhere.",
+      "type": "warning"
+    },
+    {
+      "text": "Memory honestly: Sonatype's guidance for a production Nexus node is at least 8 GB host RAM with heap at 50% of RAM and direct memory at 25% (heap minimum 2703m), and its cloud reference profiles start at 16 GiB. The default 8192 MB container therefore runs a small single-instance Nexus with heap 4096m / direct 2048m at an idle login - adequate for a home lab or small-team Maven/npm/Docker mirror, not for high request rates. The installer computes heap from the container's cgroup RAM limit (half of RAM, floored at 2703m; /proc/meminfo inside an LXC reports host RAM, so the cgroup limit is read explicitly), so raising the container's RAM raises the heap on reinstall; to resize without reinstalling, edit -Xms/-Xmx and -XX:MaxDirectMemorySize together in /opt/sonatype/nexus/bin/nexus.vmoptions (via the /opt/sonatype/nexus symlink) and restart with: systemctl restart nexus. Keep the three values consistent (-Xms must equal -Xmx) and leave at least a third of RAM for the OS.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates via /usr/bin/update resolve the newest release tag (release-X.Y.Z-NN) from the upstream GitHub release stream, download that version's tarball from download.sonatype.com, verify it against Sonatype's published .sha256 sidecar, extract it next to the current version and move the /opt/sonatype/nexus symlink. The data directory /opt/sonatype/sonatype-work is never touched by an update. Honest caveat: the GitHub release stream currently lags the Sonatype download page (GitHub latest was 3.98.1-01 while the download page offered 3.99.2-01 on 2026-12-15), so updates only see a release once it is tagged upstream; the installer pins 3.99.2-01 explicitly instead. Back up /opt/sonatype/sonatype-work (embedded H2 database plus all blob stores) before updating, and note Sonatype requires at least 4 GB free disk or the database switches to read-only - grow the disk, do not just clear blobs blindly.",
+      "type": "info"
+    },
+    {
+      "text": "Native install, no Docker and no host socket passthrough: the versioned application directory lives at /opt/sonatype/nexus-<version> with /opt/sonatype/nexus symlinked to it, data and logs in /opt/sonatype/sonatype-work/nexus3, the version marker at /opt/nexus/VERSION, and the service managed by the nexus systemd unit (Type=forking around bin/nexus start/stop, LimitNOFILE=65536, User=nexus). Manage it with: systemctl status|restart|stop nexus; logs via journalctl -u nexus and /opt/sonatype/sonatype-work/nexus3/log/nexus.log. Nexus serves plain HTTP on 8081: put it behind a TLS-terminating reverse proxy before exposing it beyond a trusted LAN, and configure anonymous access deliberately in the setup wizard (disabled unless you need anonymous reads). This installer uses the embedded H2 database suitable for a single node; PostgreSQL-backed and clustered deployments are upstream's production path and are out of scope here.",
+      "type": "info"
+    }
+  ]
+}

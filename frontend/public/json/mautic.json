@@ -1,0 +1,56 @@
+{
+  "name": "Mautic",
+  "slug": "mautic",
+  "categories": [
+    25
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://docs.mautic.org/en/7.3/getting_started/how_to_install_mautic.html",
+  "website": "https://mautic.org",
+  "logo": "https://mautic.org/wp-content/uploads/2024/10/mautic-logo.svg",
+  "config_path": "/var/www/html/mautic/app/config/local.php",
+  "description": "Mautic is an open-source marketing automation platform (self-hosted email automation like Mailchimp) with campaign routing, segment/list management, and integrations for transactional email providers (e.g. SES/SMTP), SMS and WhatsApp via plugins. The script installs the official Mautic 7.3.0 production package on Apache + PHP 8.4 + MariaDB inside the container and sets up the required staggered cron jobs (segments:update, campaigns:update, campaigns:trigger).",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/mautic.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 10,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Finish setup in the browser wizard at http://<IP>/ : run the environment checks, enter the database settings from /root/mautic-db-credentials (in the container, mode 0600: db_name=mautic_db, db_user=mautic, db_password=<generated>, host 127.0.0.1, port 3306, driver pdo_mysql), then create the administrator account. Mautic requires a complex admin password (since 5.1).",
+      "type": "warning"
+    },
+    {
+      "text": "Never commit or share /root/mautic-db-credentials or app/config/local.php - they contain the database password. HTTPS is not configured by the installer; put the container behind a reverse proxy with TLS (e.g. Caddy/nginx) and set the site URL accordingly in Mautic Settings > Configuration.",
+      "type": "warning"
+    },
+    {
+      "text": "Mautic needs the cron jobs in /etc/cron.d/mautic (segments:update every 15 min at :00, campaigns:update at :05, campaigns:trigger at :10, all as www-data). If email is queued, also add messenger:consume (see the cron jobs documentation) and configure your mail transport in Settings > Configuration > Email Settings; the installer does not configure SMTP/SES for you.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run via /usr/bin/update inside the container, which runs Mautic's own console flow as www-data (mautic:update:find, mautic:update:apply, mautic:update:apply --finish, cache:clear). Take a full backup of /var/www/html/mautic and the database before updating, per the upstream update guide.",
+      "type": "info"
+    },
+    {
+      "text": "Logs: Apache error log at /var/log/apache2/error.log, Mautic cron output at /var/log/mautic-cron.log. Mautic 7 requires PHP 8.2-8.5 and MariaDB 10.11+ (or MySQL 8.4+); the script installs PHP 8.4 with the required extensions (including imap) and MariaDB.",
+      "type": "info"
+    }
+  ]
+}

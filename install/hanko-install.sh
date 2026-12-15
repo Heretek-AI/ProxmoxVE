@@ -26,6 +26,10 @@ HANKO_SECRET_KEY="$(openssl rand -hex 32)"
 msg_ok "Generated Secrets"
 
 msg_info "Configuring Hanko"
+# Create the config with mode 0600 before writing the database password and
+# HANKO_SECRET_KEY into it: writing first and chmod-ing afterwards would
+# leave the secrets world-readable under a permissive umask during install.
+install -m 600 /dev/null /opt/hanko/config/config.yaml
 cat <<EOF >/opt/hanko/config/config.yaml
 database:
   user: "${PG_DB_USER}"
@@ -39,12 +43,12 @@ secrets:
     - "${HANKO_SECRET_KEY}"
 service:
   name: Hanko Authentication Service
+cors:
+  allow_origins:
+    - "http://127.0.0.1:8000"
 server:
   public:
     address: ":8000"
-    cors:
-      allow_origins:
-        - "http://127.0.0.1:8000"
   admin:
     address: "127.0.0.1:8001"
 webauthn:

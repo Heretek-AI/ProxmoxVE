@@ -35,7 +35,7 @@
             "type": "warning"
         },
         {
-            "text": "WebAuthn relying party and CORS origins default to http://127.0.0.1:8000. Before production use, edit /opt/hanko/config/config.yaml and set webauthn.relying_party.id, webauthn.relying_party.origins and server.public.cors.allow_origins to your real domain, and set session.cookie.secure to true when serving over HTTPS.",
+            "text": "WebAuthn relying party and CORS origins default to http://127.0.0.1:8000. Before production use, edit /opt/hanko/config/config.yaml and set webauthn.relying_party.id, webauthn.relying_party.origins and cors.allow_origins to your real domain, and set session.cookie.secure to true when serving over HTTPS.",
             "type": "info"
         },
         {

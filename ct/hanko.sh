@@ -31,18 +31,50 @@ function update_script() {
   fi
 
   if check_for_gh_release "hanko" "teamhanko/hanko" "" "" "backend/"; then
+    local backup_store="${BACKUP_DIR:-/opt/hanko.backup}"
+
+    # A backup store retained by an interrupted run whose deployment never
+    # removed the live config (e.g. the download failed) is stale: drop it
+    # so create_backup snapshots the current config instead of restore_backup
+    # later overwriting edits made since the failure with pre-failure bytes.
+    # If the live config is gone, a previous deployment was interrupted
+    # mid-swap and the retained store is the only copy - keep it.
+    if [[ -f "${backup_store}/.manifest" && -f /opt/hanko/config/config.yaml ]]; then
+      rm -rf "$backup_store"
+    fi
+
+    # Back up before stopping the service: config.yaml is not written by the
+    # running service, so a backup failure here leaves Hanko untouched.
+    create_backup /opt/hanko/config/config.yaml
+
     msg_info "Stopping Service"
     systemctl stop hanko
     msg_ok "Stopped Service"
 
-    create_backup /opt/hanko/config/config.yaml
-
-    CLEAN_INSTALL=1 fetch_and_deploy_gh_release "hanko" "teamhanko/hanko" "prebuild" "latest" "/opt/hanko" "hanko_*_Linux_$(arch_resolve "x86_64" "arm64").tar.gz" "backend/"
+    local deploy_rc=0
+    CLEAN_INSTALL=1 fetch_and_deploy_gh_release "hanko" "teamhanko/hanko" "prebuild" "latest" "/opt/hanko" "hanko_*_Linux_$(arch_resolve "x86_64" "arm64").tar.gz" "backend/" || deploy_rc=$?
+    if [[ $deploy_rc -ne 0 ]]; then
+      msg_error "Download or deployment failed - check network connectivity and GitHub API availability"
+      if [[ -x /opt/hanko/hanko && -f /opt/hanko/config/config.yaml ]]; then
+        if systemctl start hanko; then
+          msg_ok "Restarted the previously installed ${APP}"
+        else
+          msg_error "${APP} could not be restarted - reinstall it or restore the container from a backup"
+        fi
+      else
+        msg_error "${APP} deployment is incomplete; the retained backup at ${backup_store} will be restored on the next update attempt"
+      fi
+      exit 250
+    fi
 
     restore_backup
 
     msg_info "Applying Database Migrations"
-    /opt/hanko/hanko migrate up --config /opt/hanko/config/config.yaml
+    if ! /opt/hanko/hanko migrate up --config /opt/hanko/config/config.yaml; then
+      msg_error "Database migration failed - check the Hanko service log"
+      systemctl start hanko || true
+      exit 250
+    fi
     msg_ok "Applied Database Migrations"
 
     msg_info "Starting Service"

@@ -32,15 +32,18 @@ function update_script() {
 
   msg_info "Checking for Updates"
   cd /opt/twitch-miner/app || exit 1
-  $STD git fetch --tags --quiet origin
-  LATEST_TAG="$(git tag --list '[0-9]*' --sort=-v:refname | head -n 1)"
+  # Run Git as the checkout owner (twitch-miner owns /opt/twitch-miner/app
+  # including .git): as root, default Git trust settings reject the repo
+  # with "detected dubious ownership" and the fetch cannot complete.
+  $STD runuser -u twitch-miner -- git fetch --tags --quiet origin
+  LATEST_TAG="$(runuser -u twitch-miner -- git tag --list '[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)"
   if [[ -z "${LATEST_TAG}" || ! "${LATEST_TAG}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     msg_error "Could not determine the latest ${APP} release tag."
     exit 1
   fi
   CURRENT="$(cat /opt/twitch-miner/VERSION 2>/dev/null || true)"
   INSTALLED_COMMIT="$(cat /opt/twitch-miner/.installed-commit 2>/dev/null || true)"
-  LATEST_COMMIT="$(git rev-list -n 1 "${LATEST_TAG}")"
+  LATEST_COMMIT="$(runuser -u twitch-miner -- git rev-list -n 1 "${LATEST_TAG}")"
   if [[ "${CURRENT}" == "${LATEST_TAG}" && "${INSTALLED_COMMIT}" == "${LATEST_COMMIT}" ]]; then
     msg_ok "No update required. ${APP} is already at ${LATEST_TAG}"
     exit
@@ -69,37 +72,52 @@ function update_script() {
   fi
 
   msg_info "Updating ${APP} ${CURRENT:-unknown} -> ${LATEST_TAG}"
-  $STD git checkout "${LATEST_TAG}" || {
-    msg_error "Failed to check out ${APP} ${LATEST_TAG}."
-    rm -rf "${backup_dir}"
+  $STD runuser -u twitch-miner -- git checkout "${LATEST_TAG}" || {
+    msg_error "Failed to check out ${APP} ${LATEST_TAG}; protected backup retained at ${backup_dir} (re-run the update to retry)."
     exit 1
   }
-  CHECKED_OUT_COMMIT="$(git rev-parse HEAD)"
+  CHECKED_OUT_COMMIT="$(runuser -u twitch-miner -- git rev-parse HEAD)"
   if [[ "${CHECKED_OUT_COMMIT}" != "${LATEST_COMMIT}" ]]; then
-    msg_error "Checked-out commit ${CHECKED_OUT_COMMIT} does not match ${LATEST_TAG} (${LATEST_COMMIT})."
-    rm -rf "${backup_dir}"
+    msg_error "Checked-out commit ${CHECKED_OUT_COMMIT} does not match ${LATEST_TAG} (${LATEST_COMMIT}); protected backup retained at ${backup_dir} (re-run the update to retry)."
     exit 1
   fi
 
   # Restore operator state over the fresh checkout. run.py from the
   # backup wins over upstream's example.py template; cookies/env
-  # return to their operator paths.
+  # return to their operator paths. Each backup is deleted only after
+  # its own restore succeeds: on failure the protected backup is kept
+  # (and its location reported) so re-running the update can recover.
   local restore_failed=0
   if [[ -e "${backup_dir}/run.py" ]]; then
-    cp -a "${backup_dir}/run.py" /opt/twitch-miner/app/run.py || restore_failed=1
+    if cp -a "${backup_dir}/run.py" /opt/twitch-miner/app/run.py; then
+      rm -rf "${backup_dir}/run.py"
+    else
+      restore_failed=1
+      msg_error "Failed to restore run.py; protected backup kept at ${backup_dir}/run.py"
+    fi
   fi
   if [[ -d "${backup_dir}/cookies" ]]; then
     rm -rf /opt/twitch-miner/app/cookies
-    cp -a "${backup_dir}/cookies" /opt/twitch-miner/app/cookies || restore_failed=1
+    if cp -a "${backup_dir}/cookies" /opt/twitch-miner/app/cookies; then
+      rm -rf "${backup_dir}/cookies"
+    else
+      restore_failed=1
+      msg_error "Failed to restore cookies; protected backup kept at ${backup_dir}/cookies"
+    fi
   fi
   if [[ -f "${backup_dir}/twitch-miner.env" ]]; then
-    install -m 0600 "${backup_dir}/twitch-miner.env" /etc/twitch-miner/twitch-miner.env || restore_failed=1
+    if install -m 0600 "${backup_dir}/twitch-miner.env" /etc/twitch-miner/twitch-miner.env; then
+      rm -rf "${backup_dir}/twitch-miner.env"
+    else
+      restore_failed=1
+      msg_error "Failed to restore twitch-miner.env; protected backup kept at ${backup_dir}/twitch-miner.env"
+    fi
   fi
-  rm -rf "${backup_dir}"
   if [[ "${restore_failed}" == "1" ]]; then
-    msg_error "Failed to restore ${APP} configuration after update."
+    msg_error "Failed to restore ${APP} configuration after update; protected backup(s) retained under ${backup_dir} (re-run the update to retry)."
     exit 1
   fi
+  rm -rf "${backup_dir}"
   chown -R twitch-miner:twitch-miner /opt/twitch-miner/app/cookies /opt/twitch-miner/app/logs /opt/twitch-miner/app/analytics 2>/dev/null || true
 
   msg_info "Installing Dependencies"

@@ -8,6 +8,7 @@
 # FUNCTIONS_FILE_PATH injection (install.func), like every other
 # install/*-install.sh (e.g. install/ztnet-install.sh); the ct/
 # COMMUNITY_SCRIPTS_URL + build.func bootstrap does not apply here.
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -95,6 +96,23 @@ msg_info "Writing Miner Configuration Template"
 # run.py must not be world-writable but holds no secret by itself.
 if [[ ! -e /opt/twitch-miner/app/run.py ]]; then
   cp /opt/twitch-miner/app/example.py /opt/twitch-miner/app/run.py
+  # example.py seeds Matrix(...) with placeholder credentials for
+  # matrix.org; Matrix.__init__ POSTs a login request (no timeout, no
+  # exception handling) before Twitch login even starts, so a matrix.org
+  # failure/hang breaks first-run startup. Seed matrix=None instead
+  # (LoggerSettings skips Matrix output when it is None): Matrix stays
+  # opt-in. Fail closed if the seeded file does not carry the fix.
+  python3 - <<'PYEOF'
+import pathlib
+import re
+
+p = pathlib.Path("/opt/twitch-miner/app/run.py")
+s = p.read_text()
+s2 = re.sub(r"matrix=Matrix\(.*?\),\s*\n", "matrix=None,  # Matrix notifications are opt-in; configure a Matrix client here if wanted\n", s, count=1, flags=re.S)
+if s2 == s or "matrix=None" not in s2:
+    raise SystemExit("failed to disable seeded Matrix login in run.py")
+p.write_text(s2)
+PYEOF
 fi
 mkdir -p /opt/twitch-miner/app/cookies /opt/twitch-miner/app/logs /opt/twitch-miner/app/analytics
 chown -R twitch-miner:twitch-miner /opt/twitch-miner
@@ -114,12 +132,29 @@ cat <<'EOF' >/opt/twitch-miner/start.sh
 set -u
 cd /opt/twitch-miner/app || exit 1
 if [[ "${TWITCH_MINER_ALLOW_INTERACTIVE_LOGIN:-0}" != "1" ]]; then
-  if [[ -z "${TWITCH_USERNAME:-}" ]]; then
-    echo "twitch-miner: TWITCH_USERNAME is not set in /etc/twitch-miner/twitch-miner.env; refusing to start." >&2
+  # Upstream selects cookies/<username>.pkl from the run.py constructor
+  # argument, not from the environment. Check the same account run.py
+  # uses (TwitchChannelPointsMiner(username=...)), falling back to
+  # TWITCH_USERNAME only when run.py has no literal username. A mismatch
+  # (e.g. run.py edited to Bob while TWITCH_USERNAME stays Alice) must
+  # refuse to start rather than fall into interactive device-code login.
+  RUN_USERNAME="$(/opt/twitch-miner/venv/bin/python -c '
+import ast, pathlib
+tree = ast.parse(pathlib.Path("/opt/twitch-miner/app/run.py").read_text())
+for node in ast.walk(tree):
+    if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "TwitchChannelPointsMiner":
+        for kw in node.keywords:
+            if kw.arg == "username" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
+                print(kw.value.value)
+                raise SystemExit
+' 2>/dev/null || true)"
+  COOKIE_USERNAME="${RUN_USERNAME:-${TWITCH_USERNAME:-}}"
+  if [[ -z "${COOKIE_USERNAME}" ]]; then
+    echo "twitch-miner: no username found in run.py and TWITCH_USERNAME is not set in /etc/twitch-miner/twitch-miner.env; refusing to start." >&2
     exit 1
   fi
-  if [[ ! -f "/opt/twitch-miner/app/cookies/${TWITCH_USERNAME}.pkl" ]]; then
-    echo "twitch-miner: no cookie for '${TWITCH_USERNAME}' (/opt/twitch-miner/app/cookies/${TWITCH_USERNAME}.pkl); complete the manual interactive login first, or set TWITCH_MINER_ALLOW_INTERACTIVE_LOGIN=1 in /etc/twitch-miner/twitch-miner.env." >&2
+  if [[ ! -f "/opt/twitch-miner/app/cookies/${COOKIE_USERNAME}.pkl" ]]; then
+    echo "twitch-miner: no cookie for '${COOKIE_USERNAME}' (/opt/twitch-miner/app/cookies/${COOKIE_USERNAME}.pkl, the account configured in run.py); complete the manual interactive login first, or set TWITCH_MINER_ALLOW_INTERACTIVE_LOGIN=1 in /etc/twitch-miner/twitch-miner.env." >&2
     exit 1
   fi
 fi

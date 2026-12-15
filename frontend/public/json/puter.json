@@ -50,6 +50,10 @@
       "type": "info"
     },
     {
+      "text": "Upstream community-scripts still lists a disabled native puter script under the same slug, and core's status guard keys purely on the slug -- so ct/puter.sh defaults var_ignore_disable=1 (core's documented bypass) to keep this distinct Heretek Docker-stack implementation installable and updatable. Operators can override it by exporting var_ignore_disable before running the script.",
+      "type": "info"
+    },
+    {
       "text": "Puter is licensed AGPL-3.0 upstream. This installer only deploys upstream's published images and configuration; it does not redistribute Puter itself. Anyone who can reach port 8080 can attempt sign-in as admin or register an account, so keep this container on a trusted network or behind an authenticating TLS reverse proxy before exposing it beyond your LAN.",
       "type": "warning"
     }

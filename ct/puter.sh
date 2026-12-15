@@ -15,6 +15,14 @@ var_disk="${var_disk:-16}"
 var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
+# Upstream still carries a disabled native puter record under this
+# slug (is_disabled in their script database), and core's
+# runtime_script_status_guard keys purely on the slug, so it would
+# abort this Heretek installer -- a different, Docker-Compose-stack
+# implementation -- before anything runs. Bypass that guard by
+# default via core's var_ignore_disable override; an operator-passed
+# value still wins.
+var_ignore_disable="${var_ignore_disable:-1}"
 
 header_info "$APP"
 variables
@@ -141,6 +149,12 @@ function update_script() {
     exit 1
   fi
 
+  # One constant for the hardened fetch flags: every resolution call
+  # below goes to an HTTPS endpoint with redirects pinned to HTTPS
+  # and bounded retries/timeouts, so a registry or API outage fails
+  # closed instead of hanging the update.
+  local -a curl_https=(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60)
+
   # Upstream self-hosting is the full Docker Compose stack in
   # HeyPuter/puter (doc/self-hosting.md): only the puter app image
   # moves between releases; the supporting services (Caddy, MariaDB,
@@ -149,24 +163,21 @@ function update_script() {
   # touching the running stack; anything unparseable fails closed
   # and leaves the installed version running.
   local latest_version latest_digest token
-  latest_version="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
-    --retry 3 --connect-timeout 30 --max-time 60 \
+  latest_version="$("${curl_https[@]}" \
     https://api.github.com/repos/HeyPuter/puter/releases/latest |
     jq -r '.tag_name // empty')"
   [[ "$latest_version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || {
     msg_error "Could not resolve a valid ${APP} release version from GitHub (got '${latest_version}'); leaving ${current_version} unchanged."
     exit 1
   }
-  token="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
-    --retry 3 --connect-timeout 30 --max-time 60 \
+  token="$("${curl_https[@]}" \
     'https://ghcr.io/token?service=ghcr.io&scope=repository:heyputer/puter:pull' |
     jq -r '.token // empty')"
   [[ -n "$token" ]] || {
     msg_error "Could not obtain a GHCR pull token; leaving ${current_version} unchanged."
     exit 1
   }
-  latest_digest="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
-    --retry 3 --connect-timeout 30 --max-time 60 \
+  latest_digest="$("${curl_https[@]}" \
     -H "Authorization: Bearer ${token}" \
     -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json' \
     -o /dev/null -D - "https://ghcr.io/v2/heyputer/puter/manifests/${latest_version}" |
@@ -266,5 +277,5 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8080${CL}"
-echo -e "${INFO}${YW} Puter routes by hostname: point DNS (or your hosts file) for puter.localhost plus api./site./app./dev./host./s3. subdomains at this container's IP, then open http://puter.localhost:8080. The first-boot admin password is printed in the puter container logs (docker compose -f /opt/puter/docker-compose.yml logs puter | grep 'password for admin') until you change it in Settings.${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:8080${CL}"
+echo -e "${INFO}${YW} Puter routes by hostname: point DNS (or your hosts file) for puter.localhost plus api./site./app./dev./host./s3. subdomains at this container's IP, then open puter.localhost:8080 (plain HTTP; see the catalog notes for TLS). The first-boot admin password is printed in the puter container logs (docker compose -f /opt/puter/docker-compose.yml logs puter | grep 'password for admin') until you change it in Settings.${CL}"

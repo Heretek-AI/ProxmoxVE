@@ -109,6 +109,28 @@ for the contract. Branch: `feat/request-sync-tap-ci`.
   inspection + lint; a full live re-run was not repeated to avoid churning
   host containers. Dockur-on-`ubuntu-latest` remains `not verified` live
   (see Milestone 6 fail-fast checks).
+
+## Milestone 6 — .github/workflows/heretek-script-test.yml
+
+- Triggers: `pull_request` (paths `ct/**`, `install/**`, `vm/**`,
+  `heretek/**`, `tests/heretek/**`, self), nightly `schedule`
+  (`17 3 * * *`), `workflow_dispatch` with `runner`
+  (`ubuntu-latest`|`self-hosted`) and optional `ct_script` inputs.
+- `static-gates`: SHA-pinned checkout/setup-python, shellcheck
+  (`--severity=warning --exclude=SC1090`) over Heretek shell files,
+  `python3 -B -m unittest discover -s tests/heretek`, py_compile of both
+  Python helpers.
+- `dockur-e2e`: fails fast with an explicit diagnostic if `/dev/kvm` or
+  `/dev/fuse` is missing (REQUIRE_KVM=N hint, re-dispatch `self-hosted`);
+  chooses the changed `ct/*.sh` or falls back to `ct/caddy.sh`; starts
+  `dockurr/proxmox` privileged with KVM/FUSE + checkout bind-mounted at
+  `/work`, waits for guest `pct`, runs bootstrap + `run-ct-test.sh`, always
+  removes the container. Permissions: `contents: read` only; no
+  `pull_request_target`, no secrets.
+- Acceptance: YAML parses; permissions `{'contents': 'read'}`; all `uses:`
+  are 40-char SHA pins (`fbc6f39…`, `a26af69…`). Live dockur execution on
+  `ubuntu-latest` remains `not verified` (Phase 3 caveat); the preflight
+  diagnostic covers the expected failure mode.
 - CLI: `--dry-run`, `--max-pages N`, `--fixture <path>` (offline planning),
   `--repo-root`. Live mode uses `GITHUB_TOKEN` and ensures the 5 labels.
 - Acceptance: `python3 -B -m py_compile heretek/scripts/sync_discussions.py`

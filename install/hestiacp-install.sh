@@ -41,7 +41,7 @@ work_dir="$(mktemp -d)"
 # after a console disconnect could be reported as failed (exit 199).
 # Instead every fallible step below cleans up work_dir explicitly.
 installer="$work_dir/hst-install-debian.sh"
-if ! curl -fsSL "https://raw.githubusercontent.com/hestiacp/hestiacp/release/install/hst-install-debian.sh" -o "$installer"; then
+if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "https://raw.githubusercontent.com/hestiacp/hestiacp/release/install/hst-install-debian.sh" -o "$installer"; then
   msg_error "Failed to download HestiaCP installer"
   rm -rf "${work_dir:-}"
   exit 1

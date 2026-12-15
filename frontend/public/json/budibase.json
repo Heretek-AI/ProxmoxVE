@@ -1,0 +1,65 @@
+{
+  "name": "Budibase",
+  "slug": "budibase",
+  "categories": [
+    25,
+    3
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://docs.budibase.com/docs/docker-compose",
+  "website": "https://budibase.com",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/budibase.webp",
+  "config_path": "/opt/budibase/.env",
+  "description": "Budibase is an open-source low-code platform for building internal apps, admin panels and automations on any data source (Budibase DB, PostgreSQL/MySQL, REST APIs and more). Upstream documents production self-hosting as an eight-service Docker Compose stack (hosting/docker-compose.yaml), so this script installs Docker inside an unprivileged LXC (no host socket passthrough) and runs that full stack from /opt/budibase: app-service and worker-service (budibase/apps + budibase/worker v4.5.0), proxy-service (budibase/proxy v4.5.0, the only published port: host 80 to container 10000, plain HTTP), couchdb-service (budibase/database 2.1.0), minio-service (budibase/minio final), redis-service (redis 8) and litellm-service + litellm-db (ghcr.io/berriai/litellm v1.109.1 + postgres 16 for Budibase AI features). Every image is pinned by tag and digest, state lives in the upstream named volumes (couchdb3_data, minio_data, redis_data, litellm_data), and all secrets are generated per install into /opt/budibase/.env (mode 0600). Upstream's Docker guidance recommends 2 CPU cores and 6 GB RAM for most deployments; this script defaults to 2 CPU, 6144 MB RAM and 20 GB disk.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/budibase.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 6144,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First administrator: no default credential is created. Open http://<container-ip>:80 and complete Budibase's initial setup to create the first (admin) account. Alternatively, before first start only, set BB_ADMIN_USER_EMAIL and BB_ADMIN_USER_PASSWORD in /opt/budibase/.env (mode 0600) and restart budibase (systemctl restart budibase); upstream then seeds that admin user. Budibase AI features need a Gemini key: set GEMINI_API_KEY in .env and restart, otherwise the bundled LiteLLM Gemini credential stays empty and AI actions are unavailable (the rest of the platform is unaffected).",
+      "type": "info"
+    },
+    {
+      "text": "Ports and TLS: only the proxy is published (host 80 -> proxy 10000, MAIN_PORT=80 in .env; change MAIN_PORT there and restart budibase to move it). App, worker, CouchDB, MinIO, Redis, LiteLLM and its PostgreSQL publish no host ports and are reachable only inside the Compose network. Budibase itself serves plain HTTP on port 80 — put a TLS-terminating reverse proxy in front of it before exposing it to untrusted networks, and never expose port 80 directly to the internet. As in upstream's production compose, app-service runs verbatim with ENABLE_ANALYTICS=true (Budibase product analytics); set it to false in docker-compose.yml and restart budibase (systemctl restart budibase) to disable it.",
+      "type": "warning"
+    },
+    {
+      "text": "Secrets generated at install (never committed, all in /opt/budibase/.env mode 0600): API_ENCRYPTION_KEY (encrypts stored datasource credentials — losing it makes saved credentials undecryptable), JWT_SECRET (signing every session; rotating it logs out all users), INTERNAL_API_KEY, MINIO_SECRET_KEY, COUCH_DB_PASSWORD, REDIS_PASSWORD, LITELLM_MASTER_KEY, LITELLM_SALT_KEY and LITELLM_DB_PASSWORD. Rotating the database-facing passwords later (CouchDB/MinIO/Redis/LiteLLM DB, the latter also noted in upstream's .env template) breaks the existing volumes unless the service passwords are changed to match, so treat .env as part of the backup set.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: budibase-update resolves the newest Budibase release (or var_budibase_version=X.Y.Z when set before updating), resolves the Docker Hub digests for apps/worker/proxy and the GHCR digest for the LiteLLM version named by that release's hosting/litellm-version.json, pulls every new image before stopping anything, snapshots .env/docker-compose.yml/litellm_config.yaml to /opt/budibase/backups/pre-update-<version>-<timestamp>, moves only the pins in .env, and restarts the stack. On failure after the pin moved it restores the previous pin and config and brings the old stack back best-effort. Downgrades are refused, and the static infrastructure pins (MinIO final, CouchDB database 2.1.0, redis 8, postgres 16) are not moved by updates — bump them in docker-compose.yml manually after review.",
+      "type": "info"
+    },
+    {
+      "text": "Data and rollback honesty: CouchDB, MinIO, Redis and LiteLLM data live in Docker named volumes (budibase_couchdb3_data, budibase_minio_data, budibase_redis_data, budibase_litellm_data), not in files under /opt/budibase. Updates preserve those volumes untouched (they are never copied by the updater and never removed — there is no down -v anywhere), and the pre-update snapshot covers config files only. If a new release migrates CouchDB data in place, a pin rollback alone cannot be assumed to read the migrated data: back up the volumes themselves (stop the stack, then tar/export each volume) before updating if you need a data-level rollback. The single all-in-one budibase/budibase image upstream also publishes was deliberately not used — the documented production path is this eight-service compose stack.",
+      "type": "warning"
+    },
+    {
+      "text": "Docker runs inside this unprivileged LXC (installed by the installer; nesting and keyctl are enabled by this script — the same requirement every Docker-in-LXC script here has). If a future Proxmox update breaks nested Docker, move the instance to a VM with the /opt/budibase tree and the named volumes.",
+      "type": "warning"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this stack's defaults (6144 MB RAM, 20 GB disk for eight services whose images alone are several GB), and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body. Local verification covers shellcheck, bash syntax, JSON validity and a docker compose config render of the embedded stack.",
+      "type": "info"
+    }
+  ]
+}

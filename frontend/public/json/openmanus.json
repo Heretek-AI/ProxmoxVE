@@ -1,0 +1,56 @@
+{
+  "name": "OpenManus",
+  "slug": "openmanus",
+  "categories": [
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 10000,
+  "documentation": "https://github.com/FoundationAgents/OpenManus/blob/main/protocol/a2a/app/README.md",
+  "website": "https://github.com/FoundationAgents/OpenManus",
+  "logo": "https://avatars.githubusercontent.com/u/198047230?v=4",
+  "config_path": "/var/lib/openmanus/config.toml",
+  "description": "OpenManus (FoundationAgents/OpenManus, MIT) is a Python multi-agent framework whose primary upstream interface is an interactive CLI (`python main.py` prompts on stdin). This script serves upstream's only headless server mode - the experimental A2A protocol server in protocol/a2a/app (port 10000, non-streaming) - as a hardened openmanus systemd service. The install is pinned to upstream main commit 3309bf4 (2026-08-16) because no upstream release contains the A2A server (v0.3.0 predates it) and current main cannot start it: protocol/a2a/app/main.py imports a browser tool module deleted in the 2026-08-15 Browser Use refactor (upstream PR #1475 fixes this but is unmerged), app/config.py requires a [daytona] section at import time, and requirements.txt (pydantic~=2.10.6, mcp~=1.5.0) conflicts with a2a-sdk==0.2.5 (pydantic>=2.11.3). The installer applies the PR #1475-equivalent patch fail-closed, appends an empty-key [daytona] section, and installs dependencies in the verified sequence (requirements, then a2a-sdk==0.2.5, then pydantic==2.11.7) into a uv-managed Python 3.12 venv. Code stays root-owned in /opt/openmanus; config.toml, workspace/ and logs/ live in /var/lib/openmanus behind symlinks, so updates never touch the operator's LLM keys.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/openmanus.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "What you are getting, honestly: upstream OpenManus has no web UI and no general HTTP API - `python main.py`, `run_mcp.py` and `run_flow.py` are interactive/stdin CLIs, and the MCP server (run_mcp_server.py) is stdio-only. The sole server this script exposes is upstream's experimental A2A integration (protocol/a2a/app/README.md: 'currently supporting only non-streaming mode', a2a-sdk==0.2.5 installed manually, no upstream tests). It answers the A2A agent card at /.well-known/agent.json and accepts A2A tasks; clients are e.g. Google's a2a-samples hosts. Expect upstream bit-rot: the pinned commit needs the installer's PR #1475 patch and dependency pins above to start at all, and /usr/bin/update (which checks out the newest upstream main, reapplies patch+deps, probes the agent card and rolls back to the recorded VERSION commit on failure) will fail closed if upstream layout changes break the patch assumptions.",
+      "type": "warning"
+    },
+    {
+      "text": "No authentication, code-execution by design - read before exposing: the A2A server has no auth of its own, and the agent it runs has bash, python-execute and file-editor tools (app/tool/) executing as the unprivileged openmanus user inside this container. This script therefore binds 127.0.0.1:10000 by default: reach it from your workstation via SSH tunnel (ssh -L 10000:<container-ip>:10000) or put an authenticating TLS reverse proxy in front. If you edit --host in /etc/systemd/system/openmanus.service to a LAN interface, do so only on a trusted LAN/VLAN you control - anyone who can reach port 10000 can task the agent and run shell commands as openmanus. Never port-forward 10000 to the internet. A real browser task additionally needs Chromium (installed; Browser Use CLI 3.0 runs as an MCP server via uvx from the venv and may download on first use) or a Browser Use Cloud key (BROWSER_USE_API_KEY in the service environment), and headless browser work inside an unprivileged LXC may need extra config in config.toml ([browser] section) - the installer's smoke check only proves the agent card is served, not that browser tasks or LLM calls succeed.",
+      "type": "warning"
+    },
+    {
+      "text": "LLM keys are yours to supply: the installer generates no secret and commits none. /var/lib/openmanus/config.toml (mode 0600, symlinked from /opt/openmanus/config/config.toml) is upstream's config.example.toml with api_key = \"YOUR_API_KEY\" placeholders in [llm] and [llm.vision] plus an empty-key [daytona] section app/config.py requires at import. Edit in your model, base_url and real API key (upstream also ships Ollama/Azure/Anthropic/Bedrock example variants in the installed config/ directory), then `systemctl restart openmanus`. Without a real key the server starts and serves its agent card, but tasks fail at the LLM call. /root/openmanus-credentials (mode 0600) repeats these operator steps inside the container.",
+      "type": "info"
+    },
+    {
+      "text": "Sizing: the dependency set is heavy (browsergym, crawl4ai, playwright, datasets - the installed venv is roughly 5.5 GB), hence the 20 GB disk default; size RAM (default 4096 MB) up if you run browser/data-analysis tasks, which spawn Chromium/MCP children on top of the agent process. The service is hardened (dedicated nologin user, ProtectSystem=strict with only /var/lib/openmanus writable, no capabilities), so agent file/shell tools are confined to the workspace and state dirs - upstream's Docker/Daytona sandbox modes stay off unless you configure them in config.toml yourself. Logs: journalctl -u openmanus -f (upstream also writes timestamped files under /var/lib/openmanus/logs).",
+      "type": "info"
+    },
+    {
+      "text": "Verification waiver (E2E not run): this change was NOT run end-to-end on Proxmox/Debian 13 (E2E waived for this experimental upstream component). What was executed: the pinned tree plus the installer's patch and dependency sequence was built locally on CPython 3.12 and 3.13, the A2A module imported, the server started on 127.0.0.1:10000 and served /.well-known/agent.json (200, skills: Python Execute/Browser use/Replace String/Ask human/terminate). ShellCheck and the repository unit tests pass (see the PR). Treat first LXC installs as a smoke test: watch `journalctl -u openmanus -f` during install - the installer itself fails the install if the agent card does not answer within ~60 seconds.",
+      "type": "warning"
+    }
+  ]
+}

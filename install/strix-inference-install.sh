@@ -232,6 +232,28 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def _read_body(self):
+        # Chunked transfer has no Content-Length; decode it so the body is
+        # forwarded instead of silently becoming an empty request upstream.
+        if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+            body = bytearray()
+            while True:
+                size_line = self.rfile.readline(65536)
+                if not size_line:
+                    break
+                try:
+                    size = int(size_line.split(b";")[0].strip(), 16)
+                except ValueError:
+                    break
+                if size == 0:
+                    # Consume trailers up to the blank line.
+                    while True:
+                        trailer = self.rfile.readline(65536)
+                        if trailer in (b"\r\n", b"\n", b""):
+                            break
+                    break
+                body += self.rfile.read(size)
+                self.rfile.read(2)  # trailing CRLF after each chunk
+            return bytes(body)
         length = self.headers.get("Content-Length")
         if length is None:
             return b""

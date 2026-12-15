@@ -143,6 +143,13 @@ class CyberpanelStaticTests(unittest.TestCase):
         self.assertIn(
             "gitee.com/qtwrk/cyberpanel/raw/stable/cyberpanel_upgrade.sh", self.ct
         )
+        # Sonar shell:S6506: the country probe follows redirects too, so
+        # it must enforce HTTPS-only the same way as the download below.
+        self.assertIn(
+            "curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "
+            '--max-time 5 "https://cyberpanel.sh/?country"',
+            self.ct,
+        )
         download_guard = self.ct.index("if ! curl -fsSL")
         run_guard = self.ct.index('if ! bash "$upgrade_script"')
         success = self.ct.index('msg_ok "Updated ${APP} successfully!"')

@@ -41,7 +41,7 @@ function update_script() {
   local upgrade_url="https://raw.githubusercontent.com/usmannasir/cyberpanel/stable/cyberpanel_upgrade.sh"
   local server_country=""
   # shellcheck disable=SC2312 # helper failure is intentionally non-fatal here
-  server_country="$(curl -fsSL --max-time 5 "https://cyberpanel.sh/?country" 2>/dev/null || true)"
+  server_country="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --max-time 5 "https://cyberpanel.sh/?country" 2>/dev/null || true)"
   if [[ "$server_country" == "CN" ]]; then
     upgrade_url="https://gitee.com/qtwrk/cyberpanel/raw/stable/cyberpanel_upgrade.sh"
   fi

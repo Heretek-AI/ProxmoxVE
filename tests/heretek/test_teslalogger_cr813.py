@@ -101,12 +101,19 @@ FAKE_DOCKER = """#!/bin/sh
 echo "docker $*" >> "$FAKE_LOG"
 case "$1" in
   inspect)
-    # docker inspect -f '{{.Image}}' <container>
-    printf 'sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\n'; exit 0 ;;
+    # docker inspect -f '{{.Image}}' <running-container>: the image the
+    # container actually runs (aaaa...) — deliberately DIFFERENT from
+    # the image the mutable tag now points at (bbbb...), modelling a
+    # previous pull that retargeted :latest without starting it.
+    if [ "${FAKE_NO_CONTAINER:-0}" = "1" ]; then echo "simulated inspect fail" >&2; exit 1; fi
+    printf 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n'; exit 0 ;;
   tag)
     if [ "${FAKE_TAG_FAIL:-0}" = "1" ]; then echo "simulated tag fail" >&2; exit 1; fi
     printf '%s\\n' "$3" >> "$FAKE_STATE_DIR/tags"; exit 0 ;;
   image)
+    # docker image inspect -f '{{.Id}}' <img>: resolves the TAG, which
+    # a failed earlier pull may have moved to a never-started image.
+    if [ "${FAKE_IMAGE_FAIL:-0}" = "1" ]; then echo "simulated image inspect fail" >&2; exit 1; fi
     printf 'sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\n'; exit 0 ;;
   compose)
     # check staged .env exists next to compose file for config/pull
@@ -120,6 +127,7 @@ case "$1" in
       if [ ! -f "$d/.env" ]; then echo "env file .env not found (resolved relative to compose file dir $d)" >&2; exit 1; fi
     fi
     case " $* " in
+      *" ps "*) if [ "${FAKE_NO_CONTAINER:-0}" = "1" ]; then exit 0; fi; printf 'fakecontainerid\\n'; exit 0 ;;
       *" pull "*) if [ "${FAKE_PULL_FAIL:-0}" = "1" ]; then echo "simulated pull fail" >&2; exit 1; fi ;;
     esac
     exit 0 ;;
@@ -276,6 +284,68 @@ class BehaviorTests(unittest.TestCase):
                 + r.stdout
                 + r.stderr
             )
+
+    def test_running_container_image_pinned_not_tag(self):
+        # CR thread @219: the :latest tag may sit on image B from a
+        # failed earlier pull while the container still runs image A.
+        # Pinning must capture A's ID (running container), not B's
+        # (tag). Force a post-swap restart failure so rollback
+        # restores the pinned backup, then check which rollback tag
+        # it carries: aaaa... is the running container, bbbb... the tag.
+        r = self.run_helper(FAKE_ACTIVE="1", FAKE_START_FAIL="1")
+        tags = (self.state / "tags").read_text()
+        self.assertIn(":rollback-aaaaaaaaaaaa", tags, tags + r.stdout + r.stderr)
+        self.assertNotIn("rollback-bbbbbbbbbbbb", tags)
+        live = (self.dir / "docker-compose.yml").read_text()
+        self.assertIn("bassmaster187/teslalogger:rollback-aaaaaaaaaaaa", live)
+        self.assertNotIn("rollback-bbbbbbbbbbbb", live)
+
+    def test_active_without_running_container_refuses_before_pull(self):
+        # Active service but no running container resolvable: refuse
+        # before the pull instead of pinning whatever the tag says.
+        before = (self.dir / "docker-compose.yml").read_text()
+        r = self.run_helper(FAKE_ACTIVE="1", FAKE_NO_CONTAINER="1")
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn(" pull", self.log_text())
+        self.assertEqual((self.dir / "docker-compose.yml").read_text(), before)
+
+    def test_backup_rewrite_failure_refuses_before_pull_when_active(self):
+        # CR thread @228: if the sed rewrite of the backup compose
+        # fails, pinning has failed; an active update must refuse
+        # BEFORE the pull rather than proceed with a backup that
+        # still names the mutable :latest images.
+        import shutil
+
+        real_sed = shutil.which("sed")
+        self.assertIsNotNone(real_sed)
+        stub = self.bin / "sed"
+        stub.write_text(
+            "#!/bin/sh\n"
+            'for a in "$@"; do case "$a" in *.bak.*) '
+            'echo "simulated rewrite fail" >&2; exit 1 ;; esac; done\n'
+            f'exec "{real_sed}" "$@"\n'
+        )
+        stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
+        before = (self.dir / "docker-compose.yml").read_text()
+        r = self.run_helper(FAKE_ACTIVE="1")
+        out = r.stdout + r.stderr
+        self.assertNotEqual(r.returncode, 0, out)
+        self.assertIn("failed to pin rollback image", out)
+        self.assertNotIn(" pull", self.log_text())
+        self.assertEqual((self.dir / "docker-compose.yml").read_text(), before)
+
+    def test_stopped_service_files_only_when_pinning_unavailable(self):
+        # Intentionally stopped: pinning is best-effort only; the
+        # update proceeds files-only and never starts the service.
+        r = self.run_helper(FAKE_ACTIVE="0", FAKE_NO_CONTAINER="1", FAKE_IMAGE_FAIL="1")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("systemctl restart", self.log_text())
+        self.assertNotIn("docker compose up", self.log_text())
+
+    def test_helper_resolves_running_container_and_checks_sed(self):
+        self.assertIn("ps -q", self.helper_src)
+        self.assertIn("{{.Image}}", self.helper_src)
+        self.assertIn("if ! sed -i -E", self.helper_src)
 
 
 if __name__ == "__main__":

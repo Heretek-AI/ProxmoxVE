@@ -204,33 +204,93 @@ trap on_err ERR
 # completely untouched.
 
 # 5. Pin every running image by identity BEFORE the pull retargets
-# the mutable :latest tags: for each service image in the live
-# compose file, record its current image ID and tag it locally as
-# <repo>:rollback-<short-id>, then rewrite the backup compose to
-# reference those rollback tags. Restoring the backup then restarts
-# the images that were running before this update — not the ones
-# the pull just installed under :latest. (The MariaDB image is
-# already version-pinned upstream; tagging it too is harmless.)
+# the mutable :latest tags: for each service in the live compose
+# file, record the image ID of its RUNNING container and tag it
+# locally as <repo>:rollback-<short-id>, then rewrite the backup
+# compose to reference those rollback tags. Restoring the backup
+# then restarts the images that were actually running before this
+# update — not the ones the pull just installed under :latest. The
+# tag alone is not trustworthy here: a previous update whose pull
+# failed midway may have retargeted :latest to a candidate image
+# that never started, while the container still runs the older one;
+# inspecting the tag would pin the never-started candidate and a
+# later rollback would restart it again instead of the previous
+# image. (The MariaDB image is already version-pinned upstream;
+# tagging it too is harmless.) A service that is intentionally
+# stopped (was_active=0) keeps the files-only behavior below: the
+# tag inspect is best-effort and pinning failures only warn.
 pin_previous_images() {
-  local img repo rollback_ref image_id failures=0
-  while IFS= read -r img; do
+  local service img repo rollback_ref image_id failures=0 parsed=0 container_id
+  while IFS=$'\t' read -r service img; do
     [[ -n "${img}" ]] || continue
+    parsed=1
     repo="${img%:*}"
-    image_id="$(docker image inspect -f '{{.Id}}' "${img}" 2>/dev/null || true)"
-    if [[ ! "${image_id}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-      printf 'teslalogger-update: WARNING: could not resolve image ID for %s.\n' "${img}" >&2
-      failures=1
-      continue
+    image_id=""
+    if [[ "${was_active}" -eq 1 ]]; then
+      container_id="$(docker compose --project-directory "${TESLALOGGER_DIR}" -f "${COMPOSE_FILE}" ps -q "${service}" 2>/dev/null || true)"
+      container_id="${container_id%%$'\n'*}"
+      if [[ -n "${container_id}" ]]; then
+        image_id="$(docker inspect -f '{{.Image}}' "${container_id}" 2>/dev/null || true)"
+      fi
+      if [[ ! "${image_id}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+        printf 'teslalogger-update: WARNING: could not resolve running container image for service %s (%s).\n' "${service}" "${img}" >&2
+        failures=1
+        continue
+      fi
+    else
+      image_id="$(docker image inspect -f '{{.Id}}' "${img}" 2>/dev/null || true)"
+      if [[ ! "${image_id}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+        printf 'teslalogger-update: WARNING: could not resolve image ID for %s.\n' "${img}" >&2
+        failures=1
+        continue
+      fi
     fi
     rollback_ref="${repo}:rollback-${image_id:7:12}"
     if docker tag "${image_id}" "${rollback_ref}" 2>/dev/null; then
-      # Rewrite this exact image reference in the backup only.
-      sed -i -E "s|(image:[[:space:]]*)${img//\//\\/}(:[A-Za-z0-9._-]+)?|\1${rollback_ref}|" "${backup_compose}"
+      # Rewrite this exact image reference in the backup only. A
+      # failed rewrite (full disk, permissions) leaves the backup
+      # naming the mutable :latest images, so a rollback could
+      # restart the candidate instead of the previous image —
+      # treat it as a pinning failure like a failed tag.
+      if ! sed -i -E "s|(image:[[:space:]]*)${img//\//\\/}(:[A-Za-z0-9._-]+)?|\1${rollback_ref}|" "${backup_compose}"; then
+        printf 'teslalogger-update: WARNING: failed to pin rollback image for %s.\n' "${img}" >&2
+        failures=1
+      fi
     else
       printf 'teslalogger-update: WARNING: failed to create rollback tag for %s.\n' "${img}" >&2
       failures=1
     fi
-  done < <(sed -n 's/^[[:space:]]*image:[[:space:]]*//p' "${COMPOSE_FILE}" | tr -d '\r' | awk '{print $1}')
+  done < <(awk '
+    BEGIN { service = ""; service_indent = -1; in_services = 0 }
+    /^services:[[:space:]]*$/ { in_services = 1; next }
+    in_services && /^[^[:space:]]/ { in_services = 0; service = "" }
+    in_services {
+      line = $0
+      sub(/\r$/, "", line)
+      if (line ~ /^[[:space:]]*[A-Za-z0-9._-]+:[[:space:]]*(#.*)?$/) {
+        indent = match(line, /[^[:space:]]/) - 1
+        if (service_indent == -1) service_indent = indent
+        if (indent == service_indent) {
+          service = line
+          sub(/^[[:space:]]*/, "", service)
+          sub(/:.*$/, "", service)
+          next
+        }
+      }
+      if (service != "" && line ~ /^[[:space:]]+image:[[:space:]]+[^[:space:]]+/) {
+        img = line
+        sub(/^[[:space:]]*image:[[:space:]]*/, "", img)
+        split(img, parts, /[[:space:]]+/)
+        printf "%s\t%s\n", service, parts[1]
+      }
+    }
+  ' "${COMPOSE_FILE}")
+  # An active service whose images could not even be enumerated must
+  # not proceed unpinned; a stopped service stays files-only.
+  if [[ "${was_active}" -eq 1 && "${parsed}" -ne 1 ]]; then
+    printf 'teslalogger-update: WARNING: no service images found in %s to pin.\n' "${COMPOSE_FILE}" >&2
+    failures=1
+  fi
   return "${failures}"
 }
 if ! pin_previous_images; then

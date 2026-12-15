@@ -263,6 +263,77 @@ class VoidAuthBuildPreserveTests(unittest.TestCase):
         result = self._run({"FAKE_COMMIT": "old"})
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_failed_update_restores_previous_checkout_before_restart(self):
+        # Regression (PR #801): a failure after `git checkout` of the
+        # target tag must check the previous commit back out before
+        # restarting, so the old bundle does not run migrate.latest
+        # against the target ./migrations directory.
+        result = self._run({"FAKE_NPM_FAIL_STEP": "server_build", "FAKE_COMMIT": "old"})
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = (self.state / "calls.log").read_text(encoding="utf-8")
+        checkout_idx = calls.find("checkout -f oldcommit")
+        start_idx = calls.find("systemctl start voidauth")
+        self.assertNotEqual(checkout_idx, -1, calls)
+        self.assertNotEqual(start_idx, -1, calls)
+        self.assertLess(checkout_idx, start_idx)
+
+    def test_failed_checkout_restore_keeps_service_stopped(self):
+        # Regression (PR #801): if the previous checkout cannot be
+        # restored, the service must stay stopped rather than start
+        # the old bundle against target migrations.
+        result = self._run({"FAKE_COMMIT": "old", "FAKE_GIT_CHECKOUT_EXIT": "1"})
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = (self.state / "calls.log").read_text(encoding="utf-8")
+        self.assertNotIn("systemctl start voidauth", calls)
+        # The preserved build is still restored on disk for repair.
+        self.assertEqual(
+            (self.app / "dist" / "index.mjs").read_text(encoding="utf-8"),
+            "old-bundle\n",
+        )
+
+    def _stash_artifacts_in_prev(self, names: list[str]) -> None:
+        # Simulate a SIGKILL/container restart that interrupted the
+        # previous update mid-preservation: named artifacts sit only
+        # in the prev-build dir, absent from the active tree.
+        import shutil
+
+        mapping = {
+            "dist": self.app / "dist",
+            "node_modules": self.app / "node_modules",
+            "frontend-node_modules": self.app / "frontend" / "node_modules",
+            "frontend-dist": self.app / "frontend" / "dist",
+        }
+        prev = self.root / PREV_REL
+        prev.mkdir(parents=True, exist_ok=True)
+        for name in names:
+            shutil.move(str(mapping[name]), str(prev / name))
+
+    def test_interrupted_backup_recovered_before_deletion(self):
+        # Regression (PR #801): artifacts retained by an interrupted
+        # update must be recovered into the active tree before the
+        # retry deletes prev_build_dir, even when preservation was
+        # interrupted partway (only some artifacts retained).
+        self._stash_artifacts_in_prev(["dist", "frontend-node_modules"])
+        result = self._run({"FAKE_NPM_FAIL_STEP": "ci", "FAKE_COMMIT": "old"})
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self._assert_prev_build_restored()
+
+    def test_interrupted_backup_recovered_before_config_backup(self):
+        # Regression (PR #801): recovery happens before the config
+        # backup, so when that backup then fails, the EXIT handler
+        # restarts the service from artifacts already back in place
+        # (build_backup_valid is still 0 on that path).
+        self._stash_artifacts_in_prev(["dist"])
+        (self.root / ENV_REL).unlink()
+        result = self._run({"FAKE_COMMIT": "old"})
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(
+            (self.app / "dist" / "index.mjs").read_text(encoding="utf-8"),
+            "old-bundle\n",
+        )
+        calls = (self.state / "calls.log").read_text(encoding="utf-8")
+        self.assertIn("systemctl start voidauth", calls)
+
 
 class VoidAuthEnvAtomicTests(unittest.TestCase):
     """restore_env_atomic: failed write leaves target unchanged."""

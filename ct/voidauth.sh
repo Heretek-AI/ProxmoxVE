@@ -48,6 +48,10 @@ function update_script() {
   # service without a runnable build to restart from.
   local prev_build_dir="/opt/voidauth_prev_build"
   local build_backup_valid=0
+  # Commit checked out when this update started. The EXIT handler
+  # restores it before restarting after a failed update, so the old
+  # bundle never runs against the target release's ./migrations.
+  local prev_commit=""
 
   # Restore the backed-up env atomically: write to a temp file in the
   # same directory and rename over the target only after the write
@@ -100,7 +104,28 @@ function update_script() {
       if [[ "${backup_valid}" -eq 1 ]]; then
         restore_env_atomic 2>/dev/null || true
       fi
-      systemctl start voidauth 2>/dev/null || true
+      # The restored bundle must run against migrations from the same
+      # release: if this attempt already checked out the target tag,
+      # HEAD (and ./migrations) is the target while dist/node_modules
+      # are the previous build, whose startup migrate.latest would
+      # apply unrecorded target migrations under the old code. Check
+      # the previous commit back out first; if that fails, keep the
+      # service stopped rather than start a mismatched bundle.
+      local _restart_ok=1
+      if [[ -n "${prev_commit}" ]]; then
+        local _head_now=""
+        _head_now="$(cd /opt/voidauth 2>/dev/null && git rev-parse HEAD 2>/dev/null || true)"
+        if [[ "${_head_now}" != "${prev_commit}" ]]; then
+          if ! (cd /opt/voidauth && git checkout -f "${prev_commit}") >/dev/null 2>&1; then
+            _restart_ok=0
+          fi
+        fi
+      fi
+      if [[ "${_restart_ok}" -eq 1 ]]; then
+        systemctl start voidauth 2>/dev/null || true
+      else
+        msg_error "Could not restore the previous checkout; leaving ${APP} service stopped!"
+      fi
     fi
     exit "${status}"
   }
@@ -109,6 +134,7 @@ function update_script() {
   msg_info "Checking for Updates"
   cd /opt/voidauth || exit
   CURRENT_COMMIT=$(git rev-parse HEAD)
+  prev_commit="${CURRENT_COMMIT}"
   $STD git fetch --tags --quiet origin
   LATEST_TAG=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
   if [[ -z "${LATEST_TAG}" ]]; then
@@ -128,6 +154,19 @@ function update_script() {
   systemctl stop voidauth
   service_stopped=1
   msg_ok "Stopped Service"
+
+  # Recover artifacts retained by an interrupted previous update
+  # (SIGKILL/container restart: the EXIT handler never ran, so the
+  # runnable build may exist only in prev_build_dir, possibly only
+  # some of it). Moving what is there back into the active tree --
+  # per artifact, so a part-completed preservation still recovers --
+  # before the config backup and before prev_build_dir is deleted
+  # below keeps a failed retry restorable instead of deleting the
+  # only preserved copy. The preservation loop below moves them
+  # straight back into a fresh prev_build_dir.
+  if [[ -d "${prev_build_dir}" ]]; then
+    restore_prev_build
+  fi
 
   msg_info "Backing up Configuration"
   # Back up via temp file + rename so a backup that fails mid-write

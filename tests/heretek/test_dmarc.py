@@ -45,21 +45,44 @@ header_info() { :; }
 check_container_storage() { :; }
 check_container_resources() { :; }
 arch_resolve() { echo "x86_64"; }
-systemctl() { echo "systemctl $*" >> "$LOG"; return 0; }
+systemctl() {
+  echo "systemctl $*" >> "$LOG"
+  if [[ "$1" == "start" && "${STUB_START_FAIL:-0}" == "1" ]]; then return 1; fi
+  return 0
+}
 check_for_gh_release() { return 0; }
 cp() {
-  if [[ "${STUB_BACKUP_FAIL:-0}" == "1" && "$2" == *_env_backup ]]; then
+  # Fail the backup staging copy (source is the installed env file,
+  # destination the temp backup next to the retained backup path).
+  if [[ "${STUB_BACKUP_FAIL:-0}" == "1" && "$2" == *_env_backup.tmp.* ]]; then
+    return 1
+  fi
+  # Fail the env-restore copy into the temp file (source is the
+  # retained backup, destination the .dmarc-env.* staging file):
+  # simulate a mid-write failure leaving a truncated destination, to
+  # prove the restore is atomic and never corrupts the installed env.
+  if [[ "${STUB_RESTORE_FAIL:-0}" == "1" && "$1" == *_env_backup && "$2" == *.dmarc-env.* ]]; then
+    printf 'PARTIAL' > "$2"
     return 1
   fi
   command cp "$@"
 }
 fetch_and_deploy_gh_release() {
   echo "fetch_and_deploy $*" >> "$LOG"
-  if [[ "${STUB_FETCH_FAIL:-0}" == "1" ]]; then return 22; fi
   # Mirror the real helper with CLEAN_INSTALL=1: wipe the target
   # (dotfiles/environment included), then deploy the payload, which
   # contains no .env of its own.
   local target="__OPT_DIR__"
+  if [[ "${STUB_FETCH_FAIL:-0}" == "1" ]]; then
+    # Early failure (download): returns before touching installed files.
+    return 22
+  fi
+  if [[ "${STUB_FETCH_FAIL:-0}" == "2" ]]; then
+    # Late failure: the target was already wiped, the payload copy
+    # failed (helper returns 252) — no binary is left behind.
+    find "$target" -mindepth 1 -delete
+    return 252
+  fi
   find "$target" -mindepth 1 -delete
   printf '#!/bin/sh\\necho new-binary\\n' > "$target/dmarc-report-viewer"
   chmod +x "$target/dmarc-report-viewer"
@@ -119,7 +142,8 @@ class DmarcUpdateFlowTest(unittest.TestCase):
         self.harness = self.tmp / "harness.sh"
         self.harness.write_text(harness, encoding="utf-8")
 
-    def _run_update(self, **stub_env: str) -> tuple[int, list[str]]:
+    def _run_update(self, **stub_env: str) -> tuple[int, list[str], str]:
+        self.log.write_text("", encoding="utf-8")
         env = dict(os.environ)
         env.update({"LOG": str(self.log)})
         env.update(stub_env)
@@ -138,10 +162,10 @@ class DmarcUpdateFlowTest(unittest.TestCase):
         )
         exit_lines = [line for line in lines if line.startswith("exit:")]
         rc = int(exit_lines[-1].split(":", 1)[1]) if exit_lines else proc.returncode
-        return rc, lines
+        return rc, lines, proc.stderr
 
     def test_fetch_failure_restarts_service_and_preserves_config(self) -> None:
-        rc, lines = self._run_update(STUB_FETCH_FAIL="1")
+        rc, lines, _err = self._run_update(STUB_FETCH_FAIL="1")
         self.assertNotEqual(rc, 0, f"update must fail: {lines}")
         self.assertIn("systemctl stop dmarc-report-viewer", lines)
         # The unchanged previous service must be restarted, not left stopped.
@@ -153,7 +177,7 @@ class DmarcUpdateFlowTest(unittest.TestCase):
         self.assertTrue((self.opt_dir / "dmarc-report-viewer").exists())
 
     def test_backup_failure_aborts_before_stop_and_fetch(self) -> None:
-        rc, lines = self._run_update(STUB_BACKUP_FAIL="1")
+        rc, lines, _err = self._run_update(STUB_BACKUP_FAIL="1")
         self.assertNotEqual(rc, 0, f"update must fail: {lines}")
         # No destructive step may run without a verified backup.
         self.assertNotIn("systemctl stop dmarc-report-viewer", lines)
@@ -162,7 +186,7 @@ class DmarcUpdateFlowTest(unittest.TestCase):
         self.assertFalse(self.backup_file.exists())
 
     def test_successful_update_restores_config(self) -> None:
-        rc, lines = self._run_update()
+        rc, lines, _err = self._run_update()
         self.assertEqual(rc, 0, f"log={lines}")
         self.assertLess(
             lines.index("systemctl stop dmarc-report-viewer"),
@@ -170,6 +194,74 @@ class DmarcUpdateFlowTest(unittest.TestCase):
         )
         self.assertEqual(self.env_file.read_text(encoding="utf-8"), ENV_CONTENT)
         self.assertFalse(self.backup_file.exists())
+
+    def test_pending_backup_with_missing_env_is_restored_not_deleted(self) -> None:
+        # PR #685: a backup retained by an earlier failed restore is
+        # the only copy of the config (installed env missing). The
+        # next update must restore it (never rm it as a failed new
+        # backup attempt) and then proceed with a fresh backup cycle.
+        self.env_file.unlink()
+        self.backup_file.write_text(ENV_CONTENT, encoding="utf-8")
+        rc, lines, _err = self._run_update()
+        self.assertEqual(rc, 0, f"log={lines}")
+        self.assertEqual(self.env_file.read_text(encoding="utf-8"), ENV_CONTENT)
+        self.assertFalse(self.backup_file.exists())
+
+    def test_unrestorable_pending_backup_aborts_and_is_kept(self) -> None:
+        # PR #685: retained backup exists but cannot be verified
+        # against the installed env (restore copy fails mid-write):
+        # abort BEFORE stopping the service, keep the retained backup
+        # byte-identical, and leave the installed env untouched.
+        self.env_file.write_text("IMAP_HOST=other\n", encoding="utf-8")
+        self.backup_file.write_text(ENV_CONTENT, encoding="utf-8")
+        rc, lines, err = self._run_update(STUB_RESTORE_FAIL="1")
+        self.assertNotEqual(rc, 0, f"update must fail: {lines}")
+        self.assertIn("could not be restored", err)
+        self.assertNotIn("systemctl stop dmarc-report-viewer", lines)
+        self.assertEqual(self.backup_file.read_text(encoding="utf-8"), ENV_CONTENT)
+        self.assertEqual(self.env_file.read_text(encoding="utf-8"), "IMAP_HOST=other\n")
+
+    def test_late_fetch_failure_restores_env_but_never_starts_without_binary(
+        self,
+    ) -> None:
+        # PR #685: the helper wiped the target then failed its copy
+        # (returns 252, no binary left). The fallback must verify the
+        # env restore (atomic temp+rename, mode 0600), notice the
+        # missing binary, report operator action, and NOT start the
+        # service or claim the previous version remains.
+        rc, lines, err = self._run_update(STUB_FETCH_FAIL="2")
+        self.assertNotEqual(rc, 0, f"update must fail: {lines}")
+        self.assertIn("operator action required", err)
+        self.assertIn("binary is missing", err)
+        self.assertNotIn("systemctl start dmarc-report-viewer", lines)
+        self.assertEqual(self.env_file.read_text(encoding="utf-8"), ENV_CONTENT)
+        self.assertEqual(self.env_file.stat().st_mode & 0o777, 0o600)
+        self.assertTrue(self.backup_file.exists())
+
+    def test_restore_copy_failure_leaves_no_truncated_env_and_no_start(
+        self,
+    ) -> None:
+        # PR #685: a restore copy that fails mid-write must not leave
+        # a truncated installed env behind (the old in-place
+        # `cp ... || true` did). The temp+rename restore keeps the
+        # installed file absent/untouched, keeps the backup, refuses
+        # to start, and says operator action is required.
+        rc, lines, err = self._run_update(STUB_FETCH_FAIL="2", STUB_RESTORE_FAIL="1")
+        self.assertNotEqual(rc, 0, f"update must fail: {lines}")
+        self.assertIn("operator action required", err)
+        self.assertNotIn("systemctl start dmarc-report-viewer", lines)
+        self.assertFalse(self.env_file.exists())
+        self.assertEqual(self.backup_file.read_text(encoding="utf-8"), ENV_CONTENT)
+
+    def test_start_failure_during_recovery_reports_operator_action(self) -> None:
+        # PR #685: env restored and binary present, but `systemctl
+        # start` itself fails — recovery must be reported as needing
+        # operator action, not as "service restarted".
+        rc, lines, err = self._run_update(STUB_FETCH_FAIL="1", STUB_START_FAIL="1")
+        self.assertNotEqual(rc, 0, f"update must fail: {lines}")
+        self.assertIn("operator action required", err)
+        self.assertNotIn("service restarted (check", err)
+        self.assertEqual(self.env_file.read_text(encoding="utf-8"), ENV_CONTENT)
 
 
 if __name__ == "__main__":

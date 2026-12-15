@@ -129,11 +129,16 @@ function update_script() {
   # when the version cannot be determined, before anything is replaced
   # (Apache is not stopped yet either).
   RT_PENDING_UPGRADE_FILE="/opt/rt6/etc/.pending-upgrade-from"
+  RT_PENDING_RESUMED=0
   if [[ -f "$RT_PENDING_UPGRADE_FILE" ]]; then
+    RT_PENDING_RESUMED=1
     # A previous attempt replaced the binaries but its database upgrade
     # did not finish: Generated.pm now reports the target version, so
     # trusting it would make rt-setup-database skip the missing
-    # migrations and report success. Resume from the recorded version.
+    # migrations and report success. Resume from the recorded version --
+    # but only after the operator restores the pre-upgrade backup if the
+    # earlier attempt got partway through: committed DDL cannot be
+    # replayed (see the confirmation/failure guidance below).
     INSTALLED_RT_VERSION="$(cat "$RT_PENDING_UPGRADE_FILE" 2>/dev/null || true)"
     if [[ ! "$INSTALLED_RT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
       msg_error "Pending ${APP} upgrade record at ${RT_PENDING_UPGRADE_FILE} is invalid ('${INSTALLED_RT_VERSION}'); refusing to update."
@@ -157,6 +162,33 @@ function update_script() {
   fi
 
   msg_info "Updating ${APP} ${RT_VERSION}"
+  # A real version change needs RT's backup confirmation: upstream asks
+  # interactively unless --force is given, and </dev/null makes that
+  # prompt fail. Obtain explicit operator confirmation FIRST, before
+  # stopping Apache or replacing the binaries, so declining (or EOF)
+  # leaves the existing installation intact. A same-version update
+  # bypasses upstream's prompt entirely, so it needs no confirmation.
+  # A pending record means a previous attempt already failed mid-upgrade:
+  # its earlier migrations may have committed (MySQL/MariaDB DDL commits
+  # implicitly), so replaying them --upgrade-from the recorded version
+  # would fail on duplicate columns/tables. A retry there must restore
+  # the pre-upgrade backup first; declining is also safe (binaries are
+  # already replaced by that earlier attempt, but nothing new changes).
+  if [[ "$INSTALLED_RT_VERSION" != "$RT_VERSION" ]]; then
+    msg_warn "Upgrading the ${APP} database from ${INSTALLED_RT_VERSION} to ${RT_VERSION}. Back up the database first (for example mariadb-dump rt6 > /root/rt-backup.sql), then confirm."
+    if [[ "$RT_PENDING_RESUMED" == "1" ]]; then
+      msg_warn "A previous ${APP} upgrade attempt did not finish. If it failed during the database upgrade, some migrations may already have committed; restore the pre-upgrade database backup before retrying, or the retry will replay them and fail."
+    fi
+    RT_UPGRADE_CONFIRM=""
+    read -r -p "Continue with the database upgrade? [y/N] " RT_UPGRADE_CONFIRM || RT_UPGRADE_CONFIRM=""
+    case "$RT_UPGRADE_CONFIRM" in
+    y | Y | yes | YES) ;;
+    *)
+      msg_error "${APP} update from ${INSTALLED_RT_VERSION} was not confirmed; aborting without changing the installation. The pending upgrade record at ${RT_PENDING_UPGRADE_FILE} is retained so a retry resumes the migration."
+      exit 1
+      ;;
+    esac
+  fi
   # Record whether Apache was running so a failure below restores exactly
   # that state: restart a running service, but never start one the
   # operator had deliberately stopped.
@@ -177,28 +209,8 @@ function update_script() {
   msg_ok "Updated ${APP} binaries, preserving /opt/rt6/etc/RT_SiteConfig.pm"
 
   msg_info "Upgrading ${APP} Database"
-  # A real version change needs RT's backup confirmation: upstream asks
-  # interactively unless --force is given, and </dev/null makes that
-  # prompt fail. Obtain explicit operator confirmation first; a
-  # same-version update bypasses upstream's prompt entirely, so it
-  # needs no confirmation here.
-  if [[ "$INSTALLED_RT_VERSION" != "$RT_VERSION" ]]; then
-    msg_warn "Upgrading the ${APP} database from ${INSTALLED_RT_VERSION} to ${RT_VERSION}. Back up the database first (for example mariadb-dump rt6 > /root/rt-backup.sql), then confirm."
-    RT_UPGRADE_CONFIRM=""
-    read -r -p "Continue with the database upgrade? [y/N] " RT_UPGRADE_CONFIRM || RT_UPGRADE_CONFIRM=""
-    case "$RT_UPGRADE_CONFIRM" in
-    y | Y | yes | YES) ;;
-    *)
-      msg_error "Database upgrade for ${APP} from ${INSTALLED_RT_VERSION} was not confirmed; aborting. The pending upgrade record at ${RT_PENDING_UPGRADE_FILE} is retained so a retry resumes the migration."
-      if [[ "$APACHE_WAS_ACTIVE" == "1" ]]; then
-        systemctl start apache2 >/dev/null 2>&1 || true
-      fi
-      exit 1
-      ;;
-    esac
-  fi
   if ! /opt/rt6/sbin/rt-setup-database --action upgrade --upgrade-from "$INSTALLED_RT_VERSION" --dba-user root --force </dev/null >/dev/null 2>&1; then
-    msg_error "Database upgrade for ${APP} from ${INSTALLED_RT_VERSION} failed; run: /opt/rt6/sbin/rt-setup-database --action upgrade --upgrade-from ${INSTALLED_RT_VERSION} --force (the pending upgrade record is retained for a retry)"
+    msg_error "Database upgrade for ${APP} from ${INSTALLED_RT_VERSION} failed. Do NOT simply re-run the upgrade: earlier migrations may already have committed (MySQL/MariaDB DDL commits implicitly) and replaying them fails on duplicate columns/tables. Restore the pre-upgrade database backup (for example mariadb-dump rt6 taken before this update), then re-run this update; the pending upgrade record at ${RT_PENDING_UPGRADE_FILE} is retained for that retry. If the failure happened before any database change, restoring is unnecessary and a plain retry is safe."
     if [[ "$APACHE_WAS_ACTIVE" == "1" ]]; then
       systemctl start apache2 >/dev/null 2>&1 || true
     fi

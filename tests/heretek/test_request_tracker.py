@@ -56,6 +56,15 @@
     </dev/null fails. The updater obtains explicit operator
     confirmation for actual upgrades, then passes --force; same-version
     updates need no confirmation.
+14. That confirmation ran after `make install`, so declining left the
+    new binaries against an unmigrated database. It now runs before
+    Apache is stopped or any binary is replaced.
+15. RT migrations contain plain DDL which MySQL/MariaDB commits
+    implicitly, so a retry --upgrade-from the recorded version replays
+    already-committed steps and fails forever. The failure guidance
+    (and the resumed-attempt warning) now requires restoring the
+    pre-upgrade backup before retrying instead of presenting a plain
+    rerun as recovery.
 """
 
 from __future__ import annotations
@@ -448,8 +457,9 @@ class RequestTrackerUpdateBehaviorTests(unittest.TestCase):
         self.assertFalse(pending.exists())
 
     def test_unconfirmed_actual_upgrade_aborts_before_database_step(self):
-        # EOF at the confirmation prompt must abort before
-        # rt-setup-database runs, retain the pending record, and leave
+        # EOF at the confirmation prompt must abort BEFORE any binary is
+        # replaced or Apache stopped (declining leaves the existing
+        # installation intact), retain the pending record, and leave
         # Apache in its pre-update state.
         self.generated_pm.write_text(
             "package RT::Generated;\nour $VERSION = '6.0.3';\n",
@@ -458,10 +468,43 @@ class RequestTrackerUpdateBehaviorTests(unittest.TestCase):
         result = self.run_update(stdin_data="")
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("not confirmed", result.stderr)
-        self.assertNotIn("rt-setup-database", self.log.read_text(encoding="utf-8"))
+        log = self.log.read_text(encoding="utf-8")
+        self.assertNotIn("rt-setup-database", log)
+        self.assertNotIn("make install", log)
+        self.assertNotIn("systemctl stop apache2", log)
         pending = self.root / "rt6" / "etc" / ".pending-upgrade-from"
         self.assertEqual(pending.read_text(encoding="utf-8"), "6.0.3\n")
         self.assertTrue(self.is_running())
+
+    def test_declined_upgrade_leaves_installation_untouched(self):
+        self.generated_pm.write_text(
+            "package RT::Generated;\nour $VERSION = '6.0.3';\n",
+            encoding="utf-8",
+        )
+        result = self.run_update(stdin_data="n\n")
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        log = self.log.read_text(encoding="utf-8")
+        self.assertNotIn("make install", log)
+        self.assertNotIn("systemctl stop apache2", log)
+        self.assertNotIn("rt-setup-database", log)
+        self.assertTrue(self.is_running())
+
+    def test_database_failure_requires_backup_restore_not_plain_rerun(self):
+        # A partway upgrade may have committed DDL (implicit commit), so
+        # a plain retry --upgrade-from replays it and fails forever. The
+        # guidance must require restoring the pre-upgrade backup.
+        self.generated_pm.write_text(
+            "package RT::Generated;\nour $VERSION = '6.0.3';\n",
+            encoding="utf-8",
+        )
+        result = self.run_update(stdin_data="y\n", FAKE_SETUP_DB_RC="1")
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        output = result.stdout + result.stderr
+        self.assertIn("Restore the pre-upgrade database backup", output)
+        self.assertIn("Do NOT simply re-run", output)
+        self.assertNotIn("run: /opt/rt6/sbin/rt-setup-database", output)
+        pending = self.root / "rt6" / "etc" / ".pending-upgrade-from"
+        self.assertEqual(pending.read_text(encoding="utf-8"), "6.0.3\n")
 
     def _driver_with_fake_on_exit(self):
         # Simulate catch_errors: framework on_exit installed as EXIT trap,

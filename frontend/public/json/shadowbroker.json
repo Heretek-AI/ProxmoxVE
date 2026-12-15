@@ -1,0 +1,57 @@
+{
+    "name": "Shadowbroker",
+    "slug": "shadowbroker",
+    "categories": [
+        4,
+        10
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 3000,
+    "documentation": "https://github.com/BigBodyCobain/Shadowbroker/blob/main/README.md",
+    "website": "https://github.com/BigBodyCobain/Shadowbroker",
+    "logo": null,
+    "config_path": "/opt/shadowbroker/.env",
+    "description": "ShadowBroker (github.com/BigBodyCobain/Shadowbroker) is an open-source intelligence (OSINT) dashboard that aggregates 60+ live telemetry feeds — aircraft and ships, satellites, seismic events, conflict zones, CCTV cameras, GPS jamming, police scanners and breaking geopolitical events — into one real-time map interface, with an experimental decentralized InfoNet mesh and an HMAC-signed AI-agent command channel. This LXC runs upstream's canonical Docker Compose deployment: the pre-built GHCR images (ghcr.io/bigbodycobain/shadowbroker-backend and shadowbroker-frontend, pinned to the latest upstream release at install/update time) managed by a shadowbroker systemd service, serving the dashboard on port 3000 with operator state in the backend_data Docker volume.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/shadowbroker.sh",
+            "resources": {
+                "cpu": 4,
+                "ram": 8192,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: open <IP>:3000 (plain HTTP) and sign in once with the ADMIN_KEY this installer generated into /opt/shadowbroker/.env (the same openssl rand -hex 32 recipe as upstream's README quickstart; upstream Compose refuses to start without a >=32-character key). LAN mode is enabled (BIND=0.0.0.0 + SHADOWBROKER_LAN_MODE=1, mirroring upstream's `make up-lan`), so every browser — including yours — signs in with that key in Settings before messages, gates or settings unlock. There are no default credentials; keep the key private and back the .env file up with the container.",
+            "type": "info"
+        },
+        {
+            "text": "LAN-mode security: upstream warns that binding the dashboard to 0.0.0.0 without LAN mode would give anyone who can open it full operator control (messages, contacts, gate keys, settings). This installer therefore always pairs the 0.0.0.0 frontend bind with SHADOWBROKER_LAN_MODE=1 and pins CORS_ORIGINS to this container's own http://<IP>:3000 origin. The backend API port (8000) stays published on 127.0.0.1 only, exactly as upstream publishes it for local diagnostics — the browser only ever talks to port 3000, which proxies API calls to the backend over Docker's internal network. For public exposure, put the dashboard behind a TLS reverse proxy and set SHADOWBROKER_ALLOWED_ORIGINS to its exact public origin in /opt/shadowbroker/.env.",
+            "type": "warning"
+        },
+        {
+            "text": "Upstream is AGPL-3.0 and ships no non-Docker self-host install: the README's recommended path is `docker compose pull && docker compose up -d` against the pre-built GHCR images, so this LXC installs Docker (core's setup_docker) and runs those same images via a trimmed Compose file at /opt/shadowbroker/docker-compose.yml — backend capped at 4G/2 CPU and frontend at 512M/1 CPU, upstream's own compose limits (override the backend cap with BACKEND_MEMORY_LIMIT in .env; upstream notes that on memory-tight hosts the backend OOM-restarts and slow layers repopulate gradually). Operator state (pins, mesh/InfoNet keys, AI-agent credentials) lives in the backend_data named volume and survives image updates; back up the volume and /opt/shadowbroker/.env together.",
+            "type": "info"
+        },
+        {
+            "text": "Optional upstream feed keys (OpenSky OAuth for airplane telemetry, AIS, Global Fishing Watch, Windy webcams, CARTO, Airframes, Finnhub) are empty placeholders in /opt/shadowbroker/.env (root-only, mode 600); fill in the ones you register for, then restart with 'systemctl restart shadowbroker'. Without them the corresponding layers fall back or stay empty, per upstream's .env.example. Third-party phone-home feeds (prediction markets, financial, crowd-threat, FIMI, NUFORC, Xquik, VPN detection, GT analytics) stay at upstream's Compose defaults (off, except NEWS_ENABLED and TELEGRAM_OSINT_ENABLED which default true upstream) — enable them by name in .env only if you accept their outbound calls.",
+            "type": "info"
+        },
+        {
+            "text": "Updates via /usr/bin/update resolve the newest upstream GitHub release, pull the matching GHCR images (the release tag vX.Y.Z maps to image tag X.Y.Z) before stopping the service, and restart shadowbroker; /opt/shadowbroker/.env and the backend_data volume are preserved. If the new images never make the dashboard reachable, the previous images are restored by immutable image ID and restarted. Note upstream's own caveat: ShadowBroker v0.9.x InfoNet is an experimental testnet — treat all lanes as open and public, and never transmit anything sensitive through it.",
+            "type": "info"
+        }
+    ]
+}

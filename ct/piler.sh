@@ -52,16 +52,30 @@ function update_script() {
   if [[ "$current_version" == "$latest_version" ]]; then
     # Also the forward-recovery retry path: a previous update that left
     # packages needing configuration was repaired manually, but the
-    # package scripts do not start the archive services. Starting the
-    # previously running ones here keeps SMTP archiving from staying
-    # stopped after a successful repair. Only start them when no
-    # packages need configuration, so automatic startup stays disabled
-    # while the package state is still incomplete.
+    # package scripts do not start the archive services. Restart only
+    # the services recorded as awaiting recovery (see the record-file
+    # write below) - never every service, so an operator's deliberate
+    # stop is not overridden by an ordinary no-update check. Only start
+    # them when no packages need configuration, so automatic startup
+    # stays disabled while the package state is still incomplete. The
+    # audit captures stderr (2>&1): a fatal audit failure reports on
+    # stderr with empty stdout and must fail closed, not look clean.
     msg_ok "${APP} is already up to date (${current_version})"
-    if [[ -z "$(dpkg --audit 2>/dev/null)" ]]; then
-      msg_info "Starting ${APP} Services"
-      systemctl start pilersearch piler piler-smtp
-      msg_ok "Started ${APP} Services"
+    local -a piler_pending_services=()
+    local piler_pending_file="/var/lib/piler/pending-recovery"
+    local piler_pending_svc
+    if [[ -f "$piler_pending_file" ]]; then
+      while IFS= read -r piler_pending_svc; do
+        [[ -n "$piler_pending_svc" ]] && piler_pending_services+=("$piler_pending_svc")
+      done <"$piler_pending_file"
+    fi
+    if [[ -z "$(dpkg --audit 2>&1)" ]]; then
+      if [[ ${#piler_pending_services[@]} -gt 0 ]]; then
+        msg_info "Starting ${APP} Services"
+        systemctl start "${piler_pending_services[@]}"
+        msg_ok "Started ${APP} Services"
+        rm -f "$piler_pending_file"
+      fi
     else
       msg_error "dpkg left packages needing configuration; run 'dpkg --configure -a' (fixing dependencies with 'apt-get install -f' first if needed), then start the services: systemctl start pilersearch piler piler-smtp"
       exit 1
@@ -86,6 +100,29 @@ function update_script() {
   fi
   if systemctl is-active --quiet piler-smtp; then
     piler_services_to_restore+=("piler-smtp")
+  fi
+
+  # Record the services awaiting recovery BEFORE they are stopped (they
+  # get stopped below; an operator's deliberate stop after this point is
+  # indistinguishable, so the record captures the pre-stop active set).
+  # The already-up-to-date path above consumes this record - and only
+  # this record - to start services after a manual repair, leaving
+  # ordinary no-update runs (no record) and deliberately stopped
+  # services unchanged. Merged with any pre-existing pending record.
+  local piler_pending_file="/var/lib/piler/pending-recovery"
+  mkdir -p "$(dirname "$piler_pending_file")" 2>/dev/null || true
+  {
+    if [[ -f "$piler_pending_file" ]]; then
+      cat "$piler_pending_file"
+    fi
+    printf '%s\n' "${piler_services_to_restore[@]}"
+  } | awk 'NF && !seen[$0]++' >"$piler_pending_file" 2>/dev/null || true
+  local -a piler_pending_services=()
+  local piler_pending_svc
+  if [[ -f "$piler_pending_file" ]]; then
+    while IFS= read -r piler_pending_svc; do
+      [[ -n "$piler_pending_svc" ]] && piler_pending_services+=("$piler_pending_svc")
+    done <"$piler_pending_file"
   fi
 
   # Allocate the dpkg log BEFORE stopping anything: a mktemp failure
@@ -114,24 +151,27 @@ function update_script() {
     cat "${dpkg_log}" >&2
     # Restarting is unsafe if dpkg left packages half-configured or
     # otherwise needing configuration: the binaries may be mid-upgrade.
-    if [[ -n "$(dpkg --audit 2>/dev/null)" ]]; then
+    # The audit captures stderr (2>&1) so a fatal audit failure fails
+    # closed into the manual-recovery path instead of looking clean.
+    if [[ -n "$(dpkg --audit 2>&1)" ]]; then
       msg_error "dpkg left packages needing configuration (${deb_file} kept for retry); services were NOT restarted automatically. Recovery:"
       echo "  1. Fix the cause shown in ${dpkg_log}, then run: dpkg --configure -a" >&2
       echo "  2. If dependencies are missing, run: apt-get install -f" >&2
-      echo "  3. Retry the install: dpkg -i ${deb_file}, then start the services that were running (the package scripts do not start them): systemctl start ${piler_services_to_restore[*]:-piler piler-smtp pilersearch}   (or re-run: /usr/bin/update, which now starts them once no packages need configuration)" >&2
-      echo "  4. To return to the previous version instead, reinstall the previous upstream piler .deb, then start the services that were running: systemctl start ${piler_services_to_restore[*]:-piler piler-smtp pilersearch}" >&2
+      echo "  3. Retry the install: dpkg -i ${deb_file}, then start the services that were running (the package scripts do not start them): systemctl start ${piler_pending_services[*]:-piler piler-smtp pilersearch}   (or re-run: /usr/bin/update, which now starts them once no packages need configuration)" >&2
+      echo "  4. To return to the previous version instead, reinstall the previous upstream piler .deb, then start the services that were running: systemctl start ${piler_pending_services[*]:-piler piler-smtp pilersearch}" >&2
       echo "  5. Check service state/logs: systemctl status piler piler-smtp pilersearch; journalctl -u piler -u piler-smtp -u pilersearch -n 100" >&2
     else
       # dpkg left no packages needing configuration, so restoring the
       # services that were running before the update is safe.
       local restore_rc=0
-      if [[ ${#piler_services_to_restore[@]} -gt 0 ]]; then
-        systemctl start "${piler_services_to_restore[@]}" || restore_rc=$?
+      if [[ ${#piler_pending_services[@]} -gt 0 ]]; then
+        systemctl start "${piler_pending_services[@]}" || restore_rc=$?
       fi
       if [[ "${restore_rc}" -ne 0 ]]; then
-        msg_error "Restoring ${APP} services failed (systemctl exit ${restore_rc}); they may still be stopped. Recovery: fix the cause in ${dpkg_log}, then run: dpkg --configure -a; apt-get install -f; dpkg -i ${deb_file}; systemctl start ${piler_services_to_restore[*]:-piler piler-smtp pilersearch}"
+        msg_error "Restoring ${APP} services failed (systemctl exit ${restore_rc}); they may still be stopped. Recovery: fix the cause in ${dpkg_log}, then run: dpkg --configure -a; apt-get install -f; dpkg -i ${deb_file}; systemctl start ${piler_pending_services[*]:-piler piler-smtp pilersearch}"
       else
         msg_ok "Restored ${APP} services that were running before the failed update"
+        rm -f "$piler_pending_file"
       fi
     fi
     exit "${dpkg_rc}"
@@ -143,6 +183,7 @@ function update_script() {
   systemctl start piler
   systemctl start piler-smtp
   msg_ok "Started ${APP} Services"
+  rm -f "$piler_pending_file"
   msg_ok "Updated successfully!"
   exit
 }

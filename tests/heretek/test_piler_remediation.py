@@ -27,7 +27,18 @@ Covers the six CodeRabbit findings on ``ct/piler.sh``,
    configuration must be followed by an explicit start (and the
    'already up to date' retry path must start them too), while
    automatic startup stays disabled while packages still need
-   configuration.
+   configuration;
+9. both ``dpkg --audit`` gates must capture stderr (``2>&1``): a fatal
+   audit failure reports on stderr with empty stdout, which the old
+   ``2>/dev/null`` form treated as a clean audit;
+10. automatic startup on the already-up-to-date path must be limited
+    to services recorded as awaiting recovery before they were
+    stopped - an operator's deliberate stop must not be overridden by
+    an ordinary update check;
+11. the forward-recovery regression checks must match executable
+    statements and the audit predicate inside their branches (empty
+    audit executes startup; non-empty audit exits without startup),
+    not command text that also appears in recovery messages.
 
 Upstream defaults verified in ``jsuto/piler`` ``util/db-mysql.sql``
 (1.4.9): admin hash matches ``pilerrocks``, auditor hash matches
@@ -73,6 +84,7 @@ class PilerRemediationTests(unittest.TestCase):
             self.assertLess(
                 ct.index(marker), ct.index("systemctl stop piler piler-smtp")
             )
+        self.assertIn("systemctl is-active --quiet piler", ct)
         self.assertIn("piler_services_to_restore", ct)
         # The dpkg error is preserved (logged, re-emitted, exit code kept)
         # instead of aborting via the ERR trap with services stopped.
@@ -80,8 +92,8 @@ class PilerRemediationTests(unittest.TestCase):
         self.assertIn('if dpkg -i "${deb_file}" >"${dpkg_log}"', ct)
         self.assertIn('cat "${dpkg_log}" >&2', ct)
         self.assertIn('exit "${dpkg_rc}"', ct)
-        # Safe path: previously-running services are restarted.
-        self.assertIn('systemctl start "${piler_services_to_restore[@]}"', ct)
+        # Safe path: services awaiting recovery are restarted.
+        self.assertIn('systemctl start "${piler_pending_services[@]}"', ct)
 
     def test_update_dpkg_failure_unsafe_recovery_instructions(self):
         ct = self.ct
@@ -116,21 +128,82 @@ class PilerRemediationTests(unittest.TestCase):
             ct,
         )
         self.assertIn(
-            "systemctl start ${piler_services_to_restore[*]:-piler piler-smtp pilersearch}",
+            "systemctl start ${piler_pending_services[*]:-piler piler-smtp pilersearch}",
             ct,
         )
-        # The retry path must not exit as 'already up to date' before
-        # startup when the packages are repaired.
-        up_to_date = ct.index("is already up to date")
-        audit = ct.index("dpkg --audit", up_to_date)
-        self.assertLess(up_to_date, audit)
-        self.assertIn("systemctl start pilersearch piler piler-smtp", ct[audit:])
         # Automatic startup stays disabled while packages still need
         # configuration: that branch errors instead of starting.
         self.assertIn(
             "dpkg left packages needing configuration; run 'dpkg --configure -a'",
             ct,
         )
+
+    def test_audit_gates_capture_stderr(self):
+        # A fatal dpkg --audit failure reports on stderr with empty
+        # stdout; discarding stderr made it indistinguishable from a
+        # clean audit, so both gates must capture it (2>&1).
+        self.assertIn("dpkg --audit 2>&1", self.ct)
+        self.assertNotIn("dpkg --audit 2>/dev/null", self.ct)
+        self.assertEqual(self.ct.count("dpkg --audit 2>&1"), 2)
+
+    def _up_to_date_branch_lines(self):
+        ct = self.ct
+        start = ct.index('if [[ "$current_version" == "$latest_version" ]]')
+        end = ct.index("deb_url=", start)
+        return ct[start:end].splitlines()
+
+    def _executable_starts(self, lines):
+        return [
+            (i, ln.strip())
+            for i, ln in enumerate(lines)
+            if ln.strip().startswith("systemctl start")
+        ]
+
+    def test_up_to_date_branch_clean_audit_starts_pending_services(self):
+        # Check the executable statement in the branch, not the command
+        # text in the recovery message: deleting the real startup must
+        # fail this test even though the message still names it.
+        lines = self._up_to_date_branch_lines()
+        audit_idx = next(i for i, ln in enumerate(lines) if "dpkg --audit 2>&1" in ln)
+        # Predicate must be the empty-audit (clean) form.
+        self.assertIn('-z "$(dpkg --audit 2>&1)"', lines[audit_idx])
+        starts = self._executable_starts(lines)
+        self.assertEqual(len(starts), 1, starts)
+        start_idx, start_line = starts[0]
+        self.assertEqual(start_line, 'systemctl start "${piler_pending_services[@]}"')
+        # Startup executes only on the clean-audit side of the gate...
+        self.assertGreater(start_idx, audit_idx)
+        else_idx = next(
+            i for i, ln in enumerate(lines) if i > audit_idx and ln.strip() == "else"
+        )
+        self.assertLess(start_idx, else_idx)
+        # ...and only when a pending-recovery record exists, so an
+        # ordinary no-update run (no record) cannot override a service
+        # the operator deliberately stopped.
+        guard_idx = max(
+            i
+            for i, ln in enumerate(lines[:start_idx])
+            if ln.strip().startswith("if [[")
+        )
+        self.assertIn("piler_pending_services", lines[guard_idx])
+        # Non-empty audit side: exits without any executable startup.
+        dirty = lines[else_idx:]
+        self.assertEqual(self._executable_starts(dirty), [])
+        self.assertTrue(any(ln.strip().startswith("exit 1") for ln in dirty), dirty)
+
+    def test_pending_recovery_recorded_before_stop_and_cleared_after(self):
+        ct = self.ct
+        # The record is written before the services are stopped and is
+        # merged with any pre-existing pending record.
+        self.assertLess(
+            ct.index('>"$piler_pending_file"'),
+            ct.index("systemctl stop piler piler-smtp"),
+        )
+        self.assertIn('piler_pending_file="/var/lib/piler/pending-recovery"', ct)
+        # Cleared where startup completes: the already-up-to-date retry
+        # consumes it, the safe-failure restore clears it, and the
+        # successful update path clears it after starting services.
+        self.assertGreaterEqual(ct.count('rm -f "$piler_pending_file"'), 2)
 
     def test_default_credentials_password_is_upstream_default(self):
         creds = self.catalog["default_credentials"]

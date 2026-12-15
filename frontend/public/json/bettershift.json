@@ -1,0 +1,76 @@
+{
+  "name": "BetterShift",
+  "slug": "bettershift",
+  "categories": [
+    19
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3000,
+  "documentation": "https://github.com/panteLx/BetterShift/blob/main/docs/UPGRADING.md",
+  "website": "https://bettershift.pantelx.com",
+  "logo": "https://raw.githubusercontent.com/panteLx/BetterShift/main/public/android/android-launchericon-512-512.png",
+  "config_path": "/opt/bettershift/.env",
+  "description": "BetterShift is a self-hosted shift management application (Next.js 16 + SQLite) for teams and individuals with variable work schedules: unlimited calendars, one-click shift presets with color coding, external calendar sync (Google, Outlook, iCal), ICS/PDF export, sharing via accounts, guest access or links, and an admin panel with role-based permissions and audit logging. This script deploys upstream's official Docker image (ghcr.io/pantelx/bettershift) with Docker inside the container via Compose; the SQLite database and uploads persist in /opt/bettershift/data and /opt/bettershift/uploads.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/bettershift.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "app_vars": [
+    {
+      "name": "var_bettershift_version",
+      "label": "BetterShift Version (latest or vX.Y.Z)",
+      "type": "text",
+      "default": "latest",
+      "env": "var_bettershift_version"
+    },
+    {
+      "name": "var_bettershift_tz",
+      "label": "Timezone (IANA name, e.g. Europe/Berlin)",
+      "type": "text",
+      "default": "Europe/Berlin",
+      "env": "var_bettershift_tz"
+    }
+  ],
+  "notes": [
+    {
+      "text": "First registered user becomes superadmin — no default account is created. Open the web UI after install and register. Registration stays open (ALLOW_USER_REGISTRATION=true); turn it off in /opt/bettershift/.env if you do not want public signups.",
+      "type": "info"
+    },
+    {
+      "text": "A random BETTER_AUTH_SECRET is generated at install and stored in /opt/bettershift/.env inside the container (mode 600). It is never committed. Rotating it logs out every user — changing BETTER_AUTH_URL after first use also breaks existing sessions/OAuth callbacks, so put the container behind a stable hostname/reverse proxy and update .env to match.",
+      "type": "info"
+    },
+    {
+      "text": "Upstream publishes Docker images for linux/amd64 only since v3.0.0 (v2.2.1 was the last arm64 build). This script therefore requires an x86_64 host and refuses other architectures instead of failing at pull time. ARM hosts should run the official image directly pinned to v2.2.1 (unmaintained), not this script.",
+      "type": "warning"
+    },
+    {
+      "text": "Docker is installed inside the container (nested) — no host socket passthrough. The app listens on port 3000 over plain HTTP; put it behind an HTTPS reverse proxy for anything beyond a trusted LAN. Direct installs set TRUSTED_PROXY_HEADER=none in /opt/bettershift/.env so clients cannot spoof X-Forwarded-For to bypass the auth rate limits. Behind a reverse proxy, set TRUSTED_PROXY_HEADER to the header your proxy writes only after the proxy overwrites that header on every request and port 3000 is blocked for direct clients.",
+      "type": "warning"
+    },
+    {
+      "text": "Selecting version/timezone: the catalogue's app_vars are not consumed by its install-command builders, so set them explicitly before installing — e.g. var_bettershift_version=v3.3.0 var_bettershift_tz=Europe/Berlin bash -c \"$(curl -fsSL https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/main/ct/bettershift.sh)\" (defaults: latest, Europe/Berlin). Update with /usr/bin/update inside the container. To pin a release: var_bettershift_version=v3.3.0 /usr/bin/update. The update pulls the new image before stopping anything, snapshots the SQLite database to data/sqlite.db.pre-update-<oldtag>-<timestamp> (kept for manual recovery), and rolls the image tag back if the app never becomes healthy. Check upstream's Upgrade Guide before crossing a major version.",
+      "type": "info"
+    },
+    {
+      "text": "Logs: journalctl -u bettershift -f (or docker logs bettershift). Back up /opt/bettershift/data (SQLite) and /opt/bettershift/uploads; the database alone does not contain uploaded avatars.",
+      "type": "info"
+    }
+  ]
+}

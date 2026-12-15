@@ -1,0 +1,57 @@
+{
+  "name": "OpenWebRX+",
+  "slug": "openwebrx",
+  "categories": [
+    16,
+    17
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8073,
+  "documentation": "https://fms.komkon.org/OWRX/",
+  "website": "https://luarvique.github.io/ppa/",
+  "logo": null,
+  "config_path": "/etc/openwebrx/openwebrx.conf",
+  "description": "OpenWebRX+ is the improved, multi-user web SDR receiver (a fork of OpenWebRX by Marat Fayzullin): open it in a browser and listen to a software-defined radio over the network, with a waterfall/spectrum display and built-in decoders (FT8, WSPR, JS8Call, AIS, SSTV, FAX, HFDL, VDL2, ADS-B, POCSAG and many more). This LXC installs the upstream openwebrx Debian package from the signed luarvique PPA (the Debian 13 trixie line by default; Debian 12 bookworm is also supported by the installer) with the openwebrx systemd service serving the web interface on port 8073. A real SDR receiver must be available to the container (see the notes below); the web interface alone cannot receive anything without one.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/openwebrx.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "SDR hardware required - USB passthrough: OpenWebRX+ receives through a real SDR device (RTL-SDR, SDRPlay, Airspy, Hermes Lite 2, ...), so the device must be passed through to this unprivileged LXC. On the Proxmox host: blacklist the DVB kernel modules so the host does not claim the dongle (create /etc/modprobe.d/blacklist-rtlsdr.conf with 'blacklist dvb_core', 'blacklist dvb_usb_rtl2832u', 'blacklist dvb_usb_v2', 'blacklist rtl2830', 'blacklist rtl2832', 'blacklist rtl2832_sdr', 'blacklist rtl2838', unload them, then run depmod -a and update-initramfs -u), find the device with lsusb, make its node writable (chmod 0666 /dev/bus/usb/<bus>/<device> or a udev rule with MODE=\"0666\"; the openwebrx service user is already in the plugdev group), then add to /etc/pve/lxc/<ctid>.conf: 'lxc.cgroup2.devices.allow: c 189:* rwm' and 'lxc.mount.entry: /dev/bus/usb/<bus>/<device> dev/bus/usb/<bus>/<device> none bind,optional,create=file', and restart the container. USB bus/device numbers can change across reboots - update the mount entry to match lsusb output. Alternative without USB passthrough: run the SDR elsewhere (for example a Raspberry Pi) serving rtl_tcp over the network and configure OpenWebRX+ to use it as a network device.",
+      "type": "warning"
+    },
+    {
+      "text": "First run: open the web interface on port 8073 (IP of the container followed by :8073) and create the admin account when prompted - the installer presets no credentials (debconf stays empty), or create it from the shell with: openwebrx admin adduser admin. Then configure your SDR device and frequency profiles in the admin settings. Core server config is /etc/openwebrx/openwebrx.conf (web port 8073); receiver profiles, users and bookmarks live in /var/lib/openwebrx/settings.json, users.json and bookmarks.json. Logs: journalctl -u openwebrx -f",
+      "type": "info"
+    },
+    {
+      "text": "Keep this container on a trusted LAN (or behind your own reverse proxy with authentication): OpenWebRX+ is designed to be shared, so anyone who can reach it can open a receiver session. Do not port-forward it to the internet without hardening it first (strong admin password, user accounts, connection limits).",
+      "type": "warning"
+    },
+    {
+      "text": "Updates run via /usr/bin/update inside the container: the signed PPA index is refreshed and the candidate openwebrx version is verified before the service is stopped, a per-attempt backup of the config and data files is taken, the pinned candidate is installed, and the version marker is written only after the updated service passes its readiness probe on port 8073. If the update fails after the stop, the backup is restored and the previous configuration is restarted; a service you stopped yourself stays stopped.",
+      "type": "info"
+    },
+    {
+      "text": "Package recommends: apt installs the openwebrx package with its Recommended decoder packages by default (wsjtx, dump1090-fa, rtl-433, direwolf and more), which is why the default disk is 8 GB. SDRPlay devices additionally need the SDRPlay API from the vendor (see the upstream PPA page linked in Website).",
+      "type": "info"
+    }
+  ]
+}

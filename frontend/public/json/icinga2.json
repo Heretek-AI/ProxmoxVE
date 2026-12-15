@@ -1,0 +1,56 @@
+{
+    "name": "Icinga2",
+    "slug": "icinga2",
+    "categories": [
+        9
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 80,
+    "documentation": "https://icinga.com/docs/icinga-2/latest/doc/02-installation/01-Debian",
+    "website": "https://icinga.com",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/icinga.webp",
+    "config_path": "/etc/icinga2",
+    "description": "Icinga 2 is an open-source monitoring system that checks hosts and services, alerts on problems, and visualizes state. This installer sets up a Debian 13 LXC with Icinga 2, the Icinga DB daemon (MariaDB), Icinga DB Redis, Icinga Web 2 and Icinga DB Web from the official Icinga apt repository (packages.icinga.com). Background services are configured at install time — generating the MariaDB, Icinga Web admin and Icinga2 API credentials into /root/.icinga2-credentials (mode 600) — so the web UI at http://<IP>/icingaweb2 is ready to sign in to right away.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/icinga2.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 12,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "icingaadmin",
+        "password": "generated — see /root/.icinga2-credentials"
+    },
+    "notes": [
+        {
+            "text": "Access the web UI at http://<IP>/icingaweb2 and sign in with the generated admin account from /root/.icinga2-credentials (mode 600, root only): ICINGAWEB_ADMIN_USER / ICINGAWEB_ADMIN_PASSWORD. The installer replicates the Icinga Web setup wizard's own configuration (config.ini, resources.ini, authentication.ini, groups.ini, roles.ini and the icingadb module) against upstream 2.14.1, imports both database schemas, and enables the icingadb module — no wizard token step is needed. If you prefer the browser wizard instead, stop after install and use `icingacli setup token create`, then visit http://<IP>/icingaweb2/setup.",
+            "type": "info"
+        },
+        {
+            "text": "Services: icinga2 (config in /etc/icinga2, validate with `icinga2 daemon -C`), icingadb (config /etc/icingadb/config.yml; DB password via password_file /etc/icingadb/secrets/database-password, mode 600), icingadb-redis (127.0.0.1:6380, localhost only), mariadb (databases icingadb and icingaweb2, users icingadb@localhost and icingaweb2@localhost), apache2 + PHP (Icinga Web 2 config in /etc/icingaweb2). All generated secrets live in /root/.icinga2-credentials; keep that file protected and back it up with /etc/icinga2 and the MariaDB data.",
+            "type": "info"
+        },
+        {
+            "text": "The web UI is plain HTTP on port 80 — there is no TLS and no default admin password (the admin password is generated). Put it behind TLS (for example a reverse proxy with a certificate) before exposing it beyond a trusted LAN/VPN; never expose port 80 to the internet as-is.",
+            "type": "warning"
+        },
+        {
+            "text": "The installer adds the official Icinga apt repository (packages.icinga.com) via the icinga-archive-keyring package and a signed-by deb822 source (/etc/apt/sources.list.d/icinga.sources), then installs icinga2, monitoring-plugins, icingadb-redis, icingadb, icingaweb2, icingacli and icingadb-web, plus mariadb-server from Debian. `icinga2 api setup` creates the API certificates and the root API user; the installer also creates the documented icingadb-web ApiUser (actions/*, objects/query/*, objects/modify/*, status/query) used by Icinga DB Web's command transport. Director and other modules are not installed — add them from the same repository afterwards if you need them.",
+            "type": "info"
+        },
+        {
+            "text": "Updates (`/usr/bin/update`) run apt-get upgrade against the Icinga repository, apply any outstanding IcingaDB database schema migrations (in version order, verifying the database reaches the schema version the installed package expects) before restarting IcingaDB, validate the configuration with `icinga2 daemon -C`, and restart icingadb-redis, icingadb, icinga2 and apache2. Existing configuration and /root/.icinga2-credentials are preserved.",
+            "type": "info"
+        }
+    ]
+}

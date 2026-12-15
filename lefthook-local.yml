@@ -1,0 +1,29 @@
+# Local override for this repository (see the header of lefthook.yml:
+# "Local overrides belong in lefthook-local.yml").
+#
+# Aligns the pre-commit shellcheck job with this repo's CI, which runs
+# `shellcheck --severity=warning --exclude=SC1090` in both
+# .github/workflows/heretek-pr-checks.yml and heretek-script-test.yml.
+#
+# SC1090 ("Can't follow non-constant source") fires on the mandated
+# ct/*.sh boot line that loads community-scripts/core dynamically
+# (`source "$_cs_boot" 2>/dev/null || source <(curl ...)`). That line is
+# byte-identical across every ct script, so the fleet profile's bare
+# `shellcheck {staged_files}` hard-fails locally what CI accepts.
+# Every other check still runs at warning severity or stricter; only the
+# SC1090 false positive on the dynamic-source boot line is excluded,
+# mirroring CI exactly.
+pre-commit:
+  jobs:
+    - name: shellcheck
+      glob: "*.sh"
+      run: |
+        if command -v shellcheck >/dev/null 2>&1; then
+          shellcheck --severity=warning --exclude=SC1090 {staged_files}
+        else
+          # `bash -n file1 file2` only parses the first file, so loop over all staged files.
+          echo "WARN: shellcheck not installed; falling back to bash -n (syntax only)."
+          for f in {staged_files}; do
+            bash -n "$f" || exit 1
+          done
+        fi

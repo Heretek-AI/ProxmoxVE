@@ -52,7 +52,10 @@ def build_release(release_dir: Path, versions=("1.0.0", "2.0.0")) -> None:
             )
             try:
                 zstd_proc = subprocess.run(
-                    ["zstd", "-q", "-c"], stdin=tar_proc.stdout, stdout=fh, check=True,
+                    ["zstd", "-q", "-c"],
+                    stdin=tar_proc.stdout,
+                    stdout=fh,
+                    check=True,
                 )
             finally:
                 if tar_proc.stdout is not None:
@@ -61,13 +64,15 @@ def build_release(release_dir: Path, versions=("1.0.0", "2.0.0")) -> None:
             assert zstd_proc.returncode == 0
         digest = _sha256(artifact)
         sums_lines.append(f"{digest}  {artifact.name}\n")
-        packages.append({
-            "name": "mytool",
-            "version": version,
-            "arch": "x86_64",
-            "sha256": digest,
-            "file": artifact.name,
-        })
+        packages.append(
+            {
+                "name": "mytool",
+                "version": version,
+                "arch": "x86_64",
+                "sha256": digest,
+                "file": artifact.name,
+            }
+        )
     (release_dir / "SHA256SUMS").write_text("".join(sums_lines))
     (release_dir / "manifest.json").write_text(
         json.dumps({"schema": 1, "packages": packages}, indent=2)
@@ -94,14 +99,19 @@ class TapPkgTests(unittest.TestCase):
 
     def run_bash(self, script: str) -> subprocess.CompletedProcess:
         env = dict(os.environ)
-        env.update({
-            "TAP_RELEASE_BASE": f"file://{self.release}",
-            "TAP_ROOT": str(self.root),
-            "TAP_CACHE_DIR": str(self.cache),
-        })
+        env.update(
+            {
+                "TAP_RELEASE_BASE": f"file://{self.release}",
+                "TAP_ROOT": str(self.root),
+                "TAP_CACHE_DIR": str(self.cache),
+            }
+        )
         return subprocess.run(
             ["bash", "-c", script],
-            capture_output=True, text=True, env=env, timeout=120,
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=120,
         )
 
     def source_and(self, body: str) -> str:
@@ -125,8 +135,13 @@ class TapPkgTests(unittest.TestCase):
     def test_checksum_mismatch_refuses(self):
         sums = self.release / "SHA256SUMS"
         text = sums.read_text()
-        sums.write_text(text.replace("mytool-2.0.0", "mytool-2.0.0").replace(
-            text.splitlines()[1][:4], "0000", 1) if len(text.splitlines()) > 1 else text)
+        sums.write_text(
+            text.replace("mytool-2.0.0", "mytool-2.0.0").replace(
+                text.splitlines()[1][:4], "0000", 1
+            )
+            if len(text.splitlines()) > 1
+            else text
+        )
         # Corrupt exactly the 2.0.0 line's digest (keep manifest intact so
         # SHA256SUMS-vs-manifest mismatch is what fires).
         lines = sums.read_text().splitlines(True)
@@ -142,11 +157,13 @@ class TapPkgTests(unittest.TestCase):
         self.assertFalse((self.root / "mytool" / "current").exists())
 
     def test_atomic_upgrade_and_rollback(self):
-        r = self.run_bash(self.source_and(
-            "tap_pkg_install mytool 1.0.0 x86_64 && "
-            "tap_pkg_update mytool 2.0.0 x86_64 && "
-            "tap_pkg_rollback mytool"
-        ))
+        r = self.run_bash(
+            self.source_and(
+                "tap_pkg_install mytool 1.0.0 x86_64 && "
+                "tap_pkg_update mytool 2.0.0 x86_64 && "
+                "tap_pkg_rollback mytool"
+            )
+        )
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.current_text(), "mytool 1.0.0 payload")
         previous = (self.root / "mytool" / ".previous").read_text().strip()
@@ -165,6 +182,19 @@ class TapPkgTests(unittest.TestCase):
         r = self.run_bash(self.source_and('tap_pkg_install mytool "../../etc" x86_64'))
         self.assertNotEqual(r.returncode, 0)
 
+    def test_install_fails_when_current_is_real_directory(self):
+        # Regression: a real directory at `current` (the old Crucible
+        # fallback layout) cannot be replaced by the atomic symlink swap.
+        # The install must report failure instead of claiming success while
+        # the old directory stays active.
+        pkg_dir = self.root / "mytool"
+        (pkg_dir / "current").mkdir(parents=True, exist_ok=True)
+        (pkg_dir / "current" / "stale.txt").write_text("stale\n")
+        r = self.run_bash(self.source_and("tap_pkg_install mytool 1.0.0 x86_64"))
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual((pkg_dir / "current" / "stale.txt").read_text(), "stale\n")
+        self.assertFalse((pkg_dir / "current").is_symlink())
+
     def test_flock_contention_refused_then_succeeds(self):
         # Pre-create the lock file's directory the way the helper does.
         (self.root / "mytool").mkdir(parents=True, exist_ok=True)
@@ -174,6 +204,7 @@ class TapPkgTests(unittest.TestCase):
         )
         try:
             import time
+
             time.sleep(0.7)
             r = self.run_bash(self.source_and("tap_pkg_install mytool 1.0.0 x86_64"))
             self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)

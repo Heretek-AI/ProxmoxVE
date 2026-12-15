@@ -1,0 +1,60 @@
+{
+  "name": "SeaFile Pro",
+  "slug": "seafile-pro",
+  "categories": [
+    11
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://manual.seafile.com/latest/setup/setup_pro_by_docker/",
+  "website": "https://www.seafile.com/",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/seafile.webp",
+  "config_path": "/opt/seafile/docker-compose.yml",
+  "description": "SeaFile Professional Edition (commercial file sync and share / document collaboration platform; free without a paid license for up to three users) deployed following upstream's documented PE Docker stack: seafileltd/seafile-pro-mc (SeaFile Pro server with Seahub web UI), MariaDB, Redis and SeaSearch (the default Pro search indexer since 14.0) under Docker Compose with a systemd wrapper (seafile.service). Upstream's PE Docker template (re-verified 2026-12-15) is seafile-pro-mc:14.0-latest + mariadb + integrated redis + SeaSearch/SeaDoc behind a label-driven Caddy; this LXC publishes the Seafile container directly on port 80, keeps SeaSearch, omits SeaDoc/Caddy (see notes), pins seafileltd/seafile-pro-mc:14.0.12, mariadb:10.11, redis:7.4 and seafileltd/seasearch:1.0-latest by digest, and persists data at /opt/seafile-data, the database at /opt/seafile-mysql/db and the search index at /opt/seasearch-data. All secrets (JWT key, database/Redis passwords, initial admin and SeaSearch admin passwords) are generated per install into a mode-600 .env; the bootstrap-only INIT_* values are scrubbed from .env after the first successful start.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/seafile-pro.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 4096,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "License (optional, never committed): SeaFile PE runs without a paid license in upstream trial mode limited to 3 users - that is what you get when no license is supplied. Supply your Customer Center license file content at install time via var_seafile_pro_license and the installer writes it (mode 600) to /opt/seafile-data/seafile-license.txt before first start, never into .env; or copy seafile-license.txt into /opt/seafile-data yourself afterwards and restart the seafile service (upstream's activation flow). Paid licenses for more users: https://customer.seafile.com. A missing or unreadable license file silently means trial mode, so check the installer's closing message if user limits surprise you.",
+      "type": "warning"
+    },
+    {
+      "text": "Initial administrators (generated per install, never factory defaults): Seafile admin email admin@<hostname> (or var_seafile_pro_admin_email) and a distinct SeaSearch admin (same email as user) with random passwords stored in /opt/seafile/.admin-credentials (mode 600) - the installer prints the Seafile email, and the file holds both passwords. Upstream's template would reuse the Seafile admin password for SeaSearch; this installer deliberately generates a separate SeaSearch password so the long-lived SEASEARCH_TOKEN kept in .env does not decode back to your Seafile admin password. Change both passwords after first sign-in. The installer scrubs the bootstrap INIT_* secrets from /opt/seafile/.env after the first successful start and restarts the stack, re-proving HTTP readiness before claiming success.",
+      "type": "info"
+    },
+    {
+      "text": "SEAFILE_SERVER_HOSTNAME defaults to this container's IP for LAN first access (supply var_seafile_pro_hostname for a real DNS name). It is baked into the server config on first boot (SERVER_IP) and into CSRF_TRUSTED_ORIGINS in /opt/seafile/.env: set your real hostname/protocol there and behind your proxy before exposing the service, and keep the CSRF origin list tight. Upstream's full deployment puts a Caddy (caddy-docker-proxy, needs the Docker socket) in front for TLS; this LXC deliberately publishes the Seafile container on plain HTTP port 80 instead - put it behind a TLS reverse proxy (see upstream caddy.yml / HTTPS docs) on a trusted network before any non-LAN use.",
+      "type": "warning"
+    },
+    {
+      "text": "SeaSearch (seafileltd/seasearch, upstream's default Pro indexer since 14.0) IS installed, pinned by digest, with its generated SEASEARCH_TOKEN. SeaDoc (upstream's optional collaborative-document service, seafileltd/sdoc-server - upstream's PE template defaults it on) is NOT installed: it runs as a separate service with its own database and socket.io routing behind Caddy; this installer sets ENABLE_SEADOC=false and omits the service, exactly as the SeaFile CE LXC does (core sync/share and the web UI work without it). Likewise the optional notification/metadata servers stay disabled. Redis is the integrated cache (upstream default since 13.0) with its own generated password, reachable only on the private seafile-net network.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this LXC (installed by the installer, no host Docker socket passthrough; the only socket use is compose managing its own containers). The Compose stack lives in /opt/seafile (docker-compose.yml plus a mode-600 .env holding the image pins and generated secrets) and is managed by the seafile systemd service. All state: /opt/seafile-data (server data, logs, upload dir and the optional seafile-license.txt), /opt/seafile-mysql/db (MariaDB data) and /opt/seasearch-data (search index) - back all of them up (plus the .env) before updating. Resources default to 4 CPU / 4096 MB (upstream's PE Docker recommendation); upstream recommends more than 50G of disk - raise the disk size for real data volumes.",
+      "type": "info"
+    },
+    {
+      "text": "Updates resolve the newest x.y.z tag of the installed 14.x series and its published digest from Docker Hub (seafileltd/seafile-pro-mc), refuse downgrades and cross-major jumps (follow upstream's Seafile Docker upgrade notes for those), rewrite only SEAFILE_PRO_VERSION/SEAFILE_PRO_DIGEST in .env, pull and recreate, and restore the previous pin if the pull or the port-80 readiness poll (600s, covers in-place database migration) fails. The SeaSearch pin is not auto-updated (bump SEASEARCH_VERSION/SEASEARCH_DIGEST in .env manually). The license file in /opt/seafile-data is untouched by updates. Rollback restarts the previous image but cannot undo an in-place schema migration - snapshot the database and data volume first, exactly as upstream's upgrade docs require.",
+      "type": "warning"
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+    "name": "ActivityWatch",
+    "slug": "activitywatch",
+    "categories": [9],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 5600,
+    "documentation": "https://docs.activitywatch.net/en/latest/",
+    "website": "https://activitywatch.net",
+    "logo": null,
+    "config_path": "/etc/activitywatch/activitywatch/aw-server-rust/config.toml",
+    "description": "ActivityWatch is a free and open-source automated time tracker. This LXC runs the aw-server-rust server (port 5600) headlessly; watchers on your other devices sync their activity data to it.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/activitywatch.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 1024,
+                "hdd": 4,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Headless server only: the Qt tray and watchers need a desktop, so they are not installed in the container. Install ActivityWatch on each device you want to track and point its sync/server setting at this container (http://<container-ip>:5600).",
+            "type": "info"
+        },
+        {
+            "text": "Event data (SQLite) lives in /var/lib/activitywatch/activitywatch/aw-server-rust/sqlite.db; server config in /etc/activitywatch/activitywatch/aw-server-rust/config.toml (binds 0.0.0.0:5600). Keep the container on a trusted LAN - aw-server has no built-in authentication by default.",
+            "type": "warning"
+        },
+        {
+            "text": "x86_64 only: uses the upstream legacy manylinux_2_28 AppImage, extracted without FUSE (LXC hosts have no /dev/fuse).",
+            "type": "info"
+        }
+    ]
+}

@@ -36,3 +36,25 @@ for the contract. Branch: `feat/request-sync-tap-ci`.
   modified file is the Heretek-owned `.github/workflows/heretek-upstream-sync.yml`
   (`heretek-*.yml` is Heretek-owned per `docs/FORK.md`); no `ct/`, `install/`,
   `vm/`, or non-prefixed workflow files touched. Full guard runs in CI.
+
+## Milestone 2 — heretek/scripts/sync_discussions.py
+
+- Stdlib-only engine (`urllib.request`, no pip installs, no shell): GraphQL
+  pagination over `discussions(first: 50, categoryId: DIC_kwDONJEens4Cj7x1,
+  states: [OPEN]/[CLOSED])`, template-section parsing for all 8 headings in
+  `.github/DISCUSSION_TEMPLATE/request-script.yml`, star parsing
+  (`15,000`→15000, `1.2k`→1200, `900`→900, `N/A`→None).
+- Labels: always `upstream-request` plus exactly one eligibility label —
+  `upstream-wontdo` (wontfix/not planned/out of scope/duplicate),
+  `upstream-deferred` (deferred/on hold/needs info or unknown stars),
+  `upstream-eligible` (stars ≥ 1000), else `upstream-ineligible`.
+- Matching is by `<!-- upstream-discussion:<number> -->` marker only, never
+  title. Auto-close when `ct/<slug>.sh`/`vm/<slug>-vm.sh` exists locally or
+  the upstream discussion is closed/answered.
+- CLI: `--dry-run`, `--max-pages N`, `--fixture <path>` (offline planning),
+  `--repo-root`. Live mode uses `GITHUB_TOKEN` and ensures the 5 labels.
+- Acceptance: `python3 -B -m py_compile heretek/scripts/sync_discussions.py`
+  exits 0. Fixture dry-run (scratch `/tmp/opencode/syncfixture/fixture.json`):
+  `create=1 (101 MyApp, eligible), update=1 (102 TinyTool→#5001),
+  close=2 (103 Caddy script-exists via ct/caddy.sh, 104 upstream-answered)`,
+  and a second run is byte-identical (deterministic). No `shell=True` in file.

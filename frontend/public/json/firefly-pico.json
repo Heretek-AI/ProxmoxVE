@@ -1,0 +1,56 @@
+{
+    "name": "Firefly Pico",
+    "slug": "firefly-pico",
+    "categories": [
+        23
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 6976,
+    "documentation": "https://cioraneanu.github.io/firefly-pico-docs",
+    "website": "https://github.com/cioraneanu/firefly-pico",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/firefly-pico.webp",
+    "config_path": "/opt/firefly-pico/docker-compose.yml",
+    "description": "Firefly-Pico is a mobile-optimized, highly responsive web application designed as a Firefly III companion app: quickly log expenses, organize tags (with sub-tags), use templates to auto-fill transactions, and record expenses with its built-in assistant, all on your own data. This LXC runs the upstream multi-arch Docker image cioraneanu/firefly-pico (Laravel backend + Nuxt frontend + bundled Redis/Horizon, SQLite by default) under Docker Compose on port 6976, pointing at your existing Firefly III instance. Upstream GitHub releases carry no binary assets (Docker-only distribution), and the image is pinned to the latest upstream release tag at install/update time.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/firefly-pico.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Runs the upstream multi-arch Docker image cioraneanu/firefly-pico (pinned to the latest GitHub release tag at install/update time; Docker Hub tags match the GitHub release tags 1:1) inside the LXC via Docker Compose. The image bundles nginx + PHP-FPM + the Laravel backend + the Nuxt frontend and listens on container port 80, published here as 6976.",
+            "type": "info"
+        },
+        {
+            "text": "Firefly-Pico is a companion frontend for an existing Firefly III instance — it does not install Firefly III itself. FIREFLY_URL in /opt/firefly-pico/docker-compose.yml defaults to this container's IP at install time (unattended installs can set var_firefly_url). Edit FIREFLY_URL to your Firefly III URL (IP:port, e.g. http://192.168.1.10:8080, or a DNS name behind a reverse proxy) if it differs, then restart the service. After first start, create a Personal Access Token in Firefly III (Options → Profile → OAuth → Create New Personal Access Token) and paste it into Pico's Settings → Setup (desktop: Settings → Connection & data).",
+            "type": "info"
+        },
+        {
+            "text": "Pico's own state lives in the bind-mounted ./data directory (/opt/firefly-pico/data → /var/www/html/database/data): the SQLite database and the auto-generated APP_KEY that encrypts assistant API keys users save. Back up /opt/firefly-pico/data together with the container; the APP_KEY is generated on first start and kept in that volume so it survives upgrades (an explicit APP_KEY in the compose file overrides it — upstream validates it as 32 raw bytes or base64:+32 bytes and ignores invalid values). Optional custom icons can be dropped into /opt/firefly-pico/icons (bind-mounted read-only to the icon picker).",
+            "type": "info"
+        },
+        {
+            "text": "The optional Ramble AI assistant (ASSISTANT_LLM_* / ASSISTANT_TRANSCRIPTION_* in the compose file) is unset by default, so Pico works with its built-in assistant. Set ASSISTANT_ALLOW_PRIVATE_ENDPOINTS=true to let users point their own assistant connection at LAN hosts (e.g. Ollama). No credentials are generated or stored by this installer.",
+            "type": "info"
+        },
+        {
+            "text": "Firefly-Pico serves plain HTTP on port 6976 and has no built-in login of its own in front of the app — access control is Firefly III's OAuth personal access token, entered in the UI. Keep port 6976 on a trusted LAN/VPN (or behind your reverse proxy with TLS) as with any finance tool.",
+            "type": "warning"
+        }
+    ]
+}

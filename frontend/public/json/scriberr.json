@@ -28,16 +28,16 @@
     }
   ],
   "default_credentials": {
-    "username": null,
+    "username": "admin",
     "password": null
   },
   "notes": [
     {
-      "text": "The first start takes several minutes: Scriberr builds its Python environments with uv and downloads the models (the Canary model alone is about 5.9 GB). Follow it with: journalctl -fu scriberr",
+      "text": "The first start takes several minutes: Scriberr builds its Python environments with uv and downloads the models (the Canary model alone is about 5.9 GB). The installer waits for the first start on loopback, creates the initial administrator locally, and only then exposes the service on the network. Follow the first start with: journalctl -fu scriberr",
       "type": "info"
     },
     {
-      "text": "Create the administrator account on the first visit to the web UI. There are no preset credentials.",
+      "text": "The generated initial administrator password is stored in ~/scriberr.creds (mode 600) inside the container: cat ~/scriberr.creds. Log in as user \"admin\" and change the password after the first login. Registration is closed once that account exists, so the zero-user instance is never reachable from the network.",
       "type": "info"
     },
     {

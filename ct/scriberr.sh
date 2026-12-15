@@ -21,6 +21,40 @@ variables
 color
 catch_errors
 
+_SCRIBERR_UPDATE_STOPPED=0
+_SCRIBERR_UPDATE_WORK_DIR=''
+
+# Restart-on-failure safety net for update_script(). Registered as the EXIT
+# trap while the update runs, so EVERY exit after the service has been
+# stopped (backup, download, checksum, extract, install, start — including
+# `set -e` aborts from catch_errors() and explicit `exit 1` paths) restarts
+# the service before control returns to the framework's on_exit handler.
+# Callers must not duplicate these restarts: the flag is cleared as soon as
+# the service has been started again, so the trap fires at most once.
+_scriberr_update_exit_trap() {
+  local rc=$?
+  # Cleanup must not abort halfway: disable errexit/ERR for the handler.
+  set +e
+  trap - EXIT ERR
+  if [[ "$_SCRIBERR_UPDATE_STOPPED" == "1" ]]; then
+    msg_error "Update failed (exit ${rc}); restarting ${APP} Service"
+    systemctl start scriberr || true
+    _SCRIBERR_UPDATE_STOPPED=0
+  fi
+  if [[ -n "$_SCRIBERR_UPDATE_WORK_DIR" ]]; then
+    rm -rf -- "$_SCRIBERR_UPDATE_WORK_DIR"
+    _SCRIBERR_UPDATE_WORK_DIR=''
+  fi
+  # Chain to the framework EXIT handler (on_exit from catch_errors, if any).
+  # on_exit reads the exit code from $?, so leave $? == rc immediately
+  # before calling it; on_exit then exits the shell itself with that code.
+  if declare -f on_exit >/dev/null 2>&1; then
+    (exit "$rc")
+    on_exit
+  fi
+  exit "$rc"
+}
+
 function update_script() {
   header_info
   check_container_storage
@@ -31,7 +65,7 @@ function update_script() {
     exit
   fi
 
-  local arch asset tag latest_version current_version work_dir expected
+  local arch asset tag latest_version current_version expected
   case "$(uname -m)" in
   x86_64) arch="x86_64" ;;
   aarch64 | arm64) arch="arm64" ;;
@@ -53,7 +87,38 @@ function update_script() {
     exit
   fi
 
+  # Safety net: arm the restart-on-failure trap BEFORE stopping the
+  # service. The download, checksum verification and extraction below also
+  # run before the stop, so a failure there never interrupts the service.
+  _SCRIBERR_UPDATE_STOPPED=0
+  _SCRIBERR_UPDATE_WORK_DIR=''
+  trap _scriberr_update_exit_trap EXIT
+
+  msg_info "Downloading ${APP} ${tag}"
+  _SCRIBERR_UPDATE_WORK_DIR=$(mktemp -d)
+  if ! curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$_SCRIBERR_UPDATE_WORK_DIR/$asset" \
+    "https://github.com/rishikanthc/Scriberr/releases/download/${tag}/${asset}"; then
+    msg_error "Failed to download ${asset}"
+    exit 1
+  fi
+  if ! curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$_SCRIBERR_UPDATE_WORK_DIR/checksums.txt" \
+    "https://github.com/rishikanthc/Scriberr/releases/download/${tag}/checksums.txt"; then
+    msg_error "Failed to download checksums.txt"
+    exit 1
+  fi
+  expected=$(awk -v asset="$asset" '$2 == asset {print $1}' "$_SCRIBERR_UPDATE_WORK_DIR/checksums.txt")
+  if [[ -z "$expected" ]] || ! echo "${expected}  ${_SCRIBERR_UPDATE_WORK_DIR}/${asset}" | sha256sum -c --quiet -; then
+    msg_error "Checksum verification failed for ${asset}"
+    exit 1
+  fi
+  mkdir -p "$_SCRIBERR_UPDATE_WORK_DIR/extract"
+  tar -xzf "$_SCRIBERR_UPDATE_WORK_DIR/$asset" -C "$_SCRIBERR_UPDATE_WORK_DIR/extract"
+  msg_ok "Downloaded ${APP} ${tag}"
+
+  # The service is stopped only now that the new binary is verified and
+  # extracted; the EXIT trap covers every failure from here on.
   msg_info "Stopping ${APP} Service"
+  _SCRIBERR_UPDATE_STOPPED=1
   systemctl stop scriberr
   msg_ok "Stopped ${APP} Service"
 
@@ -65,43 +130,21 @@ function update_script() {
   msg_ok "Backed up ${APP} Data"
 
   msg_info "Updating ${APP} to ${tag}"
-  work_dir=$(mktemp -d)
-  if ! curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$work_dir/$asset" \
-    "https://github.com/rishikanthc/Scriberr/releases/download/${tag}/${asset}"; then
-    rm -rf "$work_dir"
-    msg_error "Failed to download ${asset}"
-    systemctl start scriberr
-    exit 1
-  fi
-  if ! curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$work_dir/checksums.txt" \
-    "https://github.com/rishikanthc/Scriberr/releases/download/${tag}/checksums.txt"; then
-    rm -rf "$work_dir"
-    msg_error "Failed to download checksums.txt"
-    systemctl start scriberr
-    exit 1
-  fi
-  expected=$(awk -v asset="$asset" '$2 == asset {print $1}' "$work_dir/checksums.txt")
-  if [[ -z "$expected" ]] || ! echo "${expected}  ${work_dir}/${asset}" | sha256sum -c --quiet -; then
-    rm -rf "$work_dir"
-    msg_error "Checksum verification failed for ${asset}"
-    systemctl start scriberr
-    exit 1
-  fi
-  mkdir -p "$work_dir/extract"
-  tar -xzf "$work_dir/$asset" -C "$work_dir/extract"
-  install -m 0755 "$work_dir/extract/scriberr" /opt/scriberr/scriberr.new
+  install -m 0755 "$_SCRIBERR_UPDATE_WORK_DIR/extract/scriberr" /opt/scriberr/scriberr.new
   mv /opt/scriberr/scriberr.new /opt/scriberr/scriberr
   printf '%s\n' "$tag" >/opt/scriberr/.version
-  rm -rf "$work_dir"
   msg_ok "Updated ${APP} to ${tag}"
 
   msg_info "Starting ${APP} Service"
   systemctl start scriberr
+  _SCRIBERR_UPDATE_STOPPED=0
   msg_ok "Started ${APP} Service"
 
+  rm -rf -- "$_SCRIBERR_UPDATE_WORK_DIR"
+  _SCRIBERR_UPDATE_WORK_DIR=''
   rm -rf /opt/scriberr_data_backup /opt/scriberr_env_backup
   msg_ok "Updated successfully!"
-  exit
+  exit 0
 }
 
 start
@@ -118,5 +161,7 @@ printf -v _cs_link '%s%s%shttp://%s:8080%s' "${TAB}" "${GATEWAY}" "${BGN}" "${IP
 echo -e "${_cs_link}"
 printf -v _cs_first '%s%s The first start downloads the Python environments and models (several GB) and can take a while. Follow it with: journalctl -fu scriberr%s' "${INFO}" "${YW}" "${CL_RESET}"
 echo -e "${_cs_first}"
+printf -v _cs_creds '%s%s Initial administrator credentials (created locally during install, never exposed pre-registered): cat ~/scriberr.creds%s' "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_creds}"
 printf -v _cs_conf '%s%s Configuration: /opt/scriberr/scriberr.env%s' "${INFO}" "${YW}" "${CL_RESET}"
 echo -e "${_cs_conf}"

@@ -137,7 +137,11 @@ msg_ok "Set Up Scriberr User and Data"
 msg_info "Configuring Scriberr"
 cat <<'EOF' >/opt/scriberr/scriberr.env
 # Scriberr settings. Apply changes with: systemctl restart scriberr
-HOST=0.0.0.0
+# SECURITY: HOST stays on loopback until the installer has created the
+# initial admin account (upstream v1.2.0 allows registration while zero
+# users exist, so binding 0.0.0.0 first would let anyone on the network
+# claim the admin). The installer flips this to 0.0.0.0 afterwards.
+HOST=127.0.0.1
 PORT=8080
 APP_ENV=production
 # Cookies are Secure by default in production, which breaks login over plain
@@ -161,6 +165,114 @@ msg_info "Pre-installing Python 3.11 for Scriberr"
 runuser -u scriberr -- env HOME=/var/lib/scriberr UV_PYTHON_DOWNLOADS=auto \
   /usr/local/bin/uv python install 3.11
 msg_ok "Pre-installed Python 3.11"
+
+# --- Initial admin bootstrap (loopback only) --------------------------------
+# Upstream Scriberr v1.2.0 has no seed-admin environment variable: the first
+# account is created through POST /api/v1/auth/register, which is open only
+# while zero users exist (GET /api/v1/auth/registration-status reports
+# registration_enabled). The service therefore starts on 127.0.0.1, the
+# installer registers a generated admin locally, and only then is HOST
+# flipped to 0.0.0.0 — so the zero-user window is never reachable from the
+# network. SCRIBERR_BOOTSTRAP_TIMEOUT (seconds) bounds the readiness wait
+# for the first start, which builds the Python environments before the web
+# server begins listening.
+SCRIBERR_ADMIN_USER="admin"
+SCRIBERR_BOOTSTRAP_URL="http://127.0.0.1:8080"
+
+# Echoes nothing; returns 0 when registration is open, 2 when an account
+# already exists, 1 when the service has not answered (yet).
+scriberr_registration_state() {
+  local resp rc=0
+  resp=$(curl -fsS -m 10 "$SCRIBERR_BOOTSTRAP_URL/api/v1/auth/registration-status" 2>/dev/null) || rc=$?
+  if [[ $rc -ne 0 ]]; then
+    return 1
+  fi
+  if printf '%s' "$resp" | grep -Eq '"registration_enabled"[[:space:]]*:[[:space:]]*true'; then
+    return 0
+  fi
+  if printf '%s' "$resp" | grep -Eq '"registration_enabled"[[:space:]]*:[[:space:]]*false'; then
+    return 2
+  fi
+  return 1
+}
+
+# Polls until registration opens (0), an account already exists (2), or the
+# SCRIBERR_BOOTSTRAP_TIMEOUT budget is exhausted (1).
+scriberr_wait_for_registration() {
+  local timeout="${SCRIBERR_BOOTSTRAP_TIMEOUT:-1800}" elapsed=0 rc=1
+  while [[ $elapsed -le $timeout ]]; do
+    rc=0
+    scriberr_registration_state || rc=$?
+    if [[ $rc -ne 1 ]]; then
+      return "$rc"
+    fi
+    sleep 5
+    elapsed=$((elapsed + 5))
+  done
+  return 1
+}
+
+scriberr_verify_admin_login() {
+  local password="$1" code=''
+  code=$(curl -s -o /dev/null -w '%{http_code}' -m 15 -X POST \
+    "$SCRIBERR_BOOTSTRAP_URL/api/v1/auth/login" \
+    -H 'Content-Type: application/json' \
+    -d "{\"username\":\"${SCRIBERR_ADMIN_USER}\",\"password\":\"${password}\"}") || true
+  [[ "$code" == "200" ]]
+}
+
+# Creates the initial admin over loopback. Returns non-zero without ever
+# exposing the service if anything fails; the caller must then abort the
+# install (leaving HOST=127.0.0.1) instead of flipping the bind.
+scriberr_bootstrap_admin() {
+  local password http_code wait_rc=0
+  password=$(openssl rand -hex 24) || return 1
+  [[ -n "$password" ]] || return 1
+
+  # Persist the generated credentials (0600) before registering, so the
+  # password is recoverable even if a later step fails.
+  {
+    echo "Scriberr initial administrator (created by the installer)"
+    echo "Username: ${SCRIBERR_ADMIN_USER}"
+    echo "Password: ${password}"
+    echo "Change this password after the first login."
+  } >~/scriberr.creds
+  chmod 600 ~/scriberr.creds
+  [[ -s ~/scriberr.creds ]] || return 1
+
+  msg_info "Waiting for Scriberr to accept the initial admin registration (loopback only)"
+  scriberr_wait_for_registration || wait_rc=$?
+  case "$wait_rc" in
+  0) ;;
+  2)
+    msg_error "Scriberr already has a user account; refusing to guess its credentials."
+    return 1
+    ;;
+  *)
+    msg_error "Scriberr did not open registration before the bootstrap timeout."
+    return 1
+    ;;
+  esac
+
+  http_code=$(curl -s -o /dev/null -w '%{http_code}' -m 15 -X POST \
+    "$SCRIBERR_BOOTSTRAP_URL/api/v1/auth/register" \
+    -H 'Content-Type: application/json' \
+    -d "{\"username\":\"${SCRIBERR_ADMIN_USER}\",\"password\":\"${password}\",\"confirmPassword\":\"${password}\"}") || true
+
+  if [[ "$http_code" != "201" ]]; then
+    # A 409 here means a previous attempt already created the account (for
+    # example its response was lost); accept only if the generated password
+    # from ~/scriberr.creds actually logs in.
+    if ! scriberr_verify_admin_login "$password"; then
+      msg_error "Initial admin registration failed (HTTP ${http_code:-000})."
+      return 1
+    fi
+  elif ! scriberr_verify_admin_login "$password"; then
+    msg_error "Initial admin registration did not produce a working login."
+    return 1
+  fi
+  msg_ok "Created initial Scriberr admin (see ~/scriberr.creds)"
+}
 
 msg_info "Creating Service"
 cat <<'EOF' >/etc/systemd/system/scriberr.service
@@ -189,6 +301,22 @@ WantedBy=multi-user.target
 EOF
 systemctl enable -q --now scriberr
 msg_ok "Created Service"
+
+# The service is still bound to 127.0.0.1 here. Create the initial admin
+# locally first; only a verified admin may trigger the 0.0.0.0 flip. On any
+# bootstrap failure, abort with the service loopback-only rather than
+# exposing a zero-user instance that anyone could claim as admin.
+if ! scriberr_bootstrap_admin; then
+  msg_error "Scriberr admin bootstrap failed; the service remains bound to 127.0.0.1 only."
+  msg_error "Finish manually once the service is up: register via http://127.0.0.1:8080, then set HOST=0.0.0.0 in /opt/scriberr/scriberr.env and run: systemctl restart scriberr"
+  exit 1
+fi
+
+msg_info "Exposing Scriberr on all network interfaces"
+sed -i 's/^HOST=.*/HOST=0.0.0.0/' /opt/scriberr/scriberr.env
+grep -q '^HOST=0\.0\.0\.0$' /opt/scriberr/scriberr.env
+systemctl restart scriberr
+msg_ok "Exposed Scriberr on 0.0.0.0:8080"
 
 motd_ssh
 customize

@@ -65,6 +65,39 @@ function update_script() {
     msg_info "Starting ${APP} Services"
     systemctl start openaev
     msg_ok "Started ${APP} Services"
+
+    # The unit is Type=simple and does not fork until Compose reports
+    # the platform healthy, so `systemctl start` can succeed while the
+    # platform then fails to come up (bad image config, dependency never
+    # healthy, crash loop). Wait for the health endpoint — the same
+    # /api/health probe the compose healthcheck uses, with the key read
+    # from .env, on the published OPENAEV_PORT — before recording the
+    # release; otherwise a failed start would still advance the marker
+    # and the next check would report "no update" over a dead platform.
+    # On timeout, restore the previous OPENAEV_VERSION (mirroring the
+    # pull-failure branch) so the next run retries this release.
+    local health_key health_port ready_timeout deadline code
+    health_key="$(sed -n 's/^OPENAEV_HEALTHCHECK_KEY=//p' /opt/openaev/.env | head -n 1)"
+    health_port="$(sed -n 's/^OPENAEV_PORT=//p' /opt/openaev/.env | head -n 1)"
+    health_port="${health_port:-8081}"
+    ready_timeout="${OPENAEV_UPDATE_READY_TIMEOUT:-600}"
+    deadline=$((SECONDS + ready_timeout))
+    until ((SECONDS >= deadline)); do
+      code=$(curl -s -o /dev/null -w '%{http_code}' -m 5 "http://127.0.0.1:${health_port}/api/health?health_access_key=${health_key}" 2>/dev/null || true)
+      if [[ "$code" == "200" ]]; then
+        break
+      fi
+      sleep "${OPENAEV_UPDATE_READY_SLEEP:-10}"
+    done
+    if [[ "$code" != "200" ]]; then
+      msg_error "${APP} did not become ready (health endpoint ${code:-no-response}); restoring OPENAEV_VERSION=${previous_version:-unknown} and restarting ${APP} Services"
+      if [[ -n "${previous_version}" ]]; then
+        sed -i "s/^OPENAEV_VERSION=.*/OPENAEV_VERSION=${previous_version}/" /opt/openaev/.env
+      fi
+      systemctl start openaev || true
+      exit 1
+    fi
+
     # Record the installed version where check_for_gh_release reads it
     # ($HOME/.openaev, stored without the leading v).
     printf '%s\n' "${new_version}" >"$HOME/.openaev"

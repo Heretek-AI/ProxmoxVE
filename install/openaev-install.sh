@@ -137,6 +137,14 @@ cat <<'EOF' >/opt/openaev/rabbitmq.conf
 max_message_size = 536870912
 consumer_timeout = 86400000
 EOF
+# The umask 077 above would leave this root-owned 0600. Compose mounts it
+# read-only into RabbitMQ (./rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro),
+# whose entrypoint drops privileges to the rabbitmq user before loading
+# the configuration — the broker could not read it and would stop during
+# configuration loading. The contents are non-sensitive tuning knobs, so
+# make the file world-readable; the directory and .env stay private. The
+# CREDENTIALS.txt write below is unaffected (explicit chmod 600).
+chmod 0644 /opt/openaev/rabbitmq.conf
 
 cat <<'EOF' >/opt/openaev/docker-compose.yml
 services:

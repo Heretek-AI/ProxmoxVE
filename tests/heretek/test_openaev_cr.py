@@ -4,8 +4,10 @@
 Covers: failed image pull restarting the service with the previous
 version restored, using CHECK_UPDATE_RELEASE (validated before stopping
 anything or touching .env), restrictive umask before secret files are
-created, distinct bootstrap/application PostgreSQL roles, and an
-externally resolvable RabbitMQ hostname.
+created, distinct bootstrap/application PostgreSQL roles, an externally
+resolvable RabbitMQ hostname, the post-start readiness gate before the
+version marker is written (PR #697), and rabbitmq.conf readability for
+the broker (PR #697).
 """
 
 from __future__ import annotations
@@ -75,6 +77,41 @@ class OpenAevCrTests(unittest.TestCase):
             'printf \'%s\\n\' "${OPENAEV_VERSION#v}" >"${HOME:-/root}/.openaev"',
             self.install,
         )
+
+    def test_update_waits_for_health_before_recording_version(self) -> None:
+        # PR #697: Type=simple start success proves nothing about Compose.
+        # The health probe (same /api/health the compose healthcheck
+        # uses, key + published port read from .env) must gate the
+        # marker write; on timeout the previous OPENAEV_VERSION is
+        # restored (same as the pull-failure branch) and the script
+        # exits nonzero without having recorded the new release.
+        health = self.ct.index("/api/health?health_access_key=")
+        self.assertIn("OPENAEV_HEALTHCHECK_KEY", self.ct)
+        self.assertIn("OPENAEV_PORT=", self.ct)
+        self.assertIn(
+            "health_port=\"$(sed -n 's/^OPENAEV_PORT=//p' /opt/openaev/.env | head -n 1)\"",
+            self.ct,
+        )
+        self.assertIn('health_port="${health_port:-8081}"', self.ct)
+        marker = self.ct.index('printf \'%s\\n\' "${new_version}" >"$HOME/.openaev"')
+        self.assertLess(health, marker)
+        # Readiness failure restores the previous version in .env,
+        # restarts, and exits nonzero BEFORE the marker write.
+        restore = self.ct.index("OPENAEV_VERSION=${previous_version}", health)
+        exit_after = self.ct.index("exit 1", restore)
+        self.assertLess(restore, exit_after)
+        self.assertLess(exit_after, marker)
+
+    def test_rabbitmq_conf_readable_by_broker(self) -> None:
+        # PR #697: the persistent `umask 077` would leave rabbitmq.conf
+        # root-owned 0600, unreadable by the privilege-dropped broker
+        # entrypoint. The installer must explicitly chmod it readable
+        # after writing it, while .env/CREDENTIALS stay 0600 via chmod.
+        write = self.install.index("cat <<'EOF' >/opt/openaev/rabbitmq.conf")
+        chmod = self.install.index("chmod 0644 /opt/openaev/rabbitmq.conf")
+        self.assertLess(write, chmod)
+        self.assertIn("chmod 600 /opt/openaev/.env", self.install)
+        self.assertIn("chmod 600 /opt/openaev/CREDENTIALS.txt", self.install)
 
     def test_scripts_syntax(self) -> None:
         for script in (CT_SCRIPT, INSTALL_SCRIPT):

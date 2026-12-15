@@ -231,79 +231,34 @@ class ChibisafeUpdaterTests(unittest.TestCase):
 
         self._stub(
             "docker",
-            """\
-#!/usr/bin/env bash
-echo "docker $*" >> "$CALL_LOG"
-args=" $* "
-case "$args" in
-  *" pull "*)
-    if [[ "${STUB_PULL_FAIL:-0}" == "1" ]]; then
-      echo "pull access denied" >&2
-      exit 1
-    fi
-    exit 0
-    ;;
-  *" image inspect "*)
-    printf 'ghcr.io/chibisafe/chibisafe@%s\\n' "${STUB_IMAGE_DIGEST:-}"
-    exit 0
-    ;;
-esac
-exit 0
-""",
+            "#!/usr/bin/env bash\n"
+            'echo "docker $*" >>"$CALL_LOG"\n'
+            '[[ " $* " == *" pull "* && "${STUB_PULL_FAIL:-0}" == 1 ]] && { echo denied >&2; exit 1; }\n'
+            '[[ " $* " == *" image inspect"* ]] && printf ghcr.io/chibisafe/chibisafe@%s\\n "${STUB_IMAGE_DIGEST:-}"\n'
+            "exit 0\n",
         )
         self._stub(
             "curl",
-            """\
-#!/usr/bin/env bash
-echo "curl $*" >> "$CALL_LOG"
-case " $* " in
-  *"api.github.com"*)
-    printf '{"tag_name":"%s"}\\n' "${STUB_LATEST_TAG:-v7.0.4}"
-    exit 0
-    ;;
-  *"ghcr.io/token"*)
-    printf '{"token":"stub-token"}\\n'
-    exit 0
-    ;;
-  *"ghcr.io/v2/chibisafe/chibisafe/manifests"*)
-    if [[ "${STUB_GHCR_UNHEALTHY:-0}" == "1" ]]; then
-      exit 7
-    fi
-    printf 'Docker-Content-Digest: %s\\r\\n' "${STUB_GHCR_DIGEST:-sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb}"
-    exit 0
-    ;;
-  *"127.0.0.1:24424/api/ready"*)
-    if [[ "${STUB_UNHEALTHY:-0}" == "1" ]]; then
-      exit 7
-    fi
-    exit 0
-    ;;
-esac
-exit 0
-""",
+            "#!/usr/bin/env bash\n"
+            'echo "curl $*" >>"$CALL_LOG"\n'
+            'a=" $* "\n'
+            '[[ "$a" == *"api.github.com"* ]] && { printf \'{"tag_name":"%s"}\\n\' "${STUB_LATEST_TAG:-v7.0.4}"; exit 0; }\n'
+            '[[ "$a" == *"ghcr.io/token"* ]] && { printf \'{"token":"stub-token"}\\n\'; exit 0; }\n'
+            'if [[ "$a" == *"manifests"* ]]; then\n'
+            '  [[ "${STUB_GHCR_UNHEALTHY:-0}" == 1 ]] && exit 7\n'
+            '  printf "Docker-Content-Digest: %s\\r\\n" "${STUB_GHCR_DIGEST:-sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb}"\n'
+            "  exit 0\nfi\n"
+            '[[ "$a" == *"127.0.0.1:24424/api/ready"* && "${STUB_UNHEALTHY:-0}" == 1 ]] && exit 7\n'
+            "exit 0\n",
         )
         self._stub(
             "systemctl",
-            """\
-#!/usr/bin/env bash
-echo "systemctl $*" >> "$CALL_LOG"
-if [[ "${STUB_STOP_FAIL:-0}" == "1" && "$1" == "stop" ]]; then
-  echo "stop failed" >&2
-  exit 1
-fi
-exit 0
-""",
+            "#!/usr/bin/env bash\n"
+            'echo "systemctl $*" >>"$CALL_LOG"\n'
+            '[[ "$1" == stop && "${STUB_STOP_FAIL:-0}" == 1 ]] && { echo stop-failed >&2; exit 1; }\n'
+            "exit 0\n",
         )
-        self._stub(
-            "flock",
-            """\
-#!/usr/bin/env bash
-if [[ "${STUB_LOCK_HELD:-0}" == "1" ]]; then
-  exit 1
-fi
-exit 0
-""",
-        )
+        self._stub("flock", '#!/usr/bin/env bash\n[[ "${STUB_LOCK_HELD:-0}" != 1 ]]\n')
 
         self.updater = self.root / "chibisafe-update"
         self.updater.write_text(extract_updater(), encoding="utf-8")
@@ -318,16 +273,16 @@ exit 0
         self, *args: str, env_extra: dict | None = None
     ) -> subprocess.CompletedProcess:
         env = dict(os.environ)
-        env["PATH"] = f"{self.bindir}:{env.get('PATH', '')}"
-        env["CALL_LOG"] = str(self.log)
-        env["CHIBISAFE_DIR"] = str(self.app_dir)
-        # The updater defaults its lock to /var/lock (root-owned on test
-        # hosts); point it into the temp dir instead.
-        env["CHIBISAFE_LOCK_FILE"] = str(self.root / "chibisafe-update.lock")
-        # Poll budgets: production defaults are generous; tests use 2.
-        env.setdefault("CHIBISAFE_HEALTH_TRIES", "2")
-        if env_extra:
-            env.update(env_extra)
+        env.update(
+            {
+                "PATH": f"{self.bindir}:{env.get('PATH', '')}",
+                "CALL_LOG": str(self.log),
+                "CHIBISAFE_DIR": str(self.app_dir),
+                "CHIBISAFE_LOCK_FILE": str(self.root / "chibisafe-update.lock"),
+                "CHIBISAFE_HEALTH_TRIES": "2",
+            }
+        )
+        env.update(env_extra or {})
         return subprocess.run(
             ["bash", str(self.updater), *args],
             env=env,
@@ -444,36 +399,23 @@ exit 0
         self.assertNotIn("systemctl restart", self.calls())
         self.assertEqual(self.snapshots(), [])
 
-    def test_downgrade_refused(self) -> None:
-        before = self.env_file.read_text()
-        result = self.run_updater("v7.0.2", NEW_DIGEST)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("refusing to downgrade", result.stderr + result.stdout)
-        self.assertEqual(self.env_file.read_text(), before)
-        self.assertNotIn("docker pull", self.calls())
-
-    def test_invalid_tag_rejected_before_touching_env(self) -> None:
-        before = self.env_file.read_text()
-        result = self.run_updater("v7.0.4;rm-rf")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(self.env_file.read_text(), before)
-        self.assertNotIn("docker pull", self.calls())
-
-    def test_invalid_digest_rejected_before_touching_env(self) -> None:
-        before = self.env_file.read_text()
-        result = self.run_updater(NEW_TAG, "sha256:not-hex")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(self.env_file.read_text(), before)
-        self.assertNotIn("docker pull", self.calls())
-
-    def test_lock_held_refuses_run(self) -> None:
-        before = self.env_file.read_text()
-        result = self.run_updater(
-            NEW_TAG, NEW_DIGEST, env_extra={"STUB_LOCK_HELD": "1"}
-        )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("already running", result.stderr + result.stdout)
-        self.assertEqual(self.env_file.read_text(), before)
+    def test_rejections_leave_env_untouched(self) -> None:
+        cases = [
+            (("v7.0.2", NEW_DIGEST), {}, "refusing to downgrade"),
+            (("v7.0.4;rm-rf",), {}, None),
+            ((NEW_TAG, "sha256:not-hex"), {}, None),
+            ((NEW_TAG, NEW_DIGEST), {"STUB_LOCK_HELD": "1"}, "already running"),
+        ]
+        for args, extra, needle in cases:
+            with self.subTest(args=args):
+                before = self.env_file.read_text()
+                result = self.run_updater(*args, env_extra=extra)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(self.env_file.read_text(), before)
+                self.assertNotIn("docker pull", self.calls())
+                if needle:
+                    self.assertIn(needle, result.stderr + result.stdout)
+                self.log.write_text("", encoding="utf-8")
 
     def test_explicit_digest_corrected_by_pulled_index_digest(self) -> None:
         # `docker manifest inspect` (explicit-tag path) yields a

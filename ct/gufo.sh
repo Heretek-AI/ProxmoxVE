@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
+# shellcheck disable=SC1090
 source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
@@ -26,11 +27,17 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ -x /home/linuxbrew/.linuxbrew/bin/brew ]]; then
+  if [[ -x /home/linuxbrew/.linuxbrew/bin/brew ]] && su - linuxbrew -c "/home/linuxbrew/.linuxbrew/bin/brew list heretek-ai/tap/gufo" &>/dev/null; then
     msg_info "Updating ${APP} via Homebrew"
-    su - linuxbrew -c "HOMEBREW_NO_AUTO_UPDATE=0 /home/linuxbrew/.linuxbrew/bin/brew update && /home/linuxbrew/.linuxbrew/bin/brew upgrade heretek-ai/tap/gufo" || true
-    if /home/linuxbrew/.linuxbrew/bin/brew list heretek-ai/tap/gufo-ds41 &>/dev/null; then
-      su - linuxbrew -c "/home/linuxbrew/.linuxbrew/bin/brew upgrade heretek-ai/tap/gufo-ds41" || true
+    if ! su - linuxbrew -c "HOMEBREW_NO_AUTO_UPDATE=0 /home/linuxbrew/.linuxbrew/bin/brew update && /home/linuxbrew/.linuxbrew/bin/brew upgrade heretek-ai/tap/gufo"; then
+      msg_error "Homebrew update/upgrade failed; not restarting ${APP}."
+      exit 1
+    fi
+    if su - linuxbrew -c "/home/linuxbrew/.linuxbrew/bin/brew list heretek-ai/tap/gufo-ds41" &>/dev/null; then
+      if ! su - linuxbrew -c "/home/linuxbrew/.linuxbrew/bin/brew upgrade heretek-ai/tap/gufo-ds41"; then
+        msg_error "Homebrew upgrade of gufo-ds41 failed; not restarting ${APP}."
+        exit 1
+      fi
     fi
     msg_ok "Updated ${APP}"
 

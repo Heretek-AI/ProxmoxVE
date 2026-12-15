@@ -101,8 +101,9 @@ swapped=0
 rollback_on_failure() {
   # Restore stop->swap->start of the PREVIOUS release: stop whatever
   # is running (the replacement service if it was started, otherwise
-  # a no-op), restore its JAR, and restart it. The old trap restored
-  # the JAR while the replacement process kept running and
+  # a no-op), restore its JAR, and restart it only if the service was
+  # active before the update (was_active). The old trap restored the
+  # JAR while the replacement process kept running and
   # service_stopped=0 suppressed the restart, leaving the restored
   # previous JAR installed but the replacement process alive (and the
   # caller reporting failure without restarting anything).
@@ -110,7 +111,7 @@ rollback_on_failure() {
     systemctl stop suwayomi 2>/dev/null || true
     mv -f /opt/suwayomi/Suwayomi-Server.jar.prev /opt/suwayomi/Suwayomi-Server.jar 2>/dev/null || true
     have_prev=0
-    service_stopped=1
+    service_stopped="${was_active}"
   fi
   if [[ "${service_stopped}" -eq 1 ]]; then
     systemctl start suwayomi 2>/dev/null || true

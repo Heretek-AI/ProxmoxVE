@@ -87,7 +87,12 @@ class SuwayomiCRTests(unittest.TestCase):
             "mv -f /opt/suwayomi/Suwayomi-Server.jar.prev "
             "/opt/suwayomi/Suwayomi-Server.jar"
         )
-        mark_at = trap.index("service_stopped=1", restore_at)
+        # Rollback may restart only a service that was active before the
+        # update: the restart flag comes from was_active, never an
+        # unconditional service_stopped=1 (which would start a service
+        # the operator had deliberately stopped).
+        mark_at = trap.index('service_stopped="${was_active}"', restore_at)
+        self.assertNotIn("service_stopped=1", trap)
         start_at = trap.index("systemctl start suwayomi", mark_at)
         self.assertLess(stop_at, restore_at)
         self.assertLess(restore_at, mark_at)
@@ -146,7 +151,9 @@ if [[ "$out" == *Checksums* ]]; then
 fi
 printf 'new-jar\n' >"$out"
 """
-        fake_sleep = "#!/usr/bin/env bash\nkill -TERM \"$PPID\" 2>/dev/null || true\nexit 0\n"
+        fake_sleep = (
+            '#!/usr/bin/env bash\nkill -TERM "$PPID" 2>/dev/null || true\nexit 0\n'
+        )
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             opt = root / "opt-suwayomi"
@@ -213,6 +220,100 @@ printf 'new-jar\n' >"$out"
             # Replacement was started, then stopped, then the previous
             # release restarted: last start follows the last stop.
             self.assertGreater(max(starts), max(stops), calls)
+
+    def test_rollback_leaves_stopped_service_stopped(self) -> None:
+        # Behaviour: same harness as the active-service case, but the
+        # service is NOT running before the update (was_active=0) and the
+        # updater is interrupted right after the JAR swap (injected TERM
+        # after the swap mv; with was_active=0 there is no startup poll
+        # to interrupt). Rollback must restore the previous JAR and
+        # leave the service stopped -- no `systemctl start`. Pre-fix the
+        # trap set service_stopped=1 unconditionally and started it.
+        fake_systemctl = r"""#!/usr/bin/env bash
+printf 'systemctl %s\n' "$*" >>"$FAKE_LOG"
+case "$*" in
+  *is-active*) exit 1 ;;
+  *stop*) rm -f "$FAKE_RUNNING"; exit 0 ;;
+  *start*) cat "$FAKE_JAR" >"$FAKE_RUNNING" 2>/dev/null || : >"$FAKE_RUNNING"; exit 0 ;;
+  *) exit 0 ;;
+esac
+"""
+        fake_jq = "#!/usr/bin/env bash\ncat >/dev/null\nprintf 'v9.9.9\\n'\n"
+        fake_curl = r"""#!/usr/bin/env bash
+out='' url=''
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    http*) url="$1"; shift ;;
+    *) shift ;;
+  esac
+done
+if [[ "$url" == *"api.github.com"* ]]; then
+  printf '{"tag_name":"v9.9.9"}\n'; exit 0
+fi
+if [[ "$out" == *Checksums* ]]; then
+  d="$(dirname "$out")"; jar="$(ls "$d"/*.jar 2>/dev/null | head -n 1)"
+  printf '%s  %s\n' "$(sha256sum "$jar" | awk '{print $1}')" "$(basename "$jar")" >"$out"
+  exit 0
+fi
+printf 'new-jar\n' >"$out"
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            opt = root / "opt-suwayomi"
+            opt.mkdir(parents=True)
+            (opt / "Suwayomi-Server.jar").write_text("old-jar\n", encoding="utf-8")
+            bindir = root / "bin"
+            bindir.mkdir()
+            log = root / "systemctl.log"
+            running = root / "running"  # absent: service stopped before update
+            for name, body in (
+                ("systemctl", fake_systemctl),
+                ("jq", fake_jq),
+                ("curl", fake_curl),
+                ("sleep", "#!/usr/bin/env bash\nexit 0\n"),
+            ):
+                p = bindir / name
+                p.write_text(body, encoding="utf-8")
+                p.chmod(0o755)
+            body = self.updater.split("\n", 1)[1]
+            body = body.replace("/opt/suwayomi", str(opt))
+            body = body.replace(
+                "/var/lock/suwayomi-update.lock", str(root / "upd.lock")
+            )
+            swap = (
+                f'mv -f "{opt}/Suwayomi-Server.jar.new" "{opt}/Suwayomi-Server.jar"\n'
+            )
+            self.assertIn(swap, body)
+            body = body.replace(swap, swap + "kill -TERM $$\n", 1)
+            script = root / "updater.sh"
+            script.write_text(body, encoding="utf-8")
+            env = dict(os.environ)
+            env["PATH"] = f"{bindir}:{env.get('PATH', '')}"
+            env["FAKE_LOG"] = str(log)
+            env["FAKE_RUNNING"] = str(running)
+            env["FAKE_JAR"] = str(opt / "Suwayomi-Server.jar")
+            env["HOME"] = str(root)
+            proc = subprocess.Popen(
+                ["bash", str(script)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                env=env,
+            )
+            try:
+                out, _ = proc.communicate(timeout=60)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                out, _ = proc.communicate()
+                self.fail(f"updater hung (interrupt never fired): {out}")
+            jar_now = (opt / "Suwayomi-Server.jar").read_text(encoding="utf-8")
+            calls = log.read_text(encoding="utf-8") if log.exists() else ""
+            self.assertEqual(jar_now, "old-jar\n", out + calls)
+            self.assertFalse(
+                running.exists(), f"rollback started a stopped service: {calls}"
+            )
+            self.assertNotIn("start suwayomi", calls)
 
     def test_syntax(self) -> None:
         for s in (CT_SCRIPT, INSTALL_SCRIPT):

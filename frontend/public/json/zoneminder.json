@@ -1,0 +1,60 @@
+{
+  "name": "ZoneMinder",
+  "slug": "zoneminder",
+  "categories": [
+    15
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://zoneminder.readthedocs.io/en/stable/installationguide/debian.html",
+  "website": "https://www.zoneminder.com",
+  "logo": null,
+  "config_path": "/etc/zm/zm.conf",
+  "description": "ZoneMinder is a free, open-source surveillance system for IP, USB and analog cameras: capture, analysis, recording and monitoring of CCTV/security cameras from a web console. This LXC installs the Debian 13 (trixie) zoneminder package with Apache, MariaDB and ffmpeg following the upstream Debian installation guide, and serves the web UI at http://<IP>/zm.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/zoneminder.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Open the web UI at http://<IP>/zm (Apache on port 80, path /zm, per the upstream Debian package). Set the time zone under Options on first sign-in.",
+      "type": "info"
+    },
+    {
+      "text": "A random web-admin password is generated at install, replacing the upstream-known admin password from zm_create.sql. Find the web (admin) and database (zmuser) credentials in /root/zoneminder.creds inside the container: pct exec <ctid> -- cat /root/zoneminder.creds. Change the admin password after first sign-in (Options > Users).",
+      "type": "warning"
+    },
+    {
+      "text": "The database password is generated at install and applied through /etc/zm/conf.d/zz-install.conf (ZM_DB_PASS), leaving /etc/zm/zm.conf untouched as upstream requires. Do not edit zm.conf directly; use additional files in /etc/zm/conf.d/.",
+      "type": "info"
+    },
+    {
+      "text": "IP/RTSP cameras work in the default unprivileged container. Local USB/V4L2 cameras need explicit device passthrough from the Proxmox host for each /dev/video* node (a privileged container does not receive them by default); the www-data user is already added to the video group.",
+      "type": "warning"
+    },
+    {
+      "text": "Recorded events are stored inside the container filesystem by default and grow with retention and camera count. Grow the container disk, or attach additional storage and point ZM_DIR_EVENTS at it. Cameras using a named storage area keep recording to that area's persisted Storage.Path (ZM_DIR_EVENTS only applies to storage ID 0): update the camera's selected storage area to the attached path, or mount the storage at the area's existing path.",
+      "type": "info"
+    },
+    {
+      "text": "Packages come from Debian trixie main (zoneminder 1.36.35+dfsg1-1 verified in the trixie Packages index); updates run through apt. If ZoneMinder refuses to start after an upgrade citing a database version mismatch, stop the service, run zmupdate.pl, and start it again (see README.Debian in the zoneminder package).",
+      "type": "info"
+    }
+  ]
+}

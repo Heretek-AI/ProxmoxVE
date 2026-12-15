@@ -1,0 +1,57 @@
+{
+  "name": "Ory Oathkeeper",
+  "slug": "oathkeeper",
+  "categories": [
+    6,
+    21
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 4455,
+  "documentation": "https://www.ory.com/docs/oathkeeper",
+  "website": "https://www.ory.com/oathkeeper",
+  "logo": null,
+  "config_path": "/etc/oathkeeper/oathkeeper.yaml",
+  "description": "Ory Oathkeeper is a cloud-native Identity & Access Proxy (IAP) and Access Control Decision API that authenticates, authorizes, and mutates incoming HTTP(s) requests (BeyondCorp / Zero Trust). It runs as a reverse proxy in front of an upstream service (port 4455) or as a decision API behind another gateway such as nginx, Envoy, Kong, or AWS API Gateway (port 4456, /decisions). The script installs the official v26.2.0 release binary (SHA-256 verified) under a dedicated oathkeeper system user, with a default-deny access rule so nothing is reachable until you add your own rules.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/oathkeeper.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 512,
+        "hdd": 4,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Default-deny: the shipped /etc/oathkeeper/access-rules.json contains a single deny-all rule, and Oathkeeper denies any request that matches no rule. Add your upstream, authenticator, authorizer, and mutator per service before exposing an endpoint, then restart/verify with: systemctl restart oathkeeper && curl -i http://<IP>:4455/. Important: when adding allow rules, remove or replace the deny-all rule instead of merely appending alongside it — a request matching both rules is rejected with ErrMatchesMoreThanOneRule.",
+      "type": "warning"
+    },
+    {
+      "text": "Two listeners, one process: the reverse proxy listens on 4455 and the Access Control Decision API on 4456 (GET /decisions/<path> with X-Forwarded-* headers from your gateway). Health: curl http://<IP>:4456/health/ready. Prometheus metrics (port 9000) are bound to loopback by default; change serve.prometheus.host in /etc/oathkeeper/oathkeeper.yaml only if you scrape from elsewhere.",
+      "type": "info"
+    },
+    {
+      "text": "Edit the YAML config at /etc/oathkeeper/oathkeeper.yaml and the access rules at /etc/oathkeeper/access-rules.json (JSON array; docs examples use id/match/authenticators/authorizer/mutators). Rules files are reloaded automatically when they change. The anonymous authenticator (subject 'guest') is enabled so the deny-all sample can be evaluated — remove or tighten it once real authenticators (jwt, oauth2_introspection, cookie_session, ...) are configured.",
+      "type": "info"
+    },
+    {
+      "text": "The service runs /opt/oathkeeper/oathkeeper serve -c /etc/oathkeeper/oathkeeper.yaml --sqa-opt-out as the oathkeeper user with a hardened systemd unit (ProtectSystem=strict, no writable paths; binary and config are root-owned and group-read-only for the service user). Updates go through /usr/bin/update: the new tarball's SHA-256 is verified against the digest published in the GitHub release metadata before anything is installed; your config and rules are preserved.",
+      "type": "info"
+    },
+    {
+      "text": "x86_64 and arm64 only (the linux_64bit / linux_arm64 release assets). The plain (non-sqlite) tarballs are used because Oathkeeper needs no database.",
+      "type": "info"
+    }
+  ]
+}

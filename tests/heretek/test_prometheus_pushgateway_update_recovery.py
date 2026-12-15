@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -37,7 +39,13 @@ ORIGINAL_BINARY = "#!/usr/bin/env bash\nexit 0\n"
 
 
 class PushgatewayUpdateRecoveryTests(unittest.TestCase):
-    def run_update(self, fake_fetch_exit: int, *, wreck_after_cleanup: bool = False):
+    def run_update(
+        self,
+        fake_fetch_exit: int,
+        *,
+        wreck_after_cleanup: bool = False,
+        fail_restore: bool = False,
+    ):
         sandbox = Path(tempfile.mkdtemp(prefix="pushgateway-test-"))
         self.addCleanup(
             lambda: subprocess.run(["rm", "-rf", str(sandbox)], check=False)
@@ -48,6 +56,31 @@ class PushgatewayUpdateRecoveryTests(unittest.TestCase):
         install_dir.mkdir(parents=True)
         (install_dir / "pushgateway").write_text(ORIGINAL_BINARY, encoding="utf-8")
         self.install_dir = install_dir
+        self.started_binary = sandbox / "started-binary"
+        # Optional cp stub (prepended to PATH): fails only the restore copy
+        # (BACKUP_DIR -> install dir), so the snapshot must survive for
+        # manual recovery. The pre-stop backup copy has the install dir as
+        # its source, the restore copy has it as its destination.
+        self.stub_bin = sandbox / "bin"
+        if fail_restore:
+            self.stub_bin.mkdir(parents=True, exist_ok=True)
+            cp_stub_file = self.stub_bin / "cp"
+            cp_stub_file.write_text(
+                "\n".join(
+                    [
+                        "#!/bin/bash",
+                        'src="${2:-}"',
+                        'dest="${@: -1}"',
+                        'if [[ "$dest" == "$INSTALL_DIR/" || "$dest" == "$INSTALL_DIR" ]]'
+                        ' && [[ "$src" != "$INSTALL_DIR/." ]]; then',
+                        '  echo "cp stub: simulated restore failure" >&2; exit 1; fi',
+                        f'exec "{shutil.which("cp")}" "$@"',
+                        "",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            cp_stub_file.chmod(0o755)
 
         extracted = extract_update_script().replace(
             "/opt/prometheus_pushgateway", str(install_dir)
@@ -61,6 +94,8 @@ class PushgatewayUpdateRecoveryTests(unittest.TestCase):
                     "trap 'exit 1' ERR",
                     f'export LOG="{log}"',
                     f'export INSTALL_DIR="{install_dir}"',
+                    f'export STARTED_BINARY="{self.started_binary}"',
+                    f'export PATH="{self.stub_bin}:$PATH"',
                     'APP="Prometheus Pushgateway"',
                     "header_info() { :; }",
                     "check_container_storage() { :; }",
@@ -68,7 +103,14 @@ class PushgatewayUpdateRecoveryTests(unittest.TestCase):
                     'msg_info() { echo "INFO $*"; }',
                     'msg_ok() { echo "OK $*"; }',
                     'msg_error() { echo "ERROR $*"; }',
-                    'systemctl() { echo "SYSTEMCTL $*" >> "$LOG"; }',
+                    # On `start`, snapshot the binary present at that moment:
+                    # a regression that starts the service before restoring
+                    # the binary leaves this copy missing or holding the new
+                    # payload instead of ORIGINAL_BINARY.
+                    'systemctl() { echo "SYSTEMCTL $*" >> "$LOG";'
+                    ' if [[ "$1 $2" == "start prometheus-pushgateway" ]]; then'
+                    ' cp -f "$INSTALL_DIR/pushgateway" "$STARTED_BINARY" 2>/dev/null || :;'
+                    " fi; }",
                     "check_for_gh_release() { return 0; }",
                     "arch_resolve() { echo amd64; }",
                     # FAKE_DEPLOY_WRECK=1 simulates the real helper failing
@@ -88,7 +130,9 @@ class PushgatewayUpdateRecoveryTests(unittest.TestCase):
             os.environ,
             FAKE_FETCH_EXIT=str(fake_fetch_exit),
             FAKE_DEPLOY_WRECK="1" if wreck_after_cleanup else "0",
+            TMPDIR=str(sandbox / "tmp"),
         )
+        (sandbox / "tmp").mkdir(exist_ok=True)
         result = subprocess.run(
             ["/bin/bash", str(harness)],
             capture_output=True,
@@ -126,6 +170,36 @@ class PushgatewayUpdateRecoveryTests(unittest.TestCase):
         self.assertLess(
             calls.index("FETCH"),
             calls.index("SYSTEMCTL start prometheus-pushgateway"),
+        )
+        # The binary present when the service was started must already be
+        # the restored original — starting before restoration would leave
+        # the snapshot absent or holding the (wrecked) deploy payload.
+        self.assertTrue(
+            self.started_binary.is_file(),
+            f"service started without a restored binary; calls={calls}",
+        )
+        self.assertEqual(
+            self.started_binary.read_text(encoding="utf-8"), ORIGINAL_BINARY
+        )
+
+    def test_failed_restore_keeps_snapshot_for_manual_recovery(self):
+        # Regression: a failed restore copy (e.g. no space) must not delete
+        # the only preserved copy of the previous installation.
+        result, calls = self.run_update(
+            fake_fetch_exit=0, wreck_after_cleanup=True, fail_restore=True
+        )
+        self.assertNotEqual(result.returncode, 0, calls + result.stdout + result.stderr)
+        self.assertNotIn("SYSTEMCTL start prometheus-pushgateway", calls)
+        match = re.search(r"preserved at (\S+)", result.stdout + result.stderr)
+        self.assertIsNotNone(
+            match,
+            f"snapshot location not printed; stdout={result.stdout} stderr={result.stderr}",
+        )
+        snapshot = Path(match.group(1))
+        self.assertTrue(snapshot.is_dir(), f"snapshot gone: {snapshot}")
+        self.assertEqual(
+            (snapshot / "pushgateway").read_text(encoding="utf-8"),
+            ORIGINAL_BINARY,
         )
 
     def test_previous_installation_preserved_before_service_stop(self):

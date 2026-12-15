@@ -59,8 +59,9 @@ function update_script() {
       find /opt/prometheus_pushgateway -mindepth 1 \( -type d -exec mountpoint -q {} \; -prune \) -o -print0 | xargs -0 -r rm -rf --
       if ! cp -a "$BACKUP_DIR/." /opt/prometheus_pushgateway/ ||
         [[ ! -f /opt/prometheus_pushgateway/pushgateway ]]; then
-        msg_error "Failed to restore the previous ${APP} installation; service not restarted with a partial install"
-        rm -rf "$BACKUP_DIR"
+        # Keep the snapshot: it may be the only copy of the previous
+        # installation left for manual recovery (e.g. target fs full).
+        msg_error "Failed to restore the previous ${APP} installation; service not restarted with a partial install. Previous installation preserved at $BACKUP_DIR"
         exit 1
       fi
       rm -rf "$BACKUP_DIR"

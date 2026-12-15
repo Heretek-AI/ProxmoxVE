@@ -44,7 +44,7 @@ function update_script() {
 
   tag="${SCRIBERR_VERSION:-}"
   if [[ -z "$tag" ]]; then
-    tag=$(basename "$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/rishikanthc/Scriberr/releases/latest")")
+    tag=$(basename "$(curl -fsSLI --proto '=https' --proto-redir '=https' -o /dev/null -w '%{url_effective}' "https://github.com/rishikanthc/Scriberr/releases/latest")")
   fi
   latest_version="${tag#v}"
   current_version=$(/opt/scriberr/scriberr -version 2>/dev/null | awk 'NR==1{print $2}')
@@ -108,9 +108,10 @@ start
 build_container
 description
 
+EMPTY=""
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
 echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8080${CL}"
-echo -e "${INFO}${YW} The first start downloads the Python environments and models (several GB) and can take a while. Follow it with: journalctl -fu scriberr${CL}"
-echo -e "${INFO}${YW} Configuration: /opt/scriberr/scriberr.env${CL}"
+echo -e "${INFO}${YW} The first start downloads the Python environments and models (several GB) and can take a while. Follow it with: journalctl -fu scriberr${EMPTY}${CL}"
+echo -e "${INFO}${YW} Configuration: /opt/scriberr/scriberr.env${EMPTY}${CL}"

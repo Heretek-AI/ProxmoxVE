@@ -43,11 +43,13 @@ aarch64 | arm64)
   ;;
 esac
 
+HTTPS_PROTO='=https'
 WORK_DIR=$(mktemp -d)
 trap 'rm -rf "$WORK_DIR"' EXIT
 
 latest_tag() {
-  basename "$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$1")"
+  local release_url="$1"
+  basename "$(curl -fsSLI --proto "$HTTPS_PROTO" --proto-redir "$HTTPS_PROTO" -o /dev/null -w '%{url_effective}' "$release_url")"
 }
 
 verify_sha256() {
@@ -64,9 +66,9 @@ if [[ -z "$SCRIBERR_TAG" ]]; then
   SCRIBERR_TAG=$(latest_tag "https://github.com/rishikanthc/Scriberr/releases/latest")
 fi
 SCRIBERR_ASSET="Scriberr_Linux_${SCRIBERR_ARCH}.tar.gz"
-curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$WORK_DIR/$SCRIBERR_ASSET" \
+curl -fsSL --proto "$HTTPS_PROTO" --tlsv1.2 --retry 3 -o "$WORK_DIR/$SCRIBERR_ASSET" \
   "https://github.com/rishikanthc/Scriberr/releases/download/${SCRIBERR_TAG}/${SCRIBERR_ASSET}"
-curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$WORK_DIR/checksums.txt" \
+curl -fsSL --proto "$HTTPS_PROTO" --tlsv1.2 --retry 3 -o "$WORK_DIR/checksums.txt" \
   "https://github.com/rishikanthc/Scriberr/releases/download/${SCRIBERR_TAG}/checksums.txt"
 SCRIBERR_SHA256=$(awk -v asset="$SCRIBERR_ASSET" '$2 == asset {print $1}' "$WORK_DIR/checksums.txt")
 verify_sha256 "$SCRIBERR_SHA256" "$WORK_DIR/$SCRIBERR_ASSET" "$SCRIBERR_ASSET"
@@ -81,9 +83,9 @@ msg_ok "Installed Scriberr ${SCRIBERR_TAG}"
 msg_info "Installing uv"
 UV_TAG=$(latest_tag "https://github.com/astral-sh/uv/releases/latest")
 UV_ASSET="uv-${UV_ARCH}.tar.gz"
-curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$WORK_DIR/$UV_ASSET" \
+curl -fsSL --proto "$HTTPS_PROTO" --tlsv1.2 --retry 3 -o "$WORK_DIR/$UV_ASSET" \
   "https://github.com/astral-sh/uv/releases/download/${UV_TAG}/${UV_ASSET}"
-curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$WORK_DIR/${UV_ASSET}.sha256" \
+curl -fsSL --proto "$HTTPS_PROTO" --tlsv1.2 --retry 3 -o "$WORK_DIR/${UV_ASSET}.sha256" \
   "https://github.com/astral-sh/uv/releases/download/${UV_TAG}/${UV_ASSET}.sha256"
 if ! (cd "$WORK_DIR" && sha256sum -c --quiet "${UV_ASSET}.sha256"); then
   msg_error "Checksum verification failed for ${UV_ASSET}"
@@ -97,9 +99,9 @@ msg_ok "Installed uv ${UV_TAG}"
 
 msg_info "Installing yt-dlp"
 YTDLP_TAG=$(latest_tag "https://github.com/yt-dlp/yt-dlp/releases/latest")
-curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$WORK_DIR/$YTDLP_ASSET" \
+curl -fsSL --proto "$HTTPS_PROTO" --tlsv1.2 --retry 3 -o "$WORK_DIR/$YTDLP_ASSET" \
   "https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_TAG}/${YTDLP_ASSET}"
-curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$WORK_DIR/SHA2-256SUMS" \
+curl -fsSL --proto "$HTTPS_PROTO" --tlsv1.2 --retry 3 -o "$WORK_DIR/SHA2-256SUMS" \
   "https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_TAG}/SHA2-256SUMS"
 YTDLP_SHA256=$(awk -v asset="$YTDLP_ASSET" '$2 == asset {print $1}' "$WORK_DIR/SHA2-256SUMS")
 verify_sha256 "$YTDLP_SHA256" "$WORK_DIR/$YTDLP_ASSET" "$YTDLP_ASSET"
@@ -109,7 +111,7 @@ msg_ok "Installed yt-dlp ${YTDLP_TAG}"
 msg_info "Installing Deno"
 DENO_VERSION="v2.9.9"
 DENO_ASSET="deno-${DENO_ARCH}.zip"
-curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$WORK_DIR/$DENO_ASSET" \
+curl -fsSL --proto "$HTTPS_PROTO" --tlsv1.2 --retry 3 -o "$WORK_DIR/$DENO_ASSET" \
   "https://dl.deno.land/release/${DENO_VERSION}/${DENO_ASSET}"
 verify_sha256 "$DENO_SHA256" "$WORK_DIR/$DENO_ASSET" "$DENO_ASSET"
 mkdir -p "$WORK_DIR/deno"

@@ -1,0 +1,94 @@
+{
+    "name": "GitLab Runner",
+    "slug": "gitlab-runner",
+    "categories": [
+        20
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": null,
+    "documentation": "https://docs.gitlab.com/runner/",
+    "website": "https://gitlab.com/gitlab-org/gitlab-runner",
+    "logo": null,
+    "config_path": "/etc/gitlab-runner/config.toml",
+    "description": "GitLab Runner (gitlab-org/gitlab-runner) installed unattended in a Debian 13 LXC from the official packages.gitlab.com runner/gitlab-runner APT repository (signed-by keyring): the install adds the repository, installs gitlab-runner and Docker Engine, and registers the runner with your GitLab instance via gitlab-runner register --non-interactive when a URL and runner authentication token are supplied, then enables the gitlab-runner systemd service. Without a URL/token the install completes unregistered (offline/E2E safe) and prints the manual register command. The docker executor is the default; privileged mode is off unless explicitly requested.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/gitlab-runner.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "app_vars": [
+        {
+            "name": "var_gitlab_runner_url",
+            "label": "GitLab instance URL",
+            "type": "text",
+            "default": "https://gitlab.com"
+        },
+        {
+            "name": "var_gitlab_runner_token",
+            "label": "Runner authentication token",
+            "type": "password",
+            "secret": true
+        },
+        {
+            "name": "var_gitlab_runner_name",
+            "label": "Runner name (blank = container hostname)",
+            "type": "text"
+        },
+        {
+            "name": "var_gitlab_runner_executor",
+            "label": "Runner executor",
+            "type": "text",
+            "default": "docker"
+        },
+        {
+            "name": "var_gitlab_runner_docker_image",
+            "label": "Default Docker image (docker executor)",
+            "type": "text",
+            "default": "alpine:latest"
+        },
+        {
+            "name": "var_gitlab_runner_docker_privileged",
+            "label": "Run Docker executor privileged (Docker-in-Docker)",
+            "type": "text",
+            "default": "false"
+        },
+        {
+            "name": "var_gitlab_runner_tags",
+            "label": "Runner tags (comma-separated)",
+            "type": "text"
+        }
+    ],
+    "notes": [
+        {
+            "text": "Get a runner authentication token (glrt-...) from the project, group or instance runner settings. It is passed to gitlab-runner register only via the CI_SERVER_TOKEN environment variable (never a command-line flag), never printed, and afterwards lives solely in /etc/gitlab-runner/config.toml (mode 0640).",
+            "type": "info"
+        },
+        {
+            "text": "Without var_gitlab_runner_url/var_gitlab_runner_token the runner is installed but not registered, and the manual register command is printed. This keeps unattended/offline and E2E installs working.",
+            "type": "info"
+        },
+        {
+            "text": "The Docker executor runs jobs in Docker containers; Docker Engine is installed by this installer. Enable var_gitlab_runner_docker_privileged=true only for Docker-in-Docker on a dedicated trusted runner - privileged job containers can escape to the host.",
+            "type": "warning"
+        },
+        {
+            "text": "Only point private projects at self-hosted runners; a fork pipeline from a public repository can execute arbitrary code on it. Service management: systemctl status|start|stop gitlab-runner. Updates via /usr/bin/update run apt with NO_DOCKER_PRUNE=1 so the runner's Docker images are not pruned mid-update.",
+            "type": "warning"
+        }
+    ]
+}

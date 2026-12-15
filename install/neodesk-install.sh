@@ -524,8 +524,14 @@ command -v flock >/dev/null 2>&1 || fail "flock is required but not installed"
 # Serialize updates: one exclusive lock, held from here until the script
 # exits (configuration, restart, health checks and any rollback), so two
 # direct invocations cannot overwrite each other's rollback binary.
-LOCK_FILE="${BIN_DIR}/.update.lock"
-[[ -w "${BIN_DIR}" ]] || fail "Cannot maintain the update lock in ${BIN_DIR}"
+# The lock lives in /run/lock, not BIN_DIR: BIN_DIR is writable by the
+# neodesk service user, who could replace a lock file there with a
+# symlink and have this root process truncate its target on open.
+LOCK_DIR="/run/lock"
+LOCK_FILE="${LOCK_DIR}/neodesk-update.lock"
+mkdir -p "${LOCK_DIR}" || fail "Cannot create lock directory ${LOCK_DIR}"
+[[ ! -L "${LOCK_FILE}" ]] || fail "Update lock ${LOCK_FILE} is a symlink; refusing"
+[[ -w "${LOCK_DIR}" ]] || fail "Cannot maintain the update lock in ${LOCK_DIR}"
 exec 9>"${LOCK_FILE}" || fail "Cannot open update lock ${LOCK_FILE}"
 flock -n 9 || fail "Another neodesk-update is already running (lock ${LOCK_FILE})"
 
@@ -714,10 +720,13 @@ if ! wait_healthy; then
   fail "NeoDesk ${RELEASE} did not become healthy; previous binary restored"
 fi
 
-# Transaction committed (healthy on the new binary): drop the
-# configuration backup and disarm the rollback trap.
-rm -f "${ENV_FILE}.pre-update"
+# Transaction committed (healthy on the new binary): disarm the
+# rollback trap BEFORE deleting the configuration backup, so a signal
+# in that window cannot restore the old binary while keeping the merged
+# configuration (its backup would already be gone). Deleting the backup
+# is post-commit cleanup.
 TXN_ACTIVE=0
+rm -f "${ENV_FILE}.pre-update" || true
 
 printf '%s\n' "$RELEASE" >"${HOME:-/root}/.neodesk"
 echo "Updated NeoDesk to ${RELEASE}"

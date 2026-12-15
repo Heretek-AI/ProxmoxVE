@@ -14,6 +14,15 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 INSTALL_SCRIPT = REPO_ROOT / "install" / "neodesk-install.sh"
 
+# Same uname -m -> upstream asset mapping as the updater helper.
+ASSET_BY_MACHINE = {
+    "x86_64": "neodesk-server-linux-amd64",
+    "aarch64": "neodesk-server-linux-arm64",
+    "arm64": "neodesk-server-linux-arm64",
+    "armv7l": "neodesk-server-linux-armv7",
+    "armv7": "neodesk-server-linux-armv7",
+}
+
 FAKE_BINARY = """#!/usr/bin/env python3
 # FAKEBIN-__MARKER__
 import os, sys
@@ -118,6 +127,9 @@ class UpdateHelperTests(unittest.TestCase):
         self.console_dir = root / "opt" / "NeoDeskConsole"
         self.bin_dir.mkdir(parents=True)
         self.console_dir.mkdir(parents=True)
+        # Stand-in for the root-controlled lock directory (/run/lock).
+        self.lock_dir = root / "run-lock"
+        self.lock_dir.mkdir(parents=True)
         self.fakebin = root / "fakebin"
         self.fakebin.mkdir()
         self.state = root / "state"
@@ -163,6 +175,7 @@ class UpdateHelperTests(unittest.TestCase):
         body = src[start : src.index("\nHELPER\n", start)] + "\n"
         body = body.replace("/opt/neodesk", str(self.bin_dir))
         body = body.replace("/opt/NeoDeskConsole", str(self.console_dir))
+        body = body.replace("/run/lock", str(self.lock_dir))
         old_pem = "MCowBQYDK2VwAyEAiwissiXvSjeFFsG8SdKEZq11uAtRLWCrD7Ky1vfY2n4="
         self.assertIn(old_pem, body)
         body = body.replace(old_pem, "\n".join(self.pub_b64))
@@ -224,12 +237,11 @@ exit 0
             "FAKE_STATE": str(self.state),
             "FAKE_PRIVKEY": str(self.privkey),
             "FAKE_NEW_BIN": str(self.new_bin),
-            "FAKE_ASSET": "neodesk-server-linux-amd64"
-            if subprocess.run(
-                ["uname", "-m"], capture_output=True, text=True
-            ).stdout.strip()
-            == "x86_64"
-            else "neodesk-server-linux-arm64",
+            "FAKE_ASSET": ASSET_BY_MACHINE[
+                subprocess.run(
+                    ["uname", "-m"], capture_output=True, text=True
+                ).stdout.strip()
+            ],
             "FAKE_HTTPS_PORT": "8443",
         }
         if env.pop("default_port", False):
@@ -267,8 +279,43 @@ exit 0
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("127.0.0.1:5443/health", self.calls())
 
+    def test_asset_mapping_matches_updater_architectures(self):
+        self.assertEqual(
+            ASSET_BY_MACHINE,
+            {
+                "x86_64": "neodesk-server-linux-amd64",
+                "aarch64": "neodesk-server-linux-arm64",
+                "arm64": "neodesk-server-linux-arm64",
+                "armv7l": "neodesk-server-linux-armv7",
+                "armv7": "neodesk-server-linux-armv7",
+            },
+        )
+
+    def test_lock_file_not_in_service_writable_bin_dir(self):
+        helper = self.updater.read_text()
+        self.assertIn(str(self.lock_dir), helper)
+        self.assertNotIn(f"{self.bin_dir}/.update.lock", helper)
+
+    def test_lock_symlink_refused_without_truncating_target(self):
+        victim = self.root / "victim"
+        victim.write_text("do not truncate\n")
+        (self.lock_dir / "neodesk-update.lock").symlink_to(victim)
+        result = self.run_update()
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(victim.read_text(), "do not truncate\n")
+        self.assertIn("FAKEBIN-OLD", self.bin.read_text())
+        self.assertNotIn("SYSTEMCTL stop", self.calls())
+
+    def test_rollback_disarmed_before_config_backup_deletion(self):
+        helper = self.updater.read_text()
+        committed = helper[helper.index("# Transaction committed") :]
+        self.assertLess(
+            committed.index("TXN_ACTIVE=0"),
+            committed.index('rm -f "${ENV_FILE}.pre-update"'),
+        )
+
     def test_lock_refuses_concurrent_update_without_stopping_service(self):
-        lock_path = self.bin_dir / ".update.lock"
+        lock_path = self.lock_dir / "neodesk-update.lock"
         with lock_path.open("w") as handle:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             result = self.run_update()

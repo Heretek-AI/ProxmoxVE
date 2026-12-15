@@ -1,0 +1,56 @@
+{
+  "name": "imgproxy",
+  "slug": "imgproxy",
+  "categories": [
+    21
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://docs.imgproxy.net/configuration/options",
+  "website": "https://imgproxy.net",
+  "logo": null,
+  "config_path": "/etc/imgproxy.rc",
+  "description": "imgproxy is a fast and secure standalone server for resizing, processing, and converting images on the fly. Upstream publishes no downloadable release packages, only the GHCR container image, so this script deploys the official v4.0.27 image's pinned amd64/arm64 layers (every layer blob and the image manifest SHA-256 verified before install) into the same /opt/imgproxy layout upstream's imgproxy-build-package produces, runs it as the unprivileged imgproxy user on port 8080, and serves the upstream /health endpoint. There is no web UI; imgproxy URLs are requested over HTTP.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/imgproxy.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "No URL signing key is configured by default: IMGPROXY_KEY and IMGPROXY_SALT are unset, so signature checking is disabled and anyone who can reach port 8080 can request processing of any source URL (the `unsafe` signature). Before exposing imgproxy beyond a trusted network, generate a key/salt pair (see the imgproxy docs), set IMGPROXY_KEY and IMGPROXY_SALT in /etc/imgproxy.rc, restart the service (systemctl restart imgproxy), and sign your URLs. Keep port 8080 on a trusted network only.",
+      "type": "warning"
+    },
+    {
+      "text": "SSRF note: by default imgproxy allows fetching private addresses (IMGPROXY_ALLOW_PRIVATE_SOURCE_ADDRESSES defaults to true upstream) and does not restrict source URLs. Anyone who can phrase a request can make this instance fetch internal URLs. Set IMGPROXY_ALLOW_PRIVATE_SOURCE_ADDRESSES=false and/or IMGPROXY_ALLOWED_SOURCES in /etc/imgproxy.rc, then restart imgproxy, if this instance must never reach internal services.",
+      "type": "warning"
+    },
+    {
+      "text": "Health check: `curl http://<IP>:8080/health` (replace <IP> with the container IP), or run the upstream probe inside the container: `IMGPROXY_BIND=:8080 /opt/imgproxy/bin/imgproxy health`. imgproxy has no web UI; processed images are served from URLs like http://<IP>:8080/unsafe/rs:fit:100:100/plain/https://example.com/image.jpg@png",
+      "type": "info"
+    },
+    {
+      "text": "Configuration lives in /etc/imgproxy.rc (env-style exports sourced by the launch script, symlinked to /opt/imgproxy/etc/imgproxy.rc). Edit it, then apply changes with `systemctl restart imgproxy`. Updates never rewrite /etc/imgproxy.rc; the previous bundle is kept only until the updated service passes its health check.",
+      "type": "info"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: the pinned v4.0.27 GHCR image layers are downloaded over HTTPS and verified against their pinned SHA-256 digests (manifest digest first) before anything is swapped in, and the new bundle is staged and rename-swapped so a failed deploy leaves the running installation untouched. No Docker daemon is installed in this container.",
+      "type": "info"
+    }
+  ]
+}

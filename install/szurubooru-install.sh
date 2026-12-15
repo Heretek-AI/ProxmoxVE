@@ -113,7 +113,7 @@ show_sql: false
 secret: ${APP_SECRET}
 data_url: /data/
 data_dir: /var/lib/szurubooru/data
-domain: http://${URL_HOST}:8080
+domain: ${URL_HOST}:8080
 database: postgresql://${PG_DB_USER}:${PG_DB_PASS}@127.0.0.1:5432/${PG_DB_NAME}
 EOF
 # Root-owned but group-readable by the service account: the daemon reads the

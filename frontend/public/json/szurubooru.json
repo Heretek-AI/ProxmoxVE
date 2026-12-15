@@ -34,7 +34,7 @@
   },
   "notes": [
     {
-      "text": "First run: open http://<IP>:8080 and register the first account in the browser — szurubooru makes the first user the administrator. There are no default credentials; anyone who can reach the registration page before you do becomes admin, so register immediately.",
+      "text": "First run: open <IP>:8080 and register the first account in the browser — szurubooru makes the first user the administrator. There are no default credentials; anyone who can reach the registration page before you do becomes admin, so register immediately.",
       "type": "info"
     },
     {

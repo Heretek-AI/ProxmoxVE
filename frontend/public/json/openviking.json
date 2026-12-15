@@ -13,7 +13,7 @@
     "website": "https://openviking.ai/",
     "logo": null,
     "config_path": "/etc/openviking/ov.conf",
-    "description": "OpenViking is an open-source context database for AI agents (Volcengine/ByteDance, AGPL-3.0): knowledge, memory and skills organized as a virtual filesystem (viking://) with L0/L1/L2 summaries and directory-scoped semantic search, served over an HTTP API on port 1933 for agents such as Hermes and OpenCode. This LXC installs the pinned upstream PyPI release 0.5.9 with uv (Python 3.13, the upstream local-service path) as a dedicated openviking user, writes /etc/openviking/ov.conf (server on 0.0.0.0:1933 with api_key auth and a generated root key, local AGFS + local VectorDB under /var/lib/openviking/data), runs it under a hardened systemd unit, and serves the bundled Web Studio at http://<IP>:1933/studio.",
+    "description": "OpenViking is an open-source context database for AI agents (Volcengine/ByteDance, AGPL-3.0): knowledge, memory and skills organized as a virtual filesystem (viking://) with L0/L1/L2 summaries and directory-scoped semantic search, served over an HTTP API on port 1933 for agents such as Hermes and OpenCode. This LXC installs the pinned upstream PyPI release 0.5.9 with uv (Python 3.13, the upstream local-service path) as a dedicated openviking user, writes /etc/openviking/ov.conf (server on 0.0.0.0:1933 with api_key auth and a generated root key, local AGFS + local VectorDB under /var/lib/openviking/data), runs it under a hardened systemd unit, and serves the bundled Web Studio at <IP>:1933/studio.",
     "install_methods": [
         {
             "type": "default",
@@ -45,7 +45,7 @@
             "type": "info"
         },
         {
-            "text": "Connect agents to this server: the ov CLI (installed for the openviking user at /var/lib/openviking/.local/bin/ov), the Python/TypeScript/Go SDKs, or the HTTP API all talk to http://<IP>:1933 with a user key (X-API-Key header or Authorization: Bearer). See https://docs.openviking.ai/en/getting-started/05-cli-setup for ovcli.conf. The official agent-context plugins (Claude Code, Codex, OpenCode, Hermes, ...) are installed by upstream's own installer on the agent's machine (curl -fsSL https://openviking.ai/install | bash), not by this LXC script.",
+            "text": "Connect agents to this server: the ov CLI (installed for the openviking user at /var/lib/openviking/.local/bin/ov), the Python/TypeScript/Go SDKs, or the HTTP API all talk to <IP>:1933 with a user key (X-API-Key header or Authorization: Bearer). See https://docs.openviking.ai/en/getting-started/05-cli-setup for ovcli.conf. The official agent-context plugins (Claude Code, Codex, OpenCode, Hermes, ...) are installed by upstream's own installer on the agent's machine (curl -fsSL https://openviking.ai/install | bash), not by this LXC script.",
             "type": "info"
         },
         {

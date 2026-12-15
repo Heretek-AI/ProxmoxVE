@@ -27,11 +27,11 @@
     ],
     "default_credentials": {
         "username": "admin",
-        "password": "admin"
+        "password": "Generated at install; see ~/rundeck.creds inside the container"
     },
     "notes": [
         {
-            "text": "The package ships the upstream default login admin/admin (admin:admin in /etc/rundeck/realm.properties). Change the admin password immediately after first login (and remove or change any other default/example accounts in realm.properties), then restart the service with: systemctl restart rundeckd. Rundeck administrators can execute commands on managed nodes, so treat this console as a privileged credential store.",
+            "text": "The installer replaces the packaged public default passwords (admin/admin and user/user in /etc/rundeck/realm.properties) before the service first starts: the admin password is generated uniquely at install time, shown once in the creation output, and saved to ~/rundeck.creds inside the container (mode 0600; retrieve it with: pct exec <container-id> -- cat ~/rundeck.creds), and the default user account is removed. Log in as admin with that password and change it after first login. Rundeck administrators can execute commands on managed nodes, so treat this console as a privileged credential store.",
             "type": "warning"
         },
         {

@@ -32,14 +32,19 @@ function rundeck_http_port() {
   # upstream default 4440 when the file is absent or the value is
   # not a usable port.
   local _port=""
+  # Strip an optional leading quote (RDECK_HTTP_PORT="5555" is a valid
+  # shell assignment that /etc/rundeck/profile honours) as well as
+  # trailing matter, without executing the file; `|| true` keeps a
+  # missing file from tripping the ERR trap so the 4440 fallback runs.
   _port="$(awk '
     /^[[:space:]]*RDECK_HTTP_PORT[[:space:]]*=/ {
       line=$0
       sub(/^[^=]*=[[:space:]]*/, "", line)
+      sub(/^[^0-9]*/, "", line)
       sub(/[^0-9].*/, "", line)
       print line
       exit
-    }' /etc/default/rundeckd 2>/dev/null)"
+    }' /etc/default/rundeckd 2>/dev/null || true)"
   if [[ "$_port" =~ ^[0-9]+$ ]] && ((_port >= 1 && _port <= 65535)); then
     printf '%s' "$_port"
   else

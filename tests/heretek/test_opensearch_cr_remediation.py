@@ -180,6 +180,36 @@ class OpenSearchJavaHomeTests(unittest.TestCase):
                 )
                 self.assertIn("Confirmed explicit OPENSEARCH_JAVA_HOME", result.stdout)
 
+    def test_quoted_hash_with_trailing_comment_preserved(self):
+        # Quotes are parsed before comments: a trailing comment
+        # after the closing quote must not truncate a '#' inside
+        # the quoted value.
+        with tempfile.TemporaryDirectory() as tmp:
+            jdk = Path(tmp) / "java#jdk"
+            jdk.mkdir()
+            for text in (
+                f'OPENSEARCH_JAVA_HOME="{jdk}" # system jdk\n',
+                f"OPENSEARCH_JAVA_HOME='{jdk}' # system jdk\n",
+            ):
+                result = _run_java_block(default_text=text, jdk_dir=jdk)
+                self.assertEqual(
+                    result.returncode, 0, text + result.stdout + result.stderr
+                )
+                self.assertIn("Confirmed explicit OPENSEARCH_JAVA_HOME", result.stdout)
+
+    def test_quoted_value_trailing_comment_stripped(self):
+        # A plain quoted directory followed by a comment is accepted
+        # as the quoted directory (comment dropped after the quote).
+        with tempfile.TemporaryDirectory() as tmp:
+            jdk = Path(tmp) / "jdk"
+            jdk.mkdir()
+            result = _run_java_block(
+                default_text=f'OPENSEARCH_JAVA_HOME="{jdk}" # system jdk\n',
+                jdk_dir=jdk,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("Confirmed explicit OPENSEARCH_JAVA_HOME", result.stdout)
+
     def test_unquoted_trailing_comment_still_stripped(self):
         with tempfile.TemporaryDirectory() as tmp:
             jdk = Path(tmp) / "jdk"

@@ -102,21 +102,27 @@ function update_script() {
   # of leaving the daemon without Java. The value is parsed per
   # systemd EnvironmentFile rules (quotes honoured, '#' inside
   # quotes is literal) without evaluating the file as shell code:
-  # strip one surrounding quote pair first, then drop an unquoted
-  # trailing comment - a '#' outside quotes ends the value, while a
-  # quoted value keeps its '#'.
+  # quotes are parsed BEFORE any comment handling, so a trailing
+  # comment after a quoted value ("..." # note) cannot truncate a
+  # '#' inside the quotes, and a '#' outside quotes still ends an
+  # unquoted value. Only the matching closing quote ends a quoted
+  # value; trailing text after it (whitespace + comment) is dropped.
   if [[ -f /etc/default/opensearch ]] && grep -qE '^[[:space:]]*OPENSEARCH_JAVA_HOME[[:space:]]*=' /etc/default/opensearch; then
     local _os_java_home
     _os_java_home="$(sed -n 's/^[[:space:]]*OPENSEARCH_JAVA_HOME[[:space:]]*=[[:space:]]*//p' /etc/default/opensearch | tail -n 1)"
     _os_java_home="$(printf '%s' "$_os_java_home" | sed -e 's/[[:space:]]*$//')"
     case "$_os_java_home" in
-    \"*\")
+    \"*\"*)
       _os_java_home="${_os_java_home#\"}"
-      _os_java_home="${_os_java_home%\"}"
+      if [[ "$_os_java_home" == *\"* ]]; then
+        _os_java_home="${_os_java_home%%\"*}"
+      fi
       ;;
-    \'*\')
+    \'*\'*)
       _os_java_home="${_os_java_home#\'}"
-      _os_java_home="${_os_java_home%\'}"
+      if [[ "$_os_java_home" == *\'* ]]; then
+        _os_java_home="${_os_java_home%%\'*}"
+      fi
       ;;
     *)
       _os_java_home="${_os_java_home%%#*}"

@@ -30,11 +30,11 @@
     ],
     "default_credentials": {
         "username": "admin",
-        "password": "admin123"
+        "password": null
     },
     "notes": [
         {
-            "text": "Change the default admin password (admin / admin123) immediately after the first login; upstream documents these defaults for every fresh install.",
+            "text": "The installer rotates upstream's published default admin password (admin / admin123) to a unique per-install password before reporting success and saves it to /root/clipcascade.creds (mode 600) inside the container; the service is stopped and the install fails if rotation cannot complete, so the published credential is never left active. Change the generated password in the web UI after the first login.",
             "type": "warning"
         },
         {
@@ -46,7 +46,7 @@
             "type": "warning"
         },
         {
-            "text": "Requires Java 21 or later (temurin-21-jre from the Adoptium APT repository, installed via core setup_java conventions). Data (H2 database under /opt/clipcascade/database) and logs (/opt/clipcascade/logs) live next to the JAR and are preserved across updates.",
+            "text": "Requires Java 21 or later (temurin-21-jdk from the Adoptium APT repository, installed via core setup_java). Data (H2 database under /opt/clipcascade/database) and logs (/opt/clipcascade/logs) live next to the JAR and are preserved across updates; only those directories are owned by the service account — the JAR, updater and /opt/clipcascade itself stay root-owned.",
             "type": "info"
         },
         {

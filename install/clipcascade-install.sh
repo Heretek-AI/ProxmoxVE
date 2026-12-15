@@ -32,8 +32,17 @@ msg_info "Installing Dependencies"
 $STD apt-get install -y \
   ca-certificates \
   curl \
-  temurin-21-jre
+  jq
 msg_ok "Installed Dependencies"
+
+# The Temurin JRE package is not in the default Debian repositories; only
+# setup_java configures the Adoptium APT source (and it installs
+# temurin-21-jdk, which registers `java` via alternatives). Requesting the
+# JRE package from plain apt-get on a clean container therefore fails
+# before anything is installed, so let setup_java provide Java 21.
+msg_info "Installing Java 21 (Adoptium Temurin)"
+JAVA_VERSION="21" setup_java
+msg_ok "Installed Java 21"
 
 msg_info "Installing ClipCascade ${CLIPCASCADE_VERSION}"
 install -d -m 0755 /opt/clipcascade
@@ -79,7 +88,13 @@ chmod +x /opt/clipcascade/clipcascade-update.sh
 
 msg_info "Creating Directories"
 install -d -m 0755 /opt/clipcascade/database /opt/clipcascade/logs
-chown -R clipcascade:clipcascade /opt/clipcascade
+# Only the writable data directories belong to the service account. The
+# updater, the JAR and their parent directory stay root-owned: a recursive
+# chown here would let the service account replace clipcascade-update.sh
+# (the parent is writable by its owner), and ct/clipcascade.sh runs that
+# script as root during updates.
+chown -R clipcascade:clipcascade /opt/clipcascade/database /opt/clipcascade/logs
+chown root:root /opt/clipcascade /opt/clipcascade/clipcascade-update.sh "/opt/clipcascade/${CLIPCASCADE_JAR}"
 msg_ok "Created Directories"
 
 # Server configuration is environment-driven (upstream README "Advanced
@@ -101,11 +116,11 @@ EOF
 chmod 0644 /etc/clipcascade/clipcascade.env
 msg_ok "Wrote Configuration"
 
-# temurin-21-jre registers `java` via alternatives; resolve the real path
-# now so the unit ExecStart is explicit and stable.
+# setup_java's temurin-21-jdk registers `java` via alternatives; resolve
+# the real path now so the unit ExecStart is explicit and stable.
 JAVA_BIN="$(command -v java || true)"
 if [[ -z "$JAVA_BIN" || ! -x "$JAVA_BIN" ]]; then
-  msg_error "java binary not found after installing temurin-21-jre; refusing to write service."
+  msg_error "java binary not found after installing Java via setup_java; refusing to write service."
   exit 1
 fi
 
@@ -129,9 +144,81 @@ RestartSec=5s
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
-systemctl enable -q --now clipcascade ||
+if ! systemctl enable -q --now clipcascade; then
   msg_warn "Service installed but failed to start; check journalctl -u clipcascade."
+  msg_error "Failed to enable/start the clipcascade service; installation will not continue."
+  exit 1
+fi
 msg_ok "Created Service"
+
+# Upstream v3.5.1 seeds the admin account with the published password
+# admin123 (ServerConstants.DEFAULT_ADMIN_PASSWORD; no environment
+# override exists) the first time the user table is empty, and this
+# installer starts the service reachable on port 8080. Rotate that
+# credential to a unique per-install password before reporting success:
+# log in as admin/admin123 over loopback (login expects the SHA3-512
+# digest of the password), then PUT the digest of the generated password
+# to /update-password. The generated password is saved to
+# /root/clipcascade.creds (mode 600) for the operator. If the rotation
+# fails, do not leave the published credential active: stop the service
+# and fail the installation.
+msg_info "Rotating default admin password"
+CLIPCASCADE_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+if [[ -z "${CLIPCASCADE_ADMIN_PASSWORD}" ]]; then
+  msg_error "Failed to generate an admin password; refusing to leave the published default active."
+  systemctl stop clipcascade 2>/dev/null || true
+  exit 1
+fi
+CLIPCASCADE_COOKIE_JAR="$(mktemp)"
+trap 'rm -f "${CLIPCASCADE_COOKIE_JAR}"' EXIT
+CLIPCASCADE_BASE="http://127.0.0.1:8080"
+CLIPCASCADE_ROTATED=0
+for _ in {1..30}; do
+  if curl --proto '=http' -fsS -o /dev/null "${CLIPCASCADE_BASE}/health" 2>/dev/null; then
+    CLIPCASCADE_CSRF_TOKEN="$({
+      curl --proto '=http' -fsS -c "${CLIPCASCADE_COOKIE_JAR}" "${CLIPCASCADE_BASE}/login" 2>/dev/null |
+        grep -oE 'name="_csrf" value="[^"]+"' | head -n 1 | sed -E 's/.*value="([^"]+)".*/\1/'
+    } || true)"
+    if [[ -n "${CLIPCASCADE_CSRF_TOKEN}" ]]; then
+      CLIPCASCADE_OLD_DIGEST="$(printf '%s' 'admin123' | openssl dgst -sha3-512 -hex | awk '{print $NF}')"
+      CLIPCASCADE_NEW_DIGEST="$(printf '%s' "${CLIPCASCADE_ADMIN_PASSWORD}" | openssl dgst -sha3-512 -hex | awk '{print $NF}')"
+      if curl --proto '=http' -fsS -o /dev/null -w '%{http_code}' -c "${CLIPCASCADE_COOKIE_JAR}" -b "${CLIPCASCADE_COOKIE_JAR}" \
+        -X POST --data-urlencode "username=admin" \
+        --data-urlencode "password=${CLIPCASCADE_OLD_DIGEST}" \
+        --data-urlencode "_csrf=${CLIPCASCADE_CSRF_TOKEN}" \
+        "${CLIPCASCADE_BASE}/login" 2>/dev/null | grep -qx '302'; then
+        CLIPCASCADE_API_TOKEN="$({
+          curl --proto '=http' -fsS -b "${CLIPCASCADE_COOKIE_JAR}" "${CLIPCASCADE_BASE}/csrf-token" 2>/dev/null |
+            jq -r '.token'
+        } || true)"
+        if [[ -n "${CLIPCASCADE_API_TOKEN}" && "${CLIPCASCADE_API_TOKEN}" != "null" ]] &&
+          curl --proto '=http' -fsS -o /dev/null -b "${CLIPCASCADE_COOKIE_JAR}" \
+            -H "X-CSRF-TOKEN: ${CLIPCASCADE_API_TOKEN}" \
+            -H 'Content-Type: application/json' \
+            -X PUT --data "{\"newPassword\":\"${CLIPCASCADE_NEW_DIGEST}\"}" \
+            "${CLIPCASCADE_BASE}/update-password" 2>/dev/null; then
+          CLIPCASCADE_ROTATED=1
+          break
+        fi
+      fi
+    fi
+  fi
+  sleep 2
+done
+trap - EXIT
+rm -f "${CLIPCASCADE_COOKIE_JAR}"
+if [[ "${CLIPCASCADE_ROTATED}" != "1" ]]; then
+  msg_error "Could not rotate the default admin password; stopping clipcascade so the published admin123 credential is not left active. Check journalctl -u clipcascade, then fix and start the service."
+  systemctl stop clipcascade 2>/dev/null || true
+  exit 1
+fi
+install -m 0600 /dev/null /root/clipcascade.creds
+{
+  printf 'ClipCascade admin credentials (generated at install; the published upstream default admin123 was rotated)\n'
+  printf 'Username: admin\n'
+  printf 'Password: %s\n' "${CLIPCASCADE_ADMIN_PASSWORD}"
+} >/root/clipcascade.creds
+msg_ok "Rotated default admin password (saved to /root/clipcascade.creds)"
 
 motd_ssh
 customize

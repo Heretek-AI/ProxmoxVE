@@ -74,7 +74,10 @@ $STD nginx -t
 msg_ok "Configured Fluidd"
 
 msg_info "Enabling Nginx Service"
-$STD systemctl enable --now nginx
+$STD systemctl enable nginx
+# enable --now does not reload an already-running nginx (the package may
+# have started it before the Fluidd site was written), so restart explicitly.
+$STD systemctl restart nginx
 msg_ok "Started Nginx"
 
 motd_ssh

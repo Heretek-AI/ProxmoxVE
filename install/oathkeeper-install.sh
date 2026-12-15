@@ -231,7 +231,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true
 ProtectSystem=strict
-# `serve` (not `serve proxy`): in v26.2.0 both subcommands start the same
+# 'serve' (not 'serve proxy'): in v26.2.0 both subcommands start the same
 # pair of listeners. The proxy listens on 4455, the decision API on 4456.
 ExecStart=/opt/oathkeeper/oathkeeper serve -c /etc/oathkeeper/oathkeeper.yaml --sqa-opt-out
 Restart=on-failure

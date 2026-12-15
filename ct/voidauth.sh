@@ -27,7 +27,7 @@ function update_script() {
 
   if [[ ! -d /opt/voidauth/.git ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit
+    exit 1
   fi
 
   # Completion marker: recorded only after dependencies, both builds,
@@ -41,9 +41,51 @@ function update_script() {
   # Only a backup copy that completed in this attempt may be restored
   # from; a failed/partial backup must never overwrite the intact env.
   local backup_valid=0
+  # Previous runnable build, preserved before the destructive
+  # `npm ci` / build steps and restored by the EXIT handler when an
+  # update fails, so a failed bundling step (which removes dist) or a
+  # failed `npm ci` (which removes node_modules) never leaves the
+  # service without a runnable build to restart from.
+  local prev_build_dir="/opt/voidauth_prev_build"
+  local build_backup_valid=0
 
-  # On any failure after the service was stopped, restore the backed-up
-  # environment and restart the service (with whatever code is on disk)
+  # Restore the backed-up env atomically: write to a temp file in the
+  # same directory and rename over the target only after the write
+  # succeeds, so a failed write (ENOSPC, I/O error) leaves the
+  # existing env file intact instead of truncated/partial. Returns
+  # nonzero on failure; the caller decides how to handle it.
+  restore_env_atomic() {
+    local _env_tmp
+    _env_tmp="$(mktemp /etc/voidauth/voidauth.env.tmp.XXXXXX)" || return 1
+    if ! install -m 600 /opt/voidauth_env_backup "${_env_tmp}" || ! mv -f "${_env_tmp}" /etc/voidauth/voidauth.env; then
+      rm -f "${_env_tmp}"
+      return 1
+    fi
+  }
+
+  # Move the preserved previous build back into place, per artifact,
+  # each only when a preserved copy exists.
+  restore_prev_build() {
+    if [[ -d "${prev_build_dir}/dist" ]]; then
+      rm -rf /opt/voidauth/dist
+      mv "${prev_build_dir}/dist" /opt/voidauth/dist
+    fi
+    if [[ -d "${prev_build_dir}/node_modules" ]]; then
+      rm -rf /opt/voidauth/node_modules
+      mv "${prev_build_dir}/node_modules" /opt/voidauth/node_modules
+    fi
+    if [[ -d "${prev_build_dir}/frontend-node_modules" ]]; then
+      rm -rf /opt/voidauth/frontend/node_modules
+      mv "${prev_build_dir}/frontend-node_modules" /opt/voidauth/frontend/node_modules
+    fi
+    if [[ -d "${prev_build_dir}/frontend-dist" ]]; then
+      rm -rf /opt/voidauth/frontend/dist
+      mv "${prev_build_dir}/frontend-dist" /opt/voidauth/frontend/dist
+    fi
+  }
+
+  # On any failure after the service was stopped, restore the preserved
+  # previous build and backed-up environment, then restart the service
   # so a failed update preserves availability. The marker is
   # deliberately not written on this path, so a retry re-runs the
   # remaining dependency install/build/restart steps below.
@@ -52,9 +94,11 @@ function update_script() {
     trap - EXIT
     if [[ "${status}" -ne 0 && "${service_stopped}" -eq 1 ]]; then
       msg_error "Update failed; restoring configuration and restarting service!"
+      if [[ "${build_backup_valid}" -eq 1 ]]; then
+        restore_prev_build || true
+      fi
       if [[ "${backup_valid}" -eq 1 ]]; then
-        cp /opt/voidauth_env_backup /etc/voidauth/voidauth.env 2>/dev/null || true
-        chmod 600 /etc/voidauth/voidauth.env 2>/dev/null || true
+        restore_env_atomic 2>/dev/null || true
       fi
       systemctl start voidauth 2>/dev/null || true
     fi
@@ -86,7 +130,14 @@ function update_script() {
   msg_ok "Stopped Service"
 
   msg_info "Backing up Configuration"
-  if ! cp /etc/voidauth/voidauth.env /opt/voidauth_env_backup; then
+  # Back up via temp file + rename so a backup that fails mid-write
+  # can never be mistaken for a valid backup and leave a partial file
+  # at /opt/voidauth_env_backup (which a retry would then copy over
+  # the intact env and delete the only intact copy).
+  local _env_backup_tmp
+  _env_backup_tmp="$(mktemp /opt/voidauth_env_backup.tmp.XXXXXX)" || exit 1
+  if ! install -m 600 /etc/voidauth/voidauth.env "${_env_backup_tmp}" || ! mv -f "${_env_backup_tmp}" /opt/voidauth_env_backup; then
+    rm -f "${_env_backup_tmp}"
     # Abort before checkout/dependency changes; the EXIT handler restarts
     # the service with the untouched env (backup_valid stays 0).
     msg_error "Failed to back up configuration; update aborted"
@@ -94,6 +145,28 @@ function update_script() {
   fi
   backup_valid=1
   msg_ok "Backed up Configuration"
+
+  msg_info "Backing up Previous Build"
+  # Preserve the currently runnable build before the destructive
+  # `npm ci` / build steps run. Moving (not copying) is fast and
+  # atomic per directory; the EXIT handler moves these back on
+  # failure, and a successful update deletes the preserved copies.
+  # Each artifact is moved only when it exists (a build that was
+  # never produced stays absent rather than failing the update).
+  rm -rf "${prev_build_dir}"
+  mkdir -p "${prev_build_dir}"
+  build_backup_valid=1
+  for _prev_art in "dist:/opt/voidauth/dist" "node_modules:/opt/voidauth/node_modules" "frontend-node_modules:/opt/voidauth/frontend/node_modules" "frontend-dist:/opt/voidauth/frontend/dist"; do
+    local _prev_name="${_prev_art%%:*}"
+    local _prev_path="${_prev_art#*:}"
+    if [[ -e "${_prev_path}" ]]; then
+      if ! mv "${_prev_path}" "${prev_build_dir}/${_prev_name}"; then
+        msg_error "Failed to preserve previous build artifact ${_prev_path}; update aborted"
+        exit 1
+      fi
+    fi
+  done
+  msg_ok "Backed up Previous Build"
 
   if [[ "${CURRENT_COMMIT}" != "${LATEST_COMMIT}" ]]; then
     msg_info "Updating ${APP} to ${LATEST_TAG}"
@@ -133,15 +206,16 @@ function update_script() {
 
   msg_info "Restoring Configuration"
   if [[ "${backup_valid}" -eq 1 ]]; then
-    if ! cp /opt/voidauth_env_backup /etc/voidauth/voidauth.env; then
+    if ! restore_env_atomic; then
       # Retain the backup and skip the completion marker: the EXIT handler
       # restarts the service, and a retry must re-run the update rather
       # than report "No update required" with configuration unrestored.
+      # The atomic helper leaves the existing env file unchanged on
+      # failure, so the retained backup still matches a complete file.
       backup_valid=0
       msg_error "Failed to restore configuration; backup retained at /opt/voidauth_env_backup"
       exit 1
     fi
-    chmod 600 /etc/voidauth/voidauth.env
     rm -f /opt/voidauth_env_backup
     backup_valid=0
   fi
@@ -152,6 +226,12 @@ function update_script() {
   systemctl start voidauth || exit 1
   service_stopped=0
   msg_ok "Started Service"
+
+  # The new build is running; the preserved previous build is no
+  # longer needed. Clear the flag before deleting so a delete error
+  # cannot make the EXIT handler restore over the running build.
+  build_backup_valid=0
+  rm -rf "${prev_build_dir}"
 
   # Only a fully successful build + restart counts as updated.
   printf '%s\n' "${LATEST_TAG}" >"${version_marker}" || exit 1

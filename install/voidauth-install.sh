@@ -86,13 +86,22 @@ mkdir -p /opt/voidauth/config /opt/voidauth/db /etc/voidauth
 # kept in this root-only env file. Back it up with the database; losing
 # or rotating it without migrating makes encrypted data unreadable.
 STORAGE_KEY="$(openssl rand -hex 32)"
+# Create the env file at mode 600 before writing the key, so
+# STORAGE_KEY is never written while the file is readable by other
+# local users under the inherited umask.
+install -m 600 /dev/null /etc/voidauth/voidauth.env
+# Bracket bare IPv6 hosts in APP_URL (http://[2001:db8::1]:3000);
+# IPv4 hosts stay unchanged.
+APP_HOST="${LOCAL_IP}"
+if [[ "$LOCAL_IP" == *:* ]]; then
+  APP_HOST="[${LOCAL_IP}]"
+fi
 cat <<EOF >/etc/voidauth/voidauth.env
-APP_URL=http://${LOCAL_IP}:3000
+APP_URL=http://${APP_HOST}:3000
 APP_PORT=3000
 DB_ADAPTER=sqlite
 STORAGE_KEY=${STORAGE_KEY}
 EOF
-chmod 600 /etc/voidauth/voidauth.env
 $STD chown -R voidauth:voidauth /opt/voidauth
 msg_ok "Configured VoidAuth"
 

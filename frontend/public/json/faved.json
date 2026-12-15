@@ -1,0 +1,52 @@
+{
+  "name": "Faved",
+  "slug": "faved",
+  "categories": [
+    12
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://faved.to/docs/getting-started/installation",
+  "website": "https://faved.to",
+  "logo": null,
+  "config_path": "/opt/faved/docker-compose.yml",
+  "description": "Faved is a free, open-source, self-hosted bookmark manager with customisable nested tags. All data is stored locally (SQLite database and fetched preview images). This script installs the upstream Docker image denho/faved inside the LXC via Docker Compose — Docker is upstream's only official installation method — and completes the first-run setup in the browser to create the database and your account.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/faved.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First-run setup: open http://<container-ip>:8080 and click \"Create Database\", then create your Faved account in the browser. No credentials are set by the installer.",
+      "type": "info"
+    },
+    {
+      "text": "All data (SQLite database faved.db and preview images in img/) lives in /opt/faved/storage, bind-mounted to /var/www/html/storage in the container. Back up that directory to keep your bookmarks.",
+      "type": "info"
+    },
+    {
+      "text": "Runs the upstream Docker image denho/faved (pinned to the latest GitHub release tag at install/update time) inside the LXC via Docker Compose on port 8080. Upstream's HTTPS/SSL setup requires a public domain with Let's Encrypt (certbot inside the container); without it, serve the container only on a trusted LAN/VPN or behind your own authenticating HTTPS reverse proxy.",
+      "type": "warning"
+    },
+    {
+      "text": "Update with /usr/bin/update inside the container: it pulls the newest upstream image tag before stopping the service, verifies the app answers on port 8080, and rolls back to the previous image if the new one never comes up.",
+      "type": "info"
+    }
+  ]
+}

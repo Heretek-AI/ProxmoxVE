@@ -49,9 +49,11 @@ fi
 # relative RPATH resolves without LD_LIBRARY_PATH.
 GUFO_TAP_OK=0
 if [[ -s /usr/local/lib/heretek/tap-pkg.func ]]; then
+  # TAP_ROOT must be set before sourcing: tap-pkg.func defaults it to
+  # /opt at source time, which would install under the wrong prefix.
+  export TAP_ROOT="${TAP_ROOT:-/opt/gufo-tap}"
   # shellcheck disable=SC1091
   source /usr/local/lib/heretek/tap-pkg.func
-  export TAP_ROOT="${TAP_ROOT:-/opt/gufo-tap}"
   msg_info "Trying prebuilt Gufo tap package"
   if tap_pkg_install rocm-runtime && tap_pkg_install gufo; then
     gufo_bin="${TAP_ROOT}/gufo/current/bin/gufo"

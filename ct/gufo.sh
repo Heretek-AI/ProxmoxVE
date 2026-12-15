@@ -36,12 +36,17 @@ function update_script() {
   fi
 
   # Tap installs keep tap-pkg.func inside the container at install time.
-  # When it and a tap current/ tree are present, update is a tap upgrade
-  # plus a service restart. Older Nix installs keep the Nix path below.
-  if [[ -s /usr/local/lib/heretek/tap-pkg.func && -x /opt/gufo-tap/gufo/current/bin/gufo ]]; then
+  # A tap tree can remain after install rejected it (binary load check)
+  # and selected Nix, so tree presence alone does not mean tap is the
+  # active backend. The active backend is where /usr/local/bin/gufo --
+  # the service ExecStart -- resolves: only take the tap update path
+  # when it points at the tap binary. TAP_ROOT is set before sourcing
+  # because tap-pkg.func defaults it to /opt at source time.
+  if [[ -s /usr/local/lib/heretek/tap-pkg.func && -x /opt/gufo-tap/gufo/current/bin/gufo \
+    && "$(readlink -f /usr/local/bin/gufo 2>/dev/null)" == "$(readlink -f /opt/gufo-tap/gufo/current/bin/gufo 2>/dev/null)" ]]; then
+    export TAP_ROOT="${TAP_ROOT:-/opt/gufo-tap}"
     # shellcheck disable=SC1091
     source /usr/local/lib/heretek/tap-pkg.func
-    export TAP_ROOT="${TAP_ROOT:-/opt/gufo-tap}"
     msg_info "Updating ${APP} from the Heretek tap"
     if tap_pkg_update rocm-runtime && tap_pkg_update gufo; then
       mkdir -p "${TAP_ROOT}/gufo/current/lib"
@@ -88,6 +93,6 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} OpenAI-compatible API (after the model download finishes):${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8080/v1${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:8080/v1${CL}"
 echo -e "${INFO}${YW} Gufo ignores API keys; any Bearer token is accepted (no key is generated).${CL}"
 echo -e "${INFO}${YW} Model and server options: /opt/gufo/gufo.env${CL}"

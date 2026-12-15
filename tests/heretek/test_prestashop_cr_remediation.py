@@ -37,9 +37,74 @@ class PrestaShopCRTests(unittest.TestCase):
     def test_apache_restarted_on_exit_after_stop(self) -> None:
         self.assertIn("ps_restart_apache_on_exit", self.ct)
         self.assertIn("trap 'ps_exit_handler' EXIT", self.ct)
-        # Handler chains to core on_exit last (it reads $? via (exit "$ec")).
+        # Handler chains to core on_exit last. Under core's set -Ee the
+        # bare prime `(exit "$ec")` aborted the handler itself on nonzero
+        # status (ERR trap fired, exit taken before on_exit), so the
+        # handoff must first disable errexit/errtrace and the ERR trap,
+        # then prime $? with the captured status for on_exit (core
+        # on_exit reads $? and re-exits with it).
         handler = self.ct[self.ct.index("ps_exit_handler()") :]
-        self.assertLess(handler.index('(exit "$ec")'), handler.index("on_exit\n}"))
+        handler = handler[: handler.index("\nfunction update_script()")]
+        self.assertIn("set +eE", handler)
+        self.assertIn("trap - ERR", handler)
+        self.assertLess(handler.index("set +eE"), handler.index('(exit "$ec")'))
+        self.assertLess(handler.index('(exit "$ec")'), handler.index("\n  on_exit\n"))
+        # Behaviour: ec=7 must still reach on_exit (with 7 visible via $?)
+        # and exit 7; ec=0 likewise.
+        import os
+        import tempfile
+
+        lines = self.ct.splitlines(keepends=True)
+        start = next(
+            i
+            for i, l in enumerate(lines)
+            if l.startswith("ps_restart_apache_on_exit()")
+        )
+        end = next(
+            i for i, l in enumerate(lines) if l.startswith("function update_script()")
+        )
+        body = "".join(lines[start:end])
+        harness = (
+            "#!/usr/bin/env bash\n"
+            + body
+            + "\n".join(
+                [
+                    'on_exit() { local c=$?; echo "ON_EXIT:$c"; exit "$c"; }',
+                    'error_handler() { echo "ERR_FIRED"; }',
+                    'systemctl() { printf \'%s\\n\' "$*" >>"${PS_MARKER:-/dev/null}"; }',
+                    "_ps_apache_stopped=1",
+                    "set -Ee -o pipefail",
+                    "trap 'error_handler' ERR",
+                    "trap 'ps_exit_handler' EXIT",
+                    'exit "${1:-7}"',
+                    "",
+                ]
+            )
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "handler.sh"
+            script.write_text(harness, encoding="utf-8")
+            for want in ("7", "0"):
+                marker = Path(tmp) / f"systemctl.{want}.log"
+                env = dict(os.environ)
+                env["PS_MARKER"] = str(marker)
+                r = subprocess.run(
+                    ["bash", str(script), want],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    env=env,
+                )
+                self.assertEqual(r.returncode, int(want), r.stdout + r.stderr)
+                self.assertIn(f"ON_EXIT:{want}", r.stdout)
+                self.assertNotIn("ERR_FIRED", r.stdout + r.stderr)
+                # Apache recovery ran before on_exit (stdout of the stub
+                # systemctl is /dev/null-redirected by design, so assert
+                # on its marker side effect instead).
+                self.assertIn(
+                    "start apache2",
+                    marker.read_text(encoding="utf-8") if marker.exists() else "",
+                )
 
     def test_update_uses_assistant_with_detected_admin_dir(self) -> None:
         self.assertIn("ps_detect_admin_dir", self.ct)
@@ -86,6 +151,37 @@ class PrestaShopCRTests(unittest.TestCase):
         # Cron runs as www-data: lock must live in the shop root.
         self.assertIn('exec 9>"${PS_ROOT}/.prestashop-gsitemap.lock"', self.runner)
         self.assertIn("prestashop-gsitemap-cron.sh", self.install)
+        # If the private server never becomes ready the runner must fail
+        # BEFORE generation: a bare CLI pass only flushes the first chunk
+        # (and clears the previous sitemap), silently leaving a partial
+        # sitemap while reporting success.
+        self.assertNotIn(
+            'php "${PS_ROOT}/modules/gsitemap/gsitemap-cron.php"', self.runner
+        )
+        self.assertIn("exit 1", self.runner)
+        import os
+        import tempfile
+
+        lines = self.runner.splitlines(keepends=True)
+        start = next(i for i, l in enumerate(lines) if "READY=" in l)
+        body = "".join(lines[start:])
+        harness = (
+            "#!/usr/bin/env bash\n"
+            + "PS_ROOT=/tmp\nBASE=http://127.0.0.1:9\n"
+            + "curl() { return 1; }\n"
+            + 'php() { echo "PHP_INVOKED:$*"; }\n'
+            + "seq() { printf '1\\n'; }\n"
+            + "sleep() { :; }\n"
+            + body
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "probe.sh"
+            script.write_text(harness, encoding="utf-8")
+            r = subprocess.run(
+                ["bash", str(script)], capture_output=True, text=True, timeout=30
+            )
+            self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertNotIn("PHP_INVOKED", r.stdout + r.stderr)
 
     def test_syntax_and_json(self) -> None:
         for s in (CT_SCRIPT, INSTALL_SCRIPT):

@@ -42,7 +42,9 @@ ps_installed_version() {
 
 # Apache recovery for the update path: once we stop apache2, any failure
 # must put it back. Core's on_exit ends with `exit`, so it must run last;
-# prime $? with the captured code before calling it.
+# hand it the captured status via $? without letting core's set -Ee abort
+# this handler first (the old `(exit "$ec")` prime triggered the ERR trap
+# and exited before on_exit ran on any nonzero status).
 _ps_apache_stopped=0
 ps_restart_apache_on_exit() {
   if [[ "$_ps_apache_stopped" == "1" ]]; then
@@ -53,6 +55,8 @@ ps_restart_apache_on_exit() {
 ps_exit_handler() {
   local ec=$?
   ps_restart_apache_on_exit
+  set +eE
+  trap - ERR
   (exit "$ec")
   on_exit
 }

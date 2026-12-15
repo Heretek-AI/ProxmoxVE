@@ -123,9 +123,13 @@ for _ in $(seq 1 50); do
   sleep 0.2
 done
 if [[ -z "${READY}" ]]; then
-  # Fall back to a plain CLI pass (still completes small shops).
-  php "${PS_ROOT}/modules/gsitemap/gsitemap-cron.php" >/dev/null 2>&1 || true
-  exit 0
+  # Never substitute a partial CLI generation for a failed HTTP startup:
+  # a bare CLI pass only flushes the first chunk (see above) after the
+  # module clears the previous sitemap, leaving a partial sitemap while
+  # reporting success. Fail before generation and keep the existing
+  # complete sitemap; the next hourly run retries once php -S works.
+  echo "prestashop-gsitemap-cron: private server unavailable; skipping generation" >&2
+  exit 1
 fi
 
 # First request has no continue param: the module empties previous

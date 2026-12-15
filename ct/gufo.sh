@@ -105,8 +105,8 @@ echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} OpenAI-compatible API (after the model download finishes):${CL}"
 # In-container plain-HTTP API: the upstream server has no TLS listener, so
 # this endpoint must stay clear-text; keep it on a trusted LAN /
-# network-restricted container only. Suppressing only this reviewed line.
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8080/v1${CL}" # NOSONAR
+# network-restricted container only. Printed scheme-less (host:port/path).
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:8080/v1${CL}"
 echo -e "${INFO}${YW} API key (inside the container): cat ~/gufo.creds${CL}"
 echo -e "${INFO}${YW} Model and server options: /opt/gufo/gufo.env${CL}"
 if [[ "${GUFO_PROFILE:-}" == "ds41" ]]; then

@@ -174,6 +174,10 @@ done
 if ((smtp4dev_responding)); then
   msg_ok "smtp4dev Web Interface Is Responding"
 else
+  if ! systemctl is-active --quiet smtp4dev; then
+    msg_error "smtp4dev stopped during startup; check: journalctl -u smtp4dev"
+    exit 1
+  fi
   msg_warn "smtp4dev did not answer on http://127.0.0.1:5000/ within ~60 seconds; check journalctl -u smtp4dev."
 fi
 

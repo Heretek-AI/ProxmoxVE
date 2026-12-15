@@ -82,6 +82,69 @@ function update_script() {
     fi
     msg_ok "Updated ${APP}"
 
+    # Read the old version marker BEFORE stopping the service: a read
+    # failure here can no longer strand the service stopped, and the
+    # guarded read keeps set -E (catch_errors) from exiting via the ERR
+    # trap on this bookkeeping command.
+    local had_version_file=0
+    local old_version=""
+    if [[ -f "$HOME/.smtp4dev" ]]; then
+      had_version_file=1
+      if ! old_version="$(cat "$HOME/.smtp4dev")"; then
+        old_version=""
+      fi
+    fi
+
+    # Atomic marker write: temp file in the same directory + rename, so a
+    # failed printf/rename never truncates the previous marker (a plain
+    # `printf >marker` redirection truncates before printf even runs).
+    smtp4dev_write_marker() {
+      local marker_value="$1"
+      local marker_tmp
+      marker_tmp="$(mktemp "$HOME/.smtp4dev.XXXXXX")" || return 1
+      if ! printf '%s\n' "$marker_value" >"$marker_tmp"; then
+        rm -f "$marker_tmp"
+        return 1
+      fi
+      if ! mv "$marker_tmp" "$HOME/.smtp4dev"; then
+        rm -f "$marker_tmp"
+        return 1
+      fi
+    }
+
+    # Bounded application-readiness check: Type=simple reports active
+    # before smtp4dev finishes initialization, so is-active alone is not
+    # proof. Polls the same Web UI endpoint the installer probes;
+    # --max-time is always >= 1 (0 would disable curl's timeout).
+    smtp4dev_wait_ready() {
+      local ready_deadline=$((SECONDS + 30))
+      local ready_remaining poll_timeout
+      while ((SECONDS < ready_deadline)); do
+        ready_remaining=$((ready_deadline - SECONDS))
+        if ((ready_remaining <= 0)); then
+          break
+        fi
+        poll_timeout=3
+        if ((ready_remaining < poll_timeout)); then
+          poll_timeout=$ready_remaining
+        fi
+        if systemctl is-active --quiet smtp4dev &&
+          curl -fs --connect-timeout 2 --max-time "$poll_timeout" http://127.0.0.1:5000/ >/dev/null 2>&1; then
+          return 0
+        fi
+        ready_remaining=$((ready_deadline - SECONDS))
+        if ((ready_remaining <= 0)); then
+          break
+        fi
+        if ((ready_remaining < 2)); then
+          sleep "$ready_remaining"
+        else
+          sleep 2
+        fi
+      done
+      return 1
+    }
+
     # From here the service is stopped: every non-success exit must start it
     # again. Each mutation below is guarded (no bare commands under the
     # set -E from catch_errors, which would abort via the ERR trap without
@@ -101,57 +164,64 @@ function update_script() {
 
     if ! mv "${install_dir}" "${prevdir}/tree"; then
       msg_error "Failed to stage previous ${APP} tree - aborting update, existing installation untouched"
-      rm -rf "${tmpdir}" "${stage}" "${prevdir}"
-      systemctl start smtp4dev
+      rm -rf "${tmpdir}" "${stage}" "${prevdir}" || true
+      systemctl start smtp4dev || true
       exit 1
     fi
     if ! mv "${stage}" "${install_dir}"; then
-      mv "${prevdir}/tree" "${install_dir}"
+      if ! mv "${prevdir}/tree" "${install_dir}"; then
+        msg_error "Failed to install updated ${APP} and failed to restore previous tree; previous tree kept at ${prevdir}/tree - restore it manually, then: systemctl start smtp4dev"
+        rm -rf "${tmpdir}" || true
+        exit 1
+      fi
       msg_error "Failed to install updated ${APP} - previous installation restored"
-      rm -rf "${tmpdir}" "${prevdir}"
-      systemctl start smtp4dev
+      rm -rf "${tmpdir}" "${prevdir}" || true
+      systemctl start smtp4dev || true
       exit 1
     fi
     if ! chown -R root:smtp4dev "${install_dir}" || ! chmod 750 "${install_dir}" ||
       ! install -d -m 0750 -o smtp4dev -g smtp4dev /var/lib/smtp4dev; then
       msg_error "Failed to fix ownership of updated ${APP} - previous installation restored"
-      rm -rf "${install_dir}"
-      mv "${prevdir}/tree" "${install_dir}"
-      rm -rf "${tmpdir}" "${prevdir}"
-      systemctl start smtp4dev
+      rm -rf "${install_dir}" || true
+      if ! mv "${prevdir}/tree" "${install_dir}"; then
+        msg_error "Failed to restore previous ${APP} tree; it is kept at ${prevdir}/tree - restore it manually, then: systemctl start smtp4dev"
+        rm -rf "${tmpdir}" || true
+        exit 1
+      fi
+      rm -rf "${tmpdir}" "${prevdir}" || true
+      systemctl start smtp4dev || true
       exit 1
     fi
-    local had_version_file=0
-    local old_version=""
-    if [[ -f "$HOME/.smtp4dev" ]]; then
-      had_version_file=1
-      old_version="$(cat "$HOME/.smtp4dev")"
-    fi
-    if ! printf '%s\n' "${release#v}" >"$HOME/.smtp4dev"; then
+    if ! smtp4dev_write_marker "${release#v}"; then
       msg_error "Failed to record updated ${APP} version - previous installation restored"
-      rm -rf "${install_dir}"
-      mv "${prevdir}/tree" "${install_dir}"
-      rm -rf "${tmpdir}" "${prevdir}"
-      systemctl start smtp4dev
+      rm -rf "${install_dir}" || true
+      if ! mv "${prevdir}/tree" "${install_dir}"; then
+        msg_error "Failed to restore previous ${APP} tree; it is kept at ${prevdir}/tree - restore it manually, then: systemctl start smtp4dev"
+        rm -rf "${tmpdir}" || true
+        exit 1
+      fi
+      rm -rf "${tmpdir}" "${prevdir}" || true
+      systemctl start smtp4dev || true
       exit 1
     fi
-    rm -rf "${tmpdir}"
+    rm -rf "${tmpdir}" || true
 
     msg_info "Starting Service"
-    if ! systemctl start smtp4dev || ! systemctl is-active --quiet smtp4dev; then
-      # The previous tree is kept until the new service is verified, so a
-      # binary that cannot start rolls the whole installation back.
+    if ! systemctl start smtp4dev || ! smtp4dev_wait_ready; then
+      # The previous tree and marker are kept until the new service is
+      # verified ready, so a binary that cannot initialize rolls the whole
+      # installation back (marker restored atomically via the same helper).
       msg_error "${APP} failed to start after update - restoring previous installation"
       systemctl stop smtp4dev || true
       if [[ "$had_version_file" == "1" ]]; then
-        printf '%s\n' "$old_version" >"$HOME/.smtp4dev"
+        smtp4dev_write_marker "$old_version" || true
       else
-        rm -f "$HOME/.smtp4dev"
+        rm -f "$HOME/.smtp4dev" || true
       fi
-      rm -rf "${install_dir}"
+      rm -rf "${install_dir}" || true
       if mv "${prevdir}/tree" "${install_dir}"; then
-        rm -rf "${prevdir}"
-        if systemctl start smtp4dev; then
+        rm -rf "${prevdir}" || true
+        if systemctl start smtp4dev && smtp4dev_wait_ready; then
           msg_error "Previous ${APP} version restored and restarted (database migrations already applied by the new version are not rolled back); check: journalctl -u smtp4dev"
         else
           msg_error "Previous ${APP} version restored but failed to start; check: journalctl -u smtp4dev"
@@ -161,7 +231,7 @@ function update_script() {
       fi
       exit 1
     fi
-    rm -rf "${prevdir}"
+    rm -rf "${prevdir}" || true
     msg_ok "Started Service"
     msg_ok "Updated successfully!"
   fi

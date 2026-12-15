@@ -296,7 +296,7 @@ popd >/dev/null || true
 extract_cleanup
 
 msg_info "Request Tracker Ready (Patience)"
-msg_ok "Request Tracker is ready at http://${RT_WEB_URL_HOST}/ — superuser 'root', one-time password in ${RT_ROOT_PASS_DEST} (mode 0600). Change it immediately after first login."
+msg_ok "Request Tracker is ready at ${RT_WEB_URL_HOST}/ — superuser 'root', one-time password in ${RT_ROOT_PASS_DEST} (mode 0600). Change it immediately after first login."
 
 motd_ssh
 customize

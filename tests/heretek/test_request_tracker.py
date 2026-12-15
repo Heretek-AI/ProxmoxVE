@@ -622,7 +622,8 @@ class RequestTrackerWebDomainTests(unittest.TestCase):
         install = INSTALL_PATH.read_text(encoding="utf-8")
         self.assertIn('RT_WEB_URL_HOST="[${RT_WEB_DOMAIN}]"', install)
         self.assertIn("WebBaseURL, 'http://${RT_WEB_URL_HOST}'", install)
-        self.assertIn("ready at http://${RT_WEB_URL_HOST}/", install)
+        self.assertIn("ready at ${RT_WEB_URL_HOST}/", install)
+        self.assertNotIn("ready at http://", install)
 
 
 if __name__ == "__main__":

@@ -311,7 +311,7 @@ env_set() {
 
 # resolve_dockerhub_digest TAG: manifest-list digest of
 # memtly/memtly:TAG via the public Docker Hub token flow (anonymous
-# pull token -> manifest HEAD). Fails closed: any unparseable or
+# pull token -> manifest HEAD). Fails closed: any unparsable or
 # missing digest aborts.
 resolve_dockerhub_digest() {
   local tag="$1" token=""
@@ -323,7 +323,7 @@ resolve_dockerhub_digest() {
     -H "Authorization: Bearer ${token}" \
     -H 'Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.docker.distribution.manifest.v2+json' \
     "https://registry-1.docker.io/v2/memtly/memtly/manifests/${tag}" |
-    tr -d '\r' | sed -n 's|^[Dd]ocker-[Cc]ontent-[Dd]igest:[[:space:]]*||p' | head -n 1
+    tr -d '\r' | grep -i '^docker-content-digest:' | head -n 1 | awk '{print $2}'
 }
 
 # Bounded probe: GET / must answer HTTP 2xx, 3xx or 401 (Memtly may
@@ -406,7 +406,7 @@ if [[ "$(printf '%s\n%s\n' "${previous_version}" "${version}" | sort -V | tail -
 fi
 
 # Resolve the new digest BEFORE touching the running container;
-# anything unparseable fails closed and leaves the installed release
+# anything unparsable fails closed and leaves the installed release
 # serving.
 new_digest="$(resolve_dockerhub_digest "${version}")" || new_digest=""
 [[ "${new_digest}" =~ ^sha256:[0-9a-f]{64}$ ]] || {

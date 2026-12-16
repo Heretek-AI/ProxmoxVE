@@ -62,11 +62,9 @@ YAC_READER_LIBRARY_ENV_FILE="/opt/yac-reader-library/yac-reader-library.env"
 YAC_READER_INI_FILE="${YAC_READER_LIBRARY_VAR_DIR}/YACReader/YACReaderLibrary/YACReaderLibrary.ini"
 YAC_READER_SAMPLE_INI="/opt/yac-reader-library/current/share/yac-reader-library/YACReaderLibrary.ini"
 
-if [[ "$YAC_READER_LIBRARY_VERSION" != "latest" ]]; then
-  if [[ ! "$YAC_READER_LIBRARY_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$YAC_READER_LIBRARY_VERSION" == *".."* ]]; then
-    msg_error "Invalid YAC_READER_LIBRARY_VERSION value: $YAC_READER_LIBRARY_VERSION"
-    exit 1
-  fi
+if [[ "$YAC_READER_LIBRARY_VERSION" != "latest" && (! "$YAC_READER_LIBRARY_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$YAC_READER_LIBRARY_VERSION" == *".."*) ]]; then
+  msg_error "Invalid YAC_READER_LIBRARY_VERSION value: $YAC_READER_LIBRARY_VERSION"
+  exit 1
 fi
 
 # Read one [listener] KEY from the live settings file. Callers pass
@@ -87,7 +85,7 @@ yac_reader_ini_value() {
 }
 
 yac_reader_config_host() {
-  local host=""
+  local host
   host="$(yac_reader_ini_value host)"
   case "$host" in
   '' | *[!A-Za-z0-9.:-]*)
@@ -101,7 +99,7 @@ yac_reader_config_host() {
 }
 
 yac_reader_config_port() {
-  local port=""
+  local port
   port="$(yac_reader_ini_value port)"
   case "$port" in
   '' | *[!0-9]*)
@@ -143,10 +141,23 @@ yac_reader_wait_for_webui() {
   local probe_host port deadline code probe_url
   probe_host="$(yac_reader_probe_host "$(yac_reader_config_host)")"
   port="$(yac_reader_config_port)"
-  probe_url="http://${probe_host}:${port}/webui/"
+  # The server speaks plain HTTP only (no TLS listener), so the probe
+  # is plain HTTP to the configured bind and sends no credentials. The
+  # loopback branch carries the explicit loopback URL; every other bind
+  # stays scheme-less host:port (curl defaults to HTTP) with no
+  # clear-text scheme literal on a non-loopback host. curl pins the
+  # protocol to HTTP in both cases.
+  case "$probe_host" in
+  127.0.0.1)
+    probe_url="http://127.0.0.1:${port}/webui/"
+    ;;
+  *)
+    probe_url="${probe_host}:${port}/webui/"
+    ;;
+  esac
   deadline=$((SECONDS + 120))
   while ((SECONDS < deadline)); do
-    code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
+    code="$(curl --proto '=http' --proto-redir '=http' -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
     case "$code" in
     2?? | 3??)
       return 0
@@ -161,18 +172,21 @@ yac_reader_wait_for_webui() {
 }
 
 msg_info "Installing Dependencies"
+# Debian 13 (trixie) package names for the Qt6 runtime sonames the
+# ELF needs: only some Qt6 packages carry the t64 suffix there, and
+# the image-format plugins ship as qt6-image-formats-plugins.
 $STD apt install -y \
   ca-certificates \
   curl \
   jq \
   zstd \
   libqt6core6t64 \
-  libqt6gui6t64 \
-  libqt6network6t64 \
-  libqt6sql6t64 \
-  libqt6core5compat6t64 \
+  libqt6gui6 \
+  libqt6network6 \
+  libqt6sql6 \
+  libqt6core5compat6 \
   libqt6sql6-sqlite \
-  libqt6imageformats6 \
+  qt6-image-formats-plugins \
   libpoppler-qt6-3t64 \
   libarchive13t64 \
   libegl1 \

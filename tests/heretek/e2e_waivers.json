@@ -959,6 +959,19 @@
       "catalog_note": "frontend/public/json/wolf.json"
     },
     {
+      "app": "yac-reader",
+      "script": "ct/yac-reader.sh",
+      "type": "ct",
+      "reason_class": "other",
+      "reason": "E2E waiver: the published yac-reader-library 10.5.1 ELF contains AVX-512 zmm instructions and raises SIGILL at server start on AVX-512-less hosts, and the dockur/proxmox E2E...",
+      "waiver_note": "E2E waiver: the published yac-reader-library 10.5.1 ELF contains AVX-512 zmm instructions and raises SIGILL at server start on AVX-512-less hosts, and the dockur/proxmox E2E harness does not guarantee an AVX-512 host, so the bounded GET /webui/ probe correctly fails closed there instead of reporting a healthy service; CI E2E therefore does not cover ct/yac-reader.sh. The tap package install, checksum verification, ldd loader check and INI parsing were instead verified locally against the published tarball during development, and the same probe gates install and update on AVX-512 hosts; see the PR body for the executed evidence. A non-AVX-512 (x86-64-v3) rebuild of the tap binary is required before the probe can pass on AVX-512-less hosts.",
+      "owner": "BillyOutlast",
+      "expires_at": "2027-06-14",
+      "renewal_policy": "180d from 2026-12-16 migration; renew by extending expires_at with a fresh PR (grandfathered migration, D4)",
+      "ref": "Heretek-AI/ProxmoxVE PR #1017 (issue #222)",
+      "catalog_note": "frontend/public/json/yac-reader.json"
+    },
+    {
       "app": "yacy",
       "script": "ct/yacy.sh",
       "type": "ct",

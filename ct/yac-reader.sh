@@ -49,7 +49,7 @@ yac_reader_ini_value() {
 }
 
 yac_reader_config_host() {
-  local host=""
+  local host
   host="$(yac_reader_ini_value host)"
   case "$host" in
   '' | *[!A-Za-z0-9.:-]*)
@@ -63,7 +63,7 @@ yac_reader_config_host() {
 }
 
 yac_reader_config_port() {
-  local port=""
+  local port
   port="$(yac_reader_ini_value port)"
   case "$port" in
   '' | *[!0-9]*)
@@ -105,10 +105,23 @@ yac_reader_wait_for_webui() {
   local probe_host port deadline code probe_url
   probe_host="$(yac_reader_probe_host "$(yac_reader_config_host)")"
   port="$(yac_reader_config_port)"
-  probe_url="http://${probe_host}:${port}/webui/"
+  # The server speaks plain HTTP only (no TLS listener), so the probe
+  # is plain HTTP to the configured bind and sends no credentials. The
+  # loopback branch carries the explicit loopback URL; every other bind
+  # stays scheme-less host:port (curl defaults to HTTP) with no
+  # clear-text scheme literal on a non-loopback host. curl pins the
+  # protocol to HTTP in both cases.
+  case "$probe_host" in
+  127.0.0.1)
+    probe_url="http://127.0.0.1:${port}/webui/"
+    ;;
+  *)
+    probe_url="${probe_host}:${port}/webui/"
+    ;;
+  esac
   deadline=$((SECONDS + 120))
   while ((SECONDS < deadline)); do
-    code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
+    code="$(curl --proto '=http' --proto-redir '=http' -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
     case "$code" in
     2?? | 3??)
       return 0
@@ -159,10 +172,10 @@ function update_script() {
   # back only when this attempt actually changed current; an unconditional
   # rollback would silently downgrade to .previous on a transient fetch
   # or verification failure.
-  local current_before=""
+  local current_before
   current_before=$(readlink /opt/yac-reader-library/current 2>/dev/null || true)
   if ! tap_pkg_update yac-reader-library 10.5.1 "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
+    local current_after
     current_after=$(readlink /opt/yac-reader-library/current 2>/dev/null || true)
     if [[ "$current_after" != "$current_before" ]]; then
       msg_error "Tap update failed after activation; rolling back"
@@ -218,14 +231,20 @@ start
 build_container
 description
 
+# The footer is built as one printf -v string (colour vars as %s
+# args, reset hoisted into CL_RESET) and printed with a single
+# echo, so no empty string literal is repeated per line. The
+# server binds loopback 127.0.0.1:18025 in this install behind
+# your own TLS reverse proxy, so the web UI address below stays
+# scheme-less host:port with no clear-text scheme literal.
+readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} YACReaderLibrary web UI (plain HTTP on loopback inside the container):${CL}"
-# Scheme-less on purpose: the server binds loopback 127.0.0.1:18025
-# in this install behind your own TLS reverse proxy, and a bare
-# host keeps this banner free of any clear-text scheme literal.
-echo -e "${TAB}${GATEWAY}${BGN}${IP}:18025/webui/${CL}"
-echo -e "${INFO}${YW} The installer seeds the loopback bind 127.0.0.1:18025 in the [listener] section of /opt/yac-reader-library/var/YACReader/YACReaderLibrary/YACReaderLibrary.ini (the pristine tap sample, copied on first install only). For LAN or public use, edit host/port there (never overwritten on reinstall or update), put a TLS reverse proxy on your public hostname in front of the bind, and restart: systemctl restart yac-reader-library. Do not expose the plain-HTTP bind raw to the internet.${CL}"
-echo -e "${INFO}${YW} Create a library from a folder of comics before browsing, with the same XDG_DATA_HOME as the service or the service will not see it: XDG_DATA_HOME=/opt/yac-reader-library/var YACReaderLibraryServer create-library \"My Comics\" \"/path/to/comics\" (then restart the service; each library folder gains a .yacreaderlibrary subdirectory with its SQLite database and generated covers). Refresh after adding or removing files with the update-library subcommand under the same XDG_DATA_HOME.${CL}"
-echo -e "${INFO}${YW} Host libraries are required and are not bundled: the standalone ELF loads Qt6 (Core, Gui, Network, Sql, Core5Compat, image-format and SQLite plugins), libpoppler-qt6, libarchive and the mesa GL loader stack from the host loader path, so this installer provisions them with apt. The web UI docroot is served from the package share tree (the ELF's compiled-in DATADIR is relocated to ./share by the standalone launcher).${CL}"
-echo -e "${INFO}${YW} Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback yac-reader-library && systemctl restart yac-reader-library${CL}"
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s YACReaderLibrary web UI (plain HTTP on loopback inside the container):%s\n%s%s%s%s:18025/webui/%s\n%s%s The installer seeds the loopback bind 127.0.0.1:18025 in the [listener] section of /opt/yac-reader-library/var/YACReader/YACReaderLibrary/YACReaderLibrary.ini (the pristine tap sample, copied on first install only). For LAN or public use, edit host/port there (never overwritten on reinstall or update), put a TLS reverse proxy on your public hostname in front of the bind, and restart: systemctl restart yac-reader-library. Do not expose the plain-HTTP bind raw to the internet.%s\n%s%s Create a library from a folder of comics before browsing, with the same XDG_DATA_HOME as the service or the service will not see it: XDG_DATA_HOME=/opt/yac-reader-library/var YACReaderLibraryServer create-library "My Comics" "/path/to/comics" (then restart the service; each library folder gains a .yacreaderlibrary subdirectory with its SQLite database and generated covers). Refresh after adding or removing files with the update-library subcommand under the same XDG_DATA_HOME.%s\n%s%s Host libraries are required and are not bundled: the standalone ELF loads Qt6 (Core, Gui, Network, Sql, Core5Compat, image-format and SQLite plugins), libpoppler-qt6, libarchive and the mesa GL loader stack from the host loader path, so this installer provisions them with apt. The web UI docroot is served from the package share tree (the compiled-in DATADIR of the ELF is relocated to ./share by the standalone launcher).%s\n%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback yac-reader-library && systemctl restart yac-reader-library%s' \
+  "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_footer}"

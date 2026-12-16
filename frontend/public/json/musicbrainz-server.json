@@ -1,0 +1,57 @@
+{
+    "name": "MusicBrainz Server",
+    "slug": "musicbrainz-server",
+    "categories": [
+        13,
+        8
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18125,
+    "documentation": "https://github.com/metabrainz/musicbrainz-server",
+    "website": "https://musicbrainz.org/",
+    "logo": null,
+    "config_path": "/opt/musicbrainz-server/musicbrainz-server.env",
+    "description": "MusicBrainz Server (metabrainz/musicbrainz-server v-2026-12-03.0): the web frontend and web service API for the MusicBrainz community music-metadata database. This LXC consumes the Heretek-AI/homebrew-tap standalone musicbrainz-server package (tap-pkg.func, checksum-verified, no Linuxbrew): a text-keg Docker Compose wrapper around the pinned upstream metabrainz/musicbrainz-docker v-2026-12-03.0 deployment. Docker Engine with Compose v2 is installed in the container via setup_docker, and the stack runs the official pinned images (musicbrainz web/API, PostgreSQL 18, Valkey 9, mb-solr 4.1.0, SIR indexer). The installer seeds the mode-0600 env file with a generated PostgreSQL password, builds the stack images, loads the upstream sample database for standalone mode, starts the systemd-supervised stack on loopback 127.0.0.1:18125 mapped to container port 5000, and gates on a bounded HTTP 200 root page probe containing MusicBrainz.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/musicbrainz-server.sh",
+            "resources": {
+                "cpu": 4,
+                "ram": 8192,
+                "hdd": 50,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: no application account is seeded by this installer. Standalone sample mode is active by default (MUSICBRAINZ_STANDALONE_SERVER=1) and the installer loads the small upstream sample database from data.metabrainz.org via upstream createdb.sh -sample; the site and web service API then serve sample data on the loopback bind. The upstream sample database has no usable operator admin account for production use; use a full mirror/import with your own admin scripts for real editing.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: the installer generates a 32-byte PostgreSQL password once (openssl rand -hex 32) into /opt/musicbrainz-server/musicbrainz-server.env and /root/musicbrainz-server-credentials.txt (both mode 0600, never printed to the terminal). Upstream's default/postgres.env ships fixed musicbrainz/musicbrainz credentials; the tap package's docker-compose.tap.yml override replaces POSTGRES_USER and POSTGRES_PASSWORD for the db, musicbrainz and indexer services with the env-file values and fails closed if POSTGRES_PASSWORD is unset. The installer and updater preserve an existing env file and never regenerate its password because a new password breaks the PostgreSQL role and the existing Docker named volume. Back up the env file together with the Docker named volumes (pgdata, solrdata, dbdump, solrdump) under the musicbrainz-server Compose project; keep them private.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS and bind warning: the service publishes loopback 127.0.0.1:18125 by default (tap port registry) mapped to the container's hardcoded port 5000; upstream's compose file publishes port 5000 on all interfaces by default. The server speaks plain HTTP (MUSICBRAINZ_USE_PROXY=1 is set because Docker maps the host port to container port 5000). For LAN or public use edit MUSICBRAINZ_BIND_HOST/MUSICBRAINZ_PORT/MUSICBRAINZ_PUBLIC_HOST in /opt/musicbrainz-server/musicbrainz-server.env (or preset var_musicbrainz_server_host/var_musicbrainz_server_port/var_musicbrainz_server_public_host before creating the container), put your own TLS reverse proxy on the public hostname in front of the bind, and restart with systemctl restart musicbrainz-server. Do not expose the plain-HTTP bind raw to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Modes, storage and upstream limits: only standalone sample mode is automated. Full mirror mode (set MUSICBRAINZ_STANDALONE_SERVER=0, import full MusicBrainz dumps with upstream createdb.sh -fetch, configure the replication token and schema upgrades) is operator-managed inside the stack; this installer does not run it. Search indexes stay empty until the SIR indexer is run (docker compose exec indexer python -m sir reindex) or Solr backup archives are loaded, so the site and API serve sample data without search results. Upstream recommends 16 CPU threads, 16 GB RAM and 350 GB disk for a full mirror with indexed search, or 2 threads, 4 GB RAM and 100 GB disk without indexed search; upstream's compose reserves SOLR_HEAP=2g and PostgreSQL shared_buffers=2048MB, so resize the LXC for real workloads. PostgreSQL 18, Valkey 9, mb-solr 4.1.0 and the indexer run as pinned upstream containers inside this LXC via Docker (unprivileged LXC needs nesting/keyctl, set by the ct script).",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: bind/port/public host, standalone mode, server process count and POSTGRES_PASSWORD live in /opt/musicbrainz-server/musicbrainz-server.env; apply edits with systemctl restart musicbrainz-server. Updates via /usr/bin/update run tap_pkg_update for the exact pinned version 2026-12-03.0 from the per-package musicbrainz-server-latest release (the release ships a releases-shaped manifest, so resolving 'latest' fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), rebuild the pinned stack images with the launcher bootstrap, restart the service, and gate on the bounded root page probe, rolling back to the previous version when the build, restart or probe fails. The env file and Docker named volumes live outside the versioned tap keg so updates never orphan them. Licence: MusicBrainz Server is GPL-2.0-or-later; MetaBrainz database data is subject to MetaBrainz terms and commercial data users are asked to support the MetaBrainz Foundation. Until the standalone musicbrainz-server artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated.",
+            "type": "info"
+        }
+    ]
+}

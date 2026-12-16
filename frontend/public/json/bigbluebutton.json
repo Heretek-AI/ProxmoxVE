@@ -1,0 +1,57 @@
+{
+    "name": "BigBlueButton",
+    "slug": "bigbluebutton",
+    "categories": [
+        13,
+        3
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18112,
+    "documentation": "https://github.com/bigbluebutton/docker",
+    "website": "https://bigbluebutton.org/",
+    "logo": null,
+    "config_path": "/opt/bigbluebutton/bigbluebutton.env",
+    "description": "BigBlueButton (community bigbluebutton/docker stack, pinned commit 94534da, branch bbb-4.0.3: README reports 4.0.3 while repos/tags pins bigbluebutton v4.0.2; upstream BBB latest is v4.0.8): an open-source virtual classroom with real-time audio/video, screen and slide sharing, whiteboard annotations, polling, breakout rooms, shared notes, recordings, learning analytics and the Greenlight frontend. This LXC consumes the Heretek-AI/homebrew-tap standalone bigbluebutton text-keg package (tap-pkg.func, checksum-verified, no Linuxbrew, no bundled binaries or images) and provisions Docker Engine >= 23 with the Compose v2 plugin via setup_docker; the launcher seeds /opt/bigbluebutton/bigbluebutton.env once (mode 0600, generated secrets, never printed), renders upstream docker-compose.tmpl.yml with the tap nginx mapping 127.0.0.1:18112:48087, and runs the multi-container stack (bundled PostgreSQL 16, Redis, Greenlight, collabora and upstream bbb-* images) under systemd, with a bounded GET /bigbluebutton/api probe gating install and update.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/bigbluebutton.sh",
+            "resources": {
+                "cpu": 4,
+                "ram": 8192,
+                "hdd": 32,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default application credentials and no Greenlight admin account is seeded. The installer generates SHARED_SECRET, RAILS_SECRET, POSTGRESQL_SECRET, LIVEKIT_SECRET, TURN_SECRET and PAGE_TOKEN_SECRET into /opt/bigbluebutton/bigbluebutton.env (mode 0600, symlinked as /opt/bigbluebutton/var/bigbluebutton/.env); values are never printed by the installer. The fresh seed disables the automatic HTTPS proxy and coturn (ENABLE_HTTPS_PROXY=false, ENABLE_COTURN=false) for the loopback default. After the stack is healthy create a Greenlight admin with: docker compose -f /opt/bigbluebutton/var/bigbluebutton/docker-compose.yml exec greenlight bundle exec rake admin:create, and configure SMTP in the env file for real Greenlight email.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: reuse exactly the same SHARED_SECRET, RAILS_SECRET, POSTGRESQL_SECRET, LIVEKIT_SECRET, TURN_SECRET and PAGE_TOKEN_SECRET for an existing data directory. The installer and updater preserve an existing /opt/bigbluebutton/bigbluebutton.env and never regenerate its secrets: a new SHARED_SECRET breaks API clients and Greenlight, a new POSTGRESQL_SECRET no longer matches the persisted PostgreSQL data, and a new RAILS_SECRET signs Greenlight users out. Back up /opt/bigbluebutton/bigbluebutton.env together with /opt/bigbluebutton/var/bigbluebutton (PostgreSQL, Redis, recordings, Greenlight and Caddy state).",
+            "type": "warning"
+        },
+        {
+            "text": "TLS and public networking warning: the installer binds loopback 127.0.0.1:18112 in plain HTTP by default (the tap formula service bind; the rendered compose adds host:port:48087 next to upstream's loopback 127.0.0.1:48087:48087 nginx mapping). The packed stack is not turnkey for public production: upstream bigbluebutton/docker explicitly does not support NAT and needs a public IPv4, DNS for DOMAIN and host networking (compose bridge 10.7.7.0/24 with firewall allowance plus wide media UDP ranges: LiveKit 16384-32768, coturn 32769-65535, FreeSWITCH). For LAN or public use set BIGBLUEBUTTON_HOST/BIGBLUEBUTTON_PORT in /opt/bigbluebutton/bigbluebutton.env (preset var_bigbluebutton_host / var_bigbluebutton_port before creating the container), put your own TLS reverse proxy in front, or set DOMAIN and EXTERNAL_IPv4 and enable ENABLE_HTTPS_PROXY=true (bundled Caddy on 80/443 TCP/UDP) and ENABLE_COTURN=true, open the ports, and restart with systemctl restart bigbluebutton. Do not expose the plain-HTTP bind raw to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Runtime and Docker: the tap package is a text-keg wrapper around the community bigbluebutton/docker compose assets with no bundled binaries or images; the installer provisions Docker Engine >= 23 with the Compose v2 plugin via setup_docker, so the LXC must permit nested Docker. The stack pulls upstream Docker Hub images (alangecker/bbb-docker-*, redis:8.10-alpine, postgres:16-alpine, bigbluebutton/greenlight:v3.9.0.1, collabora/code:latest, coturn/coturn:4.18.0-alpine, caddy:2.11) on first start and uses host networking plus NET_ADMIN/SYS_NICE/SYS_RESOURCE capabilities, so first boot can take several minutes and needs outbound internet access. The runtime tree and secrets live outside the versioned tap keg under /opt/bigbluebutton so updates never orphan them; the launcher also seeds conf/bbb-html5.yml and conf/bbb-web.properties and copies missing mod/repos assets there.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: DOMAIN, EXTERNAL_IPv4, BIGBLUEBUTTON_HOST/BIGBLUEBUTTON_PORT/BIGBLUEBUTTON_VAR, ENABLE_HTTPS_PROXY, ENABLE_COTURN, SMTP, Greenlight settings and generated secrets live in /opt/bigbluebutton/bigbluebutton.env (mode 0600); apply edits with systemctl restart bigbluebutton (the launcher re-renders docker-compose.yml on every start and reads the env file for the host/port mapping). Public construction values can be preset at creation with var_bigbluebutton_domain, var_bigbluebutton_external_ipv4, var_bigbluebutton_host and var_bigbluebutton_port. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 4.0.3.20261121141321-git94534da (the per-package bigbluebutton-latest release ships a releases-shaped manifest, so latest resolution fails closed), relink the launcher, restart the systemd service, and gate on the bounded /bigbluebutton/api probe, rolling back to the previous version when restart or probe fails. Docker image tags track the pinned bigbluebutton/docker commit and are pulled from Docker Hub; this is not upstream's Ubuntu-only bbb-install.sh apt stack. Licence: LGPL-3.0-only for the packaged docker assets; pulled images keep their own licenses.",
+            "type": "info"
+        }
+    ]
+}

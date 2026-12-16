@@ -411,7 +411,7 @@ pgbackweb_install_goose() {
   fi
   if ! install -m 0755 "$tmp" "$dest"; then
     rm -f "$tmp"
-    msg_error "Failed to install goose to ${dest}; leaving any existing file untouched"
+    msg_error "Failed to install goose to ${dest}; the existing file may be missing or incomplete; reprovision goose before retrying"
     return 1
   fi
   rm -f "$tmp"

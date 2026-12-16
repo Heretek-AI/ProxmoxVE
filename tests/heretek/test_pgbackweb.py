@@ -760,6 +760,8 @@ class PgBackWebInstallerTests(unittest.TestCase):
             proc = self.run_bash(script)
             self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
             self.assertIn("Failed to install goose", proc.stderr)
+            self.assertNotIn("untouched", proc.stderr)
+            self.assertIn("reprovision goose", proc.stderr)
             self.assertFalse(dest.exists())
 
     def test_migrations_use_goose_env_and_keg_dir(self) -> None:

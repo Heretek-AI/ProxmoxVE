@@ -1,0 +1,69 @@
+{
+  "name": "Sim Studio",
+  "slug": "sim-studio",
+  "categories": [
+    20,
+    3
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3000,
+  "documentation": "https://docs.sim.ai/platform/self-hosting/docker",
+  "website": "https://www.sim.ai",
+  "logo": null,
+  "config_path": "/opt/sim-studio/.env",
+  "description": "Sim (formerly Sim Studio) is an open-source no-code platform for building, testing and deploying agentic workflows with a drag-and-drop interface, 280+ integrations, API deployment, webhook and scheduled triggers. Upstream documents production self-hosting only as a Docker Compose stack (or Kubernetes), so this script installs Docker inside an unprivileged LXC (no host socket passthrough) and runs the full upstream v0.9.81 seven-service stack from /opt/sim-studio: the Next.js app under Bun (ghcr.io/simstudioai/simstudio, the only LAN-facing port: 3000), the Socket.IO realtime server (ghcr.io/simstudioai/realtime, loopback 127.0.0.1:3002 only), a one-shot migrations service (ghcr.io/simstudioai/migrations), an Alpine/supercronic cron scheduler (ghcr.io/simstudioai/cron - without it scheduled workflows and polling triggers do not run), Redis 7 (internal only), PostgreSQL 17 with pgvector (internal only) and a one-shot uploads-init, with upstream's health-gated ordering. Every image is pinned by tag and digest, state lives in the upstream named volumes (postgres_data, sim_uploads), and all secrets are generated per install into /opt/sim-studio/.env (mode 0600). Upstream sizes the app at an 8 GiB memory limit (realtime 1 GiB); this script defaults to 4 CPU, 8192 MB RAM and 25 GB disk.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/sim-studio.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 8192,
+        "hdd": 25,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "License caution (read before production use): the Sim core is Apache-2.0, but the enterprise features under apps/sim/ee (SSO/SCIM, access control, audit logs, data drains) are integral to the published images, are required at build time, and are under the separate Sim Enterprise License - development, testing, evaluation and internal non-production use are permitted, production use of the enterprise features requires a valid Sim Enterprise subscription (sales@sim.ai). This installer runs upstream's own published images unmodified inside your own LXC for your own use; it does not modify or redistribute the ee code. There is no ee-free upstream build.",
+      "type": "warning"
+    },
+    {
+      "text": "Public URL and TLS: set var_simstudio_url=<origin> (for example https://sim.example.com) when creating the container if a TLS reverse proxy will serve Sim under that origin; it becomes NEXT_PUBLIC_APP_URL in /opt/sim-studio/.env and its DNS must resolve to this container or the proxy in front of it. Without the variable the container IP is used as http://<ip>:3000. Sim itself serves plain HTTP on port 3000 - put a TLS terminator in front before exposing it to untrusted networks, and route /socket.io to the loopback-only realtime port 3002 (the browser resolves the realtime endpoint from the page origin when NEXT_PUBLIC_SOCKET_URL is unset, as upstream's compose intends). To use Sim from a localhost-only page, realtime is reachable on this container's loopback 3002.",
+      "type": "info"
+    },
+    {
+      "text": "Ports: the app (3000) is the only LAN-facing port. Realtime publishes on 127.0.0.1:3002 only (SIM_REALTIME_PUBLISH in .env), and Redis (6379) and PostgreSQL (5432) publish no host ports at all - reach them with docker compose -p sim-studio --project-directory /opt/sim-studio exec from inside the container. Change SIM_REALTIME_PUBLISH in .env only if your reverse proxy runs on another host that must reach realtime directly (and set NEXT_PUBLIC_SOCKET_URL for a different host:port). Container logs grow without limit upstream - configure Docker log rotation if that matters to you.",
+      "type": "warning"
+    },
+    {
+      "text": "First run and Chat: no default credential is created. Open the URL and complete initial setup to create the first account. Chat stays hidden (NEXT_PUBLIC_CHAT_DISABLED=true, upstream's manual-install default) until you set COPILOT_API_KEY in /opt/sim-studio/.env and remove that line, then restart sim-studio (systemctl restart sim-studio). Workflow LLM blocks use the provider keys you configure in the UI; nothing is pre-configured.",
+      "type": "info"
+    },
+    {
+      "text": "Secrets generated at install (mode 0600, never committed, never printed): BETTER_AUTH_SECRET, ENCRYPTION_KEY, INTERNAL_API_SECRET, API_ENCRYPTION_KEY, CRON_SECRET (all openssl rand -hex 32) and POSTGRES_PASSWORD (hex 24). ENCRYPTION_KEY encrypts stored credentials and cannot be changed or recovered later - losing /opt/sim-studio/.env loses them. POSTGRES_PASSWORD is applied by PostgreSQL only when it creates the volume, so changing it later locks the app out (rotate with ALTER ROLE inside the db container instead). Back up .env together with the sim-studio_postgres_data and sim-studio_sim_uploads volumes before every update.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: sim-studio-update resolves the newest Sim release and the GHCR digests of the simstudio, realtime, migrations and cron images, refuses downgrades, pulls every new image before stopping anything, snapshots .env and the compose file, moves only the pins, and restarts the stack verifying GET /api/health. The migrations service applies a new database schema on the first start of a new release, so once that has run an older release cannot be assumed to read the database - on failure the previous pin is restored best-effort, but your pre-update volume backup is the real rollback. The cron image is pinned to the release tag when upstream publishes one (it does for v0.9.81) and to its latest tag with a warning otherwise, mirroring upstream's deliberate non-lockstep pinning. Redis and pgvector pins are static on purpose; bump them in /opt/sim-studio/docker-compose.yml manually.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this unprivileged LXC (installed by the installer; nesting and keyctl are enabled by this script - the same requirement every Docker-in-LXC script here has). Upstream memory limits are kept verbatim (app 8 GiB, realtime 1 GiB), which is why this script defaults to 8192 MB RAM; raise var_ram on busy hosts. If a future Proxmox update breaks nested Docker, move the instance to a VM with the /opt/sim-studio tree and its volumes.",
+      "type": "warning"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), far below this stack's defaults (8192 MB RAM, 25 GB disk for a seven-image stack whose app alone carries an 8 GiB upstream memory limit), and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). The CI E2E for this script is therefore expected to fail or time out on resources alone; there is no per-script E2E ignore list in this repo to update - the waiver lives in the PR body and here. The embedded compose stack was instead rendered and validated locally (docker compose config) against the live pinned digests.",
+      "type": "info"
+    }
+  ]
+}

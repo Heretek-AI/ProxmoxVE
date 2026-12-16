@@ -439,6 +439,19 @@
       "catalog_note": "frontend/public/json/komf.json"
     },
     {
+      "app": "lightrag",
+      "script": "ct/lightrag.sh",
+      "type": "ct",
+      "reason_class": "other",
+      "reason": "E2E waiver: this installer fails closed until an operator configures an external LLM and embedding provider in /opt/lightrag/var/lightrag/.env (the LLM_BINDING_* and EMBEDDING_* variables, including EMBEDDING_DIM; no model or provider key is...",
+      "waiver_note": "E2E waiver: this installer fails closed until an operator configures an external LLM and embedding provider in /opt/lightrag/var/lightrag/.env (the LLM_BINDING_* and EMBEDDING_* variables, including EMBEDDING_DIM; no model or provider key is bundled), and the dockur/proxmox harness has no reachable provider endpoint or credentials to preset, so CI E2E create/probe/update is expected to stop at the provider validation by design and cannot prove document indexing or querying. Verified instead against the live published lightrag-latest release (1.5.8; the checksum-verified tap install path, the packaged launcher loopback defaults 127.0.0.1:18055 and var/lightrag/{rag_storage,inputs,tiktoken} layout, and the upstream /health liveness route); see the PR body for the executed evidence.",
+      "owner": "BillyOutlast",
+      "expires_at": "2027-06-14",
+      "renewal_policy": "180d from 2026-12-16 (issue #326); renew by extending expires_at with a fresh PR (grandfathered pattern, D4)",
+      "ref": "issue #326 (Heretek-AI/homebrew-tap PR #241, lightrag-latest 1.5.8)",
+      "catalog_note": "frontend/public/json/lightrag.json"
+    },
+    {
       "app": "mailu",
       "script": "ct/mailu.sh",
       "type": "ct",

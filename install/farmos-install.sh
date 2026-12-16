@@ -218,6 +218,9 @@ msg_ok "Installed PHP 8.3 (FPM)"
 # php-fpm command symlink when the distro only ships php-fpm8.3.
 PHP_VERSION_SHORT="8.3"
 PHP_FPM_BIN="$(command -v "php-fpm${PHP_VERSION_SHORT}" || command -v php-fpm || true)"
+if [[ -z "$PHP_FPM_BIN" && -x "/usr/sbin/php-fpm${PHP_VERSION_SHORT}" ]]; then
+  PHP_FPM_BIN="/usr/sbin/php-fpm${PHP_VERSION_SHORT}"
+fi
 if [[ -z "$PHP_FPM_BIN" ]]; then
   msg_error "php-fpm not found after setup_php; refusing to continue"
   exit 1
@@ -225,13 +228,16 @@ fi
 ln -sf "$PHP_FPM_BIN" /usr/local/bin/php-fpm
 if ! command -v php >/dev/null 2>&1; then
   PHP_BIN="$(command -v "php${PHP_VERSION_SHORT}" || true)"
+  if [[ -z "$PHP_BIN" && -x "/usr/bin/php${PHP_VERSION_SHORT}" ]]; then
+    PHP_BIN="/usr/bin/php${PHP_VERSION_SHORT}"
+  fi
   if [[ -z "$PHP_BIN" ]]; then
     msg_error "php CLI not found after setup_php; refusing to continue"
     exit 1
   fi
   ln -sf "$PHP_BIN" /usr/local/bin/php
 fi
-if ! command -v nginx >/dev/null 2>&1; then
+if ! command -v nginx >/dev/null 2>&1 && [[ ! -x /usr/sbin/nginx ]]; then
   msg_error "nginx not found on PATH after apt install; refusing to continue"
   exit 1
 fi

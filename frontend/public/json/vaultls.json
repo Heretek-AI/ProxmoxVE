@@ -1,0 +1,56 @@
+{
+    "name": "VaulTLS",
+    "slug": "vaultls",
+    "categories": [
+        6
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18063,
+    "documentation": "https://github.com/7ritn/VaulTLS",
+    "website": "https://github.com/7ritn/VaulTLS",
+    "logo": null,
+    "config_path": "/opt/vaultls/vaultls.env",
+    "description": "VaulTLS (upstream 7ritn/VaulTLS 1.4.1): a self-hosted web app for issuing and managing mTLS/SSH certificates from a central CA, with CRL/KRL revocation, OIDC or password login, expiry mail and an optional ACME CA mode. This LXC consumes the Heretek-AI/homebrew-tap standalone vaultls package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs its nginx frontend plus Rust/Rocket backend under systemd, with nginx bound loopback 127.0.0.1:18063 by default (proxy /api/ to the backend's internal loopback port 3737, /crl/ on the same tap port). The mode-0600 env file holds the generated VAULTLS_API_SECRET and bind settings; state (SQLCipher SQLite database, settings.json, CA/CRL/KRL) lives under /opt/vaultls/var/vaultls (mode 0700). A bounded GET /api/server/version probe gates install and update.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/vaultls.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 1024,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default application credentials and no admin account is seeded. Open the VaulTLS UI on the container address (loopback 127.0.0.1:18063 by default; reach it through your reverse proxy or SSH tunnel) and complete the web setup, during which upstream creates the initial TLS CA and the first admin account. The backend API listens only on the internal loopback port 3737 and is reached through nginx /api/; nginx also serves CRL files under /crl/ on the same tap port (upstream's container uses a separate public port 2277).",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: the installer generates VAULTLS_API_SECRET once (openssl rand -base64 32) into /opt/vaultls/vaultls.env (mode 0600); the value is never printed by the installer. The backend refuses to start without it, and the installer and updater preserve an existing env file without regenerating the secret. Back up /opt/vaultls/vaultls.env together with /opt/vaultls/var/vaultls (mode 0700: database.db3 holding CA private keys and password hashes, settings.json which can hold OIDC/mail secrets saved in the web UI, ca/, crl/ and krl/). Keep both private; rotating VAULTLS_API_SECRET may invalidate existing sessions.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18063 in plain HTTP by default (the tap formula service bind; the packaged nginx frontend has no TLS listener configured). VAULTLS_INSECURE=true is seeded so password/OIDC login cookies work over plain loopback HTTP; when you put a TLS reverse proxy on your public hostname in front of the bind, set VAULTLS_INSECURE=false so the cookies stay Secure and restart with systemctl restart vaultls. Do not expose the plain-HTTP bind raw to the internet; to bind beyond loopback, set VAULTLS_HOST/VAULTLS_PORT in /opt/vaultls/vaultls.env (or preset var_vaultls_host / var_vaultls_port before creating the container) and restrict access to a trusted network.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and state: VAULTLS_HOST, VAULTLS_PORT, VAULTLS_INSECURE, VAULTLS_VAR and the generated VAULTLS_API_SECRET live in /opt/vaultls/vaultls.env; apply edits with systemctl restart vaultls. Optional upstream environment (VAULTLS_URL, VAULTLS_OIDC_*, VAULTLS_MAIL_*, VAULTLS_ACME_ENABLED, VAULTLS_CRL_DP_URL, VAULTLS_DB_SECRET) can be appended there; most are also settable in the web UI. The launcher renders its nginx.conf under /opt/vaultls/var/vaultls/run/nginx on every start and keeps the state tree mode 0700. /api/server/version reports upstream's compiled-in v1.4.0 at the v1.4.1 tag (upstream did not bump Cargo.toml); /opt/vaultls/current/bin/vaultls --version is 1.4.1.",
+            "type": "info"
+        },
+        {
+            "text": "Updates and standalone publication: updates via /usr/bin/update run tap_pkg_update from the per-package vaultls-latest release with the exact pinned version 1.4.1 (the per-package release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; bump the pin when a newer tap build is published), relink the launcher, restart the service, and gate on the bounded /api/server/version probe, rolling back to the previous version when restart or the probe fails. The env file and state directory live outside the versioned tap keg so updates never orphan them. Until the standalone vaultls artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated; the installer also refuses to enable a launcher whose embedded nginx path was not relocated for Linux LXC hosts. VaulTLS is licensed GPL-3.0-only; upstream ships only a container image and this package mirrors its two build stages from the pinned v1.4.1 source tarball.",
+            "type": "info"
+        }
+    ]
+}

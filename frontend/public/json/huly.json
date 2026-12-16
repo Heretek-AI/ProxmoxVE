@@ -1,0 +1,57 @@
+{
+    "name": "Huly",
+    "slug": "huly",
+    "categories": [
+        25,
+        18
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18119,
+    "documentation": "https://github.com/hcengineering/huly-selfhost",
+    "website": "https://huly.io",
+    "logo": null,
+    "config_path": "/opt/huly/huly.env",
+    "description": "Huly (hcengineering/huly-selfhost v0.7.242, EPL-2.0): an all-in-one team workspace combining project management, chat, documents, and real-time collaboration. Upstream ships only a 13-service Docker Compose stack (nginx, CockroachDB, Redpanda, MinIO, Elasticsearch, rekoni, transactor, collaborator, account, workspace, front, fulltext, stats), so this LXC consumes the Heretek-AI/homebrew-tap standalone huly text-keg package (tap-pkg.func, checksum-verified, no Linuxbrew), provisions Docker Engine with Compose v2 through the core setup_docker helper, seeds a mode-0600 env file with generated secrets, materializes the pinned compose.yml/.huly.nginx from the package, and runs the stack under systemd on loopback 127.0.0.1:18119 by default. A bounded HTTP probe of the compose nginx front gates install and update.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/huly.sh",
+            "resources": {
+                "cpu": 4,
+                "ram": 8192,
+                "hdd": 32,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default application credentials and no account is seeded. The installer generates SECRET, CR_USER_PASSWORD, and REDPANDA_ADMIN_PWD once (openssl rand -hex 32) into /opt/huly/huly.env (mode 0600) and writes an operator copy to /root/huly-credentials.txt (mode 0600, root only); values are never printed by the installer. Upstream leaves public sign-up enabled by default (DISABLE_SIGNUP is not set), so open the UI and create the first account promptly, then disable public sign-up (for both the front and account services via a compose.override.yml in /opt/huly) if the instance should be invite-only.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: reuse exactly the same SECRET, CockroachDB password (CR_USER_PASSWORD), and Redpanda admin password (REDPANDA_ADMIN_PWD) for an existing data directory. The installer and updater preserve an existing /opt/huly/huly.env and never regenerate its secrets: rotating them breaks existing Huly state. Back up /opt/huly/huly.env, /root/huly-credentials.txt, and the Docker volumes together, and keep both files private.",
+            "type": "warning"
+        },
+        {
+            "text": "Docker stack scope: Huly is not a single native binary. The LXC runs the upstream 13-service Docker Compose stack with images pinned by the launcher-exported HULY_VERSION=v0.7.242 (hardcoreeng/* and upstream datastore images); the standalone tap tarball is a text-keg wrapper carrying only compose.yml, .huly.nginx, reference files, and the huly launcher, so installing it pulls images from their registries. Upstream warns that the shipped CockroachDB and Redpanda settings are not production-ready, and its services use upstream-hardcoded internal MinIO credentials (minioadmin/minioadmin) reachable only on the private Compose network. Optional upstream mail, LiveKit/Love calls, AI bot, calendar, and OAuth integrations are not enabled by the shipped compose.yml.",
+            "type": "info"
+        },
+        {
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18119 in plain HTTP by default (the 13-service stack publishes only the compose nginx container on HTTP_BIND:HTTP_PORT; upstream's sample defaults to all interfaces on port 8080). For LAN or public use set HTTP_BIND, HTTP_PORT, and HOST_ADDRESS (for example huly.example.com) plus SECURE=true behind HTTPS in /opt/huly/huly.env, put your own TLS reverse proxy on the public hostname in front of the bind, then restart with systemctl restart huly. Do not expose the plain-HTTP bind raw to the internet. var_huly_host, var_huly_port, and var_huly_host_address in ct/huly.sh preset these before container creation.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and updates: HTTP_BIND, HTTP_PORT, HOST_ADDRESS, SECURE, TITLE, secrets, and optional VOLUME_*_PATH host paths live in /opt/huly/huly.env; the launcher materializes /opt/huly/compose.yml and /opt/huly/.huly.nginx from the versioned tap package on every start, so extend compose with /opt/huly/compose.override.yml rather than editing the generated files. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 0.7.242 (the per-package huly-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; keep the pin in step with homebrew-tap pkg/packages.json), relink the launcher, restart the systemd unit, and gate on the bounded HTTP / probe, rolling back to the previous version when the probe fails. Data lives in Docker named volumes (project huly_v7: huly_v7_elastic, huly_v7_files, huly_v7_cr_data, huly_v7_cr_certs, huly_v7_redpanda) unless VOLUME_*_PATH absolute host directories are set; back up those volumes and the env file. huly down keeps volumes. Licence: EPL-2.0 (the pulled images follow upstream terms). Until the standalone huly artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated.",
+            "type": "info"
+        }
+    ]
+}

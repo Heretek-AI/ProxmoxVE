@@ -1,0 +1,60 @@
+{
+    "name": "SillyTavern",
+    "slug": "sillytavern",
+    "categories": [
+        20
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18134,
+    "documentation": "https://docs.sillytavern.app/",
+    "website": "https://github.com/SillyTavern/SillyTavern",
+    "logo": null,
+    "config_path": "/opt/sillytavern/config/config.yaml",
+    "description": "SillyTavern (upstream SillyTavern/SillyTavern 1.19.1): a browser web UI and Node.js server for LLM roleplay and chat against external backends such as OpenRouter, Ollama, OpenAI and Anthropic. This LXC consumes the Heretek-AI/homebrew-tap standalone sillytavern package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs the pure-JS app tree under Node 24 on the tap registry port 18134, loopback by default with basic auth enabled. The installer seeds /opt/sillytavern/config/config.yaml (mode 0600) once with a generated 64-hex basic-auth password for admin and an operator copy at /root/sillytavern-credentials.txt; data, backups and global extensions live under /opt/sillytavern/var outside the versioned keg, and a bounded authenticated GET /version probe gates install and update. LLM backends and API keys are configured in the web UI and never bundled.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/sillytavern.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no fixed default credentials. The installer generates a 64-hex basic-auth password for username admin once (openssl rand -hex 32) into /opt/sillytavern/config/config.yaml (mode 0600), with basicAuthMode enabled, and writes an operator copy to /root/sillytavern-credentials.txt (mode 0600, root only); values are never printed by the installer. Read the password inside the container and keep both files private. LLM backends (OpenRouter, Ollama, OpenAI, Anthropic, Google, and others) and their API keys are configured in the SillyTavern web UI after first start; no model, provider key, database, or external service is bundled, and optional extension model downloads need outbound HTTPS (disable them in the config when offline).",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: the installer and updater preserve an existing /opt/sillytavern/config/config.yaml and /opt/sillytavern/sillytavern.env and never regenerate the basic-auth password over an existing config; operator edits persist across reinstalls and updates. Deleting the config seeds a new password on the next install start. Back up the config, env file, /root/sillytavern-credentials.txt, and /opt/sillytavern/var together, and keep them private.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS and bind warning: the installer defaults to loopback 127.0.0.1:18134 in plain HTTP with basic auth enabled (listen: true in the seeded config; upstream's Docker default binds all interfaces on port 8000 with basic auth off). For LAN or public use, edit listenAddress.ipv4 and port in /opt/sillytavern/config/config.yaml (or preset var_sillytavern_host / var_sillytavern_port before creating the container), put your own TLS reverse proxy in front of the bind, and restart with systemctl restart sillytavern. Never expose the plain-HTTP bind raw to the internet; no TLS listener is enabled by default.",
+            "type": "warning"
+        },
+        {
+            "text": "Authentication note: upstream enables its basic-auth middleware only while listen: true, so the seed template keeps listen: true even on the loopback bind and sets basicAuthMode: true with username admin and the generated password. If you change the bind or disable basic auth, keep access restricted by your reverse proxy/firewall or enable SillyTavern user accounts; do not copy upstream Docker's basicAuthMode false on a public bind.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and updates: network binding/port, basic-auth credentials, whitelist/hostWhitelist, TLS, and backend settings live in /opt/sillytavern/config/config.yaml; the launcher paths and NODE_ENV live in /opt/sillytavern/sillytavern.env (mode 0600), and data, backups and global extensions live under /opt/sillytavern/var (mode 0700) so they survive tap updates. Updates via /usr/bin/update pin the exact tap version 1.19.1 (the per-package sillytavern-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink the launcher, restart the service, and gate on the bounded authenticated GET /version probe, rolling back to the previous version with a re-probe when restart or probe fails. Until the standalone sillytavern artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated. The container provisions Node 24 via setup_nodejs and the packaged launcher enforces major 24.",
+            "type": "info"
+        },
+        {
+            "text": "Licence: AGPL-3.0-only. SillyTavern is network-facing AGPL software; if you serve it to others, comply with the AGPL source-availability obligations for your modified version.",
+            "type": "info"
+        }
+    ]
+}

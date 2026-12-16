@@ -1,0 +1,69 @@
+{
+    "name": "OPSI",
+    "slug": "opsi",
+    "categories": [
+        19,
+        9
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 4447,
+    "documentation": "https://docs.opsi.org/opsi-docs-en/4.3/server/installation/deb.html",
+    "website": "https://opsi.org",
+    "logo": null,
+    "config_path": "/etc/opsi/opsiconfd.conf",
+    "description": "OPSI 4.3 (uib GmbH): an open-source client-management appliance for Windows, Linux and macOS devices (OS installation, software deployment, patch/config management, hardware and software inventory), split into a central config server (opsiconfd, HTTPS/JSON-RPC on 4447, state in MariaDB) and depot servers that serve software, boot images and PXE media to clients. This unprivileged Debian 13 LXC follows upstream's documented Debian install exactly: Grafana apt repo plus the OBS home:uibmz:opsi:4.3:/stable Debian_13 repo (signed-by keyrings, Packages authenticated by the OBS Release key), then the pinned opsi-server-full 4.3.5.3-1 metapackage (verified against the live OBS index at install time), which pulls opsiconfd, opsipxeconfd, opsi-tftpd-hpa, opsi-webgui, MariaDB, Redis with the time-series module, Grafana and Samba, and runs upstream's own opsiconfd setup (system users/groups, sudoers, Samba shares, TLS certificate for the server FQDN, MariaDB database/user with a setup-generated password). A bounded probe requires opsiconfd active and HTTPS 4447 answering before install reports success; updates snapshot the database, /etc/opsi and package versions, upgrade from the pinned OBS channel, re-probe, and attempt an apt rollback on failure.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/opsi.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 64,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Scope and shape decision, honestly: this is the native apt install (both the config-server and depot-server roles on this one host, which is upstream's supported single-server layout), deliberately NOT the upstream opsi-docker Compose stack inside Docker-in-LXC. The Docker image serves its depot by WebDAV only (no Samba), would publish TFTP through Docker NAT on a LAN appliance whose whole job is PXE-booting clients, and needs privileged/nested Docker features this unprivileged LXC does not have. A Homebrew formula was assessed and rejected in Heretek-AI/homebrew-tap PR #189 (docs/opsi-assessment.md): OPSI is a fixed-port, fixed-path, system-mutating LAN appliance, not a loopback service. The recorded pin is opsi-server-full 4.3.5.3-1 from the OBS 4.3 stable channel (components resolved from the same repo at install time and recorded in /opt/opsi/.versions); if OBS rotates the pin away, the installer fails closed and names the version to bump to.",
+            "type": "info"
+        },
+        {
+            "text": "Network identity is a hard prerequisite, not a nicety: give this container a static IP on a bridged vmbr (not NAT), set var_opsi_fqdn to a dotted FQDN before creating it (for example var_opsi_fqdn=opsi.example.com), and publish a DNS A record for that FQDN pointing at the container IP. The installer writes the FQDN to /etc/hostname and /etc/hosts before apt runs because the package postinst already executes opsiconfd setup and issues the TLS certificate for the then-current name; renaming later means opsiconfd setup --rename-server. Without a preset FQDN the container hostname is used as-is and the certificate is issued for that (possibly dotless) name, which is only honest for a first look. Clients, depots and PXE bootloaders all reach the server by FQDN at fixed ports, so a server that only answers on a transient DHCP address will strand its clients.",
+            "type": "warning"
+        },
+        {
+            "text": "PXE boot worked example (host step this script cannot do for you): keep this container on the client LAN/VLAN, allow 4447/tcp, 4441/tcp, 445/tcp and 69/udp plus the TFTP data/TID range (UDP 1024-65535) to it in the Proxmox host firewall, and tell your existing DHCP server to hand PXE clients this server as boot server. ISC DHCP example from the upstream documentation, with the container IP substituted: next-server 192.168.1.10; filename \"opsi/loader/opsi-netboot.x64.efi\"; if substring (option vendor-class-identifier, 19, 1) = \"0\" { filename \"opsi/loader/opsi-netboot.x86.bios\"; } else if substring (option vendor-class-identifier, 19, 1) = \"7\" { filename \"opsi/loader/opsi-netboot.x64.efi\"; } else if substring (option vendor-class-identifier, 15, 5) = \"00011\" { filename \"opsi/loader/opsi-netboot.arm64.efi\"; } — that is DHCP option 66 (next-server) and option 67 (filename, firmware-dependent). This installer deliberately does not install or run a DHCP server (opsi-server-full does not depend on one): only run ISC DHCP inside this container if it is the designated DHCP server for that client VLAN, and note the opsi-tftpd-hpa service (systemctl status opsi-tftpd-hpa) must be verified with a real PXE client after install.",
+            "type": "warning"
+        },
+        {
+            "text": "Unprivileged-LXC limits, stated plainly: everything runs as container root mapped into the user namespace, so opsiconfd can bind 4447 and the TFTP server can bind 69/udp in its own network namespace, and opsiconfd setup runs its full task list (users, sudoers patch, Samba share config, /etc/shadow re-righting, /proc/sys/net/ipv4/ip_unprivileged_port_start). Samba, TFTP and opsipxeconfd are installed and enabled, but the install probe gates only on opsiconfd/HTTPS 4447 — it does not prove a Samba depot share or a PXE boot. Verify after install from the LAN: systemctl status opsipxeconfd opsi-tftpd-hpa smbd, then boot a real client. If smbd refuses to start under the user namespace, journalctl -u smbd names the missing capability; serving depots over WebDAV (4447) instead of Samba remains available.",
+            "type": "warning"
+        },
+        {
+            "text": "Secrets: the Linux/Samba admin password is generated at install time (hex only) and the MariaDB password is generated by upstream opsiconfd setup itself (setup_mysql_user) and written to /etc/opsi/backends/mysql.conf. Both are captured only into /root/opsi.creds (mode 0600, root only) and are never printed by the installer or the updater; the captured setup log is mode 0600 and is deleted on successful install (kept on failure for diagnosis). This installer tightens mysql.conf to mode 0640 group opsifileadmins after setup (upstream ships 0664; the opsiconfd run-as user has primary group opsifileadmins so the service still reads it), but upstream setup re-rights /etc/opsi on every run, so re-check the mode after upgrades. Log in as adminuser (PAM; same generated password was set for Samba via smbpasswd), then change it with both passwd adminuser and smbpasswd adminuser — the two copies are separate. The random pcpatch depot-user password stays in /etc/opsi/passwd managed by opsiconfd and is not copied into the credential file. There is no default password.",
+            "type": "warning"
+        },
+        {
+            "text": "First-run steps the installer deliberately does not automate: upload the free OPSI Basic license file (extensions are license-gated), install the standard products and boot images you need from the WebGUI or the desktop admin client, and create clients. The opsi-linux-bootimage package is installed as a dependency, but Windows/Linux OS-installation products and client agents are per-fleet choices, not install-time defaults.",
+            "type": "info"
+        },
+        {
+            "text": "Updates run through /usr/bin/update (opsi-update): it refreshes the OBS/Grafana apt indexes and verifies the target version first (failure leaves the running stack untouched), snapshots the MariaDB database (mariadb-dump/mysqldump with the password from mysql.conf via MYSQL_PWD, never printed), a copy of /etc/opsi and the installed package versions into /var/backups/opsi/<timestamp> (mode 0700; it contains the database password and TLS keys — protect and prune it by hand), then upgrades opsi-server-full from the pinned OBS stable channel (latest by default, or an exact version), restarts opsiconfd and gates on the HTTPS 4447 probe. On failure it attempts an apt rollback to the recorded previous package versions and re-probes, reporting the outcome either way. Rollback honesty: database migrations run by newer packages may not be reversible by a package downgrade alone — if the rollback probe fails, the snapshot dump in /var/backups/opsi is the restore point and may need to be restored into MariaDB manually. Back up before major version jumps.",
+            "type": "info"
+        },
+        {
+            "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (below this appliance's 4 GB / 64 GB provisioning; upstream recommends at least 60 GB in /var/lib/opsi for production depots) and cannot exercise a LAN appliance at all — there is no client subnet, no DHCP/PXE peer, no Windows/Linux client to deploy to, and no reachable FQDN/DNS for the certificate inside the nested guest. CI E2E for this script is therefore expected to fail or time out on resources alone and could not prove PXE/Samba behaviour even with more room; see the PR body. Verified instead against live upstream evidence on 2026-12-15: the Debian/Ubuntu installation guide (Grafana + OBS Debian_13 repo snippets and the opsi-server-full step), the live OBS Debian_13 Packages index (pin and component versions, amd64 and arm64), the opsi-server-full and opsiconfd package postinsts (non-interactive setup runs), and the upstream v4.3 setup source (MySQL auto-configuration generating the database password, system user/group model behind the 0640 tightening, and the FQDN-bound TLS setup).",
+            "type": "info"
+        }
+    ]
+}

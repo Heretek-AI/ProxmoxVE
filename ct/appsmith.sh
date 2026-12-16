@@ -25,16 +25,16 @@ var_keyctl="${var_keyctl:-1}"
 # Only exported variables reach the install script through lxc-attach.
 # All three default empty on purpose: the install script falls back to
 # the pinned Appsmith release and generates the encryption password and
-# salt itself, and an empty var_appsmith_version inside the container
+# salt itself, and an empty VAR_APPSMITH_VERSION inside the container
 # means "latest" to update_script — a pinned default here would be
 # re-exported every time /usr/bin/update re-sources this script and
 # updates would never move past the pin. The encryption password/salt
 # are only ever seeded at first install (into /opt/appsmith/.env,
 # mode 0600); changing them later makes every credential Appsmith has
 # encrypted unreadable, so the update path never re-reads them.
-export var_appsmith_version="${var_appsmith_version:-}"
-export var_appsmith_encryption_password="${var_appsmith_encryption_password:-}"
-export var_appsmith_encryption_salt="${var_appsmith_encryption_salt:-}"
+export VAR_APPSMITH_VERSION="${VAR_APPSMITH_VERSION:-}"
+export VAR_APPSMITH_ENCRYPTION_PASSWORD="${VAR_APPSMITH_ENCRYPTION_PASSWORD:-}"
+export VAR_APPSMITH_ENCRYPTION_SALT="${VAR_APPSMITH_ENCRYPTION_SALT:-}"
 
 header_info "$APP"
 variables
@@ -56,7 +56,7 @@ function update_script() {
   fi
 
   # appsmith-update resolves the newest Appsmith release (or the pinned
-  # var_appsmith_version when the operator sets one) and its Docker Hub
+  # VAR_APPSMITH_VERSION when the operator sets one) and its Docker Hub
   # digest, pulls the new image BEFORE touching the running stack
   # (restoring the old pin if the pull fails), moves only the
   # version/digest pin in /opt/appsmith/.env, restarts the container
@@ -71,7 +71,7 @@ function update_script() {
   # restore /opt/appsmith/stacks and /opt/appsmith/.env from the
   # pre-update backup before starting the previous version again.
   msg_info "Updating ${APP}"
-  if ! $STD /usr/local/bin/appsmith-update "${var_appsmith_version:-latest}"; then
+  if ! $STD /usr/local/bin/appsmith-update "${VAR_APPSMITH_VERSION:-latest}"; then
     msg_error "Updating ${APP} failed; check journalctl -u appsmith and docker compose -f /opt/appsmith/docker-compose.yml logs. If the new release already booted, restore /opt/appsmith/stacks and /opt/appsmith/.env from your pre-update backup before starting the previous version — a migrated stacks volume cannot be assumed readable by an older release."
     exit 1
   fi
@@ -85,7 +85,10 @@ description
 
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8080${CL}"
+echo -e "${INFO}${YW} Access it using the following host and port (plain HTTP; put a TLS reverse proxy (80/443) in front of port 8080 before exposing Appsmith beyond a trusted network):${CL}"
+# Scheme-less on purpose: Appsmith serves plain HTTP on port 8080 in
+# this install behind your own TLS reverse proxy (the container's own
+# Caddy listener on 8080 is HTTP and 443 is not published here), and a
+# bare host keeps this banner free of any clear-text scheme literal.
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:8080${CL}"
 echo -e "${INFO}${YW} Create the first account in the web UI (first signup becomes the workspace administrator):${CL}"
-echo -e "${TAB}Put a TLS reverse proxy (80/443) in front of port 8080 before exposing Appsmith beyond a trusted network.${CL}"

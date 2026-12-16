@@ -64,7 +64,7 @@ if [[ -f /proc/cpuinfo ]] && ! grep -qw avx /proc/cpuinfo; then
 fi
 
 # --- Appsmith version pin ----------------------------------------------------
-# Empty var_appsmith_version installs the pinned release above. A version
+# Empty VAR_APPSMITH_VERSION installs the pinned release above. A version
 # may be given with or without the leading v (Docker Hub tags are
 # v-prefixed, GitHub release numbers are usually quoted bare); it is
 # normalized to the Docker tag form here. Any non-pinned version has its
@@ -78,9 +78,9 @@ normalize_appsmith_tag() {
   esac
 }
 
-APPSMITH_VERSION_INPUT="${var_appsmith_version:-${APPSMITH_PINNED_TAG}}"
+APPSMITH_VERSION_INPUT="${VAR_APPSMITH_VERSION:-${APPSMITH_PINNED_TAG}}"
 if [[ ! "${APPSMITH_VERSION_INPUT}" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  msg_error "Invalid var_appsmith_version: ${APPSMITH_VERSION_INPUT} (expected a release version such as ${APPSMITH_PINNED_TAG}, with or without the leading v)"
+  msg_error "Invalid VAR_APPSMITH_VERSION: ${APPSMITH_VERSION_INPUT} (expected a release version such as ${APPSMITH_PINNED_TAG}, with or without the leading v)"
   exit 1
 fi
 APPSMITH_TAG="$(normalize_appsmith_tag "${APPSMITH_VERSION_INPUT}")"
@@ -105,7 +105,7 @@ resolve_appsmith_digest() {
 if [[ "${APPSMITH_TAG}" == "${APPSMITH_PINNED_TAG}" ]]; then
   APPSMITH_DIGEST="${APPSMITH_PINNED_DIGEST}"
 else
-  msg_warn "var_appsmith_version overrides the pinned Appsmith ${APPSMITH_PINNED_TAG}; resolving the ${APPSMITH_TAG} digest live from Docker Hub (no recorded digest exists for it)"
+  msg_warn "VAR_APPSMITH_VERSION overrides the pinned Appsmith ${APPSMITH_PINNED_TAG}; resolving the ${APPSMITH_TAG} digest live from Docker Hub (no recorded digest exists for it)"
   APPSMITH_DIGEST="$(resolve_appsmith_digest "${APPSMITH_TAG}")" || {
     msg_error "Could not resolve the Docker Hub digest for Appsmith ${APPSMITH_TAG}; refusing to install unpinned"
     exit 1
@@ -125,7 +125,7 @@ fi
 # for your datasources: they must never change after first boot, or
 # those stored credentials become unreadable. Generated here per
 # install (openssl rand -hex 32) unless the operator presets
-# var_appsmith_encryption_password / var_appsmith_encryption_salt at
+# VAR_APPSMITH_ENCRYPTION_PASSWORD / VAR_APPSMITH_ENCRYPTION_SALT at
 # create time; presets are restricted to a printable, whitespace-free
 # alphabet so the values survive .env interpolation verbatim. They land
 # only in /opt/appsmith/.env (mode 0600) and are never printed.
@@ -137,15 +137,15 @@ validate_appsmith_secret() {
   fi
 }
 
-APPSMITH_ENCRYPTION_PASSWORD="${var_appsmith_encryption_password:-}"
+APPSMITH_ENCRYPTION_PASSWORD="${VAR_APPSMITH_ENCRYPTION_PASSWORD:-}"
 if [[ -n "${APPSMITH_ENCRYPTION_PASSWORD}" ]]; then
-  validate_appsmith_secret "var_appsmith_encryption_password" "${APPSMITH_ENCRYPTION_PASSWORD}"
+  validate_appsmith_secret "VAR_APPSMITH_ENCRYPTION_PASSWORD" "${APPSMITH_ENCRYPTION_PASSWORD}"
 else
   APPSMITH_ENCRYPTION_PASSWORD="$(openssl rand -hex 32)"
 fi
-APPSMITH_ENCRYPTION_SALT="${var_appsmith_encryption_salt:-}"
+APPSMITH_ENCRYPTION_SALT="${VAR_APPSMITH_ENCRYPTION_SALT:-}"
 if [[ -n "${APPSMITH_ENCRYPTION_SALT}" ]]; then
-  validate_appsmith_secret "var_appsmith_encryption_salt" "${APPSMITH_ENCRYPTION_SALT}"
+  validate_appsmith_secret "VAR_APPSMITH_ENCRYPTION_SALT" "${APPSMITH_ENCRYPTION_SALT}"
 else
   APPSMITH_ENCRYPTION_SALT="$(openssl rand -hex 32)"
 fi

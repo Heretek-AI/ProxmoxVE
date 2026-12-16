@@ -38,7 +38,7 @@
       "type": "info"
     },
     {
-      "text": "Secrets warning: the installer generates APPSMITH_ENCRYPTION_PASSWORD and APPSMITH_ENCRYPTION_SALT once (openssl rand -hex 32, or your var_appsmith_encryption_password/var_appsmith_encryption_salt presets) into /opt/appsmith/.env (mode 0600, root only); values are never printed. These encrypt every credential Appsmith stores for your datasources — changing or losing them makes those stored credentials unreadable, and the stacks/configuration/docker.env the entrypoint generates holds the embedded MongoDB/Redis credentials besides. Back up /opt/appsmith/.env together with the whole /opt/appsmith/stacks tree (embedded MongoDB, PostgreSQL and Redis data included), keep both private, and never edit the two secret lines after first boot.",
+      "text": "Secrets warning: the installer generates APPSMITH_ENCRYPTION_PASSWORD and APPSMITH_ENCRYPTION_SALT once (openssl rand -hex 32, or your VAR_APPSMITH_ENCRYPTION_PASSWORD/VAR_APPSMITH_ENCRYPTION_SALT presets) into /opt/appsmith/.env (mode 0600, root only); values are never printed. These encrypt every credential Appsmith stores for your datasources — changing or losing them makes those stored credentials unreadable, and the stacks/configuration/docker.env the entrypoint generates holds the embedded MongoDB/Redis credentials besides. Back up /opt/appsmith/.env together with the whole /opt/appsmith/stacks tree (embedded MongoDB, PostgreSQL and Redis data included), keep both private, and never edit the two secret lines after first boot.",
       "type": "warning"
     },
     {

@@ -75,11 +75,64 @@ pgbackweb_port_valid() {
 
 # Read one KEY from the per-service env file without printing secrets
 # to the terminal. Callers pass only the fixed key names below. The file
-# is not sourced: the formula caveats note its unquoted values are not
-# shell-safe.
+# is not sourced: parse the supported systemd EnvironmentFile subset
+# (comment/blank lines, whitespace around KEY and VALUE, single/double
+# quotes with backslash escapes inside double quotes, last assignment
+# wins) without evaluating shell syntax.
 pgbackweb_env_value() {
-  local key="$1"
-  sed -n "s/^${key}=//p" "$PGBACKWEB_ENV_FILE" 2>/dev/null | tail -n 1
+  local key="$1" line key_part raw ch value="" esc=0
+  [[ -r "$PGBACKWEB_ENV_FILE" ]] || return 0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    line="${line#"${line%%[![:space:]]*}"}"
+    [[ -z "$line" || "$line" == '#'* || "$line" == ';'* ]] && continue
+    [[ "$line" == *=* ]] || continue
+    key_part="${line%%=*}"
+    key_part="${key_part%"${key_part##*[![:space:]]}"}"
+    [[ "$key_part" == "$key" ]] || continue
+    raw="${line#*=}"
+    raw="${raw#"${raw%%[![:space:]]*}"}"
+    case "$raw" in
+    \'*)
+      raw="${raw#\'}"
+      if [[ "$raw" == *\'* ]]; then
+        value="${raw%%\'*}"
+      else
+        value=""
+      fi
+      ;;
+    \"*)
+      raw="${raw#\"}"
+      value=""
+      esc=0
+      while [[ -n "$raw" ]]; do
+        ch="${raw:0:1}"
+        raw="${raw:1}"
+        if ((esc)); then
+          case "$ch" in
+          n) value+=$'\n' ;;
+          t) value+=$'\t' ;;
+          r) value+=$'\r' ;;
+          '"') value+='"' ;;
+          \\) value+="\\" ;;
+          *) value+="\\${ch}" ;;
+          esac
+          esc=0
+        elif [[ "$ch" == \\ ]]; then
+          esc=1
+        elif [[ "$ch" == '"' ]]; then
+          break
+        else
+          value+="$ch"
+        fi
+      done
+      ;;
+    *)
+      value="${raw%"${raw##*[![:space:]]}"}"
+      ;;
+    esac
+  done <"$PGBACKWEB_ENV_FILE"
+  printf '%s\n' "$value"
 }
 
 # PBW_LISTEN_HOST/PBW_LISTEN_PORT from the env file (operator-editable),
@@ -110,8 +163,9 @@ pgbackweb_env_port() {
 }
 
 # Optional PBW_PATH_PREFIX from the env file, restricted to URL-safe path
-# segments so it can be appended to the local probe URL. Empty or
-# malformed values fall back to the unprefixed routes.
+# segments (including '+', which upstream v0.6.2 accepts) so it can be
+# appended to the local probe URL. Empty or malformed values fall back to
+# the unprefixed routes.
 pgbackweb_env_path_prefix() {
   local prefix=""
   if [[ -s "$PGBACKWEB_ENV_FILE" ]]; then
@@ -126,7 +180,7 @@ pgbackweb_env_path_prefix() {
       ;;
     esac
     case "$prefix" in
-    *[!A-Za-z0-9/._~-]* | */ | *..* | *//*)
+    *[!A-Za-z0-9/._~+-]* | */ | *..* | *//*)
       prefix=""
       ;;
     *)
@@ -136,12 +190,13 @@ pgbackweb_env_path_prefix() {
   printf '%s\n' "$prefix"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
+# Probe host for a configured bind: only the wildcard bind is mapped to
+# 127.0.0.1; specific loopback addresses (for example 127.0.0.2) and LAN
+# binds are probed at the configured address.
 pgbackweb_probe_host() {
   local host="$1"
   case "$host" in
-  0.0.0.0 | 127.*)
+  0.0.0.0)
     printf '%s\n' "127.0.0.1"
     ;;
   *)
@@ -162,8 +217,8 @@ pgbackweb_probe_url() {
   port="$(pgbackweb_env_port)"
   prefix="$(pgbackweb_env_path_prefix)"
   case "$probe_host" in
-  127.0.0.1)
-    printf 'http://127.0.0.1:%s%s/api/v1/health\n' "$port" "$prefix"
+  127.*)
+    printf 'http://%s:%s%s/api/v1/health\n' "$probe_host" "$port" "$prefix"
     ;;
   *)
     printf '%s:%s%s/api/v1/health\n' "$probe_host" "$port" "$prefix"
@@ -223,8 +278,8 @@ pgbackweb_run_migrate() {
 }
 
 # Roll the tap package back, relink the binary, restart the previous
-# version, and probe it. Used when an update fails after the current swap
-# (migrations, restart, or probe failure).
+# version, and probe it. Used when an update that changed the active
+# package fails (migrations, restart, or probe failure).
 pgbackweb_rollback_and_probe() {
   if tap_pkg_rollback pgbackweb; then
     ln -sf /opt/pgbackweb/current/bin/pgbackweb /usr/local/bin/pgbackweb
@@ -236,6 +291,20 @@ pgbackweb_rollback_and_probe() {
     fi
   else
     msg_error "Rollback failed; check journalctl -u pgbackweb"
+  fi
+}
+
+# Restart and probe the package that was already active. Used when the
+# update attempt did not change /opt/pgbackweb/current (same version
+# reinstall), so tap_pkg_rollback has no .previous rollback point and
+# must not be invoked (it would fail or select a stale older version).
+pgbackweb_restart_and_probe() {
+  ln -sf /opt/pgbackweb/current/bin/pgbackweb /usr/local/bin/pgbackweb
+  systemctl restart pgbackweb || true
+  if pgbackweb_wait_for_health; then
+    msg_error "Restarted the existing ${APP} version (healthy again); the update itself failed"
+  else
+    msg_error "Existing ${APP} version also failed the /api/v1/health probe; check journalctl -u pgbackweb"
   fi
 }
 
@@ -285,10 +354,9 @@ function update_script() {
   # back only when this attempt actually changed current; an unconditional
   # rollback would silently downgrade to .previous on a transient fetch
   # or verification failure.
-  local current_before=""
+  local current_before="" current_after="" package_changed=0
   current_before=$(readlink /opt/pgbackweb/current 2>/dev/null || true)
   if ! tap_pkg_update pgbackweb "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
     current_after=$(readlink /opt/pgbackweb/current 2>/dev/null || true)
     if [[ "$current_after" != "$current_before" ]]; then
       msg_error "Tap update failed after activation; rolling back"
@@ -297,6 +365,10 @@ function update_script() {
       msg_error "Tap update failed before activation; current version unchanged"
     fi
     exit 1
+  fi
+  current_after=$(readlink /opt/pgbackweb/current 2>/dev/null || true)
+  if [[ "$current_after" != "$current_before" ]]; then
+    package_changed=1
   fi
   ln -sf /opt/pgbackweb/current/bin/pgbackweb /usr/local/bin/pgbackweb
   msg_ok "Updated ${APP} package"
@@ -308,31 +380,48 @@ function update_script() {
   systemctl stop pgbackweb || true
   if ! pgbackweb_run_migrate; then
     # Migrations are forward-only: a failed goose run may have applied
-    # some migrations. Rolling the code back is best-effort; the probe
-    # below confirms the previous version still serves.
-    msg_error "goose migrations failed on the updated package; rolling back"
-    pgbackweb_rollback_and_probe
+    # some migrations. Rolling the code back is best-effort when the
+    # attempt actually changed the package; otherwise restart the same
+    # package without a rollback point; the probe confirms it serves.
+    if [[ "$package_changed" == "1" ]]; then
+      msg_error "goose migrations failed on the updated package; rolling back"
+      pgbackweb_rollback_and_probe
+    else
+      msg_error "goose migrations failed on the unchanged package; restarting it"
+      pgbackweb_restart_and_probe
+    fi
     exit 1
   fi
   msg_ok "PG Back Web database migrations applied"
 
   msg_info "Restarting Service"
   if ! systemctl restart pgbackweb; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    pgbackweb_rollback_and_probe
+    if [[ "$package_changed" == "1" ]]; then
+      msg_error "Failed to restart ${APP} on the updated package; rolling back"
+      pgbackweb_rollback_and_probe
+    else
+      msg_error "Failed to restart ${APP} on the unchanged package; retrying it"
+      pgbackweb_restart_and_probe
+    fi
     exit 1
   fi
   msg_ok "Restarted Service"
 
   # A swapped-in package can pass checksum verification yet fail to
   # serve. Probe the health route before reporting success; on failure
-  # roll back, restart the previous version, and probe that too.
+  # roll back when the package changed, otherwise restart the unchanged
+  # package, and probe that too.
   if pgbackweb_wait_for_health; then
     msg_ok "Updated successfully!"
     exit 0
   fi
-  msg_error "${APP} did not pass the /api/v1/health probe on the updated package; rolling back"
-  pgbackweb_rollback_and_probe
+  if [[ "$package_changed" == "1" ]]; then
+    msg_error "${APP} did not pass the /api/v1/health probe on the updated package; rolling back"
+    pgbackweb_rollback_and_probe
+  else
+    msg_error "${APP} did not pass the /api/v1/health probe on the unchanged package; restarting it"
+    pgbackweb_restart_and_probe
+  fi
   exit 1
 }
 

@@ -208,6 +208,87 @@ class PgBackWebInstallerTests(unittest.TestCase):
                     "http://127.0.0.1:18015/pgbackweb/api/v1/health",
                 )
 
+    def test_env_parse_quoted_values_whitespace_and_comments(self) -> None:
+        for name, source in (("install", self.installer), ("ct", self.ct)):
+            with self.subTest(source=name):
+                out = self._run_env_helpers(
+                    source,
+                    "# PBW_LISTEN_HOST=10.0.0.9\n"
+                    "; PBW_LISTEN_PORT=1\n"
+                    '  PBW_LISTEN_HOST = "127.0.0.2"  \n'
+                    "PBW_LISTEN_PORT='18443'\n"
+                    'PBW_PATH_PREFIX="/pgbackweb"\n'
+                    "\n",
+                )
+                self.assertEqual(out["host"], "127.0.0.2")
+                self.assertEqual(out["port"], "18443")
+                self.assertEqual(out["prefix"], "/pgbackweb")
+                self.assertEqual(out["probe_host"], "127.0.0.2")
+                self.assertEqual(
+                    out["probe_url"],
+                    "http://127.0.0.2:18443/pgbackweb/api/v1/health",
+                )
+
+    def test_env_value_parses_without_shell_execution(self) -> None:
+        for name, source in (("install", self.installer), ("ct", self.ct)):
+            fn = _extract_function(source, "pgbackweb_env_value")
+            with tempfile.TemporaryDirectory() as tmp:
+                env_file = Path(tmp) / "pgbackweb.env"
+                marker = Path(tmp) / "executed"
+                env_file.write_text(
+                    'PBW_TEST="$(touch ' + str(marker) + ')"\n'
+                    'PBW_ESC="a\\\"b\\\\c"\n'
+                    "PBW_SINGLE='literal $HOME \\n'\n"
+                )
+                script = (
+                    "unset PGBACKWEB_HOST PGBACKWEB_PORT\n"
+                    + fn
+                    + f'\nPGBACKWEB_ENV_FILE="{env_file}"\n'
+                    + 'printf "test=%s\\n" "$(pgbackweb_env_value PBW_TEST)"\n'
+                    + 'printf "esc=%s\\n" "$(pgbackweb_env_value PBW_ESC)"\n'
+                    + 'printf "single=%s\\n" "$(pgbackweb_env_value PBW_SINGLE)"\n'
+                )
+                proc = self.run_bash(script)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertFalse(marker.exists(), "env parser executed shell syntax")
+                values = dict(
+                    line.split("=", 1)
+                    for line in proc.stdout.splitlines()
+                    if "=" in line
+                )
+                self.assertEqual(values["test"], "$(touch " + str(marker) + ")")
+                self.assertEqual(values["esc"], 'a"b\\c')
+                self.assertEqual(values["single"], "literal $HOME \\n")
+
+    def test_path_prefix_preserves_plus(self) -> None:
+        for name, source in (("install", self.installer), ("ct", self.ct)):
+            with self.subTest(source=name):
+                out = self._run_env_helpers(
+                    source,
+                    "PBW_LISTEN_HOST=127.0.0.1\n"
+                    "PBW_LISTEN_PORT=18015\n"
+                    "PBW_PATH_PREFIX=/pg+backup\n",
+                )
+                self.assertEqual(out["prefix"], "/pg+backup")
+                self.assertEqual(
+                    out["probe_url"],
+                    "http://127.0.0.1:18015/pg+backup/api/v1/health",
+                )
+
+    def test_probe_preserves_specific_loopback_address(self) -> None:
+        for name, source in (("install", self.installer), ("ct", self.ct)):
+            with self.subTest(source=name):
+                out = self._run_env_helpers(
+                    source,
+                    "PBW_LISTEN_HOST=127.0.0.2\nPBW_LISTEN_PORT=18015\n",
+                )
+                self.assertEqual(out["host"], "127.0.0.2")
+                self.assertEqual(out["probe_host"], "127.0.0.2")
+                self.assertEqual(
+                    out["probe_url"],
+                    "http://127.0.0.2:18015/api/v1/health",
+                )
+
     def test_env_parse_wildcard_and_lan_binds(self) -> None:
         for name, source in (("install", self.installer), ("ct", self.ct)):
             with self.subTest(source=name, bind="wildcard"):
@@ -488,6 +569,59 @@ class PgBackWebInstallerTests(unittest.TestCase):
         self.assertGreaterEqual(update.count("pgbackweb_rollback_and_probe"), 4)
         self.assertGreaterEqual(self.ct.count("pgbackweb_wait_for_health"), 3)
 
+    def test_update_unchanged_package_restarts_without_rollback(self) -> None:
+        update = _extract_update_script(self.ct)
+        self.assertIn(
+            'local current_before="" current_after="" package_changed=0',
+            update,
+        )
+        self.assertIn(
+            'if [[ "$current_after" != "$current_before" ]]; then\n'
+            "    package_changed=1\n"
+            "  fi",
+            update,
+        )
+        self.assertGreater(
+            update.index("package_changed=1"),
+            update.index("tap_pkg_update pgbackweb"),
+        )
+        self.assertLess(
+            update.index("package_changed=1"),
+            update.index("systemctl stop pgbackweb"),
+        )
+        # One rollback on failed activation plus three conditional recovery
+        # paths (migration, restart, health); unchanged packages restart and
+        # probe instead of invoking tap_pkg_rollback.
+        self.assertEqual(update.count("pgbackweb_rollback_and_probe"), 4)
+        self.assertEqual(update.count("pgbackweb_restart_and_probe"), 3)
+        self.assertEqual(update.count('if [[ "$package_changed" == "1" ]]; then'), 3)
+        restart = _extract_function(self.ct, "pgbackweb_restart_and_probe")
+        self.assertNotIn("tap_pkg_rollback", restart)
+        self.assertIn("systemctl restart pgbackweb", restart)
+        self.assertIn("pgbackweb_wait_for_health", restart)
+
+    def test_restart_and_probe_recovers_unchanged_package(self) -> None:
+        fn = _extract_function(self.ct, "pgbackweb_restart_and_probe")
+        for rc, phrase in (
+            ("0", "healthy again"),
+            ("1", "also failed the /api/v1/health probe"),
+        ):
+            with self.subTest(health_rc=rc):
+                script = (
+                    "APP='PG Back Web'\n"
+                    'msg_error() { printf "%s\\n" "$*" >&2; }\n'
+                    'systemctl() { printf "systemctl %s\\n" "$*" >&2; }\n'
+                    'ln() { printf "ln %s\\n" "$*" >&2; }\n'
+                    f"pgbackweb_wait_for_health() {{ return {rc}; }}\n"
+                    + fn
+                    + "\npgbackweb_restart_and_probe\n"
+                )
+                proc = self.run_bash(script)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertIn("systemctl restart pgbackweb", proc.stderr)
+                self.assertIn(phrase, proc.stderr)
+                self.assertNotIn("tap_pkg_rollback", script)
+
     # --- structural: installer ---------------------------------------
 
     def test_tap_install_with_pin_var_and_release_base(self) -> None:
@@ -589,6 +723,44 @@ class PgBackWebInstallerTests(unittest.TestCase):
         self.assertIn('dest="/usr/local/bin/goose"', self.installer)
         self.assertNotIn("goose@latest", self.installer)
         self.assertNotIn("goose@", self.installer)
+        self.assertIn(
+            'if ! install -m 0755 "$tmp" "$dest"; then',
+            self.installer,
+        )
+
+    def test_goose_install_propagates_install_failure(self) -> None:
+        helpers = "\n".join(
+            _extract_function(self.installer, name)
+            for name in (
+                "pgbackweb_goose_asset_name",
+                "pgbackweb_goose_expected_sha256",
+                "pgbackweb_install_goose",
+            )
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "goose"
+            helpers = helpers.replace(
+                'local dest="/usr/local/bin/goose"', f'local dest="{dest}"'
+            )
+            script = (
+                "TAP_ARCH=linux-x86_64\n"
+                "CURL_HTTPS_OPTS=()\n"
+                'msg_error() { printf "%s\\n" "$*" >&2; }\n'
+                + helpers
+                + "\n"
+                + "curl() { local prev=''; for a in \"$@\"; do "
+                + 'if [[ "$prev" == "-o" ]]; then printf payload > "$a"; fi; '
+                + 'prev="$a"; done; }\n'
+                + "sha256sum() { printf '%s  %s\\n' "
+                + '"82d5818c1f33a28396822ce6bbaa18d05ee1c4591ed4b2257a2395743f2d12b5" '
+                + '"$1"; }\n'
+                + "install() { printf 'install-failed\\n' >&2; return 1; }\n"
+                + "pgbackweb_install_goose\n"
+            )
+            proc = self.run_bash(script)
+            self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertIn("Failed to install goose", proc.stderr)
+            self.assertFalse(dest.exists())
 
     def test_migrations_use_goose_env_and_keg_dir(self) -> None:
         for name, source in (("install", self.installer), ("ct", self.ct)):
@@ -650,12 +822,13 @@ class PgBackWebInstallerTests(unittest.TestCase):
             self.assertNotIn("toilet", text, name)
 
     def test_no_machine_local_paths(self) -> None:
+        personal_home = "/".join(("", "home", "john"))
         for name, text in (
             ("ct", self.ct),
             ("install", self.installer),
             ("meta", self.meta_text),
         ):
-            self.assertNotIn("/home/john", text, name)
+            self.assertNotIn(personal_home, text, name)
             self.assertNotIn("file:///", text, name)
 
     def test_metadata(self) -> None:
@@ -703,6 +876,21 @@ class PgBackWebInstallerTests(unittest.TestCase):
         for note in self.meta["notes"]:
             self.assertIn(note["type"], {"info", "warning"})
         self.assertIn("never orphan them", notes)
+        web_ui_note = next(
+            n["text"]
+            for n in self.meta["notes"]
+            if n["text"].startswith("Web UI address:")
+        )
+        for expected in (
+            "http://127.0.0.1:18015",
+            "loopback",
+            "var_pgbackweb_host",
+            "PBW_LISTEN_HOST",
+            "/opt/pgbackweb/pgbackweb.env",
+            "reverse proxy",
+            "var_pgbackweb_port",
+        ):
+            self.assertIn(expected, web_ui_note)
 
 
 if __name__ == "__main__":

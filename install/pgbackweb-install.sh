@@ -122,11 +122,64 @@ fi
 
 # Read one KEY from the per-service env file without printing secrets
 # to the terminal. Callers pass only the fixed key names below. The file
-# is not sourced: the formula caveats note its unquoted values are not
-# shell-safe.
+# is not sourced: parse the supported systemd EnvironmentFile subset
+# (comment/blank lines, whitespace around KEY and VALUE, single/double
+# quotes with backslash escapes inside double quotes, last assignment
+# wins) without evaluating shell syntax.
 pgbackweb_env_value() {
-  local key="$1"
-  sed -n "s/^${key}=//p" "$PGBACKWEB_ENV_FILE" 2>/dev/null | tail -n 1
+  local key="$1" line key_part raw ch value="" esc=0
+  [[ -r "$PGBACKWEB_ENV_FILE" ]] || return 0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    line="${line#"${line%%[![:space:]]*}"}"
+    [[ -z "$line" || "$line" == '#'* || "$line" == ';'* ]] && continue
+    [[ "$line" == *=* ]] || continue
+    key_part="${line%%=*}"
+    key_part="${key_part%"${key_part##*[![:space:]]}"}"
+    [[ "$key_part" == "$key" ]] || continue
+    raw="${line#*=}"
+    raw="${raw#"${raw%%[![:space:]]*}"}"
+    case "$raw" in
+    \'*)
+      raw="${raw#\'}"
+      if [[ "$raw" == *\'* ]]; then
+        value="${raw%%\'*}"
+      else
+        value=""
+      fi
+      ;;
+    \"*)
+      raw="${raw#\"}"
+      value=""
+      esc=0
+      while [[ -n "$raw" ]]; do
+        ch="${raw:0:1}"
+        raw="${raw:1}"
+        if ((esc)); then
+          case "$ch" in
+          n) value+=$'\n' ;;
+          t) value+=$'\t' ;;
+          r) value+=$'\r' ;;
+          '"') value+='"' ;;
+          \\) value+="\\" ;;
+          *) value+="\\${ch}" ;;
+          esac
+          esc=0
+        elif [[ "$ch" == \\ ]]; then
+          esc=1
+        elif [[ "$ch" == '"' ]]; then
+          break
+        else
+          value+="$ch"
+        fi
+      done
+      ;;
+    *)
+      value="${raw%"${raw##*[![:space:]]}"}"
+      ;;
+    esac
+  done <"$PGBACKWEB_ENV_FILE"
+  printf '%s\n' "$value"
 }
 
 # PBW_LISTEN_HOST/PBW_LISTEN_PORT from the env file (operator-editable
@@ -156,8 +209,9 @@ pgbackweb_env_port() {
 }
 
 # Optional PBW_PATH_PREFIX from the env file, restricted to URL-safe path
-# segments so it can be appended to the local probe URL. Empty or
-# malformed values fall back to the unprefixed routes.
+# segments (including '+', which upstream v0.6.2 accepts) so it can be
+# appended to the local probe URL. Empty or malformed values fall back to
+# the unprefixed routes.
 pgbackweb_env_path_prefix() {
   local prefix=""
   if [[ -s "$PGBACKWEB_ENV_FILE" ]]; then
@@ -172,7 +226,7 @@ pgbackweb_env_path_prefix() {
       ;;
     esac
     case "$prefix" in
-    *[!A-Za-z0-9/._~-]* | */ | *..* | *//*)
+    *[!A-Za-z0-9/._~+-]* | */ | *..* | *//*)
       prefix=""
       ;;
     *)
@@ -182,12 +236,13 @@ pgbackweb_env_path_prefix() {
   printf '%s\n' "$prefix"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
+# Probe host for a configured bind: only the wildcard bind is mapped to
+# 127.0.0.1; specific loopback addresses (for example 127.0.0.2) and LAN
+# binds are probed at the configured address.
 pgbackweb_probe_host() {
   local host="$1"
   case "$host" in
-  0.0.0.0 | 127.*)
+  0.0.0.0)
     printf '%s\n' "127.0.0.1"
     ;;
   *)
@@ -208,8 +263,8 @@ pgbackweb_probe_url() {
   port="$(pgbackweb_env_port)"
   prefix="$(pgbackweb_env_path_prefix)"
   case "$probe_host" in
-  127.0.0.1)
-    printf 'http://127.0.0.1:%s%s/api/v1/health\n' "$port" "$prefix"
+  127.*)
+    printf 'http://%s:%s%s/api/v1/health\n' "$probe_host" "$port" "$prefix"
     ;;
   *)
     printf '%s:%s%s/api/v1/health\n' "$probe_host" "$port" "$prefix"
@@ -354,7 +409,11 @@ pgbackweb_install_goose() {
     msg_error "goose checksum mismatch (expected ${expected}, got ${actual}); refusing to install"
     return 1
   fi
-  install -m 0755 "$tmp" "$dest"
+  if ! install -m 0755 "$tmp" "$dest"; then
+    rm -f "$tmp"
+    msg_error "Failed to install goose to ${dest}; leaving any existing file untouched"
+    return 1
+  fi
   rm -f "$tmp"
   return 0
 }

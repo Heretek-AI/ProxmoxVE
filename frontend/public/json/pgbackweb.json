@@ -45,6 +45,10 @@
             "type": "warning"
         },
         {
+            "text": "Web UI address: the Access panel shows the catalog port 18015 at the container address, but the service binds loopback only by default at http://127.0.0.1:18015 (plain HTTP), so a browser on another machine using the container IP is refused unless you reconfigure the bind. Set var_pgbackweb_host (and optionally var_pgbackweb_port) before creating the container, or edit PBW_LISTEN_HOST/PBW_LISTEN_PORT in /opt/pgbackweb/pgbackweb.env, or reach the loopback bind through a reverse proxy. The Access panel displays the catalog default port and does not track a non-default var_pgbackweb_port or PBW_LISTEN_PORT.",
+            "type": "info"
+        },
+        {
             "text": "Webhooks and reverse proxies in v0.6.2: private webhook destinations (for example 192.168.1.10) are rejected by default; to deliver to a service on your own trusted network, add its IP or CIDR to PBW_WEBHOOK_ALLOWED_CIDRS (comma-separated, for example 10.50.0.25,172.20.0.0/24) in /opt/pgbackweb/pgbackweb.env and restart. Forwarded client addresses are ignored by default, so clients behind a reverse proxy share the proxy's login rate limit until you list that proxy in PBW_TRUSTED_PROXIES and restart.",
             "type": "warning"
         },

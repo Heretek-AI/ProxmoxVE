@@ -1,0 +1,56 @@
+{
+    "name": "LinuxGSM",
+    "slug": "linuxgsm",
+    "categories": [
+        24
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18124,
+    "documentation": "https://docs.linuxgsm.com/",
+    "website": "https://linuxgsm.com",
+    "logo": null,
+    "config_path": "/opt/linuxgsm/var/linuxgsm",
+    "description": "LinuxGSM (upstream GameServerManagers/LinuxGSM 26.6.0): a command-line tool for quick, simple deployment and management of Linux dedicated game servers (install, monitor, alert, update, backup, console and details commands). This LXC consumes the Heretek-AI/homebrew-tap standalone linuxgsm package (tap-pkg.func, checksum-verified, no Linuxbrew; pinned upstream Bash scripts, config templates, icons and serverlist plus a self-locating launcher) and installs it as a non-root CLI tool owned by a dedicated linuxgsm user. LinuxGSM is not a daemon: no systemd unit is created and no listening socket is opened; tap port 18124 is reserved only, each game server chooses its own ports in its per-instance config. A bounded offline launcher probe gates install and update. Game server installs/updates use upstream SteamCMD/HTTP downloads at operator request and are not preinstalled.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/linuxgsm.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run and usage: LinuxGSM is a command-line tool, not a web service, and there are no default credentials. Run it as the dedicated non-root linuxgsm user (from the container root shell: su -s /bin/bash linuxgsm), then list servers, create an instance and install a game server: linuxgsm list; linuxgsm create <servername>; linuxgsm <servername> install; linuxgsm <servername> start. LinuxGSM refuses to run as root except for install/auto-install. Installing or updating a game server downloads game files via upstream SteamCMD/HTTP mirrors and may install game-specific apt dependencies at operator request, so network access is required; no game server is preinstalled by this script.",
+            "type": "info"
+        },
+        {
+            "text": "No service or listening port: LinuxGSM opens no listening socket and this installer creates no systemd unit. Tap port 18124 is reserved only in the homebrew-tap registry and nothing listens on it. Each game server picks its own game/query/RCON ports in /opt/linuxgsm/var/linuxgsm/servers/<gameservername>/lgsm/config-lgsm/<gameservername>/*.cfg (upstream defaults vary per game). Exposing those game ports is the operator's choice: keep them on loopback/private network unless you intend public play, restrict them with a host firewall, and never expose plain admin/RCON ports (LinuxGSM provides no TLS; use a TLS tunnel/reverse proxy or private network for remote admin access).",
+            "type": "warning"
+        },
+        {
+            "text": "Secrets and state: the installer generates no application secrets or credentials and prints none. LinuxGSM state lives at /opt/linuxgsm/var/linuxgsm (owned by linuxgsm, mode 0700, outside the versioned tap keg so updates never touch it). On instance creation the wrapper copies pristine upstream config templates into the instance and seeds secrets-common.cfg and secrets-<gameservername>.cfg mode 0600; those hold placeholders only. Edit them (and common.cfg/<gameservername>.cfg) to supply your RCON/admin passwords, Steam credentials and game settings, keep them private, and back up the state directory with your game worlds/files.",
+            "type": "warning"
+        },
+        {
+            "text": "Updates and version pin: /usr/bin/update runs tap_pkg_update with the exact pinned version 26.6.0 (the per-package linuxgsm-latest release ships a releases-shaped manifest, so resolving latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), then runs a bounded local launcher probe (wrapper --version and offline serverlist list) and rolls back to the previous version if the probe fails. Existing instances keep their own pinned copy of the scripts/config under /opt/linuxgsm/var/linuxgsm; the upstream update-lgsm command can refresh them. Until the standalone linuxgsm artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated.",
+            "type": "info"
+        },
+        {
+            "text": "Licensing and upstream limits: LinuxGSM is MIT-licensed (LICENSE.md in the keg; the bundled game icon is CC BY-SA 3.0 per that file). Game server binaries, game files and their licenses are not bundled and remain subject to each game's terms. No desktop/macOS support: LinuxGSM targets Linux (Debian/Ubuntu/CentOS).",
+            "type": "info"
+        }
+    ]
+}

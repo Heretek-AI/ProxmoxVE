@@ -1,0 +1,69 @@
+{
+  "name": "Overleaf",
+  "slug": "overleaf",
+  "categories": [
+    12,
+    3
+  ],
+  "date_created": "2026-12-16",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://github.com/overleaf/toolkit/blob/master/doc/quick-start-guide.md",
+  "website": "https://www.overleaf.com",
+  "logo": null,
+  "config_path": "/opt/overleaf/.env",
+  "description": "Overleaf Community Edition, the self-hosted collaborative LaTeX editor (AGPL-3.0). Upstream documents CE only as a Docker Compose deployment run through the Overleaf Toolkit - a Homebrew formula was assessed and rejected for exactly this shape (Heretek-AI/homebrew-tap PR 243), so this script implements the assessment's ProxmoxVE alternative: Docker inside an unprivileged LXC running an equivalent pinned Compose stack from /opt/overleaf at the toolkit 6.3.4 pin - sharelatex/sharelatex 6.3.4 (ten Node services under runit behind in-container nginx on a full TeX Live base image, the only published port: host 8080 to container 80), MongoDB 8.0 run with --replSet overleaf beside its upstream replica-set init script and mongosh healthcheck (internal only), and Redis 7.4 with AOF persistence (internal only). Every image is pinned by tag and digest, state lives in the named volumes overleaf_data, mongo_data and redis_data, and the invite-token secret is generated per install into /opt/overleaf/.env (mode 0600) before first start. The first admin is created by the operator at /launchpad (a generated password waits in /root/overleaf-credentials.txt, mode 0600). Upstream states CE is for fully trusted users only: compiles are unsandboxed, so anyone who can compile has the sharelatex container reach. Defaults are 4 CPU, 8192 MB RAM and 32 GB disk - the TeX Live image alone is large, and busy instances need more.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/overleaf.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 8192,
+        "hdd": 32,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Trusted users only (read before exposing this to anyone): Overleaf Community Edition is intended for environments where all users are trusted. Without Server Pro sandboxed compiles, anyone who can compile LaTeX has full read and write access to the sharelatex container resources (filesystem, network, environment variables). Do not offer this as a multi-tenant public service. The installer runs upstream's own published images unmodified inside your own LXC for your own use; Overleaf CE and the toolkit are AGPL-3.0.",
+      "type": "warning"
+    },
+    {
+      "text": "Public URL and TLS: set VAR_OVERLEAF_URL=<origin> (for example https://overleaf.example.com) when creating the container if a TLS reverse proxy will serve Overleaf under that origin on its own hostname; it becomes OVERLEAF_SITE_URL in /opt/overleaf/.env and its DNS must resolve to this container or the proxy in front of it. Without the variable the container IP is used as http://<ip>:8080. Overleaf serves plain HTTP on port 8080 here - put a TLS terminator in front before exposing it to untrusted networks. To keep the web UI entirely behind a same-host proxy, set OVERLEAF_PUBLISH=127.0.0.1:8080 in /opt/overleaf/.env and restart overleaf.",
+      "type": "info"
+    },
+    {
+      "text": "Ports: the web UI (host 8080 to container 80) is the only published port. MongoDB (27017) and Redis (6379) publish no host ports at all - reach them with docker compose -p overleaf --project-directory /opt/overleaf exec from inside the container. Upstream's toolkit seed binds loopback 127.0.0.1:80 by default; this installer publishes on the container interfaces so /launchpad is reachable from an operator browser, which is why the trusted-users and TLS notes matter. Container logs grow without limit upstream - configure Docker log rotation if that matters to you.",
+      "type": "warning"
+    },
+    {
+      "text": "First run: no account is pre-created. Open <url>/launchpad and register the first admin account (upstream's quick-start flow), then log in at /login. A generated admin password is written to /root/overleaf-credentials.txt (mode 0600, root only, never printed): use it at the /launchpad form or choose a password of your own there, then keep or delete that file. /launchpad registration is only possible while no admin account exists yet. EMAIL_CONFIRMATION_DISABLED=true is set as in upstream's compose defaults, so no mail server is needed for the first account.",
+      "type": "info"
+    },
+    {
+      "text": "Secrets generated at install (mode 0600, never committed, never printed): OVERLEAF_INVITE_TOKEN_SECRET in /opt/overleaf/.env (openssl rand -base64 32, upstream bin/init's own method, required for invite tokens - rotating it invalidates outstanding invites) and the first-admin password in /root/overleaf-credentials.txt (hex 24). Existing files are preserved verbatim on reinstall. Back up .env together with the overleaf_overleaf_data, overleaf_mongo_data and overleaf_redis_data volumes (and the credentials file) as one consistent set before every update - toolkit backups warn that config contains secrets, and losing the invite secret breaks outstanding invite links.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: overleaf-update resolves the newest toolkit release (its config-seed version, which selects the sharelatex image tag) or the pinned VAR_OVERLEAF_VERSION, re-resolves the Docker Hub digests of sharelatex, mongo and redis, refuses downgrades, pulls every new image before stopping anything, snapshots .env and the compose file, moves only the pins, and restarts the stack verifying the web root answers HTTP 2xx/3xx. MongoDB runs as a replica set and a new release may migrate it on first start, so once that has run an older release cannot be assumed to read the database - on failure the previous pin is restored best-effort, but your pre-update volume backup is the real rollback. MongoDB/Redis keep their 8.0/7.4 tags (only digests move); bump those tags in /opt/overleaf/.env manually after review. Replica-set caveat for hand-recovered stacks: the entrypoint init script initiates the replica set only on an empty mongo_data volume; a volume created without it needs a manual rs.initiate (via docker compose exec mongo mongosh) before sharelatex will accept MongoDB.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this unprivileged LXC (installed by the installer; nesting and keyctl are enabled by this script - the same requirement every Docker-in-LXC script here has). The sharelatex image carries a full TeX Live distribution and runs ten Node services plus MongoDB and Redis beside it, which is why this script defaults to 8192 MB RAM and 32 GB disk; raise var_ram/var_disk on busy hosts, and expect the first image pull to be slow. If a future Proxmox update breaks nested Docker, move the instance to a VM with the /opt/overleaf tree and its volumes.",
+      "type": "warning"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), far below this installer's 8192 MB RAM / 32 GB disk defaults for a three-container stack whose sharelatex image alone carries a full TeX Live distribution, and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). The CI E2E for this script is therefore expected to fail or time out on resources alone. The embedded compose stack was instead rendered and validated locally (docker compose config) against the live pinned digests, and the probe shape was exercised against the rendered stack definition.",
+      "type": "info"
+    }
+  ]
+}

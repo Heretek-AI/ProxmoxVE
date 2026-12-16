@@ -214,22 +214,20 @@ class TrytonInstallerTests(unittest.TestCase):
         self.assertEqual(out["host"], "127.0.0.1")
 
     def test_config_parse_malformed_falls_back(self) -> None:
-        for content in (
-            "[web]\nlisten = 127.0.0.1:99999\n",
-            "[web]\nlisten = 127.0.0.1:0\n",
-            "[web]\nlisten = 127.0.0.1:abc\n",
-            "[web]\nlisten = not a host:18062\n",
-            "[web]\nlisten = example.com:18062\n",
-            "[database]\nlisten = 127.0.0.1:9999\n",
-            "",
-        ):
+        cases = (
+            ("[web]\nlisten = 127.0.0.1:99999\n", "127.0.0.1"),
+            ("[web]\nlisten = 127.0.0.1:0\n", "127.0.0.1"),
+            ("[web]\nlisten = 127.0.0.1:abc\n", "127.0.0.1"),
+            ("[web]\nlisten = not a host:18062\n", "127.0.0.1"),
+            ("[web]\nlisten = example.com:18062\n", "127.0.0.1"),
+            ("[database]\nlisten = 127.0.0.1:9999\n", "127.0.0.1"),
+            ("", "127.0.0.1"),
+        )
+        for content, expected_bind in cases:
             with self.subTest(content=content):
                 out = self._run_config_helpers(self.installer, content)
                 self.assertEqual(out["port"], "18062")
-                if "not a host" in content or "example.com" in content or content == "":
-                    self.assertEqual(out["bind"], "127.0.0.1")
-                if content.startswith("[database]"):
-                    self.assertEqual(out["bind"], "127.0.0.1")
+                self.assertEqual(out["bind"], expected_bind)
 
     # --- behavioral: config / env / passfile seeding ------------------
 

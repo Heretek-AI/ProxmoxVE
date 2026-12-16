@@ -1,0 +1,61 @@
+{
+  "name": "Ralph",
+  "slug": "ralph",
+  "categories": [
+    18,
+    3
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://ralph-ng.readthedocs.io/en/latest/installation/installation.html",
+  "website": "https://ralph.allegro.tech",
+  "logo": null,
+  "config_path": "/opt/ralph/.env",
+  "description": "Ralph (allegro/ralph, Apache-2.0) is a full-featured asset management, DCIM and CMDB system for data centres and back offices: hardware purchase and lifecycle tracking, data-centre visualisation, networks and switchports, licences and budgets, with a REST API. Upstream distributes Ralph only as a five-service Docker Compose stack on end-of-life Python 3.10 / Django 4.2 (no single-process or Homebrew deployment exists - see the homebrew-tap assessment for issue 269), so this script installs Docker inside an unprivileged LXC (no host socket passthrough) and runs the full upstream 20261203.1 stack from /opt/ralph: the Django app under Gunicorn (allegro/ralph, internal port 8000 only), nginx (allegro/ralph-static-nginx, the only LAN-facing port: 80, serving static/media and proxying to web), MySQL 8.4 (internal only), Redis (internal only; upstream compatibility pin 3.0.7, password-authenticated here), and the inkpy PDF worker (allegro/inkpy: an rqworker plus headless LibreOffice for ODT-to-PDF report generation, internal port 2002 only). Every image is pinned by tag and digest, state lives in the upstream named volumes (ralph_dbdata, ralph_media, ralph_static, plus ralph_redisdata for the authenticated Redis), and all secrets are generated per install into /opt/ralph/.env (mode 0600). First run applies migrations via the upstream `web init` step and creates the superuser non-interactively from generated credentials in .env. This script defaults to 4 CPU, 8192 MB RAM and 25 GB disk.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/ralph.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 8192,
+        "hdd": 25,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "ralph",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First login: the superuser is named ralph and its password is generated at install time into /opt/ralph/.env (mode 0600) as RALPH_DEFAULT_SUPERUSER_PASSWORD - read it there, log in, and change it. Upstream's createsuperuser.py only creates the account when it does not exist (no overwrite on reinstall), and its built-in fallback password is a well-known string, so never delete that line from .env; rotate the password in the UI instead. All other secrets are likewise generated per install and never printed: DATABASE_PASSWORD/MYSQL_PASSWORD and MYSQL_ROOT_PASSWORD (changing them after the MySQL volume exists does not change the live passwords - MySQL applies them only on first init), REDIS_PASSWORD, and SECRET_KEY (upstream defaults it to a well-known literal when unset). Back up .env together with the ralph_dbdata, ralph_media, ralph_static and ralph_redisdata volumes before every update.",
+      "type": "warning"
+    },
+    {
+      "text": "Ports and TLS: only nginx port 80 is published. The Gunicorn web port (8000), MySQL (3306), the authenticated Redis (6379) and the inkpy LibreOffice socket (2002) publish no host ports at all - reach them with docker compose -p ralph --project-directory /opt/ralph exec from inside the container. Ralph itself serves plain HTTP on port 80 - put a TLS terminator in front before exposing it to untrusted networks, or set RALPH_HTTP_PUBLISH=127.0.0.1:80 in /opt/ralph/.env and restart ralph to keep it loopback-only behind a same-host proxy. Set var_ralph_url=<origin> (for example https://ralph.example.com) when creating the container if a TLS reverse proxy will serve Ralph under that origin; it is recorded as RALPH_PUBLIC_URL in .env (informational - upstream ALLOWED_HOSTS is *, so no setting gates the UI).",
+      "type": "info"
+    },
+    {
+      "text": "Redis compatibility pin (read before production use): upstream's compose pins redis:3.0, and this installer keeps redis:3.0.7 digest-pinned for protocol compatibility with Ralph's pinned client stack instead of silently substituting a modern server. Redis 3.0.x is long unmaintained and carries known CVEs; it publishes no host port here and is password-authenticated (a deliberate deviation from upstream's empty-password internal Redis - remove --requirepass in docker-compose.yml together with REDIS_PASSWORD to run as upstream does). Validate async transitions and PDF generation yourself before relying on it, and bump the pin in /opt/ralph/docker-compose.yml manually after review if you move to a modern Redis.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: ralph-update resolves the newest date-stamped Ralph release (YYYYMMDD.N tags only - never a floating latest), refuses downgrades, pulls the web, nginx and inkpy images before stopping anything, snapshots .env and the compose file, moves only the pins, runs the upstream `docker compose run --rm web upgrade` step against the new image (migrations plus menu rebuild) and only then restarts the stack verifying the web UI root answers HTTP 2xx/3xx. The upgrade step migrates the database before the new release serves, so once it has run an older release cannot be assumed to read the database - on failure the previous pin is restored best-effort, but your pre-update volume backup is the real rollback. The mysql:8.4.10 and redis:3.0.7 pins are static on purpose; bump them in /opt/ralph/docker-compose.yml manually.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this unprivileged LXC (installed by the installer; nesting and keyctl are enabled by this script - the same requirement every Docker-in-LXC script here has). All upstream Ralph images are linux/amd64 only, so the compose file keeps upstream's platform pin. If a future Proxmox update breaks nested Docker, move the instance to a VM with the /opt/ralph tree and its volumes.",
+      "type": "warning"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), far below this stack's defaults (8192 MB RAM, 25 GB disk for a five-image stack with MySQL first-boot initialisation, Django migrations and a LibreOffice PDF worker), and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). The CI E2E for this script is therefore expected to fail or time out on resources alone; there is no per-script E2E ignore list in this repo to update - the waiver lives in the PR body and here. The embedded compose stack was instead rendered and validated locally (docker compose config) against the live pinned digests.",
+      "type": "info"
+    }
+  ]
+}

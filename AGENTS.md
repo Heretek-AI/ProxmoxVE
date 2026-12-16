@@ -116,6 +116,20 @@ release packages (`manifest.json` + `<pkg>-<version>-<arch>.tar.zst` +
    `pct_timezone` failure on a fresh guest). `PHS_SILENT=1`,
    `TERM=xterm-256color` and `</dev/null` keep the run non-interactive.
 
+Guest sizing (proposal 0.6): `run-ct-test.sh` derives `var_cpu`/`var_ram`/
+`var_disk` from the ct script's own declared defaults (max across
+branches), floored (1 CPU / 1024 MB / 8 GB) and capped (4 CPU / 8192 MB /
+32 GB); explicit `VAR_CPU`/`VAR_RAM`/`VAR_DISK` env always wins. The
+dockur image is digest-pinned in `heretek-script-test.yml` (was `:latest`).
+
+E2E waivers (proposal 1.6/D4): `tests/heretek/e2e_waivers.json` is the
+machine-readable source of truth for the 63 catalog "E2E waiver" notes
+(per-script reason class, owner, `expires_at` = migration + 180 d).
+`tests/heretek/test_e2e_waivers.py` asserts registry↔catalog agreement,
+script presence, and fails on expired entries. The prose catalog notes
+stay for humans and must keep the "E2E waiver" marker; to waive or renew
+an app, edit the registry (the test enforces both sides).
+
 `run-ct-test.sh` snapshots `pct list` before/after creation and destroys
 only the CT it created; if the baseline listing fails, it aborts before
 creating anything. The workflow readiness probe is `systemctl is-active

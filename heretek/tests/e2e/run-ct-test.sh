@@ -18,6 +18,12 @@
 #                 hashed into the 200..299 range, overridable here).
 #   APP_NAME      App slug override (default: basename minus .sh).
 #   BOOTSTRAP     Set to 0 to skip bootstrap-dockur-pve.sh (default: run it).
+#   VAR_CPU / VAR_RAM / VAR_DISK
+#                 Explicit overrides (VAR_RAM in MB, VAR_DISK in GB), always
+#                 honoured verbatim. Unset: derived from the ct script's own
+#                 var_cpu/var_ram/var_disk defaults (proposal 0.6), floored
+#                 and capped below; the old fixed 2 CPU / 1024 MB / 8 GB is
+#                 only the undeclared fallback.
 #
 # Exit code: 0 only if create + probe + update all succeed. The EXIT trap
 # always stops and destroys the CT. This script is meant to run INSIDE the
@@ -27,7 +33,9 @@
 set -o pipefail
 
 log() { printf '[run-ct-test] %s\n' "$*"; }
-fail() { printf '[run-ct-test] ERROR: %s\n' "$*" >&2; exit 1; }
+fail() {
+  printf '[run-ct-test] ERROR: %s\n' "$*" >&2; exit 1
+}
 
 CT_SCRIPT="${1:-}"
 PROBE_CMD="${2:-}"
@@ -78,20 +86,58 @@ fi
 # before/after so teardown only ever destroys the CT this run created.
 list_ids() { pct list 2>/dev/null | awk 'NR > 1 {print $1}' | sort -n; }
 BEFORE_IDS="$(list_ids)" || fail "could not list CTs before creating the test CT"
+
+# --- Guest sizing: script-derived, proposal 0.6 -------------------------------
+# The old fixed 2 CPU / 1024 MB / 8 GB override forced every app through
+# caps below its own declared defaults (most Heretek ct scripts declare
+# 2048 MB+ / 8 GB+), so oversized installs failed or vacuously passed.
+# Derive the guest size from the ct script's own var_cpu/var_ram/var_disk
+# defaults instead. Multi-branch scripts (ct/caddy.sh declares per-OS
+# 256/512 MB) resolve to the MAXIMUM declared value, so the guest
+# satisfies whichever branch the script actually takes. Floors keep tiny
+# scripts bootable (the dockur guest + bootstrap need headroom); caps
+# bound the job's proven envelope — above the cap the waiver registry
+# (tests/heretek/e2e_waivers.json) owns the exception, never a silent
+# oversized guest.
+#   VAR_CPU:  floor 1, cap 4, fallback 2    VAR_RAM (MB): floor 1024,
+#   cap 8192, fallback 1024                 VAR_DISK (GB): floor 8,
+#   cap 32, fallback 8
+declared_max() {
+  # $1 = var name (var_cpu|var_ram|var_disk); prints max declared integer
+  # default across the script, or empty when undeclared/non-numeric.
+  # Matches the repo's var assignment shape var_ram="${var_ram:-4096}"
+  # (anchored on the var name so a longer var_ name cannot bleed in) and
+  # returns the numeric default only.
+  grep -Eo "${1}=\"\\\$\\{${1}:-[0-9]+\\}\"" "$CT_SCRIPT" 2>/dev/null |
+    grep -Eo -- '-[0-9]+' | tr -d '-' | sort -n | tail -n 1 || true
+}
+clamp_num() {
+  # $1=value $2=floor $3=cap $4=fallback
+  local v="$1"
+  case "$v" in '' | *[!0-9]*) v="$4" ;; esac
+  if [ "$v" -lt "$2" ]; then v="$2"; fi
+  if [ "$v" -gt "$3" ]; then v="$3"; fi
+  printf '%s\n' "$v"
+}
+if [[ -z "${VAR_CPU:-}" ]]; then VAR_CPU="$(clamp_num "$(declared_max var_cpu)" 1 4 2)"; fi
+if [[ -z "${VAR_RAM:-}" ]]; then VAR_RAM="$(clamp_num "$(declared_max var_ram)" 1024 8192 1024)"; fi
+if [[ -z "${VAR_DISK:-}" ]]; then VAR_DISK="$(clamp_num "$(declared_max var_disk)" 8 32 8)"; fi
+log "guest sizing: var_cpu=$VAR_CPU var_ram=${VAR_RAM}MB var_disk=${VAR_DISK}GB (script-derived, floored/capped; VAR_* env overrides)"
+
 log "running $CT_SCRIPT unattended (APP=$APP_NAME)"
 if ! mode=default \
-     PHS_SILENT=1 \
-     TERM=xterm-256color \
-     SSH_CLIENT="" \
-     var_timezone=UTC \
-     var_cpu="${VAR_CPU:-2}" \
-     var_ram="${VAR_RAM:-1024}" \
-     var_disk="${VAR_DISK:-8}" \
-     var_brg=vmbr0 \
-     var_net=dhcp \
-     var_unprivileged=1 \
-     var_verbose=yes \
-     bash "$CT_SCRIPT" </dev/null; then
+  PHS_SILENT=1 \
+  TERM=xterm-256color \
+  SSH_CLIENT="" \
+  var_timezone=UTC \
+  var_cpu="$VAR_CPU" \
+  var_ram="$VAR_RAM" \
+  var_disk="$VAR_DISK" \
+  var_brg=vmbr0 \
+  var_net=dhcp \
+  var_unprivileged=1 \
+  var_verbose=yes \
+  bash "$CT_SCRIPT" </dev/null; then
   # Even on failure the script may have left a half-built CT behind; claim
   # any new ID for teardown before reporting the failure.
   AFTER_IDS="$(list_ids)"

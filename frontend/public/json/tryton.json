@@ -1,0 +1,60 @@
+{
+    "name": "Tryton",
+    "slug": "tryton",
+    "categories": [
+        25
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18062,
+    "documentation": "https://docs.tryton.org/",
+    "website": "https://www.tryton.org/",
+    "logo": null,
+    "config_path": "/opt/tryton/tryton.env",
+    "description": "Tryton (tryton/trytond 8.2.5 with the bundled Sao 8.2.4 web client): a modular ERP server plus the full official 8.2 business-module set (221 trytond-* distributions: party, product, company, sale, purchase, stock, account, production, project, and more). This LXC consumes the Heretek-AI/homebrew-tap standalone tryton package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs trytond under host CPython 3.13 as a systemd service on the tap registry port 18062, loopback by default. PostgreSQL 16 is provisioned in the container via the core helpers (database and user tryton) with a generated password stored only in the mode-0600 editable config; the editable config is seeded once from the packaged sample at /opt/tryton/etc/trytond/trytond.conf (mode 0600), the runtime env is /opt/tryton/tryton.env (mode 0600), and trytond-admin --all initializes the ir/res core modules with a generated admin password in /opt/tryton/tryton-admin.pass. A bounded GET / web probe gates install and update. NOTE: the tap formula is currently bottle-only with no pkg/packages.json standalone entry and no build-standalone relocation, so install and update fail closed until the tryton-latest release exists and its launcher is relocated.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/tryton.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: the installer creates PostgreSQL 16 database and role tryton, seeds /opt/tryton/etc/trytond/trytond.conf (mode 0600) from the tap sample with the generated database password and [web] root pointing at /opt/tryton/current/share/tryton/sao, generates the admin password into /opt/tryton/tryton-admin.pass (mode 0600, root only, never printed) and runs trytond-admin --all as admin@example.com. Only the ir/res core modules are active initially; activate the business modules you need in the tryton database with: TRYTONPASSFILE=/opt/tryton/tryton-admin.pass trytond-admin -c /opt/tryton/etc/trytond/trytond.conf -d tryton -u sale purchase stock account production project --activate-dependencies. Back up the database before re-running trytond-admin for a module or server upgrade: upstream updates the database in place.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: the PostgreSQL password is generated once into /opt/tryton/etc/trytond/trytond.conf (mode 0600) and /root/tryton-db-credentials.txt (mode 0600, root only); the admin password is generated once into /opt/tryton/tryton-admin.pass (mode 0600). Values are never printed by the installer, and an existing config, passfile, env file or credentials file is preserved and never regenerated over. Back up /opt/tryton (config, env, passfile and the filestore under /opt/tryton/var/trytond/db) together with the PostgreSQL data, and keep these files private.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18062 in plain HTTP by default (the tap formula service bind; trytond has no TLS listener configured here). For LAN or public use edit [web] listen in /opt/tryton/etc/trytond/trytond.conf (preset var_tryton_host / var_tryton_port or TRYTON_HOST / TRYTON_PORT before creating the container only if you must bind beyond loopback), put your own TLS reverse proxy on your public hostname in front of the bind, and restart with systemctl restart tryton. Do not expose the plain-HTTP bind raw to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Standalone package availability: the tap formula is currently bottle-only (no pkg/packages.json entry and no build-standalone relocation; homebrew-tap README states a relocatable package still needs host CPython 3.13 and libpq and that relocation is deferred to the ProxmoxVE step). The installer provisions Debian python3.13, libpq5, libxmlsec1, xmlsec1 and zlib1g, pins the formula version 8.2.5, presets TAP_RELEASE_BASE to the per-package tryton-latest release, checks the launcher's TRYTOND_PYTHON/TRYTOND_LIBPQ_LIB/TRYTOND_XMLSEC1_BIN for unrelocated absolute paths and verifies trytond --version; until that package is published and relocated, both install and update fail closed with nothing activated.",
+            "type": "warning"
+        },
+        {
+            "text": "Bundled scope and limits: the package ships the trytond 8.2.5 server, the 221 official 8.2 trytond-* module distributions and the Sao web client; the GTK desktop client is not bundled. trytond-account-statement-ofx is the one official module not bundled because its ofxparse dependency publishes no wheel, so OFX statement import is unavailable (other bundled statement formats are unaffected). trytond-cron and trytond-worker are not registered as services; run them under your own supervision if you enable queued work. Upstream's SQLite backend remains available by editing [database] uri to sqlite:// and creating an empty database file under /opt/tryton/var/trytond/db.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: [web] listen/root, [database] uri/path and language live in /opt/tryton/etc/trytond/trytond.conf (mode 0600); TRYTON_CONFIG_FILE lives in /opt/tryton/tryton.env (mode 0600); apply edits with systemctl restart tryton. Updates via /usr/bin/update run tap_pkg_update tryton pinned to 8.2.5 from the per-package tryton-latest release (the per-package release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json and the formula), relink the trytond commands, restart the service, and gate on the bounded GET / web probe, rolling back to the previous version when restart or probe fails. The config, env file, admin passfile, filestore and PostgreSQL data live outside the versioned tap keg so updates never orphan them. Licence: GPL-3.0-or-later (Tryton/trytond and the Sao web client); review upstream terms before organizational use.",
+            "type": "info"
+        }
+    ]
+}

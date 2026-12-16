@@ -1,0 +1,56 @@
+{
+    "name": "farmOS",
+    "slug": "farmos",
+    "categories": [
+        25
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18130,
+    "documentation": "https://farmos.org/guide/",
+    "website": "https://farmos.org/",
+    "logo": null,
+    "config_path": "/opt/farmos/farmos.env",
+    "description": "farmOS (farmOS/farmOS 3.5.13): a web-based farm management, planning, and record keeping application built on Drupal 10.6. The installer consumes the Heretek-AI/homebrew-tap standalone farmos package (tap-pkg.func, checksum-verified, no Linuxbrew; the prebuilt upstream release codebase plus nginx/php-fpm text launcher) and runs it as a systemd service on PHP 8.3 FPM + nginx with PostgreSQL 16 in the container. Secrets and the Drupal hash_salt are generated once into /opt/farmos/farmos.env (mode 0600) and the settings.php gets its database credentials through getenv(); a bounded GET /user/login probe gates install and update, which runs drush updatedb and rolls back on failure.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/farmos.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "admin",
+        "password": null
+    },
+    "notes": [
+        {
+            "type": "info",
+            "text": "First run: the installer creates the admin account with username admin and a randomly generated password (openssl rand -hex 16), runs the one-time `farmos drush site:install farm` install, and stores the admin and database credentials only in /root/farmos-credentials.txt (mode 0600, root only; never printed). Log in at the farmOS /user/login page with those credentials, change the admin password after first login, and keep the credentials file private. The generated database password and Drupal hash_salt live in /opt/farmos/farmos.env (mode 0600, owned by the farmos service user)."
+        },
+        {
+            "type": "warning",
+            "text": "Secrets warning: the installer generates the PostgreSQL password and Drupal hash_salt once and preserves an existing /opt/farmos/farmos.env on re-runs; it never regenerates them over an existing file. A new database password breaks the matching PostgreSQL role and a new hash_salt invalidates sessions/one-time links. Back up /opt/farmos/farmos.env, /root/farmos-credentials.txt, its copy /root/farmos-db-credentials.txt, /opt/farmos/var/farmos/sites (settings.php, uploaded and private files) and the PostgreSQL data together. Never commit or share these files."
+        },
+        {
+            "type": "warning",
+            "text": "Bind/TLS warning: the service binds loopback 127.0.0.1:18130 by default in plain HTTP (the tap formula nginx bind; upstream's farmos/farmos Docker image serves Apache on port 80). For LAN or public use, set FARMOS_HOST/FARMOS_PORT in /opt/farmos/farmos.env (only 127.0.0.1/0.0.0.0/localhost/IPv4 are accepted), put your own TLS reverse proxy in front, add your hostname to $settings['trusted_host_patterns'] if you restrict hosts, and restart: systemctl restart farmos. Do not expose the plain-HTTP bind raw to the internet."
+        },
+        {
+            "type": "info",
+            "text": "Configuration and updates: settings.php (with getenv()-based PostgreSQL settings, hash_salt, private file path and trusted hosts), public uploads and private files live under /opt/farmos/var/farmos/sites outside the versioned tap keg; the launcher copies the farmOS codebase into /opt/farmos/var/farmos/app and refreshes it on package changes while preserving web/sites. Database/user is farmos on PostgreSQL 16 (core setup_postgresql). farmOS cron does not run automatically: schedule runuser -u farmos -- env FARMOS_ENV_FILE=/opt/farmos/farmos.env /usr/local/bin/farmos drush cron weekly (for example in /etc/cron.d). Updates via /usr/bin/update run tap_pkg_update (checksum-verified swap of /opt/farmos/current from the per-package farmos-latest release), stop the service, run `farmos drush updatedb -y`, restart and gate on the GET /user/login HTTP 200 probe, rolling back to the previous version when updatedb, restart or the probe fails. The version is pinned (3.5.13) because the per-package release manifest is releases-shaped, so a newer tap build is picked up when the installer script pin is bumped. Until the standalone farmos artifact is published to Heretek-AI/homebrew-tap (workflow_dispatch Build Standalone Packages, package=farmos), install and update fail closed with no version activated."
+        },
+        {
+            "type": "info",
+            "text": "Scope and licensing: farmOS 3.5.13 is GPL-2.0-or-later (Drupal core and bundled Composer dependencies keep their own compatible licenses). The GEOS PHP extension compiled into the upstream Docker image is not included in the Debian PHP packages; farmOS installs and runs without it, but geometric calculations are less accurate. The tap package is text-only (PHP/HTML/JS assets, no ELF); the host provides PHP 8.3 FPM (pdo_pgsql, gd, xml, curl, mbstring, zip, bcmath, intl, exif) and nginx. MariaDB/MySQL and SQLite are supported upstream but this installer provisions PostgreSQL 16. Only the farmOS release codebase is bundled; no Composer build or custom-module compiler runs inside the container."
+        }
+    ]
+}

@@ -1,0 +1,56 @@
+{
+    "name": "Ente",
+    "slug": "ente-io",
+    "categories": [
+        11
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18101,
+    "documentation": "https://github.com/ente-io/ente",
+    "website": "https://ente.com",
+    "logo": null,
+    "config_path": "/opt/ente-io/ente-io.env",
+    "description": "Ente (upstream ente-io/ente commit 65a5ee9, 2026-12-16): an end-to-end encrypted photo storage and 2FA platform. This LXC consumes the Heretek-AI/homebrew-tap standalone ente-io package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs the static Go museum API server with the built static Ente Photos and public Albums web apps supervised by an embedded nginx on tap registry port 18101 (Photos plus API reverse proxy) and internal loopback 3002 (Albums). PostgreSQL 16 and MinIO S3 run in the container (pinned MinIO/mc binaries, checksum-verified) for the museum database and encrypted object storage; museum applies its SQL migrations on startup. The mode-0600 env file holds generated database/MinIO passwords and ENTE_KEY_ENCRYPTION/ENTE_KEY_HASH/ENTE_JWT_SECRET plus generated per-service configuration. A bounded GET /ping probe through nginx to museum gates install and update; the other eight upstream web apps are not bundled.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/ente-io.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default application credentials and no admin account is seeded. Open the Ente Photos web app on the container address at port 18101 and create the first account. Signup/login verification OTP codes are written to the museum service logs (journalctl -u ente-io) until SMTP is configured in /opt/ente-io/ente-io.env via the ENTE_SMTP_* variables (nested museum config keys map to ENTE_* with dots/hyphens replaced by underscores). The generated credentials and env file are copied to /root/ente-io-credentials.txt (mode 0600, root only) and never printed by the installer.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: the installer generates the PostgreSQL and MinIO passwords, ENTE_KEY_ENCRYPTION (base64 32 random bytes), ENTE_KEY_HASH (base64 64 bytes) and ENTE_JWT_SECRET (base64url 32 bytes) once into /opt/ente-io/ente-io.env (mode 0600) and an operator copy at /root/ente-io-credentials.txt (mode 0600, root only); values are never printed. It preserves an existing env file and never regenerates its secrets: a new database or MinIO password breaks the matching roles/credentials, a new ENTE_JWT_SECRET invalidates sessions, and a new ENTE_KEY_ENCRYPTION or ENTE_KEY_HASH makes stored user email encryption/hashes once encrypted with it unrecoverable. Back up both files together with the PostgreSQL data and /opt/ente-io/minio-data, and keep them private.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS and internal listeners warning: the installer binds loopback 127.0.0.1:18101 for Photos/API/S3 proxy (ENTE_HOST/ENTE_PORT in the env file; upstream quickstart exposes museum 8080, web 3000/3002 and MinIO 3200). Internal listeners stay loopback only: museum API 127.0.0.1:8080, public Albums app 127.0.0.1:3002, MinIO 127.0.0.1:3200 and console 127.0.0.1:3201, and museum metrics 127.0.0.1:2112 (patched from upstream's all-interfaces :2112). The embedded nginx speaks plain HTTP with no TLS listener configured: set ENTE_HOST/ENTE_PORT only behind your own TLS reverse proxy and/or host firewall, front public use with TLS, and never expose the plain-HTTP binds raw to the internet. Expose the public Albums origin through your reverse proxy too if public album links should open.",
+            "type": "warning"
+        },
+        {
+            "text": "Public origins and one-shot bundle rewrite: ENTE_API_ORIGIN (default http://127.0.0.1:18101 via var_ente_io_api_origin) and ENTE_APPS_PUBLIC_ALBUMS (default http://127.0.0.1:3002 via var_ente_io_albums_origin) are baked into the static web JavaScript on FIRST start (mirroring upstream's web entrypoint placeholder substitution). Changing them later requires deleting /opt/ente-io/var/ente-io/web or reinstalling the package. museum also uses ENTE_API_ORIGIN as the S3 presigned-URL endpoint; nginx proxies /b2-eu-cen/, /wasabi-eu-central-2-v3/ and /scw-eu-fr-v3/ paths on that origin to local MinIO via ENTE_S3_PROXY_TARGET=http://127.0.0.1:3200, preserving the Host header for SigV4 signatures. Ensure the chosen origin is reachable from both users' browsers and the container, or align the S3 endpoint/bucket settings deliberately.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and updates: ENTE_HOST/ENTE_PORT, ENTE_API_ORIGIN, ENTE_APPS_PUBLIC_ALBUMS, database/MinIO/S3 settings, generated secrets and optional SMTP/admin variables live in /opt/ente-io/ente-io.env; apply edits with systemctl restart ente-io (MinIO reads the same file via systemctl restart ente-io-minio). Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 0.0.0.20261216161326-git65a5ee9 (the per-package ente-io-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink the launcher, restart ente-io (museum applies migrations on startup), and gate on the bounded /ping probe through nginx to museum, rolling back to the previous version when restart or probe fails. The env file, PostgreSQL data and MinIO data live outside the versioned tap keg so updates never orphan them. The other upstream web apps (accounts/auth/cast/share/embed/paste/locker/memories) are not bundled; mobile/desktop clients can use museum directly. Upstream is AGPL-3.0-only.",
+            "type": "info"
+        }
+    ]
+}

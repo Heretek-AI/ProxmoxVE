@@ -1,0 +1,60 @@
+{
+    "name": "OpenHands",
+    "slug": "openhands",
+    "categories": [
+        20
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18148,
+    "documentation": "https://docs.openhands.dev/",
+    "website": "https://openhands.dev",
+    "logo": null,
+    "config_path": "/opt/openhands/openhands.env",
+    "description": "OpenHands Agent Canvas (upstream OpenHands/OpenHands 1.54.0): a self-hosted control center for AI coding agents and automations with a Node/React web UI, ingress proxy, conversation workspaces and an embedded editor. This LXC consumes the Heretek-AI/homebrew-tap standalone openhands package (tap-pkg.func, checksum-verified, script-only, no Linuxbrew) and runs the launcher under systemd on the assigned tap port 18148, loopback by default. Node.js 24 and uv/uvx are provisioned in the container; the pinned Python services (openhands-agent-server 1.69.0 and openhands-automation 1.40.0) are fetched from PyPI by uvx on first service start. A bounded GET /alive probe gates install and update. The mode-0600 env file holds generated session/encryption secrets; LLM provider keys are configured in the web UI.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/openhands.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 24,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: no default login credentials and no admin account exist. The installer generates LOCAL_BACKEND_API_KEY and OH_SECRET_KEY once (openssl rand -hex 32) into /opt/openhands/openhands.env (mode 0600) and writes an operator copy to /root/openhands-credentials.txt (mode 0600, root only); values are never printed by the installer. Local loopback mode injects the session API key into the served HTML; non-loopback binds strip it and show the API key entry screen where you paste LOCAL_BACKEND_API_KEY. LLM provider keys are configured in the web UI (Settings -> LLM profiles) and encrypted with OH_SECRET_KEY; add your own provider/model profile before using a remote agent.",
+            "type": "info"
+        },
+        {
+            "text": "Security warning: the agent-server executes shell commands, edits files and uses the network with the privileges of the service user (root inside this LXC). Anyone who can reach the UI or API can drive the container. The default bind is loopback 127.0.0.1:18148 in plain HTTP (the packaged ingress has no TLS listener); keep it loopback and front it with your own TLS reverse proxy and authentication before any LAN or public exposure. A non-loopback OH_BIND_HOST is allowed only behind that proxy: upstream then strips the session key from HTML and requires the API key entry screen.",
+            "type": "warning"
+        },
+        {
+            "text": "Secrets warning: reuse exactly the same OH_SECRET_KEY and LOCAL_BACKEND_API_KEY for an existing state directory. The installer and updater preserve an existing /opt/openhands/openhands.env and never regenerate its secrets; a new OH_SECRET_KEY cannot decrypt stored settings/secrets and a new LOCAL_BACKEND_API_KEY strands existing browser/agent clients. Back up /opt/openhands/openhands.env, /root/openhands-credentials.txt and /opt/openhands/var/openhands together. The service env file is mode 0600; apply edits with systemctl restart openhands.",
+            "type": "warning"
+        },
+        {
+            "text": "Runtime and first start: Node.js 24 and uv/uvx are installed in the container; the tap package is script-only (built Agent Canvas frontend plus launcher, no ELF/Python runtime bundled). On first service start uvx downloads CPython 3.12 and the pinned openhands-agent-server 1.69.0 and openhands-automation 1.40.0 packages from PyPI into the uv cache; this needs network access and several minutes on a cold cache, so the /alive probe waits up to 600 seconds. Internal loopback ports are 18149 (agent-server), 18150 (automation), 18151 (static frontend) and 19149 (bundled editor under /vscode on the same origin, which shares the canvas localStorage). Remember the workspace paths live under /opt/openhands/var/openhands.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: OPENHANDS_VAR, LOCAL_BACKEND_API_KEY, OH_SECRET_KEY, OH_BIND_HOST, PORT (default 18148; upstream ingress default 8000), UV_PYTHON and UV_PYTHON_DOWNLOADS live in /opt/openhands/openhands.env; set VITE_DO_NOT_TRACK=1 there to disable upstream PostHog analytics. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 1.54.0 (the per-package openhands-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink /usr/local/bin/openhands, restart the service, and gate on the bounded /alive probe, rolling back to the previous version when restart or probe fails. State and secrets live outside the versioned tap keg so updates preserve them. Until the standalone openhands artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated.",
+            "type": "info"
+        },
+        {
+            "text": "Licence: MIT (upstream OpenHands/OpenHands). Upstream's desktop applications (deb/AppImage/dmg/exe) are not packaged here; this container serves the self-hosted web Agent Canvas on the assigned tap port 18148.",
+            "type": "info"
+        }
+    ]
+}

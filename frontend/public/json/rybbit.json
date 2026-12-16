@@ -1,0 +1,52 @@
+{
+    "name": "Rybbit",
+    "slug": "rybbit",
+    "categories": [
+        18
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18035,
+    "documentation": "https://github.com/rybbit-io/rybbit",
+    "website": "https://rybbit.com",
+    "logo": null,
+    "config_path": "/opt/rybbit/rybbit.env",
+    "description": "Rybbit (rybbit-io/rybbit 2.10.0): a privacy-friendly, cookie-free web analytics platform (GDPR compliant) pairing a Fastify backend (tracking ingestion on internal 127.0.0.1:18037) with a Next.js dashboard client (internal 127.0.0.1:18038) behind an embedded nginx frontend on the tap registry port 18035 that routes /api/* and /.well-known/* to the backend and everything else to the client. This LXC consumes the Heretek-AI/homebrew-tap standalone rybbit package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs it as a systemd service on Node 24 (the upstream Dockerfile pin; the launcher refuses other majors) with PostgreSQL 17, ClickHouse, and Redis bundled in the container. A bounded GET /api/health probe on the frontend port gates both install and update.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/rybbit.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials. Open the dashboard and create the first account in the signup flow (DISABLE_SIGNUP=false by default; set DISABLE_SIGNUP=true in /opt/rybbit/rybbit.env after creating it). The installer generates BETTER_AUTH_SECRET, the PostgreSQL/ClickHouse/Redis passwords, and writes an operator copy to /root/rybbit-credentials.txt (mode 0600, root only); values are never printed by the installer. Set BASE_URL in /opt/rybbit/rybbit.env to your public origin (for example https://stats.example.com; preset var_rybbit_base_url or RYBBIT_BASE_URL before creating the container) before tracking real sites: the launcher rewrote the build placeholder on first start (one-shot) and changing it later requires reinstalling the package.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: reuse exactly the same BETTER_AUTH_SECRET and database passwords for an existing data directory. The installer and the updater preserve an existing env file and never regenerate its secrets; regenerating the auth secret signs every user out, and regenerating a database password breaks the matching database role. Back up /opt/rybbit/rybbit.env and /root/rybbit-credentials.txt together with the PostgreSQL data, the ClickHouse data, and /opt/rybbit/var/rybbit.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18035 in plain HTTP (the tap formula service bind; the embedded nginx frontend has no TLS listener configured). For LAN or public use, set RYBBIT_HOST/RYBBIT_PORT in /opt/rybbit/rybbit.env (preset var_rybbit_host / var_rybbit_port before creating the container), put your own TLS reverse proxy on your public hostname in front of the bind, and restart (systemctl restart rybbit). Do not expose the plain-HTTP binds raw to the internet; the tracked-sites snippet and the dashboard must be served over HTTPS in production.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and updates: BASE_URL, BETTER_AUTH_SECRET, the CLICKHOUSE_*/POSTGRES_*/REDIS_* datastore settings, DISABLE_SIGNUP, RYBBIT_HOST/RYBBIT_PORT (frontend bind) and RYBBIT_VAR (the stable nginx runtime tree under /opt/rybbit/var/rybbit) live in /opt/rybbit/rybbit.env; the internal backend port 18037 and client port 18038 stay loopback-only and are not operator-configurable. Apply edits with systemctl restart rybbit; database migrations run automatically at install (rybbit migrate, idempotent) and again on every update after the package swap. Updates via /usr/bin/update run tap_pkg_update (checksum-verified swap of /opt/rybbit/current from the per-package rybbit-latest release), re-run migrations against the stopped new version, then restart and gate on the /api/health probe, rolling back to the previous version when the restart or the probe fails. Data lives outside the versioned tap keg so updates never orphan it. PDF export is the only feature needing Chromium (point PUPPETEER_EXECUTABLE_PATH at a system Chromium to enable it).",
+            "type": "info"
+        }
+    ]
+}

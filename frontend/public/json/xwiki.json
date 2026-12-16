@@ -1,0 +1,60 @@
+{
+    "name": "XWiki",
+    "slug": "xwiki",
+    "categories": [
+        12
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18121,
+    "documentation": "https://www.xwiki.org/xwiki/bin/view/Documentation/AdminGuide/Installation/",
+    "website": "https://www.xwiki.org/",
+    "logo": null,
+    "config_path": "/opt/xwiki/xwiki.env",
+    "description": "XWiki (xwiki/xwiki-platform 18.10.1): a generic enterprise wiki platform and collaborative application runtime served by Apache Tomcat 10.1.63 on Java 25. This LXC consumes the Heretek-AI/homebrew-tap standalone xwiki package (tap-pkg.func, checksum-verified, no Linuxbrew; pre-extracted WAR, bundled Tomcat, PostgreSQL JDBC 42.7.15 and self-locating launcher), provisions PostgreSQL 16 in the container via the core helpers with a generated xwiki database/user password, seeds editable hibernate.cfg.xml/xwiki.properties/xwiki.cfg once under /opt/xwiki/var/xwiki/data (mode 0600, preserved across updates), and gates install and update on a bounded GET /bin/view/Main/ probe. The mode-0600 env file holds the generated database password and bind/state settings; the service binds loopback 127.0.0.1:18121 in plain HTTP.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/xwiki.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default application credentials. The installer generates the PostgreSQL role password into /opt/xwiki/xwiki.env (mode 0600) and writes an operator copy to /root/xwiki-db-credentials.txt (mode 0600, root only); values are never printed by the installer. After the service is up, open the XWiki dashboard and complete the Distribution Wizard to create the admin user and initial wiki.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: reuse exactly the same DB_PASSWORD for an existing PostgreSQL data directory. The installer and updater preserve an existing /opt/xwiki/xwiki.env and never regenerate its password; the editable XWiki config files under /opt/xwiki/var/xwiki/data (hibernate.cfg.xml, xwiki.properties, xwiki.cfg) are seeded once from the keg samples, mode 0600, and never overwritten when present. Back up /opt/xwiki/xwiki.env, /root/xwiki-db-credentials.txt, /opt/xwiki/var/xwiki, and the PostgreSQL data together.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18121 in plain HTTP by default (the tap formula service bind; Tomcat 10.1.63 has no TLS listener configured). For LAN or public use set XWIKI_HOST/XWIKI_PORT in /opt/xwiki/xwiki.env (or preset var_xwiki_host/var_xwiki_port before creating the container), put your own TLS reverse proxy in front, and restart with systemctl restart xwiki. Do not expose the plain-HTTP bind raw to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Runtime and database: PostgreSQL 16 runs in this container via the core helpers (database and user xwiki); the generated password lives only in the files above. Java 25 (openjdk-25-jre-headless) is installed in the container because the packaged Tomcat/XWiki 18.10.1 build targets Java 25; the standalone package is script-only (no ELF) and its launcher resolves java from PATH. An external PostgreSQL is not required for this LXC installer (it provisions local PostgreSQL 16), but the tap formula standalone package itself requires an external PostgreSQL and DB_PASSWORD when run outside the LXC.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: XWIKI_HOST, XWIKI_PORT, XWIKI_VAR, DB_HOST, DB_PORT, DB_DATABASE, DB_USER, and DB_PASSWORD live in /opt/xwiki/xwiki.env; editable XWiki configuration lives under /opt/xwiki/var/xwiki/data (mode 0600) and the launcher syncs it into the deployed webapp before every start. Apply edits with systemctl restart xwiki. XWiki applies its own database schema updates on startup. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 18.10.1 (the per-package xwiki-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; keep the pin in step with homebrew-tap pkg/packages.json), relink the launcher, restart the service, and gate on the bounded /bin/view/Main/ probe, rolling back to the previous version when restart or probe fails. Until the standalone xwiki artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with nothing activated.",
+            "type": "info"
+        },
+        {
+            "text": "Licence and scope: XWiki Platform is LGPL-2.1-or-later (bundled third-party libraries carry their own licences in the package). LibreOffice/JODConverter office-document import/export is not bundled. Extra optional integrations such as OpenProject are configured by the operator inside XWiki; they are not installed by this LXC.",
+            "type": "info"
+        }
+    ]
+}

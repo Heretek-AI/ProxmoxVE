@@ -536,10 +536,13 @@ if [[ "$SERVER_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
 else
   CERT_SAN="DNS:${SERVER_NAME}"
 fi
+# OpenSSL caps the CN at 64 characters, but the name validator
+# accepts hostnames up to 253; keep a short fixed CN and carry the
+# full name (or IP) only in subjectAltName above.
 if ! $STD openssl req -x509 -nodes -newkey rsa:2048 -sha256 -days 825 \
   -keyout "${TLS_DIR}/gnu-health.key" \
   -out "${TLS_DIR}/gnu-health.crt" \
-  -subj "/CN=${SERVER_NAME}" \
+  -subj "/CN=GNU Health HIS" \
   -addext "subjectAltName=${CERT_SAN}"; then
   msg_error "Self-signed certificate generation failed (openssl). Check: openssl version"
   exit 1
@@ -552,7 +555,7 @@ chown gnuhealth:gnuhealth "${TLS_DIR}/gnu-health.key"
 chmod 0600 "${TLS_DIR}/gnu-health.key"
 chmod 0644 "${TLS_DIR}/gnu-health.crt"
 unset CERT_SAN
-msg_ok "Issued self-signed certificate (CN=${SERVER_NAME}, 825 days; replace ${TLS_DIR}/gnu-health.crt and .key with a real certificate for production)"
+msg_ok "Issued self-signed certificate (CN=GNU Health HIS, subjectAltName for ${SERVER_NAME}, 825 days; replace ${TLS_DIR}/gnu-health.crt and .key with a real certificate for production)"
 
 msg_info "Configuring gunicorn (upstream production shape)"
 cat >"${ETC_DIR}/gunicorn.cfg.py" <<EOF
@@ -605,6 +608,11 @@ server {
     ssl_protocols TLSv1.2 TLSv1.3;
 
     location / {
+        # Attachment uploads travel as base64 JSON-RPC in the request
+        # body, so nginx's 1m default would reject them with 413
+        # before Tryton sees them. 100M is bounded and stays far
+        # below Tryton's own authenticated request cap.
+        client_max_body_size 100M;
         proxy_pass http://unix:${RUN_DIR}/gunicorn-his.socket;
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
@@ -717,6 +725,9 @@ write_constraints() {
     printf 'trytond-product==%s\n' "${TRYTOND_PRODUCT_VERSION}"
     printf 'gunicorn==%s\n' "${GUNICORN_VERSION}"
   } >"${file}"
+  # pip reads this file as gnuhealth; root's umask (077/027) must not
+  # make it unreadable. It holds version pins only, no credentials.
+  chmod 0644 "${file}"
 }
 
 write_series_constraints() {
@@ -730,6 +741,8 @@ write_series_constraints() {
     printf 'trytond-product==%s\n' "${TRYTOND_PRODUCT_VERSION}"
     printf 'gunicorn==%s\n' "${GUNICORN_VERSION}"
   } >"${file}"
+  # Readable by gnuhealth regardless of root's umask (pins only).
+  chmod 0644 "${file}"
 }
 
 pip_install_pin() {
@@ -759,14 +772,18 @@ if [[ "${target}" != "latest" && ! "${target}" =~ ^5\.0\.[0-9]+$ ]]; then
   die "invalid version '${target}' (want latest or a 5.0.x gnuhealth version such as ${PIN_VERSION})"
 fi
 
+# Take the lock before observing the installed version: an
+# overlapping invocation that read the current version before
+# acquiring it could act on a stale value after the lock holder
+# finishes.
+exec 9>"${LOCK_FILE}"
+flock -n 9 || die "another gnu-health-update is running"
+
 current="$(run_gnuhealth "${VENV_DIR}/bin/python" -m pip show gnuhealth 2>/dev/null | awk '/^Version:/ {print $2}')"
 [[ -n "${current}" ]] || die "gnuhealth is not installed in ${VENV_DIR}"
 
 db_pass="$(sed -n 's|^[[:space:]]*uri[[:space:]]*=[[:space:]]*postgresql://gnuhealth:\([^@]*\)@.*|\1|p' "${CONF_FILE}" | head -n 1)"
 [[ "${db_pass}" =~ ^[0-9a-f]+$ ]] || die "could not read the database password from ${CONF_FILE}; refusing to upgrade without a snapshot"
-
-exec 9>"${LOCK_FILE}"
-flock -n 9 || die "another gnu-health-update is running"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK}"' EXIT
@@ -777,17 +794,41 @@ chmod 0755 "${WORK}"
 if [[ "${target}" == "latest" ]]; then
   log "Resolving the newest gnuhealth in the 5.0 series (constraints pin Tryton ${TRYTOND_VERSION} and gunicorn ${GUNICORN_VERSION})"
   write_series_constraints "${WORK}/series-constraints.txt"
-  resolved="$(run_gnuhealth "${VENV_DIR}/bin/python" -m pip install --dry-run \
+  # --upgrade is load-bearing: without it pip accepts an installed
+  # matching 5.0.x as already satisfied and selects nothing, even
+  # when a newer 5.0.x exists (probed with pip: installed 5.0.6,
+  # available 5.0.7 -- no candidate without --upgrade, candidate
+  # with it). The candidate is read from pip's machine-readable
+  # --report JSON, pre-created gnuhealth-owned so the dropped-
+  # privilege pip can write it inside the root-owned WORK dir.
+  install -o gnuhealth -g gnuhealth -m 0644 /dev/null "${WORK}/pip-report.json"
+  if ! run_gnuhealth "${VENV_DIR}/bin/python" -m pip install --dry-run --upgrade \
+    --report "${WORK}/pip-report.json" \
     --cache-dir /opt/gnuhealth/cache/pip \
     --constraint "${WORK}/series-constraints.txt" \
     'gnuhealth>=5.0.0,<5.1' \
     'trytond[postgresql]' \
-    "gunicorn==${GUNICORN_VERSION}" 2>/dev/null | sed -n 's/.*gnuhealth-\([0-9][0-9.]*\).*/\1/p' | head -n 1)"
+    "gunicorn==${GUNICORN_VERSION}" >/dev/null 2>&1; then
+    die "could not resolve the newest gnuhealth 5.0.x from the package index; refusing to continue before any mutation (selecting the recorded pin instead could downgrade a newer install)"
+  fi
+  if ! resolved="$("${VENV_DIR}/bin/python" -c 'import json, sys
+report = json.load(open(sys.argv[1]))
+print(next((item["metadata"]["version"] for item in report["install"] if item["metadata"]["name"].lower() == "gnuhealth"), ""))' "${WORK}/pip-report.json")"; then
+    die "could not parse the pip resolution report for the newest gnuhealth 5.0.x; refusing to continue before any mutation"
+  fi
   if [[ "${resolved}" =~ ^5\.0\.[0-9]+$ ]]; then
+    if [[ "${resolved}" != "${current}" && "${current}" =~ ^5\.0\.[0-9]+$ ]] && ((10#${resolved##*.} < 10#${current##*.})); then
+      die "resolved gnuhealth ${resolved} is older than the installed ${current}; refusing to downgrade via latest resolution"
+    fi
     target="${resolved}"
+  elif [[ -z "${resolved}" ]]; then
+    # The --upgrade dry-run succeeded but its report installs
+    # nothing: the installed version is already the newest 5.0.x,
+    # so the refresh-only path below is the correct outcome.
+    target="${current}"
+    log "gnuhealth ${current} is already the newest 5.0.x; refreshing the instance only"
   else
-    target="${PIN_VERSION}"
-    log "WARNING: could not resolve the newest 5.0.x from the index; falling back to the recorded pin ${PIN_VERSION}"
+    die "resolved gnuhealth '${resolved}' is not a 5.0.x version; refusing to continue"
   fi
 fi
 [[ "${target}" =~ ^5\.0\.[0-9]+$ ]] || die "resolved target '${target}' is not a 5.0.x version; refusing to continue"

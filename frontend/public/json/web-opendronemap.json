@@ -1,0 +1,56 @@
+{
+    "name": "Web OpenDroneMap",
+    "slug": "web-opendronemap",
+    "categories": [
+        9
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18145,
+    "documentation": "https://github.com/WebODM/WebODM",
+    "website": "https://webodm.org/",
+    "logo": null,
+    "config_path": "/opt/web-opendronemap/web-opendronemap.env",
+    "description": "WebODM (upstream WebODM/WebODM v4.1.1, formerly OpenDroneMap/WebODM, requested as Web OpenDroneMap): a user-friendly web application for processing drone aerial imagery into georeferenced maps, point clouds, elevation models, 3D models and Gaussian splats. This LXC consumes the Heretek-AI/homebrew-tap standalone web-opendronemap package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs the full Django 5.2 web stack in-container: nginx frontend on loopback 127.0.0.1:18145 proxying Gunicorn over a private Unix socket, a Celery worker, Celery beat, and the PROJ grid watcher. PostgreSQL 18 and loopback Redis (generated requirepass) are provisioned in the container via the core helpers and apt; CPython 3.14 comes from setup_uv and the launcher's first-run bootstrap builds a private venv under /opt/web-opendronemap/var (pinned requirements with rasterio/pyproj compiled against the container GDAL/PROJ plus gdal[numpy], collectstatic). Required database/secret/Redis configuration is generated once into the mode-0600 env file and never regenerated over an existing file. An external ODX processing node (upstream webodm/nodeodx) is required for actual image processing and is not bundled; the web UI, projects/tasks and database work without one. Bounded GET / redirect probe gates install and update (rollback on failure).",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/web-opendronemap.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default application credentials and no account is seeded. The first visit to / redirects to /welcome/ where you create the administrator account (superuser); sign in immediately and keep the bind on loopback behind your TLS reverse proxy. WebODM v4 uses ODX, not OpenDroneMap/ODM.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: the installer generates the PostgreSQL 18 webodm role password, WO_SECRET_KEY, and the Redis requirepass once (openssl rand -hex 32 each) and writes them only to /opt/web-opendronemap/web-opendronemap.env (mode 0600, systemd EnvironmentFile) plus the core helper's database credential copy /root/web-opendronemap-db-credentials.txt (mode 0600); values are never printed. Existing env files are preserved and secrets are never regenerated over them: a new WO_DATABASE_PASSWORD breaks the matching PostgreSQL role, a new WO_SECRET_KEY signs every session out, and a new Redis password must be updated in WO_BROKER, the env file, and /etc/redis/redis.conf together. Back up the env file, the PostgreSQL data directory, and /opt/web-opendronemap/var/media together.",
+            "type": "warning"
+        },
+        {
+            "text": "Processing node required and external: actual drone-image processing needs a NodeODX/ODX processing node (upstream image webodm/nodeodx, port 3000) running on a reachable host/VM/container. It is not bundled; WO_DEFAULT_NODES defaults to 0 (upstream compose adds node-odx-1:3000), so the UI and task manager start without one. Run the upstream node image elsewhere and add it in the UI or with: web-opendronemap addnode <node-host> 3000 --label odx-1 (optional --token). An unreachable node simply stays offline in the UI.",
+            "type": "warning"
+        },
+        {
+            "text": "Bind and TLS warning: the packaged nginx frontend binds loopback 127.0.0.1:18145 by default (the tap registry port; upstream's Docker image listens on 8000 behind nginx with WO_PORT mapping the host port) and serves plain HTTP with no TLS listener configured. For LAN or public use set WEBODM_HOST/WEBODM_PORT in /opt/web-opendronemap/web-opendronemap.env (preset var_web_opendronemap_host / var_web_opendronemap_port before creating the container only if you must bind beyond loopback), put a TLS reverse proxy on your public hostname in front of the bind, and restart with systemctl restart web-opendronemap. Do not expose the plain-HTTP bind raw to the internet. WO_DEBUG defaults NO; never set it YES on an untrusted network.",
+            "type": "warning"
+        },
+        {
+            "text": "Runtime, configuration, and updates: configuration lives in /opt/web-opendronemap/web-opendronemap.env (WO_DATABASE_HOST/PORT/NAME/USER/PASSWORD, WO_SECRET_KEY, WO_BROKER, WEBODM_HOST/PORT, WEBODM_VAR=/opt/web-opendronemap/var, WEBODM_MEDIA_ROOT=/opt/web-opendronemap/var/media, WO_DEFAULT_NODES, optional WEBODM_PROBE_SCHEME/http probe); apply edits with systemctl restart web-opendronemap. PostgreSQL 18 and loopback Redis (generated requirepass) run in-container; CPython 3.14 is provisioned via setup_uv (symlinked as /usr/local/bin/python3.14) and nginx/GDAL/PROJ/PDAL/ffmpeg/exiftool come from apt; the first-run Python 3.14 venv, source copy and media live under /opt/web-opendronemap/var outside the versioned tap keg (setup log: /opt/web-opendronemap/var/web-opendronemap/setup.log), so upgrades never orphan them. Updates via /usr/bin/update run tap_pkg_update against the per-package web-opendronemap-latest release with the exact pinned version 4.1.1 (the release manifest is releases-shaped, so latest resolution fails closed; bump the pin in step with homebrew-tap pkg/packages.json), stop the service, refresh the runtime with web-opendronemap setup, run web-opendronemap migrate, restart, and gate on the bounded GET / 2xx/3xx redirect probe, rolling back to the previous version when setup/migrate/restart/probe fails. Until the standalone artifact is published to Heretek-AI/homebrew-tap both install and update fail closed with nothing activated. Honest scope gaps: Entwine is not packaged, so point-cloud EPT tiling logs a warning and is unavailable; pdal (apt) covers point-cloud export/splat conversion, ffmpeg (apt) covers video uploads, and splat-tools/cnxt are not bundled; the upstream nodeodm/external/NodeODM and locale git submodules are empty in the source tarball and English UI strings are built in. Licence: AGPL-3.0-only.",
+            "type": "info"
+        }
+    ]
+}

@@ -1,0 +1,57 @@
+{
+    "name": "Diskover CE",
+    "slug": "diskover-ce",
+    "categories": [
+        11,
+        9
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18140,
+    "documentation": "https://github.com/diskoverdata/diskover-community/blob/master/INSTALL.md",
+    "website": "https://diskoverdata.com/",
+    "logo": null,
+    "config_path": "/opt/diskover-ce/diskover-ce.env",
+    "description": "Diskover Community Edition (upstream diskoverdata/diskover-community 2.3.5): open-source file indexer, search engine, data analytics and management platform powered by Elasticsearch. This LXC consumes the Heretek-AI/homebrew-tap standalone diskover-ce package (tap-pkg.func, checksum-verified, no Linuxbrew) with a Python indexer CLI plus the vendored PHP diskover-web UI served by PHP's built-in HTTP server on the tap registry port 18140, loopback by default. Elasticsearch 8.x is provisioned in the container as a single-node loopback service; PHP 8 CLI (sqlite3/curl) and Python 3 are installed for the launcher. Bounded GET /login.php probes gate install and updates; SQLite state lives outside the versioned keg under /opt/diskover-ce/var/diskover-ce.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/diskover-ce.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "diskover",
+        "password": "darkdata"
+    },
+    "notes": [
+        {
+            "text": "First run: upstream seeds the fixed default web login diskover / darkdata in the SQLite database on the first request. Log in at the container address on port 18140 and change that password immediately under Settings -> Profile -> Change Password. No generated application secret is required by Diskover CE; the installer writes only non-secret bind/state/Elasticsearch settings to /opt/diskover-ce/diskover-ce.env (mode 0600).",
+            "type": "info"
+        },
+        {
+            "text": "Elasticsearch 8.x runs inside this container (upstream requires 8.x) as a single-node loopback service on 127.0.0.1:9200 with xpack.security disabled for local use, data under /var/lib/elasticsearch and heap size ES_HEAP (default 1g) in /etc/elasticsearch/jvm.options.d/heap.options. For an external or shared cluster set ES_HOST/ES_PORT/ES_USER/ES_PASS/ES_HTTPS/ES_SSLVERIFICATION in /opt/diskover-ce/diskover-ce.env or in the web UI Settings, and enable Elasticsearch TLS/authentication on that cluster instead of relying on the security-disabled sample.",
+            "type": "info"
+        },
+        {
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18140 in plain HTTP by default (the tap formula service bind; the packaged PHP built-in HTTP server has no TLS listener configured). For LAN or public use, set DISKOVER_CE_HOST/DISKOVER_CE_PORT in /opt/diskover-ce/diskover-ce.env (preset var_diskover_ce_host / var_diskover_ce_port before creating the container only if you must bind beyond loopback), put your own TLS reverse proxy on your public hostname in front of the bind, and restart with systemctl restart diskover-ce. Do not expose the plain-HTTP bind raw to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Scans are one-shot CLI jobs, not a daemon: upstream installs no scheduler. Run diskover-ce scan -i diskover-test /path/to/crawl from cron or a systemd timer as needed (the scan command uses Python 3 and the same SQLite config/ES settings as the web UI).",
+            "type": "info"
+        },
+        {
+            "text": "Configuration, state, and updates: bind/state/ES settings live in /opt/diskover-ce/diskover-ce.env (mode 0600; preserved across reinstalls and updates); the SQLite web login/config database lives at /opt/diskover-ce/var/diskover-ce/db/diskoverdb.sqlite3 (mode 0600), outside the versioned tap keg. Updates via /usr/bin/update run tap_pkg_update pinned to the exact version 2.3.5 (the per-package diskover-ce-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink the launcher, restart the service, and gate on the bounded /login.php probe, rolling back to the previous version when the probe fails. Until the standalone diskover-ce artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated. Licensing: Apache-2.0 for the Community Edition; upstream sells separate Essential/Enterprise editions, and the packaged scope is the community Python indexer plus PHP web UI only (upstream's nginx+PHP-FPM deployment is replaced by the single-process PHP built-in server).",
+            "type": "info"
+        }
+    ]
+}

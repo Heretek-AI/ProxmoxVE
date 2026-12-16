@@ -1,0 +1,52 @@
+{
+    "name": "Jellyfin Vue",
+    "slug": "jellyfin-vue",
+    "categories": [
+        13
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18114,
+    "documentation": "https://github.com/jellyfin/jellyfin-vue",
+    "website": "https://jellyfin.org/",
+    "logo": null,
+    "config_path": "/opt/jellyfin-vue/config.json",
+    "description": "Jellyfin Vue (upstream jellyfin/jellyfin-vue 0.3.1.20261202000227-git112c143): an experimental, alternative browser-based Vue 3 web client for Jellyfin. This LXC consumes the Heretek-AI/homebrew-tap standalone jellyfin-vue package (tap-pkg.func, checksum-verified, no Linuxbrew) and serves the built static SPA with a host nginx (apt) via the package launcher on the tap registry port 18114, loopback by default. The host must provide nginx on PATH (Node/pnpm are build-only upstream and not needed at runtime). There is no server account system, database, secrets, or server-side state: the browser connects directly to the user's Jellyfin server and stores accounts/preferences in browser storage. The installer seeds /opt/jellyfin-vue/jellyfin-vue.env (mode 0600) and copies the packaged upstream config.json sample to /opt/jellyfin-vue/config.json only if absent, preserving both across reinstalls and updates; a bounded GET / and GET /config.json health probe gates install and update.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/jellyfin-vue.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 512,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials and no server-side account system at all. Open the client in a browser, enter the URL of your own Jellyfin server, and sign in there; accounts, preferences, and cached data live in the browser (localStorage/IndexedDB) on each device, not on this host. The browser must be able to reach that Jellyfin server; if the client is served over HTTPS the Jellyfin server must also be HTTPS (browsers block mixed content) with CORS permitting the client origin or both served same-origin behind your reverse proxy.",
+            "type": "info"
+        },
+        {
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18114 in plain HTTP by default (the tap formula service bind; upstream's Docker nginx listens on port 80). For LAN or public use, set JELLYFIN_VUE_HOST/JELLYFIN_VUE_PORT in /opt/jellyfin-vue/jellyfin-vue.env (mode 0600; preset var_jellyfin_vue_host / var_jellyfin_vue_port before creating the container only if you must bind beyond loopback), put your own TLS reverse proxy on your public hostname in front of the bind, and restart with systemctl restart jellyfin-vue. Do not expose the plain-HTTP bind raw to the internet. The launcher only accepts plain host characters (no IPv6 literal colons) and validates port 1-65535.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and persistence: upstream runtime config.json is seeded once at /opt/jellyfin-vue/config.json (mode 0644 because the browser fetches it; pristine sample staged by the package at share/jellyfin-vue/config.json) and holds defaultServerURLs, allowServerSelection, and routerMode (hash or history; history uses the nginx index.html fallback). The installer never overwrites an existing config.json, and the mode-0600 env file /opt/jellyfin-vue/jellyfin-vue.env holding JELLYFIN_VUE_HOST, JELLYFIN_VUE_PORT, JELLYFIN_VUE_VAR, and JELLYFIN_VUE_CONFIG_FILE is likewise preserved across reinstalls; apply edits with systemctl restart jellyfin-vue. No secrets are generated because the app has none, and both files live outside the versioned tap keg so updates never orphan them.",
+            "type": "info"
+        },
+        {
+            "text": "Updates: /usr/bin/update runs tap_pkg_update with the exact pinned version 0.3.1.20261202000227-git112c143, relinks the launcher, restarts the service, and gates on the bounded GET / and GET /config.json probe, rolling back to the previous version and re-probing when restart or probe fails. The per-package jellyfin-vue-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; bump the pin in ct/jellyfin-vue.sh, install/jellyfin-vue-install.sh, and the tap pkg/packages.json together. Upstream publishes no stable release tags (last tag is the 2023 prerelease 0.3.1); this package builds pinned master commit 112c143 with Node 24/pnpm at tap build time. Upstream is experimental, not feature-complete, not planned to replace the main Jellyfin Web client, and licensed GPL-3.0-only.",
+            "type": "info"
+        }
+    ]
+}

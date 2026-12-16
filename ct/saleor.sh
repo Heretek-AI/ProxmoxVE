@@ -22,22 +22,22 @@ var_keyctl="${var_keyctl:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
 # All four default empty on purpose: the install script falls back to
-# the container IP (dashboard http://<ip>:9000, API
-# http://<ip>:8000/graphql/) and the pinned Saleor releases, and an
-# empty var_saleor_version inside the container means "latest" to
+# the container IP (dashboard <ip>:9000, API
+# <ip>:8000/graphql/) and the pinned Saleor releases, and an
+# empty VAR_SALEOR_VERSION inside the container means "latest" to
 # update_script - a pinned default here would be re-exported every time
 # /usr/bin/update re-sources this script and updates would never move
-# past the pin. Set var_saleor_url=https://saleor.example.com and
-# var_saleor_api_url=https://api.example.com before creating the
+# past the pin. Set VAR_SALEOR_URL=https://saleor.example.com and
+# VAR_SALEOR_API_URL=https://api.example.com before creating the
 # container when a TLS reverse proxy will serve the dashboard and API
 # under those public origins (they become DASHBOARD_URL and the
 # dashboard API_URL in /opt/saleor/.env). The API and dashboard are
 # separate upstream release trains (saleor/saleor and
 # saleor/saleor-dashboard), so each has its own version variable.
-export var_saleor_url="${var_saleor_url:-}"
-export var_saleor_api_url="${var_saleor_api_url:-}"
-export var_saleor_version="${var_saleor_version:-}"
-export var_saleor_dashboard_version="${var_saleor_dashboard_version:-}"
+export VAR_SALEOR_URL="${VAR_SALEOR_URL:-}"
+export VAR_SALEOR_API_URL="${VAR_SALEOR_API_URL:-}"
+export VAR_SALEOR_VERSION="${VAR_SALEOR_VERSION:-}"
+export VAR_SALEOR_DASHBOARD_VERSION="${VAR_SALEOR_DASHBOARD_VERSION:-}"
 
 header_info "$APP"
 variables
@@ -59,8 +59,8 @@ function update_script() {
   fi
 
   # saleor-update resolves the target API and dashboard releases
-  # independently (or the pinned var_saleor_version /
-  # var_saleor_dashboard_version when the operator sets them) plus
+  # independently (or the pinned VAR_SALEOR_VERSION /
+  # VAR_SALEOR_DASHBOARD_VERSION when the operator sets them) plus
   # the GHCR digests of both images, pulls the new images before
   # touching the running stack, stops it, snapshots .env and the
   # compose file, moves only the version/digest pins in
@@ -73,7 +73,7 @@ function update_script() {
   # named volumes (saleor-db, saleor-cache, saleor-media) are
   # preserved across the update and are never removed.
   msg_info "Updating ${APP}"
-  if ! $STD /usr/local/bin/saleor-update "${var_saleor_version:-latest}" "${var_saleor_dashboard_version:-latest}"; then
+  if ! $STD /usr/local/bin/saleor-update "${VAR_SALEOR_VERSION:-latest}" "${VAR_SALEOR_DASHBOARD_VERSION:-latest}"; then
     msg_error "Updating ${APP} failed; check journalctl -u saleor and docker compose -p saleor --project-directory /opt/saleor logs. The saleor-db, saleor-cache and saleor-media volumes were preserved (never deleted); restore them from your own volume backup if the new release migrated the database before rolling the pin back manually."
     exit 1
   fi
@@ -91,16 +91,18 @@ printf -v _cs_done '%s%s%s setup has been successfully initialized!%s' "${CREATI
 echo -e "${_cs_done}"
 printf -v _cs_url '%s%s Access it using the following URL:%s' "${INFO}" "${YW}" "${CL_RESET}"
 echo -e "${_cs_url}"
-if [[ -n "${var_saleor_url:-}" ]]; then
-  printf -v _cs_link '%s%s%s%s%s' "${TAB}" "${GATEWAY}" "${BGN}" "${var_saleor_url}" "${CL_RESET}"
+if [[ -n "${VAR_SALEOR_URL:-}" ]]; then
+  printf -v _cs_link '%s%s%s%s%s' "${TAB}" "${GATEWAY}" "${BGN}" "${VAR_SALEOR_URL}" "${CL_RESET}"
 else
-  printf -v _cs_link '%s%s%shttp://%s:9000%s' "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}"
+  # Scheme-less on purpose: without a proxy Saleor serves plain HTTP
+  # on these ports, so the banner names the host and port only.
+  printf -v _cs_link '%s%s%s%s:9000%s' "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}"
 fi
 echo -e "${_cs_link}"
-if [[ -n "${var_saleor_api_url:-}" ]]; then
-  printf -v _cs_api '%s%s API (GraphQL): %s/graphql/%s' "${INFO}" "${CL_RESET}" "${var_saleor_api_url}" "${CL_RESET}"
+if [[ -n "${VAR_SALEOR_API_URL:-}" ]]; then
+  printf -v _cs_api '%s%s API (GraphQL): %s/graphql/%s' "${INFO}" "${CL_RESET}" "${VAR_SALEOR_API_URL}" "${CL_RESET}"
 else
-  printf -v _cs_api '%s%s API (GraphQL): http://%s:8000/graphql/%s' "${INFO}" "${CL_RESET}" "${IP}" "${CL_RESET}"
+  printf -v _cs_api '%s%s API (GraphQL): %s:8000/graphql/%s' "${INFO}" "${CL_RESET}" "${IP}" "${CL_RESET}"
 fi
 echo -e "${_cs_api}"
 printf -v _cs_first '%s%s First run: no admin account was created and the upstream demo login is NOT seeded. Create the first admin with the documented createsuperuser step in /opt/saleor/.credentials (generated password, mode 0600); change it after first login.%s' "${INFO}" "${YW}" "${CL_RESET}"

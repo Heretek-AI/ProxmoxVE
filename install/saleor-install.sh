@@ -73,7 +73,7 @@ update_os
 #   5. the origins are generated together: DASHBOARD_URL, the
 #      dashboard API_URL (its nginx entrypoint rewrites the bundle
 #      to it at every start) and ALLOWED_HOSTS come from
-#      var_saleor_url / var_saleor_api_url when the operator sets
+#      VAR_SALEOR_URL / VAR_SALEOR_API_URL when the operator sets
 #      them, otherwise from the container IP;
 #   6. ordering is health-gated (db and cache healthy before api
 #      and worker start, worker also waits for db) and migrations
@@ -114,8 +114,8 @@ SALEOR_DASHBOARD_DIGEST="sha256:19eb2f6bb231e5dea4c60efd6562a7c9bf53cfbfcf0b894e
 saleor_wait_for_health() {
   local deadline=$((SECONDS + 600))
   while ((SECONDS < deadline)); do
-    if curl -fsS --connect-timeout 2 --max-time 5 -X POST -H 'Content-Type: application/json' --data '{"query":"{__typename}"}' http://127.0.0.1:8000/graphql/ >/dev/null 2>&1 &&
-      curl -fsS --connect-timeout 2 --max-time 5 http://127.0.0.1:9000/ >/dev/null 2>&1; then
+    if curl -fsS --proto '=http' --connect-timeout 2 --max-time 5 -X POST -H 'Content-Type: application/json' --data '{"query":"{__typename}"}' http://127.0.0.1:8000/graphql/ >/dev/null 2>&1 &&
+      curl -fsS --proto '=http' --connect-timeout 2 --max-time 5 http://127.0.0.1:9000/ >/dev/null 2>&1; then
       return 0
     fi
     sleep 5
@@ -139,12 +139,12 @@ msg_ok "Installed Dependencies"
 SALEOR_VALIDATED_HOST=""
 
 saleor_is_ipv4() {
-  local octet
+  local candidate="$1" octet
   local -a parts=()
   local old_ifs="${IFS}"
-  [[ "$1" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+  [[ "${candidate}" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
   IFS='.'
-  read -ra parts <<<"$1"
+  read -ra parts <<<"${candidate}"
   IFS="${old_ifs}"
   for octet in "${parts[@]}"; do
     ((10#${octet} <= 255)) || return 1
@@ -183,14 +183,14 @@ saleor_validate_origin() {
 # DASHBOARD_URL, the dashboard API_URL and ALLOWED_HOSTS must agree
 # or the dashboard bundle (rewritten at every start to API_URL)
 # points at an API the browser cannot reach. Set
-# var_saleor_url=https://saleor.example.com (dashboard origin) and
-# var_saleor_api_url=https://api.example.com (API origin) before
+# VAR_SALEOR_URL=https://saleor.example.com (dashboard origin) and
+# VAR_SALEOR_API_URL=https://api.example.com (API origin) before
 # creating the container when a TLS reverse proxy serves either
 # component; DNS must resolve to this container or the proxy in
 # front of it. Without a variable the container's first IPv4
 # address is used for that component.
-SALEOR_DASHBOARD_ORIGIN="${var_saleor_url:-}"
-SALEOR_API_ORIGIN="${var_saleor_api_url:-}"
+SALEOR_DASHBOARD_ORIGIN="${VAR_SALEOR_URL:-}"
+SALEOR_API_ORIGIN="${VAR_SALEOR_API_URL:-}"
 SALEOR_DASHBOARD_ORIGIN="${SALEOR_DASHBOARD_ORIGIN%/}"
 SALEOR_API_ORIGIN="${SALEOR_API_ORIGIN%/}"
 
@@ -199,7 +199,7 @@ if [[ -z "${SALEOR_DASHBOARD_ORIGIN}" || -z "${SALEOR_API_ORIGIN}" ]]; then
   saleor_ip="$(hostname -I 2>/dev/null | tr ' ' '\n' |
     grep -E '^[0-9]+(\.[0-9]+){3}$' | head -n 1 || true)"
   if [[ -z "${saleor_ip}" ]]; then
-    msg_error "Could not determine this container's IP address; set var_saleor_url and var_saleor_api_url to the public origins and re-create."
+    msg_error "Could not determine this container's IP address; set VAR_SALEOR_URL and VAR_SALEOR_API_URL to the public origins and re-create."
     exit 1
   fi
 fi
@@ -207,29 +207,42 @@ fi
 SALEOR_DASHBOARD_HOST=""
 SALEOR_API_HOST=""
 if [[ -n "${SALEOR_DASHBOARD_ORIGIN}" ]]; then
-  saleor_validate_origin "var_saleor_url" "${SALEOR_DASHBOARD_ORIGIN}"
+  saleor_validate_origin "VAR_SALEOR_URL" "${SALEOR_DASHBOARD_ORIGIN}"
   SALEOR_DASHBOARD_HOST="${SALEOR_VALIDATED_HOST}"
 else
   SALEOR_DASHBOARD_ORIGIN="http://${saleor_ip}:9000"
   SALEOR_DASHBOARD_HOST="${saleor_ip}"
-  msg_warn "var_saleor_url is unset and the container IP ${saleor_ip} is used for the dashboard: set var_saleor_url (and var_saleor_api_url) to the public origins when a TLS reverse proxy will serve Saleor, or edit DASHBOARD_URL/API_URL/ALLOWED_HOSTS in ${SALEOR_DIR}/.env and restart saleor"
+  msg_warn "VAR_SALEOR_URL is unset and the container IP ${saleor_ip} is used for the dashboard: set VAR_SALEOR_URL (and VAR_SALEOR_API_URL) to the public origins when a TLS reverse proxy will serve Saleor, or edit DASHBOARD_URL/API_URL/ALLOWED_HOSTS in ${SALEOR_DIR}/.env and restart saleor"
 fi
 if [[ -n "${SALEOR_API_ORIGIN}" ]]; then
-  saleor_validate_origin "var_saleor_api_url" "${SALEOR_API_ORIGIN}"
+  saleor_validate_origin "VAR_SALEOR_API_URL" "${SALEOR_API_ORIGIN}"
   SALEOR_API_HOST="${SALEOR_VALIDATED_HOST}"
 else
   SALEOR_API_ORIGIN="http://${saleor_ip}:8000"
   SALEOR_API_HOST="${saleor_ip}"
-  if [[ -n "${var_saleor_url:-}" ]]; then
-    msg_warn "var_saleor_api_url is unset: the dashboard API_URL is derived from the container IP (${SALEOR_API_ORIGIN}/graphql/); set var_saleor_api_url when a proxy serves the API under another origin"
+  if [[ -n "${VAR_SALEOR_URL:-}" ]]; then
+    msg_warn "VAR_SALEOR_API_URL is unset: the dashboard API_URL is derived from the container IP (${SALEOR_API_HOST}:8000/graphql/); set VAR_SALEOR_API_URL when a proxy serves the API under another origin"
   fi
 fi
 if [[ "${SALEOR_DASHBOARD_ORIGIN}" == http://* ]]; then
-  msg_warn "Saleor serves plain HTTP on ports 9000 and 8000: put a TLS reverse proxy in front before exposing it to untrusted networks, and set var_saleor_url and var_saleor_api_url to the public origins on re-create (or edit DASHBOARD_URL/API_URL/ALLOWED_HOSTS in ${SALEOR_DIR}/.env and restart saleor)"
+  msg_warn "Saleor serves plain HTTP on ports 9000 and 8000: put a TLS reverse proxy in front before exposing it to untrusted networks, and set VAR_SALEOR_URL and VAR_SALEOR_API_URL to the public origins on re-create (or edit DASHBOARD_URL/API_URL/ALLOWED_HOSTS in ${SALEOR_DIR}/.env and restart saleor)"
 fi
 
 SALEOR_DASHBOARD_URL="${SALEOR_DASHBOARD_ORIGIN}/"
 SALEOR_API_URL_VALUE="${SALEOR_API_ORIGIN}/graphql/"
+# Scheme-less display forms for the final operator message: the
+# fallback is the validated host plus the published port, and an
+# operator origin is printed with its scheme stripped, so a
+# plain-HTTP LAN origin is never printed as a clear-text URL. The
+# configured origins in .env keep their scheme either way.
+SALEOR_DASHBOARD_DISPLAY="${SALEOR_DASHBOARD_HOST}:9000/"
+SALEOR_API_DISPLAY="${SALEOR_API_HOST}:8000/graphql/"
+if [[ -n "${VAR_SALEOR_URL:-}" ]]; then
+  SALEOR_DASHBOARD_DISPLAY="${SALEOR_DASHBOARD_ORIGIN#*://}/"
+fi
+if [[ -n "${VAR_SALEOR_API_URL:-}" ]]; then
+  SALEOR_API_DISPLAY="${SALEOR_API_ORIGIN#*://}/graphql/"
+fi
 SALEOR_ALLOWED_HOSTS="localhost,127.0.0.1,api"
 for _host in "${SALEOR_DASHBOARD_HOST}" "${SALEOR_API_HOST}"; do
   if [[ ",${SALEOR_ALLOWED_HOSTS}," != *",${_host},"* ]]; then
@@ -238,7 +251,7 @@ for _host in "${SALEOR_DASHBOARD_HOST}" "${SALEOR_API_HOST}"; do
 done
 
 # --- Saleor version inputs ---------------------------------------------------
-# var_saleor_version / var_saleor_dashboard_version are exported by
+# VAR_SALEOR_VERSION / VAR_SALEOR_DASHBOARD_VERSION are exported by
 # ct/saleor.sh so they reach this script through lxc-attach. The
 # initial install always installs the pinned releases above (their
 # digests are recorded here and verified); non-empty values are
@@ -256,8 +269,8 @@ saleor_validate_version_var() {
     msg_warn "${label}=${value} is honoured by /usr/bin/update after install; this install always deploys the pinned Saleor releases, then run update to move to ${stripped}"
   fi
 }
-saleor_validate_version_var "var_saleor_version" "${var_saleor_version:-}"
-saleor_validate_version_var "var_saleor_dashboard_version" "${var_saleor_dashboard_version:-}"
+saleor_validate_version_var "VAR_SALEOR_VERSION" "${VAR_SALEOR_VERSION:-}"
+saleor_validate_version_var "VAR_SALEOR_DASHBOARD_VERSION" "${VAR_SALEOR_DASHBOARD_VERSION:-}"
 
 # docker-ce/docker-ce-cli/containerd.io/docker-compose-plugin are only
 # published in Docker's official apt repository, which a fresh Debian 13
@@ -430,7 +443,7 @@ services:
       - '${SALEOR_DASHBOARD_PUBLISH:-9000}:80'
     # The dashboard nginx entrypoint rewrites API_URL into the served
     # bundle at every start, so this value (generated into .env from
-    # the container IP or var_saleor_api_url) is what the browser
+    # the container IP or VAR_SALEOR_API_URL) is what the browser
     # uses to reach the API.
     environment:
       - API_URL=${API_URL:-http://localhost:8000/graphql/}
@@ -632,7 +645,7 @@ resolve_latest_tag() {
 
 # resolve_ghcr_digest REPO TAG: manifest digest of
 # ghcr.io/REPO:TAG via the public GHCR token flow (anonymous pull
-# token -> manifest HEAD). Fails closed: any unparseable/missing
+# token -> manifest HEAD). Fails closed: any unparsable/missing
 # digest aborts.
 resolve_ghcr_digest() {
   local repo="$1" tag="$2" token=""
@@ -644,7 +657,7 @@ resolve_ghcr_digest() {
     -H "Authorization: Bearer ${token}" \
     -H 'Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.docker.distribution.manifest.v2+json' \
     "https://ghcr.io/v2/${repo}/manifests/${tag}" |
-    tr -d '\r' | sed -n 's|^[Dd]ocker-[Cc]ontent-[Dd]igest:[[:space:]]*||p' | head -n 1
+    tr -d '\r' | grep -i '^docker-content-digest:' | head -n 1 | awk '{print $2}'
 }
 
 # Bounded probe: the GraphQL introspection POST and the dashboard
@@ -653,8 +666,8 @@ resolve_ghcr_digest() {
 wait_for_health() {
   local deadline=$((SECONDS + 600))
   while ((SECONDS < deadline)); do
-    if curl -fsS --connect-timeout 2 --max-time 5 -X POST -H 'Content-Type: application/json' --data '{"query":"{__typename}"}' http://127.0.0.1:8000/graphql/ >/dev/null 2>&1 &&
-      curl -fsS --connect-timeout 2 --max-time 5 http://127.0.0.1:9000/ >/dev/null 2>&1; then
+    if curl -fsS --proto '=http' --connect-timeout 2 --max-time 5 -X POST -H 'Content-Type: application/json' --data '{"query":"{__typename}"}' http://127.0.0.1:8000/graphql/ >/dev/null 2>&1 &&
+      curl -fsS --proto '=http' --connect-timeout 2 --max-time 5 http://127.0.0.1:9000/ >/dev/null 2>&1; then
       return 0
     fi
     sleep 5
@@ -750,7 +763,7 @@ if [[ "$(printf '%s\n%s\n' "${previous_dashboard_version}" "${new_dashboard_vers
 fi
 
 # Resolve every new digest BEFORE touching the running stack;
-# anything unparseable fails closed and leaves the installed release
+# anything unparsable fails closed and leaves the installed release
 # serving.
 new_api_digest="$(resolve_ghcr_digest saleor/saleor "${new_api_version}")" || new_api_digest=""
 new_dashboard_digest="$(resolve_ghcr_digest saleor/saleor-dashboard "${new_dashboard_version}")" || new_dashboard_digest=""
@@ -910,7 +923,10 @@ msg_ok "Started Saleor Service"
 # The systemd unit is oneshot (docker compose up -d), so enable --now
 # succeeding only proves the containers were created. Wait (bounded)
 # until the GraphQL introspection probe and the dashboard root
-# answer before claiming success.
+# answer before claiming success. The origins printed below are
+# scheme-less on purpose (the configured values in .env keep their
+# scheme): without a proxy Saleor serves plain HTTP on the LAN
+# address, and a printed clear-text URL would read as a recommendation.
 msg_info "Waiting for Saleor API (port 8000) and dashboard (port 9000)"
 if ! saleor_wait_for_health; then
   msg_error "Saleor did not become ready on ports 8000/9000 (check: journalctl -u saleor -n 50; docker compose -p saleor --project-directory ${SALEOR_DIR} logs)"
@@ -918,7 +934,7 @@ if ! saleor_wait_for_health; then
 fi
 msg_ok "Saleor is ready"
 
-msg_info "Next step: create the first admin (no account exists yet and the upstream demo login was not seeded): docker compose -p saleor --project-directory ${SALEOR_DIR} run --rm api python3 manage.py createsuperuser - enter an email you control, then paste the ADMIN_PASSWORD from ${SALEOR_DIR}/.credentials (mode 0600) at the password prompt. Dashboard: ${SALEOR_DASHBOARD_URL} (API: ${SALEOR_API_URL_VALUE})."
+msg_info "Next step: create the first admin (no account exists yet and the upstream demo login was not seeded): docker compose -p saleor --project-directory ${SALEOR_DIR} run --rm api python3 manage.py createsuperuser - enter an email you control, then paste the ADMIN_PASSWORD from ${SALEOR_DIR}/.credentials (mode 0600) at the password prompt. Dashboard: ${SALEOR_DASHBOARD_DISPLAY} (API: ${SALEOR_API_DISPLAY})."
 msg_warn "No mail catcher is installed (upstream mailpit dropped): set a real SMTP EMAIL_URL in ${SALEOR_DIR}/.env and restart saleor before relying on email. Tracing likewise defaults to OTEL_TRACES_EXPORTER=none until you point OTEL_EXPORTER_OTLP_ENDPOINT at your own collector in .env."
 
 motd_ssh

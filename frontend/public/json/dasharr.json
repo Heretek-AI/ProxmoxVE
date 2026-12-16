@@ -1,0 +1,61 @@
+{
+    "name": "Dasharr",
+    "slug": "dasharr",
+    "categories": [
+        10,
+        14
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18030,
+    "documentation": "https://github.com/Arcadia-Solutions/Dasharr",
+    "website": "https://github.com/Arcadia-Solutions/Dasharr",
+    "logo": null,
+    "config_path": "/opt/dasharr/dasharr.env",
+    "description": "Dasharr (Arcadia-Solutions/Dasharr 0.5.1): a dashboard of your private torrent trackers' usage (upload, download, seeding, and bonus-point stats over time, refreshed for enabled indexers). This LXC consumes the Heretek-AI/homebrew-tap standalone dasharr package (tap-pkg.func, checksum-verified, no Linuxbrew) built from the pinned 0.5.1 source tarball: the Rust API backend plus the Vue frontend served by nginx through the self-locating dasharr launcher. The frontend binds the tap registry port 18030, loopback by default (the backend stays on internal loopback 18031); PostgreSQL 16 is provisioned in the container via the core helpers with a generated dasharr database/user password, and embedded sqlx migrations run at backend startup. The mode-0600 env file holds the generated DATABASE_URL and API_KEY (the web UI login secret) and is preserved across updates; a bounded HTTP probe gates install and update.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/dasharr.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 10,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials and no account or indexer data is seeded. The installer generates the PostgreSQL password (dasharr database/user) and a random API_KEY into /opt/dasharr/dasharr.env (mode 0600), and writes an operator copy of both to /root/dasharr-credentials.txt (mode 0600, root only; the database helper also records its password in /root/dasharr-db-credentials.txt). Values are never printed by the installer. API_KEY is the secret sent as the api-key header and used to log in to the web UI; treat it as the Dasharr password, not an indexer's API key. Read it from the root-only credentials file, then add your private trackers and their credentials in the web UI after first start (they are stored in PostgreSQL).",
+            "type": "info"
+        },
+        {
+            "text": "Secrets and config warning: reuse exactly the same DATABASE_URL/password and API_KEY for an existing PostgreSQL data directory. The installer and updater preserve an existing /opt/dasharr/dasharr.env and never regenerate its secrets (a new database password breaks the matching PostgreSQL role; a new API_KEY invalidates the web UI login secret). Back up /opt/dasharr/dasharr.env, /root/dasharr-credentials.txt, and /root/dasharr-db-credentials.txt together with the PostgreSQL data, and keep them private.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS and bind warning: the installer binds the nginx frontend to loopback 127.0.0.1:18030 in plain HTTP by default (the tap formula service bind; the packaged nginx frontend has no TLS listener configured). The internal Rust API backend listens only on loopback 127.0.0.1:18031 (upstream hardcodes the 127.0.0.1 backend bind host; Docker defaults are nginx :80 to backend :8080). For LAN or public use, set DASHARR_HOST/DASHARR_PORT in /opt/dasharr/dasharr.env (or preset var_dasharr_host / var_dasharr_port before creating the container), put your own TLS reverse proxy on your public hostname in front of the bind, and restart with systemctl restart dasharr. Do not expose the plain-HTTP bind raw to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Runtime and package: the standalone package requires nginx on PATH, a reachable PostgreSQL, and system OpenSSL 3 libraries (libssl.so.3/libcrypto.so.3, Debian libssl3t64), all provided or installed in the container. PostgreSQL 16 runs in this container; embedded sqlx migrations run automatically at backend startup. The standalone release is published as dasharr-0.5.1-linux-x86_64.tar.zst under the per-package dasharr-latest release; until it is published, install and update fail closed without activating a package.",
+            "type": "info"
+        },
+        {
+            "text": "Updates and version pin: /usr/bin/update runs tap_pkg_update with the exact pinned version 0.5.1 from the per-package dasharr-latest release base, relinks the launcher, restarts the service, and gates on the bounded HTTP probe, rolling back to the previous version when restart or probe fails. tap_pkg_update's \"latest\" resolution is not used because the per-package release manifest is releases-shaped (packages/artifacts-shaped resolution finds no entry and fails closed); a newer tap build is picked up only when this installer's pin is bumped in step with homebrew-tap pkg/packages.json. The env file, PostgreSQL data, and data directory live outside the versioned tap keg so updates never orphan them.",
+            "type": "info"
+        },
+        {
+            "text": "Licensing and upstream limits: upstream Arcadia-Solutions/Dasharr (successor to FrenchGithubUser/Dasharr) is licensed AGPL-3.0-only; review upstream terms before use. Upstream publishes no binary release assets for 0.5.1 (only a Docker image), so the tap formula builds both pieces from the pinned source tarball. Dasharr requires the external PostgreSQL database and never bundles one; indexer credentials and usage history live in PostgreSQL, and there is no built-in TLS or user-management layer beyond the API_KEY login secret.",
+            "type": "info"
+        }
+    ]
+}

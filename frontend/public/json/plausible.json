@@ -1,0 +1,56 @@
+{
+    "name": "Plausible",
+    "slug": "plausible",
+    "categories": [
+        9
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18131,
+    "documentation": "https://github.com/plausible/analytics",
+    "website": "https://plausible.io",
+    "logo": null,
+    "config_path": "/opt/plausible/plausible.env",
+    "description": "Plausible Community Edition (plausible/analytics 3.2.2): a lightweight, cookie-free, privacy-friendly web analytics platform (an alternative to Google Analytics) with a Phoenix/Elixir server and dashboard. This LXC consumes the Heretek-AI/homebrew-tap standalone plausible package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs it as a systemd service on the tap registry port 18131, loopback by default. PostgreSQL 16 (plausible_db) and ClickHouse 24.12 (plausible_events_db) run in the container, generated passwords and SECRET_KEY_BASE live in the mode-0600 env file, migrations run before enable and on updates, and a bounded GET /api/system/health/live probe gates install and update.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/plausible.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials and no admin account is seeded (upstream's dev/test fixture seeds are not run). Open BASE_URL and create the first account in the signup flow: on first launch with no users Plausible permits registration even though DISABLE_REGISTRATION defaults to invite_only in Community Edition; afterwards signups stay invite-only unless you change DISABLE_REGISTRATION in /opt/plausible/plausible.env. The installer generates SECRET_KEY_BASE, the PostgreSQL password and the ClickHouse default-user password into /opt/plausible/plausible.env (mode 0600) and writes an operator copy to /root/plausible-credentials.txt (mode 0600, root only); values are never printed by the installer.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: reuse exactly the same SECRET_KEY_BASE and database/ClickHouse passwords for existing data. The installer and updater preserve an existing env file and never regenerate its secrets: rotating SECRET_KEY_BASE invalidates sessions, encrypted values and derived TOTP keys, and changing the database or ClickHouse password breaks the matching role/client. Back up /opt/plausible/plausible.env and /root/plausible-credentials.txt together with the PostgreSQL data, the ClickHouse data and /opt/plausible/var/plausible.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS and BASE_URL warning: the installer binds loopback 127.0.0.1:18131 in plain HTTP by default (the tap formula service bind; no TLS listener is configured, and CE's automatic Let's Encrypt/certbot path is not bundled). For LAN or public use, set LISTEN_IP/HTTP_PORT and BASE_URL (for example https://analytics.example.com; preset var_plausible_base_url / var_plausible_host / var_plausible_port before creating the container) in /opt/plausible/plausible.env, put your own TLS reverse proxy on your public hostname in front of the bind, and restart (systemctl restart plausible). Do not expose the plain-HTTP bind raw to the internet: the tracked-site script, event ingestion and dashboard must be served over HTTPS in production, and BASE_URL is baked into generated URLs and cookies at boot.",
+            "type": "warning"
+        },
+        {
+            "text": "Datastores and state: PostgreSQL 16 (database plausible_db, user plausible) and ClickHouse 24.12 (database plausible_events_db, default user password generated; HTTP interface on loopback 127.0.0.1:8123) run in this container. The tap package bundles a DB-IP country-lite geolocation database as the default; city-level geolocation needs MAXMIND_LICENSE_KEY/MAXMIND_EDITION or IP_GEOLOCATION_DB in the env file, and email reports or Search Console integration need optional MAILER_ADAPTER/SMTP_* or GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET settings. State (DATA_DIR, PERSISTENT_CACHE_DIR, TMPDIR) lives under /opt/plausible/var/plausible outside the versioned tap keg so updates never orphan it.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: BASE_URL, SECRET_KEY_BASE, DATABASE_URL, CLICKHOUSE_DATABASE_URL, LISTEN_IP, HTTP_PORT, DISABLE_REGISTRATION, optional mailer/Google/MaxMind settings, and DATA_DIR/TMPDIR live in /opt/plausible/plausible.env; apply edits with systemctl restart plausible. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 3.2.2 (the per-package plausible-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink the launcher, stop the service, run plausible migrate (Plausible.Release.interweave_migrate over both repos, idempotent), restart, and gate on the bounded /api/system/health/live probe, rolling back to the previous version when migration, restart, or probe fails. Licence: Plausible Community Edition is AGPL-3.0-or-later (the tracker script is MIT); review upstream terms before use. Until the standalone plausible artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated.",
+            "type": "info"
+        }
+    ]
+}

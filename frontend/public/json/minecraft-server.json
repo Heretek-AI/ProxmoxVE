@@ -1,0 +1,52 @@
+{
+    "name": "Minecraft Server",
+    "slug": "minecraft-server",
+    "categories": [
+        24
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18138,
+    "documentation": "https://www.minecraft.net/en-us/download/server",
+    "website": "https://www.minecraft.net/en-us/minecraft-java-edition",
+    "logo": null,
+    "config_path": "/opt/minecraft-server/var/minecraft-server/server.properties",
+    "description": "Official Minecraft: Java Edition dedicated server (Mojang 26.4). This LXC consumes the Heretek-AI/homebrew-tap standalone minecraft-server package (tap-pkg.func, checksum-verified, no Linuxbrew) - a text keg with the pinned official server.jar and a self-locating launcher - and provisions Java 25 in the container via the core setup_java helper. The editable server.properties is seeded once on the loopback tap port 18138 (upstream default 0.0.0.0:25565) with query and RCON disabled, and eula.txt starts as eula=false: the installer never accepts the proprietary Minecraft EULA for you, so the unit is installed and enabled but not started until you set eula=true and run systemctl start minecraft-server. A bounded TCP port probe gates install/update when the EULA is accepted, and updates pin exact version 26.4, re-probe and roll back on failure.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/minecraft-server.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run and EULA: the Minecraft: Java Edition server is proprietary Mojang software under the Minecraft EULA (https://aka.ms/MinecraftEULA), not open source. The installer seeds /opt/minecraft-server/var/minecraft-server/eula.txt with eula=false and never accepts the EULA on your behalf. The systemd unit is installed and enabled but NOT started by default; read the EULA, set eula=true in eula.txt, then run systemctl start minecraft-server. Preset MINECRAFT_SERVER_ACCEPT_EULA=true (or var_minecraft_server_accept_eula=true before creating the container) only if you have read and accept the EULA; then the installer starts the service and gates on the TCP port probe.",
+            "type": "info"
+        },
+        {
+            "text": "Config, secrets and persistence: server.properties, eula.txt, world/, logs and configuration live outside the versioned tap keg under /opt/minecraft-server/var/minecraft-server (MINECRAFT_SERVER_VAR in /opt/minecraft-server/minecraft-server.env, mode 0600), so tap updates never orphan them. On first install the installer generates one strong rcon.password into the mode-0600 server.properties (never printed, never regenerated over an existing config) while keeping enable-rcon=false and enable-query=false; if you later enable RCON, restrict rcon.port and keep the file private. No default application credentials exist: online-mode=true uses Mojang account authentication; setting online-mode=false disables authentication and allows impersonation on untrusted networks. Back up the whole var directory.",
+            "type": "warning"
+        },
+        {
+            "text": "Bind and TLS warning: the installer seeds server-ip=127.0.0.1 and server-port=18138 in server.properties (the tap registry port; upstream default is all interfaces on 25565). Loopback is reachable only inside the container; for LAN or internet play set server-ip/server-port (preset var_minecraft_server_host / var_minecraft_server_port or edit server.properties), open the port deliberately in your host firewall, and note that the vanilla Java Edition protocol has NO TLS listener. Expose it only to trusted networks or through a VPN or TCP proxy you control; never expose the plain TCP port raw to the public internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Runtime and tap package: the standalone package is a text keg (no ELF): the pinned official Mojang server.jar under share/minecraft-server (version 26.4, SHA-256 verified by the formula and standalone pipeline) plus a self-locating shell launcher; the package bundles no JRE. The installer provisions Java 25 (Temurin JDK via setup_java; upstream 26.4 java-runtime-epsilon requires Java 25) and the launcher refuses older Java. Updates via /usr/bin/update run tap_pkg_update minecraft-server 26.4 against the per-package minecraft-server-latest release (the exact version is pinned because the per-package release manifest is releases-shaped and 'latest' resolution fails closed), relink the launcher, restart and gate on a bounded TCP port probe, rolling back to the previous version when restart or probe fails. Until the standalone artifact is published to Heretek-AI/homebrew-tap (workflow_dispatch package=minecraft-server), install and update fail closed with no version activated; the formula's livecheck reads Mojang's piston-meta version manifest, but jar URL/SHA bumps are a manual formula update because the CDN URL is object-hash based.",
+            "type": "info"
+        }
+    ]
+}

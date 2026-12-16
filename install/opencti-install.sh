@@ -73,10 +73,14 @@ opencti_port_valid() {
     return 1
     ;;
   *)
-    # All-digit port passes through; the range check below applies.
+    # All-digit port passes through; the bounds check below applies.
     ;;
   esac
-  if ((port < 1 || port > 65535)); then
+  if [[ ${#port} -gt 5 ]]; then
+    msg_error "${name} out of range (1-65535): $port"
+    return 1
+  fi
+  if ((10#$port < 1 || 10#$port > 65535)); then
     msg_error "${name} out of range (1-65535): $port"
     return 1
   fi
@@ -140,11 +144,16 @@ opencti_env_port() {
   fi
   case "$port" in
   '' | *[!0-9]*) port="$OPENCTI_PORT" ;;
-  *) ;;
+  *)
+    if [[ ${#port} -gt 5 ]]; then
+      port="$OPENCTI_PORT"
+    elif ((10#$port < 1 || 10#$port > 65535)); then
+      port="$OPENCTI_PORT"
+    else
+      port=$((10#$port))
+    fi
+    ;;
   esac
-  if ((port < 1 || port > 65535)); then
-    port="$OPENCTI_PORT"
-  fi
   printf '%s\n' "$port"
 }
 
@@ -287,19 +296,20 @@ EOF
 
 opencti_install_elasticsearch() {
   local key_file="/tmp/elasticsearch-key.asc"
-  mkdir -p /usr/share/keyrings
-  rm -f "$key_file" "$ELASTIC_REPO_KEYRING"
-  curl "${CURL_HTTPS_OPTS[@]}" -fsSL "$ELASTIC_REPO_KEY_URL" -o "$key_file"
-  gpg --batch --yes --dearmor -o "$ELASTIC_REPO_KEYRING" "$key_file"
-  rm -f "$key_file"
-  printf 'deb [signed-by=%s] https://artifacts.elastic.co/packages/8.x/apt stable main\n' "$ELASTIC_REPO_KEYRING" >"$ELASTIC_REPO_LIST"
-  $STD apt update
-  $STD apt install -y elasticsearch
+  mkdir -p /usr/share/keyrings || return 1
+  rm -f "$key_file" "$ELASTIC_REPO_KEYRING" || return 1
+  curl "${CURL_HTTPS_OPTS[@]}" -fsSL "$ELASTIC_REPO_KEY_URL" -o "$key_file" || return 1
+  gpg --batch --yes --dearmor -o "$ELASTIC_REPO_KEYRING" "$key_file" || return 1
+  rm -f "$key_file" || return 1
+  printf 'deb [signed-by=%s] https://artifacts.elastic.co/packages/8.x/apt stable main\n' "$ELASTIC_REPO_KEYRING" >"$ELASTIC_REPO_LIST" || return 1
+  $STD apt update || return 1
+  $STD apt install -y elasticsearch || return 1
+  return 0
 }
 
 opencti_configure_elasticsearch() {
-  mkdir -p /etc/elasticsearch/jvm.options.d
-  cat >/etc/elasticsearch/elasticsearch.yml <<'EOF'
+  mkdir -p /etc/elasticsearch/jvm.options.d || return 1
+  cat >/etc/elasticsearch/elasticsearch.yml <<'EOF' || return 1
 cluster.name: opencti
 node.name: opencti-node
 path.data: /var/lib/elasticsearch
@@ -312,21 +322,22 @@ xpack.ml.enabled: false
 thread_pool.search.queue_size: 5000
 logger.org.elasticsearch.discovery: ERROR
 EOF
-  chown root:elasticsearch /etc/elasticsearch/elasticsearch.yml
-  chmod 660 /etc/elasticsearch/elasticsearch.yml
-  cat >/etc/elasticsearch/jvm.options.d/heap.options <<'EOF'
+  chown root:elasticsearch /etc/elasticsearch/elasticsearch.yml || return 1
+  chmod 660 /etc/elasticsearch/elasticsearch.yml || return 1
+  cat >/etc/elasticsearch/jvm.options.d/heap.options <<'EOF' || return 1
 -Xms2g
 -Xmx2g
 EOF
-  chown root:elasticsearch /etc/elasticsearch/jvm.options.d/heap.options
-  chmod 644 /etc/elasticsearch/jvm.options.d/heap.options
+  chown root:elasticsearch /etc/elasticsearch/jvm.options.d/heap.options || return 1
+  chmod 644 /etc/elasticsearch/jvm.options.d/heap.options || return 1
   # Required by Elasticsearch for large mappings; ignored when the
   # container lacks permission (loopback single-node skips production
   # bootstrap checks, but a Proxmox host may need this set host-side).
   sysctl -w vm.max_map_count=1048575 >/dev/null 2>&1 || true
-  systemctl enable -q elasticsearch
-  systemctl restart elasticsearch
-  opencti_wait_for_http "Elasticsearch" "http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow" 180
+  systemctl enable -q elasticsearch || return 1
+  systemctl restart elasticsearch || return 1
+  opencti_wait_for_http "Elasticsearch" "http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow" 180 || return 1
+  return 0
 }
 
 opencti_configure_redis() {
@@ -337,13 +348,13 @@ opencti_configure_redis() {
     return 1
   fi
   if [[ -f /etc/redis/redis.conf ]]; then
-    sed -i -e '/^[[:space:]]*bind[[:space:]]/d' -e '/^[[:space:]]*requirepass[[:space:]]/d' /etc/redis/redis.conf
-    printf '\nbind 127.0.0.1\nprotected-mode yes\nrequirepass %s\n' "$redis_password" >>/etc/redis/redis.conf
-    chown root:redis /etc/redis/redis.conf
-    chmod 640 /etc/redis/redis.conf
+    sed -i -e '/^[[:space:]]*bind[[:space:]]/d' -e '/^[[:space:]]*requirepass[[:space:]]/d' /etc/redis/redis.conf || return 1
+    printf '\nbind 127.0.0.1\nprotected-mode yes\nrequirepass %s\n' "$redis_password" >>/etc/redis/redis.conf || return 1
+    chown root:redis /etc/redis/redis.conf || return 1
+    chmod 640 /etc/redis/redis.conf || return 1
   fi
-  systemctl enable -q redis-server
-  systemctl restart redis-server
+  systemctl enable -q redis-server || return 1
+  systemctl restart redis-server || return 1
   deadline=$((SECONDS + 60))
   while ((SECONDS < deadline)); do
     if REDISCLI_AUTH="$redis_password" redis-cli -h 127.0.0.1 -p 6379 ping 2>/dev/null | grep -q PONG; then
@@ -362,18 +373,37 @@ opencti_configure_rabbitmq() {
     msg_error "RABBITMQ__PASSWORD is missing from ${OPENCTI_ENV_FILE}"
     return 1
   fi
-  cat >/etc/rabbitmq/rabbitmq.conf <<'EOF'
+  cat >/etc/rabbitmq/rabbitmq.conf <<'EOF' || return 1
 listeners.tcp.default = 127.0.0.1:5672
 management.tcp.ip = 127.0.0.1
 management.tcp.port = 15672
+distribution.listener.interface = 127.0.0.1
 max_message_size = 536870912
 consumer_timeout = 86400000
 EOF
-  chown root:rabbitmq /etc/rabbitmq/rabbitmq.conf 2>/dev/null || true
-  chmod 640 /etc/rabbitmq/rabbitmq.conf
-  rabbitmq-plugins enable --offline rabbitmq_management >/dev/null 2>&1 || true
-  systemctl enable -q rabbitmq-server
-  systemctl restart rabbitmq-server
+  chown root:rabbitmq /etc/rabbitmq/rabbitmq.conf || return 1
+  chmod 640 /etc/rabbitmq/rabbitmq.conf || return 1
+  mkdir -p /etc/systemd/system/epmd.socket.d /etc/systemd/system/epmd.service.d /etc/systemd/system/rabbitmq-server.service.d || return 1
+  cat >/etc/systemd/system/epmd.socket.d/loopback.conf <<'EOF' || return 1
+[Socket]
+ListenStream=
+ListenStream=127.0.0.1:4369
+EOF
+  cat >/etc/systemd/system/epmd.service.d/loopback.conf <<'EOF' || return 1
+[Service]
+Environment=ERL_EPMD_ADDRESS=127.0.0.1
+EOF
+  cat >/etc/systemd/system/rabbitmq-server.service.d/loopback.conf <<'EOF' || return 1
+[Service]
+Environment=ERL_EPMD_ADDRESS=127.0.0.1
+EOF
+  rabbitmq-plugins enable --offline rabbitmq_management >/dev/null 2>&1 || return 1
+  systemctl daemon-reload || return 1
+  if systemctl cat epmd.socket >/dev/null 2>&1; then
+    systemctl restart epmd.socket epmd.service || return 1
+  fi
+  systemctl enable -q rabbitmq-server || return 1
+  systemctl restart rabbitmq-server || return 1
   deadline=$((SECONDS + 120))
   while ((SECONDS < deadline)); do
     if timeout 10 rabbitmq-diagnostics -q ping >/dev/null 2>&1; then
@@ -404,24 +434,29 @@ opencti_install_and_configure_silo() {
     msg_error "MINIO__ACCESS_KEY/MINIO__SECRET_KEY are missing from ${OPENCTI_ENV_FILE}"
     return 1
   fi
-  rm -f "$silo_deb"
-  curl "${CURL_HTTPS_OPTS[@]}" -fsSL "$SILO_DEB_URL" -o "$silo_deb"
+  rm -f "$silo_deb" || return 1
+  curl "${CURL_HTTPS_OPTS[@]}" -fsSL "$SILO_DEB_URL" -o "$silo_deb" || return 1
   if ! printf '%s  %s\n' "$SILO_DEB_SHA256" "$silo_deb" | sha256sum -c -; then
-    rm -f "$silo_deb"
+    rm -f "$silo_deb" || true
     msg_error "Silo package checksum verification failed"
     return 1
   fi
-  $STD apt install -y "$silo_deb"
-  rm -f "$silo_deb"
-  install -d -o silo -g silo -m 0700 /var/lib/opencti-silo
+  if ! $STD apt install -y "$silo_deb"; then
+    rm -f "$silo_deb" || true
+    msg_error "Silo package installation failed"
+    return 1
+  fi
+  rm -f "$silo_deb" || return 1
+  install -d -o silo -g silo -m 0700 /var/lib/opencti-silo || return 1
   (
     umask 077
     printf 'MINIO_ROOT_USER=%s\nMINIO_ROOT_PASSWORD=%s\nMINIO_VOLUMES=/var/lib/opencti-silo\nMINIO_OPTS="--address 127.0.0.1:9000 --console-address 127.0.0.1:9001"\n' "$silo_user" "$silo_password" >/etc/default/silo
-  )
-  chmod 600 /etc/default/silo
-  systemctl enable -q silo
-  systemctl restart silo
-  opencti_wait_for_http "Silo" "http://127.0.0.1:9000/minio/health/live" 60
+  ) || return 1
+  chmod 600 /etc/default/silo || return 1
+  systemctl enable -q silo || return 1
+  systemctl restart silo || return 1
+  opencti_wait_for_http "Silo" "http://127.0.0.1:9000/minio/health/live" 60 || return 1
+  return 0
 }
 
 msg_info "Installing Dependencies"

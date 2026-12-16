@@ -27,6 +27,7 @@ tools the extracted seed/probe helpers use (openssl, coreutils).
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -91,7 +92,17 @@ class OpenCTIInstallerTests(unittest.TestCase):
     def test_port_validation(self) -> None:
         fn = _extract_function(self.installer, "opencti_port_valid")
         valid = ["1", "80", "18143", "65535"]
-        invalid = ["0", "65536", "99999", "abc", "12 3", "-1", ""]
+        invalid = [
+            "0",
+            "65536",
+            "99999",
+            "abc",
+            "12 3",
+            "-1",
+            "",
+            "18446744073709551617",
+            "999999999999999999999999",
+        ]
         script = (
             'msg_error() { printf "ERR %s\\n" "$*"; }\n'
             + fn
@@ -190,12 +201,15 @@ class OpenCTIInstallerTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertIn("port=18143", proc.stdout)
             self.assertIn("email=a@b.test", proc.stdout)
-            # Malformed or out-of-range APP__PORT falls back to the
-            # validated install-time value; missing file too.
+            # Malformed, oversized or out-of-range APP__PORT falls back
+            # to the validated install-time value; missing file too.
             for content, expected in (
                 ("APP__PORT=abc\n", "18143"),
                 ("APP__PORT=99999\n", "18143"),
                 ("APP__PORT=0\n", "18143"),
+                ("APP__PORT=65535\n", "65535"),
+                ("APP__PORT=06543\n", "6543"),
+                ("APP__PORT=18446744073709551617\n", "18143"),
                 ("", "18143"),
             ):
                 env_file.write_text(content)
@@ -207,6 +221,31 @@ class OpenCTIInstallerTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertIn("port=18143", proc.stdout)
             self.assertIn("email=\n", proc.stdout)
+
+    def test_ct_env_port_helper_bounded_and_fallback(self) -> None:
+        helpers = "\n".join(
+            _extract_function(self.ct, name)
+            for name in ("opencti_env_value", "opencti_env_port")
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            env_file = Path(tmp) / "opencti.env"
+            script = (
+                helpers
+                + f'\nOPENCTI_ENV_FILE="{env_file}"\n'
+                + 'printf "port=%s\\n" "$(opencti_env_port)"\n'
+            )
+            for content, expected in (
+                ("APP__PORT=8080\n", "8080"),
+                ("APP__PORT=65535\n", "65535"),
+                ("APP__PORT=06543\n", "6543"),
+                ("APP__PORT=18446744073709551617\n", "18143"),
+                ("APP__PORT=0\n", "18143"),
+                ("APP__PORT=abc\n", "18143"),
+            ):
+                env_file.write_text(content)
+                proc = self.run_bash(script)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertIn(f"port={expected}\n", proc.stdout)
 
     def _seed_script(self, tmp: Path, *, env_file: Path, creds_file: Path) -> str:
         fn = _extract_function(self.installer, "opencti_seed_env")
@@ -350,7 +389,7 @@ class OpenCTIInstallerTests(unittest.TestCase):
             )
             proc = self.run_bash(script)
             self.assertEqual(proc.returncode, 0, proc.stderr)
-            self.assertIn("HEALTHY", proc.stdout)
+            self.assertEqual(proc.stdout.strip(), "HEALTHY")
             args = args_file.read_text()
             self.assertIn("--max-time 5", args)
             self.assertIn("--connect-timeout 2", args)
@@ -380,7 +419,7 @@ class OpenCTIInstallerTests(unittest.TestCase):
                         if body == '{"status":"success"}\\n200'
                         else "UNHEALTHY"
                     )
-                    self.assertIn(expected, proc.stdout)
+                    self.assertEqual(proc.stdout.strip(), expected)
 
     def test_rollback_probe_paths(self) -> None:
         fn = _extract_function(self.ct, "opencti_rollback_and_probe")
@@ -448,6 +487,100 @@ class OpenCTIInstallerTests(unittest.TestCase):
         self.assertIn("systemctl restart opencti", update)
         self.assertIn("TAP_RELEASE_BASE", update)
         self.assertIn("tap-pkg helper not found", update)
+
+    def _run_update_script(
+        self,
+        tmp: Path,
+        *,
+        switch_to: str,
+        tap_rc: int,
+        restart_rc: int,
+        wait_rc: int,
+    ) -> subprocess.CompletedProcess:
+        opt = tmp / "opt"
+        current = opt / "current"
+        (opt / "versions").mkdir(parents=True)
+        current.symlink_to("versions/v1-linux-x86_64")
+        env_file = opt / "opencti.env"
+        env_file.write_text("APP__PORT=18143\n")
+        bin_dir = tmp / "bin"
+        bin_dir.mkdir()
+        fake_node = bin_dir / "node"
+        fake_node.write_text("#!/usr/bin/env bash\necho v24.0.0\n")
+        fake_node.chmod(0o755)
+        local_bin = tmp / "usr" / "local" / "bin"
+        local_bin.mkdir(parents=True)
+        helper = tmp / "tap-pkg.func"
+        helper.write_text(
+            "tap_pkg_update() {\n"
+            '  if [[ -n "${TAP_SWITCH_TO:-}" ]]; then\n'
+            '    ln -sfn "$TAP_SWITCH_TO" "$OPENCTI_CURRENT"\n'
+            "  fi\n"
+            '  return "${TAP_UPDATE_RC:-0}"\n'
+            "}\n"
+            "tap_pkg_rollback() { return 0; }\n"
+        )
+        update = _extract_function(self.ct, "update_script")
+        update = update.replace("/usr/local/lib/heretek/tap-pkg.func", str(helper))
+        update = update.replace("/opt/opencti", str(opt))
+        update = update.replace("/usr/local/bin", str(local_bin))
+        script = (
+            "set -e\n"
+            "header_info() { :; }\n"
+            "check_container_storage() { :; }\n"
+            "check_container_resources() { :; }\n"
+            "msg_info() { :; }\n"
+            "msg_ok() { :; }\n"
+            'msg_error() { echo "MSG:$*"; }\n'
+            'opencti_rollback_and_probe() { echo "ROLLBACK_CALLED"; }\n'
+            'opencti_wait_for_health() { return "${WAIT_RC:-0}"; }\n'
+            "systemctl() {\n"
+            '  if [[ "$1" == "restart" && "$2" == "opencti" ]]; then\n'
+            '    return "${RESTART_RC:-0}"\n'
+            "  fi\n"
+            '  if [[ "$1" == "is-enabled" ]]; then return 1; fi\n'
+            "  return 0\n"
+            "}\n"
+            f'OPENCTI_ENV_FILE="{env_file}"\n'
+            f'OPENCTI_CURRENT="{current}"\n' + update + "\nupdate_script\n"
+        )
+        env = os.environ.copy()
+        env["PATH"] = f"{bin_dir}:{env['PATH']}"
+        env["TAP_SWITCH_TO"] = switch_to
+        env["TAP_UPDATE_RC"] = str(tap_rc)
+        env["RESTART_RC"] = str(restart_rc)
+        env["WAIT_RC"] = str(wait_rc)
+        return self.run_bash(script, env=env)
+
+    def test_update_rolls_back_only_when_package_changed(self) -> None:
+        cases = (
+            (0, "", 1, 0, False, "already current, not rolling back"),
+            (1, "", 0, 0, False, "failed before activation"),
+            (0, "", 0, 1, False, "already current, not rolling back"),
+            (0, "versions/v2-linux-x86_64", 1, 0, True, "rolling back"),
+            (0, "versions/v2-linux-x86_64", 0, 1, True, "rolling back"),
+            (1, "versions/v2-linux-x86_64", 0, 0, True, "after activation"),
+        )
+        for tap_rc, switch_to, restart_rc, wait_rc, rollback, marker in cases:
+            with self.subTest(
+                tap_rc=tap_rc,
+                switch_to=switch_to,
+                restart_rc=restart_rc,
+                wait_rc=wait_rc,
+            ):
+                with tempfile.TemporaryDirectory() as tmpdir:
+                    proc = self._run_update_script(
+                        Path(tmpdir),
+                        switch_to=switch_to,
+                        tap_rc=tap_rc,
+                        restart_rc=restart_rc,
+                        wait_rc=wait_rc,
+                    )
+                self.assertEqual(proc.returncode, 1, proc.stderr)
+                self.assertEqual(
+                    "ROLLBACK_CALLED" in proc.stdout, rollback, proc.stdout
+                )
+                self.assertIn(marker, proc.stdout)
 
     # --- structural: installer ---------------------------------------
 
@@ -541,8 +674,198 @@ class OpenCTIInstallerTests(unittest.TestCase):
         # explaining plain HTTP; secrets are never echoed in msg_*.
         self.assertNotIn("http://${IP}", self.ct)
         self.assertNotIn("http://${IP}:", self.installer)
-        self.assertIn("%s%s%s%s:18143%s", self.ct)
+        self.assertIn("%s%s%s%s:%s%s", self.ct)
+        self.assertNotIn(":18143%s", self.ct)
+        self.assertIn('"${var_opencti_port:-18143}"', self.ct)
+        self.assertIn("systemctl restart opencti-worker", self.ct)
         self.assertIn("never printed here", self.ct)
+
+    def test_footer_uses_effective_port_and_worker_rollback(self) -> None:
+        tail = self.ct[self.ct.index("readonly CL_RESET=") :]
+        prelude = (
+            'APP="OpenCTI"; CL=""; INFO=""; YW=""; TAB=""; GATEWAY="";\n'
+            'BGN=""; IP="10.0.0.5"; CREATING=""; GN="";\n'
+            "msg_ok() { :; }\n"
+        )
+        for port_env, expected_port in (("", "18143"), ("8443", "8443")):
+            with self.subTest(port=expected_port):
+                env = os.environ.copy()
+                env.pop("var_opencti_port", None)
+                if port_env:
+                    env["var_opencti_port"] = port_env
+                proc = self.run_bash(prelude + tail, env=env)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertIn(f"10.0.0.5:{expected_port}", proc.stdout)
+                self.assertIn("systemctl restart opencti-worker", proc.stdout)
+
+    # --- behavioral: backing-service failure propagation ------------
+
+    def _provider_script(
+        self,
+        tmp: Path,
+        name: str,
+        prelude: str,
+        replacements: tuple[tuple[str, str], ...],
+    ) -> str:
+        fn = _extract_function(self.installer, name)
+        for old, new in replacements:
+            fn = fn.replace(old, new)
+        return (
+            "set -e\n"
+            'STD=""\n'
+            'msg_error() { echo "ERR:$*"; }\n'
+            "msg_info() { :; }\n"
+            "msg_ok() { :; }\n"
+            + prelude
+            + "\n"
+            + fn
+            + f"\nif {name}; then echo SUCCESS; else echo FAIL; fi\n"
+        )
+
+    def test_provisioning_failures_propagate_before_readiness(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base = Path(tmpdir)
+
+            def case_dir(name: str) -> Path:
+                d = base / name
+                d.mkdir()
+                return d
+
+            d = case_dir("elasticsearch-install")
+            script = self._provider_script(
+                d,
+                "opencti_install_elasticsearch",
+                f'ELASTIC_REPO_KEYRING="{d}/elastic.keyring"\n'
+                f'ELASTIC_REPO_LIST="{d}/elastic.list"\n'
+                "curl() { return 1; }\n"
+                "gpg() { return 0; }\n"
+                "apt() { return 0; }\n",
+                (
+                    ("/tmp/elasticsearch-key.asc", str(d / "key.asc")),
+                    ("/usr/share/keyrings", str(d / "keyrings")),
+                ),
+            )
+            proc = self.run_bash(script)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("FAIL", proc.stdout)
+
+            d = case_dir("elasticsearch-configure")
+            script = self._provider_script(
+                d,
+                "opencti_configure_elasticsearch",
+                "chown() { return 0; }\n"
+                "sysctl() { return 0; }\n"
+                "systemctl() {\n"
+                '  if [[ "$1" == "restart" ]]; then return 1; fi\n'
+                "  return 0\n"
+                "}\n"
+                "opencti_wait_for_http() { return 0; }\n",
+                (("/etc/elasticsearch", str(d / "etc/elasticsearch")),),
+            )
+            proc = self.run_bash(script)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("FAIL", proc.stdout)
+
+            d = case_dir("redis-configure")
+            redis_conf = d / "etc" / "redis" / "redis.conf"
+            redis_conf.parent.mkdir(parents=True)
+            redis_conf.write_text("bind 0.0.0.0\nrequirepass old\n")
+            script = self._provider_script(
+                d,
+                "opencti_configure_redis",
+                'opencti_env_value() { echo "redispass"; }\n'
+                "chown() { return 0; }\n"
+                "systemctl() {\n"
+                '  if [[ "$1" == "restart" ]]; then return 1; fi\n'
+                "  return 0\n"
+                "}\n"
+                "redis-cli() { echo PONG; }\n",
+                (("/etc/redis/redis.conf", str(redis_conf)),),
+            )
+            proc = self.run_bash(script)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("FAIL", proc.stdout)
+
+            d = case_dir("rabbitmq-configure")
+            (d / "etc" / "rabbitmq").mkdir(parents=True)
+            script = self._provider_script(
+                d,
+                "opencti_configure_rabbitmq",
+                'opencti_env_value() { echo "rabbitpass"; }\n'
+                "chown() { return 0; }\n"
+                "rabbitmq-plugins() { return 1; }\n"
+                "systemctl() { return 0; }\n"
+                'timeout() { shift; "$@"; }\n'
+                "rabbitmq-diagnostics() { return 0; }\n"
+                "rabbitmqctl() { return 0; }\n",
+                (
+                    ("/etc/rabbitmq", str(d / "etc/rabbitmq")),
+                    ("/etc/systemd/system", str(d / "etc/systemd/system")),
+                ),
+            )
+            proc = self.run_bash(script)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("FAIL", proc.stdout)
+
+            d = case_dir("silo-install")
+            (d / "etc" / "default").mkdir(parents=True)
+            script = self._provider_script(
+                d,
+                "opencti_install_and_configure_silo",
+                'opencti_env_value() { echo "value"; }\n'
+                "curl() { return 0; }\n"
+                "sha256sum() { return 0; }\n"
+                "apt() { return 1; }\n"
+                "install() { return 0; }\n"
+                "chown() { return 0; }\n"
+                "systemctl() { return 0; }\n"
+                "opencti_wait_for_http() { return 0; }\n",
+                (
+                    ("/tmp/silo-opencti.deb", str(d / "silo.deb")),
+                    ("/var/lib/opencti-silo", str(d / "var/lib/silo")),
+                    ("/etc/default/silo", str(d / "etc/default/silo")),
+                ),
+            )
+            proc = self.run_bash(script)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("FAIL", proc.stdout)
+
+    def test_rabbitmq_distribution_and_epmd_loopback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            d = Path(tmpdir)
+            (d / "etc" / "rabbitmq").mkdir(parents=True)
+            script = self._provider_script(
+                d,
+                "opencti_configure_rabbitmq",
+                'opencti_env_value() { echo "rabbitpass"; }\n'
+                "chown() { return 0; }\n"
+                "rabbitmq-plugins() { return 0; }\n"
+                "systemctl() { return 0; }\n"
+                'timeout() { shift; "$@"; }\n'
+                "rabbitmq-diagnostics() { return 0; }\n"
+                "rabbitmqctl() { return 0; }\n",
+                (
+                    ("/etc/rabbitmq", str(d / "etc/rabbitmq")),
+                    ("/etc/systemd/system", str(d / "etc/systemd/system")),
+                ),
+            )
+            proc = self.run_bash(script)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("SUCCESS", proc.stdout)
+            conf = (d / "etc/rabbitmq/rabbitmq.conf").read_text()
+            self.assertIn("distribution.listener.interface = 127.0.0.1", conf)
+            socket_dropin = (
+                d / "etc/systemd/system/epmd.socket.d/loopback.conf"
+            ).read_text()
+            self.assertIn("ListenStream=\nListenStream=127.0.0.1:4369", socket_dropin)
+            epmd_dropin = (
+                d / "etc/systemd/system/epmd.service.d/loopback.conf"
+            ).read_text()
+            self.assertIn("Environment=ERL_EPMD_ADDRESS=127.0.0.1", epmd_dropin)
+            rabbit_dropin = (
+                d / "etc/systemd/system/rabbitmq-server.service.d/loopback.conf"
+            ).read_text()
+            self.assertIn("Environment=ERL_EPMD_ADDRESS=127.0.0.1", rabbit_dropin)
 
     # --- metadata ----------------------------------------------------
 

@@ -41,7 +41,7 @@
             "type": "warning"
         },
         {
-            "text": "Managed backing services: Elasticsearch 8.x (from the Elastic APT repository, loopback 127.0.0.1:9200, single-node with security disabled), Redis (127.0.0.1:6379, password-protected), RabbitMQ (127.0.0.1:5672 with management plugin) and pgsty/silo S3 (pinned RELEASE.2026-12-16T00-00-00Z .deb verified by SHA-256, loopback 127.0.0.1:9000, console 127.0.0.1:9001) all run in this container. Elasticsearch may require vm.max_map_count=1048575 on the Proxmox host for large mappings. The opencti-worker systemd unit is enabled for connector/ingestion queues, but upstream connector images are not bundled; connect them to the platform API and shared services separately.",
+            "text": "Managed backing services: Elasticsearch 8.x (from the Elastic APT repository, loopback 127.0.0.1:9200, single-node with security disabled), Redis (127.0.0.1:6379, password-protected), RabbitMQ (127.0.0.1:5672, management 127.0.0.1:15672, distribution 127.0.0.1:25672 and epmd 127.0.0.1:4369) and pgsty/silo S3 (pinned RELEASE.2026-12-16T00-00-00Z .deb verified by SHA-256, loopback 127.0.0.1:9000, console 127.0.0.1:9001) all run in this container. Elasticsearch may require vm.max_map_count=1048575 on the Proxmox host for large mappings. The opencti-worker systemd unit is enabled for connector/ingestion queues, but upstream connector images are not bundled; connect them to the platform API and shared services separately.",
             "type": "info"
         },
         {

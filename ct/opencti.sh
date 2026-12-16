@@ -58,12 +58,15 @@ opencti_env_port() {
     port="18143"
     ;;
   *)
-    # All-digit port passes through; the range check below applies.
+    if [[ ${#port} -gt 5 ]]; then
+      port="18143"
+    elif ((10#$port < 1 || 10#$port > 65535)); then
+      port="18143"
+    else
+      port=$((10#$port))
+    fi
     ;;
   esac
-  if ((port < 1 || port > 65535)); then
-    port="18143"
-  fi
   printf '%s\n' "$port"
 }
 
@@ -174,10 +177,9 @@ function update_script() {
   # back only when this attempt actually changed current; an
   # unconditional rollback would silently downgrade to .previous on a
   # transient fetch or verification failure.
-  local current_before=""
+  local current_before="" current_after="" activated="false"
   current_before=$(readlink /opt/opencti/current 2>/dev/null || true)
   if ! tap_pkg_update opencti "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
     current_after=$(readlink /opt/opencti/current 2>/dev/null || true)
     if [[ "$current_after" != "$current_before" ]]; then
       msg_error "Tap update failed after activation; rolling back"
@@ -186,6 +188,10 @@ function update_script() {
       msg_error "Tap update failed before activation; current version unchanged"
     fi
     exit 1
+  fi
+  current_after=$(readlink /opt/opencti/current 2>/dev/null || true)
+  if [[ "$current_after" != "$current_before" ]]; then
+    activated="true"
   fi
   ln -sf /opt/opencti/current/bin/opencti /usr/local/bin/opencti
   ln -sf /opt/opencti/current/bin/opencti-worker /usr/local/bin/opencti-worker
@@ -196,8 +202,12 @@ function update_script() {
   # and persist across the swap.
   msg_info "Restarting Service"
   if ! systemctl restart opencti; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    opencti_rollback_and_probe
+    if [[ "$activated" == "true" ]]; then
+      msg_error "Failed to restart ${APP} on the updated package; rolling back"
+      opencti_rollback_and_probe
+    else
+      msg_error "Failed to restart ${APP}; package version was already current, not rolling back"
+    fi
     exit 1
   fi
   msg_ok "Restarted Service"
@@ -205,10 +215,15 @@ function update_script() {
   # A swapped-in package can pass checksum verification yet fail to
   # serve (for example a missing libpython3.13 or an app boot error).
   # Probe the platform /health route before reporting success; on
-  # failure roll back, restart the previous version, and probe that too.
+  # failure roll back only if this update activated a different
+  # package, then restart the previous version and probe that too.
   if ! opencti_wait_for_health; then
-    msg_error "${APP} did not pass the /health probe on the updated package; rolling back"
-    opencti_rollback_and_probe
+    if [[ "$activated" == "true" ]]; then
+      msg_error "${APP} did not pass the /health probe on the updated package; rolling back"
+      opencti_rollback_and_probe
+    else
+      msg_error "${APP} did not pass the /health probe; package version was already current, not rolling back"
+    fi
     exit 1
   fi
 
@@ -233,10 +248,10 @@ description
 # tells clients it is plain HTTP with no TLS listener configured.
 readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s OpenCTI dashboard (plain HTTP on the container address; the packaged platform has no TLS listener configured):%s\n%s%s%s%s:18143%s\n%s%s Initial admin credentials and secrets: /root/opencti-credentials.txt (mode 0600, root only) and /opt/opencti/opencti.env (mode 0600); never printed here. Change the generated admin password after first sign-in and keep the env file private.%s\n%s%s Managed backing services run loopback-only in this container: Elasticsearch 8 (127.0.0.1:9200), Redis (127.0.0.1:6379, password-protected), RabbitMQ (127.0.0.1:5672), and Silo S3 (127.0.0.1:9000, console 127.0.0.1:9001). The opencti-worker service is enabled for connector/ingestion queues; connector images are not bundled.%s\n%s%s The platform binds ALL interfaces on APP__PORT (default 18143; upstream httpServer.listen has no bind-host knob) in plain HTTP. Set APP__BASE_URL in /opt/opencti/opencti.env to your public origin, front the port with your own TLS reverse proxy and/or firewall, and restart opencti; do not expose the plain-HTTP port raw to the internet.%s\n%s%s SMTP is disabled by default (SMTP__ENABLED=false); configure a relay and edit the env file, then restart opencti. OpenCTI Community Edition is Apache-2.0; Enterprise Edition features require a separate Filigran licence.%s\n%s%s Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 7.261215.0 (the per-package opencti-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; keep the pin in step with homebrew-tap pkg/packages.json), relink the launchers, restart opencti, gate on the bounded /health probe, and roll back to the previous version on failure. Until the standalone opencti artifact is published, install and update fail closed.%s\n%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback opencti && systemctl restart opencti%s' \
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s OpenCTI dashboard (plain HTTP on the container address; the packaged platform has no TLS listener configured):%s\n%s%s%s%s:%s%s\n%s%s Initial admin credentials and secrets: /root/opencti-credentials.txt (mode 0600, root only) and /opt/opencti/opencti.env (mode 0600); never printed here. Change the generated admin password after first sign-in and keep the env file private.%s\n%s%s Managed backing services run loopback-only in this container: Elasticsearch 8 (127.0.0.1:9200), Redis (127.0.0.1:6379, password-protected), RabbitMQ (127.0.0.1:5672, management 127.0.0.1:15672, distribution 127.0.0.1:25672, epmd 127.0.0.1:4369), and Silo S3 (127.0.0.1:9000, console 127.0.0.1:9001). The opencti-worker service is enabled for connector/ingestion queues; connector images are not bundled.%s\n%s%s The platform binds ALL interfaces on APP__PORT (default 18143; upstream httpServer.listen has no bind-host knob) in plain HTTP. Set APP__BASE_URL in /opt/opencti/opencti.env to your public origin, front the port with your own TLS reverse proxy and/or firewall, and restart opencti; do not expose the plain-HTTP port raw to the internet.%s\n%s%s SMTP is disabled by default (SMTP__ENABLED=false); configure a relay and edit the env file, then restart opencti. OpenCTI Community Edition is Apache-2.0; Enterprise Edition features require a separate Filigran licence.%s\n%s%s Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 7.261215.0 (the per-package opencti-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; keep the pin in step with homebrew-tap pkg/packages.json), relink the launchers, restart opencti, gate on the bounded /health probe, and roll back to the previous version on failure. Until the standalone opencti artifact is published, install and update fail closed.%s\n%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback opencti && systemctl restart opencti; once the /health probe passes, run: systemctl is-enabled -q opencti-worker && systemctl restart opencti-worker%s' \
   "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
-  "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}" \
+  "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${var_opencti_port:-18143}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \

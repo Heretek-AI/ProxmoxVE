@@ -1,0 +1,73 @@
+{
+  "name": "Notesnook",
+  "slug": "notesnook",
+  "categories": [
+    12,
+    3
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 5264,
+  "documentation": "https://notesnook.com/help/self-hosting",
+  "website": "https://notesnook.com",
+  "logo": null,
+  "config_path": "/opt/notesnook/.env",
+  "description": "Notesnook is an end-to-end encrypted note-taking app (XChaCha20-Poly1305 + Argon2, zero-knowledge) whose only supported self-host deployment is upstream's Docker Compose stack (streetwriters/notesnook-sync-server, AGPL-3.0, pinned here at v1.0-beta.54), so this script installs Docker inside an unprivileged LXC (no host socket passthrough beyond autoheal's own container-local socket) and runs the full upstream always-on stack from /opt/notesnook: a validate one-shot, MongoDB 7.0 as a single-node replica set rs0 (dbdata volume, compose-internal), the Silo S3-compatible attachments store (s3data volume, port 9000) with its setup-s3 bucket bootstrap, the three .NET servers identity (8264), sync (5264) and SSE (7264 - each ListenAnyIP with derived WAMP port+1 and hardcoded metrics listeners upstream, no loopback knob), the monograph published-notes web app (6264 to container 3000) and the autoheal watcher. Every image is pinned by tag and digest - upstream leaves vandot/alpine-bash, the three .NET images, monograph and autoheal on floating latest tags, resolved and pinned per install (monograph re-resolved on every update) - state lives in the upstream named volumes (dbdata, s3data, themesdata), and the token-signing secret NOTESNOOK_API_SECRET plus the Silo root password are generated per install into /opt/notesnook/.env (mode 0600). Upstream minimums are 1 GB RAM / 20 GB disk; this script defaults to 2 CPU, 4096 MB RAM and 25 GB disk for MongoDB + S3 headroom. The optional extras profile (themes server, cors-proxy, inbox-api) is deliberately not deployed - see the notes.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/notesnook.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 25,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Four reachable HTTPS URLs are REQUIRED - the Notesnook apps validate sync, auth, SSE and monograph together and refuse to save fewer: in each app go to Settings, Customization, Servers, enter all four URLs, Test connection, Save. Set var_notesnook_sync_url, var_notesnook_auth_url, var_notesnook_sse_url, var_notesnook_monograph_url and var_notesnook_attachments_url (bare HTTPS origins, for example https://notes.example.com) when creating the container if a TLS reverse proxy or Cloudflare Tunnel will serve Notesnook; DNS must resolve to this container or the proxy in front of it, and the attachments origin (Silo, port 9000) must be browser-reachable too because the sync server mints signed URLs from it. Without the variables the container IP is used as http://<ip>:<upstream port> for a trusted LAN only. The servers serve plain HTTP and have no TLS listener - HTTPS termination is the operator's proxy or tunnel; browser and mobile clients require HTTPS.",
+      "type": "warning"
+    },
+    {
+      "text": "Ports (all published on LAN interfaces, exactly as upstream publishes them - the .NET servers bind ListenAnyIP with no host knob): sync 5264 (interface_port), identity/auth 8264, SSE 7264, monograph 6264, attachments/Silo 9000. MongoDB 27017 stays compose-internal. Each .NET server also derives a WAMP listener at port+1 (5265/8265/7265) and the sync/identity servers hardcode metrics listeners (5067/5068) inside their containers; those derived listeners are not published to the host. Front all five published ports with the HTTPS proxy or tunnel; never expose them over plain HTTP on an untrusted network.",
+      "type": "warning"
+    },
+    {
+      "text": "First run: no account is created and accounts do NOT migrate between backends. Back up existing notes, log out of the app, point the four server URLs at this instance, test and save, then sign up - that first account exists only here. Set DISABLE_SIGNUPS=true in /opt/notesnook/.env and restart notesnook (systemctl restart notesnook) once your accounts exist if the instance is reachable from the internet. Without SMTP_* configured (empty by default), email-based 2FA codes and password-reset emails are NOT sent and newly created users must switch 2FA to an authenticator app in Settings, Auth, Change 2FA method - upstream's validate service warns about exactly this at boot.",
+      "type": "info"
+    },
+    {
+      "text": "Secrets generated at install (mode 0600, never committed, never printed): NOTESNOOK_API_SECRET (openssl rand -hex 32, the token-signing secret - rotating it invalidates every issued auth token, so back /opt/notesnook/.env up somewhere safe) and MINIO_ROOT_PASSWORD (hex 32, the Silo root credential; Silo applies it only when it creates the s3data volume, so changing it later locks the sync server out of attachments). MINIO_ROOT_USER defaults to notesnookadmin. An existing .env is preserved verbatim on reinstall and only re-chmodded.",
+      "type": "warning"
+    },
+    {
+      "text": "Backups and the MongoDB replica set: back up /opt/notesnook/.env (mode 0600) together with the notesnook_dbdata and notesnook_s3data volumes (and notesnook_themesdata if you later enable extras). rs0 is a required single-node replica set: NEVER copy a live replica set's /data/db files as a backup - stop the stack first and use mongodump/restore, and tar the s3data volume while stopped. The attachments bucket (created by setup-s3) and the replica-set initiate both happen on first boot inside the compose healthchecks.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: notesnook-update resolves the newest upstream release (every release is a prerelease with zero assets, so 'latest' means the newest vX.Y.Z-beta.N tag from the releases list - the GitHub latest endpoint 404s for this repo) plus the Docker Hub digests of every floating latest image (validate, identity, sync, SSE, monograph, autoheal - monograph is re-resolved on every move, never trusted from a stale pin), refuses downgrades, pulls every new image before stopping anything, snapshots .env and the compose file, moves only the pins, and restarts the stack verifying GET /health on port 5264. Once a new release has run against the replica set an older release cannot be assumed to read it - on failure the previous pin is restored best-effort, but your pre-update volume backup is the real rollback. The tag-pinned infrastructure images (mongo 7.0.12, silo, mc) are static on purpose; bump them in /opt/notesnook/docker-compose.yml manually after review. Pin a release with var_notesnook_version=vX.Y.Z-beta.N at create time (honoured by update, not by the first install, which always deploys the pinned v1.0-beta.54).",
+      "type": "info"
+    },
+    {
+      "text": "Extras are omitted by design: upstream's --profile extras services (setup-themes, themes-server 9200, cors-proxy 3001 on its own network because it fetches arbitrary URLs, inbox-api 5181 - all floating latest images) are optional (custom themes, link unfurling and an inbox sidecar) and are not needed for client sync, so this installer deploys exactly upstream's default no-profile stack. Add an operator-supplied compose override and --profile extras yourself if you want them; the themesdata volume is already declared.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this unprivileged LXC (installed by the installer; nesting and keyctl are enabled by this script - the same requirement every Docker-in-LXC script here has). The autoheal service mounts this container's Docker socket, exactly as upstream ships it, so anything that can run code inside the stack controls this LXC's Docker - keep the ports behind your HTTPS proxy and signups closed. License: the sync server is AGPL-3.0 and the clients are GPL-3.0 - running your own instance for your own notes is the intended use; upstream's self-hosting docs carry the obligations for modified redistribution. If a future Proxmox update breaks nested Docker, move the instance (directory + Docker volumes) to a VM.",
+      "type": "warning"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), far below this stack's defaults (4096 MB RAM / 25 GB disk for a nine-service stack with a MongoDB replica set and an S3 store), Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM), and the install additionally needs five browser-reachable public HTTPS origins for the client contract - none of which exists inside the nested guest. The CI E2E for this script is therefore expected to fail or time out on resources alone; there is no per-script E2E ignore list in this repo to update - the waiver lives in the PR body and here. The embedded compose stack was instead rendered and validated locally (docker compose config) against the live pinned digests.",
+      "type": "info"
+    }
+  ]
+}

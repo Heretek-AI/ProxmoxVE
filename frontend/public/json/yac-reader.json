@@ -1,0 +1,56 @@
+{
+    "name": "Yac Reader Library",
+    "slug": "yac-reader",
+    "categories": [
+        13
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18025,
+    "documentation": "https://github.com/YACReader/yacreader",
+    "website": "https://www.yacreader.com",
+    "logo": null,
+    "config_path": "/opt/yac-reader-library/yac-reader-library.env",
+    "description": "Yac Reader Library (YACReader/yacreader 10.5.1, YACReaderLibraryServer): upstream's headless comic-library server (REST API + bundled web UI for .cbz/.cbr/.pdf and other comic folders). This LXC consumes the Heretek-AI/homebrew-tap standalone yac-reader-library package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs it as a systemd service on the tap registry port 18025, loopback by default. The package is a self-locating bin/YACReaderLibraryServer launcher over the libexec ELF whose compiled-in DATADIR (web UI docroot) is relocated to ./share; no Qt libraries are bundled, so the host must provide Qt6 (Core, Gui, Network, Sql, Core5Compat, QSQLITE driver and image-format plugins), libpoppler-qt6, libarchive and the mesa GL loader stack, provisioned with apt by the installer and checked with ldd before the service is enabled. The pristine tap settings sample (loopback 127.0.0.1:18025) is copied once into the stable var tree at /opt/yac-reader-library/var/YACReader/YACReaderLibrary/YACReaderLibrary.ini and XDG_DATA_HOME is pinned to /opt/yac-reader-library/var in the service env file, mirroring the formula post_install. A bounded GET /webui/ probe (2xx/3xx) gates both install and update.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/yac-reader.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: no credentials are seeded and there is no web setup wizard. Create a library from a folder of comics with the CLI, using the same XDG_DATA_HOME as the service or the service will not see it: XDG_DATA_HOME=/opt/yac-reader-library/var YACReaderLibraryServer create-library \"My Comics\" \"/path/to/comics\", then restart the service (systemctl restart yac-reader-library). Each library folder gains a .yacreaderlibrary subdirectory holding its SQLite database (library.ydb) and generated covers. List libraries with the list-libraries subcommand and refresh a library after adding or removing files with update-library, both under the same XDG_DATA_HOME.",
+            "type": "info"
+        },
+        {
+            "text": "TLS warning: the installer seeds the loopback bind 127.0.0.1:18025 in plain HTTP (the tap formula service bind; the server has no --host flag and no TLS listener of its own). For LAN or public use, edit host/port in the [listener] section of /opt/yac-reader-library/var/YACReader/YACReaderLibrary/YACReaderLibrary.ini (copied from the tap sample on first install only, never overwritten on reinstall or update), put a TLS reverse proxy on your public hostname in front of the bind, and restart (systemctl restart yac-reader-library). Do not expose the plain-HTTP port raw to the internet. If the configured port is already occupied the patched server fails startup without rewriting the configured port; free the port and restart.",
+            "type": "warning"
+        },
+        {
+            "text": "Host libraries and docroot: the standalone package bundles no Qt libraries. The ELF loads Qt6 (Core, Gui, Network, Sql, Core5Compat), the QSQLITE driver plugin, qtimageformats plugins (cover formats such as WebP/TIFF), libpoppler-qt6 (PDF rendering), libarchive (comic archives) and the mesa GL loader stack (libGL/libEGL sonames needed transitively by QtGui) from the host loader path; the installer provisions the Debian equivalents with apt and refuses to enable the service if ldd reports unresolved libraries. The web UI docroot is served from the package share tree (share/yacreader/server/docroot) because standalone relocation patches the ELF's compiled-in DATADIR to ./share and the bin launcher cds to the package root for start.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: XDG_DATA_HOME=/opt/yac-reader-library/var lives in /opt/yac-reader-library/yac-reader-library.env (mode 0600, stable across tap updates); the live settings, including the [listener] bind, are YACReaderLibrary.ini under that var tree. State that must be backed up together: the var tree (settings) plus each library folder's .yacreaderlibrary subdirectory (SQLite database and covers) in your comic folders. Updates via /usr/bin/update run tap_pkg_update yac-reader-library pinned to 10.5.1 from the per-package yac-reader-library-latest release (checksum-verified swap of /opt/yac-reader-library/current), restart the service, and gate on the GET /webui/ probe, rolling back to the previous version when the probe fails. The version is pinned rather than latest because the published manifest uses the per-package releases schema, which tap-pkg latest resolution cannot resolve; bump the pin in ct/yac-reader.sh when the tap publishes a new version. The env file, settings, and log tree live outside the versioned tap keg so updates never orphan them.",
+            "type": "info"
+        },
+        {
+            "text": "E2E waiver: the published yac-reader-library 10.5.1 ELF contains AVX-512 zmm instructions and raises SIGILL at server start on AVX-512-less hosts, and the dockur/proxmox E2E harness does not guarantee an AVX-512 host, so the bounded GET /webui/ probe correctly fails closed there instead of reporting a healthy service; CI E2E therefore does not cover ct/yac-reader.sh. The tap package install, checksum verification, ldd loader check and INI parsing were instead verified locally against the published tarball during development, and the same probe gates install and update on AVX-512 hosts; see the PR body for the executed evidence. A non-AVX-512 (x86-64-v3) rebuild of the tap binary is required before the probe can pass on AVX-512-less hosts.",
+            "type": "warning"
+        }
+    ]
+}

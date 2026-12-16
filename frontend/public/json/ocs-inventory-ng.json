@@ -1,0 +1,57 @@
+{
+    "name": "OCS Inventory NG",
+    "slug": "ocs-inventory-ng",
+    "categories": [
+        19,
+        9
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18120,
+    "documentation": "https://documentation.ocsinventory-ng.org/",
+    "website": "https://www.ocsinventory-ng.org/",
+    "logo": null,
+    "config_path": "/opt/ocs-inventory-ng/ocs-inventory-ng.env",
+    "description": "OCS Inventory NG 3.1.0 (upstream GPL-3.0 rewrite, replacing the legacy 2.x Perl/PHP server): open-source IT asset and software inventory server with a Django REST API backend and a Vue management console. This LXC consumes the Heretek-AI/homebrew-tap standalone ocs-inventory-ng package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs the launcher's gunicorn backend on a private unix socket plus nginx on the tap registry port 18120, loopback by default; the console is at /ocsreports/ and the health endpoint is GET /api-check/. PostgreSQL 15 is provisioned in the container via the core helpers (ocsdb/ocsuser), the Django migrations are applied once before enable, and a bounded GET /api-check/ probe gates install and update. The mode-0600 env file holds generated database, Django SECRET_KEY, Fernet FIELD_ENCRYPTION_KEY and admin passwords; the default migration admin/admin password is replaced before the service starts, and a minutely automation timer runs IpDiscover/compliance/deployment tasks.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/ocs-inventory-ng.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run and admin login: upstream's initial Django user migration creates the privileged admin account with the default username admin and password admin. The installer immediately replaces that password with a generated random one before starting the service (admin username remains admin) and records it in /root/ocs-inventory-ng-credentials.txt (mode 0600, root only). No default password is shipped in the catalog; read the credential copy or /opt/ocs-inventory-ng/ocs-inventory-ng.env, then sign in at http://127.0.0.1:18120/ocsreports/ and change the password again from the console if desired (an installer reinstall re-asserts OCS_ADMIN_PASSWORD from the preserved env file).",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: the installer generates the PostgreSQL password (ocsuser/ocsdb), Django SECRET_KEY, Fernet FIELD_ENCRYPTION_KEY and admin password once into /opt/ocs-inventory-ng/ocs-inventory-ng.env (mode 0600), plus an operator copy at /root/ocs-inventory-ng-credentials.txt (mode 0600, root only); values are never printed by the installer. It preserves an existing env file and never regenerates secrets: a new database password breaks the matching PostgreSQL role, a new SECRET_KEY invalidates signed sessions/tokens, and a new FIELD_ENCRYPTION_KEY cannot decrypt LDAP/OIDC secrets already stored encrypted in the database. Back up the env file, credential copy and PostgreSQL data together; losing FIELD_ENCRYPTION_KEY makes stored SSO secrets unrecoverable.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS and bind warning: the service binds loopback 127.0.0.1:18120 in plain HTTP by default (the tap formula service bind; the packaged nginx/gunicorn stack has no TLS listener configured). For LAN or public use set OCS_INVENTORY_NG_HOST/OCS_INVENTORY_NG_PORT (or preset var_ocs_inventory_ng_host/port before creating the container) and FRONTEND_REDIRECT/OCS_INVENTORY_NG_PUBLIC_URL to your public origin in /opt/ocs-inventory-ng/ocs-inventory-ng.env, put your own TLS reverse proxy on the public hostname in front of the bind, and restart with systemctl restart ocs-inventory-ng. Do not expose the plain-HTTP bind raw to the internet; inventory agents post to the same origin, so use HTTPS for them too.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and state: all settings live in /opt/ocs-inventory-ng/ocs-inventory-ng.env (DB_NAME/DB_USER/DB_PASSWORD/DB_HOST/DB_PORT, DB_ENGINE, SECRET_KEY, FIELD_ENCRYPTION_KEY, FRONTEND_REDIRECT, OCS_INVENTORY_NG_HOST/PORT, OCS_ADMIN_PASSWORD, optional DEBUG/TOKEN_TTL/TOKEN_AUTO_REFRESH); edit with systemctl restart ocs-inventory-ng. Logs, uploaded media and installed extensions live under /opt/ocs-inventory-ng/var, outside the versioned tap keg; the formula patches settings.py to honor OCS_INVENTORY_NG_DATA_DIR so upgrades never orphan them. The automation service and timer (ocs-inventory-ng-automation.timer, OnCalendar=minutely) run manage.py automation for IpDiscover scans, compliance/EOL refresh and deployments, matching upstream's minutely timer; stop the timer if you do not want scheduled jobs. nmap/fping are installed for IpDiscover. PostgreSQL 15 runs in this container.",
+            "type": "info"
+        },
+        {
+            "text": "Updates and pin limitation: /usr/bin/update runs tap_pkg_update ocs-inventory-ng with the exact pinned version 3.1.0 against the per-package ocs-inventory-ng-latest release base, relinks /usr/local/bin/ocs-inventory-ng, stops the service, re-runs the keg-local Django migrations, restarts and gates on the bounded GET /api-check/ probe, rolling back to the previous version when migration, restart or probe fails. The per-package release manifest is releases-shaped, so tap_pkg_update latest is not used and updates stay pinned to 3.1.0 until this script's pin and the homebrew-tap registry are bumped together. Until the ocs-inventory-ng standalone artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated. Licence: GPL-3.0-only (OCS Inventory 3.x backend and frontend; the legacy 2.x line was GPL-2.0); review upstream terms before use.",
+            "type": "info"
+        }
+    ]
+}

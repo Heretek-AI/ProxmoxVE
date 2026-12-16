@@ -1,0 +1,56 @@
+{
+    "name": "Pydio Cells Home",
+    "slug": "pydio-cells-home",
+    "categories": [
+        11
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18109,
+    "documentation": "https://pydio.com/en/docs/cells/v4",
+    "website": "https://pydio.com/",
+    "logo": null,
+    "config_path": "/opt/pydio-cells-home/pydio-cells-home.env",
+    "description": "Pydio Cells Home Edition (pydio/cells 4.4.19): a self-hosted document sharing and collaboration platform made of a static Go server with an embedded web UI and Caddy gateway. This LXC consumes the Heretek-AI/homebrew-tap standalone pydio-cells-home package (tap-pkg.func, checksum-verified, no Linuxbrew; pinned upstream linux-amd64 release zip with cells and cells-fuse) and runs it as a systemd service on the tap registry port 18109. MariaDB runs in the container via the core helpers, the installer runs upstream's non-interactive cells configure once to create the schema, default datasources, admin account and pydio.json under /opt/pydio-cells-home/var/cells (mode 0700), and a bounded web endpoint probe (GET / expecting HTTP 200 with the Pydio Cells title) gates install and update.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/pydio-cells-home.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "admin",
+        "password": "Generated at install; see /root/pydio-cells-home-credentials.txt inside the container (mode 0600, root only)"
+    },
+    "notes": [
+        {
+            "text": "First run: there are no upstream default credentials. The installer generates the MariaDB password and the Cells administrator password once (openssl rand -hex 32) into /opt/pydio-cells-home/pydio-cells-home.env (mode 0600) and writes an operator copy to /root/pydio-cells-home-credentials.txt (mode 0600, root only); values are never printed by the installer. The generated admin login is admin; sign in at the web UI on port 18109 with the password from the credentials file and change it in the Cells UI after first sign-in. The non-interactive cells configure run creates the cells database schema, pydiods1 datasource, admin account and pydio.json under /opt/pydio-cells-home/var/cells before the service starts.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: the installer and updater preserve an existing /opt/pydio-cells-home/pydio-cells-home.env and never regenerate its secrets; a new MariaDB password breaks the matching cells database role and a new admin password no longer matches the account already created in Cells. pydio.json, pydio-vault.json and the vault key under /opt/pydio-cells-home/var/cells hold the database password and generated service secrets (mode 0600 inside a mode-0700 directory). Back up the env file, the credentials copy, the /opt/pydio-cells-home/var/cells tree and the MariaDB data together, and keep them private.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS and bind warning: the installer configures the Cells site as 127.0.0.1:18109 with plain HTTP (CELLS_SITE_BIND/CELLS_SITE_NO_TLS in /opt/pydio-cells-home/pydio-cells-home.env; upstream defaults to all interfaces on 8080 with a self-signed certificate). Honest bind limitation verified against upstream 4.4.19: the Caddy adapter turns the site host into a matcher and emits listen :18109, so the gateway socket actually binds all interfaces even with the 127.0.0.1 site bind. Restrict port 18109 with a host firewall and put your own TLS reverse proxy in front for LAN or public use; do not expose the plain-HTTP port raw to the internet. Internal Cells gRPC traffic binds loopback 127.0.0.1.",
+            "type": "warning"
+        },
+        {
+            "text": "What is bundled: the static Go cells server (embedded web UI, Caddy gateway, migrations) and the glibc-only cells-fuse offline snapshot recovery helper from the pinned upstream release zip; MariaDB runs in the container (database and user cells). Nothing else from the upstream ecosystem is bundled: Cells Connect and Cells Enterprise are separate paid editions requiring upstream binaries and license keys, and cells-fuse mount operations need FUSE/fusermount support on the host.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: CELLS_SITE_BIND, CELLS_SITE_NO_TLS, the database/admin credentials and the runtime paths live in /opt/pydio-cells-home/pydio-cells-home.env (mode 0600); apply edits with systemctl restart pydio-cells-home. State (pydio.json, vault keys, data, logs and services directories) lives under /opt/pydio-cells-home/var/cells outside the versioned tap keg so updates never orphan it. Updates via /usr/bin/update run tap_pkg_update with exact pinned version 4.4.19 (the per-package pydio-cells-home-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink cells/cells-fuse, restart the service and gate on the bounded web endpoint probe, rolling back to the previous version when the restart or probe fails. Until the standalone pydio-cells-home artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated. Licence: AGPL-3.0-or-later (Home Edition); review upstream terms before organisational use.",
+            "type": "info"
+        }
+    ]
+}

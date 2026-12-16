@@ -327,7 +327,7 @@ if [[ "$(printf '%s\n%s\n' "${current}" "${version}" | sort -V | tail -n 1)" != 
 fi
 
 # Resolve the new image digest before touching the running stack;
-# anything unparseable fails closed and leaves the installed version
+# anything unparsable fails closed and leaves the installed version
 # running.
 token="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
   --retry 3 --connect-timeout 30 --max-time 60 \

@@ -1,0 +1,56 @@
+{
+    "name": "Immich Power Tools",
+    "slug": "immich-power-tools",
+    "categories": [
+        13
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18058,
+    "documentation": "https://github.com/immich-power-tools/immich-power-tools",
+    "website": "https://github.com/immich-power-tools/immich-power-tools",
+    "logo": null,
+    "config_path": "/opt/immich-power-tools/immich-power-tools.env",
+    "description": "Immich Power Tools (upstream immich-power-tools/immich-power-tools 0.26.0): an unofficial Immich web client for bulk library organization, including people management and merge suggestions, potential albums, missing-location fixes, library analytics, natural-language smart search, and bulk date offsets. This LXC consumes the Heretek-AI/homebrew-tap standalone immich-power-tools package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs the packaged Next.js standalone server under Node.js 22 on the tap registry port 18058, loopback by default. Immich itself and its PostgreSQL database are external and not bundled: IMMICH_URL and the DB_* connection values are seeded as non-empty placeholders so the service boots and answers its bounded GET /api/health probe, and the operator replaces them with the real Immich 3.0+ server and database details. A one-time JWT_SECRET is generated into the mode-0600 env file; Power Tools' own SQLite state auto-migrates on boot under /opt/immich-power-tools/var/app.db and the Immich PostgreSQL schema is never migrated by this installer.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/immich-power-tools.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default application credentials and no account is seeded by this installer. Immich Power Tools is a companion UI for an existing Immich server (Immich 3.0 or newer is required by upstream v0.22.0+): set IMMICH_URL to a reachable Immich URL and DB_USERNAME, DB_PASSWORD, DB_HOST, DB_PORT, and DB_DATABASE_NAME (or DATABASE_URL) for direct access to that Immich server's PostgreSQL database, then restart with systemctl restart immich-power-tools. IMMICH_URL defaults to http://127.0.0.1:2283 and the DB_* values are seeded as non-empty placeholders so the service boots and answers its local /api/health probe; they are not working credentials and the Immich database features will fail until replaced. At login, create an Immich API key with all permissions as upstream requires (optional IMMICH_API_KEY may also be set in the env file for a default account). The Immich database must be directly reachable from this container (DB_HOST must be a host/IP the container can connect to; an Immich Docker service name only resolves on that Docker network).",
+            "type": "info"
+        },
+        {
+            "text": "Secrets and persistence: the installer generates JWT_SECRET once with openssl rand -base64 32 into /opt/immich-power-tools/immich-power-tools.env (mode 0600, root only) and never prints it. An existing env file is preserved across reinstalls and updates and its JWT_SECRET is never regenerated (a new secret signs every user out). The env file also holds the Immich/PostgreSQL credentials and optional IMMICH_API_KEY/AI_* keys; keep it private and back it up together with /opt/immich-power-tools/var/app.db. A pristine copy of the upstream variable reference from the keg is stored once at /opt/immich-power-tools/immich-power-tools.env.sample (mode 0600). The SQLite state directory /opt/immich-power-tools/var is kept mode 0700 because app.db stores saved Immich API keys unencrypted; it auto-migrates on every boot and is never migrated manually. This installer never modifies or migrates the Immich PostgreSQL schema.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18058 in plain HTTP by default (the tap formula service bind; the packaged Next.js server has no TLS listener configured). IMMICH_POWER_TOOLS_HOSTNAME selects the bind because the launcher deliberately ignores a bare HOSTNAME (bash auto-sets it to the machine hostname). For LAN or public use, set IMMICH_POWER_TOOLS_HOSTNAME/PORT in /opt/immich-power-tools/immich-power-tools.env (or preset var_immich_power_tools_host / var_immich_power_tools_port before creating the container), put your own TLS reverse proxy on your public hostname in front of the bind, and restart with systemctl restart immich-power-tools. Set SECURE_COOKIE=true only when served over HTTPS. Do not expose the plain-HTTP bind raw to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and updates: HOSTNAME/PORT bind settings (IMMICH_POWER_TOOLS_HOSTNAME, PORT), IMMICH_URL, DB_* or DATABASE_URL, generated JWT_SECRET, optional IMMICH_API_KEY, AI_* Smart Search settings, POWER_TOOLS_ENDPOINT_URL/EXTERNAL_IMMICH_URL, SECURE_COOKIE, and IMMICH_POWER_TOOLS_VAR/APP_DB_PATH live in /opt/immich-power-tools/immich-power-tools.env; apply edits with systemctl restart immich-power-tools. Updates via /usr/bin/update pull the exact pinned tap version 0.26.0 through tap_pkg_update (the per-package immich-power-tools-latest release ships a releases-shaped manifest, so latest resolution fails closed; bump the pin in step with homebrew-tap pkg/packages.json), relink the launcher, restart the service, and gate on the bounded /api/health probe, rolling back to the previous version when restart or probe fails. The env file and SQLite state live outside the versioned tap keg so updates never orphan them. Licence: AGPL-3.0-only (upstream immich-power-tools/immich-power-tools); review upstream terms before organisational use.",
+            "type": "info"
+        },
+        {
+            "text": "Tap release status (2026-12-16): the homebrew-tap formula PR (#252) currently registers immich-power-tools as a Linux formula only, with no pkg/packages.json standalone entry and no pkg/build-standalone.sh launcher relocation, so the per-package immich-power-tools-latest standalone release is not yet published. The installer pins 0.26.0 and fails closed (activating nothing) until that standalone package and its launcher relocation are published and TAP_RELEASE_BASE points at the published assets.",
+            "type": "warning"
+        }
+    ]
+}

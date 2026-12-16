@@ -1,0 +1,52 @@
+{
+    "name": "DeepDetect",
+    "slug": "deepdetect",
+    "categories": [
+        20
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18144,
+    "documentation": "https://github.com/jolibrain/deepdetect",
+    "website": "https://www.deepdetect.com/",
+    "logo": null,
+    "config_path": "/opt/deepdetect/deepdetect.env",
+    "description": "DeepDetect (jolibrain/deepdetect 0.30.2): open-source deep-learning runtime, official CLI and REST inference server for training and inference across images, text, tabular data and time series (Torch CPU backend). This LXC consumes the Heretek-AI/homebrew-tap standalone deepdetect package (tap-pkg.func, checksum-verified, no Linuxbrew): the official deepdetect-cpu 0.30.2 cp312 Python wheel (embedded runtime + deepdetect CLI) and PyTorch 2.12.1 / torchvision 0.27.1 CPU wheels are installed into a Python 3.12 venv under /opt/deepdetect/var/deepdetect, and deepdetect-serve exposes a loopback HTTP facade over that runtime on the tap registry port 18144 (core routes /info, /health, /services, /predict, /train). Upstream's C++ dede REST server is Docker-only and is deliberately not packaged here; this facade is CPU-only and has no authentication or TLS of its own. A bounded GET /info probe (HTTP 200 with status code 200 and head.method /info) gates install and update. Models, weights and datasets are not bundled and there is no database.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/deepdetect.sh",
+            "resources": {
+                "cpu": 4,
+                "ram": 8192,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials and no login of any kind (DeepDetect's API is unauthenticated). The installer provisions the Python 3.12 venv and downloads the pinned deepdetect-cpu 0.30.2 wheel (SHA256 verified) plus PyTorch 2.12.1 CPU wheels during installation (roughly 3-4 GiB installed; network required; several minutes). Verify the service inside the container with: curl --proto '=http' http://127.0.0.1:18144/info, or use the official CLI: deepdetect inspect models. Models, weights and datasets are not bundled: place them under /opt/deepdetect/models (or any path readable by the service) and pass those local paths in API requests.",
+            "type": "info"
+        },
+        {
+            "text": "TLS and authentication warning: the service binds loopback 127.0.0.1:18144 in plain HTTP by default (the tap launcher bind, configurable with DEEPDETECT_HOST/DEEPDETECT_PORT in /opt/deepdetect/deepdetect.env). It has no built-in authentication and can read/write paths reachable by the service account through API requests. Do not expose the plain-HTTP port raw to the internet; front it with your own TLS reverse proxy (and upstream Python REST client) for LAN or public use, or keep it loopback-only.",
+            "type": "warning"
+        },
+        {
+            "text": "Honest upstream scope: upstream jolibrain/deepdetect 0.30.2 publishes no standalone Linux dede server binary (its C++ REST server is distributed only as the docker.jolibrain.com/deepdetect_cpu:v0.30.2 Docker image, plus GPU/TensorRT images). This installer therefore consumes the official deepdetect-cpu 0.30.2 Python wheel, which embeds the same DeepDetect runtime and ships the official deepdetect CLI, and runs deepdetect-serve: a local HTTP facade over that embedded runtime implementing /info, /health, /services/<name>, /predict and /train. It is not the upstream C++ dede binary: Swagger UI, service_start_list, the full upstream error catalogue, built-in auth/TLS, and CUDA/GPU/TensorRT support are not available. Use the upstream Docker image for those.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: DEEPDETECT_HOST, DEEPDETECT_PORT and DEEPDETECT_VAR live in /opt/deepdetect/deepdetect.env (mode 0600; apply edits with systemctl restart deepdetect). The var tree /opt/deepdetect/var/deepdetect (Python venv, setup log and state) and /opt/deepdetect/models live outside the versioned tap keg, so updates never orphan them. deepdetect-setup --status/--check/--repair/--reset --yes/--log manages the runtime. Updates via /usr/bin/update run tap_pkg_update with the version pinned to the tap package (0.30.2), restart the service, and gate on the /info probe, rolling back to the previous version when the probe fails. The pin is deliberate: the per-package tap release ships a releases-shaped manifest that tap-pkg's latest resolution cannot read, so a pinned version and per-package deepdetect-latest release base are used.",
+            "type": "info"
+        }
+    ]
+}

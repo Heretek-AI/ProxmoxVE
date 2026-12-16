@@ -1,0 +1,64 @@
+{
+    "name": "Docusaurus",
+    "slug": "docusaurus",
+    "categories": [
+        20
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18149,
+    "documentation": "https://docusaurus.io/docs/installation",
+    "website": "https://docusaurus.io",
+    "logo": null,
+    "config_path": "/opt/docusaurus/docusaurus.env",
+    "description": "Docusaurus starter-site SCAFFOLD LXC -- not a finished packaged server application. Docusaurus (meta/docusaurus, MIT) is a static-site generator/framework whose supported deployment unit is a separate website project the operator scaffolds with create-docusaurus and then authors/customizes in code and Markdown; the Homebrew tap assessment (Heretek-AI/homebrew-tap PR #240, docs/docusaurus-assessment.md) found no honest standalone formula and recommended this ProxmoxVE scaffold-build-host path. This installer provisions Node.js 22 (matching upstream v3.10.2 .nvmrc) and nginx, scaffolds the classic JavaScript template non-interactively with create-docusaurus@3.10.2 (latest non-prerelease release, verified live at install design time; template engines.node >=20, pins @docusaurus/* 3.10.2) at /opt/docusaurus/site, rewrites the template url to the configured base URL, runs npm install and npm run build as upstream documents, and serves the static build/ tree through nginx on loopback 127.0.0.1:18149 by default (not the build-test-only docusaurus serve command). No database, login, account, or runtime secret is provisioned. The generated docs/blog pages and template editUrl/GitHub links are placeholders for the operator's own site; real deployments edit content and docusaurus.config.js, set the public URL, and front the plain-HTTP nginx listener with a TLS reverse proxy. Defaults are 2 CPU, 4096 MB RAM and 16 GB disk for Node/npm, node_modules and build output.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/docusaurus.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Scaffold, not a finished app: Docusaurus is a static-site generator/framework and the product you actually deploy is your own authored site. Upstream's supported unit of deployment is a site created with create-docusaurus (or a clone of your existing Docusaurus repo) and customized in its docusaurus.config.js and Markdown/MDX content. /opt/docusaurus/site is therefore an operator-owned classic starter template, not an upstream finished service; it ships sample docs/blog posts and template editUrl/GitHub links pointing at upstream's template repository. Replace them with your own content, organization/site metadata and integrations before treating the output as your site.",
+            "type": "warning"
+        },
+        {
+            "text": "What the installer does: Debian 13 LXC with nginx, git, curl/ca-certificates/openssl and Node.js 22 provisioned via the core NodeSource helper; scaffolds classic JavaScript with create-docusaurus@3.10.2 non-interactively (--javascript --skip-install --package-manager npm) at /opt/docusaurus/site; rewrites the template url field to the configured base URL; runs npm install and npm run build to emit the static build/ tree; configures nginx to serve /opt/docusaurus/site/build with try_files and a 404 page; then probes GET / for HTTP 200 containing the generated Docusaurus HTML marker. create-docusaurus@3.10.2 is pinned exactly (latest refused); the generated package.json pins @docusaurus/core, @docusaurus/preset-classic and @docusaurus/faster at 3.10.2 with engines.node >=20. The installer does not initialize a git repository in the site directory (create-docusaurus does not either); clone or init your own repo there if you want version control.",
+            "type": "info"
+        },
+        {
+            "text": "Operator-owned source and config: edit /opt/docusaurus/site/docusaurus.config.js (site title, tagline, url, baseUrl, presets/plugins/themes, navbar/footer, integrations), docs/, blog/, src/ and static/ as a normal Docusaurus project, then run /usr/bin/update. The template's url is seeded from VAR_DOCUSAURUS_BASE_URL (default loopback http://127.0.0.1:18149); the web origin must match how users reach the site because Docusaurus bakes url into generated URLs at build time. baseUrl stays '/' unless you edit the config for a subpath deployment. No upstream website mirror is installed: the only finished site in upstream's repository is Meta's own docusaurus.io docs site, and the tap assessment explicitly rejected bottling that stale mirror with upstream's analytics and Algolia IDs.",
+            "type": "info"
+        },
+        {
+            "text": "Access and TLS: the installer binds nginx to loopback 127.0.0.1:18149 by default and serves plain HTTP only. For LAN or public use, preset VAR_DOCUSAURUS_BASE_URL to the public origin (for example https://docs.example.com) and optionally VAR_DOCUSAURUS_HOST (0.0.0.0 or a LAN IPv4 address) / VAR_DOCUSAURUS_PORT before creating the container; or edit DOCUSAURUS_HOST/PORT/BASE_URL in /opt/docusaurus/docusaurus.env, the matching listen line in /etc/nginx/sites-available/docusaurus.conf and url in docusaurus.config.js, then rebuild and restart nginx. Installer host validation accepts loopback, localhost, 0.0.0.0 or an IPv4 dotted quad; IPv6 literals are refused. Never expose plain HTTP to the internet: put a TLS reverse proxy in front of any non-loopback bind on a trusted network.",
+            "type": "warning"
+        },
+        {
+            "text": "No secrets or database: Docusaurus static sites need no database, login account or runtime secret, so this installer generates no credentials and default_credentials is null. The only installer-owned file outside the site tree is /opt/docusaurus/docusaurus.env (mode 0600), containing non-secret DOCUSAURUS_HOST/PORT/BASE_URL/SITE_DIR/BUILD_DIR settings; it is created only when absent and preserved verbatim across reinstalls rather than regenerated. Back up the /opt/docusaurus/site workspace (content, config, package.json and package-lock.json) and any custom environment file edits; node_modules and build/ can be regenerated.",
+            "type": "info"
+        },
+        {
+            "text": "Updates and framework pinning: /usr/bin/update deliberately does NOT bump Docusaurus framework versions. It runs npm install and npm run build -- --out-dir build.next-updater in /opt/docusaurus/site to build the operator's current source into a staging tree, swaps build/ into place, reloads nginx and probes GET / for HTTP 200 with the generated Docusaurus marker. A failed npm install or build leaves the previous build serving untouched; a failed post-swap probe restores the previous build and reloads nginx. To upgrade Docusaurus itself, follow upstream's versioning/upgrade docs to change @docusaurus/* versions in package.json and resolve content/plugin changes manually, then run update. npm install may refresh package-lock.json within its declared semver ranges. This matches upstream's scaffold-as-operator-repo lifecycle; there is no automatic tap release to update from.",
+            "type": "info"
+        },
+        {
+            "text": "Resources, network and licensing: defaults are 2 CPU, 4096 MB RAM and 16 GB disk; the installer downloads Node.js 22 from NodeSource and the pinned create-docusaurus/npm dependency tree from the npm registry, and the measured classic template tree is roughly 350 MB of node_modules plus caches and build output. Initial build needs outbound network access to those registries. Code and template are MIT-licensed (meta/docusaurus; formerly facebook/docusaurus); generated sample content belongs to its template and the operator's authored content and configuration belong to the operator. This script is Heretek's direct LXC installer (assessment PR Heretek-AI/homebrew-tap #240) and is not affiliated with Meta.",
+            "type": "info"
+        }
+    ]
+}

@@ -1,0 +1,56 @@
+{
+    "name": "MISP",
+    "slug": "misp",
+    "categories": [
+        6
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18141,
+    "documentation": "https://www.misp-project.org/documentation/",
+    "website": "https://www.misp-project.org/",
+    "logo": null,
+    "config_path": "/opt/misp/misp.env",
+    "description": "MISP (upstream MISP/MISP 3.0.0): the open-source Malware Information Sharing Platform for collecting, storing, correlating, distributing and sharing threat intelligence, IoCs, events, objects, galaxies, taxonomies and reports through a CakePHP web UI and REST API. This LXC consumes the Heretek-AI/homebrew-tap standalone misp package (tap-pkg.func, checksum-verified, no Linuxbrew; pure PHP/CakePHP app with pinned submodules and vendored composer dependencies) and provisions PostgreSQL 16 in the container via the core helpers with database/user misp, imports the keg POSTGRESQL.sql baseline, installs Redis plus PHP 8.x CLI/extensions, generates database/admin credentials and security salt once into mode-0600 files, runs cake Admin runUpdates, and gates install and update on a bounded GET /users/login probe on the tap registry port 18141 loopback bind. MISP background workers/Supervisor, GPG, S/MIME, Python STIX modules and ZeroMQ are not bundled; background jobs default to synchronous mode.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/misp.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First login: the installer creates the upstream default admin account admin@admin.test with a generated password (not the upstream default 'admin'), stores it with the generated database password and admin API key in /root/misp-credentials.txt (mode 0600, root only), and never prints it. The account is flagged to force a password change at first login; sign in at the loopback URL and change it immediately.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: the installer generates the PostgreSQL password, MISP Security.salt and admin password once (openssl rand) into /opt/misp/misp.env (mode 0600) and /root/misp-credentials.txt (mode 0600); values are never printed by the installer. It preserves an existing env file and never regenerates secrets over it: a new database password breaks the matching PostgreSQL role, a new Security.salt invalidates existing password hashes/sessions, and recreating the admin password breaks the account. Back up both files together with the PostgreSQL data and /opt/misp/var/misp/app/files, and keep them private.",
+            "type": "warning"
+        },
+        {
+            "text": "Bind and TLS warning: the service defaults to loopback 127.0.0.1:18141 in plain HTTP via PHP's built-in single-process HTTP server (the tap formula service bind; upstream's install guides use Apache/nginx + php-fpm on 443/80, which are not bundled). Front the loopback port with your own TLS reverse proxy on your public hostname for LAN or public use; do not expose the plain-HTTP bind raw to the internet. Setting MISP_HOST to 0.0.0.0 or a LAN address (preset var_misp_host) exposes plain HTTP on that interface, so restrict it with a firewall and reverse proxy. MISP_SETTING_MISP__baseurl is seeded to the loopback origin by default; set it to your public https origin (preset var_misp_base_url / MISP_BASE_URL) for correct links and API URLs.",
+            "type": "warning"
+        },
+        {
+            "text": "Database and runtime: PostgreSQL 16 runs in this container via the core setup_postgresql helpers (database and user misp); the keg POSTGRESQL.sql baseline is imported once and skipped on reruns, cake Admin runUpdates applies migrations, and Redis is installed for MISP caching. MISP_SETTING_MISP__background_jobs is set to false in /opt/misp/misp.env because upstream background workers and Supervisor are not bundled or configured; GPG key generation, S/MIME/email, Python STIX modules (misp-modules/PyMISP) and ZeroMQ are likewise not configured. Taxonomies, warninglists and galaxies can be ingested later with misp cake Admin updateJSON (slow; reads the bundled JSON data). Edits to /opt/misp/misp.env take effect after systemctl restart misp.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: MISP_DB_*, MISP_HOST, MISP_PORT, MISP_HOME (/opt/misp/var/misp) and MISP_SETTING_* live in /opt/misp/misp.env (mode 0600); the deployed app copy and its generated app/Config/*.php live under /opt/misp/var/misp/app outside the versioned tap keg so updates never orphan them. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 3.0.0 (the per-package misp-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink the launcher, stop the service, run misp migrate (cake Admin runUpdates), restart, and gate on the bounded /users/login probe, rolling back to the previous version when migration, restart, or probe fails. Until the misp standalone artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated. Licence: AGPL-3.0-only; review upstream terms for network use/modification obligations.",
+            "type": "info"
+        }
+    ]
+}

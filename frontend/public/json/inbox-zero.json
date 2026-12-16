@@ -1,0 +1,60 @@
+{
+    "name": "Inbox Zero",
+    "slug": "inbox-zero",
+    "categories": [
+        20
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18057,
+    "documentation": "https://github.com/elie222/inbox-zero",
+    "website": "https://www.getinboxzero.com",
+    "logo": null,
+    "config_path": "/opt/inbox-zero/inbox-zero.env",
+    "description": "Inbox Zero (upstream elie222/inbox-zero 2.30.0): an open-source AI email assistant that triages Gmail and Outlook, drafts replies, and runs AI rules. This LXC consumes the Heretek-AI/homebrew-tap standalone inbox-zero package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs the Next.js standalone server under Node 24 on the tap registry port 18057, loopback by default. PostgreSQL 16 is provisioned in the container via the core helpers, the keg-local Prisma CLI applies the pinned migrations once before enable (and on updates), and a bounded GET /api/health probe gates install and update. The mode-0600 env file holds generated database/auth/email-encryption secrets plus clearly marked Google OAuth/PubSub placeholders to replace before connecting a mailbox.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/inbox-zero.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default application credentials and no account is seeded. The installer generates the PostgreSQL password and the AUTH_SECRET, EMAIL_ENCRYPT_SECRET, EMAIL_ENCRYPT_SALT, and INTERNAL_API_KEY into /opt/inbox-zero/inbox-zero.env (mode 0600) and writes an operator copy to /root/inbox-zero-credentials.txt (mode 0600, root only); values are never printed by the installer. GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and GOOGLE_PUBSUB_TOPIC_NAME are seeded as non-empty placeholders so the server boots and answers its local health probe; replace them with your Google Cloud OAuth client and Pub/Sub topic, add the API key for your DEFAULT_LLM_PROVIDER (for example ANTHROPIC_API_KEY, OPENAI_API_KEY, or LLM_API_KEY), and restart with systemctl restart inbox-zero before signing in with Gmail or Outlook.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: reuse exactly the same AUTH_SECRET, EMAIL_ENCRYPT_SECRET, EMAIL_ENCRYPT_SALT, INTERNAL_API_KEY, and database password for an existing data directory. The installer and updater preserve an existing env file and never regenerate its secrets: a new AUTH_SECRET signs every user out, a new database password breaks the matching PostgreSQL role, and a new EMAIL_ENCRYPT_SECRET cannot decrypt credentials already stored in the database. Back up /opt/inbox-zero/inbox-zero.env and /root/inbox-zero-credentials.txt together with the PostgreSQL data.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18057 in plain HTTP by default (the tap formula service bind; the packaged Next.js server has no TLS listener configured). For LAN or public use, set HOSTNAME/PORT in /opt/inbox-zero/inbox-zero.env (preset var_inbox_zero_host / var_inbox_zero_port before creating the container only if you must bind beyond loopback), put your own TLS reverse proxy on your public hostname in front of the bind, and restart with systemctl restart inbox-zero. Do not expose the plain-HTTP bind raw to the internet; Gmail/Outlook OAuth callbacks and Pub/Sub push webhooks need that public HTTPS origin.",
+            "type": "warning"
+        },
+        {
+            "text": "Public URL: NEXT_PUBLIC_BASE_URL is seeded as http://127.0.0.1:18057 by default. The launcher rewrites the built NEXT_PUBLIC_* placeholders into the client bundle on FIRST start only (mirroring upstream replace-next-public-placeholders.sh), so changing the origin later requires reinstalling the package. Preset var_inbox_zero_base_url (or INBOX_ZERO_BASE_URL) to your public origin such as https://mail.example.com before creating the container when using a real domain, and register the Google/Microsoft OAuth redirect URIs under that origin.",
+            "type": "warning"
+        },
+        {
+            "text": "Scheduled jobs, queue, and optional datastores: upstream's compose cron loops and BullMQ worker are not bundled. With CRON_SECRET set in /opt/inbox-zero/inbox-zero.env, run the documented cron endpoints yourself (for example /api/cron/scheduled-actions, /api/cron/automation-jobs, /api/resend/digest/all, /api/meeting-briefs, /api/follow-up-reminders, /api/watch/all) with the Authorization Bearer header, or scheduled actions, digests, reminders, meeting briefs, and watch renewals silently stop. Redis/Upstash is optional and external; the default internal QUEUE_BACKEND needs no worker, and do not set QUEUE_BACKEND=bullmq without running the upstream worker. PostgreSQL 16 and the inboxzero database/user run in this container; the keg-local Prisma CLI applies migrations at install and update time (the formula never migrates on boot).",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: HOSTNAME, PORT, NEXT_PUBLIC_BASE_URL, generated secrets, Google OAuth/PubSub placeholders, DEFAULT_LLM_PROVIDER, optional provider keys, CRON_SECRET, and optional Redis/Upstash settings live in /opt/inbox-zero/inbox-zero.env; apply edits with systemctl restart inbox-zero. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 2.30.0 (the per-package inbox-zero-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink the launcher, stop the service, re-run prisma migrate deploy with the new keg schema, restart, and gate on the bounded /api/health probe, rolling back to the previous version when migration, restart, or probe fails. The env file and PostgreSQL data live outside the versioned tap keg so updates never orphan them. Licence: AGPLv3 with additional terms plus a separate Commercial Licence for apps/web/ee; review upstream terms before business or organisational use.",
+            "type": "info"
+        }
+    ]
+}

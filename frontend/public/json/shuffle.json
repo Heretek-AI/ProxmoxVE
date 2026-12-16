@@ -1,0 +1,73 @@
+{
+  "name": "Shuffle",
+  "slug": "shuffle",
+  "categories": [
+    6,
+    19
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": true,
+  "interface_port": 5001,
+  "documentation": "https://shuffler.io/docs/configuration",
+  "website": "https://shuffler.io",
+  "logo": null,
+  "config_path": "/opt/shuffle/.env",
+  "description": "Shuffle is an open-source SOAR platform (security orchestration, automation and response: drag-and-drop workflow editor, Go backend and integration apps for tools like VirusTotal, TheHive and MISP). Upstream documents self-hosting only as a five-service Docker Compose stack, so this script installs Docker inside a PRIVILEGED LXC and runs the full upstream v2.3.0 stack from /opt/shuffle: shuffle-security (second nginx frontend), frontend (React UI nginx, the only LAN-facing port: host 5001), backend (Go API, internal only), orborus (execution agent that deploys one worker container per workflow execution) and OpenSearch 3.2.0 (mandatory, internal only, 3 GB heap verbatim upstream). Every image is pinned by tag and digest (the floating upstream :latest tags resolved live from GHCR at install; shuffle-security has no upstream version tag, so only its digest is pinned and re-resolved loudly on update), state lives in the upstream-intended bind directories (shuffle-database owned by uid 1000, shuffle-apps, shuffle-files), and SHUFFLE_OPENSEARCH_PASSWORD plus SHUFFLE_ENCRYPTION_MODIFIER are generated per install into /opt/shuffle/.env (mode 0600). Upstream documents a 4 GB RAM minimum and 8 GB+ recommended; this script defaults to 4 CPU, 8192 MB RAM and 40 GB disk. This is a privileged operation by upstream design - the backend and Orborus mount the Docker socket and Orborus runs with seccomp:unconfined - never sandboxed; see the notes before creating the container.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/shuffle.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 8192,
+        "hdd": 40,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "PRIVILEGED LXC by default (privileged: true in this metadata): a breakout from this container is a Proxmox host compromise. It is required by upstream's design, not borrowed convenience: Docker runs inside the LXC, OpenSearch demands memlock ulimits and bootstrap.memory_lock=true, the backend mounts /var/run/docker.sock to build app images through the Docker API, and Orborus mounts the same socket with seccomp:unconfined and deploys a shuffle-worker container per execution (SHUFFLE_SWARM_CONFIG=run). Anyone who can build and run workflows in Shuffle effectively controls this container's Docker daemon - treat workflow authors as container-root-equivalent operators. This is the same precedent as the Greenbone script here; if this trust level is not acceptable, run the same /opt/shuffle tree in a VM instead. The socket is always this container's own Docker daemon, never the Proxmox host's.",
+      "type": "warning"
+    },
+    {
+      "text": "Host kernel requirement (no LXC can grant this itself): OpenSearch needs vm.max_map_count >= 262144 on the Proxmox host. The installer tries to raise it from inside the privileged LXC and stops with the exact host command if the host value is too low - run sysctl -w vm.max_map_count=262144 on the host and persist it in /etc/sysctl.d/, then re-create. Upstream also advises swapoff for OpenSearch performance; that is a host/VM action, the installer deliberately never touches swap (the kernel and its swap are the host's).",
+      "type": "warning"
+    },
+    {
+      "text": "Ports: the frontend on host 5001 is the only LAN-facing port (upstream's default host port for it is 3001; HTTPS 3443 is not published because the bundled certificates are upstream's localhost pair - terminate TLS in a reverse proxy in front of 5001 for untrusted networks). The backend (5001), shuffle-security (3002/3444) and OpenSearch (9200, which upstream publishes on all host interfaces) publish no host ports at all and stay on the private Compose network, reached by container DNS. Shuffle itself serves plain HTTP on port 5001.",
+      "type": "info"
+    },
+    {
+      "text": "Secrets generated at install (mode 0600, never committed, never printed): SHUFFLE_OPENSEARCH_PASSWORD (also OpenSearch's initial admin password - upstream's well-known sample value is replaced) and SHUFFLE_ENCRYPTION_MODIFIER (openssl rand -hex 32). Back up /opt/shuffle/.env together with the shuffle-database directory: losing or changing SHUFFLE_ENCRYPTION_MODIFIER forces re-authentication of every app and cannot be recovered; changing SHUFFLE_OPENSEARCH_PASSWORD after the data directory was first created does not change the actual admin password (OpenSearch applies it only on first init) and desyncs the backend. Rotate the OpenSearch admin password inside OpenSearch (or recreate from backup) instead of editing .env alone.",
+      "type": "warning"
+    },
+    {
+      "text": "First run: no default credential and no pre-seeded admin are created. Open the URL and complete initial setup to create the first account. The backend downloads the python-apps library and builds app images through the Docker API in the background after first start, so an initially empty Apps list is upstream behaviour, not a failure - and UI-up alone does not prove Shuffle works: run one bundled sample workflow to prove Orborus can deploy a worker container. Orborus workers call the backend at OUTER_HOSTNAME in /opt/shuffle/.env (upstream Compose default shuffle-backend); if workers deploy onto a different network and cannot reach the backend there, set an address reachable from the worker containers and restart shuffle.",
+      "type": "info"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: shuffle-update resolves the newest Shuffle release and the GHCR digests of the frontend, backend, orborus and worker images (2.3.0-style tags without the leading v; the shuffle-security image has no upstream version tag, so its latest digest is re-resolved with a loud warning), refuses downgrades, pulls every new image before stopping anything, snapshots .env and the compose file, moves only the pins, and restarts the stack verifying the frontend root and the proxied backend checkusers endpoint. OpenSearch caveat, loudly: the new release writes indices on first start, so once that has happened an older release cannot be assumed to read them - on failure the previous pin is restored best-effort, but your pre-update backup of shuffle-database (together with shuffle-apps and shuffle-files) is the real data rollback. The static OpenSearch 3.2.0 pin is bumped manually in /opt/shuffle/docker-compose.yml after review.",
+      "type": "warning"
+    },
+    {
+      "text": "Sizing: upstream documents a 4 GB RAM minimum (8 GB+ recommended) and runs OpenSearch with a fixed 3 GB heap (-Xms3072m -Xmx3072m, kept verbatim), on top of the backend's background app-image builds; this script defaults to 4 CPU / 8192 MB RAM / 40 GB disk. Do not shrink RAM toward the 4 GB floor without expecting OpenSearch or build pressure. Docker runs inside this privileged LXC (nesting and keyctl are enabled by ct/shuffle.sh - the same requirement every Docker-in-LXC script here has); if a future Proxmox update breaks nested Docker, move the instance to a VM with the /opt/shuffle tree and its bind directories.",
+      "type": "warning"
+    },
+    {
+      "text": "License caution: Shuffle itself is AGPL-3.0. Orborus ships from the separate Shuffle/orborus repository, which contains no LICENSE file at its assessed release; this installer runs upstream's own published images unmodified inside your own LXC for your own use and redistributes nothing. The homebrew-tap assessment for this issue (Heretek-AI/homebrew-tap PR 217, docs/shuffle-assessment.md) concluded a formula is not viable for this five-container Docker/Swarm stack; this Docker LXC installer is the supported vehicle instead.",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), far below this stack's defaults (8192 MB RAM, 40 GB disk for a five-image stack whose OpenSearch alone carries a 3 GB heap and whose backend builds app images locally), and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). The CI E2E for this script is therefore expected to fail or time out on resources alone; there is no per-script E2E ignore list in this repo to update - the waiver lives in the PR body and here. The embedded compose stack was instead rendered and validated locally (docker compose config) against the live pinned digests.",
+      "type": "info"
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+{
+    "name": "Mermaid Live Editor",
+    "slug": "mermaid-live-editor",
+    "categories": [
+        12
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18029,
+    "documentation": "https://github.com/mermaid-js/mermaid-live-editor",
+    "website": "https://mermaid.live",
+    "logo": null,
+    "config_path": "/opt/mermaid-live-editor/mermaid-live-editor.env",
+    "description": "Mermaid Live Editor (mermaid-js/mermaid-live-editor 2.0.67.20261210152954-gitccd5ad2): the self-hostable editor app from the mermaid-js project (not the mermaid core diagramming library or its mmdc CLI, which homebrew-core already ships as mermaid-cli), a purely static SvelteKit site with no database, account system, or server-side state. This LXC consumes the Heretek-AI/homebrew-tap standalone mermaid-live-editor package (tap-pkg.func, checksum-verified, no Linuxbrew) and serves the built static site with a host nginx (apt) via the package launcher on the tap registry port 18029, loopback by default. The editable env file is seeded once at /opt/mermaid-live-editor/mermaid-live-editor.env (mode 0600, stable across tap updates) and a bounded GET / probe (2xx/3xx) gates install and update. Editing and preview render entirely in the browser and share links encode the diagram in the URL itself, so nothing is stored on this host.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/mermaid-live-editor.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 512,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials and no server-side account system at all. Open the site and start diagramming; editing and preview run entirely in the browser, diagrams are kept in the browser, and share links encode the diagram in the URL itself (no server-side state, nothing stored on this host beyond the static site files).",
+            "type": "info"
+        },
+        {
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18029 in plain HTTP (the tap formula service bind; nginx here has no TLS listener configured). For LAN or public use, set MERMAID_LIVE_EDITOR_HOST/MERMAID_LIVE_EDITOR_PORT in /opt/mermaid-live-editor/mermaid-live-editor.env (preset var_mermaid_live_editor_host / var_mermaid_live_editor_port before creating the container), put your own TLS reverse proxy on your public hostname in front of the bind, and restart (systemctl restart mermaid-live-editor). Do not expose the plain-HTTP port raw to the internet; the service worker and install prompts only appear once the site is served over HTTPS.",
+            "type": "warning"
+        },
+        {
+            "text": "Baked build-time configuration cannot be changed at runtime without rebuilding the tap package: the Actions PNG/SVG export links call the renderer at https://mermaid.ink and the Kroki export calls https://kroki.io (upstream .env defaults, contacted only when a user picks those actions; core editing and preview work without them), Mermaid Chart promo links are enabled, analytics stays disabled, and policy/docs links point at https://mermaid.js.org.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: MERMAID_LIVE_EDITOR_HOST, MERMAID_LIVE_EDITOR_PORT and MERMAID_LIVE_EDITOR_VAR (the stable nginx runtime tree under /opt/mermaid-live-editor/var/mermaid-live-editor) live in /opt/mermaid-live-editor/mermaid-live-editor.env; apply edits with systemctl restart mermaid-live-editor. The host must provide nginx on PATH (installed via apt by the installer); Node and pnpm are build-only upstream and are not needed at runtime. Updates via /usr/bin/update run tap_pkg_update (checksum-verified swap of /opt/mermaid-live-editor/current from the per-package mermaid-live-editor-latest release), restart the service, and gate on the GET / probe, rolling back to the previous version when the probe fails. The env file and the var tree live outside the versioned tap keg so updates never orphan them.",
+            "type": "info"
+        },
+        {
+            "text": "Known update limitation (honest disclosure): tap-pkg latest-version resolution expects a packages-shaped manifest, while the standalone publish job ships a releases-shaped manifest (package/latest/releases), so a latest update may currently fail closed before activation with the current version unchanged. This is a pre-existing shared tap-pkg.func limitation, also present in the merged phanpy, bluesky-pds and lemmy installers; the pinned-version install path (no latest resolution) is unaffected and is the verified path until tap-pkg.func learns the releases shape.",
+            "type": "warning"
+        }
+    ]
+}

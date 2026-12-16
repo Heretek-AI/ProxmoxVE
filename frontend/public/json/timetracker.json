@@ -1,0 +1,61 @@
+{
+    "name": "TimeTracker",
+    "slug": "timetracker",
+    "categories": [
+        23,
+        25
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18060,
+    "documentation": "https://github.com/DRYTRIX/TimeTracker",
+    "website": "https://github.com/DRYTRIX/TimeTracker",
+    "logo": null,
+    "config_path": "/opt/timetracker/timetracker.env",
+    "description": "TimeTracker (DRYTRIX/TimeTracker 5.24.0): a self-hosted Flask + Socket.IO web app for time tracking, projects/clients, invoicing and PDF/Peppol e-invoicing. This LXC consumes the Heretek-AI/homebrew-tap standalone timetracker package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs upstream's packaged start script (Alembic migrations, admin/settings seeding, gunicorn) on the tap registry port 18060, loopback only. The mode-0600 env file holds a generated SECRET_KEY (preserved across updates) and settings; the default database is SQLite under /opt/timetracker/var/timetracker (external PostgreSQL optional via DATABASE_URL before first start). A bounded GET /_ready probe gates install and update. Note: the tap formula is currently bottle-only and has no standalone .tar.zst package published yet, so install and update fail closed until homebrew-tap publishes the relocatable standalone artifact.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/timetracker.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there is no default password. Upstream seeds an admin account from ADMIN_USERNAMES (default admin) and the Settings row on first start; complete the first-login setup promptly on the loopback bind. Alembic migrations run automatically on every start. The installer generates SECRET_KEY once into /opt/timetracker/timetracker.env (mode 0600); values are never printed by the installer.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: SECRET_KEY (32+ characters) signs sessions/CSRF and encrypts stored secrets together with the optional SETTINGS_ENCRYPTION_KEY; the launcher refuses to start without it. The installer and updater preserve an existing env file and never regenerate its secrets (a new SECRET_KEY signs every user out and cannot decrypt stored secrets). Back up /opt/timetracker/timetracker.env together with /opt/timetracker/var/timetracker and any external PostgreSQL database, and keep the env file private.",
+            "type": "warning"
+        },
+        {
+            "text": "Bind and TLS warning: the service binds loopback 127.0.0.1:18060 in plain HTTP by default (the tap formula service bind; the packaged launcher patches upstream gunicorn to loopback and has no TLS listener). The host override is validated as loopback-only (127.0.0.1 or localhost) because the packaged launcher cannot bind a LAN address. Front the port with your own TLS reverse proxy on your public hostname for LAN or public use; for proxied HTTPS set SESSION_COOKIE_SECURE=true, WTF_CSRF_SSL_STRICT=true and PREFERRED_URL_SCHEME=https in the env file and restart with systemctl restart timetracker. Do not expose the plain-HTTP bind raw to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Database: the launcher defaults to SQLite at /opt/timetracker/var/timetracker/timetracker.db with uploads/backups/logos under the same state tree (upstream's documented local-test path, suitable for a single operator). Upstream production uses PostgreSQL; set DATABASE_URL (postgresql+psycopg2 scheme) in /opt/timetracker/timetracker.env before first start if you want PostgreSQL data. Switching DATABASE_URL later starts a fresh empty database; back up the state tree first. No PostgreSQL server is provisioned in the container.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: SECRET_KEY, PORT, DATABASE_URL and optional settings (Redis via REDIS_URL/REDIS_ENABLED, SMTP, OIDC/LDAP/SAML SSO, AI_ENABLED, METRICS_TOKEN) live in /opt/timetracker/timetracker.env; apply edits with systemctl restart timetracker. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 5.24.0 (the per-package timetracker-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed), relink the launcher, restart the service, and gate on the bounded /_ready probe, rolling back to the previous version when restart or probe fails. The env file and state directory live outside the versioned tap keg so updates never orphan them. Host libraries for invoice PDFs (WeasyPrint via pango/cairo/gdk-pixbuf/libxmlsec1) and receipt OCR (tesseract) are installed in the container.",
+            "type": "info"
+        },
+        {
+            "text": "Upstream limits, packaging gap and licence: this packages the web app alone (upstream's PostgreSQL 16, optional Redis, Ollama and Peppol bridge sidecars are not bundled; external PG is optional via DATABASE_URL, Redis is optional and external, AI uses an external OpenAI-compatible endpoint or your own Ollama). The psycogreen pin is excluded from the packaged Python closure (no wheel; upstream logs a warning and only loses a gevent psycopg2 socket patch on PostgreSQL). No standalone .tar.zst artifact is published for timetracker yet: the tap formula is bottle-only and its caveats note the keg venv is bound to the Homebrew prefix and needs a relocate step, so this installer and /usr/bin/update fail closed until the standalone package is published to Heretek-AI/homebrew-tap. Upstream licence: GPL-3.0-only.",
+            "type": "info"
+        }
+    ]
+}

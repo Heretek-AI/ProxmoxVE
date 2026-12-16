@@ -1,0 +1,48 @@
+{
+    "name": "Hickory DNS",
+    "slug": "hickory-dns",
+    "categories": [
+        5
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18053,
+    "documentation": "https://github.com/hickory-dns/hickory-dns",
+    "website": "https://hickory-dns.org/",
+    "logo": null,
+    "config_path": "/opt/hickory-dns/etc/hickory-dns/named.toml",
+    "description": "Hickory DNS (upstream hickory-dns/hickory-dns 0.26.4): a safe and secure DNS server supporting authoritative, forwarding, and stub resolver roles. This LXC consumes the Heretek-AI/homebrew-tap standalone hickory-dns package (tap-pkg.func, checksum-verified, no Linuxbrew), which builds the upstream Rust server binary from the pinned v0.26.4 source tarball (upstream publishes no binary release assets) with default features (sqlite, resolver) and ships the pristine loopback forwarding sample. The installer seeds the editable config once at /opt/hickory-dns/etc/hickory-dns/named.toml (mode 0600, stable across tap updates) from the packaged sample or a matching builtin template, runs hickory-dns -c <config> -z /opt/hickory-dns/var/hickory-dns under systemd, and gates install and update on a bounded UDP DNS probe. It binds loopback 127.0.0.1:18053 in plain DNS over UDP and TCP by default (the tap registry port; upstream defaults to 0.0.0.0:53).",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/hickory-dns.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 512,
+                "hdd": 4,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials and no accounts are seeded. The installer seeds /opt/hickory-dns/etc/hickory-dns/named.toml (mode 0600) once from the packaged tap sample; it listens on loopback 127.0.0.1:18053 and forwards the root zone to 8.8.8.8 over both UDP and TCP. Replace the forwarder with your own resolvers and add authoritative zones or zone files under /opt/hickory-dns/var/hickory-dns as needed, then apply edits with systemctl restart hickory-dns.",
+            "type": "info"
+        },
+        {
+            "text": "Bind and exposure warning: the installer defaults to loopback 127.0.0.1:18053, reachable only inside the container and from local clients or a host-level forwarder/proxy (preset var_hickory_dns_host / var_hickory_dns_port or HICKORY_DNS_HOST / HICKORY_DNS_PORT to change it at install time). Setting listen_addrs_ipv4 to 0.0.0.0 or a LAN address exposes plain DNS (UDP and TCP, no DoT/DoH/TLS listener) on that interface, and the seeded root forwarder becomes an open recursive resolver for anyone who can reach it: restrict access with a host firewall on trusted networks only. Upstream's default is 0.0.0.0:53; this installer stays on unprivileged 18053 like the tap formula.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and updates: listen_addrs_ipv4, listen_port, forwarders, and zones all live in /opt/hickory-dns/etc/hickory-dns/named.toml; the file is seeded on first install only and never overwritten on reinstall or update, so back up your edits. The service runs hickory-dns -c /opt/hickory-dns/etc/hickory-dns/named.toml -z /opt/hickory-dns/var/hickory-dns as systemd unit hickory-dns. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 0.26.4 against the per-package hickory-dns-latest release (the per-package release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink the binary, validate the existing config with hickory-dns --validate, restart the service, and gate on the bounded UDP DNS probe, rolling back to the previous version when validation, restart, or the probe fails. The config and zone/state directory live outside the versioned tap keg so updates never orphan them. The binary is built from the pinned upstream source tarball by Heretek-AI/homebrew-tap; no upstream binary release assets exist and none are claimed to be bundled.",
+            "type": "info"
+        }
+    ]
+}

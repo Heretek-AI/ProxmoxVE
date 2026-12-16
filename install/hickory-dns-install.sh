@@ -1,0 +1,412 @@
+#!/usr/bin/env bash
+
+# Author: BillyOutlast
+# License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
+# Source: https://github.com/hickory-dns/hickory-dns
+
+COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
+source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
+color
+verb_ip6
+catch_errors
+setting_up_container
+network_check
+update_os
+
+# Hickory DNS settings. All values can be preset for unattended installs.
+#   HICKORY_DNS_VERSION   Tap package version (default: 0.26.4, the
+#                         version pinned by homebrew-tap pkg/packages.json
+#                         and its formula). Must be an exact version: the
+#                         per-package release ships a releases-shaped
+#                         manifest, so "latest" resolution fails closed;
+#                         keep this pin in step with pkg/packages.json.
+#   HICKORY_DNS_HOST      IPv4 listen address written to the config as
+#                         listen_addrs_ipv4 (default: var_hickory_dns_host
+#                         from the ct script, else 127.0.0.1, the tap
+#                         formula service bind. Upstream defaults to
+#                         0.0.0.0. The server speaks plain DNS over UDP
+#                         and TCP with no DoT/DoH listener.)
+#   HICKORY_DNS_PORT      Listen port (default: var_hickory_dns_port from
+#                         the ct script, else 18053, the tap registry
+#                         port; upstream's DNS default is 53)
+#   TAP_ARCH              Tap package arch (default: linux-x86_64, the
+#                         only arch the standalone pipeline publishes
+#                         for this package)
+#   TAP_RELEASE_BASE      Tap release base override (default: the
+#                         per-package hickory-dns-latest rolling release)
+# The tap package is the upstream hickory-dns Rust server binary built
+# from the pinned v0.26.4 source tarball by Heretek-AI/homebrew-tap
+# (upstream publishes no binary release assets), plus the pristine
+# loopback forwarding sample share/hickory-dns/named.toml. The installer
+# seeds the editable config once at the stable path
+# /opt/hickory-dns/etc/hickory-dns/named.toml (outside the versioned tap
+# keg, so 'current' swaps never orphan it) from the packaged sample, or a
+# builtin template matching the formula sample when the sample is absent,
+# and never overwrites an existing config: it may carry operator
+# forwarders or zone credentials, so it is mode 0600. The seeded default
+# forwards the root zone to 8.8.8.8 over both UDP and TCP; replace the
+# forwarders and add local zones as needed, then restart the service.
+# The service runs hickory-dns -c <config> -z <var dir>, mirroring the
+# formula service block. Install and update gate on a bounded DNS probe
+# (a root NS query over UDP that accepts any well-formed reply for the
+# transaction, including SERVFAIL when the upstream forwarder is not
+# reachable), and updates roll back to the previous tap keg when
+# validation, restart, or the probe fails.
+HICKORY_DNS_VERSION="${HICKORY_DNS_VERSION:-0.26.4}"
+HICKORY_DNS_HOST="${HICKORY_DNS_HOST:-${var_hickory_dns_host:-127.0.0.1}}"
+HICKORY_DNS_PORT="${HICKORY_DNS_PORT:-${var_hickory_dns_port:-18053}}"
+TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
+# Stable editable config outside the versioned tap keg. It mirrors the
+# formula etc/hickory-dns/named.toml path but survives 'current' swaps,
+# which would orphan a config kept inside the keg.
+HICKORY_DNS_CONFIG_FILE="/opt/hickory-dns/etc/hickory-dns/named.toml"
+HICKORY_DNS_VAR_DIR="/opt/hickory-dns/var/hickory-dns"
+HICKORY_DNS_SAMPLE_CONFIGS=("/opt/hickory-dns/current/share/hickory-dns/named.toml" "/opt/hickory-dns/current/etc/hickory-dns/named.toml")
+
+# Loopback, wildcard, or a dotted-quad IPv4 address with each octet in
+# range. Anything else (host names, IPv6 literals, paths, whitespace,
+# leading-zero octets) is refused before it can reach the config file;
+# listen_addrs_ipv4 takes IPv4 literals only.
+hickory_dns_host_valid() {
+  local host="$1" o1 o2 o3 o4 octet
+  if [[ "$host" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
+    o1="${BASH_REMATCH[1]}"
+    o2="${BASH_REMATCH[2]}"
+    o3="${BASH_REMATCH[3]}"
+    o4="${BASH_REMATCH[4]}"
+    for octet in "$o1" "$o2" "$o3" "$o4"; do
+      if [[ "$octet" == 0?* && "$octet" != "0" ]]; then
+        return 1
+      fi
+      if ((10#$octet > 255)); then
+        return 1
+      fi
+    done
+    return 0
+  fi
+  return 1
+}
+
+hickory_dns_port_valid() {
+  local name="$1" port="$2"
+  case "$port" in
+  '' | *[!0-9]*)
+    msg_error "Invalid ${name} value: $port"
+    return 1
+    ;;
+  *)
+    # All-digit port passes through; the checks below apply.
+    ;;
+  esac
+  if [[ "$port" == 0?* ]]; then
+    msg_error "${name} must not have leading zeros: $port"
+    return 1
+  fi
+  if ((10#$port < 1 || 10#$port > 65535)); then
+    msg_error "${name} out of range (1-65535): $port"
+    return 1
+  fi
+  return 0
+}
+
+if ! hickory_dns_host_valid "$HICKORY_DNS_HOST"; then
+  msg_error "Invalid HICKORY_DNS_HOST value: $HICKORY_DNS_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or a LAN address)"
+  exit 1
+fi
+if ! hickory_dns_port_valid HICKORY_DNS_PORT "$HICKORY_DNS_PORT"; then
+  exit 1
+fi
+HICKORY_DNS_PORT=$((10#$HICKORY_DNS_PORT))
+if [[ "$HICKORY_DNS_VERSION" == "latest" || ! "$HICKORY_DNS_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$HICKORY_DNS_VERSION" == *".."* ]]; then
+  msg_error "Invalid HICKORY_DNS_VERSION value: $HICKORY_DNS_VERSION (expected an exact version such as 0.26.4; the per-package release ships a releases-shaped manifest, so 'latest' resolution fails closed)"
+  exit 1
+fi
+
+# First listen_addrs_ipv4 entry from the editable config, falling back to
+# the tap formula loopback bind 127.0.0.1 when unset or malformed.
+hickory_dns_config_host() {
+  local host=""
+  if [[ -s "$HICKORY_DNS_CONFIG_FILE" ]]; then
+    host="$(sed -n 's/^[[:space:]]*listen_addrs_ipv4[[:space:]]*=[[:space:]]*\[[[:space:]]*"\([0-9.]*\)".*/\1/p' "$HICKORY_DNS_CONFIG_FILE" 2>/dev/null | head -n 1)"
+  fi
+  case "$host" in
+  '' | *[!0-9.]*)
+    host="127.0.0.1"
+    ;;
+  *)
+    # Dotted-quad IPv4 check; malformed values fall back to loopback.
+    if [[ "$host" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
+      local octet
+      for octet in "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}"; do
+        if ((10#$octet > 255)); then
+          host="127.0.0.1"
+          break
+        fi
+      done
+    else
+      host="127.0.0.1"
+    fi
+    ;;
+  esac
+  printf '%s\n' "$host"
+}
+
+hickory_dns_config_port() {
+  local port=""
+  if [[ -s "$HICKORY_DNS_CONFIG_FILE" ]]; then
+    port="$(sed -n 's/^[[:space:]]*listen_port[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$HICKORY_DNS_CONFIG_FILE" 2>/dev/null | head -n 1)"
+  fi
+  case "$port" in
+  '' | *[!0-9]*)
+    port="18053"
+    ;;
+  *)
+    port=$((10#$port))
+    if ((port < 1 || port > 65535)); then
+      port="18053"
+    fi
+    ;;
+  esac
+  printf '%s\n' "$port"
+}
+
+# Probe host for a configured bind: wildcard and loopback binds are
+# probed over loopback; a specific LAN bind is probed at that address.
+hickory_dns_probe_host() {
+  local host="$1"
+  case "$host" in
+  0.0.0.0 | 127.*)
+    printf '%s\n' "127.0.0.1"
+    ;;
+  *)
+    printf '%s\n' "$host"
+    ;;
+  esac
+}
+
+# One bounded DNS liveness probe: send a root NS query over UDP and accept
+# any well-formed reply for that transaction (including SERVFAIL when the
+# upstream forwarder is unreachable), which proves hickory-dns is serving
+# on the configured bind. The script exits nonzero on timeout or a bad or
+# missing response.
+hickory_dns_dns_once() {
+  local host="$1" port="$2"
+  python3 - "$host" "$port" >/dev/null 2>&1 <<'PY'
+import socket
+import struct
+import sys
+
+host = sys.argv[1]
+port = int(sys.argv[2])
+query = struct.pack("!HHHHHH", 0x4844, 0x0100, 1, 0, 0, 0) + b"\x00" + struct.pack("!HH", 2, 1)
+sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+sock.settimeout(8)
+try:
+    sock.sendto(query, (host, port))
+    response, _ = sock.recvfrom(512)
+except OSError:
+    raise RuntimeError("dns probe request failed")
+finally:
+    sock.close()
+if len(response) < 12 or response[:2] != query[:2] or not (response[2] & 0x80):
+    raise RuntimeError("invalid dns probe response")
+PY
+}
+
+hickory_dns_wait_for_dns() {
+  local probe_host port deadline
+  probe_host="$(hickory_dns_probe_host "$(hickory_dns_config_host)")"
+  port="$(hickory_dns_config_port)"
+  deadline=$((SECONDS + 120))
+  while ((SECONDS < deadline)); do
+    if hickory_dns_dns_once "$probe_host" "$port"; then
+      return 0
+    fi
+    sleep 3
+  done
+  return 1
+}
+
+# Patch a seeded copy of the packaged sample (or the builtin fallback
+# below) with the validated install-time listener values. Every value
+# reaching sed here is a validated IPv4 literal or integer, so none can
+# contain the | delimiter, an ampersand, or a backslash.
+hickory_dns_patch_config() {
+  sed -i \
+    -e "s|^[[:space:]]*listen_addrs_ipv4[[:space:]]*=.*|listen_addrs_ipv4 = [\"${HICKORY_DNS_HOST}\"]|" \
+    -e "s|^[[:space:]]*listen_port[[:space:]]*=.*|listen_port = ${HICKORY_DNS_PORT}|" \
+    "$HICKORY_DNS_CONFIG_FILE"
+}
+
+# Seed the editable config once. Prefer the packaged sample from the tap
+# keg (share/hickory-dns/named.toml is the pristine pkgshare sample);
+# fall back to a builtin template matching the formula sample when the
+# sample is absent. Never overwrite an existing file: upgrades and
+# reinstalls must preserve operator edits.
+hickory_dns_seed_config() {
+  if [[ -e "$HICKORY_DNS_CONFIG_FILE" ]]; then
+    return 0
+  fi
+  local sample="" candidate
+  mkdir -p "$(dirname "$HICKORY_DNS_CONFIG_FILE")" "$HICKORY_DNS_VAR_DIR"
+  chmod 700 "$(dirname "$HICKORY_DNS_CONFIG_FILE")" "$HICKORY_DNS_VAR_DIR"
+  for candidate in "${HICKORY_DNS_SAMPLE_CONFIGS[@]}"; do
+    if [[ -s "$candidate" ]]; then
+      sample="$candidate"
+      break
+    fi
+  done
+  (
+    umask 077
+    if [[ -n "$sample" ]]; then
+      cp "$sample" "$HICKORY_DNS_CONFIG_FILE"
+    else
+      cat >"$HICKORY_DNS_CONFIG_FILE" <<EOF
+# Editable Hickory DNS configuration (seeded from the tap formula sample).
+# Loopback by default on unprivileged port 18053; upstream defaults to
+# 0.0.0.0:53. Replace the 8.8.8.8 forwarder with your own resolvers and
+# add local zones as needed, then: systemctl restart hickory-dns
+listen_addrs_ipv4 = ["127.0.0.1"]
+listen_port = 18053
+
+[[zones]]
+zone = "."
+zone_type = "External"
+
+[zones.stores]
+type = "forward"
+
+[[zones.stores.name_servers]]
+ip = "8.8.8.8"
+connections = [
+    { protocol = { type = "udp" } },
+    { protocol = { type = "tcp" } },
+]
+
+[zones.stores.options]
+timeout = 5
+EOF
+    fi
+  )
+  hickory_dns_patch_config
+  if [[ "$(hickory_dns_config_host)" != "$HICKORY_DNS_HOST" || "$(hickory_dns_config_port)" != "$HICKORY_DNS_PORT" ]]; then
+    msg_error "Seeded config ${HICKORY_DNS_CONFIG_FILE} does not carry the requested listener ${HICKORY_DNS_HOST}:${HICKORY_DNS_PORT}; refusing a mismatched bind."
+    return 1
+  fi
+  chmod 600 "$HICKORY_DNS_CONFIG_FILE"
+}
+
+msg_info "Installing Dependencies"
+$STD apt install -y \
+  ca-certificates \
+  curl \
+  jq \
+  python3 \
+  zstd
+msg_ok "Installed Dependencies"
+
+msg_info "Fetching tap-pkg helper"
+mkdir -p /usr/local/lib/heretek
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/heretek/tap-pkg.func \
+  "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func"
+# shellcheck source=/dev/null
+source /usr/local/lib/heretek/tap-pkg.func
+msg_ok "Fetched tap-pkg helper"
+
+# The standalone publish job creates per-package rolling/versioned
+# releases (hickory-dns-latest / hickory-dns-<version>, never the
+# repository-wide latest), so point tap-pkg at the per-package tag
+# unless the operator preset TAP_RELEASE_BASE; tap-pkg.func keeps a
+# preset value. A missing artifact fails closed and activates nothing.
+if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
+  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/hickory-dns-latest"
+  export TAP_RELEASE_BASE
+fi
+
+msg_info "Installing Hickory DNS from the homebrew-tap standalone release"
+# The version is pinned deliberately. tap_pkg_install's "latest"
+# resolution reads a manifest with a top-level packages/artifacts
+# array, but the per-package tap release ships a releases-shaped
+# manifest ({"schema_version":1,"package":...,"latest":...,
+# "releases":{"0.26.4":{"linux-x86_64":{...}}}}), so resolving "latest"
+# finds no entry and fails closed. Keep the pin in step with
+# homebrew-tap pkg/packages.json.
+if ! tap_pkg_install hickory-dns "$HICKORY_DNS_VERSION" "$TAP_ARCH"; then
+  msg_error "Tap install of hickory-dns failed (nothing was activated). The standalone package must be published in the selected release (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=hickory-dns); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  exit 1
+fi
+if [[ ! -x /opt/hickory-dns/current/bin/hickory-dns ]]; then
+  msg_error "Tap package activated but /opt/hickory-dns/current/bin/hickory-dns is missing or not executable."
+  exit 1
+fi
+ln -sf /opt/hickory-dns/current/bin/hickory-dns /usr/local/bin/hickory-dns
+msg_ok "Installed Hickory DNS from the tap ($(hickory-dns --version 2>/dev/null || printf 'version probe failed'))"
+
+msg_info "Seeding Hickory DNS configuration and state directory"
+mkdir -p "$HICKORY_DNS_VAR_DIR"
+chmod 700 "$HICKORY_DNS_VAR_DIR"
+if [[ -e "$HICKORY_DNS_CONFIG_FILE" ]]; then
+  # Never overwrite an existing config: operator edits to listeners,
+  # forwarders, zones, or credentials must survive reinstalls.
+  msg_info "Existing ${HICKORY_DNS_CONFIG_FILE} preserved; operator config not overwritten"
+else
+  if ! hickory_dns_seed_config; then
+    exit 1
+  fi
+  msg_ok "Seeded ${HICKORY_DNS_CONFIG_FILE} (mode 0600) from the packaged sample or builtin template"
+fi
+chmod 600 "$HICKORY_DNS_CONFIG_FILE"
+
+msg_info "Validating Hickory DNS configuration"
+if ! /opt/hickory-dns/current/bin/hickory-dns --validate -c "$HICKORY_DNS_CONFIG_FILE" -z "$HICKORY_DNS_VAR_DIR"; then
+  msg_error "Hickory DNS configuration validation failed for ${HICKORY_DNS_CONFIG_FILE}; check the TOML syntax and run hickory-dns --validate -c ${HICKORY_DNS_CONFIG_FILE} -z ${HICKORY_DNS_VAR_DIR}"
+  exit 1
+fi
+msg_ok "Configuration validated"
+
+msg_info "Creating Service"
+cat <<EOF >/etc/systemd/system/hickory-dns.service
+[Unit]
+Description=Hickory DNS authoritative, forwarding and stub resolver
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/hickory-dns -c ${HICKORY_DNS_CONFIG_FILE} -z ${HICKORY_DNS_VAR_DIR}
+WorkingDirectory=${HICKORY_DNS_VAR_DIR}
+Restart=on-failure
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable -q hickory-dns
+systemctl restart hickory-dns
+msg_ok "Created Service"
+
+msg_info "Waiting for Hickory DNS probe"
+if ! hickory_dns_wait_for_dns; then
+  msg_error "Hickory DNS did not pass the UDP DNS probe within 120 seconds on $(hickory_dns_config_host):$(hickory_dns_config_port). Check: journalctl -u hickory-dns"
+  exit 1
+fi
+msg_ok "Hickory DNS probe passed"
+
+case "$(hickory_dns_config_host)" in
+127.*)
+  msg_info "Note: Hickory DNS binds loopback ($(hickory_dns_config_host):$(hickory_dns_config_port)) by default in plain DNS over UDP and TCP (no DoT/DoH listener). For LAN clients, set listen_addrs_ipv4/listen_port in ${HICKORY_DNS_CONFIG_FILE}, restrict access with a host firewall on a trusted network, and restart: systemctl restart hickory-dns."
+  ;;
+0.0.0.0)
+  msg_info "Warning: Hickory DNS binds all interfaces ($(hickory_dns_config_host):$(hickory_dns_config_port)) in plain DNS, which makes it an open resolver if untrusted networks can reach it. Restrict access with a host firewall, customize forwarders/zones in ${HICKORY_DNS_CONFIG_FILE}, and restart: systemctl restart hickory-dns."
+  ;;
+*)
+  msg_info "Warning: Hickory DNS binds $(hickory_dns_config_host):$(hickory_dns_config_port) in plain DNS. Restrict access to trusted networks with a host firewall, customize forwarders/zones in ${HICKORY_DNS_CONFIG_FILE}, and restart: systemctl restart hickory-dns."
+  ;;
+esac
+msg_info "Note: the seeded config forwards the root zone to 8.8.8.8 over UDP and TCP. Replace the forwarder with your own resolvers (or add authoritative zones and zone files under /opt/hickory-dns/var/hickory-dns) in ${HICKORY_DNS_CONFIG_FILE}, then run: systemctl restart hickory-dns. The config is mode 0600 and preserved across updates, so operator edits are never overwritten."
+
+motd_ssh
+customize
+cleanup_lxc

@@ -1,0 +1,60 @@
+{
+    "name": "13 Foot Ladder (13ft)",
+    "slug": "13-footladder",
+    "categories": [
+        5
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18156,
+    "documentation": "https://github.com/wasi-master/13ft",
+    "website": "https://github.com/wasi-master/13ft",
+    "logo": null,
+    "config_path": "/opt/thirteen-footladder/thirteen-footladder.env",
+    "description": "13 Foot Ladder (upstream wasi-master/13ft 0.5.0): a self-hosted 13ft-style article-fetch service with a Flask/gunicorn web UI and arbitrary-URL proxy that fetches a supplied URL with a Googlebot User-Agent, rewrites the page, strips paywall/anti-embedding scripts, and falls back to Freedium/archive.org/archive.today copies. This LXC consumes the Heretek-AI/homebrew-tap standalone thirteen-footladder package (tap-pkg.func, checksum-verified, no Linuxbrew; formula/package key is thirteen-footladder because Homebrew formula class names cannot start with a digit, while the ProxmoxVE script keeps the issue slug 13-footladder). It runs as a systemd service on the tap registry port 18156, loopback by default, with CPython 3.13 provisioned via setup_uv (the packaged wheels are cp313 builds and the launcher refuses other minors). The service is unauthenticated: there is no database, account system, or secret; a bounded GET / main-page probe gates install and update, and the mode-0600 env file holds host/port/locale plus the stable var path.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/13-footladder.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 512,
+                "hdd": 4,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials and no login/admin account; the service is unauthenticated. Any client that can reach the listening port can supply URLs for the host to fetch server-side, including internal/private addresses. Keep the loopback default 127.0.0.1:18156 and never expose it as an open proxy.",
+            "type": "warning"
+        },
+        {
+            "text": "Purpose, licence, and terms warning: the upstream code is MIT licensed, but that licence covers only the 13ft code. Fetched article HTML remains the publishers' copyrighted content, and impersonating Googlebot, stripping paywall scripts, or using Freedium/archive.org/archive.today fallbacks may violate publishers' terms of service. This installer distributes upstream's open-source program without granting rights to third-party content and is not legal advice; review your legal/ToS position before use.",
+            "type": "warning"
+        },
+        {
+            "text": "Bind and TLS warning: the service binds loopback 127.0.0.1:18156 in plain HTTP by default (the tap launcher/formula bind; upstream's Docker default is all interfaces on port 5000). For LAN or public use, set THIRTEEN_FOOTLADDER_HOST/PORT in /opt/thirteen-footladder/thirteen-footladder.env (or preset THIRTEEN_FOOTLADDER_HOST/PORT or var_thirteen_footladder_host/port before creating the container), put your own TLS reverse proxy with access control in front, and restart with systemctl restart thirteen-footladder. The packaged gunicorn service has no TLS listener; do not expose the plain-HTTP bind raw to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Settings and persistence: there are no secrets, database, API keys, or admin credentials to generate or preserve. The installer seeds /opt/thirteen-footladder/thirteen-footladder.env (mode 0600) only when absent with THIRTEEN_FOOTLADDER_HOST, THIRTEEN_FOOTLADDER_PORT, THIRTEEN_FOOTLADDER_VAR=/opt/thirteen-footladder/var and LOCALE (packaged locales: en, de, es, eu, fr, it, ja, ko, pt, ru, zh; default en), and never overwrites an existing file (existing env files are preserved across reinstalls and updates). Jobs and the page cache are in-memory only; var/ and the env file live outside the versioned tap keg so updates never orphan them.",
+            "type": "info"
+        },
+        {
+            "text": "Naming note: the Homebrew formula and standalone package are named thirteen-footladder because Homebrew formula class names cannot begin with a digit; the ProxmoxVE script/catalog slug stays 13-footladder (install root /opt/thirteen-footladder follows the tap package key, as tap_pkg_install uses it). The launcher/package is not the upstream 13 Foot Ladder Docker image; it is built from the pinned v0.5.0 source tarball with pinned CPython 3.13 wheels.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: edit THIRTEEN_FOOTLADDER_HOST, THIRTEEN_FOOTLADDER_PORT, THIRTEEN_FOOTLADDER_VAR or LOCALE in /opt/thirteen-footladder/thirteen-footladder.env, then apply with systemctl restart thirteen-footladder. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 0.5.0 from the per-package thirteen-footladder-latest release (the published manifest is releases-shaped, so tap_pkg_update latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink the launcher, restart the service, and gate on the bounded GET / main-page probe, rolling back to the previous version when the probe fails. The host must provide CPython 3.13 as python3.13 (the installer provisions it via setup_uv). Until the standalone thirteen-footladder artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated.",
+            "type": "info"
+        }
+    ]
+}

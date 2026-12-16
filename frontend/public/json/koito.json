@@ -1,0 +1,60 @@
+{
+    "name": "Koito",
+    "slug": "koito",
+    "categories": [
+        13
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18117,
+    "documentation": "https://koito.io/reference/configuration/",
+    "website": "https://koito.io/",
+    "logo": null,
+    "config_path": "/opt/koito/koito.env",
+    "description": "Koito (upstream gabehf/Koito 0.3.2): a self-hosted, themeable ListenBrainz-compatible music scrobbler database for personal listening statistics and charts. This LXC consumes the Heretek-AI/homebrew-tap standalone koito package (tap-pkg.func, checksum-verified, no Linuxbrew; the Go server, staged React Router SPA and host Debian libvips42t64) and runs it under systemd on the tap registry port 18117, loopback by default. Koito v0.3.2 is SQLite-only with embedded migrations under /opt/koito/var/koito/config (no external database); the mode-0600 env file /opt/koito/koito.env holds the generated admin password, bind/port and optional settings, and a bounded GET /apis/web/v1/health probe gates install and update.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/koito.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 1024,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: the installer generates a random 32-byte admin password once (openssl rand -hex 32) into /opt/koito/koito.env (mode 0600) for KOITO_DEFAULT_USERNAME=admin and writes an operator copy to /root/koito-credentials.txt (mode 0600, root only, never printed by the installer). Upstream Koito logs the created credentials on first start (Engine: Default user created. Login: <user> : <password>), so the initial password is present in journalctl -u koito until rotated: sign in at the dashboard, change the admin password in the web UI (or run koito reset-password, which sets a random password and prints it once), then restrict/rotate the journal.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: KOITO_DEFAULT_PASSWORD is only used when the SQLite database has no users yet. Re-running the installer or updating preserves /opt/koito/koito.env and never regenerates the password; changing it later in the env file does not alter an existing user's password. Back up /opt/koito/koito.env, /root/koito-credentials.txt and the whole /opt/koito/var/koito/config directory (koito.db plus WAL files, imports and image cache).",
+            "type": "warning"
+        },
+        {
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18117 in plain HTTP by default (the tap formula service bind; the packaged Go server has no TLS listener). For LAN or public use, set KOITO_BIND_ADDR and KOITO_LISTEN_PORT in /opt/koito/koito.env (preset var_koito_host / var_koito_port before creating the container if desired), put your own TLS reverse proxy on your public hostname in front of the bind, and restart with systemctl restart koito. Do not expose the plain-HTTP bind raw to the internet; scrobblers such as Navidrome/multi-scrobbler send ListenBrainz API tokens to this endpoint, so use HTTPS through the proxy.",
+            "type": "warning"
+        },
+        {
+            "text": "Database and dependencies: Koito v0.3.2 uses embedded SQLite only (modernc.org/sqlite, no CGO and no external database; embedded goose migrations run at startup). PostgreSQL was removed after v0.2.1 and setting KOITO_DATABASE_URL makes v0.3.2 refuse to start; v0.1.x PostgreSQL users must migrate through v0.2.1 first. The Go server links the host libvips.so.42 from Debian's libvips42t64 package on trixie (libvips42 on bookworm; the installer installs libvips42t64) for cover-art/image processing; the static client needs no Node runtime.",
+            "type": "info"
+        },
+        {
+            "text": "Outbound requests and optional settings: by default Koito makes outbound HTTPS requests to MusicBrainz, Cover Art Archive and Deezer for metadata and cover art; disable them with KOITO_DISABLE_MUSICBRAINZ/KOITO_DISABLE_COVER_ART_ARCHIVE/KOITO_DISABLE_DEEZER in the env file. Optional relay (KOITO_ENABLE_LBZ_RELAY, KOITO_LBZ_RELAY_URL, KOITO_LBZ_RELAY_TOKEN), Subsonic/Navidrome cover art (KOITO_SUBSONIC_URL/KOITO_SUBSONIC_PARAMS, validated at startup), Last.fm key, login gate, timezone and import throttling variables are documented at https://koito.io/reference/configuration/ and can be added as KEY=value lines in /opt/koito/koito.env.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: KOITO_DEFAULT_USERNAME, KOITO_DEFAULT_PASSWORD, KOITO_CONFIG_DIR, KOITO_BIND_ADDR, KOITO_LISTEN_PORT, KOITO_LOG_LEVEL and optional upstream variables live in /opt/koito/koito.env; apply edits with systemctl restart koito. Updates via /usr/bin/update run tap_pkg_update koito 0.3.2 (the exact pinned version, because the per-package koito-latest release ships a releases-shaped manifest where resolving latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink the launcher, restart, and gate on the bounded /apis/web/v1/health probe, rolling back to the previous version when restart or the probe fails. The env file and SQLite data live outside the versioned tap keg so updates never orphan them. Until the standalone koito artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated. Licence: MIT (upstream gabehf/Koito).",
+            "type": "info"
+        }
+    ]
+}

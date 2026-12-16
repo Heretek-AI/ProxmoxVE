@@ -1,0 +1,64 @@
+{
+    "name": "Notifuse",
+    "slug": "notifuse",
+    "categories": [
+        18
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18061,
+    "documentation": "https://github.com/Notifuse/notifuse",
+    "website": "https://www.notifuse.com",
+    "logo": null,
+    "config_path": "/opt/notifuse/notifuse.env",
+    "description": "Notifuse (Notifuse/notifuse 45.1): a self-hosted newsletter, email-marketing and transactional-email platform built as a Go API server with React console, notification-center widget and cookieless web-analytics SDK. This LXC consumes the Heretek-AI/homebrew-tap standalone notifuse package (tap-pkg.func, checksum-verified, no Linuxbrew), runs it under systemd on the tap registry port 18061 (loopback by default), and provisions PostgreSQL 17 in the container via the core helpers with a generated notifuse_system database/user and CREATEDB for per-workspace databases. SECRET_KEY and database credentials are generated once into a mode-0600 env file, and a bounded GET /healthz probe gates install and update.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/notifuse.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default application credentials and no account is seeded. Finish the setup wizard at /setup (or http://127.0.0.1:18061/setup from inside the container / via an SSH tunnel) to create the root account, API endpoint, and sender/SMTP/email-provider settings (SES, Mailgun, Postmark, SendGrid, SMTP and others). The installer generates SECRET_KEY and the PostgreSQL password into /opt/notifuse/notifuse.env (mode 0600) and writes an operator copy to /root/notifuse-credentials.txt (mode 0600, root only); values are never printed by the installer.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: reuse exactly the same SECRET_KEY and database password for an existing data directory. The installer and updater preserve an existing env file and never regenerate its secrets: a new database password breaks the matching PostgreSQL role, and a new SECRET_KEY cannot decrypt provider credentials already stored in the database and signs sessions out. Back up /opt/notifuse/notifuse.env and /root/notifuse-credentials.txt together with the PostgreSQL data. SECRET_KEY must be at least 32 bytes of key material (generated with openssl rand -base64 32).",
+            "type": "warning"
+        },
+        {
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18061 in plain HTTP by default (the tap formula service bind; the Go server has no TLS listener configured). For LAN or public use, set SERVER_HOST/SERVER_PORT in /opt/notifuse/notifuse.env (preset var_notifuse_host / var_notifuse_port before creating the container only if you must bind beyond loopback), put your own TLS reverse proxy on your public hostname in front of the bind, and restart with systemctl restart notifuse. Do not expose the plain-HTTP bind raw to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Database: PostgreSQL 17 or newer is required and runs in this container via the core helpers (database and user notifuse_system/notifuse; the role is granted CREATEDB because the server creates the system database and one database per workspace at startup). DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME and DB_SSLMODE=disable (required for a plain local PostgreSQL; the binary otherwise defaults to require/TLS) live in /opt/notifuse/notifuse.env. Schema migrations are embedded in the binary and run automatically at server start; there is no manual migrate command.",
+            "type": "info"
+        },
+        {
+            "text": "Optional features: the inbound SMTP bridge is off by default (do not set SMTP_BRIDGE_ENABLED in the env file unless intended; its SMTP_BRIDGE_PORT listener defaults to 587 and is separate from the 18061 HTTP port; firewall or TLS-terminate it if enabled). Web-analytics geo uses the GeoLite2-City database shipped in the tap keg; override GEOIP_DB_PATH in /opt/notifuse/notifuse.env for a fresher or commercial copy (dropping a file into the keg does not survive upgrades).",
+            "type": "info"
+        },
+        {
+            "text": "Licensing, honestly: v45.1 is BUSL-1.1 for the main work (production use is granted, including making Notifuse available to third parties, except eight Licensed Features that require a paid NOTIFUSE_LICENSE_KEY: more than three workspaces, granular member/API-key permissions, SES-tenant provisioning, OIDC SSO, multilingual template variants, audit-log recording, retention policies, and custom branding; each version converts to AGPL-3.0-or-later four years after publication) and AGPL-3.0-or-later for web_analytics_sdk/ only. Everything else (unlimited emails, contacts, users, automations, providers and API-key sends) needs no key; review upstream terms before business use.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: SERVER_HOST, SERVER_PORT, SECRET_KEY, DB_* settings, optional NOTIFUSE_LICENSE_KEY, and optional GEOIP_DB_PATH live in /opt/notifuse/notifuse.env; apply edits with systemctl restart notifuse. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 45.1 (the per-package notifuse-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink the launcher, restart the service, and gate on the bounded /healthz probe, rolling back to the previous version when restart or probe fails. The env file and PostgreSQL data live outside the versioned tap keg so updates never orphan them. The standalone package release notifuse-latest must be published by homebrew-tap before installation; the installer fails closed until it exists.",
+            "type": "info"
+        }
+    ]
+}

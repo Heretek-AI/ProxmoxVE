@@ -1,0 +1,60 @@
+{
+    "name": "Hypermind",
+    "slug": "hypermind",
+    "categories": [
+        10
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18137,
+    "documentation": "https://github.com/lklynet/hypermind",
+    "website": "https://hypermind.lkly.net",
+    "logo": null,
+    "config_path": "/opt/hypermind/hypermind.env",
+    "description": "Hypermind (lklynet/hypermind 1.0.1): a deliberately pointless, fully decentralized P2P deployment counter and ephemeral chat dashboard (\"The High-Availability Solution to a Problem That Doesn't Exist\"). This LXC consumes the Heretek-AI/homebrew-tap standalone hypermind package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs the Node.js/Express server under Node 24 (provisioned via setup_nodejs; the launcher enforces major 24) as a systemd service on the tap registry port 18137, bound loopback by default through a packaging patch that makes the listener honour HOST. Hypermind is stateless: no database, no accounts, no central server, and no operator-supplied secrets; the node identity is generated in memory on every start and counts reset on restart. Optional ENABLE_CHAT/ENABLE_MAP feature flags and swarm tuning live in the mode-0600 env file. A bounded GET /api/stats probe (HTTP 200 with JSON count and totalUnique keys) gates both install and update.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/hypermind.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 512,
+                "hdd": 4,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials and no login or account system of any kind. Open the dashboard on 127.0.0.1:18137 (proxied over HTTPS for LAN/public use) to see the live active count, total unique estimate, node id/screenname, and optional visualizations; GET /api/stats returns the same JSON (count, totalUnique, diagnostics). ENABLE_CHAT and ENABLE_MAP default to false upstream; uncomment ENABLE_CHAT=true and/or ENABLE_MAP=true in /opt/hypermind/hypermind.env and restart (systemctl restart hypermind) to turn on ephemeral P2P chat or the peer map. No setup wizard or admin account exists.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets and state: no operator-supplied secrets, database, or credentials file exist. Hypermind is stateless: no central server, no database, and no persistent state. The P2P node identity is generated freshly in memory at every service start, so the dashboard id/screenname and live/total counts reset when the service restarts. The mode-0600 env file /opt/hypermind/hypermind.env holds only non-secret bind and feature settings (HOST, PORT, NODE_ENV, optional flags); the installer and updater preserve an existing env file across reinstalls and never overwrite operator edits. There is nothing to back up except that env file.",
+            "type": "info"
+        },
+        {
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18137 in plain HTTP (the tap formula service bind; upstream's Docker default is all interfaces on port 3000). The formula carries a minimal packaging patch so the Express listener honours HOST and defaults to loopback. For LAN or public use, set HOST/PORT in /opt/hypermind/hypermind.env (preset var_hypermind_host / var_hypermind_port before creating the container), put your own TLS reverse proxy on your public hostname in front of the bind, and restart (systemctl restart hypermind). Do not expose the plain-HTTP port raw to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Networking and upstream scope: the node joins the public Hyperswarm DHT over outbound UDP/TCP and exchanges heartbeats and chat with other deployments of the same TOPIC_NAME (default hypermind-lklynet-v1). It needs network egress and benefits from UDP/NAT traversal; upstream's Docker notes recommend host networking for best connectivity (inside this LXC the service runs directly on the container network, not a Docker bridge). Upstream's separate Hypermind-Swarm social fork is not bundled, and there is no central server to reach.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: HOST, PORT, NODE_ENV and the optional upstream flags (ENABLE_CHAT, ENABLE_MAP, ENABLE_THEMES, VISUAL_LIMIT, MAX_PEERS, MAX_CONNECTIONS, MAX_RELAY_HOPS, PEER_TIMEOUT, HEARTBEAT_INTERVAL, CONNECTION_ROTATION_INTERVAL, MAX_MESSAGE_SIZE, CHAT_RATE_LIMIT, TOPIC_NAME) live in /opt/hypermind/hypermind.env; apply edits with systemctl restart hypermind. Node 24 is installed in the container with the core setup_nodejs helper (the packaged launcher enforces major 24 matching its prebuilt sodium-native/udx-native modules). Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 1.0.1 (the per-package hypermind-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink the launcher, restart the service, and gate on the bounded GET /api/stats probe, rolling back to the previous version when the restart or probe fails. The env file lives outside the versioned tap keg so updates never orphan it.",
+            "type": "info"
+        },
+        {
+            "text": "Licence and expectations: Hypermind is MIT-licensed joke/novelty software that honestly does nothing useful except count deployments of itself (and optionally relay ephemeral chat). Review upstream's expectations before relying on it for anything; it may be replaced or abandoned by upstream at any time.",
+            "type": "info"
+        }
+    ]
+}

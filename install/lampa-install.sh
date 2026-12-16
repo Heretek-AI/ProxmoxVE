@@ -97,17 +97,17 @@ lampa_host_valid() {
 }
 
 lampa_port_valid() {
-  local name="$1" port="$2"
+  local name="$1" port="$2" digits=""
   case "$port" in
   '' | *[!0-9]*)
     msg_error "Invalid ${name} value: $port"
     return 1
     ;;
   *)
-    # All-digit port passes through; the range check below applies.
+    digits="${port#"${port%%[!0]*}"}"
     ;;
   esac
-  if ((port < 1 || port > 65535)); then
+  if [[ -z "$digits" || ${#digits} -gt 5 ]] || ((10#$digits < 1 || 10#$digits > 65535)); then
     msg_error "${name} out of range (1-65535): $port"
     return 1
   fi
@@ -117,6 +117,8 @@ lampa_port_valid() {
 if ! lampa_port_valid LAMPA_PORT "$LAMPA_PORT"; then
   exit 1
 fi
+# Normalize a validated port to canonical decimal before it is seeded.
+LAMPA_PORT="${LAMPA_PORT#"${LAMPA_PORT%%[!0]*}"}"
 if ! lampa_host_valid "$LAMPA_HOST"; then
   msg_error "Invalid LAMPA_HOST value: $LAMPA_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
   exit 1
@@ -129,23 +131,37 @@ fi
 # Read one KEY from the per-service env file. Callers pass only the
 # fixed key names below; the file holds no secrets.
 lampa_env_value() {
-  local key="$1"
-  sed -n "s/^${key}=//p" "$LAMPA_ENV_FILE" 2>/dev/null | tail -n 1
+  local key="$1" raw
+  raw="$(sed -n "s/^${key}=//p" "$LAMPA_ENV_FILE" 2>/dev/null | tail -n 1)"
+  case "$raw" in
+  \"*\")
+    raw="${raw#\"}"
+    raw="${raw%\"}"
+    ;;
+  \'*\')
+    raw="${raw#\'}"
+    raw="${raw%\'}"
+    ;;
+  *) ;;
+  esac
+  printf '%s\n' "$raw"
 }
 
 lampa_env_port() {
-  local port=""
+  local port="" digits=""
   if [[ -s "$LAMPA_ENV_FILE" ]]; then
     port="$(lampa_env_value LAMPA_PORT)"
   fi
   case "$port" in
-  '' | *[!0-9]*) port="$LAMPA_PORT" ;;
+  '' | *[!0-9]*) port="" ;;
   *) ;;
   esac
-  if ((port < 1 || port > 65535)); then
-    port="$LAMPA_PORT"
+  digits="${port#"${port%%[!0]*}"}"
+  if [[ -z "$digits" || ${#digits} -gt 5 ]] || ((10#$digits < 1 || 10#$digits > 65535)); then
+    printf '%s\n' "$LAMPA_PORT"
+    return 0
   fi
-  printf '%s\n' "$port"
+  printf '%s\n' "$digits"
 }
 
 lampa_env_host() {

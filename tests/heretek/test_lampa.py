@@ -48,7 +48,11 @@ VERSION = "3.5.3.20261213070401-gita299315"
 def _extract_function(text: str, name: str) -> str:
     """Extract a ``name() { ... }`` function by brace depth."""
     lines = text.splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith(f"{name}() {{"))
+    start = next(
+        i
+        for i, line in enumerate(lines)
+        if line.startswith(f"{name}() {{") or line.startswith(f"function {name}() {{")
+    )
     depth = 0
     out: list[str] = []
     for line in lines[start:]:
@@ -115,7 +119,7 @@ class LampaInstallerTests(unittest.TestCase):
         script = (
             "msg_error() { :; }\n"
             + fn
-            + '\nfor p in 1 18064 65535 0 65536 abc "" -1 "18064 "; do\n'
+            + '\nfor p in 1 18064 65535 00080 00065535 0 00000 65536 0100000 abc "" -1 "18064 " 99999999999999999999; do\n'
             '  if lampa_port_valid TEST_PORT "$p"; then echo "OK [$p]";'
             ' else echo "BAD [$p]"; fi\n'
             "done\n"
@@ -123,9 +127,19 @@ class LampaInstallerTests(unittest.TestCase):
         proc = self.run_bash(script)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         lines = proc.stdout.splitlines()
-        for port in ("1", "18064", "65535"):
+        for port in ("1", "18064", "65535", "00080", "00065535"):
             self.assertIn(f"OK [{port}]", lines)
-        for port in ("0", "65536", "abc", "", "-1", "18064 "):
+        for port in (
+            "0",
+            "00000",
+            "65536",
+            "0100000",
+            "abc",
+            "",
+            "-1",
+            "18064 ",
+            "99999999999999999999",
+        ):
             self.assertIn(f"BAD [{port}]", lines)
 
     # --- behavioral: env parsing (installer & ct) --------------------
@@ -194,6 +208,50 @@ class LampaInstallerTests(unittest.TestCase):
         )
         self.assertEqual(out["probe"], "127.0.0.1")
         self.assertEqual(out["port"], "18065")
+
+    def test_env_parse_quoted_values(self) -> None:
+        for name, source in (("install", self.installer), ("ct", self.ct)):
+            with self.subTest(source=name):
+                for content in (
+                    'LAMPA_HOST="192.168.31.10"\nLAMPA_PORT="8536"\n',
+                    "LAMPA_HOST='192.168.31.10'\nLAMPA_PORT='8536'\n",
+                ):
+                    out = self._run_config_helpers(source, content)
+                    self.assertEqual(
+                        out,
+                        {
+                            "host": "192.168.31.10",
+                            "port": "8536",
+                            "probe": "192.168.31.10",
+                        },
+                    )
+
+    def test_env_parse_quoted_values_do_not_eval_shell(self) -> None:
+        for name, source in (("install", self.installer), ("ct", self.ct)):
+            with self.subTest(source=name):
+                with tempfile.TemporaryDirectory() as tmp:
+                    marker = Path(tmp) / "pwned"
+                    content = (
+                        f'LAMPA_HOST="$(touch {marker})"\nLAMPA_PORT=`touch {marker}`\n'
+                    )
+                    out = self._run_config_helpers(source, content)
+                    self.assertEqual(out["host"], "127.0.0.1")
+                    self.assertEqual(out["port"], "18064")
+                    self.assertFalse(marker.exists())
+
+    def test_env_parse_port_decimal_and_overflow(self) -> None:
+        cases = (
+            ("LAMPA_PORT=18064\n", "18064"),
+            ("LAMPA_PORT=08536\n", "8536"),
+            ("LAMPA_PORT=00000\n", "18064"),
+            ("LAMPA_PORT=0100000\n", "18064"),
+            ("LAMPA_PORT=99999999999999999999\n", "18064"),
+        )
+        for name, source in (("install", self.installer), ("ct", self.ct)):
+            for content, expected in cases:
+                with self.subTest(source=name, content=content):
+                    out = self._run_config_helpers(source, content)
+                    self.assertEqual(out["port"], expected)
 
     def test_env_parse_malformed_falls_back(self) -> None:
         for content in (
@@ -369,7 +427,8 @@ class LampaInstallerTests(unittest.TestCase):
             ("install", self.installer),
             ("meta", META.read_text()),
         ):
-            self.assertNotIn("/home/john", text, name)
+            self.assertNotRegex(text, r"/home/[A-Za-z0-9._-]+", name)
+            self.assertNotRegex(text, r"/Users/[A-Za-z0-9._-]+", name)
             self.assertNotIn("file:///", text, name)
 
     # --- structural: installer ----------------------------------------
@@ -451,6 +510,105 @@ class LampaInstallerTests(unittest.TestCase):
         self.assertIn("tap_pkg_rollback lampa", self.ct)
         self.assertIn("systemctl restart lampa || true", self.ct)
         self.assertGreaterEqual(self.ct.count("lampa_wait_for_health"), 3)
+
+    def _run_update_script(
+        self,
+        *,
+        version_before: str,
+        version_after: str,
+        update_ok: bool = True,
+        restart_ok: bool = True,
+        health_ok: bool = True,
+    ) -> subprocess.CompletedProcess:
+        fn = _extract_function(self.ct, "update_script")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "lampa"
+            (root / "versions" / "old" / "bin").mkdir(parents=True)
+            (root / "versions" / "new" / "bin").mkdir(parents=True)
+            for version in ("old", "new"):
+                launcher = root / "versions" / version / "bin" / "lampa"
+                launcher.write_text("#!/bin/sh\n")
+                launcher.chmod(0o755)
+            (root / "current").symlink_to(root / "versions" / "old")
+            env_file = Path(tmp) / "lampa.env"
+            env_file.write_text("LAMPA_HOST=127.0.0.1\nLAMPA_PORT=18064\n")
+            stub = Path(tmp) / "tap-pkg.func"
+            stub.write_text(":\n")
+            state = Path(tmp) / "current_state"
+            state.write_text(version_before + "\n")
+            fn = fn.replace("/usr/local/lib/heretek/tap-pkg.func", str(stub))
+            fn = fn.replace("/opt/lampa/current", str(root / "current"))
+            script = (
+                f'STATE="{state}"\n'
+                + f'LAMPA_ENV_FILE="{env_file}"\n'
+                + "header_info() { :; }\n"
+                + "check_container_storage() { :; }\n"
+                + "check_container_resources() { :; }\n"
+                + "msg_info() { :; }\n"
+                + "msg_ok() { :; }\n"
+                + "msg_error() { printf 'ERROR %s\\n' \"$*\"; }\n"
+                + 'readlink() { cat "$STATE" 2>/dev/null || true; }\n'
+                + "ln() { :; }\n"
+                + "tap_pkg_update() {\n"
+                + f'  printf \'%s\\n\' "{version_after}" > "$STATE"\n'
+                + f"  {'return 0' if update_ok else 'return 1'}\n"
+                + "}\n"
+                + "lampa_rollback_and_probe() { printf 'ROLLBACK\\n'; }\n"
+                + f"systemctl() {{ return {0 if restart_ok else 1}; }}\n"
+                + f"lampa_wait_for_health() {{ return {0 if health_ok else 1}; }}\n"
+                + fn
+                + "\nupdate_script\n"
+            )
+            return self.run_bash(script)
+
+    def test_update_rollback_requires_activation_on_restart_failure(self) -> None:
+        # Same active version (tap_pkg_update succeeded without swapping):
+        # a restart failure must not roll back to an older .previous.
+        proc = self._run_update_script(
+            version_before="old", version_after="old", restart_ok=False
+        )
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertNotIn("ROLLBACK", proc.stdout)
+        self.assertIn("did not change the active version", proc.stdout)
+        # An actual activation still rolls back on restart failure.
+        proc = self._run_update_script(
+            version_before="old", version_after="new", restart_ok=False
+        )
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("ROLLBACK", proc.stdout)
+
+    def test_update_rollback_requires_activation_on_probe_failure(self) -> None:
+        proc = self._run_update_script(
+            version_before="old", version_after="old", health_ok=False
+        )
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertNotIn("ROLLBACK", proc.stdout)
+        self.assertIn("did not change the active version", proc.stdout)
+        proc = self._run_update_script(
+            version_before="old", version_after="new", health_ok=False
+        )
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("ROLLBACK", proc.stdout)
+
+    def test_update_failed_attempt_rolls_back_only_after_activation(self) -> None:
+        for update_ok, after, expect_rollback in (
+            (False, "old", False),
+            (False, "new", True),
+            (True, "new", False),
+        ):
+            with self.subTest(update_ok=update_ok, after=after):
+                proc = self._run_update_script(
+                    version_before="old",
+                    version_after=after,
+                    update_ok=update_ok,
+                )
+                expected_rc = 0 if update_ok else 1
+                self.assertEqual(
+                    proc.returncode, expected_rc, proc.stdout + proc.stderr
+                )
+                self.assertEqual(
+                    "ROLLBACK" in proc.stdout, expect_rollback, proc.stdout
+                )
 
     def test_footer_has_no_clear_text_public_banner(self) -> None:
         self.assertIn("http://127.0.0.1:18064/", self.ct)

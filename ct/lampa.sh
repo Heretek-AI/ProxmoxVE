@@ -38,8 +38,20 @@ catch_errors
 LAMPA_ENV_FILE="/opt/lampa/lampa.env"
 
 lampa_env_value() {
-  local key="$1"
-  sed -n "s/^${key}=//p" "$LAMPA_ENV_FILE" 2>/dev/null | tail -n 1
+  local key="$1" raw
+  raw="$(sed -n "s/^${key}=//p" "$LAMPA_ENV_FILE" 2>/dev/null | tail -n 1)"
+  case "$raw" in
+  \"*\")
+    raw="${raw#\"}"
+    raw="${raw%\"}"
+    ;;
+  \'*\')
+    raw="${raw#\'}"
+    raw="${raw%\'}"
+    ;;
+  *) ;;
+  esac
+  printf '%s\n' "$raw"
 }
 
 lampa_config_host() {
@@ -59,20 +71,19 @@ lampa_config_host() {
 }
 
 lampa_config_port() {
-  local port=""
+  local port="" digits=""
   if [[ -s "$LAMPA_ENV_FILE" ]]; then
     port="$(lampa_env_value LAMPA_PORT)"
   fi
   case "$port" in
-  '' | *[!0-9]*)
-    port="18064"
-    ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
+  '' | *[!0-9]*) port="" ;;
+  *) ;;
   esac
-  if ((port < 1 || port > 65535)); then
+  digits="${port#"${port%%[!0]*}"}"
+  if [[ -z "$digits" || ${#digits} -gt 5 ]] || ((10#$digits < 1 || 10#$digits > 65535)); then
     port="18064"
+  else
+    port="$digits"
   fi
   printf '%s\n' "$port"
 }
@@ -183,10 +194,9 @@ function update_script() {
   # back only when this attempt actually changed current; an unconditional
   # rollback would silently downgrade to .previous on a transient fetch
   # or verification failure.
-  local current_before=""
+  local current_before="" current_after=""
   current_before=$(readlink /opt/lampa/current 2>/dev/null || true)
   if ! tap_pkg_update lampa "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
     current_after=$(readlink /opt/lampa/current 2>/dev/null || true)
     if [[ "$current_after" != "$current_before" ]]; then
       msg_error "Tap update failed after activation; rolling back"
@@ -196,13 +206,26 @@ function update_script() {
     fi
     exit 1
   fi
+  # tap_pkg_update also succeeds when current already names the pinned
+  # version (it leaves .previous pointing at an older install). Track
+  # whether this attempt actually changed the active version so a later
+  # restart/probe failure does not roll back an unchanged selection.
+  local activated="false"
+  current_after=$(readlink /opt/lampa/current 2>/dev/null || true)
+  if [[ "$current_after" != "$current_before" ]]; then
+    activated="true"
+  fi
   ln -sf /opt/lampa/current/bin/lampa /usr/local/bin/lampa
   msg_ok "Updated ${APP} package"
 
   msg_info "Restarting Service"
   if ! systemctl restart lampa; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    lampa_rollback_and_probe
+    if [[ "$activated" == "true" ]]; then
+      msg_error "Failed to restart ${APP} on the updated package; rolling back"
+      lampa_rollback_and_probe
+    else
+      msg_error "Failed to restart ${APP}; this update did not change the active version, keeping it unchanged"
+    fi
     exit 1
   fi
   msg_ok "Restarted Service"
@@ -214,8 +237,12 @@ function update_script() {
     msg_ok "Updated successfully!"
     exit 0
   fi
-  msg_error "${APP} did not pass the site probe on the updated package; rolling back"
-  lampa_rollback_and_probe
+  if [[ "$activated" == "true" ]]; then
+    msg_error "${APP} did not pass the site probe on the updated package; rolling back"
+    lampa_rollback_and_probe
+  else
+    msg_error "${APP} did not pass the site probe; this update did not change the active version, keeping it unchanged"
+  fi
   exit 1
 }
 

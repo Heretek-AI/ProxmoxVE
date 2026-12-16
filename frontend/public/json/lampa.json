@@ -1,0 +1,56 @@
+{
+    "name": "Lampa",
+    "slug": "lampa",
+    "categories": [
+        13
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18064,
+    "documentation": "https://github.com/yumata/lampa",
+    "website": "https://github.com/yumata/lampa",
+    "logo": null,
+    "config_path": "/opt/lampa/lampa.env",
+    "description": "Lampa (upstream yumata/lampa 3.5.3.20261213070401-gita299315): a pure static movie and TV catalog web client (index.html + app.min.js, no server process, database, or server-side state) pinned from upstream's published site tree at commit a299315 (app 3.5.3; upstream tags are stale and its gulp build is not a reproducible one-shot export). This LXC consumes the Heretek-AI/homebrew-tap standalone lampa package (tap-pkg.func, checksum-verified, no Linuxbrew) and serves the pinned static site with a host nginx (apt) via the package launcher on the tap registry port 18064, loopback by default. The editable env file is seeded once at /opt/lampa/lampa.env (mode 0600, stable across tap updates) and a bounded GET / probe checking HTTP 200 plus the Lampa title gates install and update. Honest scope: there is no Lampa backend or media library here; catalog data and playback happen in the browser against third-party sources (default public CUB API), and settings/profile/bookmarks live in browser localStorage.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/lampa.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 512,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials and no server-side account system or admin setup. Open http://127.0.0.1:18064/ inside the container (or through your reverse proxy) and configure Lampa in the browser: settings, profile, bookmarks, plugins, and any optional Lampac backend URL live in the browser's localStorage on each device, not on this host. Only nginx access/error logs are written on this host under /opt/lampa/var/lampa/run/nginx/logs.",
+            "type": "info"
+        },
+        {
+            "text": "Honest scope and upstream limits: Lampa is a pure static frontend with no backend, database, or server-side state in this package. Catalog data and playback run in the browser against third-party sources -- by default the public CUB API (cub.best, or cub.black in some regions, upstream src/core/manifest.js) -- and any plugins or optional Lampac backend URL you configure in the app (Lampac is a separate .NET application, yumata/lampac or lampac-nextgen/lampac, not packaged here). Serving the frontend locally does not make content available offline, does not turn this host into a media library, and does not stop the browser from contacting those external sources; streaming quality and availability depend on them and on the viewer's connection. Upstream's published site tree is pinned at commit a299315 (app 3.5.3) because upstream tags are stale (v1.4.1, 2022) and lampa-source's gulpfile exports no reproducible one-shot web build. Licence: GPL-2.0-only.",
+            "type": "info"
+        },
+        {
+            "text": "TLS and bind warning: the installer binds loopback 127.0.0.1:18064 in plain HTTP by default (the tap formula service bind; nginx here has no TLS listener configured, and upstream's Docker image listens on all interfaces port 8080). For LAN or public use, set LAMPA_HOST/LAMPA_PORT in /opt/lampa/lampa.env (preset var_lampa_host / var_lampa_port before creating the container only if you must bind beyond loopback), put your own TLS reverse proxy on your public hostname in front of the bind, and restart with systemctl restart lampa. Do not expose the plain-HTTP bind raw to the internet. Behind a reverse proxy -- or whenever LAMPA_HOST/LAMPA_PORT change the bind -- edit the MSX entry /opt/lampa/current/libexec/site/msx/start.json (baked for http://127.0.0.1:18064/) to the reachable origin if you use the MSX client.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and persistence: LAMPA_HOST, LAMPA_PORT, and LAMPA_VAR (the stable nginx runtime tree under /opt/lampa/var/lampa) live in /opt/lampa/lampa.env (mode 0600); apply edits with systemctl restart lampa. The env file holds no secrets and the installer preserves it across reinstalls. The state directory lives outside the versioned tap keg so updates never orphan nginx logs; the host must provide nginx on PATH (installed via apt by the installer), and the standalone relocation rewrites the launcher's baked nginx path to nginx from PATH.",
+            "type": "info"
+        },
+        {
+            "text": "Updates and pin limitation: /usr/bin/update runs tap_pkg_update with the exact pinned version 3.5.3.20261213070401-gita299315 (kept in step with homebrew-tap pkg/packages.json), relinks the launcher, restarts the service, and gates on the bounded GET / probe, rolling back to the previous version when restart or probe fails. The per-package lampa-latest release ships a releases-shaped manifest while tap_pkg_update's latest resolution expects a packages-shaped one, so latest fails closed and the exact pin is deliberate. Until the standalone lampa artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated.",
+            "type": "info"
+        }
+    ]
+}

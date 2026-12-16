@@ -1,0 +1,58 @@
+{
+    "name": "ProxMenux",
+    "slug": "proxmenux",
+    "categories": [
+        9,
+        1,
+        10
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18111,
+    "documentation": "https://github.com/MacRimi/ProxMenux",
+    "website": "https://proxmenux.com",
+    "logo": null,
+    "config_path": "/opt/proxmenux/proxmenux.env",
+    "description": "ProxMenux (MacRimi/ProxMenux 1.2.9): a menu-driven Proxmox VE administration toolkit plus the ProxMenux Monitor live web dashboard (system/hardware/storage/network/VM/LXC panels, health checks, notifications, authentication/2FA and REST API). This LXC consumes the Heretek-AI/homebrew-tap standalone proxmenux package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs the Monitor Flask/gevent backend on CPython 3.13 with the built Next.js static dashboard and pinned cp313 wheels, on the tap registry port 18111 (loopback by default; upstream's AppImage hardcodes all-interfaces 8008). The installer provisions CPython 3.13 via uv and the apt host tools the Monitor shells out to (borgbackup, ipmitool, lm-sensors, nut-client), generates the one-time first-visit setup code once into the mode-0600 env file and root-only credentials file, and gates both install and update on a bounded GET / dashboard probe. Honest scope: ProxMenux's host-management features require a real Proxmox VE host with root (/etc/pve, pvesh, qm/pct, systemd, host kernel); inside this LXC only the Monitor dashboard and local menu parts work.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/proxmenux.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials and no admin account is seeded. The installer generates a one-time first-visit setup code into /opt/proxmenux/proxmenux.env (PROXMENUX_MONITOR_SETUP_CODE, mode 0600) and writes an operator copy to /root/proxmenux-credentials.txt (mode 0600, root only); the code is never printed by the installer or launcher. Open the dashboard on loopback port 18111 inside the container (or through your TLS reverse proxy), enter that code on the first-run screen, and choose the access mode or create the local admin account there (2FA can be enabled after sign-in). Authentication material lives in auth.json under /opt/proxmenux/var/proxmenux/home/.config/proxmenux-monitor (mode 0700 directories, umask 077); after the access mode is chosen the one-time setup code file is consumed.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: reuse the same /opt/proxmenux/proxmenux.env and /opt/proxmenux/var/proxmenux state across reinstalls and updates. The installer preserves an existing env file and never regenerates secrets over it; back up the env file, the root-only credentials copy and the state directory together. The env file is mode 0600 and holds the setup code and bind settings; state (config.json, SQLite databases monitor.db/health_monitor.db/audit.db, changes/, etc/proxmenux/, logs/, run/, auth.json) lives under /opt/proxmenux/var/proxmenux outside the versioned tap keg, so tap package swaps never touch it. Never commit these files or paste the setup code into logs or tickets.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18111 in plain HTTP by default (the tap formula service bind; upstream's AppImage hardcodes all interfaces on port 8008). Set PROXMENUX_MONITOR_HOST/PROXMENUX_MONITOR_PORT in /opt/proxmenux/proxmenux.env (or preset var_proxmenux_host / var_proxmenux_port before creating the container only if you must bind beyond loopback), restart with systemctl restart proxmenux, and put your own TLS reverse proxy on your public hostname in front of the loopback bind. The dashboard has no TLS listener; do not expose the plain-HTTP bind raw to the internet. The frontend calls the API on the page's own port (falling back to 18111 when served without a port), and upstream's PVE webhook loopback listener stays on 127.0.0.1:8009.",
+            "type": "warning"
+        },
+        {
+            "text": "Honest scope (Proxmox VE host requirement): ProxMenux is first and foremost a Proxmox VE host administration toolkit. Its host-management features (PVE/apt updates, VM/LXC lifecycle, GPU passthrough, host backup/restore, cluster/network configuration, security hardening, OCI runtime management) require a real Proxmox VE host with root access to /etc/pve, pvesh, qm/pct, systemd and the host kernel. Inside this unprivileged LXC only the Monitor web dashboard and local menu parts work, and many panels will report the host or guest state as unavailable. Hardware/backup extras use the apt-installed borgbackup, ipmitool, lm-sensors and nut-client tools; the upstream in-menu self-update is disabled because the menu runs with --offline.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and updates: PROXMENUX_HOME, PROXMENUX_MONITOR_HOST, PROXMENUX_MONITOR_PORT and the one-time PROXMENUX_MONITOR_SETUP_CODE live in /opt/proxmenux/proxmenux.env (mode 0600); apply edits with systemctl restart proxmenux. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 1.2.9 (the per-package proxmenux-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; keep the pin in step with homebrew-tap pkg/packages.json), relink the launcher, restart the service, and gate on the bounded GET / dashboard probe (HTTP 200 with the ProxMenux Monitor title), rolling back to the previous version when restart or probe fails. The env file and state directory live outside the versioned tap keg so updates never orphan them. License: GPL-3.0; review upstream terms before redistribution.",
+            "type": "info"
+        }
+    ]
+}

@@ -1,0 +1,56 @@
+{
+    "name": "Apache Superset",
+    "slug": "apache-superset",
+    "categories": [
+        10
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18126,
+    "documentation": "https://superset.apache.org/docs/intro",
+    "website": "https://superset.apache.org/",
+    "logo": null,
+    "config_path": "/opt/apache-superset/var/apache-superset/superset_config.py",
+    "description": "Apache Superset (upstream apache/superset 6.1.0): an enterprise-ready business intelligence web application for data exploration and visualization with SQL Lab, charts, datasets, dashboards, and a React frontend on a Python/Flask backend. This LXC consumes the Heretek-AI/homebrew-tap standalone apache-superset package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs the Gunicorn web server under CPython 3.12 on the tap registry port 18126, loopback by default. PostgreSQL 17 (database/user superset, provisioned through the core helpers) and Redis (apt redis-server, loopback) run in the container; the installer generates a random SECRET_KEY, database password, and admin password once into mode-0600 config/env/credentials files, seeds the editable superset_config.py from the packaged sample only if absent, runs db upgrade + fab create-admin + init, and gates install and update on a bounded GET /health probe with automatic rollback. Celery worker/beat, Chromium screenshots, and optional third-party database driver extras are not bundled.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/apache-superset.sh",
+            "resources": {
+                "cpu": 4,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run and admin credentials: no default application credentials are seeded. The installer generates a PostgreSQL password, a strong Superset SECRET_KEY, and a random admin password once, writes the secrets into /opt/apache-superset/var/apache-superset/superset_config.py and /opt/apache-superset/apache-superset.env (mode 0600) plus an operator copy of the generated database/admin credentials at /root/apache-superset-credentials.txt (mode 0600, root only), and never prints them. It creates the admin user (username admin, email admin@superset.com) only when the config is freshly seeded, then syncs roles/permissions with `superset init`. Sign in as admin with the password from /root/apache-superset-credentials.txt and change it immediately.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets and preservation warning: keep SECRET_KEY, the database password, and the generated admin password stable across reinstalls and updates. The installer and updater preserve existing /opt/apache-superset/var/apache-superset/superset_config.py and /opt/apache-superset/apache-superset.env files and never regenerate secrets over them: a new SECRET_KEY cannot decrypt credentials already stored in the database, and a new database password breaks the matching PostgreSQL role. Back up the config file, env file, credential file, and PostgreSQL data together, and restrict them to mode 0600.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS/bind warning: the web service binds loopback 127.0.0.1:18126 in plain HTTP by default (the tap registry port; upstream Docker defaults to 0.0.0.0:8088). For LAN or public use, set SUPERSET_BIND_ADDRESS and SUPERSET_PORT in /opt/apache-superset/apache-superset.env (or preset var_apache_superset_host / var_apache_superset_port before creating the container), put your own TLS reverse proxy on your public hostname in front, and restart with systemctl restart apache-superset. Do not expose the plain-HTTP bind raw to the internet; the packaged Gunicorn server has no TLS listener configured.",
+            "type": "warning"
+        },
+        {
+            "text": "Services, scope, and licensing: PostgreSQL 17 (database and user superset) and Redis (apt redis-server, loopback) run in this container, matching upstream's non-dev Compose dependencies. Celery worker and beat (alerts/reports, async SQL Lab, thumbnails, cache warm-up) are not started by the web service; run `apache-superset worker` / `apache-superset beat` with the env file if you need those features. Chromium/Chrome for report screenshots and optional third-party database driver extras (DuckDB, BigQuery, MySQL, ClickHouse, Snowflake, and others) are not bundled. The project is Apache-2.0; bundled third-party subcomponents are listed in upstream NOTICE, including Inter and Fira Code fonts under SIL OFL-1.1.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: edit /opt/apache-superset/var/apache-superset/superset_config.py (SECRET_KEY, SQLALCHEMY_DATABASE_URI, Redis/Celery cache settings) and /opt/apache-superset/apache-superset.env (bind address, port, service env), then apply changes with systemctl restart apache-superset. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 6.1.0 (the per-package apache-superset-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; keep the pin in step with homebrew-tap pkg/packages.json), relink the launcher, stop the service, rerun `db upgrade` and `init` with the stable config, restart, and gate on the bounded /health probe, rolling back to the previous version when migration, init, restart, or probe fails. The installer consumes the homebrew-tap standalone package through tap-pkg.func and fails closed until the apache-superset-latest release is published.",
+            "type": "info"
+        }
+    ]
+}

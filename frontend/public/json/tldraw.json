@@ -1,0 +1,60 @@
+{
+    "name": "tldraw",
+    "slug": "tldraw",
+    "categories": [
+        12
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18113,
+    "documentation": "https://github.com/tldraw/tldraw",
+    "website": "https://tldraw.dev",
+    "logo": null,
+    "config_path": "/opt/tldraw/tldraw.env",
+    "description": "tldraw (upstream tldraw/tldraw 5.7.0 templates/simple-server-example): a self-hosted collaborative infinite-canvas whiteboard combining the built tldraw React client with upstream's example Fastify/WebSocket sync server, SQLite room storage via Node's built-in node:sqlite, filesystem asset uploads and bookmark unfurl. Upstream's main product is the infinite-canvas SDK and tldraw.com is a separate multi-worker Cloudflare/PostgreSQL stack; the tap package builds the one self-hostable Node example upstream ships. This LXC consumes the Heretek-AI/homebrew-tap standalone tldraw package (tap-pkg.func, checksum-verified, no Linuxbrew) on Node 24, running it on the tap registry port 18113 loopback by default. The editable env file is seeded once at /opt/tldraw/tldraw.env (mode 0600, stable across tap updates), state lives outside the versioned keg at /opt/tldraw/var/tldraw (rooms/ SQLite databases and assets/ uploads, mode 0700), and a bounded GET / probe gates install and update. The upstream example has no authentication, hardcodes one shared room id (test-room), and ships under the non-SPDX tldraw SDK license (production use requires a purchased licence key).",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/tldraw.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 1024,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials, no account system, and no authentication at all. Open the web UI and start drawing; anyone who can reach the port can read and edit the board, upload files, and trigger bookmark unfurl. Keep the loopback bind and put your own authenticating TLS reverse proxy in front for any non-local access.",
+            "type": "warning"
+        },
+        {
+            "text": "Single shared room: the upstream example client hardcodes the room id test-room, so all visitors share one collaborative canvas and there is no board/room selection UI. There is no database server to provision (rooms are SQLite files created on demand) and no generated secret to manage.",
+            "type": "info"
+        },
+        {
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18113 in plain HTTP by default (the tap formula service bind; upstream's example server hardcodes port 5858 and this build's Node server has no TLS listener configured). For LAN or public use, set TLDRAW_HOST/TLDRAW_PORT in /opt/tldraw/tldraw.env (preset var_tldraw_host / var_tldraw_port before creating the container only if you must bind beyond loopback), put your own TLS reverse proxy (with authentication) in front of the bind, and restart with systemctl restart tldraw. Do not expose the plain-HTTP bind raw to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Licence warning: the upstream template code is MIT, but the bundled client uses the tldraw SDK under the non-SPDX tldraw license (LICENSE.md), which is free for development/internal testing and requires a purchased licence key for production use; the licence prohibits disabling or interfering with the SDK's licence-key enforcement/watermark and requires retaining its notices. This tap build injects no key. Review the upstream terms before any production or commercial deployment.",
+            "type": "warning"
+        },
+        {
+            "text": "Security posture of the upstream example: server-side rate limiting and input validation are minimal, and the /unfurl endpoint fetches user-supplied URLs from the container (SSRF surface if exposed to untrusted users). Run it only on a trusted network behind your reverse proxy. The installer installs the package and enables the loopback-bound service immediately.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: TLDRAW_HOST, TLDRAW_PORT, TLDRAW_VAR, TLDRAW_ROOMS_DIR and TLDRAW_ASSETS_DIR live in /opt/tldraw/tldraw.env; apply edits with systemctl restart tldraw. The env file is preserved across reinstalls and updates. State (SQLite room databases under rooms/ and uploads under assets/, mode 0700) lives at /opt/tldraw/var/tldraw outside the versioned tap keg; back up that directory as a unit. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 5.7.0 (the per-package tldraw-latest release ships a releases-shaped manifest, so latest resolution fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink the launcher, restart the service, and gate on the bounded GET / probe, rolling back to the previous version when restart or probe fails. Until the standalone tldraw artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated.",
+            "type": "info"
+        }
+    ]
+}

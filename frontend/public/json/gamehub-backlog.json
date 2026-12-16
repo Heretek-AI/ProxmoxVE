@@ -1,0 +1,56 @@
+{
+    "name": "GameHub Backlog",
+    "slug": "gamehub-backlog",
+    "categories": [
+        24
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18048,
+    "documentation": "https://github.com/goncalojbsousa/gamehub-backlog",
+    "website": "https://github.com/goncalojbsousa/gamehub-backlog",
+    "logo": null,
+    "config_path": "/opt/gamehub-backlog/gamehub-backlog.env",
+    "description": "GameHub Backlog (upstream goncalojbsousa/gamehub-backlog, pinned commit 196a9b8083a3, version 0.1.0.20260224-git196a9b8083a3): a game backlog tracker (Next.js 15 + Prisma) that organizes, rates, and reviews a video game library with IGDB catalogue data and Steam/Google/Discord/email sign-in. This LXC consumes the Heretek-AI/homebrew-tap standalone gamehub-backlog package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs the Next.js standalone server under Node 24 on the tap registry port 18048, loopback by default. PostgreSQL 16 is provisioned in the container via the core helpers, the keg-local Prisma CLI applies the pinned migrations once before enable (and on updates), and a bounded root health probe gates install and update. The mode-0600 env file holds generated database/auth/salt secrets plus clearly marked Steam and IGDB placeholders to replace before signing in or loading game data.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/gamehub-backlog.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 12,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default application credentials and no admin or user account is seeded. The installer generates the PostgreSQL password, AUTH_SECRET, and AUTH_SALT into /opt/gamehub-backlog/gamehub-backlog.env (mode 0600) and writes an operator copy to /root/gamehub-backlog-credentials.txt (mode 0600, root only); values are never printed by the installer. NEXTAUTH_STEAM_SECRET, IGDB_CLIENT, and IGDB_CLIENT_SECRET are seeded as non-empty placeholders so the launcher starts and answers its local probe; replace NEXTAUTH_STEAM_SECRET with a real Steam provider secret or configure Google (AUTH_GOOGLE_ID/AUTH_GOOGLE_SECRET), Discord (AUTH_DISCORD_ID/AUTH_DISCORD_SECRET), or email (EMAIL_SERVER_HOST/EMAIL_SERVER_PORT/EMAIL_SERVER_USER/EMAIL_SERVER_PASSWORD/EMAIL_FROM) sign-in, set Twitch developer credentials in IGDB_CLIENT/IGDB_CLIENT_SECRET, set NEXTAUTH_URL to your public TLS origin, and restart with systemctl restart gamehub-backlog. Game catalogue data comes entirely from the IGDB API, so without IGDB credentials the app shell serves but search and game pages cannot load data.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: reuse exactly the same AUTH_SECRET, AUTH_SALT, and database password for an existing data directory. The installer and updater preserve an existing env file and never regenerate its secrets: a new AUTH_SECRET signs every user out, and a new database password breaks the matching PostgreSQL role. Back up /opt/gamehub-backlog/gamehub-backlog.env and /root/gamehub-backlog-credentials.txt together with the PostgreSQL data, and keep both mode 0600.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18048 in plain HTTP by default (the tap formula service bind; the packaged Next.js server has no TLS listener configured). For LAN or public use, set HOSTNAME/PORT and NEXTAUTH_URL in /opt/gamehub-backlog/gamehub-backlog.env (preset var_gamehub_backlog_host / var_gamehub_backlog_port / var_gamehub_backlog_url before creating the container only if you must bind beyond loopback), put your own TLS reverse proxy on your public hostname in front of the bind, and restart with systemctl restart gamehub-backlog. Do not expose the plain-HTTP bind raw to the internet; OAuth callbacks are built from NEXTAUTH_URL.",
+            "type": "warning"
+        },
+        {
+            "text": "PostgreSQL and migrations: PostgreSQL 16 and the gamehub database/user run in this container; the keg-local Prisma CLI applies the pinned schema/migrations (prisma migrate deploy) at install and after each update, and the formula deliberately never migrates on boot. The init migration creates the uuid-ossp extension the schema defaults need. The database data and env file live outside the versioned tap keg so updates never orphan them.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: HOSTNAME, PORT, NEXTAUTH_URL, generated secrets, Steam/Google/Discord/email provider settings, IGDB_CLIENT/IGDB_CLIENT_SECRET, and IGDB_API_URL live in /opt/gamehub-backlog/gamehub-backlog.env; apply edits with systemctl restart gamehub-backlog. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 0.1.0.20260224-git196a9b8083a3 (the per-package gamehub-backlog-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; bump the pin with homebrew-tap pkg/packages.json), relink the launcher, stop the service, re-run prisma migrate deploy with the new keg schema, restart, and gate on the bounded root probe, rolling back to the previous version when migration, restart, or probe fails. Until the standalone gamehub-backlog artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated. Licence: MIT (upstream goncalojbsousa/gamehub-backlog).",
+            "type": "info"
+        }
+    ]
+}

@@ -218,6 +218,19 @@
       "catalog_note": "frontend/public/json/ebook2audiobook.json"
     },
     {
+      "app": "enshrouded",
+      "script": "ct/enshrouded.sh",
+      "type": "ct",
+      "reason_class": "caps",
+      "reason": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk, below this installer's 4096 MiB RAM / 32 GB disk defaults for the roughly 8...",
+      "waiver_note": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk, below this installer's 4096 MiB RAM / 32 GB disk defaults for the roughly 8 GB Steam depot plus the pinned image and Proton prefix, and a truthful run would also need an 8 GB SteamCMD download, GE-Proton/Wine execution of the Windows server, and a game-client join test the harness has no client for. The CI E2E for this script is therefore expected to fail or time out on resources and payload alone; see the PR body for the substituted evidence (live digest resolution and local docker compose config rendering of the shipped compose shape).",
+      "owner": "BillyOutlast",
+      "expires_at": "2027-06-14",
+      "renewal_policy": "180d from 2026-12-16; renew by extending expires_at with a fresh PR (D4)",
+      "ref": "issue #345",
+      "catalog_note": "frontend/public/json/enshrouded.json"
+    },
+    {
       "app": "ever-gauzy",
       "script": "ct/ever-gauzy.sh",
       "type": "ct",

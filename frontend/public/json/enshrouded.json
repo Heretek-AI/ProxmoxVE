@@ -1,0 +1,57 @@
+{
+    "name": "Enshrouded Server",
+    "slug": "enshrouded",
+    "categories": [
+        24,
+        3
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 15637,
+    "documentation": "https://github.com/jsknnr/enshrouded-server",
+    "website": "https://hub.docker.com/r/sknnr/enshrouded-dedicated-server",
+    "logo": null,
+    "config_path": "/opt/enshrouded/enshrouded.env",
+    "description": "Enshrouded dedicated server (Keen Games Steam app 2278520) via the upstream Docker packaging from jsknnr/enshrouded-server, implemented directly as a Docker-pattern LXC installer - not a homebrew-tap formula: the tap assessment (Heretek-AI/homebrew-tap#232) proved a formula not viable because the only upstream artifact is an amd64-only Docker image around a proprietary Windows server downloaded unpinned via SteamCMD and run under GE-Proton/Wine, with no loopback path a player could join. This installer therefore runs Docker inside an unprivileged LXC (nesting/keyctl, no host socket) and deploys upstream's v2.4.0 compose shape with adaptations: the image is pinned as sknnr/enshrouded-dedicated-server:proton-v2.4.0 by digest (sha256:ff808e4c00a78ef82c659798f3dfaced53e908f44b978e802b4f8cff02cf7bba, single amd64/linux manifest, verified live), UDP 15637 (game) and UDP 27015 (Steam query) are published on all interfaces (there is no web UI and no HTTP port), operator values live in the mode-0600 env file, and state uses two named volumes - enshrouded-savegame for world saves and enshrouded-steamapps over the whole Steam install dir so the steamapps cache and roughly 8 GB depot persist across image updates. Defaults: 2 CPU, 4096 MB RAM, 32 GB disk (amd64 hosts/templates only).",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/enshrouded.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 32,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Reachability is yours to open, and loopback would be unjoinable: players run the game client on other machines, so the server binds 0.0.0.0 inside the container and compose publishes UDP 15637 (game) and UDP 27015 (Steam query) on all interfaces. This installer creates no Proxmox firewall rule and no router NAT. For LAN play, allow inbound UDP 15637 and 27015 to this container in the Proxmox firewall if one is enabled; for internet play, additionally forward both UDP ports on your router to this container address (and mind ISP/CGNAT blocks upstream documents). Binding SERVER_IP to 127.0.0.1 would produce a server no remote player can join - do not do it. There is no web interface, no TLS and no admin panel in this product.",
+            "type": "warning"
+        },
+        {
+            "text": "Server password is optional upstream, which means empty is public: SERVER_NAME (default Enshrouded Containerized), SERVER_SLOTS (default 16, upstream maximum) and SERVER_PASSWORD are seeded once into /opt/enshrouded/enshrouded.env (mode 0600, presettable via var_enshrouded_server_name / var_enshrouded_server_password / var_enshrouded_server_slots before creation) and are never printed by the installer, the updater or any log line here. No password is generated or committed. If SERVER_PASSWORD is empty upstream starts a public server anyone can join, so set a strong password in that file and restart (systemctl restart enshrouded) before any internet exposure. Caveat: the entrypoint writes a non-empty password into the persisted enshrouded_server.json inside the steamapps depot volume, so clearing the env line later does not by itself clear a password already written there.",
+            "type": "warning"
+        },
+        {
+            "text": "Upstream runtime, not hidden: the pinned wrapper image (jsknnr/enshrouded-server v2.4.0, Docker Hub tag proton-v2.4.0, amd64-only - the installer refuses non-x86_64 hosts) runs SteamCMD anonymous login with app_update 2278520 validate on every container start, generates enshrouded_server.json from the env file, and launches the proprietary Windows enshrouded_server.exe under GE-Proton 11-9/Wine as the steam user. First start downloads the roughly 8 GB depot from Steam; later starts re-validate and pull Keen Games server updates when Steam offers them, before the server listens. Neither the depot nor SteamCMD/GE-Proton is redistributed by this installer - it pulls upstream's published image unmodified, digest-pinned, exactly as upstream documents.",
+            "type": "info"
+        },
+        {
+            "text": "Volumes and updates: enshrouded-savegame (/home/steam/enshrouded/savegame, world saves) and enshrouded-steamapps (/home/steam/enshrouded, the Steam install dir holding the steamapps cache and depot files at its root) are named Docker volumes preserved across image updates and recreations - never use docker compose down -v. Back up both volumes together with the mode-0600 env file. /usr/bin/update re-resolves the newest proton-vX.Y.Z tag and its digest from Docker Hub, refuses downgrades, pulls the new image before stopping anything, snapshots the pin (.env) to .env.pre-update, moves only the version/digest pins, and restarts gating on the readiness probe; on failure it restores the previous pin. It does not move the game payload: SteamCMD server updates still land at container start inside the upstream entrypoint. Install and update probes prove only container-running plus upstream's own listening-on-UDP-15637 log line; a real join needs a game client and the firewall/NAT steps above.",
+            "type": "info"
+        },
+        {
+            "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk, below this installer's 4096 MiB RAM / 32 GB disk defaults for the roughly 8 GB Steam depot plus the pinned image and Proton prefix, and a truthful run would also need an 8 GB SteamCMD download, GE-Proton/Wine execution of the Windows server, and a game-client join test the harness has no client for. The CI E2E for this script is therefore expected to fail or time out on resources and payload alone; see the PR body for the substituted evidence (live digest resolution and local docker compose config rendering of the shipped compose shape).",
+            "type": "info"
+        }
+    ]
+}

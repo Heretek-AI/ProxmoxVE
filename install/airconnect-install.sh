@@ -32,8 +32,10 @@ update_os
 #                            for this package)
 #   TAP_RELEASE_BASE         Tap release base override (default: the
 #                            per-package airconnect-latest rolling release)
-# AirConnect is a LAN discovery daemon, not an HTTP service: it has no
-# web UI, HTTP port, database or credentials. Tap port 18108 is reserved
+# AirConnect is a LAN discovery daemon, not a web application: it has
+# no web UI, fixed management HTTP port, database or credentials (it does
+# start a per-stream audio HTTP server on a dynamic port in the streaming
+# range). Tap port 18108 is reserved
 # in the tap registry only and nothing binds it; the installer therefore
 # writes two supervised systemd units (airupnp and aircast) and gates
 # install/update on a bounded process probe for both daemons rather than
@@ -181,8 +183,8 @@ airconnect_service_pid() {
 # Bounded process probe: both airupnp and aircast units must be active
 # with the expected upstream binary on their command line and a stable
 # MainPID across two polls, or the deadline expires. AirConnect is a LAN
-# multicast daemon with no web UI or HTTP listener (reserved tap port =
-# 18108 binds nothing), so there is no HTTP endpoint to probe.
+# multicast daemon with no web UI or fixed management HTTP listener (reserved tap port =
+# 18108 binds nothing), so there is no management HTTP endpoint to probe.
 airconnect_wait_for_running() {
   local deadline upnp_pid cast_pid seen_upnp="" seen_cast=""
   deadline=$((SECONDS + 120))
@@ -302,11 +304,11 @@ msg_ok "Created Services"
 
 msg_info "Waiting for AirConnect process probe"
 if ! airconnect_wait_for_running; then
-  msg_error "AirConnect did not pass the process probe within 120 seconds (both airupnp and aircast active with a stable MainPID). AirConnect binds no HTTP management port (reserved tap port 18108 only), so there is no HTTP probe; check journalctl -u airupnp -u aircast (several host loader libraries or an unreadable XML config can make the binaries exit at startup)."
+  msg_error "AirConnect did not pass the process probe within 120 seconds (both airupnp and aircast active with a stable MainPID). AirConnect binds no fixed/management HTTP port (reserved tap port 18108 only), so there is no management HTTP probe; check journalctl -u airupnp -u aircast (several host loader libraries or an unreadable XML config can make the binaries exit at startup)."
   exit 1
 fi
 msg_ok "AirConnect process probe passed"
-msg_info "Note: AirConnect has no web UI and no listening HTTP port (tap port 18108 is reserved only). Edit /opt/airconnect/airupnp.xml and /opt/airconnect/aircast.xml, then restart with: systemctl restart airupnp aircast. The container must stay on the same LAN segment as the players and AirPlay clients (mDNS UDP 5353 and UPnP/dynamic RTP ports; multicast or NAT in between hides players)."
+msg_info "Note: AirConnect has no web UI and no fixed management HTTP port (tap port 18108 is reserved only; per-stream audio HTTP ports are allocated dynamically with the RTP/RTSP range). Edit /opt/airconnect/airupnp.xml and /opt/airconnect/aircast.xml, then restart with: systemctl restart airupnp aircast. The container must stay on the same LAN segment as the players and AirPlay clients (mDNS UDP 5353 and UPnP/dynamic RTP ports; multicast or NAT in between hides players)."
 
 motd_ssh
 customize

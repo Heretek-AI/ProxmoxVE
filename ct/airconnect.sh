@@ -17,7 +17,7 @@ var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
-# AirConnect has no web UI and no HTTP port: tap port 18108 is reserved
+# AirConnect has no web UI and no fixed management HTTP port (dynamic audio HTTP ports are part of the streaming range): tap port 18108 is reserved
 # in the tap registry only and nothing binds it. Optional upstream
 # network overrides: var_airconnect_bind selects the interface name or
 # IPv4 address for upstream -b (empty lets AirConnect pick), and
@@ -43,7 +43,7 @@ AIRCONNECT_AIRCAST_CONFIG="${AIRCONNECT_CONFIG_DIR}/aircast.xml"
 
 # Return the MainPID of a bridge unit only when the unit is active and
 # the process command line still names the expected upstream binary.
-# AirConnect binds no HTTP/DNS/TCP management port, so the probe below
+# AirConnect binds no fixed HTTP/DNS/TCP management port, so the probe below
 # checks both supervised daemons instead of faking a network endpoint.
 airconnect_service_pid() {
   local unit="$1" match="$2" pid=""
@@ -66,8 +66,8 @@ airconnect_service_pid() {
 # Bounded process probe: both airupnp and aircast units must be active
 # with the expected upstream binary on their command line and a stable
 # MainPID across two polls, or the deadline expires. AirConnect is a LAN
-# multicast daemon with no web UI/HTTP listener (reserved tap port =
-# 18108 binds nothing), so there is no HTTP endpoint to probe.
+# multicast daemon with no web UI or fixed management HTTP listener (reserved tap port =
+# 18108 binds nothing), so there is no management HTTP endpoint to probe.
 airconnect_wait_for_running() {
   local deadline upnp_pid cast_pid seen_upnp="" seen_cast=""
   deadline=$((SECONDS + 120))
@@ -183,7 +183,7 @@ function update_script() {
 
   # A swapped-in package can pass checksum verification yet fail to start
   # (for example a missing host loader library or an unreadable XML
-  # config). AirConnect has no HTTP endpoint, so gate on the bounded
+  # config). AirConnect has no management HTTP endpoint, so gate on the bounded
   # process probe for both units; on failure roll back, restart the
   # previous version, and probe that too.
   if airconnect_wait_for_running; then
@@ -204,7 +204,7 @@ description
 # empty string literal is repeated per line (Sonar shell:S1192).
 readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s AirConnect has no web UI and no HTTP port: tap port 18108 is reserved in the registry only and nothing binds it. UPnP/Sonos players (airupnp) and Chromecast players (aircast) appear in the AirPlay picker with a trailing plus sign. Edit /opt/airconnect/airupnp.xml and /opt/airconnect/aircast.xml to enable or rename individual players, then restart the matching service.%s\n%s%s The container must be on the same LAN segment as the players and AirPlay clients: discovery uses mDNS UDP 5353, the UPnP discovery socket at or above UDP 49152, and dynamic RTSP/HTTP/RTP ports per player. NAT, client isolation, or a multicast-filtering switch hides players; no TLS surface exists because there is no HTTP endpoint.%s\n%s%s Services: systemctl restart airupnp (or aircast). Logs: journalctl -fu airupnp (or -fu aircast). Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback airconnect && systemctl restart airupnp aircast%s' \
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s AirConnect has no web UI and no fixed management HTTP port (dynamic audio HTTP ports are allocated in the streaming range): tap port 18108 is reserved in the registry only and nothing binds it. UPnP/Sonos players (airupnp) and Chromecast players (aircast) appear in the AirPlay picker with a trailing plus sign. Edit /opt/airconnect/airupnp.xml and /opt/airconnect/aircast.xml to enable or rename individual players, then restart the matching service.%s\n%s%s The container must be on the same LAN segment as the players and AirPlay clients: discovery uses mDNS UDP 5353, the UPnP discovery socket at or above UDP 49152, and dynamic RTSP/HTTP/RTP ports per player (including a per-stream audio HTTP server on a dynamic port). NAT, client isolation, or a multicast-filtering switch hides players; no web/TLS management endpoint exists.%s\n%s%s Services: systemctl restart airupnp (or aircast). Logs: journalctl -fu airupnp (or -fu aircast). Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback airconnect && systemctl restart airupnp aircast%s' \
   "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \

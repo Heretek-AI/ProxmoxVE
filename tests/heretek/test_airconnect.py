@@ -17,7 +17,7 @@ Covers the contract the installer must keep:
     absent (mode 0600), and preserve existing operator files untouched,
   * both supervised systemd units (airupnp/aircast) are created and
     gated on a bounded 120-second PID-stability process probe (there is
-    no HTTP endpoint; tap port 18108 is reserved only),
+    no management HTTP endpoint; tap port 18108 is reserved only),
   * catalog metadata documents the no-UI/LAN/multicast contract, the
     preserved configs, the pin limitation and MIT/third-party licensing.
 
@@ -391,7 +391,7 @@ airconnect_wait_for_running
         self.assertEqual(self.meta["type"], "ct")
         self.assertTrue(self.meta["updateable"])
         self.assertFalse(self.meta["privileged"])
-        # AirConnect has no web UI or fixed HTTP listener, so interface_port
+        # AirConnect has no web UI or fixed management HTTP listener, so interface_port
         # is null (prefetcharr/bind9 convention); the reserved tap port is
         # documented in notes and port_registry.json.
         self.assertIsNone(self.meta["interface_port"])

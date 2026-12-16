@@ -14,7 +14,7 @@
   "website": "https://github.com/philippe44/AirConnect",
   "logo": null,
   "config_path": "/opt/airconnect/airupnp.xml",
-  "description": "AirConnect (philippe44/AirConnect 1.12.7) bridges AirPlay audio to players without native AirPlay: airupnp exposes UPnP/DLNA and Sonos/Heos players and aircast exposes Chromecast players as virtual AirPlay devices. This LXC consumes the Heretek-AI/homebrew-tap standalone airconnect package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs both bridges under supervised systemd units, seeded once from the packaged pristine XML samples at /opt/airconnect/airupnp.xml and aircast.xml. AirConnect is a LAN multicast daemon with no web UI, HTTP listener, database or credentials; tap port 18108 is reserved in the tap registry only and nothing binds it, so install and update gate on a bounded process probe for both units rather than a fake HTTP check.",
+  "description": "AirConnect (philippe44/AirConnect 1.12.7) bridges AirPlay audio to players without native AirPlay: airupnp exposes UPnP/DLNA and Sonos/Heos players and aircast exposes Chromecast players as virtual AirPlay devices. This LXC consumes the Heretek-AI/homebrew-tap standalone airconnect package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs both bridges under supervised systemd units, seeded once from the packaged pristine XML samples at /opt/airconnect/airupnp.xml and aircast.xml. AirConnect is a LAN multicast daemon with no web UI, fixed management HTTP listener, database or credentials (per-stream audio HTTP ports are dynamic); tap port 18108 is reserved in the tap registry only and nothing binds it, so install and update gate on a bounded process probe for both units rather than a fake HTTP check.",
   "install_methods": [
     {
       "type": "default",
@@ -38,7 +38,7 @@
       "type": "info"
     },
     {
-      "text": "Network tool (no port to open in a browser): AirConnect has no HTTP endpoint or TLS listener, and tap port 18108 is reserved in scripts/port_registry.json only (nothing listens on it). Discovery and streaming need mDNS UDP 5353, the UPnP discovery socket at or above UDP 49152, and dynamic RTSP/HTTP/RTP ports per player. The container must be on the same LAN segment as the players and AirPlay clients: NAT, client isolation, or a multicast-filtering switch/AP hides players. Do not expose the container beyond your media LAN; allow UDP 5353 and the dynamic port range on any host firewall between the container and the players.",
+      "text": "Network tool (no port to open in a browser): AirConnect has no management web/TLS endpoint or fixed HTTP port (per-stream audio HTTP ports are allocated in the streaming range), and tap port 18108 is reserved in scripts/port_registry.json only (nothing listens on it). Discovery and streaming need mDNS UDP 5353, the UPnP discovery socket at or above UDP 49152, and dynamic RTSP/HTTP/RTP ports per player. The container must be on the same LAN segment as the players and AirPlay clients: NAT, client isolation, or a multicast-filtering switch/AP hides players. Do not expose the container beyond your media LAN; allow UDP 5353 and the dynamic port range on any host firewall between the container and the players.",
       "type": "warning"
     },
     {

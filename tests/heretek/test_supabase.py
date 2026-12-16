@@ -24,6 +24,7 @@ import tempfile
 import sys
 import unittest
 from pathlib import Path
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _updater_harness import UpdaterSandbox, extract_heredoc  # noqa: E402
@@ -167,7 +168,10 @@ def expected_env(release: str, pins: dict[str, str], base: str) -> str:
 
 
 def manifest_match(image: str) -> str:
-    repo_tag = image[len("ghcr.io/") :] if image.startswith("ghcr.io/") else image
+    parsed = urlsplit(f"//{image}")
+    repo_tag = (
+        parsed.path.lstrip("/") if parsed.hostname == "ghcr.io" else image
+    )
     repo, tag = repo_tag.rsplit(":", 1)
     return f"{repo}/manifests/{tag}"
 
@@ -228,6 +232,16 @@ class SupabaseStaticTests(unittest.TestCase):
         self.assertIn('var_install="${NSAPP}-install"', self.ct)
         self.assertIn('var_nesting="${var_nesting:-1}"', self.ct)
         self.assertIn('var_keyctl="${var_keyctl:-1}"', self.ct)
+
+    def test_manifest_match_strips_only_ghcr_host(self):
+        self.assertEqual(
+            manifest_match("ghcr.io/imgproxy/imgproxy:v4.0.25"),
+            "imgproxy/imgproxy/manifests/v4.0.25",
+        )
+        self.assertEqual(
+            manifest_match("supabase/studio:2026.11.30-sha-2135b29"),
+            "supabase/studio/manifests/2026.11.30-sha-2135b29",
+        )
 
     def test_ct_resource_defaults_match_catalog(self):
         method = self.catalog["install_methods"][0]

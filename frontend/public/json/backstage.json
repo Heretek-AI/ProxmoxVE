@@ -1,0 +1,64 @@
+{
+    "name": "Backstage (Evaluation Scaffold)",
+    "slug": "backstage",
+    "categories": [
+        20
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 7007,
+    "documentation": "https://backstage.io/docs/getting-started/",
+    "website": "https://backstage.io",
+    "logo": null,
+    "config_path": "/opt/backstage-eval.yaml",
+    "description": "Spotify Backstage EVALUATION SCAFFOLD LXC -- not a production portal. Backstage is an open-source framework for building your own developer portal, not a finished server: upstream's supported deployment unit is a new app the operator scaffolds with @backstage/create-app and customizes in code. This installer therefore scaffolds that demo app for evaluation (pinned @backstage/create-app 0.9.5, which pins the Backstage 1.58.0 package set and Yarn 4.13.0 via Corepack on Node 24), delivers it at /opt/backstage as the operator's own app repo, builds it the upstream host way (yarn install, yarn tsc, yarn build:backend), extracts the backend bundle over the tree exactly as the upstream backend Dockerfile runtime does (no Docker inside the LXC), and serves the built frontend from the backend on port 7007 against PostgreSQL 16 provisioned in the same container (role backstage with CREATEDB, because Backstage auto-creates one backstage_plugin_<id> database per plugin). The scaffold ships guest sign-in (one shared guest identity for every visitor) and the allow-all permission policy from the scaffolded backend code, over the demo catalog in examples/ -- upstream states the standalone install is not production-ready and the guest provider is not intended for containerized environments. Real deployments require the operator's own code changes (OAuth provider, restrictive permission policy, catalog integrations) plus a TLS entrypoint; none of that is this installer.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/backstage.sh",
+            "resources": {
+                "cpu": 4,
+                "ram": 8192,
+                "hdd": 32,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "EVALUATION ONLY -- never production, never the internet: anyone who can reach port 7007 is signed in automatically as the single shared guest user (user:default/guest) and the scaffolded backend imports the allow-all permission policy, so every visitor can do everything the demo exposes. The scaffolded config does not set backend.auth.dangerouslyDisableDefaultAuthPolicy -- it does not need that example-app escape hatch to be wide open; guest auth plus allow-all permissions is the same demo posture by another route. Upstream's Docker guide warns the default guest provider is not intended for containerized environments, and the getting-started guide says the standalone install is not a production-ready installation. Keep the default loopback bind, reach it over a tunnel or trusted LAN only, and do not load real organizational catalog data into it.",
+            "type": "warning"
+        },
+        {
+            "text": "What you get is source, on purpose: a freshly scaffolded Backstage app at /opt/backstage (git-initialized by create-app), built in place with the full dependency tree installed so you can evolve it. Framework upgrades are manual upstream steps in that repo (yarn backstage-cli versions:bump, follow template diffs, apply codemods, rebuild) -- /usr/bin/update deliberately does not bump versions for you; it rebuilds the current source (yarn install, yarn tsc, yarn build:backend, bundle extraction), briefly restarts the service, gates on a bounded GET / probe, and restores the previous backend/frontend dist output on failure. The replacement artifact is fully built before the service stops, so the stop/start is only the activation restart.",
+            "type": "info"
+        },
+        {
+            "text": "Build size and pinning honesty: defaults (4 CPU, 8192 MiB RAM, 32 GB disk) sit above upstream's documented standalone floor (20 GB disk, 6 GB memory) with headroom for PostgreSQL, the Yarn cache and build output. On the pinned 0.9.5 scaffold the measured host build peaked at about 4.3 GB RSS (yarn install; tsc and build:backend were far lighter) and the app tree is about 2 GB before PostgreSQL and caches. @backstage/create-app@0.9.5 is pinned exactly (latest is refused); create-app fetches its yarn.lock seed from upstream master by upstream design, so dependency resolution follows that seed plus the pinned template package versions rather than a hermetic lockfile snapshot. Node 24 comes from NodeSource via the core helper, with an installer check that the installed Node satisfies the scaffold engines (^24.15.0 or 26.13+).",
+            "type": "info"
+        },
+        {
+            "text": "Secrets and database: the installer generates the PostgreSQL password and BACKEND_SECRET once (openssl rand -hex 32) into /opt/backstage.env (mode 0600, deliberately outside the app git tree so operator commits cannot sweep secrets into history), writes an operator copy to /root/backstage-credentials.txt (mode 0600, root only) and the database credential to /root/backstage-db-credentials.txt (mode 0600); values are never printed. Existing env files are preserved and never regenerated. PostgreSQL 16 runs in this container; the backstage role has CREATEDB so Backstage can auto-create its per-plugin databases on first start. Back up /opt/backstage.env together with the PostgreSQL data and with /opt/backstage itself.",
+            "type": "warning"
+        },
+        {
+            "text": "Access and TLS: the installer binds loopback 127.0.0.1:7007 by default (plain HTTP, no TLS listener) and seeds app.baseUrl/backend.baseUrl to match. For LAN or public evaluation, preset var_backstage_base_url to the public origin (and var_backstage_host/var_backstage_port if needed; the installer accepts IPv4, localhost and wildcard listen hosts, because its override uses the same string listen form as upstream's production config) before creating the container, or edit BACKSTAGE_HOST/BACKSTAGE_PORT/BACKSTAGE_BASE_URL in /opt/backstage.env plus the matching listen/baseUrl values in /opt/backstage-eval.yaml, then systemctl restart backstage. Installer overrides live in /opt/backstage-eval.yaml (loaded last, no secrets inside); the scaffolded app-config.yaml and app-config.production.yaml in /opt/backstage remain the operator's to edit. Front any non-loopback bind with your own TLS reverse proxy on a trusted network only, and keep baseUrl equal to the URL users actually open or auth redirects will break.",
+            "type": "warning"
+        },
+        {
+            "text": "Demo limitations to expect: the catalog is the scaffolded examples/ demo data (entities.yaml, org.yaml, one scaffolder template); the GitHub integration token is intentionally unset, which Backstage resolves by dropping that config key rather than using a dummy token. The demo scaffolder template and TechDocs generation expect Docker in the scaffolded config (techdocs generator runIn docker), so those demo paths fail inside this LXC until reconfigured (for example TechDocs runIn local); the Kubernetes plugin likewise has no cluster to talk to. Turning this scaffold into a portal is exactly the upstream developer workflow: add a real auth provider in packages/app and packages/backend, replace the allow-all policy, configure catalog locations and integrations, then rebuild via /usr/bin/update.",
+            "type": "info"
+        },
+        {
+            "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), far below this installer's 8192 MiB RAM / 32 GB disk defaults and upstream's own 6 GB memory / 20 GB disk floor for the scaffolded app -- the in-container source build alone (scaffold, yarn install, yarn tsc, yarn build:backend) peaked at about 4.3 GB RSS when measured on the host. The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body for the host-probe evidence used instead. The guest-auth demo framing is likewise deliberate: this evaluation scaffold must never be marked as a production-ready portal by any test.",
+            "type": "info"
+        }
+    ]
+}

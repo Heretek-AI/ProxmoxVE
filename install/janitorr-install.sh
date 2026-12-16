@@ -32,7 +32,7 @@ update_os
 # homebrew-tap's registry only and the probe below is process-based, never a
 # fake HTTP curl. The launcher seeds /opt/janitorr/var/janitorr/application.yml
 # (mode 0600) on first start from the packaged sample (upstream's template
-# with every client disabled and dry-run true, writable paths rewritten under
+# with every client and cleanup schedule disabled and dry-run true, writable paths rewritten under
 # the state tree); the installer preserves an existing config and never
 # generates daemon secrets because all *arr/Jellyfin API keys are operator-
 # supplied in that config. No database is used.
@@ -104,7 +104,7 @@ janitorr_seed_config() {
   )
   janitorr_patch_config
   chmod 600 "$JANITORR_CONFIG_FILE"
-  msg_ok "Seeded ${JANITORR_CONFIG_FILE} from the packaged sample (mode 0600, clients disabled, dry-run true)"
+  msg_ok "Seeded ${JANITORR_CONFIG_FILE} from the packaged sample (mode 0600, clients and cleanup schedules disabled, dry-run true)"
 }
 
 # Bounded process probe: Janitorr binds no socket (tap port 18139 is
@@ -290,7 +290,7 @@ fi
 msg_ok "Janitorr process probe passed"
 
 msg_info "Note: Janitorr is a background cleanup scheduler with no web UI and no listening port (tap port 18139 is reserved in the registry only); all Radarr/Sonarr/Jellyseerr/Jellyfin/Emby/stats services are external and not bundled, and no database is used."
-msg_info "Note: the seeded ${JANITORR_CONFIG_FILE} (mode 0600) has every client disabled and dry-run true so the service starts safely. Enable only the clients you run, replace their placeholder URLs and API keys, set file-system.leaving-soon-dir/media-server-leaving-soon-dir to the same media paths your *arrs and Jellyfin use, keep dry-run on until you trust the rules, then: systemctl restart janitorr"
+msg_info "Note: the seeded ${JANITORR_CONFIG_FILE} (mode 0600) has every client and cleanup schedule disabled and dry-run true so the service starts safely. Enable only the clients and cleanup schedules you run, replace their placeholder URLs and API keys, set file-system.leaving-soon-dir/media-server-leaving-soon-dir to the same media paths your *arrs and Jellyfin use, keep dry-run on until you trust the rules, then: systemctl restart janitorr"
 msg_info "Note: ${JANITORR_ENV_FILE} (mode 0600) pins JANITORR_VAR and optional JAVA_TOOL_OPTIONS; the installer generates no daemon secret. No generated credentials are printed. Back up ${JANITORR_VAR_DIR} (config) and ${JANITORR_ENV_FILE} if you customise them."
 
 motd_ssh

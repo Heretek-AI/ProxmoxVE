@@ -1,0 +1,60 @@
+{
+    "name": "OpenCTI",
+    "slug": "opencti",
+    "categories": [
+        6
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18143,
+    "documentation": "https://filigran.io/docs/opencti/",
+    "website": "https://github.com/OpenCTI-Platform/opencti",
+    "logo": null,
+    "config_path": "/opt/opencti/opencti.env",
+    "description": "OpenCTI (OpenCTI-Platform/opencti 7.261215.0): an open-source cyber threat intelligence platform with a STIX2 knowledge graph, GraphQL API, web UI and Python ingestion worker. This LXC consumes the Heretek-AI/homebrew-tap standalone opencti package (tap-pkg.func, checksum-verified, no Linuxbrew) on Node 24 and CPython 3.13, provisions loopback-only Elasticsearch 8 (Elastic APT repo), password-protected Redis, RabbitMQ and a SHA-256-pinned pgsty/silo S3 service in the same container, and runs the platform and opencti-worker under systemd. Generated secrets live once in the mode-0600 /opt/opencti/opencti.env, the platform listens on all interfaces on APP__PORT 18143 (upstream has no bind-host knob) in plain HTTP behind your TLS reverse proxy, and a bounded /health probe gates install and update. Upstream connectors are not bundled.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/opencti.sh",
+            "resources": {
+                "cpu": 4,
+                "ram": 8192,
+                "hdd": 30,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default OpenCTI credentials. The installer generates the initial admin email admin@opencti.local, a strong admin password, a UUIDv4 admin API token, an encryption key, a health access key and the backing-service passwords once into /opt/opencti/opencti.env (mode 0600) and writes an operator copy to /root/opencti-credentials.txt (mode 0600, root only); values are never printed by the installer. Sign in after the health probe passes and change the admin password. Back up the env file together with the service data and keep it private.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: an existing /opt/opencti/opencti.env is preserved and never regenerated over. Keep APP__ENCRYPTION_KEY, APP__ADMIN__TOKEN and the Redis/RabbitMQ/Silo passwords stable for an existing deployment: rotating the encryption key breaks stored encrypted platform secrets, and regenerating dependency passwords breaks the matching service configuration. SMTP is disabled by default (SMTP__ENABLED=false); configure a relay in the env file before enabling mail notifications.",
+            "type": "warning"
+        },
+        {
+            "text": "Managed backing services: Elasticsearch 8.x (from the Elastic APT repository, loopback 127.0.0.1:9200, single-node with security disabled), Redis (127.0.0.1:6379, password-protected), RabbitMQ (127.0.0.1:5672, management 127.0.0.1:15672, distribution 127.0.0.1:25672 and epmd 127.0.0.1:4369) and pgsty/silo S3 (pinned RELEASE.2026-12-16T00-00-00Z .deb verified by SHA-256, loopback 127.0.0.1:9000, console 127.0.0.1:9001) all run in this container. Elasticsearch may require vm.max_map_count=1048575 on the Proxmox host for large mappings. The opencti-worker systemd unit is enabled for connector/ingestion queues, but upstream connector images are not bundled; connect them to the platform API and shared services separately.",
+            "type": "info"
+        },
+        {
+            "text": "TLS and bind warning: OpenCTI's server has no bind-host knob (upstream httpServer.listen(PORT)), so setting APP__PORT=18143 makes the HTTP listener reachable on ALL interfaces of the container, not loopback-only. The packaged platform provides no TLS listener by default: set APP__BASE_URL in /opt/opencti/opencti.env to your public origin (preset var_opencti_host / var_opencti_base_url or OPENCTI_BASE_URL before creating the container), put your own TLS reverse proxy and/or a Proxmox firewall in front of port 18143, then restart opencti. Do not expose the plain-HTTP port raw to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Updates and pin limitation: /usr/bin/update runs tap_pkg_update with the exact pinned version 7.261215.0 (the per-package opencti-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; keep the pin in step with homebrew-tap pkg/packages.json), relinks both launchers, restarts opencti, gates on the bounded /health probe and rolls back to the previous version on failure. The env file and /opt/opencti/var/opencti state live outside the versioned tap keg and persist across updates. Until the standalone opencti artifact is published to Heretek-AI/homebrew-tap, install and update fail closed with no version activated.",
+            "type": "info"
+        },
+        {
+            "text": "Licence and scope: OpenCTI Community Edition is Apache-2.0; Enterprise Edition features are licensed separately under the OpenCTI Enterprise Edition License and require a Filigran licence. XTM One / XTM Hub integrations are optional and off without a token/URL configured. This LXC packages the platform and its worker only, not the upstream Docker compose stack or connectors.",
+            "type": "info"
+        }
+    ]
+}

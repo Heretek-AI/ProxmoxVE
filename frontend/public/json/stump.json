@@ -1,0 +1,56 @@
+{
+    "name": "Stump",
+    "slug": "stump",
+    "categories": [
+        13
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18027,
+    "documentation": "https://github.com/stumpapp/stump",
+    "website": "https://github.com/stumpapp/stump",
+    "logo": null,
+    "config_path": "/opt/stump/stump.env",
+    "description": "Stump (stumpapp/stump 0.1.16): a self-hosted comics, manga and digital book server with OPDS v1.2/v2 support (EPUB/PDF/CBZ/CBR) serving its web UI from the packaged client bundle. This LXC consumes the Heretek-AI/homebrew-tap standalone stump package (tap-pkg.func, checksum-verified, no Linuxbrew; the pinned upstream stump_server binary plus share/stump/client, no cargo build and no external database) and runs it as a systemd service on the tap registry port 18027. The embedded SQLite database (stump.db) and Stump.toml live in /opt/stump/var/stump (mode 0700, created on first start); STUMP_CONFIG_DIR, STUMP_CLIENT_DIR, STUMP_IP and STUMP_PORT are pinned in /opt/stump/stump.env. A bounded web UI probe (GET / on the bind/port) gates both install and update.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/stump.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials and no setup account is seeded. An unclaimed server prompts for initialization on first start; register the first account immediately on the loopback bind -- it becomes the server owner -- then add your libraries from the web UI. Manage accounts from the CLI (stump_server account list / reset-password / reset-owner) with STUMP_CONFIG_DIR=/opt/stump/var/stump.",
+            "type": "info"
+        },
+        {
+            "text": "Bind warning: the installer defaults to the tap formula loopback bind 127.0.0.1:18027, reachable only inside the container and through your reverse proxy or an SSH tunnel. The server speaks plain HTTP and has no TLS listener of its own. For LAN use set STUMP_IP (and optionally STUMP_PORT) in /opt/stump/stump.env (preset var_stump_ip before creating the container), put a TLS reverse proxy in front, and restart systemctl restart stump; with a 0.0.0.0 bind the UI answers on the container address port 18027. Do not expose plain HTTP raw to the internet. Environment variables override Stump.toml, so edit /opt/stump/stump.env (not just Stump.toml) to change the bind or port.",
+            "type": "warning"
+        },
+        {
+            "text": "PDFium limitation (honest, not a missing install step): PDFium is not bundled -- upstream binary releases ship no libpdfium (only the Docker image does) -- so opening/rendering PDFs fails with PdfConfigurationError. To enable PDF support, download libpdfium for this platform yourself and point PDFIUM_PATH at the library file itself in /opt/stump/stump.env (preset var_stump_pdfium_path before creating the container), then restart the service. EPUB/CBZ/CBR browsing is unaffected.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and data: STUMP_IP, STUMP_PORT, STUMP_CONFIG_DIR=/opt/stump/var/stump, STUMP_CLIENT_DIR=/opt/stump/current/share/stump/client and the optional PDFIUM_PATH live in /opt/stump/stump.env (mode 0600); apply edits with systemctl restart stump. State (stump.db plus Stump.toml, cache and thumbnail directories) lives in /opt/stump/var/stump (mode 0700) outside the versioned tap keg so updates never orphan it -- back the whole directory up together; the database holds bcrypt password hashes. The host must resolve libstdc++.so.6/libgcc_s.so.1/libm.so.6/libc.so.6 (the installer installs libstdc++6).",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: updates via /usr/bin/update run tap_pkg_update (checksum-verified swap of /opt/stump/current from the per-package stump-latest release), restart the service, and gate on the web UI probe, rolling back to the previous version when the probe fails. The env file and state directory live outside the versioned tap keg so updates never orphan them. Until the standalone stump artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated.",
+            "type": "info"
+        }
+    ]
+}

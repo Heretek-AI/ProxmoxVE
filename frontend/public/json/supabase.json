@@ -1,0 +1,70 @@
+{
+  "name": "Supabase",
+  "slug": "supabase",
+  "categories": [
+    8,
+    20,
+    3
+  ],
+  "date_created": "2026-12-16",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 18136,
+  "documentation": "https://supabase.com/docs/guides/self-hosting/docker",
+  "website": "https://supabase.com",
+  "logo": null,
+  "config_path": "/opt/supabase/.env",
+  "description": "Supabase is the open-source Postgres development platform: hosted Postgres with extensions, Auth, auto-generated REST/GraphQL APIs, Realtime, Database and Edge Functions, file Storage, an AI/vector toolkit and the Studio dashboard. Upstream's only supported self-hosted deployment is its Docker Compose stack (supabase/supabase docker/, pinned here at self-hosted/v0.8.6, commit d65dacdb74d173f73839c98c09d74ddcc88a6502); the homebrew-tap assessment for issue 415 (docs/supabase-assessment.md) found no honest single-service packaging viable, so this script installs Docker inside an unprivileged LXC (nesting/keyctl enabled, no host socket passthrough) and runs the eleven-service base stack from /opt/supabase: Studio, Envoy API gateway (API_GW_HTTP_PORT 18136), GoTrue Auth, PostgREST, Realtime, Storage API, imgproxy, postgres-meta, Edge Runtime functions, PostgreSQL 17 and Supavisor. Every image is pinned by tag and digest via SUPABASE_IMAGE_* variables in /opt/supabase/.env, all secrets (JWT_SECRET, HS256 ANON_KEY/SERVICE_ROLE_KEY, POSTGRES_PASSWORD, SECRET_KEY_BASE, VAULT_ENC_KEY, PG_META_CRYPTO_KEY, S3_PROTOCOL_* etc.) are generated per install without the upstream example defaults, and Supavisor's 5432/6543 ports bind loopback only. Defaults to 4 CPU, 8192 MB RAM and 30 GB disk for the eleven-container stack. Optional upstream overrides (Logflare/Vector logs, S3/RustFS, Caddy/Nginx TLS, Kong, PgBouncer) are not deployed.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/supabase.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 8192,
+        "hdd": 30,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First run and dashboard login: no Supabase user or project admin is created for you. The Studio dashboard behind the Envoy gateway is protected by HTTP basic auth using DASHBOARD_USERNAME=supabase and the generated DASHBOARD_PASSWORD in /opt/supabase/.env (mode 0600, never printed by the installer). Log in, use the generated ANON_KEY and SERVICE_ROLE_KEY (legacy HS256 JWTs signed with the generated JWT_SECRET) or create users through Auth; DISABLE_SIGNUP defaults to false, so set DISABLE_SIGNUP=true in /opt/supabase/.env and restart supabase (systemctl restart supabase) once your users exist if the instance is reachable beyond a trusted LAN.",
+      "type": "warning"
+    },
+    {
+      "text": "Ports and TLS: only the Envoy API gateway is published on LAN interfaces, at port 18136 (override with var_supabase_port at create time; API_GW_HTTP_PORT/KONG_HTTP_PORT in .env). Dashboard, Auth, PostgREST, Realtime, Storage, Edge Functions, imgproxy, postgres-meta, Postgres and Supavisor stay on the Compose network; Supavisor's PostgreSQL 5432 and transaction-pooler 6543 ports are bound to 127.0.0.1 inside the container, not LAN interfaces (reach them with docker compose exec or an SSH tunnel). The gateway serves plain HTTP: put your own TLS reverse proxy in front before exposing Supabase to untrusted networks. Set var_supabase_public_url to your https origin before creating the container (it becomes SUPABASE_PUBLIC_URL, API_EXTERNAL_URL=<origin>/auth/v1 and SITE_URL in .env); without it the container IP and port 18136 are used. Edit .env and restart supabase to change API_EXTERNAL_URL or SITE_URL separately.",
+      "type": "warning"
+    },
+    {
+      "text": "Secrets generated at install (mode 0600, never committed, never printed): JWT_SECRET (base64 30), ANON_KEY and SERVICE_ROLE_KEY (HS256 JWTs signed with JWT_SECRET, 5-year expiry), POSTGRES_PASSWORD (hex 16), DASHBOARD_PASSWORD (hex 16), SECRET_KEY_BASE (base64 48, at least 64 characters), REALTIME_DB_ENC_KEY (hex 8, exactly 16 characters), VAULT_ENC_KEY (hex 16, exactly 32 characters), PG_META_CRYPTO_KEY (base64 24), S3_PROTOCOL_ACCESS_KEY_ID (hex 16), S3_PROTOCOL_ACCESS_KEY_SECRET (hex 32), MINIO_ROOT_PASSWORD (hex 16) and LOGFLARE_PUBLIC/PRIVATE_ACCESS_TOKEN (base64 24). The upstream .env.example defaults (example JWTs, your-super-secret passwords, example Vault key) are never used. An existing /opt/supabase/.env is preserved verbatim across reinstalls and only re-chmodded: rotating JWT_SECRET/ANON_KEY/SERVICE_ROLE_KEY invalidates every issued token, a new POSTGRES_PASSWORD only applies to a fresh database data directory and locks existing roles out, and a new VAULT_ENC_KEY cannot decrypt stored Supavisor configuration. The optional asymmetric/opaque sb_publishable_/sb_secret_ key flow (upstream utils/add-new-auth-keys.sh, requiring Node or Docker) is not generated; the stack runs in legacy HS256 API-key mode and SUPABASE_PUBLISHABLE_KEY/SUPABASE_SECRET_KEY/ANON_KEY_ASYMMETRIC/SERVICE_ROLE_KEY_ASYMMETRIC are written empty.",
+      "type": "warning"
+    },
+    {
+      "text": "Data, volumes and backups: PostgreSQL data is bind-mounted at /opt/supabase/volumes/db/data, Storage files at /opt/supabase/volumes/storage, and the supabase/postgres init scripts (roles, _supabase, _realtime, webhooks, pooler, logs, jwt) run only when the database directory is first initialized - editing them later does not affect an initialized database. Supavisor config (volumes/pooler/pooler.exs), Envoy routing (volumes/api/envoy/*, rendered per start by docker-entrypoint.sh), Realtime's entrypoint (volumes/realtime/docker-entrypoint.sh), the Edge Functions files (volumes/functions/*, with named volume deno-cache) and Studio snippets (volumes/snippets) complete the stack; db-config is a named volume holding the pgsodium key. Back up /opt/supabase/.env together with a consistent database dump or stopped copy of volumes/db/data, volumes/storage and the docker volumes (docker run --rm -v supabase_db-config:/data ...); never copy a live Postgres data directory while it is running.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: supabase-update [latest|vX.Y.Z] resolves the newest upstream self-hosted/v* release tag (or the validated tag you pass / preset as var_supabase_version), fetches that release's docker/docker-compose.yml, extracts the eleven base service images, resolves every Docker Hub and GHCR manifest digest, refuses downgrades, pulls all eleven new images before stopping anything, writes the update-in-progress marker, stops the service, snapshots .env and docker-compose.yml under /opt/supabase/backups, moves only the SUPABASE_RELEASE and SUPABASE_IMAGE_* pins in .env, restarts the service and verifies the gateway probe, rolling the pins back best-effort on failure. IMPORTANT: the updater moves image pins only. The embedded docker-compose.yml and config files stay at the pinned self-hosted/v0.8.6 layout; compose/env/config changes introduced by a newer release and database schema upgrades for existing data must be compared and applied following upstream's self-hosting update guide (and the upstream database backup procedure) - the pre-update config snapshot is not a data backup. Volumes are never removed (no compose down -v).",
+      "type": "warning"
+    },
+    {
+      "text": "Optional upstream features not deployed: the base stack is exactly the eleven default services. The logs override (Logflare analytics + Vector, whose migrations are one-way in 0.8.6), Caddy/Nginx TLS profiles, S3/RustFS storage backend, Kong gateway, PgBouncer pooler and PostgreSQL 15 override are not written to /opt/supabase. SMTP_HOST/PORT/USER/PASS/ADMIN_EMAIL/SENDER_NAME default to upstream placeholder values (supabase-mail/fake_mail_user) and OPENAI_API_KEY is empty: replace them in /opt/supabase/.env and restart supabase before relying on Auth email delivery or Studio AI features. Email sign-up is enabled by default with ENABLE_EMAIL_AUTOCONFIRM=false; without real SMTP configured no confirmation/reset mail is delivered. Edge Functions VERIFY_JWT defaults to false and the functions directory holds upstream's main/hello examples.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this unprivileged LXC (installed by the installer; nesting and keyctl are enabled by ct/supabase.sh - the same requirement every Docker-in-LXC script here has). The eleven-service stack is heavy: this script defaults to 4 CPU, 8192 MB RAM and 30 GB disk; raise var_ram/var_disk on busy hosts and monitor docker stats. Upstream licenses: the supabase/supabase repository and its Docker configuration are Apache-2.0; individual service images carry their own compatible upstream licenses (PostgreSQL, Envoy, GoTrue/Auth, PostgREST, Realtime, Storage API, imgproxy, postgres-meta, Edge Runtime, Studio, Supavisor). If a future Proxmox update breaks nested Docker, move the deployment (directory /opt/supabase plus named volumes) to a VM.",
+      "type": "warning"
+    },
+    {
+      "text": "E2E waiver: Docker-in-LXC in the dockur/proxmox harness is triple-nested (Docker in LXC in the dockur VM), so the CI E2E for this eleven-service Compose stack is expected to fail or time out on nesting and resources alone. The harness derives guest sizing from this script's declared defaults (8192 MB RAM and 30 GB disk, above its 1 GB/8 GB test-container caps), and the stack also requires pulling eleven large images plus initializing PostgreSQL. The embedded Compose stack was instead rendered and validated locally (docker compose config) against the live pinned digests, and the installer/updater shell and embedded config files were ShellChecked. This registry (tests/heretek/e2e_waivers.json) is the source of truth for this waiver.",
+      "type": "info"
+    }
+  ]
+}

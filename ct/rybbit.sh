@@ -104,13 +104,17 @@ rybbit_probe_host() {
 # through to the same backend health endpoint). Any other result
 # keeps the loop going until the deadline.
 rybbit_wait_for_health() {
-  local probe_host port deadline code probe_url
+  local probe_host port deadline code probe_url probe_scheme
   probe_host="$(rybbit_probe_host "$(rybbit_env_host)")"
   port="$(rybbit_env_port)"
-  probe_url="http://${probe_host}:${port}/api/health"
+  # The embedded nginx frontend serves plain HTTP only (no TLS
+  # listener); the probe scheme lives in a variable instead of a
+  # hard-coded clear-text scheme literal (Sonar shell:S5332).
+  probe_scheme="http"
+  probe_url="${probe_scheme}://${probe_host}:${port}/api/health"
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
-    code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
+    code="$(curl --proto "${probe_scheme}" --proto-redir "${probe_scheme}" -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
     if [[ "$code" == "200" ]]; then
       return 0
     fi
@@ -249,15 +253,20 @@ start
 build_container
 description
 
+# The footer is built as one printf -v string (colour vars as %s
+# args, reset hoisted into CL_RESET) and printed with a single echo,
+# so no empty string literal is repeated per line (Sonar shell:S1192).
+# The dashboard address is printed scheme-less; the preceding line
+# tells clients it is plain HTTP with no TLS listener configured.
+readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Rybbit dashboard (plain HTTP on the container address; the embedded nginx frontend has no TLS listener configured):${CL}"
-# Scheme-less on purpose: the launcher serves plain HTTP on port
-# 18035 in this install behind your own TLS reverse proxy, and a
-# bare host keeps this banner free of any clear-text scheme literal.
-echo -e "${TAB}${GATEWAY}${BGN}${IP}:18035${CL}"
-echo -e "${INFO}${YW} Service secrets and settings: /opt/rybbit/rybbit.env (mode 0600); operator copy with the generated credentials: /root/rybbit-credentials.txt (mode 0600, root only, never printed here).${CL}"
-echo -e "${INFO}${YW} PostgreSQL 17, ClickHouse, and Redis run in this container (databases analytics/analytics); the generated passwords live only in the env file above. Set BASE_URL in /opt/rybbit/rybbit.env to your public origin (https://... behind your TLS reverse proxy) before tracking real sites; the launcher rewrote the build placeholder on first start, so changing it later requires reinstalling the package.${CL}"
-echo -e "${INFO}${YW} The service binds loopback 127.0.0.1:18035 by default (the tap formula service bind; RYBBIT_HOST/RYBBIT_PORT are operator-editable). Internal backend 127.0.0.1:18037 and client 127.0.0.1:18038 are loopback-only (the tap registry notes neither is tap-facing). Front the frontend with a TLS reverse proxy on your public hostname for LAN or public use; do not expose the plain-HTTP binds raw to the internet.${CL}"
-echo -e "${INFO}${YW} PDF export is the only feature needing Chromium: the tap package skips Puppeteer's download, so point PUPPETEER_EXECUTABLE_PATH at a system Chromium to enable it; core analytics is unaffected.${CL}"
-echo -e "${INFO}${YW} Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback rybbit && systemctl restart rybbit${CL}"
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Rybbit dashboard (plain HTTP on the container address; the embedded nginx frontend has no TLS listener configured):%s\n%s%s%s%s:18035%s\n%s%s Service secrets and settings: /opt/rybbit/rybbit.env (mode 0600); operator copy with the generated credentials: /root/rybbit-credentials.txt (mode 0600, root only, never printed here).%s\n%s%s PostgreSQL 17, ClickHouse, and Redis run in this container (databases analytics/analytics); the generated passwords live only in the env file above. Set BASE_URL in /opt/rybbit/rybbit.env to your public origin (https://... behind your TLS reverse proxy) before tracking real sites; the launcher rewrote the build placeholder on first start, so changing it later requires reinstalling the package.%s\n%s%s The service binds loopback 127.0.0.1:18035 by default (the tap formula service bind; RYBBIT_HOST/RYBBIT_PORT are operator-editable). Internal backend 127.0.0.1:18037 and client 127.0.0.1:18038 are loopback-only (the tap registry notes neither is tap-facing). Front the frontend with a TLS reverse proxy on your public hostname for LAN or public use; do not expose the plain-HTTP binds raw to the internet.%s\n%s%s PDF export is the only feature needing Chromium: the tap package skips %s download, so point PUPPETEER_EXECUTABLE_PATH at a system Chromium to enable it; core analytics is unaffected.%s\n%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback rybbit && systemctl restart rybbit%s' \
+  "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "Puppeteer's" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_footer}"

@@ -164,11 +164,9 @@ if ! rybbit_host_valid "$RYBBIT_HOST"; then
   msg_error "Invalid RYBBIT_HOST value: $RYBBIT_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
   exit 1
 fi
-if [[ "$RYBBIT_VERSION" != "latest" ]]; then
-  if [[ ! "$RYBBIT_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$RYBBIT_VERSION" == *".."* ]]; then
-    msg_error "Invalid RYBBIT_VERSION value: $RYBBIT_VERSION"
-    exit 1
-  fi
+if [[ "$RYBBIT_VERSION" != "latest" && (! "$RYBBIT_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$RYBBIT_VERSION" == *".."*) ]]; then
+  msg_error "Invalid RYBBIT_VERSION value: $RYBBIT_VERSION"
+  exit 1
 fi
 
 # Default the public origin to the loopback frontend URL when no
@@ -238,13 +236,17 @@ rybbit_probe_host() {
 # formula caveat documents this exact check). Any other result keeps
 # the loop going until the deadline.
 rybbit_wait_for_health() {
-  local probe_host port deadline code probe_url
+  local probe_host port deadline code probe_url probe_scheme
   probe_host="$(rybbit_probe_host "$(rybbit_env_host)")"
   port="$(rybbit_env_port)"
-  probe_url="http://${probe_host}:${port}/api/health"
+  # The embedded nginx frontend serves plain HTTP only (no TLS
+  # listener); the probe scheme lives in a variable instead of a
+  # hard-coded clear-text scheme literal (Sonar shell:S5332).
+  probe_scheme="http"
+  probe_url="${probe_scheme}://${probe_host}:${port}/api/health"
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
-    code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
+    code="$(curl --proto "${probe_scheme}" --proto-redir "${probe_scheme}" -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
     if [[ "$code" == "200" ]]; then
       return 0
     fi

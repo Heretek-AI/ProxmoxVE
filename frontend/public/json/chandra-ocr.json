@@ -1,0 +1,52 @@
+{
+    "name": "Chandra OCR",
+    "slug": "chandra-ocr",
+    "categories": [
+        20
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18147,
+    "documentation": "https://github.com/datalab-to/chandra",
+    "website": "https://github.com/datalab-to/chandra",
+    "logo": null,
+    "config_path": "/opt/chandra-ocr/chandra-ocr.env",
+    "description": "Chandra OCR 2 (upstream datalab-to/chandra 0.3.0): converts images and PDFs into structured Markdown, HTML, JSON layout chunks and extracted images while preserving tables, forms, handwriting, math and reading order. This LXC consumes the Heretek-AI/homebrew-tap standalone chandra-ocr package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs the upstream zero-extra-dependency web viewer (chandra_app) as a systemd service on the tap registry port 18147, loopback by default, with CPython 3.12 provisioned in-container. OCR inference is external: no vLLM server and no model weights are bundled (the default vllm method needs a reachable OpenAI-compatible vLLM server serving datalab-to/chandra-ocr-2; the upstream hf extra torch/transformers is not packaged). A bounded GET /info probe on loopback gates install and update.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/chandra-ocr.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 12,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run - external inference is mandatory for OCR: the installer seeds /opt/chandra-ocr/chandra-ocr.env (mode 0600) once from the packaged pristine sample and never overwrites an existing file. The viewer boots and answers its local GET /info liveness probe without a backend, but OCR uploads and the chandra CLI fail until VLLM_API_BASE, VLLM_API_KEY and VLLM_MODEL_NAME point at a reachable OpenAI-compatible vLLM server serving datalab-to/chandra-ocr-2 (upstream tests vllm/vllm-openai:v0.17.0; first server load pulls about 10.6 GB of weights on that server). Edit the env file (preset CHANDRA_OCR_VLLM_API_BASE / CHANDRA_OCR_VLLM_API_KEY or var_chandra_ocr_vllm_api_base before install if you prefer), then systemctl restart chandra-ocr. There are no seeded application credentials; the viewer has no login.",
+            "type": "info"
+        },
+        {
+            "text": "Bind and authentication warning: the service binds loopback 127.0.0.1:18147 in plain HTTP by default (the tap formula service bind; upstream viewer default is 127.0.0.1:8000). The viewer has NO authentication and accepts document uploads, and the installer rejects non-loopback CHANDRA_OCR_HOST values. Keep it loopback or front it with your own TLS reverse proxy on the same host; apply CHANDRA_HOST/CHANDRA_PORT edits from /opt/chandra-ocr/chandra-ocr.env with systemctl restart chandra-ocr only deliberately.",
+            "type": "warning"
+        },
+        {
+            "text": "Honest scope and licensing: the packaged build is the upstream base chandra-ocr install (no hf extra), so the local chandra --method hf backend is unavailable because torch, torchvision, transformers and accelerate (multi-GB CUDA wheels on PyPI) are not bundled; use an external vLLM server. chandra_vllm is only the upstream Docker/Podman launcher helper and requires host Docker/Podman plus an NVIDIA GPU, so it does not work inside this unprivileged LXC. The repository code is Apache-2.0, but the datalab-to/chandra-ocr-2 model weights are under the modified AI Pubs OpenRAIL-M licence with use restrictions and attribution/share-alike terms, and upstream states commercial self-hosting requires a licence; review before production use.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and updates: VLLM_API_BASE, VLLM_API_KEY, VLLM_MODEL_NAME, MODEL_CHECKPOINT and CHANDRA_HOST/CHANDRA_PORT live in /opt/chandra-ocr/chandra-ocr.env (mode 0600, never printed); runtime cache directories live under /opt/chandra-ocr/var/chandra-ocr so updates never orphan them. The systemd unit pins CHANDRA_VAR and CHANDRA_ENV_FILE and does not use EnvironmentFile, so provider keys never enter the unit environment. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 0.3.0 (the per-package chandra-ocr-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; keep the pin in step with homebrew-tap pkg/packages.json), relink chandra/chandra_app/chandra_vllm, restart the service, and gate on the bounded loopback /info probe, rolling back to the previous version when the restart or probe fails. The host must provide CPython 3.12 on PATH as python3.12 (provisioned via setup_uv by the installer) and a system libz.so.1.",
+            "type": "info"
+        }
+    ]
+}

@@ -261,7 +261,28 @@ compose() {
 }
 
 appsmith_healthy() {
-  timeout 30 compose exec -T appsmith /opt/appsmith/healthcheck.sh >/dev/null 2>&1
+  # timeout(1) can only exec a program, not the compose() shell
+  # function above (that fails with exit 127), so spell the docker
+  # compose invocation out here like the install-time probe does.
+  timeout 30 docker compose -p appsmith --project-directory /opt/appsmith -f "${compose_file}" exec -T appsmith /opt/appsmith/healthcheck.sh >/dev/null 2>&1
+}
+
+stop_stack() {
+  # Stop the Compose containers explicitly and independently of the
+  # unit stop. systemctl stop appsmith succeeds as a no-op when the
+  # unit is inactive, so chaining systemctl stop with compose stop
+  # via || would never stop containers started outside systemd (as
+  # an earlier updater path did with a bare compose up -d). Run the
+  # Compose stop first, then the unit stop (whose ExecStop tears the
+  # project down), and only report success when both succeeded.
+  local compose_stopped=0 unit_stopped=0
+  if compose stop >/dev/null 2>&1; then
+    compose_stopped=1
+  fi
+  if systemctl stop appsmith >/dev/null 2>&1; then
+    unit_stopped=1
+  fi
+  [[ "${compose_stopped}" == 1 && "${unit_stopped}" == 1 ]]
 }
 
 wait_for_ready() {
@@ -297,8 +318,12 @@ if [[ "${version}" == "${current}" ]]; then
   # The pin can already match after an update that failed its final
   # check (that path restores the old pin, so this is normally only
   # the "already up to date" case). A deliberately stopped service
-  # must stay stopped, so only an active-but-unhealthy stack is
-  # restarted once here.
+  # (inactive and not failed) must stay stopped, so only an
+  # active-but-unhealthy stack is restarted once here. An
+  # inactive-but-failed service is not deliberately stopped: a
+  # previous attempt left this pin installed without a running stack,
+  # so restart it once instead of reporting success for a stack that
+  # is not running.
   if systemctl is-active --quiet appsmith 2>/dev/null; then
     if ! appsmith_healthy; then
       echo "Appsmith ${version} is installed but not healthy; restarting once"
@@ -311,6 +336,17 @@ if [[ "${version}" == "${current}" ]]; then
         exit 1
       }
     fi
+    echo "Appsmith ${version} is already installed and healthy"
+  elif systemctl is-failed --quiet appsmith 2>/dev/null; then
+    echo "Appsmith ${version} is installed but the service is in a failed state; restarting once"
+    systemctl restart appsmith || {
+      echo "ERROR: restarting the appsmith service failed; see journalctl -u appsmith" >&2
+      exit 1
+    }
+    wait_for_ready || {
+      echo "ERROR: Appsmith ${version} did not become healthy after restart; see journalctl -u appsmith" >&2
+      exit 1
+    }
     echo "Appsmith ${version} is already installed and healthy"
   else
     echo "Appsmith ${version} is already installed (service intentionally stopped; not started)"
@@ -377,27 +413,51 @@ if ! compose pull; then
   exit 1
 fi
 
-if systemctl is-active --quiet appsmith 2>/dev/null; then
-  systemctl restart appsmith || {
-    echo "ERROR: restarting the appsmith service on ${version} failed; see journalctl -u appsmith" >&2
-    exit 1
-  }
-else
-  compose up -d || {
-    echo "ERROR: starting Appsmith ${version} failed; see journalctl -u appsmith" >&2
-    exit 1
-  }
+# Preserve deliberate stoppage across the upgrade: only a stack that
+# was active (or in a failed state, which is not a deliberate stop —
+# see the same-version branch above) is restarted and gated on
+# readiness here. A deliberately stopped stack gets the new pin and
+# image only and stays stopped until the operator starts it, exactly
+# like the same-version case.
+start_after_update=0
+if systemctl is-active --quiet appsmith 2>/dev/null || systemctl is-failed --quiet appsmith 2>/dev/null; then
+  start_after_update=1
 fi
-if ! wait_for_ready; then
-  # The new release booted far enough to be restarted but never became
-  # healthy. Stop it so it cannot keep writing, restore the old pin,
-  # and leave the downgrade decision to the operator: its migrations
-  # (and the embedded MongoDB 7.0 FCV floor) may already have run, in
-  # which case the previous release cannot read the stacks data.
-  systemctl stop appsmith 2>/dev/null || compose stop 2>/dev/null || true
-  restore_pin
-  echo "ERROR: Appsmith ${version} did not become healthy; the stack was stopped and the ${current} pin restored in ${env_file}. Do NOT start ${current} against the current /opt/appsmith/stacks until you have checked the logs (docker compose -f ${compose_file} logs): if ${version} already migrated the data, restore /opt/appsmith/stacks and ${env_file} from your pre-update backup first." >&2
-  exit 1
+
+if [[ "${start_after_update}" == 1 ]]; then
+  if ! systemctl restart appsmith; then
+    # The pin already points at the new release; restore the old one
+    # so a retry of this target re-enters the upgrade path instead of
+    # stranding the target pin on a service that never started.
+    if stop_stack; then
+      stop_note="the stack was stopped"
+    else
+      stop_note="stopping the stack failed (the new release may still be running)"
+    fi
+    restore_pin
+    echo "ERROR: restarting the appsmith service on ${version} failed; ${stop_note} and the ${current} pin restored in ${env_file}; see journalctl -u appsmith" >&2
+    exit 1
+  fi
+  if ! wait_for_ready; then
+    # The new release booted far enough to be restarted but never became
+    # healthy. Stop it so it cannot keep writing (Compose containers
+    # explicitly, independently of the unit stop — see stop_stack),
+    # restore the old pin, and leave the downgrade decision to the
+    # operator: its migrations (and the embedded MongoDB 7.0 FCV floor)
+    # may already have run, in which case the previous release cannot
+    # read the stacks data. Only claim the stack was stopped when the
+    # cleanup actually succeeded.
+    if stop_stack; then
+      stop_note="the stack was stopped and the ${current} pin restored in ${env_file}"
+    else
+      stop_note="stopping the stack failed (the new release may still be running) and the ${current} pin was restored in ${env_file}; stop the stack manually with: docker compose -f ${compose_file} stop"
+    fi
+    restore_pin
+    echo "ERROR: Appsmith ${version} did not become healthy; ${stop_note}. Do NOT start ${current} against the current /opt/appsmith/stacks until you have checked the logs (docker compose -f ${compose_file} logs): if ${version} already migrated the data, restore /opt/appsmith/stacks and ${env_file} from your pre-update backup first." >&2
+    exit 1
+  fi
+else
+  echo "Appsmith ${version} pin updated; the service was stopped before the update and remains stopped"
 fi
 echo "Updated Appsmith to ${version}"
 EOF

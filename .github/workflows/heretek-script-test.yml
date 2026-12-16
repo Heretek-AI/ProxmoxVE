@@ -3,6 +3,11 @@ name: Heretek script tests
 # Static gates on every PR touching Heretek scripts + a lightweight
 # dockur/proxmox LXC E2E run (create -> probe -> /usr/bin/update -> teardown).
 # See docs/ARCHITECTURE_SPEC.md (D5/D6) and heretek/tests/e2e/.
+# Paths include frontend/** (proposal 0.1): catalog-JSON contracts in
+# tests/heretek/test_contracts.py govern frontend/public/json/**, so a
+# JSON-only PR must run the suite. The workflow triggers on the
+# upstream-sync head branch too (PAT_WORKFLOW sync PRs trigger CI); the
+# G1/G3 head-ref exclusions live only in heretek-pr-checks.yml.
 #
 # Runner model: PRs use ubuntu-latest; dispatch with runner=self-hosted for
 # heavy/GPU scripts. The org's self-hosted runner (stx-halo) is OFFLINE as of
@@ -20,7 +25,9 @@ on:
       - "vm/**"
       - "heretek/**"
       - "tests/heretek/**"
+      - "frontend/**"
       - ".github/workflows/heretek-script-test.yml"
+      - ".github/workflows/heretek-pr-checks.yml"
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
@@ -48,6 +55,10 @@ concurrency:
 jobs:
   static-gates:
     name: Static gates
+    # Proposal 0.1: upstream-sync heads still run the contracts suite
+    # (the heretek-pr-checks G1/G3 exclusions do not apply here — this
+    # workflow never excluded them). Sync PRs opened with PAT_WORKFLOW
+    # trigger CI; if a sync head fails contracts, that is a real signal.
     if: github.repository == 'Heretek-AI/ProxmoxVE'
     runs-on: ubuntu-latest
     steps:
@@ -92,6 +103,67 @@ jobs:
           fi
           printf 'Checking %s\n' "${files[@]}"
           shellcheck --severity=warning --exclude=SC1090 "${files[@]}"
+
+      # Phase 0 (e2e-improvement-proposal 0.2): the two shift-left guards
+      # were lefthook-local only (lefthook-local.yml:42-47) and never ran
+      # in CI. Run them here on the PR diff, reusing the exact lefthook
+      # implementations. Scope is the PR-changed Heretek file set (the
+      # pre-existing 29 unallowlisted sonar findings stay grandfathered
+      # via the shrink-only allowlist; whole-tree mode would red every PR).
+      # LEFTHOOK_STRICT=1: fail closed if shellcheck/awk is missing — the
+      # static-gates job already installed shellcheck above. SONAR_
+      # PATTERNS_NO_STAGED_DIFF=1: the forbidden-marker guard is a
+      # staged-diff check with no staged index in CI; the marker ban is
+      # enforced below against the PR diff instead.
+      - name: Shift-left guards (embedded shell + Sonar patterns)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+          LEFTHOOK_STRICT: "1"
+          SONAR_PATTERNS_NO_STAGED_DIFF: "1"
+        run: |
+          # PR diff only (HEAD^1 on the merge commit checkout = exactly
+          # this PR's diff; merge-base fallback otherwise), same pattern
+          # as heretek-pr-checks.yml typos job.
+          if [ -n "${BASE_SHA:-}" ]; then
+            if git rev-parse --verify -q 'HEAD^2' >/dev/null 2>&1; then
+              diff_base='HEAD^1'
+            else
+              git fetch --no-tags origin "$BASE_SHA"
+              diff_base="$(git merge-base "$BASE_SHA" "$HEAD_SHA")"
+            fi
+          else
+            diff_base="$HEAD_SHA"
+          fi
+          # Lefthook scope (lefthook-local.yml:42-47): embedded-shell on
+          # ct/install .sh; sonar-patterns on .sh/.json. Kept identical
+          # in CI so the two gates cannot drift apart.
+          mapfile -t changed < <(git diff --name-only --diff-filter=AM "$diff_base" "$HEAD_SHA" -- 'ct/*.sh' 'install/*.sh' 'frontend/public/json/*.json' 2>/dev/null || true)
+          # Sonar-patterns also covers JSON; embedded-shell takes .sh only.
+          if [ "${#changed[@]}" -gt 0 ] && [ -n "${changed[0]:-}" ]; then
+            printf 'Shift-left guard files:\n%s\n' "${changed[@]}"
+            bash heretek/scripts/check_embedded_shell.sh "${changed[@]}"
+            bash heretek/scripts/check_sonar_patterns.sh "${changed[@]}"
+          else
+            echo "No ct/install/frontend-JSON files in this diff; shift-left guards skipped."
+          fi
+          # Forbidden-marker ban over the PR diff (CI replacement for the
+          # staged-diff guard): added lines must not carry suppression
+          # markers. The checker scripts/tests that name the patterns are
+          # exempt, mirroring check_sonar_patterns.sh.
+          marker_hits="$(git diff -U0 --no-color "$diff_base" "$HEAD_SHA" -- . \
+            | awk '
+              /^\+\+\+ b\// { cur = substr($0, 7); next }
+              /^\+[^+]/ {
+                c = substr($0, 2)
+                if (cur == "heretek/scripts/check_sonar_patterns.sh" || cur == "heretek/scripts/check_embedded_shell.sh" || cur == "heretek/scripts/check_sonar_patterns.allowlist" || cur == "tests/heretek/test_shiftleft_guards.py") next
+                if (index(c, "NOSONAR") > 0 || index(c, "@ts-ignore") > 0 || index(c, ".skip(") > 0 || index(c, "xit(") > 0) print cur ": " c
+              }' || true)"
+          if [ -n "$marker_hits" ]; then
+            printf '%s\n' "$marker_hits"
+            echo "::error::Forbidden suppression markers in added lines (see AGENTS.md: fix the root cause, never silence findings)."
+            exit 1
+          fi
 
       - name: Python unit tests (tests/heretek)
         run: python3 -B -m unittest discover -s tests/heretek -p 'test_*.py' -v
@@ -188,6 +260,8 @@ jobs:
         env:
           CT_SCRIPT: ${{ steps.choose.outputs.script }}
         run: |
+          # Image pinned by digest (proposal 0.6): was :latest, so a guest
+          # regression could land unreviewed between PRs. Bump deliberately.
           # REQUIRE_KVM is left at the image default (Y): PREFLIGHT already
           # proved KVM usable; REQUIRE_KVM=N only drops the image's own
           # preflight and falls back to TCG emulation, which never booted
@@ -196,7 +270,7 @@ jobs:
             --device /dev/kvm --device /dev/fuse \
             -p 8006:8006 -p 2222:22 \
             -v "$PWD:/work" \
-            dockurr/proxmox:latest
+            dockurr/proxmox@sha256:cc20ad9c45a67eafe41da43cad5e9f2f91269b85cd28abba9697e408a80ed61e
           # Readiness probe: pveproxy active AND `pct list` works — that is
           # the stack bootstrap + run-ct-test.sh need. `pvecm status` can
           # NEVER be the probe on a fresh standalone guest: it exits 2

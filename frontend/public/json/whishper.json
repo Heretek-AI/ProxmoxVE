@@ -1,0 +1,57 @@
+{
+    "name": "Whishper",
+    "slug": "whishper",
+    "categories": [
+        13,
+        20
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18016,
+    "documentation": "https://github.com/pluja/anysub",
+    "website": "https://github.com/pluja/anysub",
+    "logo": null,
+    "config_path": "/opt/whishper/whishper.env",
+    "description": "Whishper (upstream pluja/anysub 4.4.0, formerly Whishper 3): turn audio and video into subtitles with a SvelteKit web UI plus a local Python worker (WhisperX) with word timings, a subtitle editor and SRT/WebVTT/LRC/TXT/JSON export. This LXC consumes the Heretek-AI/homebrew-tap standalone whishper package (tap-pkg.func, checksum-verified, no Linuxbrew) with the exact 4.4.0 pin, and provisions the runtime's host tools: Node.js 24, CPython 3.12 via uv, and ffmpeg. The packaged Python/WhisperX CPU runtime (PyTorch CPU wheels, about 2 GiB) is created on first use under /opt/whishper/var/whishper/cpu by the non-root whishper service user via whishper-setup (outbound HTTPS required once; the installer runs it before enabling the service), and data/database/models live under /opt/whishper/var/whishper/app outside the versioned keg. The service runs the packaged supervisor (web UI plus local worker) as the whishper system user with a mode-0600 /opt/whishper/whishper.env, binds loopback 127.0.0.1:18016 by default, and gates install and update on a bounded GET /api/health probe with rollback. CPU transcription only; CUDA is upstream-only as a separate container image and ANYSUB_DEVICE=cuda is rejected.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/whishper.sh",
+            "resources": {
+                "cpu": 4,
+                "ram": 4096,
+                "hdd": 32,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run and resource requirements: there are no default application credentials and no owner account is seeded. The first runtime-creating invocation of the standalone package downloads and installs the Python 3.12/WhisperX CPU runtime via uv (uv sync --locked --no-dev --extra speech --extra cpu; PyTorch CPU wheels, about 2 GiB, outbound HTTPS access to PyPI/PyTorch/uv indexes required once, a few minutes and at least 8 GiB free under /opt/whishper/var/whishper). The installer runs whishper-setup once as the non-root whishper service user before enabling the service, and updates re-run it when the pinned package version changes (the uv cache under var/whishper/cpu/cache/uv may satisfy most of the download). Transcription models (tiny..large-v3-turbo) are not bundled and download on first transcription via Administration > Transcription, so plan additional disk and outbound network for the model you choose; the default container resources (4 CPU, 4096 MB RAM, 32 GB disk) cover the runtime plus moderate models but larger models and long media need more disk. CPU transcription only: upstream ships CUDA as a separate container image (ghcr.io/pluja/anysub-worker:4.4.0-cuda) and this tap build rejects ANYSUB_DEVICE=cuda.",
+            "type": "info"
+        },
+        {
+            "text": "First owner account: open the web UI, read the one-time setup code from the service log (journalctl -u whishper), and enter it on /setup to create the owner account. The setup code is held in memory and changes on service restart; it is never printed by the installer.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets, configuration, and persistence: runtime settings live in /opt/whishper/whishper.env (mode 0600, seeded once and preserved on reinstall): WHISHPER_VAR=/opt/whishper/var/whishper pins the runtime tree outside the versioned tap keg, WHISHPER_HOST/WHISHPER_PORT hold the validated bind overrides, and ANYSUB_DEVICE=cpu is pinned. The runtime venv, uv cache, SQLite database (app/database/anysub.db), uploaded media (app/data) and models (app/models) live under /opt/whishper/var/whishper, owned by the non-root whishper service user, and are never touched by updates or rollbacks. The service is whishper.service; apply env edits with systemctl restart whishper. Back up /opt/whishper/whishper.env and /opt/whishper/var/whishper together.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS and bind warning: the installer binds loopback 127.0.0.1:18016 in plain HTTP by default (the tap registry port and tap formula service bind; upstream's Docker default is 5173). For LAN or public use set WHISHPER_HOST/WHISHPER_PORT in /opt/whishper/whishper.env (preset var_whishper_host / var_whishper_port before creating the container only if you must bind beyond loopback), put your own TLS reverse proxy on your public hostname in front of the bind, and restart with systemctl restart whishper. The packaged SvelteKit server has no TLS listener; do not expose the plain-HTTP bind raw to the internet. BETTER_AUTH_URL/ANYSUB_APP_URL are derived by the launcher as http://${WHISHPER_HOST}:${WHISHPER_PORT}, so use a non-loopback bind only behind the proxy.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and updates: updates via /usr/bin/update run tap_pkg_update with the exact pinned version 4.4.0 against the per-package whishper-latest release (the per-package release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json and must be bumped by editing this script when the tap publishes a newer build). The updater relinks the whishper launchers, stops the service, refreshes the Python/PyTorch runtime as the whishper user if the version changed, restarts the service, and gates on the bounded GET /api/health probe (SQLite select 1, HTTP 200 with {\"status\":\"ok\"}), rolling back to the previous version and probing it when runtime setup, restart, or the probe fails. The env file and /opt/whishper/var/whishper tree live outside the versioned tap keg so updates never orphan data, runtime, or downloaded models. Licence: AGPL-3.0-only (upstream pluja/anysub); review the upstream licence before modifying, redistributing, or network-exposing the service.",
+            "type": "info"
+        }
+    ]
+}

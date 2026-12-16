@@ -1,0 +1,52 @@
+{
+    "name": "Psono",
+    "slug": "psono",
+    "categories": [
+        6
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18115,
+    "documentation": "https://doc.psono.com/",
+    "website": "https://www.psono.com/",
+    "logo": null,
+    "config_path": "/opt/psono/psono.env",
+    "description": "Psono (upstream psono/psono-server 7.5.16): the self-hosted password-manager API server (Django 5.2 + DRF on Daphne ASGI) backed by PostgreSQL. This LXC consumes the Heretek-AI/homebrew-tap standalone psono package (tap-pkg.func, checksum-verified, no Linuxbrew; CPython 3.14 from uv, sources and pinned dependency closure under libexec, launcher bin/psono) and runs PostgreSQL 16 in the same container via the core setup_postgresql helpers (database and user psono with the pgcrypto and ltree extensions). The generated database password and six Psono server secrets are written once into the mode-0600 env file /opt/psono/psono.env (operator copy at /root/psono-credentials.txt), never printed or regenerated over an existing file; the editable settings file /opt/psono/.psono_server/settings.yaml is seeded once from the keg sample (mode 0600), migrations run once via the launcher (presetup + migrate, re-run by updates), and a bounded GET /healthcheck/ probe gates install and update. The API server binds loopback 127.0.0.1:18115 by default. Upstream's web client (psono-client), admin client, browser extensions and mobile apps are separate projects and are not bundled.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/psono.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: no user account is seeded and default_credentials is null. Either configure EMAIL_* and WEB_CLIENT_URL in /opt/psono/.psono_server/settings.yaml and register the first account through the web client (registration requires both), or bootstrap an active account in the container with 'psono manage createuser <username> <password> <email>' (note the password on that command line is visible to local process listings; change it afterwards). Upstream's web client (psono-client), admin client, browser extensions and mobile apps are separate projects and are not bundled: this LXC runs the Psono API server only (GET /info/ and GET /healthcheck/ are the unauthenticated probes).",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: the installer generates the PostgreSQL password once and six Psono server secrets (SECRET_KEY, ACTIVATION_LINK_SECRET, DB_SECRET, EMAIL_SECRET_SALT, PRIVATE_KEY, PUBLIC_KEY) into /opt/psono/psono.env (mode 0600) with an operator copy at /root/psono-credentials.txt (mode 0600, root only); values are never printed by the installer. It preserves an existing env file and never regenerates secrets over it: a new database password breaks the matching PostgreSQL role, a new SECRET_KEY signs every session out, and new PRIVATE_KEY/DB_SECRET/EMAIL_SECRET_SALT values cannot decrypt or look up existing stored data. Back up /opt/psono/psono.env, /root/psono-credentials.txt and /opt/psono/.psono_server/settings.yaml together with the PostgreSQL data, and keep them private. Do not put these values in Homebrew-style world-readable env files; the service env file is mode 0600 and root-owned.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS and bind warning: the installer binds loopback 127.0.0.1:18115 in plain HTTP by default (the tap formula service bind; upstream's Docker default is all interfaces on port 80). For LAN or public use, set PSONO_HOST/PSONO_PORT in /opt/psono/psono.env (or preset var_psono_host/var_psono_port before creating the container), put your own TLS reverse proxy on your public hostname in front of the bind, set HOST_URL in /opt/psono/.psono_server/settings.yaml to that https origin, and restart with systemctl restart psono. The packaged Daphne server has no TLS listener: do not expose the plain-HTTP bind raw to the internet or an untrusted network.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and updates: non-secret Psono options live in /opt/psono/.psono_server/settings.yaml (mode 0600, seeded once from the packaged upstream sample; ALLOWED_DOMAINS is seeded as ['*'] and HOST_URL as the loopback origin, so review both before public use and add EMAIL_*/WEB_CLIENT_URL as needed). /opt/psono/psono.env holds the generated secrets, PSONO_DATABASE_URL, PSONO_HOME, bind/port and PSONO_HEALTHCHECK_TIME_SYNC_ENABLED=false (keeping the local health probe independent of outbound NTP). Apply edits with systemctl restart psono. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 7.5.16 (the per-package psono-latest release ships a releases-shaped manifest, so tap_pkg_update 'latest' fails closed; bump the pin in step with homebrew-tap pkg/packages.json), relink the launcher, stop the service, run presetup + migrate with the new keg, restart, and gate on the bounded GET /healthcheck/ probe (HTTP 200 reporting db_read/db_sync healthy), rolling back to the previous version when migration, restart or probe fails. The env file, settings file and PostgreSQL data live outside the versioned tap keg so updates never orphan them. Until the standalone psono artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated. Licence: Apache-2.0 (upstream VERSION.txt at the v7.5.16 tag still says 7.5.15 because its CI bumps the version during the container build; the package follows the release tag).",
+            "type": "info"
+        }
+    ]
+}

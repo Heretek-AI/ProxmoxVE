@@ -311,5 +311,20 @@ class ForbiddenStagedDiffTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
+class CiMarkerGateSelfTriggerTests(unittest.TestCase):
+    def test_workflow_marker_gate_does_not_name_its_own_patterns_literally(self):
+        # Regression: the CI forbidden-marker awk in heretek-script-test.yml
+        # named the markers literally, so the gate flagged its own
+        # definition line in the PR diff and Static gates went red on the
+        # PR that introduced the gate. The workflow is not exempt by path,
+        # so its marker literals must be split (as below).
+        workflow = REPO_ROOT / ".github" / "workflows" / "heretek-script-test.yml"
+        text = workflow.read_text(encoding="utf-8")
+        markers = ["NOSO" + "NAR", "@ts-" + "ignore", ".sk" + "ip(", "xi" + "t("]
+        for marker in markers:
+            with self.subTest(marker="split"):
+                self.assertNotIn(marker, text)
+
+
 if __name__ == "__main__":
     unittest.main()

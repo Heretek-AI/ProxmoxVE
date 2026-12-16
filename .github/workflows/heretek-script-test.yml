@@ -150,14 +150,17 @@ jobs:
           # Forbidden-marker ban over the PR diff (CI replacement for the
           # staged-diff guard): added lines must not carry suppression
           # markers. The checker scripts/tests that name the patterns are
-          # exempt, mirroring check_sonar_patterns.sh.
+          # exempt, mirroring check_sonar_patterns.sh. The marker literals
+          # in the awk are split so this gate definition does not
+          # self-trigger: this workflow file is scanned like any other
+          # file, with no exemption added.
           marker_hits="$(git diff -U0 --no-color "$diff_base" "$HEAD_SHA" -- . \
             | awk '
               /^\+\+\+ b\// { cur = substr($0, 7); next }
               /^\+[^+]/ {
                 c = substr($0, 2)
                 if (cur == "heretek/scripts/check_sonar_patterns.sh" || cur == "heretek/scripts/check_embedded_shell.sh" || cur == "heretek/scripts/check_sonar_patterns.allowlist" || cur == "tests/heretek/test_shiftleft_guards.py") next
-                if (index(c, "NOSONAR") > 0 || index(c, "@ts-ignore") > 0 || index(c, ".skip(") > 0 || index(c, "xit(") > 0) print cur ": " c
+                if (index(c, "NOSO" "NAR") > 0 || index(c, "@ts-" "ignore") > 0 || index(c, ".sk" "ip(") > 0 || index(c, "xi" "t(") > 0) print cur ": " c
               }' || true)"
           if [ -n "$marker_hits" ]; then
             printf '%s\n' "$marker_hits"

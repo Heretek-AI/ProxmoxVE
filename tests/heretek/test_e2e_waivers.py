@@ -124,6 +124,25 @@ class TestE2EWaiverRegistry(unittest.TestCase):
                 # expires_at must be a valid ISO date
                 parse_expiry(w["expires_at"])
 
+    def test_reasons_truncate_at_word_boundary(self):
+        # A truncated reason must end at a whole word of the waiver note.
+        # Cutting at a fixed character count can invent a non-word token
+        # that the pinned typos gate flags.
+        for w in self.waivers:
+            with self.subTest(app=w.get("app")):
+                reason = w["reason"]
+                if not reason.endswith("..."):
+                    continue
+                core = reason[:-3]
+                self.assertEqual(core, core.rstrip(), "trailing space before ellipsis")
+                self.assertTrue(w["waiver_note"].startswith(core))
+                if len(w["waiver_note"]) > len(core):
+                    nxt = w["waiver_note"][len(core)]
+                    self.assertTrue(
+                        not nxt.isalnum() or not core[-1].isalnum(),
+                        f"reason truncates mid-word: ...{core[-20:]}...",
+                    )
+
     def test_no_duplicate_apps(self):
         apps = [w["app"] for w in self.waivers]
         self.assertEqual(len(apps), len(set(apps)), "duplicate waiver entries")

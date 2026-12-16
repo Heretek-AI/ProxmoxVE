@@ -1,0 +1,60 @@
+{
+    "name": "Glass Keep",
+    "slug": "glass-keep",
+    "categories": [
+        12
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18065,
+    "documentation": "https://github.com/nikunjsingh93/react-glass-keep#readme",
+    "website": "https://github.com/nikunjsingh93/react-glass-keep",
+    "logo": null,
+    "config_path": "/opt/glass-keep/glass-keep.env",
+    "description": "Glass Keep (upstream nikunjsingh93/react-glass-keep 1.0.22): a self-hosted Google Keep-style notes server with Markdown, checklists, images, tags, collaboration and an admin panel, served as a Vite/React PWA plus an Express + better-sqlite3 SQLite API on one port. This LXC consumes the Heretek-AI/homebrew-tap standalone glass-keep package (tap-pkg.func, checksum-verified, no Linuxbrew) on Node 24 and binds loopback 127.0.0.1:18065 by default (API_HOST/API_PORT editable in the mode-0600 env file). The installer generates JWT_SECRET and first-boot INITIAL_ADMIN_* credentials once into /opt/glass-keep/glass-keep.env (plus a root-only operator copy), preserves existing secrets across reinstalls and updates, keeps SQLite state under /opt/glass-keep/state, and gates install/update on a bounded GET /api/health probe with rollback. llama-server and the optional 533 MB AI model are not bundled.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/glass-keep.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials. The installer generates JWT_SECRET and first-boot INITIAL_ADMIN_USERNAME=admin / INITIAL_ADMIN_PASSWORD (openssl rand, 32 hex chars) into /opt/glass-keep/glass-keep.env (mode 0600) and writes an operator copy to /root/glass-keep-credentials.txt (mode 0600, root only); values are never printed by the installer. Log in with the generated admin credentials, then remove the INITIAL_ADMIN_PASSWORD line from the env file and restart with systemctl restart glass-keep. A fresh database refuses to start without INITIAL_ADMIN_USERNAME and a 12+ character INITIAL_ADMIN_PASSWORD.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: reuse exactly the same JWT_SECRET for an existing database. The installer and updater preserve an existing /opt/glass-keep/glass-keep.env and never regenerate its secrets: a new JWT_SECRET signs every existing user out, and a new initial admin password cannot update the existing admin account. Back up /opt/glass-keep/glass-keep.env, /root/glass-keep-credentials.txt and /opt/glass-keep/state together.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS and bind warning: the installer binds loopback 127.0.0.1:18065 in plain HTTP by default (the tap formula service bind; the Express server has no TLS listener). Upstream 1.0.22 hardcodes 0.0.0.0 and has no host knob, so the tap formula applies a documented build-time patch that makes API_HOST (default 127.0.0.1) the listen address. For LAN or public use set API_HOST/API_PORT in /opt/glass-keep/glass-keep.env (or preset var_glass_keep_host / var_glass_keep_port before creating the container), put your own TLS reverse proxy on your public hostname in front of the bind, set TRUST_PROXY to the proxy hop count when proxied (upstream rejects TRUST_PROXY=true), and restart with systemctl restart glass-keep. Do not expose the plain-HTTP bind raw to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Data and backups: SQLite is embedded with no external database; notes.db, its WAL/SHM sidecars and the optional ai-models cache live under /opt/glass-keep/state (directory mode 0700, files under umask 077, DB_FILE/AI_CACHE_DIR in the env file). The state directory is outside the versioned tap keg and survives updates; back up the whole directory. ALLOW_REGISTRATION defaults to false; an admin can toggle account creation in the admin panel or set ALLOW_REGISTRATION=true in the env file.",
+            "type": "info"
+        },
+        {
+            "text": "Local AI limits: upstream's Docker image builds a pinned llama.cpp commit and ships llama-server, but this tap package and installer do not bundle it. Ordinary note features work without it; an AI question reports installation guidance until you install a llama.cpp server compatible with pinned commit 620d2225cc436ab0b001e3200e590e3b286ef9ab (v0.7.0) and set LLAMA_SERVER_BIN in /opt/glass-keep/glass-keep.env. The first AI question downloads a 532,517,120-byte Qwen3.5-0.8B Q4_K_M model from Hugging Face into ai-models/ (revision and SHA-256 verified upstream), so allow ~533 MB free disk. The upstream Tauri/PWA clients are separate downloads and are not bundled.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: API_HOST, API_PORT, DB_FILE, AI_CACHE_DIR, TRUST_PROXY, LLAMA_SERVER_BIN, optional AI_IDLE_SECONDS/AI_THREADS and generated secrets live in /opt/glass-keep/glass-keep.env; apply edits with systemctl restart glass-keep. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 1.0.22 (the per-package glass-keep-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink the launcher, restart the service and gate on the bounded /api/health probe, rolling back to the previous version when restart or probe fails. The env file and SQLite state live outside the versioned tap keg so updates never orphan them. Until the standalone glass-keep artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated. Licence: MIT.",
+            "type": "info"
+        }
+    ]
+}

@@ -206,20 +206,33 @@ fi
 
 SALEOR_DASHBOARD_HOST=""
 SALEOR_API_HOST=""
+# Scheme-less display forms for the final operator message, built
+# here from the container IP (fallback) or directly from the
+# operator variables with the scheme stripped (proxy origins), so a
+# plain-HTTP LAN origin is never printed as a clear-text URL. The
+# configured origins in .env keep their scheme either way.
+SALEOR_DASHBOARD_DISPLAY=""
+SALEOR_API_DISPLAY=""
 if [[ -n "${SALEOR_DASHBOARD_ORIGIN}" ]]; then
   saleor_validate_origin "VAR_SALEOR_URL" "${SALEOR_DASHBOARD_ORIGIN}"
   SALEOR_DASHBOARD_HOST="${SALEOR_VALIDATED_HOST}"
+  SALEOR_DASHBOARD_DISPLAY="${VAR_SALEOR_URL#*://}"
+  SALEOR_DASHBOARD_DISPLAY="${SALEOR_DASHBOARD_DISPLAY%/}/"
 else
   SALEOR_DASHBOARD_ORIGIN="http://${saleor_ip}:9000"
   SALEOR_DASHBOARD_HOST="${saleor_ip}"
+  SALEOR_DASHBOARD_DISPLAY="${saleor_ip}:9000/"
   msg_warn "VAR_SALEOR_URL is unset and the container IP ${saleor_ip} is used for the dashboard: set VAR_SALEOR_URL (and VAR_SALEOR_API_URL) to the public origins when a TLS reverse proxy will serve Saleor, or edit DASHBOARD_URL/API_URL/ALLOWED_HOSTS in ${SALEOR_DIR}/.env and restart saleor"
 fi
 if [[ -n "${SALEOR_API_ORIGIN}" ]]; then
   saleor_validate_origin "VAR_SALEOR_API_URL" "${SALEOR_API_ORIGIN}"
   SALEOR_API_HOST="${SALEOR_VALIDATED_HOST}"
+  SALEOR_API_DISPLAY="${VAR_SALEOR_API_URL#*://}"
+  SALEOR_API_DISPLAY="${SALEOR_API_DISPLAY%/}/graphql/"
 else
   SALEOR_API_ORIGIN="http://${saleor_ip}:8000"
   SALEOR_API_HOST="${saleor_ip}"
+  SALEOR_API_DISPLAY="${saleor_ip}:8000/graphql/"
   if [[ -n "${VAR_SALEOR_URL:-}" ]]; then
     msg_warn "VAR_SALEOR_API_URL is unset: the dashboard API_URL is derived from the container IP (${SALEOR_API_HOST}:8000/graphql/); set VAR_SALEOR_API_URL when a proxy serves the API under another origin"
   fi
@@ -230,19 +243,6 @@ fi
 
 SALEOR_DASHBOARD_URL="${SALEOR_DASHBOARD_ORIGIN}/"
 SALEOR_API_URL_VALUE="${SALEOR_API_ORIGIN}/graphql/"
-# Scheme-less display forms for the final operator message: the
-# fallback is the validated host plus the published port, and an
-# operator origin is printed with its scheme stripped, so a
-# plain-HTTP LAN origin is never printed as a clear-text URL. The
-# configured origins in .env keep their scheme either way.
-SALEOR_DASHBOARD_DISPLAY="${SALEOR_DASHBOARD_HOST}:9000/"
-SALEOR_API_DISPLAY="${SALEOR_API_HOST}:8000/graphql/"
-if [[ -n "${VAR_SALEOR_URL:-}" ]]; then
-  SALEOR_DASHBOARD_DISPLAY="${SALEOR_DASHBOARD_ORIGIN#*://}/"
-fi
-if [[ -n "${VAR_SALEOR_API_URL:-}" ]]; then
-  SALEOR_API_DISPLAY="${SALEOR_API_ORIGIN#*://}/graphql/"
-fi
 SALEOR_ALLOWED_HOSTS="localhost,127.0.0.1,api"
 for _host in "${SALEOR_DASHBOARD_HOST}" "${SALEOR_API_HOST}"; do
   if [[ ",${SALEOR_ALLOWED_HOSTS}," != *",${_host},"* ]]; then

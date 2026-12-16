@@ -15,13 +15,20 @@ Covers the contract the installer must keep:
     fallback), patches validated host/port values, is mode 0600, and
     never overwrites operator edits,
   * host validation accepts only dotted-quad IPv4 literals and port
-    validation accepts 1-65535; the config parser falls back to the tap
-    formula loopback bind 127.0.0.1:18053 when unset or malformed,
+    validation accepts 1-65535 only for at most five decimal digits; the
+    config parser falls back to the tap formula loopback bind
+    127.0.0.1:18053 when unset or malformed and preserves explicit
+    loopback probe addresses such as 127.0.0.2,
   * install and update gate on a bounded UDP DNS probe and the update
     rolls back (with a fresh probe) when validation, restart, or the
     probe fails after a swap,
+  * install and update gate on the host CPU AVX-512 features required by
+    the published tap binary before activating it, fail closed naming the
+    missing feature, and the completion message labels 127.0.0.1:18053 as
+    the default endpoint,
   * update uses the pinned version with ``tap_pkg_update`` and only rolls
-    back when the current symlink actually changed,
+    back when the current symlink actually changed by this attempt
+    (including all automatic rollback paths guarding an unchanged target),
   * catalog metadata matches the script defaults and records the
     loopback plain-DNS default and the releases-shaped manifest pin
     limitation.
@@ -142,7 +149,19 @@ class HickoryDnsInstallerTests(unittest.TestCase):
         self._assert_classifier(
             script,
             ["1", "53", "18053", "65535"],
-            ["0", "65536", "99999", "", "abc", "-1", "53.0", "018053"],
+            [
+                "0",
+                "65536",
+                "99999",
+                "655350",
+                "999999",
+                "18446744073709551669",
+                "",
+                "abc",
+                "-1",
+                "53.0",
+                "018053",
+            ],
         )
 
     # --- behavioral: config parsing + probe host (installer & ct) ----
@@ -198,11 +217,23 @@ class HickoryDnsInstallerTests(unittest.TestCase):
             'listen_addrs_ipv4 = ["192.168.31.10"]\nlisten_port = 18053\n',
         )
         self.assertEqual(out["probe"], "192.168.31.10")
+        for name, source in (("install", self.installer), ("ct", self.ct)):
+            with self.subTest(source=name):
+                out = self._run_config_helpers(
+                    source,
+                    'listen_addrs_ipv4 = ["127.0.0.2"]\nlisten_port = 18053\n',
+                )
+                self.assertEqual(
+                    out,
+                    {"host": "127.0.0.2", "port": "18053", "probe": "127.0.0.2"},
+                )
 
     def test_config_parse_malformed_falls_back(self) -> None:
         for content in (
             "listen_port = abc\n",
             "listen_port = 99999\n",
+            "listen_port = 655350\n",
+            "listen_port = 18446744073709551669\n",
             "listen_port = 0\n",
             'listen_addrs_ipv4 = ["not a host"]\nlisten_port = 18053\n',
             'listen_addrs_ipv4 = ["::1"]\nlisten_port = 18053\n',
@@ -219,6 +250,7 @@ class HickoryDnsInstallerTests(unittest.TestCase):
             "hickory_dns_config_host",
             "hickory_dns_config_port",
             "hickory_dns_probe_host",
+            "hickory_dns_require_cpu",
             "hickory_dns_dns_once",
             "hickory_dns_wait_for_dns",
         ):
@@ -289,6 +321,7 @@ class HickoryDnsInstallerTests(unittest.TestCase):
             )
             for bind, expected in (
                 ("127.0.0.1", "127.0.0.1:18053"),
+                ("127.0.0.2", "127.0.0.2:18053"),
                 ("0.0.0.0", "127.0.0.1:18053"),
                 ("192.168.31.10", "192.168.31.10:18053"),
             ):
@@ -478,14 +511,80 @@ timeout = 5
                 self.assertNotIn(banned, payload, f"{label}: {banned}")
 
     def test_no_machine_local_paths(self) -> None:
+        home_path = re.compile(r"/(?:home|Users)/[^/\s\"']+/")
+        self.assertIsNotNone(home_path.search("/home/example/file"))
         payloads = {
             "ct": self.ct,
             "install": self.installer,
             "meta": META.read_text(encoding="utf-8"),
         }
         for label, payload in payloads.items():
-            for banned in ("/home/john", "file:///"):
-                self.assertNotIn(banned, payload, f"{label}: {banned}")
+            self.assertNotIn("file:///", payload, f"{label}: file:///")
+            self.assertIsNone(home_path.search(payload), f"{label}: home path")
+
+    def test_cpu_gate_accepts_full_features_and_names_missing(self) -> None:
+        fn = _extract_function(self.installer, "hickory_dns_require_cpu")
+        features = [
+            "avx512f",
+            "avx512bw",
+            "avx512cd",
+            "avx512dq",
+            "avx512vl",
+            "avx512vbmi",
+            "avx512vbmi2",
+            "avx512vpopcntdq",
+            "gfni",
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            full = Path(tmp) / "cpuinfo-full"
+            full.write_text("flags\t: " + " ".join(features) + "\n")
+            missing = Path(tmp) / "cpuinfo-missing"
+            missing.write_text(
+                "flags\t: " + " ".join(f for f in features if f != "avx512vbmi2") + "\n"
+            )
+            prefix = "msg_error() { printf 'ERR %s\\n' \"$1\" >&2; }\n" + fn
+            ok = self.run_bash(prefix + f'\nhickory_dns_require_cpu "{full}" x86_64\n')
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+            bad = self.run_bash(
+                prefix + f'\nhickory_dns_require_cpu "{missing}" x86_64\n'
+            )
+            self.assertEqual(bad.returncode, 1, bad.stderr)
+            self.assertIn("lacks required feature 'avx512vbmi2'", bad.stderr)
+            arch = self.run_bash(
+                prefix + f'\nhickory_dns_require_cpu "{full}" aarch64\n'
+            )
+            self.assertEqual(arch.returncode, 1, arch.stderr)
+            self.assertIn("Unsupported CPU architecture 'aarch64'", arch.stderr)
+
+    def test_cpu_gate_precedes_activation_and_version_probe_fails_closed(self) -> None:
+        for label, payload in (("ct", self.ct), ("install", self.installer)):
+            self.assertIn("if ! hickory_dns_require_cpu; then", payload, label)
+            self.assertIn(
+                "failed its --version execution probe on this host", payload, label
+            )
+        install_gate = self.installer.index("if ! hickory_dns_require_cpu; then")
+        self.assertLess(
+            install_gate,
+            self.installer.index(
+                'tap_pkg_install hickory-dns "$HICKORY_DNS_VERSION" "$TAP_ARCH"'
+            ),
+        )
+        update_start = self.ct.index("function update_script() {")
+        ct_gate = self.ct.index("if ! hickory_dns_require_cpu; then", update_start)
+        self.assertLess(
+            ct_gate,
+            self.ct.index('tap_pkg_update hickory-dns "$version"', update_start),
+        )
+
+    def test_ct_completion_labels_endpoint_as_default(self) -> None:
+        endpoint_lines = [
+            line
+            for line in self.ct.splitlines()
+            if "${GATEWAY}" in line and "127.0.0.1:18053" in line
+        ]
+        self.assertTrue(endpoint_lines)
+        for line in endpoint_lines:
+            self.assertIn("Default endpoint:", line)
 
     # --- structural: installer ----------------------------------------
 
@@ -578,6 +677,46 @@ timeout = 5
         self.assertIn("hickory_dns_rollback_and_probe", self.ct)
         # The update probes, and rollback path probes again.
         self.assertGreaterEqual(self.ct.count("hickory_dns_wait_for_dns"), 3)
+        calls = [
+            line.strip()
+            for line in self.ct.splitlines()
+            if line.strip().startswith("hickory_dns_rollback_and_probe ")
+        ]
+        self.assertGreaterEqual(len(calls), 4)
+        for call in calls:
+            self.assertIn('"$current_before"', call)
+
+    def test_rollback_skips_unchanged_target_and_restores_changed(self) -> None:
+        fn = _extract_function(self.ct, "hickory_dns_rollback_and_probe")
+        harness = (
+            'APP="Hickory DNS"\n'
+            "msg_error() { printf 'ERR %s\\n' \"$1\" >&2; }\n"
+            "readlink() { printf '%s\\n' \"$FAKE_CURRENT\"; }\n"
+            "tap_pkg_rollback() { printf 'ROLLBACK %s\\n' \"$1\"; return 0; }\n"
+            "ln() { printf 'LN %s\\n' \"$*\"; }\n"
+            "systemctl() { printf 'SYSTEMCTL %s\\n' \"$*\"; }\n"
+            "hickory_dns_wait_for_dns() { return 0; }\n"
+            + fn
+            + '\nhickory_dns_rollback_and_probe "$BEFORE"\n'
+        )
+        unchanged = self.run_bash(
+            "BEFORE=versions/0.26.4-linux-x86_64\n"
+            "FAKE_CURRENT=versions/0.26.4-linux-x86_64\n" + harness
+        )
+        self.assertEqual(unchanged.returncode, 0, unchanged.stderr)
+        self.assertNotIn("ROLLBACK", unchanged.stdout)
+        self.assertNotIn("LN", unchanged.stdout)
+        self.assertNotIn("SYSTEMCTL", unchanged.stdout)
+        self.assertIn("nothing to roll back", unchanged.stderr)
+        changed = self.run_bash(
+            "BEFORE=versions/0.25.0-linux-x86_64\n"
+            "FAKE_CURRENT=versions/0.26.4-linux-x86_64\n" + harness
+        )
+        self.assertEqual(changed.returncode, 0, changed.stderr)
+        self.assertIn("ROLLBACK hickory-dns", changed.stdout)
+        self.assertIn("LN -sf", changed.stdout)
+        self.assertIn("SYSTEMCTL restart hickory-dns", changed.stdout)
+        self.assertIn("Rolled back", changed.stderr)
 
     # --- structural: metadata -----------------------------------------
 
@@ -611,6 +750,8 @@ timeout = 5
         self.assertIn("/opt/hickory-dns/etc/hickory-dns/named.toml", notes)
         self.assertIn("no upstream binary release assets exist", notes)
         self.assertIn("systemctl restart hickory-dns", notes)
+        self.assertIn("CPU requirement", notes)
+        self.assertIn("AVX-512", notes)
 
 
 if __name__ == "__main__":

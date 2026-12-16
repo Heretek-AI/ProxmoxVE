@@ -77,27 +77,61 @@ hickory_dns_config_port() {
     port="18053"
     ;;
   *)
-    port=$((10#$port))
-    if ((port < 1 || port > 65535)); then
+    # Bound the digit count before Bash arithmetic conversion: an
+    # overlong decimal such as 18446744073709551669 wraps modulo 2^64
+    # to 53 and would otherwise pass the range check.
+    if ((${#port} > 5)); then
       port="18053"
+    else
+      port=$((10#$port))
+      if ((port < 1 || port > 65535)); then
+        port="18053"
+      fi
     fi
     ;;
   esac
   printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
+# Probe host for a configured bind: the wildcard bind 0.0.0.0 is probed
+# over loopback; explicit loopback and specific LAN binds are probed at
+# the configured address.
 hickory_dns_probe_host() {
   local host="$1"
   case "$host" in
-  0.0.0.0 | 127.*)
+  0.0.0.0)
     printf '%s\n' "127.0.0.1"
     ;;
   *)
     printf '%s\n' "$host"
     ;;
   esac
+}
+
+# The published homebrew-tap hickory-dns 0.26.4 linux-x86_64 binary is a
+# native CPU Rust build with no runtime dispatch: it contains unconditional
+# AVX-512 instructions (including AVX-512 VBMI/VBMI2/VPOPCNTDQ and GFNI)
+# and raises SIGILL during startup on hosts missing them. The tap formula
+# builds it on the builder CPU without a baseline target-cpu override, so
+# gate install/update on the host advertising the features the published
+# build requires and name the missing feature. A baseline tap rebuild can
+# drop the requirement together with this gate.
+hickory_dns_require_cpu() {
+  local cpuinfo="${1:-/proc/cpuinfo}" arch="${2:-$(uname -m)}" feature
+  case "$arch" in
+  x86_64 | amd64) ;;
+  *)
+    msg_error "Unsupported CPU architecture '${arch}' for the hickory-dns linux-x86_64 tap binary (requires x86_64 with AVX-512)"
+    return 1
+    ;;
+  esac
+  for feature in avx512f avx512bw avx512cd avx512dq avx512vl avx512vbmi avx512vbmi2 avx512vpopcntdq gfni; do
+    if ! grep -q -w -- "$feature" "$cpuinfo" 2>/dev/null; then
+      msg_error "Host CPU lacks required feature '${feature}' for the published hickory-dns 0.26.4 linux-x86_64 tap binary; refusing to activate it (a baseline tap rebuild would remove this requirement)"
+      return 1
+    fi
+  done
+  return 0
 }
 
 # One bounded DNS liveness probe: send a root NS query over UDP and accept
@@ -145,8 +179,19 @@ hickory_dns_wait_for_dns() {
 
 # Roll the tap package back, relink the binary, restart the previous
 # version, and probe it. Used when an update fails after the current swap
-# (configuration validation, restart, or probe failure).
+# (configuration validation, restart, or probe failure). The optional
+# pre-attempt current target guards a same-version update that failed after
+# activation: current did not change, so rolling back to the older
+# .previous keg would not restore the version active before this attempt.
 hickory_dns_rollback_and_probe() {
+  local current_before="${1:-}" current_now=""
+  if [[ -n "$current_before" ]]; then
+    current_now=$(readlink /opt/hickory-dns/current 2>/dev/null || true)
+    if [[ "$current_now" == "$current_before" ]]; then
+      msg_error "The update attempt did not change the active ${APP} version; nothing to roll back"
+      return 0
+    fi
+  fi
   if tap_pkg_rollback hickory-dns; then
     ln -sf /opt/hickory-dns/current/bin/hickory-dns /usr/local/bin/hickory-dns
     systemctl restart hickory-dns || true
@@ -199,6 +244,11 @@ function update_script() {
   # this script's pin is bumped.
   local version="0.26.4"
 
+  if ! hickory_dns_require_cpu; then
+    msg_error "Refusing to update ${APP}: host CPU cannot run the published tap binary; current version left unchanged"
+    exit 1
+  fi
+
   msg_info "Updating ${APP} from the homebrew-tap standalone release"
   # tap_pkg_update only swaps current after download + checksum pass, so
   # a failure before the swap leaves the running version untouched. Roll
@@ -212,10 +262,15 @@ function update_script() {
     current_after=$(readlink /opt/hickory-dns/current 2>/dev/null || true)
     if [[ "$current_after" != "$current_before" ]]; then
       msg_error "Tap update failed after activation; rolling back"
-      hickory_dns_rollback_and_probe
+      hickory_dns_rollback_and_probe "$current_before"
     else
       msg_error "Tap update failed before activation; current version unchanged"
     fi
+    exit 1
+  fi
+  if ! /opt/hickory-dns/current/bin/hickory-dns --version >/dev/null 2>&1; then
+    msg_error "Updated ${APP} binary failed its --version execution probe on this host; rolling back"
+    hickory_dns_rollback_and_probe "$current_before"
     exit 1
   fi
   ln -sf /opt/hickory-dns/current/bin/hickory-dns /usr/local/bin/hickory-dns
@@ -224,7 +279,7 @@ function update_script() {
   msg_info "Validating configuration against the updated binary"
   if ! /opt/hickory-dns/current/bin/hickory-dns --validate -c "$HICKORY_DNS_CONFIG_FILE" -z /opt/hickory-dns/var/hickory-dns; then
     msg_error "Configuration validation failed on the updated package; rolling back"
-    hickory_dns_rollback_and_probe
+    hickory_dns_rollback_and_probe "$current_before"
     exit 1
   fi
   msg_ok "Configuration validated"
@@ -232,7 +287,7 @@ function update_script() {
   msg_info "Restarting Service"
   if ! systemctl restart hickory-dns; then
     msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    hickory_dns_rollback_and_probe
+    hickory_dns_rollback_and_probe "$current_before"
     exit 1
   fi
   msg_ok "Restarted Service"
@@ -246,7 +301,7 @@ function update_script() {
     exit 0
   fi
   msg_error "${APP} did not pass the DNS probe on the updated package; rolling back"
-  hickory_dns_rollback_and_probe
+  hickory_dns_rollback_and_probe "$current_before"
   exit 1
 }
 
@@ -257,7 +312,7 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Hickory DNS server (plain DNS over UDP and TCP on its bind/port inside the container; no DoT/DoH listener is configured):${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}127.0.0.1:18053${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}Default endpoint: 127.0.0.1:18053${CL}"
 echo -e "${INFO}${YW} The installer binds loopback 127.0.0.1:18053 by default (the tap formula service bind; upstream defaults to 0.0.0.0:53). Config: /opt/hickory-dns/etc/hickory-dns/named.toml (mode 0600), seeded once from the packaged sample and preserved across updates; it forwards to 8.8.8.8 over UDP and TCP. Edit listeners/forwarders/zones and restart: systemctl restart hickory-dns${CL}"
 echo -e "${INFO}${YW} Zone/state files live in /opt/hickory-dns/var/hickory-dns; the service runs with -c /opt/hickory-dns/etc/hickory-dns/named.toml -z /opt/hickory-dns/var/hickory-dns.${CL}"
 echo -e "${INFO}${YW} The binary is built from the pinned upstream v0.26.4 source tarball by Heretek-AI/homebrew-tap (upstream publishes no binary release assets) and installed from the tap standalone package without Linuxbrew.${CL}"

@@ -47,11 +47,14 @@ update_os
 # forwards the root zone to 8.8.8.8 over both UDP and TCP; replace the
 # forwarders and add local zones as needed, then restart the service.
 # The service runs hickory-dns -c <config> -z <var dir>, mirroring the
-# formula service block. Install and update gate on a bounded DNS probe
+# formula service block. The published tap binary requires AVX-512 CPU
+# features (native tap build without runtime dispatch), so install and
+# update check the host CPU and fail closed before activation, naming the
+# missing feature. Install and update also gate on a bounded DNS probe
 # (a root NS query over UDP that accepts any well-formed reply for the
 # transaction, including SERVFAIL when the upstream forwarder is not
 # reachable), and updates roll back to the previous tap keg when
-# validation, restart, or the probe fails.
+# validation, restart, or the probe fails after the active keg changed.
 HICKORY_DNS_VERSION="${HICKORY_DNS_VERSION:-0.26.4}"
 HICKORY_DNS_HOST="${HICKORY_DNS_HOST:-${var_hickory_dns_host:-127.0.0.1}}"
 HICKORY_DNS_PORT="${HICKORY_DNS_PORT:-${var_hickory_dns_port:-18053}}"
@@ -100,6 +103,13 @@ hickory_dns_port_valid() {
   esac
   if [[ "$port" == 0?* ]]; then
     msg_error "${name} must not have leading zeros: $port"
+    return 1
+  fi
+  # Reject overlong decimal strings before Bash arithmetic conversion:
+  # Bash wraps integers wider than 64 bits, so 18446744073709551669 would
+  # otherwise become 53 and pass the range check.
+  if ((${#port} > 5)); then
+    msg_error "${name} out of range (1-65535): $port"
     return 1
   fi
   if ((10#$port < 1 || 10#$port > 65535)); then
@@ -161,27 +171,61 @@ hickory_dns_config_port() {
     port="18053"
     ;;
   *)
-    port=$((10#$port))
-    if ((port < 1 || port > 65535)); then
+    # Bound the digit count before Bash arithmetic conversion: an
+    # overlong decimal such as 18446744073709551669 wraps modulo 2^64
+    # to 53 and would otherwise pass the range check.
+    if ((${#port} > 5)); then
       port="18053"
+    else
+      port=$((10#$port))
+      if ((port < 1 || port > 65535)); then
+        port="18053"
+      fi
     fi
     ;;
   esac
   printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
+# Probe host for a configured bind: the wildcard bind 0.0.0.0 is probed
+# over loopback; explicit loopback and specific LAN binds are probed at
+# the configured address.
 hickory_dns_probe_host() {
   local host="$1"
   case "$host" in
-  0.0.0.0 | 127.*)
+  0.0.0.0)
     printf '%s\n' "127.0.0.1"
     ;;
   *)
     printf '%s\n' "$host"
     ;;
   esac
+}
+
+# The published homebrew-tap hickory-dns 0.26.4 linux-x86_64 binary is a
+# native CPU Rust build with no runtime dispatch: it contains unconditional
+# AVX-512 instructions (including AVX-512 VBMI/VBMI2/VPOPCNTDQ and GFNI)
+# and raises SIGILL during startup on hosts missing them. The tap formula
+# builds it on the builder CPU without a baseline target-cpu override, so
+# gate install/update on the host advertising the features the published
+# build requires and name the missing feature. A baseline tap rebuild can
+# drop the requirement together with this gate.
+hickory_dns_require_cpu() {
+  local cpuinfo="${1:-/proc/cpuinfo}" arch="${2:-$(uname -m)}" feature
+  case "$arch" in
+  x86_64 | amd64) ;;
+  *)
+    msg_error "Unsupported CPU architecture '${arch}' for the hickory-dns linux-x86_64 tap binary (requires x86_64 with AVX-512)"
+    return 1
+    ;;
+  esac
+  for feature in avx512f avx512bw avx512cd avx512dq avx512vl avx512vbmi avx512vbmi2 avx512vpopcntdq gfni; do
+    if ! grep -q -w -- "$feature" "$cpuinfo" 2>/dev/null; then
+      msg_error "Host CPU lacks required feature '${feature}' for the published hickory-dns 0.26.4 linux-x86_64 tap binary; refusing to activate it (a baseline tap rebuild would remove this requirement)"
+      return 1
+    fi
+  done
+  return 0
 }
 
 # One bounded DNS liveness probe: send a root NS query over UDP and accept
@@ -323,6 +367,11 @@ if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
   export TAP_RELEASE_BASE
 fi
 
+if ! hickory_dns_require_cpu; then
+  msg_error "Refusing to install ${HICKORY_DNS_VERSION}: host CPU cannot run the published hickory-dns linux-x86_64 tap binary (nothing was activated)"
+  exit 1
+fi
+
 msg_info "Installing Hickory DNS from the homebrew-tap standalone release"
 # The version is pinned deliberately. tap_pkg_install's "latest"
 # resolution reads a manifest with a top-level packages/artifacts
@@ -339,8 +388,13 @@ if [[ ! -x /opt/hickory-dns/current/bin/hickory-dns ]]; then
   msg_error "Tap package activated but /opt/hickory-dns/current/bin/hickory-dns is missing or not executable."
   exit 1
 fi
+if ! version_output="$(/opt/hickory-dns/current/bin/hickory-dns --version 2>&1)"; then
+  msg_error "Hickory DNS binary failed its --version execution probe on this host (missing CPU feature?): ${version_output}"
+  tap_pkg_rollback hickory-dns >/dev/null 2>&1 || true
+  exit 1
+fi
 ln -sf /opt/hickory-dns/current/bin/hickory-dns /usr/local/bin/hickory-dns
-msg_ok "Installed Hickory DNS from the tap ($(hickory-dns --version 2>/dev/null || printf 'version probe failed'))"
+msg_ok "Installed Hickory DNS from the tap (${version_output})"
 
 msg_info "Seeding Hickory DNS configuration and state directory"
 mkdir -p "$HICKORY_DNS_VAR_DIR"

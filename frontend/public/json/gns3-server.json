@@ -1,0 +1,73 @@
+{
+  "name": "GNS3 Server VM",
+  "slug": "gns3-server",
+  "categories": [
+    1,
+    4
+  ],
+  "date_created": "2026-12-15",
+  "type": "vm",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3080,
+  "documentation": "https://docs.gns3.com/",
+  "website": "https://gns3.com/",
+  "logo": null,
+  "config_path": "/home/gns3vm/.config/GNS3",
+  "description": "GNS3 Server is the remote backend for the GNS3 network emulator: it runs Dynamips, QEMU/KVM, Docker and other appliance nodes, interconnects them with ubridge, and serves the GNS3 GUI/web UI over a REST API on port 3080 with per-node console, VNC and inter-node UDP port ranges. A homebrew formula cannot ship it (ubridge needs root/setuid/CAP_NET_RAW, QEMU nodes need /dev/kvm; see Heretek-AI/homebrew-tap PR #196), and an LXC cannot honestly provide nested KVM or the privileged helper, so this script imports the official pinned GNS3 VM KVM appliance (GNS3.VM.KVM.2.2.63.tar.xz, SHA-256 621e96da9b675374f079fbd80c2a21fbaabb38fea18aef638cc213a6b5f9b964, verified against the GitHub release digest and checksums file) as a Proxmox VM: host CPU passthrough for nested virtualization, 4 vCPU, 4096 MiB RAM, virtio NIC on vmbr0, scsi0 100G system disk and scsi1 1T sparse data disk (appliance-fixed sizes, never resized). The host must have nested virtualization enabled (kvm_intel/kvm_amd nested=Y); the script checks this and fails closed before downloading.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "vm/gns3-server.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 4096,
+        "hdd": 100,
+        "os": "Ubuntu",
+        "version": "2.2.63"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "VM-only by design, not an oversight: the tap assessment (Heretek-AI/homebrew-tap PR #196, docs/gns3-server-assessment.md) proved a formula cannot grant ubridge its CAP_NET_RAW/root requirement or provide /dev/kvm for QEMU nodes, and an unprivileged LXC drops those capabilities and cannot nest KVM. The supported shape is upstream's official GNS3 VM KVM appliance imported as a VM. install/gns3-server-install.sh is an in-guest reference only and is never executed by the VM script.",
+      "type": "warning"
+    },
+    {
+      "text": "Host requirement: nested virtualization must be enabled on the Proxmox host (kvm_intel or kvm_amd nested=Y) and the guest CPU is fixed to host passthrough — portable CPU models expose no vmx/svm flag, so nested QEMU nodes would fail. The installer checks the host parameter before downloading and refuses to continue unless nested virt is on (GNS3_ALLOW_NO_NESTED_VIRT=1 overrides for an API-only VM). x86_64 hosts only; the appliance archive is x86_64.",
+      "type": "warning"
+    },
+    {
+      "text": "Security first: upstream ships HTTP auth OFF (sample gns3/gns3 credentials only). Before the API at http://<VM-IP>:3080 is reachable beyond a trusted lab LAN, open the VM console or SSH as the appliance user, set auth = True with a strong user and password in the [Server] section of gns3_server.conf, and restart the gns3server service. Never expose port 3080 to the internet.",
+      "type": "warning"
+    },
+    {
+      "text": "Operator firewall steps (the script does not manage your firewall): allow, from trusted lab clients only, TCP 3080 (API), TCP 5000-10000 (node console ports, which include the 5900-10000 VNC console range) and UDP 20000-30000 (inter-node links) to the VM address. The appliance uses DHCP; give it a static reservation.",
+      "type": "info"
+    },
+    {
+      "text": "Pinned artifact: GNS3/gns3-gui v2.2.63 GNS3.VM.KVM.2.2.63.tar.xz (688128744 bytes, SHA-256 621e96da9b675374f079fbd80c2a21fbaabb38fea18aef638cc213a6b5f9b964). The installer verifies exact size and SHA-256 before extracting and importing gns3vm-disk1.qcow2 (scsi0, 100G system) and gns3vm-disk2.qcow2 (scsi1, 1T sparse data); sizes are appliance-fixed and are not resized. Storage must hold the imported disks (file-based qcow2 or thin/sparse block storage).",
+      "type": "info"
+    },
+    {
+      "text": "Upload your own licensed IOS/appliance images (Dynamips/QEMU) inside the VM; no proprietary images are bundled or downloadable by this script. Connect the GNS3 GUI to http://<VM-IP>:3080 to build topologies.",
+      "type": "info"
+    },
+    {
+      "text": "Updates: import a newer pinned GNS3.VM.KVM appliance as a replacement VM (or follow upstream's in-appliance update path), backing up the data disk first. This script only installs the initial appliance and does not register an in-guest updater.",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness only exercises LXC creation (ct/*.sh) and cannot boot this nested-virtualization appliance VM (660 MB pinned image, host nested-Y requirement, x86_64), so the CI E2E does not cover vm/gns3-server.sh. The archive URL, SHA-256, extracted members and upstream VM profile were re-verified live against the GNS3/gns3-gui v2.2.63 release; see the PR body for the executed evidence.",
+      "type": "warning"
+    },
+    {
+      "text": "After first boot and enabling auth, take a clean baseline snapshot: qm snapshot <vmid> baseline-clean",
+      "type": "info"
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "name": "ArchiveTeam Warrior VM",
+  "slug": "archiveteam-warrior",
+  "categories": [
+    11
+  ],
+  "date_created": "2026-12-15",
+  "type": "vm",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8001,
+  "documentation": "https://wiki.archiveteam.org/index.php/ArchiveTeam_Warrior",
+  "website": "https://archiveteam.org/",
+  "logo": null,
+  "config_path": "/home/warrior/projects",
+  "description": "ArchiveTeam Warrior is ArchiveTeam's virtual archiving appliance: an Alpine guest that manages Docker containers which download sites for Archive Team projects, upload the results as WARCs, and report progress to the Tracker, all controlled from a web interface on port 8001. A homebrew formula cannot ship it (the official artifact is a VM disk image; the container form hardcodes port 8001 and /home/warrior paths and runs runtime-downloaded grab scripts, whose isolation inside a container-in-VM is the product's safety story; see Heretek-AI/homebrew-tap PR #220), so this script imports the official pinned Warrior 4 qcow2 appliance (archiveteam-warrior-v4.2-20251022-204656.qcow2.gz, SHA-256 16b0cad47a0cdff099081d5d159c8aaf83a661c27c531600ceaf4898fff60e21, verified against the GitHub release digest and a local download) as a Proxmox VM: 2 vCPU, 1024 MiB RAM (upstream v4.2 defaults), virtio NIC on vmbr0, scsi0 60G appliance disk (appliance-fixed size, never resized). Upstream requires a clean network connection: no VPN, proxy, Tor or content-filtering on this VM's traffic and unimpeded Quad9 DNS access. x86_64 hosts only.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "vm/archiveteam-warrior.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 1024,
+        "hdd": 60,
+        "os": "Alpine",
+        "version": "4.2.0"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "VM-only by design, not an oversight: the tap assessment (Heretek-AI/homebrew-tap PR #220, docs/archiveteam-warrior-assessment.md) proved a formula cannot boot a disk image, and the container-only form hardcodes port 8001 and /home/warrior paths while its grab scripts are downloaded at runtime and must stay isolated container-in-VM (ArchiveTeam also prohibits modified scripts against the public Tracker). The supported shape is upstream's official Warrior 4 VM appliance imported as a VM. install/archiveteam-warrior-install.sh is an in-guest reference only and is never executed by the VM script; the appliance manages itself.",
+      "type": "warning"
+    },
+    {
+      "text": "x86_64 only, by upstream policy (ARM is not allowed because Wget-Lua WARC behaviour under different endianness is not trusted). Sizing follows upstream's v4.2.0 defaults: 2 vCPU and 1024 MiB RAM (you may raise them in advanced settings), and the 60G virtual appliance disk is fixed by upstream and never resized by this script. Storage must hold the 60G virtual disk; imported qcow2 on file-based storage grows toward it as data accumulates (project download data lives in /data inside the guest).",
+      "type": "warning"
+    },
+    {
+      "text": "Clean network precondition (operator host/router steps; the script cannot enforce them inside the guest): the VM's traffic must not go through a VPN, proxy, Tor, or content-filtering firewall, and DNS interception must not be in play — upstream's CheckIP task fails when DNS is intercepted. The VM needs unimpeded access to Quad9 DNS (9.9.9.9 / 2620:fe::fe); point DHCP/router DNS for this VM at Quad9 or set it in the guest. Upstream prefers public, unshared IP addresses, and warns that metered or heavily shared uplinks produce rate-limited results. Budget bandwidth, disk and concurrency deliberately in the web UI.",
+      "type": "warning"
+    },
+    {
+      "text": "Security: the Warrior web UI is plain HTTP on port 8001 with no upstream authentication. Keep it on a trusted LAN only and never expose port 8001 to the internet. Operator firewall steps (the script does not manage your firewall): allow TCP 8001 to the VM address from trusted LAN clients only. The appliance uses DHCP; give it a static reservation.",
+      "type": "warning"
+    },
+    {
+      "text": "Downloader identity: your downloader name appears publicly on ArchiveTeam leaderboards. You may supply it ahead of time via the WARRIOR_DOWNLOADER environment variable (for example WARRIOR_DOWNLOADER=<your-nickname>); it is never committed, never written into the VM configuration, and not injected into the guest. Either way, enter it on first boot in the web UI at http://<VM-IP>:8001, then pick a project (or 'auto') and item concurrency there. Shut the warrior down gracefully from the web UI so in-flight items are not lost.",
+      "type": "info"
+    },
+    {
+      "text": "Pinned artifact: ArchiveTeam/warrior4-vm v4.2.0 archiveteam-warrior-v4.2-20251022-204656.qcow2.gz (169287489 bytes, SHA-256 16b0cad47a0cdff099081d5d159c8aaf83a661c27c531600ceaf4898fff60e21). The installer verifies exact size and SHA-256 before decompressing and importing the disk as scsi0 with a virtio NIC; upstream's NAT suggestion for VirtualBox translates to a bridged vmbr0 NIC here, so the web UI is reached directly at the VM's LAN address on port 8001 with no port forwarding.",
+      "type": "info"
+    },
+    {
+      "text": "Updates: the appliance manages itself. It fetches updates hourly, supervises its warrior and Watchtower containers, and may reboot to apply updates. This script deliberately does not tamper with Watchtower or the self-update path; it only installs the initial pinned appliance. If your hypervisor does not let the guest reset itself, configure the VM to restart automatically when it stops. To move to a newer major appliance release, import a newer pinned Warrior qcow2 as a replacement VM.",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness only exercises LXC creation (ct/*.sh) and cannot boot this appliance VM (pinned 60G disk image, clean-network precondition, x86_64 only), so the CI E2E does not cover vm/archiveteam-warrior.sh. The release URL, size, SHA-256, decompressed virtual size and upstream VM defaults were re-verified live against the ArchiveTeam/warrior4-vm v4.2.0 release; see the PR body for the executed evidence.",
+      "type": "warning"
+    },
+    {
+      "text": "After first boot and downloader setup, take a clean baseline snapshot: qm snapshot <vmid> baseline-clean",
+      "type": "info"
+    }
+  ]
+}

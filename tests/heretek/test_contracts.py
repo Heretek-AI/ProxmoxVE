@@ -124,7 +124,13 @@ JSON_TYPE_NOT_IN_FRONTEND_ENUM = {"osx-proxmox-next"}
 # resources.os values outside OperatingSystems (Debian/Ubuntu): kali/openvas
 # run Kali Linux and raspberrymatic-vm runs OpenCCU — no enum entry exists
 # yet in site-config.tsx, so the editor version dropdown cannot resolve.
-OS_NOT_IN_FRONTEND_ENUM = {"kali", "openvas", "raspberrymatic-vm"}
+# archiveteam-warrior runs the upstream Alpine-based Warrior 4 appliance.
+OS_NOT_IN_FRONTEND_ENUM = {
+    "archiveteam-warrior",
+    "kali",
+    "openvas",
+    "raspberrymatic-vm",
+}
 
 # APP contains a space, slugify(APP) != ct slug, and no NSAPP/var_install pin
 # after variables(). core derives NSAPP/var_install from APP (spaces stripped,

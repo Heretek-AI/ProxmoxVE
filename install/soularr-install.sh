@@ -93,15 +93,11 @@ soularr_host_valid() {
 
 soularr_port_valid() {
   local port="$1"
-  case "$port" in
-  '' | *[!0-9]*)
-    return 1
-    ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
-  esac
-  if ((port < 1 || port > 65535)); then
+  # Bounded decimal only: reject leading zeros, non-digits, and values
+  # longer than five digits before arithmetic so Bash cannot treat the
+  # value as octal or overflow it.
+  [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || return 1
+  if ((10#$port > 65535)); then
     return 1
   fi
   return 0
@@ -131,11 +127,62 @@ if ! soularr_version_valid "$SOULARR_VERSION"; then
   exit 1
 fi
 
-# Read one KEY from the per-service env file without printing values.
+# Read one KEY from the per-service env file without printing values or
+# executing the file, decoding the systemd EnvironmentFile quoting and
+# escaping rules so quoted values match what the service receives.
 # Callers pass only the fixed non-secret key names below.
 soularr_env_value() {
-  local key="$1"
-  sed -n "s/^${key}=//p" "$SOULARR_ENV_FILE" 2>/dev/null | tail -n 1
+  local key="$1" raw value ch nxt out="" i=0 n=0
+  raw="$(sed -n "s/^${key}=//p" "$SOULARR_ENV_FILE" 2>/dev/null | tail -n 1)"
+  # systemd discards leading/trailing space/tab/CR outside quotes.
+  raw="${raw#"${raw%%[![:space:]]*}"}"
+  raw="${raw%"${raw##*[![:space:]]}"}"
+  case "$raw" in
+  "'"*"'")
+    value="${raw:1:${#raw}-2}"
+    ;;
+  '"'*'"')
+    value="${raw:1:${#raw}-2}"
+    n=${#value}
+    while ((i < n)); do
+      ch="${value:i:1}"
+      if [[ "$ch" == "\\" ]] && ((i + 1 < n)); then
+        nxt="${value:i+1:1}"
+        case "$nxt" in
+        '"' | "\\" | '`' | '$')
+          out+="$nxt"
+          ;;
+        *)
+          out+="\\$nxt"
+          ;;
+        esac
+        i=$((i + 2))
+      else
+        out+="$ch"
+        i=$((i + 1))
+      fi
+    done
+    value="$out"
+    ;;
+  *)
+    # Unquoted: backslash escapes the next character; quotes after the
+    # first non-whitespace character stay literal.
+    value="$raw"
+    n=${#value}
+    while ((i < n)); do
+      ch="${value:i:1}"
+      if [[ "$ch" == "\\" ]] && ((i + 1 < n)); then
+        out+="${value:i+1:1}"
+        i=$((i + 2))
+      else
+        out+="$ch"
+        i=$((i + 1))
+      fi
+    done
+    value="$out"
+    ;;
+  esac
+  printf '%s\n' "$value"
 }
 
 # SOULARR_HOST/SOULARR_PORT from the env file (operator-editable after
@@ -157,11 +204,9 @@ soularr_env_port() {
   if [[ -s "$SOULARR_ENV_FILE" ]]; then
     port="$(soularr_env_value SOULARR_PORT)"
   fi
-  case "$port" in
-  '' | *[!0-9]*) port="$SOULARR_PORT" ;;
-  *) ;;
-  esac
-  if ((port < 1 || port > 65535)); then
+  if [[ ! "$port" =~ ^[1-9][0-9]{0,4}$ ]]; then
+    port="$SOULARR_PORT"
+  elif ((10#$port > 65535)); then
     port="$SOULARR_PORT"
   fi
   printf '%s\n' "$port"
@@ -250,10 +295,24 @@ soularr_seed_config() {
       msg_error "Packaged pristine sample not found at ${SOULARR_SAMPLE_CONFIG}; refusing to invent API-key configuration."
       return 1
     fi
-    (
+    local tmp_config=""
+    tmp_config="$(mktemp "${SOULARR_CONFIG_FILE}.tmp.XXXXXX")" || {
+      msg_error "Failed to create a temporary file for ${SOULARR_CONFIG_FILE}"
+      return 1
+    }
+    if ! (
       umask 077
-      cp "$SOULARR_SAMPLE_CONFIG" "$SOULARR_CONFIG_FILE"
-    )
+      cp "$SOULARR_SAMPLE_CONFIG" "$tmp_config" && chmod 600 "$tmp_config"
+    ); then
+      rm -f -- "$tmp_config"
+      msg_error "Failed to copy the packaged pristine sample to ${SOULARR_CONFIG_FILE}; refusing to leave a partial file."
+      return 1
+    fi
+    if ! mv -f -- "$tmp_config" "$SOULARR_CONFIG_FILE"; then
+      rm -f -- "$tmp_config"
+      msg_error "Failed to activate seeded ${SOULARR_CONFIG_FILE}; refusing to leave a partial file."
+      return 1
+    fi
     msg_ok "Seeded ${SOULARR_CONFIG_FILE} (mode 0600) from the packaged sample"
   fi
   chmod 600 "$SOULARR_CONFIG_FILE"
@@ -290,20 +349,21 @@ msg_info "Fetching tap-pkg helper"
 mkdir -p /usr/local/lib/heretek
 curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/heretek/tap-pkg.func \
   "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
 
 # The standalone publish job creates per-package rolling/versioned
 # releases (soularr-latest / soularr-<version>, never the repository-wide
-# latest), so point tap-pkg at the per-package tag unless the operator
-# preset TAP_RELEASE_BASE; tap-pkg.func keeps a preset value. Until the
-# soularr standalone artifact is published this fails closed and
-# activates nothing.
+# latest), so point tap-pkg at the per-package tag BEFORE sourcing the
+# helper: tap-pkg.func initializes an unset TAP_RELEASE_BASE to the
+# repository-wide releases/latest/download default. Preserve an operator
+# preset. Until the soularr standalone artifact is published this fails
+# closed and activates nothing.
 if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
   TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/soularr-latest"
   export TAP_RELEASE_BASE
 fi
+# shellcheck source=/dev/null
+source /usr/local/lib/heretek/tap-pkg.func
+msg_ok "Fetched tap-pkg helper"
 
 msg_info "Installing Soularr from the homebrew-tap standalone release"
 # The version is pinned deliberately. tap_pkg_install's "latest"

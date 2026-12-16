@@ -42,7 +42,11 @@ META = REPO_ROOT / "frontend" / "public" / "json" / "soularr.json"
 def _extract_function(text: str, name: str) -> str:
     """Extract a ``name() { ... }`` function by brace depth."""
     lines = text.splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith(f"{name}() {{"))
+    start = next(
+        i
+        for i, line in enumerate(lines)
+        if line.startswith((f"{name}() {{", f"function {name}() {{"))
+    )
     depth = 0
     out: list[str] = []
     for line in lines[start:]:
@@ -119,7 +123,17 @@ class SoularrInstallerTests(unittest.TestCase):
             "done\n"
         )
         valid = ["1", "18047", "65535"]
-        invalid = ["0", "65536", "abc", "", "18047x", "-1"]
+        invalid = [
+            "0",
+            "65536",
+            "abc",
+            "",
+            "18047x",
+            "-1",
+            "099999",
+            "00080",
+            "999999999999999999999999",
+        ]
         proc = subprocess.run(
             ["bash", "-c", script],
             input="\n".join(valid + invalid) + "\n",
@@ -201,10 +215,23 @@ class SoularrInstallerTests(unittest.TestCase):
         self.assertEqual(out["host"], "::1")
         self.assertEqual(out["probe"], "[::1]")
 
+    def test_ct_config_parse_quoted_env_values(self) -> None:
+        for content, host, port in (
+            ('SOULARR_HOST="localhost"\nSOULARR_PORT="19000"\n', "localhost", "19000"),
+            ("SOULARR_HOST='::1'\nSOULARR_PORT='19001'\n", "::1", "19001"),
+            ('SOULARR_PORT="19002"\n', "127.0.0.1", "19002"),
+        ):
+            with self.subTest(content=content):
+                out = self._run_ct_config_helpers(content)
+                self.assertEqual(out["host"], host)
+                self.assertEqual(out["port"], port)
+
     def test_ct_config_parse_malformed_falls_back(self) -> None:
         for content in (
             "SOULARR_HOST=not a host\nSOULARR_PORT=abc\n",
             "SOULARR_PORT=99999\n",
+            "SOULARR_PORT=099999\n",
+            "SOULARR_PORT=999999999999999999999999\n",
             "SOULARR_PORT=0\n",
             "",
         ):
@@ -238,6 +265,14 @@ class SoularrInstallerTests(unittest.TestCase):
                     "http://127.0.0.1:19000/",
                 ),
                 ("SOULARR_HOST=::1\nSOULARR_PORT=18047\n", "http://[::1]:18047/"),
+                (
+                    'SOULARR_HOST="localhost"\nSOULARR_PORT="19000"\n',
+                    "http://127.0.0.1:19000/",
+                ),
+                (
+                    "SOULARR_HOST='::1'\nSOULARR_PORT='19001'\n",
+                    "http://[::1]:19001/",
+                ),
             ):
                 with self.subTest(source=name, content=content):
                     with tempfile.TemporaryDirectory() as tmp:
@@ -372,6 +407,22 @@ class SoularrInstallerTests(unittest.TestCase):
             self.assertIn("FAILED", result3.stdout)
             self.assertFalse(config3.exists())
 
+            # A partial copy must fail without leaving a destination or temp file.
+            config4 = Path(tmp) / "var4" / "config.ini"
+            script4 = (
+                'msg_info() { :; }; msg_ok() { :; }; msg_error() { echo "ERR:$*" >&2; }\n'
+                + 'cp() { printf "partial" > "$2"; return 1; }\n'
+                + fn
+                + f'\nSOULARR_CONFIG_FILE="{config4}"\n'
+                + f'SOULARR_SAMPLE_CONFIG="{sample}"\n'
+                + "if soularr_seed_config; then echo UNEXPECTED; else echo FAILED; fi\n"
+            )
+            result4 = self.run_bash(script4)
+            self.assertEqual(result4.returncode, 0, result4.stderr)
+            self.assertIn("FAILED", result4.stdout)
+            self.assertFalse(config4.exists())
+            self.assertEqual(list(config4.parent.iterdir()), [])
+
     # --- structural: ct script ---------------------------------------
 
     def test_ct_first_three_lines_fixed(self) -> None:
@@ -395,13 +446,45 @@ class SoularrInstallerTests(unittest.TestCase):
             self.assertNotIn("figlet", text, name)
             self.assertNotIn("toilet", text, name)
 
+    def _run_ct_footer(self, assignments: str = "") -> str:
+        marker = 'readonly CL_RESET="${CL}"'
+        footer = self.ct[self.ct.index(marker) :]
+        script = (
+            'CREATING=""; GN=""; APP="Soularr"; CL=""; INFO=""; YW="";\n'
+            'TAB=""; GATEWAY=""; BGN=""; IP="10.9.8.7";\n'
+            'var_soularr_host=""; var_soularr_port="";\n'
+            "msg_ok() { :; }\n" + assignments + "\n" + footer
+        )
+        result = self.run_bash(script)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def test_ct_footer_shows_configured_loopback_endpoint(self) -> None:
+        out = self._run_ct_footer(
+            'var_soularr_host="localhost"; var_soularr_port="19000"'
+        )
+        self.assertIn("http://localhost:19000", out)
+        self.assertNotIn("10.9.8.7", out)
+        self.assertNotIn("18047", out)
+        self.assertIn("tunnel", out.lower())
+        self.assertIn("authenticated TLS reverse proxy", out)
+        out_install_override = self._run_ct_footer(
+            'SOULARR_HOST="::1"; SOULARR_PORT="19001"'
+        )
+        self.assertIn("http://[::1]:19001", out_install_override)
+        self.assertNotIn("10.9.8.7", out_install_override)
+        out_default = self._run_ct_footer()
+        self.assertIn("http://127.0.0.1:18047", out_default)
+        self.assertNotIn("10.9.8.7", out_default)
+
     def test_no_machine_local_paths(self) -> None:
+        home_literal = "/".join(("", "home", "john"))
         for name, text in (
             ("ct", self.ct),
             ("install", self.installer),
             ("meta", META.read_text()),
         ):
-            self.assertNotIn("/home/john", text, name)
+            self.assertNotIn(home_literal, text, name)
             self.assertNotIn("file:///", text, name)
 
     # --- structural: installer ----------------------------------------
@@ -417,6 +500,17 @@ class SoularrInstallerTests(unittest.TestCase):
         self.assertIn("package=soularr", self.installer)
         self.assertIn("if ! tap_pkg_install soularr", self.installer)
         self.assertIn("Python runtime relocation", self.installer)
+
+    def test_tap_release_base_selected_before_helper_source(self) -> None:
+        base_index = self.installer.index('if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then')
+        source_index = self.installer.index(
+            "source /usr/local/lib/heretek/tap-pkg.func"
+        )
+        self.assertLess(base_index, source_index)
+        self.assertIn(
+            'TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/soularr-latest"',
+            self.installer[base_index:source_index],
+        )
 
     def test_ct_update_uses_per_package_latest_base_and_pin(self) -> None:
         self.assertIn("soularr-latest", self.ct)
@@ -475,10 +569,112 @@ class SoularrInstallerTests(unittest.TestCase):
     def test_update_rolls_back_conditionally_then_probes(self) -> None:
         self.assertIn("current_before", self.ct)
         self.assertIn("current_after", self.ct)
+        self.assertIn("version_changed", self.ct)
         self.assertIn("Tap update failed before activation", self.ct)
         self.assertIn("tap_pkg_rollback soularr", self.ct)
         self.assertIn("soularr_rollback_and_probe", self.ct)
         self.assertGreaterEqual(self.ct.count("soularr_wait_for_health"), 3)
+
+    def _run_ct_update(
+        self,
+        *,
+        before: str,
+        after: str,
+        restart_rc: int = 0,
+        probe_rc: int = 0,
+        update_rc: int = 0,
+    ) -> tuple[int, str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            version_dir = tmp_path / "opt" / "soularr" / "versions" / "v"
+            bin_dir = version_dir / "bin"
+            bin_dir.mkdir(parents=True)
+            launcher = bin_dir / "soularr"
+            launcher.write_text("#!/bin/sh\n")
+            launcher.chmod(0o755)
+            current_link = tmp_path / "opt" / "soularr" / "current"
+            current_link.symlink_to(version_dir)
+            env_file = tmp_path / "soularr.env"
+            env_file.write_text("SOULARR_PORT=18047\n")
+            fake_helper = tmp_path / "tap-pkg.func"
+            fake_helper.write_text(":\n")
+            fake_bin = tmp_path / "bin"
+            fake_bin.mkdir()
+            py = fake_bin / "python3.12"
+            py.write_text("#!/usr/bin/env bash\nprintf '3.12\\n'\n")
+            py.chmod(0o755)
+            log = tmp_path / "calls.log"
+            counter = tmp_path / "readlink.count"
+            update_fn = _extract_function(self.ct, "update_script").replace(
+                "/opt/soularr/current", str(current_link)
+            )
+            update_fn = update_fn.replace(
+                "/usr/local/lib/heretek/tap-pkg.func", str(fake_helper)
+            )
+            script = (
+                'PATH="'
+                + str(fake_bin)
+                + ':$PATH"\n'
+                + "msg_info() { :; }; msg_ok() { :; }; header_info() { :; }\n"
+                + "check_container_storage() { :; }; check_container_resources() { :; }\n"
+                + 'msg_error() { printf "ERR:%s\\n" "$*" >> "$log"; }\n'
+                + "readlink() {\n"
+                + "  local n=0\n"
+                + '  [[ -f "$counter" ]] && n="$(cat "$counter")"\n'
+                + '  if (( n == 0 )); then printf "%s\\n" "$before"; else printf "%s\\n" "$after"; fi\n'
+                + '  printf "%s\\n" "$((n + 1))" >"$counter"\n'
+                + "}\n"
+                + 'ln() { printf "LN\\n" >> "$log"; }\n'
+                + 'systemctl() { printf "SYSTEMCTL:%s\\n" "$*" >> "$log"; return "$restart_rc"; }\n'
+                + 'tap_pkg_update() { printf "TAP_UPDATE:%s\\n" "$*" >> "$log"; return "$update_rc"; }\n'
+                + 'soularr_wait_for_health() { printf "PROBE\\n" >> "$log"; return "$probe_rc"; }\n'
+                + 'soularr_rollback_and_probe() { printf "ROLLBACK\\n" >> "$log"; }\n'
+                + f'SOULARR_ENV_FILE="{env_file}"\n'
+                + f'log="{log}"\n'
+                + f'counter="{counter}"\n'
+                + f'before="{before}"\n'
+                + f'after="{after}"\n'
+                + f"restart_rc={restart_rc}\n"
+                + f"probe_rc={probe_rc}\n"
+                + f"update_rc={update_rc}\n"
+                + update_fn
+                + "\nupdate_script\n"
+            )
+            proc = self.run_bash(script)
+            calls = log.read_text() if log.exists() else ""
+        return proc.returncode, calls
+
+    def test_update_rollback_only_when_active_version_changed(self) -> None:
+        same_before = "versions/1.2.3-linux-x86_64"
+        same_after = "versions/1.2.3-linux-x86_64"
+        changed_before = "versions/1.2.2-linux-x86_64"
+        changed_after = "versions/1.2.3-linux-x86_64"
+        cases = (
+            ("restart same", same_before, same_after, 1, 0, 1, False),
+            ("restart changed", changed_before, changed_after, 1, 0, 1, True),
+            ("probe same", same_before, same_after, 0, 1, 1, False),
+            ("probe changed", changed_before, changed_after, 0, 1, 1, True),
+            ("success same", same_before, same_after, 0, 0, 0, False),
+            ("success changed", changed_before, changed_after, 0, 0, 0, False),
+        )
+        for (
+            label,
+            before,
+            after,
+            restart_rc,
+            probe_rc,
+            expected_rc,
+            expect_rollback,
+        ) in cases:
+            with self.subTest(label=label):
+                rc, calls = self._run_ct_update(
+                    before=before,
+                    after=after,
+                    restart_rc=restart_rc,
+                    probe_rc=probe_rc,
+                )
+                self.assertEqual(rc, expected_rc, calls)
+                self.assertEqual("ROLLBACK" in calls, expect_rollback, calls)
 
     # --- structural: metadata -----------------------------------------
 
@@ -488,7 +684,7 @@ class SoularrInstallerTests(unittest.TestCase):
         self.assertEqual(self.meta["type"], "ct")
         self.assertTrue(self.meta["updateable"])
         self.assertFalse(self.meta["privileged"])
-        self.assertEqual(self.meta["interface_port"], 18047)
+        self.assertIsNone(self.meta["interface_port"])
         self.assertEqual(
             self.meta["config_path"], "/opt/soularr/var/soularr/config.ini"
         )
@@ -513,6 +709,13 @@ class SoularrInstallerTests(unittest.TestCase):
         self.assertIn("GPL-3.0-only", notes)
         self.assertIn("API keys", notes)
         self.assertIn("18047", notes)
+        self.assertIn(
+            "rollback on restart or probe failure is conditional", notes.lower()
+        )
+        self.assertNotIn(
+            "rolling back to the previous version on restart or probe failure",
+            notes.lower(),
+        )
 
 
 if __name__ == "__main__":

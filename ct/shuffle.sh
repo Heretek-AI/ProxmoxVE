@@ -3,6 +3,10 @@ COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.co
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
 # shellcheck source=/dev/null
 source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
+if ! declare -F catch_errors >/dev/null || ! declare -F build_container >/dev/null; then
+  echo "Failed to load the community-scripts core build.func." >&2
+  exit 1
+fi
 # Author: Heretek-AI
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/Shuffle/Shuffle
@@ -38,11 +42,16 @@ var_keyctl="${var_keyctl:-1}"
 # Only exported variables reach the install script through lxc-attach.
 # It defaults empty on purpose: the install script falls back to the
 # pinned Shuffle release, and an empty var_shuffle_version inside the
-# container means "latest" to update_script - a pinned default here
-# would be re-exported every time /usr/bin/update re-sources this
-# script and updates would never move past the pin. Set
-# var_shuffle_version=X.Y.Z before creating the container only to
-# have /usr/bin/update move to that release after install.
+# container means update_script first reads the pending target the
+# install script recorded at creation
+# (/opt/shuffle/pending-version) and only then falls back to
+# "latest" - a pinned default here would be re-exported every time
+# /usr/bin/update re-sources this script and updates would never
+# move past the pin. Set var_shuffle_version=X.Y.Z before creating
+# the container only to record that pending target; after install it
+# can also be applied directly with
+# /usr/local/bin/shuffle-update X.Y.Z. The recorded target is cleared
+# only after that update succeeds.
 export var_shuffle_version="${var_shuffle_version:-}"
 
 header_info "$APP"
@@ -64,19 +73,32 @@ function update_script() {
     exit 1
   fi
 
-  # shuffle-update resolves the target Shuffle release (or the pinned
-  # var_shuffle_version when the operator sets one) plus the GHCR
-  # digests of every versioned image, pulls the new images before
-  # touching the running stack, stops it, snapshots .env and the
-  # compose file, moves only the version/digest pins in
-  # /opt/shuffle/.env, and restarts the stack. OpenSearch indices are
-  # written by the new release on first start, so once that has
-  # happened an older release cannot be assumed to read them: the
-  # updater restores the previous pin on failure but your backup of
-  # the shuffle-database bind directory (together with shuffle-apps
-  # and shuffle-files) is the real rollback for the data.
+  # shuffle-update resolves the target Shuffle release (an explicit
+  # var_shuffle_version in this shell, else the pending target recorded
+  # at creation in /opt/shuffle/pending-version, else the newest
+  # release) plus the GHCR digests of every versioned image, pulls the
+  # new images before touching the running stack, stops it, snapshots
+  # .env and the compose file, moves only the version/digest pins in
+  # /opt/shuffle/.env, and restarts the stack. A recorded pending
+  # target is cleared by shuffle-update only after it installs or
+  # verifies that version or a newer one, so a failed update keeps it for a
+  # retry instead of the next run silently substituting "latest".
+  # OpenSearch indices are written by the new release on first start,
+  # so once that has happened an older release cannot be assumed to
+  # read them: the updater restores the previous pin on failure but
+  # your backup of the shuffle-database bind directory (together with
+  # shuffle-apps and shuffle-files) is the real rollback for the data.
+  # For one explicit release, run /usr/local/bin/shuffle-update X.Y.Z.
+  local shuffle_target="${var_shuffle_version:-}"
+  if [[ -z "${shuffle_target}" && -f /opt/shuffle/pending-version ]]; then
+    shuffle_target="$(tr -d '[:space:]' </opt/shuffle/pending-version)"
+    if [[ ! "${shuffle_target}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      msg_error "Invalid recorded pending Shuffle version in /opt/shuffle/pending-version: ${shuffle_target} (expected X.Y.Z); fix or remove that file, or run /usr/local/bin/shuffle-update X.Y.Z"
+      exit 1
+    fi
+  fi
   msg_info "Updating ${APP}"
-  if ! $STD /usr/local/bin/shuffle-update "${var_shuffle_version:-latest}"; then
+  if ! $STD /usr/local/bin/shuffle-update "${shuffle_target:-latest}"; then
     msg_error "Updating ${APP} failed; check journalctl -u shuffle and docker compose -p shuffle --project-directory /opt/shuffle logs. The shuffle-database, shuffle-apps and shuffle-files directories were preserved (never deleted); restore them from your own backup if the new release wrote indices the old release cannot read."
     exit 1
   fi

@@ -186,17 +186,23 @@ msg_ok "vm.max_map_count is ${shuffle_map_count} (OpenSearch requirement met)"
 # var_shuffle_version is exported by ct/shuffle.sh so it reaches this
 # script through lxc-attach. The initial install always installs the
 # pinned release above (its digests are recorded here and verified);
-# a non-empty var_shuffle_version is honoured later by /usr/bin/update
-# (shuffle-update resolves that release and its digests live), never
-# silently ignored. A malformed value fails the install here instead
-# of failing obscurely at update time.
+# a non-empty var_shuffle_version is recorded below as the pending
+# target in /opt/shuffle/pending-version, so a later /usr/bin/update
+# in a fresh guest shell moves to that exact release instead of
+# silently substituting "latest" (shuffle-update resolves that
+# release and its digests live, and clears the recorded target only
+# after it installs or verifies that version or a newer one). The operator can
+# also apply it directly after install with
+# /usr/local/bin/shuffle-update X.Y.Z. A malformed value fails the
+# install here instead of failing obscurely at update time.
+SHUFFLE_REQUESTED=""
 if [[ -n "${var_shuffle_version:-}" && "${var_shuffle_version}" != "latest" ]]; then
   SHUFFLE_REQUESTED="${var_shuffle_version#v}"
   if [[ ! "${SHUFFLE_REQUESTED}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     msg_error "Invalid var_shuffle_version: ${var_shuffle_version} (expected empty, 'latest' or X.Y.Z)"
     exit 1
   fi
-  msg_warn "var_shuffle_version=${var_shuffle_version} is honoured by /usr/bin/update after install; this install always deploys the pinned Shuffle ${SHUFFLE_VERSION}, then run update to move to ${SHUFFLE_REQUESTED}"
+  msg_warn "var_shuffle_version=${var_shuffle_version} is recorded as the pending Shuffle target; this install always deploys the pinned Shuffle ${SHUFFLE_VERSION}, then move to ${SHUFFLE_REQUESTED} with /usr/local/bin/shuffle-update ${SHUFFLE_REQUESTED} (or /usr/bin/update, which reads the recorded target). The recorded target is cleared only after that update succeeds"
 fi
 
 # docker-ce/docker-ce-cli/containerd.io/docker-compose-plugin are only
@@ -212,6 +218,17 @@ msg_info "Installing Shuffle ${SHUFFLE_VERSION}"
 install -d -m 0755 "${SHUFFLE_DIR}" "${SHUFFLE_DIR}/shuffle-apps" \
   "${SHUFFLE_DIR}/shuffle-files" "${SHUFFLE_DIR}/backups"
 install -d -m 0755 -o 1000 -g 1000 "${SHUFFLE_DIR}/shuffle-database"
+
+# Record (or, on a reinstall without a requested version, clear) the
+# pending Shuffle target validated above. update_script reads this
+# file when var_shuffle_version is empty in a fresh guest shell, and
+# shuffle-update clears it only after installing or verifying that
+# version or a newer one, so a failed update keeps the target for a retry.
+if [[ -n "${SHUFFLE_REQUESTED}" ]]; then
+  printf '%s\n' "${SHUFFLE_REQUESTED}" >"${SHUFFLE_DIR}/pending-version"
+else
+  rm -f "${SHUFFLE_DIR}/pending-version"
+fi
 
 # --- .env: generated secrets (mode 0600, preserved across reinstalls) -------
 # SECURITY: SHUFFLE_OPENSEARCH_PASSWORD is the OpenSearch initial
@@ -255,7 +272,6 @@ ORBORUS_DIGEST=${ORBORUS_PINNED_DIGEST}
 WORKER_DIGEST=${WORKER_PINNED_DIGEST}
 SECURITY_DIGEST=${SECURITY_PINNED_DIGEST}
 SHUFFLE_SECURITY_TAG=latest
-SHUFFLE_FRONTEND_PUBLISH=5001
 
 # Secrets pertaining to the system (generated; do not commit)
 SHUFFLE_ENCRYPTION_MODIFIER=${shuffle_encryption_modifier}
@@ -345,10 +361,10 @@ services:
     container_name: shuffle-frontend
     hostname: shuffle-frontend
     # The only LAN-facing port of the stack (upstream host default 3001
-    # remapped to 5001 here). HTTPS 3443 is not published; terminate
-    # TLS in a reverse proxy in front of this port.
+    # remapped to the fixed host port 5001 here). HTTPS 3443 is not
+    # published; terminate TLS in a reverse proxy in front of this port.
     ports:
-      - '${SHUFFLE_FRONTEND_PUBLISH:-5001}:80'
+      - '5001:80'
     networks:
       - shuffle
     environment:
@@ -508,6 +524,7 @@ set -euo pipefail
 SHUFFLE_DIR="/opt/shuffle"
 COMPOSE_FILE="${SHUFFLE_DIR}/docker-compose.yml"
 ENV_FILE="${SHUFFLE_DIR}/.env"
+PENDING_VERSION_FILE="${SHUFFLE_DIR}/pending-version"
 CURL_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60)
 
 # Serialize concurrent updater invocations before any pin rewrite: two
@@ -530,25 +547,118 @@ compose() {
   docker compose -p shuffle --project-directory "${SHUFFLE_DIR}" -f "${COMPOSE_FILE}" "$@"
 }
 
-# env_get KEY: first "KEY=value" line of the pin file, value unquoted.
+# env_get KEY: effective "KEY=value" of the pin file, value unquoted.
+# Compose .env semantics: leading whitespace and an optional
+# "export" prefix are accepted, and the LAST assignment of a key
+# wins, so this reads exactly the value Compose would use.
 env_get() {
   local line
-  line="$(grep -E "^[[:space:]]*$1=" "${ENV_FILE}" | head -n 1)" || line=""
+  line="$(grep -E "^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*=" "${ENV_FILE}" | tail -n 1)" || line=""
   printf '%s' "${line#*=}" | tr -d '[:space:]"'\'' '
 }
 
-# env_set KEY VALUE: rewrite the KEY= line atomically (same-dir temp,
-# permissions preserved). VALUE carries no shell/regex metacharacters
-# (it is a validated version tag or sha256 digest), so the sed below
-# cannot break out of the value.
-env_set() {
-  local key="$1" value="$2" tmp
+# clear_pending_version_if_satisfied VERSION: remove the recorded
+# pending target only once an update has installed or verified that
+# version or a newer one (an explicit newer update supersedes a
+# recorded target), so a failed update keeps it for a retry.
+clear_pending_version_if_satisfied() {
+  local pending=""
+  [[ -f "${PENDING_VERSION_FILE}" ]] || return 0
+  pending="$(tr -d '[:space:]' <"${PENDING_VERSION_FILE}" 2>/dev/null)" || pending=""
+  if [[ "$(printf '%s\n%s\n' "${pending}" "$1" | sort -V | tail -n 1)" == "$1" ]]; then
+    rm -f "${PENDING_VERSION_FILE}"
+  fi
+}
+
+# env_set_pins VERSION FRONTEND_DIGEST BACKEND_DIGEST ORBORUS_DIGEST
+# WORKER_DIGEST SECURITY_DIGEST: rewrite all six managed pins in one
+# same-directory temp file and replace .env once, so a reader (the
+# next service start) only ever sees the complete previous pin set
+# or the complete new one, never a mixture. The first assignment of
+# each managed key (plain, indented or exported) is normalized to
+# KEY=value, later assignments of the same key are dropped, missing
+# keys are appended, and every other line is preserved verbatim;
+# permissions of .env are preserved. Callers validate every value
+# (version tag or sha256 digest) before calling, so no value can
+# break out of its assignment. The staged file is checked to carry
+# exactly the six new assignments before the single mv.
+env_set_pins() {
+  local tmp line key expected
+  local version="$1" frontend_digest="$2" backend_digest="$3"
+  local orborus_digest="$4" worker_digest="$5" security_digest="$6"
+  local seen_version=0 seen_frontend=0 seen_backend=0 seen_orborus=0
+  local seen_worker=0 seen_security=0
   tmp="$(mktemp "${ENV_FILE}.tmp.XXXXXX")" || return 1
-  if ! sed "s|^[[:space:]]*${key}=.*|${key}=${value}|" "${ENV_FILE}" >"${tmp}"; then
+  {
+    while IFS= read -r line || [[ -n "${line}" ]]; do
+      key=""
+      if [[ "${line}" =~ ^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*= ]]; then
+        key="${BASH_REMATCH[2]}"
+      fi
+      case "${key}" in
+        SHUFFLE_VERSION)
+          if [[ "${seen_version}" == "0" ]]; then
+            printf 'SHUFFLE_VERSION=%s\n' "${version}"
+            seen_version=1
+          fi
+          ;;
+        FRONTEND_DIGEST)
+          if [[ "${seen_frontend}" == "0" ]]; then
+            printf 'FRONTEND_DIGEST=%s\n' "${frontend_digest}"
+            seen_frontend=1
+          fi
+          ;;
+        BACKEND_DIGEST)
+          if [[ "${seen_backend}" == "0" ]]; then
+            printf 'BACKEND_DIGEST=%s\n' "${backend_digest}"
+            seen_backend=1
+          fi
+          ;;
+        ORBORUS_DIGEST)
+          if [[ "${seen_orborus}" == "0" ]]; then
+            printf 'ORBORUS_DIGEST=%s\n' "${orborus_digest}"
+            seen_orborus=1
+          fi
+          ;;
+        WORKER_DIGEST)
+          if [[ "${seen_worker}" == "0" ]]; then
+            printf 'WORKER_DIGEST=%s\n' "${worker_digest}"
+            seen_worker=1
+          fi
+          ;;
+        SECURITY_DIGEST)
+          if [[ "${seen_security}" == "0" ]]; then
+            printf 'SECURITY_DIGEST=%s\n' "${security_digest}"
+            seen_security=1
+          fi
+          ;;
+        *) printf '%s\n' "${line}" ;;
+      esac
+    done <"${ENV_FILE}"
+    if [[ "${seen_version}" != "1" ]]; then printf 'SHUFFLE_VERSION=%s\n' "${version}"; fi
+    if [[ "${seen_frontend}" != "1" ]]; then printf 'FRONTEND_DIGEST=%s\n' "${frontend_digest}"; fi
+    if [[ "${seen_backend}" != "1" ]]; then printf 'BACKEND_DIGEST=%s\n' "${backend_digest}"; fi
+    if [[ "${seen_orborus}" != "1" ]]; then printf 'ORBORUS_DIGEST=%s\n' "${orborus_digest}"; fi
+    if [[ "${seen_worker}" != "1" ]]; then printf 'WORKER_DIGEST=%s\n' "${worker_digest}"; fi
+    if [[ "${seen_security}" != "1" ]]; then printf 'SECURITY_DIGEST=%s\n' "${security_digest}"; fi
+  } >"${tmp}" || {
     rm -f "${tmp}"
     return 1
-  fi
-  chmod --reference="${ENV_FILE}" "${tmp}" && mv -f "${tmp}" "${ENV_FILE}"
+  }
+  for expected in "SHUFFLE_VERSION=${version}" "FRONTEND_DIGEST=${frontend_digest}" \
+    "BACKEND_DIGEST=${backend_digest}" "ORBORUS_DIGEST=${orborus_digest}" \
+    "WORKER_DIGEST=${worker_digest}" "SECURITY_DIGEST=${security_digest}"; do
+    key="${expected%%=*}"
+    if [[ "$(grep -Ec "^[[:space:]]*(export[[:space:]]+)?${key}=${expected#*=}$" "${tmp}")" != "1" ]]; then
+      rm -f "${tmp}"
+      return 1
+    fi
+  done
+  chmod --reference="${ENV_FILE}" "${tmp}" || {
+    rm -f "${tmp}"
+    return 1
+  }
+  mv -f "${tmp}" "${ENV_FILE}"
 }
 
 # resolve_ghcr_digest REPO TAG: manifest digest of
@@ -621,9 +731,24 @@ if [[ "${version}" == "${previous_version}" ]]; then
   # The pin can already match after an update that failed its final
   # check (that path leaves the new pin live after rollback fails, or
   # the previous pin restored). A deliberately stopped service must
-  # stay stopped, so only an active-but-unhealthy stack is restarted
-  # once here.
-  if systemctl is-active --quiet shuffle 2>/dev/null; then
+  # stay stopped, so only a failed or active-but-unhealthy stack is
+  # restarted once here. A failed unit is not a deliberate stop:
+  # "is-active" is false for both inactive and failed, so the failed
+  # state is checked explicitly first and must recover and pass the
+  # readiness probe, otherwise this run fails instead of reporting
+  # success for a service that is still down.
+  if systemctl is-failed --quiet shuffle 2>/dev/null; then
+    echo "Shuffle ${version} is installed but the shuffle service is failed; restarting once"
+    systemctl restart shuffle || {
+      echo "ERROR: restarting the failed shuffle service failed; see journalctl -u shuffle" >&2
+      exit 1
+    }
+    wait_for_health || {
+      echo "ERROR: Shuffle ${version} did not become ready after restarting the failed service; see journalctl -u shuffle" >&2
+      exit 1
+    }
+    echo "Shuffle ${version} is already installed and ready"
+  elif systemctl is-active --quiet shuffle 2>/dev/null; then
     if ! wait_for_health; then
       echo "Shuffle ${version} is installed but the frontend/backend probe is not answering; restarting once"
       systemctl restart shuffle || {
@@ -639,6 +764,7 @@ if [[ "${version}" == "${previous_version}" ]]; then
   else
     echo "Shuffle ${version} is already installed (service intentionally stopped; not started)"
   fi
+  clear_pending_version_if_satisfied "${version}"
   exit 0
 fi
 
@@ -702,13 +828,11 @@ rc=0
 rollback() {
   local why="$1"
   echo "ERROR: ${why}; rolling the Shuffle pin back to ${previous_version}" >&2
-  # Restore the previous pins first so any recreate uses the old images.
-  env_set SHUFFLE_VERSION "${previous_version}" || true
-  env_set FRONTEND_DIGEST "${previous_frontend_digest}" || true
-  env_set BACKEND_DIGEST "${previous_backend_digest}" || true
-  env_set ORBORUS_DIGEST "${previous_orborus_digest}" || true
-  env_set WORKER_DIGEST "${previous_worker_digest}" || true
-  env_set SECURITY_DIGEST "${previous_security_digest}" || true
+  # Restore the previous pins first so any recreate uses the old
+  # images, again as one complete pin set replaced in a single mv.
+  env_set_pins "${previous_version}" "${previous_frontend_digest}" \
+    "${previous_backend_digest}" "${previous_orborus_digest}" \
+    "${previous_worker_digest}" "${previous_security_digest}" || true
   if [[ "${recovery_needed}" == "1" ]]; then
     # Best effort: the stack may be half-up. compose up -d recreates
     # from the restored pin; a failure here leaves the old pin
@@ -744,13 +868,13 @@ cp -a "${ENV_FILE}" "${backup_dir}/.env"
 cp -a "${COMPOSE_FILE}" "${backup_dir}/docker-compose.yml"
 echo "Pre-update config snapshot: ${backup_dir} (data directories preserved, not copied)"
 
-# Move only the pins. Secrets in .env are never rewritten by env_set.
-env_set SHUFFLE_VERSION "${version}" || { echo "ERROR: failed to pin SHUFFLE_VERSION in ${ENV_FILE}" >&2; exit 1; }
-env_set FRONTEND_DIGEST "${new_frontend_digest}" || { echo "ERROR: failed to pin FRONTEND_DIGEST in ${ENV_FILE}" >&2; exit 1; }
-env_set BACKEND_DIGEST "${new_backend_digest}" || { echo "ERROR: failed to pin BACKEND_DIGEST in ${ENV_FILE}" >&2; exit 1; }
-env_set ORBORUS_DIGEST "${new_orborus_digest}" || { echo "ERROR: failed to pin ORBORUS_DIGEST in ${ENV_FILE}" >&2; exit 1; }
-env_set WORKER_DIGEST "${new_worker_digest}" || { echo "ERROR: failed to pin WORKER_DIGEST in ${ENV_FILE}" >&2; exit 1; }
-env_set SECURITY_DIGEST "${new_security_digest}" || { echo "ERROR: failed to pin SECURITY_DIGEST in ${ENV_FILE}" >&2; exit 1; }
+# Move only the pins, all six together in one staged replacement.
+# Secrets in .env are never rewritten by env_set_pins.
+env_set_pins "${version}" "${new_frontend_digest}" "${new_backend_digest}" \
+  "${new_orborus_digest}" "${new_worker_digest}" "${new_security_digest}" || {
+  echo "ERROR: failed to pin Shuffle ${version} in ${ENV_FILE}" >&2
+  exit 1
+}
 
 systemctl restart shuffle || {
   echo "ERROR: restarting the shuffle service on ${version} failed; see journalctl -u shuffle" >&2
@@ -762,6 +886,7 @@ wait_for_health || {
 }
 
 trap - EXIT
+clear_pending_version_if_satisfied "${version}"
 echo "Updated Shuffle to ${version}"
 SUPDATE
 chmod +x /usr/local/bin/shuffle-update
@@ -819,6 +944,9 @@ fi
 msg_info "Next step: open ${shuffle_ip}:5001 (plain HTTP) and complete initial setup to create the first admin account (no default credentials are created). The Apps list may still be downloading/building in the background - UI-up alone does not prove workflow execution; run one sample workflow to prove Orborus can deploy a worker."
 msg_warn "Back up ${SHUFFLE_DIR}/.env (mode 0600, generated secrets inside) together with ${SHUFFLE_DIR}/shuffle-database before every update: SHUFFLE_ENCRYPTION_MODIFIER cannot be recovered and changing it forces re-authentication of every app; SHUFFLE_OPENSEARCH_PASSWORD only takes effect when the data directory is first created."
 msg_warn "Privilege caution: the backend and Orborus mount this container's Docker socket and Orborus runs with seccomp=unconfined (upstream-required) - anyone who can build workflows here effectively controls this container's Docker daemon. Shuffle itself serves plain HTTP on port 5001; put a TLS reverse proxy in front for untrusted networks."
+if [[ -n "${SHUFFLE_REQUESTED}" ]]; then
+  msg_info "Pending Shuffle target ${SHUFFLE_REQUESTED} recorded in ${SHUFFLE_DIR}/pending-version: move to it with /usr/local/bin/shuffle-update ${SHUFFLE_REQUESTED} (or /usr/bin/update, which reads the recorded target). It is cleared only after that update succeeds"
+fi
 
 motd_ssh
 customize

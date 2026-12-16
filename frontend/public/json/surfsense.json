@@ -1,0 +1,61 @@
+{
+    "name": "SurfSense",
+    "slug": "surfsense",
+    "categories": [
+        12,
+        20
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18142,
+    "documentation": "https://github.com/MODSetter/SurfSense",
+    "website": "https://www.surfsense.com/",
+    "logo": null,
+    "config_path": "/opt/surfsense/surfsense.env",
+    "description": "SurfSense (upstream MODSetter/SurfSense 2.4.0, Apache-2.0): a local-first, single-user AI research assistant for your own documents (NotebookLM alternative) with PDF/Office/Markdown/book/recording ingestion, cited chat, Studio artifacts, local CPU/Vulkan model runtimes and plugin connections. This LXC consumes the Heretek-AI/homebrew-tap standalone surfsense package (tap-pkg.func, checksum-verified, no Linuxbrew): the formula repacks the headless resources from the official Linux release (frozen Python backend, built SPA, bundled embedding/Docling/Silero/Kokoro models and CPU/Vulkan llama.cpp/sd.cpp/audio.cpp/opencode runtimes) and runs the upstream headless Node supervisor and access service under Node 24, with Caddy from Debian apt as the front listener. State is local SQLite plus files under /opt/surfsense/var/surfsense/data (surfsense.db, huey.db, workspaces, secret); no external PostgreSQL/Redis is required in v2.4.0. The installer generates SURFSENSE_LOCAL_SECRET once into /opt/surfsense/surfsense.env (mode 0600) and preserves it across reinstall/update, seeds the tap registry loopback bind 127.0.0.1:18142 plain HTTP, creates a supervised systemd unit, and gates install and update on a bounded GET /api/health probe with rollback.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/surfsense.sh",
+            "resources": {
+                "cpu": 4,
+                "ram": 8192,
+                "hdd": 32,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials and no account is seeded. The first browser visit to the SurfSense dashboard creates the single application password (stored as an scrypt hash in /opt/surfsense/var/surfsense/data/access.json, mode 600); after that every browser signs in with it. To preset or reset the password, add SURFSENSE_PASSWORD=<strong password> to /opt/surfsense/surfsense.env and run systemctl restart surfsense.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: the installer generates SURFSENSE_LOCAL_SECRET once (openssl rand -hex 32) into /opt/surfsense/surfsense.env (mode 0600) and never prints it. It encrypts stored provider API keys, so a new secret makes existing encrypted keys unreadable; the installer and updater preserve an existing env file and never regenerate it over your edits. Back up /opt/surfsense/surfsense.env together with /opt/surfsense/var/surfsense/data and keep both private. If SURFSENSE_PASSWORD is set in that file it stays readable only to root because the file is mode 0600; the systemd unit passes the file path, never individual secret values.",
+            "type": "warning"
+        },
+        {
+            "text": "Bind and TLS warning: the installer defaults to loopback 127.0.0.1:18142 plain HTTP (the tap registry port; upstream's Docker image publishes port 4929 to container port 80). For LAN or public use set SURFSENSE_HOST/SURFSENSE_PORT and SURFSENSE_ALLOWED_HOSTS in /opt/surfsense/surfsense.env (preset var_surfsense_host/var_surfsense_port/var_surfsense_allowed_hosts before creating the container if you must), put your own TLS reverse proxy on your public hostname in front of the bind, and restart with systemctl restart surfsense. Do not expose the plain-HTTP bind raw to the internet. Upstream's low-port TLS modes (SURFSENSE_TLS=internal and SURFSENSE_DOMAIN) bind privileged ports 80/443 and are rejected by the unprivileged high-port launcher. SURFSENSE_AUTH=none disables the app password and is safe only behind your own authentication proxy or VPN with SURFSENSE_ALLOWED_HOSTS set; anyone who can reach it otherwise gets your documents, chats, plugins and API keys.",
+            "type": "warning"
+        },
+        {
+            "text": "Scope and upstream reality: this packages the current SurfSense v2.4.0 release (Apache-2.0), which is a single-user, local-first desktop-derived stack using SQLite and local files. The legacy PostgreSQL/Redis/Celery/multi-user self-host stack is not used or installed. The external tools/connectors named in the original request (Slack, Notion, GitHub, YouTube, search engines, Ollama/OpenAI-compatible connections) are reached as optional plugins/connections inside SurfSense, not separate services in this container: the plugin registry and remote connections need outbound network access to configure, and no provider keys are bundled.",
+            "type": "info"
+        },
+        {
+            "text": "Models, Office support and license: the formula/standalone package ships the official release's bundled default embedding model (bge-small), Docling parser pack, Silero VAD and Kokoro voice model plus local llama.cpp/sd.cpp/audio.cpp/opencode runtimes, so the first PDF/query/podcast works offline. Other generation/image/voice models and the optional Office (LibreOffice) pack are downloaded through the UI/API on first use and need network plus the installed Office host libraries (the installer adds the Debian 13 runtime libraries); remote model subscriptions also need outbound access. Upstream is Apache-2.0 with third-party notices shipped in the tap package; review upstream plugin/model licenses before use.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: HOST/PORT, SURFSENSE_ALLOWED_HOSTS, generated SURFSENSE_LOCAL_SECRET, optional SURFSENSE_PASSWORD/SURFSENSE_AUTH and any extra settings live in /opt/surfsense/surfsense.env (mode 0600); apply edits with systemctl restart surfsense. State lives outside the versioned tap keg at /opt/surfsense/var/surfsense so updates never orphan data; upstream applies SQLite migrations on API startup (backing up under data/backups first). Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 2.4.0 (the per-package surfsense-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink the launcher, restart the service, gate on the bounded /api/health probe, and roll back to the previous version on restart/probe failure. Until the standalone surfsense artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated.",
+            "type": "info"
+        }
+    ]
+}

@@ -1,0 +1,65 @@
+{
+  "name": "Perplexica",
+  "slug": "perplexica",
+  "categories": [
+    20,
+    3
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3000,
+  "documentation": "https://github.com/ItzCrazyKns/Vane/tree/master/docs/installation",
+  "website": "https://github.com/ItzCrazyKns/Vane",
+  "logo": null,
+  "config_path": "/opt/perplexica/.env",
+  "description": "Perplexica (upstream ItzCrazyKns/Perplexica is now Vane, a privacy-focused AI answering engine with cited web sources) installed the way upstream documents it: the full Docker image itzcrazykns1337/vane:v1.12.2, digest-pinned (sha256:61f2bbf3386ff3df08911fb3de0e1893b04702a4d49ef13fbadbda937b47ab7c, the multi-arch index digest, re-verified live 2026-12-15 via Docker Hub and the registry manifest API), running as a single Compose service named vane inside an unprivileged LXC (Docker installed by the installer; nesting and keyctl enabled; no host socket passthrough) from /opt/perplexica. The full image bundles SearXNG (container-internal port 8080, never published) and the Playwright Chromium scraper, so web search works out of the box - the slim image, which needs an operator-provided external SearXNG and ships no browser, is deliberately not used. This matches the homebrew-tap packaging assessment for Perplexica/Vane (Heretek-AI/homebrew-tap PR 201): a tap formula is not viable because the full image builds its bundled SearXNG from an unpinned git clone under sudo and the slim variant's search backend has no Homebrew formula, so the Docker LXC is the supported vehicle. State lives in the upstream vane-data volume (/home/vane/data: SQLite chat history, config.json with provider keys, uploads); only port 3000 is published. Defaults: 2 CPU, 4096 MB RAM, 20 GB disk (the amd64 image alone is about 3.9 GB, and pull-before-stop updates briefly hold two versions). MIT licensed.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/perplexica.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Now Vane, and no login: upstream Perplexica has been renamed to Vane (this script keeps the Perplexica name from the original request, issue 284). Vane has no authentication - anyone who can reach port 3000 reaches the setup screen and can configure providers and read chats. Keep it on a trusted LAN/VPN, or put a TLS reverse proxy with access control in front; the app itself serves plain HTTP on port 3000. Raise var_ram/var_disk on busy hosts.",
+      "type": "warning"
+    },
+    {
+      "text": "SearXNG secret limitation (upstream, not fixed here): the full image bundles a searxng/settings.yml carrying a published hardcoded secret_key, and the image entrypoint starts SearXNG via sudo without ever setting SEARXNG_SECRET (sudo also strips container environment), so a per-install SEARXNG_SECRET cannot take effect at v1.12.2. This installer still generates one into /opt/perplexica/.env (mode 0600) and passes it to the container, clearly documented in .env, the installer and the PR, purely so a future upstream image that propagates the variable inherits a per-install value - do not rely on it today. The exposure is bounded because SearXNG listens only inside the container (port 8080 is never published; only Vane server-side queries it). True rotation would require mounting your own settings.yml over /etc/searxng/settings.yml in the compose file. Pinning the published image by digest freezes the exact deployed bytes, including upstream's unpinned-at-build-time SearXNG clone.",
+      "type": "warning"
+    },
+    {
+      "text": "First run and providers: no account or default credential is created. Open the URL on port 3000 and complete the setup screen to configure your LLM provider - local Ollama/LM Studio/Lemonade, or cloud keys (OpenAI/Anthropic/Gemini/Groq) entered in the UI. Those keys, chats and uploads persist in the vane-data volume (/home/vane/data) and are not stored in /opt/perplexica/.env. On Linux, a container reaching a host Ollama must use the host reachable IP (and Ollama bound to 0.0.0.0), not localhost - see upstream troubleshooting.",
+      "type": "info"
+    },
+    {
+      "text": "Ports and data: only 3000 (the Vane app) is LAN-facing. SearXNG (8080) publishes no host port. Back up the vane-data volume together with /opt/perplexica/.env as a unit - config.json inside the volume holds your provider keys, and losing the volume loses chats, history and uploads.",
+      "type": "info"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: perplexica-update resolves the newest Vane release and the Docker Hub digest of the full image, refuses downgrades, pulls the new image before stopping anything, snapshots .env and the compose file, moves only the pins, and restarts verifying the app root on port 3000 answers (2xx/3xx, bounded). Vane auto-runs its SQLite migrations on boot, so once a new release has started, an older release cannot be assumed to read the migrated database - on failure the previous pin is restored best-effort, but your pre-update vane-data backup is the real rollback. The volume is preserved and never removed (no down -v anywhere); the snapshot is config-only, not a data rollback. Set var_perplexica_version=X.Y.Z before creating the container only to have /usr/bin/update honour that release later; a fresh install always deploys the pinned v1.12.2.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this unprivileged LXC (installed by the installer; nesting and keyctl are enabled by this script - the same requirement every Docker-in-LXC script here has). The full amd64 image is about 3.9 GB, which is why the default disk is 20 GB: a pull-before-stop update briefly holds two image versions plus the vane-data volume. If a future Proxmox update breaks nested Docker, move the instance to a VM with the /opt/perplexica tree and its volume.",
+      "type": "warning"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), far below this script defaults (4096 MB RAM, 20 GB disk for a roughly 3.9 GB image plus its data volume), and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). The CI E2E for this script is therefore expected to fail or time out on resources alone; there is no per-script E2E ignore list in this repo to update - the waiver lives in the PR body and here. The embedded compose stack was instead rendered and validated locally (docker compose config) against the live pinned digest, and the updater was exercised with stubbed docker/systemctl/curl.",
+      "type": "info"
+    }
+  ]
+}

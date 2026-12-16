@@ -1,0 +1,60 @@
+{
+    "name": "Koha",
+    "slug": "koha",
+    "categories": [
+        12
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18118,
+    "documentation": "https://wiki.koha-community.org/wiki/Installation_Documentation",
+    "website": "https://koha-community.org/",
+    "logo": null,
+    "config_path": "/opt/koha/koha.env",
+    "description": "Koha (Koha-Community/Koha 26.11.00): free software integrated library system (ILS) with staff intranet, public OPAC, cataloguing/MARC frameworks, circulation, acquisitions, serials, reports, REST API and SIP. This LXC consumes the Heretek-AI/homebrew-tap standalone koha package (tap-pkg.func, checksum-verified, no Linuxbrew), an honest text-keg wrapper over the pinned official 26.11.00 source tarball. The installer provisions the Debian koha-perldeps Perl module closure, starman, MariaDB and idzebra-2.0 in-container, renders koha-conf.xml/log4perl/Zebra configs under /opt/koha/var/koha/etc, initializes the schema plus mandatory English/marc21 data, creates the first superlibrarian, and serves upstream Debian plack.psgi through starman on loopback port 18118 with a bounded OPAC health probe.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/koha.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 30,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run/admin: the installer generates a one-time superlibrarian userid (default 'koha', preset KOHA_ADMIN_USER for installs) and password into /root/koha-credentials.txt (mode 0600, root only, never printed); the database password and Koha secrets land in /opt/koha/koha.env (mode 0600) and MariaDB credentials in /root/koha-db-credentials.txt (mode 0600). Sign in at the staff interface path /intranet/mainpage.pl (on the loopback port 18118) with that generated account, change the password immediately, and protect or delete the operator copy. There are no default upstream credentials.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: the installer generates the MariaDB password, Zebra password, encryption key, API secret and bcrypt settings once and preserves an existing /opt/koha/koha.env and koha-conf/log4perl/Zebra config files across restarts and updates; it never regenerates secrets over an existing env file. A new database password breaks the matching MariaDB role, a new encryption key cannot decrypt stored values, and a new bcrypt setting changes pseudonymized transaction hashing. Back up /opt/koha/koha.env, /root/koha-credentials.txt, /root/koha-db-credentials.txt and the MariaDB database together.",
+            "type": "warning"
+        },
+        {
+            "text": "Bind/TLS warning: the service binds loopback 127.0.0.1:18118 in plain HTTP via starman and the upstream plack.psgi (no TLS listener is configured; upstream Debian Apache defaults to HTTP port 80 with internal Plack 8080). For LAN or public use set KOHA_HOST/KOHA_PORT in /opt/koha/koha.env (preset var_koha_host/var_koha_port before creating the container only if you must bind beyond loopback), put your own TLS reverse proxy on your public hostname in front, and restart with systemctl restart koha. Do not expose the plain-HTTP bind raw to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Scope and upstream limits: the tap formula is an honest text-keg wrapper over the pinned Koha 26.11.00 source tarball, not a Debian koha-common clone. The installer provisions the Perl module closure, starman, MariaDB and idzebra-2.0 and serves /opac/opac-main.pl, /intranet/mainpage.pl and /api/v1/app.pl through upstream plack.psgi, but does not supervise the Zebra search daemon (zebrasrv against /opt/koha/var/koha/etc/koha-conf.xml), SIP service, RabbitMQ workers or upstream cronjobs; catalogue search needs a running Zebra or Elasticsearch configured in koha-conf.xml. Translation PO catalogues and release notes are not packaged; English templates are installed.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: KOHA_HOST/KOHA_PORT, KOHA_DB_* settings, generated secrets and optional memcached/Elasticsearch settings live in /opt/koha/koha.env (mode 0600); rendered koha-conf.xml, log4perl.conf and Zebra configs live under /opt/koha/var/koha/etc and are seeded only when absent, preserving operator edits. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 26.11.00 (the per-package koha-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; keep the pin in step with homebrew-tap pkg/packages.json), refresh missing derived config, restart koha, and gate on the bounded /opac/opac-main.pl probe, rolling back to the previous version when config refresh, restart or probe fails. Until the standalone koha artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated.",
+            "type": "info"
+        },
+        {
+            "text": "Licence: Koha is GPL-3.0-or-later; review upstream terms before distribution or institutional use. Koha is a trademark of its respective owners; this installer and tap wrapper are best-effort deployment tooling rather than an upstream-supported distribution.",
+            "type": "info"
+        }
+    ]
+}

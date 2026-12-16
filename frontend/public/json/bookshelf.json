@@ -1,0 +1,65 @@
+{
+    "name": "Bookshelf",
+    "slug": "bookshelf",
+    "categories": [
+        13,
+        14
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18153,
+    "documentation": "https://github.com/pennydreadful/bookshelf",
+    "website": "https://github.com/pennydreadful/bookshelf",
+    "logo": null,
+    "config_path": "/opt/bookshelf/bookshelf.env",
+    "description": "Bookshelf (upstream pennydreadful/bookshelf develop commit 3ac41f7, a revival of Readarr): an ebook and audiobook collection manager for Usenet and BitTorrent that monitors RSS feeds and indexers, grabs, sorts and renames books, and works with download clients configured in its web UI. This LXC consumes the Heretek-AI/homebrew-tap standalone bookshelf package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs the self-contained .NET 6 Kestrel server under systemd on the tap registry port 18153, loopback by default. The editable mode-0600 env file seeds the loopback bind, data directory, Hardcover metadata defaults and optional external PostgreSQL settings; embedded SQLite lives under /opt/bookshelf/var/bookshelf (mode 0700). A bounded GET /ping probe gates install and update. No default account or password is seeded: complete the first-run wizard in the web UI immediately to configure authentication.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/bookshelf.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default application credentials and no admin account is seeded. Complete the first-run wizard in the web UI immediately and configure authentication there (the app refuses to finish setup with authentication disabled); the app writes its generated API key into /opt/bookshelf/var/bookshelf/config.xml inside the mode-0700 data directory. The installer generates no secrets at install time and never prints env-file values.",
+            "type": "info"
+        },
+        {
+            "text": "Environment and secrets: /opt/bookshelf/bookshelf.env (mode 0600) holds Readarr__Server__BindAddress, Readarr__Server__Port, BOOKSHELF_DATA_DIR, METADATA_URL, HARDCOVER and any optional PostgreSQL variables; apply edits with systemctl restart bookshelf. The installer seeds the file once and preserves an existing file verbatim across reinstalls (never truncates or regenerates it). Put any PostgreSQL password only in that mode-0600 file, never in config.xml or a commit, and back up the env file together with /opt/bookshelf/var/bookshelf as one unit; both live outside the versioned tap keg and survive updates and rollbacks.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18153 in plain HTTP by default (the tap formula service bind; the packaged Kestrel server has no TLS listener configured). For LAN or public use, change Readarr__Server__BindAddress/Readarr__Server__Port in /opt/bookshelf/bookshelf.env (preset var_bookshelf_host / var_bookshelf_port before creating the container only if you must bind beyond loopback), put your own TLS reverse proxy on your public hostname in front of the bind, and restart with systemctl restart bookshelf. Do not expose the plain-HTTP bind raw to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Metadata provider: defaults to the Hardcover variant (METADATA_URL=https://hardcover.bookinfo.pro, HARDCOVER=true) matching upstream's hardcover image. For the Goodreads-based softcover variant set METADATA_URL=https://api.bookinfo.pro and HARDCOVER=false in /opt/bookshelf/bookshelf.env before first start and restart. The standard metadata profile is created on first start with a popularity threshold that follows HARDCOVER at that moment, and hardcover metadata is not backward-compatible with existing Readarr databases: use a fresh data directory for Hardcover, or keep the softcover/Goodreads settings when reusing an old Readarr data directory.",
+            "type": "warning"
+        },
+        {
+            "text": "Database: embedded SQLite is used by default with readarr.db, logs.db and cache.db under /opt/bookshelf/var/bookshelf (mode 0700). PostgreSQL is optional and external: create the readarr-main, readarr-log and readarr-cache databases beforehand, then set Readarr__Postgres__Host, Readarr__Postgres__User, Readarr__Postgres__Password (and optionally Readarr__Postgres__Port, Readarr__Postgres__MainDb, Readarr__Postgres__LogDb, Readarr__Postgres__CacheDb) in /opt/bookshelf/bookshelf.env. No PostgreSQL server is provisioned in this container, and the SQLite data under the data directory does not migrate automatically to PostgreSQL.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: host/port, data directory, metadata provider, optional PostgreSQL and download-client/indexer/root-folder settings configured in the UI persist under /opt/bookshelf. The installer provisions host runtime libraries libsqlite3-0 and libicu-dev (plus curl, jq, ca-certificates and zstd) because the .NET 6 publish loads libsqlite3.so.0 by soname and ICU best-effort from the system loader path. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 0.4.21.20260911032746-git3ac41f7 (the per-package bookshelf-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; keep the pin in step with homebrew-tap pkg/packages.json), relink the launcher, restart the service, and gate on the bounded /ping probe, rolling back to the previous version when restart or probe fails. Until the standalone bookshelf artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated.",
+            "type": "info"
+        },
+        {
+            "text": "Platform, scope and licence: Linux x86_64 only (upstream publishes only Docker images with hardcover and softcover tags and no release tarballs or binaries; the tap formula builds the pinned develop commit from source); other platforms should use ghcr.io/pennydreadful/bookshelf:hardcover. The built-in self-updater is disabled (external update mechanism), root folders must exist and be writable by the service, and download clients/indexers are configured by the operator in the web UI. Licence: GPL-3.0-only (upstream is a GPLv3 derivative of Readarr and Prowlarr).",
+            "type": "info"
+        }
+    ]
+}

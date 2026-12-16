@@ -1022,6 +1022,19 @@
       "renewal_policy": "180d from 2026-12-16 migration; renew by extending expires_at with a fresh PR (grandfathered migration, D4)",
       "ref": "docs/testing/e2e-improvement-proposal.md (PR #1004, Phase 0/1.6)",
       "catalog_note": "frontend/public/json/yacy.json"
+    },
+    {
+      "app": "m3u-editor",
+      "script": "ct/m3u-editor.sh",
+      "type": "ct",
+      "reason_class": "docker-nesting",
+      "reason": "E2E waiver: Docker-in-LXC in the dockur/proxmox harness is triple-nested (Docker in LXC in the dockur VM), and the compose stack also pulls multi-GB pinned images (sparkison/m3u-editor:0.14.9, sparkison/m3u-proxy:0.5.3, redis:alpine3.22), so the CI E2E for this script is expected to fail or time out on nesting and image pull time rather than on guest sizing: the harness derives guest sizing from this script's declared defaults (4096 MB RAM and 16 GB disk, within its 8192 MB RAM / 32 GB disk caps). This registry (tests/heretek/e2e_waivers.json) is the source of truth for this waiver. The wrapper's compose files were instead rendered and validated locally (docker compose config) against the pinned upstream tags, and the installer/updater/launcher were ShellChecked including the extracted launcher.",
+      "waiver_note": "E2E waiver: Docker-in-LXC in the dockur/proxmox harness is triple-nested (Docker in LXC in the dockur VM), and the compose stack also pulls multi-GB pinned images (sparkison/m3u-editor:0.14.9, sparkison/m3u-proxy:0.5.3, redis:alpine3.22), so the CI E2E for this script is expected to fail or time out on nesting and image pull time rather than on guest sizing: the harness derives guest sizing from this script's declared defaults (4096 MB RAM and 16 GB disk, within its 8192 MB RAM / 32 GB disk caps). This registry (tests/heretek/e2e_waivers.json) is the source of truth for this waiver. The wrapper's compose files were instead rendered and validated locally (docker compose config) against the pinned upstream tags, and the installer/updater/launcher were ShellChecked including the extracted launcher.",
+      "owner": "BillyOutlast",
+      "expires_at": "2027-06-14",
+      "renewal_policy": "180d from 2026-12-16 (issue #338); renew by extending expires_at with a fresh PR (D4)",
+      "ref": "Heretek-AI/ProxmoxVE issue #338",
+      "catalog_note": "frontend/public/json/m3u-editor.json"
     }
   ]
 }

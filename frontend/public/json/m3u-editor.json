@@ -1,0 +1,61 @@
+{
+  "name": "M3U Editor",
+  "slug": "m3u-editor",
+  "categories": [
+    13,
+    3
+  ],
+  "date_created": "2026-12-16",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 18154,
+  "documentation": "https://github.com/m3ue/m3u-editor",
+  "website": "https://m3ue.sparkison.dev",
+  "logo": null,
+  "config_path": "/opt/m3u-editor/m3u-editor.env",
+  "description": "M3U Editor (upstream m3ue/m3u-editor 0.14.9): a self-hosted IPTV playlist and EPG manager (M3U/M3U8/M3U+, Xtream Codes, XMLTV/Schedules Direct, channel/series editing, M3U/Xtream/HDHomeRun outputs, post-processing and stream proxying via the separate m3u-proxy service). Upstream publishes zero release assets and supports only Docker Compose, so this LXC consumes the Heretek-AI/homebrew-tap standalone m3u-editor text-keg package (tap-pkg.func, checksum-verified, no Linuxbrew) and installs Docker Engine with Compose v2 inside the container (nesting/keyctl enabled). The launcher runs upstream's pinned published images (sparkison/m3u-editor:0.14.9 with embedded PostgreSQL 17, sparkison/m3u-proxy:0.5.3, redis:alpine3.22) in the default modular proxy mode or single-container aio mode, publishes the editor on loopback 127.0.0.1:18154 by default, seeds a mode-0600 env file with generated secrets once, and gates install/update on a bounded GET /up probe on the upstream health route.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/m3u-editor.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin",
+    "password": "admin"
+  },
+  "notes": [
+    {
+      "text": "First login: upstream ships the default credentials admin / admin (documented for v0.8.x+). Change the password immediately after the first login before exposing the service beyond loopback; nothing in this installer rotates it. The first container start bootstraps embedded PostgreSQL 17, runs the app's database initialization and serves GET /up; the installer waits up to 300 seconds on the bounded health probe.",
+      "type": "warning"
+    },
+    {
+      "text": "Secrets warning: M3U_PROXY_TOKEN, PG_PASSWORD and REDIS_PASSWORD are generated once into /opt/m3u-editor/m3u-editor.env (mode 0600, outside the versioned tap keg, never printed) the first time the env file is seeded; an existing env file is preserved verbatim and never regenerated across reinstalls or updates. Keep that file with the PostgreSQL named volume pgdata, the redis-data volume (proxy mode) and the /opt/m3u-editor/var/m3u-editor/{data,storage} trees: regenerating PG_PASSWORD breaks the initialized PostgreSQL volume, and in aio mode the embedded Redis password comes from M3U_PROXY_TOKEN (not REDIS_PASSWORD), matching upstream docker-compose.aio.yml. Secrets are never echoed to the terminal or journal.",
+      "type": "warning"
+    },
+    {
+      "text": "Loopback and TLS warning: the installer publishes the editor on 127.0.0.1:18154 in plain HTTP by default (the tap registry port; upstream's Docker default publishes 0.0.0.0:36400 for LAN players, by design). Set M3U_EDITOR_BIND_HOST and APP_PORT in /opt/m3u-editor/m3u-editor.env (or preset var_m3u_editor_host / var_m3u_editor_port before creating the container), set APP_URL to your public HTTPS origin, and restart with systemctl restart m3u-editor. The packaged image has no TLS listener: put your own TLS reverse proxy in front before LAN or public use and do not expose the plain-HTTP bind raw to the internet; restrict the port to trusted networks if players must reach it directly.",
+      "type": "warning"
+    },
+    {
+      "text": "Configuration and updates: mode (proxy default: editor with embedded PostgreSQL 17 plus external m3u-proxy and Redis containers; aio: one editor container, no hardware acceleration per upstream), bind host/port, APP_URL, TZ, database name/user and secrets live in /opt/m3u-editor/m3u-editor.env; apply edits with systemctl restart m3u-editor. Logs stream to journalctl -u m3u-editor and docker compose -p m3u-editor logs. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 0.14.9 (the per-package m3u-editor-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; bump the pin with homebrew-tap pkg/packages.json), pull the new pinned images before any restart, restart the oneshot unit (docker compose up -d/down), gate on the bounded GET /up probe on 127.0.0.1:18154, and roll the package back and probe the previous version on pull/restart/probe failure. Env, bind data/storage and named volumes pgdata/redis-data are preserved (docker compose down never removes volumes). The host runs Docker inside this unprivileged LXC (nesting and keyctl enabled by ct/m3u-editor.sh); Docker Hub network access is required for image pulls.",
+      "type": "info"
+    },
+    {
+      "text": "Honest scope and licence: the tap package is a text-keg Docker wrapper around upstream's published images (sparkison/m3u-editor:0.14.9, sparkison/m3u-proxy:0.5.3, redis:alpine3.22) with adapted proxy/aio compose files; it does not build the image, rewrite upstream's start-container/supervisord entrypoint, or pass /dev/dri GPU devices into the proxy (add them to your own compose override if you want hardware acceleration). Upstream LICENSE/README declare CC BY-NC-SA 4.0 (non-commercial) while the Dockerfile labels the image MIT and composer.json carries the Laravel skeleton's MIT declaration; review the non-commercial terms before business or organisational use.",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: Docker-in-LXC in the dockur/proxmox harness is triple-nested (Docker in LXC in the dockur VM), and the compose stack also pulls multi-GB pinned images (sparkison/m3u-editor:0.14.9, sparkison/m3u-proxy:0.5.3, redis:alpine3.22), so the CI E2E for this script is expected to fail or time out on nesting and image pull time rather than on guest sizing: the harness derives guest sizing from this script's declared defaults (4096 MB RAM and 16 GB disk, within its 8192 MB RAM / 32 GB disk caps). This registry (tests/heretek/e2e_waivers.json) is the source of truth for this waiver. The wrapper's compose files were instead rendered and validated locally (docker compose config) against the pinned upstream tags, and the installer/updater/launcher were ShellChecked including the extracted launcher.",
+      "type": "info"
+    }
+  ]
+}

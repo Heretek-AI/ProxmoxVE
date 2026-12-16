@@ -1,0 +1,56 @@
+{
+    "name": "Artwork Uploader for Plex",
+    "slug": "artwork-uploader-for-plex",
+    "categories": [
+        20
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18151,
+    "documentation": "https://github.com/mscodemonkey/artwork-uploader-plex",
+    "website": "https://github.com/mscodemonkey/artwork-uploader-plex",
+    "logo": null,
+    "config_path": "/opt/artwork-uploader-for-plex/artwork-uploader-for-plex.env",
+    "description": "Artwork Uploader for Plex (upstream mscodemonkey/artwork-uploader-plex 1.7.0): a Flask web UI and scheduler that applies custom Plex posters, show/season covers, collection posters, backgrounds, square art and episode title cards from ThePosterDB and MediUX. This LXC consumes the Heretek-AI/homebrew-tap standalone artwork-uploader-for-plex package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs it under CPython 3.14 (provisioned via setup_uv; the packaged wheels are cp314 builds) as a systemd service on the tap registry port 18151, loopback by default. State lives outside the versioned tap keg under /opt/artwork-uploader-for-plex/var/artwork-uploader-for-plex; the mode-0600 env file pins the loopback bind and the mode-0600 config/config.json is seeded once from the packaged sample with a generated webhook_token. Plex is external and configured in the web UI; a bounded GET /api/health probe gates install and update.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/artwork-uploader-for-plex.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default application credentials and no account is seeded. The installer creates /opt/artwork-uploader-for-plex/artwork-uploader-for-plex.env (mode 0600) with ARTWORK_UPLOADER_HOST=127.0.0.1, ARTWORK_UPLOADER_PORT=18151 and ARTWORK_UPLOADER_VAR, and seeds /opt/artwork-uploader-for-plex/var/artwork-uploader-for-plex/config/config.json (mode 0600) once from the packaged pristine config.json.example sample with a generated webhook_token (useful only if you enable Sonarr/Radarr webhooks later). The web UI starts and /api/health answers healthy before Plex is configured: open the interface, go to Settings, enter your external Plex server base URL and token plus TV/movie library names, choose artwork filters and schedules, and save. Plex connection failures show as warnings until valid settings are saved; no Plex server is bundled.",
+            "type": "info"
+        },
+        {
+            "text": "Authentication and TLS warning: upstream authentication is OFF by default (auth_enabled=false, oidc_enabled=false). The service binds loopback 127.0.0.1:18151 in plain HTTP (the tap formula launcher bind; upstream hardcodes all-interfaces 0.0.0.0:4567 with no host knob, and the formula patches the staged source to honor ARTWORK_UPLOADER_HOST defaulting to 127.0.0.1). Enable Basic Auth or OIDC in Settings before any non-loopback use, set ARTWORK_UPLOADER_HOST/ARTWORK_UPLOADER_PORT in /opt/artwork-uploader-for-plex/artwork-uploader-for-plex.env only behind a TLS reverse proxy (or preset var_artwork_uploader_host / var_artwork_uploader_port before creating the container), and restart with systemctl restart artwork-uploader-for-plex. The packaged Flask service has no TLS listener; do not expose the plain-HTTP bind raw to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Secrets and persistence: keep /opt/artwork-uploader-for-plex/var/artwork-uploader-for-plex/config/config.json (mode 0600) private. It holds the Plex token, the generated webhook_token, any OIDC client secret, the basic-auth password hash and your schedules; the installer never prints secret values and never regenerates over an existing env file or config.json on reinstall or update. Renaming/rotating webhook_token requires updating the Sonarr/Radarr webhook password or X-Webhook-Token header to match; changing it freely is safe only when webhooks are disabled. State also includes config/.plex_client_id (keeps the Plex device identifier stable), config/asset_index.db, config/run_history.json, bulk_imports/, logs/ and uploads/downloads under the same var tree. Back up that tree and the env file together; they live outside the versioned tap keg so tap updates never orphan or overwrite them.",
+            "type": "warning"
+        },
+        {
+            "text": "Honest scope: Plex is external and required for uploading artwork, but the web UI and /api/health run without it. The app has no database server (JSON/SQLite files only). Kometa asset-directory mode works with an operator-set writable kometa_base path; 'Run Kometa on new or updated assets' requires the Docker CLI and a reachable Docker daemon/socket running a Kometa container (upstream's Compose example mounts /var/run/docker.sock), which the tap package and this LXC do not bundle - use the asset-directory path with your own Kometa schedule instead. Plex local-media-assets mode writes beside media files and needs filesystem access to those media folders (configure path mappings if Plex and this container see different paths).",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: the systemd unit loads /opt/artwork-uploader-for-plex/artwork-uploader-for-plex.env (mode 0600) and ExecStart=/usr/local/bin/artwork-uploader-for-plex with WorkingDirectory=/opt/artwork-uploader-for-plex/var/artwork-uploader-for-plex; apply env/config edits with systemctl restart artwork-uploader-for-plex. Updates via /usr/bin/update check CPython 3.14 on PATH as python3.14 (provisioned by the installer with setup_uv), run tap_pkg_update artwork-uploader-for-plex 1.7.0 (the exact pin matching homebrew-tap pkg/packages.json; the per-package artwork-uploader-for-plex-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed), relink /usr/local/bin, preserve env/config/var, restart the service and gate on the bounded /api/health probe, rolling back to the previous version and re-probing when restart or the probe fails. License: upstream's core/__version__.py declares MIT but the release asset ships no LICENSE file, so the tap formula records :cannot_represent; consult upstream for actual terms.",
+            "type": "info"
+        }
+    ]
+}

@@ -143,12 +143,12 @@ msg_ok "Installed Dependencies"
 # (or at the proxy in front of it). Without a variable the container's
 # first IPv4 address is used as http://<ip>:<upstream port>.
 notesnook_is_valid_ipv4() {
-  local octet
-  [[ "$1" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+  local octet candidate="$1"
+  [[ "${candidate}" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
   local -a parts=()
   local old_ifs="${IFS}"
   IFS='.'
-  read -ra parts <<<"$1"
+  read -ra parts <<<"${candidate}"
   IFS="${old_ifs}"
   for octet in "${parts[@]}"; do
     ((10#${octet} <= 255)) || return 1
@@ -202,11 +202,11 @@ if [[ -z "${notesnook_ip}" ]]; then
 fi
 NOTESNOOK_IP="${notesnook_ip}"
 
-NOTESNOOK_SYNC_URL="$(notesnook_public_url var_notesnook_sync_url "${var_notesnook_sync_url:-}" 5264 "sync server")"
-NOTESNOOK_AUTH_URL="$(notesnook_public_url var_notesnook_auth_url "${var_notesnook_auth_url:-}" 8264 "auth server")"
-NOTESNOOK_SSE_URL="$(notesnook_public_url var_notesnook_sse_url "${var_notesnook_sse_url:-}" 7264 "events/SSE server")"
-NOTESNOOK_MONOGRAPH_URL="$(notesnook_public_url var_notesnook_monograph_url "${var_notesnook_monograph_url:-}" 6264 "monograph")"
-NOTESNOOK_ATTACHMENTS_URL="$(notesnook_public_url var_notesnook_attachments_url "${var_notesnook_attachments_url:-}" 9000 "attachments")"
+if ! NOTESNOOK_SYNC_URL="$(notesnook_public_url var_notesnook_sync_url "${var_notesnook_sync_url:-}" 5264 "sync server")"; then exit 1; fi
+if ! NOTESNOOK_AUTH_URL="$(notesnook_public_url var_notesnook_auth_url "${var_notesnook_auth_url:-}" 8264 "auth server")"; then exit 1; fi
+if ! NOTESNOOK_SSE_URL="$(notesnook_public_url var_notesnook_sse_url "${var_notesnook_sse_url:-}" 7264 "events/SSE server")"; then exit 1; fi
+if ! NOTESNOOK_MONOGRAPH_URL="$(notesnook_public_url var_notesnook_monograph_url "${var_notesnook_monograph_url:-}" 6264 "monograph")"; then exit 1; fi
+if ! NOTESNOOK_ATTACHMENTS_URL="$(notesnook_public_url var_notesnook_attachments_url "${var_notesnook_attachments_url:-}" 9000 "attachments")"; then exit 1; fi
 
 # notesnook_app_url is the web-app origin the servers build redirect
 # URLs from (email confirmation, password reset). There is no separate
@@ -694,7 +694,7 @@ env_set() {
 
 # resolve_dockerhub_digest REPO TAG: manifest digest of
 # docker.io/REPO:TAG via the public Docker Hub token flow (anonymous
-# pull token -> manifest HEAD). Fails closed: any unparseable/missing
+# pull token -> manifest HEAD). Fails closed: any unparsable/missing
 # digest aborts.
 resolve_dockerhub_digest() {
   local repo="$1" tag="$2" token=""
@@ -706,7 +706,7 @@ resolve_dockerhub_digest() {
     -H "Authorization: Bearer ${token}" \
     -H 'Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.docker.distribution.manifest.v2+json' \
     "https://registry-1.docker.io/v2/${repo}/manifests/${tag}" |
-    tr -d '\r' | sed -n 's|^[Dd]ocker-[Cc]ontent-[Dd]igest:[[:space:]]*||p' | head -n 1
+    tr -d '\r' | sed -n 's|^[Dd]ocker-[Cc][Oo]ntent-[Dd]igest:[[:space:]]*||p' | head -n 1
 }
 
 # Bounded probe: GET /health on the sync port must answer HTTP 200
@@ -767,7 +767,7 @@ esac
 }
 
 # Resolve every floating-image digest BEFORE touching the running
-# stack; anything unparseable fails closed and leaves the installed
+# stack; anything unparsable fails closed and leaves the installed
 # release serving. Upstream publishes the .NET servers, monograph and
 # autoheal only as floating :latest tags, so the pins here are the
 # digests those tags carried when resolved - for monograph that

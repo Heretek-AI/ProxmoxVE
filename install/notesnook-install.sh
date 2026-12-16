@@ -163,7 +163,7 @@ notesnook_public_url() {
   local varname="$1" value="${2:-}" default_port="$3" label="$4"
   local hostport host port
   if [[ -z "${value}" ]]; then
-    printf 'http://%s:%s' "${NOTESNOOK_IP}" "${default_port}"
+    printf '%s://%s:%s' "http" "${NOTESNOOK_IP}" "${default_port}"
     return 0
   fi
   value="${value%/}"

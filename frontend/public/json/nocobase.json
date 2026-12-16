@@ -1,0 +1,73 @@
+{
+  "name": "NocoBase",
+  "slug": "nocobase",
+  "categories": [
+    25,
+    3
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 13000,
+  "documentation": "https://docs.nocobase.com/get-started/deployment/production",
+  "website": "https://www.nocobase.com",
+  "logo": null,
+  "config_path": "/opt/nocobase/.env",
+  "description": "NocoBase is a no-code/low-code platform for building business systems (data models, pages, workflows, permissions) against its own data layer. Upstream documents production deployment as Docker, and this script installs Docker inside an unprivileged LXC (no host socket passthrough) and runs upstream's PostgreSQL production Compose shape from /opt/nocobase at the pinned 2.2.53 release: the slim nocobase/nocobase image (digest-pinned; its internal nginx listens on container port 80 and proxies to the Node app on APP_PORT 13000) plus PostgreSQL 17 (digest-pinned, started with wal_level=logical exactly as upstream's Compose does, internal only). The only published port is app 13000:80, exactly upstream's mapping, with APP_HOST=127.0.0.1 inside the app container so the Node gateway binds the container loopback where the image nginx reaches it. State lives in the named volumes postgres_data and app_storage, and all secrets (APP_KEY, ENCRYPTION_FIELD_KEY, the database password and the INIT_ROOT bootstrap administrator password) are generated per install into /opt/nocobase/.env (mode 0600, never printed). This script defaults to 2 CPU, 4096 MB RAM and 15 GB disk.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/nocobase.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 15,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "License caution (read before production use): NocoBase is not plain Apache-2.0, and this entry does not label it as such. GitHub reports the repository license as NOASSERTION (Other); the governing LICENSE.txt is a custom NocoBase License Agreement that incorporates Apache-2.0 but provides that its supplementary terms prevail on inconsistency - including no removal of NocoBase branding/version/license information from the interface, and no providing to the public any no-code/low-code/AI SaaS/PaaS product using the software. package.json declares Apache-2.0 and source headers claim dual AGPL-3.0/commercial terms, so the signals conflict; the custom text is the one that says it prevails between Apache-2.0 and itself. This installer runs upstream's own published image unmodified inside your own LXC for your own use; commercial editions and commercial plugins are separate upstream offerings.",
+      "type": "warning"
+    },
+    {
+      "text": "TLS proxy and hostname (upstream production guidance): NocoBase itself serves plain HTTP here, so put a TLS terminator in front before exposing port 13000 to untrusted networks. Use a distinct hostname per independent NocoBase service (for example app1.example.com and app2.example.com routed to different containers): browsers do not isolate cookies by port, and NocoBase login/file cookies are per hostname, so distinguishing independent services only by port on one hostname (https://example.com:13000 and :14000) collides logins and file access. If your TLS proxy runs on this same host/container, set NOCOBASE_APP_PUBLISH=127.0.0.1:13000 in /opt/nocobase/.env and restart nocobase so the app port binds loopback only.",
+      "type": "info"
+    },
+    {
+      "text": "Ports: the app publish (host 13000 to container 80, upstream's mapping) is the only published port. Inside the container the Node app binds APP_HOST=127.0.0.1 on APP_PORT=13000 where the image nginx proxies to it; PostgreSQL (5432) publishes no host port at all - reach it with docker compose -p nocobase --project-directory /opt/nocobase exec postgres from inside the container. Container logs grow without limit upstream - configure Docker log rotation if that matters to you.",
+      "type": "warning"
+    },
+    {
+      "text": "First login: username nocobase, email admin@nocobase.com. The password is generated once at install (openssl rand -hex 24) into INIT_ROOT_PASSWORD in /opt/nocobase/.env (mode 0600) and is never printed by the installer - read it there, log in, then change the password in the UI (upstream's own template default admin123 is never used). Changing the INIT_ROOT_PASSWORD line afterwards does not change the database password; the .env value is only the bootstrap record. There is no other default credential.",
+      "type": "info"
+    },
+    {
+      "text": "Secrets generated at install (mode 0600, never committed, never printed): APP_KEY and ENCRYPTION_FIELD_KEY (openssl rand -hex 32; upstream's Compose variant requires both - changing APP_KEY invalidates existing tokens), DB_PASSWORD (hex 24; PostgreSQL applies it only when it creates the volume, so changing it later locks the app out - rotate with ALTER ROLE inside the postgres container instead) and INIT_ROOT_PASSWORD as above. Back up /opt/nocobase/.env together with the nocobase_postgres_data and nocobase_app_storage volumes before every update; losing .env loses APP_KEY for good.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: nocobase-update resolves the newest upstream GitHub release and the Docker Hub digest of nocobase/nocobase:<version>, refuses downgrades, pulls the new image before stopping anything, snapshots .env and the compose file, moves only the version/digest pins, and restarts the stack verifying the app root answers HTTP 2xx/3xx on port 13000. Database migration caveat: the image entrypoint runs the new release's quickstart upgrade on first boot, applying its schema migrations in place, so once that has run an older release cannot be assumed to read the database - on failure the previous pin is restored best-effort, but your pre-update volume backup is the real rollback. The PostgreSQL 17 pin is static on purpose; bump it in /opt/nocobase/docker-compose.yml manually after review, and treat any major-version bump as a dump/restore into a fresh volume, never a bare tag change on an existing PG data volume.",
+      "type": "info"
+    },
+    {
+      "text": "Slim image, honestly: this deploys the slim nocobase/nocobase:2.2.53 image (upstream's docker/app-postgres variant), not the -full image. The -full image additionally bundles LibreOffice, the Oracle Instant Client and PostgreSQL/MySQL client binaries for preset plugins that need them (office file preview, template printing/PDF, backup helpers, Oracle-backed data sources); those preset features are degraded or unavailable on the slim image. If you need them, that is a deliberate manual image swap (tag and digest together) in /opt/nocobase/docker-compose.yml and /opt/nocobase/.env - the updater tracks the slim release tags.",
+      "type": "warning"
+    },
+    {
+      "text": "Docker runs inside this unprivileged LXC (installed by the installer; nesting and keyctl are enabled by this script - the same requirement every Docker-in-LXC script here has). First boot is slow: the entrypoint sequences postinstall and db auth, generates the nginx config, then the quickstart install creates the schema and seeds the root user before the app serves; the installer waits up to 10 minutes for the app root before declaring success. Raise var_ram/var_disk on busy hosts or with large uploads in the app_storage volume.",
+      "type": "warning"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this installer's defaults (4096 MB RAM, 15 GB disk for two Docker images plus named volumes), and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). The CI E2E for this script is therefore expected to fail or time out on resources alone; there is no per-script E2E ignore list in this repo to update - the waiver lives in the PR body and here. The embedded compose stack was instead rendered and validated locally (docker compose config) against the live pinned digests.",
+      "type": "info"
+    }
+  ]
+}

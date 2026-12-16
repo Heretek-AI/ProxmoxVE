@@ -1,0 +1,61 @@
+{
+    "name": "Get_iPlayer",
+    "slug": "get-iplayer",
+    "categories": [
+        13,
+        11
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18051,
+    "documentation": "https://github.com/get-iplayer/get_iplayer",
+    "website": "https://github.com/get-iplayer/get_iplayer",
+    "logo": null,
+    "config_path": "/opt/get-iplayer/get-iplayer.env",
+    "description": "Get_iPlayer (upstream get-iplayer/get_iplayer v3.37): a BBC iPlayer TV and BBC Sounds radio programme downloader with a built-in Web PVR Manager, packaged here as the tap-namespaced get-iplayer CLI and get-iplayer-web Web PVR Manager launcher. This LXC consumes the Heretek-AI/homebrew-tap standalone get-iplayer package (tap-pkg.func, checksum-verified, no Linuxbrew), which bundles the upstream Perl scripts, the CPAN closure (LWP, XML::LibXML, CGI, Mojolicious) and the XS-linked OpenSSL 4/libxml2/zlib libraries. Because the bundled XS modules were built for perl 5.44 x86_64-linux-thread-multi and Debian 13 ships perl 5.40.1, the installer builds the checksum-pinned Perl 5.44.0 runtime from upstream source into /opt/get-iplayer/runtime/perl-5.44.0 and installs ffmpeg and AtomicParsley from Debian; a systemd service runs the Web PVR Manager with HOME under /opt/get-iplayer/var/get-iplayer and binds loopback 127.0.0.1:18051 by default. Upstream's web manager has no authentication and its own documentation warns against exposing it, so keep the loopback bind and front it with an authenticated TLS reverse proxy; GETIPLAYER_HOST, GETIPLAYER_PORT and optional GETIPLAYER_BASE_URL live in the mode-0600 env file. A bounded HTTP 200 probe on / gates install and update, and update rolls back to the previous version if the swapped package fails to restart or serve.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/get-iplayer.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no login credentials — the Web PVR Manager has no authentication at all (upstream calls it the world's most insecure web-based PVR manager). Open it only from inside the container or through your own authenticated TLS reverse proxy. Use the Web PVR Manager defaults to set the output directory to /opt/get-iplayer/var/get-iplayer/recordings (created mode 0700 on install) or pass --output to the CLI. The service profile (.get_iplayer options, programme cache, download history and PVR searches) lives under HOME=/opt/get-iplayer/var/get-iplayer, separate from a direct CLI run under root's $HOME; run CLI commands against the service profile with HOME=/opt/get-iplayer/var/get-iplayer get-iplayer ...",
+            "type": "info"
+        },
+        {
+            "text": "No authentication and TLS warning: the installer binds loopback 127.0.0.1:18051 in plain HTTP by default (the tap formula service bind). Do not expose this bind directly to the internet or a LAN: front it with your own authenticated TLS reverse proxy for any wider access. To change host/port or set the public URL behind an HTTPS proxy, edit GETIPLAYER_HOST, GETIPLAYER_PORT and GETIPLAYER_BASE_URL in /opt/get-iplayer/get-iplayer.env (mode 0600, bypassing var_get_iplayer_host / var_get_iplayer_port / var_get_iplayer_base_url before container creation) and run systemctl restart get-iplayer. GETIPLAYER_BASE_URL (for example https://get-iplayer.example.com/) is passed to upstream get_iplayer.cgi as --baseurl so generated streaming and playlist links use your public HTTPS URL; leave it unset for direct local use.",
+            "type": "warning"
+        },
+        {
+            "text": "Env file persistence: /opt/get-iplayer/get-iplayer.env is seeded once (mode 0600, outside the versioned tap keg) with GETIPLAYER_HOST=127.0.0.1 and GETIPLAYER_PORT=18051; an existing file is preserved across reinstalls and updates and never overwritten. No secrets or passwords are generated because the app has no authentication. Apply env edits with systemctl restart get-iplayer.",
+            "type": "info"
+        },
+        {
+            "text": "PVR scheduling and upstream limits: the web service only serves the manager and does not run PVR searches on a timer. get-iplayer --pvr runs the saved PVR queue once and exits by upstream design; schedule it with cron or a systemd timer using HOME=/opt/get-iplayer/var/get-iplayer. The indexed catalogue covers programmes broadcast in the previous 30 days, and BBC availability depends on your location and licence — downloads outside the UK are normally geo-blocked by the BBC. Also expect BBC changes to occasionally break recording until upstream updates Get_iPlayer.",
+            "type": "info"
+        },
+        {
+            "text": "Perl runtime and dependencies: the standalone package's bundled XS modules (XML::LibXML, Net::SSLeay) require perl 5.44 x86_64-linux-thread-multi, ffmpeg and AtomicParsley on PATH. Debian 13 ships perl 5.40.1, so the installer downloads the checksum-verified upstream perl-5.44.0 source tarball (SHA-256 pinned in the installer), configures it with -Dusethreads into /opt/get-iplayer/runtime/perl-5.44.0, and builds it with the Debian build-essential toolchain; ffmpeg and atomicparsley are installed from Debian. The Perl runtime lives outside the versioned keg and is reused across upgrades. The tap package bundles its own OpenSSL 4/libxml2/zlib libraries under lib/ because the host OpenSSL 3 sonames cannot load the bundled modules.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: host/port/base URL live in /opt/get-iplayer/get-iplayer.env; the Web PVR Manager options, programme cache, history, PVR searches and downloaded recordings live under /opt/get-iplayer/var/get-iplayer. /usr/bin/update runs tap_pkg_update get-iplayer 3.37 from the per-package get-iplayer-latest release, restarts the service and gates on the bounded HTTP 200 root-probe; on failure it rolls back to the previous version with tap_pkg_rollback and probes that too. The version is pinned deliberately because the per-package release manifest is releases-shaped, so tap_pkg_update latest fails closed; bump the pin in ct/get-iplayer.sh and install/get-iplayer-install.sh together with homebrew-tap pkg/packages.json. Until the standalone get-iplayer artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated. Get_iPlayer is GPL-3.0-or-later; review upstream licensing and the BBC's terms before use.",
+            "type": "info"
+        }
+    ]
+}

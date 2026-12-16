@@ -1,0 +1,53 @@
+{
+    "name": "Ory Dockertest",
+    "slug": "ory-dockertest",
+    "categories": [
+        3,
+        20
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18132,
+    "documentation": "https://github.com/ory/dockertest",
+    "website": "https://github.com/ory/dockertest",
+    "logo": null,
+    "config_path": "/opt/ory-dockertest/current/share/ory-dockertest/module",
+    "description": "Ory Dockertest (upstream ory/dockertest v4.0.1): a Go integration-test library that boots ephemeral Docker containers for tests and tears them down afterwards (not a daemon, server or upstream CLI). This LXC consumes the Heretek-AI/homebrew-tap standalone ory-dockertest package (tap-pkg.func, checksum-verified, no Linuxbrew) together with Docker Engine (core setup_docker) and the Go toolchain from the packaged go.mod (core setup_go) so Go projects can run Docker-backed integration tests inside the container. It installs no systemd service and opens no listening port: tap port 18132 is reserved-only in the tap registry (configurable false), and no secrets, credentials or editable config file are generated. The pinned module source with vendored dependencies and a self-locating tap helper (version/path/doctor/verify) live under /opt/ory-dockertest/current; install and update gate on a bounded Docker daemon check plus offline vendored compile verification and roll back on update probe failure.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/ory-dockertest.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials, no account and no web UI. Ory Dockertest is a Go integration-test library, not a server; enter the container with 'pct enter <ctid>' and use the tap helper (not an upstream executable): ory-dockertest --version, ory-dockertest path, ory-dockertest doctor, ory-dockertest verify. Create a Go project with Go >= 1.25.5, add github.com/ory/dockertest/v4 (go get github.com/ory/dockertest/v4@v4.0.1) or a local replace pointing at $(ory-dockertest path), and run tests with the running Docker daemon; upstream examples pull container images over the network at test time.",
+            "type": "info"
+        },
+        {
+            "text": "No listening port and no service: tap port 18132 is reserved-only in homebrew-tap scripts/port_registry.json (configurable false) and nothing binds it. There is deliberately no systemd unit because the library starts no process; install and update verify a reachable Docker daemon (bounded docker info) and compile-check the vendored module offline (bounded ory-dockertest verify) instead of a fake HTTP probe. No secrets, config file or editable environment file are generated; the only state is the read-only pinned tap package under /opt/ory-dockertest.",
+            "type": "warning"
+        },
+        {
+            "text": "Docker-in-LXC and security: the container runs unprivileged (privileged false) with nesting enabled (var_nesting=1), the same layout as the upstream Docker CT and ddev. Docker group/socket access is root-equivalent inside this container, so treat the LXC as trusted-only; do not expose the Docker socket or enable a Docker TCP listener. If the Docker daemon fails to start on a very old host kernel, recreate the container with var_unprivileged=0 as a fallback. No TLS listener is provided by this package or installer: any services or test containers you build with the library should bind loopback by default and be placed behind your own TLS reverse proxy before any non-loopback exposure.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and updates: the package has no editable config file; the pinned upstream module source, vendored dependencies and helper live under /opt/ory-dockertest/current, and /usr/local/bin/ory-dockertest is a symlink to the active version. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 4.0.1 (the per-package ory-dockertest-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink the helper, and gate on the bounded Docker/Go/offline-compile probe, rolling back to the previous package when the probe fails. The installer uses core setup_docker and setup_go (Go version read from the packaged go.mod, currently 1.25.5) and fails closed until the standalone ory-dockertest release is published. Licence: Apache-2.0; vendored third-party modules keep their own upstream licences. The helper's verify uses the vendored dependency tree for offline compilation; consuming projects still resolve their own dependencies through Go's module proxy unless they vendor or cache them.",
+            "type": "info"
+        }
+    ]
+}

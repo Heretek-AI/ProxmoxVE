@@ -1,0 +1,52 @@
+{
+    "name": "Phanpy",
+    "slug": "phanpy",
+    "categories": [
+        18
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18032,
+    "documentation": "https://github.com/cheeaun/phanpy",
+    "website": "https://phanpy.social",
+    "logo": null,
+    "config_path": "/opt/phanpy/phanpy.env",
+    "description": "Phanpy (cheeaun/phanpy 2026.11.30.d173716): a minimalistic, opinionated Mastodon web client (pure static PWA with hash-based URLs, no server process, database, or server-side state of its own). This LXC consumes the Heretek-AI/homebrew-tap standalone phanpy package (tap-pkg.func, checksum-verified, no Linuxbrew) and serves the built static site with a host nginx (apt) via the package launcher on the tap registry port 18032, loopback by default. The editable env file is seeded once at /opt/phanpy/phanpy.env (mode 0600, stable across tap updates) and a bounded GET / probe (2xx/3xx) gates install and update. Accounts, drafts, and timelines live in the browser against the Mastodon instance the user logs into; nothing is stored on this host.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/phanpy.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 512,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials and no server-side account system at all. Open the site, choose your Mastodon instance, and log into it from the browser; the first login is per-browser (localStorage/IndexedDB), not a server account. Nothing is stored on this host beyond the static site files.",
+            "type": "info"
+        },
+        {
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18032 in plain HTTP (the tap formula service bind; nginx here has no TLS listener configured). For LAN or public use, set PHANPY_HOST/PHANPY_PORT in /opt/phanpy/phanpy.env (preset var_phanpy_host / var_phanpy_port before creating the container), put your own TLS reverse proxy on your public hostname in front of the bind, and restart (systemctl restart phanpy). Do not expose the plain-HTTP port raw to the internet; the PWA service worker (sw.js) and install prompts only appear once the site is served over HTTPS.",
+            "type": "warning"
+        },
+        {
+            "text": "Baked build-time configuration cannot be changed at runtime without rebuilding the tap package: the client name is Phanpy, no canonical website URL is baked, post translations use the default service at translang.phanpy.social (contacted only when a user translates a post), and the optional GIPHY picker and image-alt generator stay disabled (no API keys are baked).",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: PHANPY_HOST, PHANPY_PORT and PHANPY_VAR (the stable nginx runtime tree under /opt/phanpy/var/phanpy) live in /opt/phanpy/phanpy.env; apply edits with systemctl restart phanpy. The host must provide nginx on PATH (installed via apt by the installer); Node is build-only upstream and is not needed at runtime. Updates via /usr/bin/update run tap_pkg_update (checksum-verified swap of /opt/phanpy/current from the per-package phanpy-latest release), restart the service, and gate on the GET / probe, rolling back to the previous version when the probe fails. The env file and the var tree live outside the versioned tap keg so updates never orphan them.",
+            "type": "info"
+        }
+    ]
+}

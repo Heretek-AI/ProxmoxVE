@@ -426,6 +426,19 @@
       "catalog_note": "frontend/public/json/kea-dhcp.json"
     },
     {
+      "app": "isc-kea-dhcp-stork",
+      "script": "ct/isc-kea-dhcp-stork.sh",
+      "type": "ct",
+      "reason_class": "other",
+      "reason": "E2E waiver: the dockur/proxmox harness runs this script in a nested guest whose vmbr0 has no external LAN peer, so broadcast DHCPDISCOVER/OFFER and DHCPv6 multicast traffic to real clients cannot be exercised there; the CI E2E can therefore only prove container creation, not DHCP serving. The installer instead verifies both daemons with loopback direct-API probes (version-get on 127.0.0.1:8004 and 127.0.0.1:8006) and verifies the Stork server HTTP endpoint on its configured port. The seed configuration shape matches the verified Kea 3.0.5 pattern and was checked as valid JSON, and the Kea 3.2.1 / Stork 2.6.2 package layout was inspected; live LXC installation and DHCP serving were not run in this PR. Test serving on a real LAN bridge with a client: renew a lease on a test machine and confirm it receives an address from your subnet pool.",
+      "waiver_note": "E2E waiver: the dockur/proxmox harness runs this script in a nested guest whose vmbr0 has no external LAN peer, so broadcast DHCPDISCOVER/OFFER and DHCPv6 multicast traffic to real clients cannot be exercised there; the CI E2E can therefore only prove container creation, not DHCP serving. The installer instead verifies both daemons with loopback direct-API probes (version-get on 127.0.0.1:8004 and 127.0.0.1:8006) and verifies the Stork server HTTP endpoint on its configured port. The seed configuration shape matches the verified Kea 3.0.5 pattern and was checked as valid JSON, and the Kea 3.2.1 / Stork 2.6.2 package layout was inspected; live LXC installation and DHCP serving were not run in this PR. Test serving on a real LAN bridge with a client: renew a lease on a test machine and confirm it receives an address from your subnet pool.",
+      "owner": "BillyOutlast",
+      "expires_at": "2027-06-14",
+      "renewal_policy": "180d from 2026-12-16 migration; renew by extending expires_at with a fresh PR (grandfathered migration, D4)",
+      "ref": "Heretek-AI/ProxmoxVE issue #334",
+      "catalog_note": "frontend/public/json/isc-kea-dhcp-stork.json"
+    },
+    {
       "app": "komf",
       "script": "ct/komf.sh",
       "type": "ct",

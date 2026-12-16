@@ -1,0 +1,65 @@
+{
+  "name": "SteVe",
+  "slug": "steve",
+  "categories": [
+    3,
+    16
+  ],
+  "date_created": "2026-12-16",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 18150,
+  "documentation": "https://github.com/steve-community/steve",
+  "website": "https://powerfill.io",
+  "logo": null,
+  "config_path": "/opt/steve/.env",
+  "description": "SteVe (Steckdosenverwaltung, upstream steve-community/steve, GPL-3.0) is an open-source OCPP 1.2/1.5/1.6 charge-point management system for electric vehicle chargers, with a Spring Boot web UI and SOAP/WebSocket-JSON OCPP endpoints. Upstream distributes source only and builds the WAR against a live MySQL/MariaDB database: Flyway migrations and jOOQ code generation run in the Maven generate-sources phase, and the resulting WAR carries no migration SQL or Flyway runtime. A Homebrew-tap formula was therefore assessed and rejected as a blocker (Heretek-AI/homebrew-tap PR 238, docs/steve-assessment.md), so this script implements the assessment's ProxmoxVE alternative: Docker inside an unprivileged LXC runs upstream's two-container topology from /opt/steve at the pinned steve-3.15.0 source tag (tarball sha256 verified) - MariaDB 10.11.16 (digest-pinned, internal Compose network only, no 3306 publish; its volume holds the schema Flyway creates at build time and all transaction history) and the eclipse-temurin 25-jdk runtime image (digest-pinned) that compiles the WAR with Maven against the live database and then runs it. The app entrypoint caches the built WAR by version and application-docker.properties hash; config or version changes trigger a rebuild and Flyway migration. Only the web/OCPP port is published: 0.0.0.0:18150 by default (overridable with VAR_STEVE_HOST/VAR_STEVE_PORT) mapped to container port 8180. Database and web admin passwords are generated once into /opt/steve/.env (mode 0600) and the admin password is mirrored to /root/steve-credentials.txt (mode 0600); upstream's changeme/admin-1234 defaults are never used and existing secrets are preserved. Defaults are 2 CPU, 4096 MB RAM and 16 GB disk for the JDK/Maven build plus MariaDB.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/steve.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First run and credentials: no default account is seeded and upstream's admin/1234 is never used. The installer generates a random MariaDB password and web admin password (openssl rand -hex 32) into /opt/steve/.env (mode 0600) and writes the web login details to /root/steve-credentials.txt (mode 0600, root only); values are never printed. Sign in at /steve/manager as user admin with the generated password, then register each charge point under Data Management > Charge Points before pointing the charger at this server.",
+      "type": "info"
+    },
+    {
+      "text": "Secrets and backups: an existing /opt/steve/.env and /root/steve-credentials.txt are preserved on reinstall and never regenerated over. The generated database password is required to match both the MariaDB user and the application-docker.properties baked into the WAR; changing it later requires updating both (the app entrypoint rebuilds on properties edits). Back up /opt/steve/.env, /root/steve-credentials.txt and the steve_db-data Docker volume together as one consistent set (dump the database for a logical backup while it runs, or stop the stack before copying the volume); losing the volume loses the schema and transaction history. The admin password can be changed by editing auth.password in /opt/steve/app/src/main/resources/application-docker.properties and restarting steve (which triggers a rebuild).",
+      "type": "warning"
+    },
+    {
+      "text": "TLS and network exposure: the stack publishes 0.0.0.0:18150 (mapped to container 8180) by default because LAN charge points must reach the OCPP endpoints, and SteVe serves plain HTTP with no TLS listener configured. Put a WebSocket-upgrade-capable TLS reverse proxy in front of port 18150 before exposing it to untrusted networks, or create the container with VAR_STEVE_HOST=127.0.0.1 (and/or VAR_STEVE_PORT) to bind loopback behind a proxy on this host. Endpoints on the same host and port: web manager /steve/manager, OCPP SOAP /steve/services/CentralSystemService, OCPP WebSocket/JSON /steve/websocket/CentralSystemService (OCPP 1.2/1.5/1.6). MariaDB 3306 is not published; reach it only with docker compose -p steve --project-directory /opt/steve exec db.",
+      "type": "warning"
+    },
+    {
+      "text": "Build and network dependency: the first start (and every version or config change) compiles SteVe 3.15.0 with the Maven wrapper inside the eclipse-temurin 25-jdk container, against the live steve-db MariaDB so Flyway applies migrations and jOOQ generates code as upstream requires. This needs network access to Maven Central and JitPack, can take several minutes on a cold Maven cache, and stores the WAR under /opt/steve/app/target plus the Maven cache in the steve_maven-repo Docker volume. Upstream publishes no prebuilt WAR, and the WAR contains no migration SQL or Flyway runtime, which is why this is a Docker Compose installer with a build step rather than a Homebrew bottle (homebrew-tap PR 238, docs/steve-assessment.md). Logs: docker compose -p steve --project-directory /opt/steve logs app db or journalctl -u steve.",
+      "type": "info"
+    },
+    {
+      "text": "Updates: /usr/bin/update runs steve-update. With no VAR_STEVE_VERSION it resolves the newest GitHub release tag steve-X.Y.Z (GitHub API; no release assets exist so the source tarball is downloaded to staging), or it uses the pinned VAR_STEVE_VERSION; it refuses downgrades, pulls the pinned base images before stopping anything, stops the stack, snapshots /opt/steve/.env, docker-compose.yml and steve-entrypoint.sh under /opt/steve/backups and keeps the previous source tree as /opt/steve/app.previous, swaps in the new source tree, updates only STEVE_VERSION and STEVE_TARBALL_SHA256 in .env, restarts, and gates on an HTTP 200 from /steve/manager/signin (up to 1200 seconds for a cold Maven build). On failure the source tree and pins are restored and the previous stack restarted best effort. Caveat: the new version's Maven build may run Flyway migrations before failing, and a migrated database cannot be assumed readable by the restored older release; your pre-update steve_db-data backup is the real rollback. The initial install always deploys pinned 3.15.0; the base image digests in docker-compose.yml are static and must be bumped manually after review.",
+      "type": "info"
+    },
+    {
+      "text": "Licence and upstream limits: SteVe is GPL-3.0 (LICENSE.txt upstream). Powerfill's OCPP 1.6 certification applies only to their commercial backend, not to standalone SteVe builds or this deployment. SteVe is designed for self-hosted/trusted deployments; put OCPP security profiles, TLS, backups and access control in front yourself, and review upstream's configuration wiki for web API keys, HTTPS keystore options and auto-registration defaults (auto.register.unknown.stations stays false). No multi-tenant hardening is implied by this installer.",
+      "type": "warning"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), far below this installer's 4096 MB RAM / 16 GB disk defaults for a two-container Docker-in-LXC stack, Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM), and the first start downloads the Maven distribution and dependencies from Maven Central/JitPack before compiling the WAR and running Flyway/jOOQ against MariaDB inside that nested guest. The CI E2E for this script is therefore expected to fail or time out on resources/network alone; see the PR body. The embedded compose stack was rendered and validated locally (docker compose config) against the live pinned digests and the Maven/Flyway build path was exercised separately on a Docker host.",
+      "type": "info"
+    }
+  ]
+}

@@ -829,6 +829,19 @@
       "catalog_note": "frontend/public/json/sim-studio.json"
     },
     {
+      "app": "steve",
+      "script": "ct/steve.sh",
+      "type": "ct",
+      "reason_class": "docker-nesting",
+      "reason": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), far below this installer's 4096 MB RAM / 16 GB disk defaults for a two-container Docker-in-LXC stack, Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM), and the first start downloads the Maven distribution and dependencies from Maven Central/JitPack before compiling the WAR and running Flyway/jOOQ against MariaDB inside that nested guest. The CI E2E for this script is therefore expected to fail or time out on resources/network alone; see the PR body. The embedded compose stack was rendered and validated locally (docker compose config) against the live pinned digests and the Maven/Flyway build path was exercised separately on a Docker host.",
+      "waiver_note": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), far below this installer's 4096 MB RAM / 16 GB disk defaults for a two-container Docker-in-LXC stack, Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM), and the first start downloads the Maven distribution and dependencies from Maven Central/JitPack before compiling the WAR and running Flyway/jOOQ against MariaDB inside that nested guest. The CI E2E for this script is therefore expected to fail or time out on resources/network alone; see the PR body. The embedded compose stack was rendered and validated locally (docker compose config) against the live pinned digests and the Maven/Flyway build path was exercised separately on a Docker host.",
+      "owner": "BillyOutlast",
+      "expires_at": "2027-06-14",
+      "renewal_policy": "180d from 2026-12-16; renew by extending expires_at with a fresh PR (D4)",
+      "ref": "Heretek-AI/ProxmoxVE issue #353",
+      "catalog_note": "frontend/public/json/steve.json"
+    },
+    {
       "app": "stork",
       "script": "ct/stork.sh",
       "type": "ct",

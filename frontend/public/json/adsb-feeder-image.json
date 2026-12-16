@@ -1,0 +1,60 @@
+{
+    "name": "ADS-B Feeder Image",
+    "slug": "adsb-feeder-image",
+    "categories": [
+        4
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18103,
+    "documentation": "https://github.com/dirkhh/adsb-feeder-image",
+    "website": "https://adsb.im/home",
+    "logo": null,
+    "config_path": "/opt/adsb-feeder-image/adsb-feeder-image.env",
+    "description": "ADS-B Feeder Image (upstream dirkhh/adsb-feeder-image 3.0.16): the ADS-B/SDR feeder setup and management stack for 1090 MHz ADS-B (and US UAT 978 MHz), ACARS/VDL2/HFDL, AIS and radiosondes. This LXC consumes the Heretek-AI/homebrew-tap standalone adsb-feeder-image package (tap-pkg.func, checksum-verified, no Linuxbrew) which mirrors upstream's Debian app-install tree (the Flask setup/management UI plus orchestration scripts and compose templates) with a pinned CPython 3.12 wheel closure. The installer provisions CPython 3.12 via setup_uv and Docker Engine + Compose via setup_docker, pins the runtime base at /opt/adsb (many upstream scripts hardcode it), seeds config/.env from the packaged env.sample only when absent, and gates install and update on a bounded GET /running probe. Upstream's ghcr.io feeder containers are NOT bundled, and actual reception needs USB/network SDR hardware passed through to the container (LXC USB passthrough is not standard in Proxmox VE; upstream documents VM passthrough for SDRs).",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/adsb-feeder-image.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default application credentials and no admin account is seeded. Upstream's setup app generates its own _ADSBIM_APP_SECRET and web-auth password hash on first use; web authentication is disabled by default (the setup UI is reachable on the loopback bind), so enable login in the UI and change the generated password immediately, or use the upstream scripts/auth-disable.sh documented in the UI to reset auth.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets and configuration warning: /opt/adsb/config/.env (mode 0600) and /opt/adsb/config/config.json hold operator settings, generated UUIDs, aggregator credentials and the setup app's generated web-auth secret/hash; /opt/adsb-feeder-image/adsb-feeder-image.env (mode 0600) holds the service bind/root settings. The installer preserves an existing env file and never regenerates over an existing config/.env; back up /opt/adsb/config together with any aggregator API keys. Keep these files private; anyone who can read them can administer this feeder.",
+            "type": "warning"
+        },
+        {
+            "text": "Upstream limits: this package is the Setup/management UI and orchestration scripts, NOT the turn-key Raspberry Pi/x86 SD-card or VM image builder (those CustomPiOS images remain upstream release downloads). The feeder containers (ultrafeeder/readsb/tar1090, dump978, acarshub, acarsdec, airspy, sdrplay, shipfeeder, radiosonde, Dozzle, skystats and the rest of upstream's compose services) are ghcr.io images pulled by Docker Compose and are not bundled; the installer provisions Docker Engine + Compose but does not pre-pull the containers. Actual reception requires a compatible SDR and antenna passed through via USB/network: LXC USB passthrough is not standard in Proxmox VE, and upstream documents passing USB SDRs through to a VM (with known VM USB-timing/MLAT caveats) rather than container nesting. Many upstream helper scripts and compose templates hardcode /opt/adsb, so the base is pinned there.",
+            "type": "warning"
+        },
+        {
+            "text": "Bind and TLS warning: the service binds loopback 127.0.0.1:18103 by default (the tap formula service bind; upstream app mode hardcodes 0.0.0.0:1099 and image builds use port 80) and speaks plain HTTP with no TLS listener configured. HOST and PORT are operator-editable as ADSB_FEEDER_IMAGE_HOST/ADSB_FEEDER_IMAGE_PORT in /opt/adsb-feeder-image/adsb-feeder-image.env (or preset var_adsb_feeder_image_host/var_adsb_feeder_image_port before creating the container). Do not expose the plain-HTTP bind raw to the internet; for LAN/public use front it with your own TLS reverse proxy and/or restrict it to a trusted network, then restart with systemctl restart adsb-feeder-image.",
+            "type": "warning"
+        },
+        {
+            "text": "Updates: /usr/bin/update runs tap_pkg_update adsb-feeder-image with the exact pinned version 3.0.16 (the per-package adsb-feeder-image-latest release carries a releases-shaped manifest, so tap-pkg latest resolution fails closed; the pin is kept in step with homebrew-tap pkg/packages.json). On restart the standalone launcher re-syncs program files from the swapped keg while preserving /opt/adsb/config and state; the updater restarts the service and gates on the bounded /running probe, rolling back to the previous version on restart or probe failure. The standalone package releases only after the tap PR merges and the Build Standalone Packages workflow dispatches package=adsb-feeder-image; until then installation fails closed at tap_pkg_install.",
+            "type": "info"
+        },
+        {
+            "text": "Licence and runtime: upstream dirkhh/adsb-feeder-image is GPL-3.0-only; the setup stack is provided as-is with no warranty, and third-party aggregator/feed services (adsb.lol, FlightAware, Flightradar24, ADSB Exchange, airframes.io, etc.) have their own terms and account requirements. CPython 3.12 is provisioned via uv and exposed as python3.12 because the packaged Flask/requests/cryptography wheels are cp312 builds; the launcher verifies imports with --check before the service is enabled. Optional multi-outline tooling needs shapely and is not on the setup UI start path.",
+            "type": "info"
+        }
+    ]
+}

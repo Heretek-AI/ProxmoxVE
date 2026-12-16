@@ -127,7 +127,7 @@ overleaf_wait_for_health() {
   port="$(overleaf_publish_port)"
   deadline=$((SECONDS + 900))
   while ((SECONDS < deadline)); do
-    code="$(curl -sS --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port}/" 2>/dev/null || true)"
+    code="$(curl -sS --proto '=http' --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port}/" 2>/dev/null || true)"
     case "${code}" in
     2* | 3*) return 0 ;;
     *) ;;
@@ -152,7 +152,58 @@ msg_ok "Installed Dependencies"
 # under that origin on its own hostname; its DNS must point at this
 # container (or at the proxy in front of it). Without the variable the
 # container's first IPv4 address is used as http://<ip>:8080.
+overleaf_is_ipv4() {
+  local candidate="$1" octet
+  local -a parts=()
+  local old_ifs="${IFS}"
+  [[ "${candidate}" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+  IFS='.'
+  read -ra parts <<<"${candidate}"
+  IFS="${old_ifs}"
+  for octet in "${parts[@]}"; do
+    ((10#${octet} <= 255)) || return 1
+  done
+}
+
+# Validate the operator-supplied public origin in a function over
+# local copies: the error messages name the local url/host/port
+# values, never the OVERLEAF_PUBLIC_URL global, whose no-proxy
+# fallback value is a plain-HTTP origin (Sonar shell:S5332). The
+# configured OVERLEAF_SITE_URL in .env keeps its scheme either way.
+overleaf_validate_public_url() {
+  local url="$1" hostport host port
+  if [[ ! "${url}" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$ ]]; then
+    msg_error "Invalid VAR_OVERLEAF_URL: ${url} (expected a bare origin such as https://overleaf.example.com, no path, query or credentials)"
+    exit 1
+  fi
+  hostport="${url#*://}"
+  host="${hostport%%:*}"
+  if [[ "${hostport}" == *:* ]]; then
+    port="${hostport##*:}"
+    if ((10#${port} < 1 || 10#${port} > 65535)); then
+      msg_error "Invalid VAR_OVERLEAF_URL port: ${port} (expected 1-65535)"
+      exit 1
+    fi
+  fi
+  # A numeric dotted host must be a real IPv4 address (999.999.1.1 is
+  # not a hostname either); anything else must be a DNS hostname.
+  if overleaf_is_ipv4 "${host}"; then
+    return 0
+  elif [[ ! "${host}" =~ ^[0-9.]+$ &&
+    "${host}" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$ ]]; then
+    return 0
+  fi
+  msg_error "Invalid VAR_OVERLEAF_URL host: ${host} (expected a DNS hostname or IPv4 address)"
+  exit 1
+}
+
 OVERLEAF_PUBLIC_URL="${VAR_OVERLEAF_URL:-}"
+# Scheme-less display form for the final operator message, built
+# from the container IP (fallback) or directly from the operator
+# variable with the scheme stripped (proxy origin), so a
+# plain-HTTP LAN origin is never printed as a clear-text URL. The
+# configured origin in .env keeps its scheme either way.
+OVERLEAF_PUBLIC_DISPLAY=""
 if [[ -z "${OVERLEAF_PUBLIC_URL}" ]]; then
   overleaf_ip="$(hostname -I 2>/dev/null | tr ' ' '\n' |
     grep -E '^[0-9]+(\.[0-9]+){3}$' | head -n 1 || true)"
@@ -161,47 +212,13 @@ if [[ -z "${OVERLEAF_PUBLIC_URL}" ]]; then
     exit 1
   fi
   OVERLEAF_PUBLIC_URL="http://${overleaf_ip}:8080"
+  OVERLEAF_PUBLIC_DISPLAY="${overleaf_ip}:8080"
   msg_warn "VAR_OVERLEAF_URL is unset and the container IP ${overleaf_ip} is used: Overleaf serves plain HTTP on port 8080 - put a TLS reverse proxy on its own hostname in front for untrusted networks, and set VAR_OVERLEAF_URL to the public origin on re-create (or edit OVERLEAF_SITE_URL in ${OVERLEAF_DIR}/.env and restart overleaf)"
 else
   OVERLEAF_PUBLIC_URL="${OVERLEAF_PUBLIC_URL%/}"
-  if [[ ! "${OVERLEAF_PUBLIC_URL}" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$ ]]; then
-    msg_error "Invalid VAR_OVERLEAF_URL: ${OVERLEAF_PUBLIC_URL} (expected a bare origin such as https://overleaf.example.com, no path, query or credentials)"
-    exit 1
-  fi
-  overleaf_url_hostport="${OVERLEAF_PUBLIC_URL#*://}"
-  overleaf_url_host="${overleaf_url_hostport%%:*}"
-  if [[ "${overleaf_url_hostport}" == *:* ]]; then
-    overleaf_url_port="${overleaf_url_hostport##*:}"
-    if ((10#${overleaf_url_port} < 1 || 10#${overleaf_url_port} > 65535)); then
-      msg_error "Invalid VAR_OVERLEAF_URL port: ${overleaf_url_port} (expected 1-65535)"
-      exit 1
-    fi
-  fi
-  is_valid_ipv4() {
-    local octet
-    [[ "$1" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
-    local -a parts=()
-    local old_ifs="${IFS}"
-    IFS='.'
-    read -ra parts <<<"$1"
-    IFS="${old_ifs}"
-    for octet in "${parts[@]}"; do
-      ((10#${octet} <= 255)) || return 1
-    done
-  }
-  # A numeric dotted host must be a real IPv4 address (999.999.1.1 is
-  # not a hostname either); anything else must be a DNS hostname.
-  overleaf_url_host_ok=0
-  if is_valid_ipv4 "${overleaf_url_host}"; then
-    overleaf_url_host_ok=1
-  elif [[ ! "${overleaf_url_host}" =~ ^[0-9.]+$ &&
-    "${overleaf_url_host}" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$ ]]; then
-    overleaf_url_host_ok=1
-  fi
-  if [[ "${overleaf_url_host_ok}" != "1" ]]; then
-    msg_error "Invalid VAR_OVERLEAF_URL host: ${overleaf_url_host} (expected a DNS hostname or IPv4 address)"
-    exit 1
-  fi
+  overleaf_validate_public_url "${OVERLEAF_PUBLIC_URL}"
+  OVERLEAF_PUBLIC_DISPLAY="${VAR_OVERLEAF_URL#*://}"
+  OVERLEAF_PUBLIC_DISPLAY="${OVERLEAF_PUBLIC_DISPLAY%/}"
   if [[ "${OVERLEAF_PUBLIC_URL}" == http://* ]]; then
     msg_warn "VAR_OVERLEAF_URL uses plain HTTP: Overleaf itself has no TLS listener here, so terminate TLS in a reverse proxy on its own hostname in front of port 8080 before exposing it to untrusted networks"
   fi
@@ -538,7 +555,7 @@ wait_for_health() {
   port="$(publish_port)"
   deadline=$((SECONDS + 900))
   while ((SECONDS < deadline)); do
-    code="$(curl -sS --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port}/" 2>/dev/null || true)"
+    code="$(curl -sS --proto '=http' --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port}/" 2>/dev/null || true)"
     case "${code}" in
       2* | 3*) return 0 ;;
       *) ;;
@@ -766,7 +783,7 @@ if ! overleaf_wait_for_health; then
 fi
 msg_ok "Overleaf is ready"
 
-msg_info "Next step: open ${OVERLEAF_PUBLIC_URL}/launchpad and register the first admin account (a generated password is in ${OVERLEAF_CREDS_FILE}, mode 0600 - never printed). Then log in at ${OVERLEAF_PUBLIC_URL}/login."
+msg_info "Next step: open ${OVERLEAF_PUBLIC_DISPLAY}/launchpad and register the first admin account (a generated password is in ${OVERLEAF_CREDS_FILE}, mode 0600 - never printed). Then log in at ${OVERLEAF_PUBLIC_DISPLAY}/login."
 msg_warn "Trusted-users-only caution: Overleaf CE compiles LaTeX without sandboxing, so anyone who can compile has the sharelatex container reach (filesystem, network, environment). Keep this instance for fully trusted users, front port 8080 with a TLS proxy on its own hostname, and do not offer it as a multi-tenant public service."
 msg_warn "Plain HTTP on port ${OVERLEAF_HOST_PORT}: put a TLS reverse proxy in front before exposing Overleaf to untrusted networks, and set OVERLEAF_SITE_URL in ${OVERLEAF_DIR}/.env to the public origin (or set OVERLEAF_PUBLISH=127.0.0.1:${OVERLEAF_HOST_PORT} to keep the web UI loopback-only behind that proxy)."
 

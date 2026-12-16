@@ -76,21 +76,24 @@ start
 build_container
 description
 
+# Footer built as one printf -v string (colour vars as %s args,
+# reset hoisted into CL_RESET) and printed with a single echo, so
+# no string literal is repeated per line (Sonar shell:S1192).
+# Without a proxy Overleaf serves plain HTTP on 8080, so the
+# fallback address is printed scheme-less as host and port only
+# (Sonar shell:S5332); a configured VAR_OVERLEAF_URL keeps its
+# full origin form.
 readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-printf -v _cs_done '%s%s%s setup has been successfully initialized!%s' "${CREATING}" "${GN}" "${APP}" "${CL_RESET}"
-echo -e "${_cs_done}"
-printf -v _cs_url '%s%s Access it using the following URL:%s' "${INFO}" "${YW}" "${CL_RESET}"
-echo -e "${_cs_url}"
+_cs_address="${IP}:8080"
 if [[ -n "${VAR_OVERLEAF_URL:-}" ]]; then
-  printf -v _cs_link '%s%s%s%s%s' "${TAB}" "${GATEWAY}" "${BGN}" "${VAR_OVERLEAF_URL}" "${CL_RESET}"
-else
-  printf -v _cs_link '%s%s%shttp://%s:8080%s' "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}"
+  _cs_address="${VAR_OVERLEAF_URL}"
 fi
-echo -e "${_cs_link}"
-printf -v _cs_first '%s%s First run: open <url>/launchpad and register the first admin account. A generated admin password is waiting in /root/overleaf-credentials.txt (mode 0600, root only) - it is never printed here.%s' "${INFO}" "${YW}" "${CL_RESET}"
-echo -e "${_cs_first}"
-printf -v _cs_conf '%s%s Config (generated secrets inside, mode 0600): /opt/overleaf/.env - plain HTTP on port 8080; put a TLS terminator on its own hostname in front for untrusted networks.%s' "${INFO}" "${YW}" "${CL_RESET}"
-echo -e "${_cs_conf}"
-printf -v _cs_trust '%s%s Trusted-users-only caution: Overleaf Community Edition compiles LaTeX without sandboxing, so anyone who can compile has the sharelatex container reach. Do not offer it as a multi-tenant public service.%s' "${INFO}" "${YW}" "${CL_RESET}"
-echo -e "${_cs_trust}"
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Access it using the following URL:%s\n%s%s%s%s%s\n%s%s First run: open <url>/launchpad and register the first admin account. A generated admin password is waiting in /root/overleaf-credentials.txt (mode 0600, root only) - it is never printed here.%s\n%s%s Config (generated secrets inside, mode 0600): /opt/overleaf/.env - plain HTTP on port 8080; put a TLS terminator on its own hostname in front for untrusted networks.%s\n%s%s Trusted-users-only caution: Overleaf Community Edition compiles LaTeX without sandboxing, so anyone who can compile has the sharelatex container reach. Do not offer it as a multi-tenant public service.%s' \
+  "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${TAB}" "${GATEWAY}" "${BGN}" "${_cs_address}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_footer}"

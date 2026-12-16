@@ -99,7 +99,7 @@ function update_script() {
   # GitHub repository is jsknnr/enshrouded-server; its v2.4.0 release
   # publishes the proton-v2.4.0 image tag). Resolve the newest such
   # tag together with its digest before touching the running
-  # service; anything unparseable fails closed and leaves the
+  # service; anything unparsable fails closed and leaves the
   # installed version running. The game payload itself is not part
   # of this pin: upstream's entrypoint re-runs SteamCMD app_update
   # 2278520 validate on every container start, so Keen Games server

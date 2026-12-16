@@ -426,6 +426,19 @@
       "catalog_note": "frontend/public/json/mydrive.json"
     },
     {
+      "app": "nocobase",
+      "script": "ct/nocobase.sh",
+      "type": "ct",
+      "reason_class": "docker-nesting",
+      "reason": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this installer's defaults (4096 MB RAM, 15...",
+      "waiver_note": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this installer's defaults (4096 MB RAM, 15 GB disk for two Docker images plus named volumes), and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). The CI E2E for this script is therefore expected to fail or time out on resources alone; the machine-readable waiver lives in tests/heretek/e2e_waivers.json (nocobase entry) and in the PR body. The embedded compose stack was instead rendered and validated locally (docker compose config) against the live pinned digests.",
+      "owner": "BillyOutlast",
+      "expires_at": "2027-06-14",
+      "renewal_policy": "180d from 2026-12-16 (PR #1013); renew by extending expires_at with a fresh PR",
+      "ref": "PR #1013",
+      "catalog_note": "frontend/public/json/nocobase.json"
+    },
+    {
       "app": "notesnook",
       "script": "ct/notesnook.sh",
       "type": "ct",

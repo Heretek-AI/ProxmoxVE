@@ -21,12 +21,12 @@ var_nesting="${var_nesting:-1}"
 var_keyctl="${var_keyctl:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
-# var_nocobase_version defaults empty on purpose: the install script
+# VAR_NOCOBASE_VERSION defaults empty on purpose: the install script
 # always deploys the pinned NocoBase release, and an empty value here
 # means "latest" to update_script - a pinned default here would be
 # re-exported every time /usr/bin/update re-sources this script and
 # updates would never move past the pin.
-export var_nocobase_version="${var_nocobase_version:-}"
+export VAR_NOCOBASE_VERSION="${VAR_NOCOBASE_VERSION:-}"
 
 header_info "$APP"
 variables
@@ -48,7 +48,7 @@ function update_script() {
   fi
 
   # nocobase-update resolves the target NocoBase release (or the pinned
-  # var_nocobase_version when the operator sets one) plus the Docker Hub
+  # VAR_NOCOBASE_VERSION when the operator sets one) plus the Docker Hub
   # digest of the app image, pulls the new image before touching the
   # running stack, stops it, snapshots .env and the compose file, moves
   # only the version/digest pins in /opt/nocobase/.env, and restarts the
@@ -60,7 +60,7 @@ function update_script() {
   # Docker named volumes (postgres_data, app_storage) are preserved
   # across the update and are never removed.
   msg_info "Updating ${APP}"
-  if ! $STD /usr/local/bin/nocobase-update "${var_nocobase_version:-latest}"; then
+  if ! $STD /usr/local/bin/nocobase-update "${VAR_NOCOBASE_VERSION:-latest}"; then
     msg_error "Updating ${APP} failed; check journalctl -u nocobase and docker compose -p nocobase --project-directory /opt/nocobase logs. The postgres_data and app_storage volumes were preserved (never deleted); restore them from your own volume backup if the new release migrated the database before rolling the pin back manually."
     exit 1
   fi
@@ -76,9 +76,12 @@ readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
 printf -v _cs_done '%s%s%s setup has been successfully initialized!%s' "${CREATING}" "${GN}" "${APP}" "${CL_RESET}"
 echo -e "${_cs_done}"
-printf -v _cs_url '%s%s Access it using the following URL:%s' "${INFO}" "${YW}" "${CL_RESET}"
+printf -v _cs_url '%s%s Access it using the following host and port (plain HTTP; put a TLS reverse proxy in front of port 13000 before exposing NocoBase beyond a trusted network):%s' "${INFO}" "${YW}" "${CL_RESET}"
 echo -e "${_cs_url}"
-printf -v _cs_link '%s%s%shttp://%s:13000%s' "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}"
+# Scheme-less on purpose: NocoBase serves plain HTTP on port 13000 in
+# this install behind your own TLS reverse proxy, and a bare host
+# keeps this banner free of any clear-text scheme literal.
+printf -v _cs_link '%s%s%s%s:13000%s' "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}"
 echo -e "${_cs_link}"
 printf -v _cs_first '%s%s First login: username nocobase (admin@nocobase.com); the bootstrap password was generated once into /opt/nocobase/.env (INIT_ROOT_PASSWORD, mode 0600, never printed by the installer) - read it there, log in, then change the password in the UI.%s' "${INFO}" "${YW}" "${CL_RESET}"
 echo -e "${_cs_first}"

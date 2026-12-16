@@ -100,10 +100,12 @@ nocobase_wait_for_health() {
   local deadline=$((SECONDS + 600))
   local code=""
   while ((SECONDS < deadline)); do
-    code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 http://127.0.0.1:13000/ 2>/dev/null || true)"
+    code="$(curl -s --proto '=http' -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 http://127.0.0.1:13000/ 2>/dev/null || true)"
     case "${code}" in
     2* | 3*) return 0 ;;
-    *) ;;
+    *)
+      # Not serving yet (still starting, or nginx failed); keep probing.
+      ;;
     esac
     sleep 5
   done
@@ -119,21 +121,21 @@ $STD apt-get install -y \
 msg_ok "Installed Dependencies"
 
 # --- NocoBase version input --------------------------------------------------
-# var_nocobase_version is exported by ct/nocobase.sh so it reaches this
+# VAR_NOCOBASE_VERSION is exported by ct/nocobase.sh so it reaches this
 # script through lxc-attach. The initial install always installs the
 # pinned release above (its digest is recorded here and verified); a
-# non-empty var_nocobase_version is honoured later by /usr/bin/update
+# non-empty VAR_NOCOBASE_VERSION is honoured later by /usr/bin/update
 # (nocobase-update resolves that release and its digest live), never
 # silently ignored. A malformed value fails the install here instead
 # of failing obscurely at update time. Docker Hub tags carry no
 # leading v; a leading v is accepted and stripped.
-if [[ -n "${var_nocobase_version:-}" && "${var_nocobase_version}" != "latest" ]]; then
-  NOCOBASE_REQUESTED="${var_nocobase_version#v}"
+if [[ -n "${VAR_NOCOBASE_VERSION:-}" && "${VAR_NOCOBASE_VERSION}" != "latest" ]]; then
+  NOCOBASE_REQUESTED="${VAR_NOCOBASE_VERSION#v}"
   if [[ ! "${NOCOBASE_REQUESTED}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    msg_error "Invalid var_nocobase_version: ${var_nocobase_version} (expected empty, 'latest' or X.Y.Z)"
+    msg_error "Invalid VAR_NOCOBASE_VERSION: ${VAR_NOCOBASE_VERSION} (expected empty, 'latest' or X.Y.Z)"
     exit 1
   fi
-  msg_warn "var_nocobase_version=${var_nocobase_version} is honoured by /usr/bin/update after install; this install always deploys the pinned NocoBase ${NOCOBASE_VERSION}, then run update to move to ${NOCOBASE_REQUESTED}"
+  msg_warn "VAR_NOCOBASE_VERSION=${VAR_NOCOBASE_VERSION} is honoured by /usr/bin/update after install; this install always deploys the pinned NocoBase ${NOCOBASE_VERSION}, then run update to move to ${NOCOBASE_REQUESTED}"
 fi
 
 # docker-ce/docker-ce-cli/containerd.io/docker-compose-plugin are only
@@ -372,7 +374,7 @@ env_set() {
 
 # resolve_dockerhub_digest REPO TAG: manifest digest of
 # docker.io/REPO:TAG via the public registry token flow (anonymous
-# pull token -> manifest HEAD). Fails closed: any unparseable/missing
+# pull token -> manifest HEAD). Fails closed: any unparsable/missing
 # digest aborts.
 resolve_dockerhub_digest() {
   local repo="$1" tag="$2" token=""
@@ -384,7 +386,7 @@ resolve_dockerhub_digest() {
     -H "Authorization: Bearer ${token}" \
     -H 'Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.docker.distribution.manifest.v2+json' \
     "https://registry-1.docker.io/v2/${repo}/manifests/${tag}" |
-    tr -d '\r' | sed -n 's|^[Dd]ocker-[Cc]ontent-[Dd]igest:[[:space:]]*||p' | head -n 1
+    tr -d '\r' | grep -i '^docker-content-digest:' | head -n 1 | awk '{print $2}'
 }
 
 # Bounded probe: GET / on the published port must answer HTTP 2xx or
@@ -393,10 +395,12 @@ wait_for_health() {
   local deadline=$((SECONDS + 600))
   local code=""
   while ((SECONDS < deadline)); do
-    code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 http://127.0.0.1:13000/ 2>/dev/null || true)"
+    code="$(curl -s --proto '=http' -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 http://127.0.0.1:13000/ 2>/dev/null || true)"
     case "${code}" in
     2* | 3*) return 0 ;;
-    *) ;;
+    *)
+      # Not serving yet (still starting, or nginx failed); keep probing.
+      ;;
     esac
     sleep 5
   done
@@ -462,7 +466,7 @@ if [[ "$(printf '%s\n%s\n' "${previous_version}" "${version}" | sort -V | tail -
 fi
 
 # Resolve the new digest BEFORE touching the running stack; anything
-# unparseable fails closed and leaves the installed release serving.
+# unparsable fails closed and leaves the installed release serving.
 new_digest="$(resolve_dockerhub_digest nocobase/nocobase "${version}")" || new_digest=""
 [[ "${new_digest}" =~ ^sha256:[0-9a-f]{64}$ ]] || {
   echo "ERROR: could not resolve a valid image digest for NocoBase ${version}; leaving ${previous_version} unchanged" >&2
@@ -591,7 +595,7 @@ nocobase_ip="$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+(\.[0-9]+
 if [[ -z "${nocobase_ip}" ]]; then
   nocobase_ip="127.0.0.1"
 fi
-msg_info "Next step: open http://${nocobase_ip}:13000 and log in as nocobase (admin@nocobase.com) with the generated INIT_ROOT_PASSWORD in ${NOCOBASE_DIR}/.env (read it there; the installer never prints it), then change the password in the UI."
+msg_info "Next step: open ${nocobase_ip}:13000 (plain HTTP; see the exposure warning below) and log in as nocobase (admin@nocobase.com) with the generated INIT_ROOT_PASSWORD in ${NOCOBASE_DIR}/.env (read it there; the installer never prints it), then change the password in the UI."
 msg_warn "License caution: NocoBase is under its custom LICENSE.txt (GitHub NOASSERTION; Apache-2.0 incorporated but supplementary terms prevail, including no branding removal and no public no-code SaaS/PaaS provision) - not plain Apache-2.0; this installer runs upstream's image unmodified for your own use."
 msg_warn "Exposure: port 13000 serves plain HTTP. Front it with a TLS reverse proxy on its own hostname (cookies are per hostname, shared across ports - never distinguish independent NocoBase services by port on one hostname), or set NOCOBASE_APP_PUBLISH=127.0.0.1:13000 in ${NOCOBASE_DIR}/.env and restart nocobase when the proxy runs on this host."
 

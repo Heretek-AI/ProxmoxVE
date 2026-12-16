@@ -88,15 +88,16 @@ start
 build_container
 description
 
+# Footer built as one printf -v string (colour vars as %s args,
+# reset hoisted into CL_RESET) and printed with a single echo, so
+# no string literal is repeated per line. Shuffle serves plain
+# HTTP on 5001, so the address is printed scheme-less.
 readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-printf -v _cs_done '%s%s%s setup has been successfully initialized!%s' "${CREATING}" "${GN}" "${APP}" "${CL_RESET}"
-echo -e "${_cs_done}"
-printf -v _cs_url '%s%s Access it using the following URL:%s' "${INFO}" "${YW}" "${CL_RESET}"
-echo -e "${_cs_url}"
-printf -v _cs_link '%s%s%shttp://%s:5001%s' "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}"
-echo -e "${_cs_link}"
-printf -v _cs_first '%s%s First run: open the URL and complete initial setup to create the first admin account (no default credentials are created).%s' "${INFO}" "${YW}" "${CL_RESET}"
-echo -e "${_cs_first}"
-printf -v _cs_conf '%s%s Config (generated secrets inside, mode 0600): /opt/shuffle/.env - plain HTTP on port 5001; put a TLS terminator in front for untrusted networks. WARNING: PRIVILEGED LXC - Shuffle mounts the Docker socket and Orborus runs with seccomp=unconfined (upstream-required privileged operation, never sandboxed).%s' "${INFO}" "${YW}" "${CL_RESET}"
-echo -e "${_cs_conf}"
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Access it using the following URL:%s\n%s%s%s%s:5001%s\n%s%s First run: open the URL and complete initial setup to create the first admin account (no default credentials are created).%s\n%s%s Config (generated secrets inside, mode 0600): /opt/shuffle/.env - plain HTTP on port 5001; put a TLS terminator in front for untrusted networks. WARNING: PRIVILEGED LXC - Shuffle mounts the Docker socket and Orborus runs with seccomp=unconfined (upstream-required privileged operation, never sandboxed).%s' \
+  "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_footer}"

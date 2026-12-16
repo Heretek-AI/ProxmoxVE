@@ -231,12 +231,12 @@ install -d -m 0755 -o 1000 -g 1000 "${SHUFFLE_DIR}/shuffle-database"
 # a restrictive umask so it is never briefly world-readable.
 if [[ ! -e "${SHUFFLE_DIR}/.env" ]]; then
   shuffle_encryption_modifier="$(openssl rand -hex 32)"
-  shuffle_opensearch_password="Aa1!$(openssl rand -hex 16)"
+  shuffle_opensearch_password="$(openssl rand -hex 16)Aa1!"
   [[ "${shuffle_encryption_modifier}" =~ ^[0-9a-f]{64}$ ]] || {
     msg_error "Failed to generate the Shuffle encryption modifier"
     exit 1
   }
-  [[ "${shuffle_opensearch_password}" == Aa1!* && "${#shuffle_opensearch_password}" -eq 36 ]] || {
+  [[ "${shuffle_opensearch_password}" == *Aa1! && "${#shuffle_opensearch_password}" -eq 36 ]] || {
     msg_error "Failed to generate the Shuffle OpenSearch password"
     exit 1
   }
@@ -553,7 +553,7 @@ env_set() {
 
 # resolve_ghcr_digest REPO TAG: manifest digest of
 # ghcr.io/REPO:TAG via the public GHCR token flow (anonymous pull
-# token -> manifest HEAD). Fails closed: any unparseable/missing
+# token -> manifest HEAD). Fails closed: any unparsable/missing
 # digest aborts.
 resolve_ghcr_digest() {
   local repo="$1" tag="$2" token=""
@@ -565,7 +565,7 @@ resolve_ghcr_digest() {
     -H "Authorization: Bearer ${token}" \
     -H 'Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.docker.distribution.manifest.v2+json' \
     "https://ghcr.io/v2/${repo}/manifests/${tag}" |
-    tr -d '\r' | sed -n 's|^[Dd]ocker-[Cc]ontent-[Dd]igest:[[:space:]]*||p' | head -n 1
+    tr -d '\r' | grep -i '^docker-content-digest:' | head -n 1 | awk '{print $2}'
 }
 
 # Bounded probe: frontend root plus the backend checkusers endpoint
@@ -651,7 +651,7 @@ if [[ "$(printf '%s\n%s\n' "${previous_version}" "${version}" | sort -V | tail -
 fi
 
 # Resolve every new digest BEFORE touching the running stack;
-# anything unparseable fails closed and leaves the installed release
+# anything unparsable fails closed and leaves the installed release
 # serving. Upstream publishes no version tag for the shuffle-security
 # image (only latest), so that one digest is re-resolved from latest
 # with a loud warning - it is the one pin that can move independently
@@ -816,7 +816,7 @@ if [[ -z "${shuffle_ip}" ]]; then
   shuffle_ip="<container-ip>"
   msg_warn "Could not determine this container's IP address for the sign-in URL below; use the container address with port 5001"
 fi
-msg_info "Next step: open http://${shuffle_ip}:5001 and complete initial setup to create the first admin account (no default credentials are created). The Apps list may still be downloading/building in the background - UI-up alone does not prove workflow execution; run one sample workflow to prove Orborus can deploy a worker."
+msg_info "Next step: open ${shuffle_ip}:5001 (plain HTTP) and complete initial setup to create the first admin account (no default credentials are created). The Apps list may still be downloading/building in the background - UI-up alone does not prove workflow execution; run one sample workflow to prove Orborus can deploy a worker."
 msg_warn "Back up ${SHUFFLE_DIR}/.env (mode 0600, generated secrets inside) together with ${SHUFFLE_DIR}/shuffle-database before every update: SHUFFLE_ENCRYPTION_MODIFIER cannot be recovered and changing it forces re-authentication of every app; SHUFFLE_OPENSEARCH_PASSWORD only takes effect when the data directory is first created."
 msg_warn "Privilege caution: the backend and Orborus mount this container's Docker socket and Orborus runs with seccomp=unconfined (upstream-required) - anyone who can build workflows here effectively controls this container's Docker daemon. Shuffle itself serves plain HTTP on port 5001; put a TLS reverse proxy in front for untrusted networks."
 

@@ -1,0 +1,57 @@
+{
+    "name": "GameVault",
+    "slug": "gamevault",
+    "categories": [
+        24,
+        13
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18024,
+    "documentation": "https://github.com/Phalcode/gamevault-backend",
+    "website": "https://github.com/Phalcode/gamevault-backend",
+    "logo": null,
+    "config_path": "/opt/gamevault/gamevault.env",
+    "description": "GameVault (Phalcode/gamevault-backend 17.2.0): a self-hosted gaming platform for DRM-free games, served by its NestJS backend with the built-in Web UI and desktop client. This LXC consumes the Heretek-AI/homebrew-tap standalone gamevault package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs it as a systemd service on the tap registry port 18024 with Node 24 on PATH (the packaged better-sqlite3/bcrypt addon ABI; the launcher enforces major 24). PostgreSQL 16 runs in the same container via the core helpers, and the service is seeded DB_SYSTEM=POSTGRESQL against it (the packaged libpq patch preserves PATH so pg_dump/pg_restore backups resolve the host postgresql-client-16 tools). State lives outside the versioned tap keg at /opt/gamevault/var/gamevault (VOLUMES_CONFIG/FILES/MEDIA/LOGS/SQLITEDB/PLUGINS/SAVEFILES). A bounded /api/status probe (2xx/3xx) gates both install and update.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/gamevault.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials. Set a stable AUTH_SEED before first use (the installer generates one once with openssl rand -hex 32 into /opt/gamevault/gamevault.env, mode 0600, and an operator copy into /root/gamevault-db-credentials.txt, mode 0600, root only; values are never printed by the installer). Upstream derives token/session signing from AUTH_SEED, falling back to DB_PASSWORD/SERVER_ADMIN_PASSWORD and then a fresh random value per start, so a stable seed is what keeps sessions valid across restarts. Optional SERVER_ADMIN_USERNAME/SERVER_ADMIN_PASSWORD seed an initial admin account; registration stays enabled by default (SERVER_REGISTRATION_DISABLED=true turns it off).",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: reuse exactly the same AUTH_SEED and DB_PASSWORD for an existing data directory. The installer generates the PostgreSQL password once (openssl rand -hex 32) into the mode-0600 env and credentials files and preserves an existing env file, never regenerating over it; a new AUTH_SEED invalidates all sessions/tokens and a new DB password desyncs from the PostgreSQL role. Back up /opt/gamevault/gamevault.env and /root/gamevault-db-credentials.txt together with the PostgreSQL data and /opt/gamevault/var/gamevault. Secrets can also be supplied as *_FILE values (upstream resolveEnv reads _FILE first, then the direct variable, then config.yaml); keep any secret files mode 0600.",
+            "type": "warning"
+        },
+        {
+            "text": "Database: PostgreSQL 16 runs in this container (database and user 'gamevault') and the env file is seeded DB_SYSTEM=POSTGRESQL with DB_HOST=127.0.0.1. Upstream backup/restore shells out to pg_dump/pg_restore/dropdb/createdb by name; the tap build preserves PATH in those subprocesses and postgresql-client-16 supplies the tools, so backups work unchanged. To switch back to upstream's supported SQLite mode instead, set DB_SYSTEM=SQLITE in /opt/gamevault/gamevault.env (the database file then lives under VOLUMES_SQLITEDB) and restart the service.",
+            "type": "info"
+        },
+        {
+            "text": "Bind warning: upstream passes only the port to listen(), so there is no loopback-bind knob and port 18024 binds all interfaces. Do not expose it raw to the internet; front it with your own TLS reverse proxy (upstream's HTTPS mode is SERVER_HTTPS_ENABLED=true with SERVER_HTTPS_KEY_PATH/SERVER_HTTPS_CERT_PATH) and/or restrict the effective SERVER_PORT to the proxy host with a host firewall. Game archives are indexed with the host 7z (p7zip-full); .rar archives may still fail without the unrar codec upstream's Docker image installs.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and updates: AUTH_SEED, DB_* (POSTGRESQL on 127.0.0.1:5432), SERVER_PORT=18024, VOLUMES_* under /opt/gamevault/var/gamevault and ANALYTICS_ENABLED=false live in /opt/gamevault/gamevault.env; an optional config.yaml in VOLUMES_CONFIG is outranked by env values (including *_FILE secrets) and outranks the launcher defaults. Apply edits with systemctl restart gamevault. Updates via /usr/bin/update run tap_pkg_update (checksum-verified swap of /opt/gamevault/current from the per-package gamevault-latest release), restart the service, and gate on the /api/status probe, rolling back to the previous version when the probe fails. Data lives outside the versioned tap keg so updates never orphan it. Until the standalone gamevault artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated. Two upstream defaults phone home on first start: the Web UI bundle downloads from GitHub into VOLUMES_CONFIG/frontend (set WEB_UI_ENABLED=false for an offline API-only server) and analytics reporting is seeded off here (ANALYTICS_ENABLED=false).",
+            "type": "info"
+        }
+    ]
+}

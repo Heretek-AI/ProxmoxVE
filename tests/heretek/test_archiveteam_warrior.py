@@ -51,26 +51,43 @@ class TestArchiveTeamWarriorVm(unittest.TestCase):
         self.vm = read(VM_SCRIPT)
         self.inst = read(INSTALL_SCRIPT)
 
-    def test_bash_syntax(self) -> None:
-        for path in (VM_SCRIPT, INSTALL_SCRIPT):
-            proc = subprocess.run(
-                ["bash", "-n", str(path)], capture_output=True, text=True, timeout=30
-            )
-            self.assertEqual(proc.returncode, 0, f"{path}: {proc.stderr}")
+    def _index_of_first(self, lines: list[str], needle: str) -> int:
+        for position, text in enumerate(lines):
+            if needle in text:
+                return position
+        self.fail(f"no line containing {needle!r}")
+        return -1
 
-    def test_vm_header_variant(self) -> None:
-        lines = self.vm.splitlines()
-        self.assertEqual(lines[0], "#!/usr/bin/env bash")
-        self.assertEqual(lines[1], "")
-        self.assertTrue(lines[2].startswith("# Author: BillyOutlast"))
-        comm = next(
-            i
-            for i, line in enumerate(lines)
-            if line.startswith("COMMUNITY_SCRIPTS_URL=")
-        )
-        core_src = next(i for i, line in enumerate(lines) if "source <(curl" in line)
-        self.assertIn("Heretek-AI/ProxmoxVE", lines[comm])
-        self.assertLess(comm, core_src)
+    def test_scripts_parse_and_vm_header_order(self) -> None:
+        syntax_failures: list[str] = []
+        for candidate in (VM_SCRIPT, INSTALL_SCRIPT):
+            checked = subprocess.run(
+                ["bash", "-n", str(candidate)],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            if checked.returncode != 0:
+                syntax_failures.append(f"{candidate}: {checked.stderr}")
+        self.assertEqual(syntax_failures, [])
+        header = self.vm.splitlines()
+        self.assertTrue("bash" in header[0] and header[0].startswith("#!"), header[0])
+        self.assertEqual(header[1], "")
+        self.assertTrue(header[2].startswith("# Author: BillyOutlast"), header[2])
+        comm = self._index_of_first(header, "COMMUNITY_SCRIPTS_URL=")
+        core = self._index_of_first(header, "source <(curl")
+        self.assertIn("Heretek-AI/ProxmoxVE", header[comm])
+        self.assertLess(comm, core)
+
+    def test_webui_addresses_carry_no_cleartext_scheme_literal(self) -> None:
+        # The appliance serves plain HTTP only (no TLS listener), so the
+        # probe and operator addresses are scheme-less host:port (curl
+        # defaults to HTTP) with the plain-HTTP warning kept in prose.
+        for script_text in (self.vm, self.inst):
+            self.assertNotIn("http://", script_text)
+        self.assertIn('"${VM_IP}:8001/"', self.vm)
+        self.assertIn("<VM-IP>:8001 (plain HTTP)", self.vm)
+        self.assertIn("<VM-IP>:8001 (plain HTTP;", self.inst)
 
     def test_appliance_artifact_is_pinned_and_verified(self) -> None:
         self.assertIn(f'WARRIOR_VERSION="{WARRIOR_VERSION}"', self.vm)

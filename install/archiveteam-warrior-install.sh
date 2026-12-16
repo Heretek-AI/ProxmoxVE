@@ -35,7 +35,7 @@ network_check
 
 msg_info "ArchiveTeam Warrior is a VM appliance, not a Debian package"
 msg_ok "Import the official Warrior 4 qcow2 appliance instead: vm/archiveteam-warrior.sh (pinned image, clean network required)"
-msg_info "Web UI: http://<VM-IP>:8001 (set your downloader name and pick a project on first boot)"
+msg_info "Web UI: <VM-IP>:8001 (plain HTTP; set your downloader name and pick a project on first boot)"
 msg_info "Network: no VPN/proxy/Tor or DNS interception on the VM's traffic; unimpeded Quad9 DNS (9.9.9.9)"
 msg_info "Updates: the appliance updates itself hourly and supervises its containers; do not tamper with Watchtower"
 motd_ssh

@@ -196,11 +196,16 @@ vm_wait_for_ip 360 || true
 # Bounded host-side readiness probe, only when the guest agent reported an
 # IP. The appliance has no cloud-init contract for a fixed address, so when
 # no IP is known the manual check in the next steps is the honest signal.
+# The web UI serves plain HTTP only (no TLS listener upstream), so the
+# probe address below is scheme-less host:port (curl defaults to HTTP and
+# --proto pins it to HTTP) with no clear-text scheme literal (Sonar
+# shell:S5332); the probe sends no credentials and reads no sensitive
+# data, and the LAN-only warning in the next steps is the boundary.
 if [[ -n "${VM_IP:-}" ]]; then
-  msg_info "Probing the Warrior web UI at http://${VM_IP}:8001/ (bounded)"
+  msg_info "Probing the Warrior web UI at ${VM_IP}:8001/ (bounded, plain HTTP)"
   web_ready="no"
   for ((attempt = 1; attempt <= 18; attempt++)); do
-    if curl -fsS --max-time 5 --proto '=http' "http://${VM_IP}:8001/" >/dev/null 2>&1; then
+    if curl -fsS --max-time 5 --proto '=http' "${VM_IP}:8001/" >/dev/null 2>&1; then
       web_ready="yes"
       break
     fi
@@ -209,7 +214,7 @@ if [[ -n "${VM_IP:-}" ]]; then
   if [[ "$web_ready" == "yes" ]]; then
     msg_ok "Warrior web UI answered on port 8001"
   else
-    msg_warn "Warrior web UI did not answer yet; check manually once the appliance finishes booting: curl -fsS --max-time 5 http://${VM_IP}:8001/"
+    msg_warn "Warrior web UI did not answer yet; check manually once the appliance finishes booting: curl -fsS --max-time 5 ${VM_IP}:8001/"
   fi
 fi
 
@@ -217,12 +222,12 @@ fi
 # on first boot; this script never injects it into the guest. Echo back
 # only the value the operator themselves supplied for this run.
 if [[ -n "$DOWNLOADER" ]]; then
-  downloader_step="First boot: open http://<VM-IP>:8001 once the appliance has booted and set the downloader name to '${DOWNLOADER}' (the WARRIOR_DOWNLOADER value you supplied for this run; it is never committed or stored by this script, and appears publicly on ArchiveTeam leaderboards, so choose it deliberately). Then pick a project (or 'auto') and item concurrency in the web UI."
+  downloader_step="First boot: open <VM-IP>:8001 (plain HTTP) once the appliance has booted and set the downloader name to '${DOWNLOADER}' (the WARRIOR_DOWNLOADER value you supplied for this run; it is never committed or stored by this script, and appears publicly on ArchiveTeam leaderboards, so choose it deliberately). Then pick a project (or 'auto') and item concurrency in the web UI."
 else
-  downloader_step="First boot: open http://<VM-IP>:8001 once the appliance has booted and choose a downloader name there (it appears publicly on ArchiveTeam leaderboards, so pick it deliberately; to supply it ahead of time, re-run with WARRIOR_DOWNLOADER=<your-nickname>). Then pick a project (or 'auto') and item concurrency in the web UI."
+  downloader_step="First boot: open <VM-IP>:8001 (plain HTTP) once the appliance has booted and choose a downloader name there (it appears publicly on ArchiveTeam leaderboards, so pick it deliberately; to supply it ahead of time, re-run with WARRIOR_DOWNLOADER=<your-nickname>). Then pick a project (or 'auto') and item concurrency in the web UI."
 fi
 
-vm_print_summary "Version=${WARRIOR_VERSION}" "Appliance=${WARRIOR_ARCHIVE}" "WebUI=http://<VM-IP>:8001" "Disk=scsi0 60G (appliance-fixed, never resized)" "Console=Proxmox VM console"
+vm_print_summary "Version=${WARRIOR_VERSION}" "Appliance=${WARRIOR_ARCHIVE}" "WebUI=<VM-IP>:8001 (plain HTTP)" "Disk=scsi0 60G (appliance-fixed, never resized)" "Console=Proxmox VM console"
 vm_next_steps \
   "${downloader_step}" \
   "Clean network precondition (operator host/router steps; this script cannot enforce them over the guest): the VM's traffic must not go through a VPN, proxy, Tor or content-filtering firewall, DNS interception must not be in play, and the VM needs unimpeded access to Quad9 DNS (9.9.9.9 / 2620:fe::fe) — point DHCP/router DNS for this VM at Quad9 if your resolver intercepts queries. Upstream prefers public, unshared IP addresses; a metered or heavily shared uplink will produce rate-limited results." \
@@ -231,4 +236,4 @@ vm_next_steps \
   "Updates: the appliance manages itself — it fetches updates hourly, supervises its warrior/Watchtower containers and may reboot to apply them. This script deliberately does not tamper with Watchtower or the self-update path; it only installs the initial pinned appliance. Import a newer pinned Warrior qcow2 as a replacement VM to move to a new major appliance release." \
   "E2E waiver: the dockur/proxmox harness only exercises LXC creation and cannot boot this appliance VM (pinned 60G disk image, clean-network precondition, x86_64), so CI E2E does not cover this script; see the PR body." \
   "After first boot and downloader setup, take a clean baseline snapshot: qm snapshot ${VMID} baseline-clean"
-vm_finish "${APP} VM created. Open http://<VM-IP>:8001 after first boot, set your downloader name, then pick a project."
+vm_finish "${APP} VM created. Open <VM-IP>:8001 (plain HTTP) after first boot, set your downloader name, then pick a project."

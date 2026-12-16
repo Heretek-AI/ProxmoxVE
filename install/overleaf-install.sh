@@ -502,7 +502,7 @@ env_set() {
 
 # resolve_dockerhub_digest REPO TAG: manifest digest of
 # docker.io/REPO:TAG via the public Docker Hub token flow (anonymous
-# pull token -> manifest HEAD). Fails closed: any unparseable/missing
+# pull token -> manifest HEAD). Fails closed: any unparsable/missing
 # digest aborts.
 resolve_dockerhub_digest() {
   local repo="$1" tag="$2" token=""
@@ -514,7 +514,7 @@ resolve_dockerhub_digest() {
     -H "Authorization: Bearer ${token}" \
     -H 'Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.docker.distribution.manifest.v2+json' \
     "https://registry-1.docker.io/v2/${repo}/manifests/${tag}" |
-    tr -d '\r' | sed -n 's|^[Dd]ocker-[Cc]ontent-[Dd]igest:[[:space:]]*||p' | head -n 1
+    tr -d '\r' | sed -n 's|^[Dd]ocker-Content-Digest:[[:space:]]*||Ip' | head -n 1
 }
 
 # publish_port: host port from OVERLEAF_PUBLISH in .env (plain port
@@ -623,7 +623,7 @@ if [[ "$(printf '%s\n%s\n' "${previous_version}" "${version}" | sort -V | tail -
 fi
 
 # Resolve every new digest BEFORE touching the running stack;
-# anything unparseable fails closed and leaves the installed release
+# anything unparsable fails closed and leaves the installed release
 # serving. MongoDB and Redis keep their .env tags; only their
 # digests are re-resolved here.
 new_overleaf_digest="$(resolve_dockerhub_digest sharelatex/sharelatex "${version}")" || new_overleaf_digest=""

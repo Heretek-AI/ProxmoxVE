@@ -49,6 +49,19 @@
       "catalog_note": "frontend/public/json/appwrite.json"
     },
     {
+      "app": "archiveteam-warrior",
+      "script": "vm/archiveteam-warrior.sh",
+      "type": "vm",
+      "reason_class": "vm",
+      "reason": "E2E waiver: the dockur/proxmox harness only exercises LXC creation (ct/*.sh) and cannot boot this appliance VM (pinned 60G disk image, clean-network...",
+      "waiver_note": "E2E waiver: the dockur/proxmox harness only exercises LXC creation (ct/*.sh) and cannot boot this appliance VM (pinned 60G disk image, clean-network precondition, x86_64 only), so the CI E2E does not cover vm/archiveteam-warrior.sh. The release URL, size, SHA-256, decompressed virtual size and upstream VM defaults were re-verified live against the ArchiveTeam/warrior4-vm v4.2.0 release; see the PR body for the executed evidence.",
+      "owner": "BillyOutlast",
+      "expires_at": "2027-06-14",
+      "renewal_policy": "180d from 2026-12-16 migration; renew by extending expires_at with a fresh PR (grandfathered migration, D4)",
+      "ref": "Heretek-AI/ProxmoxVE PR #1015 (issue #304)",
+      "catalog_note": "frontend/public/json/archiveteam-warrior.json"
+    },
+    {
       "app": "azuracast",
       "script": "ct/azuracast.sh",
       "type": "ct",

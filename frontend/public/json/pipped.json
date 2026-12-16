@@ -1,0 +1,60 @@
+{
+    "name": "Pipped",
+    "slug": "pipped",
+    "categories": [
+        13
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18158,
+    "documentation": "https://github.com/TeamPiped/Piped",
+    "website": "https://github.com/TeamPiped/Piped",
+    "logo": null,
+    "config_path": "/opt/pipped/pipped.env",
+    "description": "Pipped (upstream TeamPiped/Piped at pinned commits, tap package 1.0.20260529230331-git6d0ad06): a privacy-friendly alternative YouTube frontend pairing a Vue/Vite SPA, a Java 21 API backend (NewPipeExtractor), a Rust stream/image proxy and a Bun PoToken helper behind an embedded nginx router, mirroring upstream's three-host Docker AIO topology. This LXC consumes the Heretek-AI/homebrew-tap standalone pipped package (tap-pkg.func, checksum-verified, no Linuxbrew) and provisions OpenJDK 21, Bun, nginx and PostgreSQL 17 in the container; the launcher runs under a dedicated pipped user on tap registry port 18158 loopback by default, with a bounded frontend + API /healthcheck probe gating install and update.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/pipped.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default application credentials and no account is seeded. Registration is enabled in the packaged sample config, but the sample carries upstream's placeholder CAPTCHA_API_KEY so real registration cannot pass CAPTCHA until you supply a CAPTCHA provider key or set DISABLE_REGISTRATION:true in /opt/pipped/etc/pipped/config.properties for a private single-user instance (then restart: systemctl restart pipped). Edit the backend config for database credentials, public API_URL/PROXY_PART/FRONTEND_URL and optional upstream compose features (S3/Minio, Sentry, Matrix token, DISABLE_* knobs).",
+            "type": "info"
+        },
+        {
+            "text": "Three hostnames are required: Piped serves the SPA, API and image/stream proxy on separate absolute hostnames (defaults localhost, pipedapi.localhost and pipedproxy.localhost with https:// URLs). The launcher's nginx routes all three Host names on the single loopback port 127.0.0.1:18158. For LAN or public use, preset var_pipped_frontend_host / var_pipped_api_host / var_pipped_proxy_host (and optionally var_pipped_frontend_url / var_pipped_api_url / var_pipped_proxy_url) before creating the container, or edit /opt/pipped/pipped.env and /opt/pipped/etc/pipped/config.properties, then restart. Put your own TLS reverse proxy in front forwarding all three public hostnames preserving Host. The served frontend copy under /opt/pipped/var/pipped/run/frontend rewrites the baked API/proxy URL placeholders from PIPPED_API_URL/PIPPED_PROXY_URL on launch.",
+            "type": "warning"
+        },
+        {
+            "text": "Secrets warning: PostgreSQL 17 runs in this container (database and user pipped); the generated password lives only in /opt/pipped/etc/pipped/config.properties (mode 0600) and /root/pipped-db-credentials.txt (mode 0600, root only) and is never printed. The installer and updater preserve an existing config and env file and never regenerate the password over them: changing it breaks the matching PostgreSQL role. Back up those files together with /opt/pipped/pipped.env, /opt/pipped/var/pipped and the PostgreSQL data before reinstalling or migrating.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS and firewall warning: the frontend/nginx router binds loopback 127.0.0.1:18158 in plain HTTP by default (the tap formula service bind; no TLS listener is configured). Do not expose it raw to the internet; front it with a TLS reverse proxy and/or restrict it to a trusted network. The Java backend has no host knob upstream and binds ALL interfaces on its internal PORT (default 18259 in config.properties), bypassing the loopback nginx router; restrict port 18259 with the Proxmox/container firewall. The internal proxy port 18260 and bg-helper port 18261 bind loopback only.",
+            "type": "warning"
+        },
+        {
+            "text": "YouTube, PoTokens and external services: the bundled Bun bg-helper generates YouTube PoTokens for the backend; without a reachable helper token-gated streams fail. YouTube bans server IPs for public instances, so route backend/proxy egress through a VPN, HTTP(S) proxy (REQWEST_PROXY), or IPv6 rotator before exposing the service. Upstream defaults in the sample contact public RYD/SponsorBlock/instance-list services (piped-instances.kavin.rocks); review or disable them for a private deployment. All four upstream Piped components are AGPL-3.0-only.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: /opt/pipped/pipped.env holds the launcher's host/port, the three hostnames, PIPPED_API_URL/PIPPED_PROXY_URL, internal loopback ports and stable PIPPED_VAR/PIPPED_CONFIG paths (mode 0600); /opt/pipped/etc/pipped/config.properties holds the backend config and PostgreSQL password (mode 0600); state lives under /opt/pipped/var/pipped outside the versioned tap keg. The installer provisions OpenJDK 21, Bun, nginx and PostgreSQL 17 in the container and the standalone launcher expects java/bun/nginx on PATH. Updates via /usr/bin/update pin the exact tap version 1.0.20260529230331-git6d0ad06 from the per-package pipped-latest release because tap_pkg_update latest cannot read the releases-shaped manifest and fails closed; bump the pin in step with homebrew-tap pkg/packages.json. The updater relinks the launcher, restarts the service, probes the frontend and API /healthcheck, and rolls back to the previous version on failure.",
+            "type": "info"
+        }
+    ]
+}

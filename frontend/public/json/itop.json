@@ -1,0 +1,60 @@
+{
+    "name": "iTop",
+    "slug": "itop",
+    "categories": [
+        25
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18050,
+    "documentation": "https://github.com/Combodo/iTop",
+    "website": "https://github.com/Combodo/iTop",
+    "logo": null,
+    "config_path": "/opt/itop/itop.env",
+    "description": "iTop (Combodo/iTop 3.3.0-1): a web-based IT Service Management (ITSM) and CMDB platform (helpdesk, incidents/changes, service and contract management, impact analysis; AGPL-3.0-only). This LXC is designed to consume the Heretek-AI/homebrew-tap standalone itop package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs it as a systemd service on the tap registry port 18050, loopback by default, with nginx + php-fpm supervised by the packaged launcher over a mutable web tree at /opt/itop/var/itop/web. It provisions the required host runtime (Debian 13 php8.4 with mysqli/simplexml/soap/zip/mbstring/gd/curl, nginx, graphviz dot) and MariaDB in the container, generating the itop database/user password once into mode-0600 files. A bounded GET / root probe (2xx/3xx) gates install and update. The homebrew-tap formula is currently bottle-only with no pkg/packages.json standalone entry, so installation fails closed until an itop-latest standalone release is published.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/itop.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: open the setup wizard at /setup/ (the root path redirects there before configuration). Enter 127.0.0.1 (not localhost, which makes PHP mysqli connect over the Unix socket) as the database server, database and user itop with the generated password from /opt/itop/itop.env (mode 0600) or /root/itop-db-credentials.txt (mode 0600, root only), the administrator account you choose, and the Graphviz dot path /usr/bin/dot. No default application credentials are seeded.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: the installer generates the MariaDB password once into /opt/itop/itop.env and /root/itop-db-credentials.txt (both mode 0600, never printed) and preserves an existing env file, never regenerating the password over it. The setup wizard writes /opt/itop/var/itop/web/conf/production/config-itop.php containing the same database password; after setup run chmod 400 on that file (make it writable again only for a setup/upgrade run) and back up the env file, credentials file, the live web tree and the MariaDB data together.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS warning: the service binds loopback 127.0.0.1:18050 in plain HTTP by default (the tap formula service bind; nginx has no TLS listener configured; ITOP_HOST/ITOP_PORT are operator-editable in /opt/itop/itop.env, or preset var_itop_host/var_itop_port before creating the container). For LAN or public use put your own TLS reverse proxy on your public hostname in front of the bind and restart with systemctl restart itop; do not expose the plain-HTTP bind raw to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Standalone package status: the open homebrew-tap itop formula is currently bottle-only and has no pkg/packages.json entry or standalone launcher relocation, so no itop-latest release exists yet and installation fails closed with nothing activated. The tap must register the standalone package and publish it (workflow_dispatch 'Build Standalone Packages' with package=itop) before this installer can complete; the installer also refuses to enable the service if the packaged launcher still points at unavailable PHP/php-fpm/nginx paths.",
+            "type": "warning"
+        },
+        {
+            "text": "Runtime and database: iTop 3.3 supports PHP 8.2-8.4 only (the installer provisions Debian 13 php8.4 with mysqli, simplexml, soap, zip, mbstring, gd and curl), plus nginx and graphviz (dot) for lifecycle/impact graphs. MariaDB runs in this container with database/user itop; iTop's backup feature needs the mariadb-client tools provisioned by the installer. The mutable web tree is materialized once at /opt/itop/var/itop/web; iTop hardcodes conf/production/, data/, log/, env-*/ and extensions/ inside it, so the keg copy stays pristine.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: ITOP_HOST, ITOP_PORT, ITOP_VAR and the generated database details live in /opt/itop/itop.env (mode 0600); apply edits with systemctl restart itop. Updates via /usr/bin/update run tap_pkg_update pinned to 3.3.0-1 from the per-package itop-latest release (the manifest is releases-shaped, so latest resolution fails closed; bump the pin when the tap publishes a new package version), restart the service and gate on the loopback root probe with rollback. Package updates refresh the pristine keg only; the live tree at /opt/itop/var/itop/web is preserved and must be updated manually per the tap formula caution (replace code preserving conf/, data/, log/, extensions/, env-*/ and .itop-tree-complete, restore write access to config-itop.php, run the upgrade wizard at /setup/, then chmod 400 again). Licence: AGPL-3.0-only.",
+            "type": "info"
+        }
+    ]
+}

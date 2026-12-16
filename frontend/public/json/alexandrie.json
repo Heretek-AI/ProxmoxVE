@@ -1,0 +1,56 @@
+{
+    "name": "Alexandrie",
+    "slug": "alexandrie",
+    "categories": [
+        12
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18123,
+    "documentation": "https://github.com/Smaug6739/Alexandrie",
+    "website": "https://alexandrie-hub.fr",
+    "logo": null,
+    "config_path": "/opt/alexandrie/alexandrie.env",
+    "description": "Alexandrie (upstream Smaug6739/Alexandrie 8.14.4, MIT): a self-hosted extended-Markdown notes and knowledge base with a Nuxt 4 editor/PWA, teams and workspaces, OIDC SSO, sharing, and optional S3 media storage. This LXC consumes the Heretek-AI/homebrew-tap standalone alexandrie package (tap-pkg.func, checksum-verified, no Linuxbrew): a self-locating launcher supervises the Go/Gin API backend on internal loopback 127.0.0.1:18201 and the Nuxt server on the tap registry port 18123 (loopback by default), whose Nitro routeRule proxies /api/** same-origin to the backend. MySQL 8/8.4 (with MariaDB fallback) is provisioned in the container via the core setup_mysql helpers; the backend applies its embedded golang-migrate SQL migrations at startup, and a bounded GET /api/auth/oidc/providers probe through the proxy gates install and update. The mode-0600 env file holds generated database and JWT secrets; no default account is seeded, and optional S3-compatible storage (upstream RustFS) is not bundled so uploads/backups stay disabled until configured externally.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/alexandrie.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run and admin: there are no default application credentials and no account is seeded. Open the frontend on loopback (18123) and register the first user at /signup (signup is enabled by default). Application admin is granted by user ID through ADMIN_ACCOUNTS: find the ID with `mysql -u root -e \"SELECT id, username FROM alexandrie.users;\"`, add `ADMIN_ACCOUNTS=<id>` (comma-separated for several) to /opt/alexandrie/alexandrie.env, and run `systemctl restart alexandrie` so the backend LoadAppAdmins step applies the role. After creating the accounts you need, set `CONFIG_DISABLE_SIGNUP=true` (and optionally `NUXT_PUBLIC_CONFIG_DISABLE_SIGNUP_PAGE=true`) in that env file and restart to close public registration.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: reuse exactly the same JWT_SECRET and database password for an existing MySQL data directory. The installer and updater preserve an existing /opt/alexandrie/alexandrie.env and never regenerate its secrets: a new JWT_SECRET signs every user out, and a new database password would not match the existing MySQL role. The generated credentials also live in /root/alexandrie-credentials.txt (mode 0600, root only) and are never printed by the installer. Back up /opt/alexandrie/alexandrie.env, /root/alexandrie-credentials.txt, and the MySQL database together.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS and public URL warning: the installer binds loopback 127.0.0.1:18123 in plain HTTP by default (the tap formula service bind; the packaged Nuxt/Nitro server has no TLS listener configured). FRONTEND_URL and NUXT_PUBLIC_BASE_URL default to http://127.0.0.1:18123 and drive CORS, password-reset links and canonical metadata; ALLOW_UNSECURE is derived true for http:// and false for https://. For LAN or public use, preset var_alexandrie_public_url (or ALEXANDRIE_PUBLIC_URL) to your public https:// origin before creating the container, or edit FRONTEND_URL/NUXT_PUBLIC_BASE_URL and ALLOW_UNSECURE=false plus HOST/PORT in /opt/alexandrie/alexandrie.env, put your own TLS reverse proxy in front of the bind, and run `systemctl restart alexandrie`. Do not expose the plain-HTTP bind raw to the internet. Leave COOKIE_DOMAIN empty for host-only cookies on the single same-origin port.",
+            "type": "warning"
+        },
+        {
+            "text": "Storage scope (honest): upstream's compose stack includes a RustFS S3 service, but this installer does not bundle S3-compatible object storage. With MINIO_ENDPOINT, MINIO_PUBLIC_URL, MINIO_ACCESSKEY, MINIO_SECRETKEY and MINIO_BUCKET absent, the backend starts with no S3 client, so Markdown notes, workspaces, sharing and search work while file/avatar uploads and ZIP import/export/full-system backup stay disabled. To enable them, point MINIO_* at an external S3-compatible endpoint (RustFS, MinIO, Garage, AWS, etc.), set NUXT_PUBLIC_BASE_CDN and NUXT_PUBLIC_CDN_ENDPOINT (default /alexandrie/) to the public object URL/base path, and run `systemctl restart alexandrie`. Optional SMTP password-reset mail and OIDC_<n>_* providers are likewise configured only in the env file; no default SMTP/OIDC provider is seeded.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: HOST, PORT, FRONTEND_URL, NUXT_PUBLIC_BASE_URL, ALLOW_UNSECURE, generated DATABASE_*/JWT_SECRET values, feature flags, ADMIN_ACCOUNTS, optional MINIO_* S3 settings, SMTP_* and OIDC_* providers live in /opt/alexandrie/alexandrie.env (mode 0600); apply edits with `systemctl restart alexandrie`. MySQL/MariaDB runs in this container (database and user alexandrie); the backend applies embedded golang-migrate migrations at startup, so no separate migrate command is needed, and updates via /usr/bin/update run tap_pkg_update with the exact pinned version 8.14.4 (the per-package alexandrie-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink the launcher, restart, and gate on the bounded /api/auth/oidc/providers probe (HTTP 200 or 404 with a JSON status body), rolling back to the previous version when restart or probe fails. Migrations are forward-only: back up MySQL before upgrading; the env file lives outside the versioned tap keg so updates never orphan it. Licence: MIT.",
+            "type": "info"
+        }
+    ]
+}

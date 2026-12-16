@@ -1,0 +1,61 @@
+{
+    "name": "LibreBooking",
+    "slug": "librebooking",
+    "categories": [
+        19,
+        25
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18157,
+    "documentation": "https://github.com/LibreBooking/librebooking",
+    "website": "https://github.com/LibreBooking/librebooking",
+    "logo": null,
+    "config_path": "/opt/librebooking/librebooking.env",
+    "description": "LibreBooking (LibreBooking/librebooking 8.0.0): open-source resource scheduling and reservation web application (resources, schedules, reservations, waitlists, quotas/credits, reports, ICS feeds). This LXC consumes the Heretek-AI/homebrew-tap standalone librebooking text-keg package (tap-pkg.func, checksum-verified, no Linuxbrew) and provisions PHP 8.4 with upstream's required extensions, nginx, and an external MariaDB instance in the same container. The launcher supervises nginx + php-fpm on loopback 127.0.0.1:18157 with the shipped .htaccess-equivalent routing and materializes a mutable app tree at /opt/librebooking/var/librebooking/app; generated secrets are stored once in /opt/librebooking/librebooking.env (mode 0600). The database schema is not pre-imported: finish the first-run wizard at /Web/install/ with the generated install password and create the admin account.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/librebooking.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: no admin account is seeded and no default web login exists. Open /Web/install/ on port 18157 with the generated install password from /opt/librebooking/librebooking.env (LIBREBOOKING_INSTALL_PASSWORD), complete the wizard to import the database schema and create the administrator account, then remove install.password from /opt/librebooking/var/librebooking/app/config/config.php and restart the service. The MariaDB database and user are provisioned but the schema is not pre-imported.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: the installer generates a MariaDB password and an install-wizard password once (openssl rand -hex 32) into /opt/librebooking/librebooking.env (mode 0600) and writes them into the seeded config.php (mode 0600); values are never printed by the installer. Existing env/config files are preserved and passwords are never regenerated over them. Back up the env file, config.php, and MariaDB data together, and keep them private.",
+            "type": "warning"
+        },
+        {
+            "text": "Loopback/TLS warning: the package launcher binds 127.0.0.1:18157 by default (LIBREBOOKING_HOST/LIBREBOOKING_PORT in /opt/librebooking/librebooking.env); upstream speaks plain HTTP with no TLS listener. Front the loopback port with your own TLS reverse proxy before exposing LibreBooking beyond this host, and update LB_SCRIPT_URL in /opt/librebooking/var/librebooking/app/.env to the public https://host/Web URL. Setting LIBREBOOKING_HOST to 0.0.0.0 or a LAN address exposes plain HTTP on that interface.",
+            "type": "warning"
+        },
+        {
+            "text": "Upstream support boundary and database: LibreBooking requires an external MySQL >= 8.0 or MariaDB >= 10.6 server (only the MySQL driver exists upstream); MariaDB runs in this container and is not bundled in the tap package. Upstream tests only Apache >= 2.4; the packaged nginx configuration replicates the shipped .htaccess routing and access rules and is not upstream-tested. Background jobs such as reminders and cleanup are upstream cron entrypoints and are not scheduled automatically.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: host/port/var and generated secrets live in /opt/librebooking/librebooking.env; editable app settings live in /opt/librebooking/var/librebooking/app/config/config.php and /opt/librebooking/var/librebooking/app/.env, outside the versioned tap keg so updates preserve them. Updates via /usr/bin/update call tap_pkg_update with the exact 8.0.0 pin against the per-package librebooking-latest rolling release, refresh the app code tree while preserving config/.env/templates/cache/uploads, restart the service, and gate on a bounded /Web/favicon.ico probe, rolling back both package and app tree on failure. The tap release manifest is releases-shaped, so the version pin is exact and a newer tap build is picked up only when this script's pin is bumped (or TAP_RELEASE_BASE is overridden). Until the standalone librebooking artifact is published to Heretek-AI/homebrew-tap, install and update fail closed with no version activated.",
+            "type": "info"
+        },
+        {
+            "text": "Licensing: LibreBooking is GPL-3.0-only. Review upstream license obligations before redistribution or modification.",
+            "type": "info"
+        }
+    ]
+}

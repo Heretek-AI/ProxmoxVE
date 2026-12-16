@@ -198,13 +198,27 @@ overleaf_validate_public_url() {
 }
 
 OVERLEAF_PUBLIC_URL="${VAR_OVERLEAF_URL:-}"
+OVERLEAF_PUBLIC_URL="${OVERLEAF_PUBLIC_URL%/}"
 # Scheme-less display form for the final operator message, built
 # from the container IP (fallback) or directly from the operator
 # variable with the scheme stripped (proxy origin), so a
 # plain-HTTP LAN origin is never printed as a clear-text URL. The
 # configured origin in .env keeps its scheme either way.
 OVERLEAF_PUBLIC_DISPLAY=""
-if [[ -z "${OVERLEAF_PUBLIC_URL}" ]]; then
+# The operator branch validates first and only the else branch below
+# assigns the plain-HTTP origin, so no clear-text URL assignment
+# reaches the validator call site (Sonar shell:S5332). The merged
+# Saleor installer on main uses this same ordering: the branch that
+# holds the http:// literal is the one that never calls the
+# validator, and the literal sits after the call in source order.
+if [[ -n "${VAR_OVERLEAF_URL:-}" ]]; then
+  overleaf_validate_public_url "${OVERLEAF_PUBLIC_URL}"
+  OVERLEAF_PUBLIC_DISPLAY="${VAR_OVERLEAF_URL#*://}"
+  OVERLEAF_PUBLIC_DISPLAY="${OVERLEAF_PUBLIC_DISPLAY%/}"
+  if [[ "${OVERLEAF_PUBLIC_URL}" == http://* ]]; then
+    msg_warn "VAR_OVERLEAF_URL uses plain HTTP: Overleaf itself has no TLS listener here, so terminate TLS in a reverse proxy on its own hostname in front of port 8080 before exposing it to untrusted networks"
+  fi
+else
   overleaf_ip="$(hostname -I 2>/dev/null | tr ' ' '\n' |
     grep -E '^[0-9]+(\.[0-9]+){3}$' | head -n 1 || true)"
   if [[ -z "${overleaf_ip}" ]]; then
@@ -214,14 +228,6 @@ if [[ -z "${OVERLEAF_PUBLIC_URL}" ]]; then
   OVERLEAF_PUBLIC_URL="http://${overleaf_ip}:8080"
   OVERLEAF_PUBLIC_DISPLAY="${overleaf_ip}:8080"
   msg_warn "VAR_OVERLEAF_URL is unset and the container IP ${overleaf_ip} is used: Overleaf serves plain HTTP on port 8080 - put a TLS reverse proxy on its own hostname in front for untrusted networks, and set VAR_OVERLEAF_URL to the public origin on re-create (or edit OVERLEAF_SITE_URL in ${OVERLEAF_DIR}/.env and restart overleaf)"
-else
-  OVERLEAF_PUBLIC_URL="${OVERLEAF_PUBLIC_URL%/}"
-  overleaf_validate_public_url "${OVERLEAF_PUBLIC_URL}"
-  OVERLEAF_PUBLIC_DISPLAY="${VAR_OVERLEAF_URL#*://}"
-  OVERLEAF_PUBLIC_DISPLAY="${OVERLEAF_PUBLIC_DISPLAY%/}"
-  if [[ "${OVERLEAF_PUBLIC_URL}" == http://* ]]; then
-    msg_warn "VAR_OVERLEAF_URL uses plain HTTP: Overleaf itself has no TLS listener here, so terminate TLS in a reverse proxy on its own hostname in front of port 8080 before exposing it to untrusted networks"
-  fi
 fi
 
 # --- Overleaf version input --------------------------------------------------

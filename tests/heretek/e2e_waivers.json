@@ -504,6 +504,19 @@
       "catalog_note": "frontend/public/json/opensign.json"
     },
     {
+      "app": "openvoiceos",
+      "script": "vm/openvoiceos.sh",
+      "type": "vm",
+      "reason_class": "vm",
+      "reason": "E2E waiver: the dockur/proxmox harness only exercises LXC creation and cannot boot this VM, pull its images, or provide audio hardware/host-network behaviour, so CI E2E does...",
+      "waiver_note": "E2E waiver: the dockur/proxmox harness only exercises LXC creation and cannot boot this VM, pull its images, or provide audio hardware/host-network behaviour, so CI E2E does not cover vm/openvoiceos.sh. The pinned headless stack (messagebus, core, HiveMind listener) was instead booted and probe-verified locally against the same digests during development; see the PR body for the executed evidence.",
+      "owner": "BillyOutlast",
+      "expires_at": "2027-06-14",
+      "renewal_policy": "180d from 2026-12-16 migration; renew by extending expires_at with a fresh PR (grandfathered migration, D4)",
+      "ref": "docs/testing/e2e-improvement-proposal.md (PR #1004, Phase 0/1.6)",
+      "catalog_note": "frontend/public/json/openvoiceos.json"
+    },
+    {
       "app": "opsi",
       "script": "ct/opsi.sh",
       "type": "ct",
@@ -736,6 +749,19 @@
       "renewal_policy": "180d from 2026-12-16 migration; renew by extending expires_at with a fresh PR (grandfathered migration, D4)",
       "ref": "docs/testing/e2e-improvement-proposal.md (PR #1004, Phase 0/1.6)",
       "catalog_note": "frontend/public/json/tor-node.json"
+    },
+    {
+      "app": "transmission-vpn",
+      "script": "ct/transmission-vpn.sh",
+      "type": "ct",
+      "reason_class": "offline",
+      "reason": "E2E waiver: the dockur/proxmox E2E harness cannot exercise this installer offline. It needs /dev/net/tun passthrough plus NET_ADMIN in the guest and a live operator VPN account...",
+      "waiver_note": "E2E waiver: the dockur/proxmox E2E harness cannot exercise this installer offline. It needs /dev/net/tun passthrough plus NET_ADMIN in the guest and a live operator VPN account with valid provider credentials to bring the tunnel up; without them the install correctly fails closed at its credential check or kill-switch probe instead of faking success. Static gates (ShellCheck, Sonar pattern guards, JSON/compose rendering) cover this change; a real tunnel proof is an operator/host step.",
+      "owner": "BillyOutlast",
+      "expires_at": "2027-06-14",
+      "renewal_policy": "180d from 2026-12-16 migration; renew by extending expires_at with a fresh PR (grandfathered migration, D4)",
+      "ref": "docs/testing/e2e-improvement-proposal.md (PR #1004, Phase 0/1.6)",
+      "catalog_note": "frontend/public/json/transmission-vpn.json"
     },
     {
       "app": "typo3",

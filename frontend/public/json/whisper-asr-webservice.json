@@ -1,0 +1,57 @@
+{
+    "name": "Whisper ASR Webservice",
+    "slug": "whisper-asr-webservice",
+    "categories": [
+        13,
+        20
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18046,
+    "documentation": "https://github.com/ahmetoner/whisper-asr-webservice",
+    "website": "https://github.com/ahmetoner/whisper-asr-webservice",
+    "logo": null,
+    "config_path": "/opt/whisper-asr-webservice/whisper-asr-webservice.env",
+    "description": "Whisper ASR Webservice (upstream ahmetoner/whisper-asr-webservice 2.0.1): an OpenAI-compatible speech-to-text API serving FastAPI transcription/translation endpoints (/asr and /v1) with faster-whisper, openai-whisper and whisperx engines, useful as an automatic subtitle source for Bazarr and similar tools. This LXC consumes the Heretek-AI/homebrew-tap standalone whisper-asr-webservice package (tap-pkg.func, checksum-verified, no Linuxbrew), provisions CPython 3.12 via uv (the package requires python3.12 and uv >= 0.13.7 on PATH), and builds the locked PyTorch CPU runtime on first use under the stable /opt/whisper-asr-webservice/var tree outside the versioned keg. The service runs under systemd on the tap registry port 18046, loopback by default, with a generated API key in the launcher's mode-0600 var/api_key file, a mode-0600 editable env file, and a bounded /health probe gate for install and update. CPU transcription only: CUDA is the upstream separate -gpu Docker image and ROCm is unsupported.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/whisper-asr-webservice.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run and model download: there are no default application accounts. The installer provisions CPython 3.12 and uv (>= 0.13.7) and runs whisper-asr-webservice-setup up front, which creates the Python 3.12 venv from the locked upstream sources (PyTorch CPU wheels plus faster-whisper, openai-whisper and whisperx: several GiB, outbound network required, at least 8 GiB free under /opt/whisper-asr-webservice/var). The transcription model named by ASR_MODEL (default base) is not bundled and downloads on first service start from Hugging Face / the OpenAI CDN into /opt/whisper-asr-webservice/var/cache; GET /health answers 503 {\"status\":\"loading\"} until the model is ready and 200 {\"status\":\"ok\"} afterwards. WhisperX additionally downloads its per-language alignment model and NLTK data on first use into the same cache tree; set HF_HUB_OFFLINE=1 in the env file once the model is cached to run fully offline. A failed model download exits the service; check journalctl -u whisper-asr-webservice.",
+            "type": "info"
+        },
+        {
+            "text": "Generated API key and secrets warning: the installer generates one API key once with openssl rand -hex 32 into /opt/whisper-asr-webservice/var/api_key (mode 0600). The tap launcher reads that file at launch when API_KEY is unset in the environment, so the value never enters the systemd unit Environment=; an operator copy is written to /root/whisper-asr-webservice-credentials.txt (mode 0600, root only). The installer never prints the key, preserves an existing key file across reinstalls and updates, and refuses to overwrite an existing empty or whitespace-only key file. Send the key as X-API-Key: <key> or Authorization: Bearer <key> on the /asr and /v1 endpoints (GET /health is unauthenticated, so the probe and a reverse proxy health check need no key). To rotate, replace the key file and restart the service; to disable authentication, remove the key file and restart (then the API is completely unauthenticated behind the bind). Back up the key together with the env and var tree if clients depend on it.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS and bind warning: the installer binds loopback 127.0.0.1 port 18046 in plain HTTP by default (the tap formula service bind; editable via WHISPER_ASR_HOST and WHISPER_ASR_PORT in /opt/whisper-asr-webservice/whisper-asr-webservice.env, or preset var_whisper_asr_webservice_host / var_whisper_asr_webservice_port before creating the container). The packaged service has no TLS listener. For LAN or public use, put your own TLS reverse proxy on your public hostname in front of the bind; do not expose the plain-HTTP bind raw to the internet. Upstream's Docker default is 0.0.0.0:9000, which is why the loopback tap default and generated API key matter.",
+            "type": "warning"
+        },
+        {
+            "text": "CPU-only scope and upstream limits: this tap build is CPU transcription only. Upstream ships NVIDIA CUDA only as a separate -gpu Docker image (cu128 torch wheels), so ASR_DEVICE=cuda is rejected by both the launcher and whisper-asr-webservice-setup; AMD ROCm is unsupported upstream (CTranslate2 and the CPU PyTorch wheels have no ROCm build). The tap keg is text only (upstream app sources, pyproject.toml, uv.lock, launcher and setup wrappers); no Python runtime or model is bundled in the package itself. Audio/video is decoded in-process by PyAV's bundled FFmpeg libraries, so no ffmpeg binary is required. The Swagger UI assets from upstream's Docker image are not bundled, so /docs loads them from a CDN in the browser (the API works without them). Licence: MIT.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: /opt/whisper-asr-webservice/whisper-asr-webservice.env (mode 0600) holds WHISPER_ASR_VAR=/opt/whisper-asr-webservice/var, WHISPER_ASR_HOST, WHISPER_ASR_PORT, ASR_ENGINE (default faster_whisper; openai_whisper and whisperx engines are included), ASR_MODEL (default base; tiny..large-v3, turbo, distilled, or a Hugging Face repo id), ASR_DEVICE=cpu, ASR_QUANTIZATION, and optional HF_TOKEN (needed for WhisperX speaker diarization). Apply edits with systemctl restart whisper-asr-webservice. The env file, API key, Python runtime venv and model cache all live under /opt/whisper-asr-webservice outside the versioned tap keg, so updates and rollbacks never orphan or overwrite them. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 2.0.1 from the per-package whisper-asr-webservice-latest release (the per-package manifest uses the releases-shaped schema, so tap_pkg_update latest fails closed; keep the pin in step with homebrew-tap pkg/packages.json), relink both launchers, restart, and gate on the bounded /health probe, rolling back to the previous version when restart or probe fails. Until the standalone whisper-asr-webservice artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated.",
+            "type": "info"
+        }
+    ]
+}

@@ -621,6 +621,19 @@
       "catalog_note": "frontend/public/json/opsi.json"
     },
     {
+      "app": "overleaf",
+      "script": "ct/overleaf.sh",
+      "type": "ct",
+      "reason_class": "docker-nesting",
+      "reason": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), far below this installer's 8192 MB RAM / 32 GB disk defaults for a three-container stack whose sharelatex image alone carries a full TeX Live distribution...",
+      "waiver_note": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), far below this installer's 8192 MB RAM / 32 GB disk defaults for a three-container stack whose sharelatex image alone carries a full TeX Live distribution, and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). The CI E2E for this script is therefore expected to fail or time out on resources alone. The embedded compose stack was instead rendered and validated locally (docker compose config) against the live pinned digests, and the probe shape was exercised against the rendered stack definition.",
+      "owner": "BillyOutlast",
+      "expires_at": "2027-06-14",
+      "renewal_policy": "180d from 2026-12-16; renew by extending expires_at with a fresh PR (D4)",
+      "ref": "issue #363 (Heretek-AI/ProxmoxVE)",
+      "catalog_note": "frontend/public/json/overleaf.json"
+    },
+    {
       "app": "papermerge",
       "script": "ct/papermerge.sh",
       "type": "ct",

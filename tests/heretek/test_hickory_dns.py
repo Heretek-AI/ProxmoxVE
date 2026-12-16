@@ -51,101 +51,99 @@ META = REPO_ROOT / "frontend" / "public" / "json" / "hickory-dns.json"
 
 
 def _extract_function(text: str, name: str) -> str:
-    """Extract a ``name() { ... }`` function by brace depth.
-
-    Brace counting (not a naive first-``^}`` search) keeps functions
-    whose heredoc template contains a column-0 ``}`` intact.
-    """
+    """Return one shell function definition, counted by brace depth."""
     lines = text.splitlines()
     start = next(i for i, line in enumerate(lines) if line.startswith(f"{name}() {{"))
     depth = 0
-    out: list[str] = []
-    for line in lines[start:]:
-        out.append(line)
-        depth += line.count("{") - line.count("}")
+    for end in range(start, len(lines)):
+        depth += lines[end].count("{") - lines[end].count("}")
         if depth == 0:
-            break
-    return "\n".join(out)
+            return "\n".join(lines[start : end + 1])
+    raise AssertionError(f"unterminated shell function: {name}")
 
 
 class HickoryDnsInstallerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        if shutil.which("bash") is None or shutil.which("python3") is None:
-            raise unittest.SkipTest("requires bash and python3")
-        cls.installer = INSTALLER.read_text()
-        cls.ct = CT.read_text()
-        cls.meta = json.loads(META.read_text())
+        for tool in ("bash", "python3"):
+            if shutil.which(tool) is None:
+                raise unittest.SkipTest(f"requires {tool}")
+        cls.installer = INSTALLER.read_text(encoding="utf-8")
+        cls.ct = CT.read_text(encoding="utf-8")
+        cls.meta = json.loads(META.read_text(encoding="utf-8"))
 
-    def run_bash(self, script: str) -> subprocess.CompletedProcess:
+    @staticmethod
+    def run_bash(script: str) -> subprocess.CompletedProcess:
         return subprocess.run(
-            ["bash", "-c", script], capture_output=True, text=True, timeout=60
+            ["bash", "-c", script],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
         )
 
     # --- behavioral: host / port validators ---------------------------
 
-    def test_host_validation_accepts_only_ipv4_literals(self) -> None:
-        fn = _extract_function(self.installer, "hickory_dns_host_valid")
-        valid = ["127.0.0.1", "127.0.0.2", "0.0.0.0", "192.168.31.10", "10.0.0.1"]
-        invalid = [
-            "10.0.0.256",
-            "999.0.0.1",
-            "127.0.0.1/32",
-            "localhost",
-            "example.com",
-            "host name",
-            "::1",
-            "1.2.3",
-            "1.2.3.4.5",
-            "-1.2.3.4",
-            "010.0.0.1",
-            "",
-        ]
-        script = fn + (
-            "\nwhile IFS= read -r h; do\n"
-            '  if hickory_dns_host_valid "$h"; then echo "OK $h"; else echo "BAD $h"; fi\n'
-            "done\n"
-        )
+    def _assert_classifier(
+        self, script: str, expected_ok: list[str], expected_bad: list[str]
+    ) -> None:
         proc = subprocess.run(
             ["bash", "-c", script],
-            input="\n".join(valid + invalid) + "\n",
+            input="\n".join(expected_ok + expected_bad) + "\n",
             capture_output=True,
             text=True,
             timeout=60,
+            check=False,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        lines = proc.stdout.splitlines()
-        for host in valid:
-            self.assertIn(f"OK {host}", lines)
-        for host in invalid:
-            self.assertIn(f"BAD {host}", lines)
+        verdicts = proc.stdout.splitlines()
+        for value in expected_ok:
+            self.assertIn(f"OK {value}", verdicts)
+        for value in expected_bad:
+            self.assertIn(f"BAD {value}", verdicts)
+
+    def test_host_validation_accepts_only_ipv4_literals(self) -> None:
+        fn = _extract_function(self.installer, "hickory_dns_host_valid")
+        script = fn + (
+            "\nwhile IFS= read -r value; do\n"
+            '  if hickory_dns_host_valid "$value"; then echo "OK $value"; else echo "BAD $value"; fi\n'
+            "done\n"
+        )
+        self._assert_classifier(
+            script,
+            ["127.0.0.1", "127.0.0.2", "0.0.0.0", "192.168.31.10", "10.0.0.1"],
+            [
+                "10.0.0.256",
+                "999.0.0.1",
+                "127.0.0.1/32",
+                "localhost",
+                "example.com",
+                "host name",
+                "::1",
+                "1.2.3",
+                "1.2.3.4.5",
+                "-1.2.3.4",
+                "010.0.0.1",
+                "",
+            ],
+        )
 
     def test_port_validation(self) -> None:
         fn = _extract_function(self.installer, "hickory_dns_port_valid")
-        valid = ["1", "53", "18053", "65535"]
-        invalid = ["0", "65536", "99999", "", "abc", "-1", "53.0", "018053"]
         script = (
             "msg_error() { printf 'ERR %s\\n' \"$1\" >&2; }\n"
             + fn
             + (
-                "\nwhile IFS= read -r p; do\n"
-                '  if hickory_dns_port_valid TEST_PORT "$p"; then echo "OK $p"; else echo "BAD $p"; fi\n'
+                "\nwhile IFS= read -r value; do\n"
+                '  if hickory_dns_port_valid TEST_PORT "$value"; then echo "OK $value"; else echo "BAD $value"; fi\n'
                 "done\n"
             )
         )
-        proc = subprocess.run(
-            ["bash", "-c", script],
-            input="\n".join(valid + invalid) + "\n",
-            capture_output=True,
-            text=True,
-            timeout=60,
+        self._assert_classifier(
+            script,
+            ["1", "53", "18053", "65535"],
+            ["0", "65536", "99999", "", "abc", "-1", "53.0", "018053"],
         )
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        lines = proc.stdout.splitlines()
-        for port in valid:
-            self.assertIn(f"OK {port}", lines)
-        for port in invalid:
-            self.assertIn(f"BAD {port}", lines)
 
     # --- behavioral: config parsing + probe host (installer & ct) ----
 
@@ -170,9 +168,11 @@ class HickoryDnsInstallerTests(unittest.TestCase):
             )
             result = self.run_bash(script)
         self.assertEqual(result.returncode, 0, result.stderr)
-        return dict(
-            line.split("=", 1) for line in result.stdout.splitlines() if "=" in line
-        )
+        parsed = {}
+        for entry in result.stdout.splitlines():
+            key, _, value = entry.partition("=")
+            parsed[key] = value
+        return parsed
 
     def test_config_parse_loopback_defaults(self) -> None:
         for name, source in (("install", self.installer), ("ct", self.ct)):
@@ -473,19 +473,19 @@ timeout = 5
         )
 
     def test_no_agent_ready_or_banner_anywhere(self) -> None:
-        for name, text in (("ct", self.ct), ("install", self.installer)):
-            self.assertNotIn("agent:ready", text, name)
-            self.assertNotIn("figlet", text, name)
-            self.assertNotIn("toilet", text, name)
+        for label, payload in (("ct", self.ct), ("install", self.installer)):
+            for banned in ("agent:ready", "figlet", "toilet"):
+                self.assertNotIn(banned, payload, f"{label}: {banned}")
 
     def test_no_machine_local_paths(self) -> None:
-        for name, text in (
-            ("ct", self.ct),
-            ("install", self.installer),
-            ("meta", META.read_text()),
-        ):
-            self.assertNotIn("/home/john", text, name)
-            self.assertNotIn("file:///", text, name)
+        payloads = {
+            "ct": self.ct,
+            "install": self.installer,
+            "meta": META.read_text(encoding="utf-8"),
+        }
+        for label, payload in payloads.items():
+            for banned in ("/home/john", "file:///"):
+                self.assertNotIn(banned, payload, f"{label}: {banned}")
 
     # --- structural: installer ----------------------------------------
 

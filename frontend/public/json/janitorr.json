@@ -1,0 +1,57 @@
+{
+    "name": "Janitorr",
+    "slug": "janitorr",
+    "categories": [
+        13,
+        14
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": null,
+    "documentation": "https://github.com/Schaka/janitorr",
+    "website": "https://github.com/Schaka/janitorr",
+    "logo": null,
+    "config_path": "/opt/janitorr/var/janitorr/application.yml",
+    "description": "Janitorr (upstream Schaka/janitorr 2.2.2): a Kotlin/Spring Boot media-library cleanup daemon for Radarr, Sonarr, Jellyseerr and Jellyfin/Emby that deletes aging media by disk-threshold or tag schedules, trims seasons/episodes, clears Seerr requests and builds \"Leaving Soon\" Jellyfin collections from temporary symlinks. This LXC consumes the Heretek-AI/homebrew-tap standalone janitorr package (script-only text keg: fat jar plus launcher, no ELF; tap-pkg.func checksum-verified, no Linuxbrew), provisions Temurin JDK 25 via setup_java and verifies Java >= 25 before enabling the unit. Janitorr opens no listening socket (no embedded servlet container; tap port 18139 is reserved in homebrew-tap's registry only), so install and update gate on an honest process probe (active systemd MainPID with janitorr.jar across two polls), never a fake HTTP check. The editable application.yml is seeded once at /opt/janitorr/var/janitorr/application.yml (mode 0600, outside the versioned keg) from the packaged sample with every client disabled and dry-run true; all *arr/Jellyfin/Seerr/stats services are external and not bundled, no database is used, and no daemon secret is generated.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/janitorr.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 1024,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there is no web UI and no login/default credentials. The seeded /opt/janitorr/var/janitorr/application.yml (mode 0600) is derived from upstream's application-template.yml at the pinned v2.2.2 tag with every client disabled (Sonarr, Radarr, Bazarr, Jellyfin, Emby, Jellyseerr, Jellystat, Streamystats, janitorr-stats) and dry-run: true, and with logging.file.name plus the two leaving-soon directory paths rewritten under /opt/janitorr/var/janitorr. Enable only the clients you run, replace their placeholder URLs and API keys (plus Jellyfin/Emby username/password when delete is enabled), then restart with systemctl restart janitorr. Upstream's dry-run default is kept deliberately: nothing is deleted until you turn dry-run off.",
+            "type": "info"
+        },
+        {
+            "text": "No listening port: Janitorr is a background cleanup scheduler, not a web application. Upstream's Spring Boot setup uses spring-boot-webmvc without an embedded servlet container, so it binds no socket and serves no HTTP health endpoint; tap port 18139 is reserved in homebrew-tap's scripts/port_registry.json only (configurable: false). Manage the service with systemctl and journalctl -u janitorr; probe health is the bounded process probe, not curl.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration, secrets, and preservation: all client URLs, API keys, deletion rules and expiry schedules live in /opt/janitorr/var/janitorr/application.yml (mode 0600, directory mode 0700). /opt/janitorr/janitorr.env (mode 0600) holds JANITORR_VAR and optional JAVA_TOOL_OPTIONS. The installer generates no daemon secret and prints no credentials; API keys are operator-supplied. Both files live outside the versioned tap keg and are preserved across reinstalls and updates: the installer never overwrites an existing config or env file. Keep both root-only and back up the state tree if you customise it.",
+            "type": "warning"
+        },
+        {
+            "text": "Filesystem access and external services: for Leaving Soon Jellyfin/Emby collections built from temporary symlinks, seeding validation, and disk-space thresholds, Janitorr needs the exact same media/leaving-soon/free-space paths that your *arrs and media server use. Edit file-system.leaving-soon-dir, file-system.media-server-leaving-soon-dir and file-system.free-space-check-dir in application.yml and mount the same media layout into this container; the leaving-soon directory must be writable and able to symlink the library paths. Without shared filesystem access, disable the file-system block (disk-threshold deletion then falls back to the longest expiration). Only one of Jellyfin/Emby and one of Jellystat/Streamystats may be enabled; Jellyfin/Emby deletion needs a user with file-delete permission, and Leaving Soon collections are always created regardless of dry-run. Radarr, Sonarr, Jellyseerr, Jellyfin/Emby, Jellystat, Streamystats and janitorr-stats are external components and are not bundled; no database is used (Caffeine in-memory cache only).",
+            "type": "warning"
+        },
+        {
+            "text": "Java runtime and updates: the standalone package is script-only (fat jar plus shell launcher, no JRE); the installer provisions Temurin JDK 25 via setup_java and refuses to continue below Java 25, and the updater re-checks before touching the tap package. Updates via /usr/bin/update run tap_pkg_update against the per-package janitorr-latest release, relink the launcher, restart the service and gate on the bounded process probe, rolling back to the previous version when the restart or probe fails (rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback janitorr && systemctl restart janitorr). Known shared limitation: the published tap manifest uses the per-package releases schema, which tap-pkg's latest resolver cannot read, so the updater pins version 2.2.2 from homebrew-tap pkg/packages.json instead of latest; bump the pin in ct/janitorr.sh when the tap publishes a new version. Until the standalone janitorr artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated. Licence: GPL-3.0-only; review upstream's warning before enabling real deletion.",
+            "type": "info"
+        }
+    ]
+}

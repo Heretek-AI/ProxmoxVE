@@ -1,0 +1,68 @@
+{
+    "name": "Claper",
+    "slug": "claper",
+    "categories": [
+        0
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18041,
+    "documentation": "https://github.com/ClaperCo/Claper",
+    "website": "https://claper.co/",
+    "logo": null,
+    "config_path": "/opt/claper/claper.env",
+    "description": "Claper (upstream ClaperCo/Claper 3.3.0): a self-hosted interactive live presentation platform where attendees join from their phones by event code and answer live polls, with PDF/PPT slide conversion to images. This LXC consumes the Heretek-AI/homebrew-tap standalone claper package (tap-pkg.func, checksum-verified, no Linuxbrew; the Elixir/Phoenix release with bundled ERTS staged by the formula launcher), runs PostgreSQL 16 in the container via the core helpers (database and user claper), and serves on the tap registry port 18041, loopback by default. The mode-0600 env file /opt/claper/claper.env holds the generated database password, SECRET_KEY_BASE, and loopback LISTEN_IP/PORT/BASE_URL; the installer runs claper migrate and claper seed once before enabling the service (seed creates the default admin admin@claper.co / claper, change it immediately), installs the host Ghostscript/ImageMagick/LibreOffice conversion tools plus an OpenSSL 4 libcrypto.so.4 provider, and gates install and update on a bounded HTTP probe of the root route.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/claper.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "admin@claper.co",
+        "password": "claper"
+    },
+    "notes": [
+        {
+            "text": "First run: claper seed creates the default admin admin@claper.co / claper when no users exist (the upstream Docker CMD seed task). Log in and change that password immediately. The seed is idempotent and runs once at install; re-running the installer against an existing database does not reset an already changed password.",
+            "type": "warning"
+        },
+        {
+            "text": "Secrets warning: the installer generates the PostgreSQL password (openssl rand -hex 32) and SECRET_KEY_BASE (openssl rand -base64 48) once into /opt/claper/claper.env (mode 0600) and writes an operator copy to /root/claper-credentials.txt (mode 0600, root only); values are never printed by the installer. It preserves an existing env file and never regenerates its secrets: a new database password breaks the matching PostgreSQL role, and a changing SECRET_KEY_BASE invalidates existing signed session cookies. Back up /opt/claper/claper.env, /root/claper-credentials.txt, and the PostgreSQL data together, and keep them private.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS, bind, and BASE_URL warning: the installer binds loopback 127.0.0.1:18041 in plain HTTP by default (the tap formula service bind; upstream defaults to 0.0.0.0:4000 and Claper has no TLS listener). Set LISTEN_IP/PORT in /opt/claper/claper.env (preset var_claper_host / var_claper_port before creating the container only if you must bind beyond loopback) for LAN/public use, put your own TLS reverse proxy on your public hostname in front, and restart with systemctl restart claper. BASE_URL defaults to http://127.0.0.1:18041; set it to your public origin such as https://claper.example.com before first use (preset var_claper_base_url before creating the container when possible) because it is baked into generated URLs, cookies, and the endpoint config at boot -- changing it later requires a service restart and old session cookies stop matching. Do not expose the plain-HTTP bind raw to the internet; attendees join by event code from their phones, so the service is unusable outside loopback without a reverse proxy.",
+            "type": "warning"
+        },
+        {
+            "text": "PostgreSQL, migrations, and seed: PostgreSQL 16 runs in this container via the core helpers (database and user claper, external to the tap package; upstream's compose uses postgres:15 and requires >= 15). Claper's release does not migrate or seed on service start, so the installer runs claper migrate (Claper.Release.migrate/0) and claper seed (Claper.Release.seeds/0) once before enabling the service; the updater re-runs claper migrate after each package swap. Both tasks are idempotent and read DATABASE_URL/SECRET_KEY_BASE through CLAPER_ENV_FILE without shell evaluation. The env file, PostgreSQL data, and uploads live outside the versioned tap keg so updates never orphan them.",
+            "type": "info"
+        },
+        {
+            "text": "Slide conversion host tools: converting uploaded PDF/PPT slides shells out to host tools the keg cannot bundle. Ghostscript (gs) turns PDF pages into JPGs, ImageMagick (magick/convert) makes thumbnails, and LibreOffice (libreoffice/soffice, installed from Debian libreoffice-impress for PPT/PPTX uploads) converts PPT/PPTX to PDF. Without LibreOffice, PDF uploads still work but PPT/PPTX uploads fail conversion and stay in progress state. Uploaded slides live under /opt/claper/var/claper/uploads; PRESENTATION_STORAGE_DIR points at /opt/claper/var/claper (the parent -- the release appends /uploads, so do not set it to .../uploads). PRESENTATION_STORAGE=local is the default; S3 storage is supported unchanged with PRESENTATION_STORAGE=s3 plus the S3_* variables from upstream's .env.sample.",
+            "type": "info"
+        },
+        {
+            "text": "OpenSSL 4 provider: the bundled crypto NIF links libcrypto.so.4, which Debian 13 does not ship natively (its OpenSSL 3.5 provides libcrypto.so.3 only). The installer provisions Debian's official OpenSSL 4 shared-library package libssl4 (pinned 4.0.4-1, sha256 checksum verified, fetched from the Debian pool when apt does not offer it) alongside libssl3t64, or installs a local file supplied via CLAPER_LIBCRYPTO4_SRC at /usr/local/lib/libcrypto.so.4 and runs ldconfig. The updater checks for the provider and fails closed before swapping if it is missing.",
+            "type": "warning"
+        },
+        {
+            "text": "Erlang distribution and cookie: the release defaults RELEASE_DISTRIBUTION=none on start, so the Erlang distribution listener/epmd is off and HTTP still serves. Using claper remote or claper stop requires an explicit sname/name opt-in plus a private per-install RELEASE_COOKIE (never the shipped release artifact's releases/COOKIE), for example RELEASE_DISTRIBUTION=sname RELEASE_NODE=claper RELEASE_COOKIE=\"$(cat <private-cookie-file>)\". Never commit or reuse that value.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: DATABASE_URL, SECRET_KEY_BASE, LISTEN_IP, PORT, BASE_URL, PRESENTATION_STORAGE_DIR, PRESENTATION_STORAGE, optional S3_* settings, and optional upstream Claper variables (for example OIDC_*, SMTP/email, ENABLE_ACCOUNT_CREATION, MAX_FILE_SIZE_MB) live in /opt/claper/claper.env; the launcher parses the file verbatim without sourcing shell code, so keep one KEY=value per line and no quotes. The systemd unit carries only CLAPER_ENV_FILE (never the secrets), and edits apply with systemctl restart claper. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 3.3.0 from the per-package claper-latest release (the per-package release ships a releases-shaped manifest, so tap_pkg_update latest resolution fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink /usr/local/bin/claper, stop the service, re-run claper migrate with the new keg, restart, and gate on the bounded HTTP probe of /, rolling back to the previous version when migration, restart, or probe fails. The standalone claper-3.3.0-linux-x86_64.tar.zst release publish is in flight in homebrew-tap: until its claper-latest assets exist, install and update fail closed with no version activated. Licence: AGPL-3.0-only per the tap formula; review upstream terms before use.",
+            "type": "info"
+        }
+    ]
+}

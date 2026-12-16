@@ -72,9 +72,13 @@ update_os
 #      /opt/saleor/.credentials (mode 0600, see below);
 #   5. the origins are generated together: DASHBOARD_URL, the
 #      dashboard API_URL (its nginx entrypoint rewrites the bundle
-#      to it at every start) and ALLOWED_HOSTS come from
-#      VAR_SALEOR_URL / VAR_SALEOR_API_URL when the operator sets
-#      them, otherwise from the container IP;
+#      to it at every start), PUBLIC_URL (the API origin, used for
+#      generated product-media URLs), ALLOWED_HOSTS and
+#      ALLOWED_CLIENT_HOSTS (the validated dashboard host, which
+#      authorizes password-reset redirect URLs - a separate check
+#      from ALLOWED_HOSTS) come from VAR_SALEOR_URL /
+#      VAR_SALEOR_API_URL when the operator sets them, otherwise
+#      from the container IP;
 #   6. ordering is health-gated (db and cache healthy before api
 #      and worker start, worker also waits for db) and migrations
 #      are applied by an explicit one-shot migrate step before the
@@ -249,6 +253,19 @@ for _host in "${SALEOR_DASHBOARD_HOST}" "${SALEOR_API_HOST}"; do
     SALEOR_ALLOWED_HOSTS="${SALEOR_ALLOWED_HOSTS},${_host}"
   fi
 done
+# ALLOWED_CLIENT_HOSTS is a separate Saleor check from
+# ALLOWED_HOSTS: the dashboard builds its password-reset redirect
+# from window.location.origin and the API validates that host
+# against ALLOWED_CLIENT_HOSTS, so the validated dashboard host
+# must be listed here or password resets fail from the LAN/proxy
+# dashboard URL. PUBLIC_URL (written into .env below from
+# SALEOR_API_ORIGIN) likewise governs generated product-media URLs;
+# without it Saleor falls back to the seeded Site domain
+# (localhost:8000), unreachable from a browser.
+SALEOR_ALLOWED_CLIENT_HOSTS="localhost,127.0.0.1"
+if [[ ",${SALEOR_ALLOWED_CLIENT_HOSTS}," != *",${SALEOR_DASHBOARD_HOST},"* ]]; then
+  SALEOR_ALLOWED_CLIENT_HOSTS="${SALEOR_ALLOWED_CLIENT_HOSTS},${SALEOR_DASHBOARD_HOST}"
+fi
 
 # --- Saleor version inputs ---------------------------------------------------
 # VAR_SALEOR_VERSION / VAR_SALEOR_DASHBOARD_VERSION are exported by
@@ -319,7 +336,9 @@ SALEOR_API_PUBLISH=8000
 SALEOR_DASHBOARD_PUBLISH=9000
 DASHBOARD_URL=${SALEOR_DASHBOARD_URL}
 API_URL=${SALEOR_API_URL_VALUE}
+PUBLIC_URL=${SALEOR_API_ORIGIN}
 ALLOWED_HOSTS=${SALEOR_ALLOWED_HOSTS}
+ALLOWED_CLIENT_HOSTS=${SALEOR_ALLOWED_CLIENT_HOSTS}
 
 # Secrets pertaining to the system (generated; do not commit)
 SECRET_KEY=${secret_key}
@@ -592,6 +611,12 @@ set -euo pipefail
 SALEOR_DIR="/opt/saleor"
 COMPOSE_FILE="${SALEOR_DIR}/docker-compose.yml"
 ENV_FILE="${SALEOR_DIR}/.env"
+# Persisted before the service is stopped for an update and cleared
+# only after readiness succeeds (see the matching-pin branch and the
+# marker creation below): a saved pin alone does not prove the
+# update completed, because a hard kill between saving the pins and
+# the migrate/restart steps bypasses the EXIT-trap rollback.
+UPDATE_IN_PROGRESS_FILE="${SALEOR_DIR}/.update-in-progress"
 CURL_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60)
 
 # Serialize concurrent updater invocations before any pin rewrite: two
@@ -725,6 +750,40 @@ esac
 }
 
 if [[ "${new_api_version}" == "${previous_api_version}" && "${new_dashboard_version}" == "${previous_dashboard_version}" ]]; then
+  if [[ -f "${UPDATE_IN_PROGRESS_FILE}" ]]; then
+    # A matching pin with the marker present is an interrupted
+    # update (e.g. killed after the pins were saved but before
+    # migration/restart completed), not a finished install: resume
+    # it instead of reporting success with the service stopped and
+    # migrations unapplied. An already running, healthy stack only
+    # needs the marker cleared. The marker is removed only after
+    # readiness succeeds, so a failed resume stays resumable.
+    if systemctl is-active --quiet saleor 2>/dev/null && wait_for_health; then
+      rm -f "${UPDATE_IN_PROGRESS_FILE}"
+      echo "Saleor ${new_api_version}/${new_dashboard_version} was left by an interrupted update but is already running and ready; cleared the update-in-progress marker"
+      exit 0
+    fi
+    echo "Saleor ${new_api_version}/${new_dashboard_version} update was interrupted before completion (update-in-progress marker present); resuming: applying migrations and restarting"
+    compose up -d db cache || {
+      echo "ERROR: starting db/cache to resume the interrupted Saleor update failed; see journalctl -u saleor" >&2
+      exit 1
+    }
+    compose run --rm api python3 manage.py migrate || {
+      echo "ERROR: resuming the interrupted Saleor update failed during migrations; the database may be partially migrated - restore the saleor-db volume from your pre-update backup if needed" >&2
+      exit 1
+    }
+    systemctl restart saleor || {
+      echo "ERROR: restarting the saleor service to resume the interrupted update failed; see journalctl -u saleor" >&2
+      exit 1
+    }
+    wait_for_health || {
+      echo "ERROR: Saleor did not become ready when resuming the interrupted update; see journalctl -u saleor" >&2
+      exit 1
+    }
+    rm -f "${UPDATE_IN_PROGRESS_FILE}"
+    echo "Saleor ${new_api_version}/${new_dashboard_version} interrupted update resumed and ready"
+    exit 0
+  fi
   # The pins can already match after an update that failed its final
   # check (that path leaves the new pins live after rollback fails, or
   # the previous pins restored). A deliberately stopped service must
@@ -802,6 +861,10 @@ rollback() {
   env_set SALEOR_API_DIGEST "${previous_api_digest}" || true
   env_set SALEOR_DASHBOARD_VERSION "${previous_dashboard_version}" || true
   env_set SALEOR_DASHBOARD_DIGEST "${previous_dashboard_digest}" || true
+  # The update-in-progress marker is deliberately kept: rollback is
+  # best-effort and never proved readiness, so the next run must
+  # still see the update as incomplete (and resume/report it)
+  # rather than treating the restored pins as a completed install.
   if [[ "${recovery_needed}" == "1" ]]; then
     # Best effort: the stack may be half-up. compose up -d recreates
     # from the restored pin; a failure here leaves the old pin
@@ -831,6 +894,16 @@ trap 'rc=$?; if [[ $rc -ne 0 ]]; then rollback "update failed (exit ${rc})"; fi'
 # rollback. A failed stop aborts before the copy: never snapshot a
 # live stack.
 recovery_needed=1
+# Persist the in-progress marker before stopping anything so a hard
+# kill from here on (which bypasses the EXIT trap) is still visible
+# to the next run: the matching-pin branch resumes an interrupted
+# update instead of mistaking the saved pins for a completed one.
+# It is cleared only after the readiness probe succeeds below (the
+# rollback path deliberately keeps it).
+printf 'API=%s\nDASHBOARD=%s\n' "${new_api_version}" "${new_dashboard_version}" >"${UPDATE_IN_PROGRESS_FILE}" || {
+  echo "ERROR: could not persist the update-in-progress marker at ${UPDATE_IN_PROGRESS_FILE}; refusing to stop the service for an unmarked update" >&2
+  exit 1
+}
 systemctl stop saleor
 backup_dir="${SALEOR_DIR}/backups/pre-update-${previous_api_version}-${previous_dashboard_version}-$(date +%Y%m%d%H%M%S)"
 mkdir -p "${backup_dir}"
@@ -870,6 +943,10 @@ wait_for_health || {
   exit 1
 }
 
+# Readiness succeeded: the update is complete, so the in-progress
+# marker can go. Every earlier exit path keeps it for the resume
+# branch above.
+rm -f "${UPDATE_IN_PROGRESS_FILE}"
 trap - EXIT
 echo "Updated Saleor to API ${new_api_version} / dashboard ${new_dashboard_version}"
 SUPDATE

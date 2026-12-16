@@ -90,19 +90,29 @@ NOCOBASE_DIR="/opt/nocobase"
 NOCOBASE_VERSION="2.2.53"
 NOCOBASE_PINNED_DIGEST="sha256:f82799c4f2241cf5b2302043d7a4e52983bfffb789c66c7b8c6b9460625e1fde"
 
-# Bounded probe: the app root served through the published port 13000
-# (container nginx on 80) must answer HTTP 2xx or 3xx before success
-# is claimed. First boot installs the schema and seeds the root user
-# (the quickstart install) inside this window. A plain connection
-# refusal while the entrypoint sequences postinstall/db auth/nginx
-# generation simply keeps the probe waiting.
+# Bounded probe: GET /api/app:getInfo through the published port 13000
+# (container nginx on 80) must answer HTTP 2xx before success is
+# claimed. The image nginx serves the root path as static client
+# files before Node starts (its entrypoint starts nginx before
+# yarn start --quickstart), so HTTP 2xx/3xx from the root proves
+# nothing about the app or the database. The /api/ prefix is proxied
+# to the Node app, app:getInfo is a public (ACL-allowed) endpoint
+# whose handler reads system settings from the database, and the
+# gateway answers 503
+# while the app is preparing, installing/upgrading or otherwise not
+# yet running - so only a 2xx here proves the quickstart
+# install/upgrade finished and the database answers. First boot
+# installs the schema and seeds the root user (the quickstart
+# install) inside this window. A plain connection refusal while the
+# entrypoint sequences postinstall/db auth/nginx generation simply
+# keeps the probe waiting.
 nocobase_wait_for_health() {
   local deadline=$((SECONDS + 600))
   local code=""
   while ((SECONDS < deadline)); do
-    code="$(curl -s --proto '=http' -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 http://127.0.0.1:13000/ 2>/dev/null || true)"
+    code="$(curl -s --proto '=http' -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 http://127.0.0.1:13000/api/app:getInfo 2>/dev/null || true)"
     case "${code}" in
-    2* | 3*) return 0 ;;
+    2*) return 0 ;;
     *)
       # Not serving yet (still starting, or nginx failed); keep probing.
       ;;
@@ -310,7 +320,9 @@ msg_info "Creating NocoBase Updater"
 # of the app image, pulls the new image BEFORE touching the running
 # stack, stops the stack, snapshots .env/docker-compose.yml, moves
 # only the version/digest pins in .env, and restarts the stack,
-# verifying that the app root answers with HTTP 2xx/3xx afterwards.
+# verifying that /api/app:getInfo answers HTTP 2xx afterwards (the
+# static nginx root answers before Node/DB are ready, so it cannot
+# prove readiness).
 # On failure after the pin moved, the previous pin is restored and
 # the stack is brought back best-effort. The named volumes are never
 # copied, removed or auto-restored: the image entrypoint runs the
@@ -389,15 +401,21 @@ resolve_dockerhub_digest() {
     tr -d '\r' | grep -i '^docker-content-digest:' | head -n 1 | awk '{print $2}'
 }
 
-# Bounded probe: GET / on the published port must answer HTTP 2xx or
-# 3xx (the app root served by the image nginx).
+# Bounded probe: GET /api/app:getInfo on the published port must
+# answer HTTP 2xx. The image nginx serves the root path as static
+# client files before Node starts (its entrypoint starts nginx
+# before yarn start --quickstart), so the root cannot prove app/DB
+# readiness; the /api/ prefix is proxied to Node, app:getInfo is
+# public and reads system settings from the database, and the
+# gateway answers 503 until the app is running - only a 2xx proves
+# the quickstart install/upgrade finished and the database answers.
 wait_for_health() {
   local deadline=$((SECONDS + 600))
   local code=""
   while ((SECONDS < deadline)); do
-    code="$(curl -s --proto '=http' -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 http://127.0.0.1:13000/ 2>/dev/null || true)"
+    code="$(curl -s --proto '=http' -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 http://127.0.0.1:13000/api/app:getInfo 2>/dev/null || true)"
     case "${code}" in
-    2* | 3*) return 0 ;;
+    2*) return 0 ;;
     *)
       # Not serving yet (still starting, or nginx failed); keep probing.
       ;;
@@ -436,11 +454,11 @@ if [[ "${version}" == "${previous_version}" ]]; then
   # The pin can already match after an update that failed its final
   # check (that path leaves the new pin live after rollback fails, or
   # the previous pin restored). A deliberately stopped service must
-  # stay stopped, so only an active-but-unhealthy stack is restarted
-  # once here.
+  # stay stopped, so only an active-but-unhealthy stack - or a failed
+  # unit, which is not a deliberate stop - is restarted once here.
   if systemctl is-active --quiet nocobase 2>/dev/null; then
     if ! wait_for_health; then
-      echo "NocoBase ${version} is installed but the app root is not answering; restarting once"
+      echo "NocoBase ${version} is installed but /api/app:getInfo is not answering; restarting once"
       systemctl restart nocobase || {
         echo "ERROR: restarting the nocobase service failed; see journalctl -u nocobase" >&2
         exit 1
@@ -450,6 +468,23 @@ if [[ "${version}" == "${previous_version}" ]]; then
         exit 1
       }
     fi
+    echo "NocoBase ${version} is already installed and ready"
+  elif systemctl is-failed --quiet nocobase 2>/dev/null; then
+    # A failed unit is not a deliberate stop: a failed rollback
+    # restart can leave nocobase.service in this state with the pin
+    # already matching, and is-active alone would misreport it as
+    # intentionally stopped. Restart once and verify readiness
+    # instead of reporting success over a dead stack; a deliberately
+    # stopped unit (inactive, not failed) still stays stopped below.
+    echo "NocoBase ${version} is installed but the service is in a failed state; restarting once"
+    systemctl restart nocobase || {
+      echo "ERROR: restarting the nocobase service failed; see journalctl -u nocobase" >&2
+      exit 1
+    }
+    wait_for_health || {
+      echo "ERROR: NocoBase ${version} did not become ready after restart; see journalctl -u nocobase" >&2
+      exit 1
+    }
     echo "NocoBase ${version} is already installed and ready"
   else
     echo "NocoBase ${version} is already installed (service intentionally stopped; not started)"
@@ -581,10 +616,10 @@ msg_ok "Started NocoBase Service"
 
 # The systemd unit is oneshot (docker compose up -d), so enable --now
 # succeeding only proves the containers were created. Wait (bounded)
-# until the app root answers on the published port before claiming
-# success; first boot runs the quickstart install (schema plus root
-# user seeding) inside this window.
-msg_info "Waiting for NocoBase app root on port 13000"
+# until /api/app:getInfo answers on the published port before
+# claiming success; first boot runs the quickstart install (schema
+# plus root user seeding) inside this window.
+msg_info "Waiting for NocoBase app (GET /api/app:getInfo) on port 13000"
 if ! nocobase_wait_for_health; then
   msg_error "NocoBase did not become ready on port 13000 (check: journalctl -u nocobase -n 50; docker compose -p nocobase --project-directory ${NOCOBASE_DIR} logs)"
   exit 1

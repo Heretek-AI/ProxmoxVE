@@ -1,0 +1,56 @@
+{
+    "name": "Moodle",
+    "slug": "moodle",
+    "categories": [
+        25
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18128,
+    "documentation": "https://docs.moodle.org/en/Installing_Moodle",
+    "website": "https://moodle.org/",
+    "logo": null,
+    "config_path": "/opt/moodle/moodle.env",
+    "description": "Moodle (upstream moodle/moodle 5.3.2 LTS): the open-source learning management system for courses, assignments, quizzes, grades, files and LTI integrations. This LXC consumes the Heretek-AI/homebrew-tap standalone moodle package (tap-pkg.func, checksum-verified, no Linuxbrew; the Moodle 5.3.2 application tree, router and self-locating launcher) and runs PHP 8.4 with the Moodle extensions plus PostgreSQL 17 in the same container via the core helpers. The editable config is seeded once at /opt/moodle/config.php from the keg sample (mode 0600); the mode-0600 /opt/moodle/moodle.env holds the generated PostgreSQL password and runtime bind/wwwroot values; the database is initialized with Moodle's CLI installer using a generated admin password stored only in /root/moodle-credentials.txt; the launcher serves the public/ web root through PHP's built-in HTTP server on loopback 127.0.0.1:18128; a moodle-cron.timer runs Moodle scheduled tasks every minute; and a bounded GET /login/index.php probe gates install and update.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/moodle.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "admin",
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run / admin login: Moodle's CLI database install creates the site with administrator username admin and a generated password stored only in /root/moodle-credentials.txt inside the container (mode 0600, root only). Read it with pct exec <id> -- cat /root/moodle-credentials.txt and change the password immediately after signing in. The database is initialized once on a fresh install with the admin email admin@example.com; update that address (and SMTP/Site administration settings) in Moodle before relying on password-reset mail. There is no default password shipped by the installer.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: the installer generates the PostgreSQL role password once (openssl rand -hex 32) into /opt/moodle/moodle.env (mode 0600) and appends PostgreSQL credentials to /root/moodle-credentials.txt (mode 0600, root only); values are never printed by the installer. It preserves an existing /opt/moodle/moodle.env and /opt/moodle/config.php on reinstall and never regenerates the database password over them. Back up /opt/moodle/moodle.env, /opt/moodle/config.php, /root/moodle-credentials.txt and the moodledata directory together with the PostgreSQL database, and keep them private.",
+            "type": "warning"
+        },
+        {
+            "text": "Bind and TLS warning: the installer defaults to the tap formula loopback bind 127.0.0.1:18128 (MOODLE_HOST/MOODLE_PORT in /opt/moodle/moodle.env), reachable only inside the container and through your reverse proxy. The packaged PHP built-in server speaks plain HTTP and has no TLS listener; setting MOODLE_HOST to 0.0.0.0 or a LAN address (preset var_moodle_host before creating the container) exposes plain HTTP on that interface: do not expose it raw to the internet. Put a TLS reverse proxy on your public hostname in front of the bind, set MOODLE_WWWROOT to that public origin (for example https://moodle.example.com; preset var_moodle_wwwroot before creating the container), and restart with systemctl restart moodle. Moodle records wwwroot in its database during installation, so set the public origin before first production login or update it in Site administration if it changes.",
+            "type": "warning"
+        },
+        {
+            "text": "Serving model: the standalone package runs Moodle on PHP's built-in HTTP server through the packaged router for small self-hosted single-instance use. For institutional or high-concurrency deployments, serve the same /opt/moodle/current/libexec/moodle-app/public directory with nginx/Apache and PHP-FPM using the same /opt/moodle/config.php (MOODLE_CONFIG_FILE/MOODLE_APP_DIR=environment from the launcher); the installer does not bundle a separate web server or PHP-FPM configuration. Moodle 5.3 requires PHP 8.3+ (8.4 installed) with pgsql, gd, intl, mbstring, xml, zip, curl, openssl, sodium and related extensions, and PostgreSQL 17; PostgreSQL and PHP run inside this container, while third-party plugins/themes are not bundled.",
+            "type": "info"
+        },
+        {
+            "text": "Scheduled tasks and updates: moodle-cron.timer runs moodle cron every minute (systemctl status moodle-cron.timer; journalctl -u moodle -u moodle-cron.service); without it scheduled tasks, backups, notifications and cleanup silently stop. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 5.3.2 (the per-package moodle-latest release ships a releases-shaped manifest, so resolving latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink the launcher, stop the service, run moodle upgrade --non-interactive and purge caches, restart, and gate on the bounded /login/index.php probe, rolling back code (database migrations stay forward-only) when upgrade, restart or probe fails. The env file, config and moodledata live outside the versioned tap keg so updates never orphan them. Until the standalone moodle artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated.",
+            "type": "info"
+        }
+    ]
+}

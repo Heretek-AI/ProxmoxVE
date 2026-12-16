@@ -1,0 +1,65 @@
+{
+  "name": "Memtly",
+  "slug": "memtly",
+  "categories": [
+    13,
+    3
+  ],
+  "date_created": "2026-12-16",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 5000,
+  "documentation": "https://docs.memtly.com/docs/Setup/docker",
+  "website": "https://memtly.com",
+  "logo": null,
+  "config_path": "/opt/memtly/.env",
+  "description": "Memtly (the rebranded successor of WeddingShare - issue #331 was filed under the misspelled requested name 'WeedingShare'; the dead WeddingShare 1.8.2 line is not installed) is an ASP.NET Core site where event guests view and upload pictures and videos through a gallery link or QR code, with an admin review panel and audit logs. Upstream's supported production distribution is a Docker image only (the GitHub source tarball excludes the Memtly.Core submodule holding the application and cannot build, and the app hardcodes a wildcard listen address on port 5000 ignoring ASPNETCORE_URLS and --urls, so no loopback homebrew formula is viable - see Heretek-AI/homebrew-tap PR 233), so this script installs Docker inside an unprivileged LXC (no host socket passthrough) and runs upstream's single-container SQLite Compose variant from /opt/memtly: memtly/memtly pinned by tag and digest (1.0.7.7), embedded SQLite (DATABASE_TYPE=sqlite), and the four upstream named volumes (memtly_config holding the SQLite memtly.db, memtly_thumbnails, memtly_uploads, memtly_custom_resources). The only published host port is 5000, bound to loopback (127.0.0.1:5000) by default. All secrets are generated per install into /opt/memtly/.env (mode 0600). Defaults: 2 CPU, 2048 MB RAM, 10 GB disk.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/memtly.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Naming and lineage (read first): issue #331 requested 'WeedingShare', an upstream-discussion name for WeddingShare (Cirx08/WeddingShare, GPL-3.0), which upstream has rebranded to Memtly (Memtly/Memtly.Community). The last WeddingShare release (1.8.2) is a dead line and upstream warns Memtly is not directly upgradable from WeddingShare data, so this installer deploys the current Memtly line under its current name - the WeddingShare alias is recorded here, not installed. There is deliberately no homebrew-tap formula: upstream ships no buildable release tarball (the application code lives in the excluded Memtly.Core submodule) and hardcodes its listen address (next note). Evidence: Heretek-AI/homebrew-tap PR 233 assessment.",
+      "type": "warning"
+    },
+    {
+      "text": "Hardcoded port and exposure: upstream Program.cs hardcodes http://*:5000 and verifiably ignores both the ASPNETCORE_URLS environment variable and the --urls flag, so the container port cannot be changed or loopback-bound by configuration - the Docker publish is the honest control point. By default MEMTLY_PUBLISH=127.0.0.1:5000 in /opt/memtly/.env binds the host side to this container's loopback only; reach Memtly through a TLS reverse proxy on this container or an SSH tunnel (ssh -L 5000:127.0.0.1:5000). For deliberate direct LAN access set MEMTLY_PUBLISH=5000 in /opt/memtly/.env and restart the memtly service (systemctl restart memtly); that serves plain HTTP on the container IP port 5000, so put a TLS terminator in front before exposing it to untrusted networks. No other port is published.",
+      "type": "warning"
+    },
+    {
+      "text": "Secrets generated at install (mode 0600, never committed, never printed by the installer): ENCRYPTION_KEY and ENCRYPTION_SALT (openssl rand -hex 32) and ACCOUNT_ADMIN_PASSWORD (openssl rand -hex 24), replacing upstream's well-known ChangeMe/admin sample defaults. Read the seeded admin password from /opt/memtly/.env as root to sign in, then change it in the app immediately. Upstream imports env settings only at initial boot, so editing ACCOUNT_ADMIN_PASSWORD in .env later does not change the seeded account - change it in the app; and rotating ENCRYPTION_KEY/ENCRYPTION_SALT after data was sealed with them can make that data unreadable. An existing .env is preserved verbatim on reinstall. Losing /opt/memtly/.env together with the memtly_config volume loses the gallery - back them up together.",
+      "type": "warning"
+    },
+    {
+      "text": "Data and backups: state lives in the named volumes memtly_config (SQLite config/memtly.db), memtly_thumbnails, memtly_uploads and memtly_custom_resources, created by Compose on first start and never removed by the installer or updater. Back up the memtly_config volume (or stop the service and copy memtly.db) together with memtly_uploads before every update. MariaDB/MySQL/Postgres/MSSQL Compose variants exist upstream for scale-out; this script deliberately deploys only the embedded-SQLite single-container form.",
+      "type": "info"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: memtly-update resolves the newest Memtly release tag and the Docker Hub digest of memtly/memtly, refuses downgrades, pulls the new image before stopping anything, snapshots .env and the compose file plus the SQLite memtly.db (and wal/shm sidecars when present) copied from the stopped container into /opt/memtly/backups/pre-update-<version>-<timestamp>, moves only the version/digest pins, and restarts verifying GET / answers 2xx/3xx/401 on loopback port 5000. On failure the previous pin is restored best-effort and the snapshot is retained for manual recovery (never auto-restored); if the new release already migrated the database, restore memtly.db from the snapshot or your own volume backup before relying on the rollback. Set var_memtly_version=<release> or latest before creating/updating to resolve a specific release instead of the newest.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this unprivileged LXC (installed by the installer; nesting and keyctl are enabled by this script - the same requirement every Docker-in-LXC script here has). GPL-3.0 upstream; this installer runs upstream's own published image unmodified inside your own LXC for your own use.",
+      "type": "warning"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this script's defaults (2048 MB RAM, 10 GB disk), and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). The CI E2E for this script is therefore expected to fail or time out on resources alone; there is no per-script E2E ignore list in this repo to update - the waiver lives in the PR body and here. The embedded compose file was instead rendered and validated locally (docker compose config) against the live pinned digest.",
+      "type": "info"
+    }
+  ]
+}

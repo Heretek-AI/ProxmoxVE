@@ -426,6 +426,19 @@
       "catalog_note": "frontend/public/json/mailu.json"
     },
     {
+      "app": "memtly",
+      "script": "ct/memtly.sh",
+      "type": "ct",
+      "reason_class": "docker-nesting",
+      "reason": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this script's defaults (2048 MB RAM, 10 GB disk),...",
+      "waiver_note": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this script's defaults (2048 MB RAM, 10 GB disk), and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). The CI E2E for this script is therefore expected to fail or time out on resources alone; there is no per-script E2E ignore list in this repo to update - the waiver lives in the PR body and here. The embedded compose file was instead rendered and validated locally (docker compose config) against the live pinned digest.",
+      "owner": "BillyOutlast",
+      "expires_at": "2027-06-14",
+      "renewal_policy": "180d from 2026-12-16; renew by extending expires_at with a fresh PR (D4)",
+      "ref": "issue #331 (Heretek-AI/homebrew-tap PR 233 assessment)",
+      "catalog_note": "frontend/public/json/memtly.json"
+    },
+    {
       "app": "mydrive",
       "script": "ct/mydrive.sh",
       "type": "ct",

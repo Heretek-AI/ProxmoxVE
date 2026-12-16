@@ -1,0 +1,60 @@
+{
+    "name": "LightRAG",
+    "slug": "lightrag",
+    "categories": [
+        20
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18055,
+    "documentation": "https://github.com/HKUDS/LightRAG",
+    "website": "https://github.com/HKUDS/LightRAG",
+    "logo": null,
+    "config_path": "/opt/lightrag/var/lightrag/.env",
+    "description": "LightRAG (HKUDS/LightRAG 1.5.8): a simple and fast retrieval-augmented generation server with a React WebUI, knowledge-graph exploration, document indexing and an Ollama-compatible API, using the default local file-based storage (JsonKV / NanoVectorDB / NetworkX / JsonDocStatus). This LXC consumes the Heretek-AI/homebrew-tap standalone lightrag package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs it as a systemd service on the tap registry port 18055, loopback by default, with CPython 3.12 on PATH (the packaged wheels are cp312 builds and the launcher refuses any other minor) and a system libcairo. An external LLM and embedding provider are required (no model or key is bundled): the installer seeds /opt/lightrag/var/lightrag/.env (mode 0600) from the packaged pristine sample and fails closed, naming missing or placeholder operator variables, until they are set. A bounded /health probe on 127.0.0.1:18055 gates both install and update.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/lightrag.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run - provider configuration is mandatory: LightRAG bundles no model and no provider key, and cannot index documents or answer queries without a reachable external LLM and embedding endpoint. The installer seeds /opt/lightrag/var/lightrag/.env (mode 0600) from the packaged pristine sample and fails closed, naming every missing or placeholder variable, until you set LLM_BINDING, LLM_BINDING_HOST, LLM_BINDING_API_KEY and LLM_MODEL plus the EMBEDDING_BINDING, EMBEDDING_BINDING_HOST, EMBEDDING_BINDING_API_KEY, EMBEDDING_MODEL and EMBEDDING_DIM equivalents (for a local Ollama binding the API key may be left empty), then re-run the installer (the seeded .env is preserved and the service is not enabled until the variables are set; after a successful install, later edits apply with systemctl restart lightrag). Provider keys live only in that mode-0600 file and are never printed by the installer; keep the file private and back it up with the data tree. There are no seeded application credentials: set LIGHTRAG_API_KEY in the same file before any non-loopback use.",
+            "type": "info"
+        },
+        {
+            "text": "E2E waiver: this installer fails closed until an operator configures an external LLM and embedding provider in /opt/lightrag/var/lightrag/.env (the LLM_BINDING_* and EMBEDDING_* variables, including EMBEDDING_DIM; no model or provider key is bundled), and the dockur/proxmox harness has no reachable provider endpoint or credentials to preset, so CI E2E create/probe/update is expected to stop at the provider validation by design and cannot prove document indexing or querying. Verified instead against the live published lightrag-latest release (1.5.8; the checksum-verified tap install path, the packaged launcher loopback defaults 127.0.0.1:18055 and var/lightrag/{rag_storage,inputs,tiktoken} layout, and the upstream /health liveness route); see the PR body for the executed evidence.",
+            "type": "info"
+        },
+        {
+            "text": "EMBEDDING_DIM warning: EMBEDDING_DIM must equal your embedding model's output dimension, and the embedding model must be chosen (and EMBEDDING_DIM settled) BEFORE the first document upload. Changing the embedding model or dimension later requires re-indexing every document already uploaded into /opt/lightrag/var/lightrag/rag_storage.",
+            "type": "warning"
+        },
+        {
+            "text": "Bind and authentication warning: the service binds loopback 127.0.0.1:18055 in plain HTTP (the tap launcher default; upstream's own default is all interfaces on 9621 with authentication off, which would expose document upload, query and deletion to the whole network). Do not change HOST to a non-loopback address without first setting LIGHTRAG_API_KEY, or AUTH_ACCOUNTS together with a strong TOKEN_SECRET, in the var .env. Front public deployments with your own TLS reverse proxy on your public hostname; the packaged service has no TLS listener.",
+            "type": "warning"
+        },
+        {
+            "text": "Honest scope: the packaged scope is the upstream api dependency set with the default local file-based storage under /opt/lightrag/var/lightrag (rag_storage, inputs, the tiktoken BPE cache, and the provider .env; back the tree up as one unit - the tiktoken cache downloads on first use if empty). Not bundled: external storage backends (PostgreSQL, Neo4j, Milvus, MongoDB, Qdrant, Redis, OpenSearch) and their drivers, the bedrock and voyageai bindings and SDKs, and the spaCy model wheels from the full upstream Docker image; upstream installs those drivers unpinned at runtime when selected, so use the full Docker image for them. Bundled provider bindings are openai, openai_responses, azure_openai, gemini, ollama, jina and lollms. SVG diagram rasterization uses the host system libcairo (installed here); without it the server logs a warning and skips those images.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: all provider settings live in /opt/lightrag/var/lightrag/.env (mode 0600); apply edits with systemctl restart lightrag. The systemd unit pins HOST=127.0.0.1, PORT=18055 and LIGHTRAG_VAR=/opt/lightrag/var/lightrag in the service environment, which wins over the .env file, and deliberately does not load the .env as an EnvironmentFile, so provider keys never enter the unit environment. Updates via /usr/bin/update run tap_pkg_update (checksum-verified swap of /opt/lightrag/current from the per-package lightrag-latest release, pinned to 1.5.8 because the published manifest uses the per-package releases schema that tap-pkg latest resolution cannot read), restart the service, and gate on the /health probe, rolling back to the previous version when the probe fails. The var tree lives outside the versioned tap keg so updates and rollbacks never orphan or overwrite it. The host must provide CPython 3.12 on PATH as python3.12 (provisioned via uv by the installer) and a system libcairo (apt libcairo2).",
+            "type": "info"
+        }
+    ]
+}

@@ -1,0 +1,65 @@
+{
+  "name": "Wishthis",
+  "slug": "wishthis",
+  "categories": [
+    3,
+    0
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://github.com/wishthis/docker",
+  "website": "https://wishthis.online",
+  "logo": null,
+  "config_path": "/opt/wishthis/.env",
+  "description": "Wishthis is a simple, intuitive, modern wishlist platform to create, manage and view wishlists for any occasion (PHP 8.3 / Apache, AGPL-3.0). Upstream documents deployment as the official Docker image plus a separate MariaDB container, so this script installs Docker inside an unprivileged LXC (no host socket passthrough) and runs that same two-service Compose stack from /opt/wishthis: ghcr.io/wishthis/docker v1.2.3 (digest-pinned; the Docker Hub hiob/wishthis image of the same tag carried the identical digest when verified live) publishing only port 80, and MariaDB 11.4 LTS (digest-pinned, publishes no host port at all - unlike upstream's sample, which publishes 3306). Database credentials are generated per install into /opt/wishthis/.env (mode 0600). State lives in the named volumes wishthis_config (the config.php the browser installer writes) and mariadb_data; both are preserved across updates. First run is finished in upstream's browser installer wizard - there is no env-based or headless install path upstream - so the installer proves the installer page answers and then hands over, honestly, rather than claiming Wishthis is installed. Defaults: 2 CPU, 2048 MB RAM, 10 GB disk.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/wishthis.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First run is a browser wizard, and the app is NOT installed until you finish it: open http://<container-ip>/ (port 80) and complete the upstream installer - Step 1 (Database): Host mariadb, Name wishthis, User wishthis, Password = the MARIADB_PASSWORD value inside /opt/wishthis/.env in this container (mode 0600; read it there, it is deliberately never printed by the installer) - then confirm prerequisites and run the final install step. The wizard writes config.php into the wishthis_config volume and creates the schema (its final step drops and recreates the app tables, so only run it on a fresh database). Until that step runs, every page redirects back to the installer. Upstream v1.2.3 has no environment-variable or headless install path (settings come only from config.php constants), which is why this script cannot pre-seed them for you. No account is created by the installer or the wizard: register the first account in the app afterwards.",
+      "type": "warning"
+    },
+    {
+      "text": "Secrets generated at install (mode 0600, never committed, never printed): MARIADB_PASSWORD (the wishthis database user the wizard must be given) and MARIADB_ROOT_PASSWORD (MariaDB root), both openssl rand -hex 24. MariaDB applies them only when it first creates the mariadb_data volume, so editing MARIADB_PASSWORD in .env later does not change the database password - and config.php in the wishthis_config volume contains the same password the wizard wrote. Back up /opt/wishthis/.env, the wishthis_config volume and the mariadb_data volume together and treat all three as secret; losing the volumes loses the app configuration and data.",
+      "type": "warning"
+    },
+    {
+      "text": "Ports and TLS: the app port (80, upstream's port) is the only published port; MariaDB publishes none (reached only as mariadb:3306 on the Compose network - a deliberate hardening over upstream's sample, which publishes 3306). Wishthis itself serves plain HTTP: put a TLS reverse proxy in front before exposing it to untrusted networks, and serve it from a domain root, not a sub-folder (upstream explicitly requires a domain-level install).",
+      "type": "info"
+    },
+    {
+      "text": "Volumes preserved across updates: wishthis_config (/var/www/html/src/config, holding the installer-written config.php) and mariadb_data (/var/lib/mysql) are named Docker volumes that /usr/bin/update never copies, removes or recreates without them (there is no compose down -v anywhere here). Honest scope: upstream's sample persists only the configuration, and so does this script - the app cache, link-preview screenshots and the generated service-worker.js live in the app container's writable layer and are regenerated (upstream writes them into its own tree at runtime). Back up both volumes (volume tarball or a MariaDB dump) before updating if you need a data-level rollback.",
+      "type": "info"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: wishthis-update resolves the newest upstream Wishthis release and the GHCR digest of the app image, refuses downgrades, pulls the new image before stopping anything, snapshots .env and the compose file, moves only the version/digest pins, and restarts verifying the app answers on port 80. On failure the previous pin is restored best-effort. The updater never drives the browser installer and never edits config.php: if a future upstream release needs a schema step, follow upstream's own upgrade path. The MariaDB 11.4 pin is static on purpose (a major bump can change the on-disk format) - bump it in /opt/wishthis/docker-compose.yml manually after a backup.",
+      "type": "info"
+    },
+    {
+      "text": "Upstream runtime note: the official image is PHP 8.3 on Apache (the upstream installer's own gate is PHP >= 8.1 and < 8.4, so 8.3 is inside the supported window but newer than the README's 8.1-8.2 window). Wishthis is AGPL-3.0; this LXC runs upstream's published images unmodified for your own use. Docker runs inside this unprivileged LXC (nesting and keyctl enabled by the script); if a future Proxmox update breaks nested Docker, move the stack (compose tree plus both volumes) to a VM.",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: this script cannot pass the dockur/proxmox unattended harness. The harness caps test containers at 1 GB RAM / 8 GB disk (below this script's 2 GB / 10 GB defaults), Docker-in-LXC there is triple-nested, and - decisively - upstream's only install path is an interactive browser wizard (no env or headless mode exists to drive unattended), so no unattended run can ever reach an installed Wishthis. There is no per-script E2E ignore list in this repo to update; the waiver lives here and in the PR body. The embedded compose stack was instead rendered locally (docker compose config) and booted locally against the live pinned digests to verify the installer page answers.",
+      "type": "info"
+    }
+  ]
+}

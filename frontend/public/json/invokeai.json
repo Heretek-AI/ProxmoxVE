@@ -1,0 +1,60 @@
+{
+    "name": "InvokeAI",
+    "slug": "invokeai",
+    "categories": [
+        20
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18122,
+    "documentation": "https://github.com/invoke-ai/InvokeAI",
+    "website": "https://invoke.ai",
+    "logo": null,
+    "config_path": "/opt/invokeai/invokeai.env",
+    "description": "InvokeAI (upstream invoke-ai/InvokeAI 7.0.0, branded Invoke): a free, open-source creative engine for local image and video generation with a FastAPI backend, React workbench UI (webv2 plus the legacy webv1 fallback), layered canvas, Projects, node workflows, model manager and multiuser sign-in. This LXC consumes the Heretek-AI/homebrew-tap standalone invokeai package (tap-pkg.func, checksum-verified, no Linuxbrew): a text-only script keg whose first-run setup installs the exact invokeai==7.0.0 PyPI distribution (both frontends and application sources inside the wheel). The installer provisions CPython 3.12 and uv via the core setup_uv helper, then runs the launcher's first-run setup to create a CPU-torch Python 3.12 venv under /opt/invokeai/var/invokeai/<backend> (INVOKEAI_TORCH_BACKEND can preset cu130/xpu/rocm7.2 only with operator-supplied host GPU drivers and passthrough; no GPU passthrough is configured here). The service binds loopback 127.0.0.1:18122 (the tap registry port; upstream default 9090/Docker 0.0.0.0:9090) and systemd gates install and update on a bounded GET /api/v1/app/version probe. Data lives under /opt/invokeai/var/invokeai/data (SQLite default, no external database, models not bundled); the mode-0600 env file holds bind/backend/var settings and is preserved across reinstalls.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/invokeai.sh",
+            "resources": {
+                "cpu": 4,
+                "ram": 8192,
+                "hdd": 40,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default application credentials and no administrator account is seeded. Multiuser auth is enabled by upstream default; open the UI on the loopback bind and complete \"Set up Invoke\" to create the administrator account before changing INVOKEAI_HOST/INVOKEAI_PORT in /opt/invokeai/invokeai.env or exposing the service. The installer generates no passwords: operator credentials live in the SQLite database under /opt/invokeai/var/invokeai/data, and the mode-0600 env file is preserved across reinstalls and updates without regenerating values.",
+            "type": "info"
+        },
+        {
+            "text": "Runtime download and disk: the tap package is a text-only script keg. The first runtime setup (run by the installer before enabling the service) creates a CPython 3.12 venv under /opt/invokeai/var/invokeai/<backend> with uv and downloads the pinned InvokeAI 7.0.0 PyPI wheel plus its torch closure (several GB; network required). The setup preflight requires at least 20 GiB free under /opt/invokeai/var/invokeai unless INVOKEAI_SKIP_DISK_CHECK=1 is preset; default container disk is 40 GiB, and model weights downloaded later need additional space (place them on a separate mount or grow the disk). CPython 3.12 and uv are provisioned via setup_uv and symlinked at /usr/local/bin/python3.12; the launcher resolves both from PATH.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18122 in plain HTTP by default (the tap formula service bind; upstream's default is 127.0.0.1:9090 and the upstream Docker image binds 0.0.0.0:9090). For LAN or public use, set INVOKEAI_HOST/INVOKEAI_PORT in /opt/invokeai/invokeai.env (preset var_invokeai_host/var_invokeai_port before creating the container only if you must bind beyond loopback), put your own TLS reverse proxy on your public hostname in front of the bind, and restart with systemctl restart invokeai. Do not expose the plain-HTTP bind raw to the internet; uvicorn has no TLS listener configured unless you set INVOKEAI_SSL_CERTFILE/INVOKEAI_SSL_KEYFILE in the env file.",
+            "type": "warning"
+        },
+        {
+            "text": "Torch backend and GPU passthrough: the default backend is cpu (uv pip install --torch-backend=cpu). An operator may preset var_invokeai_torch_backend or INVOKEAI_TORCH_BACKEND=cu130 (NVIDIA driver/device passthrough), xpu, or rocm7.2 before creating the container (or edit the env file and re-run invokeai-setup --backend <name> --quiet). This installer does not configure Proxmox host GPU passthrough or install GPU drivers; non-cpu backends only work when the container has the matching device nodes and drivers. Upstream's ROCm 10 path uses target-specific AMD index kernel packages rather than uv --torch-backend and is not automated by this tap -- use the upstream Docker image or upstream's uv commands for gfx-target ROCm 10 builds.",
+            "type": "warning"
+        },
+        {
+            "text": "Data, models, and database: all application data lives under /opt/invokeai/var/invokeai/data (INVOKEAI_ROOT in /opt/invokeai/invokeai.env; outside the versioned tap keg so updates never orphan it): invokeai.yaml, the SQLite invokeai.db/databases directory (upstream default, no external database runs in this container), models/, outputs/, configs/, custom_nodes/ and the HuggingFace cache. Models are not bundled and download from the UI/CLI into the models tree; provider API keys for optional external image-generation services are operator-supplied in the UI/config and never packaged. An external MySQL 8.4+/MariaDB is optional only through upstream's mysql extra, which this package does not install. Back up /opt/invokeai/var/invokeai together with /opt/invokeai/invokeai.env.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: INVOKEAI_HOST, INVOKEAI_PORT, INVOKEAI_TORCH_BACKEND, INVOKEAI_VAR, INVOKEAI_ROOT, and optional TLS paths/provider settings live in /opt/invokeai/invokeai.env (mode 0600); apply edits with systemctl restart invokeai. The systemd unit loads that env file and pins PATH so the launcher resolves python3.12 and uv. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 7.0.0 (the per-package invokeai-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; bump the pin in ct/invokeai.sh together with homebrew-tap pkg/packages.json), relink the launchers, stop the service, re-run the first-run runtime setup for the swapped keg, restart, and gate on the bounded /api/v1/app/version probe, rolling back (and re-provisioning) the previous version when setup, restart, or probe fails. Until the standalone invokeai artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated. Licence: Apache-2.0 application code; packaged LICENSE-* model-component terms and downloaded model weights keep their own upstream licences.",
+            "type": "info"
+        }
+    ]
+}

@@ -88,20 +88,21 @@ diskover_host_valid() {
   return 1
 }
 
-diskover_port_valid() {
+diskover_port_normalize() {
   local port="$1"
-  case "$port" in
-  '' | *[!0-9]*)
+  if [[ ! "$port" =~ ^[0-9]{1,5}$ ]]; then
     return 1
-    ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
-  esac
+  fi
+  # Force base 10 so leading zeroes are not parsed as octal.
+  port=$((10#$port))
   if ((port < 1 || port > 65535)); then
     return 1
   fi
-  return 0
+  printf '%s\n' "$port"
+}
+
+diskover_port_valid() {
+  diskover_port_normalize "$1" >/dev/null
 }
 
 diskover_version_valid() {
@@ -119,6 +120,7 @@ if ! diskover_port_valid "$DISKOVER_PORT"; then
   msg_error "Invalid DISKOVER_PORT value: $DISKOVER_PORT (expected an integer 1-65535)"
   exit 1
 fi
+DISKOVER_PORT="$(diskover_port_normalize "$DISKOVER_PORT")"
 if ! diskover_host_valid "$DISKOVER_HOST"; then
   msg_error "Invalid DISKOVER_HOST value: $DISKOVER_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
   exit 1
@@ -131,10 +133,35 @@ DISKOVER_CE_DEFAULT_HOST="$DISKOVER_HOST"
 DISKOVER_CE_DEFAULT_PORT="$DISKOVER_PORT"
 
 # Read one KEY from the per-service env file without printing values to
-# the terminal. Callers pass only the fixed non-secret key names below.
+# the terminal or executing the file as shell code. Callers pass only the
+# fixed non-secret key names below. Surrounding whitespace and matching
+# single/double quotes are stripped to match systemd EnvironmentFile
+# parsing; the last assignment wins.
 diskover_ce_env_value() {
-  local key="$1"
-  sed -n "s/^${key}=//p" "$DISKOVER_CE_ENV_FILE" 2>/dev/null | tail -n 1
+  local key="$1" line value=""
+  if [[ ! -r "$DISKOVER_CE_ENV_FILE" ]]; then
+    return 0
+  fi
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ "$line" =~ ^[[:space:]]*${key}[[:space:]]*=(.*)$ ]]; then
+      value="${BASH_REMATCH[1]}"
+    fi
+  done <"$DISKOVER_CE_ENV_FILE"
+  value="${value#"${value%%[![:space:]]*}"}"
+  value="${value%"${value##*[![:space:]]}"}"
+  case "$value" in
+  \"*\")
+    value="${value#\"}"
+    value="${value%\"}"
+    ;;
+  \'*\')
+    value="${value#\'}"
+    value="${value%\'}"
+    ;;
+  *)
+    ;;
+  esac
+  printf '%s\n' "$value"
 }
 
 # HOST/PORT from the env file (operator-editable after install),
@@ -160,15 +187,7 @@ diskover_ce_config_port() {
   if [[ -s "$DISKOVER_CE_ENV_FILE" ]]; then
     port="$(diskover_ce_env_value DISKOVER_CE_PORT)"
   fi
-  case "$port" in
-  '' | *[!0-9]*)
-    port="$DISKOVER_CE_DEFAULT_PORT"
-    ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
-  esac
-  if ((port < 1 || port > 65535)); then
+  if ! port="$(diskover_port_normalize "$port")"; then
     port="$DISKOVER_CE_DEFAULT_PORT"
   fi
   printf '%s\n' "$port"

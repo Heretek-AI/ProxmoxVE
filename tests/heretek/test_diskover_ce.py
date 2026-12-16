@@ -36,9 +36,13 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _updater_harness import UpdaterSandbox, extract_update_function  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 INSTALLER = REPO_ROOT / "install" / "diskover-ce-install.sh"
@@ -81,6 +85,7 @@ class DiskoverCeInstallerTests(unittest.TestCase):
             _extract_function(self.installer, name)
             for name in (
                 "diskover_host_valid",
+                "diskover_port_normalize",
                 "diskover_port_valid",
                 "diskover_version_valid",
             )
@@ -111,8 +116,17 @@ class DiskoverCeInstallerTests(unittest.TestCase):
             "::1",
             "",
         ]
-        valid_ports = ["1", "80", "18140", "65535"]
-        invalid_ports = ["0", "65536", "abc", "18a", "-1", ""]
+        valid_ports = ["1", "80", "18140", "65535", "080"]
+        invalid_ports = [
+            "0",
+            "65536",
+            "0100000",
+            "00000",
+            "abc",
+            "18a",
+            "-1",
+            "",
+        ]
         valid_versions = ["2.3.5", "2.3.4", "v2.0.0", "1.0"]
         invalid_versions = ["latest", "", "2.3.5/..", "a b", "../x"]
         # Pass every value (including empty strings) as a positional arg
@@ -146,6 +160,41 @@ class DiskoverCeInstallerTests(unittest.TestCase):
         for version in invalid_versions:
             self.assertIn(f"VER_BAD {version}", lines)
 
+    def test_port_normalization_uses_bounded_decimal(self) -> None:
+        for name, source in (("install", self.installer), ("ct", self.ct)):
+            with self.subTest(source=name):
+                helper = _extract_function(source, "diskover_port_normalize")
+                script = (
+                    helper
+                    + '\nfor value in "$@"; do\n'
+                    + '  if out="$(diskover_port_normalize "$value")"; then\n'
+                    + '    printf "OK %s %s\\n" "$value" "$out"\n'
+                    + "  else\n"
+                    + '    printf "BAD %s\\n" "$value"\n'
+                    + "  fi\n"
+                    + "done\n"
+                )
+                values = ["0100000", "080", "08", "1", "65535", "00000", "65536"]
+                proc = subprocess.run(
+                    ["bash", "-c", script, "bash"] + values,
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                lines = proc.stdout.splitlines()
+                self.assertIn("BAD 0100000", lines)
+                self.assertIn("OK 080 80", lines)
+                self.assertIn("OK 08 8", lines)
+                self.assertIn("OK 1 1", lines)
+                self.assertIn("OK 65535 65535", lines)
+                self.assertIn("BAD 00000", lines)
+                self.assertIn("BAD 65536", lines)
+        self.assertIn(
+            'DISKOVER_PORT="$(diskover_port_normalize "$DISKOVER_PORT")"',
+            self.installer,
+        )
+
     # --- behavioral: env parsing + probe host -------------------------
 
     def _run_config_helpers(self, source: str, env_content: str) -> dict:
@@ -153,6 +202,7 @@ class DiskoverCeInstallerTests(unittest.TestCase):
             _extract_function(source, name)
             for name in (
                 "diskover_ce_env_value",
+                "diskover_port_normalize",
                 "diskover_ce_config_host",
                 "diskover_ce_config_port",
                 "diskover_ce_probe_host",
@@ -207,6 +257,7 @@ class DiskoverCeInstallerTests(unittest.TestCase):
                 "DISKOVER_CE_PORT=abc\n",
                 "DISKOVER_CE_PORT=99999\n",
                 "DISKOVER_CE_PORT=0\n",
+                "DISKOVER_CE_PORT=0100000\n",
                 "DISKOVER_CE_HOST=not a host\nDISKOVER_CE_PORT=18140\n",
                 "",
             ):
@@ -214,6 +265,47 @@ class DiskoverCeInstallerTests(unittest.TestCase):
                     out = self._run_config_helpers(source, content)
                     self.assertEqual(out["port"], "18140")
                     self.assertEqual(out["host"], "127.0.0.1")
+
+    def test_config_parse_quoted_whitespace_and_leading_zero_port(self) -> None:
+        for name, source in (("install", self.installer), ("ct", self.ct)):
+            for content in (
+                'DISKOVER_CE_HOST="192.168.31.10"\nDISKOVER_CE_PORT="19999"\n',
+                "DISKOVER_CE_HOST='192.168.31.10'\nDISKOVER_CE_PORT='19999'\n",
+                '  DISKOVER_CE_HOST = "192.168.31.10"  \n'
+                "\tDISKOVER_CE_PORT=  '19999'  \n",
+            ):
+                with self.subTest(source=name, content=content):
+                    out = self._run_config_helpers(source, content)
+                    self.assertEqual(
+                        out,
+                        {
+                            "host": "192.168.31.10",
+                            "port": "19999",
+                            "probe": "192.168.31.10",
+                        },
+                    )
+            with self.subTest(source=name, content="leading-zero port"):
+                out = self._run_config_helpers(
+                    source, "DISKOVER_CE_HOST=127.0.0.1\nDISKOVER_CE_PORT=08080\n"
+                )
+                self.assertEqual(out["port"], "8080")
+
+    def test_config_parse_does_not_execute_env_file(self) -> None:
+        for name, source in (("install", self.installer), ("ct", self.ct)):
+            with self.subTest(source=name):
+                with tempfile.TemporaryDirectory() as tmp:
+                    marker = Path(tmp) / "executed"
+                    quoted = shlex.quote(str(marker))
+                    content = (
+                        f'DISKOVER_CE_HOST="$(touch {quoted})"\n'
+                        f"DISKOVER_CE_PORT=`touch {quoted}`\n"
+                    )
+                    out = self._run_config_helpers(source, content)
+                    self.assertFalse(marker.exists())
+                    self.assertEqual(
+                        out,
+                        {"host": "127.0.0.1", "port": "18140", "probe": "127.0.0.1"},
+                    )
 
     # --- behavioral: bounded login probe ------------------------------
 
@@ -229,6 +321,7 @@ class DiskoverCeInstallerTests(unittest.TestCase):
                 _extract_function(source, fn)
                 for fn in (
                     "diskover_ce_env_value",
+                    "diskover_port_normalize",
                     "diskover_ce_config_host",
                     "diskover_ce_config_port",
                     "diskover_ce_probe_host",
@@ -385,7 +478,7 @@ class DiskoverCeInstallerTests(unittest.TestCase):
             self.assertNotIn("agent:ready", text, name)
             self.assertNotIn("figlet", text, name)
             self.assertNotIn("toilet", text, name)
-            self.assertNotIn("/home/john", text, name)
+            self.assertNotRegex(text, r"/(?:home|Users)/[A-Za-z0-9._-]+", name)
             self.assertNotIn("file:///", text, name)
 
     # --- structural: installer ----------------------------------------
@@ -509,6 +602,81 @@ class DiskoverCeInstallerTests(unittest.TestCase):
         self.assertGreaterEqual(self.ct.count("diskover_ce_wait_for_site"), 3)
         self.assertIn("tap_pkg_rollback diskover-ce", self.installer)
         self.assertIn("Rollback failed; check journalctl -u diskover-ce", self.ct)
+
+    def test_update_rollback_gated_on_activation_by_this_attempt(self) -> None:
+        scenarios = (
+            # name, swap current, restart ok, probe ok, expect rollback
+            ("restart_fail_no_swap", False, False, True, False),
+            ("restart_fail_after_swap", True, False, True, True),
+            ("probe_fail_no_swap", False, True, False, False),
+            ("probe_fail_after_swap", True, True, False, True),
+        )
+        for name, swap, restart_ok, probe_ok, expect_rollback in scenarios:
+            with self.subTest(scenario=name):
+                with UpdaterSandbox("diskover-ce", app_display="Diskover CE") as sb:
+                    current_link = sb.rootfs_path("opt/diskover-ce/current")
+                    current_link.parent.mkdir(parents=True, exist_ok=True)
+                    current_link.symlink_to("versions/2.3.4-linux-x86_64")
+                    sb.write_rootfs(
+                        "opt/diskover-ce/diskover-ce.env",
+                        "DISKOVER_CE_HOST=127.0.0.1\nDISKOVER_CE_PORT=18140\n",
+                    )
+                    tap_func = sb.state_dir / "tap-pkg.func"
+                    tap_func.write_text(
+                        "tap_pkg_update() {\n"
+                        '  if [[ "${UPDATE_FAIL:-0}" == "1" ]]; then return 1; fi\n'
+                        '  if [[ "${UPDATE_SWAP:-1}" == "1" ]]; then\n'
+                        '    ln -sfn "$NEW_TARGET" "$CURRENT_LINK"\n'
+                        "  fi\n"
+                        "  return 0\n"
+                        "}\n"
+                        "tap_pkg_rollback() { echo ROLLBACK_HELPER_CALLED; return 0; }\n",
+                        encoding="utf-8",
+                    )
+                    if not restart_ok:
+                        sb.set_rules("systemctl", [{"match": "restart", "exit": 1}])
+                    update_body = sb.rewrite(
+                        extract_update_function(self.ct),
+                        extra={
+                            "/usr/local/lib/heretek/tap-pkg.func": str(tap_func),
+                            "/usr/local/bin/diskover-ce": str(
+                                sb.rootfs_path("usr/local/bin/diskover-ce")
+                            ),
+                        },
+                    )
+                    stub_helpers = (
+                        'diskover_ce_rollback_and_probe() { echo ROLLBACK_CALLED; }\n'
+                        "diskover_ce_wait_for_site() {\n"
+                        '  [[ "${PROBE_OK:-1}" == "1" ]]\n'
+                        "}\n"
+                        'DISKOVER_CE_DEFAULT_VERSION="2.3.5"\n'
+                        'DISKOVER_CE_ENV_FILE="'
+                        + str(sb.rootfs_path("opt/diskover-ce/diskover-ce.env"))
+                        + '"\n'
+                    )
+                    driver = sb.write_driver(
+                        update_body, preamble=sb.preamble(extra=stub_helpers)
+                    )
+                    result = sb.run(
+                        driver,
+                        env_extra={
+                            "CURRENT_LINK": str(current_link),
+                            "NEW_TARGET": "versions/2.3.5-linux-x86_64",
+                            "UPDATE_SWAP": "1" if swap else "0",
+                            "PROBE_OK": "1" if probe_ok else "0",
+                            "TAP_ARCH": "linux-x86_64",
+                        },
+                    )
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    if expect_rollback:
+                        self.assertIn("ROLLBACK_CALLED", result.stdout)
+                        self.assertIn("rolling back", result.stderr)
+                    else:
+                        self.assertNotIn("ROLLBACK_CALLED", result.stdout)
+                        self.assertIn(
+                            "current version unchanged, not rolling back",
+                            result.stderr,
+                        )
 
     # --- structural: metadata -----------------------------------------
 

@@ -44,8 +44,43 @@ DISKOVER_CE_DEFAULT_PORT="18140"
 DISKOVER_CE_DEFAULT_VERSION="2.3.5"
 
 diskover_ce_env_value() {
-  local key="$1"
-  sed -n "s/^${key}=//p" "$DISKOVER_CE_ENV_FILE" 2>/dev/null | tail -n 1
+  local key="$1" line value=""
+  if [[ ! -r "$DISKOVER_CE_ENV_FILE" ]]; then
+    return 0
+  fi
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ "$line" =~ ^[[:space:]]*${key}[[:space:]]*=(.*)$ ]]; then
+      value="${BASH_REMATCH[1]}"
+    fi
+  done <"$DISKOVER_CE_ENV_FILE"
+  value="${value#"${value%%[![:space:]]*}"}"
+  value="${value%"${value##*[![:space:]]}"}"
+  case "$value" in
+  \"*\")
+    value="${value#\"}"
+    value="${value%\"}"
+    ;;
+  \'*\')
+    value="${value#\'}"
+    value="${value%\'}"
+    ;;
+  *)
+    ;;
+  esac
+  printf '%s\n' "$value"
+}
+
+diskover_port_normalize() {
+  local port="$1"
+  if [[ ! "$port" =~ ^[0-9]{1,5}$ ]]; then
+    return 1
+  fi
+  # Force base 10 so leading zeroes are not parsed as octal.
+  port=$((10#$port))
+  if ((port < 1 || port > 65535)); then
+    return 1
+  fi
+  printf '%s\n' "$port"
 }
 
 diskover_ce_config_host() {
@@ -69,15 +104,7 @@ diskover_ce_config_port() {
   if [[ -s "$DISKOVER_CE_ENV_FILE" ]]; then
     port="$(diskover_ce_env_value DISKOVER_CE_PORT)"
   fi
-  case "$port" in
-  '' | *[!0-9]*)
-    port="$DISKOVER_CE_DEFAULT_PORT"
-    ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
-  esac
-  if ((port < 1 || port > 65535)); then
+  if ! port="$(diskover_port_normalize "$port")"; then
     port="$DISKOVER_CE_DEFAULT_PORT"
   fi
   printf '%s\n' "$port"
@@ -194,10 +221,9 @@ function update_script() {
   # back only when this attempt actually changed current; an unconditional
   # rollback would silently downgrade to .previous on a transient fetch
   # or verification failure.
-  local current_before=""
+  local current_before="" current_after="" update_activated=0
   current_before=$(readlink /opt/diskover-ce/current 2>/dev/null || true)
   if ! tap_pkg_update diskover-ce "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
     current_after=$(readlink /opt/diskover-ce/current 2>/dev/null || true)
     if [[ "$current_after" != "$current_before" ]]; then
       msg_error "Tap update failed after activation; rolling back"
@@ -207,27 +233,40 @@ function update_script() {
     fi
     exit 1
   fi
+  current_after=$(readlink /opt/diskover-ce/current 2>/dev/null || true)
+  if [[ "$current_after" != "$current_before" ]]; then
+    update_activated=1
+  fi
   ln -sf /opt/diskover-ce/current/bin/diskover-ce /usr/local/bin/diskover-ce
   msg_ok "Updated ${APP} package"
 
   msg_info "Restarting Service"
   if ! systemctl restart diskover-ce; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    diskover_ce_rollback_and_probe
+    if [[ "$update_activated" == "1" ]]; then
+      msg_error "Failed to restart ${APP} on the updated package; rolling back"
+      diskover_ce_rollback_and_probe
+    else
+      msg_error "Failed to restart ${APP}; current version unchanged, not rolling back"
+    fi
     exit 1
   fi
   msg_ok "Restarted Service"
 
   # A swapped-in package can pass checksum verification yet fail to
   # serve (for example a missing PHP sqlite3/curl extension). Probe the
-  # login page before reporting success; on failure roll back, restart
-  # the previous version, and probe that too.
+  # login page before reporting success; on failure roll back only if
+  # this attempt actually activated a different version, restart the
+  # previous version, and probe that too.
   if diskover_ce_wait_for_site; then
     msg_ok "Updated successfully!"
     exit 0
   fi
-  msg_error "${APP} did not pass the /login.php probe on the updated package; rolling back"
-  diskover_ce_rollback_and_probe
+  if [[ "$update_activated" == "1" ]]; then
+    msg_error "${APP} did not pass the /login.php probe on the updated package; rolling back"
+    diskover_ce_rollback_and_probe
+  else
+    msg_error "${APP} did not pass the /login.php probe; current version unchanged, not rolling back"
+  fi
   exit 1
 }
 

@@ -1,0 +1,56 @@
+{
+    "name": "WYGIWYH",
+    "slug": "wygiwyh",
+    "categories": [
+        23
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18116,
+    "documentation": "https://github.com/eitchtee/WYGIWYH",
+    "website": "https://github.com/eitchtee/WYGIWYH",
+    "logo": null,
+    "config_path": "/opt/wygiwyh/wygiwyh.env",
+    "description": "WYGIWYH (What You Get Is What You Have, upstream eitchtee/WYGIWYH 0.28.0): a self-hosted personal finance tracker with a no-budget approach, multi-currency accounts, transactions, rules, calendar/monthly/yearly views, net-worth projection, DCA/investment tracking, imports/exports, REST API, and optional OIDC/MCP. This LXC consumes the Heretek-AI/homebrew-tap standalone wygiwyh package (tap-pkg.func, checksum-verified, no Linuxbrew; Django app, built Vite frontend, compiled translations, uv.lock-pinned CPython 3.14 wheels, and a launcher supervising gunicorn plus the procrastinate worker). CPython 3.14 is provisioned via the core setup_uv helper and symlinked as /usr/local/bin/python3.14; PostgreSQL 16 runs in the container via the core helpers. The service binds loopback 127.0.0.1:18116 by default, the env file holds generated SECRET_KEY/SQL_PASSWORD/ADMIN_PASSWORD plus the generated admin account, and a bounded GET /login/ probe gates install and update.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/wygiwyh.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run and admin account: there are no shared default credentials. The installer generates ADMIN_EMAIL=admin@wygiwyh.local and a random ADMIN_PASSWORD once into /opt/wygiwyh/wygiwyh.env (mode 0600) and writes the same values to /root/wygiwyh-credentials.txt (mode 0600, root only); values are never printed by the installer. The launcher runs manage.py setup_users at start, so the superuser is created on first service start. Log in at /login/ with those credentials, then change the password in the app (a new ADMIN_PASSWORD does not update an existing user) and remove ADMIN_EMAIL/ADMIN_PASSWORD from the env file, then systemctl restart wygiwyh.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: the installer generates SECRET_KEY, the PostgreSQL role password (SQL_PASSWORD), and ADMIN_PASSWORD once with openssl into /opt/wygiwyh/wygiwyh.env (mode 0600) and preserves an existing env file without regenerating them across reinstalls or updates. Back up that env file, /root/wygiwyh-credentials.txt, and the PostgreSQL data together: a new SECRET_KEY invalidates sessions and unrelated signing, and a new SQL_PASSWORD breaks the matching PostgreSQL role. Keep both files private.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS and bind warning: the installer defaults to the tap formula loopback bind 127.0.0.1:18116 in plain HTTP (the packaged Django app has no TLS listener). Setting WYGIWYH_HOST/WYGIWYH_PORT to 0.0.0.0 or a LAN address (preset var_wygiwyh_host / var_wygiwyh_port before creating the container) exposes plain HTTP on that interface: do not expose it raw to the internet. For LAN or public use, keep it behind your own TLS reverse proxy, set URL to the public origin (for example https://finance.example.com; preset var_wygiwyh_url or edit the env file), add that hostname to DJANGO_ALLOWED_HOSTS, set HTTPS_ENABLED=true when the proxy terminates TLS, and restart with systemctl restart wygiwyh.",
+            "type": "warning"
+        },
+        {
+            "text": "Runtime and PostgreSQL: PostgreSQL 16 (database and user wygiwyh) runs inside this container via the core setup_postgresql helpers; the generated password lives only in the env file and credentials copy. CPython 3.14 is provisioned with setup_uv and symlinked as /usr/local/bin/python3.14 because the packaged wheels are cp314 builds and the launcher refuses other minors. The launcher runs upstream's single-container startup steps on every service start (migrate --noinput, setup_users, setup_oauth, defer check_for_updates) and then supervises gunicorn WYGIWYH.wsgi:application and manage.py procrastinate worker together; keep PostgreSQL running before starting the service. Uploaded attachments, import temp files, and Django caches live under /opt/wygiwyh/var/wygiwyh (operator-editable WYGIWYH_VAR) and should be backed up with PostgreSQL.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: SECRET_KEY, SQL_DATABASE/SQL_USER/SQL_PASSWORD/SQL_HOST/SQL_PORT, WYGIWYH_HOST/WYGIWYH_PORT, WYGIWYH_VAR, URL, DJANGO_ALLOWED_HOSTS, HTTPS_ENABLED, DEBUG, TZ, WEB_CONCURRENCY/WEB_THREADS, PROCRASTINATE_WORKER_CONCURRENCY, ADMIN_EMAIL/ADMIN_PASSWORD, and optional OIDC/MCP variables live in /opt/wygiwyh/wygiwyh.env; apply edits with systemctl restart wygiwyh. Updates via /usr/bin/update verify python3.14 is present, run tap_pkg_update with the exact version pinned to 0.28.0 from the per-package wygiwyh-latest release (the releases-shaped manifest makes tap_pkg_update latest fail closed; keep the pin in step with homebrew-tap pkg/packages.json), relink the launcher, restart, and gate on the bounded /login/ probe, rolling back to the previous version and probing it when restart or the probe fails. Until the standalone wygiwyh artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated. Licence: AGPL-3.0-only; review upstream terms before modifying or network-hosting the application. Optional OIDC/MCP and outbound features (update check, bank sync) are not configured by the installer and require operator settings/network access.",
+            "type": "info"
+        }
+    ]
+}

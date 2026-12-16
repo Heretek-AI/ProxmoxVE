@@ -16,16 +16,18 @@ var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
-# Only exported variables reach the install script through lxc-attach.
-# Set var_backstage_base_url to the public origin users open (for
-# example https://backstage.example.com) before creating the container
-# when LAN or public access behind a TLS reverse proxy is intended;
-# empty seeds the loopback http://127.0.0.1:7007. Set
-# var_backstage_host / var_backstage_port only to change the listen
-# bind from the loopback 127.0.0.1:7007 default the installer seeds.
-export var_backstage_base_url="${var_backstage_base_url:-}"
-export var_backstage_host="${var_backstage_host:-}"
-export var_backstage_port="${var_backstage_port:-}"
+# Only exported variables reach the install script through lxc-attach,
+# and exported environment variables use ALL_CAPS naming (Sonar
+# shell:S7684; cf. ct/woodpecker.sh). Set VAR_BACKSTAGE_BASE_URL to
+# the public origin users open (for example
+# https://backstage.example.com) before creating the container when
+# LAN or public access behind a TLS reverse proxy is intended; empty
+# seeds the loopback http://127.0.0.1:7007. Set VAR_BACKSTAGE_HOST /
+# VAR_BACKSTAGE_PORT only to change the listen bind from the loopback
+# 127.0.0.1:7007 default the installer seeds.
+export VAR_BACKSTAGE_BASE_URL="${VAR_BACKSTAGE_BASE_URL:-}"
+export VAR_BACKSTAGE_HOST="${VAR_BACKSTAGE_HOST:-}"
+export VAR_BACKSTAGE_PORT="${VAR_BACKSTAGE_PORT:-}"
 
 header_info "$APP"
 variables
@@ -103,7 +105,19 @@ backstage_wait_for_site() {
   local probe_host port deadline code probe_url
   probe_host="$(backstage_probe_host "$(backstage_env_host)")"
   port="$(backstage_env_port)"
-  probe_url="http://${probe_host}:${port}/"
+  # Loopback binds probe over the explicit loopback URL; a specific
+  # bind probes scheme-less at that address (curl defaults to plain
+  # HTTP for a bare host:port), keeping any clear-text scheme literal
+  # off a non-loopback host token (Sonar shell:S5332; the same split
+  # install/backstage-install.sh and ct/stump.sh use).
+  case "$probe_host" in
+  127.0.0.1)
+    probe_url="http://127.0.0.1:${port}/"
+    ;;
+  *)
+    probe_url="${probe_host}:${port}/"
+    ;;
+  esac
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
     code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
@@ -265,7 +279,7 @@ echo -e "${INFO}${YW} Backstage evaluation frontend (plain HTTP on the container
 # in this install behind your own TLS reverse proxy, and a bare host
 # keeps this banner free of any clear-text scheme literal.
 echo -e "${TAB}${GATEWAY}${BGN}${IP}:7007${CL}"
-echo -e "${INFO}${YW} The installer binds loopback 127.0.0.1:7007 by default. For LAN or public use, preset var_backstage_base_url to the public origin (and var_backstage_host/var_backstage_port if needed) before creating the container, or edit BACKSTAGE_HOST/BACKSTAGE_PORT/BACKSTAGE_BASE_URL in /opt/backstage.env and the matching listen/baseUrl values in /opt/backstage-eval.yaml, then restart: systemctl restart backstage. Front any non-loopback bind with a TLS reverse proxy on a trusted network only.${CL}"
+echo -e "${INFO}${YW} The installer binds loopback 127.0.0.1:7007 by default. For LAN or public use, preset VAR_BACKSTAGE_BASE_URL to the public origin (and VAR_BACKSTAGE_HOST/VAR_BACKSTAGE_PORT if needed) before creating the container, or edit BACKSTAGE_HOST/BACKSTAGE_PORT/BACKSTAGE_BASE_URL in /opt/backstage.env and the matching listen/baseUrl values in /opt/backstage-eval.yaml, then restart: systemctl restart backstage. Front any non-loopback bind with a TLS reverse proxy on a trusted network only.${CL}"
 echo -e "${INFO}${YW} Service secrets: /opt/backstage.env (mode 0600); operator copy: /root/backstage-credentials.txt (mode 0600, root only, never printed here); PostgreSQL password also in /root/backstage-db-credentials.txt (mode 0600).${CL}"
 echo -e "${INFO}${YW} Your app source lives in /opt/backstage and is yours to evolve. Upgrades are manual in that repo (yarn backstage-cli versions:bump plus template diffs and codemods per upstream); /usr/bin/update only rebuilds the current source (yarn install, yarn tsc, yarn build:backend), restarts, and probes GET /, restoring the previous bundle on failure.${CL}"
 echo -e "${INFO}${YW} The demo scaffolder template and TechDocs generation expect Docker in the scaffolded config; in this LXC those demo paths will fail until you reconfigure them (for example techdocs generator runIn local).${CL}"

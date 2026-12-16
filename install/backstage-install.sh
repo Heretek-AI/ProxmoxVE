@@ -22,7 +22,7 @@ update_os
 #                                 the template is the product here.)
 #   BACKSTAGE_BASE_URL            Public origin users open, written to
 #                                 app.baseUrl/backend.baseUrl (default:
-#                                 var_backstage_base_url from the ct
+#                                 VAR_BACKSTAGE_BASE_URL from the ct
 #                                 script, else the loopback
 #                                 http://127.0.0.1:<port>). Preset it
 #                                 before creating the container when
@@ -90,9 +90,9 @@ BACKSTAGE_YARN_VERSION="4.13.0"
 BACKSTAGE_NODE_VERSION="24"
 BACKSTAGE_APP_NAME="backstage"
 BACKSTAGE_APP_DIR="/opt/backstage"
-BACKSTAGE_BASE_URL="${BACKSTAGE_BASE_URL:-${var_backstage_base_url:-}}"
-BACKSTAGE_HOST="${BACKSTAGE_HOST:-${var_backstage_host:-127.0.0.1}}"
-BACKSTAGE_PORT="${BACKSTAGE_PORT:-${var_backstage_port:-7007}}"
+BACKSTAGE_BASE_URL="${BACKSTAGE_BASE_URL:-${VAR_BACKSTAGE_BASE_URL:-}}"
+BACKSTAGE_HOST="${BACKSTAGE_HOST:-${VAR_BACKSTAGE_HOST:-127.0.0.1}}"
+BACKSTAGE_PORT="${BACKSTAGE_PORT:-${VAR_BACKSTAGE_PORT:-7007}}"
 # Stable env/eval-config files OUTSIDE the scaffolded app git tree at
 # BACKSTAGE_APP_DIR, so operator commits of their own app repo can
 # never sweep the generated secrets (or installer overrides) into
@@ -537,7 +537,7 @@ msg_ok "Backstage site probe passed"
 
 case "$(backstage_env_value BACKSTAGE_BASE_URL)" in
 http://127.0.0.1:*)
-  msg_info "Warning: BACKSTAGE_BASE_URL is the loopback placeholder. The browser can only use this address from inside the container or through a tunnel. For LAN or public use, preset var_backstage_base_url before creating the container (or update BACKSTAGE_BASE_URL/BACKSTAGE_HOST/BACKSTAGE_PORT in ${BACKSTAGE_ENV_FILE} plus the matching values in ${BACKSTAGE_EVAL_CONFIG_FILE}), front it with a TLS reverse proxy, and restart: systemctl restart backstage."
+  msg_info "Warning: BACKSTAGE_BASE_URL is the loopback placeholder. The browser can only use this address from inside the container or through a tunnel. For LAN or public use, preset VAR_BACKSTAGE_BASE_URL before creating the container (or update BACKSTAGE_BASE_URL/BACKSTAGE_HOST/BACKSTAGE_PORT in ${BACKSTAGE_ENV_FILE} plus the matching values in ${BACKSTAGE_EVAL_CONFIG_FILE}), front it with a TLS reverse proxy, and restart: systemctl restart backstage."
   ;;
 *)
   # A non-loopback base URL was seeded; nothing to warn about here.

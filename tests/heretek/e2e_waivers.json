@@ -75,6 +75,19 @@
       "catalog_note": "frontend/public/json/azuracast.json"
     },
     {
+      "app": "backstage",
+      "script": "ct/backstage.sh",
+      "type": "ct",
+      "reason_class": "caps",
+      "reason": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), far...",
+      "waiver_note": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), far below this installer's 8192 MiB RAM / 32 GB disk defaults and upstream's own 6 GB memory / 20 GB disk floor for the scaffolded app -- the in-container source build alone (scaffold, yarn install, yarn tsc, yarn build:backend) peaked at about 4.3 GB RSS when measured on the host. The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body for the host-probe evidence used instead. The guest-auth demo framing is likewise deliberate: this evaluation scaffold must never be marked as a production-ready portal by any test.",
+      "owner": "BillyOutlast",
+      "expires_at": "2027-06-14",
+      "renewal_policy": "180d from 2026-12-16; renew by extending expires_at with a fresh PR (D4)",
+      "ref": "PR #1014 (issue #313)",
+      "catalog_note": "frontend/public/json/backstage.json"
+    },
+    {
       "app": "browserless",
       "script": "ct/browserless.sh",
       "type": "ct",

@@ -176,6 +176,23 @@ class MispInstallerTests(unittest.TestCase):
                 self.assertEqual(out["host"], "127.0.0.1")
                 self.assertEqual(out["port"], "18141")
 
+    def test_port_validation_decimal_and_bounded(self) -> None:
+        for name, source in (("install", self.installer), ("ct", self.ct)):
+            for content, expected in (
+                # Octal-looking 0100000 must not be accepted as 32768.
+                ("MISP_HOST=127.0.0.1\nMISP_PORT=0100000\n", "18141"),
+                ("MISP_HOST=127.0.0.1\nMISP_PORT=08141\n", "8141"),
+                ("MISP_HOST=127.0.0.1\nMISP_PORT=99999\n", "18141"),
+                ("MISP_HOST=127.0.0.1\nMISP_PORT=0\n", "18141"),
+            ):
+                with self.subTest(source=name, content=content):
+                    out = self._run_env_helpers(source, content)
+                    self.assertEqual(out["port"], expected)
+        # The installer's top-level MISP_PORT validation is also bounded
+        # decimal and normalizes leading zeros before writing the env file.
+        self.assertIn('[[ ! "$MISP_PORT" =~ ^[0-9]{1,5}$ ]]', self.installer)
+        self.assertIn("MISP_PORT=$((10#$MISP_PORT))", self.installer)
+
     def test_wait_for_login_probe_urls_and_bounds(self) -> None:
         cases = (
             ("127.0.0.1", "18141", "http://127.0.0.1:18141/users/login", True),
@@ -245,12 +262,13 @@ class MispInstallerTests(unittest.TestCase):
             self.assertNotIn("toilet", text, name)
 
     def test_no_machine_local_paths(self) -> None:
+        home_path = re.compile(r"/(?:home|Users)/[A-Za-z0-9._-]+")
         for name, text in (
             ("ct", self.ct),
             ("install", self.installer),
             ("meta", META.read_text()),
         ):
-            self.assertNotIn("/home/john", text, name)
+            self.assertIsNone(home_path.search(text), name)
             self.assertNotIn("file:///", text, name)
 
     # --- structural: installer ----------------------------------------
@@ -266,6 +284,13 @@ class MispInstallerTests(unittest.TestCase):
         # Fails closed with an actionable message until published.
         self.assertIn("must be published first", self.installer)
         self.assertIn("package=misp", self.installer)
+
+    def test_tap_release_base_selected_before_helper_source(self) -> None:
+        selection = self.installer.index('if [[ -z "${TAP_RELEASE_BASE:-}" ]]')
+        helper_source = self.installer.index(
+            "source /usr/local/lib/heretek/tap-pkg.func"
+        )
+        self.assertLess(selection, helper_source)
 
     def test_ct_update_uses_per_package_latest_base_and_pin(self) -> None:
         self.assertIn("misp-latest", self.ct)
@@ -367,6 +392,34 @@ class MispInstallerTests(unittest.TestCase):
             update.index("systemctl restart misp"),
         )
         self.assertGreaterEqual(self.ct.count("misp_rollback_and_probe"), 4)
+
+    def test_post_success_rollback_guarded_by_version_change(self) -> None:
+        update = _extract_function(self.ct, "update_script")
+        self.assertIn("current_changed=0", update)
+        self.assertIn("current_changed=1", update)
+        # Missing launcher, migration failure, restart failure, and probe
+        # failure each roll back only when this attempt changed current.
+        self.assertEqual(update.count('if [[ "$current_changed" -eq 1 ]]'), 4)
+        self.assertIn("not rolling back", update)
+
+    def test_admin_initialization_tracked_separately_from_env(self) -> None:
+        self.assertIn("MISP_ADMIN_STATE_FILE", self.installer)
+        self.assertIn("MISP_ADMIN_PASSWORD_FILE", self.installer)
+        self.assertIn("MISP_ADMIN_AUTHKEY_FILE", self.installer)
+        self.assertNotIn("misp_env_fresh", self.installer)
+        self.assertIn('if [[ "$misp_admin_stage" != "complete" ]]', self.installer)
+        self.assertIn("printf 'pending\\n' >\"$MISP_ADMIN_STATE_FILE\"", self.installer)
+        self.assertIn(
+            "printf 'user_initialized\\n' >\"$MISP_ADMIN_STATE_FILE\"",
+            self.installer,
+        )
+        self.assertIn(
+            "printf 'password_changed\\n' >\"$MISP_ADMIN_STATE_FILE\"",
+            self.installer,
+        )
+        self.assertIn(
+            "printf 'complete\\n' >\"$MISP_ADMIN_STATE_FILE\"", self.installer
+        )
 
     # --- structural: metadata -----------------------------------------
 

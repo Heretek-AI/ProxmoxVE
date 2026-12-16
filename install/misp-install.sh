@@ -58,6 +58,13 @@ MISP_ENV_FILE="/opt/misp/misp.env"
 MISP_HOME_DIR="/opt/misp/var/misp"
 MISP_CREDS_FILE="/root/misp-credentials.txt"
 MISP_SQL_FILE="/opt/misp/current/share/misp/POSTGRESQL.sql"
+# Admin initialization completion state is tracked separately from the env
+# file so a retry after deployment/migration failure resumes admin setup
+# without rotating the env secrets. All three files are mode 0600; the
+# password/authkey files are removed once initialization completes.
+MISP_ADMIN_STATE_FILE="/opt/misp/.admin-init-state"
+MISP_ADMIN_PASSWORD_FILE="/opt/misp/.admin-password"
+MISP_ADMIN_AUTHKEY_FILE="/opt/misp/.admin-authkey"
 
 # Loopback, wildcard, localhost, or a dotted-quad IPv4 address with each
 # octet in range. Anything else (host names with spaces, paths, IPv6
@@ -87,15 +94,12 @@ misp_bind_valid() {
   return 1
 }
 
-case "$MISP_PORT" in
-'' | *[!0-9]*)
-  msg_error "Invalid MISP_PORT value: $MISP_PORT"
+if [[ ! "$MISP_PORT" =~ ^[0-9]{1,5}$ ]]; then
+  msg_error "Invalid MISP_PORT value: $MISP_PORT (expected a decimal port 1-65535)"
   exit 1
-  ;;
-*)
-  # All-digit port passes through; the range check below applies.
-  ;;
-esac
+fi
+# Normalize as decimal so leading zeros cannot be read as octal.
+MISP_PORT=$((10#$MISP_PORT))
 if ((MISP_PORT < 1 || MISP_PORT > 65535)); then
   msg_error "MISP_PORT out of range (1-65535): $MISP_PORT"
   exit 1
@@ -142,16 +146,14 @@ misp_config_port() {
   if [[ -s "$MISP_ENV_FILE" ]]; then
     port="$(misp_env_value MISP_PORT)"
   fi
-  case "$port" in
-  '' | *[!0-9]*)
+  if [[ ! "$port" =~ ^[0-9]{1,5}$ ]]; then
     port="$MISP_PORT"
-    ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
-  esac
-  if ((port < 1 || port > 65535)); then
-    port="$MISP_PORT"
+  else
+    # Parse as decimal so leading zeros cannot be read as octal.
+    port=$((10#$port))
+    if ((port < 1 || port > 65535)); then
+      port="$MISP_PORT"
+    fi
   fi
   printf '%s\n' "$port"
 }
@@ -237,19 +239,14 @@ msg_info "Starting Redis cache"
 systemctl enable --now redis-server >/dev/null 2>&1 || systemctl restart redis-server
 msg_ok "Started Redis cache"
 
-msg_info "Fetching tap-pkg helper"
-mkdir -p /usr/local/lib/heretek
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/heretek/tap-pkg.func \
-  "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
-
 # The standalone publish job creates per-package rolling/versioned releases
 # (misp-latest / misp-<version>, never the repository-wide latest), so point
-# tap-pkg at the per-package tag unless the operator preset TAP_RELEASE_BASE;
-# tap-pkg.func keeps a preset value. Until the misp standalone artifact is
-# published this fails closed and activates nothing.
+# tap-pkg at the per-package tag unless the operator preset TAP_RELEASE_BASE.
+# Select the release base before sourcing tap-pkg.func: the helper assigns a
+# repository-wide releases/latest/download default whenever
+# TAP_RELEASE_BASE is unset, which would otherwise override this default.
+# A nonempty operator override is preserved. Until the misp standalone
+# artifact is published this fails closed and activates nothing.
 if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
   if [[ "$MISP_VERSION" == "latest" ]]; then
     TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/misp-latest"
@@ -258,6 +255,14 @@ if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
   fi
   export TAP_RELEASE_BASE
 fi
+
+msg_info "Fetching tap-pkg helper"
+mkdir -p /usr/local/lib/heretek
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/heretek/tap-pkg.func \
+  "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func"
+# shellcheck source=/dev/null
+source /usr/local/lib/heretek/tap-pkg.func
+msg_ok "Fetched tap-pkg helper"
 
 msg_info "Installing MISP from the homebrew-tap standalone release"
 if ! tap_pkg_install misp "$MISP_VERSION" "$TAP_ARCH"; then
@@ -272,7 +277,7 @@ ln -sf /opt/misp/current/bin/misp /usr/local/bin/misp
 msg_ok "Installed MISP from the tap ($(misp --version 2>/dev/null || printf 'version probe failed'))"
 
 msg_info "Seeding MISP service environment and PostgreSQL database"
-misp_env_fresh=0
+misp_admin_stage="complete"
 if [[ -s "$MISP_ENV_FILE" ]]; then
   # Never regenerate secrets over an existing env file: a new database
   # password breaks the matching PostgreSQL role, a new security salt
@@ -280,19 +285,34 @@ if [[ -s "$MISP_ENV_FILE" ]]; then
   # was initialized on the first install. The env file and /opt/misp/var/misp
   # live outside the versioned tap keg and survive updates.
   chmod 600 "$MISP_ENV_FILE"
+  if [[ -s "$MISP_ADMIN_STATE_FILE" ]]; then
+    misp_admin_stage="$(head -n 1 "$MISP_ADMIN_STATE_FILE" 2>/dev/null || true)"
+  fi
+  case "$misp_admin_stage" in
+  pending | user_initialized | password_changed | complete)
+    # Known progressive initialization state.
+    ;;
+  *)
+    misp_admin_stage="pending"
+    ;;
+  esac
   msg_info "Existing ${MISP_ENV_FILE} preserved; secrets not regenerated"
 else
-  misp_env_fresh=1
   misp_db_password="$(openssl rand -hex 32)"
   misp_security_salt="$(openssl rand -hex 32)"
   misp_admin_password="$(openssl rand -hex 24)"
   # Pre-create the credentials file mode 0600 so the PostgreSQL helper and
   # the credential copy below never land in a world-readable file; enforce
-  # the mode again after each writer.
+  # the mode again after each writer. Persist the generated admin password
+  # and pending admin state before the env file/migrations so a retry after
+  # a failure resumes admin initialization with the same generated password.
   (
     umask 077
     : >"$MISP_CREDS_FILE"
+    printf '%s\n' "${misp_admin_password}" >"$MISP_ADMIN_PASSWORD_FILE"
+    printf 'pending\n' >"$MISP_ADMIN_STATE_FILE"
   )
+  misp_admin_stage="pending"
   PG_DB_NAME="misp" PG_DB_USER="misp" PG_DB_PASS="$misp_db_password" PG_DB_CREDS_FILE="$MISP_CREDS_FILE" setup_postgresql_db
   chmod 600 "$MISP_CREDS_FILE"
   (
@@ -312,7 +332,7 @@ else
       printf 'MISP_SETTING_Security__salt=%s\n' "$misp_security_salt"
     } >"$MISP_ENV_FILE"
   )
-  unset misp_db_password misp_security_salt
+  unset misp_db_password misp_security_salt misp_admin_password
   msg_ok "Generated MISP database password and security salt into ${MISP_ENV_FILE} (mode 0600, never printed)"
 fi
 chmod 600 "$MISP_ENV_FILE"
@@ -351,32 +371,85 @@ if ! misp_with_env /usr/local/bin/misp migrate; then
 fi
 msg_ok "MISP application deployed and database migrations applied"
 
-if [[ "$misp_env_fresh" -eq 1 ]]; then
+if [[ "$misp_admin_stage" != "complete" ]]; then
   msg_info "Initializing MISP admin account"
-  misp_init_output=""
-  if ! misp_init_output="$(misp_with_env /usr/local/bin/misp cake User init 2>/dev/null)"; then
-    msg_error "MISP User init failed; the admin account was not created and the service was not enabled. Check the database and run: misp with env file sourced, then misp cake User init"
-    exit 1
+  misp_admin_password=""
+  if [[ -s "$MISP_ADMIN_PASSWORD_FILE" ]]; then
+    misp_admin_password="$(head -n 1 "$MISP_ADMIN_PASSWORD_FILE" 2>/dev/null || true)"
   fi
-  misp_admin_authkey=""
-  case "$misp_init_output" in
-  *[!A-Za-z0-9]* | '')
-    # Output may contain an informational line; no auth key extracted.
-    misp_admin_authkey=""
-    ;;
-  *)
-    if [[ ${#misp_init_output} -eq 40 ]]; then
-      misp_admin_authkey="$misp_init_output"
+  if [[ -z "$misp_admin_password" ]]; then
+    # Incomplete initialization with no persisted password yet (or a lost
+    # pending file): generate one without touching the env secrets.
+    misp_admin_password="$(openssl rand -hex 24)"
+    (
+      umask 077
+      printf '%s\n' "${misp_admin_password}" >"$MISP_ADMIN_PASSWORD_FILE"
+    )
+  fi
+  chmod 600 "$MISP_ADMIN_PASSWORD_FILE"
+
+  if [[ "$misp_admin_stage" == "pending" ]]; then
+    misp_init_output=""
+    if ! misp_init_output="$(misp_with_env /usr/local/bin/misp cake User init 2>/dev/null)"; then
+      msg_error "MISP User init failed; the admin account was not created and the service was not enabled. Check the database and run: misp with env file sourced, then misp cake User init"
+      exit 1
     fi
-    ;;
-  esac
-  unset misp_init_output
-  if ! misp_with_env /usr/local/bin/misp cake User change_pw admin@admin.test "$misp_admin_password" >/dev/null 2>&1; then
-    msg_error "Setting the initial MISP admin password failed; the service was not enabled."
-    exit 1
+    misp_admin_authkey=""
+    case "$misp_init_output" in
+    *[!A-Za-z0-9]* | '')
+      # Output may contain an informational line; no auth key extracted.
+      misp_admin_authkey=""
+      ;;
+    *)
+      if [[ ${#misp_init_output} -eq 40 ]]; then
+        misp_admin_authkey="$misp_init_output"
+      fi
+      ;;
+    esac
+    unset misp_init_output
+    (
+      umask 077
+      if [[ -n "$misp_admin_authkey" ]]; then
+        printf '%s\n' "$misp_admin_authkey" >"$MISP_ADMIN_AUTHKEY_FILE"
+      else
+        rm -f "$MISP_ADMIN_AUTHKEY_FILE"
+      fi
+      printf 'user_initialized\n' >"$MISP_ADMIN_STATE_FILE"
+    )
+    unset misp_admin_authkey
+    misp_admin_stage="user_initialized"
   fi
-  (
+
+  if [[ "$misp_admin_stage" == "user_initialized" ]]; then
+    if ! misp_with_env /usr/local/bin/misp cake User change_pw admin@admin.test "$misp_admin_password" >/dev/null 2>&1; then
+      msg_error "Setting the initial MISP admin password failed; the service was not enabled."
+      exit 1
+    fi
+    (
+      umask 077
+      printf 'password_changed\n' >"$MISP_ADMIN_STATE_FILE"
+    )
+    misp_admin_stage="password_changed"
+  fi
+
+  misp_admin_authkey=""
+  if [[ -s "$MISP_ADMIN_AUTHKEY_FILE" ]]; then
+    misp_admin_authkey="$(head -n 1 "$MISP_ADMIN_AUTHKEY_FILE" 2>/dev/null || true)"
+  fi
+  # Write the operator credentials atomically so a failure after change_pw
+  # (or during the credential write) can be retried without partial lines.
+  if ! (
     umask 077
+    tmp_creds="$(mktemp "${MISP_CREDS_FILE}.XXXXXX")" || exit 1
+    trap 'rm -f "$tmp_creds"' EXIT
+    chmod 600 "$tmp_creds"
+    if [[ -f "$MISP_CREDS_FILE" ]]; then
+      # Drop any prior installer-managed admin block (a retry after a crash
+      # between the credential write and the complete marker) before
+      # appending the current one, so retries never duplicate credentials.
+      sed '/^# MISP operator credentials (generated at install time, mode 0600)\.$/,$d' \
+        "$MISP_CREDS_FILE" >"$tmp_creds" || exit 1
+    fi
     {
       printf '# MISP operator credentials (generated at install time, mode 0600).\n'
       printf '# Keep this file private: anyone who can read it can administer this instance.\n'
@@ -388,10 +461,20 @@ if [[ "$misp_env_fresh" -eq 1 ]]; then
         printf 'ADMIN_API_KEY=%s\n' "$misp_admin_authkey"
       fi
       printf 'DB_NAME=misp\nDB_USER=misp\nDB_PASSWORD=%s\n' "$(misp_env_value MISP_DB_PASSWORD)"
-    } >>"$MISP_CREDS_FILE"
-  )
-  unset misp_admin_password misp_admin_authkey
+    } >>"$tmp_creds" || exit 1
+    mv -f "$tmp_creds" "$MISP_CREDS_FILE" || exit 1
+    trap - EXIT
+  ); then
+    msg_error "Writing MISP operator credentials to ${MISP_CREDS_FILE} failed; the service was not enabled. Fix the filesystem and retry."
+    exit 1
+  fi
   chmod 600 "$MISP_CREDS_FILE"
+  (
+    umask 077
+    printf 'complete\n' >"$MISP_ADMIN_STATE_FILE"
+  )
+  rm -f "$MISP_ADMIN_PASSWORD_FILE" "$MISP_ADMIN_AUTHKEY_FILE"
+  unset misp_admin_password misp_admin_authkey
   msg_ok "Initialized MISP admin admin@admin.test and wrote operator credentials to ${MISP_CREDS_FILE} (mode 0600, never printed)"
 fi
 

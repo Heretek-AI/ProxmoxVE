@@ -66,16 +66,14 @@ misp_config_port() {
   if [[ -s "$MISP_ENV_FILE" ]]; then
     port="$(misp_env_value MISP_PORT)"
   fi
-  case "$port" in
-  '' | *[!0-9]*)
+  if [[ ! "$port" =~ ^[0-9]{1,5}$ ]]; then
     port="18141"
-    ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
-  esac
-  if ((port < 1 || port > 65535)); then
-    port="18141"
+  else
+    # Parse as decimal so leading zeros cannot be read as octal.
+    port=$((10#$port))
+    if ((port < 1 || port > 65535)); then
+      port="18141"
+    fi
   fi
   printf '%s\n' "$port"
 }
@@ -180,10 +178,9 @@ function update_script() {
   # only when this attempt actually changed current; an unconditional
   # rollback would silently downgrade to .previous on a transient fetch or
   # verification failure.
-  local current_before=""
+  local current_before="" current_after="" current_changed=0
   current_before=$(readlink /opt/misp/current 2>/dev/null || true)
   if ! tap_pkg_update misp "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
     current_after=$(readlink /opt/misp/current 2>/dev/null || true)
     if [[ "$current_after" != "$current_before" ]]; then
       msg_error "Tap update failed after activation; rolling back"
@@ -193,10 +190,18 @@ function update_script() {
     fi
     exit 1
   fi
+  current_after=$(readlink /opt/misp/current 2>/dev/null || true)
+  if [[ "$current_after" != "$current_before" ]]; then
+    current_changed=1
+  fi
   ln -sf /opt/misp/current/bin/misp /usr/local/bin/misp
   if [[ ! -x /opt/misp/current/bin/misp ]]; then
-    msg_error "Tap package activated but /opt/misp/current/bin/misp is missing or not executable; rolling back"
-    misp_rollback_and_probe
+    if [[ "$current_changed" -eq 1 ]]; then
+      msg_error "Tap package activated but /opt/misp/current/bin/misp is missing or not executable; rolling back"
+      misp_rollback_and_probe
+    else
+      msg_error "Tap package activated but /opt/misp/current/bin/misp is missing or not executable; current version unchanged by this attempt, not rolling back"
+    fi
     exit 1
   fi
   msg_ok "Updated ${APP} package"
@@ -204,16 +209,24 @@ function update_script() {
   msg_info "Stopping service and running MISP database migrations"
   systemctl stop misp || true
   if ! misp_with_env /usr/local/bin/misp migrate; then
-    msg_error "MISP migrations (cake Admin runUpdates) failed on the updated package; rolling back"
-    misp_rollback_and_probe
+    if [[ "$current_changed" -eq 1 ]]; then
+      msg_error "MISP migrations (cake Admin runUpdates) failed on the updated package; rolling back"
+      misp_rollback_and_probe
+    else
+      msg_error "MISP migrations (cake Admin runUpdates) failed on the updated package; current version unchanged by this attempt, not rolling back"
+    fi
     exit 1
   fi
   msg_ok "MISP database migrations applied"
 
   msg_info "Restarting Service"
   if ! systemctl restart misp; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    misp_rollback_and_probe
+    if [[ "$current_changed" -eq 1 ]]; then
+      msg_error "Failed to restart ${APP} on the updated package; rolling back"
+      misp_rollback_and_probe
+    else
+      msg_error "Failed to restart ${APP} on the updated package; current version unchanged by this attempt, not rolling back"
+    fi
     exit 1
   fi
   msg_ok "Restarted Service"
@@ -226,8 +239,12 @@ function update_script() {
     msg_ok "Updated successfully!"
     exit 0
   fi
-  msg_error "${APP} did not pass the /users/login probe on the updated package; rolling back"
-  misp_rollback_and_probe
+  if [[ "$current_changed" -eq 1 ]]; then
+    msg_error "${APP} did not pass the /users/login probe on the updated package; rolling back"
+    misp_rollback_and_probe
+  else
+    msg_error "${APP} did not pass the /users/login probe on the updated package; current version unchanged by this attempt, not rolling back"
+  fi
   exit 1
 }
 

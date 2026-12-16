@@ -1,0 +1,68 @@
+{
+  "name": "Saleor",
+  "slug": "saleor",
+  "categories": [
+    25
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 9000,
+  "documentation": "https://docs.saleor.io/setup/docker-compose",
+  "website": "https://saleor.io",
+  "logo": null,
+  "config_path": "/opt/saleor/.env",
+  "description": "Saleor is an open-source headless e-commerce platform: a Django/GraphQL commerce API (BSD-3-Clause) with a decoupled React dashboard. Upstream documents self-hosting only as the saleor-platform Docker Compose stack, and the homebrew-tap assessment for this request (Heretek-AI/homebrew-tap PR 216) found no honest single-service packaging viable, so this script installs Docker inside an unprivileged LXC (no host socket passthrough) and runs the five long-running upstream services from /opt/saleor: the API (ghcr.io/saleor/saleor 3.23.54, uvicorn, port 8000), the Celery worker with embedded beat (same image; without it there are no scheduled jobs or async tasks), the dashboard nginx server (ghcr.io/saleor/saleor-dashboard 3.23.47, port 9000), PostgreSQL 15 (internal only), and Valkey as cache and Celery broker (internal only), with health-gated ordering and an explicit one-shot migrate step before first start. The dev-only Jaeger and Mailpit services are dropped (see notes), every image is pinned by tag and digest, and all secrets are generated per install. Upstream asks for at least 5 GB dedicated to Docker; this script defaults to 4 CPU, 8192 MB RAM and 25 GB disk. The example storefront is a separate upstream component and is not included.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/saleor.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 8192,
+        "hdd": 25,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First admin (no account is created for you): this installer never runs populatedb and never creates the upstream demo login admin@example.com / admin - that credential does not exist on this install. Create the first admin yourself with the documented interactive step: docker compose -p saleor --project-directory /opt/saleor run --rm api python3 manage.py createsuperuser - enter an email you control, then paste the generated ADMIN_PASSWORD from /opt/saleor/.credentials (mode 0600, never printed) at the password prompt. Change the password after first login, then delete or rotate the .credentials file.",
+      "type": "warning"
+    },
+    {
+      "text": "Ports and TLS: the dashboard (9000, the interface port) and the API (8000, GraphQL at /graphql/) are the only published host ports. PostgreSQL (5432) and Valkey (6379) publish nothing - upstream publishes them, this stack does not; reach them with docker compose exec from inside the container. Both published ports serve plain HTTP: put a TLS reverse proxy in front before exposing Saleor to untrusted networks. When a proxy will serve the dashboard and API under public origins, set var_saleor_url and var_saleor_api_url before creating the container; they become DASHBOARD_URL, the dashboard API_URL (its nginx entrypoint rewrites the served bundle to that value at every start) and ALLOWED_HOSTS in /opt/saleor/.env. Without them the container IP is used (dashboard on <container-ip>:9000, API on <container-ip>:8000/graphql/).",
+      "type": "warning"
+    },
+    {
+      "text": "Dev fixtures dropped, deliberately: upstream Jaeger (tracing UI/collector) and Mailpit (mail catcher) are omitted, following the tap assessment preference over loopback copies. Consequences: tracing defaults to OTEL_TRACES_EXPORTER=none in the compose file - set OTEL_TRACES_EXPORTER and OTEL_EXPORTER_OTLP_ENDPOINT in /opt/saleor/.env and restart saleor to ship traces to your own collector; and EMAIL_URL defaults empty - set a real SMTP URL in /opt/saleor/.env and restart saleor before relying on email, otherwise mail has nowhere to go. The upstream replica_user.sql database init (a read-only replica user with a hardcoded password) is likewise omitted: this single-node stack configures no replica.",
+      "type": "info"
+    },
+    {
+      "text": "Secrets generated at install (mode 0600, never committed, never printed): SECRET_KEY (openssl rand -hex 32) and POSTGRES_PASSWORD (hex 24) in /opt/saleor/.env, plus the first-admin password (hex 16) in /opt/saleor/.credentials. The upstream shipped defaults (SECRET_KEY=changeme, PostgreSQL saleor/saleor) are never used. An existing .env is preserved verbatim across reinstalls: POSTGRES_PASSWORD is applied by PostgreSQL only when it first creates the saleor-db volume, so changing it later locks the API out (rotate with ALTER ROLE inside the db container instead); rotating SECRET_KEY forces re-login everywhere. Back up .env and .credentials together with the saleor_saleor-db, saleor_saleor-cache and saleor_saleor-media volumes.",
+      "type": "warning"
+    },
+    {
+      "text": "Data and volumes: PostgreSQL data (saleor-db), Valkey data (saleor-cache, cache DB 0 plus Celery broker DB 1) and product media (saleor-media, mounted at /app/media and shared read/write between the api and worker containers exactly as upstream) live in Docker named volumes created on first start. They are preserved across updates and are never removed by this installer or the updater - there is no down -v anywhere in the update path.",
+      "type": "info"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: saleor-update resolves the newest saleor/saleor and saleor/saleor-dashboard releases independently (they are separate upstream release trains; this install pins API 3.23.54 with dashboard 3.23.47), resolves both GHCR digests, refuses downgrades per component, pulls every new image before stopping anything, snapshots .env and the compose file (config only - volumes are never copied), moves only the pins, then runs python3 manage.py migrate as a one-shot BEFORE the new API/worker start, and restarts the stack verifying a GraphQL introspection probe on port 8000 plus the dashboard root on 9000. Loud caveat: once migrate has run, even partially, the database carries the new schema and the previous API release cannot be assumed to read it - on failure the previous pins are restored best-effort, but your pre-update volume backup is the real rollback for a migrated database. Pin a specific release with var_saleor_version / var_saleor_dashboard_version. The static PostgreSQL 15 and Valkey 8.1 pins are bumped manually in /opt/saleor/docker-compose.yml.",
+      "type": "warning"
+    },
+    {
+      "text": "Docker runs inside this unprivileged LXC (installed by the installer; nesting and keyctl are enabled by this script - the same requirement every Docker-in-LXC script here has). Upstream asks for at least 5 GB dedicated to Docker; raise var_ram on busy hosts. If a future Proxmox update breaks nested Docker, move the instance to a VM with the /opt/saleor tree and its volumes.",
+      "type": "warning"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), far below this stack (8192 MB RAM, 25 GB disk, five images whose API alone runs two uvicorn workers plus a Celery worker/beat), and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). The CI E2E for this script is therefore expected to fail or time out on resources alone; there is no per-script E2E ignore list in this repo to update - the waiver lives in the PR body and here. The embedded compose stack was instead rendered and validated locally (docker compose config) against the live pinned digests, and the install/updater scripts were ShellChecked including their embedded updater body.",
+      "type": "info"
+    }
+  ]
+}

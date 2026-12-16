@@ -1,0 +1,52 @@
+{
+    "name": "JellyPlex-Watched",
+    "slug": "jellyplex-watched",
+    "categories": [
+        13
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": null,
+    "documentation": "https://github.com/luigi311/JellyPlex-Watched",
+    "website": "https://github.com/luigi311/JellyPlex-Watched",
+    "logo": null,
+    "config_path": "/opt/jellyplex-watched/var/jellyplex-watched/config.yaml",
+    "description": "JellyPlex-Watched (luigi311/JellyPlex-Watched 9.1.0): a Python sync daemon that keeps watched and in-progress history in sync between Plex, Jellyfin and Emby servers locally, matching items by provider ids and file locations and mapping users/libraries per server. This LXC consumes the Heretek-AI/homebrew-tap standalone jellyplex-watched package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs it as a systemd service with an editable YAML config seeded once (mode 0600) under the stable var tree at /opt/jellyplex-watched/var/jellyplex-watched/config.yaml. The daemon binds no listening socket (tap port 18129 is reserved in the registry only), so there is no web interface and install/update gate on an honest process probe (service active with the staged libexec/app/main.py command line plus the config file present), never a fake HTTP check. Plex, Jellyfin, Emby and their credentials are external and not bundled.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/jellyplex-watched.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 512,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials and no account is seeded. Upstream generates no application secrets of its own; every media-server credential is operator-supplied. The installer seeds the pristine upstream sample config to /opt/jellyplex-watched/var/jellyplex-watched/config.yaml (mode 0600, directory mode 0700) when absent and never prints or regenerates credentials. The sample contains placeholder URLs and PLEX_TOKEN_HERE / JELLYFIN_API_KEY_HERE / EMBY_API_KEY_HERE values: replace them with your Plex/Jellyfin/Emby server addresses and tokens or API keys, review sync_to directions, user/library mappings, filters and sleep_duration, then restart with systemctl restart jellyplex-watched. 'jellyplex-watched login plex' links a Plex account interactively and prints a token (never use a Plex server's own token). A reinstall or update preserves an existing config untouched.",
+            "type": "info"
+        },
+        {
+            "text": "Dry-run default: upstream defaults dryrun to true, so the seeded config logs what it would change without writing watched history. Set dryrun: false in the YAML (or JPW_DRYRUN=false) once you have verified the servers, mappings and filters. Upstream also supports legacy dotenv ENV_FILE/.env files and JPW_-prefixed environment variable overrides (environment values override YAML fields). The config holds credentials in plaintext: keep it mode 0600, back it up with that restriction intact, and never commit it.",
+            "type": "warning"
+        },
+        {
+            "text": "No listening port: JellyPlex-Watched is an outbound-only periodic sync client toward the media-server hosts you configure. Tap port 18129 is reserved in scripts/port_registry.json only (configurable: false) and nothing binds locally, so there is no web interface or local endpoint to open; manage it with systemctl and journalctl -u jellyplex-watched. The daemon runs a pass then sleeps sleep_duration seconds (default 3600; set run_only_once: true for a single pass), and it catches connection failures so the process stays up retrying later; the process probe confirms the service stays active with the staged app/main.py command line and the config present. Plex, Jellyfin, Emby and their metadata are external and not bundled.",
+            "type": "warning"
+        },
+        {
+            "text": "Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 9.1.0 (from homebrew-tap pkg/packages.json) against the per-package jellyplex-watched-latest release, relink the launcher, restart the service, and gate on the process probe, rolling back to the previous version when restart or probe fails. Known shared limitation: the published tap manifest uses the per-package releases schema, which tap-pkg latest resolution cannot resolve, so the updater pins 9.1.0 instead of latest; bump the pin in ct/jellyplex-watched.sh when the tap publishes a new version. The standalone package requires CPython 3.13 on the host (cp313 wheels; Debian 13 python3 provides /usr/bin/python3.13) and the system glibc loader libraries, no Linuxbrew. The config lives outside the versioned tap keg and is preserved across updates and rollbacks. Licence: GPL-3.0-only (upstream luigi311/JellyPlex-Watched).",
+            "type": "info"
+        }
+    ]
+}

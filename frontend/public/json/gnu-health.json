@@ -1,0 +1,72 @@
+{
+    "name": "GNU Health",
+    "slug": "gnu-health",
+    "categories": [
+        25
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 443,
+    "documentation": "https://docs.gnuhealth.org/his/techguide/installation/vanilla.html",
+    "website": "https://www.gnuhealth.org",
+    "logo": null,
+    "config_path": "/opt/gnuhealth/his-50/etc/trytond.conf",
+    "description": "GNU Health HIS 5.0.6 (GNU Solidario, GPL-3.0; Tryton 7.0): the free/libre hospital information system for hospitals and health centres. This unprivileged Debian 13 LXC is the SERVER only (the GTK client runs on staff workstations). Upstream gnuhealth-control 5.0.4 offers no unattended mode -- its argparse flags only set basedir/release/test options and main() always opens the curses menu -- so this installer does not script the curses UI with expect. Instead it runs, pinned and non-interactively, the same underlying commands ghcontrol's menu entries call: directory tree and venv under /opt/gnuhealth/his-50, pip install of gnuhealth==5.0.6 under recorded constraints (gnuhealth-control 5.0.4, Tryton 7.0.63/7.0.5/7.0.1/7.0.8/7.0.6, gunicorn 23.0.0), ghcontrol-identical gnuhealthrc/start_gnuhealth wrappers and trytond.conf, then createdb, trytond-admin --all with the admin password supplied via TRYTONPASSFILE (mode 0600, removed afterwards), core health package activation, and country/currency imports. PostgreSQL 17 (Debian package, pinned major) serves loopback-only with a generated SCRAM password; production serving is gunicorn on a unix socket behind nginx HTTPS 443 with a self-signed certificate, gated by a bounded readiness probe. A Homebrew formula was assessed and rejected in Heretek-AI/homebrew-tap PR #219 (docs/gnu-health-assessment.md) because the supported lifecycle is this privileged multi-component installer, not a bottle.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/gnu-health.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Scope and automation decision, honestly: upstream's supported installer gnuhealth-control is an interactive curses program with no unattended or config-file mode (verified in the pinned 5.0.4 source: only --basedir/--release/--ignore-bashrc/--update-config/--test/--pre, then the curses wrapper). Expect-driving that menu would script unsupported UI keystrokes, so this script instead executes ghcontrol's own underlying deterministic steps -- the same commands its Install and Create-instance menu entries invoke -- with every version pinned in /opt/gnuhealth/his-50/etc/pip-constraints.txt (the pins were resolution-verified on Python 3.13, the Debian 13 interpreter; psycopg2 is source-built, which is why libpq-dev/python3-dev/gcc are installed first: without pg_config the pinned stack cannot build). Upstream's Ansible deployment was also assessed and rejected for a single container: it is a VM-fleet system needing SSH inventory, vault secrets, its own CA role and a desktop client role, with defaults still pinning 5.0.4. Only the core health package is activated, per upstream's first-install guidance; the 50+ department packages are an operator choice afterwards.",
+            "type": "info"
+        },
+        {
+            "text": "Server-only scope: there is deliberately no user interface in this container. Staff use the separate GTK gnuhealth-client on their workstations (its own venv plus system GTK packages per OS; upstream docs section Installation of the GNU Health Client), pointed at this container's name or IP. The Sao web client is an optional add-on this installer does not wire. First login as user admin opens a wizard to create your company (health centre) -- set the institution attribute on the party form per upstream docs -- and only afterwards should you create additional users. A server container with no workstation client is not yet a usable hospital system; budget for the client installs.",
+            "type": "warning"
+        },
+        {
+            "text": "Authentication deviation, stated plainly: vanilla gnuhealth-control expects PostgreSQL peer authentication over the unix socket. This installer instead uses a generated password over TCP loopback (SCRAM-SHA-256), stored in trytond.conf mode 0600 owned by gnuhealth and copied to /root/gnu-health.creds. Upstream docs explicitly allow other auth methods adapted in the config, and upstream Ansible uses a password URI remotely. Practical consequence: ghcontrol flows that read TRYTOND_CONFIG through his-50/ghis_env (refresh instance, add-package activation) work unchanged, but a bare ghcontrol createdb for a second instance needs PGPASSWORD exported from /root/gnu-health.creds first. Peer-auth expectations from the vanilla guide will not match this container.",
+            "type": "warning"
+        },
+        {
+            "text": "Secrets: the PostgreSQL password and the Tryton admin password are generated at install time (hex only) and written only to /root/gnu-health.creds (mode 0600, never printed); the database password also lives in /opt/gnuhealth/his-50/etc/trytond.conf (mode 0600). The admin password reaches trytond-admin through a mode-0600 TRYTONPASSFILE under etc/ that is deleted on success and failure alike (ghcontrol leaves its copy in a predictable /tmp dotfile with the process umask). Captured install/admin logs under his-50/log are mode 0600. Anyone who can read the creds file or trytond.conf owns the database and can reset the admin login; change the admin password after first login. There is no default password -- upstream Ansible's gnusolidario fallback is not used anywhere here.",
+            "type": "warning"
+        },
+        {
+            "text": "Production serving shape: gunicorn (unix socket under his-50/run, 2 workers, timeout 300) behind nginx terminating HTTPS on 443, per upstream's production guide; the built-in werkzeug server (0.0.0.0:8000 in ghcontrol's generated config; loopback-only here as a safety deviation) is a development server and must not serve real traffic -- the systemd unit deliberately starts gunicorn, not start_gnuhealth. The certificate is self-signed for var_gnu_health_fqdn when preset, else the container IP; browsers and GTK clients will warn until you install a real certificate in his-50/etc/tls and restart nginx. Allow only 443/tcp to this container in the Proxmox host firewall; PostgreSQL 5432 is loopback-only inside the guest by design and must not be published.",
+            "type": "warning"
+        },
+        {
+            "text": "Adding functionality afterwards: ghcontrol is installed inside the venv (as a gnuhealth dependency), so operators can still use upstream's supported flow as the gnuhealth user: his-50/ghis_env ghcontrol, add the department package (lab, surgery, inpatient, etc.), refresh the instance, then activate modules per database in the client (Administration, Modules). Upstream reserves the special all package for training/evaluation and recommends core-only first; installing extra packages increases complexity and must be studied per institution. LibreOffice headless is installed for report conversion per upstream's Debian requirement list.",
+            "type": "info"
+        },
+        {
+            "text": "Host responsibilities this script cannot do for you: encrypted storage (LUKS/ZFS) for PostgreSQL data and /opt/gnuhealth/his-50/attach, NTP sync on server and clients (upstream calls both out as part of a proper installation -- timestamps can have legal value), a stable container IP/DNS name if workstations must find the server by name, and backups of the database dump plus /opt/gnuhealth (config includes the database password) and /root/gnu-health.creds. Take a Proxmox backup before updates and before adding packages.",
+            "type": "warning"
+        },
+        {
+            "text": "Updates run through /usr/bin/update (gnu-health-update): it snapshots the database (pg_dump), the etc tree and the pip freeze into /var/backups/gnu-health/<timestamp> (mode 0700; secret-bearing, prune by hand), pip-upgrades gnuhealth inside the existing venv under the recorded constraints (latest 5.0.x by default, or an exact 5.0.x), refreshes the instance with trytond-admin --all -- the same refresh ghcontrol runs -- restarts gunicorn and gates on the HTTPS probe. On failure it reinstalls the previous pin, refreshes again and re-probes. Rollback honesty: database migrations by newer modules may be irreversible by downgrade alone; if the rollback probe fails, restore the snapshot dump manually. The pip constraints recorded at install time are the update baseline; bump them together with the pin when moving series.",
+            "type": "info"
+        },
+        {
+            "text": "E2E waiver: CI end-to-end creation is waived for this script. (1) Interactive-installer shape: upstream's supported entry point is the curses gnuhealth-control (root-created OS/PG users, prompted DB/admin creation, re-login); this installer reproduces its underlying commands non-interactively, and an automated harness cannot meaningfully exercise the curses flows being deliberately bypassed. (2) Client split: the usable UI is the GTK gnuhealth-client on a separate workstation (system GTK stack, GUI login, first-run company wizard) -- there is no browser UI in the core install for a headless probe to log into, and the dockur harness has no workstation. (3) Resources are not a barrier: the harness derives the guest size from this script's 4096 MB / 20 GB defaults within caps of 8192 MB / 32 GB (heretek/tests/e2e/run-ct-test.sh), and the workflow passes no resource overrides, so sizing alone does not prevent an E2E attempt -- the waiver rests on (1) and (2). Verified instead against live upstream evidence on 2026-12-15: ghcontrol 5.0.4 argparse/main and its install/instance task lists, trytond-admin 7.0.63 TRYTONPASSFILE semantics (trytond/admin.py), the vanilla installation docs (Debian 13 tested, PostgreSQL >= 15, gunicorn/nginx production sample, client chapter), the upstream Ansible roles, and a Python 3.13 pip dry-run proving the pinned constraints resolve when pg_config exists.",
+            "type": "info"
+        }
+    ]
+}

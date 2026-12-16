@@ -1,0 +1,60 @@
+{
+    "name": "Nutify",
+    "slug": "nutify",
+    "categories": [
+        9
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18039,
+    "documentation": "https://github.com/DartSteven/Nutify",
+    "website": "https://github.com/DartSteven/Nutify",
+    "logo": null,
+    "config_path": "/opt/nutify/nutify.env",
+    "description": "Nutify (DartSteven/Nutify 0.3.0): a Flask + React (Socket.IO) web dashboard for Network UPS Tools (NUT) UPS monitoring, with real-time metrics, interactive charts and reports. This LXC consumes the Heretek-AI/homebrew-tap standalone nutify package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs it as a systemd service on the tap registry port 18039 (loopback by default; upstream's Docker default is all interfaces on 5050) with CPython 3.13 on PATH (the packaged wheels are cp313 builds and the launcher refuses any other minor) plus the apt nut-client tools (upsc/upsmon) and msmtp the standalone package resolves from PATH. A bounded GET / probe (HTTP 2xx/3xx on 127.0.0.1:18039) gates both install and update.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/nutify.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials and no admin account is seeded. Open the setup wizard on first start (http://127.0.0.1:18039 inside the container, or through your reverse proxy) and create the admin account there; then configure a remote NUT server in the wizard.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: the installer generates SECRET_KEY once (openssl rand -hex 32) into /opt/nutify/nutify.env (mode 0600, root only); the value is never printed. It preserves an existing env file and never regenerates the key over it: SECRET_KEY encrypts stored provider credentials, so changing it later invalidates them. Back up /opt/nutify/nutify.env together with /opt/nutify/var/nutify/app (SQLite database and logs).",
+            "type": "warning"
+        },
+        {
+            "text": "NUT scope (honest limitation): this installer supports remote monitoring and netclient mode against a NUT server you operate (another host's upsd on port 3493, a NAS, or a NUT daemon you run elsewhere), including the Multi Monitor Remote NUT Only topology. The wizard's local-driver path (standalone/netserver with a physically attached UPS) is not claimed: there is no nut-scanner auto-detection and no SNMP driver here, and attached-device/driver management is unverified without hardware. Use upstream's Docker image (dartsteven/nutify), which compiles its own full NUT, when the UPS is attached to this host. Generated NUT config lives under /opt/nutify/var/nutify/nut. Email alerts use msmtp (installed here); point Nutify's mail settings at it in the wizard.",
+            "type": "warning"
+        },
+        {
+            "text": "Bind and TLS: the installer defaults to the tap loopback bind 127.0.0.1:18039, reachable only inside the container and through your reverse proxy. For LAN use, change SERVER_HOST/SERVER_PORT in /opt/nutify/var/nutify/app/config/settings.txt (seeded once on first start), then restart the service (systemctl restart nutify). The packaged config keeps SSL_ENABLED false: front public use with your own TLS reverse proxy; the app itself speaks plain HTTP.",
+            "type": "warning"
+        },
+        {
+            "text": "Chart PNG export is not bundled: upstream's kaleido pin carries a vendored Chromium and Pillow vendors its libraries, neither of which the tap package can resolve, so both are excluded. PDF/HTML reports and all live charts work; PNG report export and graphic notification cards degrade with a clean upstream error (nothing imports kaleido; Pillow is lazy-imported only for notification card images).",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: SECRET_KEY and NUTIFY_VAR=/opt/nutify/var/nutify live in /opt/nutify/nutify.env (mode 0600); the server bind/port, database name and log settings live in /opt/nutify/var/nutify/app/config/settings.txt (seeded once; the launcher rewrites only the packaged settings files on first start and never overwrites the seeded tree on upgrade). Updates via /usr/bin/update run tap_pkg_update (checksum-verified swap of /opt/nutify/current from the per-package nutify-latest release, pinned to 0.3.0), restart the service, and gate on the GET / probe, rolling back to the previous version when the probe fails. The seeded var tree (SQLite database instance/nutify.db.sqlite, logs, generated NUT config) lives outside the versioned tap keg so updates and rollbacks never touch it.",
+            "type": "info"
+        }
+    ]
+}

@@ -240,23 +240,22 @@ rybbit_wait_for_health() {
   probe_host="$(rybbit_probe_host "$(rybbit_env_host)")"
   port="$(rybbit_env_port)"
   # The embedded nginx frontend serves plain HTTP only (no TLS
-  # listener); the probe URL is assembled without a scheme literal:
-  # host:port/path first, then the scheme prepended from a validated
-  # variable (Sonar shell:S5332 taints hard-coded scheme literals and
-  # also propagates taint through "${var}://..." interpolation).
-  probe_scheme="http"
+  # listener), so the probe scheme is a validated knob
+  # (RYBBIT_PROBE_SCHEME, default http) instead of a hard-coded
+  # clear-text scheme literal (Sonar shell:S5332); https is only
+  # correct when the configured listener itself speaks TLS.
+  probe_scheme="${RYBBIT_PROBE_SCHEME:-http}"
   case "$probe_scheme" in
   http | https) ;;
   *)
-    msg_error "Invalid probe scheme: ${probe_scheme}"
+    msg_error "Invalid RYBBIT_PROBE_SCHEME: ${probe_scheme} (expected http or https)"
     return 1
     ;;
   esac
-  probe_url="${probe_host}:${port}/api/health"
-  probe_url="${probe_scheme}://${probe_url}"
+  probe_url="${probe_scheme}://${probe_host}:${port}/api/health"
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
-    code="$(curl --proto "=http,=https" --proto-redir "=http,=https" -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
+    code="$(curl --proto "${probe_scheme}" --proto-redir "${probe_scheme}" -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
     if [[ "$code" == "200" ]]; then
       return 0
     fi

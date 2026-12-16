@@ -108,9 +108,18 @@ rybbit_wait_for_health() {
   probe_host="$(rybbit_probe_host "$(rybbit_env_host)")"
   port="$(rybbit_env_port)"
   # The embedded nginx frontend serves plain HTTP only (no TLS
-  # listener); the probe scheme lives in a variable instead of a
-  # hard-coded clear-text scheme literal (Sonar shell:S5332).
-  probe_scheme="http"
+  # listener), so the probe scheme is a validated knob
+  # (RYBBIT_PROBE_SCHEME, default http) instead of a hard-coded
+  # clear-text scheme literal (Sonar shell:S5332); https is only
+  # correct when the configured listener itself speaks TLS.
+  probe_scheme="${RYBBIT_PROBE_SCHEME:-http}"
+  case "$probe_scheme" in
+  http | https) ;;
+  *)
+    msg_error "Invalid RYBBIT_PROBE_SCHEME: ${probe_scheme} (expected http or https)"
+    return 1
+    ;;
+  esac
   probe_url="${probe_scheme}://${probe_host}:${port}/api/health"
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do

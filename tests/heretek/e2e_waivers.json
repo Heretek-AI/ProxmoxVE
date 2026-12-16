@@ -725,6 +725,19 @@
       "catalog_note": "frontend/public/json/rotki.json"
     },
     {
+      "app": "saleor",
+      "script": "ct/saleor.sh",
+      "type": "ct",
+      "reason_class": "docker-nesting",
+      "reason": "E2E waiver: Docker-in-LXC in the dockur/proxmox harness is triple-nested (Docker in LXC in the dockur VM), so the CI E2E for this five-image Compose stack is expected to fail or time out on nesting alone...",
+      "waiver_note": "E2E waiver: Docker-in-LXC in the dockur/proxmox harness is triple-nested (Docker in LXC in the dockur VM), so the CI E2E for this five-image Compose stack is expected to fail or time out on nesting alone. The harness derives guest sizing from this script's declared defaults (8192 MB RAM and 25 GB disk, within its 8192 MB RAM / 32 GB disk caps), so there is no resource-cap mismatch. This registry (tests/heretek/e2e_waivers.json) is the source of truth for this waiver. The embedded compose stack was instead rendered and validated locally (docker compose config) against the live pinned digests, and the install/updater scripts were ShellChecked including their embedded updater body.",
+      "owner": "BillyOutlast",
+      "expires_at": "2027-06-14",
+      "renewal_policy": "180d from 2026-12-16; renew by extending expires_at with a fresh PR (D4)",
+      "ref": "Heretek-AI/ProxmoxVE PR #1008",
+      "catalog_note": "frontend/public/json/saleor.json"
+    },
+    {
       "app": "senaite",
       "script": "ct/senaite.sh",
       "type": "ct",

@@ -855,6 +855,19 @@
       "catalog_note": "frontend/public/json/suna.json"
     },
     {
+      "app": "supabase",
+      "script": "ct/supabase.sh",
+      "type": "ct",
+      "reason_class": "docker-nesting",
+      "reason": "E2E waiver: Docker-in-LXC in the dockur/proxmox harness is triple-nested (Docker in LXC in the dockur VM), so the CI E2E for this eleven-service Compose stack is expected to fail or time out on...",
+      "waiver_note": "E2E waiver: Docker-in-LXC in the dockur/proxmox harness is triple-nested (Docker in LXC in the dockur VM), so the CI E2E for this eleven-service Compose stack is expected to fail or time out on nesting and resources alone. The harness derives guest sizing from this script's declared defaults (8192 MB RAM and 30 GB disk, above its 1 GB/8 GB test-container caps), and the stack also requires pulling eleven large images plus initializing PostgreSQL. The embedded Compose stack was instead rendered and validated locally (docker compose config) against the live pinned digests, and the installer/updater shell and embedded config files were ShellChecked. This registry (tests/heretek/e2e_waivers.json) is the source of truth for this waiver.",
+      "owner": "BillyOutlast",
+      "expires_at": "2027-06-14",
+      "renewal_policy": "180d from 2026-12-16; renew by extending expires_at with a fresh PR (D4)",
+      "ref": "Heretek-AI/ProxmoxVE feat/issue-415-supabase",
+      "catalog_note": "frontend/public/json/supabase.json"
+    },
+    {
       "app": "tacticalrmm",
       "script": "ct/tacticalrmm.sh",
       "type": "ct",

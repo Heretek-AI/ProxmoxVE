@@ -37,7 +37,7 @@
             "type": "info"
         },
         {
-            "text": "Server-only scope (E2E waiver part 1): there is deliberately no user interface in this container. Staff use the separate GTK gnuhealth-client on their workstations (its own venv plus system GTK packages per OS; upstream docs section Installation of the GNU Health Client), pointed at this container's name or IP. The Sao web client is an optional add-on this installer does not wire. First login as user admin opens a wizard to create your company (health centre) -- set the institution attribute on the party form per upstream docs -- and only afterwards should you create additional users. A server container with no workstation client is not yet a usable hospital system; budget for the client installs.",
+            "text": "Server-only scope: there is deliberately no user interface in this container. Staff use the separate GTK gnuhealth-client on their workstations (its own venv plus system GTK packages per OS; upstream docs section Installation of the GNU Health Client), pointed at this container's name or IP. The Sao web client is an optional add-on this installer does not wire. First login as user admin opens a wizard to create your company (health centre) -- set the institution attribute on the party form per upstream docs -- and only afterwards should you create additional users. A server container with no workstation client is not yet a usable hospital system; budget for the client installs.",
             "type": "warning"
         },
         {

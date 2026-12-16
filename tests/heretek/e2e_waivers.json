@@ -335,6 +335,19 @@
       "catalog_note": "frontend/public/json/gns3-server.json"
     },
     {
+      "app": "gnu-health",
+      "script": "ct/gnu-health.sh",
+      "type": "ct",
+      "reason_class": "interactive-install",
+      "reason": "E2E waiver: CI end-to-end creation is waived for this script. (1) Interactive-installer shape: upstream's supported entry point is the curses gnuhealth-control...",
+      "waiver_note": "E2E waiver: CI end-to-end creation is waived for this script. (1) Interactive-installer shape: upstream's supported entry point is the curses gnuhealth-control (root-created OS/PG users, prompted DB/admin creation, re-login); this installer reproduces its underlying commands non-interactively, and an automated harness cannot meaningfully exercise the curses flows being deliberately bypassed. (2) Client split: the usable UI is the GTK gnuhealth-client on a separate workstation (system GTK stack, GUI login, first-run company wizard) -- there is no browser UI in the core install for a headless probe to log into, and the dockur harness has no workstation. (3) Resources: the harness caps test containers at 1 GB RAM / 8 GB disk, below this 4 GB / 20 GB provisioning (PostgreSQL 17, LibreOffice, a source-built psycopg2 and a full Tryton venv do not fit honestly in that envelope), so an E2E attempt would fail on resources alone. Verified instead against live upstream evidence on 2026-12-15: ghcontrol 5.0.4 argparse/main and its install/instance task lists, trytond-admin 7.0.63 TRYTONPASSFILE semantics (trytond/admin.py), the vanilla installation docs (Debian 13 tested, PostgreSQL >= 15, gunicorn/nginx production sample, client chapter), the upstream Ansible roles, and a Python 3.13 pip dry-run proving the pinned constraints resolve when pg_config exists.",
+      "owner": "BillyOutlast",
+      "expires_at": "2027-06-14",
+      "renewal_policy": "180d from 2026-12-16 registration; renew by extending expires_at with a fresh PR (D4)",
+      "ref": "Heretek-AI/ProxmoxVE PR #1012",
+      "catalog_note": "frontend/public/json/gnu-health.json"
+    },
+    {
       "app": "graphite",
       "script": "ct/graphite.sh",
       "type": "ct",

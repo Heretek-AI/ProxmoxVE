@@ -303,20 +303,16 @@ if [[ "$(runuser -u postgres -- psql -tAc "SELECT 1 FROM pg_roles WHERE rolname 
   unset GNUHEALTH_DB_PASSWORD GNUHEALTH_ADMIN_PASSWORD
   exit 1
 fi
-(
-  umask 077
-  cat >"/root/.gnu-health-role.sql" <<EOF
-CREATE ROLE ${DB_USER} LOGIN CREATEDB NOSUPERUSER NOCREATEROLE PASSWORD '${GNUHEALTH_DB_PASSWORD}';
-EOF
-)
-chmod 600 "/root/.gnu-health-role.sql"
-if ! runuser -u postgres -- psql -v ON_ERROR_STOP=1 -f "/root/.gnu-health-role.sql" >/dev/null 2>&1; then
-  rm -f "/root/.gnu-health-role.sql"
+# The SQL goes over stdin, never a file: a file under /root would be
+# unreadable to the postgres user (/root is mode 0700), which is how
+# the dockur E2E caught this. The role name is a fixed constant and
+# the password is hex-only (shape-checked above), so interpolating
+# both into the statement cannot break out of it.
+if ! printf "CREATE ROLE %s LOGIN CREATEDB NOSUPERUSER NOCREATEROLE PASSWORD '%s';\n" "$DB_USER" "$GNUHEALTH_DB_PASSWORD" | runuser -u postgres -- psql -v ON_ERROR_STOP=1 >/dev/null 2>&1; then
   msg_error "Creating the PostgreSQL role ${DB_USER} failed. Check: journalctl -u postgresql -n 50."
   unset GNUHEALTH_DB_PASSWORD GNUHEALTH_ADMIN_PASSWORD
   exit 1
 fi
-rm -f "/root/.gnu-health-role.sql"
 for pg_hba_line in "127.0.0.1/32" "::1/128"; do
   if ! grep -Eq "^host[[:space:]]+all[[:space:]]+all[[:space:]]+${pg_hba_line}[[:space:]]+scram-sha-256" "/etc/postgresql/${PG_MAJOR}/main/pg_hba.conf"; then
     msg_error "pg_hba.conf has no scram-sha-256 host line for ${pg_hba_line}; the loopback password login this installer configures would not be accepted. Edit /etc/postgresql/${PG_MAJOR}/main/pg_hba.conf, reload PostgreSQL, and reinstall."

@@ -1,0 +1,56 @@
+{
+    "name": "Cloudflare Mesh",
+    "slug": "cloudflare-mesh",
+    "categories": [
+        4
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18106,
+    "documentation": "https://developers.cloudflare.com/mesh/",
+    "website": "https://developers.cloudflare.com/mesh/",
+    "logo": null,
+    "config_path": "/opt/cloudflare-mesh/cloudflare-mesh.env",
+    "description": "Cloudflare Mesh nodes (formerly WARP Connectors): a headless Cloudflare One Client connector that joins the container to your Cloudflare Zero Trust private network with its own Mesh IP (100.96.0.0/12). This LXC installs the proprietary upstream cloudflare-mesh client package from pkg.cloudflareclient.com (warp-svc daemon and warp-cli) with TUN passthrough (var_tun=yes inside an unprivileged container), then consumes the Heretek-AI/homebrew-tap standalone cloudflare-mesh wrapper (tap-pkg.func, checksum-verified, no Linuxbrew) that registers the node once with warp-cli connector new, connects, and follows warp-cli --listen. The tap port 18106 is reserved only (nothing listens: the node is an outbound connector). The node token is an operator secret kept in the mode-0600 /opt/cloudflare-mesh/cloudflare-mesh.env file, preserved across reinstall and tap updates; a bounded warp-cli status Connected probe gates install and update with rollback.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/cloudflare-mesh.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 1024,
+                "hdd": 4,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there is no default login or UI: Cloudflare Mesh is a headless private-network node with no local listening port (tap port 18106 is reserved-only, configurable: false). Create the node in the Cloudflare dashboard under Networking > Mesh > Add participant > Add node, copy its connector token (starts with eyJhIjoi), then set MESH_NODE_TOKEN in /opt/cloudflare-mesh/cloudflare-mesh.env (mode 0600) and run systemctl restart warp-svc cloudflare-mesh. If var_cloudflare_mesh_token (or CLOUDFLARE_MESH_TOKEN) was not preset before container creation, the installer seeds a placeholder token and leaves the service enabled but stopped until you configure the real one. Verify with cloudflare-mesh status (expect Status update: Connected) and the node showing Online with a Mesh IP in the dashboard; a Connected status alone does not prove peer connectivity, so test the intended protocol.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: the Cloudflare Mesh node token is a secret: anyone with it can register a host as this node. It is stored only in /opt/cloudflare-mesh/cloudflare-mesh.env (mode 0600, outside the versioned tap keg); the installer never prints it, preserves an existing env file across reinstalls and updates without regenerating, and the systemd unit carries only the env-file path (not the token). Back up the token with your Cloudflare Mesh node identity; to rotate, delete the registration in the dashboard or with cloudflare-mesh registration-delete, replace MESH_NODE_TOKEN, and restart the service. The tap standalone package is a text-keg wrapper only (no Cloudflare binaries); the proprietary upstream cloudflare-mesh apt package provides warp-svc and warp-cli.",
+            "type": "warning"
+        },
+        {
+            "text": "Cloudflare account requirements: a Zero Trust organization with an active subscription (the Free plan works); a Mesh-node device profile configured for MASQUE (the default) with Split Tunnels in Include mode routing 100.96.0.0/12 through Cloudflare; unique device IPs, Mesh/offramp connectivity, TCP/UDP Gateway proxying, and the Cloudflare One Client in Traffic and DNS mode. Hostname routes, IPv6 CIDR routes, and high availability do not work if the device profile uses WireGuard instead of MASQUE. The dashboard wizard or APIs/Terraform configure these settings once for a new account.",
+            "type": "warning"
+        },
+        {
+            "text": "TUN and network wiring: the installer requires /dev/net/tun (var_tun=yes passes it through to the unprivileged container) and installs the cloudflare-mesh apt package from pkg.cloudflareclient.com (its warp-svc.service daemon manages registration under /var/lib/cloudflare-warp and reconnects after reboots). Egress must allow Cloudflare's WARP ports/IPs. Reaching the node by its own Mesh IP needs no IP forwarding; advertising CIDR routes does: write the sysctl settings and apply them with sysctl -p /etc/sysctl.d/99-zzz-cloudflare-warp-connector.conf (plain sysctl --system fails in unprivileged CTs), then advertise the route in the Mesh dashboard. Do not run this node in the same container as cloudflared: the Mesh node captures outbound traffic and breaks cloudflared's connections. There is no loopback/TLS listener to expose: do not expect a local URL, and keep the token out of tickets or logs.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and updates: the node token lives in /opt/cloudflare-mesh/cloudflare-mesh.env (mode 0600); apply edits with systemctl restart warp-svc cloudflare-mesh. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 2026.9.3927.0 (the per-package cloudflare-mesh-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json and Formula/cloudflare-mesh.rb), relink the launcher, restart warp-svc and cloudflare-mesh, and gate on the bounded warp-cli status Connected probe, rolling back to the previous wrapper when restart or probe fails. The upstream apt package is updated separately with apt-get update && apt-get install --only-upgrade -y cloudflare-mesh. Until the standalone cloudflare-mesh artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated. Licence: the upstream Cloudflare One Client is proprietary/closed-source (Debian License: unknown, Cloudflare terms) and is not redistributed by the tap; only the tap wrapper scripts are MIT-licensed.",
+            "type": "info"
+        }
+    ]
+}

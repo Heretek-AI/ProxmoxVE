@@ -1,0 +1,61 @@
+{
+    "name": "Soularr",
+    "slug": "soularr",
+    "categories": [
+        13,
+        14
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18047,
+    "documentation": "https://github.com/mrusse/soularr",
+    "website": "https://soularr.net",
+    "logo": null,
+    "config_path": "/opt/soularr/var/soularr/config.ini",
+    "description": "Soularr (upstream mrusse/soularr 1.2.3): connects Lidarr wanted albums/artists to Soulseek downloads through Slskd and tells Lidarr to import completed files, running the periodic worker plus an unauthenticated Flask/Waitress WebUI on tap registry port 18047 (loopback by default). This LXC consumes the Heretek-AI/homebrew-tap standalone soularr package via tap-pkg.func (checksum-verified, no Linuxbrew), provisions CPython 3.12 via uv (the packaged wheels are cp312), seeds service env and config.ini once outside the versioned keg, and gates install/update on a bounded WebUI HTTP probe. Lidarr and Slskd are external and not bundled; the standalone soularr .tar.zst is not published yet, so install and update fail closed until the tap soularr-latest release exists.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/soularr.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 1024,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default application credentials and no account is seeded. Edit /opt/soularr/var/soularr/config.ini (mode 0600, seeded once from the packaged upstream sample) to replace both placeholder API keys and set [Lidarr] host_url/download_dir and [Slskd] host_url/download_dir/api_key, then run systemctl restart soularr. The WebUI config editor can also edit the file in a browser. Lidarr and Slskd are NOT bundled; all three programs must access the same Slskd download directory with a consistent user/group or imports fail.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: config.ini holds both the Lidarr and Slskd API keys (mode 0600). /opt/soularr/soularr.env (mode 0600) deliberately carries only non-secret daemon settings (SOULARR_HOST, SOULARR_PORT, SOULARR_VAR, SCRIPT_INTERVAL, WEBUI_ENABLED) and must never hold API keys. The installer and updater preserve both files and never overwrite operator edits; back up /opt/soularr/var/soularr together with config.ini.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS and exposure warning: the WebUI has NO authentication, can read and rewrite config.ini (including both API keys), streams logs, and deletes failed-import folders. The installer binds loopback 127.0.0.1:18047 in plain HTTP by default (the tap formula service bind; upstream's Docker default is all-interfaces 0.0.0.0:8265) and the tap launcher rejects non-loopback hosts. For remote access put your own authenticated TLS reverse proxy in front of the loopback bind; never expose the WebUI raw to LAN or internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Standalone package availability: the tap formula notes that no standalone .tar.zst package is published for soularr yet (the Python runtime relocation is deferred, as for taggarr). Both install and /usr/bin/update fail closed with nothing activated until Heretek-AI/homebrew-tap publishes the per-package soularr-latest release (workflow_dispatch 'Build Standalone Packages' with package=soularr). The installer provisions CPython 3.12 via uv and links /usr/local/bin/python3.12 because the packaged wheels are cp312 builds and the launcher refuses other minors.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and updates: /opt/soularr/soularr.env holds SOULARR_HOST/SOULARR_PORT/SOULARR_VAR/SCRIPT_INTERVAL/WEBUI_ENABLED (apply edits with systemctl restart soularr); /opt/soularr/var/soularr/config.ini holds API keys and download settings. Both live outside the versioned tap keg so updates never orphan them. Updates via /usr/bin/update call tap_pkg_update with the exact pinned version 1.2.3 (the per-package soularr-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; bump the pin in ct/soularr.sh with the tap formula), relink /usr/local/bin/soularr, restart the service, and gate on the bounded GET / WebUI probe, rolling back to the previous version on restart or probe failure.",
+            "type": "info"
+        },
+        {
+            "text": "Licence: GPL-3.0-only (upstream mrusse/soularr). Review upstream terms before redistribution or hosted use.",
+            "type": "info"
+        }
+    ]
+}

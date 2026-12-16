@@ -1,0 +1,57 @@
+{
+  "name": "Mend Renovate CE",
+  "slug": "mend-renovate-ce",
+  "categories": [
+    19,
+    20
+  ],
+  "date_created": "2026-12-16",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://github.com/mend/renovate-ce-ee/blob/main/docs/configuration-options.md",
+  "website": "https://github.com/mend/renovate-ce-ee",
+  "logo": null,
+  "config_path": "/opt/mend-renovate-ce/.env",
+  "description": "Mend Renovate Community Edition (CE) is PROPRIETARY software (not open-source): it automates dependency updates via a single Docker-based Server + Worker container with an SQLite database by default. This script pins the CE image by digest, collects the operator-supplied license key and TOS acceptance at install, and stores the generated API secret in /opt/mend-renovate-ce/.env.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/mend-renovate-ce.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 15,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "PROPRIETARY software: Mend Renovate CE requires a Mend license key (MEND_RNV_LICENSE_KEY) plus explicit Terms of Service acceptance (MEND_RNV_ACCEPT_TOS=Y). Only the docs/examples in mend/renovate-ce-ee are MIT-licensed. Register for a free CE key at https://www.mend.io/renovate-community/",
+      "type": "warning"
+    },
+    {
+      "text": "The installer ships NO license key: without a valid key and TOS acceptance the service will not start usefully. Set both in /opt/mend-renovate-ce/.env, then run: systemctl restart mend-renovate-ce",
+      "type": "warning"
+    },
+    {
+      "text": "Finish VCS setup (GitHub App ID/key per upstream examples/env/github.env) in /opt/mend-renovate-ce/.env, then restart the service.",
+      "type": "info"
+    },
+    {
+      "text": "Webhooks/API: http://<IP>:80 (the server listens on 8080 inside the container).",
+      "type": "info"
+    },
+    {
+      "text": "SQLite database: /opt/mend-renovate-ce/db/renovate-db.sqlite. Job logs: /opt/mend-renovate-ce/logs. PostgreSQL/MinIO are documented manual options (see upstream examples/env/), not defaults.",
+      "type": "info"
+    }
+  ]
+}

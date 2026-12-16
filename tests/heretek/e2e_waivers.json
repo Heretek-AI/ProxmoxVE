@@ -892,6 +892,19 @@
       "renewal_policy": "180d from 2026-12-16 migration; renew by extending expires_at with a fresh PR (grandfathered migration, D4)",
       "ref": "docs/testing/e2e-improvement-proposal.md (PR #1004, Phase 0/1.6)",
       "catalog_note": "frontend/public/json/yacy.json"
+    },
+    {
+          "app": "robosats",
+          "script": "ct/robosats.sh",
+          "type": "ct",
+          "reason_class": "other",
+          "reason": "E2E waiver: the dockur/proxmox harness is a nested VM whose network cannot be relied on for Tor egress (directory-authority access and .onion reachability of the public coordinators through the socat bridges), and the client shape's whole purpose is Tor-mediated coordinator access...",
+          "waiver_note": "E2E waiver: the dockur/proxmox harness is a nested VM whose network cannot be relied on for Tor egress (directory-authority access and .onion reachability of the public coordinators through the socat bridges), and the client shape's whole purpose is Tor-mediated coordinator access, so end-to-end coordinator reachability cannot be proven inside that harness even though the local HTTPS frontend serves without Tor bootstrap. The CI E2E for this script is therefore waived for Tor egress specifically; there is no per-script E2E ignore list in this repo to update - the waiver lives in the PR body, in tests/heretek/e2e_waivers.json (reason_class other) and here. The embedded compose stack was instead rendered and validated locally (docker compose config) against the live pinned digests, and the installer's own bounded probe verifies the client root over HTTPS.",
+          "owner": "BillyOutlast",
+          "expires_at": "2027-06-14",
+          "renewal_policy": "180d from 2026-12-16; renew by extending expires_at with a fresh PR (waiver added with the script, D4)",
+          "ref": "Heretek-AI/homebrew-tap PR 242 docs/robosats-assessment.md (client-only shape); Heretek-AI/ProxmoxVE issue 355",
+          "catalog_note": "frontend/public/json/robosats.json"
     }
   ]
 }

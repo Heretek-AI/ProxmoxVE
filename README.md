@@ -6,7 +6,7 @@
   One-command Proxmox VE installations for services, containers, and VMs — built on the foundation of <a href="https://github.com/tteck">@tteck</a>'s original work</p>
 
   <p>
-    <a href="https://helpful-scripts.com/"><img src="https://img.shields.io/badge/Catalogue-helpful--scripts.com-29655d?style=flat-square" alt="Catalogue" /></a>
+    <a href="https://heretek-ai.github.io/ProxmoxVE/"><img src="https://img.shields.io/badge/Catalogue-heretek--ai.github.io-29655d?style=flat-square" alt="Catalogue" /></a>
     <a href="https://github.com/Heretek-AI/homebrew-tap"><img src="https://img.shields.io/badge/Prebuilt_Packages-homebrew--tap-845f1f?style=flat-square" alt="Homebrew Tap" /></a>
     <a href="https://github.com/Heretek-AI/ProxmoxVE/actions/workflows/heretek-script-test.yml"><img src="https://img.shields.io/badge/CI-heretek--script--test-af1d26?style=flat-square" alt="CI" /></a>
     <a href="https://github.com/Heretek-AI/ProxmoxVE/blob/main/CHANGELOG.md"><img src="https://img.shields.io/badge/Changelog-view-764294?style=flat-square" alt="Changelog" /></a>
@@ -53,7 +53,7 @@ Install and configure popular self-hosted services with a single command — no 
 
 The fastest way to find and forge your next service:
 
-1. Go to **[helpful-scripts.com](https://helpful-scripts.com/)**
+1. Go to **[heretek-ai.github.io/ProxmoxVE](https://heretek-ai.github.io/ProxmoxVE/)**
 2. Search for the service you want (e.g. "Home Assistant", "Immich", "Gufo")
 3. Copy the one-line install command from the script page
 4. Open your **Proxmox Shell** and paste it
@@ -112,7 +112,7 @@ The catalogue covers a wide range of categories. A few examples:
 | AI & ML         | Gufo, Kyojin, Crucible, InvokeAI, Open WebUI                    |
 | Dev & Tools     | Gitea, Dockge, code-server, n8n                                 |
 
-> Browse the full catalogue at **[helpful-scripts.com](https://helpful-scripts.com/)** — new scripts are forged regularly.
+> Browse the full catalogue at **[heretek-ai.github.io/ProxmoxVE](https://heretek-ai.github.io/ProxmoxVE/)** — new scripts are forged regularly.
 
 ---
 

@@ -29,6 +29,15 @@ Install and configure popular self-hosted services with a single command — no 
 
 ---
 
+## Two-repo architecture
+
+| Repository | Role | Output |
+| --- | --- | --- |
+| **[`Heretek-AI/ProxmoxVE`](https://github.com/Heretek-AI/ProxmoxVE)** (this repo) | Proxmox VE LXC (`ct/`, `install/`), VM (`vm/`), and catalog frontend (`frontend/`) | One-command installers + `/usr/bin/update` |
+| **[`Heretek-AI/homebrew-tap`](https://github.com/Heretek-AI/homebrew-tap)** | Automated build factory (Homebrew Formulae + CI standalone builder) | Homebrew bottles (GHCR) + relocatable Linux `x86_64` `.tar.zst` tarballs, `SHA256SUMS`, and `manifest.json` on GitHub Releases |
+
+---
+
 ## Requirements
 
 | Component      | Details                                          |

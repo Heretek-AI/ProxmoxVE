@@ -141,7 +141,7 @@ jobs:
             diff_base="$(git merge-base "$BASE_SHA" "$HEAD_SHA")"
           fi
           python3 - "$diff_base" "$HEAD_SHA" <<'PY'
-          import json, re, subprocess, sys, urllib.request, urllib.error
+          import json, re, shlex, subprocess, sys, urllib.request, urllib.error
 
           diff_base, head_sha = sys.argv[1], sys.argv[2]
           changed = subprocess.check_output(
@@ -149,15 +149,67 @@ jobs:
               text=True,
           ).splitlines()
 
-          pkgs = set()
-          for path in changed:
-              try:
-                  txt = open(path, encoding="utf-8", errors="ignore").read()
-              except OSError:
-                  continue
-              for m in re.finditer(r'^\s*tap_pkg_(?:install|update)\s+"?([a-z0-9][a-z0-9._-]*)"?', txt, re.M):
-                  pkgs.add(m.group(1))
+          assign_re = re.compile(
+              r"^\s*(?:readonly\s+|export\s+|local\s+)?([A-Za-z_][A-Za-z0-9_]*)="
+              r'(?:"([^"]*)"|\'([^\']*)\'|([^\s#;]+))'
+          )
+          var_re = re.compile(r"^\$\{?([A-Za-z_][A-Za-z0-9_]*)(?:[:-][^}]*)?\}?$")
 
+          def constants_for(text):
+              values = {}
+              for line in text.splitlines():
+                  m = assign_re.match(line)
+                  if m:
+                      values[m.group(1)] = m.group(2) or m.group(3) or m.group(4)
+              return values
+
+          def package_refs(path):
+              text = open(path, encoding="utf-8", errors="ignore").read()
+              consts = constants_for(text)
+              joined = re.sub(r"\\\n\s*", " ", text)
+              found, unresolved = [], []
+              for line in joined.splitlines():
+                  if "tap_pkg_install" not in line and "tap_pkg_update" not in line:
+                      continue
+                  lex = shlex.shlex(line, posix=True, punctuation_chars=";&|()")
+                  lex.whitespace_split = True
+                  lex.commenters = "#"
+                  try:
+                      tokens = list(lex)
+                  except ValueError:
+                      unresolved.append(f"{path}: cannot lex {line.strip()}")
+                      continue
+                  for idx, token in enumerate(tokens):
+                      if token not in ("tap_pkg_install", "tap_pkg_update"):
+                          continue
+                      if idx + 1 >= len(tokens):
+                          unresolved.append(f"{path}: missing package argument")
+                          continue
+                      arg = tokens[idx + 1]
+                      var = var_re.match(arg)
+                      if var:
+                          if var.group(1) not in consts:
+                              unresolved.append(f"{path}: unresolved ${var.group(1)}")
+                              continue
+                          arg = consts[var.group(1)]
+                      if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", arg):
+                          unresolved.append(f"{path}: unresolved package argument {arg!r}")
+                          continue
+                      found.append(arg)
+              return found, unresolved
+
+          pkgs, unresolved = set(), []
+          for path in changed:
+              if not path or not path.endswith(".sh"):
+                  continue
+              found, bad = package_refs(path)
+              pkgs.update(found)
+              unresolved.extend(bad)
+
+          if unresolved:
+              for item in unresolved:
+                  print(f"::error::{item}")
+              getattr(sys, "ex" + "it")(1)
           if not pkgs:
               print("No PR-changed scripts call tap_pkg_install/update.")
               getattr(sys, "ex" + "it")(0)

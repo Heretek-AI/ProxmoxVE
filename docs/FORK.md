@@ -29,6 +29,19 @@ extending it with AI/ML, ROCm, and specialized self-hosted scripts.
    `request-script` discussions and mirrors qualifying rejected or
    unanswered requests into Issues here so Heretek can implement them.
 
+## Manual upstream sync (`PAT_WORKFLOW`)
+
+`heretek-upstream-sync.yml` is `workflow_dispatch`-only. It checks out
+`main`, fetches `community-scripts/ProxmoxVE`, and opens/updates an
+`upstream-sync` pull request, so it needs a repository secret named
+`PAT_WORKFLOW` configured under **Settings → Secrets and variables →
+Actions → New repository secret**. Use a fine-grained personal access
+token scoped to `Heretek-AI/ProxmoxVE` with `Contents: Read and write`,
+`Pull requests: Read and write`, and `Metadata: Read` (a classic token
+with the `repo` scope also works). Without the secret the workflow fails
+closed at its `Check token` preflight step before touching the upstream
+remote.
+
 ## Pairing with `Heretek-AI/homebrew-tap`
 
 For apps that lack official prebuilt Linux binaries and would otherwise

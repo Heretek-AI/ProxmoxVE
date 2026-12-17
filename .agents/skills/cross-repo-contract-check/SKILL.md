@@ -20,9 +20,9 @@ installing Linuxbrew inside LXCs and never by importing files across repos.
 | Contract Element | Producer (`Heretek-AI/homebrew-tap`) | Consumer (`Heretek-AI/ProxmoxVE`) |
 | --- | --- | --- |
 | **Package identity** | Key in `pkg/packages.json` (`^[a-z0-9][a-z0-9-]*$`) backed by `Formula/<formula>.rb` | First arg to `tap_pkg_install <pkg>` / `tap_pkg_update <pkg>` |
-| **Release tags** | `<pkg>-<version>` and rolling `<pkg>-latest` on GitHub Releases | `TAP_RELEASE_BASE` defaults to `releases/download/<pkg>-latest` |
+| **Release tags** | `<pkg>-<version>` and rolling `<pkg>-latest` on GitHub Releases | `TAP_RELEASE_BASE` defaults to the repository-wide `releases/latest/download`; packages needing `<pkg>-latest` set `TAP_RELEASE_BASE=https://github.com/Heretek-AI/homebrew-tap/releases/download/<pkg>-latest` **before** sourcing `tap-pkg.func` |
 | **Release assets** | `<pkg>-<version>-linux-x86_64.tar.zst`, `SHA256SUMS`, `manifest.json` | Verified by `heretek/lib/tap-pkg.func` and `heretek/scripts/check_tap_manifest.py` |
-| **Manifest schema** | `schema_version: 1` (or `schema: 1`), 64-hex lowercase `sha256`, safe basename `filename`/`file` | Rejects missing/mismatched checksums, path traversal, or invalid names |
+| **Manifest schema** | `schema: 1` (required field), `packages` list, 64-hex lowercase `sha256`, safe basename `filename`/`file` | Rejects missing/mismatched checksums, path traversal, or invalid names |
 | **Relocatability** | `$ORIGIN/../lib` (`bin/`), `$ORIGIN` (`lib/`), zero `/home/linuxbrew` paths | Extracts into `/opt/<pkg>/versions/<ver>-<arch>` and swaps `/opt/<pkg>/current` |
 
 ## Verification Checklist
@@ -32,7 +32,7 @@ installing Linuxbrew inside LXCs and never by importing files across repos.
    - `<pkg>` is registered in `pkg/packages.json` with accurate `script_only`, `rocm_coinstall`, `stage_brew_libs`, and `validator_brew_deps` metadata.
    - `build-standalone.yml` has completed on `main` and published `<pkg>-latest` with all 3 assets (`manifest.json`, `SHA256SUMS`, `.tar.zst`).
 2. **Consumer alignment (`Heretek-AI/ProxmoxVE`):**
-   - `install/<app>-install.sh` and `ct/<app>.sh` pass the **exact** `pkg/packages.json` key to `tap_pkg_install` / `tap_pkg_update`.
+   - `install/<app>-install.sh` and `ct/<app>.sh` pass the **exact** `pkg/packages.json` key to `tap_pkg_install` / `tap_pkg_update`, and pass `"${TAP_ARCH:-linux-x86_64}"` (or set `TAP_ARCH=linux-x86_64` before the call) so the manifest lookup matches the published `linux-x86_64` artifact. `TAP_ARCH` is not auto-set to `linux-x86_64`: unset it maps `x86_64` from `uname -m`.
    - Any host runtime dependencies not bundled in the tarball (e.g., `nginx`, `python3`, `libvips42`, `nodejs`) are installed via `apt-get` in `install/<app>-install.sh` before invoking the binary.
    - `heretek/scripts/check_tap_manifest.py` passes on the published `manifest.json`.
 3. **PR traceability:**

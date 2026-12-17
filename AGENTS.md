@@ -79,8 +79,9 @@ pkg/packages.json                               install/<app>-install.sh
 2. **Then implement the installer in `Heretek-AI/ProxmoxVE`:**
    - Source `heretek/lib/tap-pkg.func` inside `install/<app>-install.sh`
      (and in the generated `/usr/bin/update` script in `ct/<app>.sh`).
-   - Call `tap_pkg_install <pkg>` on install and `tap_pkg_update <pkg>` on
-     update (with `tap_pkg_rollback <pkg>` on healthcheck failure).
+   - Call `tap_pkg_install <pkg> <version> "${TAP_ARCH:-linux-x86_64}"` on
+     install and `tap_pkg_update <pkg> <version> "${TAP_ARCH:-linux-x86_64}"`
+     on update (with `tap_pkg_rollback <pkg>` on healthcheck failure).
    - Never install Linuxbrew inside an LXC.
    - Reference the companion PR/commit in the PR body as
      `Heretek-AI/homebrew-tap#<pr>` or `Heretek-AI/homebrew-tap@<sha>`.
@@ -112,15 +113,24 @@ release packages (`manifest.json` + `<pkg>-<version>-<arch>.tar.zst` +
 - API: `tap_pkg_install <pkg> [version] [arch]`,
   `tap_pkg_update <pkg> [version] [arch]`, `tap_pkg_rollback <pkg>`.
 - `[version]` defaults to `latest`, resolved from the manifest. Defaults:
-  `TAP_RELEASE_BASE` (tap latest release URL), `TAP_ROOT` (`/opt`),
-  `TAP_CACHE_DIR` (`/var/cache/heretek-tap`), `TAP_ARCH` (`uname -m`).
+  `TAP_RELEASE_BASE` (repository-wide `releases/latest/download`, **not**
+  per-package `<pkg>-latest` — packages using the rolling per-package
+  tag must set `TAP_RELEASE_BASE=https://github.com/Heretek-AI/homebrew-tap/releases/download/<pkg>-latest`
+  *before* sourcing `tap-pkg.func`), `TAP_ROOT` (`/opt`),
+  `TAP_CACHE_DIR` (`/var/cache/heretek-tap`), `TAP_ARCH` (mapped from
+  `uname -m`; on x86_64 this is `x86_64`, not the published artifact arch
+  `linux-x86_64`). Callers must pass `"${TAP_ARCH:-linux-x86_64}"` (or set
+  `TAP_ARCH=linux-x86_64` before the call) so manifest lookups and tarball
+  names match the published `linux-x86_64` assets.
 - Layout: `$TAP_ROOT/<pkg>/versions/<version>-<arch>/`, atomic `current`
   symlink, `.previous` for rollback, `.update.lock` via `flock(2)`.
 - Strict allowlist on name/version/arch (`^[a-z0-9][a-z0-9._-]{0,63}$`,
   no `..`, no leading dot). Verifies `SHA256SUMS` first and cross-checks
   against `manifest.json`; mismatch or missing checksum aborts.
 - Manifest schema v1 is enforced by `heretek/scripts/check_tap_manifest.py`
-  (`schema == 1`, 64-hex lowercase `sha256`, `file == <name>-<version>-<arch>.tar.zst`).
+  (`schema == 1` is required — there is no `schema_version` alias — plus a
+  `packages` list, 64-hex lowercase `sha256`, and
+  `file == <name>-<version>-<arch>.tar.zst`).
 
 ## `sync_discussions.py` rules
 

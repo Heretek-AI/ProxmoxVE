@@ -137,6 +137,7 @@ if ! mode=default \
   var_net=dhcp \
   var_unprivileged=1 \
   var_verbose=yes \
+  var_caddy_xcaddy="${var_caddy_xcaddy:-N}" \
   bash "$CT_SCRIPT" </dev/null; then
   # Even on failure the script may have left a half-built CT behind; claim
   # any new ID for teardown before reporting the failure.

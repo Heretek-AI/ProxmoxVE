@@ -1,5 +1,9 @@
 name: Heretek checks
 
+# Independent-fork PR checks: ShellCheck on PR-touched scripts + pinned typos.
+# The legacy `upstream-files` lockout (which blocked editing any file shared
+# with community-scripts/ProxmoxVE) is retired now that this repo is detached.
+
 on:
   pull_request:
     branches: [main]
@@ -9,86 +13,42 @@ permissions:
   contents: read
 
 jobs:
-  upstream-files:
-    name: Upstream files untouched
-    # The sync pull requests are the places upstream files are meant to change:
-    # upstream-sync merges upstream, and chore/sync-org-standards is the
-    # automated fleet standardization sync (reviewed in Heretek-AI/.github).
-    # Fleet sync only adds Heretek-owned files and the .gitignore skills
-    # negation; it never rewrites upstream content.
-    if: github.head_ref != 'upstream-sync' && github.head_ref != 'chore/sync-org-standards'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          fetch-depth: 0
-
-      - name: Compare with the last merged upstream commit
-        run: |
-          git fetch --no-tags https://github.com/community-scripts/ProxmoxVE.git main
-          base="$(git merge-base HEAD FETCH_HEAD)"
-
-          # Files upstream had at the last sync that this tree changes or deletes.
-          # .github/dependabot.yml is deleted on purpose (see docs/FORK.md).
-          changed="$(git diff --name-only --diff-filter=MD "$base" HEAD -- . ':!.github/dependabot.yml')"
-
-          # Exception (dependabot precedent): .gitignore may gain purely
-          # additive appends — the org-sync fleet sync appends local-tool
-          # ignores (e.g. .claude/settings.local.json) to it. If the
-          # .gitignore diff vs the upstream base has zero deletions, every
-          # upstream line is preserved and it is not a failure. Any deleted
-          # or modified line (deletions > 0) still fails below, and every
-          # other upstream file must still stay byte-identical.
-          if printf '%s\n' "$changed" | grep -qx '.gitignore'; then
-            deletions="$(git diff --numstat "$base" HEAD -- .gitignore | awk '{print $2}')"
-            if [ "$deletions" = "0" ]; then
-              changed="$(printf '%s\n' "$changed" | grep -vx '.gitignore' || true)"
-            fi
-          fi
-
-          if [ -n "$changed" ]; then
-            echo "::error::These files belong to upstream and must match it:"
-            echo "$changed"
-            echo
-            echo "Put Heretek changes in Heretek-owned files instead. See docs/FORK.md."
-            exit 1
-          fi
-          echo "All upstream files match upstream."
-
   shellcheck:
-    name: ShellCheck Heretek scripts
+    name: ShellCheck PR-changed scripts
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Lint scripts this pull request adds or changes
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          git fetch --no-tags https://github.com/community-scripts/ProxmoxVE.git main
-          upstream_base="$(git merge-base HEAD FETCH_HEAD)"
-
-          # Heretek scripts are the ct/, install/ and vm/ files upstream doesn't have.
-          mapfile -t heretek < <(git diff --name-only --diff-filter=A "$upstream_base" HEAD -- 'ct/*.sh' 'install/*.sh' 'vm/*.sh')
-          if [ -n "${BASE_SHA:-}" ]; then
-            mapfile -t touched < <(git diff --name-only "$BASE_SHA" HEAD)
-            mapfile -t heretek < <(comm -12 <(printf '%s\n' "${heretek[@]}" | sort) <(printf '%s\n' "${touched[@]}" | sort))
+          if [ -z "${BASE_SHA:-}" ]; then
+            echo "No pull request base (workflow_dispatch); checking heretek helpers only."
+            mapfile -t files < <(git ls-files 'heretek/**/*.sh' 'heretek/**/*.func')
+          else
+            if git rev-parse --verify -q 'HEAD^2' >/dev/null 2>&1; then
+              diff_base='HEAD^1'
+            else
+              git fetch --no-tags origin "$BASE_SHA"
+              diff_base="$(git merge-base "$BASE_SHA" HEAD)"
+            fi
+            mapfile -t files < <(git diff --name-only --diff-filter=AM "$diff_base" HEAD -- 'ct/*.sh' 'install/*.sh' 'vm/*.sh' 'heretek/**/*.sh' 'heretek/**/*.func')
           fi
 
-          if [ "${#heretek[@]}" -eq 0 ] || [ -z "${heretek[0]}" ]; then
-            echo "No Heretek scripts to check."
+          if [ "${#files[@]}" -eq 0 ] || [ -z "${files[0]:-}" ]; then
+            echo "No shell scripts changed."
             exit 0
           fi
-          printf 'Checking %s\n' "${heretek[@]}"
-          shellcheck --severity=warning --exclude=SC1090 "${heretek[@]}"
+          printf 'Checking %s\n' "${files[@]}"
+          shellcheck --severity=warning --exclude=SC1090 "${files[@]}"
 
   typos:
     name: typos (lefthook, pinned)
-    # Same head-ref exclusions as upstream-files: those branches are
-    # machine-generated syncs whose content is gated elsewhere.
-    if: github.head_ref != 'upstream-sync' && github.head_ref != 'chore/sync-org-standards'
+    if: github.head_ref != 'chore/sync-org-standards'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -96,11 +56,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # Pinned typos + lefthook, checksum-verified. This job runs the
-      # lefthook typos job, which fails closed when CI=true and typos is
-      # missing — so the binary MUST be installed here, pinned, never
-      # "latest". typos-cli v1.53.0 / lefthook v2.2.4 (lefthook.yml
-      # min_version). Bump both pins and the lefthook.yml hint together.
       - name: Install pinned typos and lefthook
         env:
           TYPOS_VERSION: v1.53.0
@@ -121,42 +76,24 @@ jobs:
           chmod +x "$bin_dir/typos" "$bin_dir/lefthook"
           echo "$bin_dir" >> "$GITHUB_PATH"
           export PATH="$bin_dir:$PATH"
-          # Fail loudly (never silently skip) if a pinned tool is absent.
-          command -v typos
-          command -v lefthook
           typos --version
           lefthook --version
 
       - name: lefthook typos on files this pull request changes
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          # Explicit even though GitHub Actions sets CI=true itself: the
-          # lefthook typos job keys its fail-closed branch off this.
           CI: "true"
         run: |
           if [ -z "${BASE_SHA:-}" ]; then
-            echo "No pull request base (workflow_dispatch); typos binary verified above, nothing to scope-check."
+            echo "No pull request base (workflow_dispatch); typos binary verified above."
             exit 0
           fi
-          # Same file set lefthook pre-commit would see staged: files this
-          # PR adds/changes that still exist. Whole-repo typos would flag
-          # pre-existing upstream text and is deliberately not run.
-          # PR diff only, never BASE..HEAD two-dot: when main advances
-          # past this branch, a two-dot diff includes files merged to
-          # main in the meantime (with their pre-existing typos) and
-          # fails this PR for other people's text. On pull_request,
-          # checkout gives the PR merge commit, whose first parent is
-          # the base tip the merge was built on: HEAD^1..HEAD is exactly
-          # this PR's diff. Fall back to the merge-base (fetching
-          # BASE_SHA first — a merge-commit checkout need not contain
-          # the current base object) for a plain head checkout.
           if git rev-parse --verify -q 'HEAD^2' >/dev/null 2>&1; then
             diff_base='HEAD^1'
           else
             git fetch --no-tags origin "$BASE_SHA"
             diff_base="$(git merge-base "$BASE_SHA" HEAD)"
           fi
-          echo "PR diff base: $diff_base ($(git rev-parse --short "$diff_base"))"
           mapfile -d '' -t changed < <(git diff --name-only -z --diff-filter=AMR "$diff_base" HEAD)
           files=()
           for f in "${changed[@]}"; do
@@ -168,7 +105,6 @@ jobs:
             echo "No changed files to spell-check."
             exit 0
           fi
-          printf 'Checking %s\n' "${files[@]}"
           args=()
           for f in "${files[@]}"; do
             args+=(--file "$f")

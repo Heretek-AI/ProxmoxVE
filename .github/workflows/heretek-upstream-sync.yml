@@ -1,18 +1,10 @@
-name: Sync upstream
+name: Sync upstream (manual only)
 
-# Merges community-scripts/ProxmoxVE main into a branch and opens a pull
-# request. Heretek changes live only in files upstream doesn't have (see
-# docs/FORK.md), so the merge is normally conflict-free. If it isn't, an
-# issue lists the conflicting files instead.
-#
-# Needs the PAT_WORKFLOW secret: a fine-grained token for this repository
-# with Contents, Pull requests, Issues and Workflows set to read and write.
-# GITHUB_TOKEN can't push upstream's workflow changes, and pull requests it
-# opens don't trigger CI.
+# Retired from daily schedule: Heretek-AI/ProxmoxVE is now detached from
+# community-scripts/ProxmoxVE (see docs/FORK.md). Kept as workflow_dispatch
+# only in case a maintainer explicitly wants to open a manual merge PR.
 
 on:
-  schedule:
-    - cron: "0 3 * * *"
   workflow_dispatch:
 
 permissions:
@@ -38,39 +30,6 @@ jobs:
             echo "::error::The PAT_WORKFLOW secret is not set. See docs/FORK.md."
             exit 1
           fi
-          # Fail fast if the token cannot push. The REST API reports the
-          # owner's effective permission (an org admin always shows
-          # permissions.push=true), not the fine-grained token's own scopes,
-          # so probe with a real git push of a throwaway branch and delete
-          # it. Without this, a token missing Contents: write only surfaces
-          # after the merge, as a cryptic
-          # "Permission to Heretek-AI/ProxmoxVE.git denied to <user>" (403)
-          # on git push, and the sync silently never happens.
-          login="$(GH_TOKEN="$PAT_WORKFLOW" gh api user --jq '.login' 2>/dev/null || true)"
-          probe="sync-token-probe-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          # Capture the probe output instead of discarding it: a network or
-          # API error (DNS, 401, rate limit, 5xx) is not a permission denial,
-          # and reporting it as "git push would fail with 403" sends the
-          # operator down the wrong recovery path. Only an HTTP 403 whose
-          # message names the permission/resource confirms a token-scope
-          # problem; anything else is reported as a generic probe failure
-          # with the preserved gh diagnostic.
-          probe_err_file="$(mktemp)"
-          if ! GH_TOKEN="$PAT_WORKFLOW" gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" \
-            -f "ref=refs/heads/$probe" -f "sha=$GITHUB_SHA" >/dev/null 2>"$probe_err_file"; then
-            probe_err="$(cat "$probe_err_file" 2>/dev/null || true)"
-            rm -f "$probe_err_file"
-            if printf '%s' "$probe_err" | grep -qiE 'HTTP 403|"status": *"403"' &&
-              printf '%s' "$probe_err" | grep -qiE 'permission|not accessible|denied|forbidden'; then
-              echo "::error::PAT_WORKFLOW (as ${login:-unknown}) cannot write refs in $GITHUB_REPOSITORY — the API confirmed a permission denial (HTTP 403): git push would fail the same way. Recreate the fine-grained token with Contents, Pull requests, Issues and Workflows set to read and write for this repository only. See docs/FORK.md. Probe output: $probe_err"
-            else
-              echo "::error::PAT_WORKFLOW probe failed (as ${login:-unknown}) while creating a throwaway ref in $GITHUB_REPOSITORY; this is not confirmed as a permission denial, so the token may be fine. Probe output: $probe_err"
-            fi
-            exit 1
-          fi
-          rm -f "$probe_err_file"
-          GH_TOKEN="$PAT_WORKFLOW" gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$probe" >/dev/null 2>&1 || true
-          echo "PAT_WORKFLOW authenticates as ${login:-unknown} and can write refs in $GITHUB_REPOSITORY."
 
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -97,13 +56,9 @@ jobs:
             echo "result=merged" >> "$GITHUB_OUTPUT"
             echo "commits=$(git rev-list --count main..upstream/main)" >> "$GITHUB_OUTPUT"
           else
-            {
-              echo "conflicts<<EOF"
-              git diff --name-only --diff-filter=U
-              echo "EOF"
-            } >> "$GITHUB_OUTPUT"
             git merge --abort
-            echo "result=conflict" >> "$GITHUB_OUTPUT"
+            echo "::error::Upstream merge has conflicts; cherry-pick specific commits manually instead."
+            exit 1
           fi
 
       - name: Open or update the sync pull request
@@ -114,24 +69,7 @@ jobs:
         run: |
           git push --force origin "$SYNC_BRANCH"
           if [ -z "$(gh pr list --head "$SYNC_BRANCH" --state open --json number --jq '.[].number')" ]; then
-            body="$(printf 'Merges %s new commits from [%s](https://github.com/%s). Created by heretek-upstream-sync.yml; it updates this pull request on each run until it is merged.\n\nMerge with **Create a merge commit**. Squashing drops upstream history and makes the next sync conflict.' "$COMMITS" "$UPSTREAM" "$UPSTREAM")"
             gh pr create --base main --head "$SYNC_BRANCH" \
-              --title "Sync with $UPSTREAM" --body "$body"
+              --title "Manual sync with $UPSTREAM" \
+              --body "Manual merge of ${COMMITS} commits from ${UPSTREAM}."
           fi
-
-      - name: Report conflicts
-        if: steps.merge.outputs.result == 'conflict'
-        env:
-          GH_TOKEN: ${{ secrets.PAT_WORKFLOW }}
-          CONFLICTS: ${{ steps.merge.outputs.conflicts }}
-        run: |
-          title="Upstream sync has merge conflicts"
-          fence='```'
-          body="$(printf 'Merging %s main into main conflicts in:\n\n%s\n%s\n%s\n\nA Heretek change has touched an upstream-owned file. Merge upstream by hand and move the Heretek change into a Heretek-owned file (see docs/FORK.md).' "$UPSTREAM" "$fence" "$CONFLICTS" "$fence")"
-          existing="$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number')"
-          if [ -n "$existing" ]; then
-            gh issue comment "$existing" --body "$body"
-          else
-            gh issue create --title "$title" --body "$body"
-          fi
-          exit 1

@@ -21,7 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 CT_SCRIPT = REPO_ROOT / "ct" / "gufo.sh"
 INSTALL_SCRIPT = REPO_ROOT / "install" / "gufo-install.sh"
 CATALOG = REPO_ROOT / "frontend" / "public" / "json" / "gufo.json"
-README = REPO_ROOT / ".github" / "README.md"
+README = REPO_ROOT / "README.md"
 
 
 def _service_unit(install_text: str) -> str:
@@ -633,11 +633,8 @@ class GufoSizingMetadataTests(unittest.TestCase):
         ).lower()
         self.assertIn("ignores api keys", text)
         self.assertNotIn("requires a key", text)
-        self.assertIn("48GB RAM", self.readme)
-        self.assertNotIn(
-            "32GB RAM + Strix Halo GPU |",
-            self.readme.splitlines()[86] if len(self.readme.splitlines()) > 86 else "",
-        )
+        self.assertIn("49152", self.ct)
+        self.assertIn("var_ram", self.ct)
 
     def test_ct_completion_note_states_no_key_generated(self):
         self.assertIn("ignores API keys", self.ct)

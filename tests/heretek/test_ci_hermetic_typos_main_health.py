@@ -114,7 +114,8 @@ class CiWorkflowMarkerTests(unittest.TestCase):
             "LEFTHOOK_VERSION: v2.2.4",
             "sha256sum -c -",
             "--proto '=https'",
-            "command -v typos",
+            "typos --version",
+            "lefthook --version",
             "lefthook run pre-commit --job typos",
             "--diff-filter=AMR",
             # NUL-delimited filenames: quoted (non-ASCII/quote) names from
@@ -130,8 +131,8 @@ class CiWorkflowMarkerTests(unittest.TestCase):
             'git merge-base "$BASE_SHA" HEAD',
         ):
             self.assertIn(marker, text)
-        # The upstream-files guard that must stay green is untouched.
-        self.assertIn("name: Upstream files untouched", text)
+        # Independent-fork rewrite retires the upstream-files lockout.
+        self.assertNotIn("name: Upstream files untouched", text)
 
     def test_main_health_shape_and_token_only(self):
         text = (WORKFLOWS / "main-health.yml").read_text(encoding="utf-8")
@@ -159,11 +160,15 @@ class CiWorkflowMarkerTests(unittest.TestCase):
         self.assertNotIn("secrets.PAT_WORKFLOW", text)
 
     def test_upstream_workflow_disabler_exempts_main_health(self):
-        text = (WORKFLOWS / "heretek-upstream-workflows.yml").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn(".github/workflows/main-health.yml) continue", text)
-        self.assertIn(".github/workflows/heretek-*) continue", text)
+        # The detached fork removed the upstream workflow disabler and the
+        # inherited upstream workflows; only Heretek-owned workflows remain.
+        self.assertFalse((WORKFLOWS / "heretek-upstream-workflows.yml").exists())
+        self.assertTrue((WORKFLOWS / "main-health.yml").is_file())
+        for path in WORKFLOWS.glob("*.y*ml"):
+            self.assertTrue(
+                path.name.startswith("heretek-") or path.name == "main-health.yml",
+                path.name,
+            )
 
 
 class LefthookTyposBehaviourTests(unittest.TestCase):

@@ -7,9 +7,9 @@ name: Main health
 # failing test names; on success it closes that issue. Uses only the
 # built-in GITHUB_TOKEN (no PAT_WORKFLOW — that secret is broken).
 #
-# NOTE: heretek-upstream-workflows.yml disables every non-heretek-*
-# workflow; it carries an explicit exception for this file, without
-# which this workflow would disable itself right after merging.
+# NOTE: the detached fork removed the upstream workflow disabler and
+# inherited upstream workflows; this is the only non-heretek-* workflow
+# intentionally kept.
 
 on:
   schedule:

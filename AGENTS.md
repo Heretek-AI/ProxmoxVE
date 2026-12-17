@@ -4,189 +4,203 @@ Read this file first. It is the canonical guide for every agent working in
 this repository. `CLAUDE.md` and `GEMINI.md` are thin pointers to it; change
 rules here, not there.
 
-## The one rule
+## Repository status (independent fork)
 
-**Never edit a file that upstream (`community-scripts/ProxmoxVE`) also has.**
-See `docs/FORK.md` for the full ownership model. Every upstream file stays
-byte-identical to upstream; everything Heretek lives in files upstream
-doesn't have, so the daily merge of upstream main can never conflict.
-`heretek-pr-checks.yml` enforces this and fails any PR that modifies an
-upstream-owned file (the only exception is `.github/dependabot.yml`, which
-stays deleted).
+`Heretek-AI/ProxmoxVE` is **detached from `community-scripts/ProxmoxVE`**.
+Daily upstream merges are retired; you may freely edit any file in this
+repository (including root `README.md`, workflows, and inherited scripts)
+without an upstream-file ownership lockout.
 
-If a Heretek change seems to need an upstream file, put it in a Heretek-owned
-place instead (`docs/FORK.md` has the alternatives table: per-folder
-`.gitignore`, environment variables read by `community-scripts/core`, or a
-`heretek-*.yml` workflow).
+We still interact with `community-scripts` in two deliberate ways:
 
-Never include machine-local paths (such as a home directory or a scratch
-directory) in committed files.
+1. **Runtime engine (`community-scripts/core`)**: `ct/<app>.sh` and
+   `vm/<app>-vm.sh` still load `core/build.func` and `pve/vm-app.func`
+   from `community-scripts/core` while setting `COMMUNITY_SCRIPTS_URL` to
+   `Heretek-AI/ProxmoxVE`.
+2. **Importing rejected/unanswered requests**:
+   `heretek/scripts/sync_discussions.py` polls `community-scripts/ProxmoxVE`
+   `request-script` discussions and mirrors qualifying rejected or
+   unanswered requests into local Issues here.
+
+Never include machine-local paths (home directories, `/tmp` scratch paths,
+or personal workspace directories) in committed files.
+
+## Two-repo architecture (`ProxmoxVE` ↔ `homebrew-tap`)
+
+`Heretek-AI/ProxmoxVE` and `Heretek-AI/homebrew-tap` operate as a paired
+system so Proxmox users never have to compile heavy source-only projects
+inside LXCs:
+
+```text
+Heretek-AI/homebrew-tap                         Heretek-AI/ProxmoxVE
+───────────────────────                         ────────────────────
+Formula/<pkg>.rb                                ct/<app>.sh
+pkg/packages.json                               install/<app>-install.sh
+  │                                               │
+  ├─► Homebrew bottle (GHCR, for `brew install`)  │ sources heretek/lib/tap-pkg.func
+  └─► Standalone .tar.zst + SHA256SUMS +          │
+      manifest.json (schema v1)                   │
+        └─► GitHub Releases:                      │
+            <pkg>-<version> & <pkg>-latest ───────┴─► tap_pkg_install <pkg>
+                                                      /opt/<pkg>/versions/<ver>-<arch>
+                                                      /opt/<pkg>/current (atomic symlink)
+```
+
+> **Terminology note:** In Homebrew, CLI/server packages are **Formulae**
+> (`Formula/<pkg>.rb`), not Casks (Casks are macOS GUI `.app` bundles).
+> `homebrew-tap` builds Formulae into both **Homebrew bottles** (for `brew`
+> users) and **standalone `.tar.zst` tarballs** (for root consumption inside
+> Proxmox LXCs).
+
+### When to use `homebrew-tap` vs. direct install in `ProxmoxVE`
+
+- **Use `Heretek-AI/homebrew-tap` (`tap_pkg_install`)** whenever the
+  upstream project:
+  - has no official prebuilt Linux `x86_64` binary/deb/tarball and would
+    otherwise require compiling Rust, Go, C/C++, Elixir, or large
+    Node/Next.js/Python trees inside the user's LXC, OR
+  - requires AMD ROCm / Strix Halo (`gfx1151`) or custom runtime packaging.
+- **Install directly in `install/<app>-install.sh`** when upstream ships
+  clean official Debian packages, APT repositories, or static Linux
+  binaries/tarballs with checksums, or when the app is a thin config/Docker
+  wrapper with nothing to compile.
+
+### Mandatory cross-repo order of operations
+
+1. **Land and publish in `Heretek-AI/homebrew-tap` first:**
+   - Add `Formula/<pkg>.rb`, register `<pkg>` in `pkg/packages.json` (with
+     its build/validation flags), and merge to `main`.
+   - Merging to `main` automatically triggers `build-standalone.yml`, which
+     builds and publishes `<pkg>-<version>` and rolling `<pkg>-latest`
+     GitHub Releases containing `<pkg>-<version>-linux-x86_64.tar.zst`,
+     `SHA256SUMS`, and `manifest.json`.
+   - Confirm `<pkg>-latest` exists and carries all 3 assets before opening
+     or merging the `ProxmoxVE` PR.
+2. **Then implement the installer in `Heretek-AI/ProxmoxVE`:**
+   - Source `heretek/lib/tap-pkg.func` inside `install/<app>-install.sh`
+     (and in the generated `/usr/bin/update` script in `ct/<app>.sh`).
+   - Call `tap_pkg_install <pkg>` on install and `tap_pkg_update <pkg>` on
+     update (with `tap_pkg_rollback <pkg>` on healthcheck failure).
+   - Never install Linuxbrew inside an LXC.
+   - Reference the companion PR/commit in the PR body as
+     `Heretek-AI/homebrew-tap#<pr>` or `Heretek-AI/homebrew-tap@<sha>`.
 
 ## Repository layout
 
-| Path | Owned by | Notes |
-| --- | --- | --- |
-| `ct/<app>.sh`, `install/<app>-install.sh` | Heretek (new apps only) | `ct/<app>.sh`: first three lines are fixed — `COMMUNITY_SCRIPTS_URL` defaults to this repo, then the two `community-scripts/core` loads. `install/<app>-install.sh` exception: it runs inside the guest/container fed `FUNCTIONS_FILE_PATH` by the host launcher/framework, so it keeps the `COMMUNITY_SCRIPTS_URL` default where present and starts with `source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"` to load that guest contract instead; the host-side `core/build.func` loads must not be sourced in the guest, and installers must not load the host-side core files. No ASCII banner (core only serves banners for its own catalogue). |
-| `vm/<app>-vm.sh` | Heretek | Same URL default; installs via `core`'s `pve/vm-app.func`. Copy `vm/re-agent-vm.sh`. |
-| `heretek/lib/tap-pkg.func` | Heretek | Consumes `Heretek-AI/homebrew-tap` release packages; see below. |
-| `heretek/scripts/sync_discussions.py` | Heretek | Discussion-to-issue sync engine; see below. |
-| `heretek/scripts/check_tap_manifest.py` | Heretek | Validates the tap `manifest.json` contract (v1). |
-| `heretek/scripts/check_embedded_shell.sh` | Heretek | Extracts shell heredoc bodies (updaters) from `ct/`+`install/` and ShellChecks them line-aligned to the source; wired into `lefthook-local.yml`. |
-| `heretek/scripts/check_sonar_patterns.sh` (+ `.allowlist`) | Heretek | Lefthook approximations of Sonar S5332/S6506/S131/S7689 + staged-diff suppression-marker ban; allowlist grandfathers pre-guard violations (shrink-only). |
-| `heretek/tests/e2e/` | Heretek | `bootstrap-dockur-pve.sh` + `run-ct-test.sh` unattended harness. |
-| `tests/heretek/` | Heretek | Python unit tests for the two scripts and `tap-pkg.func`. |
-| `tests/libosmos/` | Heretek | Fake-flow harness tests; do not break them. |
-| `frontend/` | Heretek | Website (GitHub Pages). One JSON per script in `frontend/public/json/`. |
-| `docs/FORK.md`, `docs/` | Heretek | Mirror model and guides. |
-| `.github/README.md`, `.github/workflows/heretek-*.yml` | Heretek | Only `heretek-*` workflows run here; upstream workflows are disabled by `heretek-upstream-workflows.yml`. |
+| Path | Purpose |
+| --- | --- |
+| `ct/<app>.sh` | Host-side LXC launcher. First 3 lines set `COMMUNITY_SCRIPTS_URL` to `Heretek-AI/ProxmoxVE` and load `community-scripts/core` (`build.func`). No ASCII banner (core only serves banners for its own catalog). |
+| `install/<app>-install.sh` | Guest-side installer run inside the LXC. The `install/<app>-install.sh` exception to the ct bootstrap rule: keeps `COMMUNITY_SCRIPTS_URL` default where present and starts with `source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"` to load the guest contract. Host-side `core/build.func` must not be sourced in the guest, and installers must not load the host-side core files. |
+| `vm/<app>-vm.sh` | VM launcher using `community-scripts/core`'s `pve/vm-app.func` (copy `vm/re-agent-vm.sh`). |
+| `heretek/lib/tap-pkg.func` | Root-safe standalone package consumer for `Heretek-AI/homebrew-tap` releases (no Linuxbrew). |
+| `heretek/scripts/sync_discussions.py` | Polls upstream `community-scripts/ProxmoxVE` `request-script` discussions and mirrors rejected/unanswered requests into Issues. |
+| `heretek/scripts/check_tap_manifest.py` | Validates the `homebrew-tap` `manifest.json` contract (schema v1). |
+| `heretek/scripts/check_embedded_shell.sh` | Extracts shell heredoc bodies (updaters) from `ct/` + `install/` and ShellChecks them line-aligned. |
+| `heretek/scripts/check_sonar_patterns.sh` (+ `.allowlist`) | Local/CI approximations of Sonar S5332/S6506/S131/S7689 + suppression-marker ban (shrink-only allowlist). |
+| `heretek/tests/e2e/` | `bootstrap-dockur-pve.sh` + `run-ct-test.sh` unattended E2E harness. |
+| `tests/heretek/` | Python unit tests for Heretek scripts, `tap-pkg.func`, contracts, and E2E waivers. |
+| `tests/libosmos/` | Fake-flow harness tests; do not break them. |
+| `frontend/` | Catalog website (Next.js → GitHub Pages). One JSON per script in `frontend/public/json/<app>.json`. |
+| `.agents/skills/` | Canonical agent skills (`.claude/skills`, `.opencode/skills`, `.github/skills` symlink here). |
 
-Adding a script: copy an existing Heretek pair (e.g. `ct/ztnet.sh` +
-`install/ztnet-install.sh`), add `frontend/public/json/<app>.json` (and
-`<app>-vm.json` for a VM variant), open a PR (ShellCheck runs on what you
-changed).
-
-## sync_discussions.py
-
-Polls upstream `request-script` discussions (category `DIC_kwDONJEens4Cj7x1`)
-via GraphQL and mirrors each open request into a local Issue. Rules:
-
-- Stdlib only (`urllib.request`, `json`, `re`); no shell-outs, no pip installs.
-- Match local issues to discussions **by the HTML marker only**
-  (`<!-- upstream-discussion:<number> -->`), never by title.
-- Close a mirror when `ct/<slug>.sh` or `vm/<slug>-vm.sh` lands, or when the
-  upstream discussion closes/is answered. A closed mirror's marker must be
-  retained (`fetch_local_issues` uses `state=all`; `build_plan` keeps closed
-  markers out of update/close actions) so a completed request is never
-  re-mirrored, and a landed slug suppresses creation independently of
-  whether a mirror exists.
-- Untrusted discussion text flows through JSON only — never into a shell
-  command.
-- CLI file inputs (`--fixture`) and the tap manifest path are resolved and
-  must stay inside the working directory; anything escaping it is refused.
-- Titles are capped at 256 UTF-8 bytes (GitHub rejects longer titles);
-  matching is by marker, so truncation is safe.
-- Malformed-but-user-controlled values (overlong marker numbers, non-finite
-  star counts) degrade to "unknown", never abort the whole sync.
-- Run by `.github/workflows/heretek-sync-discussions.yml` every 6 hours
-  with `GITHUB_TOKEN` only. Test with `--dry-run --fixture <file>` (fixture
-  JSON shape is documented in the module docstring).
-
-## tap-pkg.func
+## `tap-pkg.func` contract
 
 `heretek/lib/tap-pkg.func` consumes `Heretek-AI/homebrew-tap` standalone
 release packages (`manifest.json` + `<pkg>-<version>-<arch>.tar.zst` +
-`SHA256SUMS`) as root inside an LXC. No Linuxbrew is installed.
+`SHA256SUMS`) as root inside an LXC:
 
 - API: `tap_pkg_install <pkg> [version] [arch]`,
   `tap_pkg_update <pkg> [version] [arch]`, `tap_pkg_rollback <pkg>`.
 - `[version]` defaults to `latest`, resolved from the manifest. Defaults:
-  `TAP_RELEASE_BASE` (tap latest release), `TAP_ROOT` (`/opt`),
-  `TAP_CACHE_DIR` (`/var/cache/heretek-tap`), `TAP_ARCH` (from `uname -m`).
-- Layout per package: `$TAP_ROOT/<pkg>/versions/<version>-<arch>/`,
-  `current` symlink to the active version, `.previous` for rollback,
-  `.update.lock` flock(2) lock.
-- Name/version/arch use a strict allowlist (`^[a-z0-9][a-z0-9._-]{0,63}$`,
-  no `..`, no leading dot). Checksums are verified against `SHA256SUMS`
-  first and cross-checked with the manifest record; mismatch or a missing
-  checksum refuses the install. Extraction goes to a staging directory
-  that is renamed into place, and the `current` swap is atomic.
-- The manifest contract (v1) is validated by
-  `heretek/scripts/check_tap_manifest.py` (`packages` or `artifacts` alias,
-  `schema == 1`, 64-hex lowercase `sha256`, `file` must equal
-  `<name>-<version>-<arch>.tar.zst`).
+  `TAP_RELEASE_BASE` (tap latest release URL), `TAP_ROOT` (`/opt`),
+  `TAP_CACHE_DIR` (`/var/cache/heretek-tap`), `TAP_ARCH` (`uname -m`).
+- Layout: `$TAP_ROOT/<pkg>/versions/<version>-<arch>/`, atomic `current`
+  symlink, `.previous` for rollback, `.update.lock` via `flock(2)`.
+- Strict allowlist on name/version/arch (`^[a-z0-9][a-z0-9._-]{0,63}$`,
+  no `..`, no leading dot). Verifies `SHA256SUMS` first and cross-checks
+  against `manifest.json`; mismatch or missing checksum aborts.
+- Manifest schema v1 is enforced by `heretek/scripts/check_tap_manifest.py`
+  (`schema == 1`, 64-hex lowercase `sha256`, `file == <name>-<version>-<arch>.tar.zst`).
 
-## dockurr/proxmox unattended harness (4-fix contract)
+## `sync_discussions.py` rules
 
-`heretek/tests/e2e/bootstrap-dockur-pve.sh` applied four fixes so
-`community-scripts/core` ct scripts run unattended inside a fresh
-`dockurr/proxmox` guest. Never remove one without replacing its effect:
+Polls `community-scripts/ProxmoxVE` `request-script` discussions
+(`DIC_kwDONJEens4Cj7x1`) via GraphQL and mirrors **only qualifying rejected
+or unanswered** requests into local Issues:
 
-1. **storage.cfg** — a fresh guest has no `/etc/pve/storage.cfg`; create
-   `dir: local` with `path /var/lib/vz` and
-   `content images,rootdir,vztmpl,iso,backup`.
-2. **Loop devices** — `/dev/loop0`…`/dev/loop7` may be absent; `mknod` each
-   missing node (major 7, minor = index, mode 660), best effort.
-3. **securityfs** — mount securityfs at `/sys/kernel/security`; if that
-   fails, fall back to appending `lxc.apparmor.profile = unconfined` to
-   `/usr/share/lxc/config/common.conf`. Idempotent.
-4. **Unattended env contract** in `run-ct-test.sh` — lowercase
-   `mode=default` (the core menu reads `${mode:-${1:-}}`; `DEFAULT` does
-   not work), plus `SSH_CLIENT=''` (avoids a `set -u` unbound-variable
-   failure in `core.func`) and `var_timezone=UTC` (avoids a
-   `pct_timezone` failure on a fresh guest). `PHS_SILENT=1`,
-   `TERM=xterm-256color` and `</dev/null` keep the run non-interactive.
+- Stdlib only (`urllib.request`, `json`, `re`); no shell-outs, no pip.
+- Match local issues strictly by HTML marker
+  (`<!-- upstream-discussion:<number> -->`), never by title.
+- Retain closed mirrors' markers (`state=all`) so completed requests are
+  never re-mirrored; a landed `ct/<slug>.sh` or `vm/<slug>-vm.sh`
+  suppresses creation independently of mirror state.
+- Untrusted discussion text flows through JSON only — never into a shell.
+- CLI paths (`--fixture`) must resolve inside the working directory.
+- Titles are capped at 256 UTF-8 bytes; malformed values degrade safely.
+- Never applies `agent:ready` (BillyOutlast-only via `heretek-label-guard.yml`).
 
-Guest sizing (proposal 0.6): `run-ct-test.sh` derives `var_cpu`/`var_ram`/
-`var_disk` from the ct script's own declared defaults (max across
-branches), floored (1 CPU / 1024 MB / 8 GB) and capped (4 CPU / 8192 MB /
-32 GB); explicit `VAR_CPU`/`VAR_RAM`/`VAR_DISK` env always wins. The
-dockur image is digest-pinned in `heretek-script-test.yml` (was `:latest`).
+## `dockurr/proxmox` unattended E2E harness (4-fix contract)
 
-E2E waivers (proposal 1.6/D4): `tests/heretek/e2e_waivers.json` is the
-machine-readable source of truth for the 63 catalog "E2E waiver" notes
-(per-script reason class, owner, `expires_at` = migration + 180 d).
-`tests/heretek/test_e2e_waivers.py` asserts registry↔catalog agreement,
-script presence, and fails on expired entries. The prose catalog notes
-stay for humans and must keep the "E2E waiver" marker; to waive or renew
-an app, edit the registry (the test enforces both sides).
+`heretek/tests/e2e/bootstrap-dockur-pve.sh` and `run-ct-test.sh` enforce
+four fixes so scripts run unattended inside a fresh `dockurr/proxmox` guest.
+Never remove one without replacing its effect:
 
-`run-ct-test.sh` snapshots `pct list` before/after creation and destroys
-only the CT it created; if the baseline listing fails, it aborts before
-creating anything. The workflow readiness probe is `systemctl is-active
-pveproxy` + `pct list` inside the container (the stack bootstrap needs).
-`pvecm status` must never be the probe: on a fresh standalone guest it exits
-2 ("Corosync config … does not exist") even when PVE is fully up, so it can
-never signal readiness. `pct --version` is not a valid command either.
+1. **`/etc/pve/storage.cfg`**: create `dir: local` (`path /var/lib/vz`,
+   `content images,rootdir,vztmpl,iso,backup`).
+2. **Loop devices**: `mknod` missing `/dev/loop0..7` (major 7, mode 660).
+3. **`securityfs`**: mount at `/sys/kernel/security`, falling back to
+   `lxc.apparmor.profile = unconfined` in `/usr/share/lxc/config/common.conf`.
+4. **Unattended env contract**: lowercase `mode=default`, `SSH_CLIENT=''`,
+   `var_timezone=UTC`, `PHS_SILENT=1`, `TERM=xterm-256color`, `</dev/null`.
 
-E2E runner state (2026-12-15): the org self-hosted runner `stx-halo` is
-OFFLINE (user-confirmed), so `runner=self-hosted` E2E dispatches queue
-indefinitely — pending/red E2E on that path is expected infra state, not a
-code regression. PR runs use `ubuntu-latest`, which exposes usable
-`/dev/kvm` + `/dev/fuse`; the job preflight verifies usable KVM (char
-device, writable, vmx/svm flag) and fails in seconds otherwise. Never
-reintroduce `REQUIRE_KVM=N`: it drops the image preflight and falls back to
-TCG emulation, under which the guest never booted within budget.
+- **Readiness probe**: `systemctl is-active pveproxy` + `pct list`. Never
+  use `pvecm status` (exits 2 without Corosync on a standalone guest) or
+  `pct --version` (invalid command).
+- **KVM**: `ubuntu-latest` provides `/dev/kvm` + `/dev/fuse`; preflight
+  fails fast if unusable. Never reintroduce `REQUIRE_KVM=N` (TCG emulation
+  times out). Self-hosted runner `stx-halo` is offline unless explicitly
+  confirmed otherwise.
+- **E2E waivers**: `tests/heretek/e2e_waivers.json` is the machine-readable
+  source of truth, enforced by `tests/heretek/test_e2e_waivers.py`.
 
-## agent:ready guard
+## `agent:ready` guard
 
-`.github/workflows/heretek-label-guard.yml` removes the `agent:ready` label
-from any issue where the actor is not **BillyOutlast** (login) with sender
-id **172061051** (both must match; the immutable id is pinned in the
-workflow). Only BillyOutlast is authorized to trigger automated agent runs
-by applying that label. Never weaken, broaden, or bypass this guard, and
-never add a second authorized actor.
+`.github/workflows/heretek-label-guard.yml` strips `agent:ready` from any
+issue unless `sender.login == "BillyOutlast"` **and**
+`sender.id == 172061051`. Never weaken, broaden, or bypass this guard.
 
-## Workflows and checks
+## Active workflows
 
-| Workflow | What it does |
-| --- | --- |
-| `heretek-upstream-sync.yml` | Daily merge of upstream main; open PR or issue on conflict. Merge sync PRs with **Create a merge commit** only. |
-| `heretek-upstream-workflows.yml` | Disables every non-`heretek-*` workflow. |
-| `heretek-pr-checks.yml` | Upstream-file guard + ShellCheck on PR-added/changed Heretek scripts. |
-| `heretek-script-test.yml` | Static gates (tests/heretek, ShellCheck on Heretek helpers + PR-touched Heretek scripts) and the dockur/proxmox E2E (create → probe → `/usr/bin/update` → teardown) on PRs and schedule. |
-| `heretek-frontend.yml` | Builds the site to GitHub Pages. |
-| `heretek-sync-standalone.yml` | Copies Heretek scripts to `Heretek-AI/Heretek-ProxmoxVE`. |
-| `heretek-sync-discussions.yml` | 6-hourly discussion-to-issue sync. |
-| `heretek-close-discussion.yml` | Closes a discussion a merged commit references. |
-| `heretek-label-guard.yml` | Pins `agent:ready` to BillyOutlast/172061051 (see above). |
+| Workflow | Trigger | Purpose |
+| --- | --- | --- |
+| `heretek-pr-checks.yml` | PRs to `main` | ShellCheck on PR-touched scripts + pinned `typos` / `lefthook`. |
+| `heretek-script-test.yml` | PRs, nightly, manual | Static gates (`tests/heretek`, hermetic rerun, shift-left guards, ShellCheck) + `dockurr/proxmox` E2E. |
+| `heretek-frontend.yml` | Push/PR on `frontend/**` | JSON validation + Next.js build + GitHub Pages deploy. |
+| `heretek-sync-discussions.yml` | 6-hourly, manual | Mirrors rejected/unanswered upstream script requests into Issues. |
+| `heretek-close-discussion.yml` | Push to `main` | Marks referenced discussion answered on PR merge. |
+| `heretek-label-guard.yml` | Issue labeled | Enforces BillyOutlast (`172061051`)-only `agent:ready`. |
+| `main-health.yml` | Hourly, manual | Runs `tests/heretek` on `main`; opens/closes tracking issue on red/green. |
+| `heretek-upstream-sync.yml` | Manual only | Retired daily sync; manual-only fallback if cherry-picking upstream is ever needed. |
+| `heretek-sync-standalone.yml` | Manual only | Optional mirror to `Heretek-AI/Heretek-ProxmoxVE` (skips cleanly if `PAT_STANDALONE` is unset). |
 
-Verification before committing (run all, quote output, mark anything not
-run as `not verified`):
+## Verification before committing
+
+Run all checks, quote output, and mark anything not run as `not verified`:
 
 ```bash
 python3 -B -m unittest discover -s tests/heretek -p 'test_*.py' -v
 python3 -B -m unittest discover -s tests/libosmos -p 'test_*.py' -v
-shellcheck --severity=warning heretek/lib/tap-pkg.func heretek/tests/e2e/*.sh
+shellcheck --severity=warning --exclude=SC1090 heretek/lib/tap-pkg.func heretek/tests/e2e/*.sh
 git diff --check
 ```
 
-Never suppress a failing check (`--no-verify`, skipped tests, blanket
-linter disables): fix the root cause. Stage explicit repo-relative paths
-(never `git add .`), work on a topic branch, and sign off commits
-(`git commit --signoff`).
+Never suppress failing checks (`--no-verify`, `NOSONAR`, `@ts-ignore`,
+skipped tests). Stage explicit repo-relative paths (never `git add .`),
+work on a topic branch, and sign off commits (`git commit --signoff`).
 
 ## Skills
 
-Reusable agent workflows live in `.agents/skills/<name>/SKILL.md` (e.g.
-`evidence-pr`, `security-review`). The Heretek PVE development workflow is
-`.agents/skills/heretek-pve-dev/SKILL.md`.
+Canonical skills live in `.agents/skills/<name>/SKILL.md`:
+- `heretek-pve-dev` — PVE script development, `tap-pkg.func`, and E2E workflow
+- `cross-repo-contract-check` — `ProxmoxVE` ↔ `homebrew-tap` contract verification
+- `evidence-pr`, `security-review`, `hygiene-and-workflow-audit`, `ocr-thread-resolution`

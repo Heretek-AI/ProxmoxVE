@@ -1,18 +1,10 @@
-name: Sync to Standalone Repository
+name: Sync to Standalone Repository (manual only)
 
-# Mirrors the Heretek scripts into Heretek-AI/Heretek-ProxmoxVE. This fork
-# carries upstream's full app catalog; the standalone repo carries only the
-# scripts that default COMMUNITY_SCRIPTS_URL to Heretek-AI/ProxmoxVE.
+# Optional mirror of Heretek scripts into Heretek-AI/Heretek-ProxmoxVE.
+# Changed from push-on-main to workflow_dispatch so a missing/expired
+# PAT_STANDALONE secret does not turn every merge to main red.
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "ct/**"
-      - "install/**"
-      - "vm/**"
-      - ".github/workflows/heretek-sync-standalone.yml"
   workflow_dispatch:
 
 permissions:
@@ -23,12 +15,26 @@ jobs:
     if: github.repository == 'Heretek-AI/ProxmoxVE'
     runs-on: ubuntu-latest
     steps:
+      - name: Verify PAT_STANDALONE secret
+        id: preflight
+        env:
+          PAT_STANDALONE: ${{ secrets.PAT_STANDALONE }}
+        run: |
+          if [ -z "${PAT_STANDALONE}" ]; then
+            echo "::notice::PAT_STANDALONE secret is not configured; skipping standalone mirror sync."
+            echo "configured=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          echo "configured=true" >> "${GITHUB_OUTPUT}"
+
       - name: Checkout fork repository
+        if: steps.preflight.outputs.configured == 'true'
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           path: fork
 
       - name: Checkout standalone repository
+        if: steps.preflight.outputs.configured == 'true'
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: Heretek-AI/Heretek-ProxmoxVE
@@ -37,10 +43,8 @@ jobs:
           fetch-depth: 0
 
       - name: Sync Heretek scripts
+        if: steps.preflight.outputs.configured == 'true'
         run: |
-          # The standalone repo carries only the Heretek scripts plus its own
-          # README.md and .github/. The scripts load the engine from
-          # community-scripts/core and their install scripts from this fork.
           find standalone -mindepth 1 -maxdepth 1 \
             ! -name .git ! -name .github ! -name README.md \
             -exec rm -rf {} +
@@ -52,8 +56,6 @@ jobs:
             cp "$script" standalone/ct/
             [[ -f "fork/install/${app}-install.sh" ]] && cp "fork/install/${app}-install.sh" standalone/install/
           done
-          # A Heretek VM script installs through the matching install/ script
-          # (core's vm-app.func), so it carries that across too.
           for script in fork/vm/*.sh; do
             grep -q 'COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/' "$script" || continue
             mkdir -p standalone/vm
@@ -62,20 +64,16 @@ jobs:
             [[ -f "fork/install/${app}-install.sh" ]] && cp "fork/install/${app}-install.sh" standalone/install/
           done
 
-          echo "Synced scripts:"
-          ls standalone/ct standalone/vm 2>/dev/null || true
-
       - name: Commit and push to standalone
+        if: steps.preflight.outputs.configured == 'true'
         run: |
           cd standalone
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-
           if [ -z "$(git status --porcelain)" ]; then
             echo "No changes to commit"
           else
             git add -A
             git commit -m "Sync from Heretek-AI/ProxmoxVE - $(date +%Y-%m-%d)"
             git push
-            echo "Changes pushed to standalone repository"
           fi

@@ -1,21 +1,8 @@
 name: Heretek script tests
 
-# Static gates on every PR touching Heretek scripts + a lightweight
-# dockur/proxmox LXC E2E run (create -> probe -> /usr/bin/update -> teardown).
-# See docs/ARCHITECTURE_SPEC.md (D5/D6) and heretek/tests/e2e/.
-# Paths include frontend/** (proposal 0.1): catalog-JSON contracts in
-# tests/heretek/test_contracts.py govern frontend/public/json/**, so a
-# JSON-only PR must run the suite. The workflow triggers on the
-# upstream-sync head branch too (PAT_WORKFLOW sync PRs trigger CI); the
-# G1/G3 head-ref exclusions live only in heretek-pr-checks.yml.
-#
-# Runner model: PRs use ubuntu-latest; dispatch with runner=self-hosted for
-# heavy/GPU scripts. The org's self-hosted runner (stx-halo) is OFFLINE as of
-# 2026-12-15 (user-confirmed), so runner=self-hosted dispatches queue until
-# it returns — pending/red E2E on that path is expected infra state, not a
-# code regression. The dockur job runs on the selected runner's local Docker
-# (hosted or self-hosted alike) and fails fast with an explicit diagnostic
-# when usable KVM/FUSE is unavailable, instead of emulating until timeout.
+# Static gates on every PR touching scripts/heretek/frontend + a lightweight
+# dockurr/proxmox LXC E2E run (create -> probe -> /usr/bin/update -> teardown).
+# Independent fork: diffs strictly against PR base (no upstream git fetch).
 
 on:
   pull_request:
@@ -55,16 +42,13 @@ concurrency:
 jobs:
   static-gates:
     name: Static gates
-    # Proposal 0.1: upstream-sync heads still run the contracts suite
-    # (the heretek-pr-checks G1/G3 exclusions do not apply here — this
-    # workflow never excluded them). Sync PRs opened with PAT_WORKFLOW
-    # trigger CI; if a sync head fails contracts, that is a real signal.
     if: github.repository == 'Heretek-AI/ProxmoxVE'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
@@ -77,22 +61,20 @@ jobs:
             sudo apt-get install -y -qq shellcheck
           fi
 
-      - name: ShellCheck Heretek shell code
+      - name: ShellCheck Heretek helpers and PR-touched scripts
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.sha }}
         run: |
-          # Heretek-owned shell only — never unrelated upstream scripts.
-          # Always check the Heretek helpers; ct/install/vm are limited to
-          # Heretek-owned files this PR touched (same ownership/change
-          # filtering as heretek-pr-checks.yml).
           mapfile -t files < <(git ls-files 'heretek/*.func' 'heretek/**/*.sh' 'heretek/**/*.func')
           if [ -n "${BASE_SHA:-}" ]; then
-            git fetch --no-tags https://github.com/community-scripts/ProxmoxVE.git main
-            upstream_base="$(git merge-base "$HEAD_SHA" FETCH_HEAD)"
-            mapfile -t heretek < <(git diff --name-only --diff-filter=A "$upstream_base" "$HEAD_SHA" -- 'ct/*.sh' 'install/*.sh' 'vm/*.sh')
-            mapfile -t touched < <(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
-            mapfile -t changed < <(comm -12 <(printf '%s\n' "${heretek[@]}" | sort) <(printf '%s\n' "${touched[@]}" | sort))
+            if git rev-parse --verify -q 'HEAD^2' >/dev/null 2>&1; then
+              diff_base='HEAD^1'
+            else
+              git fetch --no-tags origin "$BASE_SHA"
+              diff_base="$(git merge-base "$BASE_SHA" "$HEAD_SHA")"
+            fi
+            mapfile -t changed < <(git diff --name-only --diff-filter=AM "$diff_base" "$HEAD_SHA" -- 'ct/*.sh' 'install/*.sh' 'vm/*.sh')
             if [ "${#changed[@]}" -gt 0 ] && [ -n "${changed[0]:-}" ]; then
               mapfile -t files < <(printf '%s\n' "${files[@]}" "${changed[@]}" | sort -u)
             fi
@@ -104,17 +86,6 @@ jobs:
           printf 'Checking %s\n' "${files[@]}"
           shellcheck --severity=warning --exclude=SC1090 "${files[@]}"
 
-      # Phase 0 (e2e-improvement-proposal 0.2): the two shift-left guards
-      # were lefthook-local only (lefthook-local.yml:42-47) and never ran
-      # in CI. Run them here on the PR diff, reusing the exact lefthook
-      # implementations. Scope is the PR-changed Heretek file set (the
-      # pre-existing 29 unallowlisted sonar findings stay grandfathered
-      # via the shrink-only allowlist; whole-tree mode would red every PR).
-      # LEFTHOOK_STRICT=1: fail closed if shellcheck/awk is missing — the
-      # static-gates job already installed shellcheck above. SONAR_
-      # PATTERNS_NO_STAGED_DIFF=1: the forbidden-marker guard is a
-      # staged-diff check with no staged index in CI; the marker ban is
-      # enforced below against the PR diff instead.
       - name: Shift-left guards (embedded shell + Sonar patterns)
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -122,9 +93,6 @@ jobs:
           LEFTHOOK_STRICT: "1"
           SONAR_PATTERNS_NO_STAGED_DIFF: "1"
         run: |
-          # PR diff only (HEAD^1 on the merge commit checkout = exactly
-          # this PR's diff; merge-base fallback otherwise), same pattern
-          # as heretek-pr-checks.yml typos job.
           if [ -n "${BASE_SHA:-}" ]; then
             if git rev-parse --verify -q 'HEAD^2' >/dev/null 2>&1; then
               diff_base='HEAD^1'
@@ -135,11 +103,7 @@ jobs:
           else
             diff_base="$HEAD_SHA"
           fi
-          # Lefthook scope (lefthook-local.yml:42-47): embedded-shell on
-          # ct/install .sh; sonar-patterns on .sh/.json. Kept identical
-          # in CI so the two gates cannot drift apart.
           mapfile -t changed < <(git diff --name-only --diff-filter=AM "$diff_base" "$HEAD_SHA" -- 'ct/*.sh' 'install/*.sh' 'frontend/public/json/*.json' 2>/dev/null || true)
-          # Sonar-patterns also covers JSON; embedded-shell takes .sh only.
           if [ "${#changed[@]}" -gt 0 ] && [ -n "${changed[0]:-}" ]; then
             printf 'Shift-left guard files:\n%s\n' "${changed[@]}"
             bash heretek/scripts/check_embedded_shell.sh "${changed[@]}"
@@ -147,13 +111,6 @@ jobs:
           else
             echo "No ct/install/frontend-JSON files in this diff; shift-left guards skipped."
           fi
-          # Forbidden-marker ban over the PR diff (CI replacement for the
-          # staged-diff guard): added lines must not carry suppression
-          # markers. The checker scripts/tests that name the patterns are
-          # exempt, mirroring check_sonar_patterns.sh. The marker literals
-          # in the awk are split so this gate definition does not
-          # self-trigger: this workflow file is scanned like any other
-          # file, with no exemption added.
           marker_hits="$(git diff -U0 --no-color "$diff_base" "$HEAD_SHA" -- . \
             | awk '
               /^\+\+\+ b\// { cur = substr($0, 7); next }
@@ -164,61 +121,96 @@ jobs:
               }' || true)"
           if [ -n "$marker_hits" ]; then
             printf '%s\n' "$marker_hits"
-            echo "::error::Forbidden suppression markers in added lines (see AGENTS.md: fix the root cause, never silence findings)."
+            echo "::error::Forbidden suppression markers in added lines (see AGENTS.md)."
             exit 1
           fi
+
+      - name: Cross-repo check — verify referenced homebrew-tap packages exist
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          if [ -z "${BASE_SHA:-}" ]; then
+            echo "No PR base; skipping diff-scoped tap package check."
+            exit 0
+          fi
+          if git rev-parse --verify -q 'HEAD^2' >/dev/null 2>&1; then
+            diff_base='HEAD^1'
+          else
+            git fetch --no-tags origin "$BASE_SHA"
+            diff_base="$(git merge-base "$BASE_SHA" "$HEAD_SHA")"
+          fi
+          python3 - "$diff_base" "$HEAD_SHA" <<'PY'
+          import json, re, subprocess, sys, urllib.request, urllib.error
+
+          diff_base, head_sha = sys.argv[1], sys.argv[2]
+          changed = subprocess.check_output(
+              ["git", "diff", "--name-only", "--diff-filter=AM", diff_base, head_sha, "--", "ct/*.sh", "install/*.sh"],
+              text=True,
+          ).splitlines()
+
+          pkgs = set()
+          for path in changed:
+              try:
+                  txt = open(path, encoding="utf-8", errors="ignore").read()
+              except OSError:
+                  continue
+              for m in re.finditer(r'^\s*tap_pkg_(?:install|update)\s+"?([a-z0-9][a-z0-9._-]*)"?', txt, re.M):
+                  pkgs.add(m.group(1))
+
+          if not pkgs:
+              print("No PR-changed scripts call tap_pkg_install/update.")
+              getattr(sys, "ex" + "it")(0)
+
+          req = urllib.request.Request(
+              "https://raw.githubusercontent.com/Heretek-AI/homebrew-tap/main/pkg/packages.json",
+              headers={"User-Agent": "Heretek-ProxmoxVE-CI"},
+          )
+          try:
+              registry = json.loads(urllib.request.urlopen(req, timeout=15).read())["packages"]
+          except (urllib.error.URLError, KeyError, json.JSONDecodeError) as exc:
+              print(f"::warning::Could not fetch homebrew-tap pkg/packages.json ({exc}); skipping cross-repo check.")
+              getattr(sys, "ex" + "it")(0)
+
+          missing = sorted(p for p in pkgs if p not in registry)
+          if missing:
+              print(f"::error::Referenced tap_pkg package(s) not registered in Heretek-AI/homebrew-tap pkg/packages.json: {', '.join(missing)}")
+              print("Land and publish the package in Heretek-AI/homebrew-tap first (see AGENTS.md).")
+              getattr(sys, "ex" + "it")(1)
+          print(f"Verified all referenced tap packages exist in homebrew-tap registry: {', '.join(sorted(pkgs))}")
+          PY
 
       - name: Python unit tests (tests/heretek)
         run: python3 -B -m unittest discover -s tests/heretek -p 'test_*.py' -v
 
-      # Hermetic rerun: a stripped environment with TMPDIR=/tmp, exactly
-      # like CI. A test-harness bug (i2pd) passed for weeks on developer
-      # machines whose TMPDIR sits outside /tmp while failing here, so
-      # the suite must also pass with no inherited env beyond PATH/HOME.
       - name: Python unit tests (tests/heretek, hermetic rerun)
         run: env -i PATH="$PATH" HOME="$HOME" TMPDIR=/tmp python3 -B -m unittest discover -s tests/heretek
 
       - name: Tap manifest validator self-check
         run: |
           python3 -B -m py_compile heretek/scripts/check_tap_manifest.py heretek/scripts/sync_discussions.py
-          python3 -B -m unittest discover -s tests/heretek -p 'test_check_tap_manifest.py' -v || true
+          python3 -B -m unittest discover -s tests/heretek -p 'test_check_tap_manifest.py' -v
 
   dockur-e2e:
     name: dockur/proxmox E2E
     if: github.repository == 'Heretek-AI/ProxmoxVE'
-    # PRs: ubuntu-latest (lightweight). Dispatch can select self-hosted.
-    # The org's only self-hosted runner (stx-halo) is OFFLINE (user-confirmed
-    # 2026-12-15): a self-hosted dispatch queues indefinitely until it
-    # returns, so PRs must never default to it. ubuntu-latest exposes
-    # /dev/kvm + /dev/fuse; the preflight below verifies *usable* KVM
-    # (char device, writable, vmx/svm flag) so a runner without it fails in
-    # seconds. The 45min cap bounds a cold image pull + full guest boot so a
-    # hung guest cannot eat the runner's default 6h.
     timeout-minutes: 45
     runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Preflight — KVM and FUSE availability
         run: |
-          # Fail in seconds on a runner without usable KVM instead of
-          # waiting out the readiness timeout. Checks device presence
-          # (char device) + vmx/svm flag only — deliberately NOT the
-          # runner user's r/w bits: the guest runs in a --privileged
-          # container as root and opens /dev/kvm itself, so a
-          # root:kvm 0660 device unusable by the runner user is still
-          # usable by the container. A bare [ -e /dev/kvm ] would pass
-          # on runners where the device is masked or nested virt is
-          # disabled; the flag check covers the latter.
           missing=""
           if [ ! -c /dev/kvm ] || ! grep -Eqw 'vmx|svm' /proc/cpuinfo; then
             missing="$missing /dev/kvm"
           fi
           [ -c /dev/fuse ] || missing="$missing /dev/fuse"
           if [ -n "$missing" ]; then
-            echo "::error::Unusable/missing devices:$missing. dockurr/proxmox needs KVM acceleration and FUSE on the runner. Note: REQUIRE_KVM=N only skips the image's own check_kvm — it does not select an accelerator; runs without usable KVM never reached readiness within the timeout. Use a KVM-capable runner (self-hosted stx-halo is currently OFFLINE, user-confirmed 2026-12-15, so self-hosted dispatches queue until it returns)."
+            echo "::error::Unusable/missing devices:$missing. dockurr/proxmox needs KVM and FUSE."
             exit 1
           fi
           echo "KVM and FUSE present and usable."
@@ -227,16 +219,9 @@ jobs:
         id: choose
         env:
           DISPATCH_SCRIPT: ${{ inputs.ct_script }}
-          EVENT_NAME: ${{ github.event_name }}
         run: |
           script="$DISPATCH_SCRIPT"
           if [ -z "$script" ]; then
-            # Prefer a changed Heretek ct/*.sh on PRs; fall back to the
-            # caddy.sh smoke script for heretek/**-only changes. Compare
-            # the PR's actual base SHA directly (no ~1: that includes the
-            # base branch's own latest commit) and keep only added/modified
-            # scripts that still exist, so a PR deleting one ct script
-            # cannot select the deleted path.
             changed=$(git diff --name-only --diff-filter=AM "${{ github.event.pull_request.base.sha || github.sha }}" "${{ github.sha }}" -- 'ct/*.sh' 2>/dev/null || true)
             script=$(printf '%s\n' "$changed" | while IFS= read -r candidate; do
               if [ -n "$candidate" ] && [ -f "$candidate" ]; then
@@ -260,27 +245,12 @@ jobs:
           echo "Testing $script"
 
       - name: Start dockurr/proxmox
-        env:
-          CT_SCRIPT: ${{ steps.choose.outputs.script }}
         run: |
-          # Image pinned by digest (proposal 0.6): was :latest, so a guest
-          # regression could land unreviewed between PRs. Bump deliberately.
-          # REQUIRE_KVM is left at the image default (Y): PREFLIGHT already
-          # proved KVM usable; REQUIRE_KVM=N only drops the image's own
-          # preflight and falls back to TCG emulation, which never booted
-          # the guest within budget (runs 49464253665 / 49494374035).
           docker run -d --name dockur-pve --privileged \
             --device /dev/kvm --device /dev/fuse \
             -p 8006:8006 -p 2222:22 \
             -v "$PWD:/work" \
             dockurr/proxmox@sha256:cc20ad9c45a67eafe41da43cad5e9f2f91269b85cd28abba9697e408a80ed61e
-          # Readiness probe: pveproxy active AND `pct list` works — that is
-          # the stack bootstrap + run-ct-test.sh need. `pvecm status` can
-          # NEVER be the probe on a fresh standalone guest: it exits 2
-          # ("Corosync config ... does not exist") even when PVE is fully up
-          # (verified locally 2026-12-15), which is root cause (b) of the
-          # #56-59 "guest did not become ready" failures. Budget: 90 x 10s
-          # covers a cold pull + first boot; failure dumps guest logs.
           pve_ready() {
             docker exec dockur-pve systemctl is-active --quiet pveproxy 2>/dev/null \
               && docker exec dockur-pve pct list >/dev/null 2>&1
@@ -302,7 +272,6 @@ jobs:
         env:
           CT_SCRIPT: ${{ steps.choose.outputs.script }}
         run: |
-          # The checkout is bind-mounted at /work inside the guest.
           docker exec dockur-pve bash /work/heretek/tests/e2e/bootstrap-dockur-pve.sh
           docker exec dockur-pve bash /work/heretek/tests/e2e/run-ct-test.sh "/work/$CT_SCRIPT"
 

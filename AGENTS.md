@@ -129,8 +129,12 @@ release packages (`manifest.json` + `<pkg>-<version>-<arch>.tar.zst` +
   against `manifest.json`; mismatch or missing checksum aborts.
 - Manifest schema v1 is enforced by `heretek/scripts/check_tap_manifest.py`
   (`schema == 1` is required — there is no `schema_version` alias — plus a
-  `packages` list, 64-hex lowercase `sha256`, and
-  `file == <name>-<version>-<arch>.tar.zst`).
+  non-empty `packages` list (`artifacts` accepted as an alias), 64-hex
+  lowercase `sha256`, and `file == <name>-<version>-<arch>.tar.zst`
+  (`filename` accepted as an alias for `file`)). `tap-pkg.func` verifies
+  `SHA256SUMS` first and cross-checks the manifest `sha256` only when present:
+  a valid `SHA256SUMS` entry is accepted even when the manifest has no
+  matching checksum; it refuses only when neither source provides one.
 
 ## `sync_discussions.py` rules
 

@@ -151,24 +151,51 @@ jobs:
 
           assign_re = re.compile(
               r"^\s*(?:readonly\s+|export\s+|local\s+)?([A-Za-z_][A-Za-z0-9_]*)="
-              r'(?:"([^"]*)"|\'([^\']*)\'|([^\s#;]+))'
+              r'(?:"([^"]*)"|\'([^\']*)\'|([^\s#;]+))\s*(?:#.*)?$'
           )
           var_re = re.compile(r"^\$\{?([A-Za-z_][A-Za-z0-9_]*)(?:[:-][^}]*)?\}?$")
+          call_prefixes = {
+              None, ";", "&&", "||", "|", "(", "{", "then", "do", "else",
+              "elif", "if", "while", "until", "!", "exec",
+          }
 
-          def constants_for(text):
+          def assignments_for(text):
               values = {}
-              for line in text.splitlines():
+              for lineno, line in enumerate(text.splitlines(), 1):
                   m = assign_re.match(line)
                   if m:
-                      values[m.group(1)] = m.group(2) or m.group(3) or m.group(4)
+                      value = m.group(2) if m.group(2) is not None else (
+                          m.group(3) if m.group(3) is not None else m.group(4)
+                      )
+                      values.setdefault(m.group(1), []).append((lineno, value))
               return values
+
+          def resolve_literal(name, call_line, values):
+              entries = values.get(name, [])
+              if not entries:
+                  return None
+              # Resolve only assignments before the call and only when every
+              # assignment in the file agrees on one literal value.
+              literal = {value for _, value in entries}
+              if len(literal) != 1 or any(lineno >= call_line for lineno, _ in entries):
+                  return None
+              return next(iter(literal))
 
           def package_refs(path):
               text = open(path, encoding="utf-8", errors="ignore").read()
-              consts = constants_for(text)
-              joined = re.sub(r"\\\n\s*", " ", text)
+              consts = assignments_for(text)
               found, unresolved = [], []
-              for line in joined.splitlines():
+              logical, start_line = [], 1
+              raw_lines = text.splitlines()
+              for lineno, raw in enumerate(raw_lines, 1):
+                  if not logical:
+                      start_line = lineno
+                  if raw.endswith("\\"):
+                      logical.append(raw[:-1])
+                      continue
+                  logical.append(raw)
+                  line = " ".join(logical)
+                  logical = []
                   if "tap_pkg_install" not in line and "tap_pkg_update" not in line:
                       continue
                   lex = shlex.shlex(line, posix=True, punctuation_chars=";&|()")
@@ -177,23 +204,29 @@ jobs:
                   try:
                       tokens = list(lex)
                   except ValueError:
-                      unresolved.append(f"{path}: cannot lex {line.strip()}")
+                      unresolved.append(f"{path}:{start_line}: cannot lex line")
                       continue
                   for idx, token in enumerate(tokens):
                       if token not in ("tap_pkg_install", "tap_pkg_update"):
                           continue
+                      prev = tokens[idx - 1] if idx > 0 else None
+                      if prev not in call_prefixes:
+                          continue
                       if idx + 1 >= len(tokens):
-                          unresolved.append(f"{path}: missing package argument")
+                          unresolved.append(f"{path}:{start_line}: missing package argument")
                           continue
                       arg = tokens[idx + 1]
                       var = var_re.match(arg)
                       if var:
-                          if var.group(1) not in consts:
-                              unresolved.append(f"{path}: unresolved ${var.group(1)}")
+                          resolved = resolve_literal(var.group(1), start_line, consts)
+                          if resolved is None:
+                              unresolved.append(f"{path}:{start_line}: unresolved ${var.group(1)}")
                               continue
-                          arg = consts[var.group(1)]
+                          arg = resolved
                       if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", arg):
-                          unresolved.append(f"{path}: unresolved package argument {arg!r}")
+                          unresolved.append(
+                              f"{path}:{start_line}: unresolved package argument {arg!r}"
+                          )
                           continue
                       found.append(arg)
               return found, unresolved

@@ -22,7 +22,7 @@ installing Linuxbrew inside LXCs and never by importing files across repos.
 | **Package identity** | Key in `pkg/packages.json` (`^[a-z0-9][a-z0-9-]*$`) backed by `Formula/<formula>.rb` | First arg to `tap_pkg_install <pkg>` / `tap_pkg_update <pkg>` |
 | **Release tags** | `<pkg>-<version>` and rolling `<pkg>-latest` on GitHub Releases | `TAP_RELEASE_BASE` defaults to the repository-wide `releases/latest/download`; packages needing `<pkg>-latest` set `TAP_RELEASE_BASE=https://github.com/Heretek-AI/homebrew-tap/releases/download/<pkg>-latest` **before** sourcing `tap-pkg.func` |
 | **Release assets** | `<pkg>-<version>-linux-x86_64.tar.zst`, `SHA256SUMS`, `manifest.json` | Verified by `heretek/lib/tap-pkg.func` and `heretek/scripts/check_tap_manifest.py` |
-| **Manifest schema** | `schema: 1` (required field), `packages` list, 64-hex lowercase `sha256`, safe basename `filename`/`file` | Rejects missing/mismatched checksums, path traversal, or invalid names |
+| **Manifest schema** | `schema: 1` (required; no `schema_version` alias), `packages` list (`artifacts` alias accepted), 64-hex lowercase `sha256`, safe basename `file` (`filename` alias accepted) | Rejects invalid names/paths and missing checksums; for a pinned version, `tap-pkg.func` verifies `SHA256SUMS` first and cross-checks the manifest `sha256` only when present — a valid `SHA256SUMS` entry is accepted even when the manifest has no matching checksum (it refuses only when neither source provides one) |
 | **Relocatability** | `$ORIGIN/../lib` (`bin/`), `$ORIGIN` (`lib/`), zero `/home/linuxbrew` paths | Extracts into `/opt/<pkg>/versions/<ver>-<arch>` and swaps `/opt/<pkg>/current` |
 
 ## Verification Checklist

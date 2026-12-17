@@ -194,7 +194,7 @@ shellcheck --severity=warning --exclude=SC1090 heretek/lib/tap-pkg.func heretek/
 git diff --check
 ```
 
-Never suppress failing checks (`--no-verify`, `NOSONAR`, `@ts-ignore`,
+Never suppress failing checks (no hook bypasses, lint-ignore directives,
 skipped tests). Stage explicit repo-relative paths (never `git add .`),
 work on a topic branch, and sign off commits (`git commit --signoff`).
 

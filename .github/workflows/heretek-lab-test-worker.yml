@@ -35,14 +35,24 @@ jobs:
     steps:
       - name: Fetch target snapshot
         env:
+          APP: ${{ inputs.app }}
+          CT_SCRIPT: ${{ inputs.script }}
           TARGET_SHA: ${{ inputs.sha }}
         run: |
-          set -euo pipefail
-          [[ "${TARGET_SHA}" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::invalid target SHA"; exit 1; }
+          set -uo pipefail
+          mkdir -p "artifacts/${APP}"
+          RESULT="artifacts/${APP}/result-${APP}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.json"
+          fail_fetch() {
+            jq -n --arg script "${CT_SCRIPT}" --arg app "${APP}" --arg status failed --argjson exit_code 1 --argjson duration_seconds 0 \
+              '{script:$script,app:$app,status:$status,exit_code:$exit_code,duration_seconds:$duration_seconds}' >"${RESULT}" || true
+            echo "::error::$1"
+            exit 1
+          }
+          [[ "${TARGET_SHA}" =~ ^[0-9a-f]{40}$ ]] || fail_fetch "invalid target SHA"
           rm -rf target
           mkdir -p target
           curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 "https://codeload.github.com/Heretek-AI/ProxmoxVE/tar.gz/${TARGET_SHA}" \
-            | tar -xz --strip-components=1 -C target
+            | tar -xz --strip-components=1 -C target || fail_fetch "failed to fetch target snapshot"
 
       - name: Run CT E2E in disposable dockurr/proxmox
         env:
@@ -54,8 +64,8 @@ jobs:
         run: |
           set -uo pipefail
           mkdir -p "artifacts/${APP}"
-          LOG="artifacts/${APP}/log.txt"
-          RESULT="artifacts/${APP}/result.json"
+          LOG="artifacts/${APP}/log-${APP}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.txt"
+          RESULT="artifacts/${APP}/result-${APP}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.json"
           START="$(date +%s)"
           CONTAINER="lab-pve-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${RANDOM}"
           cleanup() {

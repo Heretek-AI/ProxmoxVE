@@ -88,6 +88,7 @@ jobs:
               waived: [],
               notes: [],
               errors: [],
+              report: false,
               comment_on: 0,
               pr_number: 0,
               issue_number: 0,
@@ -99,7 +100,7 @@ jobs:
             function finish(skipReason) {
               if (skipReason) core.info(`skip: ${skipReason}`);
               const hasTargets = matrixInclude.length > 0;
-              const hasReport = !!(hasTargets || plan.waived.length || plan.errors.length) &&
+              const hasReport = !!(hasTargets || plan.waived.length || plan.errors.length || plan.report) &&
                 (plan.comment_on > 0 || !!plan.check_sha);
               core.setOutput('has_targets', hasTargets ? 'true' : 'false');
               core.setOutput('has_report', hasReport ? 'true' : 'false');
@@ -269,7 +270,6 @@ jobs:
                 matrixInclude.push({
                   script,
                   app,
-                  repo: repoFullName,
                   sha: refSha,
                   scripts_url: rawBase,
                   env: parsed.vars || {},
@@ -286,13 +286,18 @@ jobs:
               plan.comment_on = pr.number;
               plan.check_sha = pr.head.sha;
               plan.head_sha = pr.head.sha;
+              if (pr.head.repo.full_name !== `${owner}/${repo}`) {
+                plan.report = true;
+                plan.notes.push('fork PRs are not executed on the lab runner; push a branch in this repository or ask a maintainer to retest from a same-repo branch');
+                return finish('fork PR');
+              }
               const files = await github.paginate(github.rest.pulls.listFiles, {
                 owner, repo, pull_number: pr.number, per_page: 100,
               });
               const scripts = await changedScriptsForPr(pr, files);
               if (!scripts.length) return finish('no LXC targets changed');
               await buildPlan({
-                repoFullName: pr.head.repo.full_name,
+                repoFullName: `${owner}/${repo}`,
                 refSha: pr.head.sha,
                 parsed: { vars: {}, errors: [], pinnedSha: '' },
                 scriptsOverride: scripts,
@@ -320,6 +325,14 @@ jobs:
                   plan.errors.push('PR head repository is unavailable');
                   return finish();
                 }
+                if (pr.head.repo.full_name !== `${owner}/${repo}`) {
+                  plan.pr_number = pr.number;
+                  plan.check_sha = pr.head.sha;
+                  plan.head_sha = pr.head.sha;
+                  plan.report = true;
+                plan.notes.push('fork PRs are not executed on the lab runner; push a branch in this repository or ask a maintainer to retest from a same-repo branch');
+                  return finish();
+                }
                 const targetSha = parsed.pinnedSha || pr.head.sha;
                 plan.pr_number = pr.number;
                 plan.check_sha = targetSha;
@@ -333,7 +346,7 @@ jobs:
                   if (!scripts.length) plan.errors.push('PR changes no ct/*.sh target; pass an app name');
                 }
                 await buildPlan({
-                  repoFullName: pr.head.repo.full_name,
+                  repoFullName: `${owner}/${repo}`,
                   refSha: targetSha,
                   parsed,
                   scriptsOverride: scripts,
@@ -465,7 +478,6 @@ jobs:
       - name: Check out target commit
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          repository: ${{ matrix.repo }}
           ref: ${{ matrix.sha }}
           path: target
           fetch-depth: 0

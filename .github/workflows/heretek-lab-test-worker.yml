@@ -33,13 +33,16 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Check out target commit
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          ref: ${{ inputs.sha }}
-          path: target
-          fetch-depth: 0
-          persist-credentials: false
+      - name: Fetch target snapshot
+        env:
+          TARGET_SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          [[ "${TARGET_SHA}" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::invalid target SHA"; exit 1; }
+          rm -rf target
+          mkdir -p target
+          curl -fsSL --retry 3 "https://codeload.github.com/Heretek-AI/ProxmoxVE/tar.gz/${TARGET_SHA}" \
+            | tar -xz --strip-components=1 -C target
 
       - name: Run CT E2E in disposable dockurr/proxmox
         env:

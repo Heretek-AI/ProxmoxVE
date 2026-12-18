@@ -1,0 +1,4 @@
+# actionlint configuration for Heretek-AI/ProxmoxVE
+self-hosted-runner:
+  labels:
+    - lab

@@ -17,7 +17,7 @@ name: Heretek lab E2E
 # rolls the VM back to its clean snapshot after every job.
 
 on:
-  pull_request_target:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] gate only reads metadata (no PR checkout/execution); test job runs with contents:read on the disposable isolated lab VM; report job renders artifacts as data only
     types: [opened, reopened, synchronize, ready_for_review]
     paths:
       - "ct/**"
@@ -26,7 +26,7 @@ on:
       - "heretek/**"
       - "tests/heretek/**"
       - ".github/workflows/heretek-lab-e2e.yml"
-  issue_comment:
+  issue_comment: # zizmor: ignore[dangerous-triggers] /test is gated on write permission; gate never checks out PR code; test job is read-only on the disposable lab VM
     types: [created]
   issues:
     types: [labeled]

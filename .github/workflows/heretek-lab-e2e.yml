@@ -100,8 +100,7 @@ jobs:
             function finish(skipReason) {
               if (skipReason) core.info(`skip: ${skipReason}`);
               const hasTargets = matrixInclude.length > 0;
-              const hasReport = !!(hasTargets || plan.waived.length || plan.errors.length || plan.report) &&
-                (plan.comment_on > 0 || !!plan.check_sha);
+              const hasReport = !!(hasTargets || plan.waived.length || plan.errors.length || plan.report);
               core.setOutput('has_targets', hasTargets ? 'true' : 'false');
               core.setOutput('has_report', hasReport ? 'true' : 'false');
               core.setOutput('matrix', JSON.stringify({ include: matrixInclude }));
@@ -293,6 +292,8 @@ jobs:
                 plan.notes.push('fork PRs are not executed on the lab runner; push a branch in this repository or ask a maintainer to retest from a same-repo branch');
                 return finish('fork PR');
               }
+              const { data: livePr } = await github.rest.pulls.get({ owner, repo, pull_number: pr.number });
+              if (livePr.head.sha !== pr.head.sha) return finish('PR head moved; newer event will handle it');
               const files = await github.paginate(github.rest.pulls.listFiles, {
                 owner, repo, pull_number: pr.number, per_page: 100,
               });
@@ -339,11 +340,20 @@ jobs:
                 plan.pr_number = pr.number;
                 plan.check_sha = targetSha;
                 plan.head_sha = targetSha;
+                if (parsed.pinnedSha && parsed.pinnedSha !== pr.head.sha && !parsed.scripts.length && !parsed.errors.length) {
+                  plan.errors.push('explicit targets are required when pinning a SHA that is not the current PR head');
+                  return finish();
+                }
                 let scripts = parsed.scripts;
                 if (!scripts.length && !parsed.errors.length) {
                   const files = await github.paginate(github.rest.pulls.listFiles, {
                     owner, repo, pull_number: pr.number, per_page: 100,
                   });
+                  const { data: afterPr } = await github.rest.pulls.get({ owner, repo, pull_number: pr.number });
+                  if (afterPr.head.sha !== pr.head.sha) {
+                    plan.errors.push('PR head moved while planning; rerun /test');
+                    return finish();
+                  }
                   scripts = await changedScriptsForPr(pr, files);
                   if (!scripts.length) plan.errors.push('PR changes no ct/*.sh target; pass an app name');
                 }
@@ -394,6 +404,7 @@ jobs:
                 parsed.scripts.push(...fromCmd.scripts);
                 parsed.vars = fromCmd.vars;
                 parsed.errors.push(...fromCmd.errors);
+                parsed.pinnedSha = fromCmd.pinnedSha;
               } else {
                 for (const m of body.matchAll(/\b(ct\/[a-z0-9][a-z0-9._-]*\.sh)\b/g)) {
                   if (!parsed.scripts.includes(m[1])) parsed.scripts.push(m[1]);
@@ -421,6 +432,14 @@ jobs:
                   'No ct/<app>.sh script resolved from this issue. Comment `/test <app>` or include a Script path in the issue body.',
                 );
                 return finish();
+              }
+              if (parsed.pinnedSha) {
+                try {
+                  await github.rest.repos.getCommit({ owner, repo, ref: parsed.pinnedSha });
+                } catch (err) {
+                  plan.errors.push(`unknown commit ${parsed.pinnedSha}`);
+                  return finish();
+                }
               }
               const targetSha = parsed.pinnedSha || await getDefaultSha();
               plan.head_sha = targetSha;
@@ -508,12 +527,22 @@ jobs:
           PLAN_JSON: ${{ needs.gate.outputs.plan }}
           TEST_RESULT: ${{ needs.lab-test.result }}
           RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
         with:
           script: |
             const fs = require('fs');
             const { owner, repo } = context.repo;
             const MARK = '<!-- heretek-lab-e2e -->';
+            function findArtifactDir(prefix) {
+              let names = [];
+              try {
+                names = fs.readdirSync('artifacts', { withFileTypes: true })
+                  .filter((d) => d.isDirectory() && d.name.startsWith(prefix))
+                  .map((d) => d.name);
+              } catch (err) { return null; }
+              if (!names.length) return null;
+              names.sort((a, b) => (parseInt(b.slice(prefix.length), 10) || 0) - (parseInt(a.slice(prefix.length), 10) || 0));
+              return `artifacts/${names[0]}`;
+            }
             const plan = JSON.parse(process.env.PLAN_JSON || '{}');
             const testResult = process.env.TEST_RESULT || 'skipped';
             const lines = [MARK, '## Heretek lab E2E', ''];
@@ -549,7 +578,7 @@ jobs:
               lines.push('| --- | --- | --- |');
               for (const entry of plan.entries) {
                 let result = null;
-                const artDir = `artifacts/lab-e2e-${entry.app}-${process.env.RUN_ID}-${process.env.RUN_ATTEMPT}`;
+                const artDir = findArtifactDir(`lab-e2e-${entry.app}-${process.env.RUN_ID}-`);
                 try { result = JSON.parse(fs.readFileSync(`${artDir}/result.json`, 'utf8')); } catch (err) { result = null; }
                 let status = result?.status || 'failed';
                 if (!result && testResult !== 'success') status = 'failed';
@@ -567,7 +596,7 @@ jobs:
                   lines.push('');
                   lines.push('```');
                   try {
-                    const log = fs.readFileSync(`artifacts/lab-e2e-${entry.app}-${process.env.RUN_ID}-${process.env.RUN_ATTEMPT}/log.txt`, 'utf8');
+                    const log = fs.readFileSync(`${findArtifactDir(`lab-e2e-${entry.app}-${process.env.RUN_ID}-`)}/log.txt`, 'utf8');
                     const tail = log.slice(-4000).replace(/```/g, '~~~');
                     lines.push(tail || '(no log captured)');
                   } catch (err) {
@@ -611,4 +640,7 @@ jobs:
               } catch (err) {
                 core.warning(`could not create check run: ${err.message}`);
               }
+            }
+            if ((!plan.comment_on || plan.comment_on <= 0) && !plan.check_sha && process.env.GITHUB_STEP_SUMMARY) {
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${body}\n`);
             }

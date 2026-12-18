@@ -94,7 +94,11 @@ jobs:
             PROBE_PORT="$(jq -r '.interface_port // empty' "target/frontend/public/json/${APP}.json" 2>/dev/null || true)"
             [[ "${PROBE_PORT}" =~ ^[0-9]+$ ]] || PROBE_PORT=""
           fi
-          if [ -n "${PROBE_PORT}" ]; then
+          OVERRIDE_PORT="$(jq -r --arg k "var_${APP}_port" '.[$k] // empty' <<<"${EXTRA_ENV_JSON:-}" 2>/dev/null || true)"
+          if [[ "${OVERRIDE_PORT}" =~ ^[0-9]+$ ]]; then
+            PROBE_PORT="${OVERRIDE_PORT}"
+            echo "[lab] using var_${APP}_port=${PROBE_PORT} override as probe"
+          elif [ -n "${PROBE_PORT}" ]; then
             echo "[lab] using catalog interface_port=${PROBE_PORT} as probe"
           else
             echo "[lab] no catalog interface_port for ${APP}; harness liveness probe will be used"

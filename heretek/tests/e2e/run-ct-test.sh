@@ -18,6 +18,8 @@
 #                 hashed into the 200..299 range, overridable here).
 #   APP_NAME      App slug override (default: basename minus .sh).
 #   BOOTSTRAP     Set to 0 to skip bootstrap-dockur-pve.sh (default: run it).
+#   PROBE_PORT    Optional catalog service port; when set and no explicit
+#                 PROBE_CMD is given, probe 127.0.0.1:<port> inside the CT.
 #   VAR_CPU / VAR_RAM / VAR_DISK
 #                 Explicit overrides (VAR_RAM in MB, VAR_DISK in GB), always
 #                 honoured verbatim. Unset: derived from the ct script's own
@@ -161,15 +163,32 @@ log "CT $CTID is running"
 if [[ -n "$PROBE_CMD" ]]; then
   log "probing CT $CTID: $PROBE_CMD"
   pct exec "$CTID" -- bash -c "$PROBE_CMD" </dev/null || fail "probe failed: $PROBE_CMD"
+elif [[ -n "${PROBE_PORT:-}" ]]; then
+  [[ "$PROBE_PORT" =~ ^[0-9]+$ ]] || fail "PROBE_PORT must be numeric: $PROBE_PORT"
+  log "probing catalog interface_port $PROBE_PORT inside CT $CTID"
+  pct exec "$CTID" -- sh -c "
+    if command -v bash >/dev/null 2>&1; then
+      timeout 8 bash -c 'exec 3<>/dev/tcp/127.0.0.1/${PROBE_PORT}'
+    elif command -v curl >/dev/null 2>&1; then
+      timeout 8 curl -sS -o /dev/null http://127.0.0.1:${PROBE_PORT}/
+    elif command -v wget >/dev/null 2>&1; then
+      timeout 8 wget -q -O /dev/null http://127.0.0.1:${PROBE_PORT}/
+    else
+      echo 'no probe client (bash/curl/wget) available inside CT' >&2
+      exit 1
+    fi
+  " </dev/null || fail "probe failed for port $PROBE_PORT"
 else
-  log "no probe_cmd given; running default liveness check"
+  log "no probe_cmd/PROBE_PORT given; running default liveness check"
   pct exec "$CTID" -- true </dev/null || fail "default probe (pct exec true) failed"
 fi
 
 # --- Run the in-CT updater -------------------------------------------------------
-log "running /usr/bin/update inside CT $CTID"
+log "running /usr/bin/update inside CT $CTID (first pass)"
 pct exec "$CTID" -- test -x /usr/bin/update </dev/null || fail "/usr/bin/update missing inside CT $CTID"
 pct exec "$CTID" -- /usr/bin/update </dev/null || fail "/usr/bin/update failed inside CT $CTID"
+log "running /usr/bin/update inside CT $CTID (second pass, idempotence)"
+pct exec "$CTID" -- /usr/bin/update </dev/null || fail "second /usr/bin/update failed inside CT $CTID"
 
 log "PASS: $APP_NAME (CTID=$CTID) created, probed, and updated successfully"
 exit 0

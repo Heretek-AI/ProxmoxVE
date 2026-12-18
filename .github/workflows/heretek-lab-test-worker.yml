@@ -104,10 +104,11 @@ jobs:
             PROBE_PORT="$(jq -r '.interface_port // empty' "target/frontend/public/json/${APP}.json" 2>/dev/null || true)"
             [[ "${PROBE_PORT}" =~ ^[0-9]+$ ]] || PROBE_PORT=""
           fi
-          OVERRIDE_PORT="$(jq -r --arg k "var_${APP}_port" '.[$k] // empty' <<<"${EXTRA_ENV_JSON:-}" 2>/dev/null || true)"
+          APP_KEY="$(printf '%s' "${APP}" | tr '.-' '__')"
+          OVERRIDE_PORT="$(jq -r --arg k "var_${APP_KEY}_port" '.[$k] // empty' <<<"${EXTRA_ENV_JSON:-}" 2>/dev/null || true)"
           if [[ "${OVERRIDE_PORT}" =~ ^[0-9]+$ ]]; then
             PROBE_PORT="${OVERRIDE_PORT}"
-            echo "[lab] using var_${APP}_port=${PROBE_PORT} override as probe"
+            echo "[lab] using var_${APP_KEY}_port=${PROBE_PORT} override as probe"
           elif [ -n "${PROBE_PORT}" ]; then
             echo "[lab] using catalog interface_port=${PROBE_PORT} as probe"
           else

@@ -466,135 +466,19 @@ jobs:
     name: Lab E2E (${{ matrix.app }})
     needs: gate
     if: needs.gate.outputs.has_targets == 'true'
-    runs-on: [self-hosted, lab]
-    timeout-minutes: 120
     permissions:
       contents: read
     strategy:
       fail-fast: false
       max-parallel: 1
       matrix: ${{ fromJSON(needs.gate.outputs.matrix) }}
-    steps:
-      - name: Check out target commit
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          ref: ${{ matrix.sha }}
-          path: target
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Run CT E2E in disposable dockurr/proxmox
-        env:
-          CT_SCRIPT: ${{ matrix.script }}
-          APP: ${{ matrix.app }}
-          SCRIPTS_URL: ${{ matrix.scripts_url }}
-          EXTRA_ENV_JSON: ${{ toJSON(matrix.env) }}
-          DOCKUR_IMAGE: dockurr/proxmox@sha256:cc20ad9c45a67eafe41da43cad5e9f2f91269b85cd28abba9697e408a80ed61e
-        run: |
-          set -uo pipefail
-          mkdir -p "artifacts/${APP}"
-          LOG="artifacts/${APP}/log.txt"
-          RESULT="artifacts/${APP}/result.json"
-          START="$(date +%s)"
-          CONTAINER="lab-pve-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${RANDOM}"
-          cleanup() {
-            local rc=$?
-            if docker ps -a --format '{{.Names}}' | grep -qx "${CONTAINER}"; then
-              docker logs "${CONTAINER}" >>"${LOG}" 2>&1 || true
-              docker rm -f "${CONTAINER}" >/dev/null 2>&1 || true
-            fi
-            local duration=$(( $(date +%s) - START ))
-            local status=failed
-            [ "${rc}" -eq 0 ] && status=passed
-            jq -n --arg script "${CT_SCRIPT}" --arg app "${APP}" --arg status "${status}" \
-              --argjson exit_code "${rc}" --argjson duration_seconds "${duration}" \
-              '{script:$script,app:$app,status:$status,exit_code:$exit_code,duration_seconds:$duration_seconds}' \
-              >"${RESULT}" || true
-            exit "${rc}"
-          }
-          trap cleanup EXIT
-
-          echo "[lab] script=${CT_SCRIPT} app=${APP} sha=${GITHUB_SHA:-unknown}"
-          if [ ! -c /dev/kvm ] || [ ! -c /dev/fuse ]; then
-            echo "::error::lab runner is missing /dev/kvm or /dev/fuse" | tee -a "${LOG}"
-            exit 1
-          fi
-          if ! grep -Eqw 'svm|vmx' /proc/cpuinfo; then
-            echo "::error::lab runner CPU exposes no virtualization extensions" | tee -a "${LOG}"
-            exit 1
-          fi
-          if ! docker info >/dev/null 2>&1; then
-            echo "::error::Docker is not available on the lab runner" | tee -a "${LOG}"
-            exit 1
-          fi
-
-          PROBE_PORT=""
-          if [ -f "target/frontend/public/json/${APP}.json" ]; then
-            PROBE_PORT="$(jq -r '.interface_port // empty' "target/frontend/public/json/${APP}.json" 2>/dev/null || true)"
-            [[ "${PROBE_PORT}" =~ ^[0-9]+$ ]] || PROBE_PORT=""
-          fi
-          if [ -n "${PROBE_PORT}" ]; then
-            echo "[lab] using catalog interface_port=${PROBE_PORT} as probe"
-          else
-            echo "[lab] no catalog interface_port for ${APP}; harness liveness probe will be used"
-          fi
-
-          EXTRA_ENV_ARGS=()
-          if [ -n "${EXTRA_ENV_JSON:-}" ]; then
-            while IFS= read -r kv; do
-              [ -n "${kv}" ] && EXTRA_ENV_ARGS+=(-e "${kv}")
-            done < <(jq -r 'to_entries[] | "\(.key)=\(.value)"' <<<"${EXTRA_ENV_JSON}")
-          fi
-
-          docker run -d --name "${CONTAINER}" --privileged \
-            --device /dev/kvm --device /dev/fuse \
-            --memory=8g --memory-swap=8g --cpus=3 --pids-limit=8192 \
-            -v "${PWD}/target:/work" \
-            -e "COMMUNITY_SCRIPTS_URL=${SCRIPTS_URL}" \
-            -e "PROBE_PORT=${PROBE_PORT}" \
-            "${EXTRA_ENV_ARGS[@]}" \
-            "${DOCKUR_IMAGE}" >/dev/null || { echo "::error::docker run failed"; exit 1; }
-
-          pve_ready() {
-            docker exec "${CONTAINER}" systemctl is-active --quiet pveproxy 2>/dev/null &&
-              docker exec "${CONTAINER}" pct list >/dev/null 2>&1
-          }
-          ready=0
-          for i in $(seq 1 90); do
-            if pve_ready; then
-              echo "[lab] dockurr/proxmox guest ready after ~$((i * 10))s" | tee -a "${LOG}"
-              ready=1
-              break
-            fi
-            sleep 10
-          done
-          if [ "${ready}" != 1 ]; then
-            echo "::error::dockurr/proxmox guest did not become ready within 15 minutes" | tee -a "${LOG}"
-            docker logs "${CONTAINER}" >>"${LOG}" 2>&1 || true
-            exit 1
-          fi
-
-          set +e
-          {
-            echo "=== bootstrap ==="
-            docker exec "${CONTAINER}" bash /work/heretek/tests/e2e/bootstrap-dockur-pve.sh
-            echo "=== run-ct-test: ${CT_SCRIPT} ==="
-            docker exec "${CONTAINER}" bash /work/heretek/tests/e2e/run-ct-test.sh "/work/${CT_SCRIPT}"
-          } 2>&1 | tee -a "${LOG}"
-          rc=${PIPESTATUS[0]}
-          set -e
-          if [ "${rc}" -ne 0 ]; then
-            exit "${rc}"
-          fi
-
-      - name: Upload lab artifacts
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: lab-e2e-${{ matrix.app }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: artifacts/${{ matrix.app }}
-          if-no-files-found: warn
-          retention-days: 7
+    uses: ./.github/workflows/heretek-lab-test-worker.yml
+    with:
+      script: ${{ matrix.script }}
+      app: ${{ matrix.app }}
+      sha: ${{ matrix.sha }}
+      scripts_url: ${{ matrix.scripts_url }}
+      env_json: ${{ toJSON(matrix.env) }}
 
   report:
     name: Report lab E2E

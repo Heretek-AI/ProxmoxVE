@@ -26,6 +26,7 @@ on:
       - "heretek/**"
       - "tests/heretek/**"
       - ".github/workflows/heretek-lab-e2e.yml"
+      - ".github/workflows/heretek-lab-test-worker.yml"
   issue_comment: # zizmor: ignore[dangerous-triggers] /test is gated on write permission; gate never checks out PR code; test job is read-only on the disposable lab VM
     types: [created]
   issues:
@@ -191,7 +192,9 @@ jobs:
                 if (/^vm\/.+\.sh$/.test(file.filename)) vmChanged = true;
                 if (/^heretek\/tests\/e2e\//.test(file.filename) ||
                     file.filename === 'heretek/lib/tap-pkg.func' ||
-                    file.filename === '.github/workflows/heretek-lab-e2e.yml') {
+                    file.filename === 'tests/heretek/e2e_waivers.json' ||
+                    file.filename === '.github/workflows/heretek-lab-e2e.yml' ||
+                    file.filename === '.github/workflows/heretek-lab-test-worker.yml') {
                   harnessChanged = true;
                 }
               }

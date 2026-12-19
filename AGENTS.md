@@ -116,7 +116,8 @@ release packages (`manifest.json` + `<pkg>-<version>-<arch>.tar.zst` +
   `TAP_RELEASE_BASE` (repository-wide `releases/latest/download`, **not**
   per-package `<pkg>-latest` — packages using the rolling per-package
   tag must set `TAP_RELEASE_BASE=https://github.com/Heretek-AI/homebrew-tap/releases/download/<pkg>-latest`
-  *before* sourcing `tap-pkg.func`), `TAP_ROOT` (`/opt`),
+  before or after sourcing `tap-pkg.func`; the default is resolved when
+  install/update runs), `TAP_ROOT` (`/opt`),
   `TAP_CACHE_DIR` (`/var/cache/heretek-tap`), `TAP_ARCH` (mapped from
   `uname -m`; on x86_64 this is `x86_64`, not the published artifact arch
   `linux-x86_64`). Callers must pass `"${TAP_ARCH:-linux-x86_64}"` (or set
@@ -131,7 +132,13 @@ release packages (`manifest.json` + `<pkg>-<version>-<arch>.tar.zst` +
   (`schema == 1` is required — there is no `schema_version` alias — plus a
   non-empty `packages` list (`artifacts` accepted as an alias), 64-hex
   lowercase `sha256`, and `file == <name>-<version>-<arch>.tar.zst`
-  (`filename` accepted as an alias for `file`)). `tap-pkg.func` verifies
+  (`filename` accepted as an alias for `file`)). `tap-pkg.func` also reads
+  the per-package `<pkg>-latest` shape (`schema_version: 1`, `package`,
+  `latest`, `releases[<version>][<arch>]` with `sha256`/`filename`) for
+  `latest` resolution and the checksum cross-check. `check_tap_manifest.py`
+  validates only the repository-wide flat v1 manifest; per-package
+  `<pkg>-latest` manifests are covered by `tap-pkg.func` and its tests.
+  `tap-pkg.func` verifies
   `SHA256SUMS` first and cross-checks the manifest `sha256` only when present:
   a valid `SHA256SUMS` entry is accepted even when the manifest has no
   matching checksum; it refuses only when neither source provides one.

@@ -35,14 +35,21 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def build_release(release_dir: Path, versions=("1.0.0", "2.0.0")) -> None:
+def build_release(
+    release_dir: Path,
+    versions=("1.0.0", "2.0.0"),
+    *,
+    manifest_style: str = "flat",
+    marker: str = "",
+) -> None:
     release_dir.mkdir(parents=True, exist_ok=True)
     packages = []
+    releases = {}
     sums_lines = []
     for version in versions:
-        payload = release_dir.parent / f"payload-{version}"
+        payload = release_dir.parent / f"{release_dir.name}-payload-{version}"
         payload.mkdir(parents=True, exist_ok=True)
-        (payload / "mytool.txt").write_text(f"mytool {version} payload\n")
+        (payload / "mytool.txt").write_text(f"mytool {version} payload{marker}\n")
         artifact = release_dir / f"mytool-{version}-x86_64.tar.zst"
         # tar | zstd pipeline without a shell:
         with artifact.open("wb") as fh:
@@ -73,10 +80,23 @@ def build_release(release_dir: Path, versions=("1.0.0", "2.0.0")) -> None:
                 "file": artifact.name,
             }
         )
+        releases[version] = {
+            "x86_64": {
+                "filename": artifact.name,
+                "sha256": digest,
+            }
+        }
     (release_dir / "SHA256SUMS").write_text("".join(sums_lines))
-    (release_dir / "manifest.json").write_text(
-        json.dumps({"schema": 1, "packages": packages}, indent=2)
-    )
+    if manifest_style == "per-package":
+        manifest = {
+            "schema_version": 1,
+            "package": "mytool",
+            "latest": max(versions),
+            "releases": releases,
+        }
+    else:
+        manifest = {"schema": 1, "packages": packages}
+    (release_dir / "manifest.json").write_text(json.dumps(manifest, indent=2))
 
 
 class TapPkgTests(unittest.TestCase):
@@ -97,7 +117,13 @@ class TapPkgTests(unittest.TestCase):
         build_release(self.release)
         self.root.mkdir(parents=True, exist_ok=True)
 
-    def run_bash(self, script: str) -> subprocess.CompletedProcess:
+    def run_bash(
+        self,
+        script: str,
+        *,
+        unset: tuple[str, ...] = (),
+        env_overrides: dict[str, str] | None = None,
+    ) -> subprocess.CompletedProcess:
         env = dict(os.environ)
         env.update(
             {
@@ -106,6 +132,10 @@ class TapPkgTests(unittest.TestCase):
                 "TAP_CACHE_DIR": str(self.cache),
             }
         )
+        if env_overrides:
+            env.update(env_overrides)
+        for key in unset:
+            env.pop(key, None)
         return subprocess.run(
             ["bash", "-c", script],
             capture_output=True,
@@ -116,6 +146,22 @@ class TapPkgTests(unittest.TestCase):
 
     def source_and(self, body: str) -> str:
         return f'source "{TAP_PKG}"\n{body}'
+
+    def offline_curl_guard(self) -> str:
+        return (
+            "curl() {\n"
+            "  local arg\n"
+            "  for arg in \"$@\"; do\n"
+            "    case \"$arg\" in\n"
+            "      http://*|https://*)\n"
+            "        printf 'unexpected network fetch: %s\\n' \"$arg\" >&2\n"
+            "        return 22\n"
+            "        ;;\n"
+            "    esac\n"
+            "  done\n"
+            "  command curl \"$@\"\n"
+            "}\n"
+        )
 
     def current_text(self) -> str:
         return (self.root / "mytool" / "current" / "mytool.txt").read_text().strip()
@@ -131,6 +177,213 @@ class TapPkgTests(unittest.TestCase):
         r = self.run_bash(self.source_and("tap_pkg_install mytool latest x86_64"))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.current_text(), "mytool 2.0.0 payload")
+
+    def test_release_base_override_after_sourcing_applies(self):
+        # Regression: installers source tap-pkg.func first, then set the
+        # per-package release base only when TAP_RELEASE_BASE is empty.
+        body = (
+            'if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then\n'
+            f'  TAP_RELEASE_BASE="file://{self.release}"\n'
+            "  export TAP_RELEASE_BASE\n"
+            "fi\n"
+            "tap_pkg_install mytool 1.0.0 x86_64\n"
+        )
+        script = self.offline_curl_guard() + self.source_and(body)
+        r = self.run_bash(script, unset=("TAP_RELEASE_BASE",))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.current_text(), "mytool 1.0.0 payload")
+
+    def test_release_base_preset_before_source_is_preserved(self):
+        alt = self.tmp / "release-alt"
+        build_release(alt, marker=" alt")
+        body = (
+            'if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then\n'
+            f'  TAP_RELEASE_BASE="file://{alt}"\n'
+            "  export TAP_RELEASE_BASE\n"
+            "fi\n"
+            "tap_pkg_install mytool 1.0.0 x86_64\n"
+        )
+        r = self.run_bash(self.source_and(body))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.current_text(), "mytool 1.0.0 payload")
+
+    def test_unset_release_base_uses_repository_default(self):
+        log = self.tmp / "curl.log"
+        script = (
+            "curl() {\n"
+            f"  printf '%s\\n' \"$*\" > \"{log}\"\n"
+            "  return 22\n"
+            "}\n"
+            + self.source_and("tap_pkg_install mytool 1.0.0 x86_64 || true\n")
+        )
+        r = self.run_bash(script, unset=("TAP_RELEASE_BASE",))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(
+            "https://github.com/Heretek-AI/homebrew-tap/releases/latest/download/manifest.json",
+            log.read_text(),
+        )
+
+    def test_install_latest_resolves_from_per_package_manifest(self):
+        shutil.rmtree(self.release)
+        build_release(self.release, manifest_style="per-package")
+        r = self.run_bash(self.source_and("tap_pkg_install mytool latest x86_64"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.current_text(), "mytool 2.0.0 payload")
+
+    def test_per_package_manifest_latest_falls_back_to_highest_version(self):
+        shutil.rmtree(self.release)
+        build_release(self.release, manifest_style="per-package")
+        manifest_path = self.release / "manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest["latest"] = "9.9.9"
+        manifest_path.write_text(json.dumps(manifest, indent=2))
+        r = self.run_bash(self.source_and("tap_pkg_install mytool latest x86_64"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.current_text(), "mytool 2.0.0 payload")
+
+    def test_per_package_manifest_malformed_latest_entry_falls_back(self):
+        shutil.rmtree(self.release)
+        build_release(self.release, manifest_style="per-package")
+        manifest_path = self.release / "manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest["latest"] = "2.0.0"
+        manifest["releases"]["2.0.0"] = "not-an-object"
+        manifest_path.write_text(json.dumps(manifest, indent=2))
+        r = self.run_bash(self.source_and("tap_pkg_install mytool latest x86_64"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.current_text(), "mytool 1.0.0 payload")
+
+    def test_per_package_manifest_latest_field_is_authoritative(self):
+        shutil.rmtree(self.release)
+        build_release(self.release, manifest_style="per-package")
+        manifest_path = self.release / "manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest["latest"] = "1.0.0"
+        manifest_path.write_text(json.dumps(manifest, indent=2))
+        r = self.run_bash(self.source_and("tap_pkg_install mytool latest x86_64"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.current_text(), "mytool 1.0.0 payload")
+
+    def test_per_package_manifest_sha_mismatch_refuses(self):
+        shutil.rmtree(self.release)
+        build_release(self.release, manifest_style="per-package")
+        manifest_path = self.release / "manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest["releases"]["1.0.0"]["x86_64"]["sha256"] = "0" * 64
+        manifest_path.write_text(json.dumps(manifest, indent=2))
+        r = self.run_bash(self.source_and("tap_pkg_install mytool 1.0.0 x86_64"))
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("mismatch", (r.stdout + r.stderr).lower())
+        self.assertFalse((self.root / "mytool" / "current").exists())
+
+    def test_python_fallback_reads_per_package_manifest(self):
+        shutil.rmtree(self.release)
+        build_release(self.release, manifest_style="per-package")
+        manifest = self.release / "manifest.json"
+        bin_dir = self.tmp / "python-only-bin"
+        bin_dir.mkdir()
+        for tool in ("python3", "sort", "tail"):
+            (bin_dir / tool).symlink_to(shutil.which(tool))
+        script = (
+            f'export PATH="{bin_dir}"\n'
+            f'source "{TAP_PKG}"\n'
+            'version="$(_tap_pkg_resolve_version mytool x86_64 '
+            f'"{manifest}")"\n'
+            'sha="$(_tap_pkg_manifest_sha '
+            f'"{manifest}" mytool 1.0.0 x86_64)"\n'
+            "printf 'version=%s\\nsha=%s\\n' \"$version\" \"$sha\"\n"
+        )
+        r = self.run_bash(script)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        expected_sha = _sha256(self.release / "mytool-1.0.0-x86_64.tar.zst")
+        self.assertIn("version=2.0.0", r.stdout)
+        self.assertIn(f"sha={expected_sha}", r.stdout)
+
+    def test_python_fallback_version_order_matches_sort_v(self):
+        bin_dir = self.tmp / "python-only-version-order-bin"
+        bin_dir.mkdir()
+        for tool in ("python3", "sort", "tail"):
+            (bin_dir / tool).symlink_to(shutil.which(tool))
+        cases = (
+            ({"1.9a": "a" * 64, "1.10a": "b" * 64}, "1.10a"),
+            ({"1.0a": "c" * 64, "1.0.1": "d" * 64}, "1.0.1"),
+        )
+        for idx, (versions, expected) in enumerate(cases):
+            with self.subTest(expected=expected):
+                manifest = self.tmp / f"numeric-run-manifest-{idx}.json"
+                manifest.write_text(
+                    json.dumps(
+                        {
+                            "schema_version": 1,
+                            "package": "mytool",
+                            "latest": "9.9.9",
+                            "releases": {
+                                version: {"x86_64": {"sha256": digest}}
+                                for version, digest in versions.items()
+                            },
+                        }
+                    )
+                )
+                script = (
+                    f'export PATH="{bin_dir}"\n'
+                    f'source "{TAP_PKG}"\n'
+                    'version="$(_tap_pkg_resolve_version mytool x86_64 '
+                    f'"{manifest}")"\n'
+                    "printf 'version=%s\\n' \"$version\"\n"
+                )
+                r = self.run_bash(script)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertIn(f"version={expected}", r.stdout)
+
+    def test_flat_v1_manifest_takes_precedence_over_releases_field(self):
+        manifest = self.release / "manifest.json"
+        data = json.loads(manifest.read_text())
+        data["releases"] = {}
+        manifest.write_text(json.dumps(data, indent=2))
+        expected_sha = _sha256(self.release / "mytool-2.0.0-x86_64.tar.zst")
+        bin_dir = self.tmp / "flat-v1-bin"
+        bin_dir.mkdir()
+        for tool in ("python3", "sort", "tail"):
+            (bin_dir / tool).symlink_to(shutil.which(tool))
+        for label, path in (
+            ("default", os.environ.get("PATH", "")),
+            ("python-only", str(bin_dir)),
+        ):
+            with self.subTest(label=label):
+                script = (
+                    f'export PATH="{path}"\n'
+                    f'source "{TAP_PKG}"\n'
+                    'version="$(_tap_pkg_resolve_version mytool x86_64 '
+                    f'"{manifest}")"\n'
+                    'sha="$(_tap_pkg_manifest_sha '
+                    f'"{manifest}" mytool 2.0.0 x86_64)"\n'
+                    "printf 'version=%s\\nsha=%s\\n' \"$version\" \"$sha\"\n"
+                )
+                r = self.run_bash(script)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertIn("version=2.0.0", r.stdout)
+                self.assertIn(f"sha={expected_sha}", r.stdout)
+
+    def test_resolver_propagates_invalid_manifest_error(self):
+        manifest = self.tmp / "invalid-manifest.json"
+        manifest.write_text("{not-json\n")
+        bin_dir = self.tmp / "python-only-invalid-bin"
+        bin_dir.mkdir()
+        for tool in ("python3", "sort", "tail"):
+            (bin_dir / tool).symlink_to(shutil.which(tool))
+        for label, path in (
+            ("default", os.environ.get("PATH", "")),
+            ("python-only", str(bin_dir)),
+        ):
+            with self.subTest(label=label):
+                script = (
+                    f'export PATH="{path}"\n'
+                    f'source "{TAP_PKG}"\n'
+                    '_tap_pkg_resolve_version mytool x86_64 '
+                    f'"{manifest}"\n'
+                )
+                r = self.run_bash(script)
+                self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_checksum_mismatch_refuses(self):
         sums = self.release / "SHA256SUMS"

@@ -740,7 +740,16 @@ _DISCUSSION_FIELDS = (
 
 
 _RETRYABLE_STATUS = {403, 429, 502, 503}
+_UNVERIFIED_HTTP_STATUS = {403, 404, 451}
 _MAX_ATTEMPTS = 5
+
+
+def _is_rate_limit_403(exc: urllib.error.HTTPError) -> bool:
+    """Return True when an HTTP 403 response indicates a GitHub rate limit."""
+    if getattr(exc, "code", None) != 403 or not exc.headers:
+        return False
+    lowered = {str(k).lower(): str(v).strip() for k, v in exc.headers.items()}
+    return lowered.get("x-ratelimit-remaining") == "0" or bool(lowered.get("retry-after"))
 
 
 def _retry_delay(exc: urllib.error.HTTPError, attempt: int) -> float:
@@ -760,7 +769,11 @@ def _read_with_retries(make_request) -> bytes:
             with urllib.request.urlopen(make_request(), timeout=60) as resp:  # noqa: S310 - fixed GitHub URL
                 return resp.read()
         except urllib.error.HTTPError as exc:
-            if exc.code not in _RETRYABLE_STATUS or attempt == _MAX_ATTEMPTS - 1:
+            if (
+                exc.code not in _RETRYABLE_STATUS
+                or (exc.code == 403 and not _is_rate_limit_403(exc))
+                or attempt == _MAX_ATTEMPTS - 1
+            ):
                 raise
             body = ""
             try:
@@ -932,11 +945,28 @@ def make_activity_resolver(token: str):
     """Live activity resolver: ``owner/repo`` -> record dict or None.
 
     Caches per run (one REPO lookup + at most one releases/tags lookup per
-    unique source repo). A 404 (renamed/deleted/wrongly extracted repo)
-    resolves to None = unverified, never an exception. Any other HTTP
-    error propagates through the retrying REST helper.
+    unique source repo). Repo-level HTTP 403 (disabled/private/blocked), 404
+    (renamed/deleted/wrongly extracted repo), or 451 (unavailable for legal
+    reasons) resolves to None = unverified (or False for a releases/tags
+    probe), never an exception. Rate-limit 403s and all other HTTP errors
+    propagate through the retrying REST helper.
     """
     cache: dict[str, dict | None] = {}
+
+    def _probe_nonempty_list(repo: str, endpoint: str) -> bool:
+        try:
+            items = _rest(token, "GET", f"/repos/{repo}/{endpoint}?per_page=1")
+        except urllib.error.HTTPError as exc:
+            if exc.code == 403 and _is_rate_limit_403(exc):
+                raise
+            if exc.code in _UNVERIFIED_HTTP_STATUS:
+                print(
+                    f"notice: {endpoint} check skipped for {repo} (HTTP {exc.code})",
+                    file=sys.stderr,
+                )
+                return False
+            raise
+        return isinstance(items, list) and bool(items)
 
     def resolve(repo: str) -> dict | None:
         if repo in cache:
@@ -945,16 +975,21 @@ def make_activity_resolver(token: str):
         try:
             data = _rest(token, "GET", f"/repos/{repo}")
         except urllib.error.HTTPError as exc:
-            if exc.code != 404:
+            if exc.code == 403 and _is_rate_limit_403(exc):
                 raise
-            data = {}
+            if exc.code in _UNVERIFIED_HTTP_STATUS:
+                print(
+                    f"notice: activity check skipped for {repo} (HTTP {exc.code})",
+                    file=sys.stderr,
+                )
+                cache[repo] = None
+                return None
+            raise
         if isinstance(data, dict) and data.get("full_name"):
-            releases = _rest(token, "GET", f"/repos/{repo}/releases?per_page=1")
-            if isinstance(releases, list) and releases:
-                has_release = True
-            else:
-                tags = _rest(token, "GET", f"/repos/{repo}/tags?per_page=1")
-                has_release = isinstance(tags, list) and bool(tags)
+            has_release = (
+                _probe_nonempty_list(repo, "releases")
+                or _probe_nonempty_list(repo, "tags")
+            )
             info = {
                 "archived": bool(data.get("archived")),
                 "pushed_at": data.get("pushed_at"),

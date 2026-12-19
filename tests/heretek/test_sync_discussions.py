@@ -8,9 +8,14 @@ in-memory fixtures shaped like the GitHub GraphQL/REST payloads.
 
 from __future__ import annotations
 
+import email.message
+import io
 import sys
 import unittest
+import urllib.error
+from contextlib import redirect_stderr
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "heretek" / "scripts"))
@@ -461,6 +466,151 @@ class ScanSlugsTests(unittest.TestCase):
         # Real repo fixtures verified present during implementation.
         self.assertIn("caddy", slugs)
         self.assertIn("re-agent", slugs)
+
+
+def _http_error(code: int, msg: str = "Forbidden", headers: dict[str, str] | None = None):
+    hdrs = email.message.Message()
+    for k, v in (headers or {}).items():
+        hdrs[k] = v
+    return urllib.error.HTTPError(
+        "https://api.github.com/repos/foo/bar", code, msg, hdrs, io.BytesIO(b"")
+    )
+
+
+class ActivityResolverHttpTests(unittest.TestCase):
+    def test_is_rate_limit_403_case_insensitive_headers(self):
+        for err, expected in (
+            (_http_error(403, "Forbidden"), False),
+            (_http_error(403, "Forbidden", {"X-RateLimit-Remaining": "42"}), False),
+            (_http_error(403, "Forbidden", {"x-ratelimit-remaining": "0"}), True),
+            (_http_error(403, "Forbidden", {"retry-after": "60"}), True),
+            (
+                urllib.error.HTTPError(
+                    "https://api.github.com/repos/foo/bar",
+                    403,
+                    "Forbidden",
+                    {"X-RATELIMIT-REMAINING": "0"},
+                    io.BytesIO(b""),
+                ),
+                True,
+            ),
+            (_http_error(404, "Not Found", {"X-RateLimit-Remaining": "0"}), False),
+        ):
+            with err:
+                self.assertIs(sd._is_rate_limit_403(err), expected)
+
+    def test_read_with_retries_does_not_retry_repo_level_403(self):
+        attempts = 0
+
+        def fake_urlopen(_req, timeout=60):
+            nonlocal attempts
+            attempts += 1
+            raise _http_error(403, "Forbidden", {"X-RateLimit-Remaining": "4999"})
+
+        with mock.patch.object(sd.urllib.request, "urlopen", side_effect=fake_urlopen), \
+                mock.patch.object(sd.time, "sleep") as sleep_mock:
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                sd._read_with_retries(lambda: "req")
+            self.assertEqual(ctx.exception.code, 403)
+        self.assertEqual(attempts, 1)
+        sleep_mock.assert_not_called()
+
+    def test_repo_level_403_404_451_returns_none_and_caches(self):
+        for status, reason in ((403, "Forbidden"), (404, "Not Found"), (451, "Unavailable For Legal Reasons")):
+            with self.subTest(status=status):
+                calls = []
+
+                def fake_rest(_token, _method, path, payload=None):
+                    calls.append(path)
+                    raise _http_error(status, reason, {"X-RateLimit-Remaining": "4999"})
+
+                stderr = io.StringIO()
+                with mock.patch.object(sd, "_rest", side_effect=fake_rest), redirect_stderr(stderr):
+                    resolve = sd.make_activity_resolver("tok")
+                    self.assertIsNone(resolve("blocked/repo"))
+                    self.assertIsNone(resolve("blocked/repo"))
+
+                self.assertEqual(calls, ["/repos/blocked/repo"])
+                self.assertIn("blocked/repo", stderr.getvalue())
+                self.assertIn(str(status), stderr.getvalue())
+
+    def test_releases_403_falls_back_to_tags_without_crashing(self):
+        def fake_rest(_token, _method, path, payload=None):
+            if path == "/repos/org/app":
+                return {"full_name": "org/app", "archived": False, "pushed_at": "2026-12-01T00:00:00Z"}
+            if path == "/repos/org/app/releases?per_page=1":
+                raise _http_error(403, "Forbidden", {"X-RateLimit-Remaining": "4999"})
+            if path == "/repos/org/app/tags?per_page=1":
+                return [{"name": "v1.0.0"}]
+            raise AssertionError(f"unexpected path: {path}")
+
+        stderr = io.StringIO()
+        with mock.patch.object(sd, "_rest", side_effect=fake_rest), redirect_stderr(stderr):
+            resolve = sd.make_activity_resolver("tok")
+            info = resolve("org/app")
+
+        self.assertEqual(
+            info,
+            {"archived": False, "pushed_at": "2026-12-01T00:00:00Z", "has_release": True},
+        )
+        self.assertIn("org/app", stderr.getvalue())
+
+    def test_releases_and_tags_403_sets_has_release_false(self):
+        def fake_rest(_token, _method, path, payload=None):
+            if path == "/repos/org/app":
+                return {"full_name": "org/app", "archived": False, "pushed_at": "2026-12-01T00:00:00Z"}
+            if path == "/repos/org/app/releases?per_page=1":
+                raise _http_error(403, "Forbidden")
+            if path == "/repos/org/app/tags?per_page=1":
+                raise _http_error(403, "Forbidden")
+            raise AssertionError(f"unexpected path: {path}")
+
+        stderr = io.StringIO()
+        with mock.patch.object(sd, "_rest", side_effect=fake_rest), redirect_stderr(stderr):
+            resolve = sd.make_activity_resolver("tok")
+            info = resolve("org/app")
+
+        self.assertEqual(
+            info,
+            {"archived": False, "pushed_at": "2026-12-01T00:00:00Z", "has_release": False},
+        )
+
+    def test_rate_limit_403_still_raises_on_repo_and_probes(self):
+        for hdrs in ({"X-RateLimit-Remaining": "0"}, {"Retry-After": "60"}):
+            with self.subTest(endpoint="repo", hdrs=hdrs):
+                with mock.patch.object(
+                    sd, "_rest", side_effect=_http_error(403, "Forbidden", hdrs)
+                ):
+                    resolve = sd.make_activity_resolver("tok")
+                    with self.assertRaises(urllib.error.HTTPError) as ctx:
+                        resolve("org/app")
+                    self.assertEqual(ctx.exception.code, 403)
+
+            with self.subTest(endpoint="releases", hdrs=hdrs):
+                def fake_rest_rel(_token, _method, path, payload=None, _hdrs=hdrs):
+                    if path == "/repos/org/app":
+                        return {"full_name": "org/app", "archived": False, "pushed_at": "2026-12-01T00:00:00Z"}
+                    raise _http_error(403, "Forbidden", _hdrs)
+
+                with mock.patch.object(sd, "_rest", side_effect=fake_rest_rel):
+                    resolve = sd.make_activity_resolver("tok")
+                    with self.assertRaises(urllib.error.HTTPError) as ctx:
+                        resolve("org/app")
+                    self.assertEqual(ctx.exception.code, 403)
+
+            with self.subTest(endpoint="tags", hdrs=hdrs):
+                def fake_rest_tags(_token, _method, path, payload=None, _hdrs=hdrs):
+                    if path == "/repos/org/app":
+                        return {"full_name": "org/app", "archived": False, "pushed_at": "2026-12-01T00:00:00Z"}
+                    if path == "/repos/org/app/releases?per_page=1":
+                        return []
+                    raise _http_error(403, "Forbidden", _hdrs)
+
+                with mock.patch.object(sd, "_rest", side_effect=fake_rest_tags):
+                    resolve = sd.make_activity_resolver("tok")
+                    with self.assertRaises(urllib.error.HTTPError) as ctx:
+                        resolve("org/app")
+                    self.assertEqual(ctx.exception.code, 403)
 
 
 if __name__ == "__main__":

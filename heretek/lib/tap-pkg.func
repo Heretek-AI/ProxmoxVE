@@ -10,9 +10,12 @@
 #   tap_pkg_rollback <pkg>
 #
 # Environment overrides (all optional):
-#   TAP_RELEASE_BASE  Release base URL (default: homebrew-tap latest release;
-#                     read when install/update runs, so callers may set it
-#                     after sourcing this file)
+#   TAP_RELEASE_BASE  Release base URL override (default: resolve the version
+#                     recorded in homebrew-tap pkg/packages.json and fetch its
+#                     immutable <pkg>-<version> release; legacy per-package
+#                     <pkg>-latest bases are translated the same way. Read
+#                     when install/update runs, so callers may set it after
+#                     sourcing this file.)
 #   TAP_ROOT          Install root (default: /opt)
 #   TAP_CACHE_DIR     Download cache (default: /var/cache/heretek-tap)
 #   TAP_ARCH          Default arch (default: mapped from `uname -m`)
@@ -25,6 +28,9 @@
 
 TAP_ROOT="${TAP_ROOT:-/opt}"
 TAP_CACHE_DIR="${TAP_CACHE_DIR:-/var/cache/heretek-tap}"
+TAP_RELEASE_DOWNLOAD_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download"
+TAP_RELEASE_DEFAULT_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/latest/download"
+TAP_REGISTRY_URL="https://raw.githubusercontent.com/Heretek-AI/homebrew-tap/main/pkg/packages.json"
 
 _tap_pkg_default_arch() {
   case "$(uname -m)" in
@@ -108,6 +114,34 @@ else:
             break
 PY
   fi
+}
+
+_tap_pkg_registry_version() {
+  # _tap_pkg_registry_version <pkg> <packages.json>
+  # Prints the registered version for <pkg>, or fails when missing/unparseable.
+  local pkg="$1" registry="$2" raw
+  if command -v jq >/dev/null 2>&1; then
+    raw="$(jq -r --arg p "$pkg" '(.packages // {})[$p].version // empty' "$registry")" || return 1
+  else
+    raw="$(python3 - "$registry" "$pkg" <<'PY'
+import json
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        data = json.load(handle)
+except Exception:
+    sys.exit(1)
+packages = data.get("packages") if isinstance(data, dict) else None
+entry = packages.get(sys.argv[2]) if isinstance(packages, dict) else None
+version = entry.get("version") if isinstance(entry, dict) else None
+if isinstance(version, str):
+    print(version)
+PY
+)" || return 1
+  fi
+  [[ -n "$raw" ]] || return 1
+  printf '%s\n' "$raw"
 }
 
 _tap_pkg_resolve_version() {
@@ -217,11 +251,29 @@ _tap_pkg_do_install() {
   fi
   _tap_pkg_validate_name "$arch" "arch" || return 1
 
-  local release_base="${TAP_RELEASE_BASE:-https://github.com/Heretek-AI/homebrew-tap/releases/latest/download}"
+  local raw_release_base="${TAP_RELEASE_BASE:-$TAP_RELEASE_DEFAULT_BASE}"
+  raw_release_base="${raw_release_base%/}"
   local work_dir
   work_dir="$(mktemp -d)"
   # shellcheck disable=SC2064
   trap "rm -rf -- '$work_dir'" RETURN
+
+  local release_base="$raw_release_base"
+  case "$raw_release_base" in
+    "$TAP_RELEASE_DEFAULT_BASE"|"$TAP_RELEASE_DOWNLOAD_BASE/${pkg}-latest")
+      local effective_version="$version"
+      if [[ "$effective_version" == "latest" ]]; then
+        local registry="$work_dir/packages.json"
+        _tap_pkg_fetch "$TAP_REGISTRY_URL" "$registry" || return 1
+        if ! effective_version="$(_tap_pkg_registry_version "$pkg" "$registry")"; then
+          printf 'tap-pkg: %s is not registered in pkg/packages.json\n' "$pkg" >&2
+          return 1
+        fi
+      fi
+      _tap_pkg_validate_name "$effective_version" "version" || return 1
+      release_base="$TAP_RELEASE_DOWNLOAD_BASE/${pkg}-${effective_version}"
+      ;;
+  esac
 
   local manifest="$work_dir/manifest.json"
   _tap_pkg_fetch "$release_base/manifest.json" "$manifest" || return 1

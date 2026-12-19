@@ -133,7 +133,7 @@ class CtInstallSlugsTests(unittest.TestCase):
         self.assertFalse(is_safe_install_slug("../evil-install"))
         self.assertFalse(is_safe_install_slug(""))
 
-    def test_resolver_handles_quotes_comments_and_rejects_unparseable(self) -> None:
+    def test_resolver_handles_quotes_comments_and_rejects_unparsable(self) -> None:
         dq_comment = (
             'APP="Redis"\n'
             "variables\n"

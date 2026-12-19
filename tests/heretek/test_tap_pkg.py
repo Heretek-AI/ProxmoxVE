@@ -323,6 +323,35 @@ class TapPkgTests(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 self.assertIn(f"version={expected}", r.stdout)
 
+    def test_flat_v1_manifest_takes_precedence_over_releases_field(self):
+        manifest = self.release / "manifest.json"
+        data = json.loads(manifest.read_text())
+        data["releases"] = {}
+        manifest.write_text(json.dumps(data, indent=2))
+        expected_sha = _sha256(self.release / "mytool-2.0.0-x86_64.tar.zst")
+        bin_dir = self.tmp / "flat-v1-bin"
+        bin_dir.mkdir()
+        for tool in ("python3", "sort", "tail"):
+            (bin_dir / tool).symlink_to(shutil.which(tool))
+        for label, path in (
+            ("default", os.environ.get("PATH", "")),
+            ("python-only", str(bin_dir)),
+        ):
+            with self.subTest(label=label):
+                script = (
+                    f'export PATH="{path}"\n'
+                    f'source "{TAP_PKG}"\n'
+                    'version="$(_tap_pkg_resolve_version mytool x86_64 '
+                    f'"{manifest}")"\n'
+                    'sha="$(_tap_pkg_manifest_sha '
+                    f'"{manifest}" mytool 2.0.0 x86_64)"\n'
+                    "printf 'version=%s\\nsha=%s\\n' \"$version\" \"$sha\"\n"
+                )
+                r = self.run_bash(script)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertIn("version=2.0.0", r.stdout)
+                self.assertIn(f"sha={expected_sha}", r.stdout)
+
     def test_resolver_propagates_invalid_manifest_error(self):
         manifest = self.tmp / "invalid-manifest.json"
         manifest.write_text("{not-json\n")

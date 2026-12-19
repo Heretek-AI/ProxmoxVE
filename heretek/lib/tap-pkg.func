@@ -69,7 +69,7 @@ _tap_pkg_manifest_sha() {
   local manifest="$1" pkg="$2" version="$3" arch="$4"
   if command -v jq >/dev/null 2>&1; then
     jq -r --arg p "$pkg" --arg v "$version" --arg a "$arch" '
-      if ((.releases // null) | type) == "object" then
+      if ((.schema // null) != 1) and ((.releases // null) | type) == "object" then
         if ((.package // "") == $p)
            and ((.releases[$v] // null) | type) == "object"
            and ((.releases[$v][$a] // null) | type) == "object" then
@@ -91,7 +91,7 @@ import json, sys
 path, pkg, version, arch = sys.argv[1:5]
 data = json.load(open(path, encoding="utf-8"))
 releases = data.get("releases")
-if isinstance(releases, dict):
+if data.get("schema") != 1 and isinstance(releases, dict):
     if data.get("package") == pkg:
         by_arch = releases.get(version)
         entry = by_arch.get(arch) if isinstance(by_arch, dict) else None
@@ -117,7 +117,7 @@ _tap_pkg_resolve_version() {
   local raw
   if command -v jq >/dev/null 2>&1; then
     raw="$(jq -r --arg p "$pkg" --arg a "$arch" '
-      if ((.releases // null) | type) == "object" then
+      if ((.schema // null) != 1) and ((.releases // null) | type) == "object" then
         if (.package // "") != $p then
           empty
         elif ((.latest // null) | type) == "string"
@@ -143,7 +143,7 @@ path, pkg, arch = sys.argv[1:4]
 data = json.load(open(path, encoding="utf-8"))
 releases = data.get("releases")
 versions = []
-if isinstance(releases, dict):
+if data.get("schema") != 1 and isinstance(releases, dict):
     if data.get("package") == pkg:
         latest = data.get("latest")
         if isinstance(latest, str) and latest:

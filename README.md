@@ -78,7 +78,7 @@ Every script follows the same pattern:
 
 **Advanced mode** — Gives you full control over container settings, networking, storage backends, and application-level configuration before anything is installed.
 
-After installation, the script prints app-specific next steps. Most containers support updates by re-running the script in update mode from the Proxmox host shell; available settings and troubleshooting commands vary by application — check the script page and its final output.
+After installation, the script prints app-specific next steps. Most containers support updates by running `update` inside the container shell, which re-runs the script in update mode; available settings and troubleshooting commands vary by application — check the script page and its final output.
 
 ---
 
@@ -86,7 +86,7 @@ After installation, the script prints app-specific next steps. Most containers s
 
 Heavy source-only applications (Rust, Go, C/C++, Node/Next.js, Elixir, Python) can be installed from prebuilt relocatable Linux `x86_64` `.tar.zst` packages **forged once** in **[Heretek-AI/homebrew-tap](https://github.com/Heretek-AI/homebrew-tap)**, registered in [`pkg/packages.json`](https://github.com/Heretek-AI/homebrew-tap/blob/main/pkg/packages.json), and published with `SHA256SUMS` and `manifest.json` on GitHub Releases. Using a published package avoids compiling inside your LXC; if no package is available or an installer uses a fallback path (for example Gufo's Nix fallback), a local build may still be required.
 
-When an installer calls `tap_pkg_install <pkg>`, [`heretek/lib/tap-pkg.func`](heretek/lib/tap-pkg.func) downloads the release, verifies checksums and the manifest, extracts atomically into `/opt/<pkg>/versions/<version>-<arch>`, and swaps `/opt/<pkg>/current`. Every package gets the same upgrade and rollback path without installing Linuxbrew or compilers inside the container:
+When an installer calls `tap_pkg_install <pkg>`, [`heretek/lib/tap-pkg.func`](heretek/lib/tap-pkg.func) downloads the release, verifies checksums and the manifest, extracts atomically into `/opt/<pkg>/versions/<version>-<arch>`, and swaps `/opt/<pkg>/current`. Packages use a shared upgrade and rollback path without installing Linuxbrew or compilers inside the container. Some apps, such as Gufo, wrap these functions with their own locking and rollback logic, so use that app's update command instead of calling these functions directly:
 
 - `tap_pkg_update <pkg>` upgrades to a new release (some packages pin an exact version)
 - `tap_pkg_rollback <pkg>` restores the previous version

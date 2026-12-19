@@ -42,7 +42,7 @@ Install and configure popular self-hosted services with a single command — no 
 
 | Component      | Details                                          |
 | -------------- | ------------------------------------------------ |
-| **Proxmox VE** | Version 8.4, 9.0, 9.1, 9.2, or 9.3               |
+| **Proxmox VE** | Version 8.4, 9.0, 9.1, or 9.2                    |
 | **Host OS**    | Proxmox VE (Debian-based)                        |
 | **Access**     | Root shell access on the Proxmox host            |
 | **Network**    | Internet connection required during installation |
@@ -61,7 +61,7 @@ The fastest way to find and forge your next service:
 
 Each script page documents what the container includes, default resource allocation, and post-install notes.
 
-Prefer the terminal? Run an LXC installer directly from your Proxmox VE host shell (VM installers use `vm/<app>-vm.sh`):
+Prefer the terminal? Run an LXC installer directly from your Proxmox VE host shell (VM installers use the script path shown on their catalogue page):
 
 ```bash
 # Example: install an LXC app

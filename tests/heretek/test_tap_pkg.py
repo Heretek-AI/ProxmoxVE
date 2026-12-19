@@ -241,6 +241,18 @@ class TapPkgTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.current_text(), "mytool 2.0.0 payload")
 
+    def test_per_package_manifest_malformed_latest_entry_falls_back(self):
+        shutil.rmtree(self.release)
+        build_release(self.release, manifest_style="per-package")
+        manifest_path = self.release / "manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest["latest"] = "2.0.0"
+        manifest["releases"]["2.0.0"] = "not-an-object"
+        manifest_path.write_text(json.dumps(manifest, indent=2))
+        r = self.run_bash(self.source_and("tap_pkg_install mytool latest x86_64"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.current_text(), "mytool 1.0.0 payload")
+
     def test_per_package_manifest_latest_field_is_authoritative(self):
         shutil.rmtree(self.release)
         build_release(self.release, manifest_style="per-package")

@@ -122,6 +122,7 @@ _tap_pkg_resolve_version() {
           empty
         elif ((.latest // null) | type) == "string"
              and .latest != ""
+             and ((.releases[.latest] // null) | type) == "object"
              and ((.releases[.latest][$a] // null) | type) == "object" then
           .latest
         else

@@ -10,7 +10,9 @@
 #   tap_pkg_rollback <pkg>
 #
 # Environment overrides (all optional):
-#   TAP_RELEASE_BASE  Release base URL (default: homebrew-tap latest release)
+#   TAP_RELEASE_BASE  Release base URL (default: homebrew-tap latest release;
+#                     read when install/update runs, so callers may set it
+#                     after sourcing this file)
 #   TAP_ROOT          Install root (default: /opt)
 #   TAP_CACHE_DIR     Download cache (default: /var/cache/heretek-tap)
 #   TAP_ARCH          Default arch (default: mapped from `uname -m`)
@@ -21,7 +23,6 @@
 #   $TAP_ROOT/<pkg>/.previous                    previous version (rollback)
 #   $TAP_ROOT/<pkg>/.update.lock                 flock(2) lock file
 
-TAP_RELEASE_BASE="${TAP_RELEASE_BASE:-https://github.com/Heretek-AI/homebrew-tap/releases/latest/download}"
 TAP_ROOT="${TAP_ROOT:-/opt}"
 TAP_CACHE_DIR="${TAP_CACHE_DIR:-/var/cache/heretek-tap}"
 
@@ -68,23 +69,43 @@ _tap_pkg_manifest_sha() {
   local manifest="$1" pkg="$2" version="$3" arch="$4"
   if command -v jq >/dev/null 2>&1; then
     jq -r --arg p "$pkg" --arg v "$version" --arg a "$arch" '
-      (.packages // .artifacts // [])
-      | map(select((.name // .pkg // "") == $p
-                   and ((.version // "") | tostring) == $v
-                   and (.arch // "") == $a))
-      | .[0] | (.sha256 // "")' "$manifest"
+      if ((.releases // null) | type) == "object" then
+        if ((.package // "") == $p)
+           and ((.releases[$v] // null) | type) == "object"
+           and ((.releases[$v][$a] // null) | type) == "object" then
+          (.releases[$v][$a].sha256 // "")
+        else
+          ""
+        end
+      else
+        (.packages // .artifacts // [])
+        | map(select((.name // .pkg // "") == $p
+                     and ((.version // "") | tostring) == $v
+                     and (.arch // "") == $a))
+        | .[0] | (.sha256 // "")
+      end' "$manifest"
   else
     # jq fallback: python3 stdlib (always present on supported images).
     python3 - "$manifest" "$pkg" "$version" "$arch" <<'PY'
 import json, sys
 path, pkg, version, arch = sys.argv[1:5]
 data = json.load(open(path, encoding="utf-8"))
-items = data.get("packages") or data.get("artifacts") or []
-for item in items:
-    name = item.get("name") or item.get("pkg") or ""
-    if name == pkg and str(item.get("version", "")) == version and (item.get("arch") or "") == arch:
-        print(item.get("sha256") or "")
-        break
+releases = data.get("releases")
+if isinstance(releases, dict):
+    if data.get("package") == pkg:
+        by_arch = releases.get(version)
+        entry = by_arch.get(arch) if isinstance(by_arch, dict) else None
+        if isinstance(entry, dict):
+            print(entry.get("sha256") or "")
+else:
+    items = data.get("packages") or data.get("artifacts") or []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        name = item.get("name") or item.get("pkg") or ""
+        if name == pkg and str(item.get("version", "")) == version and (item.get("arch") or "") == arch:
+            print(item.get("sha256") or "")
+            break
 PY
   fi
 }
@@ -95,17 +116,48 @@ _tap_pkg_resolve_version() {
   local pkg="$1" arch="$2" manifest="$3"
   if command -v jq >/dev/null 2>&1; then
     jq -r --arg p "$pkg" --arg a "$arch" '
-      (.packages // .artifacts // [])
-      | map(select((.name // .pkg // "") == $p and (.arch // "") == $a))
-      | map(.version // empty) | .[] | tostring' "$manifest" | sort -V | tail -n 1
+      if ((.releases // null) | type) == "object" then
+        if (.package // "") != $p then
+          empty
+        elif ((.latest // null) | type) == "string"
+             and .latest != ""
+             and ((.releases[.latest][$a] // null) | type) == "object" then
+          .latest
+        else
+          .releases | to_entries[]
+          | select((.value | type) == "object")
+          | select(((.value[$a] // null) | type) == "object")
+          | .key
+        end
+      else
+        (.packages // .artifacts // [])
+        | map(select((.name // .pkg // "") == $p and (.arch // "") == $a))
+        | map(.version // empty) | .[] | tostring
+      end' "$manifest" | sort -V | tail -n 1
   else
     python3 - "$manifest" "$pkg" "$arch" <<'PY'
 import json, re, sys
 path, pkg, arch = sys.argv[1:4]
 data = json.load(open(path, encoding="utf-8"))
-items = data.get("packages") or data.get("artifacts") or []
-versions = [str(i.get("version", "")) for i in items
-            if (i.get("name") or i.get("pkg") or "") == pkg and (i.get("arch") or "") == arch]
+releases = data.get("releases")
+versions = []
+if isinstance(releases, dict):
+    if data.get("package") == pkg:
+        latest = data.get("latest")
+        if isinstance(latest, str) and latest:
+            entries = releases.get(latest)
+            if isinstance(entries, dict) and isinstance(entries.get(arch), dict):
+                versions = [latest]
+        if not versions:
+            for version, entries in releases.items():
+                if isinstance(entries, dict) and isinstance(entries.get(arch), dict):
+                    versions.append(str(version))
+else:
+    items = data.get("packages") or data.get("artifacts") or []
+    versions = [str(i.get("version", "")) for i in items
+                if isinstance(i, dict)
+                and (i.get("name") or i.get("pkg") or "") == pkg
+                and (i.get("arch") or "") == arch]
 def key(v):
     parts = re.split(r"[.\-+_]", v)
     out = []
@@ -164,13 +216,14 @@ _tap_pkg_do_install() {
   fi
   _tap_pkg_validate_name "$arch" "arch" || return 1
 
+  local release_base="${TAP_RELEASE_BASE:-https://github.com/Heretek-AI/homebrew-tap/releases/latest/download}"
   local work_dir
   work_dir="$(mktemp -d)"
   # shellcheck disable=SC2064
   trap "rm -rf -- '$work_dir'" RETURN
 
   local manifest="$work_dir/manifest.json"
-  _tap_pkg_fetch "$TAP_RELEASE_BASE/manifest.json" "$manifest" || return 1
+  _tap_pkg_fetch "$release_base/manifest.json" "$manifest" || return 1
 
   if [[ "$version" == "latest" ]]; then
     version="$(_tap_pkg_resolve_version "$pkg" "$arch" "$manifest")"
@@ -184,8 +237,8 @@ _tap_pkg_do_install() {
   local artifact="${pkg}-${version}-${arch}.tar.zst"
   local sums="$work_dir/SHA256SUMS"
   local tarball="$work_dir/$artifact"
-  _tap_pkg_fetch "$TAP_RELEASE_BASE/$artifact" "$tarball" || return 1
-  _tap_pkg_fetch "$TAP_RELEASE_BASE/SHA256SUMS" "$sums" || return 1
+  _tap_pkg_fetch "$release_base/$artifact" "$tarball" || return 1
+  _tap_pkg_fetch "$release_base/SHA256SUMS" "$sums" || return 1
 
   # Verify against SHA256SUMS first (authoritative release checksum list)...
   local recorded=""

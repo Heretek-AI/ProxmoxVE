@@ -207,21 +207,73 @@ class TapPkgTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.current_text(), "mytool 1.0.0 payload")
 
-    def test_unset_release_base_uses_repository_default(self):
-        log = self.tmp / "curl.log"
-        script = (
+    def _fake_registry_curl(self, log: Path) -> str:
+        registry = self.tmp / "packages.json"
+        registry.write_text(
+            json.dumps({"packages": {"mytool": {"version": "2.0.0"}}}),
+            encoding="utf-8",
+        )
+        return (
             "curl() {\n"
-            f"  printf '%s\\n' \"$*\" > \"{log}\"\n"
-            "  return 22\n"
+            "  local dest='' url=''\n"
+            "  while (($#)); do\n"
+            "    case \"$1\" in\n"
+            "      -o) dest=\"$2\"; shift 2 ;;\n"
+            "      --retry) shift 2 ;;\n"
+            "      http*) url=\"$1\"; shift ;;\n"
+            "      *) shift ;;\n"
+            "    esac\n"
+            "  done\n"
+            f"  printf '%s\\n' \"$url\" >> \"{log}\"\n"
+            f"  case \"$url\" in\n"
+            f"    'https://raw.githubusercontent.com/Heretek-AI/homebrew-tap/main/pkg/packages.json') cp \"{registry}\" \"$dest\" ;;\n"
+            f"    'https://github.com/Heretek-AI/homebrew-tap/releases/download/mytool-2.0.0/'*) cp \"{self.release}/${{url##*/}}\" \"$dest\" ;;\n"
+            "    *) return 22 ;;\n"
+            "  esac\n"
             "}\n"
-            + self.source_and("tap_pkg_install mytool 1.0.0 x86_64 || true\n")
+        )
+
+    def test_unset_release_base_resolves_registry_versioned_release(self):
+        log = self.tmp / "curl.log"
+        script = self._fake_registry_curl(log) + self.source_and(
+            "tap_pkg_install mytool latest x86_64\n"
         )
         r = self.run_bash(script, unset=("TAP_RELEASE_BASE",))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn(
-            "https://github.com/Heretek-AI/homebrew-tap/releases/latest/download/manifest.json",
-            log.read_text(),
+        self.assertEqual(self.current_text(), "mytool 2.0.0 payload")
+        urls = log.read_text().splitlines()
+        self.assertEqual(
+            urls[0],
+            "https://raw.githubusercontent.com/Heretek-AI/homebrew-tap/main/pkg/packages.json",
         )
+        self.assertEqual(
+            urls[1],
+            "https://github.com/Heretek-AI/homebrew-tap/releases/download/mytool-2.0.0/manifest.json",
+        )
+        self.assertTrue(urls[2].endswith("/mytool-2.0.0-x86_64.tar.zst"))
+        self.assertTrue(urls[3].endswith("/SHA256SUMS"))
+        self.assertFalse(any("mytool-latest" in url for url in urls))
+
+    def test_legacy_latest_release_base_resolves_registry_versioned_release(self):
+        log = self.tmp / "curl.log"
+        legacy = (
+            "https://github.com/Heretek-AI/homebrew-tap/releases/download/"
+            "mytool-latest"
+        )
+        script = self._fake_registry_curl(log) + self.source_and(
+            "tap_pkg_install mytool latest x86_64\n"
+        )
+        r = self.run_bash(
+            script, env_overrides={"TAP_RELEASE_BASE": legacy}
+        )
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.current_text(), "mytool 2.0.0 payload")
+        urls = log.read_text().splitlines()
+        self.assertEqual(
+            urls[1],
+            "https://github.com/Heretek-AI/homebrew-tap/releases/download/mytool-2.0.0/manifest.json",
+        )
+        self.assertFalse(any(url == legacy for url in urls))
 
     def test_install_latest_resolves_from_per_package_manifest(self):
         shutil.rmtree(self.release)

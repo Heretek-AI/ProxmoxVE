@@ -125,7 +125,7 @@ The machine spirit thrives on contributions. Whether you want to add new scripts
 | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | Add a **new** script                  | Open a PR in this repo — read [`AGENTS.md`](AGENTS.md) first for repository rules and the two-repo workflow                        |
 | Fix or improve an **existing** script | Read [`AGENTS.md`](AGENTS.md) and the relevant tests under [`tests/heretek/`](tests/heretek/) — open a PR in this repo             |
-| Add a **compiled/source-only app**    | Build and publish it in [`Heretek-AI/homebrew-tap`](https://github.com/Heretek-AI/homebrew-tap) first, then add the installer here |
+| Add a **compiled/source-only app**    | Build and publish the requested `<pkg>-<version>` release in [`Heretek-AI/homebrew-tap`](https://github.com/Heretek-AI/homebrew-tap) first, then add the installer here |
 | Report a bug or broken script         | [Issues](https://github.com/Heretek-AI/ProxmoxVE/issues)                                                                           |
 | Request a new script or feature       | [Issues](https://github.com/Heretek-AI/ProxmoxVE/issues)                                                                           |
 | Report a security vulnerability       | [Security Policy](SECURITY.md)                                                                                                    |
@@ -133,7 +133,7 @@ The machine spirit thrives on contributions. Whether you want to add new scripts
 ### Before you open a PR
 
 - **New scripts belong in this repository** — it is an independent catalogue, not an upstream mirror. Read [`AGENTS.md`](AGENTS.md) and [`docs/FORK.md`](docs/FORK.md) before starting.
-- **Compiled or source-only apps go to `homebrew-tap` first.** Add the Formula and `pkg/packages.json` entry in [`Heretek-AI/homebrew-tap`](https://github.com/Heretek-AI/homebrew-tap), publish `<pkg>-latest`, then add the installer here that sources `heretek/lib/tap-pkg.func` and calls `tap_pkg_install`.
+- **Compiled or source-only apps go to `homebrew-tap` first.** Add the Formula and `pkg/packages.json` entry in [`Heretek-AI/homebrew-tap`](https://github.com/Heretek-AI/homebrew-tap), publish the requested `<pkg>-<version>` release, then add the installer here that sources `heretek/lib/tap-pkg.func` and calls `tap_pkg_install`.
 - Keep PRs focused. One fix or feature per PR.
 - Document what your script installs and any non-obvious decisions in the corresponding `frontend/public/json/<app>.json` metadata file.
 - Run the relevant checks before opening a PR: static guards, Python tests, shell checks, and `git diff --check`.

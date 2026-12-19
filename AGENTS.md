@@ -41,7 +41,7 @@ pkg/packages.json                               install/<app>-install.sh
   └─► Standalone .tar.zst + SHA256SUMS +          │
       manifest.json (schema v1)                   │
         └─► GitHub Releases:                      │
-            <pkg>-<version> & <pkg>-latest ───────┴─► tap_pkg_install <pkg>
+            <pkg>-<version> ─────────────────────┴─► tap_pkg_install <pkg>
                                                       /opt/<pkg>/versions/<ver>-<arch>
                                                       /opt/<pkg>/current (atomic symlink)
 ```
@@ -71,11 +71,17 @@ pkg/packages.json                               install/<app>-install.sh
    - Add `Formula/<pkg>.rb`, register `<pkg>` in `pkg/packages.json` (with
      its build/validation flags), and merge to `main`.
    - Merging to `main` automatically triggers `build-standalone.yml`, which
-     builds and publishes `<pkg>-<version>` and rolling `<pkg>-latest`
-     GitHub Releases containing `<pkg>-<version>-linux-x86_64.tar.zst`,
-     `SHA256SUMS`, and `manifest.json`.
-   - Confirm `<pkg>-latest` exists and carries all 3 assets before opening
-     or merging the `ProxmoxVE` PR.
+     builds and publishes the immutable `<pkg>-<version>` GitHub Release
+     containing `<pkg>-<version>-linux-x86_64.tar.zst`, `SHA256SUMS`, and
+     `manifest.json`.
+   - Confirm the release actually requested by the installer exists and
+     carries all 3 assets before opening or merging the `ProxmoxVE` PR: an
+     explicit installer pin needs its `<pkg>-<pin>` release even when it
+     differs from the registry version, while installers resolving `latest`
+     need the version in `pkg/packages.json`. After a registry version bump
+     lands on `main`, wait for `build-standalone.yml` to publish that
+     package before running `latest` installs; the short window fails
+     closed instead of falling back to a stale release.
 2. **Then implement the installer in `Heretek-AI/ProxmoxVE`:**
    - Source `heretek/lib/tap-pkg.func` inside `install/<app>-install.sh`
      (and in the generated `/usr/bin/update` script in `ct/<app>.sh`).
@@ -113,11 +119,14 @@ release packages (`manifest.json` + `<pkg>-<version>-<arch>.tar.zst` +
 - API: `tap_pkg_install <pkg> [version] [arch]`,
   `tap_pkg_update <pkg> [version] [arch]`, `tap_pkg_rollback <pkg>`.
 - `[version]` defaults to `latest`, resolved from the manifest. Defaults:
-  `TAP_RELEASE_BASE` (repository-wide `releases/latest/download`, **not**
-  per-package `<pkg>-latest` — packages using the rolling per-package
-  tag must set `TAP_RELEASE_BASE=https://github.com/Heretek-AI/homebrew-tap/releases/download/<pkg>-latest`
-  before or after sourcing `tap-pkg.func`; the default is resolved when
-  install/update runs), `TAP_ROOT` (`/opt`),
+  `TAP_RELEASE_BASE` resolves `<pkg>`'s current version from
+  `https://raw.githubusercontent.com/Heretek-AI/homebrew-tap/main/pkg/packages.json`
+  and fetches its immutable `<pkg>-<version>` release. Legacy per-package
+  bases (`https://github.com/Heretek-AI/homebrew-tap/releases/download/<pkg>-latest`
+  or the unset repository default) are translated the same way; custom bases
+  (including explicit versioned bases) are used unchanged. The base is
+  resolved when install/update runs, so callers may set it after sourcing
+  `tap-pkg.func`. Other defaults: `TAP_ROOT` (`/opt`),
   `TAP_CACHE_DIR` (`/var/cache/heretek-tap`), `TAP_ARCH` (mapped from
   `uname -m`; on x86_64 this is `x86_64`, not the published artifact arch
   `linux-x86_64`). Callers must pass `"${TAP_ARCH:-linux-x86_64}"` (or set
@@ -133,12 +142,13 @@ release packages (`manifest.json` + `<pkg>-<version>-<arch>.tar.zst` +
   non-empty `packages` list (`artifacts` accepted as an alias), 64-hex
   lowercase `sha256`, and `file == <name>-<version>-<arch>.tar.zst`
   (`filename` accepted as an alias for `file`)). `tap-pkg.func` also reads
-  the per-package `<pkg>-latest` shape (`schema_version: 1`, `package`,
-  `latest`, `releases[<version>][<arch>]` with `sha256`/`filename`) for
-  `latest` resolution and the checksum cross-check. `check_tap_manifest.py`
-  validates only the repository-wide flat v1 manifest; per-package
-  `<pkg>-latest` manifests are covered by `tap-pkg.func` and its tests.
-  `tap-pkg.func` verifies
+  the per-package versioned shape (`schema_version: 1`, `package`, `latest`,
+  `releases[<version>][<arch>]` with `sha256`/`filename`) published on
+  immutable `<pkg>-<version>` releases (legacy per-package manifests share
+  this shape) for `latest` resolution and the checksum cross-check.
+  `check_tap_manifest.py` validates only the repository-wide flat v1
+  manifest; per-package versioned manifests are covered by `tap-pkg.func`
+  and its tests. `tap-pkg.func` verifies
   `SHA256SUMS` first and cross-checks the manifest `sha256` only when present:
   a valid `SHA256SUMS` entry is accepted even when the manifest has no
   matching checksum; it refuses only when neither source provides one.

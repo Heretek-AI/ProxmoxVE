@@ -135,8 +135,8 @@ _tap_pkg_resolve_version() {
         | map(.version // empty) | .[] | tostring
       end' "$manifest" | sort -V | tail -n 1
   else
-    python3 - "$manifest" "$pkg" "$arch" <<'PY'
-import json, re, sys
+    python3 - "$manifest" "$pkg" "$arch" <<'PY' | sort -V | tail -n 1
+import json, sys
 path, pkg, arch = sys.argv[1:4]
 data = json.load(open(path, encoding="utf-8"))
 releases = data.get("releases")
@@ -158,15 +158,8 @@ else:
                 if isinstance(i, dict)
                 and (i.get("name") or i.get("pkg") or "") == pkg
                 and (i.get("arch") or "") == arch]
-def key(v):
-    parts = re.split(r"([0-9]+)", v)
-    out = []
-    for p in parts:
-        if not p:
-            continue
-        out.append((0, int(p)) if p.isdigit() else (1, p))
-    return out
-print(sorted(versions, key=key)[-1] if versions else "")
+for version in versions:
+    print(version)
 PY
   fi
 }

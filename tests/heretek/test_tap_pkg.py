@@ -270,7 +270,8 @@ class TapPkgTests(unittest.TestCase):
         manifest = self.release / "manifest.json"
         bin_dir = self.tmp / "python-only-bin"
         bin_dir.mkdir()
-        (bin_dir / "python3").symlink_to(shutil.which("python3"))
+        for tool in ("python3", "sort", "tail"):
+            (bin_dir / tool).symlink_to(shutil.which(tool))
         script = (
             f'export PATH="{bin_dir}"\n'
             f'source "{TAP_PKG}"\n'
@@ -287,33 +288,40 @@ class TapPkgTests(unittest.TestCase):
         self.assertIn(f"sha={expected_sha}", r.stdout)
 
     def test_python_fallback_version_order_matches_sort_v(self):
-        manifest = self.tmp / "numeric-run-manifest.json"
-        manifest.write_text(
-            json.dumps(
-                {
-                    "schema_version": 1,
-                    "package": "mytool",
-                    "latest": "9.9.9",
-                    "releases": {
-                        "1.9a": {"x86_64": {"sha256": "a" * 64}},
-                        "1.10a": {"x86_64": {"sha256": "b" * 64}},
-                    },
-                }
-            )
-        )
         bin_dir = self.tmp / "python-only-version-order-bin"
         bin_dir.mkdir()
-        (bin_dir / "python3").symlink_to(shutil.which("python3"))
-        script = (
-            f'export PATH="{bin_dir}"\n'
-            f'source "{TAP_PKG}"\n'
-            'version="$(_tap_pkg_resolve_version mytool x86_64 '
-            f'"{manifest}")"\n'
-            "printf 'version=%s\\n' \"$version\"\n"
+        for tool in ("python3", "sort", "tail"):
+            (bin_dir / tool).symlink_to(shutil.which(tool))
+        cases = (
+            ({"1.9a": "a" * 64, "1.10a": "b" * 64}, "1.10a"),
+            ({"1.0a": "c" * 64, "1.0.1": "d" * 64}, "1.0.1"),
         )
-        r = self.run_bash(script)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("version=1.10a", r.stdout)
+        for idx, (versions, expected) in enumerate(cases):
+            with self.subTest(expected=expected):
+                manifest = self.tmp / f"numeric-run-manifest-{idx}.json"
+                manifest.write_text(
+                    json.dumps(
+                        {
+                            "schema_version": 1,
+                            "package": "mytool",
+                            "latest": "9.9.9",
+                            "releases": {
+                                version: {"x86_64": {"sha256": digest}}
+                                for version, digest in versions.items()
+                            },
+                        }
+                    )
+                )
+                script = (
+                    f'export PATH="{bin_dir}"\n'
+                    f'source "{TAP_PKG}"\n'
+                    'version="$(_tap_pkg_resolve_version mytool x86_64 '
+                    f'"{manifest}")"\n'
+                    "printf 'version=%s\\n' \"$version\"\n"
+                )
+                r = self.run_bash(script)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertIn(f"version={expected}", r.stdout)
 
     def test_checksum_mismatch_refuses(self):
         sums = self.release / "SHA256SUMS"

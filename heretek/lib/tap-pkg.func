@@ -159,9 +159,11 @@ else:
                 and (i.get("name") or i.get("pkg") or "") == pkg
                 and (i.get("arch") or "") == arch]
 def key(v):
-    parts = re.split(r"[.\-+_]", v)
+    parts = re.split(r"([0-9]+)", v)
     out = []
     for p in parts:
+        if not p:
+            continue
         out.append((0, int(p)) if p.isdigit() else (1, p))
     return out
 print(sorted(versions, key=key)[-1] if versions else "")

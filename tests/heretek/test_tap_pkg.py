@@ -286,6 +286,35 @@ class TapPkgTests(unittest.TestCase):
         self.assertIn("version=2.0.0", r.stdout)
         self.assertIn(f"sha={expected_sha}", r.stdout)
 
+    def test_python_fallback_version_order_matches_sort_v(self):
+        manifest = self.tmp / "numeric-run-manifest.json"
+        manifest.write_text(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "package": "mytool",
+                    "latest": "9.9.9",
+                    "releases": {
+                        "1.9a": {"x86_64": {"sha256": "a" * 64}},
+                        "1.10a": {"x86_64": {"sha256": "b" * 64}},
+                    },
+                }
+            )
+        )
+        bin_dir = self.tmp / "python-only-version-order-bin"
+        bin_dir.mkdir()
+        (bin_dir / "python3").symlink_to(shutil.which("python3"))
+        script = (
+            f'export PATH="{bin_dir}"\n'
+            f'source "{TAP_PKG}"\n'
+            'version="$(_tap_pkg_resolve_version mytool x86_64 '
+            f'"{manifest}")"\n'
+            "printf 'version=%s\\n' \"$version\"\n"
+        )
+        r = self.run_bash(script)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("version=1.10a", r.stdout)
+
     def test_checksum_mismatch_refuses(self):
         sums = self.release / "SHA256SUMS"
         text = sums.read_text()

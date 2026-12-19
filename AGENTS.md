@@ -135,7 +135,10 @@ release packages (`manifest.json` + `<pkg>-<version>-<arch>.tar.zst` +
   (`filename` accepted as an alias for `file`)). `tap-pkg.func` also reads
   the per-package `<pkg>-latest` shape (`schema_version: 1`, `package`,
   `latest`, `releases[<version>][<arch>]` with `sha256`/`filename`) for
-  `latest` resolution and the checksum cross-check. `tap-pkg.func` verifies
+  `latest` resolution and the checksum cross-check. `check_tap_manifest.py`
+  validates only the repository-wide flat v1 manifest; per-package
+  `<pkg>-latest` manifests are covered by `tap-pkg.func` and its tests.
+  `tap-pkg.func` verifies
   `SHA256SUMS` first and cross-checks the manifest `sha256` only when present:
   a valid `SHA256SUMS` entry is accepted even when the manifest has no
   matching checksum; it refuses only when neither source provides one.

@@ -452,9 +452,15 @@ def _has_heretek_header(text: str, lines: int = 10) -> bool:
     return any("Heretek-AI/ProxmoxVE" in line for line in text.splitlines()[:lines])
 
 
+_SLUG_ASSIGN_LHS_RE = re.compile(r"^(?:export\s+)?(NSAPP|var_install)=(.*)$")
+_SLUG_DQ_RHS_RE = re.compile(r'^"([^"]*)"(?:\s+#.*)?$')
+_SLUG_SQ_RHS_RE = re.compile(r"^'([^']*)'(?:\s+#.*)?$")
+_SLUG_UQ_RHS_RE = re.compile(r"""^([^\s"'#`;|&<>()]*)(?:\s+#.*)?$""")
+
+
 def _resolved_var_install(text: str) -> str:
     """Mirror core variables(): APP -> NSAPP -> var_install, then ct pins."""
-    app_match = re.search(r'^APP="([^"]*)"', text, re.MULTILINE)
+    app_match = re.search(r'^APP="([^"]*)"(?:\s+#.*)?$', text, re.MULTILINE)
     if not app_match:
         return ""
     nsapp = ""
@@ -467,19 +473,30 @@ def _resolved_var_install(text: str) -> str:
             nsapp = app_match.group(1).lower().replace(" ", "")
             var_install = f"{nsapp}-install"
             continue
-        nsapp_match = re.match(r'^(?:export\s+)?NSAPP="([^"]*)"$', stripped)
-        if nsapp_match:
-            nsapp = nsapp_match.group(1)
+        lhs_match = _SLUG_ASSIGN_LHS_RE.match(stripped)
+        if not lhs_match:
             continue
-        var_match = re.match(r'^(?:export\s+)?var_install="([^"]*)"$', stripped)
-        if var_match:
-            value = var_match.group(1)
-            if value == "${NSAPP}-install":
-                var_install = f"{nsapp}-install"
-            elif value.startswith("${NSAPP}"):
-                var_install = value.replace("${NSAPP}", nsapp)
-            else:
-                var_install = value
+        name, rhs = lhs_match.group(1), lhs_match.group(2)
+        if dq := _SLUG_DQ_RHS_RE.match(rhs):
+            value, expand_vars = dq.group(1), True
+        elif sq := _SLUG_SQ_RHS_RE.match(rhs):
+            value, expand_vars = sq.group(1), False
+        elif uq := _SLUG_UQ_RHS_RE.match(rhs):
+            value, expand_vars = uq.group(1), True
+        else:
+            raise ValueError(f"Unsupported {name} assignment: {stripped!r}")
+        if expand_vars:
+            value = re.sub(
+                r"\$\{NSAPP\}|\$NSAPP(?![A-Za-z0-9_])",
+                lambda _: nsapp,
+                value,
+            )
+            if "$" in value or "`" in value:
+                raise ValueError(f"Unsupported {name} assignment: {stripped!r}")
+        if name == "NSAPP":
+            nsapp = value
+        else:
+            var_install = value
     return var_install
 
 

@@ -37,6 +37,10 @@ VAR_RESERVED+=(var_gitlab_runner_token)
 
 header_info "$APP"
 variables
+# Pin the slug to install/gitlab-runner-install.sh; variables() derives
+# NSAPP/var_install from APP ("GitLab Runner" -> gitlabrunner).
+NSAPP="gitlab-runner"
+var_install="${NSAPP}-install"
 color
 catch_errors
 

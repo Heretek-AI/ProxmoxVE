@@ -145,7 +145,6 @@ SPACE_APP_WITHOUT_NSAPP_PIN = {
     "frappe-crm",
     "frappe-hr",
     "github-self-hosted-runner",
-    "gitlab-runner",
     "grafana-alloy",
     "lasuite-docs",
     "mindwtr-cloud",
@@ -161,6 +160,60 @@ SPACE_APP_WITHOUT_NSAPP_PIN = {
     "simplex-chat",
     "simplex-xftp",
     "strix-inference",
+    "theengs-gateway",
+    "traefik-manager",
+    "twitch-miner",
+    "vault",
+}
+
+# ct scripts whose core-resolved install target (install/${var_install}.sh)
+# does not exist. These are pre-existing legacy entries: upstream-owned ct
+# scripts that have no guest installer (CT_WITHOUT_INSTALL_SCRIPT except
+# netvisor, whose APP="Scanopy" resolves to install/scanopy-install.sh), and
+# Heretek ct scripts whose APP string derives a slug without the hyphen in
+# install/<slug>-install.sh (SPACE_APP_WITHOUT_NSAPP_PIN plus
+# easyappointments and suwayomi, whose APP has no space). Fix by pinning
+# NSAPP/var_install after variables() and removing the slug here.
+CT_RESOLVED_INSTALL_MISSING = {
+    # Upstream-owned ct scripts without a guest installer.
+    "alpine-komodo",
+    "booklore",
+    "coolify",
+    "dockge",
+    "dokploy",
+    "jellyseerr",
+    "komodo",
+    "litellm",
+    "minio",
+    "musicseerr",
+    "overseerr",
+    "runtipi",
+    "rwmarkable",
+    # Legacy Heretek APP-derived mismatch pending NSAPP/var_install pin.
+    "bulwark-mail",
+    "dmarc-report-viewer",
+    "easyappointments",
+    "element-web",
+    "firefly-pico",
+    "frappe-crm",
+    "frappe-hr",
+    "github-self-hosted-runner",
+    "grafana-alloy",
+    "lasuite-docs",
+    "mindwtr-cloud",
+    "mysterium",
+    "open-dronelog",
+    "open-notebook",
+    "pgadmin",
+    "product-opener",
+    "prometheus-pushgateway",
+    "ps3netsrv",
+    "request-tracker",
+    "ripe-atlas",
+    "simplex-chat",
+    "simplex-xftp",
+    "strix-inference",
+    "suwayomi",
     "theengs-gateway",
     "traefik-manager",
     "twitch-miner",
@@ -459,6 +512,37 @@ def _has_heretek_header(text: str, lines: int = 10) -> bool:
     return any("Heretek-AI/ProxmoxVE" in line for line in text.splitlines()[:lines])
 
 
+def _resolved_var_install(text: str) -> str:
+    """Mirror core variables(): APP -> NSAPP -> var_install, then ct pins."""
+    app_match = re.search(r'^APP="([^"]*)"', text, re.MULTILINE)
+    if not app_match:
+        return ""
+    nsapp = ""
+    var_install = ""
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped == "variables":
+            nsapp = app_match.group(1).lower().replace(" ", "")
+            var_install = f"{nsapp}-install"
+            continue
+        nsapp_match = re.match(r'^(?:export\s+)?NSAPP="([^"]*)"$', stripped)
+        if nsapp_match:
+            nsapp = nsapp_match.group(1)
+            continue
+        var_match = re.match(r'^(?:export\s+)?var_install="([^"]*)"$', stripped)
+        if var_match:
+            value = var_match.group(1)
+            if value == "${NSAPP}-install":
+                var_install = f"{nsapp}-install"
+            elif value.startswith("${NSAPP}"):
+                var_install = value.replace("${NSAPP}", nsapp)
+            else:
+                var_install = value
+    return var_install
+
+
 def _vm_norm_slug(stem: str) -> str:
     return stem[: -len("-vm")] if stem.endswith("-vm") else stem
 
@@ -627,6 +711,23 @@ class DiscoveryTests(_ContractBase):
         missing = set(self.disc["ct_all"]) - set(self.disc["install_all"])
         self._assert_exact(
             missing, CT_WITHOUT_INSTALL_SCRIPT, "ct without install/<slug>-install.sh"
+        )
+
+    def test_every_ct_resolves_to_existing_install_script(self) -> None:
+        # Core's variables() derives NSAPP from APP (lowercase, spaces
+        # stripped) and var_install="${NSAPP}-install"; pins later in the ct
+        # override that. The host build fetches install/${var_install}.sh, so
+        # pairing by ct filename alone is insufficient (e.g. "GitLab Runner"
+        # -> gitlabrunner-install.sh does not exist).
+        missing = {
+            slug
+            for slug, path in self.disc["ct_all"].items()
+            if not (INSTALL_DIR / f"{_resolved_var_install(_read(path))}.sh").is_file()
+        }
+        self._assert_exact(
+            missing,
+            CT_RESOLVED_INSTALL_MISSING,
+            "ct resolves to missing install/<var_install>.sh",
         )
 
     def test_every_install_has_ct_or_vm(self) -> None:

@@ -37,6 +37,17 @@ VAR_RESERVED+=(var_gitlab_runner_token)
 
 header_info "$APP"
 variables
+# Pin the slug to install/gitlab-runner-install.sh; variables() derives
+# NSAPP/var_install from APP ("GitLab Runner" -> gitlabrunner).
+NSAPP="gitlab-runner"
+var_install="${NSAPP}-install"
+# Preserve App Defaults saved under the pre-fix derived slug.
+legacy_defaults="/usr/local/community-scripts/defaults/gitlabrunner.vars"
+defaults_path="/usr/local/community-scripts/defaults/${NSAPP}.vars"
+if [[ -f "$legacy_defaults" && ! -e "$defaults_path" ]]; then
+  mkdir -p "$(dirname "$defaults_path")"
+  mv -- "$legacy_defaults" "$defaults_path"
+fi
 color
 catch_errors
 

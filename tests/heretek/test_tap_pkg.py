@@ -323,6 +323,27 @@ class TapPkgTests(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 self.assertIn(f"version={expected}", r.stdout)
 
+    def test_resolver_propagates_invalid_manifest_error(self):
+        manifest = self.tmp / "invalid-manifest.json"
+        manifest.write_text("{not-json\n")
+        bin_dir = self.tmp / "python-only-invalid-bin"
+        bin_dir.mkdir()
+        for tool in ("python3", "sort", "tail"):
+            (bin_dir / tool).symlink_to(shutil.which(tool))
+        for label, path in (
+            ("default", os.environ.get("PATH", "")),
+            ("python-only", str(bin_dir)),
+        ):
+            with self.subTest(label=label):
+                script = (
+                    f'export PATH="{path}"\n'
+                    f'source "{TAP_PKG}"\n'
+                    '_tap_pkg_resolve_version mytool x86_64 '
+                    f'"{manifest}"\n'
+                )
+                r = self.run_bash(script)
+                self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_checksum_mismatch_refuses(self):
         sums = self.release / "SHA256SUMS"
         text = sums.read_text()

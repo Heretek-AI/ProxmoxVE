@@ -114,8 +114,9 @@ _tap_pkg_resolve_version() {
   # _tap_pkg_resolve_version <pkg> <arch> <manifest.json>
   # Prints the latest version recorded for <pkg>/<arch>, or nothing.
   local pkg="$1" arch="$2" manifest="$3"
+  local raw
   if command -v jq >/dev/null 2>&1; then
-    jq -r --arg p "$pkg" --arg a "$arch" '
+    raw="$(jq -r --arg p "$pkg" --arg a "$arch" '
       if ((.releases // null) | type) == "object" then
         if (.package // "") != $p then
           empty
@@ -133,9 +134,10 @@ _tap_pkg_resolve_version() {
         (.packages // .artifacts // [])
         | map(select((.name // .pkg // "") == $p and (.arch // "") == $a))
         | map(.version // empty) | .[] | tostring
-      end' "$manifest" | sort -V | tail -n 1
+      end' "$manifest")" || return 1
   else
-    python3 - "$manifest" "$pkg" "$arch" <<'PY' | sort -V | tail -n 1
+    raw="$(
+      python3 - "$manifest" "$pkg" "$arch" <<'PY'
 import json, sys
 path, pkg, arch = sys.argv[1:4]
 data = json.load(open(path, encoding="utf-8"))
@@ -161,7 +163,10 @@ else:
 for version in versions:
     print(version)
 PY
+    )" || return 1
   fi
+  [[ -n "$raw" ]] || return 0
+  printf '%s\n' "$raw" | sort -V | tail -n 1
 }
 
 _tap_pkg_with_lock() {
@@ -221,7 +226,9 @@ _tap_pkg_do_install() {
   _tap_pkg_fetch "$release_base/manifest.json" "$manifest" || return 1
 
   if [[ "$version" == "latest" ]]; then
-    version="$(_tap_pkg_resolve_version "$pkg" "$arch" "$manifest")"
+    if ! version="$(_tap_pkg_resolve_version "$pkg" "$arch" "$manifest")"; then
+      return 1
+    fi
     if [[ -z "$version" ]]; then
       printf 'tap-pkg: no %s/%s entry in manifest\n' "$pkg" "$arch" >&2
       return 1

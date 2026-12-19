@@ -32,9 +32,10 @@ Before writing `install/<app>-install.sh`, decide how the app is installed:
   trees inside the LXC (or requires ROCm / custom runtime packaging).
   - **Order of operations:** Land `Formula/<pkg>.rb` + `pkg/packages.json`
     in `Heretek-AI/homebrew-tap` **first**, wait for `build-standalone.yml`
-    on `main` to publish the `<pkg>-latest` GitHub Release (`manifest.json`,
-    `SHA256SUMS`, `<pkg>-<version>-linux-x86_64.tar.zst`), **then** open
-    the `ProxmoxVE` PR.
+    on `main` to publish the immutable `<pkg>-<version>` GitHub Release
+    requested by the installer (`manifest.json`, `SHA256SUMS`,
+    `<pkg>-<version>-linux-x86_64.tar.zst`) for the registered version or an
+    explicit pin, **then** open the `ProxmoxVE` PR.
   - Use `cross-repo-contract-check` to verify the release assets and
     package name match before merging.
 - **Install directly in `install/<app>-install.sh`** if upstream ships

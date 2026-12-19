@@ -68,8 +68,9 @@ for the contract. Branch: `feat/request-sync-tap-ci`.
   Strict allowlist (`^[a-z0-9][a-z0-9._-]{0,63}$`, no `..`/leading dot) on
   pkg/version/arch; `flock -n` on `/opt/<pkg>/.update.lock`; downloads
   `manifest.json` + `.tar.zst` + `SHA256SUMS` from
-  `Heretek-AI/homebrew-tap` latest release (overridable via
-  `TAP_RELEASE_BASE`); refuses install when SHA256SUMS and manifest disagree
+  the immutable `<pkg>-<version>` release resolved from the registry
+  version in `pkg/packages.json` (legacy latest bases and `TAP_RELEASE_BASE`
+  overrides translated); refuses install when SHA256SUMS and manifest disagree
   or when no checksum is recorded; verifies sha256 before extraction;
   extracts to staging then renames; atomic `current` symlink swap via
   `.current.new` + `mv -Tf`; outgoing version preserved in `.previous`.

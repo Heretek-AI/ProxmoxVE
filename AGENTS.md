@@ -41,7 +41,7 @@ pkg/packages.json                               install/<app>-install.sh
   └─► Standalone .tar.zst + SHA256SUMS +          │
       manifest.json (schema v1)                   │
         └─► GitHub Releases:                      │
-            <pkg>-<version> & <pkg>-latest ───────┴─► tap_pkg_install <pkg>
+            <pkg>-<version> ─────────────────────┴─► tap_pkg_install <pkg>
                                                       /opt/<pkg>/versions/<ver>-<arch>
                                                       /opt/<pkg>/current (atomic symlink)
 ```
@@ -78,7 +78,10 @@ pkg/packages.json                               install/<app>-install.sh
      carries all 3 assets before opening or merging the `ProxmoxVE` PR: an
      explicit installer pin needs its `<pkg>-<pin>` release even when it
      differs from the registry version, while installers resolving `latest`
-     need the version in `pkg/packages.json`.
+     need the version in `pkg/packages.json`. After a registry version bump
+     lands on `main`, wait for `build-standalone.yml` to publish that
+     package before running `latest` installs; the short window fails
+     closed instead of falling back to a stale release.
 2. **Then implement the installer in `Heretek-AI/ProxmoxVE`:**
    - Source `heretek/lib/tap-pkg.func` inside `install/<app>-install.sh`
      (and in the generated `/usr/bin/update` script in `ct/<app>.sh`).

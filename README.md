@@ -25,7 +25,7 @@ Install and configure popular self-hosted services with a single command — no 
 
 `Heretek-AI/ProxmoxVE` is an **independent** Proxmox VE helper-scripts catalogue. It is detached from `community-scripts/ProxmoxVE` — we no longer mirror or merge upstream `main` — while still tracking and importing script requests that upstream rejected or left unanswered (see [`heretek/scripts/sync_discussions.py`](heretek/scripts/sync_discussions.py)).
 
-**Tech-heresy made manifest.** The catalogue carries **430+ Heretek LXC and VM installers** across home automation, media servers, networking tools, databases, monitoring stacks, self-hosted services, and local AI/ML workloads (including AMD Strix Halo `gfx1151` ROCm stacks). Every installer is checked by static ShellCheck/Sonar guards, Python unit tests, and unattended `dockurr/proxmox` LXC E2E runs.
+**Tech-heresy made manifest.** The catalogue carries **430+ Heretek LXC and VM installers** across home automation, media servers, networking tools, databases, monitoring stacks, self-hosted services, and local AI/ML workloads (including AMD Strix Halo `gfx1151` ROCm stacks). Static ShellCheck/Sonar guards and Python unit tests run in CI, and lab E2E runs exercise changed CT scripts on a disposable `dockurr/proxmox` guest where coverage applies (VM installers are tracked separately).
 
 ---
 
@@ -42,7 +42,7 @@ Install and configure popular self-hosted services with a single command — no 
 
 | Component      | Details                                          |
 | -------------- | ------------------------------------------------ |
-| **Proxmox VE** | Version 8.4, 9.0, 9.1, or 9.2                    |
+| **Proxmox VE** | Version 8.4, 9.0, 9.1, 9.2, or 9.3               |
 | **Host OS**    | Proxmox VE (Debian-based)                        |
 | **Access**     | Root shell access on the Proxmox host            |
 | **Network**    | Internet connection required during installation |
@@ -54,16 +54,17 @@ Install and configure popular self-hosted services with a single command — no 
 The fastest way to find and forge your next service:
 
 1. Go to **[heretek-ai.github.io/ProxmoxVE](https://heretek-ai.github.io/ProxmoxVE/)**
-2. Search for the service you want (e.g. "Home Assistant", "Immich", "Gufo")
+2. Search for the service you want (e.g. "Gufo", "Immich Power Tools", "OpenCTI")
 3. Copy the one-line install command from the script page
 4. Open your **Proxmox Shell** and paste it
 5. Choose between **Default** or **Advanced** setup and follow the prompts
 
 Each script page documents what the container includes, default resource allocation, and post-install notes.
 
-Prefer the terminal? Run any script directly from your Proxmox VE host shell:
+Prefer the terminal? Run an LXC installer directly from your Proxmox VE host shell (VM installers use `vm/<app>-vm.sh`):
 
 ```bash
+# Example: install an LXC app
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/main/ct/<app>.sh)"
 ```
 
@@ -73,44 +74,42 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/mai
 
 Every script follows the same pattern:
 
-**Default mode** — Picks sensible resource defaults (CPU, RAM, storage) and asks only the minimum required questions. Most installs finish in under five minutes.
+**Default mode** — Picks sensible resource defaults (CPU, RAM, storage) and asks only the minimum required questions. Install time depends on the application and network speed.
 
 **Advanced mode** — Gives you full control over container settings, networking, storage backends, and application-level configuration before anything is installed.
 
-After installation, each container ships with a **post-install helper** accessible from the Proxmox shell. It handles common tasks like:
-
-- Applying updates to the installed service
-- Changing application settings without manually editing config files
-- Basic troubleshooting and log access
+After installation, the script prints app-specific next steps. Most containers support updates by re-running the script in update mode from the Proxmox host shell; available settings and troubleshooting commands vary by application — check the script page and its final output.
 
 ---
 
 ## How Prebuilt Packages Work
 
-Heavy source-only applications (Rust, Go, C/C++, Node/Next.js, Elixir, Python) do not need to be compiled inside your LXC. They are **forged once** in **[Heretek-AI/homebrew-tap](https://github.com/Heretek-AI/homebrew-tap)**, registered in [`pkg/packages.json`](https://github.com/Heretek-AI/homebrew-tap/blob/main/pkg/packages.json), and published as relocatable Linux `x86_64` `.tar.zst` packages with `SHA256SUMS` and `manifest.json` (schema v1) on GitHub Releases.
+Heavy source-only applications (Rust, Go, C/C++, Node/Next.js, Elixir, Python) can be installed from prebuilt relocatable Linux `x86_64` `.tar.zst` packages **forged once** in **[Heretek-AI/homebrew-tap](https://github.com/Heretek-AI/homebrew-tap)**, registered in [`pkg/packages.json`](https://github.com/Heretek-AI/homebrew-tap/blob/main/pkg/packages.json), and published with `SHA256SUMS` and `manifest.json` on GitHub Releases. Using a published package avoids compiling inside your LXC; if no package is available or an installer uses a fallback path (for example Gufo's Nix fallback), a local build may still be required.
 
 When an installer calls `tap_pkg_install <pkg>`, [`heretek/lib/tap-pkg.func`](heretek/lib/tap-pkg.func) downloads the release, verifies checksums and the manifest, extracts atomically into `/opt/<pkg>/versions/<version>-<arch>`, and swaps `/opt/<pkg>/current`. Every package gets the same upgrade and rollback path without installing Linuxbrew or compilers inside the container:
 
-- `tap_pkg_update <pkg>` upgrades to a new release
+- `tap_pkg_update <pkg>` upgrades to a new release (some packages pin an exact version)
 - `tap_pkg_rollback <pkg>` restores the previous version
 - No Linuxbrew and no build toolchains inside your LXCs
+
+These are shell functions from `heretek/lib/tap-pkg.func`; source it inside the container (`source /usr/local/lib/heretek/tap-pkg.func`) before calling them.
 
 ---
 
 ## What's Included
 
-The catalogue covers a wide range of categories. A few examples:
+The catalogue covers a wide range of categories. A few examples from the current catalogue:
 
-| Category        | Examples                                                        |
-| --------------- | --------------------------------------------------------------- |
-| Home Automation | Home Assistant, Node-RED, Zigbee2MQTT, ESPHome                  |
-| Media           | Jellyfin, Plex, Immich, Lidarr, Radarr, Sonarr                  |
-| Networking      | AdGuard Home, Nginx Proxy Manager, Pi-hole, Traefik, Caddy      |
-| Monitoring      | Grafana, Prometheus, Zabbix                                     |
-| Databases       | PostgreSQL, MariaDB, Redis, InfluxDB                            |
-| Security        | Vaultwarden, Authentik, OpenCTI, MISP                           |
-| AI & ML         | Gufo, Kyojin, Crucible, InvokeAI, Open WebUI                    |
-| Dev & Tools     | Gitea, Dockge, code-server, n8n                                 |
+| Category                       | Examples                                                        |
+| ------------------------------ | --------------------------------------------------------------- |
+| AI / Coding & Dev-Tools        | Gufo, Kyojin, Crucible, InvokeAI, code-server, Open Notebook     |
+| Media & Streaming              | MediaCMS, Jellyfin Vue, Koito, AzuraCast, Yac Reader Library     |
+| Authentication & Security      | OpenCTI, MISP, Ory Keto, Ory Polis, Hanko                        |
+| Monitoring & Analytics         | Prometheus SNMP Exporter, Grafana Alloy, Withings Sync, WeeWX     |
+| Databases                      | OpenSearch, SurrealDB, TrailBase, CloudBeaver, Appwrite           |
+| IoT & Smart Home               | Zigbee2MQTT Windfront, AirConnect, Theengs Gateway, WeeWX         |
+| Automation & Scheduling        | Homechart, Cal.com, Easy!Appointments, cron-job.org               |
+| Containers & Docker            | What's Up Docker, Harbor, UnoPim, Canvas LMS                      |
 
 > Browse the full catalogue at **[heretek-ai.github.io/ProxmoxVE](https://heretek-ai.github.io/ProxmoxVE/)** — new scripts are forged regularly.
 
@@ -134,7 +133,7 @@ The machine spirit thrives on contributions. Whether you want to add new scripts
 ### Before you open a PR
 
 - **New scripts belong in this repository** — it is an independent catalogue, not an upstream mirror. Read [`AGENTS.md`](AGENTS.md) and [`docs/FORK.md`](docs/FORK.md) before starting.
-- **Compiled or source-only apps go to `homebrew-tap` first.** Add the Formula and `pkg/packages.json` entry in [`Heretek-AI/homebrew-tap`](https://github.com/Heretek-AI/homebrew-tap), publish `<pkg>-latest`, then reference it from `heretek/lib/tap-pkg.func` here.
+- **Compiled or source-only apps go to `homebrew-tap` first.** Add the Formula and `pkg/packages.json` entry in [`Heretek-AI/homebrew-tap`](https://github.com/Heretek-AI/homebrew-tap), publish `<pkg>-latest`, then add the installer here that sources `heretek/lib/tap-pkg.func` and calls `tap_pkg_install`.
 - Keep PRs focused. One fix or feature per PR.
 - Document what your script installs and any non-obvious decisions in the corresponding `frontend/public/json/<app>.json` metadata file.
 - Run the relevant checks before opening a PR: static guards, Python tests, shell checks, and `git diff --check`.

@@ -74,9 +74,11 @@ pkg/packages.json                               install/<app>-install.sh
      builds and publishes the immutable `<pkg>-<version>` GitHub Release
      containing `<pkg>-<version>-linux-x86_64.tar.zst`, `SHA256SUMS`, and
      `manifest.json`.
-   - Confirm the registered `<pkg>-<version>` release (the version in
-     `pkg/packages.json`) exists and carries all 3 assets before opening or
-     merging the `ProxmoxVE` PR.
+   - Confirm the release actually requested by the installer exists and
+     carries all 3 assets before opening or merging the `ProxmoxVE` PR: an
+     explicit installer pin needs its `<pkg>-<pin>` release even when it
+     differs from the registry version, while installers resolving `latest`
+     need the version in `pkg/packages.json`.
 2. **Then implement the installer in `Heretek-AI/ProxmoxVE`:**
    - Source `heretek/lib/tap-pkg.func` inside `install/<app>-install.sh`
      (and in the generated `/usr/bin/update` script in `ct/<app>.sh`).

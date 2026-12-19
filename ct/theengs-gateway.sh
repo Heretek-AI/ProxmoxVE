@@ -23,6 +23,10 @@ export var_mqtt_host var_mqtt_port var_mqtt_user var_mqtt_pass
 
 header_info "$APP"
 variables
+# Guarantee the slug matches install/theengs-gateway-install.sh regardless of
+# how variables() derives NSAPP/var_install from APP.
+NSAPP="theengs-gateway"
+var_install="${NSAPP}-install"
 color
 catch_errors
 

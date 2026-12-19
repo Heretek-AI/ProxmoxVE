@@ -21,6 +21,10 @@ export var_element_web_homeserver_url="${var_element_web_homeserver_url:-}"
 
 header_info "$APP"
 variables
+# Guarantee the slug matches install/element-web-install.sh regardless of
+# how variables() derives NSAPP/var_install from APP.
+NSAPP="element-web"
+var_install="${NSAPP}-install"
 color
 catch_errors
 

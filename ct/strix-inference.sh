@@ -20,6 +20,10 @@ var_nesting="${var_nesting:-1}"
 
 header_info "$APP"
 variables
+# Guarantee the slug matches install/strix-inference-install.sh regardless of
+# how variables() derives NSAPP/var_install from APP.
+NSAPP="strix-inference"
+var_install="${NSAPP}-install"
 color
 catch_errors
 

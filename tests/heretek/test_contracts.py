@@ -135,45 +135,14 @@ OS_NOT_IN_FRONTEND_ENUM = {
 # APP contains a space, slugify(APP) != ct slug, and no NSAPP/var_install pin
 # after variables(). core derives NSAPP/var_install from APP (spaces stripped,
 # lowercased), so follow-up is the explicit pin pattern from ct/albyhub.sh
-# (#662/#702/#704). Scripts whose derived slug already equals the ct slug
-# (e.g. llmgateway) need no pin and are not listed.
-SPACE_APP_WITHOUT_NSAPP_PIN = {
-    "bulwark-mail",
-    "dmarc-report-viewer",
-    "element-web",
-    "firefly-pico",
-    "frappe-crm",
-    "frappe-hr",
-    "github-self-hosted-runner",
-    "grafana-alloy",
-    "lasuite-docs",
-    "mindwtr-cloud",
-    "mysterium",
-    "open-dronelog",
-    "open-notebook",
-    "pgadmin",
-    "product-opener",
-    "prometheus-pushgateway",
-    "ps3netsrv",
-    "request-tracker",
-    "ripe-atlas",
-    "simplex-chat",
-    "simplex-xftp",
-    "strix-inference",
-    "theengs-gateway",
-    "traefik-manager",
-    "twitch-miner",
-    "vault",
-}
+# (#662/#702/#704). All legacy Heretek scripts are now pinned; new scripts
+# must pin NSAPP/var_install after variables() when needed.
+SPACE_APP_WITHOUT_NSAPP_PIN: set[str] = set()
 
 # ct scripts whose core-resolved install target (install/${var_install}.sh)
-# does not exist. These are pre-existing legacy entries: upstream-owned ct
-# scripts that have no guest installer (CT_WITHOUT_INSTALL_SCRIPT except
-# netvisor, whose APP="Scanopy" resolves to install/scanopy-install.sh), and
-# Heretek ct scripts whose APP string derives a slug without the hyphen in
-# install/<slug>-install.sh (SPACE_APP_WITHOUT_NSAPP_PIN plus
-# easyappointments and suwayomi, whose APP has no space). Fix by pinning
-# NSAPP/var_install after variables() and removing the slug here.
+# does not exist. Only the 13 upstream-owned scripts without a guest installer
+# remain here (matching UPDATE_ONLY_LEGACY_ALLOWLIST in
+# tests/heretek/test_ct_install_slugs.py).
 CT_RESOLVED_INSTALL_MISSING = {
     # Upstream-owned ct scripts without a guest installer.
     "alpine-komodo",
@@ -189,35 +158,6 @@ CT_RESOLVED_INSTALL_MISSING = {
     "overseerr",
     "runtipi",
     "rwmarkable",
-    # Legacy Heretek APP-derived mismatch pending NSAPP/var_install pin.
-    "bulwark-mail",
-    "dmarc-report-viewer",
-    "easyappointments",
-    "element-web",
-    "firefly-pico",
-    "frappe-crm",
-    "frappe-hr",
-    "github-self-hosted-runner",
-    "grafana-alloy",
-    "lasuite-docs",
-    "mindwtr-cloud",
-    "mysterium",
-    "open-dronelog",
-    "open-notebook",
-    "pgadmin",
-    "product-opener",
-    "prometheus-pushgateway",
-    "ps3netsrv",
-    "request-tracker",
-    "ripe-atlas",
-    "simplex-chat",
-    "simplex-xftp",
-    "strix-inference",
-    "suwayomi",
-    "theengs-gateway",
-    "traefik-manager",
-    "twitch-miner",
-    "vault",
 }
 
 # update_script stops the service before its first download/verify step at

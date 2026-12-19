@@ -18,6 +18,10 @@ var_tun="${var_tun:-yes}"
 
 header_info "$APP"
 variables
+# Guarantee the slug matches install/mysterium-install.sh regardless of
+# how variables() derives NSAPP/var_install from APP.
+NSAPP="mysterium"
+var_install="${NSAPP}-install"
 color
 catch_errors
 

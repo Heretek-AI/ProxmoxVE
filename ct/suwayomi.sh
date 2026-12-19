@@ -22,6 +22,10 @@ export var_suwayomi_version="${var_suwayomi_version:-}"
 
 header_info "$APP"
 variables
+# Guarantee the slug matches install/suwayomi-install.sh regardless of
+# how variables() derives NSAPP/var_install from APP.
+NSAPP="suwayomi"
+var_install="${NSAPP}-install"
 color
 catch_errors
 

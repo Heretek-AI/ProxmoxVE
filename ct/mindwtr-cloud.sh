@@ -20,6 +20,10 @@ export var_mindwtr_cloud_version="${var_mindwtr_cloud_version:-}"
 
 header_info "$APP"
 variables
+# Guarantee the slug matches install/mindwtr-cloud-install.sh regardless of
+# how variables() derives NSAPP/var_install from APP.
+NSAPP="mindwtr-cloud"
+var_install="${NSAPP}-install"
 color
 catch_errors
 

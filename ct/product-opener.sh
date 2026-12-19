@@ -18,6 +18,10 @@ var_unprivileged="${var_unprivileged:-1}"
 
 header_info "$APP"
 variables
+# Guarantee the slug matches install/product-opener-install.sh regardless of
+# how variables() derives NSAPP/var_install from APP.
+NSAPP="product-opener"
+var_install="${NSAPP}-install"
 color
 catch_errors
 

@@ -34,6 +34,10 @@ VAR_RESERVED+=(var_github_runner_token)
 
 header_info "$APP"
 variables
+# Guarantee the slug matches install/github-self-hosted-runner-install.sh regardless of
+# how variables() derives NSAPP/var_install from APP.
+NSAPP="github-self-hosted-runner"
+var_install="${NSAPP}-install"
 color
 catch_errors
 

@@ -21,6 +21,10 @@ export var_bulwark_mail_jmap_server_url="${var_bulwark_mail_jmap_server_url:-}"
 
 header_info "$APP"
 variables
+# Guarantee the slug matches install/bulwark-mail-install.sh regardless of
+# how variables() derives NSAPP/var_install from APP.
+NSAPP="bulwark-mail"
+var_install="${NSAPP}-install"
 color
 catch_errors
 

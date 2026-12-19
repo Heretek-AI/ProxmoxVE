@@ -131,7 +131,7 @@ try:
     with open(sys.argv[1], encoding="utf-8") as handle:
         data = json.load(handle)
 except Exception:
-    raise SystemExit(1)
+    raise ValueError("invalid packages.json")
 packages = data.get("packages") if isinstance(data, dict) else None
 entry = packages.get(sys.argv[2]) if isinstance(packages, dict) else None
 version = entry.get("version") if isinstance(entry, dict) else None

@@ -71,11 +71,12 @@ pkg/packages.json                               install/<app>-install.sh
    - Add `Formula/<pkg>.rb`, register `<pkg>` in `pkg/packages.json` (with
      its build/validation flags), and merge to `main`.
    - Merging to `main` automatically triggers `build-standalone.yml`, which
-     builds and publishes `<pkg>-<version>` and rolling `<pkg>-latest`
-     GitHub Releases containing `<pkg>-<version>-linux-x86_64.tar.zst`,
-     `SHA256SUMS`, and `manifest.json`.
-   - Confirm `<pkg>-latest` exists and carries all 3 assets before opening
-     or merging the `ProxmoxVE` PR.
+     builds and publishes the immutable `<pkg>-<version>` GitHub Release
+     containing `<pkg>-<version>-linux-x86_64.tar.zst`, `SHA256SUMS`, and
+     `manifest.json`.
+   - Confirm the registered `<pkg>-<version>` release (the version in
+     `pkg/packages.json`) exists and carries all 3 assets before opening or
+     merging the `ProxmoxVE` PR.
 2. **Then implement the installer in `Heretek-AI/ProxmoxVE`:**
    - Source `heretek/lib/tap-pkg.func` inside `install/<app>-install.sh`
      (and in the generated `/usr/bin/update` script in `ct/<app>.sh`).

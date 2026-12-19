@@ -468,12 +468,18 @@ class ScanSlugsTests(unittest.TestCase):
         self.assertIn("re-agent", slugs)
 
 
-def _http_error(code: int, msg: str = "Forbidden", headers: dict[str, str] | None = None):
+def _http_error(
+    code: int,
+    msg: str = "Forbidden",
+    headers: dict[str, str] | None = None,
+    body: bytes | str = b"",
+):
     hdrs = email.message.Message()
     for k, v in (headers or {}).items():
         hdrs[k] = v
+    raw = body.encode("utf-8") if isinstance(body, str) else body
     return urllib.error.HTTPError(
-        "https://api.github.com/repos/foo/bar", code, msg, hdrs, io.BytesIO(b"")
+        "https://api.github.com/repos/foo/bar", code, msg, hdrs, io.BytesIO(raw)
     )
 
 
@@ -514,6 +520,155 @@ class ActivityResolverHttpTests(unittest.TestCase):
             self.assertEqual(ctx.exception.code, 403)
         self.assertEqual(attempts, 1)
         sleep_mock.assert_not_called()
+
+    def test_confirmed_repo_access_403_body_fails_fast_and_degrades(self):
+        attempts = 0
+        blocked_body = '{"message":"Repository access blocked"}'
+
+        def fake_urlopen(_req, timeout=60):
+            nonlocal attempts
+            attempts += 1
+            raise _http_error(403, "Forbidden", {"X-RateLimit-Remaining": "4999"}, blocked_body)
+
+        with mock.patch.object(sd.urllib.request, "urlopen", side_effect=fake_urlopen), \
+                mock.patch.object(sd.time, "sleep") as sleep_mock:
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                sd._read_with_retries(lambda: "req")
+            self.assertEqual(ctx.exception.code, 403)
+        self.assertEqual(attempts, 1)
+        sleep_mock.assert_not_called()
+
+        stderr = io.StringIO()
+        with mock.patch.object(
+            sd, "_rest",
+            side_effect=_http_error(403, "Forbidden", {"X-RateLimit-Remaining": "4999"}, blocked_body),
+        ), redirect_stderr(stderr):
+            resolve = sd.make_activity_resolver("tok")
+            self.assertIsNone(resolve("blocked/repo"))
+
+    def test_secondary_rate_limit_403_body_without_headers_retries_and_not_cached(self):
+        sec_body = '{"message":"You have exceeded a secondary rate limit. Please wait."}'
+        abuse_body = '{"message":"You have triggered an Abuse Detection mechanism."}'
+
+        for body_text in (sec_body, abuse_body):
+            with self.subTest(body=body_text):
+                with _http_error(
+                    403, "Forbidden", {"X-RateLimit-Remaining": "4999"}, body_text
+                ) as exc:
+                    self.assertTrue(sd._is_rate_limit_403(exc))
+                    # Must not destructively consume exc.read() for downstream callers.
+                    self.assertEqual(exc.read().decode("utf-8"), body_text)
+
+        class _NonSeekableStream:
+            def __init__(self, payload: bytes):
+                self._payload = payload
+                self._done = False
+                self.closed = False
+
+            def seekable(self):
+                return False
+
+            def read(self, _n=-1):
+                if self._done:
+                    return b""
+                self._done = True
+                return self._payload
+
+            def close(self):
+                self.closed = True
+
+        non_seek_err = urllib.error.HTTPError(
+            "https://api.github.com/repos/foo/bar",
+            403,
+            "Forbidden",
+            {"X-RateLimit-Remaining": "4999"},
+            _NonSeekableStream(sec_body.encode("utf-8")),
+        )
+        try:
+            self.assertTrue(sd._is_rate_limit_403(non_seek_err))
+            self.assertEqual(non_seek_err.read().decode("utf-8"), sec_body)
+        finally:
+            non_seek_err.close()
+
+        # _read_with_retries must retry (not fail fast) on secondary-limit body without Retry-After.
+        attempts = 0
+
+        class _OkResp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return b'{"ok": true}'
+
+        def fake_urlopen(_req, timeout=60):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise _http_error(403, "Forbidden", {"X-RateLimit-Remaining": "4999"}, sec_body)
+            return _OkResp()
+
+        stderr = io.StringIO()
+        with mock.patch.object(sd.urllib.request, "urlopen", side_effect=fake_urlopen), \
+                mock.patch.object(sd.time, "sleep") as sleep_mock, \
+                redirect_stderr(stderr):
+            raw = sd._read_with_retries(lambda: "req")
+        self.assertEqual(raw, b'{"ok": true}')
+        self.assertEqual(attempts, 2)
+        sleep_mock.assert_called_once()
+        self.assertIn("secondary rate limit", stderr.getvalue())
+
+        # Resolver must raise and NOT cache None on /repos/{repo}, and NOT cache False on probes.
+        repo_calls = 0
+
+        def fake_rest_repo(_token, _method, path, payload=None):
+            nonlocal repo_calls
+            if path == "/repos/org/app":
+                repo_calls += 1
+                if repo_calls == 1:
+                    raise _http_error(403, "Forbidden", {"X-RateLimit-Remaining": "4999"}, sec_body)
+                return {"full_name": "org/app", "archived": False, "pushed_at": "2026-12-01T00:00:00Z"}
+            if path == "/repos/org/app/releases?per_page=1":
+                return [{"tag_name": "v1.0.0"}]
+            raise AssertionError(f"unexpected path: {path}")
+
+        with mock.patch.object(sd, "_rest", side_effect=fake_rest_repo):
+            resolve = sd.make_activity_resolver("tok")
+            with self.assertRaises(urllib.error.HTTPError):
+                resolve("org/app")
+            info = resolve("org/app")
+        self.assertEqual(repo_calls, 2)
+        self.assertEqual(
+            info,
+            {"archived": False, "pushed_at": "2026-12-01T00:00:00Z", "has_release": True},
+        )
+
+        # Probe failure due to secondary limit must raise and not cache has_release=False.
+        probe_calls = 0
+
+        def fake_rest_probe(_token, _method, path, payload=None):
+            nonlocal probe_calls
+            if path == "/repos/org/app2":
+                return {"full_name": "org/app2", "archived": False, "pushed_at": "2026-12-01T00:00:00Z"}
+            if path == "/repos/org/app2/releases?per_page=1":
+                probe_calls += 1
+                if probe_calls == 1:
+                    raise _http_error(403, "Forbidden", {"X-RateLimit-Remaining": "4999"}, sec_body)
+                return [{"tag_name": "v2.0.0"}]
+            raise AssertionError(f"unexpected path: {path}")
+
+        with mock.patch.object(sd, "_rest", side_effect=fake_rest_probe):
+            resolve = sd.make_activity_resolver("tok")
+            with self.assertRaises(urllib.error.HTTPError):
+                resolve("org/app2")
+            info2 = resolve("org/app2")
+        self.assertEqual(probe_calls, 2)
+        self.assertEqual(
+            info2,
+            {"archived": False, "pushed_at": "2026-12-01T00:00:00Z", "has_release": True},
+        )
 
     def test_repo_level_403_404_451_returns_none_and_caches(self):
         for status, reason in ((403, "Forbidden"), (404, "Not Found"), (451, "Unavailable For Legal Reasons")):

@@ -67,6 +67,7 @@ Fixture JSON shape:
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import re
@@ -741,19 +742,74 @@ _DISCUSSION_FIELDS = (
 
 _RETRYABLE_STATUS = {403, 429, 502, 503}
 _UNVERIFIED_HTTP_STATUS = {403, 404, 451}
+_RATE_LIMIT_BODY_MARKERS = (
+    "secondary rate limit",
+    "rate limit",
+    "abuse detection",
+)
 _MAX_ATTEMPTS = 5
+
+
+def _read_error_body(exc: urllib.error.HTTPError) -> str:
+    """Read and cache an HTTPError body without consuming exc.read()."""
+    cached = getattr(exc, "_cached_body_text", None)
+    if cached is not None:
+        return cached
+    body = ""
+    old_fp = getattr(exc, "fp", None)
+    try:
+        raw = old_fp.read() if old_fp is not None else exc.read()
+        if isinstance(raw, (bytes, bytearray)):
+            raw_bytes = bytes(raw)
+            body = raw_bytes.decode(errors="replace").strip()
+            if old_fp is not None:
+                if hasattr(old_fp, "seekable") and old_fp.seekable():
+                    old_fp.seek(0)
+                else:
+                    if hasattr(old_fp, "close"):
+                        try:
+                            old_fp.close()
+                        except Exception:  # noqa: BLE001 - best-effort stream cleanup
+                            pass
+                    new_fp = io.BytesIO(raw_bytes)
+                    exc.fp = new_fp
+                    if hasattr(exc, "file"):
+                        exc.file = new_fp
+                    closer = getattr(exc, "_closer", None)
+                    if closer is not None and hasattr(closer, "file"):
+                        closer.file = new_fp
+                    for attr in ("read", "readline", "readlines"):
+                        exc.__dict__.pop(attr, None)
+        elif isinstance(raw, str):
+            body = raw.strip()
+    except Exception:  # noqa: BLE001 - diagnostics only
+        body = ""
+    try:
+        setattr(exc, "_cached_body_text", body)
+    except Exception:  # noqa: BLE001 - best-effort cache on custom exc
+        pass
+    return body
 
 
 def _is_rate_limit_403(exc: urllib.error.HTTPError) -> bool:
     """Return True when an HTTP 403 response indicates a GitHub rate limit."""
-    if getattr(exc, "code", None) != 403 or not exc.headers:
+    if getattr(exc, "code", None) != 403:
         return False
-    lowered = {str(k).lower(): str(v).strip() for k, v in exc.headers.items()}
-    return lowered.get("x-ratelimit-remaining") == "0" or bool(lowered.get("retry-after"))
+    if exc.headers:
+        lowered = {str(k).lower(): str(v).strip() for k, v in exc.headers.items()}
+        if lowered.get("x-ratelimit-remaining") == "0" or bool(lowered.get("retry-after")):
+            return True
+    body_lower = _read_error_body(exc).lower()
+    return any(marker in body_lower for marker in _RATE_LIMIT_BODY_MARKERS)
 
 
 def _retry_delay(exc: urllib.error.HTTPError, attempt: int) -> float:
-    retry_after = exc.headers.get("Retry-After") if exc.headers else None
+    retry_after = None
+    if exc.headers:
+        for k, v in exc.headers.items():
+            if str(k).lower() == "retry-after":
+                retry_after = v
+                break
     if retry_after:
         try:
             return min(float(retry_after), 300.0)
@@ -775,11 +831,7 @@ def _read_with_retries(make_request) -> bytes:
                 or attempt == _MAX_ATTEMPTS - 1
             ):
                 raise
-            body = ""
-            try:
-                body = exc.read().decode(errors="replace").strip()
-            except Exception:  # noqa: BLE001 - diagnostics only
-                pass
+            body = _read_error_body(exc)
             wait = _retry_delay(exc, attempt)
             print(
                 f"warning: HTTP {exc.code} ({body[:200]}); "

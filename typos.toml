@@ -27,3 +27,7 @@ opencode = "opencode"
 sarif = "sarif"
 SARIF = "SARIF"
 HSA = "HSA"
+
+[default.extend-identifiers]
+UPnP = "UPnP"
+AirUPnP = "AirUPnP"

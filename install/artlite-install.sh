@@ -98,38 +98,42 @@ artlite_tap_available() {
   local base="${TAP_RELEASE_BASE:-}"
   local arch="${TAP_ARCH:-linux-x86_64}"
   if [[ -n "$base" ]]; then
-    local tmp
+    local tmp found
     tmp="$(curl -fsSL --proto '=https' --tlsv1.2 --max-time 15 "$base/manifest.json" 2>/dev/null)" || return 1
-    printf '%s' "$tmp" | python3 -c '
+    found="$(printf '%s' "$tmp" | python3 -c '
 import json, sys
 pkg, arch = sys.argv[1:3]
 try:
     data = json.load(sys.stdin)
 except Exception:
-    sys.exit(1)
+    data = {}
 if isinstance(data.get("releases"), dict) and data.get("package") == pkg:
     for entries in data["releases"].values():
         if isinstance(entries, dict) and isinstance(entries.get(arch), dict):
-            sys.exit(0)
+            print("1")
+            raise SystemExit
 items = data.get("packages") or data.get("artifacts") or []
 for item in items:
     if isinstance(item, dict) and (item.get("name") or item.get("pkg") or "") == pkg and (item.get("arch") or "") == arch:
-        sys.exit(0)
-sys.exit(1)
-' "artlite" "$arch"
+        print("1")
+        raise SystemExit
+' "artlite" "$arch")" || return 1
+    [[ "$found" == "1" ]]
     return $?
   fi
-  local reg
+  local reg found
   reg="$(curl -fsSL --proto '=https' --tlsv1.2 --max-time 15 "https://raw.githubusercontent.com/Heretek-AI/homebrew-tap/main/pkg/packages.json" 2>/dev/null)" || return 1
-  printf '%s' "$reg" | python3 -c '
+  found="$(printf '%s' "$reg" | python3 -c '
 import json, sys
 try:
     data = json.load(sys.stdin)
 except Exception:
-    sys.exit(1)
+    data = {}
 entry = (data.get("packages") or {}).get(sys.argv[1])
-sys.exit(0 if isinstance(entry, dict) and isinstance(entry.get("version"), str) and entry["version"] else 1)
-' "artlite"
+if isinstance(entry, dict) and isinstance(entry.get("version"), str) and entry["version"]:
+    print("1")
+' "artlite")" || return 1
+  [[ "$found" == "1" ]]
 }
 
 # artlite_resolve_source_ref <src_dir> <version>

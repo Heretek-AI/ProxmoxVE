@@ -631,7 +631,7 @@ else
   if ! grep -Fq '[redis]' "$MCAPTCHA_CONFIG_FILE" ||
     ! grep -Fq "redis://127.0.0.1:${MCAPTCHA_REDIS_PORT}" "$MCAPTCHA_CONFIG_FILE" ||
     ! grep -Fq "domain = \"${MCAPTCHA_HOSTNAME}\"" "$MCAPTCHA_CONFIG_FILE"; then
-    msg_error "Seeded ${MCAPTCHA_CONFIG_FILE} is missing the expected [redis] section or server.domain; refusing to start with a mis-seeded config."
+    msg_error "Seeded ${MCAPTCHA_CONFIG_FILE} is missing the expected [redis] section or server.domain; refusing to start with an incomplete config."
     exit 1
   fi
   msg_ok "Generated mCaptcha PostgreSQL password, cookie secret and captcha salt into the mode-0600 config and ${MCAPTCHA_DB_CREDS_FILE} (never printed)"

@@ -290,7 +290,7 @@ class InstallScriptTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("rc=0", r.stdout)
 
-    def test_install_rejects_lan_bind_without_optin(self):
+    def test_install_rejects_lan_bind_without_opt_in(self):
         r = run_bash(
             self.validators()
             + "export ARTLITE_BIND=192.168.1.10; artlite_validate_inputs; echo rc=$?"
@@ -607,6 +607,38 @@ class InstallScriptTests(unittest.TestCase):
         # No model downloads by default.
         self.assertIn('ARTLITE_SEED_MODELS="${ARTLITE_SEED_MODELS:-no}"', text)
         self.assertIn('ARTLITE_BIND="${ARTLITE_BIND:-127.0.0.1}"', text)
+
+    def test_artlite_tap_available_checks_registry_and_manifest(self):
+        script_prefix = self.validators() + 'curl() { printf "%s" "$MOCK_CURL_BODY"; }\n'
+        r_hit = run_bash(
+            script_prefix
+            + 'MOCK_CURL_BODY=\'{"packages":{"artlite":{"version":"0.1.0"}}}\' '
+            + 'artlite_tap_available; echo rc=$?'
+        )
+        self.assertIn("rc=0", r_hit.stdout, r_hit.stdout + r_hit.stderr)
+
+        r_miss = run_bash(
+            script_prefix
+            + 'MOCK_CURL_BODY=\'{"packages":{"gufo":{"version":"1.0.0"}}}\' '
+            + 'artlite_tap_available; echo rc=$?'
+        )
+        self.assertIn("rc=1", r_miss.stdout, r_miss.stdout + r_miss.stderr)
+
+        r_manifest = run_bash(
+            script_prefix
+            + 'TAP_RELEASE_BASE="https://example.invalid/releases" '
+            + 'MOCK_CURL_BODY=\'{"package":"artlite","releases":{"0.1.0":{"linux-x86_64":{"sha256":"abc"}}}}\' '
+            + 'artlite_tap_available; echo rc=$?'
+        )
+        self.assertIn("rc=0", r_manifest.stdout, r_manifest.stdout + r_manifest.stderr)
+
+        r_manifest_miss = run_bash(
+            script_prefix
+            + 'TAP_RELEASE_BASE="https://example.invalid/releases" '
+            + 'MOCK_CURL_BODY=\'{"package":"artlite","releases":{"0.1.0":{"linux-arm64":{"sha256":"abc"}}}}\' '
+            + 'artlite_tap_available; echo rc=$?'
+        )
+        self.assertIn("rc=1", r_manifest_miss.stdout, r_manifest_miss.stdout + r_manifest_miss.stderr)
 
     def test_shellcheck_severity_warning(self):
         exe = SHELLCHECK if Path(SHELLCHECK).is_file() else None

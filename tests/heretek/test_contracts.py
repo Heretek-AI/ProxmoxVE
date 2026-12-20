@@ -453,6 +453,9 @@ def _has_heretek_header(text: str, lines: int = 10) -> bool:
 
 
 _SLUG_ASSIGN_LHS_RE = re.compile(r"^(?:export\s+)?(NSAPP|var_install)=(.*)$")
+_SLUG_UNSUPPORTED_RE = re.compile(
+    r"^(?:(?:declare|typeset|readonly|export)(?:\s+(?:[-+]\w+|--))*\s+)?(?:NSAPP|var_install)\+?="
+)
 _SLUG_DQ_RHS_RE = re.compile(r'^"([^"]*)"(?:\s+#.*)?$')
 _SLUG_SQ_RHS_RE = re.compile(r"^'([^']*)'(?:\s+#.*)?$")
 _SLUG_UQ_RHS_RE = re.compile(r"""^([^\s"'#`;|&<>()]*)(?:\s+#.*)?$""")
@@ -460,7 +463,9 @@ _SLUG_UQ_RHS_RE = re.compile(r"""^([^\s"'#`;|&<>()]*)(?:\s+#.*)?$""")
 
 def _resolved_var_install(text: str) -> str:
     """Mirror core variables(): APP -> NSAPP -> var_install, then ct pins."""
-    app_match = re.search(r'^APP="([^"]*)"(?:\s+#.*)?$', text, re.MULTILINE)
+    app_match = re.search(
+        r'^APP="([^"]*)"(?:[ \t]+#.*)?[ \t]*$', text, re.MULTILINE
+    )
     if not app_match:
         return ""
     nsapp = ""
@@ -475,6 +480,8 @@ def _resolved_var_install(text: str) -> str:
             continue
         lhs_match = _SLUG_ASSIGN_LHS_RE.match(stripped)
         if not lhs_match:
+            if _SLUG_UNSUPPORTED_RE.match(stripped):
+                raise ValueError(f"Unsupported slug assignment: {stripped!r}")
             continue
         name, rhs = lhs_match.group(1), lhs_match.group(2)
         if dq := _SLUG_DQ_RHS_RE.match(rhs):
@@ -686,6 +693,35 @@ class DiscoveryTests(_ContractBase):
             CT_RESOLVED_INSTALL_MISSING,
             "ct resolves to missing install/<var_install>.sh",
         )
+
+    def test_resolved_var_install_edge_cases(self) -> None:
+        self.assertEqual(
+            _resolved_var_install('APP="My App"   \nvariables\n'),
+            "myapp-install",
+        )
+        self.assertEqual(
+            _resolved_var_install('APP="My App"\t # comment  \nvariables\n'),
+            "myapp-install",
+        )
+        self.assertEqual(
+            _resolved_var_install(
+                'APP="Redis"\nvariables\ndeclare OTHER=1\nlocal var_install=x\n'
+            ),
+            "redis-install",
+        )
+        for bad in (
+            'APP="Redis"\nvariables\ndeclare var_install=missing-install\n',
+            'APP="Redis"\nvariables\ndeclare -r var_install=x\n',
+            'APP="Redis"\nvariables\ntypeset -x NSAPP=x\n',
+            'APP="Redis"\nvariables\nreadonly var_install=x\n',
+            'APP="Redis"\nvariables\nexport -n var_install=x\n',
+            'APP="Redis"\nvariables\nexport var_install+=x\n',
+            'APP="Redis"\nvariables\nvar_install+=-x\n',
+            'APP="Redis"\nvariables\nNSAPP+=-x\n',
+        ):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    _resolved_var_install(bad)
 
     def test_every_install_has_ct_or_vm(self) -> None:
         orphaned = (

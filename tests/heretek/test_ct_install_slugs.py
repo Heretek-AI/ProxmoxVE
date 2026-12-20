@@ -43,8 +43,11 @@ UPDATE_ONLY_LEGACY_ALLOWLIST = frozenset(
     }
 )
 
-_APP_RE = re.compile(r'^APP="([^"]+)"(?:\s+#.*)?$', re.MULTILINE)
+_APP_RE = re.compile(r'^APP="([^"]+)"(?:[ \t]+#.*)?[ \t]*$', re.MULTILINE)
 _ASSIGN_LHS_RE = re.compile(r"^(?:export\s+)?(NSAPP|var_install)=(.*)$")
+_SLUG_UNSUPPORTED_RE = re.compile(
+    r"^(?:(?:declare|typeset|readonly|export)(?:\s+(?:[-+]\w+|--))*\s+)?(?:NSAPP|var_install)\+?="
+)
 _DOUBLE_QUOTED_RHS_RE = re.compile(r'^"([^"]*)"(?:\s+#.*)?$')
 _SINGLE_QUOTED_RHS_RE = re.compile(r"^'([^']*)'(?:\s+#.*)?$")
 _UNQUOTED_RHS_RE = re.compile(r"""^([^\s"'#`;|&<>()]*)(?:\s+#.*)?$""")
@@ -54,6 +57,8 @@ def _parse_slug_assignment(stripped: str) -> tuple[str, str, bool] | None:
     """Parse an NSAPP= or var_install= line; raise ValueError if malformed."""
     lhs_match = _ASSIGN_LHS_RE.match(stripped)
     if not lhs_match:
+        if _SLUG_UNSUPPORTED_RE.match(stripped):
+            raise ValueError(f"Unsupported slug assignment: {stripped!r}")
         return None
     name, rhs = lhs_match.group(1), lhs_match.group(2)
 
@@ -176,10 +181,47 @@ class CtInstallSlugsTests(unittest.TestCase):
             'APP="Redis"\nvariables\nvar_install="$(evil)"\n',
             'APP="Redis"\nvariables\nNSAPP="foo" extra\n',
             'APP="Redis"\nvariables\nvar_install=`id`\n',
+            'APP="Redis"\nvariables\ndeclare var_install=missing-install\n',
+            'APP="Redis"\nvariables\ndeclare -r var_install=x\n',
+            'APP="Redis"\nvariables\ntypeset -x NSAPP=x\n',
+            'APP="Redis"\nvariables\nreadonly var_install=x\n',
+            'APP="Redis"\nvariables\nexport -n var_install=x\n',
+            'APP="Redis"\nvariables\nexport var_install+=x\n',
+            'APP="Redis"\nvariables\nvar_install+=-x\n',
+            'APP="Redis"\nvariables\nNSAPP+=-x\n',
         ):
             with self.subTest(bad=bad):
                 with self.assertRaises(ValueError):
                     resolve_ct_install_slug(bad, "redis")
+
+        unrelated = (
+            'APP="Redis"\n'
+            "variables\n"
+            "declare OTHER=1\n"
+            "readonly SOME_FLAG=true\n"
+            "local var_install=ignored\n"
+        )
+        ns_unrel, vi_unrel = resolve_ct_install_slug(unrelated, "redis")
+        self.assertEqual(ns_unrel, "redis")
+        self.assertEqual(vi_unrel, "redis-install")
+
+    def test_resolver_accepts_app_trailing_whitespace_and_comments(self) -> None:
+        for header in (
+            'APP="My App"   \nvariables\n',
+            'APP="My App"\t \nvariables\n',
+            'APP="My App" # app name\nvariables\n',
+            'APP="My App"   # app name  \nvariables\n',
+        ):
+            with self.subTest(header=header):
+                nsapp, var_install = resolve_ct_install_slug(header, "other-stem")
+                self.assertEqual(nsapp, "myapp")
+                self.assertEqual(var_install, "myapp-install")
+
+        _ns_evil, vi_evil = resolve_ct_install_slug(
+            'APP="../evil"   \nvariables\n', "redis"
+        )
+        self.assertEqual(vi_evil, "../evil-install")
+        self.assertFalse(is_safe_install_slug(vi_evil))
 
     def test_all_ct_scripts_resolve_to_valid_install_scripts(self) -> None:
         ct_files = sorted(CT_DIR.glob("*.sh"))

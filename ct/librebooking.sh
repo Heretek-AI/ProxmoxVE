@@ -18,8 +18,7 @@ var_unprivileged="${var_unprivileged:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
 # Optional bind overrides, honoured the same way in the ct and install
-# scripts: empty keeps the tap formula service bind loopback
-# 127.0.0.1:18157 (plain HTTP).
+# scripts: empty keeps the default loopback 127.0.0.1:18157 (plain HTTP).
 export var_librebooking_host="${var_librebooking_host:-}"
 export var_librebooking_port="${var_librebooking_port:-}"
 
@@ -32,13 +31,15 @@ var_install="${NSAPP}-install"
 color
 catch_errors
 
-# Stable service environment outside the versioned tap keg (mirrors the
-# formula's brew-service environment file, but survives 'current' swaps).
+# Stable service environment outside the pristine application tree.
 # It holds the generated MariaDB password and install-wizard password, so
 # it is mode 0600. Operator-editable LIBREBOOKING_HOST/LIBREBOOKING_PORT
 # are read back for the probe.
 LIBREBOOKING_ENV_FILE="/opt/librebooking/librebooking.env"
 LIBREBOOKING_VAR_DIR="/opt/librebooking/var/librebooking"
+LIBREBOOKING_APP_DIR="/opt/librebooking/app"
+LIBREBOOKING_VERSION_FILE="/opt/librebooking/version"
+LIBREBOOKING_REPO="LibreBooking/librebooking"
 
 # Read one KEY from the per-service env file without printing secrets to
 # the terminal. Callers pass only the fixed key names below.
@@ -48,8 +49,8 @@ librebooking_env_value() {
 }
 
 # LIBREBOOKING_HOST/PORT from the env file (operator-editable after
-# install), falling back to the formula loopback bind 127.0.0.1:18157
-# when unset or malformed.
+# install), falling back to loopback 127.0.0.1:18157 when unset or
+# malformed.
 librebooking_env_host() {
   local host=""
   if [[ -s "$LIBREBOOKING_ENV_FILE" ]]; then
@@ -134,20 +135,20 @@ librebooking_wait_for_health() {
   return 1
 }
 
-# Copy the new package's pristine app tree into the stable var location,
+# Copy the new pristine app tree into the stable var location,
 # preserving operator-readable mutable files (config.php, .env, compiled
 # templates, cache, configs and uploads). The previous tree is kept at
 # app.rollback until the post-update probe succeeds so a failed update
-# can restore both the old keg and the old code. Caller stops the service
-# before invoking.
+# can restore both the pristine source and the mutable tree. Caller
+# stops the service before invoking.
 librebooking_refresh_app_tree() {
   local app="$LIBREBOOKING_VAR_DIR/app"
   local staging="$LIBREBOOKING_VAR_DIR/app.new"
   local backup="$LIBREBOOKING_VAR_DIR/app.rollback"
-  local src="/opt/librebooking/current/libexec/app"
+  local src="$LIBREBOOKING_APP_DIR"
   local rel
   if [[ ! -f "$src/Web/index.php" ]]; then
-    msg_error "New tap package is missing ${src}/Web/index.php; refusing to update app tree."
+    msg_error "Updated application tree is missing ${src}/Web/index.php; refusing to update mutable tree."
     return 1
   fi
   rm -rf "$staging" "$backup"
@@ -176,27 +177,28 @@ librebooking_refresh_app_tree() {
   return 0
 }
 
-# Roll the tap package back, restore the previous app tree if it was
-# swapped, relink the launcher, restart the previous version, and probe
-# it. Used when an update fails after the current swap or refresh.
+# Restore the previous pristine tree and mutable tree if swapped,
+# restart the previous version, and probe it. Used when an update fails
+# after stopping or swapping the live tree.
 librebooking_rollback_and_probe() {
   local app="$LIBREBOOKING_VAR_DIR/app"
-  local backup="$LIBREBOOKING_VAR_DIR/app.rollback"
-  if tap_pkg_rollback librebooking; then
-    if [[ -d "$backup" ]]; then
-      rm -rf "$app"
-      mv "$backup" "$app" || true
-      chown -R librebooking:librebooking "$app" 2>/dev/null || true
-    fi
-    ln -sf /opt/librebooking/current/bin/librebooking /usr/local/bin/librebooking
-    systemctl restart librebooking || true
-    if librebooking_wait_for_health; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the /Web/favicon.ico probe; check journalctl -u librebooking"
-    fi
+  local var_backup="$LIBREBOOKING_VAR_DIR/app.rollback"
+  local pristine_backup="${LIBREBOOKING_APP_DIR}.bak"
+  rm -rf "${LIBREBOOKING_APP_DIR}.stage"
+  if [[ -d "$pristine_backup" ]]; then
+    rm -rf "$LIBREBOOKING_APP_DIR"
+    mv "$pristine_backup" "$LIBREBOOKING_APP_DIR" || true
+  fi
+  if [[ -d "$var_backup" ]]; then
+    rm -rf "$app"
+    mv "$var_backup" "$app" || true
+    chown -R librebooking:librebooking "$app" 2>/dev/null || true
+  fi
+  systemctl restart librebooking || true
+  if librebooking_wait_for_health; then
+    msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
   else
-    msg_error "Rollback failed; check journalctl -u librebooking"
+    msg_error "Rollback version also failed the /Web/favicon.ico probe; check journalctl -u librebooking"
   fi
 }
 
@@ -205,12 +207,8 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -L /opt/librebooking/current && ! -x /opt/librebooking/current/bin/librebooking ]]; then
+  if [[ ! -x /usr/local/bin/librebooking || ! -f "$LIBREBOOKING_APP_DIR/Web/index.php" ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit 1
-  fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
     exit 1
   fi
   if [[ ! -s "$LIBREBOOKING_ENV_FILE" ]]; then
@@ -218,76 +216,113 @@ function update_script() {
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (librebooking-latest / librebooking-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag unless
-  # the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/librebooking-latest"
-    export TAP_RELEASE_BASE
-  fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
-
-  # The version is pinned deliberately. tap_pkg_update's "latest"
-  # resolution reads a manifest with a top-level packages/artifacts
-  # array, but the per-package tap release ships a releases-shaped
-  # manifest ({"schema_version":1,"package":...,"latest":...,
-  # "releases":{"8.0.0":{"linux-x86_64":{...}}}}), so resolving
-  # "latest" finds no entry and fails closed. Keep the pin in step with
-  # homebrew-tap pkg/packages.json; a newer tap build is picked up when
-  # this script's pin is bumped.
-  local version="8.0.0"
-
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch
-  # or verification failure.
-  local current_before=""
-  current_before=$(readlink /opt/librebooking/current 2>/dev/null || true)
-  if ! tap_pkg_update librebooking "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/librebooking/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      librebooking_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
+  local release_json release_tag version tarball_url current_version
+  msg_info "Checking latest ${APP} release on GitHub"
+  release_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
+    -H "Accept: application/vnd.github+json" \
+    "https://api.github.com/repos/${LIBREBOOKING_REPO}/releases/latest")"
+  release_tag="$(jq -r '.tag_name // empty' <<<"$release_json")"
+  version="${release_tag#v}"
+  tarball_url="$(jq -r '.tarball_url // empty' <<<"$release_json")"
+  if [[ -z "$version" || -z "$tarball_url" ]]; then
+    msg_error "Failed to resolve latest ${APP} release metadata from GitHub."
     exit 1
   fi
-  ln -sf /opt/librebooking/current/bin/librebooking /usr/local/bin/librebooking
-  msg_ok "Updated ${APP} package"
+  current_version=""
+  [[ -s "$LIBREBOOKING_VERSION_FILE" ]] && current_version="$(tr -d '[:space:]' <"$LIBREBOOKING_VERSION_FILE")"
+  if [[ "$current_version" == "$version" ]]; then
+    msg_ok "${APP} is already at version ${version}"
+    exit 0
+  fi
 
-  msg_info "Refreshing LibreBooking application tree (preserving config, .env, templates, cache and uploads)"
+  local work_dir src_dir stage_dir archive entry
+  work_dir="$(mktemp -d)"
+  archive="${work_dir}/librebooking.tar.gz"
+  stage_dir="${LIBREBOOKING_APP_DIR}.stage"
+  rm -rf "$stage_dir"
+
+  msg_info "Downloading and building ${APP} ${version} in staging"
+  if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$archive" "$tarball_url"; then
+    rm -rf "$work_dir"
+    msg_error "Failed to download ${APP} ${version} archive."
+    exit 1
+  fi
+  mkdir -p "${work_dir}/src"
+  if ! tar -xzf "$archive" -C "${work_dir}/src" --strip-components=1; then
+    rm -rf "$work_dir"
+    msg_error "Failed to extract ${APP} ${version} archive."
+    exit 1
+  fi
+  src_dir="${work_dir}/src"
+  if ! COMPOSER_ALLOW_SUPERUSER=1 composer install \
+    --working-dir="$src_dir" \
+    --no-dev \
+    --no-interaction \
+    --prefer-dist \
+    --optimize-autoloader; then
+    rm -rf "$work_dir"
+    msg_error "Composer dependency installation failed for ${APP} ${version}."
+    exit 1
+  fi
+  if [[ ! -f "${src_dir}/vendor/autoload.php" ]]; then
+    rm -rf "$work_dir"
+    msg_error "Composer install produced no vendor/autoload.php for ${APP} ${version}."
+    exit 1
+  fi
+
+  mkdir -p "$stage_dir"
+  for entry in \
+    config database_schema Controls Domain Jobs Pages Presenters \
+    Web WebServices lang lib plugins scripts src tpl uploads vendor; do
+    if [[ ! -e "${src_dir}/${entry}" ]]; then
+      rm -rf "$work_dir" "$stage_dir"
+      msg_error "${APP} ${version} archive is missing required directory ${entry}."
+      exit 1
+    fi
+    cp -a "${src_dir}/${entry}" "${stage_dir}/${entry}"
+  done
+  for entry in composer.json composer.lock .env.example package.json package-lock.json LICENSE.md; do
+    [[ -f "${src_dir}/${entry}" ]] && cp -a "${src_dir}/${entry}" "${stage_dir}/${entry}"
+  done
+  rm -rf "$work_dir"
+  chmod -R a+rX "$stage_dir"
+  msg_ok "Staged ${APP} ${version}"
+
+  msg_info "Stopping ${APP} and swapping application tree"
   systemctl stop librebooking || true
+  rm -rf "${LIBREBOOKING_APP_DIR}.bak"
+  mv "$LIBREBOOKING_APP_DIR" "${LIBREBOOKING_APP_DIR}.bak" || {
+    rm -rf "$stage_dir"
+    librebooking_rollback_and_probe
+    exit 1
+  }
+  mv "$stage_dir" "$LIBREBOOKING_APP_DIR" || {
+    librebooking_rollback_and_probe
+    exit 1
+  }
+
   if ! librebooking_refresh_app_tree; then
-    msg_error "Refreshing the app tree from the updated package failed; rolling back"
+    msg_error "Refreshing the mutable app tree failed; rolling back"
     librebooking_rollback_and_probe
     exit 1
   fi
-  msg_ok "Refreshed application tree"
+  msg_ok "Swapped and refreshed application tree"
 
   msg_info "Restarting Service"
   if ! systemctl restart librebooking; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
+    msg_error "Failed to restart ${APP} on version ${version}; rolling back"
     librebooking_rollback_and_probe
     exit 1
   fi
   msg_ok "Restarted Service"
 
-  # A swapped-in package can pass checksum verification yet fail to
-  # serve. Probe the packaged static asset before reporting success; on
-  # failure restore the previous package and app tree, restart, and
-  # probe that too.
   if librebooking_wait_for_health; then
-    rm -rf "$LIBREBOOKING_VAR_DIR/app.rollback"
-    msg_ok "Updated successfully!"
+    printf '%s\n' "$version" >"$LIBREBOOKING_VERSION_FILE"
+    rm -rf "${LIBREBOOKING_APP_DIR}.bak" "$LIBREBOOKING_VAR_DIR/app.rollback"
+    msg_ok "Updated ${APP} to ${version}!"
     exit 0
   fi
-  msg_error "${APP} did not pass the /Web/favicon.ico probe on the updated package; rolling back"
+  msg_error "${APP} did not pass the /Web/favicon.ico probe on ${version}; rolling back"
   librebooking_rollback_and_probe
   exit 1
 }
@@ -300,4 +335,3 @@ msg_ok "Completed Successfully!\n"
 msg_info "LibreBooking web UI: port 18157 on this container (plain HTTP; no TLS listener configured). LIBREBOOKING_HOST/LIBREBOOKING_PORT in /opt/librebooking/librebooking.env are operator-editable; front the loopback port with your own TLS reverse proxy before exposing it beyond this host."
 msg_info "Finish first-run setup at /Web/install/ using the generated install password stored in /opt/librebooking/librebooking.env (LIBREBOOKING_INSTALL_PASSWORD) and the database settings in /opt/librebooking/var/librebooking/app/config/config.php; create the admin account in the wizard, then remove install.password from config.php."
 msg_info "Generated MariaDB credentials are in /opt/librebooking/librebooking.env (mode 0600); the MariaDB schema is not pre-imported, so run the installer wizard (or the manual database_schema SQL per upstream docs)."
-msg_info "Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback librebooking && systemctl restart librebooking"

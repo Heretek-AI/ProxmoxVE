@@ -14,48 +14,37 @@ network_check
 update_os
 
 # Grimmory settings. All values can be preset for unattended installs.
-#   GRIMMORY_VERSION      Tap package version (default: 3.6.0, the
-#                         version pinned by homebrew-tap pkg/packages.json
-#                         and its formula). Keep the pin in step with the
-#                         tap package; see the releases-shaped manifest
-#                         note at tap_pkg_install below.
+#   GRIMMORY_VERSION      Release version to install (default: latest,
+#                         or an exact version such as 3.6.0)
 #   GRIMMORY_HOST         Listen address written to the env file as
 #                         SERVER_ADDRESS (default: var_grimmory_host
-#                         from the ct script, else 127.0.0.1, the tap
-#                         formula service bind. Set 0.0.0.0 or a LAN
-#                         address only behind a TLS reverse proxy: the
-#                         Spring Boot server speaks plain HTTP.)
+#                         from the ct script, else 127.0.0.1. Set 0.0.0.0
+#                         or a LAN address only behind a TLS reverse
+#                         proxy: the Spring Boot server speaks plain HTTP.)
 #   GRIMMORY_PORT         Listen port (default: var_grimmory_port from
-#                         the ct script, else 18102, the tap registry
-#                         port; upstream's Docker default is 6060)
-#   TAP_ARCH              Tap package arch (default: linux-x86_64, the
-#                         only arch the standalone pipeline publishes
-#                         for this package)
-#   TAP_RELEASE_BASE      Tap release base override (default: the
-#                         per-package grimmory-latest rolling release)
-# The standalone package is upstream's pinned grimmory.jar release
-# asset (the Spring Boot fat jar built with JDK 25, --enable-preview,
-# with the Angular web UI embedded under BOOT-INF/classes/static) plus
-# the formula launcher wrapper with its java/var defaults relocated.
-# It bundles no JRE: the host runtime is provisioned via setup_java
-# (Temurin JDK 25 from the Adoptium repo) and verified before the
-# service is enabled. MariaDB is upstream's compose database and runs
-# in this container via the core setup_mariadb helpers (database and
-# user "grimmory"); Flyway migrations embedded in the jar run on first
-# start against it. The installer generates the MariaDB password once
-# into the mode-0600 per-service env file and credentials file and never
-# regenerates over an existing env file. Upstream has no editable config
-# file: all settings are environment variables in that env file.
-GRIMMORY_VERSION="${GRIMMORY_VERSION:-3.6.0}"
+#                         the ct script, else 18102; upstream's Docker
+#                         default is 6060)
+# Installs upstream's grimmory.jar release asset directly from GitHub
+# Releases (the Spring Boot fat jar built with JDK 25, --enable-preview,
+# with the Angular web UI embedded under BOOT-INF/classes/static) plus a
+# self-locating launcher wrapper at /usr/local/bin/grimmory. The host
+# runtime is provisioned via setup_java (Temurin JDK 25 from Adoptium)
+# and verified before the service is enabled. MariaDB runs in this
+# container via setup_mariadb (database and user "grimmory"); Flyway
+# migrations embedded in the jar run on first start against it. The
+# installer generates the MariaDB password once into the mode-0600
+# per-service env file and credentials file and never regenerates over
+# an existing env file.
+GRIMMORY_VERSION="${GRIMMORY_VERSION:-latest}"
 GRIMMORY_HOST="${GRIMMORY_HOST:-${var_grimmory_host:-127.0.0.1}}"
 GRIMMORY_PORT="${GRIMMORY_PORT:-${var_grimmory_port:-18102}}"
-TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
 GRIMMORY_DEFAULT_HOST="127.0.0.1"
 GRIMMORY_DEFAULT_PORT="18102"
 GRIMMORY_HEALTH_PATH="/api/v1/healthcheck"
-# Stable per-service env file outside the versioned tap keg (the
-# standalone analogue of the formula's brew-services grimmory.env). It
-# holds the generated MariaDB role password, so it is mode 0600.
+GRIMMORY_REPO="grimmory-tools/grimmory"
+GRIMMORY_ROOT="/opt/grimmory"
+GRIMMORY_JAR="/opt/grimmory/share/grimmory/grimmory.jar"
+GRIMMORY_VERSION_FILE="/opt/grimmory/.version"
 GRIMMORY_ENV_FILE="/opt/grimmory/grimmory.env"
 GRIMMORY_CREDS_FILE="/root/grimmory-credentials.txt"
 GRIMMORY_DATA_DIR="/opt/grimmory/var/data"
@@ -115,8 +104,8 @@ if ! grimmory_host_valid "$GRIMMORY_HOST"; then
   msg_error "Invalid GRIMMORY_HOST value: $GRIMMORY_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
   exit 1
 fi
-if [[ "$GRIMMORY_VERSION" == "latest" || ! "$GRIMMORY_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$GRIMMORY_VERSION" == *".."* ]]; then
-  msg_error "Invalid GRIMMORY_VERSION value: $GRIMMORY_VERSION (expected an exact version such as 3.6.0)"
+if [[ "$GRIMMORY_VERSION" != "latest" && (! "$GRIMMORY_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$GRIMMORY_VERSION" == *".."*) ]]; then
+  msg_error "Invalid GRIMMORY_VERSION value: $GRIMMORY_VERSION (expected 'latest' or an exact version such as 3.6.0)"
   exit 1
 fi
 
@@ -124,27 +113,6 @@ fi
 # unparseable). Temurin prints e.g. openjdk version "25.0.1".
 grimmory_java_major() {
   java -version 2>&1 | sed -n 's/.*version "\([0-9][0-9]*\)\..*/\1/p' | head -n 1
-}
-
-# Validate the launcher's GRIMMORY_JAVA default after standalone
-# relocation. The relocated wrapper default is "${GRIMMORY_JAVA:-java}"
-# (or a plain "java"); an absolute path is accepted only when it is
-# executable, so a non-relocated keg pointing at a build-host Homebrew
-# path fails closed instead of enabling a dead service.
-grimmory_launcher_java_ok() {
-  local value="$1"
-  case "$value" in
-  \$\{GRIMMORY_JAVA:-java\} | java)
-    return 0
-    ;;
-  /*)
-    [[ -x "$value" ]] && return 0
-    ;;
-  *)
-    # Anything else is rejected below.
-    ;;
-  esac
-  return 1
 }
 
 # Read one KEY from the per-service env file without printing secrets
@@ -291,7 +259,7 @@ $STD apt install -y \
   ffmpeg \
   jq \
   openssl \
-  zstd
+  unzip
 msg_ok "Installed Dependencies"
 
 msg_info "Installing Java 25 (Temurin JDK)"
@@ -308,55 +276,69 @@ msg_info "Installing MariaDB"
 setup_mariadb
 msg_ok "Installed MariaDB"
 
-msg_info "Fetching tap-pkg helper"
-mkdir -p /usr/local/lib/heretek
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/heretek/tap-pkg.func \
-  "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
-
-# The standalone publish job creates per-package rolling/versioned
-# releases (grimmory-latest / grimmory-<version>, never the
-# repository-wide latest), so point tap-pkg at the per-package tag
-# unless the operator preset TAP_RELEASE_BASE; tap-pkg.func keeps a
-# preset value. Until the grimmory standalone artifact is published
-# this fails closed and activates nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/grimmory-latest"
-  export TAP_RELEASE_BASE
+msg_info "Downloading Grimmory release from GitHub"
+if [[ "$GRIMMORY_VERSION" == "latest" ]]; then
+  grimmory_api_url="https://api.github.com/repos/${GRIMMORY_REPO}/releases/latest"
+else
+  grimmory_api_url="https://api.github.com/repos/${GRIMMORY_REPO}/releases/tags/v${GRIMMORY_VERSION#v}"
 fi
-
-msg_info "Installing Grimmory from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts
-# array, but the per-package tap release ships a releases-shaped
-# manifest ({"schema_version":1,"package":...,"latest":...,
-# "releases":{"3.6.0":{"linux-x86_64":{...}}}}), so resolving
-# "latest" finds no entry and fails closed. Keep the pin in step with
-# homebrew-tap pkg/packages.json.
-if ! tap_pkg_install grimmory "$GRIMMORY_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of grimmory failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=grimmory); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+grimmory_release_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 "$grimmory_api_url")"
+grimmory_resolved_tag="$(printf '%s' "$grimmory_release_json" | jq -r '.tag_name // empty')"
+grimmory_resolved_ver="${grimmory_resolved_tag#v}"
+grimmory_jar_url="$(printf '%s' "$grimmory_release_json" | jq -r '.assets[] | select(.name == "grimmory.jar") | .browser_download_url' | head -n 1)"
+grimmory_jar_sha256="$(printf '%s' "$grimmory_release_json" | jq -r '.assets[] | select(.name == "grimmory.jar") | .digest // empty' | head -n 1)"
+if [[ -z "$grimmory_resolved_ver" || -z "$grimmory_jar_url" ]]; then
+  msg_error "Failed to resolve grimmory.jar from ${grimmory_api_url}"
   exit 1
 fi
-if [[ ! -x /opt/grimmory/current/bin/grimmory ]]; then
-  msg_error "Tap package activated but /opt/grimmory/current/bin/grimmory is missing or not executable."
+mkdir -p "$(dirname "$GRIMMORY_JAR")" "${GRIMMORY_ROOT}/var"
+grimmory_tmp_jar="$(mktemp /tmp/grimmory-jar.XXXXXX)"
+if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 300 -o "$grimmory_tmp_jar" "$grimmory_jar_url"; then
+  rm -f "$grimmory_tmp_jar"
+  msg_error "Failed to download grimmory.jar from ${grimmory_jar_url}"
   exit 1
 fi
-ln -sf /opt/grimmory/current/bin/grimmory /usr/local/bin/grimmory
-msg_ok "Installed Grimmory from the tap"
+if [[ "$grimmory_jar_sha256" == sha256:* ]]; then
+  grimmory_expected_hex="${grimmory_jar_sha256#sha256:}"
+  if ! printf '%s  %s\n' "$grimmory_expected_hex" "$grimmory_tmp_jar" | sha256sum -c --status; then
+    rm -f "$grimmory_tmp_jar"
+    msg_error "SHA-256 verification failed for downloaded grimmory.jar"
+    exit 1
+  fi
+  unset grimmory_expected_hex
+fi
+if ! unzip -p "$grimmory_tmp_jar" META-INF/MANIFEST.MF 2>/dev/null | grep -q "BookloreApplication"; then
+  rm -f "$grimmory_tmp_jar"
+  msg_error "Downloaded grimmory.jar failed Spring Boot manifest verification"
+  exit 1
+fi
+mv -f "$grimmory_tmp_jar" "$GRIMMORY_JAR"
+chmod 0644 "$GRIMMORY_JAR"
+printf '%s\n' "$grimmory_resolved_ver" >"$GRIMMORY_VERSION_FILE"
+unset grimmory_api_url grimmory_release_json grimmory_resolved_tag grimmory_jar_url grimmory_jar_sha256 grimmory_tmp_jar
+msg_ok "Installed Grimmory v${grimmory_resolved_ver}"
+unset grimmory_resolved_ver
 
-# The launcher embeds its Java runtime path. In the standalone package
-# that is relocated to "java" from PATH (the peergos pattern); an
-# absolute path that does not exist here means the package was not
-# relocated for standalone hosts. Fail closed instead of writing a
-# service that cannot start.
-grimmory_launcher_java="$(sed -n 's/^GRIMMORY_JAVA="\(.*\)"$/\1/p' "$(readlink -f /opt/grimmory/current/bin/grimmory)" | head -n 1)"
-if ! grimmory_launcher_java_ok "$grimmory_launcher_java"; then
-  msg_error "Grimmory launcher GRIMMORY_JAVA default '${grimmory_launcher_java:-missing}' is not usable on this host; the standalone package is not relocated. Refusing to enable a dead service."
-  exit 1
-fi
-unset grimmory_launcher_java
+msg_info "Creating Grimmory launcher"
+cat <<'LAUNCHER_EOF' >/usr/local/bin/grimmory
+#!/usr/bin/env bash
+set -euo pipefail
+GRIMMORY_JAVA="${GRIMMORY_JAVA:-java}"
+GRIMMORY_ROOT="/opt/grimmory"
+GRIMMORY_VAR="${GRIMMORY_VAR:-/opt/grimmory/var}"
+GRIMMORY_JAVA_OPTS="${GRIMMORY_JAVA_OPTS:--XX:MaxRAMPercentage=60.0 -XX:+ExitOnOutOfMemoryError}"
+export SERVER_ADDRESS="${SERVER_ADDRESS:-127.0.0.1}"
+export SERVER_PORT="${SERVER_PORT:-18102}"
+export APP_PATH_CONFIG="${APP_PATH_CONFIG:-$GRIMMORY_VAR/data}"
+export APP_BOOKDROP_FOLDER="${APP_BOOKDROP_FOLDER:-$GRIMMORY_VAR/bookdrop}"
+export DATABASE_URL="${DATABASE_URL:-jdbc:mariadb://127.0.0.1:3306/grimmory}"
+export DATABASE_USERNAME="${DATABASE_USERNAME:-grimmory}"
+mkdir -p -- "$APP_PATH_CONFIG" "$APP_BOOKDROP_FOLDER" "$GRIMMORY_VAR/books"
+# shellcheck disable=SC2086 # GRIMMORY_JAVA_OPTS is intentionally word-split
+exec "$GRIMMORY_JAVA" --enable-preview --enable-native-access=ALL-UNNAMED -XX:-UseBASE64Intrinsics $GRIMMORY_JAVA_OPTS -jar "$GRIMMORY_ROOT/share/grimmory/grimmory.jar" "$@"
+LAUNCHER_EOF
+chmod 0755 /usr/local/bin/grimmory
+msg_ok "Created Grimmory launcher"
 
 msg_info "Seeding Grimmory service environment and MariaDB database"
 if [[ -s "$GRIMMORY_ENV_FILE" ]]; then
@@ -427,7 +409,7 @@ esac
 msg_info "Note: open /setup in the browser on first visit to create the initial admin account (username, email, password >= 8 characters). No default credentials are seeded; no account exists until the wizard completes."
 msg_info "Note: MariaDB runs in this container (database and user grimmory) and Flyway migrations embedded in grimmory.jar apply automatically on first start and each update. Back up the database together with /opt/grimmory/var (data, bookdrop, books); the generated password lives only in ${GRIMMORY_ENV_FILE} and ${GRIMMORY_CREDS_FILE} (both mode 0600)."
 msg_info "Note: ffmpeg provides ffprobe for audiobook chapter extraction. Kobo epub-to-kepub conversion additionally needs kepubify on PATH (not bundled by this installer)."
-msg_info "Note: updates via /usr/bin/update use tap_pkg_update pinned to the exact version 3.6.0 (the per-package grimmory-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json) and roll back to the previous version when the health probe fails. Until the grimmory standalone artifact is published, install and update fail closed with no version activated."
+msg_info "Note: updates via /usr/bin/update fetch the latest release from grimmory-tools/grimmory on GitHub, back up the existing jar, and roll back to the previous version if the health probe fails."
 msg_info "Note: Licence AGPL-3.0-only (upstream grimmory-tools/grimmory)."
 
 motd_ssh

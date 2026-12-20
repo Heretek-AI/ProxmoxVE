@@ -1,29 +1,26 @@
 #!/usr/bin/env python3
-"""Regression tests for the farmOS LXC installer (issue #426).
+"""Regression tests for the native farmOS LXC installer (issue #426).
 
 Covers the contract the installer must keep:
   * the ct script's first three lines stay byte-identical to the template
     and NSAPP is pinned so ``variables()`` cannot derive a different slug,
-  * installation consumes the homebrew-tap standalone ``farmos`` package
-    through ``tap_pkg_install`` with an exact version pin (3.5.13, matching
-    the formula/pkg registry) and the per-package ``farmos-latest`` release
-    base, failing closed until the artifact is published,
+  * installation fetches the prebuilt farmOS release tarball directly
+    from ``farmOS/farmOS`` GitHub Releases without tap-pkg.func,
   * PHP 8.3 FPM + nginx are provisioned (setup_php plus the bare php-fpm
-    symlink the relocated launcher resolves from PATH) and PostgreSQL 16
-    runs in the container via core setup_postgresql/setup_postgresql_db,
+    symlink) and PostgreSQL 16 runs in the container via core
+    setup_postgresql/setup_postgresql_db,
   * the PostgreSQL password and Drupal hash_salt are generated once into
-    the mode-0600 env file and an existing env file is preserved; the
+    the mode-0600 env file and an existing env file is preserved;
     settings.php reads secrets via getenv() and the one-time
     ``farmos drush site:install farm`` creates the admin account with a
     generated password stored only in the mode-0600 root credentials file,
   * the systemd service runs as the unprivileged farmos user, reads only
     FARMOS_ENV_FILE, and a bounded GET /user/login HTTP 200 probe gates
-    install and update, with drush updatedb and rollback on failure,
+    install and update, with drush updatedb, version marker after probe,
+    and backup/restore rollback on failure,
   * host/port validation and env parsing helpers behave correctly.
 
-Behavioral tests extract single functions from the scripts and run them
-under bash; the rest are structural assertions on the installer, ct
-script, and JSON metadata. Requires: bash, python3.
+Requires: bash, python3.
 """
 
 from __future__ import annotations
@@ -245,24 +242,20 @@ class FarmosInstallerTests(unittest.TestCase):
         self.assertIn("export var_farmos_port=", self.ct)
         self.assertIn('APP="farmOS"', self.ct)
 
-    # --- structural: installer dependencies and tap package -----------
+    # --- structural: installer dependencies and native release --------
 
-    def test_tap_install_pinned_and_fails_closed(self) -> None:
-        self.assertIn('FARMOS_VERSION="${FARMOS_VERSION:-3.5.13}"', self.installer)
-        self.assertIn(
-            'tap_pkg_install farmos "$FARMOS_VERSION" "$TAP_ARCH"', self.installer
-        )
-        self.assertIn("farmos-latest", self.installer)
-        self.assertIn("tap-pkg.func", self.installer)
-        self.assertIn("must be published first", self.installer)
-        self.assertIn("package=farmos", self.installer)
+    def test_native_github_release_install(self) -> None:
+        self.assertIn('FARMOS_VERSION="${FARMOS_VERSION:-latest}"', self.installer)
+        self.assertIn('FARMOS_REPO="farmOS/farmOS"', self.installer)
+        self.assertIn("sha256sum -c --status", self.installer)
         self.assertIn(
             "--proto '=https' --proto-redir '=https' --tlsv1.2", self.installer
         )
 
     def test_php83_nginx_and_postgres16(self) -> None:
         self.assertIn('PHP_VERSION="8.3" PHP_FPM="YES" setup_php', self.installer)
-        self.assertIn("apt-get install -y nginx", self.installer)
+        self.assertIn("apt-get install -y", self.installer)
+        self.assertIn("nginx", self.installer)
         self.assertIn('ln -sf "$PHP_FPM_BIN" /usr/local/bin/php-fpm', self.installer)
         self.assertIn('PG_VERSION="16" setup_postgresql', self.installer)
         self.assertIn('PG_DB_NAME="farmos"', self.installer)
@@ -307,10 +300,6 @@ class FarmosInstallerTests(unittest.TestCase):
         self.assertIn("Group=farmos", self.installer)
         self.assertIn("Environment=FARMOS_ENV_FILE=${FARMOS_ENV_FILE}", self.installer)
         self.assertIn("ExecStart=/usr/local/bin/farmos", self.installer)
-        self.assertIn(
-            "ln -sf /opt/farmos/current/bin/farmos /usr/local/bin/farmos",
-            self.installer,
-        )
         self.assertIn("postgresql.service", self.installer)
         self.assertIn("systemctl enable -q farmos", self.installer)
 
@@ -323,44 +312,43 @@ class FarmosInstallerTests(unittest.TestCase):
             self.assertIn("farmos_wait_for_health", text, name)
             self.assertNotIn('"http://${host}', text, name)
 
-    def test_update_pins_exact_version_and_orders_download_before_stop(self) -> None:
-        self.assertIn("farmos-latest", self.ct)
-        self.assertIn('local version="3.5.13"', self.ct)
-        self.assertIn('tap_pkg_update farmos "$version"', self.ct)
+    def test_update_downloads_before_stop_and_rolls_back(self) -> None:
         body = _extract_function(self.ct, "update_script")
-        self.assertIn("current_before", body)
-        self.assertIn("current_after", body)
-        self.assertIn("Tap update failed before activation", body)
+        self.assertIn("farmOS/farmOS", self.ct)
         self.assertIn("systemctl stop farmos", body)
         self.assertIn("farmos_run_updatedb", body)
+        self.assertLess(body.index("curl -fsSL"), body.index("systemctl stop farmos"))
         self.assertLess(
-            body.index("tap_pkg_update farmos"), body.index("systemctl stop farmos")
+            body.index("farmos_wait_for_health"),
+            body.index('printf \'%s\\n\' "$target_ver" >"$FARMOS_VERSION_FILE"'),
         )
-        self.assertGreaterEqual(body.count("farmos_wait_for_health"), 1)
         self.assertGreaterEqual(body.count("farmos_rollback_and_probe"), 3)
 
     def test_rollback_helper_restarts_and_probes(self) -> None:
         body = _extract_function(self.ct, "farmos_rollback_and_probe")
-        self.assertIn("tap_pkg_rollback farmos", body)
-        self.assertIn(
-            "ln -sf /opt/farmos/current/bin/farmos /usr/local/bin/farmos", body
-        )
+        self.assertIn("mv -f --", body)
         self.assertIn("systemctl restart farmos", body)
         self.assertIn("farmos_wait_for_health", body)
 
     def test_rollback_helper_behavior(self) -> None:
         fn = _extract_function(self.ct, "farmos_rollback_and_probe")
         with tempfile.TemporaryDirectory() as tmp:
-            log = Path(tmp) / "calls.log"
+            tmp_path = Path(tmp)
+            live = tmp_path / "app-src"
+            bak = tmp_path / "app-src.bak"
+            live.mkdir()
+            bak.mkdir()
+            (live / "ver").write_text("bad")
+            (bak / "ver").write_text("good")
+            log = tmp_path / "calls.log"
             script = (
+                f'FARMOS_APP_SRC="{live}"\n'
+                'APP="farmOS"\n'
                 'msg_error() { printf \'msg_error %s\\n\' "$*" >> "$LOG"; }\n'
-                'msg_ok() { printf \'msg_ok %s\\n\' "$*" >> "$LOG"; }\n'
-                'tap_pkg_rollback() { printf \'rollback %s\\n\' "$*" >> "$LOG"; return 0; }\n'
-                'ln() { printf \'ln %s\\n\' "$*" >> "$LOG"; }\n'
                 'systemctl() { printf \'systemctl %s\\n\' "$*" >> "$LOG"; }\n'
                 "farmos_wait_for_health() { printf 'probe\\n' >> \"$LOG\"; return 0; }\n"
                 + fn
-                + "\nfarmos_rollback_and_probe\n"
+                + f'\nfarmos_rollback_and_probe "{bak}"\n'
             )
             proc = subprocess.run(
                 ["bash", "-c", script],
@@ -370,28 +358,25 @@ class FarmosInstallerTests(unittest.TestCase):
                 timeout=60,
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual((live / "ver").read_text(), "good")
+            self.assertFalse(bak.exists())
             lines = log.read_text().splitlines()
-        self.assertEqual(lines[0], "rollback farmos")
-        self.assertIn(
-            "ln -sf /opt/farmos/current/bin/farmos /usr/local/bin/farmos", lines[1]
-        )
-        self.assertEqual(lines[2], "systemctl restart farmos")
-        self.assertEqual(lines[3], "probe")
-        self.assertIn("Rolled back to the previous", lines[4])
+        self.assertEqual(lines[0], "systemctl restart farmos")
+        self.assertEqual(lines[1], "probe")
+        self.assertIn("Rolled back to the previous", lines[2])
 
     def test_rollback_failure_behavior(self) -> None:
         fn = _extract_function(self.ct, "farmos_rollback_and_probe")
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / "calls.log"
             script = (
+                'FARMOS_APP_SRC="/tmp/unused"\n'
+                'APP="farmOS"\n'
                 'msg_error() { printf \'msg_error %s\\n\' "$*" >> "$LOG"; }\n'
-                'msg_ok() { printf \'msg_ok %s\\n\' "$*" >> "$LOG"; }\n'
-                'tap_pkg_rollback() { printf \'rollback %s\\n\' "$*" >> "$LOG"; return 1; }\n'
-                'ln() { printf \'ln %s\\n\' "$*" >> "$LOG"; }\n'
                 'systemctl() { printf \'systemctl %s\\n\' "$*" >> "$LOG"; }\n'
                 "farmos_wait_for_health() { printf 'probe\\n' >> \"$LOG\"; return 0; }\n"
                 + fn
-                + "\nfarmos_rollback_and_probe\n"
+                + '\nfarmos_rollback_and_probe "/nonexistent/backup"\n'
             )
             proc = subprocess.run(
                 ["bash", "-c", script],
@@ -402,8 +387,7 @@ class FarmosInstallerTests(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
             lines = log.read_text().splitlines()
-        self.assertEqual(lines[0], "rollback farmos")
-        self.assertTrue(lines[1].startswith("msg_error Rollback failed"))
+        self.assertTrue(lines[0].startswith("msg_error Rollback backup missing"))
         self.assertNotIn("systemctl restart farmos", lines)
         self.assertNotIn("probe", lines)
 
@@ -413,12 +397,15 @@ class FarmosInstallerTests(unittest.TestCase):
         self.assertIn('FARMOS_ENV_FILE="$FARMOS_ENV_FILE"', body)
         self.assertIn("/usr/local/bin/farmos drush updatedb -y", body)
 
-    def test_no_machine_local_paths_or_wait_n(self) -> None:
+    def test_no_tap_pkg_or_machine_local_paths(self) -> None:
         for name, text in (
             ("ct", self.ct),
             ("install", self.installer),
             ("meta", META.read_text()),
         ):
+            self.assertNotIn("tap-pkg.func", text, name)
+            self.assertNotIn("tap_pkg_", text, name)
+            self.assertNotIn("homebrew-tap", text, name)
             self.assertNotIn("/home/john", text, name)
             self.assertNotIn("file:///", text, name)
             self.assertNotIn("wait -n", text, name)
@@ -451,7 +438,7 @@ class FarmosInstallerTests(unittest.TestCase):
             "PostgreSQL 16",
             "drush site:install farm",
             "drush updatedb",
-            "farmos-latest",
+            "GitHub Releases",
             "0600",
             "127.0.0.1:18130",
             "plain HTTP",

@@ -18,8 +18,7 @@ var_unprivileged="${var_unprivileged:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
 # Optional bind overrides, honoured the same way in the ct and
-# install scripts: empty keeps the tap formula service bind loopback
-# 127.0.0.1:18102 (plain HTTP).
+# install scripts: empty keeps loopback 127.0.0.1:18102 (plain HTTP).
 export var_grimmory_host="${var_grimmory_host:-}"
 export var_grimmory_port="${var_grimmory_port:-}"
 
@@ -36,6 +35,9 @@ GRIMMORY_DEFAULT_HOST="127.0.0.1"
 GRIMMORY_DEFAULT_PORT="18102"
 GRIMMORY_HEALTH_PATH="/api/v1/healthcheck"
 GRIMMORY_ENV_FILE="/opt/grimmory/grimmory.env"
+GRIMMORY_JAR="/opt/grimmory/share/grimmory/grimmory.jar"
+GRIMMORY_VERSION_FILE="/opt/grimmory/.version"
+GRIMMORY_REPO="grimmory-tools/grimmory"
 
 # Major version of the java on PATH (empty when java is missing or
 # unparseable). Temurin prints e.g. openjdk version "25.0.1".
@@ -122,12 +124,12 @@ grimmory_wait_for_health() {
   return 1
 }
 
-# Roll the tap package back, relink the launcher, restart the previous
-# version, and probe it. Used when an update fails after the current
-# swap (restart or probe failure).
+# Restore the backed-up jar, restart the previous version, and probe it.
+# Used when an update fails after swapping grimmory.jar.
 grimmory_rollback_and_probe() {
-  if tap_pkg_rollback grimmory; then
-    ln -sf /opt/grimmory/current/bin/grimmory /usr/local/bin/grimmory
+  local backup_jar="$1"
+  if [[ -s "$backup_jar" ]]; then
+    mv -f "$backup_jar" "$GRIMMORY_JAR"
     systemctl restart grimmory || true
     if grimmory_wait_for_health; then
       msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
@@ -135,7 +137,7 @@ grimmory_rollback_and_probe() {
       msg_error "Rollback version also failed the ${GRIMMORY_HEALTH_PATH} probe; check journalctl -u grimmory"
     fi
   else
-    msg_error "Rollback failed; check journalctl -u grimmory"
+    msg_error "Rollback backup jar missing; check journalctl -u grimmory"
   fi
 }
 
@@ -144,12 +146,8 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -L /opt/grimmory/current && ! -x /opt/grimmory/current/bin/grimmory ]]; then
+  if [[ ! -s "$GRIMMORY_JAR" && ! -x /usr/local/bin/grimmory ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit 1
-  fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
     exit 1
   fi
   if [[ ! -s "$GRIMMORY_ENV_FILE" ]]; then
@@ -157,10 +155,8 @@ function update_script() {
     exit 1
   fi
 
-  # The standalone package is the Grimmory fat jar plus its launcher;
-  # it bundles no JRE and the launcher resolves java from PATH. The jar
-  # is built with Java 25 (upstream minimum). Fail before touching the
-  # tap package when the runtime no longer matches.
+  # The jar is built with Java 25 (upstream minimum). Fail before touching
+  # the installed jar when the runtime no longer matches.
   local java_major=""
   java_major="$(grimmory_java_major)"
   if [[ -z "$java_major" ]] || ((java_major < 25)); then
@@ -168,67 +164,78 @@ function update_script() {
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (grimmory-latest / grimmory-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag
-  # unless the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/grimmory-latest"
-    export TAP_RELEASE_BASE
-  fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
-
-  # The version is pinned deliberately. tap_pkg_update's "latest"
-  # resolution reads a manifest with a top-level packages/artifacts
-  # array, but the per-package tap release ships a releases-shaped
-  # manifest ({"schema_version":1,"package":...,"latest":...,
-  # "releases":{"3.6.0":{"linux-x86_64":{...}}}}), so resolving
-  # "latest" finds no entry and fails closed. Keep the pin in step with
-  # homebrew-tap pkg/packages.json; a newer tap build is picked up when
-  # this script's pin is bumped.
-  local version="3.6.0"
-
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an
-  # unconditional rollback would silently downgrade to .previous on a
-  # transient fetch or verification failure.
-  local current_before=""
-  current_before=$(readlink /opt/grimmory/current 2>/dev/null || true)
-  if ! tap_pkg_update grimmory "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/grimmory/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      grimmory_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
+  local api_url="https://api.github.com/repos/${GRIMMORY_REPO}/releases/latest"
+  local release_json="" tag="" target_ver="" jar_url="" jar_sha256="" current_ver=""
+  if ! release_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 "$api_url")"; then
+    msg_error "Failed to query latest ${APP} release from GitHub"
     exit 1
   fi
-  ln -sf /opt/grimmory/current/bin/grimmory /usr/local/bin/grimmory
-  msg_ok "Updated ${APP} package"
-
-  msg_info "Restarting Service"
-  if ! systemctl restart grimmory; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    grimmory_rollback_and_probe
+  tag="$(printf '%s' "$release_json" | jq -r '.tag_name // empty')"
+  target_ver="${tag#v}"
+  jar_url="$(printf '%s' "$release_json" | jq -r '.assets[] | select(.name == "grimmory.jar") | .browser_download_url' | head -n 1)"
+  jar_sha256="$(printf '%s' "$release_json" | jq -r '.assets[] | select(.name == "grimmory.jar") | .digest // empty' | head -n 1)"
+  if [[ -z "$target_ver" || -z "$jar_url" ]]; then
+    msg_error "Could not resolve grimmory.jar download URL from latest release"
     exit 1
   fi
-  msg_ok "Restarted Service"
-
-  # A swapped-in package can pass checksum verification yet fail to
-  # serve; Flyway migrations embedded in the jar also run on startup.
-  # Probe the health route before reporting success; on failure roll
-  # back, restart the previous version, and probe that too.
-  if grimmory_wait_for_health; then
-    msg_ok "Updated successfully!"
+  current_ver="$(cat "$GRIMMORY_VERSION_FILE" 2>/dev/null || true)"
+  if [[ "$current_ver" == "$target_ver" ]]; then
+    msg_ok "No update required. ${APP} is already at v${current_ver}"
     exit 0
   fi
-  msg_error "${APP} did not pass the ${GRIMMORY_HEALTH_PATH} probe on the updated package; rolling back"
-  grimmory_rollback_and_probe
+
+  local tmp_dir="" staged_jar="" backup_jar="${GRIMMORY_JAR}.bak"
+  tmp_dir="$(mktemp -d /tmp/grimmory-update.XXXXXX)"
+  staged_jar="${tmp_dir}/grimmory.jar"
+
+  msg_info "Downloading ${APP} v${target_ver}"
+  if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 300 -o "$staged_jar" "$jar_url"; then
+    rm -rf "$tmp_dir"
+    msg_error "Failed to download ${APP} v${target_ver}; current version unchanged"
+    exit 1
+  fi
+  if [[ "$jar_sha256" == sha256:* ]]; then
+    local expected_hex="${jar_sha256#sha256:}"
+    if ! printf '%s  %s\n' "$expected_hex" "$staged_jar" | sha256sum -c --status; then
+      rm -rf "$tmp_dir"
+      msg_error "SHA-256 verification failed for ${APP} v${target_ver}; current version unchanged"
+      exit 1
+    fi
+  fi
+  if ! unzip -p "$staged_jar" META-INF/MANIFEST.MF 2>/dev/null | grep -q "BookloreApplication"; then
+    rm -rf "$tmp_dir"
+    msg_error "Downloaded grimmory.jar failed Spring Boot manifest verification; current version unchanged"
+    exit 1
+  fi
+  msg_ok "Downloaded and verified ${APP} v${target_ver}"
+
+  msg_info "Stopping Service"
+  systemctl stop grimmory || true
+  msg_ok "Stopped Service"
+
+  cp -a "$GRIMMORY_JAR" "$backup_jar"
+  mv -f "$staged_jar" "$GRIMMORY_JAR"
+  chmod 0644 "$GRIMMORY_JAR"
+  rm -rf "$tmp_dir"
+
+  msg_info "Starting Service"
+  if ! systemctl start grimmory; then
+    msg_error "Failed to start ${APP} v${target_ver}; rolling back"
+    grimmory_rollback_and_probe "$backup_jar"
+    exit 1
+  fi
+  msg_ok "Started Service"
+
+  # Probe the health route before recording the new version marker; on
+  # failure roll back, restart the previous version, and probe that too.
+  if grimmory_wait_for_health; then
+    printf '%s\n' "$target_ver" >"$GRIMMORY_VERSION_FILE"
+    rm -f "$backup_jar"
+    msg_ok "Updated ${APP} to v${target_ver} successfully!"
+    exit 0
+  fi
+  msg_error "${APP} did not pass the ${GRIMMORY_HEALTH_PATH} probe on v${target_ver}; rolling back"
+  grimmory_rollback_and_probe "$backup_jar"
   exit 1
 }
 
@@ -243,11 +250,10 @@ description
 # tells clients it is plain HTTP with no TLS listener configured.
 readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Grimmory dashboard (plain HTTP on the container address; the packaged Spring Boot server has no TLS listener configured):%s\n%s%s%s%s:18102%s\n%s%s Service configuration and database secrets: /opt/grimmory/grimmory.env (mode 0600); operator copy with the generated database password: /root/grimmory-credentials.txt (mode 0600, root only, never printed here).%s\n%s%s First visit: open /setup in the browser to create the initial admin account. No default credentials are seeded.%s\n%s%s MariaDB runs in this container (database and user grimmory); Flyway migrations embedded in grimmory.jar run automatically on first start and updates. Back up the database together with /opt/grimmory/var (data, bookdrop, books).%s\n%s%s The service binds loopback 127.0.0.1:18102 by default (the tap formula service bind; SERVER_ADDRESS/SERVER_PORT are operator-editable in the env file). Front the port with a TLS reverse proxy on your public hostname for LAN or public use; do not expose the plain-HTTP bind raw to the internet.%s\n%s%s Updates via /usr/bin/update use tap_pkg_update pinned to the exact version 3.6.0 because the per-package grimmory-latest release ships a releases-shaped manifest (the pin is kept in step with homebrew-tap pkg/packages.json). Until the grimmory standalone artifact is published, install and update fail closed with nothing activated.%s\n%s%s Optional tools: ffmpeg (ffprobe) is installed for audiobook chapter extraction; Kobo epub-to-kepub conversion additionally needs kepubify on PATH (not bundled by this installer).%s\n%s%s Licence: AGPL-3.0-only (upstream grimmory-tools/grimmory).%s\n%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback grimmory && systemctl restart grimmory%s' \
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Grimmory dashboard (plain HTTP on the container address; the packaged Spring Boot server has no TLS listener configured):%s\n%s%s%s%s:18102%s\n%s%s Service configuration and database secrets: /opt/grimmory/grimmory.env (mode 0600); operator copy with the generated database password: /root/grimmory-credentials.txt (mode 0600, root only, never printed here).%s\n%s%s First visit: open /setup in the browser to create the initial admin account. No default credentials are seeded.%s\n%s%s MariaDB runs in this container (database and user grimmory); Flyway migrations embedded in grimmory.jar run automatically on first start and updates. Back up the database together with /opt/grimmory/var (data, bookdrop, books).%s\n%s%s The service binds loopback 127.0.0.1:18102 by default (SERVER_ADDRESS/SERVER_PORT are operator-editable in the env file). Front the port with a TLS reverse proxy on your public hostname for LAN or public use; do not expose the plain-HTTP bind raw to the internet.%s\n%s%s Updates via /usr/bin/update fetch the latest release from grimmory-tools/grimmory on GitHub, back up the existing jar, and roll back automatically if the health probe fails.%s\n%s%s Optional tools: ffmpeg (ffprobe) is installed for audiobook chapter extraction; Kobo epub-to-kepub conversion additionally needs kepubify on PATH (not bundled by this installer).%s\n%s%s Licence: AGPL-3.0-only (upstream grimmory-tools/grimmory).%s' \
   "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \

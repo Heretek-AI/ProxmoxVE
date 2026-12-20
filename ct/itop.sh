@@ -18,8 +18,7 @@ var_unprivileged="${var_unprivileged:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
 # Optional bind overrides, honoured the same way in the ct and install
-# scripts: empty keeps the tap formula service bind loopback
-# 127.0.0.1:18050 (plain HTTP).
+# scripts: empty keeps loopback 127.0.0.1:18050 (plain HTTP).
 export var_itop_host="${var_itop_host:-}"
 export var_itop_port="${var_itop_port:-}"
 
@@ -32,10 +31,10 @@ var_install="${NSAPP}-install"
 color
 catch_errors
 
-# HOST/PORT from the per-service env file (operator-editable), falling
-# back to the tap formula service bind loopback 127.0.0.1:18050 when
-# unset or malformed.
 ITOP_ENV_FILE="/opt/itop/itop.env"
+ITOP_APP_WEB="/opt/itop/app/web"
+ITOP_VERSION_FILE="/opt/itop/.version"
+ITOP_REPO="Combodo/iTop"
 ITOP_DEFAULT_HOST="127.0.0.1"
 ITOP_DEFAULT_PORT="18050"
 
@@ -54,7 +53,6 @@ itop_config_host() {
     host="$ITOP_DEFAULT_HOST"
     ;;
   *)
-    # Validated bind characters pass through unchanged.
     ;;
   esac
   printf '%s\n' "$host"
@@ -70,7 +68,6 @@ itop_config_port() {
     port="$ITOP_DEFAULT_PORT"
     ;;
   *)
-    # All-digit port passes through; the range check below applies.
     ;;
   esac
   if ((port < 1 || port > 65535)); then
@@ -79,8 +76,6 @@ itop_config_port() {
   printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 itop_probe_host() {
   local host="$1"
   case "$host" in
@@ -94,10 +89,7 @@ itop_probe_host() {
 }
 
 # Bounded root probe: iTop answers GET / with a 2xx or 3xx status once
-# nginx and php-fpm are serving (the formula caveat check; before setup
-# the root redirects to /setup/). Any other result keeps the loop going
-# until the deadline. The server speaks plain HTTP only, so the probe
-# pins curl to HTTP; non-loopback binds stay scheme-less host:port.
+# nginx and php-fpm are serving (before setup the root redirects to /setup/).
 itop_wait_for_health() {
   local probe_host port deadline code probe_url
   probe_host="$(itop_probe_host "$(itop_config_host)")"
@@ -115,7 +107,6 @@ itop_wait_for_health() {
       return 0
       ;;
     *)
-      # Not serving yet (still starting, or the service failed); keep probing.
       ;;
     esac
     sleep 3
@@ -123,90 +114,11 @@ itop_wait_for_health() {
   return 1
 }
 
-function update_script() {
-  header_info
-  check_container_storage
-  check_container_resources
-
-  if [[ ! -L /opt/itop/current && ! -x /opt/itop/current/bin/itop ]]; then
-    msg_error "No ${APP} Installation Found!"
-    exit 1
-  fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
-    exit 1
-  fi
-  if [[ ! -s "$ITOP_ENV_FILE" ]]; then
-    msg_error "iTop env file ${ITOP_ENV_FILE} not found; reinstall ${APP}."
-    exit 1
-  fi
-
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (itop-latest / itop-<version>, both with --latest=false),
-  # never the repository-wide latest, so point tap-pkg at the
-  # per-package tag unless the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/itop-latest"
-    export TAP_RELEASE_BASE
-  fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
-
-  # The version is pinned deliberately (3.3.0-1, the upstream release
-  # zip the homebrew-tap formula installs). The per-package release
-  # ships a releases-shaped manifest, so tap_pkg_update "latest" would
-  # fail closed; bump this pin in step with the tap formula/package.
-  local version="3.3.0-1"
-
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch
-  # or verification failure.
-  local current_before
-  current_before=$(readlink /opt/itop/current 2>/dev/null || true)
-  if ! tap_pkg_update itop "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after
-    current_after=$(readlink /opt/itop/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      tap_pkg_rollback itop || msg_error "Rollback failed"
-      ln -sf /opt/itop/current/bin/itop /usr/local/bin/itop 2>/dev/null || true
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
-    exit 1
-  fi
-  ln -sf /opt/itop/current/bin/itop /usr/local/bin/itop
-  msg_ok "Updated ${APP} package"
-
-  msg_info "Restarting Service"
-  if ! systemctl restart itop; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    if tap_pkg_rollback itop; then
-      ln -sf /opt/itop/current/bin/itop /usr/local/bin/itop
-      systemctl restart itop || true
-    else
-      msg_error "Rollback failed; check journalctl -u itop"
-    fi
-    exit 1
-  fi
-  msg_ok "Restarted Service"
-
-  # A swapped-in package can pass checksum verification yet fail to
-  # serve (for example a broken nginx or php-fpm host binary). Probe the
-  # loopback root before reporting success; on failure roll back,
-  # restart the previous version, and probe that too. The env file and
-  # the live web tree under /opt/itop/var/itop are never touched here.
-  if itop_wait_for_health; then
-    msg_ok "Updated successfully!"
-    msg_info "Note: the tap package update refreshes the pristine keg under /opt/itop/current only; the live web tree at /opt/itop/var/itop/web is preserved by design. Follow the tap formula upgrade procedure (back up the live tree, replace its code preserving conf/, data/, log/, extensions/, env-*/ and .itop-tree-complete, chmod u+w conf/production/config-itop.php, restart, run the upgrade wizard at /setup/, then chmod 400 the config) to apply the new iTop code."
-    exit 0
-  fi
-  msg_error "${APP} did not pass the loopback probe on the updated package; rolling back"
-  if tap_pkg_rollback itop; then
-    ln -sf /opt/itop/current/bin/itop /usr/local/bin/itop
+itop_rollback_and_probe() {
+  local backup_dir="$1"
+  if [[ -d "$backup_dir" ]]; then
+    rm -rf -- "$ITOP_APP_WEB"
+    mv -f -- "$backup_dir" "$ITOP_APP_WEB"
     systemctl restart itop || true
     if itop_wait_for_health; then
       msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
@@ -214,8 +126,104 @@ function update_script() {
       msg_error "Rollback version also failed the loopback probe; check journalctl -u itop"
     fi
   else
-    msg_error "Rollback failed; check journalctl -u itop"
+    msg_error "Rollback backup missing; check journalctl -u itop"
   fi
+}
+
+function update_script() {
+  header_info
+  check_container_storage
+  check_container_resources
+
+  if [[ ! -d "$ITOP_APP_WEB" && ! -x /usr/local/bin/itop ]]; then
+    msg_error "No ${APP} Installation Found!"
+    exit 1
+  fi
+  if [[ ! -s "$ITOP_ENV_FILE" ]]; then
+    msg_error "iTop env file ${ITOP_ENV_FILE} not found; reinstall ${APP}."
+    exit 1
+  fi
+
+  local api_url="https://api.github.com/repos/${ITOP_REPO}/releases/latest"
+  local release_json="" tag="" target_ver="" asset_url="" asset_sha256="" current_ver=""
+  if ! release_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 "$api_url")"; then
+    msg_error "Failed to query latest ${APP} release from GitHub"
+    exit 1
+  fi
+  tag="$(printf '%s' "$release_json" | jq -r '.tag_name // empty')"
+  target_ver="${tag#v}"
+  asset_url="$(printf '%s' "$release_json" | jq -r '.assets[] | select(.name | test("^iTop-.*\\.zip$")) | .browser_download_url' | head -n 1)"
+  asset_sha256="$(printf '%s' "$release_json" | jq -r '.assets[] | select(.name | test("^iTop-.*\\.zip$")) | .digest // empty' | head -n 1)"
+  if [[ -z "$target_ver" || -z "$asset_url" ]]; then
+    msg_error "Could not resolve iTop release zip URL from latest GitHub release"
+    exit 1
+  fi
+  current_ver="$(cat "$ITOP_VERSION_FILE" 2>/dev/null || true)"
+  if [[ "$current_ver" == "$target_ver" ]]; then
+    msg_ok "No update required. ${APP} is already at ${current_ver}"
+    exit 0
+  fi
+
+  local tmp_dir="" zip_path="" extract_dir="" staged_web="" backup_dir="${ITOP_APP_WEB}.bak"
+  tmp_dir="$(mktemp -d /tmp/itop-update.XXXXXX)"
+  zip_path="${tmp_dir}/itop.zip"
+  extract_dir="${tmp_dir}/extract"
+  mkdir -p "$extract_dir"
+
+  msg_info "Downloading ${APP} ${target_ver}"
+  if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 300 -o "$zip_path" "$asset_url"; then
+    rm -rf "$tmp_dir"
+    msg_error "Failed to download ${APP} ${target_ver}; current version unchanged"
+    exit 1
+  fi
+  if [[ "$asset_sha256" == sha256:* ]]; then
+    local expected_hex="${asset_sha256#sha256:}"
+    if ! printf '%s  %s\n' "$expected_hex" "$zip_path" | sha256sum -c --status; then
+      rm -rf "$tmp_dir"
+      msg_error "SHA-256 verification failed for ${APP} ${target_ver}; current version unchanged"
+      exit 1
+    fi
+  fi
+  if ! unzip -q "$zip_path" -d "$extract_dir"; then
+    rm -rf "$tmp_dir"
+    msg_error "Failed to extract ${APP} ${target_ver} zip; current version unchanged"
+    exit 1
+  fi
+  staged_web="${extract_dir}/web"
+  if [[ ! -f "${staged_web}/index.php" || ! -f "${staged_web}/setup/index.php" ]]; then
+    rm -rf "$tmp_dir"
+    msg_error "Extracted iTop zip missing web/index.php or web/setup/index.php; current version unchanged"
+    exit 1
+  fi
+  msg_ok "Downloaded and staged ${APP} ${target_ver}"
+
+  msg_info "Stopping Service"
+  systemctl stop itop || true
+  msg_ok "Stopped Service"
+
+  rm -rf -- "$backup_dir"
+  mv -f -- "$ITOP_APP_WEB" "$backup_dir"
+  mv -f -- "$staged_web" "$ITOP_APP_WEB"
+  chown -R itop:itop "$ITOP_APP_WEB"
+  rm -rf "$tmp_dir"
+
+  msg_info "Starting Service"
+  if ! systemctl start itop; then
+    msg_error "Failed to start ${APP} ${target_ver}; rolling back"
+    itop_rollback_and_probe "$backup_dir"
+    exit 1
+  fi
+  msg_ok "Started Service"
+
+  if itop_wait_for_health; then
+    printf '%s\n' "$target_ver" >"$ITOP_VERSION_FILE"
+    rm -rf -- "$backup_dir"
+    msg_ok "Updated ${APP} to ${target_ver} successfully!"
+    msg_info "Note: /opt/itop/app/web is updated; the live web tree at /opt/itop/var/itop/web is preserved by design. To apply new iTop code to an already configured instance, back up /opt/itop/var/itop/web, replace its code preserving conf/, data/, log/, extensions/, env-*/ and .itop-tree-complete, chmod u+w conf/production/config-itop.php, restart, run the upgrade wizard at /setup/, then chmod 400 the config."
+    exit 0
+  fi
+  msg_error "${APP} did not pass the loopback probe on ${target_ver}; rolling back"
+  itop_rollback_and_probe "$backup_dir"
   exit 1
 }
 
@@ -223,16 +231,12 @@ start
 build_container
 description
 
-# The footer is built as one printf -v string (colour vars as %s args,
-# reset hoisted into CL_RESET) and printed with a single echo, so no
-# repeated empty string literal is emitted per line (Sonar shell:S1192).
 readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s iTop web UI (plain HTTP on loopback inside the container; the launcher serves nginx + php-fpm):%s\n%s%s%shttp://127.0.0.1:%s/%s\n%s%s Complete the setup wizard at /setup/ (the root redirects there on first start): enter 127.0.0.1 (not localhost) as the database server with database/user itop and the generated password from /opt/itop/itop.env (mode 0600) or /root/itop-db-credentials.txt (mode 0600, root only; secrets are never printed here), the administrator account, and the Graphviz dot path /usr/bin/dot.%s\n%s%s MariaDB runs in this container and the generated iTop database password lives only in the mode-0600 files above; the wizard writes /opt/itop/var/itop/web/conf/production/config-itop.php (chmod 400 it after setup; make it writable again only for a setup/upgrade run). The pristine keg at /opt/itop/current stays untouched and /opt/itop/var/itop/web is the live tree.%s\n%s%s The service binds loopback 127.0.0.1:18050 by default (the tap formula service bind; ITOP_HOST/ITOP_PORT are operator-editable in the env file). Front the port with a TLS reverse proxy on your public hostname before LAN or public use; do not expose the plain-HTTP bind raw to the internet.%s\n%s%s iTop 3.3 supports PHP 8.2-8.4 only and needs the provisioned php8.4 packages, nginx and graphviz; the installer verifies the standalone launcher points at runtimes available on this host before enabling the service.%s\n%s%s Upgrades are manual for the live tree: /usr/bin/update runs tap_pkg_update pinned to 3.3.0-1 (the itop-latest release ships a releases-shaped manifest, so latest resolution fails closed), swaps the pristine keg, restarts and probes with rollback, but preserves /opt/itop/var/itop/web; replace its code preserving conf/, data/, log/, extensions/, env-*/ and .itop-tree-complete, then run the upgrade wizard at /setup/ and chmod 400 the config again.%s\n%s%s Licensing: AGPL-3.0-only (Combodo/iTop). No standalone itop package is registered in homebrew-tap pkg/packages.json yet (the open tap formula is bottle-only); install fails closed until the tap publishes an itop-latest release.%s\n%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback itop && systemctl restart itop%s' \
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s iTop web UI (plain HTTP on loopback inside the container; the launcher serves nginx + php-fpm):%s\n%s%s%shttp://127.0.0.1:%s/%s\n%s%s Complete the setup wizard at /setup/ (the root redirects there on first start): enter 127.0.0.1 (not localhost) as the database server with database/user itop and the generated password from /opt/itop/itop.env (mode 0600) or /root/itop-db-credentials.txt (mode 0600, root only; secrets are never printed here), the administrator account, and the Graphviz dot path /usr/bin/dot.%s\n%s%s MariaDB runs in this container and the generated iTop database password lives only in the mode-0600 files above; the wizard writes /opt/itop/var/itop/web/conf/production/config-itop.php (chmod 400 it after setup; make it writable again only for a setup/upgrade run). The pristine tree at /opt/itop/app/web stays untouched and /opt/itop/var/itop/web is the live tree.%s\n%s%s The service binds loopback 127.0.0.1:18050 by default (ITOP_HOST/ITOP_PORT are operator-editable in the env file). Front the port with a TLS reverse proxy on your public hostname before LAN or public use; do not expose the plain-HTTP bind raw to the internet.%s\n%s%s iTop 3.3 supports PHP 8.2-8.4 only and needs the provisioned php8.4 packages, nginx and graphviz.%s\n%s%s Updates via /usr/bin/update fetch the latest Combodo/iTop release zip from GitHub, stage it before stopping, back up /opt/itop/app/web, re-probe /, and roll back automatically on failure (preserving /opt/itop/var/itop/web).%s\n%s%s Licensing: AGPL-3.0-only (Combodo/iTop).%s' \
   "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${TAB}" "${GATEWAY}" "${BGN}" "${ITOP_DEFAULT_PORT}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \

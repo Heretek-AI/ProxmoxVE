@@ -1,30 +1,24 @@
 #!/usr/bin/env python3
-"""Regression tests for the iTop LXC installer (issue #322).
+"""Regression tests for the native iTop LXC installer (issue #322).
 
 Covers the contract the installer must keep:
   * the ct script's first three lines stay fixed and NSAPP is pinned
     so ``variables()`` cannot derive a slug that misses the install
     script,
-  * installation consumes the homebrew-tap standalone package through
-    ``tap_pkg_install itop`` with an exact version pin (default
-    3.3.0-1, the formula-pinned upstream release) and the per-package
-    itop-latest release base, failing closed until the artifact is
-    published (the tap formula is currently bottle-only),
+  * installation fetches ``iTop-*.zip`` directly from ``Combodo/iTop``
+    GitHub Releases without tap-pkg.func,
   * MariaDB is provisioned through the core helpers with a generated
     database/user password stored only in mode-0600 files and never
     printed; an existing env file is preserved, never regenerated over,
-  * the editable env lives outside the versioned tap keg at
-    /opt/itop/itop.env, host/port are validated, the launcher's PHP,
-    PHP-FPM and nginx constants are checked for standalone relocation,
-    and the service runs as the dedicated itop user,
+  * the editable env lives at /opt/itop/itop.env, host/port are
+    validated, and the service runs as the dedicated itop user,
   * install and update gate on a bounded root HTTP probe and the
-    update rolls back (once) when the probe fails after a swap,
+    update downloads before stopping, writes the version marker only
+    after probe success, and rolls back on failure,
   * metadata fields describe the setup wizard, secrets, loopback/TLS
-    warning, update pin limitation and the unpublished-package gap.
+    warning, and native update.
 
-Behavioral tests extract single functions from the scripts and run
-them under bash; the rest are structural assertions on the installer,
-ct script, and JSON metadata. Requires: bash, python3.
+Requires: bash, python3.
 """
 
 from __future__ import annotations
@@ -46,7 +40,11 @@ META = REPO_ROOT / "frontend" / "public" / "json" / "itop.json"
 def _extract_function(text: str, name: str) -> str:
     """Extract a ``name() { ... }`` function by brace depth."""
     lines = text.splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith(f"{name}() {{"))
+    start = next(
+        i
+        for i, line in enumerate(lines)
+        if line.startswith((f"{name}() {{", f"function {name}() {{"))
+    )
     depth = 0
     out: list[str] = []
     for line in lines[start:]:
@@ -245,7 +243,7 @@ class ItopInstallerTests(unittest.TestCase):
                             any(a.startswith("http://") for a in args), args
                         )
 
-    # --- behavioral: env seeding + preservation ----------------------
+    # --- behavioral: env seeding + rollback --------------------------
 
     def _seed_env(self, first_password: str, second_password: str | None = None):
         fn = _extract_function(self.installer, "itop_seed_env")
@@ -295,34 +293,31 @@ class ItopInstallerTests(unittest.TestCase):
         self.assertNotIn("secondsecretvalue", content)
         self.assertEqual(modes, ["600", "600"])
 
-    # --- behavioral: launcher relocation checks ----------------------
-
-    def test_launcher_value_and_runtime_present(self) -> None:
-        helpers = "\n".join(
-            _extract_function(self.installer, name)
-            for name in ("itop_launcher_value", "itop_runtime_present")
-        )
+    def test_rollback_restores_web_tree_restarts_and_probes(self) -> None:
+        fn = _extract_function(self.ct, "itop_rollback_and_probe")
         with tempfile.TemporaryDirectory() as tmp:
-            launcher = Path(tmp) / "itop"
-            launcher.write_text('ITOP_PHP="/nonexistent/php"\nITOP_NGINX="nginx"\n')
+            root = Path(tmp)
+            live = root / "app" / "web"
+            bak = root / "app" / "web.bak"
+            live.mkdir(parents=True)
+            bak.mkdir(parents=True)
+            (live / "ver").write_text("bad-new")
+            (bak / "ver").write_text("good-old")
             script = (
-                helpers
-                + f'\nlauncher="{launcher}"\n'
-                + 'printf "php=%s\\n" "$(itop_launcher_value ITOP_PHP "$launcher")"\n'
-                + 'printf "nginx=%s\\n" "$(itop_launcher_value ITOP_NGINX "$launcher")"\n'
-                + 'if itop_runtime_present "/nonexistent/php"; then echo "ABS_BAD"; else echo "ABS_MISSING"; fi\n'
-                + 'if itop_runtime_present "nginx"; then echo "CMD_OK"; else echo "CMD_BAD"; fi\n'
-                + 'if itop_runtime_present "/bin/sh"; then echo "ABS_OK"; else echo "ABS_BAD"; fi\n'
-                + 'if itop_runtime_present ""; then echo "EMPTY_BAD"; else echo "EMPTY_REJECTED"; fi\n'
+                f'ITOP_APP_WEB="{live}"\n'
+                'APP="iTop"\n'
+                'systemctl() { echo "systemctl $*"; }\n'
+                'itop_wait_for_health() { echo "probed"; return 0; }\n'
+                'msg_error() { echo "msg_error $*"; }\n'
+                + fn
+                + f'\nitop_rollback_and_probe "{bak}"\n'
             )
-            result = self.run_bash(script)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("php=/nonexistent/php", result.stdout)
-        self.assertIn("nginx=nginx", result.stdout)
-        self.assertIn("ABS_MISSING", result.stdout)
-        self.assertIn("CMD_OK", result.stdout)
-        self.assertIn("ABS_OK", result.stdout)
-        self.assertIn("EMPTY_REJECTED", result.stdout)
+            proc = self.run_bash(script)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual((live / "ver").read_text(), "good-old")
+            self.assertFalse(bak.exists())
+            self.assertIn("systemctl restart itop", proc.stdout)
+            self.assertIn("probed", proc.stdout)
 
     # --- structural: ct script ---------------------------------------
 
@@ -345,38 +340,30 @@ class ItopInstallerTests(unittest.TestCase):
         self.assertIn('var_version="${var_version:-13}"', self.ct)
         self.assertIn('var_unprivileged="${var_unprivileged:-1}"', self.ct)
 
-    def test_no_agent_ready_banner_or_machine_local_paths(self) -> None:
+    def test_no_tap_pkg_banner_or_local_paths(self) -> None:
         for name, text in (
             ("ct", self.ct),
             ("install", self.installer),
             ("meta", META.read_text()),
         ):
+            self.assertNotIn("tap-pkg.func", text, name)
+            self.assertNotIn("tap_pkg_", text, name)
+            self.assertNotIn("homebrew-tap", text, name)
             self.assertNotIn("agent:ready", text, name)
             self.assertNotIn("figlet", text, name)
             self.assertNotIn("toilet", text, name)
             self.assertNotIn("/home/john", text, name)
             self.assertNotIn("file:///", text, name)
 
-    # --- structural: installer ---------------------------------------
+    # --- structural: installer + updater -----------------------------
 
-    def test_tap_install_pin_and_fail_closed(self) -> None:
-        self.assertIn('ITOP_VERSION="${ITOP_VERSION:-3.3.0-1}"', self.installer)
-        self.assertIn(
-            'tap_pkg_install itop "$ITOP_VERSION" "$TAP_ARCH"', self.installer
-        )
-        self.assertIn("itop-latest", self.installer)
-        self.assertIn("tap-pkg.func", self.installer)
+    def test_native_github_install(self) -> None:
+        self.assertIn('ITOP_VERSION="${ITOP_VERSION:-latest}"', self.installer)
+        self.assertIn('ITOP_REPO="Combodo/iTop"', self.installer)
         self.assertIn("--proto '=https'", self.installer)
         self.assertIn("--proto-redir '=https'", self.installer)
         self.assertIn("--tlsv1.2", self.installer)
-        self.assertIn("must be published first", self.installer)
-        self.assertIn("package=itop", self.installer)
-        self.assertIn("bottle-only", self.installer)
-        self.assertIn("pkg/packages.json", self.installer)
-        # Exact version only; latest is rejected because the manifest
-        # is releases-shaped and tap-pkg cannot resolve it.
-        self.assertIn('"$ITOP_VERSION" == "latest"', self.installer)
-        self.assertIn("expected an exact version such as 3.3.0-1", self.installer)
+        self.assertIn("sha256sum -c --status", self.installer)
 
     def test_runtime_dependencies_and_php_extension_gate(self) -> None:
         deps = self.installer.split("$STD apt install -y")[1].split("msg_ok")[0]
@@ -385,11 +372,10 @@ class ItopInstallerTests(unittest.TestCase):
             "curl",
             "jq",
             "openssl",
-            "python3",
-            "zstd",
             "mariadb-client",
             "nginx",
             "graphviz",
+            "unzip",
             "php8.4-cli",
             "php8.4-fpm",
             "php8.4-mysql",
@@ -405,11 +391,6 @@ class ItopInstallerTests(unittest.TestCase):
             "for itop_ext in mysqli simplexml soap zip mbstring gd curl", self.installer
         )
         self.assertIn("8.2.* | 8.3.* | 8.4.*", self.installer)
-        for launcher_key in ("ITOP_PHP", "ITOP_PHP_FPM", "ITOP_NGINX"):
-            self.assertIn(launcher_key, self.installer)
-        self.assertIn("not relocated for standalone hosts yet", self.installer)
-        self.assertIn("libexec/web/index.php", self.installer)
-        self.assertIn("libexec/web/setup/index.php", self.installer)
 
     def test_mariadb_core_helpers_and_tcp_grant(self) -> None:
         self.assertIn("setup_mariadb", self.installer)
@@ -437,7 +418,7 @@ class ItopInstallerTests(unittest.TestCase):
             if re.search(r"\bmsg_(info|ok|error|warn)\b", line):
                 self.assertNotIn("itop_db_password", line, line)
 
-    def test_env_file_stable_outside_keg(self) -> None:
+    def test_env_file_stable(self) -> None:
         self.assertIn('ITOP_ENV_FILE="/opt/itop/itop.env"', self.installer)
         self.assertIn('ITOP_ENV_FILE="/opt/itop/itop.env"', self.ct)
         self.assertIn('ITOP_VAR_DIR="/opt/itop/var/itop"', self.installer)
@@ -448,9 +429,6 @@ class ItopInstallerTests(unittest.TestCase):
         self.assertIn("Group=itop", self.installer)
         self.assertIn("EnvironmentFile=${ITOP_ENV_FILE}", self.installer)
         self.assertIn("ExecStart=/usr/local/bin/itop", self.installer)
-        self.assertIn(
-            "ln -sf /opt/itop/current/bin/itop /usr/local/bin/itop", self.installer
-        )
         self.assertIn("mariadb.service", self.installer)
         self.assertIn("systemctl enable -q itop", self.installer)
         self.assertIn("useradd --system", self.installer)
@@ -466,18 +444,18 @@ class ItopInstallerTests(unittest.TestCase):
         self.assertNotIn('"http://${probe_host}', self.installer)
         self.assertNotIn('"http://${probe_host}', self.ct)
 
-    def test_update_uses_pinned_version_per_package_latest_and_rollback(self) -> None:
-        self.assertIn("itop-latest", self.ct)
-        self.assertIn('local version="3.3.0-1"', self.ct)
-        self.assertIn(
-            'tap_pkg_update itop "$version" "${TAP_ARCH:-linux-x86_64}"', self.ct
+    def test_ct_update_downloads_before_stop_and_rolls_back(self) -> None:
+        body = _extract_function(self.ct, "update_script")
+        self.assertIn("Combodo/iTop", self.ct)
+        self.assertIn("systemctl stop itop", body)
+        self.assertIn("itop_rollback_and_probe", body)
+        self.assertIn("itop_wait_for_health", body)
+        self.assertLess(body.index("curl -fsSL"), body.index("systemctl stop itop"))
+        self.assertLess(
+            body.index("itop_wait_for_health"),
+            body.index('printf \'%s\\n\' "$target_ver" >"$ITOP_VERSION_FILE"'),
         )
-        self.assertIn("current_before", self.ct)
-        self.assertIn("current_after", self.ct)
-        self.assertIn("Tap update failed before activation", self.ct)
-        self.assertGreaterEqual(self.ct.count("itop_wait_for_health"), 3)
-        self.assertGreaterEqual(self.ct.count("tap_pkg_rollback itop"), 2)
-        self.assertIn("live web tree at /opt/itop/var/itop/web is preserved", self.ct)
+        self.assertIn("live web tree at /opt/itop/var/itop/web is preserved", body)
 
     def test_footer_avoids_duplicate_literals_and_has_key_notes(self) -> None:
         self.assertIn('readonly CL_RESET="${CL}"', self.ct)
@@ -489,9 +467,7 @@ class ItopInstallerTests(unittest.TestCase):
             "/root/itop-db-credentials.txt",
             "127.0.0.1 (not localhost)",
             "TLS reverse proxy",
-            "3.3.0-1",
             "AGPL-3.0-only",
-            "tap_pkg_rollback itop",
         ):
             self.assertIn(token, self.ct)
 
@@ -526,9 +502,7 @@ class ItopInstallerTests(unittest.TestCase):
             "config-itop.php",
             "TLS",
             "18050",
-            "bottle-only",
-            "pkg/packages.json",
-            "3.3.0-1",
+            "GitHub Releases",
             "PHP 8.2-8.4",
             "/usr/bin/dot",
             "MariaDB",

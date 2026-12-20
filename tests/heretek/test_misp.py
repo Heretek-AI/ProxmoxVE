@@ -1,30 +1,19 @@
 #!/usr/bin/env python3
-"""Regression tests for the MISP LXC installer (issue #401).
+"""Regression tests for the native MISP LXC installer.
 
-Covers the contract the installer must keep:
-  * the ct script's first three lines stay fixed and NSAPP is pinned
-    to ``misp`` so ``variables()`` cannot derive a slug that misses the
-    install script,
-  * installation consumes the homebrew-tap standalone ``misp`` package
-    through ``tap_pkg_install misp`` with the 3.0.0 pin (the
-    formula/pkg/packages.json version), the per-package ``misp-latest``
-    release base, and fails closed until the artifact is published,
-  * PostgreSQL 16 is provisioned through the core helpers (database
-    and user ``misp``, generated password in mode-0600 files, never
-    printed), the keg POSTGRESQL.sql baseline is imported once, and
-    Redis/PHP extensions are installed for the CakePHP app,
+Covers the contract the installer and updater must keep:
+  * the ct script's first three lines stay fixed and NSAPP is pinned,
+  * native installation clones MISP/MISP with submodules from GitHub,
+    installs production PHP dependencies via Composer, provisions
+    PostgreSQL 16 + Redis + PHP 8.3 extensions without tap-pkg,
   * the mode-0600 env file at /opt/misp/misp.env holds MISP_DB_*,
     MISP_HOST/MISP_PORT, MISP_HOME and MISP_SETTING_* values; an
     existing env file is preserved and secrets are never regenerated,
-  * install and update gate on a bounded ``GET /users/login`` probe
-    and the update rolls back (once) when migration, restart, or the
-    probe fails after a swap,
-  * bind validation accepts only loopback/wildcard/localhost/IPv4
-    addresses, and the login probe uses loopback/scheme-less URLs.
-
-Behavioral tests extract single functions from the scripts and run
-them under bash; the rest are structural assertions on the installer,
-ct script, and JSON metadata. Requires: bash, python3.
+  * install and update gate on a bounded GET /users/login probe and
+    the native updater stages before stop, records version after probe,
+    and rolls back on failure,
+  * bind validation accepts only loopback/localhost/IPv4 addresses, and
+    the login probe uses loopback/scheme-less URLs.
 """
 
 from __future__ import annotations
@@ -44,7 +33,6 @@ META = REPO_ROOT / "frontend" / "public" / "json" / "misp.json"
 
 
 def _extract_function(text: str, name: str) -> str:
-    """Extract a ``name() { ... }`` function by brace depth."""
     lines = text.splitlines()
     start = next(
         i
@@ -74,8 +62,6 @@ class MispInstallerTests(unittest.TestCase):
         return subprocess.run(
             ["bash", "-c", script], capture_output=True, text=True, timeout=60
         )
-
-    # --- behavioral: bind validation ----------------------------------
 
     def test_bind_validation(self) -> None:
         fn = _extract_function(self.installer, "misp_bind_valid")
@@ -117,8 +103,6 @@ class MispInstallerTests(unittest.TestCase):
             self.assertIn(f"OK {bind}", lines)
         for bind in invalid:
             self.assertIn(f"BAD {bind}", lines)
-
-    # --- behavioral: env parsing + probe URL --------------------------
 
     def _run_env_helpers(self, source: str, env_content: str) -> dict:
         helpers = "\n".join(
@@ -179,7 +163,6 @@ class MispInstallerTests(unittest.TestCase):
     def test_port_validation_decimal_and_bounded(self) -> None:
         for name, source in (("install", self.installer), ("ct", self.ct)):
             for content, expected in (
-                # Octal-looking 0100000 must not be accepted as 32768.
                 ("MISP_HOST=127.0.0.1\nMISP_PORT=0100000\n", "18141"),
                 ("MISP_HOST=127.0.0.1\nMISP_PORT=08141\n", "8141"),
                 ("MISP_HOST=127.0.0.1\nMISP_PORT=99999\n", "18141"),
@@ -188,8 +171,6 @@ class MispInstallerTests(unittest.TestCase):
                 with self.subTest(source=name, content=content):
                     out = self._run_env_helpers(source, content)
                     self.assertEqual(out["port"], expected)
-        # The installer's top-level MISP_PORT validation is also bounded
-        # decimal and normalizes leading zeros before writing the env file.
         self.assertIn('[[ ! "$MISP_PORT" =~ ^[0-9]{1,5}$ ]]', self.installer)
         self.assertIn("MISP_PORT=$((10#$MISP_PORT))", self.installer)
 
@@ -237,8 +218,6 @@ class MispInstallerTests(unittest.TestCase):
                             any(arg.startswith("http://") for arg in args), args
                         )
 
-    # --- structural: ct script ---------------------------------------
-
     def test_ct_first_three_lines_fixed(self) -> None:
         lines = self.ct.splitlines()
         self.assertEqual(lines[0], "#!/usr/bin/env bash")
@@ -255,53 +234,43 @@ class MispInstallerTests(unittest.TestCase):
         self.assertIn("export var_misp_port=", self.ct)
         self.assertIn("export var_misp_base_url=", self.ct)
 
-    def test_no_agent_ready_or_banner_anywhere(self) -> None:
-        for name, text in (("ct", self.ct), ("install", self.installer)):
-            self.assertNotIn("agent:ready", text, name)
-            self.assertNotIn("figlet", text, name)
-            self.assertNotIn("toilet", text, name)
-
-    def test_no_machine_local_paths(self) -> None:
+    def test_no_tap_pkg_banner_or_local_paths(self) -> None:
         home_path = re.compile(r"/(?:home|Users)/[A-Za-z0-9._-]+")
         for name, text in (
             ("ct", self.ct),
             ("install", self.installer),
             ("meta", META.read_text()),
         ):
+            self.assertNotIn("tap_pkg", text, name)
+            self.assertNotIn("tap-pkg", text, name)
+            self.assertNotIn("agent:ready", text, name)
+            self.assertNotIn("figlet", text, name)
+            self.assertNotIn("toilet", text, name)
             self.assertIsNone(home_path.search(text), name)
             self.assertNotIn("file:///", text, name)
 
-    # --- structural: installer ----------------------------------------
+    def test_native_github_clone_and_composer_install(self) -> None:
+        self.assertIn('MISP_REPO="MISP/MISP"', self.installer)
+        self.assertIn("--recurse-submodules", self.installer)
+        self.assertIn("setup_composer", self.installer)
+        self.assertIn("composer.phar", self.installer)
+        self.assertIn("misp_write_runtime_files", self.installer)
+        self.assertIn("/usr/local/bin/misp", self.installer)
 
-    def test_tap_install_with_pin_var_and_release_base(self) -> None:
-        self.assertIn('MISP_VERSION="${MISP_VERSION:-3.0.0}"', self.installer)
-        self.assertIn(
-            'tap_pkg_install misp "$MISP_VERSION" "$TAP_ARCH"', self.installer
+    def test_ct_update_stages_before_stop_and_rolls_back(self) -> None:
+        self.assertIn('MISP_REPO="MISP/MISP"', self.ct)
+        self.assertIn("misp_resolve_latest_version", self.ct)
+        self.assertIn("--recurse-submodules", self.ct)
+        self.assertLess(
+            self.ct.index("git clone"),
+            self.ct.index("systemctl stop misp"),
         )
-        self.assertIn("misp-latest", self.installer)
-        self.assertIn("misp-${MISP_VERSION}", self.installer)
-        self.assertIn("tap-pkg.func", self.installer)
-        # Fails closed with an actionable message until published.
-        self.assertIn("must be published first", self.installer)
-        self.assertIn("package=misp", self.installer)
-
-    def test_tap_release_base_selected_before_helper_source(self) -> None:
-        selection = self.installer.index('if [[ -z "${TAP_RELEASE_BASE:-}" ]]')
-        helper_source = self.installer.index(
-            "source /usr/local/lib/heretek/tap-pkg.func"
-        )
-        self.assertLess(selection, helper_source)
-
-    def test_ct_update_uses_per_package_latest_base_and_pin(self) -> None:
-        self.assertIn("misp-latest", self.ct)
-        self.assertIn("tap_pkg_update misp", self.ct)
-        self.assertIn('local version="3.0.0"', self.ct)
-        self.assertIn("releases-shaped manifest", self.ct)
-        self.assertIn("current_before", self.ct)
-        self.assertIn("current_after", self.ct)
-        self.assertIn("Tap update failed before activation", self.ct)
-        self.assertIn("tap_pkg_rollback misp", self.ct)
+        self.assertIn("misp_rollback_and_probe", self.ct)
         self.assertGreaterEqual(self.ct.count("misp_wait_for_login"), 3)
+        self.assertLess(
+            self.ct.index("misp_wait_for_login"),
+            self.ct.index('"$MISP_VERSION_FILE"'),
+        )
 
     def test_postgresql16_core_helpers_schema_and_redis(self) -> None:
         self.assertIn('PG_VERSION="16" setup_postgresql', self.installer)
@@ -326,7 +295,6 @@ class MispInstallerTests(unittest.TestCase):
             "Existing ${MISP_ENV_FILE} preserved; secrets not regenerated",
             self.installer,
         )
-        # No msg_* line may interpolate a secret value.
         secret_vars = (
             "misp_db_password",
             "misp_admin_password",
@@ -339,17 +307,15 @@ class MispInstallerTests(unittest.TestCase):
             if re.search(r"\bmsg_(info|ok|error|warn)\b", line):
                 for var in secret_vars:
                     self.assertNotIn(var, line, line)
-        # The auth key / password writes are redirected or stored in mode-0600
-        # files, never echoed to the terminal.
         self.assertNotIn("echo $misp_admin_password", self.installer)
         self.assertNotIn("printf '%s\\n' \"$misp_admin_password\"", self.installer)
         self.assertIn(">/dev/null 2>&1", self.installer)
 
-    def test_config_path_stable_outside_keg(self) -> None:
+    def test_config_path_stable_outside_src(self) -> None:
         self.assertIn('MISP_ENV_FILE="/opt/misp/misp.env"', self.installer)
         self.assertIn('MISP_ENV_FILE="/opt/misp/misp.env"', self.ct)
         self.assertIn('MISP_HOME_DIR="/opt/misp/var/misp"', self.installer)
-        self.assertIn("/opt/misp/current/share/misp/POSTGRESQL.sql", self.installer)
+        self.assertIn('${MISP_SHARE_DIR}/POSTGRESQL.sql', self.installer)
 
     def test_admin_initialized_and_password_forced_change(self) -> None:
         self.assertIn("misp cake User init", self.installer)
@@ -358,15 +324,11 @@ class MispInstallerTests(unittest.TestCase):
         self.assertIn("ADMIN_USERNAME=admin@admin.test", self.installer)
         self.assertIn("ADMIN_PASSWORD=", self.installer)
         self.assertIn("ADMIN_API_KEY=", self.installer)
-        # The generated admin password must be >= 16 chars (openssl -hex 24 = 48).
         self.assertIn("openssl rand -hex 24", self.installer)
 
     def test_service_wiring(self) -> None:
         self.assertIn("EnvironmentFile=${MISP_ENV_FILE}", self.installer)
         self.assertIn("ExecStart=/usr/local/bin/misp", self.installer)
-        self.assertIn(
-            "ln -sf /opt/misp/current/bin/misp /usr/local/bin/misp", self.installer
-        )
         self.assertIn("postgresql.service", self.installer)
         self.assertIn("redis-server.service", self.installer)
         self.assertIn("systemctl enable -q misp", self.installer)
@@ -384,23 +346,12 @@ class MispInstallerTests(unittest.TestCase):
 
     def test_update_failure_rolls_back_and_migrates_before_restart(self) -> None:
         self.assertIn("misp_rollback_and_probe()", self.ct)
-        self.assertIn("tap_pkg_rollback misp", self.ct)
         self.assertIn("misp_with_env /usr/local/bin/misp migrate", self.ct)
         update = _extract_function(self.ct, "update_script")
         self.assertLess(
             update.index("misp_with_env /usr/local/bin/misp migrate"),
             update.index("systemctl restart misp"),
         )
-        self.assertGreaterEqual(self.ct.count("misp_rollback_and_probe"), 4)
-
-    def test_post_success_rollback_guarded_by_version_change(self) -> None:
-        update = _extract_function(self.ct, "update_script")
-        self.assertIn("current_changed=0", update)
-        self.assertIn("current_changed=1", update)
-        # Missing launcher, migration failure, restart failure, and probe
-        # failure each roll back only when this attempt changed current.
-        self.assertEqual(update.count('if [[ "$current_changed" -eq 1 ]]'), 4)
-        self.assertIn("not rolling back", update)
 
     def test_admin_initialization_tracked_separately_from_env(self) -> None:
         self.assertIn("MISP_ADMIN_STATE_FILE", self.installer)
@@ -420,8 +371,6 @@ class MispInstallerTests(unittest.TestCase):
         self.assertIn(
             "printf 'complete\\n' >\"$MISP_ADMIN_STATE_FILE\"", self.installer
         )
-
-    # --- structural: metadata -----------------------------------------
 
     def test_metadata(self) -> None:
         self.assertEqual(self.meta["slug"], "misp")
@@ -452,8 +401,6 @@ class MispInstallerTests(unittest.TestCase):
         self.assertIn("Redis", notes)
         self.assertIn("background_jobs", notes)
         self.assertIn("TLS reverse proxy", notes)
-        self.assertIn("3.0.0", notes)
-        self.assertIn("fails closed", notes)
         self.assertIn("AGPL-3.0-only", notes)
 
 

@@ -1,22 +1,21 @@
 #!/usr/bin/env python3
-"""Regression tests for the LibreBooking LXC installer (issue #330).
+"""Regression tests for the native LibreBooking LXC installer.
 
-Covers the contract the installer must keep:
+Covers the contract the installer and updater must keep:
   * ct first three lines fixed, NSAPP pinned and host/port override vars
     exported for the install script,
-  * install consumes the homebrew-tap standalone package through
-    tap_pkg_install with an exact 8.0.0 pin and the per-package
-    librebooking-latest release base, failing closed until published,
-  * host pieces (PHP 8.4 + extensions, nginx, MariaDB) are provisioned,
-    the relocated launcher's tool paths are verified, and php/php-fpm
-    names exist on PATH,
+  * native installation directly fetches LibreBooking/librebooking from
+    GitHub, installs production PHP dependencies via Composer, provisions
+    PHP 8.4 + extensions, nginx, and MariaDB, and supervises nginx +
+    php-fpm with a standalone launcher without tap-pkg,
   * generated MariaDB and install-wizard secrets live only in the
     mode-0600 env file and seeded config.php, are never printed, and
     are preserved over existing files,
   * config.dist.php seeding patches database/install credentials without
     changing other settings; existing config.php/.env are preserved,
-  * bounded /Web/favicon.ico probe and updater tap_pkg_update + app-tree
-    refresh + rollback/probe,
+  * bounded /Web/favicon.ico probe and native updater staging before
+    stop, app-tree refresh, version marker update after probe, and
+    rollback/probe on failure,
   * catalog metadata fields and honest notes.
 """
 
@@ -287,7 +286,6 @@ class LibreBookingInstallerTests(unittest.TestCase):
             self.assertNotIn("'install.password' => ''", body)
             self.assertEqual(mode, 0o600)
 
-            # Existing operator-edited config.php is never overwritten.
             (app / "config" / "config.php").write_text("<?php // operator edit\n")
             script2 = (
                 helpers
@@ -298,7 +296,6 @@ class LibreBookingInstallerTests(unittest.TestCase):
             self.assertEqual(proc2.returncode, 0, proc2.stderr)
             self.assertEqual(proc2.stdout, "<?php // operator edit\n")
 
-            # Missing dist on fresh tree fails closed.
             empty = Path(tmp) / "empty"
             (empty / "config").mkdir(parents=True)
             script3 = (
@@ -330,8 +327,6 @@ class LibreBookingInstallerTests(unittest.TestCase):
             )
             self.assertIn("LB_SCRIPT_URL='http://127.0.0.1:18157/Web'", body)
 
-            # Wildcard bind maps the seeded URL host to loopback; existing
-            # .env operator edits are preserved.
             app2 = Path(tmp) / "app2"
             app2.mkdir()
             script2 = (
@@ -373,7 +368,6 @@ class LibreBookingInstallerTests(unittest.TestCase):
             self.assertIn("LIBREBOOKING_DB_NAME=librebooking", body)
             self.assertIn("LIBREBOOKING_DB_PASSWORD=dbpasshex", body)
             self.assertIn("LIBREBOOKING_INSTALL_PASSWORD=installpasshex", body)
-            # Existing file is never overwritten with new secrets.
             env_file.write_text("LIBREBOOKING_HOST=0.0.0.0\nKEEP=yes\n")
             proc2 = self.run_bash(
                 fn
@@ -401,75 +395,60 @@ class LibreBookingInstallerTests(unittest.TestCase):
         self.assertIn("export var_librebooking_host=", self.ct)
         self.assertIn("export var_librebooking_port=", self.ct)
 
-    def test_no_agent_ready_or_banner_anywhere(self) -> None:
-        for name, text in (("ct", self.ct), ("install", self.installer)):
-            self.assertNotIn("agent:ready", text, name)
-            self.assertNotIn("figlet", text, name)
-            self.assertNotIn("toilet", text, name)
-
-    def test_no_machine_local_paths(self) -> None:
+    def test_no_tap_pkg_banner_or_local_paths(self) -> None:
         for name, text in (
             ("ct", self.ct),
             ("install", self.installer),
             ("meta", META.read_text()),
         ):
+            self.assertNotIn("tap_pkg", text, name)
+            self.assertNotIn("tap-pkg", text, name)
+            self.assertNotIn("agent:ready", text, name)
+            self.assertNotIn("figlet", text, name)
+            self.assertNotIn("toilet", text, name)
             self.assertNotIn("/home/john", text, name)
             self.assertNotIn("file:///", text, name)
 
-    # --- structural: installer --------------------------------------
+    # --- structural: native installer & updater ---------------------
 
-    def test_tap_install_pin_release_base_and_fail_closed(self) -> None:
-        self.assertIn(
-            'LIBREBOOKING_VERSION="${LIBREBOOKING_VERSION:-8.0.0}"', self.installer
-        )
-        self.assertIn(
-            'tap_pkg_install librebooking "$LIBREBOOKING_VERSION" "$TAP_ARCH"',
-            self.installer,
-        )
-        self.assertIn("librebooking-latest", self.installer)
-        self.assertIn("librebooking-${LIBREBOOKING_VERSION}", self.installer)
-        self.assertIn("tap-pkg.func", self.installer)
-        self.assertIn("must be published first", self.installer)
-        self.assertIn("package=librebooking", self.installer)
-        self.assertIn(
-            "ln -sf /opt/librebooking/current/bin/librebooking /usr/local/bin/librebooking",
-            self.installer,
-        )
+    def test_native_github_and_composer_install(self) -> None:
+        self.assertIn('LIBREBOOKING_REPO="LibreBooking/librebooking"', self.installer)
+        self.assertIn("api.github.com/repos/${LIBREBOOKING_REPO}/releases/latest", self.installer)
+        self.assertIn("--proto '=https' --proto-redir '=https' --tlsv1.2", self.installer)
+        self.assertIn("setup_composer", self.installer)
+        self.assertIn("composer install", self.installer)
+        self.assertIn("librebooking_write_mime_types", self.installer)
+        self.assertIn("librebooking_write_launcher", self.installer)
+        self.assertIn("/usr/local/bin/librebooking", self.installer)
 
-    def test_ct_update_uses_latest_base_pin_and_rollback_probe(self) -> None:
-        self.assertIn("librebooking-latest", self.ct)
-        self.assertIn("tap_pkg_update librebooking", self.ct)
-        self.assertIn("current_before", self.ct)
-        self.assertIn("current_after", self.ct)
-        self.assertIn("Tap update failed before activation", self.ct)
-        self.assertIn("tap_pkg_rollback librebooking", self.ct)
-        self.assertGreaterEqual(self.ct.count("librebooking_wait_for_health"), 3)
+    def test_ct_update_stages_before_stop_and_rolls_back(self) -> None:
+        self.assertIn('LIBREBOOKING_REPO="LibreBooking/librebooking"', self.ct)
+        self.assertIn("composer install", self.ct)
+        self.assertLess(
+            self.ct.index("curl -fsSL"),
+            self.ct.index("systemctl stop librebooking"),
+        )
         self.assertIn("librebooking_refresh_app_tree", self.ct)
+        self.assertIn("librebooking_rollback_and_probe", self.ct)
+        self.assertGreaterEqual(self.ct.count("librebooking_wait_for_health"), 3)
+        self.assertLess(
+            self.ct.index("librebooking_wait_for_health"),
+            self.ct.index('"$LIBREBOOKING_VERSION_FILE"'),
+        )
 
     def test_php_nginx_mariadb_provisioning(self) -> None:
         deps = self.installer.split("apt install -y", 1)[1].split("msg_ok", 1)[0]
-        for pkg in (
-            "nginx",
-            "php8.4-cli",
-            "php8.4-fpm",
-            "php8.4-mysql",
-            "php8.4-mbstring",
-            "php8.4-xml",
-            "php8.4-curl",
-            "php8.4-intl",
-            "php8.4-ldap",
-        ):
+        for pkg in ("nginx", "git", "unzip", "tar"):
             self.assertIn(pkg, deps)
+        self.assertIn('PHP_VERSION="8.4"', self.installer)
+        self.assertIn('PHP_FPM="YES"', self.installer)
+        self.assertIn("setup_php", self.installer)
         self.assertIn("setup_mariadb", self.installer)
         self.assertIn("setup_mariadb_db", self.installer)
         self.assertIn("ln -sf /usr/bin/php8.4 /usr/local/bin/php", self.installer)
         self.assertIn(
             "ln -sf /usr/sbin/php-fpm8.4 /usr/local/bin/php-fpm", self.installer
         )
-        for key in ("LIBREBOOKING_PHP", "LIBREBOOKING_PHP_FPM", "LIBREBOOKING_NGINX"):
-            self.assertIn(key, self.installer)
-        # The app connects over TCP to 127.0.0.1: create that MariaDB
-        # account explicitly, not only the socket 'localhost' one.
         self.assertIn("'${LIBREBOOKING_DB_USER}'@'127.0.0.1'", self.installer)
 
     def test_secrets_generated_once_mode600_never_printed(self) -> None:
@@ -493,8 +472,6 @@ class LibreBookingInstallerTests(unittest.TestCase):
                 if re.search(r"\bmsg_(info|ok|error|warn)\b", line):
                     for var in secret_vars:
                         self.assertNotIn(var, line, f"{name}: {line}")
-        # Generated secrets live in the stable mode-0600 env file outside
-        # the versioned tap keg, not inside the keg tree.
         self.assertIn(
             'LIBREBOOKING_ENV_FILE="/opt/librebooking/librebooking.env"', self.installer
         )
@@ -512,7 +489,7 @@ class LibreBookingInstallerTests(unittest.TestCase):
         )
         self.assertIn("librebooking_seed_dotenv", self.installer)
         self.assertIn('if [[ ! -f "$app_root/Web/index.php" ]]; then', self.installer)
-        self.assertIn("cp -a /opt/librebooking/current/libexec/app", self.installer)
+        self.assertIn('cp -a "$LIBREBOOKING_APP_DIR" "$app_root"', self.installer)
 
     def test_service_wiring_and_loopback_bind(self) -> None:
         self.assertIn(
@@ -561,7 +538,6 @@ class LibreBookingInstallerTests(unittest.TestCase):
         self.assertIn("mode 0600", notes)
         self.assertIn("loopback", notes.lower())
         self.assertIn("TLS", notes)
-        self.assertIn("librebooking-latest", notes)
         self.assertIn("GPL-3.0-only", notes)
         self.assertIn("Apache", notes)
         self.assertIn("nginx", notes)

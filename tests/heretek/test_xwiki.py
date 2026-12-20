@@ -1,30 +1,28 @@
 #!/usr/bin/env python3
-"""Regression tests for the XWiki LXC installer (issue #451).
+"""Regression tests for the native XWiki LXC installer (issue #451).
 
 Covers the contract the installer must keep:
   * the ct script's first three lines stay fixed and NSAPP is pinned
     so variables() cannot derive a slug that misses the install script,
-  * installation consumes the homebrew-tap standalone package through
-    tap_pkg_install xwiki with a pin variable (default 18.10.1, the
-    formula-pinned version) and the per-package xwiki-latest release
-    base, failing closed until the artifact is published,
+  * installation fetches the official XWiki WAR from maven.xwiki.org
+    (SHA-1 verified), Apache Tomcat 10.1.63 (SHA-256 verified), and
+    PostgreSQL JDBC 42.7.15 (SHA-256 verified) directly without
+    tap-pkg.func,
   * PostgreSQL 16 is provisioned through the core helpers with a
     generated xwiki database/user password stored only in mode-0600
     files and never printed; an existing env file is preserved,
   * Java 25 (openjdk-25-jre-headless) is installed and verified before
-    enabling the packaged Tomcat/XWiki launcher,
+    enabling the Tomcat/XWiki launcher,
   * editable config (hibernate.cfg.xml, xwiki.properties, xwiki.cfg)
-    is seeded once from the keg samples under /opt/xwiki/var/xwiki/data
-    (mode 0600) and never overwritten when present,
+    is seeded once under /opt/xwiki/var/xwiki/data (mode 0600) and
+    never overwritten when present,
   * install and update gate on a bounded GET /bin/view/Main/ probe and
-    the update rolls back (conditionally) when the probe fails after a
-    swap,
+    the update downloads & verifies before stopping Tomcat, writes the
+    version marker only after the probe passes, and rolls back on failure,
   * host/port validation accepts only loopback/wildcard/IPv4/IPv6
     literals and rejects invalid values before writing state.
 
-Behavioral tests extract single functions from the scripts and run them
-under bash; the rest are structural assertions on the installer, ct
-script, and JSON metadata. Requires: bash, python3.
+Requires: bash, python3.
 """
 
 from __future__ import annotations
@@ -46,7 +44,11 @@ META = REPO_ROOT / "frontend" / "public" / "json" / "xwiki.json"
 def _extract_function(text: str, name: str) -> str:
     """Extract a ``name() { ... }`` function by brace depth."""
     lines = text.splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith(f"{name}() {{"))
+    start = next(
+        i
+        for i, line in enumerate(lines)
+        if line.startswith((f"{name}() {{", f"function {name}() {{"))
+    )
     depth = 0
     out: list[str] = []
     for line in lines[start:]:
@@ -214,7 +216,7 @@ class XwikiInstallerTests(unittest.TestCase):
             self.assertIn("SECONDS + 300", source, name)
             self.assertIn("/bin/view/Main/", source, name)
 
-    # --- behavioral: config seeding ----------------------------------
+    # --- behavioral: config seeding + rollback -----------------------
 
     _HIBERNATE_SAMPLE = """<?xml version="1.0" encoding="UTF-8"?>
 <hibernate-configuration>
@@ -231,7 +233,7 @@ class XwikiInstallerTests(unittest.TestCase):
 other.property = keep-me
 """
 
-    def _run_seed(self, password: str = "deadbeefcafe1234") -> tuple[dict, int]:
+    def _run_seed(self, password: str = "deadbeefcafe1234") -> tuple[dict, list[int]]:
         helpers = "\n".join(
             _extract_function(self.installer, name)
             for name in (
@@ -268,7 +270,6 @@ other.property = keep-me
             self.assertEqual(result.returncode, 0, result.stderr)
             text = result.stdout
             modes = [int(line, 8) for line in text.splitlines()[-3:]]
-            # second call must preserve existing files
             (data_dir / "xwiki.cfg").write_text("edited = true\n")
             script2 = (
                 'msg_error() { printf "ERR %s\\n" "$*" >&2; }\n'
@@ -310,6 +311,37 @@ other.property = keep-me
         self.assertIn("&amp;", out["text"])
         self.assertIn("&lt;word&gt;", out["text"])
 
+    def test_rollback_restores_webapp_restarts_and_probes(self) -> None:
+        fn = _extract_function(self.ct, "xwiki_rollback_and_probe")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            live = root / "webapp" / "ROOT"
+            bak = root / "webapp" / "ROOT.bak"
+            tc_web = root / "tc" / "webapps" / "ROOT"
+            live.mkdir(parents=True)
+            bak.mkdir(parents=True)
+            tc_web.mkdir(parents=True)
+            (live / "marker").write_text("bad-new")
+            (bak / "marker").write_text("good-old")
+            script = (
+                f'XWIKI_WEBAPP_SRC="{live}"\n'
+                f'XWIKI_TOMCAT_WEBAPP="{tc_web}"\n'
+                'APP="XWiki"\n'
+                'XWIKI_PROBE_PATH="/bin/view/Main/"\n'
+                'systemctl() { echo "systemctl $*"; }\n'
+                'xwiki_wait_for_health() { echo "probed"; return 0; }\n'
+                'msg_error() { echo "msg_error $*"; }\n'
+                + fn
+                + f'\nxwiki_rollback_and_probe "{bak}"\n'
+            )
+            proc = self.run_bash(script)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual((live / "marker").read_text(), "good-old")
+            self.assertFalse(bak.exists())
+            self.assertFalse(tc_web.exists())
+            self.assertIn("systemctl restart xwiki", proc.stdout)
+            self.assertIn("probed", proc.stdout)
+
     # --- structural: ct script ---------------------------------------
 
     def test_ct_first_three_lines_fixed(self) -> None:
@@ -327,41 +359,43 @@ other.property = keep-me
         self.assertIn("export var_xwiki_host=", self.ct)
         self.assertIn("export var_xwiki_port=", self.ct)
 
-    def test_no_agent_ready_or_banner_anywhere(self) -> None:
-        for name, text in (("ct", self.ct), ("install", self.installer)):
-            self.assertNotIn("agent:ready", text, name)
-            self.assertNotIn("figlet", text, name)
-            self.assertNotIn("toilet", text, name)
-
-    def test_no_machine_local_paths(self) -> None:
+    def test_no_tap_pkg_banner_or_local_paths(self) -> None:
         for name, text in (
             ("ct", self.ct),
             ("install", self.installer),
             ("meta", META.read_text()),
         ):
+            self.assertNotIn("tap-pkg.func", text, name)
+            self.assertNotIn("tap_pkg_", text, name)
+            self.assertNotIn("homebrew-tap", text, name)
+            self.assertNotIn("agent:ready", text, name)
+            self.assertNotIn("figlet", text, name)
+            self.assertNotIn("toilet", text, name)
             self.assertNotIn("/home/john", text, name)
             self.assertNotIn("file:///", text, name)
 
-    # --- structural: installer ----------------------------------------
+    # --- structural: installer + updater -----------------------------
 
-    def test_tap_install_with_pin_var_and_release_base(self) -> None:
-        self.assertIn('XWIKI_VERSION="${XWIKI_VERSION:-18.10.1}"', self.installer)
-        self.assertIn(
-            'tap_pkg_install xwiki "$XWIKI_VERSION" "$TAP_ARCH"', self.installer
+    def test_native_maven_and_tomcat_install(self) -> None:
+        self.assertIn('XWIKI_VERSION="${XWIKI_VERSION:-latest}"', self.installer)
+        self.assertIn("maven.xwiki.org", self.installer)
+        self.assertIn("archive.apache.org/dist/tomcat/tomcat-10", self.installer)
+        self.assertIn("sha256sum -c --status", self.installer)
+        self.assertIn("sha1sum -c --status", self.installer)
+        self.assertIn("postgresql-${XWIKI_PG_JDBC_VERSION}.jar", self.installer)
+
+    def test_ct_update_downloads_before_stop_and_rolls_back(self) -> None:
+        body = _extract_function(self.ct, "update_script")
+        self.assertIn("maven-metadata.xml", body)
+        self.assertIn("sha1sum -c --status", body)
+        self.assertIn("systemctl stop xwiki", body)
+        self.assertIn("xwiki_rollback_and_probe", body)
+        self.assertIn("xwiki_wait_for_health", body)
+        self.assertLess(body.index("curl -fsSL"), body.index("systemctl stop xwiki"))
+        self.assertLess(
+            body.index("xwiki_wait_for_health"),
+            body.index('printf \'%s\\n\' "$target_ver" >"$XWIKI_VERSION_FILE"'),
         )
-        self.assertIn("xwiki-latest", self.installer)
-        self.assertIn("tap-pkg.func", self.installer)
-        # Fails closed with an actionable message until published.
-        self.assertIn("must be published first", self.installer)
-        self.assertIn("package=xwiki", self.installer)
-        # latest is rejected explicitly (releases-shaped per-package manifest).
-        self.assertIn('"$XWIKI_VERSION" == "latest"', self.installer)
-
-    def test_ct_update_uses_per_package_latest_base_and_pin(self) -> None:
-        self.assertIn("xwiki-latest", self.ct)
-        self.assertIn("tap_pkg_update xwiki", self.ct)
-        self.assertIn("XWIKI_VERSION_PIN", self.ct)
-        self.assertIn("18.10.1", self.ct)
 
     def test_postgresql16_core_helpers_and_java25(self) -> None:
         self.assertIn('PG_VERSION="16" setup_postgresql', self.installer)
@@ -378,7 +412,6 @@ other.property = keep-me
         self.assertIn("openssl rand -hex 32", self.installer)
         self.assertIn('chmod 600 "$XWIKI_ENV_FILE"', self.installer)
         self.assertIn('chmod 600 "$XWIKI_CREDS_FILE"', self.installer)
-        # Existing env preserved, password never regenerated over it.
         self.assertIn("secrets not regenerated", self.installer)
         secret_vars = ("xwiki_db_password", "db_password", "PG_DB_PASS", "DB_PASSWORD")
         for line in self.installer.splitlines():
@@ -386,28 +419,22 @@ other.property = keep-me
                 for var in secret_vars:
                     self.assertNotIn(var, line, line)
 
-    def test_config_path_stable_outside_keg(self) -> None:
+    def test_config_path_stable(self) -> None:
         self.assertIn('XWIKI_ENV_FILE="/opt/xwiki/xwiki.env"', self.installer)
         self.assertIn('XWIKI_ENV_FILE="/opt/xwiki/xwiki.env"', self.ct)
-        self.assertIn("/opt/xwiki/current/share/xwiki", self.installer)
-        self.assertIn(
-            "/opt/xwiki/current/libexec/xwiki/webapps/ROOT/WEB-INF", self.installer
-        )
+        self.assertIn('XWIKI_SAMPLE_DIR="/opt/xwiki/share/xwiki"', self.installer)
         self.assertIn('XWIKI_VAR_DIR="/opt/xwiki/var/xwiki"', self.installer)
         self.assertIn('XWIKI_DATA_DIR="${XWIKI_VAR_DIR}/data"', self.installer)
 
     def test_service_wiring(self) -> None:
         self.assertIn("EnvironmentFile=${XWIKI_ENV_FILE}", self.installer)
         self.assertIn("ExecStart=/usr/local/bin/xwiki", self.installer)
-        self.assertIn(
-            "ln -sf /opt/xwiki/current/bin/xwiki /usr/local/bin/xwiki", self.installer
-        )
         self.assertIn("postgresql.service", self.installer)
         self.assertIn("systemctl enable -q xwiki", self.installer)
         self.assertIn("After=network-online.target postgresql.service", self.installer)
         self.assertIn("UMask=0077", self.installer)
 
-    # --- structural: probe + update rollback -------------------------
+    # --- structural: probe -------------------------------------------
 
     def test_bounded_health_probe_in_both_scripts(self) -> None:
         for name, text in (("ct", self.ct), ("install", self.installer)):
@@ -417,15 +444,6 @@ other.property = keep-me
             self.assertIn("--max-time 10", text, name)
             self.assertIn("--proto '=http'", text, name)
             self.assertIn("--proto-redir '=http'", text, name)
-
-    def test_update_rolls_back_conditionally_then_probes(self) -> None:
-        self.assertIn("current_before", self.ct)
-        self.assertIn("current_after", self.ct)
-        self.assertIn("Tap update failed before activation", self.ct)
-        self.assertIn("tap_pkg_rollback xwiki", self.ct)
-        self.assertIn("xwiki_rollback_and_probe", self.ct)
-        # The update probes, and rollback path probes again.
-        self.assertGreaterEqual(self.ct.count("xwiki_wait_for_health"), 3)
 
     # --- structural: metadata -----------------------------------------
 
@@ -451,10 +469,9 @@ other.property = keep-me
         self.assertIn("PostgreSQL", notes)
         self.assertIn("18121", notes)
         self.assertIn("mode 0600", notes)
-        self.assertIn("18.10.1", notes)
+        self.assertIn("maven.xwiki.org", notes)
         self.assertIn("LGPL-2.1-or-later", notes)
         self.assertIn("LibreOffice", notes)
-        self.assertIn("xwiki-latest", notes)
 
 
 if __name__ == "__main__":

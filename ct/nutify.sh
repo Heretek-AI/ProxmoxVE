@@ -268,7 +268,7 @@ function update_script() {
   exit
 }
 
-if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
   export var_nutify_host="${NUTIFY_HOST:-$NUTIFY_DEFAULT_HOST}"
   export var_nutify_port="${NUTIFY_PORT:-$NUTIFY_DEFAULT_PORT}"
 

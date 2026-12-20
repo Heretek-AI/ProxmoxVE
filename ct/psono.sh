@@ -323,7 +323,7 @@ function update_script() {
   exit
 }
 
-if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
   PSONO_HOST="${PSONO_HOST:-$PSONO_DEFAULT_HOST}"
   PSONO_PORT="${PSONO_PORT:-$PSONO_DEFAULT_PORT}"
 

@@ -169,7 +169,7 @@ EOF
     "$target"
 }
 
-if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
   PSONO_HOST="${PSONO_HOST:-${var_psono_host:-$PSONO_DEFAULT_HOST}}"
   PSONO_PORT="${PSONO_PORT:-${var_psono_port:-$PSONO_DEFAULT_PORT}}"
   PSONO_VERSION="${PSONO_VERSION:-$PSONO_DEFAULT_VERSION}"

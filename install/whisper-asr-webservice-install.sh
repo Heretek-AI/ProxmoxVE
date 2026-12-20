@@ -142,7 +142,7 @@ whisper_asr_wait_for_health() {
   return 1
 }
 
-if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
   WHISPER_ASR_HOST="${WHISPER_ASR_HOST:-${var_whisper_asr_webservice_host:-$WHISPER_ASR_DEFAULT_HOST}}"
   WHISPER_ASR_PORT="${WHISPER_ASR_PORT:-${var_whisper_asr_webservice_port:-$WHISPER_ASR_DEFAULT_PORT}}"
   WHISPER_ASR_VERSION="${WHISPER_ASR_VERSION:-$WHISPER_ASR_DEFAULT_VERSION}"

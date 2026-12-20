@@ -141,7 +141,7 @@ wygiwyh_wait_for_health() {
   return 1
 }
 
-if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
   WYGIWYH_HOST="${WYGIWYH_HOST:-${var_wygiwyh_host:-$WYGIWYH_DEFAULT_HOST}}"
   WYGIWYH_PORT="${WYGIWYH_PORT:-${var_wygiwyh_port:-$WYGIWYH_DEFAULT_PORT}}"
   WYGIWYH_VERSION="${WYGIWYH_VERSION:-$WYGIWYH_DEFAULT_VERSION}"

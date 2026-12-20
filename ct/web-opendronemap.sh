@@ -329,7 +329,7 @@ function update_script() {
   exit
 }
 
-if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
   WEBODM_HOST="${WEBODM_HOST:-$WEBODM_DEFAULT_HOST}"
   WEBODM_PORT="${WEBODM_PORT:-$WEBODM_DEFAULT_PORT}"
 

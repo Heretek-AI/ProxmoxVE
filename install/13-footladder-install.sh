@@ -125,7 +125,7 @@ thirteen_footladder_wait_for_health() {
   return 1
 }
 
-if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
   THIRTEEN_FOOTLADDER_HOST="${THIRTEEN_FOOTLADDER_HOST:-${var_thirteen_footladder_host:-$THIRTEEN_FOOTLADDER_DEFAULT_HOST}}"
   THIRTEEN_FOOTLADDER_PORT="${THIRTEEN_FOOTLADDER_PORT:-${var_thirteen_footladder_port:-$THIRTEEN_FOOTLADDER_DEFAULT_PORT}}"
   THIRTEEN_FOOTLADDER_VERSION="${THIRTEEN_FOOTLADDER_VERSION:-$THIRTEEN_FOOTLADDER_DEFAULT_VERSION}"

@@ -315,7 +315,7 @@ function update_script() {
   exit
 }
 
-if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
   INVOKEAI_HOST="${INVOKEAI_HOST:-$INVOKEAI_DEFAULT_HOST}"
   INVOKEAI_PORT="${INVOKEAI_PORT:-$INVOKEAI_DEFAULT_PORT}"
   INVOKEAI_TORCH_BACKEND="${INVOKEAI_TORCH_BACKEND:-$INVOKEAI_DEFAULT_BACKEND}"

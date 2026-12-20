@@ -8,6 +8,8 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 OLD_GUARD = 'if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then'
+BAD_SET_U_GUARD = 'if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then'
+SAFE_GUARD = 'if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then'
 
 
 class EntrypointGuardTests(unittest.TestCase):
@@ -15,9 +17,22 @@ class EntrypointGuardTests(unittest.TestCase):
         offenders = []
         for directory in ("ct", "install"):
             for path in sorted((REPO_ROOT / directory).glob("*.sh")):
-                if OLD_GUARD in path.read_text(encoding="utf-8"):
+                text = path.read_text(encoding="utf-8")
+                if OLD_GUARD in text or BAD_SET_U_GUARD in text:
                     offenders.append(str(path.relative_to(REPO_ROOT)))
         self.assertEqual(offenders, [])
+
+    def test_entrypoint_guards_run_for_stdin_and_bash_c_execution(self) -> None:
+        import subprocess
+
+        script = (
+            SAFE_GUARD
+            + '\n  echo RAN\nfi\n'
+        )
+        via_stdin = subprocess.run(["bash", "-uc"], input=script, text=True, capture_output=True)
+        self.assertEqual(via_stdin.stdout.strip(), "RAN", via_stdin.stderr)
+        via_c = subprocess.run(["bash", "-uc", script], text=True, capture_output=True)
+        self.assertEqual(via_c.stdout.strip(), "RAN", via_c.stderr)
 
 
 if __name__ == "__main__":

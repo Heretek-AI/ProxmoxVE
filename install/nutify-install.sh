@@ -40,7 +40,7 @@ nutify_wait_for_health() {
   return 1
 }
 
-if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
   NUTIFY_HOST="${NUTIFY_HOST:-${var_nutify_host:-$NUTIFY_DEFAULT_HOST}}"
   NUTIFY_PORT="${NUTIFY_PORT:-${var_nutify_port:-$NUTIFY_DEFAULT_PORT}}"
   NUTIFY_VERSION="${NUTIFY_VERSION:-$NUTIFY_DEFAULT_VERSION}"

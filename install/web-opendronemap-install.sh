@@ -139,7 +139,7 @@ webodm_wait_for_health() {
   return 1
 }
 
-if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
   WEBODM_HOST="${WEBODM_HOST:-${var_web_opendronemap_host:-$WEBODM_DEFAULT_HOST}}"
   WEBODM_PORT="${WEBODM_PORT:-${var_web_opendronemap_port:-$WEBODM_DEFAULT_PORT}}"
   WEBODM_VERSION="${WEBODM_VERSION:-$WEBODM_DEFAULT_VERSION}"

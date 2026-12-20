@@ -310,7 +310,7 @@ function update_script() {
   exit
 }
 
-if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
   SOULARR_HOST="${SOULARR_HOST:-$SOULARR_DEFAULT_HOST}"
   SOULARR_PORT="${SOULARR_PORT:-$SOULARR_DEFAULT_PORT}"
 

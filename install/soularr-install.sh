@@ -187,7 +187,7 @@ soularr_seed_config() {
   chmod 600 "$SOULARR_CONFIG_FILE"
 }
 
-if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
   SOULARR_HOST="${SOULARR_HOST:-${var_soularr_host:-$SOULARR_DEFAULT_HOST}}"
   SOULARR_PORT="${SOULARR_PORT:-${var_soularr_port:-$SOULARR_DEFAULT_PORT}}"
   SOULARR_VERSION="${SOULARR_VERSION:-$SOULARR_DEFAULT_VERSION}"

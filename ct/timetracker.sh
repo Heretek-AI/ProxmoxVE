@@ -311,7 +311,7 @@ function update_script() {
   exit
 }
 
-if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
   TIMETRACKER_HOST="${TIMETRACKER_HOST:-$TIMETRACKER_DEFAULT_HOST}"
   TIMETRACKER_PORT="${TIMETRACKER_PORT:-$TIMETRACKER_DEFAULT_PORT}"
 

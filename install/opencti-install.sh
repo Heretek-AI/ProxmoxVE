@@ -167,7 +167,7 @@ opencti_wait_for_health() {
   return 1
 }
 
-if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
   OPENCTI_PORT="${OPENCTI_PORT:-${var_opencti_port:-$OPENCTI_DEFAULT_PORT}}"
   OPENCTI_BASE_URL="${OPENCTI_BASE_URL:-${var_opencti_base_url:-http://127.0.0.1:${OPENCTI_PORT}}}"
   OPENCTI_VERSION="${OPENCTI_VERSION:-$OPENCTI_DEFAULT_VERSION}"

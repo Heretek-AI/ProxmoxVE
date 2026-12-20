@@ -149,7 +149,7 @@ invokeai_check_launcher() {
   return 0
 }
 
-if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
   INVOKEAI_HOST="${INVOKEAI_HOST:-${var_invokeai_host:-$INVOKEAI_DEFAULT_HOST}}"
   INVOKEAI_PORT="${INVOKEAI_PORT:-${var_invokeai_port:-$INVOKEAI_DEFAULT_PORT}}"
   INVOKEAI_TORCH_BACKEND="${INVOKEAI_TORCH_BACKEND:-${var_invokeai_torch_backend:-$INVOKEAI_DEFAULT_BACKEND}}"

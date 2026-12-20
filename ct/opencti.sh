@@ -162,7 +162,7 @@ opencti_stage_release() {
   rm -f "$tmp_tar"
 
   if [[ -d "${app_next}/opencti-platform/opencti-graphql/node_modules/node-calls-python" ]]; then
-    if ! (cd "${app_next}/opencti-platform/opencti-graphql/node_modules/node-calls-python" && node ../node-gyp/bin/node-gyp.js rebuild >/dev/null 2>&1); then
+    if ! (cd "${app_next}/opencti-platform/opencti-graphql/node_modules/node-calls-python" && PYTHON=/usr/bin/python3.13 node ../node-gyp/bin/node-gyp.js rebuild --python=/usr/bin/python3.13 >/dev/null 2>&1); then
       rm -rf "$app_next"
       return 1
     fi

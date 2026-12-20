@@ -159,6 +159,23 @@ class WygiwyhInstallerTests(unittest.TestCase):
             self.assertEqual((root / "version.txt").read_text(encoding="utf-8").strip(), "0.27.0")
             self.assertTrue((root / "app" / "orig").exists())
 
+    def test_frontend_build_caps_node_heap(self) -> None:
+        # Installer: textual order matches execution order.
+        self.assertIn("--max-old-space-size=768", self.installer)
+        self.assertIn('wygiwyh_operator_node_options="${NODE_OPTIONS:-}"', self.installer)
+        self.assertLess(
+            self.installer.index('wygiwyh_operator_node_options="${NODE_OPTIONS:-}"'),
+            self.installer.index("setup_nodejs"),
+        )
+        # CT updater: follow calls update_script -> setup_nodejs -> stage.
+        # The capture must happen at update_script entry, before either path
+        # can run setup_nodejs, and the stage builder must consume it.
+        self.assertIn("--max-old-space-size=768", self.ct)
+        capture = 'local wygiwyh_operator_node_options="${NODE_OPTIONS:-}"'
+        self.assertIn(capture, self.ct)
+        update_body = self.ct[self.ct.index("function update_script()"):]
+        self.assertLess(update_body.index(capture), update_body.index("setup_nodejs"))
+
     def test_metadata(self) -> None:
         self.assertEqual(self.meta["slug"], "wygiwyh")
         self.assertEqual(self.meta["interface_port"], 18116)

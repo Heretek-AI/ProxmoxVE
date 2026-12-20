@@ -199,7 +199,7 @@ wygiwyh_stage_release() {
   rm -f "$tmp_tar"
 
   if [[ -d "${app_next}/frontend" ]]; then
-    if ! (cd "${app_next}/frontend" && npm ci --no-audit --no-fund >/dev/null 2>&1 && npm run build >/dev/null 2>&1); then
+    if ! (cd "${app_next}/frontend" && NODE_OPTIONS="${wygiwyh_operator_node_options:---max-old-space-size=768}" npm ci --no-audit --no-fund >/dev/null 2>&1 && NODE_OPTIONS="${wygiwyh_operator_node_options:---max-old-space-size=768}" npm run build >/dev/null 2>&1); then
       rm -rf "$app_next"
       return 1
     fi
@@ -276,6 +276,7 @@ function update_script() {
     exit
   fi
 
+  local wygiwyh_operator_node_options="${NODE_OPTIONS:-}"
   if ! command -v node >/dev/null 2>&1; then
     NODE_VERSION="22" setup_nodejs
   fi

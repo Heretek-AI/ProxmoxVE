@@ -161,21 +161,21 @@ opencti_stage_release() {
   fi
   rm -f "$tmp_tar"
 
-  if [[ -d "${app_next}/opencti-platform/opencti-graphql/node_modules/node-calls-python" ]]; then
-    if ! (
-      cd "${app_next}/opencti-platform/opencti-graphql/node_modules/node-calls-python" || exit 1
-      opencti_gyp_shim="$(mktemp -d /tmp/opencti-gyp.XXXXXX)" || exit 1
-      printf '#!/bin/sh\nexec /usr/bin/python3.13-config "$@"\n' >"${opencti_gyp_shim}/python3-config" || { rm -rf "${opencti_gyp_shim}"; exit 1; }
-      chmod 0755 "${opencti_gyp_shim}/python3-config" || { rm -rf "${opencti_gyp_shim}"; exit 1; }
-      opencti_gyp_rc=0
-      PATH="${opencti_gyp_shim}:${PATH}" PYTHON=/usr/bin/python3.13 node ../node-gyp/bin/node-gyp.js rebuild --python=/usr/bin/python3.13 >/dev/null 2>&1 || opencti_gyp_rc=$?
-      rm -rf "${opencti_gyp_shim}"
-      exit ${opencti_gyp_rc}
-    ); then
-      rm -rf "$app_next"
-      return 1
-    fi
+  # See installer: upstream binding needs libpython3.11; do not rebuild
+  # against 3.13. Install uv-managed CPython 3.11 for the bridge instead.
+  if ! uv python install 3.11 >/dev/null 2>&1; then
+    rm -rf "$app_next" "$venv_next"
+    return 1
   fi
+  local opencti_py311_bin opencti_py311_home
+  opencti_py311_bin="$(uv python find 3.11 2>/dev/null || true)"
+  [[ -n "$opencti_py311_bin" && -x "$opencti_py311_bin" ]] || { rm -rf "$app_next" "$venv_next"; return 1; }
+  opencti_py311_home="$(dirname "$(dirname "${opencti_py311_bin}")")"
+  printf '%s\n' "${opencti_py311_home}" >"${app_next}/../python311-home.txt"
+  install -d -m 0755 "${OPENCTI_ROOT}/python311-shim"
+  ln -sf "${opencti_py311_bin}" "${OPENCTI_ROOT}/python311-shim/python3"
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "${opencti_py311_home}/bin/python3.11-config" >"${OPENCTI_ROOT}/python311-shim/python3-config"
+  chmod 0755 "${OPENCTI_ROOT}/python311-shim/python3-config"
 
   local py313
   py313="$(command -v python3.13 || echo /usr/bin/python3.13)"

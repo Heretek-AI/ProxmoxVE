@@ -232,8 +232,12 @@ class OpenCTIInstallerTests(unittest.TestCase):
                 self.assertNotIn("app/opencti-graphql", text)
                 self.assertNotIn("opencti-worker/src", text)
         self.assertIn("exec node build/back.mjs", self.installer)
-        self.assertIn("--python=/usr/bin/python3.13", self.installer)
-        self.assertIn("--python=/usr/bin/python3.13", self.ct)
+        self.assertIn("uv python install 3.11", self.installer)
+        self.assertIn("uv python install 3.11", self.ct)
+        self.assertIn("python311-shim", self.installer)
+        self.assertIn("python311-shim", self.ct)
+        self.assertNotIn("node-gyp.js rebuild", self.installer)
+        self.assertNotIn("node-gyp.js rebuild", self.ct)
         self.assertIn('cd "${OPENCTI_ROOT}/app/worker"', self.installer)
 
     def test_metadata(self) -> None:

@@ -571,7 +571,7 @@ old_listen = ".listen(3000)"
 new_listen = '.listen({port: Number(process.env.BG_HELPER_PORT || "18261"), hostname: "127.0.0.1"})'
 if old_listen not in text and new_listen not in text:
     sys.stderr.write("bg-helper src/index.ts missing expected .listen(3000)\n")
-    raise SystemExit(1)
+    quit(1)
 text = text.replace(old_listen, new_listen, 1)
 text = text.replace(
     'console.log("Server started at http://0.0.0.0:3000");',

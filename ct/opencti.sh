@@ -171,14 +171,20 @@ opencti_stage_release() {
   opencti_py311_bin="$(uv python find 3.11 2>/dev/null || true)"
   [[ -n "$opencti_py311_bin" && -x "$opencti_py311_bin" ]] || { rm -rf "$app_next" "$venv_next"; return 1; }
   opencti_py311_home="$(dirname "$(dirname "${opencti_py311_bin}")")"
-  if ! printf '%s\n' "${opencti_py311_home}" >"${app_next}/../python311-home.txt" ||
+  if ! printf '%s\n' "${opencti_py311_home}" >"${app_next}/../python311-home.txt.tmp" ||
     ! install -d -m 0755 "${OPENCTI_ROOT}/python311-shim" ||
     ! ln -sf "${opencti_py311_bin}" "${OPENCTI_ROOT}/python311-shim/python3" ||
-    ! printf '#!/bin/sh\nexec "%s" "$@"\n' "${opencti_py311_home}/bin/python3.11-config" >"${OPENCTI_ROOT}/python311-shim/python3-config" ||
-    ! chmod 0755 "${OPENCTI_ROOT}/python311-shim/python3-config"; then
-    rm -rf "$app_next" "$venv_next" "${app_next}/../bin.opencti.next"
+    ! printf '#!/bin/sh\nexec "%s" "$@"\n' "${opencti_py311_home}/bin/python3.11-config" >"${OPENCTI_ROOT}/python311-shim/python3-config.tmp" ||
+    ! chmod 0755 "${OPENCTI_ROOT}/python311-shim/python3-config.tmp"; then
+    rm -rf "$app_next" "$venv_next" "${app_next}/../bin.opencti.next" "${app_next}/../python311-home.txt.tmp" "${OPENCTI_ROOT}/python311-shim/python3-config.tmp"
     return 1
   fi
+  # Publish atomically only after both temp writes completed; keep the
+  # previous files as .previous for rollback.
+  [[ -f "${OPENCTI_ROOT}/python311-home.txt" ]] && cp -a "${OPENCTI_ROOT}/python311-home.txt" "${OPENCTI_ROOT}/python311-home.txt.previous"
+  [[ -f "${OPENCTI_ROOT}/python311-shim/python3-config" ]] && cp -a "${OPENCTI_ROOT}/python311-shim/python3-config" "${OPENCTI_ROOT}/python311-shim/python3-config.previous"
+  mv -f "${app_next}/../python311-home.txt.tmp" "${OPENCTI_ROOT}/python311-home.txt"
+  mv -f "${OPENCTI_ROOT}/python311-shim/python3-config.tmp" "${OPENCTI_ROOT}/python311-shim/python3-config"
   # Stage the regenerated launcher (same content as the installer) so the
   # Python 3.11 bridge wiring reaches the restarted service on update.
   if ! cat >"${app_next}/../bin.opencti.next" <<EOF
@@ -245,22 +251,29 @@ opencti_rollback_and_probe() {
   # Move a live directory aside only when its backup exists; a swap that
   # failed part-way may have left one live tree untouched at its path.
   if [[ -d "$app_prev" && -e "$app_dir" ]]; then
-    mv "$app_dir" "${app_dir}.failed" || true
+    mv "$app_dir" "${app_dir}.failed" || msg_error "Could not move ${app_dir} aside"
   fi
   if [[ -d "$venv_prev" && -e "$venv_dir" ]]; then
-    mv "$venv_dir" "${venv_dir}.failed" || true
+    mv "$venv_dir" "${venv_dir}.failed" || msg_error "Could not move ${venv_dir} aside"
   fi
-  # Restore whichever backups exist; always restart services below rather
-  # than stranding them stopped.
-  if [[ -d "$app_prev" ]]; then
+  # Restore a backup only when its live path is gone (mv into an existing
+  # directory would nest the backup inside the live tree); always restart
+  # services below rather than stranding them stopped.
+  if [[ -d "$app_prev" && ! -e "$app_dir" ]]; then
     mv "$app_prev" "$app_dir" || true
   fi
-  if [[ -d "$venv_prev" ]]; then
+  if [[ -d "$venv_prev" && ! -e "$venv_dir" ]]; then
     mv "$venv_prev" "$venv_dir" || true
   fi
   if [[ -f "${OPENCTI_ROOT}/bin.opencti.previous" ]]; then
     mv -f "${OPENCTI_ROOT}/bin.opencti.previous" "${OPENCTI_ROOT}/bin/opencti"
     ln -sf "${OPENCTI_ROOT}/bin/opencti" /usr/local/bin/opencti
+  fi
+  if [[ -f "${OPENCTI_ROOT}/python311-home.txt.previous" ]]; then
+    mv -f "${OPENCTI_ROOT}/python311-home.txt.previous" "${OPENCTI_ROOT}/python311-home.txt"
+  fi
+  if [[ -f "${OPENCTI_ROOT}/python311-shim/python3-config.previous" ]]; then
+    mv -f "${OPENCTI_ROOT}/python311-shim/python3-config.previous" "${OPENCTI_ROOT}/python311-shim/python3-config"
   fi
 
   if ! systemctl restart opencti; then
@@ -360,7 +373,7 @@ function update_script() {
   fi
 
   printf '%s\n' "$version" > "${OPENCTI_ROOT}/version.txt"
-  rm -rf "$app_prev" "$venv_prev" "${OPENCTI_ROOT}/bin.opencti.previous"
+  rm -rf "$app_prev" "$venv_prev" "${OPENCTI_ROOT}/bin.opencti.previous" "${OPENCTI_ROOT}/python311-home.txt.previous" "${OPENCTI_ROOT}/python311-shim/python3-config.previous"
   msg_ok "Updated ${APP} to ${version}"
   exit
 }

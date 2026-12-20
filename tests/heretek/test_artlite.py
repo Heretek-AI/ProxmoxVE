@@ -583,6 +583,7 @@ class InstallScriptTests(unittest.TestCase):
         )
         self.assertIn('ARTLITE_VERSION="${ARTLITE_VERSION_SUPPLIED:-latest}"', text)
         self.assertNotIn("TAP_RELEASE_BASE=", text)
+        self.assertNotIn("TAP_REPO", text)
         self.assertNotIn('tap_pkg_install artlite "${ARTLITE_VERSION:-latest}"', text)
         # Thread: "latest" is resolved for the initial source checkout too.
         self.assertIn(
@@ -615,9 +616,9 @@ class InstallScriptTests(unittest.TestCase):
             + 'curl() {\n'
             + '  local url="${@: -1}"\n'
             + '  case "$url" in\n'
-            + '    */pkg/packages.json) printf "%s" "$MOCK_REG_BODY" ;;\n'
-            + '    */releases/download/artlite-0.1.0/manifest.json) [[ -n "${MOCK_MANIFEST_BODY:-}" ]] && printf "%s" "$MOCK_MANIFEST_BODY" || return 22 ;;\n'
-            + '    */manifest.json) [[ -n "${MOCK_CUSTOM_MANIFEST:-}" ]] && printf "%s" "$MOCK_CUSTOM_MANIFEST" || return 22 ;;\n'
+            + '    https://raw.githubusercontent.com/Heretek-AI/homebrew-tap/main/pkg/packages.json) printf "%s" "$MOCK_REG_BODY" ;;\n'
+            + '    https://github.com/Heretek-AI/homebrew-tap/releases/download/artlite-0.1.0/manifest.json) [[ -n "${MOCK_MANIFEST_BODY:-}" ]] && printf "%s" "$MOCK_MANIFEST_BODY" || return 22 ;;\n'
+            + '    https://example.invalid/releases/manifest.json) [[ -n "${MOCK_CUSTOM_MANIFEST:-}" ]] && printf "%s" "$MOCK_CUSTOM_MANIFEST" || return 22 ;;\n'
             + '    *) return 22 ;;\n'
             + '  esac\n'
             + '}\n'
@@ -678,6 +679,15 @@ class InstallScriptTests(unittest.TestCase):
             + 'artlite_tap_available; echo rc=$?'
         )
         self.assertIn("rc=1", r_explicit_unpub.stdout, r_explicit_unpub.stdout + r_explicit_unpub.stderr)
+
+        r_ignore_tap_repo = run_bash(
+            script_prefix
+            + 'TAP_REPO="evil/fork" '
+            + 'MOCK_REG_BODY=\'{"packages":{"artlite":{"version":"0.1.0"}}}\' '
+            + 'MOCK_MANIFEST_BODY=\'{"package":"artlite","releases":{"0.1.0":{"linux-x86_64":{"sha256":"abc"}}}}\' '
+            + 'artlite_tap_available; echo rc=$?'
+        )
+        self.assertIn("rc=0", r_ignore_tap_repo.stdout, r_ignore_tap_repo.stdout + r_ignore_tap_repo.stderr)
 
     def test_shellcheck_severity_warning(self):
         exe = SHELLCHECK if Path(SHELLCHECK).is_file() else None

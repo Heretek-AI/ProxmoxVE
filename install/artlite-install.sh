@@ -99,10 +99,9 @@ artlite_tap_available() {
   local arch="${TAP_ARCH:-linux-x86_64}"
   local ver="${ARTLITE_VERSION:-latest}"
   if [[ -z "$base" ]]; then
-    local repo="${TAP_REPO:-Heretek-AI/homebrew-tap}"
     if [[ "$ver" == "latest" ]]; then
       local reg
-      reg="$(curl -fsSL --proto '=https' --tlsv1.2 --max-time 15 "https://raw.githubusercontent.com/${repo}/main/pkg/packages.json" 2>/dev/null)" || return 1
+      reg="$(curl -fsSL --proto '=https' --tlsv1.2 --max-time 15 "https://raw.githubusercontent.com/Heretek-AI/homebrew-tap/main/pkg/packages.json" 2>/dev/null)" || return 1
       ver="$(printf '%s' "$reg" | python3 -c '
 import json, sys
 try:
@@ -119,7 +118,7 @@ if isinstance(entry, dict) and isinstance(entry.get("version"), str):
     elif [[ ! "$ver" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$ver" == *..* ]]; then
       return 1
     fi
-    base="https://github.com/${repo}/releases/download/artlite-${ver}"
+    base="https://github.com/Heretek-AI/homebrew-tap/releases/download/artlite-${ver}"
   fi
   local tmp found
   tmp="$(curl -fsSL --proto '=https' --tlsv1.2 --max-time 15 "$base/manifest.json" 2>/dev/null)" || return 1

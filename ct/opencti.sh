@@ -104,7 +104,9 @@ opencti_health_once() {
 opencti_wait_for_health() {
   local port deadline
   port="$(opencti_env_port)"
-  deadline=$((SECONDS + 240))
+  OPENCTI_EFFECTIVE_HEALTH_TIMEOUT_SECS="${OPENCTI_HEALTH_TIMEOUT_SECS:-240}"
+  [[ "$OPENCTI_EFFECTIVE_HEALTH_TIMEOUT_SECS" =~ ^[0-9]{1,9}$ ]] && (( 10#$OPENCTI_EFFECTIVE_HEALTH_TIMEOUT_SECS > 0 )) || OPENCTI_EFFECTIVE_HEALTH_TIMEOUT_SECS=240
+  deadline=$((SECONDS + 10#$OPENCTI_EFFECTIVE_HEALTH_TIMEOUT_SECS))
   while (( SECONDS < deadline )); do
     if opencti_health_once "$port"; then
       return 0
@@ -236,20 +238,18 @@ EOF
     rm -rf "$app_next" "$venv_next" "$bridge_next"
     return 1
   fi
-  if [[ -f "${app_next}/opencti-platform/opencti-graphql/src/python/requirements.txt" ]]; then
-    if ! uv pip install --no-build --python "${bridge_next}/bin/python" \
+  if [[ -f "${app_next}/opencti-platform/opencti-graphql/src/python/requirements.txt" ]] &&
+    ! uv pip install --no-build --python "${bridge_next}/bin/python" \
       -r "${app_next}/opencti-platform/opencti-graphql/src/python/requirements.txt" >/dev/null 2>&1; then
-      rm -rf "$app_next" "$venv_next" "$bridge_next"
-      return 1
-    fi
+    rm -rf "$app_next" "$venv_next" "$bridge_next"
+    return 1
   fi
-  if [[ -f "${app_next}/opencti-platform/opencti-graphql/src/python/requirements.txt" ]]; then
-    if ! uv pip install --no-build --python "${venv_next}/bin/python" \
+  if [[ -f "${app_next}/opencti-platform/opencti-graphql/src/python/requirements.txt" ]] &&
+    ! uv pip install --no-build --python "${venv_next}/bin/python" \
       -r "${app_next}/opencti-platform/opencti-graphql/src/python/requirements.txt" \
       "opentelemetry-exporter-prometheus==0.56b0" >/dev/null 2>&1; then
-      rm -rf "$app_next" "$venv_next"
-      return 1
-    fi
+    rm -rf "$app_next" "$venv_next"
+    return 1
   fi
   return 0
 }

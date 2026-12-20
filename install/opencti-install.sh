@@ -159,7 +159,9 @@ opencti_health_once() {
 opencti_wait_for_health() {
   local port deadline
   port="$(opencti_env_port)"
-  deadline=$((SECONDS + 240))
+  OPENCTI_EFFECTIVE_HEALTH_TIMEOUT_SECS="${OPENCTI_HEALTH_TIMEOUT_SECS:-240}"
+  [[ "$OPENCTI_EFFECTIVE_HEALTH_TIMEOUT_SECS" =~ ^[0-9]{1,9}$ ]] && (( 10#$OPENCTI_EFFECTIVE_HEALTH_TIMEOUT_SECS > 0 )) || OPENCTI_EFFECTIVE_HEALTH_TIMEOUT_SECS=240
+  deadline=$((SECONDS + 10#$OPENCTI_EFFECTIVE_HEALTH_TIMEOUT_SECS))
   while (( SECONDS < deadline )); do
     if opencti_health_once "$port"; then
       return 0
@@ -454,7 +456,7 @@ EOF
 
   msg_info "Waiting for OpenCTI /health"
   if ! opencti_wait_for_health; then
-    msg_error "OpenCTI failed /health probe within 240s"
+    msg_error "OpenCTI failed /health probe within ${OPENCTI_EFFECTIVE_HEALTH_TIMEOUT_SECS:-240}s"
     exit 1
   fi
   msg_ok "OpenCTI is healthy"

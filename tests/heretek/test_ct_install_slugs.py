@@ -45,85 +45,161 @@ UPDATE_ONLY_LEGACY_ALLOWLIST = frozenset(
 
 _SLUG_VARS = r"(?:APP|NSAPP|var_install)"
 _ASSIGN_LHS_RE = re.compile(rf"^(?:export\s+)?({_SLUG_VARS})=(.*)$")
-_SLUG_UNSUPPORTED_RE = re.compile(
-    rf"^(?:(?:declare|typeset|readonly|export)(?=\s).*\s"
-    rf"|(?:[A-Za-z_]\w*=(?:\"[^\"]*\"|'[^']*'|[^\s\"'`$;|&<>()]*)\s+)*)"
-    rf"{_SLUG_VARS}\+?="
-)
+_SLUG_OPERAND_RE = re.compile(rf"^{_SLUG_VARS}\+?=")
+_ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_]\w*\+?=")
+_DECL_COMMANDS = frozenset({"declare", "typeset", "readonly", "export"})
 _DOUBLE_QUOTED_RHS_RE = re.compile(r'^"([^"]*)"(?:\s+#.*)?$')
 _SINGLE_QUOTED_RHS_RE = re.compile(r"^'([^']*)'(?:\s+#.*)?$")
 _UNQUOTED_RHS_RE = re.compile(r"""^([^\s"'#`;|&<>()]*)(?:\s+#.*)?$""")
 _FUNC_START_RE = re.compile(
     r"^(?:function\s+[A-Za-z_][\w-]*(?:\s*\(\))?|[A-Za-z_][\w-]*\s*\(\))\s*(?:\{|$)"
 )
-_HEREDOC_START_RE = re.compile(r"""(?<!<)<<(?!<)-?\s*['"]?([A-Za-z_]\w*)['"]?""")
 
 
-def _unquoted_brace_delta(line: str) -> int:
-    """Count top-level bash block brace depth change on a line."""
-    delta = 0
+def _iter_unquoted(text: str):
+    """Yield (index, ch) for unquoted chars; yields (i, '#') on comment start and stops."""
     in_sq = False
     in_dq = False
     escaped = False
-    i = 0
-    n = len(line)
-    while i < n:
-        ch = line[i]
+    for i, ch in enumerate(text):
         if escaped:
             escaped = False
-            i += 1
             continue
         if in_sq:
             if ch == "'":
                 in_sq = False
-            i += 1
             continue
         if ch == "\\":
             escaped = True
-            i += 1
             continue
         if in_dq:
             if ch == '"':
                 in_dq = False
-            i += 1
             continue
         if ch == "'":
             in_sq = True
         elif ch == '"':
             in_dq = True
-        elif ch == "#" and (i == 0 or line[i - 1] in " \t;|&("):
+        elif ch == "#":
+            if i == 0 or text[i - 1] in " \t;|&({":
+                yield i, "#"
+                return
+        else:
+            yield i, ch
+
+
+def _split_shell_words(text: str) -> list[str]:
+    """Split a shell line into operands, respecting quotes and comments."""
+    words: list[str] = []
+    start = 0
+    end = len(text)
+    for i, ch in _iter_unquoted(text):
+        if ch == "#":
+            end = i
             break
-        elif ch == "$" and i + 1 < n and line[i + 1] == "{":
-            i += 2
-            pdepth = 1
-            while i < n and pdepth > 0:
-                if line[i] == "\\":
-                    i += 2
-                    continue
-                if line[i] == "{":
-                    pdepth += 1
-                elif line[i] == "}":
-                    pdepth -= 1
-                i += 1
+        if ch.isspace():
+            if i > start:
+                words.append(text[start:i])
+            start = i + 1
+    if end > start:
+        words.append(text[start:end])
+    return words
+
+
+def _is_unsupported_slug_line(stripped: str) -> bool:
+    """Return True if a shell command/declaration assigns APP/NSAPP/var_install."""
+    words = _split_shell_words(stripped)
+    if not words:
+        return False
+    if words[0] in _DECL_COMMANDS:
+        return any(_SLUG_OPERAND_RE.match(word) for word in words[1:])
+    for word in words:
+        if not _ENV_ASSIGN_RE.match(word):
+            break
+        if _SLUG_OPERAND_RE.match(word):
+            return True
+    return False
+
+
+def _split_shell_statements(segment: str) -> list[str]:
+    """Split a shell snippet on unquoted statement separators, ignoring comments."""
+    stmts: list[str] = []
+    start = 0
+    end = len(segment)
+    for i, ch in _iter_unquoted(segment):
+        if ch == "#":
+            end = i
+            break
+        if ch in ";|&" and not (ch == "&" and i > 0 and segment[i - 1] in "><"):
+            if stmt := segment[start:i].strip():
+                stmts.append(stmt)
+            start = i + 1
+    if stmt := segment[start:end].strip():
+        stmts.append(stmt)
+    return stmts
+
+
+def _find_heredoc_delimiter(line: str) -> str | None:
+    """Return the heredoc delimiter if an unquoted <<TAG or <<-TAG operator appears."""
+    skip_until = 0
+    for i, ch in _iter_unquoted(line):
+        if i < skip_until:
             continue
+        if ch == "#":
+            break
+        if ch == "<" and line[i : i + 2] == "<<":
+            if line[i : i + 3] == "<<<":
+                skip_until = i + 3
+                continue
+            j = i + 2 + (1 if line[i + 2 : i + 3] == "-" else 0)
+            while j < len(line) and line[j] in " \t":
+                j += 1
+            if m := re.match(r"""\\?(['"]?)([A-Za-z_]\w*)\1""", line[j:]):
+                return m.group(2)
+            skip_until = j
+    return None
+
+
+def _unquoted_brace_delta(line: str) -> int:
+    """Count top-level bash block brace depth change on a line."""
+    delta = 0
+    skip_until = 0
+    n = len(line)
+    for i, ch in _iter_unquoted(line):
+        if i < skip_until:
+            continue
+        if ch == "#":
+            break
+        if ch == "$" and line[i : i + 2] == "${":
+            j = i + 2
+            pdepth = 1
+            while j < n and pdepth > 0:
+                if line[j] == "\\":
+                    j += 2
+                    continue
+                if line[j] == "{":
+                    pdepth += 1
+                elif line[j] == "}":
+                    pdepth -= 1
+                j += 1
+            skip_until = j
         elif ch == "{":
             if m := re.match(r"\{\d+(?:,\d*)?\}", line[i:]):
-                i += m.end()
+                skip_until = i + m.end()
                 continue
             delta += 1
         elif ch == "}":
             delta -= 1
-        i += 1
     return delta
 
 
 def _reject_slug_assignments_in_func(segment: str) -> None:
     """Reject top-level-style slug assignments placed inside a function body."""
-    for part in segment.split(";"):
-        stmt = part.strip().lstrip("{ \t")
+    for part in _split_shell_statements(segment):
+        stmt = part.lstrip("{ \t")
         if not stmt or stmt.startswith("#") or stmt == "}":
             continue
-        if _ASSIGN_LHS_RE.match(stmt) or _SLUG_UNSUPPORTED_RE.match(stmt):
+        if _ASSIGN_LHS_RE.match(stmt) or _is_unsupported_slug_line(stmt):
             raise ValueError(f"Unsupported slug assignment inside function: {stmt!r}")
 
 
@@ -131,7 +207,7 @@ def _parse_slug_assignment(stripped: str) -> tuple[str, str, bool] | None:
     """Parse an APP=, NSAPP=, or var_install= line; raise ValueError if malformed."""
     lhs_match = _ASSIGN_LHS_RE.match(stripped)
     if not lhs_match:
-        if _SLUG_UNSUPPORTED_RE.match(stripped):
+        if _is_unsupported_slug_line(stripped):
             raise ValueError(f"Unsupported slug assignment: {stripped!r}")
         return None
     name, rhs = lhs_match.group(1), lhs_match.group(2)
@@ -167,8 +243,8 @@ def resolve_ct_install_slug(
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
-        if m := _HEREDOC_START_RE.search(stripped):
-            heredoc_end = m.group(1)
+        if delim := _find_heredoc_delimiter(stripped):
+            heredoc_end = delim
         if func_depth == 0 and not pending_func and _FUNC_START_RE.match(stripped):
             if "{" in stripped:
                 inline_body = stripped[stripped.index("{") + 1 :]
@@ -334,15 +410,30 @@ class CtInstallSlugsTests(unittest.TestCase):
             "variables\n"
             "declare OTHER=1\n"
             "readonly SOME_FLAG=true\n"
+            'readonly HELP_TEXT="use var_install=redis-install"\n'
             "local var_install=ignored\n"
             "local OTHER=1 var_install=ignored\n"
+            "cat <<'EOF' >/dev/null\n"
+            "var_install=inside-heredoc\n"
+            "EOF\n"
             "update_script() {\n"
             "  local var_install=ignored\n"
             "}\n"
+            'helper() { echo "; var_install=x"; }\n'
         )
         ns_unrel, vi_unrel = resolve_ct_install_slug(unrelated, "redis")
         self.assertEqual(ns_unrel, "redis")
         self.assertEqual(vi_unrel, "redis-install")
+
+        quoted_heredoc = (
+            'APP="Redis"\n'
+            "variables\n"
+            'echo "<<EOF"\n'
+            "var_install=../evil-install\n"
+        )
+        _ns_qh, vi_qh = resolve_ct_install_slug(quoted_heredoc, "redis")
+        self.assertEqual(vi_qh, "../evil-install")
+        self.assertFalse(is_safe_install_slug(vi_qh))
 
     def test_resolver_accepts_app_trailing_whitespace_and_comments(self) -> None:
         for header in (

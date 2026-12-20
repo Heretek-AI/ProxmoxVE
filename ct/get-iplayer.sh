@@ -8,7 +8,7 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-r
 # Source: https://github.com/get-iplayer/get_iplayer
 
 APP="Get_iPlayer"
-var_tags="${var_tags:-media;downloads;bbc}"
+var_tags="${var_tags:-media;pvr;perl}"
 var_cpu="${var_cpu:-2}"
 var_ram="${var_ram:-2048}"
 var_disk="${var_disk:-16}"
@@ -17,12 +17,6 @@ var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
-# Optional bind overrides, honoured the same way in the ct and install
-# scripts: empty keeps the tap formula service bind loopback
-# 127.0.0.1:18051 (plain HTTP, no authentication). Set
-# var_get_iplayer_base_url to the full public proxy URL (for example
-# https://get-iplayer.example.com/) when fronted by an HTTPS reverse
-# proxy so generated streaming links use https instead of loopback.
 export var_get_iplayer_host="${var_get_iplayer_host:-}"
 export var_get_iplayer_port="${var_get_iplayer_port:-}"
 export var_get_iplayer_base_url="${var_get_iplayer_base_url:-}"
@@ -36,20 +30,14 @@ var_install="${NSAPP}-install"
 color
 catch_errors
 
-# Stable editable service env outside the versioned tap keg (mirrors the
-# formula brew-services get-iplayer.env) so it survives 'current' swaps.
 GETIPLAYER_ENV_FILE="/opt/get-iplayer/get-iplayer.env"
 GETIPLAYER_VAR_DIR="/opt/get-iplayer/var/get-iplayer"
+GETIPLAYER_APP_DIR="/opt/get-iplayer/app"
+GETIPLAYER_VERSION_FILE="/opt/get-iplayer/version"
 GETIPLAYER_DEFAULT_HOST="127.0.0.1"
 GETIPLAYER_DEFAULT_PORT="18051"
-GETIPLAYER_PERL_VERSION="5.44.0"
-GETIPLAYER_PERL_ARCH="x86_64-linux-thread-multi"
-GETIPLAYER_PERL_PREFIX="/opt/get-iplayer/runtime/perl-${GETIPLAYER_PERL_VERSION}"
-GETIPLAYER_PERL_BIN="${GETIPLAYER_PERL_PREFIX}/bin"
+GETIPLAYER_REPO="get-iplayer/get_iplayer"
 
-# GETIPLAYER_HOST/GETIPLAYER_PORT from the per-service env file
-# (operator-editable), falling back to the tap formula service bind
-# loopback 127.0.0.1:18051 when unset or malformed.
 get_iplayer_env_value() {
   local key="$1"
   sed -n "s/^${key}=//p" "$GETIPLAYER_ENV_FILE" 2>/dev/null | tail -n 1
@@ -61,12 +49,8 @@ get_iplayer_env_host() {
     host="$(get_iplayer_env_value GETIPLAYER_HOST)"
   fi
   case "$host" in
-  '' | *[!A-Za-z0-9.:-]*)
-    host="$GETIPLAYER_DEFAULT_HOST"
-    ;;
-  *)
-    # Validated bind characters pass through unchanged.
-    ;;
+  '' | *[!A-Za-z0-9.:-]*) host="$GETIPLAYER_DEFAULT_HOST" ;;
+  *) ;;
   esac
   printf '%s\n' "$host"
 }
@@ -76,44 +60,45 @@ get_iplayer_env_port() {
   if [[ -s "$GETIPLAYER_ENV_FILE" ]]; then
     port="$(get_iplayer_env_value GETIPLAYER_PORT)"
   fi
-  case "$port" in
-  '' | *[!0-9]*)
+  if [[ ! "$port" =~ ^[0-9]{1,5}$ ]]; then
     port="$GETIPLAYER_DEFAULT_PORT"
-    ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
-  esac
-  if [[ ! "$port" =~ ^[0-9]{1,5}$ ]] || ((10#$port < 1 || 10#$port > 65535)); then
-    port="$GETIPLAYER_DEFAULT_PORT"
+  else
+    port=$((10#$port))
+    if ((port < 1 || port > 65535)); then
+      port="$GETIPLAYER_DEFAULT_PORT"
+    fi
   fi
   printf '%s\n' "$port"
 }
 
-# Bounded probe URL for the Web PVR Manager root route. Wildcard and
-# loopback binds are probed over the literal loopback URL (the server
-# speaks plain HTTP; there is no TLS listener); a specific LAN bind is
-# probed scheme-less so the URL carries no clear-text scheme literal.
 get_iplayer_probe_url() {
-  local host port
+  local host port probe_host
   host="$(get_iplayer_env_host)"
   port="$(get_iplayer_env_port)"
   case "$host" in
   0.0.0.0 | 127.* | localhost)
+    probe_host="127.0.0.1"
+    ;;
+  *)
+    probe_host="$host"
+    ;;
+  esac
+  case "$probe_host" in
+  127.0.0.1)
     printf 'http://127.0.0.1:%s/\n' "$port"
     ;;
   *)
-    printf '%s:%s/\n' "$host" "$port"
+    printf '%s:%s/\n' "$probe_host" "$port"
     ;;
   esac
 }
 
 get_iplayer_wait_for_health() {
-  local probe_url deadline code
+  local deadline probe_url code
   probe_url="$(get_iplayer_probe_url)"
   deadline=$((SECONDS + 120))
   while ((SECONDS < deadline)); do
-    code="$(curl -s -o /dev/null -w '%{http_code}' --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
+    code="$(curl -sS -o /dev/null -w '%{http_code}' --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
     if [[ "$code" == "200" ]]; then
       return 0
     fi
@@ -122,17 +107,18 @@ get_iplayer_wait_for_health() {
   return 1
 }
 
-# Roll the tap package back, restart the previous version, and probe it.
 get_iplayer_rollback_and_probe() {
-  if tap_pkg_rollback get-iplayer; then
-    systemctl restart get-iplayer || true
-    if get_iplayer_wait_for_health; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the Web PVR Manager probe; check journalctl -u get-iplayer"
-    fi
+  local backup_dir="${GETIPLAYER_APP_DIR}.bak"
+  rm -rf "${GETIPLAYER_APP_DIR}.stage"
+  if [[ -d "$backup_dir" ]]; then
+    rm -rf "$GETIPLAYER_APP_DIR"
+    mv "$backup_dir" "$GETIPLAYER_APP_DIR" || true
+  fi
+  systemctl restart get-iplayer || true
+  if get_iplayer_wait_for_health; then
+    msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
   else
-    msg_error "Rollback failed; check journalctl -u get-iplayer"
+    msg_error "Rollback version also failed the Web PVR Manager probe; check journalctl -u get-iplayer"
   fi
 }
 
@@ -141,80 +127,96 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -L /opt/get-iplayer/current && ! -x /opt/get-iplayer/current/bin/get-iplayer-web ]]; then
+  if [[ ! -x /usr/local/bin/get-iplayer-web || ! -f "$GETIPLAYER_APP_DIR/get_iplayer" ]]; then
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
-    exit 1
-  fi
   if [[ ! -s "$GETIPLAYER_ENV_FILE" ]]; then
-    msg_error "${APP} env file ${GETIPLAYER_ENV_FILE} not found; reinstall ${APP}."
-    exit 1
-  fi
-  if [[ ! -x "${GETIPLAYER_PERL_BIN}/perl" ]] ||
-    ! "${GETIPLAYER_PERL_BIN}/perl" -MConfig -e 'if ($Config{version} eq $ARGV[0] && $Config{archname} eq $ARGV[1]) { exit 0 } exit 1' "$GETIPLAYER_PERL_VERSION" "$GETIPLAYER_PERL_ARCH" 2>/dev/null; then
-    msg_error "${APP} requires the Perl ${GETIPLAYER_PERL_VERSION} (${GETIPLAYER_PERL_ARCH}) runtime at ${GETIPLAYER_PERL_BIN}; reinstall ${APP} to provision it."
+    msg_error "Get_iPlayer env file ${GETIPLAYER_ENV_FILE} not found; reinstall ${APP}."
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (get-iplayer-latest / get-iplayer-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag unless
-  # the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/get-iplayer-latest"
-    export TAP_RELEASE_BASE
-  fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
-
-  # The version is pinned deliberately. The per-package tap release
-  # ships a releases-shaped manifest, so tap_pkg_update latest cannot
-  # resolve an entry and fails closed. Keep the pin in step with
-  # homebrew-tap pkg/packages.json; a newer tap build is picked up when
-  # this script's pin is bumped.
-  local version="3.37"
-
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch
-  # or verification failure.
-  local current_before=""
-  current_before=$(readlink /opt/get-iplayer/current 2>/dev/null || true)
-  if ! tap_pkg_update get-iplayer "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/get-iplayer/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      get_iplayer_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
+  local release_json release_tag version tarball_url current_version
+  msg_info "Checking latest ${APP} release on GitHub"
+  release_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
+    -H "Accept: application/vnd.github+json" \
+    "https://api.github.com/repos/${GETIPLAYER_REPO}/releases/latest")"
+  release_tag="$(jq -r '.tag_name // empty' <<<"$release_json")"
+  version="${release_tag#v}"
+  tarball_url="$(jq -r '.tarball_url // empty' <<<"$release_json")"
+  if [[ -z "$version" || -z "$tarball_url" ]]; then
+    msg_error "Failed to resolve latest ${APP} release metadata from GitHub."
     exit 1
   fi
-  msg_ok "Updated ${APP} package"
+  current_version=""
+  [[ -s "$GETIPLAYER_VERSION_FILE" ]] && current_version="$(tr -d '[:space:]' <"$GETIPLAYER_VERSION_FILE")"
+  if [[ "$current_version" == "$version" ]]; then
+    msg_ok "${APP} is already at version ${version}"
+    exit 0
+  fi
+
+  local work_dir stage_dir archive
+  work_dir="$(mktemp -d)"
+  archive="${work_dir}/get-iplayer.tar.gz"
+  stage_dir="${GETIPLAYER_APP_DIR}.stage"
+  rm -rf "$stage_dir"
+
+  msg_info "Downloading and staging ${APP} ${version}"
+  if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$archive" "$tarball_url"; then
+    rm -rf "$work_dir"
+    msg_error "Failed to download ${APP} ${version} archive."
+    exit 1
+  fi
+  mkdir -p "$stage_dir"
+  if ! tar -xzf "$archive" -C "$stage_dir" --strip-components=1; then
+    rm -rf "$work_dir" "$stage_dir"
+    msg_error "Failed to extract ${APP} ${version} archive."
+    exit 1
+  fi
+  rm -rf "$work_dir"
+  if [[ ! -f "${stage_dir}/get_iplayer" || ! -f "${stage_dir}/get_iplayer.cgi" ]]; then
+    rm -rf "$stage_dir"
+    msg_error "Extracted ${APP} ${version} archive is missing get_iplayer or get_iplayer.cgi."
+    exit 1
+  fi
+  chmod 755 "${stage_dir}/get_iplayer" "${stage_dir}/get_iplayer.cgi"
+  chmod -R a+rX "$stage_dir"
+  if ! perl "${stage_dir}/get_iplayer" -V >/dev/null 2>&1; then
+    rm -rf "$stage_dir"
+    msg_error "Staged ${APP} ${version} failed Perl syntax/version check."
+    exit 1
+  fi
+  msg_ok "Staged ${APP} ${version}"
+
+  msg_info "Stopping ${APP} and swapping application tree"
+  systemctl stop get-iplayer || true
+  rm -rf "${GETIPLAYER_APP_DIR}.bak"
+  mv "$GETIPLAYER_APP_DIR" "${GETIPLAYER_APP_DIR}.bak" || {
+    rm -rf "$stage_dir"
+    get_iplayer_rollback_and_probe
+    exit 1
+  }
+  mv "$stage_dir" "$GETIPLAYER_APP_DIR" || {
+    get_iplayer_rollback_and_probe
+    exit 1
+  }
+  msg_ok "Swapped ${APP} application tree"
 
   msg_info "Restarting Service"
   if ! systemctl restart get-iplayer; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
+    msg_error "Failed to restart ${APP} on version ${version}; rolling back"
     get_iplayer_rollback_and_probe
     exit 1
   fi
   msg_ok "Restarted Service"
 
-  # A swapped-in package can pass checksum verification yet fail to
-  # serve (for example a missing host Perl ABI or ffmpeg). Probe the
-  # Web PVR Manager root route before reporting success; on failure
-  # roll back, restart the previous version, and probe that too.
   if get_iplayer_wait_for_health; then
-    msg_ok "Updated successfully!"
+    printf '%s\n' "$version" >"$GETIPLAYER_VERSION_FILE"
+    rm -rf "${GETIPLAYER_APP_DIR}.bak"
+    msg_ok "Updated ${APP} to ${version}!"
     exit 0
   fi
-  msg_error "${APP} did not pass the Web PVR Manager probe on the updated package; rolling back"
+  msg_error "${APP} did not pass the Web PVR Manager probe on ${version}; rolling back"
   get_iplayer_rollback_and_probe
   exit 1
 }
@@ -223,11 +225,13 @@ start
 build_container
 description
 
+readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Get_iPlayer Web PVR Manager (plain HTTP, no authentication, on the container bind/port; upstream has no TLS listener of its own):${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}${IP}:${GETIPLAYER_DEFAULT_PORT}${CL}"
-echo -e "${INFO}${YW} The installer binds loopback ${GETIPLAYER_DEFAULT_HOST}:${GETIPLAYER_DEFAULT_PORT} by default (the tap formula service bind). Upstream describes its Web PVR Manager as the most insecure web-based PVR manager: it has no authentication and can start downloads and stream recordings. Never expose it directly; front it with your own authenticated TLS reverse proxy and keep the loopback bind. Set GETIPLAYER_HOST/GETIPLAYER_PORT and optional GETIPLAYER_BASE_URL (the full public proxy URL when the proxy serves HTTPS) in ${GETIPLAYER_ENV_FILE} (mode 0600), then: systemctl restart get-iplayer.${CL}"
-echo -e "${INFO}${YW} The service runs with HOME=${GETIPLAYER_VAR_DIR}, so its profile (.get_iplayer options, programme cache, history, PVR searches) is separate from a direct CLI run; recordings default to ${GETIPLAYER_VAR_DIR}/recordings.${CL}"
-echo -e "${INFO}${YW} The web service does not run PVR searches on a timer: get-iplayer --pvr runs the saved queue once by upstream design. Schedule it with cron or a systemd timer using HOME=/opt/get-iplayer/var/get-iplayer.${CL}"
-echo -e "${INFO}${YW} Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback get-iplayer && systemctl restart get-iplayer${CL}"
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Get_iPlayer Web PVR Manager (plain HTTP, NO authentication; upstream warns this is insecure to expose directly):%s\n%s%shttp://127.0.0.1:18051/%s\n%s%s Env file: /opt/get-iplayer/get-iplayer.env (mode 0600). Service profile/history/PVR searches: /opt/get-iplayer/var/get-iplayer/.get_iplayer; recordings directory: /opt/get-iplayer/var/get-iplayer/recordings.%s\n%s%s CLI with the service profile: HOME=/opt/get-iplayer/var/get-iplayer get-iplayer --pvr (runs the saved queue once; schedule with cron/systemd timer if needed).%s\n%s%s The Web PVR Manager binds loopback 127.0.0.1:18051 by default. Never expose port 18051 directly; front it with your own authenticated TLS reverse proxy first and set GETIPLAYER_BASE_URL if needed.%s' \
+  "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${TAB}" "${BGN}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_footer}"

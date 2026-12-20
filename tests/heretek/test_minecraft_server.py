@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
-"""Regression tests for the Minecraft Server LXC installer (issue #412).
+"""Regression tests for the native Minecraft Server LXC installer (issue #412).
 
 Covers the contract the installer must keep:
   * the ct script's first three lines stay fixed, NSAPP is pinned for the
     space-containing "Minecraft Server" APP name, and the bind/EULA vars
     are exported to the install script,
-  * installation consumes the homebrew-tap standalone package through
-    ``tap_pkg_install minecraft-server`` with the exact 26.4 pin and the
-    per-package minecraft-server-latest release base, failing closed
-    until the artifact is published,
+  * installation fetches Mojang's official ``server.jar`` directly from
+    ``piston-meta.mojang.com`` with SHA-1 verification, without tap-pkg.func,
   * Java 25 is provisioned via the core ``setup_java`` helper and
     verified before the service is enabled,
-  * the editable server.properties is seeded once from the keg sample
+  * the editable server.properties is seeded once from the sample
     with validated host/port and one generated RCON password (mode
     0600, never printed, never regenerated over an existing config),
     with query/RCON disabled and loopback 127.0.0.1:18138 by default,
@@ -20,16 +18,15 @@ Covers the contract the installer must keep:
     EULA for the operator, preserves existing files, and leaves the
     unit installed/enabled but not started until acceptance,
   * the TCP port probe is bounded (timeout + deadline), and install /
-    update gate on it; update rolls back conditionally once when the
-    restart/probe fails,
+    update gate on it; update downloads & SHA-1 verifies before stopping
+    the service, backs up the existing jar, writes the version marker
+    only after the probe passes, and rolls back on failure,
   * host/port validation accepts only loopback/wildcard/localhost/IPv4
     and 1-65535 ports,
   * catalog metadata matches the ct defaults and documents EULA, RCON,
-    loopback/TLS, pin limitations and proprietary licensing.
+    loopback/TLS, native update, and proprietary licensing.
 
-Behavioral tests extract single functions from the scripts and run them
-under bash; the rest are structural assertions on the installer, ct
-script, and JSON metadata. Requires: bash, python3.
+Requires: bash, python3.
 """
 
 from __future__ import annotations
@@ -54,7 +51,11 @@ META = REPO_ROOT / "frontend" / "public" / "json" / "minecraft-server.json"
 def _extract_function(text: str, name: str) -> str:
     """Extract a ``name() { ... }`` function by brace depth."""
     lines = text.splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith(f"{name}() {{"))
+    start = next(
+        i
+        for i, line in enumerate(lines)
+        if line.startswith((f"{name}() {{", f"function {name}() {{"))
+    )
     depth = 0
     out: list[str] = []
     for line in lines[start:]:
@@ -282,7 +283,6 @@ class MinecraftServerInstallerTests(unittest.TestCase):
             self.assertIsNotNone(match, result.stdout)
             self.assertNotIn(match.group(1), result.stderr)
             first_password = match.group(1)
-            # Second run preserves the existing config and never regenerates.
             result2 = self.run_bash(script)
             self.assertEqual(result2.returncode, 0, result2.stderr)
             self.assertIn(f"rcon.password={first_password}", result2.stdout)
@@ -354,7 +354,6 @@ class MinecraftServerInstallerTests(unittest.TestCase):
                         "ACCEPTED" if accept == "true" else "NOT_ACCEPTED",
                         result.stdout.splitlines()[-1],
                     )
-            # Existing file is preserved even when accept differs.
             existing = tmp_path / "eula-existing.txt"
             existing.write_text("eula=true\n")
             script = (
@@ -396,7 +395,7 @@ class MinecraftServerInstallerTests(unittest.TestCase):
                 env_file.read_text(), "# operator edit\nMINECRAFT_SERVER_VAR=/srv/mc\n"
             )
 
-    # --- behavioral: Java major + bounded TCP probe ------------------
+    # --- behavioral: Java major + bounded TCP probe + rollback -------
 
     def test_java_major_parse(self) -> None:
         fn = _extract_function(self.installer, "minecraft_server_java_major")
@@ -455,8 +454,6 @@ class MinecraftServerInstallerTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.strip(), "PASS")
 
-            # Failure path is bounded: zero deadline returns 1 immediately
-            # without sleeping (and a non-listening port never matches).
             closed = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             closed.bind(("127.0.0.1", 0))
             closed_port = closed.getsockname()[1]
@@ -473,6 +470,30 @@ class MinecraftServerInstallerTests(unittest.TestCase):
             failed = self.run_bash(script_fail)
             self.assertEqual(failed.returncode, 0, failed.stderr)
             self.assertEqual(failed.stdout.strip(), "FAIL")
+
+    def test_rollback_restores_jar_restarts_and_probes(self) -> None:
+        fn = _extract_function(self.ct, "minecraft_server_rollback_and_probe")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            live = tmp_path / "server.jar"
+            bak = tmp_path / "server.jar.bak"
+            live.write_text("broken-new", encoding="utf-8")
+            bak.write_text("good-old", encoding="utf-8")
+            script = (
+                f'MINECRAFT_SERVER_JAR="{live}"\n'
+                'APP="Minecraft Server"\n'
+                'systemctl() { echo "systemctl $*"; }\n'
+                'minecraft_server_wait_for_port() { echo "probed"; return 0; }\n'
+                'msg_error() { echo "msg_error $*"; }\n'
+                + fn
+                + f'\nminecraft_server_rollback_and_probe "{bak}"\n'
+            )
+            proc = self.run_bash(script)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(live.read_text(encoding="utf-8"), "good-old")
+            self.assertFalse(bak.exists())
+            self.assertIn("systemctl restart minecraft-server", proc.stdout)
+            self.assertIn("probed", proc.stdout)
 
     # --- structural: ct script ---------------------------------------
 
@@ -493,20 +514,20 @@ class MinecraftServerInstallerTests(unittest.TestCase):
         self.assertIn("export var_minecraft_server_port=", self.ct)
         self.assertIn("export var_minecraft_server_accept_eula=", self.ct)
 
-    def test_no_agent_ready_banner_or_tainted_loopback_http(self) -> None:
-        for name, text in (("ct", self.ct), ("install", self.installer)):
-            self.assertNotIn("agent:ready", text, name)
-            self.assertNotIn("figlet", text, name)
-            self.assertNotIn("toilet", text, name)
-            self.assertNotIn('"http://${', text, name)
-            self.assertNotIn("${IP}:", text, name)
-
-    def test_no_machine_local_paths(self) -> None:
+    def test_no_tap_pkg_banner_or_local_paths(self) -> None:
         for name, text in (
             ("ct", self.ct),
             ("install", self.installer),
             ("meta", META.read_text()),
         ):
+            self.assertNotIn("tap-pkg.func", text, name)
+            self.assertNotIn("tap_pkg_", text, name)
+            self.assertNotIn("homebrew-tap", text, name)
+            self.assertNotIn("agent:ready", text, name)
+            self.assertNotIn("figlet", text, name)
+            self.assertNotIn("toilet", text, name)
+            self.assertNotIn('"http://${', text, name)
+            self.assertNotIn("${IP}:", text, name)
             self.assertNotIn("/home/john", text, name)
             self.assertNotIn("file:///", text, name)
 
@@ -523,30 +544,36 @@ class MinecraftServerInstallerTests(unittest.TestCase):
             self.installer.index('source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"'),
         )
 
-    def test_tap_install_with_pin_var_and_release_base(self) -> None:
+    def test_native_mojang_install_with_sha1(self) -> None:
         self.assertIn(
-            'MINECRAFT_SERVER_VERSION="${MINECRAFT_SERVER_VERSION:-26.4}"',
+            'MINECRAFT_SERVER_VERSION="${MINECRAFT_SERVER_VERSION:-latest}"',
             self.installer,
         )
         self.assertIn(
-            'tap_pkg_install minecraft-server "$MINECRAFT_SERVER_VERSION" "$TAP_ARCH"',
+            "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json",
             self.installer,
         )
-        self.assertIn("minecraft-server-latest", self.installer)
-        self.assertIn("must be published first", self.installer)
-        self.assertIn("package=minecraft-server", self.installer)
+        self.assertIn("hashlib.sha1", self.installer)
         self.assertIn(
             "--proto '=https' --proto-redir '=https' --tlsv1.2", self.installer
         )
-        self.assertIn('TAP_ARCH="${TAP_ARCH:-linux-x86_64}"', self.installer)
 
-    def test_ct_update_pins_exact_version_and_latest_base(self) -> None:
-        self.assertIn("minecraft-server-latest", self.ct)
-        self.assertIn('MINECRAFT_SERVER_VERSION_PIN="26.4"', self.ct)
-        self.assertIn('local version="$MINECRAFT_SERVER_VERSION_PIN"', self.ct)
-        self.assertIn('tap_pkg_update minecraft-server "$version"', self.ct)
-        self.assertIn("minecraft_server_eula_accepted", self.ct)
-        self.assertIn("service left stopped", self.ct)
+    def test_ct_update_downloads_before_stop_and_rolls_back(self) -> None:
+        body = _extract_function(self.ct, "update_script")
+        self.assertIn("piston-meta.mojang.com", self.ct)
+        self.assertIn("sha1sum -c --status", body)
+        self.assertIn("systemctl stop minecraft-server", body)
+        self.assertIn("minecraft_server_eula_accepted", body)
+        self.assertIn("minecraft_server_rollback_and_probe", body)
+        self.assertLess(
+            body.index("curl -fsSL"), body.index("systemctl stop minecraft-server")
+        )
+        self.assertLess(
+            body.index("minecraft_server_wait_for_port"),
+            body.rindex(
+                'printf \'%s\\n\' "$target_ver" >"$MINECRAFT_SERVER_VERSION_FILE"'
+            ),
+        )
 
     def test_java25_provisioned_via_setup_java_and_verified(self) -> None:
         self.assertIn('JAVA_VERSION="25" setup_java', self.installer)
@@ -557,7 +584,6 @@ class MinecraftServerInstallerTests(unittest.TestCase):
             self.installer,
         )
         self.assertIn("ca-certificates", self.installer)
-        self.assertIn("zstd", self.installer)
         self.assertIn("openssl", self.installer)
 
     def test_secrets_generated_once_mode600_never_printed(self) -> None:
@@ -568,17 +594,14 @@ class MinecraftServerInstallerTests(unittest.TestCase):
         self.assertIn("rcon.password=", self.installer)
         self.assertIn("never printed", self.installer)
         self.assertIn("never regenerated", self.installer.lower())
-        # No msg_* line may interpolate the generated password variable.
         for line in self.installer.splitlines():
             if re.search(r"\bmsg_(info|ok|error|warn)\b", line):
                 for var in ("rcon_password", "rcon_password_value"):
                     self.assertNotIn(var, line, line)
-        # The generated password is written by the pure-bash rewrite loop
-        # (no sed/awk process argument can expose it in /proc).
         self.assertNotIn("sed -i", self.installer)
         self.assertIn("minecraft_server_rewrite_config", self.installer)
 
-    def test_config_paths_stable_outside_keg(self) -> None:
+    def test_config_paths_stable(self) -> None:
         for path in (
             'MINECRAFT_SERVER_VAR_DIR="/opt/minecraft-server/var/minecraft-server"',
             'MINECRAFT_SERVER_CONFIG_FILE="/opt/minecraft-server/var/minecraft-server/server.properties"',
@@ -591,15 +614,8 @@ class MinecraftServerInstallerTests(unittest.TestCase):
             'MINECRAFT_SERVER_EULA_FILE="/opt/minecraft-server/var/minecraft-server/eula.txt"',
         ):
             self.assertIn(path, self.ct)
-        self.assertIn(
-            "/opt/minecraft-server/current/share/minecraft-server/server.properties",
-            self.installer,
-        )
         self.assertIn("MINECRAFT_SERVER_VAR=", self.installer)
-        self.assertIn(
-            "ln -sf /opt/minecraft-server/current/bin/minecraft-server /usr/local/bin/minecraft-server",
-            self.installer,
-        )
+        self.assertIn("/usr/local/bin/minecraft-server", self.installer)
 
     def test_service_wiring(self) -> None:
         self.assertIn("EnvironmentFile=${MINECRAFT_SERVER_ENV_FILE}", self.installer)
@@ -615,10 +631,9 @@ class MinecraftServerInstallerTests(unittest.TestCase):
         self.assertIn("systemctl enable -q minecraft-server", self.installer)
         self.assertIn("systemctl restart minecraft-server", self.installer)
         self.assertIn("systemctl start minecraft-server", self.installer)
-        # EULA not accepted: the installer must not auto-start the unit.
         self.assertIn("NOT started", self.installer)
 
-    # --- structural: probe + update rollback -------------------------
+    # --- structural: probe -------------------------------------------
 
     def test_bounded_tcp_probe_in_both_scripts(self) -> None:
         for name, text in (("ct", self.ct), ("install", self.installer)):
@@ -631,20 +646,6 @@ class MinecraftServerInstallerTests(unittest.TestCase):
             )
             self.assertIn("/dev/tcp/", text, name)
             self.assertNotIn("wait -n", text, name)
-
-    def test_update_rolls_back_conditionally_then_probes(self) -> None:
-        for marker in (
-            "current_before",
-            "current_after",
-            "Tap update failed before activation",
-            "tap_pkg_rollback minecraft-server",
-        ):
-            self.assertIn(marker, self.ct)
-        self.assertGreaterEqual(self.ct.count("minecraft_server_wait_for_port"), 3)
-        self.assertIn("releases-shaped", self.ct)
-        self.assertIn("releases-shaped", self.installer)
-        self.assertIn("must be published first", self.installer)
-        self.assertIn("fail closed", self.installer)
 
     # --- structural: metadata -----------------------------------------
 
@@ -684,10 +685,20 @@ class MinecraftServerInstallerTests(unittest.TestCase):
         self.assertIn("online-mode=false", notes)
         self.assertIn("RCON", notes)
         self.assertIn("Java 25", notes)
-        self.assertIn("releases-shaped", notes)
-        self.assertIn("fail closed", notes)
+        self.assertIn("SHA-1", notes)
         self.assertIn("proprietary", notes.lower())
 
+
+    def test_native_guard_and_backup_before_stop(self) -> None:
+        self.assertIn(
+            'if [[ ! -s "$MINECRAFT_SERVER_JAR" || ! -x /usr/local/bin/minecraft-server ]]; then',
+            self.ct,
+        )
+        update = _extract_function(self.ct, "update_script")
+        self.assertLess(
+            update.index('cp -a "$MINECRAFT_SERVER_JAR" "$backup_jar"'),
+            update.index("systemctl stop minecraft-server"),
+        )
 
 if __name__ == "__main__":
     unittest.main()

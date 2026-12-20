@@ -18,9 +18,8 @@ var_unprivileged="${var_unprivileged:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
 # Optional bind overrides, honoured the same way in the ct and install
-# scripts: empty keeps the tap formula service bind loopback
-# 127.0.0.1:18121 (plain HTTP; front with a TLS reverse proxy for LAN or
-# public use).
+# scripts: empty keeps loopback 127.0.0.1:18121 (plain HTTP; front with
+# a TLS reverse proxy for LAN or public use).
 export var_xwiki_host="${var_xwiki_host:-}"
 export var_xwiki_port="${var_xwiki_port:-}"
 
@@ -33,17 +32,16 @@ var_install="${NSAPP}-install"
 color
 catch_errors
 
-# Stable per-service env file outside the versioned tap keg. It holds the
-# generated PostgreSQL password and the bind/state settings, so it is
-# mode 0600. The launcher reads the editable XWiki config files under
-# /opt/xwiki/var/xwiki/data (seeded once from the keg samples, preserved
-# across updates).
 XWIKI_ENV_FILE="/opt/xwiki/xwiki.env"
 XWIKI_DATA_DIR="/opt/xwiki/var/xwiki/data"
+XWIKI_WEBAPP_SRC="/opt/xwiki/webapp/ROOT"
+XWIKI_TOMCAT_WEBAPP="/opt/xwiki/var/xwiki/tomcat/webapps/ROOT"
+XWIKI_VERSION_FILE="/opt/xwiki/.version"
 XWIKI_DEFAULT_HOST="127.0.0.1"
 XWIKI_DEFAULT_PORT="18121"
-XWIKI_VERSION_PIN="18.10.1"
 XWIKI_PROBE_PATH="/bin/view/Main/"
+XWIKI_MAVEN_BASE="https://maven.xwiki.org/releases/org/xwiki/platform/xwiki-platform-distribution-war"
+XWIKI_PG_JDBC_JAR="/opt/xwiki/share/xwiki/postgresql-42.7.15.jar"
 
 # Read one KEY from the per-service env file without printing secrets.
 # Callers pass only the fixed non-secret keys below.
@@ -52,8 +50,21 @@ xwiki_env_value() {
   sed -n "s/^${key}=//p" "$XWIKI_ENV_FILE" 2>/dev/null | tail -n 1
 }
 
-# HOST/PORT from the editable env file, falling back to the tap formula
-# loopback bind 127.0.0.1:18121 when unset or malformed.
+xwiki_var_root() {
+  local configured=""
+  if [[ -s "$XWIKI_ENV_FILE" ]]; then
+    configured="$(xwiki_env_value XWIKI_VAR)"
+  fi
+  case "$configured" in
+  /*) printf '%s\n' "$configured" ;;
+  *) printf '%s\n' "/opt/xwiki/var/xwiki" ;;
+  esac
+}
+
+xwiki_tomcat_webapp_path() {
+  printf '%s/tomcat/webapps/ROOT\n' "$(xwiki_var_root)"
+}
+
 xwiki_config_host() {
   local host=""
   if [[ -s "$XWIKI_ENV_FILE" ]]; then
@@ -151,12 +162,12 @@ xwiki_wait_for_health() {
   return 1
 }
 
-# Roll the tap package back, relink the launcher, restart the previous
-# version, and probe it. Used when an update fails after the swap,
-# restart, or probe failure.
 xwiki_rollback_and_probe() {
-  if tap_pkg_rollback xwiki; then
-    ln -sf /opt/xwiki/current/bin/xwiki /usr/local/bin/xwiki
+  local backup_dir="$1" tomat_webapp=""
+  if [[ -d "$backup_dir" ]]; then
+    tomat_webapp="$(xwiki_tomcat_webapp_path)"
+    rm -rf -- "$XWIKI_WEBAPP_SRC" "$tomat_webapp"
+    mv -f -- "$backup_dir" "$XWIKI_WEBAPP_SRC"
     systemctl restart xwiki || true
     if xwiki_wait_for_health; then
       msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
@@ -164,7 +175,7 @@ xwiki_rollback_and_probe() {
       msg_error "Rollback version also failed the ${XWIKI_PROBE_PATH} probe; check journalctl -u xwiki"
     fi
   else
-    msg_error "Rollback failed; check journalctl -u xwiki"
+    msg_error "Rollback backup missing; check journalctl -u xwiki"
   fi
 }
 
@@ -173,12 +184,8 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -L /opt/xwiki/current && ! -x /opt/xwiki/current/bin/xwiki ]]; then
+  if [[ ! -d "$XWIKI_WEBAPP_SRC" || ! -x /usr/local/bin/xwiki ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit 1
-  fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
     exit 1
   fi
   if [[ ! -s "$XWIKI_ENV_FILE" ]]; then
@@ -186,9 +193,6 @@ function update_script() {
     exit 1
   fi
 
-  # The bundled Tomcat runs on Java 25 (the packaged XWiki WAR target and
-  # upstream image JRE major). Fail before touching the tap package when
-  # the runtime no longer matches.
   local java_major=""
   java_major="$(java -version 2>&1 | sed -n 's/.*version "\([0-9][0-9]*\).*/\1/p' | head -n 1)"
   if [[ "$java_major" != "25" ]]; then
@@ -196,71 +200,92 @@ function update_script() {
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (xwiki-latest / xwiki-<version>, never the repository-wide
-  # latest), so point tap-pkg at the rolling tag unless the operator
-  # preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/xwiki-latest"
-    export TAP_RELEASE_BASE
-  fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
-
-  # The version is pinned deliberately. tap_pkg_update's "latest"
-  # resolution reads a manifest with a top-level packages/artifacts
-  # array, but the per-package tap release ships a releases-shaped
-  # manifest ({"schema_version":1,"package":...,"latest":...,
-  # "releases":{"18.10.1":{"linux-x86_64":{...}}}}), so resolving
-  # "latest" finds no entry and fails closed. Keep the pin in step with
-  # homebrew-tap pkg/packages.json; a newer tap build is picked up when
-  # this script's pin is bumped.
-  local version="${XWIKI_VERSION_PIN:-18.10.1}"
-
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch or
-  # verification failure.
-  local current_before=""
-  current_before=$(readlink /opt/xwiki/current 2>/dev/null || true)
-  if ! tap_pkg_update xwiki "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/xwiki/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      xwiki_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
+  local metadata_xml="" target_ver="" current_ver=""
+  if ! metadata_xml="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 "${XWIKI_MAVEN_BASE}/maven-metadata.xml")"; then
+    msg_error "Failed to query XWiki Maven metadata"
     exit 1
   fi
-  ln -sf /opt/xwiki/current/bin/xwiki /usr/local/bin/xwiki
-  msg_ok "Updated ${APP} package"
-
-  msg_info "Restarting Service"
-  # XWiki applies database schema updates itself on startup; the stable
-  # env and config files under /opt/xwiki/var/xwiki are outside the
-  # versioned keg and survive the swap. A package update with a new
-  # version refreshes the deployed webapp copy on the next start.
-  if ! systemctl restart xwiki; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    xwiki_rollback_and_probe
+  target_ver="$(printf '%s\n' "$metadata_xml" \
+    | grep -oE '<version>[^<]+</version>' \
+    | sed -E 's|</?version>||g' \
+    | grep -E '^[0-9]+\.[0-9]+(\.[0-9]+)?$' \
+    | sort -V \
+    | tail -n 1)"
+  if [[ -z "$target_ver" || ! "$target_ver" =~ ^[0-9][0-9A-Za-z._-]*$ ]]; then
+    msg_error "Could not parse latest XWiki release version from maven-metadata.xml"
     exit 1
   fi
-  msg_ok "Restarted Service"
-
-  # A swapped-in package can pass checksum verification yet fail to
-  # serve (for example a Tomcat/JAR or database error). Probe the XWiki
-  # main page before reporting success; on failure roll back, restart
-  # the previous version, and probe that too.
-  if xwiki_wait_for_health; then
-    msg_ok "Updated successfully!"
+  current_ver="$(cat "$XWIKI_VERSION_FILE" 2>/dev/null || true)"
+  if [[ "$current_ver" == "$target_ver" ]]; then
+    msg_ok "No update required. ${APP} is already at ${current_ver}"
     exit 0
   fi
-  msg_error "${APP} did not pass the ${XWIKI_PROBE_PATH} probe on the updated package; rolling back"
-  xwiki_rollback_and_probe
+  if [[ -n "$current_ver" ]]; then
+    if [[ "$(printf '%s\n%s\n' "$current_ver" "$target_ver" | sort -V | tail -n 1)" != "$target_ver" ]]; then
+      msg_error "Refusing to downgrade ${APP} from ${current_ver} to ${target_ver}"
+      exit 1
+    fi
+  fi
+
+  local war_url="${XWIKI_MAVEN_BASE}/${target_ver}/xwiki-platform-distribution-war-${target_ver}.war"
+  local sha1_url="${war_url}.sha1"
+  local tmp_dir="" staged_war="" staged_root="" expected_sha1="" backup_dir="${XWIKI_WEBAPP_SRC}.bak"
+  tmp_dir="$(mktemp -d /tmp/xwiki-update.XXXXXX)"
+  staged_war="${tmp_dir}/xwiki.war"
+  staged_root="${tmp_dir}/ROOT"
+
+  msg_info "Downloading ${APP} ${target_ver} WAR and SHA-1"
+  if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 600 -o "$staged_war" "$war_url"; then
+    rm -rf "$tmp_dir"
+    msg_error "Failed to download ${APP} ${target_ver} WAR; current version unchanged"
+    exit 1
+  fi
+  if ! expected_sha1="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 "$sha1_url" | awk '{print $1}' | head -n 1)" || [[ ! "$expected_sha1" =~ ^[0-9a-fA-F]{40}$ ]]; then
+    rm -rf "$tmp_dir"
+    msg_error "Failed to fetch valid SHA-1 for ${APP} ${target_ver}; current version unchanged"
+    exit 1
+  fi
+  if ! printf '%s  %s\n' "${expected_sha1,,}" "$staged_war" | sha1sum -c --status; then
+    rm -rf "$tmp_dir"
+    msg_error "SHA-1 verification failed for ${APP} ${target_ver} WAR; current version unchanged"
+    exit 1
+  fi
+  mkdir -p "$staged_root"
+  if ! unzip -q "$staged_war" -d "$staged_root"; then
+    rm -rf "$tmp_dir"
+    msg_error "Failed to extract ${APP} ${target_ver} WAR; current version unchanged"
+    exit 1
+  fi
+  if [[ -f "$XWIKI_PG_JDBC_JAR" ]]; then
+    cp -f "$XWIKI_PG_JDBC_JAR" "$staged_root/WEB-INF/lib/"
+  fi
+  msg_ok "Downloaded and staged ${APP} ${target_ver}"
+
+  msg_info "Stopping Service"
+  systemctl stop xwiki || true
+  msg_ok "Stopped Service"
+
+  rm -rf -- "$backup_dir"
+  mv -f -- "$XWIKI_WEBAPP_SRC" "$backup_dir"
+  mv -f -- "$staged_root" "$XWIKI_WEBAPP_SRC"
+  rm -rf -- "$(xwiki_tomcat_webapp_path)" "$tmp_dir"
+
+  msg_info "Starting Service"
+  if ! systemctl start xwiki; then
+    msg_error "Failed to start ${APP} ${target_ver}; rolling back"
+    xwiki_rollback_and_probe "$backup_dir"
+    exit 1
+  fi
+  msg_ok "Started Service"
+
+  if xwiki_wait_for_health; then
+    printf '%s\n' "$target_ver" >"$XWIKI_VERSION_FILE"
+    rm -rf -- "$backup_dir"
+    msg_ok "Updated ${APP} to ${target_ver} successfully!"
+    exit 0
+  fi
+  msg_error "${APP} did not pass the ${XWIKI_PROBE_PATH} probe on ${target_ver}; rolling back"
+  xwiki_rollback_and_probe "$backup_dir"
   exit 1
 }
 
@@ -268,14 +293,9 @@ start
 build_container
 description
 
-# The footer is built as one printf -v string (colour vars as %s args,
-# reset hoisted into CL_RESET) and printed with a single echo, so no
-# empty string literal is repeated per line (Sonar shell:S1192). The
-# dashboard address is printed without a scheme; the preceding line
-# states it is plain HTTP with no TLS listener configured.
 readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s XWiki dashboard (plain HTTP on the container address; Tomcat has no TLS listener configured):%s\n%s%s%s%s:%s%s\n%s%s Service secrets and settings: %s (mode 0600; generated PostgreSQL password and bind/state values); editable XWiki config: %s (mode 0600, seeded once from the keg samples and preserved across updates).%s\n%s%s PostgreSQL 16 runs in this container (database and user xwiki); the generated password lives only in %s. Back up that file, the env file, and %s together with the PostgreSQL data.%s\n%s%s The service binds loopback %s:%s by default (the tap formula service bind; XWIKI_HOST/XWIKI_PORT are editable in the env file). Front the port with a TLS reverse proxy on your public hostname for LAN or public use; do not expose the plain-HTTP bind raw to the internet.%s\n%s%s First run: open the dashboard and complete the XWiki Distribution Wizard to create the admin user and initial wiki; no default application credentials are seeded.%s\n%s%s LibreOffice/JODConverter office-document import/export is not bundled. Licence: LGPL-2.1-or-later (XWiki Platform).%s\n%s%s Updates use the exact pinned tap version %s (the per-package xwiki-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed); until the standalone package is published both install and update fail closed.%s\n%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback xwiki && systemctl restart xwiki%s' \
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s XWiki dashboard (plain HTTP on the container address; Tomcat has no TLS listener configured):%s\n%s%s%s%s:%s%s\n%s%s Service secrets and settings: %s (mode 0600; generated PostgreSQL password and bind/state values); editable XWiki config: %s (mode 0600, seeded once and preserved across updates).%s\n%s%s PostgreSQL 16 runs in this container (database and user xwiki); the generated password lives only in %s. Back up that file, the env file, and %s together with the PostgreSQL data.%s\n%s%s The service binds loopback %s:%s by default (XWIKI_HOST/XWIKI_PORT are editable in the env file). Front the port with a TLS reverse proxy on your public hostname for LAN or public use; do not expose the plain-HTTP bind raw to the internet.%s\n%s%s First run: open the dashboard and complete the XWiki Distribution Wizard to create the admin user and initial wiki; no default application credentials are seeded.%s\n%s%s LibreOffice/JODConverter office-document import/export is not bundled. Licence: LGPL-2.1-or-later (XWiki Platform).%s\n%s%s Updates via /usr/bin/update fetch the latest WAR from maven.xwiki.org with SHA-1 verification, back up the existing webapp, re-probe /bin/view/Main/, and roll back automatically on failure.%s' \
   "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${XWIKI_DEFAULT_PORT}" "${CL_RESET}" \
@@ -284,6 +304,5 @@ printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s XW
   "${INFO}" "${YW}" "${XWIKI_DEFAULT_HOST}" "${XWIKI_DEFAULT_PORT}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${XWIKI_VERSION_PIN:-18.10.1}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}"
 echo -e "${_cs_footer}"

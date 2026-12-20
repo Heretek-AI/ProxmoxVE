@@ -1,33 +1,21 @@
 #!/usr/bin/env python3
-"""Regression tests for the MantisBT LXC installer (issue #319).
+"""Regression tests for the native MantisBT LXC installer.
 
-Covers the contract the installer must keep:
-  * the ct script's first three lines stay fixed and NSAPP is pinned
-    so ``variables()`` cannot derive a slug that misses the install
-    script,
-  * installation consumes the homebrew-tap standalone package through
-    ``tap_pkg_install mantisbt`` with a pin variable (default 2.29.0,
-    the formula-pinned version) and the per-package release base,
-    failing closed until the artifact is published,
+Covers the contract the installer and updater must keep:
+  * the ct script's first three lines stay fixed and NSAPP is pinned,
+  * native installation fetches MantisBT from GitHub tags and runs
+    Composer directly without tap-pkg,
   * nginx and PHP 8.4 (8.1-8.5 supported) with the required extensions
-    plus MariaDB are provisioned through the core helpers; the packaged
+    plus MariaDB are provisioned through the core helpers; the
     launcher's PATH tools are checked before enabling the service,
   * the editable site config lives at the stable path
-    ``/opt/mantisbt/var/mantisbt/config/config_inc.php`` outside the tap
-    keg, is seeded from the packaged sample (or builtin fallback),
-    holds a generated database password and crypto master salt in mode
-    0600, and never overwrites an existing config,
-  * the runtime env file ``/opt/mantisbt/mantisbt.env`` is mode 0600,
-    seeded once, and preserved across reinstalls,
-  * install and update gate on a bounded frontend probe and the update
-    rolls back (conditionally) when activation, restart, or the probe
-    fails,
-  * host validation accepts only loopback/wildcard/localhost/IPv4 and
-    port validation enforces 1-65535.
-
-Behavioral tests extract single functions from the scripts and run them
-under bash; the rest are structural assertions on the installer, ct
-script, and JSON metadata. Requires: bash, python3.
+    /opt/mantisbt/var/mantisbt/config/config_inc.php, holds a generated
+    database password and crypto master salt in mode 0600, and never
+    overwrites an existing config,
+  * install and update gate on a bounded frontend probe and the native
+    updater stages before stop and rolls back on failure,
+  * host validation accepts only loopback/localhost/IPv4 and port
+    validation enforces 1-65535.
 """
 
 from __future__ import annotations
@@ -47,13 +35,12 @@ META = REPO_ROOT / "frontend" / "public" / "json" / "mantisbt.json"
 
 
 def _extract_function(text: str, name: str) -> str:
-    """Extract a ``name() { ... }`` function by brace depth.
-
-    Brace counting (not a naive first-``^}`` search) keeps functions
-    whose heredoc template contains a column-0 ``}`` intact.
-    """
     lines = text.splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith(f"{name}() {{"))
+    start = next(
+        i
+        for i, line in enumerate(lines)
+        if line.startswith(f"{name}() {{") or line.startswith(f"function {name}() {{")
+    )
     depth = 0
     out: list[str] = []
     for line in lines[start:]:
@@ -77,8 +64,6 @@ class MantisBTInstallerTests(unittest.TestCase):
         return subprocess.run(
             ["bash", "-c", script], capture_output=True, text=True, timeout=60
         )
-
-    # --- behavioral: host / port validators --------------------------
 
     def test_host_validation(self) -> None:
         fn = _extract_function(self.installer, "mantisbt_host_valid")
@@ -145,8 +130,6 @@ class MantisBTInstallerTests(unittest.TestCase):
             self.assertIn(f"OK {port}", lines)
         for port in invalid:
             self.assertIn(f"BAD {port}", lines)
-
-    # --- behavioral: env parsing + probe host (installer & ct) --------
 
     def _run_env_helpers(self, source: str, env_content: str) -> dict:
         helpers = "\n".join(
@@ -216,8 +199,6 @@ class MantisBTInstallerTests(unittest.TestCase):
                 if "not a host" in content or content == "":
                     self.assertEqual(out["host"], "127.0.0.1")
 
-    # --- behavioral: probe -------------------------------------------
-
     def test_probe_once_accepts_normal_http_and_rejects_errors(self) -> None:
         fn = _extract_function(self.installer, "mantisbt_probe_once")
         for code, expected in (
@@ -286,8 +267,6 @@ class MantisBTInstallerTests(unittest.TestCase):
                         self.assertFalse(
                             any(a.startswith("http://") for a in args), args
                         )
-
-    # --- behavioral: config seeding -----------------------------------
 
     _SAMPLE = """<?php
 # MantisBT sample config
@@ -391,8 +370,6 @@ $g_allow_signup = ON;
             self.assertEqual(config.read_text(), existing)
             self.assertEqual(config.stat().st_mode & 0o777, 0o600)
 
-    # --- behavioral: env file seeding ---------------------------------
-
     def test_seed_env_file_mode_and_preservation(self) -> None:
         fn = _extract_function(self.installer, "mantisbt_seed_env_file")
         with tempfile.TemporaryDirectory() as tmp:
@@ -413,7 +390,6 @@ $g_allow_signup = ON;
             self.assertIn("MANTISBT_HOST=127.0.0.1", content)
             self.assertIn("MANTISBT_PORT=18059", content)
             self.assertIn("MANTISBT_VAR=/opt/mantisbt/var/mantisbt", content)
-            # A second seed with different values must preserve the file.
             script2 = (
                 fn
                 + f'\nMANTISBT_ENV_FILE="{env}"\n'
@@ -426,8 +402,6 @@ $g_allow_signup = ON;
             proc2 = self.run_bash(script2)
             self.assertEqual(proc2.returncode, 0, proc2.stderr)
             self.assertEqual(proc2.stdout, content)
-
-    # --- behavioral: PHP modules + launcher tool check ----------------
 
     def test_php_modules_check(self) -> None:
         fn = _extract_function(self.installer, "mantisbt_php_modules_ok")
@@ -472,8 +446,6 @@ $g_allow_signup = ON;
             self.assertIn("BAD", proc.stdout)
             self.assertIn("nonexistent", proc.stderr)
 
-    # --- structural: ct script ---------------------------------------
-
     def test_ct_first_three_lines_fixed(self) -> None:
         lines = self.ct.splitlines()
         self.assertEqual(lines[0], "#!/usr/bin/env bash")
@@ -495,22 +467,19 @@ $g_allow_signup = ON;
         self.assertIn('var_os="${var_os:-debian}"', self.ct)
         self.assertIn('var_version="${var_version:-13}"', self.ct)
 
-    def test_no_agent_ready_or_banner_anywhere(self) -> None:
-        for name, text in (("ct", self.ct), ("install", self.installer)):
-            self.assertNotIn("agent:ready", text, name)
-            self.assertNotIn("figlet", text, name)
-            self.assertNotIn("toilet", text, name)
-
-    def test_no_machine_local_paths(self) -> None:
+    def test_no_tap_pkg_banner_or_local_paths(self) -> None:
         for name, text in (
             ("ct", self.ct),
             ("install", self.installer),
             ("meta", META.read_text()),
         ):
+            self.assertNotIn("tap_pkg", text, name)
+            self.assertNotIn("tap-pkg", text, name)
+            self.assertNotIn("agent:ready", text, name)
+            self.assertNotIn("figlet", text, name)
+            self.assertNotIn("toilet", text, name)
             self.assertNotIn("/home/john", text, name)
             self.assertNotIn("file:///", text, name)
-
-    # --- structural: installer ----------------------------------------
 
     def test_install_source_contract(self) -> None:
         self.assertIn('source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"', self.installer)
@@ -532,27 +501,29 @@ $g_allow_signup = ON;
         ):
             self.assertIn(required, self.installer)
 
-    def test_tap_install_with_pin_var_and_release_base(self) -> None:
-        self.assertIn('MANTISBT_VERSION="${MANTISBT_VERSION:-2.29.0}"', self.installer)
-        self.assertIn(
-            'tap_pkg_install mantisbt "$MANTISBT_VERSION" "$TAP_ARCH"',
-            self.installer,
-        )
-        self.assertIn("mantisbt-latest", self.installer)
-        self.assertIn("tap-pkg.func", self.installer)
-        self.assertIn("releases-shaped manifest", self.installer)
-        # Fails closed with an actionable message until published.
-        self.assertIn("must be published first", self.installer)
-        self.assertIn("package=mantisbt", self.installer)
+    def test_native_github_and_composer_install(self) -> None:
+        self.assertIn('MANTISBT_REPO="mantisbt/mantisbt"', self.installer)
+        self.assertIn("api.github.com/repos/${MANTISBT_REPO}/tags", self.installer)
+        self.assertIn("--proto '=https' --proto-redir '=https' --tlsv1.2", self.installer)
+        self.assertIn("setup_composer", self.installer)
+        self.assertIn("composer install", self.installer)
+        self.assertIn("mantisbt_write_mime_types", self.installer)
+        self.assertIn("mantisbt_write_launcher", self.installer)
 
-    def test_ct_update_uses_pinned_version_and_per_package_latest_base(self) -> None:
-        self.assertIn("mantisbt-latest", self.ct)
-        self.assertIn('local version="2.29.0"', self.ct)
-        self.assertIn(
-            'tap_pkg_update mantisbt "$version" "${TAP_ARCH:-linux-x86_64}"',
-            self.ct,
+    def test_ct_update_stages_before_stop_and_rolls_back(self) -> None:
+        self.assertIn('MANTISBT_REPO="mantisbt/mantisbt"', self.ct)
+        self.assertIn("mantisbt_resolve_latest_version", self.ct)
+        update = _extract_function(self.ct, "update_script")
+        self.assertLess(
+            update.index("composer install"),
+            update.index("systemctl stop mantisbt"),
         )
-        self.assertIn("releases-shaped manifest", self.ct)
+        self.assertIn("mantisbt_rollback_and_probe", self.ct)
+        self.assertGreaterEqual(self.ct.count("mantisbt_wait_for_probe"), 3)
+        self.assertLess(
+            update.index("if mantisbt_wait_for_probe; then"),
+            update.index('>"$MANTISBT_VERSION_FILE"'),
+        )
 
     def test_php_nginx_and_mariadb_provisioning(self) -> None:
         self.assertIn('PHP_VERSION="8.4"', self.installer)
@@ -574,15 +545,13 @@ $g_allow_signup = ON;
 
     def test_secrets_generated_once_mode600_never_printed(self) -> None:
         self.assertIn("openssl rand -hex 32", self.installer)
-        self.assertIn('chmod 600 "$MANTISBT_CONFIG_FILE"', self.installer)
+        self.assertIn('chmod 600 "$MANTISBT_ENV_FILE" "$MANTISBT_CONFIG_FILE"', self.installer)
         self.assertIn('chmod 600 "$MANTISBT_DB_CREDS_FILE"', self.installer)
-        self.assertIn('chmod 600 "$MANTISBT_ENV_FILE"', self.installer)
         self.assertIn(
             "database password and crypto salt not regenerated", self.installer
         )
         self.assertIn('cp "$sample" "$MANTISBT_CONFIG_FILE"', self.installer)
         self.assertIn("mantisbt_seed_config", self.installer)
-        # No msg_* line may interpolate a secret value.
         secret_vars = (
             "mantisbt_db_password",
             "mantisbt_crypto_salt",
@@ -595,7 +564,7 @@ $g_allow_signup = ON;
                 for var in secret_vars:
                     self.assertNotIn(var, line, line)
 
-    def test_config_paths_stable_outside_keg(self) -> None:
+    def test_config_paths_stable_outside_app(self) -> None:
         self.assertIn('MANTISBT_ENV_FILE="/opt/mantisbt/mantisbt.env"', self.installer)
         self.assertIn('MANTISBT_VAR_DIR="/opt/mantisbt/var/mantisbt"', self.installer)
         self.assertIn(
@@ -603,26 +572,21 @@ $g_allow_signup = ON;
             self.installer,
         )
         self.assertIn(
-            "/opt/mantisbt/current/share/mantisbt/config_inc.php.sample",
+            '${MANTISBT_SHARE_DIR}/config_inc.php.sample',
             self.installer,
         )
         self.assertIn(
-            "/opt/mantisbt/current/libexec/app/config/config_inc.php.sample",
+            '${MANTISBT_APP_DIR}/config/config_inc.php.sample',
             self.installer,
         )
         self.assertIn('MANTISBT_ENV_FILE="/opt/mantisbt/mantisbt.env"', self.ct)
-        self.assertIn("MANTISBT_VAR=%s", self.installer)
-        self.assertIn("MANTISBT_VAR_DIR", self.installer)
 
     def test_service_wiring(self) -> None:
         self.assertIn("EnvironmentFile=${MANTISBT_ENV_FILE}", self.installer)
         self.assertIn("ExecStart=/usr/local/bin/mantisbt", self.installer)
-        self.assertIn("ln -sf /opt/mantisbt/current/bin/mantisbt", self.installer)
         self.assertIn("mariadb.service", self.installer)
         self.assertIn("systemctl enable -q mantisbt", self.installer)
         self.assertIn("systemctl restart mantisbt", self.installer)
-
-    # --- structural: probe + update rollback --------------------------
 
     def test_bounded_frontend_probe_in_both_scripts(self) -> None:
         for name, text in (("ct", self.ct), ("install", self.installer)):
@@ -631,21 +595,11 @@ $g_allow_signup = ON;
             self.assertIn("--max-time 5", text, name)
             self.assertIn("--proto '=http'", text, name)
 
-    def test_update_rolls_back_conditionally_then_probes(self) -> None:
-        self.assertIn("current_before", self.ct)
-        self.assertIn("current_after", self.ct)
-        self.assertIn("Tap update failed before activation", self.ct)
-        self.assertIn("tap_pkg_rollback mantisbt", self.ct)
-        # The update probes, and rollback path probes again.
-        self.assertGreaterEqual(self.ct.count("mantisbt_wait_for_probe"), 3)
-
     def test_no_clear_text_variable_host_banner(self) -> None:
         for name, text in (("ct", self.ct), ("install", self.installer)):
             self.assertNotIn("http://${", text, name)
             self.assertNotIn('"http://${IP}', text, name)
         self.assertIn("http://127.0.0.1:18059/", self.ct)
-
-    # --- structural: metadata -----------------------------------------
 
     def test_metadata(self) -> None:
         self.assertEqual(self.meta["slug"], "mantisbt")
@@ -677,12 +631,16 @@ $g_allow_signup = ON;
         self.assertIn("mode 0600", notes)
         self.assertIn("18059", notes)
         self.assertIn("TLS reverse proxy", notes)
-        self.assertIn("2.29.0", notes)
-        self.assertIn("mantisbt-latest", notes)
-        self.assertIn("fail closed", notes)
         self.assertIn("GPL-2.0-or-later", notes)
         self.assertIn("MariaDB", notes)
 
+
+    def test_permissions_limited_to_app_and_share(self) -> None:
+        self.assertIn(
+            'chmod -R a+rX "$MANTISBT_APP_DIR" "$MANTISBT_SHARE_DIR"',
+            self.installer,
+        )
+        self.assertNotIn("chmod -R a+rX /opt/mantisbt", self.installer)
 
 if __name__ == "__main__":
     unittest.main()

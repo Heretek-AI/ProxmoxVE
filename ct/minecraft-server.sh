@@ -18,8 +18,8 @@ var_unprivileged="${var_unprivileged:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
 # Optional bind overrides, honoured the same way in the ct and install
-# scripts: empty keeps the tap formula service bind loopback
-# 127.0.0.1:18138 (plain TCP, upstream default 0.0.0.0:25565).
+# scripts: empty keeps loopback 127.0.0.1:18138 (plain TCP, upstream
+# default 0.0.0.0:25565).
 export var_minecraft_server_host="${var_minecraft_server_host:-}"
 export var_minecraft_server_port="${var_minecraft_server_port:-}"
 # Explicit EULA opt-in (default empty/false): the installer never
@@ -37,16 +37,16 @@ var_install="${NSAPP}-install"
 color
 catch_errors
 
-# Stable editable config/EULA outside the versioned tap keg (mirrors
-# the formula's var/minecraft-server layout; survives current swaps).
 MINECRAFT_SERVER_VAR_DIR="/opt/minecraft-server/var/minecraft-server"
 MINECRAFT_SERVER_CONFIG_FILE="/opt/minecraft-server/var/minecraft-server/server.properties"
 MINECRAFT_SERVER_EULA_FILE="/opt/minecraft-server/var/minecraft-server/eula.txt"
+MINECRAFT_SERVER_JAR="/opt/minecraft-server/share/minecraft-server/server.jar"
+MINECRAFT_SERVER_VERSION_FILE="/opt/minecraft-server/.version"
+MINECRAFT_SERVER_MANIFEST_URL="https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 MINECRAFT_SERVER_DEFAULT_PORT="18138"
 MINECRAFT_SERVER_PROBE_TIMEOUT_SECONDS="120"
 MINECRAFT_SERVER_PROBE_CONNECT_TIMEOUT="3"
 MINECRAFT_SERVER_REQUIRED_JAVA_MAJOR="25"
-MINECRAFT_SERVER_VERSION_PIN="26.4"
 
 # server.properties parser: last key=value wins (sed strips whitespace).
 minecraft_server_config_value() {
@@ -74,8 +74,8 @@ minecraft_server_config_host() {
   printf '%s\n' "$host"
 }
 
-# server-port from the editable config, falling back to the tap
-# registry port 18138 when unset or out of range.
+# server-port from the editable config, falling back to port 18138 when
+# unset or out of range.
 minecraft_server_config_port() {
   local port=""
   if [[ -s "$MINECRAFT_SERVER_CONFIG_FILE" ]]; then
@@ -115,7 +115,7 @@ minecraft_server_eula_accepted() {
 }
 
 # Major version of the java on PATH (empty when java is missing or
-# unparseable). OpenJDK prints e.g. openjdk version "25.0.1".
+# unparsable). OpenJDK prints e.g. openjdk version "25.0.1".
 minecraft_server_java_major() {
   java -version 2>&1 | sed -n 's/.*version "\([0-9][0-9]*\)\..*/\1/p' | head -n 1
 }
@@ -137,101 +137,14 @@ minecraft_server_wait_for_port() {
   return 1
 }
 
-function update_script() {
-  header_info
-  check_container_storage
-  check_container_resources
+minecraft_server_record_version() {
+  printf '%s\n' "$1" >"$MINECRAFT_SERVER_VERSION_FILE"
+}
 
-  if [[ ! -L /opt/minecraft-server/current && ! -x /opt/minecraft-server/current/bin/minecraft-server ]]; then
-    msg_error "No ${APP} Installation Found!"
-    exit 1
-  fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
-    exit 1
-  fi
-
-  # The standalone package is the pinned Minecraft server.jar plus its
-  # launcher; it bundles no JRE and the launcher resolves java from PATH.
-  # Upstream 26.4 requires Java 25 (java-runtime-epsilon). Fail before
-  # touching the tap package when the runtime no longer matches.
-  local java_major=""
-  java_major="$(minecraft_server_java_major)"
-  if [[ -z "$java_major" ]] || ((java_major < MINECRAFT_SERVER_REQUIRED_JAVA_MAJOR)); then
-    msg_error "${APP} requires Java ${MINECRAFT_SERVER_REQUIRED_JAVA_MAJOR} or newer on PATH (found: ${java_major:-none}); reinstall ${APP} to provision it."
-    exit 1
-  fi
-
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (minecraft-server-latest / minecraft-server-<version>),
-  # never the repository-wide latest, so point tap-pkg at the rolling
-  # tag unless the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/minecraft-server-latest"
-    export TAP_RELEASE_BASE
-  fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
-
-  # Exact version pin deliberately: the per-package tap release manifest
-  # is releases-shaped ({"releases":{...}}), while tap_pkg_update's
-  # "latest" resolution expects a top-level packages/artifacts array and
-  # fails closed. Keep the pin in step with homebrew-tap pkg/packages.json
-  # and the installer; a newer tap build is picked up when this script's
-  # pin is bumped.
-  local version="$MINECRAFT_SERVER_VERSION_PIN"
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an
-  # unconditional rollback would silently downgrade to .previous on a
-  # transient fetch or verification failure.
-  local current_before=""
-  current_before=$(readlink /opt/minecraft-server/current 2>/dev/null || true)
-  if ! tap_pkg_update minecraft-server "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/minecraft-server/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      tap_pkg_rollback minecraft-server || msg_error "Rollback failed"
-      ln -sf /opt/minecraft-server/current/bin/minecraft-server /usr/local/bin/minecraft-server 2>/dev/null || true
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
-    exit 1
-  fi
-  ln -sf /opt/minecraft-server/current/bin/minecraft-server /usr/local/bin/minecraft-server
-  msg_ok "Updated ${APP} package"
-
-  if ! minecraft_server_eula_accepted; then
-    msg_info "Minecraft EULA not accepted yet (${MINECRAFT_SERVER_EULA_FILE} lacks eula=true): package updated, service left stopped. Read https://aka.ms/MinecraftEULA, set eula=true, then run: systemctl start minecraft-server"
-    exit 0
-  fi
-
-  msg_info "Restarting Service"
-  if ! systemctl restart minecraft-server; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    if tap_pkg_rollback minecraft-server; then
-      ln -sf /opt/minecraft-server/current/bin/minecraft-server /usr/local/bin/minecraft-server
-      systemctl restart minecraft-server || true
-    else
-      msg_error "Rollback failed; check journalctl -u minecraft-server"
-    fi
-    exit 1
-  fi
-  msg_ok "Restarted Service"
-
-  # A swapped-in package can pass checksum verification yet fail to bind
-  # its port (for example a Java runtime edge the version check does not
-  # catch). Probe the TCP game port before reporting success; on failure
-  # roll back, restart the previous version, and probe that too.
-  if minecraft_server_wait_for_port; then
-    msg_ok "Updated successfully!"
-    exit 0
-  fi
-  msg_error "${APP} did not pass the TCP port probe on the updated package; rolling back"
-  if tap_pkg_rollback minecraft-server; then
-    ln -sf /opt/minecraft-server/current/bin/minecraft-server /usr/local/bin/minecraft-server
+minecraft_server_rollback_and_probe() {
+  local backup_jar="$1"
+  if [[ -s "$backup_jar" ]]; then
+    mv -f "$backup_jar" "$MINECRAFT_SERVER_JAR"
     systemctl restart minecraft-server || true
     if minecraft_server_wait_for_port; then
       msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
@@ -239,8 +152,120 @@ function update_script() {
       msg_error "Rollback version also failed the TCP port probe; check journalctl -u minecraft-server"
     fi
   else
-    msg_error "Rollback failed; check journalctl -u minecraft-server"
+    msg_error "Rollback backup jar missing; check journalctl -u minecraft-server"
   fi
+}
+
+function update_script() {
+  header_info
+  check_container_storage
+  check_container_resources
+
+  if [[ ! -s "$MINECRAFT_SERVER_JAR" || ! -x /usr/local/bin/minecraft-server ]]; then
+    msg_error "No ${APP} Installation Found!"
+    exit 1
+  fi
+
+  local java_major=""
+  java_major="$(minecraft_server_java_major)"
+  if [[ -z "$java_major" ]] || ((java_major < MINECRAFT_SERVER_REQUIRED_JAVA_MAJOR)); then
+    msg_error "${APP} requires Java ${MINECRAFT_SERVER_REQUIRED_JAVA_MAJOR} or newer on PATH (found: ${java_major:-none}); reinstall ${APP} to provision it."
+    exit 1
+  fi
+
+  local manifest_json="" target_ver="" ver_url="" ver_json="" jar_url="" jar_sha1="" current_ver=""
+  if ! manifest_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 "$MINECRAFT_SERVER_MANIFEST_URL")"; then
+    msg_error "Failed to query Mojang version manifest"
+    exit 1
+  fi
+  target_ver="$(printf '%s' "$manifest_json" | jq -r '.latest.release // empty')"
+  ver_url="$(printf '%s' "$manifest_json" | jq -r --arg v "$target_ver" '.versions[] | select(.id == $v) | .url' | head -n 1)"
+  if [[ -z "$target_ver" || -z "$ver_url" ]]; then
+    msg_error "Could not resolve latest release metadata from Mojang manifest"
+    exit 1
+  fi
+  current_ver="$(cat "$MINECRAFT_SERVER_VERSION_FILE" 2>/dev/null || true)"
+  if [[ "$current_ver" == "$target_ver" ]]; then
+    msg_ok "No update required. ${APP} is already at ${current_ver}"
+    exit 0
+  fi
+
+  if ! ver_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 "$ver_url")"; then
+    msg_error "Failed to query Mojang release metadata for ${target_ver}"
+    exit 1
+  fi
+  jar_url="$(printf '%s' "$ver_json" | jq -r '.downloads.server.url // empty')"
+  jar_sha1="$(printf '%s' "$ver_json" | jq -r '.downloads.server.sha1 // empty')"
+  if [[ -z "$jar_url" || ! "$jar_sha1" =~ ^[0-9a-f]{40}$ ]]; then
+    msg_error "Missing official server.jar URL or SHA-1 for ${target_ver}"
+    exit 1
+  fi
+
+  local tmp_dir="" staged_jar="" backup_jar="${MINECRAFT_SERVER_JAR}.bak"
+  tmp_dir="$(mktemp -d /tmp/minecraft-update.XXXXXX)"
+  staged_jar="${tmp_dir}/server.jar"
+
+  msg_info "Downloading ${APP} ${target_ver}"
+  if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 300 -o "$staged_jar" "$jar_url"; then
+    rm -rf "$tmp_dir"
+    msg_error "Failed to download server.jar for ${target_ver}; current version unchanged"
+    exit 1
+  fi
+  if ! printf '%s  %s\n' "$jar_sha1" "$staged_jar" | sha1sum -c --status; then
+    rm -rf "$tmp_dir"
+    msg_error "SHA-1 verification failed for server.jar (${target_ver}); current version unchanged"
+    exit 1
+  fi
+  msg_ok "Downloaded and verified ${APP} ${target_ver}"
+
+  if ! minecraft_server_eula_accepted; then
+    cp -a "$MINECRAFT_SERVER_JAR" "$backup_jar"
+    mv -f "$staged_jar" "$MINECRAFT_SERVER_JAR"
+    chmod 0644 "$MINECRAFT_SERVER_JAR"
+    rm -rf "$tmp_dir"
+    rm -f "$backup_jar"
+    minecraft_server_record_version "$target_ver"
+    msg_info "Minecraft EULA not accepted yet (${MINECRAFT_SERVER_EULA_FILE} lacks eula=true): server.jar updated to ${target_ver}, service left stopped. Read https://aka.ms/MinecraftEULA, set eula=true, then run: systemctl start minecraft-server"
+    exit 0
+  fi
+
+  msg_info "Backing up existing ${APP} jar"
+  if ! cp -a "$MINECRAFT_SERVER_JAR" "$backup_jar"; then
+    rm -rf "$tmp_dir"
+    msg_error "Failed to back up ${APP} jar; running installation untouched"
+    exit 1
+  fi
+  msg_info "Stopping Service"
+  if ! systemctl stop minecraft-server; then
+    rm -f "$backup_jar"
+    rm -rf "$tmp_dir"
+    msg_error "Failed to stop ${APP} service; running installation untouched"
+    exit 1
+  fi
+  msg_ok "Stopped Service"
+  if ! mv -f "$staged_jar" "$MINECRAFT_SERVER_JAR" || ! chmod 0644 "$MINECRAFT_SERVER_JAR"; then
+    msg_error "Failed to install ${APP} ${target_ver}; rolling back"
+    minecraft_server_rollback_and_probe "$backup_jar"
+    exit 1
+  fi
+  rm -rf "$tmp_dir"
+
+  msg_info "Starting Service"
+  if ! systemctl start minecraft-server; then
+    msg_error "Failed to start ${APP} ${target_ver}; rolling back"
+    minecraft_server_rollback_and_probe "$backup_jar"
+    exit 1
+  fi
+  msg_ok "Started Service"
+
+  if minecraft_server_wait_for_port; then
+    printf '%s\n' "$target_ver" >"$MINECRAFT_SERVER_VERSION_FILE"
+    rm -f "$backup_jar"
+    msg_ok "Updated ${APP} to ${target_ver} successfully!"
+    exit 0
+  fi
+  msg_error "${APP} did not pass the TCP port probe on ${target_ver}; rolling back"
+  minecraft_server_rollback_and_probe "$backup_jar"
   exit 1
 }
 
@@ -255,5 +280,5 @@ echo -e "${TAB}${GATEWAY}${BGN}127.0.0.1:${MINECRAFT_SERVER_DEFAULT_PORT}${CL}"
 echo -e "${INFO}${YW} EULA: the installer never accepts the Minecraft EULA for you. With the default MINECRAFT_SERVER_ACCEPT_EULA=false the service is installed and enabled but NOT started until you edit ${MINECRAFT_SERVER_EULA_FILE}, set eula=true (https://aka.ms/MinecraftEULA), and run: systemctl start minecraft-server${CL}"
 echo -e "${INFO}${YW} Config/state lives under ${MINECRAFT_SERVER_VAR_DIR} (mode 0700; server.properties, eula.txt, world/). Back up the whole directory. The installer generated a strong rcon.password into ${MINECRAFT_SERVER_CONFIG_FILE} once (mode 0600, never printed, preserved across updates); RCON and query remain disabled in the sample.${CL}"
 echo -e "${INFO}${YW} The service binds loopback 127.0.0.1:${MINECRAFT_SERVER_DEFAULT_PORT} by default (upstream default is 0.0.0.0:25565). For LAN or public play change server-ip/server-port in ${MINECRAFT_SERVER_CONFIG_FILE}, open the port deliberately in your firewall, and note the vanilla Java Edition protocol has NO TLS listener: use a VPN or a TCP proxy you control, never online-mode=false on an untrusted network.${CL}"
-echo -e "${INFO}${YW} Updates via /usr/bin/update run tap_pkg_update minecraft-server ${MINECRAFT_SERVER_VERSION_PIN} from the minecraft-server-latest release (exact pin because the per-package manifest is releases-shaped), re-probe the TCP port, and roll back on failure; the standalone artifact must be published first. Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback minecraft-server && systemctl restart minecraft-server${CL}"
-echo -e "${INFO}${YW} License: Minecraft: Java Edition server is proprietary Mojang software distributed under the Minecraft EULA, not open source; Java 25 (Temurin) is provisioned by the installer and is not bundled in the tap package.${CL}"
+echo -e "${INFO}${YW} Updates via /usr/bin/update fetch the latest official server.jar from Mojang's piston-meta manifest, verify its SHA-1, back up the existing jar, re-probe the TCP port, and roll back automatically on failure.${CL}"
+echo -e "${INFO}${YW} License: Minecraft: Java Edition server is proprietary Mojang software distributed under the Minecraft EULA, not open source; Java 25 (Temurin) is provisioned by the installer.${CL}"

@@ -25,31 +25,24 @@ var_install="${NSAPP}-install"
 color
 catch_errors
 
-# Stable paths outside the versioned tap keg (mirrors the formula
-# var/janitorr layout while surviving 'current' swaps). The env file
-# pins JANITORR_VAR at this tree and carries optional JVM tuning; the
-# editable application.yml holds the client URLs/API keys (mode 0600).
 JANITORR_VAR_DIR="/opt/janitorr/var/janitorr"
 JANITORR_CONFIG_FILE="${JANITORR_VAR_DIR}/application.yml"
 JANITORR_ENV_FILE="/opt/janitorr/janitorr.env"
+JANITORR_JAR="/opt/janitorr/share/janitorr/janitorr.jar"
+JANITORR_VERSION_FILE="/opt/janitorr/.version"
+JANITORR_REPO="Schaka/janitorr"
 
 # Major version of the java on PATH (empty when java is missing or
-# unparseable). OpenJDK prints e.g. openjdk version "25.0.1". The
-# standalone package bundles no JRE (the launcher resolves java from
-# PATH, overridable via JANITORR_JAVA), so the host runtime is part of
-# the install contract on both first install and update.
+# unparsable). OpenJDK prints e.g. openjdk version "25.0.1".
 janitorr_java_major() {
   java -version 2>&1 | sed -n 's/.*version "\([0-9][0-9]*\)\..*/\1/p' | head -n 1
 }
 
-# Bounded process probe. Janitorr binds no listening socket (upstream
-# Spring Boot app without an embedded servlet container; tap port 18139
-# is reserved in the port registry only), so there is no HTTP endpoint to
-# curl. Success is: the editable config and service env file exist, the
-# systemd service is active, and the same MainPID stays alive with a
-# janitorr.jar command line across two polls (or the journal shows the
-# Spring startup line). A daemon that exits at startup changes PID or
-# state between polls and keeps the loop going until the deadline.
+# Bounded process probe. Janitorr binds no listening socket (Spring
+# Boot app without an embedded servlet container), so success is:
+# editable config and env file exist, systemd service is active, and
+# MainPID stays alive with janitorr.jar across two polls (or journal
+# shows the Spring startup line).
 janitorr_wait_for_running() {
   local deadline pid seen_pid=""
   deadline=$((SECONDS + 120))
@@ -61,7 +54,6 @@ janitorr_wait_for_running() {
         pid=""
         ;;
       *)
-        # All-digit PID passes through; the range check below applies.
         ;;
       esac
       if [[ -n "$pid" ]] && ((pid > 0)) && [[ -r "/proc/${pid}/cmdline" ]] &&
@@ -84,12 +76,10 @@ janitorr_wait_for_running() {
   return 1
 }
 
-# Roll the tap package back, relink the launcher, restart the previous
-# version, and probe it. Used when an update fails after the current swap
-# (restart or process probe failure).
 janitorr_rollback_and_probe() {
-  if tap_pkg_rollback janitorr; then
-    ln -sf /opt/janitorr/current/bin/janitorr /usr/local/bin/janitorr
+  local backup_jar="$1"
+  if [[ -s "$backup_jar" ]]; then
+    mv -f "$backup_jar" "$JANITORR_JAR"
     systemctl restart janitorr || true
     if janitorr_wait_for_running; then
       msg_error "Rolled back to the previous ${APP} version (running again); the update itself failed"
@@ -97,7 +87,7 @@ janitorr_rollback_and_probe() {
       msg_error "Rollback version also failed the process probe; check journalctl -u janitorr"
     fi
   else
-    msg_error "Rollback failed; check journalctl -u janitorr"
+    msg_error "Rollback backup jar missing; check journalctl -u janitorr"
   fi
 }
 
@@ -106,12 +96,8 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -L /opt/janitorr/current && ! -x /opt/janitorr/current/bin/janitorr ]]; then
+  if [[ ! -s "$JANITORR_JAR" || ! -x /usr/local/bin/janitorr ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit 1
-  fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
     exit 1
   fi
   if [[ ! -s "$JANITORR_ENV_FILE" ]]; then
@@ -123,10 +109,6 @@ function update_script() {
     exit 1
   fi
 
-  # The standalone package is the fat jar plus launcher; it bundles no
-  # JRE and the launcher resolves java from PATH. The jar is built with
-  # Java 25 (upstream jvmToolchain(25)), so fail before touching the tap
-  # package when the runtime no longer matches.
   local java_major=""
   java_major="$(janitorr_java_major)"
   if [[ -z "$java_major" ]] || ((java_major < 25)); then
@@ -134,69 +116,96 @@ function update_script() {
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (janitorr-latest / janitorr-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag unless
-  # the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/janitorr-latest"
-    export TAP_RELEASE_BASE
-  fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
-
-  # The version is pinned deliberately. tap_pkg_update's "latest"
-  # resolution reads a manifest with a top-level packages/artifacts
-  # array, but the per-package tap release ships a releases-shaped
-  # manifest ({"schema_version":1,"package":...,"latest":...,
-  # "releases":{"2.2.2":{"linux-x86_64":{...}}}}), so resolving
-  # "latest" finds no entry and fails closed. Keep the pin in step with
-  # homebrew-tap pkg/packages.json; a newer tap build is picked up when
-  # this script's pin is bumped.
-  local version="2.2.2"
-
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch
-  # or verification failure.
-  local current_before=""
-  current_before=$(readlink /opt/janitorr/current 2>/dev/null || true)
-  if ! tap_pkg_update janitorr "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/janitorr/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      janitorr_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
+  local api_url="https://api.github.com/repos/${JANITORR_REPO}/releases/latest"
+  local release_json="" tag="" target_ver="" tarball_url="" current_ver=""
+  if ! release_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 "$api_url")"; then
+    msg_error "Failed to query latest ${APP} release from GitHub"
     exit 1
   fi
-  ln -sf /opt/janitorr/current/bin/janitorr /usr/local/bin/janitorr
-  msg_ok "Updated ${APP} package"
-
-  msg_info "Restarting Service"
-  if ! systemctl restart janitorr; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    janitorr_rollback_and_probe
+  tag="$(printf '%s' "$release_json" | jq -r '.tag_name // empty')"
+  target_ver="${tag#v}"
+  tarball_url="https://github.com/${JANITORR_REPO}/archive/refs/tags/${tag}.tar.gz"
+  if [[ -z "$tag" || -z "$target_ver" ]]; then
+    msg_error "Could not resolve latest tag from ${JANITORR_REPO}"
     exit 1
   fi
-  msg_ok "Restarted Service"
-
-  # A swapped-in package can pass checksum verification yet exit at
-  # startup (for example a Java runtime edge the version check does not
-  # catch). Janitorr binds no socket, so probe the process before
-  # reporting success; on failure roll back, restart the previous
-  # version, and probe that too. The seeded config/env live outside the
-  # versioned tap keg and are never touched by an update or rollback.
-  if janitorr_wait_for_running; then
-    msg_ok "Updated successfully!"
+  current_ver="$(cat "$JANITORR_VERSION_FILE" 2>/dev/null || true)"
+  if [[ "$current_ver" == "$target_ver" ]]; then
+    msg_ok "No update required. ${APP} is already at v${current_ver}"
     exit 0
   fi
-  msg_error "${APP} did not pass the process probe on the updated package; rolling back"
-  janitorr_rollback_and_probe
+
+  local tmp_dir="" tarball="" src_dir="" built_jar="" backup_jar="${JANITORR_JAR}.bak"
+  tmp_dir="$(mktemp -d /tmp/janitorr-update.XXXXXX)"
+  tarball="${tmp_dir}/janitorr.tar.gz"
+
+  msg_info "Downloading and building ${APP} v${target_ver}"
+  if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 300 -o "$tarball" "$tarball_url"; then
+    rm -rf "$tmp_dir"
+    msg_error "Failed to download ${APP} v${target_ver}; current version unchanged"
+    exit 1
+  fi
+  tar -xzf "$tarball" -C "$tmp_dir"
+  src_dir="$(find "$tmp_dir" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+  if [[ -z "$src_dir" || ! -f "$src_dir/gradlew" ]]; then
+    rm -rf "$tmp_dir"
+    msg_error "Unexpected source archive layout for ${APP} v${target_ver}; current version unchanged"
+    exit 1
+  fi
+  chmod +x "$src_dir/gradlew"
+  if ! (
+    cd "$src_dir"
+    GRADLE_USER_HOME="${tmp_dir}/.gradle" GRADLE_OPTS="-Dorg.gradle.daemon=false" ./gradlew bootJar --no-daemon >/dev/null
+  ); then
+    rm -rf "$tmp_dir"
+    msg_error "Gradle bootJar build failed for ${APP} v${target_ver}; current version unchanged"
+    exit 1
+  fi
+  built_jar="$(find "${src_dir}/build/libs" -maxdepth 1 -name '*.jar' | head -n 1)"
+  if [[ -z "$built_jar" || ! -s "$built_jar" ]]; then
+    rm -rf "$tmp_dir"
+    msg_error "Gradle bootJar produced no jar for ${APP} v${target_ver}; current version unchanged"
+    exit 1
+  fi
+  msg_ok "Built ${APP} v${target_ver}"
+
+  msg_info "Backing up existing ${APP} jar"
+  if ! cp -a "$JANITORR_JAR" "$backup_jar"; then
+    rm -rf "$tmp_dir"
+    msg_error "Failed to back up ${APP} jar; running installation untouched"
+    exit 1
+  fi
+  msg_info "Stopping Service"
+  if ! systemctl stop janitorr; then
+    rm -f "$backup_jar"
+    rm -rf "$tmp_dir"
+    msg_error "Failed to stop ${APP} service; running installation untouched"
+    exit 1
+  fi
+  msg_ok "Stopped Service"
+  if ! mv -f "$built_jar" "$JANITORR_JAR" || ! chmod 0644 "$JANITORR_JAR"; then
+    msg_error "Failed to install ${APP} v${target_ver}; rolling back"
+    janitorr_rollback_and_probe "$backup_jar"
+    exit 1
+  fi
+  rm -rf "$tmp_dir"
+
+  msg_info "Starting Service"
+  if ! systemctl start janitorr; then
+    msg_error "Failed to start ${APP} v${target_ver}; rolling back"
+    janitorr_rollback_and_probe "$backup_jar"
+    exit 1
+  fi
+  msg_ok "Started Service"
+
+  if janitorr_wait_for_running; then
+    printf '%s\n' "$target_ver" >"$JANITORR_VERSION_FILE"
+    rm -f "$backup_jar"
+    msg_ok "Updated ${APP} to v${target_ver} successfully!"
+    exit 0
+  fi
+  msg_error "${APP} did not pass the process probe on v${target_ver}; rolling back"
+  janitorr_rollback_and_probe "$backup_jar"
   exit 1
 }
 
@@ -206,8 +215,8 @@ description
 
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} There is no web interface and no listening port: Janitorr is a background media-cleanup scheduler (the tap port 18139 is reserved in the registry only and binds nothing), so do not expect a local endpoint to open.${CL}"
+echo -e "${INFO}${YW} There is no web interface and no listening port: Janitorr is a background media-cleanup scheduler, so do not expect a local endpoint to open.${CL}"
 echo -e "${INFO}${YW} Configuration: ${JANITORR_CONFIG_FILE} (mode 0600, seeded once under the stable state tree and preserved across updates). All clients are disabled and dry-run is true in the seeded sample; enable Sonarr/Radarr/Jellyfin/Emby/Jellyseerr/stats clients, replace the placeholder URLs and API keys, and restart with: systemctl restart janitorr.${CL}"
 echo -e "${INFO}${YW} Service environment: ${JANITORR_ENV_FILE} (mode 0600, holds JANITORR_VAR and optional JAVA_TOOL_OPTIONS). No daemon secret is generated; API keys live only in the config file. Keep both files root-only.${CL}"
-echo -e "${INFO}${YW} Filesystem access: for Leaving Soon symlinks, seeding validation and disk thresholds Janitorr needs the same media/leaving-soon paths as your *arrs and Jellyfin; edit file-system.* in ${JANITORR_CONFIG_FILE} and mount the same media layout into this container. Java 25 (Temurin) is provisioned by the installer; the tap package bundles no JRE.${CL}"
-echo -e "${INFO}${YW} Upstream services (Radarr, Sonarr, Jellyseerr, Jellyfin/Emby, Jellystat/Streamystats/janitorr-stats) are external and not bundled; no database is used. Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback janitorr && systemctl restart janitorr${CL}"
+echo -e "${INFO}${YW} Filesystem access: for Leaving Soon symlinks, seeding validation and disk thresholds Janitorr needs the same media/leaving-soon paths as your *arrs and Jellyfin; edit file-system.* in ${JANITORR_CONFIG_FILE} and mount the same media layout into this container. Java 25 (Temurin) is provisioned by the installer.${CL}"
+echo -e "${INFO}${YW} Updates via /usr/bin/update build the latest Schaka/janitorr release from source before stopping the service, back up the existing jar, re-probe the daemon, and roll back automatically on failure.${CL}"

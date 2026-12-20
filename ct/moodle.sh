@@ -3,7 +3,7 @@ COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.co
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
 # shellcheck source=/dev/null
 source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
-# Author: Heretek-AI
+# Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/moodle/moodle
 
@@ -17,11 +17,6 @@ var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
-# Set var_moodle_wwwroot to the public origin (for example
-# https://moodle.example.com) before creating the container when using
-# a TLS reverse proxy; empty seeds the loopback origin
-# http://127.0.0.1:18128. Optional bind overrides are validated the same
-# way in the ct and install scripts; empty keeps loopback 127.0.0.1:18128.
 export var_moodle_host="${var_moodle_host:-}"
 export var_moodle_port="${var_moodle_port:-}"
 export var_moodle_wwwroot="${var_moodle_wwwroot:-}"
@@ -35,15 +30,13 @@ var_install="${NSAPP}-install"
 color
 catch_errors
 
-# Stable runtime env/config outside the versioned tap keg. The env file
-# holds the generated PostgreSQL password and is mode 0600; the editable
-# config.php (seeded from the tap package sample) persists next to it.
 MOODLE_ENV_FILE="/opt/moodle/moodle.env"
-MOODLE_HEALTH_PATH="/login/index.php"
+MOODLE_APP_DIR="/opt/moodle/app"
+MOODLE_VERSION_FILE="/opt/moodle/version"
 MOODLE_DEFAULT_PORT="18128"
+MOODLE_HEALTH_PATH="/login/index.php"
+MOODLE_REPO="moodle/moodle"
 
-# Read one KEY from the runtime env file without printing secrets.
-# Callers pass only the fixed key names below.
 moodle_env_value() {
   local key="$1"
   sed -n "s/^${key}=//p" "$MOODLE_ENV_FILE" 2>/dev/null | tail -n 1
@@ -55,12 +48,8 @@ moodle_env_host() {
     host="$(moodle_env_value MOODLE_HOST)"
   fi
   case "$host" in
-  '' | *[!A-Za-z0-9.:-]*)
-    host="127.0.0.1"
-    ;;
-  *)
-    # Validated bind characters pass through unchanged.
-    ;;
+  '' | *[!A-Za-z0-9.:-]*) host="127.0.0.1" ;;
+  *) ;;
   esac
   printf '%s\n' "$host"
 }
@@ -71,12 +60,8 @@ moodle_env_port() {
     port="$(moodle_env_value MOODLE_PORT)"
   fi
   case "$port" in
-  '' | *[!0-9]*)
-    port="$MOODLE_DEFAULT_PORT"
-    ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
+  '' | *[!0-9]*) port="$MOODLE_DEFAULT_PORT" ;;
+  *) ;;
   esac
   if ((port < 1 || port > 65535)); then
     port="$MOODLE_DEFAULT_PORT"
@@ -84,8 +69,6 @@ moodle_env_port() {
   printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 moodle_probe_host() {
   local host="$1"
   case "$host" in
@@ -101,10 +84,6 @@ moodle_probe_host() {
   esac
 }
 
-# Bounded probe of the Moodle login page. The packaged PHP built-in
-# server speaks plain HTTP on the configured loopback bind and answers
-# GET /login/index.php with HTTP 200 and an HTML login document once
-# the database is initialized and the service is serving.
 moodle_health_once() {
   local probe_url="$1" probe code body
   probe="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
@@ -135,20 +114,52 @@ moodle_wait_for_health() {
   return 1
 }
 
-# Roll the tap package back, relink the launcher, restart the previous
-# version, and probe it. Used when an update fails after the current
-# swap (upgrade, restart, or probe failure).
+moodle_resolve_latest_version() {
+  local tags_json latest_tag
+  tags_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
+    -H "Accept: application/vnd.github+json" \
+    "https://api.github.com/repos/${MOODLE_REPO}/tags?per_page=30")" || return 1
+  latest_tag="$(jq -r '.[].name // empty' <<<"$tags_json" \
+    | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+    | sort -V \
+    | tail -n 1)"
+  [[ -n "$latest_tag" ]] || return 1
+  printf '%s\n' "${latest_tag#v}"
+}
+
+moodle_write_config_stub() {
+  local target_dir="$1"
+  cat >"${target_dir}/config.php" <<'PHP'
+<?php
+// Root config stub redirecting to the persistent editable config outside the app tree.
+$moodle_app_dir = getenv('MOODLE_APP_DIR');
+if ($moodle_app_dir === false || $moodle_app_dir === '') {
+    putenv('MOODLE_APP_DIR=' . __DIR__);
+}
+$moodle_config = getenv('MOODLE_CONFIG_FILE');
+if ($moodle_config === false || $moodle_config === '') {
+    $moodle_config = '/opt/moodle/config.php';
+}
+if (!is_file($moodle_config)) {
+    fwrite(STDERR, "MOODLE_CONFIG_FILE does not exist: {$moodle_config}\n");
+    exit (1);
+}
+require $moodle_config;
+PHP
+}
+
 moodle_rollback_and_probe() {
-  if tap_pkg_rollback moodle; then
-    ln -sf /opt/moodle/current/bin/moodle /usr/local/bin/moodle
-    systemctl restart moodle || true
-    if moodle_wait_for_health; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the login health probe; check journalctl -u moodle"
-    fi
+  local backup_dir="${MOODLE_APP_DIR}.bak"
+  rm -rf "${MOODLE_APP_DIR}.stage"
+  if [[ -d "$backup_dir" ]]; then
+    rm -rf "$MOODLE_APP_DIR"
+    mv "$backup_dir" "$MOODLE_APP_DIR" || true
+  fi
+  systemctl restart moodle || true
+  if moodle_wait_for_health; then
+    msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
   else
-    msg_error "Rollback failed; check journalctl -u moodle"
+    msg_error "Rollback version also failed the login health probe; check journalctl -u moodle"
   fi
 }
 
@@ -157,12 +168,8 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -L /opt/moodle/current && ! -x /opt/moodle/current/bin/moodle ]]; then
+  if [[ ! -x /usr/local/bin/moodle || ! -f "$MOODLE_APP_DIR/public/index.php" ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit 1
-  fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
     exit 1
   fi
   if [[ ! -s "$MOODLE_ENV_FILE" ]]; then
@@ -170,9 +177,6 @@ function update_script() {
     exit 1
   fi
 
-  # The standalone package's launcher resolves PHP from PATH; it was
-  # installed with PHP 8.4 by the installer. Fail before touching the
-  # tap package if the runtime no longer answers with a supported line.
   local php_version=""
   php_version="$(php -r 'echo PHP_VERSION;' 2>/dev/null || true)"
   case "$php_version" in
@@ -183,57 +187,65 @@ function update_script() {
     ;;
   esac
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (moodle-latest / moodle-<version>, never the repository-wide
-  # latest), so point tap-pkg at the rolling tag unless the operator
-  # preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/moodle-latest"
-    export TAP_RELEASE_BASE
-  fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
-
-  # The version is pinned deliberately. tap_pkg_update's "latest"
-  # resolution reads a manifest with a top-level packages/artifacts
-  # array, but the per-package tap release ships a releases-shaped
-  # manifest ({"schema_version":1,"package":...,"latest":...,
-  # "releases":{"5.3.2":{"linux-x86_64":{...}}}}), so resolving
-  # "latest" finds no entry and fails closed. Keep the pin in step with
-  # homebrew-tap pkg/packages.json; a newer tap build is picked up when
-  # this script's pin is bumped.
-  local version="5.3.2"
-
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch
-  # or verification failure.
-  local current_before=""
-  current_before=$(readlink /opt/moodle/current 2>/dev/null || true)
-  if ! tap_pkg_update moodle "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/moodle/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      moodle_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
+  local version current_version
+  msg_info "Checking latest ${APP} tag on GitHub"
+  if ! version="$(moodle_resolve_latest_version)"; then
+    msg_error "Failed to resolve latest ${APP} release tag from GitHub."
     exit 1
   fi
-  ln -sf /opt/moodle/current/bin/moodle /usr/local/bin/moodle
-  msg_ok "Updated ${APP} package"
+  current_version=""
+  [[ -s "$MOODLE_VERSION_FILE" ]] && current_version="$(tr -d '[:space:]' <"$MOODLE_VERSION_FILE")"
+  if [[ "$current_version" == "$version" ]]; then
+    msg_ok "${APP} is already at version ${version}"
+    exit 0
+  fi
+
+  local work_dir stage_dir archive tarball_url
+  work_dir="$(mktemp -d)"
+  archive="${work_dir}/moodle.tar.gz"
+  stage_dir="${MOODLE_APP_DIR}.stage"
+  tarball_url="https://github.com/${MOODLE_REPO}/archive/refs/tags/v${version}.tar.gz"
+  rm -rf "$stage_dir"
+
+  msg_info "Downloading and staging ${APP} ${version}"
+  if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$archive" "$tarball_url"; then
+    rm -rf "$work_dir"
+    msg_error "Failed to download ${APP} ${version} archive."
+    exit 1
+  fi
+  mkdir -p "$stage_dir"
+  if ! tar -xzf "$archive" -C "$stage_dir" --strip-components=1; then
+    rm -rf "$work_dir" "$stage_dir"
+    msg_error "Failed to extract ${APP} ${version} archive."
+    exit 1
+  fi
+  rm -rf "$work_dir"
+  if [[ ! -f "${stage_dir}/public/index.php" || ! -f "${stage_dir}/admin/cli/upgrade.php" ]]; then
+    rm -rf "$stage_dir"
+    msg_error "Extracted ${APP} ${version} archive is missing public/index.php or admin/cli/upgrade.php."
+    exit 1
+  fi
+  moodle_write_config_stub "$stage_dir"
+  chmod -R a+rX "$stage_dir"
+  msg_ok "Staged ${APP} ${version}"
+
+  msg_info "Stopping ${APP} and swapping application tree"
+  systemctl stop moodle || true
+  rm -rf "${MOODLE_APP_DIR}.bak"
+  mv "$MOODLE_APP_DIR" "${MOODLE_APP_DIR}.bak" || {
+    rm -rf "$stage_dir"
+    moodle_rollback_and_probe
+    exit 1
+  }
+  mv "$stage_dir" "$MOODLE_APP_DIR" || {
+    moodle_rollback_and_probe
+    exit 1
+  }
+  msg_ok "Swapped ${APP} application tree"
 
   msg_info "Running Moodle database upgrade (admin/cli/upgrade.php)"
-  # Run the schema upgrade against the stopped application with the
-  # database still up: catch_errors stops only the app service, never
-  # the bundled PostgreSQL unit. Moodle upgrades are forward-only, so a
-  # best-effort code rollback cannot undo applied schema changes.
-  systemctl stop moodle || true
   if ! MOODLE_ENV_FILE="$MOODLE_ENV_FILE" /usr/local/bin/moodle upgrade --non-interactive; then
-    msg_error "Moodle database upgrade failed on the updated package; rolling back code (database schema may remain upgraded)"
+    msg_error "Moodle database upgrade failed on ${version}; rolling back code (database schema may remain upgraded)"
     moodle_rollback_and_probe
     exit 1
   fi
@@ -247,21 +259,22 @@ function update_script() {
 
   msg_info "Restarting Service"
   if ! systemctl restart moodle; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
+    msg_error "Failed to restart ${APP} on ${version}; rolling back"
     moodle_rollback_and_probe
     exit 1
   fi
   msg_ok "Restarted Service"
 
-  # A swapped-in package can pass checksum verification yet fail to
-  # serve (for example a missing PHP extension or an incompatible
-  # config). Probe the login page before reporting success; on failure
-  # roll back, restart the previous version, and probe that too.
   if moodle_wait_for_health; then
-    msg_ok "Updated successfully!"
+    if [[ -x /usr/local/bin/moodle ]]; then
+      sed -i -E "s|^MOODLE_VERSION=\"[^\"]*\"|MOODLE_VERSION=\"${version}\"|" /usr/local/bin/moodle
+    fi
+    printf '%s\n' "$version" >"$MOODLE_VERSION_FILE"
+    rm -rf "${MOODLE_APP_DIR}.bak"
+    msg_ok "Updated ${APP} to ${version}!"
     exit 0
   fi
-  msg_error "${APP} did not pass the login health probe on the updated package; rolling back"
+  msg_error "${APP} did not pass the login health probe on ${version}; rolling back"
   moodle_rollback_and_probe
   exit 1
 }
@@ -272,7 +285,7 @@ description
 
 readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Moodle LMS (plain HTTP on the container address through the packaged PHP built-in server; no TLS listener configured):%s\n%s%s%s%s:%s%s\n%s%s Runtime env and generated database secret: /opt/moodle/moodle.env (mode 0600); editable config: /opt/moodle/config.php (mode 0600); operator credential copy: /root/moodle-credentials.txt (mode 0600, root only, never printed here).%s\n%s%s Administrator username is admin; the generated password is only in /root/moodle-credentials.txt. Sign in and change it immediately.%s\n%s%s PostgreSQL 17 runs in this container (database and user moodle); the generated password lives only in the files above and is never regenerated over an existing env file.%s\n%s%s The service binds loopback 127.0.0.1:%s by default (MOODLE_HOST/MOODLE_PORT/MOODLE_WWWROOT in /opt/moodle/moodle.env). Front it with a TLS reverse proxy on your public hostname for LAN or public use; set MOODLE_WWWROOT to that public origin and restart: systemctl restart moodle. Do not expose the plain-HTTP bind raw to the internet. PHP built-in server is for small single-instance use; institutional scale needs nginx/Apache + PHP-FPM over /opt/moodle/current/libexec/moodle-app/public.%s\n%s%s Moodle scheduled tasks run via moodle-cron.timer (moodle cron every minute); check journalctl -u moodle -u moodle-cron.service if tasks or backups stop.%s\n%s%s Updates run tap_pkg_update with the exact pinned version 5.3.2 (the per-package moodle-latest release ships a releases-shaped manifest, so latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), run moodle upgrade --non-interactive, restart, and gate on the /login/index.php probe, rolling back code (database migrations stay forward-only) when upgrade/restart/probe fails. The env file, config and moodledata live outside the versioned tap keg so updates never orphan them. Licensed GPL-3.0-or-later.%s\n%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback moodle && systemctl restart moodle%s' \
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Moodle LMS (plain HTTP on the container address through PHP built-in HTTP server; no TLS listener configured):%s\n%s%s%s%s:%s%s\n%s%s Runtime env and generated database secret: /opt/moodle/moodle.env (mode 0600); editable config: /opt/moodle/config.php (mode 0600); operator credential copy: /root/moodle-credentials.txt (mode 0600, root only, never printed here).%s\n%s%s Administrator username is admin; the generated password is only in /root/moodle-credentials.txt. Sign in and change it immediately.%s\n%s%s PostgreSQL 17 runs in this container (database and user moodle); the generated password lives only in the files above and is never regenerated over an existing env file.%s\n%s%s The service binds loopback 127.0.0.1:%s by default (MOODLE_HOST/MOODLE_PORT/MOODLE_WWWROOT in /opt/moodle/moodle.env). Front it with a TLS reverse proxy on your public hostname for LAN or public use; set MOODLE_WWWROOT to that public origin and restart: systemctl restart moodle.%s\n%s%s Moodle scheduled tasks run via moodle-cron.timer (moodle cron every minute); check journalctl -u moodle -u moodle-cron.service if tasks or backups stop.%s' \
   "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${MOODLE_DEFAULT_PORT}" "${CL_RESET}" \
@@ -280,7 +293,5 @@ printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Mo
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${MOODLE_DEFAULT_PORT}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}"
 echo -e "${_cs_footer}"

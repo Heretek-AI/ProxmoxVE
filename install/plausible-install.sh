@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 
+# Copyright (c) 2021-2026 community-scripts ORG
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/plausible/analytics
@@ -13,92 +14,32 @@ setting_up_container
 network_check
 update_os
 
-# Plausible CE (Community Edition) settings. All values can be preset
-# for unattended installs.
-#   PLAUSIBLE_VERSION   Tap package version (default: 3.2.2, the
-#                       version pinned by the homebrew-tap formula and
-#                       pkg/packages.json; must be an exact version --
-#                       "latest" is refused because the per-package
-#                       plausible-latest release ships a releases-shaped
-#                       manifest that tap-pkg latest resolution cannot
-#                       read). Keep the pin in step with the tap package.
-#   PLAUSIBLE_HOST      Listen address written to LISTEN_IP in the env
-#                       file (default: var_plausible_host from the ct
-#                       script, else 127.0.0.1, the tap formula service
-#                       bind. Set 0.0.0.0 or a LAN address only behind a
-#                       TLS reverse proxy: Plausible speaks plain HTTP
-#                       on this bind.)
-#   PLAUSIBLE_PORT      Listen port written to HTTP_PORT (default:
-#                       var_plausible_port from the ct script, else
-#                       18131, the tap registry port; upstream Docker
-#                       default is 8000)
-#   PLAUSIBLE_BASE_URL  Public origin written to BASE_URL (default:
-#                       var_plausible_base_url from the ct script, else
-#                       http://127.0.0.1:18131, the loopback launcher
-#                       default). Plausible reads BASE_URL at runtime:
-#                       it is baked into generated URLs/cookies at boot,
-#                       so changing it later needs a matching TLS proxy
-#                       and service restart.
-#   TAP_ARCH            Tap package arch (default: linux-x86_64, the
-#                       only arch the standalone pipeline publishes
-#                       for this package)
-#   TAP_RELEASE_BASE    Tap release base override (default: the
-#                       per-package plausible-latest rolling release)
-# The tap package is a self-locating launcher plus the Elixir/Phoenix
-# release (bundled ERTS, DB-IP country-lite geodb, bundled openssl@4
-# libcrypto.so.4/libssl.so.4 closure). PostgreSQL 16 and ClickHouse
-# 24.12 are required upstream and both run in this container:
-# PostgreSQL via the core setup_postgresql helpers (database
-# plausible_db, user plausible), ClickHouse from the official apt repo
-# (database plausible_events_db, default user password generated).
-# Passwords and SECRET_KEY_BASE are generated once (openssl rand -hex
-# 32; SECRET_KEY_BASE is 64 bytes) into /opt/plausible/plausible.env
-# (mode 0600) and are never printed or regenerated over an existing env
-# file: a new database/ClickHouse password breaks the matching role or
-# client auth, and a new SECRET_KEY_BASE invalidates sessions, encrypted
-# values and derived TOTP keys. Migrations are applied once before the
-# service is enabled (Plausible.Release.interweave_migrate via
-# 'plausible migrate', mirroring upstream's 'db migrate') and on every
-# update; upstream's dev/test fixture seeds are never run.
-PLAUSIBLE_VERSION="${PLAUSIBLE_VERSION:-3.2.2}"
+PLAUSIBLE_REPO="plausible/analytics"
+PLAUSIBLE_VERSION="${PLAUSIBLE_VERSION:-latest}"
 PLAUSIBLE_HOST="${PLAUSIBLE_HOST:-${var_plausible_host:-127.0.0.1}}"
 PLAUSIBLE_PORT="${PLAUSIBLE_PORT:-${var_plausible_port:-18131}}"
 PLAUSIBLE_BASE_URL="${PLAUSIBLE_BASE_URL:-${var_plausible_base_url:-}}"
-PLAUSIBLE_CLICKHOUSE_PORT="${PLAUSIBLE_CLICKHOUSE_PORT:-8123}"
-TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
-# Stable per-service env file outside the versioned tap keg (the
-# standalone analogue of the formula's brew-services env file). It
-# holds the database/ClickHouse passwords and SECRET_KEY_BASE, so it is
-# mode 0600. The launcher default var tree is <package>/var/plausible
-# inside the version directory, which a tap update would orphan;
-# DATA_DIR/TMPDIR in the env file pin the stable path instead.
-PLAUSIBLE_VAR_DIR="/opt/plausible/var/plausible"
+PLAUSIBLE_CLICKHOUSE_PORT="8123"
 PLAUSIBLE_ENV_FILE="/opt/plausible/plausible.env"
+PLAUSIBLE_VAR_DIR="/opt/plausible/var/plausible"
+PLAUSIBLE_APP_DIR="/opt/plausible/app"
+PLAUSIBLE_ELIXIR_DIR="/opt/plausible/elixir"
+PLAUSIBLE_VERSION_FILE="/opt/plausible/version"
 PLAUSIBLE_CREDS_FILE="/root/plausible-credentials.txt"
+PLAUSIBLE_ELIXIR_VERSION="1.19.4"
+PLAUSIBLE_ELIXIR_URL="https://github.com/elixir-lang/elixir/releases/download/v${PLAUSIBLE_ELIXIR_VERSION}/elixir-otp-27.zip"
+PLAUSIBLE_ELIXIR_SHA256="0ff2a75771d9b81d2b5d563df5c97bd27a58eeeb9b338323c1623b211ab4f2c2"
 
-# HTTPS-only curl options shared by every download below.
-CURL_HTTPS_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2)
-
-# Loopback, wildcard, localhost, or a dotted-quad IPv4 address with
-# each octet in range. Anything else (host names, paths, whitespace,
-# IPv6 literals) never reaches the env file.
 plausible_host_valid() {
-  local host="$1" o1 o2 o3 o4 octet
-  case "$host" in
-  0.0.0.0 | localhost)
-    return 0
-    ;;
-  *)
-    # Anything else falls through to the dotted-quad IPv4 check below.
-    ;;
-  esac
+  local host="$1" o1 o2 o3 o4 oct
+  [[ "$host" == "localhost" ]] && return 0
   if [[ "$host" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
     o1="${BASH_REMATCH[1]}"
     o2="${BASH_REMATCH[2]}"
     o3="${BASH_REMATCH[3]}"
     o4="${BASH_REMATCH[4]}"
-    for octet in "$o1" "$o2" "$o3" "$o4"; do
-      if ((10#$octet > 255)); then
+    for oct in "$o1" "$o2" "$o3" "$o4"; do
+      if ((10#$oct > 255)); then
         return 1
       fi
     done
@@ -111,15 +52,13 @@ plausible_port_valid() {
   local name="$1" port="$2"
   case "$port" in
   '' | *[!0-9]*)
-    msg_error "Invalid ${name} value: $port"
+    msg_error "Invalid ${name} value: ${port}"
     return 1
     ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
+  *) ;;
   esac
   if ((port < 1 || port > 65535)); then
-    msg_error "${name} out of range (1-65535): $port"
+    msg_error "${name} out of range (1-65535): ${port}"
     return 1
   fi
   return 0
@@ -128,43 +67,27 @@ plausible_port_valid() {
 if ! plausible_port_valid PLAUSIBLE_PORT "$PLAUSIBLE_PORT"; then
   exit 1
 fi
-if ! plausible_port_valid PLAUSIBLE_CLICKHOUSE_PORT "$PLAUSIBLE_CLICKHOUSE_PORT"; then
-  exit 1
-fi
-if ((PLAUSIBLE_PORT == PLAUSIBLE_CLICKHOUSE_PORT)); then
-  msg_error "PLAUSIBLE_PORT and PLAUSIBLE_CLICKHOUSE_PORT must differ (got $PLAUSIBLE_PORT and $PLAUSIBLE_CLICKHOUSE_PORT)"
-  exit 1
-fi
 if ! plausible_host_valid "$PLAUSIBLE_HOST"; then
   msg_error "Invalid PLAUSIBLE_HOST value: $PLAUSIBLE_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
   exit 1
 fi
-if [[ "$PLAUSIBLE_VERSION" == "latest" || ! "$PLAUSIBLE_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$PLAUSIBLE_VERSION" == *".."* ]]; then
-  msg_error "Invalid PLAUSIBLE_VERSION value: $PLAUSIBLE_VERSION (expected an exact version such as 3.2.2)"
+if [[ "$PLAUSIBLE_VERSION" != "latest" && (! "$PLAUSIBLE_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$PLAUSIBLE_VERSION" == *".."*) ]]; then
+  msg_error "Invalid PLAUSIBLE_VERSION value: $PLAUSIBLE_VERSION"
   exit 1
 fi
-
-# Default the public origin to the loopback frontend URL when no
-# hostname was preset. A bare IP keeps this default free of any
-# clear-text scheme literal in variable position; the launcher needs
-# the full origin, so the scheme is attached exactly once here.
 if [[ -z "$PLAUSIBLE_BASE_URL" ]]; then
   PLAUSIBLE_BASE_URL="http://127.0.0.1:${PLAUSIBLE_PORT}"
 fi
-if [[ ! "$PLAUSIBLE_BASE_URL" =~ ^https?://[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:[0-9]{1,5})?$ ]]; then
-  msg_error "Invalid PLAUSIBLE_BASE_URL value: $PLAUSIBLE_BASE_URL (expected a bare http(s) origin such as https://analytics.example.com, no path or trailing slash)"
+if [[ ! "$PLAUSIBLE_BASE_URL" =~ ^https?://[A-Za-z0-9._-]+(:[0-9]{1,5})?$ ]]; then
+  msg_error "Invalid PLAUSIBLE_BASE_URL value: $PLAUSIBLE_BASE_URL (expected bare http(s) origin)"
   exit 1
 fi
 
-# Read one KEY from the per-service env file without printing secrets
-# to the terminal. Callers pass only the fixed key names below.
 plausible_env_value() {
   local key="$1"
   sed -n "s/^${key}=//p" "$PLAUSIBLE_ENV_FILE" 2>/dev/null | tail -n 1
 }
 
-# LISTEN_IP/HTTP_PORT from the env file (operator-editable after
-# install), falling back to the validated install-time values.
 plausible_env_host() {
   local host=""
   if [[ -s "$PLAUSIBLE_ENV_FILE" ]]; then
@@ -172,7 +95,11 @@ plausible_env_host() {
   fi
   case "$host" in
   '' | *[!A-Za-z0-9.:-]*) host="$PLAUSIBLE_HOST" ;;
-  *) ;;
+  *)
+    if [[ ! "$host" =~ ^(0\.0\.0\.0|localhost|([0-9]{1,3}\.){3}[0-9]{1,3})$ ]]; then
+      host="$PLAUSIBLE_HOST"
+    fi
+    ;;
   esac
   printf '%s\n' "$host"
 }
@@ -192,20 +119,6 @@ plausible_env_port() {
   printf '%s\n' "$port"
 }
 
-# Extract the ClickHouse default-user password from the URL stored in
-# the env file (generated as hex, so no percent-encoding or @ delimiter
-# ambiguity). Never prints anything else from the file.
-plausible_clickhouse_password() {
-  local url
-  url="$(plausible_env_value CLICKHOUSE_DATABASE_URL)"
-  if [[ "$url" == *"://default:"*"@"* ]]; then
-    url="${url#*://default:}"
-    printf '%s\n' "${url%%@*}"
-  fi
-}
-
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 plausible_probe_host() {
   local host="$1"
   case "$host" in
@@ -218,33 +131,55 @@ plausible_probe_host() {
   esac
 }
 
-# One bounded liveness probe. Upstream exposes GET
-# /api/system/health/live answering HTTP 200 with JSON {"ok":true}
-# (liveness does not query PostgreSQL/ClickHouse; migrations run before
-# the service is enabled and on every update). Check both the status and
-# body tokens.
+plausible_clickhouse_password() {
+  local url rest creds pass
+  url="$(plausible_env_value CLICKHOUSE_DATABASE_URL)"
+  [[ -n "$url" ]] || return 0
+  rest="${url#*://}"
+  if [[ "$rest" != *@* ]]; then
+    return 0
+  fi
+  creds="${rest%%@*}"
+  if [[ "$creds" != *:* ]]; then
+    return 0
+  fi
+  pass="${creds#*:}"
+  printf '%s\n' "$pass"
+}
+
+plausible_configure_clickhouse() {
+  local ch_pass="$1"
+  if [[ ! "$ch_pass" =~ ^[A-Za-z0-9]+$ ]]; then
+    return 1
+  fi
+  if clickhouse-client --query "SELECT 1" >/dev/null 2>&1; then
+    clickhouse-client --query "CREATE DATABASE IF NOT EXISTS plausible_events_db" >/dev/null || return 1
+    clickhouse-client --query "ALTER USER default IDENTIFIED WITH sha256_password BY '${ch_pass}'" >/dev/null || return 1
+  else
+    CLICKHOUSE_PASSWORD="$ch_pass" clickhouse-client --user default --query "CREATE DATABASE IF NOT EXISTS plausible_events_db" >/dev/null || return 1
+  fi
+}
+
 plausible_health_once() {
   local probe_url="$1" probe code body
-  probe="$(curl -sS --proto "=${probe_url%%://*}" --proto-redir "=${probe_url%%://*}" --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
+  probe="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
   code="${probe##*$'\n'}"
   body="${probe%$'\n'*}"
-  body="${body//$'\n'/}"
-  [[ "$code" == "200" && "$body" == *'"ok"'* && "$body" == *'true'* ]]
+  [[ "$code" == "200" && "$body" == *'"ok":true'* ]]
 }
 
 plausible_wait_for_health() {
   local probe_host port deadline probe_url
   probe_host="$(plausible_probe_host "$(plausible_env_host)")"
   port="$(plausible_env_port)"
-  local probe_scheme="${PLAUSIBLE_PROBE_SCHEME:-http}"
-  case "$probe_scheme" in
-  http | https) ;;
+  case "$probe_host" in
+  127.0.0.1)
+    probe_url="http://127.0.0.1:${port}/api/system/health/live"
+    ;;
   *)
-    msg_error "Invalid PLAUSIBLE_PROBE_SCHEME: ${probe_scheme} (expected http or https)"
-    return 1
+    probe_url="${probe_host}:${port}/api/system/health/live"
     ;;
   esac
-  probe_url="${probe_scheme}://${probe_host}:${port}/api/system/health/live"
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
     if plausible_health_once "$probe_url"; then
@@ -255,137 +190,235 @@ plausible_wait_for_health() {
   return 1
 }
 
-# Bounded ClickHouse readiness probe: the HTTP interface answers
-# GET /ping with "Ok." once it is serving.
-plausible_wait_for_clickhouse() {
-  local deadline code
-  deadline=$((SECONDS + 120))
-  while ((SECONDS < deadline)); do
-    code="$(curl -s --connect-timeout 2 --max-time 5 "http://127.0.0.1:${PLAUSIBLE_CLICKHOUSE_PORT}/ping" 2>/dev/null || true)"
-    if [[ "$code" == "Ok."* ]]; then
-      return 0
-    fi
-    sleep 3
-  done
-  return 1
-}
-
-# Ensure the ClickHouse events database exists and the default user is
-# protected by the env-file password. On a fresh server the default user
-# has no password, so create the database and set the password via the
-# no-password local connection; on reinstall/update the password is
-# already set, so authenticate with CLICKHOUSE_PASSWORD from the
-# environment (never on the command line or printed) and make sure the
-# database exists. Any third state (a different password already set)
-# fails closed.
-plausible_configure_clickhouse() {
-  local password="$1"
-  local native_port="${PLAUSIBLE_CLICKHOUSE_NATIVE_PORT:-9000}"
-  if [[ -z "$password" ]]; then
-    return 1
-  fi
-  if clickhouse-client --host 127.0.0.1 --port "$native_port" --query "SELECT 1" >/dev/null 2>&1; then
-    clickhouse-client --host 127.0.0.1 --port "$native_port" \
-      --query "CREATE DATABASE IF NOT EXISTS plausible_events_db" || return 1
-    # The password is generated hex, so it cannot carry quotes here.
-    clickhouse-client --host 127.0.0.1 --port "$native_port" \
-      --query "ALTER USER default IDENTIFIED WITH sha256_password BY '${password}'" || return 1
-  elif CLICKHOUSE_PASSWORD="$password" clickhouse-client --host 127.0.0.1 --port "$native_port" --query "SELECT 1" >/dev/null 2>&1; then
-    CLICKHOUSE_PASSWORD="$password" clickhouse-client --host 127.0.0.1 --port "$native_port" \
-      --query "CREATE DATABASE IF NOT EXISTS plausible_events_db" || return 1
-  else
-    return 1
-  fi
-}
-
-# Run the bundled Plausible migration task (interweave_migrate over the
-# PostgreSQL and ClickHouse repos, idempotent) through the launcher with
-# the private env file; never prints the database URLs or secrets.
 plausible_run_migrate() {
+  if [[ ! -x /usr/local/bin/plausible ]]; then
+    msg_error "Plausible launcher not found at /usr/local/bin/plausible."
+    return 1
+  fi
   PLAUSIBLE_ENV_FILE="$PLAUSIBLE_ENV_FILE" /usr/local/bin/plausible migrate
+}
+
+plausible_write_launcher() {
+  local launcher_path="$1" release_bin="$2" var_default="$3" version="$4"
+  cat >"$launcher_path" <<'EOS'
+#!/usr/bin/env bash
+set -euo pipefail
+
+PLAUSIBLE_VERSION="__VERSION__"
+PLAUSIBLE_RELEASE_BIN="__RELEASE_BIN__"
+PLAUSIBLE_VAR_DEFAULT="__VAR_DEFAULT__"
+
+case "${1:-start}" in
+  -h|--help)
+    cat <<'USAGE'
+Usage: plausible [start|createdb|migrate|--help|--version]
+
+Runs Plausible Community Edition (plausible/analytics) from the compiled
+Elixir release.
+USAGE
+    exit 0
+    ;;
+  --version)
+    printf 'plausible %s (upstream plausible/analytics %s)\n' \
+      "$PLAUSIBLE_VERSION" "$PLAUSIBLE_VERSION"
+    exit 0
+    ;;
+  start|"") MODE="start" ;;
+  createdb|migrate) MODE="$1" ;;
+  *)
+    printf 'plausible: unknown command: %s\n' "$1" >&2
+    exit 2
+    ;;
+esac
+
+if [[ -n "${PLAUSIBLE_ENV_FILE:-}" ]]; then
+  if [[ ! -f "$PLAUSIBLE_ENV_FILE" ]]; then
+    printf 'plausible: PLAUSIBLE_ENV_FILE is not a regular file: %s\n' "$PLAUSIBLE_ENV_FILE" >&2
+    exit 1
+  fi
+  env_mode="$(stat -c '%a' -- "$PLAUSIBLE_ENV_FILE")" || exit 1
+  if [[ "${env_mode: -2}" != "00" ]]; then
+    printf 'plausible: PLAUSIBLE_ENV_FILE must be mode 600: %s\n' "$PLAUSIBLE_ENV_FILE" >&2
+    exit 1
+  fi
+  while IFS= read -r env_line || [[ -n "$env_line" ]]; do
+    env_line="${env_line%$'\r'}"
+    [[ -z "$env_line" || "$env_line" == \#* ]] && continue
+    [[ "$env_line" == *=* ]] || {
+      printf 'plausible: invalid line in %s\n' "$PLAUSIBLE_ENV_FILE" >&2
+      exit 1
+    }
+    env_key="${env_line%%=*}"
+    env_val="${env_line#*=}"
+    [[ "$env_key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || {
+      printf 'plausible: invalid variable name in %s: %s\n' "$PLAUSIBLE_ENV_FILE" "$env_key" >&2
+      exit 1
+    }
+    export "$env_key=$env_val"
+  done <"$PLAUSIBLE_ENV_FILE"
+fi
+
+missing=0
+for var in DATABASE_URL CLICKHOUSE_DATABASE_URL SECRET_KEY_BASE; do
+  if [[ -z "${!var:-}" ]]; then
+    printf 'plausible: %s is not set\n' "$var" >&2
+    missing=1
+  fi
+done
+(( missing )) && exit 1
+
+secret_len="$(printf '%s' "${SECRET_KEY_BASE:-}" | LC_ALL=C wc -c)"
+secret_len="${secret_len//[[:space:]]/}"
+if [[ -z "$secret_len" || "$secret_len" -lt 32 ]]; then
+  printf 'plausible: SECRET_KEY_BASE must be at least 32 bytes long\n' >&2
+  exit 1
+fi
+
+export LISTEN_IP="${LISTEN_IP:-127.0.0.1}"
+if [[ -z "${HTTP_PORT:-}" ]]; then
+  HTTP_PORT="${PORT:-18131}"
+fi
+export HTTP_PORT
+if [[ ! "$HTTP_PORT" =~ ^[0-9]+$ ]]; then
+  printf 'plausible: invalid HTTP_PORT: %s\n' "$HTTP_PORT" >&2
+  exit 1
+fi
+export BASE_URL="${BASE_URL:-http://127.0.0.1:$HTTP_PORT}"
+export DATA_DIR="${DATA_DIR:-$PLAUSIBLE_VAR_DEFAULT}"
+export TMPDIR="${TMPDIR:-$PLAUSIBLE_VAR_DEFAULT/tmp}"
+export APP_VERSION="${APP_VERSION:-$PLAUSIBLE_VERSION}"
+mkdir -p "$DATA_DIR" "$TMPDIR"
+
+if [[ "${RELEASE_DISTRIBUTION:-none}" != "none" ]]; then
+  printf 'plausible: refusing RELEASE_DISTRIBUTION=%s\n' "$RELEASE_DISTRIBUTION" >&2
+  exit 1
+fi
+export RELEASE_DISTRIBUTION="none"
+
+case "$MODE" in
+  start) exec "$PLAUSIBLE_RELEASE_BIN" start ;;
+  createdb) exec "$PLAUSIBLE_RELEASE_BIN" eval 'Plausible.Release.createdb' ;;
+  migrate) exec "$PLAUSIBLE_RELEASE_BIN" eval 'Plausible.Release.interweave_migrate' ;;
+  *) ;;
+esac
+EOS
+  sed -i \
+    -e "s|__VERSION__|${version}|g" \
+    -e "s|__RELEASE_BIN__|${release_bin}|g" \
+    -e "s|__VAR_DEFAULT__|${var_default}|g" \
+    "$launcher_path"
+  chmod 755 "$launcher_path"
 }
 
 msg_info "Installing Dependencies"
 $STD apt install -y \
+  build-essential \
   ca-certificates \
   curl \
+  erlang \
+  erlang-dev \
+  git \
   gnupg \
   jq \
   libncurses6 \
-  libncursesw6 \
   libstdc++6 \
-  libtinfo6 \
   openssl \
-  zlib1g \
-  zstd
+  tar \
+  unzip
 msg_ok "Installed Dependencies"
+
+msg_info "Installing Node.js 24 and Elixir ${PLAUSIBLE_ELIXIR_VERSION} (OTP 27)"
+NODE_VERSION="24" setup_nodejs
+elx_tmp="$(mktemp -d)"
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "${elx_tmp}/elixir.zip" "$PLAUSIBLE_ELIXIR_URL"
+if ! printf '%s  %s\n' "$PLAUSIBLE_ELIXIR_SHA256" "${elx_tmp}/elixir.zip" | sha256sum -c - >/dev/null; then
+  rm -rf "$elx_tmp"
+  msg_error "Elixir ${PLAUSIBLE_ELIXIR_VERSION} archive checksum mismatch."
+  exit 1
+fi
+rm -rf "$PLAUSIBLE_ELIXIR_DIR"
+mkdir -p "$PLAUSIBLE_ELIXIR_DIR"
+unzip -q "${elx_tmp}/elixir.zip" -d "$PLAUSIBLE_ELIXIR_DIR"
+rm -rf "$elx_tmp"
+msg_ok "Installed Node.js $(node -v) and Elixir ${PLAUSIBLE_ELIXIR_VERSION}"
 
 msg_info "Installing PostgreSQL 16"
 PG_VERSION="16" setup_postgresql
 msg_ok "Installed PostgreSQL 16"
 
 msg_info "Installing ClickHouse"
-# Same apt repository shape as install/rybbit-install.sh and
-# install/signoz-install.sh. ClickHouse listens on loopback by
-# default, which is all the single-host layout below needs: nothing
-# else in this container is reachable from outside except Plausible on
-# the tap registry port.
-curl -fsSL "${CURL_HTTPS_OPTS[@]}" "https://packages.clickhouse.com/rpm/lts/repodata/repomd.xml.key" | gpg --dearmor -o /usr/share/keyrings/clickhouse-keyring.gpg
-cat <<EOF >/etc/apt/sources.list.d/clickhouse.sources
-Types: deb
-URIs: https://packages.clickhouse.com/deb
-Suites: stable
-Components: main
-Architectures: $(arch_resolve)
-Signed-By: /usr/share/keyrings/clickhouse-keyring.gpg
-EOF
-apt_update_safe
-export DEBIAN_FRONTEND=noninteractive
+install -d -m 0755 /usr/share/keyrings
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
+  "https://packages.clickhouse.com/rpm/lts/repodata/repomd.xml.key" \
+  | gpg --dearmor --yes -o /usr/share/keyrings/clickhouse-keyring.gpg
+echo "deb [signed-by=/usr/share/keyrings/clickhouse-keyring.gpg] https://packages.clickhouse.com/deb stable main" \
+  >/etc/apt/sources.list.d/clickhouse.list
+$STD apt update
 $STD apt install -y clickhouse-server clickhouse-client
-$STD systemctl enable -q --now clickhouse-server
-msg_info "Waiting for ClickHouse to become healthy"
-if ! plausible_wait_for_clickhouse; then
-  msg_error "ClickHouse did not become healthy within 120 seconds on 127.0.0.1:${PLAUSIBLE_CLICKHOUSE_PORT}. Check: journalctl -u clickhouse-server"
-  exit 1
-fi
+systemctl enable -q --now clickhouse-server
 msg_ok "Installed ClickHouse"
 
-msg_info "Fetching tap-pkg helper"
-mkdir -p /usr/local/lib/heretek
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/heretek/tap-pkg.func \
-  "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
-
-# The standalone publish job creates per-package rolling/versioned
-# releases (plausible-latest / plausible-<version>), so point tap-pkg at
-# the per-package tag unless the operator preset TAP_RELEASE_BASE;
-# tap-pkg.func keeps a preset value. Until the plausible standalone
-# artifact is published this fails closed and activates nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/plausible-latest"
-  export TAP_RELEASE_BASE
+msg_info "Fetching and building Plausible Community Edition from GitHub"
+if [[ "$PLAUSIBLE_VERSION" == "latest" ]]; then
+  release_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
+    -H "Accept: application/vnd.github+json" \
+    "https://api.github.com/repos/${PLAUSIBLE_REPO}/releases/latest")"
+  release_tag="$(jq -r '.tag_name // empty' <<<"$release_json")"
+  PLAUSIBLE_VERSION="${release_tag#v}"
+  tarball_url="$(jq -r '.tarball_url // empty' <<<"$release_json")"
+else
+  tarball_url="https://github.com/${PLAUSIBLE_REPO}/archive/refs/tags/v${PLAUSIBLE_VERSION}.tar.gz"
 fi
-
-msg_info "Installing Plausible from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts
-# array, but the per-package tap release ships a releases-shaped
-# manifest ({"schema_version":1,"package":...,"latest":...,
-# "releases":{"3.2.2":{"linux-x86_64":{...}}}}), so resolving "latest"
-# finds no entry and fails closed. Keep the pin in step with
-# homebrew-tap pkg/packages.json.
-if ! tap_pkg_install plausible "$PLAUSIBLE_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of plausible failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=plausible); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+if [[ -z "$PLAUSIBLE_VERSION" || -z "$tarball_url" ]]; then
+  msg_error "Failed to resolve Plausible release metadata from GitHub."
   exit 1
 fi
-if [[ ! -x /opt/plausible/current/bin/plausible ]]; then
-  msg_error "Tap package activated but /opt/plausible/current/bin/plausible is missing or not executable."
+
+build_work="$(mktemp -d)"
+archive="${build_work}/plausible.tar.gz"
+src_dir="${build_work}/src"
+if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$archive" "$tarball_url"; then
+  rm -rf "$build_work"
+  msg_error "Failed to download Plausible ${PLAUSIBLE_VERSION} archive."
   exit 1
 fi
-ln -sf /opt/plausible/current/bin/plausible /usr/local/bin/plausible
-msg_ok "Installed Plausible from the tap ($(plausible --version 2>/dev/null || printf 'version probe failed'))"
+mkdir -p "$src_dir"
+tar -xzf "$archive" -C "$src_dir" --strip-components=1
+
+(
+  export PATH="${PLAUSIBLE_ELIXIR_DIR}/bin:${PATH}"
+  export MIX_ENV="ce"
+  export HOME="$build_work"
+  export MIX_HOME="${build_work}/.mix"
+  export HEX_HOME="${build_work}/.hex"
+  cd "$src_dir"
+  mix local.hex --force
+  mix local.rebar --force
+  mix deps.get --only ce
+  mix deps.compile
+  npm install --ignore-scripts --prefix assets --no-audit --no-fund
+  npm install --ignore-scripts --prefix tracker --no-audit --no-fund
+  npm run deploy --prefix tracker
+  mix compile
+  mix assets.deploy
+  mix phx.digest priv/static
+  mix download_country_database
+  [[ -s priv/geodb/dbip-country.mmdb.gz ]]
+  mix release --overwrite
+)
+if [[ ! -x "${src_dir}/_build/ce/rel/plausible/bin/plausible" ]]; then
+  rm -rf "$build_work"
+  msg_error "mix release did not produce _build/ce/rel/plausible/bin/plausible."
+  exit 1
+fi
+
+rm -rf "$PLAUSIBLE_APP_DIR"
+cp -a "${src_dir}/_build/ce/rel/plausible" "$PLAUSIBLE_APP_DIR"
+rm -rf "$build_work"
+chmod -R a+rX "$PLAUSIBLE_APP_DIR"
+plausible_write_launcher /usr/local/bin/plausible "${PLAUSIBLE_APP_DIR}/bin/plausible" "$PLAUSIBLE_VAR_DIR" "$PLAUSIBLE_VERSION"
+printf '%s\n' "$PLAUSIBLE_VERSION" >"$PLAUSIBLE_VERSION_FILE"
+msg_ok "Installed Plausible ${PLAUSIBLE_VERSION} ($(plausible --version 2>/dev/null || printf 'version probe failed'))"
 
 msg_info "Creating Plausible state directory"
 mkdir -p "$PLAUSIBLE_VAR_DIR/tmp"
@@ -394,20 +427,11 @@ msg_ok "Created state directory"
 
 msg_info "Seeding Plausible service environment and databases"
 if [[ -s "$PLAUSIBLE_ENV_FILE" ]]; then
-  # Never regenerate secrets over an existing env file: the PostgreSQL
-  # role, ClickHouse default user password and SECRET_KEY_BASE already
-  # agree on the values stored there, and a new SECRET_KEY_BASE would
-  # invalidate existing sessions/encrypted values/TOTP seeds. The
-  # datastores and roles persist across reinstalls; the preserved env
-  # file is used as-is.
   msg_info "Existing ${PLAUSIBLE_ENV_FILE} preserved; secrets not regenerated"
 else
   plausible_pg_password="$(openssl rand -hex 32)"
   plausible_clickhouse_secret="$(openssl rand -hex 32)"
   plausible_secret_key_base="$(openssl rand -hex 32)"
-  # Pre-create the credentials file mode 0600 so the helper's append
-  # never lands in a world-readable file, then enforce the mode again
-  # after the helper has written the generated password into it.
   (
     umask 077
     : >"$PLAUSIBLE_CREDS_FILE"
@@ -419,9 +443,6 @@ else
     {
       printf '# Plausible Community Edition service environment (systemd EnvironmentFile, mode 0600).\n'
       printf '# Apply edits with: systemctl restart plausible\n'
-      printf '# Generated secrets below are real; never rotate them casually: a new\n'
-      printf '# SECRET_KEY_BASE invalidates sessions, encrypted values and TOTP seeds,\n'
-      printf '# and a new database/ClickHouse password breaks the matching role/client.\n'
       printf 'BASE_URL=%s\n' "$PLAUSIBLE_BASE_URL"
       printf 'SECRET_KEY_BASE=%s\n' "$plausible_secret_key_base"
       printf 'DATABASE_URL=postgres://plausible:%s@127.0.0.1:5432/plausible_db\n' "$plausible_pg_password"
@@ -434,10 +455,6 @@ else
       printf 'DATA_DIR=%s\n' "$PLAUSIBLE_VAR_DIR"
       printf 'PERSISTENT_CACHE_DIR=%s\n' "$PLAUSIBLE_VAR_DIR"
       printf 'TMPDIR=%s/tmp\n' "$PLAUSIBLE_VAR_DIR"
-      printf '# Optional: MAILER_ADAPTER/SMTP_* for email reports, GOOGLE_CLIENT_ID/\n'
-      printf '# GOOGLE_CLIENT_SECRET for Search Console, MAXMIND_LICENSE_KEY or\n'
-      printf '# IP_GEOLOCATION_DB for city geolocation. The release ships a DB-IP\n'
-      printf '# country-lite database as its default geolocation source.\n'
     } >"$PLAUSIBLE_ENV_FILE"
   )
   unset plausible_pg_password plausible_clickhouse_secret plausible_secret_key_base
@@ -445,9 +462,6 @@ else
 fi
 chmod 600 "$PLAUSIBLE_ENV_FILE"
 
-# Operator copy of the generated credentials for pubkey-less root
-# access inside the container. Values are read back from the env file
-# and written without ever being printed to the terminal or journal.
 if [[ ! -s "$PLAUSIBLE_CREDS_FILE" ]]; then
   (
     umask 077
@@ -469,7 +483,6 @@ if ! grep -q '^SECRET_KEY_BASE=' "$PLAUSIBLE_CREDS_FILE" 2>/dev/null; then
       printf 'SECRET_KEY_BASE=%s\n' "$ops_secret_key_base"
       printf 'DATABASE_URL=%s\n' "$ops_database_url"
       printf 'CLICKHOUSE_DATABASE_URL=%s\n' "$ops_clickhouse_database_url"
-      printf '# Never rotate SECRET_KEY_BASE casually: sessions, encrypted values and TOTP seeds depend on it.\n'
     } >>"$PLAUSIBLE_CREDS_FILE"
   )
   unset ops_base_url ops_secret_key_base ops_database_url ops_clickhouse_database_url
@@ -480,20 +493,20 @@ chmod 600 "$PLAUSIBLE_CREDS_FILE"
 msg_info "Configuring ClickHouse access"
 plausible_clickhouse_secret="$(plausible_clickhouse_password)"
 if [[ -z "$plausible_clickhouse_secret" ]]; then
-  msg_error "CLICKHOUSE_DATABASE_URL in ${PLAUSIBLE_ENV_FILE} does not carry a default-user password; refusing to configure ClickHouse."
+  msg_error "CLICKHOUSE_DATABASE_URL in ${PLAUSIBLE_ENV_FILE} does not carry a default-user password."
   exit 1
 fi
 if ! plausible_configure_clickhouse "$plausible_clickhouse_secret"; then
-  msg_error "Failed to configure ClickHouse (database plausible_events_db / default-user password). Check: journalctl -u clickhouse-server"
+  msg_error "Failed to configure ClickHouse (database plausible_events_db / default-user password)."
   unset plausible_clickhouse_secret
   exit 1
 fi
 unset plausible_clickhouse_secret
-msg_ok "ClickHouse access configured (default user password set, plausible_events_db ensured)"
+msg_ok "ClickHouse access configured"
 
 msg_info "Running Plausible database migrations (plausible migrate)"
 if ! plausible_run_migrate; then
-  msg_error "plausible migrate failed; the service was not enabled. Fix the database/env cause and re-run the installer (the migration is idempotent). Check: journalctl -u postgresql -u clickhouse-server"
+  msg_error "plausible migrate failed; check journalctl -u postgresql -u clickhouse-server"
   exit 1
 fi
 msg_ok "Plausible database migrations applied"
@@ -532,19 +545,17 @@ msg_ok "Plausible health probe passed"
 
 case "$(plausible_env_host)" in
 127.* | localhost)
-  msg_info "Note: Plausible binds loopback ($(plausible_env_host):$(plausible_env_port)) in plain HTTP. For LAN or public use set LISTEN_IP/HTTP_PORT in ${PLAUSIBLE_ENV_FILE}, put a TLS reverse proxy in front, and restart: systemctl restart plausible. Set BASE_URL to the matching public origin (https://...) and restart as well; Plausible has no TLS listener configured in this package (CE's certbot path is not bundled)."
+  msg_info "Note: Plausible binds loopback ($(plausible_env_host):$(plausible_env_port)) in plain HTTP. For LAN or public use set LISTEN_IP/HTTP_PORT in ${PLAUSIBLE_ENV_FILE}, put a TLS reverse proxy in front, and restart: systemctl restart plausible. Set BASE_URL to the matching public origin."
   ;;
 *)
-  msg_info "Warning: Plausible binds $(plausible_env_host):$(plausible_env_port) in plain HTTP (no TLS listener configured). Do not expose it raw to the internet; front it with a TLS reverse proxy and/or restrict it to a trusted network."
+  msg_info "Warning: Plausible binds $(plausible_env_host):$(plausible_env_port) in plain HTTP. Do not expose it raw to the internet; front it with a TLS reverse proxy and/or restrict it to a trusted network."
   ;;
 esac
 if [[ "$PLAUSIBLE_BASE_URL" == "http://127.0.0.1:${PLAUSIBLE_PORT}" ]]; then
-  msg_info "Note: BASE_URL is the loopback default ${PLAUSIBLE_BASE_URL}. Set PLAUSIBLE_BASE_URL (or var_plausible_base_url / BASE_URL in ${PLAUSIBLE_ENV_FILE}) to your public origin before using real sites; BASE_URL is read at boot, so changing it later needs a restart with a matching TLS proxy."
+  msg_info "Note: BASE_URL is the loopback default ${PLAUSIBLE_BASE_URL}. Set BASE_URL in ${PLAUSIBLE_ENV_FILE} to your public origin before using real sites and restart."
 fi
-msg_info "Note: PostgreSQL 16 (plausible_db, user plausible) and ClickHouse 24.12 (plausible_events_db, default user) run in this container; generated passwords and SECRET_KEY_BASE live only in ${PLAUSIBLE_ENV_FILE} and ${PLAUSIBLE_CREDS_FILE} (mode 0600) and are never printed. Back them up together with the PostgreSQL and ClickHouse data."
-msg_info "Note: open BASE_URL and create the first account: on first launch with no users registration is allowed even though DISABLE_REGISTRATION defaults to invite_only. After creating the admin, signups stay invite-only unless DISABLE_REGISTRATION is changed in ${PLAUSIBLE_ENV_FILE}."
-msg_info "Note: updates via /usr/bin/update use the exact pinned version ${PLAUSIBLE_VERSION} (the per-package plausible-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; keep the pin in step with homebrew-tap pkg/packages.json), re-run plausible migrate with the new keg, restart, and gate on the liveness probe, rolling back to the previous version when migration, restart, or probe fails."
-msg_info "Note: licence is AGPL-3.0-or-later for Plausible Community Edition (tracker script MIT); review upstream terms before use."
+msg_info "Note: PostgreSQL 16 (plausible_db, user plausible) and ClickHouse (plausible_events_db) run in this container; secrets live only in ${PLAUSIBLE_ENV_FILE} and ${PLAUSIBLE_CREDS_FILE} (mode 0600)."
+msg_info "Note: open BASE_URL and create the first account; DISABLE_REGISTRATION defaults to invite_only afterwards. Licensed AGPL-3.0-or-later."
 
 motd_ssh
 customize

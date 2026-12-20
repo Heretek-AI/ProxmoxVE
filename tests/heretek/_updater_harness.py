@@ -80,7 +80,7 @@ The updater runs under ``env -i`` with a minimal explicit environment
 sandbox, ``UPDATER_LOG``/``UPDATER_STATE``) so host environment cannot
 leak into scenarios. Core utilities (``cp``, ``sed``, ``jq``, ``mv``,
 ``install`` ...) are the real system binaries via that PATH; tests
-that need a *misbehaving* coreutil install a custom stub with
+that need a *misbehaving* coreutils install a custom stub with
 ``add_stub()`` (which replaces the generated one) or delegate to the
 real binary with ``use_real_binary()``.
 
@@ -373,6 +373,12 @@ def _driver_preamble(app_display: str, extra: str = "", *, errexit: bool = True)
         "check_container_resources() { :; }",
         "color() { :; }",
         "catch_errors() { :; }",
+        # Updaters lazily call these core/build.func helpers when a runtime
+        # is missing; stub them so tests do not depend on host /usr/bin tools.
+        "setup_nodejs() { :; }",
+        "setup_uv() { :; }",
+        "setup_rust() { :; }",
+        "setup_go() { :; }",
         'msg_info() { echo "INFO $*"; }',
         'msg_ok() { echo "OK $*"; }',
         'msg_error() { echo "ERROR $*" >&2; }',

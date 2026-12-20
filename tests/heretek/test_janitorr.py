@@ -1,41 +1,36 @@
 #!/usr/bin/env python3
-"""Regression tests for the Janitorr LXC installer (ProxmoxVE issue #411).
+"""Regression tests for the native Janitorr LXC installer (ProxmoxVE issue #411).
 
 Covers the contract the installer must keep:
   * the ct script's first three lines stay fixed and NSAPP is pinned
     so ``variables()`` cannot derive a slug that misses the install
     script,
-  * installation consumes the homebrew-tap standalone janitorr package
-    through ``tap_pkg_install janitorr`` with the pinned 2.2.2 version
-    and the per-package janitorr-latest release base, failing closed
-    until the artifact is published,
+  * installation fetches ``Schaka/janitorr`` directly from GitHub,
+    builds ``janitorr.jar`` with Gradle ``bootJar`` without tap-pkg.func,
   * Java 25 (Temurin) is provisioned through setup_java and verified
     before the service is enabled,
-  * Janitorr binds no socket (tap port 18139 is reserved-only), so the
-    installer and updater gate on a bounded process probe rather than a
-    fake HTTP curl,
+  * Janitorr binds no socket, so the installer and updater gate on a
+    bounded process probe rather than a fake HTTP curl,
   * the editable config lives at the stable path
-    ``/opt/janitorr/var/janitorr/application.yml`` outside the tap keg,
-    is seeded mode 0600 from the packaged sample with the logging and
-    leaving-soon paths rewritten under the state tree, and is never
-    overwritten once it exists,
+    ``/opt/janitorr/var/janitorr/application.yml``, is seeded mode 0600
+    from the sample with logging and leaving-soon paths rewritten under
+    the state tree, and is never overwritten once it exists,
   * the service env file ``/opt/janitorr/janitorr.env`` is mode 0600,
     pins JANITORR_VAR and preserves existing content; no daemon secret
     is generated and nothing secret is printed,
-  * update rolls back conditionally and probes again after rollback,
+  * update builds in staging before stopping the service, backs up the
+    existing jar, probes health, writes the version marker only after
+    probe success, and rolls back on failure,
   * catalog metadata is honest (interface_port null, resources match
     the ct defaults, notes cover config, no listening port, dry-run,
-    external services, Java and the update pin limitation).
+    external services, Java, and native update).
 
-Behavioral tests extract functions from the scripts and run them under
-bash with stubs; the rest are structural assertions. Requires bash and
-python3.
+Requires: bash, python3.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -224,11 +219,10 @@ clients:
             self.assertIn(f'name: "{var_dir}/log/janitorr.log"', proc.stdout)
             self.assertIn(f'leaving-soon-dir: "{var_dir}/leaving-soon"', proc.stdout)
 
-    # --- behavioral: process probe -----------------------------------
+    # --- behavioral: process probe + rollback ------------------------
 
     def test_process_probe_success_and_failure(self) -> None:
         fn = _extract_function(self.installer, "janitorr_wait_for_running")
-        # Use a live process whose cmdline contains "janitorr.jar".
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             fake_jar = tmp / "janitorr.jar"
@@ -261,7 +255,6 @@ clients:
                 child.terminate()
                 child.wait(timeout=10)
 
-        # A dead/inactive service must fail fast when time advances.
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             config = tmp / "application.yml"
@@ -280,6 +273,30 @@ clients:
             proc = self.run_bash(script)
             self.assertEqual(proc.returncode, 1, proc.stderr)
 
+    def test_rollback_restores_jar_restarts_and_probes(self) -> None:
+        fn = _extract_function(self.ct, "janitorr_rollback_and_probe")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            live = tmp / "janitorr.jar"
+            bak = tmp / "janitorr.jar.bak"
+            live.write_text("broken-new", encoding="utf-8")
+            bak.write_text("good-old", encoding="utf-8")
+            script = (
+                f'JANITORR_JAR="{live}"\n'
+                'APP="Janitorr"\n'
+                'systemctl() { echo "systemctl $*"; }\n'
+                'janitorr_wait_for_running() { echo "probed"; return 0; }\n'
+                'msg_error() { echo "msg_error $*"; }\n'
+                + fn
+                + f'\njanitorr_rollback_and_probe "{bak}"\n'
+            )
+            proc = self.run_bash(script)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(live.read_text(encoding="utf-8"), "good-old")
+            self.assertFalse(bak.exists())
+            self.assertIn("systemctl restart janitorr", proc.stdout)
+            self.assertIn("probed", proc.stdout)
+
     # --- structural: ct script ---------------------------------------
 
     def test_ct_first_three_lines_fixed(self) -> None:
@@ -297,8 +314,15 @@ clients:
             self.ct.index("\nvariables\n"), self.ct.index('NSAPP="janitorr"')
         )
 
-    def test_no_agent_ready_banner_or_machine_local_paths(self) -> None:
-        for name, text in (("ct", self.ct), ("install", self.installer)):
+    def test_no_tap_pkg_banner_or_local_paths(self) -> None:
+        for name, text in (
+            ("ct", self.ct),
+            ("install", self.installer),
+            ("meta", META.read_text(encoding="utf-8")),
+        ):
+            self.assertNotIn("tap-pkg.func", text, name)
+            self.assertNotIn("tap_pkg_", text, name)
+            self.assertNotIn("homebrew-tap", text, name)
             self.assertNotIn("agent:ready", text, name)
             self.assertNotIn("figlet", text, name)
             self.assertNotIn("toilet", text, name)
@@ -306,8 +330,6 @@ clients:
             self.assertNotIn("file:///", text, name)
 
     def test_no_fake_http_probe_or_scheme_literal(self) -> None:
-        # Socketless daemon: the probe is process-based, not curl to a
-        # made-up local URL, and no clear-text host URL literal is emitted.
         for name, text in (("ct", self.ct), ("install", self.installer)):
             self.assertNotIn("http://", text, name)
             self.assertIn("janitorr_wait_for_running", text, name)
@@ -315,17 +337,13 @@ clients:
             self.assertIn("janitorr.jar", text, name)
             self.assertIn("Started JanitorrApplicationKt", text, name)
 
-    # --- structural: installer ----------------------------------------
+    # --- structural: installer + updater -----------------------------
 
-    def test_tap_install_with_pin_and_release_base(self) -> None:
-        self.assertIn('JANITORR_VERSION="${JANITORR_VERSION:-2.2.2}"', self.installer)
-        self.assertIn(
-            'tap_pkg_install janitorr "$JANITORR_VERSION" "$TAP_ARCH"', self.installer
-        )
-        self.assertIn("janitorr-latest", self.installer)
-        self.assertIn("tap-pkg.func", self.installer)
-        self.assertIn("must be published first", self.installer)
-        self.assertIn("package=janitorr", self.installer)
+    def test_native_gradle_build_install(self) -> None:
+        self.assertIn('JANITORR_VERSION="${JANITORR_VERSION:-latest}"', self.installer)
+        self.assertIn('JANITORR_REPO="Schaka/janitorr"', self.installer)
+        self.assertIn("./gradlew bootJar --no-daemon", self.installer)
+        self.assertIn("application-template.yml", self.installer)
         self.assertIn(
             "--proto '=https' --proto-redir '=https' --tlsv1.2", self.installer
         )
@@ -338,9 +356,6 @@ clients:
             self.assertIn("requires Java 25 or newer", text, name)
 
     def test_no_daemon_secret_generation_or_printed_secrets(self) -> None:
-        # Janitorr has no generated daemon secret: API keys are operator-
-        # supplied in application.yml. No openssl rand generation exists, and
-        # no msg_* line interpolates a secret-bearing variable.
         self.assertNotIn("openssl rand", self.installer)
         for line in self.installer.splitlines():
             if re.search(r"\bmsg_(info|ok|error|warn)\b", line):
@@ -362,7 +377,7 @@ clients:
             )
             self.assertIn('JANITORR_ENV_FILE="/opt/janitorr/janitorr.env"', text, name)
         self.assertIn(
-            'JANITORR_SAMPLE_FILE="/opt/janitorr/current/share/janitorr/application-template.yml"',
+            'JANITORR_SAMPLE_FILE="/opt/janitorr/share/janitorr/application-template.yml"',
             self.installer,
         )
         self.assertIn('chmod 700 "$JANITORR_VAR_DIR"', self.installer)
@@ -379,38 +394,21 @@ clients:
         self.assertIn("EnvironmentFile=${JANITORR_ENV_FILE}", self.installer)
         self.assertIn("ExecStart=/usr/local/bin/janitorr", self.installer)
         self.assertIn("WorkingDirectory=${JANITORR_VAR_DIR}", self.installer)
-        self.assertIn(
-            "ln -sf /opt/janitorr/current/bin/janitorr /usr/local/bin/janitorr",
-            self.installer,
-        )
-        self.assertIn(
-            "ln -sf /opt/janitorr/current/bin/janitorr /usr/local/bin/janitorr", self.ct
-        )
         self.assertIn("systemctl enable -q janitorr", self.installer)
         self.assertIn("systemctl restart janitorr", self.installer)
         self.assertIn("systemctl is-active --quiet janitorr", self.ct)
         self.assertIn("systemctl is-active --quiet janitorr", self.installer)
 
-    def test_update_pins_exact_version_and_conditional_rollback(self) -> None:
-        self.assertIn('local version="2.2.2"', self.ct)
-        self.assertIn(
-            'tap_pkg_update janitorr "$version" "${TAP_ARCH:-linux-x86_64}"', self.ct
-        )
-        self.assertIn("janitorr-latest", self.ct)
-        self.assertIn("current_before", self.ct)
-        self.assertIn("current_after", self.ct)
-        self.assertIn("Tap update failed before activation", self.ct)
-        self.assertIn("tap_pkg_rollback janitorr", self.ct)
-        self.assertIn("janitorr_rollback_and_probe", self.ct)
-        self.assertIn("releases-shaped", self.ct)
-        self.assertIn("manifest", self.ct)
-        self.assertGreaterEqual(self.ct.count("janitorr_wait_for_running"), 3)
-
-    def test_no_stop_before_updater_download(self) -> None:
+    def test_ct_update_builds_before_stop_and_rolls_back(self) -> None:
         body = _extract_function(self.ct, "update_script")
-        self.assertNotIn("systemctl stop", body.split("tap_pkg_update")[0])
+        self.assertIn("./gradlew bootJar --no-daemon", body)
+        self.assertIn("systemctl stop janitorr", body)
+        self.assertIn("janitorr_rollback_and_probe", body)
+        self.assertIn("janitorr_wait_for_running", body)
+        self.assertLess(body.index("curl -fsSL"), body.index("systemctl stop janitorr"))
         self.assertLess(
-            body.index("tap_pkg_update"), body.index("systemctl restart janitorr")
+            body.index("janitorr_wait_for_running"),
+            body.index('printf \'%s\\n\' "$target_ver" >"$JANITORR_VERSION_FILE"'),
         )
 
     # --- structural: metadata -----------------------------------------
@@ -435,15 +433,12 @@ clients:
         self.assertEqual(resources["cpu"], 1)
         self.assertEqual(resources["ram"], 1024)
         self.assertEqual(resources["hdd"], 8)
-        self.assertEqual(resources["os"], "Debian")
-        self.assertEqual(resources["version"], "13")
         notes = "\n".join(n["text"] for n in self.meta["notes"])
         self.assertIn("no listening port", notes.lower())
-        self.assertIn("18139", notes)
         self.assertIn("dry-run", notes)
         self.assertIn("Java 25", notes)
         self.assertIn("application.yml", notes)
-        self.assertIn("2.2.2", notes)
+        self.assertIn("Gradle", notes)
         self.assertIn("GPL-3.0-only", notes)
         self.assertIn("no database", notes)
         self.assertIn("external", notes)
@@ -457,6 +452,17 @@ clients:
         self.assertIn('var_version="${var_version:-13}"', self.ct)
         self.assertIn('var_unprivileged="${var_unprivileged:-1}"', self.ct)
 
+
+    def test_native_guard_and_backup_before_stop(self) -> None:
+        self.assertIn(
+            'if [[ ! -s "$JANITORR_JAR" || ! -x /usr/local/bin/janitorr ]]; then',
+            self.ct,
+        )
+        update = _extract_function(self.ct, "update_script")
+        self.assertLess(
+            update.index('cp -a "$JANITORR_JAR" "$backup_jar"'),
+            update.index("systemctl stop janitorr"),
+        )
 
 if __name__ == "__main__":
     unittest.main()

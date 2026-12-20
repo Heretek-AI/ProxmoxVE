@@ -1,29 +1,18 @@
 #!/usr/bin/env python3
-"""Regression tests for the Plausible LXC installer (ProxmoxVE issue #425).
+"""Regression tests for the native Plausible LXC installer.
 
-Covers the contract the installer must keep:
-  * the ct script's first three lines stay fixed and NSAPP is pinned so
-    ``variables()`` cannot derive a slug that misses the install script,
-  * installation consumes the homebrew-tap standalone package through
-    ``tap_pkg_install plausible`` with an exact version pin (default
-    3.2.2, the formula-pinned version) and the per-package release
-    base, refusing "latest" and failing closed until published,
-  * PostgreSQL 16 core helpers create plausible_db/plausible, the
-    ClickHouse 24.12 apt repo is configured, and generated passwords /
-    SECRET_KEY_BASE live only in mode-0600 files and are never printed;
-    an existing env file is preserved and never regenerated over,
-  * the env-file helpers parse LISTEN_IP/HTTP_PORT and the ClickHouse
-    URL without evaluating the file, falling back to loopback 18131,
-  * probe host/port handling and the bounded liveness probe
-    (``/api/system/health/live``) work as expected, and the update rolls
-    back (once) when the probe fails after a swap,
-  * host/port validation accepts only loopback/wildcard/IPv4 addresses
-    and in-range numeric ports,
-  * catalog metadata fields match the ct resources and port 18131.
-
-Behavioral tests extract single functions from the scripts and run
-them under bash; the rest are structural assertions on the installer,
-ct script, and JSON metadata. Requires: bash, python3.
+Covers the contract the installer and updater must keep:
+  * the ct script's first three lines stay fixed and NSAPP is pinned,
+  * native installation fetches plausible/analytics from GitHub,
+    builds the CE Elixir release using Erlang/OTP 27 + checksum-verified
+    Elixir 1.19.4 + Node.js 24, provisions PostgreSQL 16 + ClickHouse
+    without tap-pkg,
+  * secrets live only in mode-0600 files and are never printed; an
+    existing env file is preserved and never regenerated over,
+  * env-file helpers parse LISTEN_IP/HTTP_PORT and ClickHouse URL safely,
+  * bounded /api/system/health/live probe and native updater staging
+    before stop, migrating before restart, recording version after
+    probe, and rolling back on failure.
 """
 
 from __future__ import annotations
@@ -43,9 +32,12 @@ META = REPO_ROOT / "frontend" / "public" / "json" / "plausible.json"
 
 
 def _extract_function(text: str, name: str) -> str:
-    """Extract a ``name() { ... }`` function by brace depth."""
     lines = text.splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith(f"{name}() {{"))
+    start = next(
+        i
+        for i, line in enumerate(lines)
+        if line.startswith(f"{name}() {{") or line.startswith(f"function {name}() {{")
+    )
     depth = 0
     out: list[str] = []
     for line in lines[start:]:
@@ -69,8 +61,6 @@ class PlausibleInstallerTests(unittest.TestCase):
         return subprocess.run(
             ["bash", "-c", script], capture_output=True, text=True, timeout=60
         )
-
-    # --- behavioral: host / port validators --------------------------
 
     def test_host_validation(self) -> None:
         fn = _extract_function(self.installer, "plausible_host_valid")
@@ -124,8 +114,6 @@ class PlausibleInstallerTests(unittest.TestCase):
             self.assertIn(f"OK {p}", lines)
         for p in ("0", "65536", "99999", "abc", "", "-1", "18.1"):
             self.assertIn(f"BAD {p}", lines)
-
-    # --- behavioral: env-file parsing and ClickHouse password --------
 
     def _run_env_helpers(self, source: str, env_content: str) -> dict[str, str]:
         names = [
@@ -195,8 +183,6 @@ class PlausibleInstallerTests(unittest.TestCase):
             self.assertEqual(out["host"], "127.0.0.1")
             self.assertEqual(out["port"], "18131")
 
-    # --- behavioral: ClickHouse configuration -------------------------
-
     def test_configure_clickhouse_fresh_sets_database_and_password(self) -> None:
         fn = _extract_function(self.installer, "plausible_configure_clickhouse")
         with tempfile.TemporaryDirectory() as tmp:
@@ -210,8 +196,6 @@ class PlausibleInstallerTests(unittest.TestCase):
             result = self.run_bash(script)
             self.assertEqual(result.returncode, 0, result.stderr)
             lines = log.read_text().splitlines()
-        # Fresh server (no-password query succeeds): create DB then set
-        # the default-user password; the password is never printed.
         self.assertIn("CREATE DATABASE IF NOT EXISTS plausible_events_db", lines[1])
         self.assertIn(
             "ALTER USER default IDENTIFIED WITH sha256_password BY 'deadbeef'",
@@ -241,8 +225,6 @@ class PlausibleInstallerTests(unittest.TestCase):
         )
         self.assertNotIn("deadbeef", result.stdout + result.stderr)
 
-    # --- behavioral: health probe -------------------------------------
-
     def test_health_once_accepts_ok_and_logs_bounded_url(self) -> None:
         fn = _extract_function(self.installer, "plausible_health_once")
         with tempfile.TemporaryDirectory() as tmp:
@@ -261,7 +243,6 @@ class PlausibleInstallerTests(unittest.TestCase):
         joined = " ".join(args)
         self.assertIn("--max-time", joined)
         self.assertIn("--connect-timeout", joined)
-        # A non-200 or non-ok body is rejected.
         bad_scripts = (
             "curl() { printf '{\"ok\":true}\\n500'; }\n",
             "curl() { printf '{\"ok\":false}\\n200'; }\n",
@@ -282,8 +263,6 @@ class PlausibleInstallerTests(unittest.TestCase):
             self.assertIn("plausible_wait_for_health", text, name)
             self.assertNotIn('"http://${probe_host}', text, name)
 
-    # --- structural: ct script ----------------------------------------
-
     def test_ct_first_three_lines_fixed(self) -> None:
         lines = self.ct.splitlines()
         self.assertEqual(lines[0], "#!/usr/bin/env bash")
@@ -301,43 +280,58 @@ class PlausibleInstallerTests(unittest.TestCase):
         self.assertIn("export var_plausible_host=", self.ct)
         self.assertIn("export var_plausible_port=", self.ct)
 
-    def test_no_agent_ready_or_banner_anywhere(self) -> None:
-        for name, text in (("ct", self.ct), ("install", self.installer)):
-            self.assertNotIn("agent:ready", text, name)
-            self.assertNotIn("figlet", text, name)
-            self.assertNotIn("toilet", text, name)
-
-    def test_no_machine_local_paths(self) -> None:
+    def test_no_tap_pkg_banner_or_local_paths(self) -> None:
         for name, text in (
             ("ct", self.ct),
             ("install", self.installer),
             ("meta", META.read_text()),
         ):
+            self.assertNotIn("tap_pkg", text, name)
+            self.assertNotIn("tap-pkg", text, name)
+            self.assertNotIn("agent:ready", text, name)
+            self.assertNotIn("figlet", text, name)
+            self.assertNotIn("toilet", text, name)
             self.assertNotIn("/home/john", text, name)
             self.assertNotIn("file:///", text, name)
 
-    # --- structural: installer ----------------------------------------
-
-    def test_tap_install_with_pin_var_and_release_base(self) -> None:
-        self.assertIn('PLAUSIBLE_VERSION="${PLAUSIBLE_VERSION:-3.2.2}"', self.installer)
+    def test_native_github_and_elixir_install(self) -> None:
+        self.assertIn('PLAUSIBLE_REPO="plausible/analytics"', self.installer)
         self.assertIn(
-            'tap_pkg_install plausible "$PLAUSIBLE_VERSION" "$TAP_ARCH"',
+            "api.github.com/repos/${PLAUSIBLE_REPO}/releases/latest", self.installer
+        )
+        self.assertIn("elixir-otp-27.zip", self.installer)
+        self.assertIn(
+            "0ff2a75771d9b81d2b5d563df5c97bd27a58eeeb9b338323c1623b211ab4f2c2",
             self.installer,
         )
-        self.assertIn("plausible-latest", self.installer)
-        self.assertIn("tap-pkg.func", self.installer)
-        self.assertIn("must be published first", self.installer)
-        self.assertIn("package=plausible", self.installer)
-        # "latest" is refused because the per-package release ships a
-        # releases-shaped manifest.
-        self.assertIn('"$PLAUSIBLE_VERSION" == "latest"', self.installer)
-        self.assertIn("releases-shaped manifest", self.installer)
+        self.assertIn('NODE_VERSION="24" setup_nodejs', self.installer)
+        self.assertIn("mix release --overwrite", self.installer)
+        self.assertIn("plausible_write_launcher", self.installer)
+        self.assertIn("/usr/local/bin/plausible", self.installer)
 
-    def test_ct_update_uses_per_package_latest_base_and_pin(self) -> None:
-        self.assertIn("plausible-latest", self.ct)
-        self.assertIn('local version="3.2.2"', self.ct)
-        self.assertIn('tap_pkg_update plausible "$version"', self.ct)
-        self.assertIn("releases-shaped manifest", self.ct)
+    def test_ct_update_stages_before_stop_and_rolls_back(self) -> None:
+        self.assertIn('PLAUSIBLE_REPO="plausible/analytics"', self.ct)
+        self.assertIn("mix release --overwrite", self.ct)
+        update = self.ct[self.ct.index("function update_script()") :]
+        self.assertLess(
+            update.index("curl -fsSL"),
+            update.index("systemctl stop plausible"),
+        )
+        migrate_cmd = 'PLAUSIBLE_ENV_FILE="$PLAUSIBLE_ENV_FILE" /usr/local/bin/plausible migrate'
+        self.assertLess(
+            update.index("systemctl stop plausible"),
+            update.index(migrate_cmd),
+        )
+        self.assertLess(
+            update.index(migrate_cmd),
+            update.index("systemctl restart plausible"),
+        )
+        self.assertLess(
+            update.index("plausible_wait_for_health"),
+            update.index('>"$PLAUSIBLE_VERSION_FILE"'),
+        )
+        self.assertIn("plausible_rollback_and_probe", self.ct)
+        self.assertGreaterEqual(self.ct.count("plausible_wait_for_health"), 3)
 
     def test_postgresql16_clickhouse_and_host_libs(self) -> None:
         self.assertIn('PG_VERSION="16" setup_postgresql', self.installer)
@@ -348,8 +342,8 @@ class PlausibleInstallerTests(unittest.TestCase):
         self.assertIn("clickhouse-server clickhouse-client", self.installer)
         self.assertIn("packages.clickhouse.com/deb", self.installer)
         self.assertIn("plausible_events_db", self.installer)
-        self.assertIn("libcrypto.so.4", self.installer)
         deps = self.installer.split("apt install -y")[1].split("msg_ok")[0]
+        self.assertIn("erlang", deps)
         self.assertIn("libncurses6", deps)
         self.assertIn("libstdc++6", deps)
         self.assertNotIn("nodejs", deps)
@@ -373,12 +367,10 @@ class PlausibleInstallerTests(unittest.TestCase):
             if re.search(r"\bmsg_(info|ok|error|warn)\b", line):
                 for var in secret_vars:
                     self.assertNotIn(var, line, line)
-        # Generated values are written through a grouped redirection
-        # with umask 077, never via echo/msg_info.
         self.assertIn('} >"$PLAUSIBLE_ENV_FILE"', self.installer)
         self.assertIn('} >>"$PLAUSIBLE_CREDS_FILE"', self.installer)
 
-    def test_env_file_stable_outside_keg(self) -> None:
+    def test_env_file_stable_outside_app(self) -> None:
         self.assertIn(
             'PLAUSIBLE_ENV_FILE="/opt/plausible/plausible.env"', self.installer
         )
@@ -393,7 +385,6 @@ class PlausibleInstallerTests(unittest.TestCase):
     def test_service_wiring_and_migrate_order(self) -> None:
         self.assertIn("EnvironmentFile=${PLAUSIBLE_ENV_FILE}", self.installer)
         self.assertIn("ExecStart=/usr/local/bin/plausible", self.installer)
-        self.assertIn("ln -sf /opt/plausible/current/bin/plausible", self.installer)
         self.assertIn("postgresql.service", self.installer)
         self.assertIn("clickhouse-server.service", self.installer)
         self.assertIn("systemctl enable -q plausible", self.installer)
@@ -402,44 +393,11 @@ class PlausibleInstallerTests(unittest.TestCase):
             'PLAUSIBLE_ENV_FILE="$PLAUSIBLE_ENV_FILE" /usr/local/bin/plausible migrate',
             self.installer,
         )
-        # Migrate runs before the service is enabled/restarted.
         self.assertLess(
             self.installer.index("plausible_run_migrate"),
             self.installer.index("systemctl enable -q plausible"),
         )
         self.assertIn("DISABLE_REGISTRATION=invite_only", self.installer)
-        self.assertNotIn(
-            "seeds.exs", self.installer.split('msg_info "Running Plausible')[1]
-        )
-
-    # --- structural: probe + update rollback --------------------------
-
-    def test_update_rolls_back_conditionally_then_probes(self) -> None:
-        self.assertIn("current_before", self.ct)
-        self.assertIn("current_after", self.ct)
-        self.assertIn("Tap update failed before activation", self.ct)
-        self.assertIn("tap_pkg_rollback plausible", self.ct)
-        self.assertGreaterEqual(self.ct.count("plausible_wait_for_health"), 3)
-        update = self.ct[self.ct.index("function update_script()") :]
-        self.assertLess(
-            update.index("tap_pkg_update plausible"),
-            update.index("systemctl stop plausible"),
-        )
-        migrate_cmd = (
-            'if ! PLAUSIBLE_ENV_FILE="$PLAUSIBLE_ENV_FILE" '
-            "/usr/local/bin/plausible migrate"
-        )
-        self.assertLess(
-            update.index("systemctl stop plausible"),
-            update.index(migrate_cmd),
-        )
-        self.assertLess(
-            update.index(migrate_cmd),
-            update.index("systemctl restart plausible"),
-        )
-        self.assertIn("plausible migrate failed on the updated package", update)
-
-    # --- structural: metadata -----------------------------------------
 
     def test_metadata(self) -> None:
         self.assertEqual(self.meta["slug"], "plausible")
@@ -467,12 +425,19 @@ class PlausibleInstallerTests(unittest.TestCase):
         self.assertIn("ClickHouse", notes)
         self.assertIn("PostgreSQL", notes)
         self.assertIn("18131", notes)
-        self.assertIn("3.2.2", notes)
         self.assertIn("AGPL-3.0-or-later", notes)
         self.assertIn("mode 0600", notes)
         self.assertIn("TLS", notes)
-        self.assertIn("plausible-latest", notes)
 
+
+    def test_build_failure_propagation_and_launcher_version_after_probe(self) -> None:
+        update = _extract_function(self.ct, "update_script")
+        self.assertIn("mix assets.deploy || exit 1", update)
+        self.assertIn("mix release --overwrite || exit 1", update)
+        self.assertGreater(
+            update.index("s|^PLAUSIBLE_VERSION="),
+            update.index("if plausible_wait_for_health; then"),
+        )
 
 if __name__ == "__main__":
     unittest.main()

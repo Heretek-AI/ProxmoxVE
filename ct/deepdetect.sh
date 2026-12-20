@@ -120,6 +120,7 @@ deepdetect_wait_for_health() {
 
 deepdetect_rollback_and_probe() {
   local backup_dir="$1" var_dir="${2:-$DEEPDETECT_VAR_DIR}" rc=0
+  systemctl stop deepdetect || true
   if [[ -d "${backup_dir}/cpu" ]]; then
     rm -rf "${var_dir}/cpu"
     cp -a "${backup_dir}/cpu" "${var_dir}/cpu" || rc=1

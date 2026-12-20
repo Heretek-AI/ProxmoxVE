@@ -80,6 +80,13 @@ vaultls_env_value() {
     }
     END {
       if (!found) exit 1
+      if (val ~ /^".*"$/) {
+        val = substr(val, 2, length(val) - 2)
+        gsub(/\\"/, "\"", val)
+        gsub(/\\\\/, "\\", val)
+      } else if (val ~ /^\047.*\047$/) {
+        val = substr(val, 2, length(val) - 2)
+      }
       print val
     }
   ' "$file"
@@ -150,24 +157,37 @@ vaultls_wait_for_health() {
   return 1
 }
 
+vaultls_quote_env_value() {
+  local value="$1" escaped
+  case "$value" in
+  *$'\n'* | *$'\r'*) return 1 ;;
+  esac
+  escaped="$(printf '%s' "$value" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+  printf '"%s"' "$escaped"
+}
+
 vaultls_write_env_file() {
   local env_file="$1"
   local host="$2"
   local port="$3"
   local api_secret="$4"
   local state_dir="$5"
-  local tmp_file
+  local tmp_file quoted_secret
+  if ! quoted_secret="$(vaultls_quote_env_value "$api_secret")"; then
+    printf 'vaultls: VAULTLS_API_SECRET must be a single-line value\n' >&2
+    return 1
+  fi
   tmp_file="$(mktemp "${env_file}.tmp.XXXXXX")"
   chmod 0600 "$tmp_file"
-  cat >"$tmp_file" <<EOF
-VAULTLS_HOST=${host}
-VAULTLS_PORT=${port}
-VAULTLS_VAR=${state_dir}
-VAULTLS_INSECURE=true
-VAULTLS_API_SECRET=${api_secret}
-ROCKET_ADDRESS=127.0.0.1
-ROCKET_PORT=3737
-EOF
+  {
+    printf 'VAULTLS_HOST=%s\n' "$host"
+    printf 'VAULTLS_PORT=%s\n' "$port"
+    printf 'VAULTLS_VAR=%s\n' "$state_dir"
+    printf 'VAULTLS_INSECURE=true\n'
+    printf 'VAULTLS_API_SECRET=%s\n' "$quoted_secret"
+    printf 'ROCKET_ADDRESS=127.0.0.1\n'
+    printf 'ROCKET_PORT=3737\n'
+  } >"$tmp_file"
   chmod 0600 "$tmp_file"
   mv -f "$tmp_file" "$env_file"
 }
@@ -253,10 +273,22 @@ VAULTLS_ENV_FILE="/opt/vaultls/vaultls.env"
 VAULTLS_MIME_FILE="/opt/vaultls/nginx-mime.types"
 
 if [[ -f "$VAULTLS_ENV_FILE" ]]; then
-  set -a
-  # shellcheck disable=SC1090
-  source "$VAULTLS_ENV_FILE"
-  set +a
+  while IFS= read -r env_line || [[ -n "$env_line" ]]; do
+    env_line="${env_line%$'\r'}"
+    [[ -z "$env_line" || "$env_line" == \#* ]] && continue
+    [[ "$env_line" == *=* ]] || continue
+    env_key="${env_line%%=*}"
+    env_val="${env_line#*=}"
+    [[ "$env_key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    if [[ ${#env_val} -ge 2 && "${env_val:0:1}" == '"' && "${env_val: -1}" == '"' ]]; then
+      env_val="${env_val:1:${#env_val}-2}"
+      env_val="${env_val//\\\"/\"}"
+      env_val="${env_val//\\\\/\\}"
+    elif [[ ${#env_val} -ge 2 && "${env_val:0:1}" == "'" && "${env_val: -1}" == "'" ]]; then
+      env_val="${env_val:1:${#env_val}-2}"
+    fi
+    export "$env_key=$env_val"
+  done <"$VAULTLS_ENV_FILE"
 fi
 
 export VAULTLS_HOST="${VAULTLS_HOST:-127.0.0.1}"
@@ -478,9 +510,10 @@ EOF
     exit 1
   fi
 
-  if [[ -f ~/.vaultls_version ]]; then
-    cp -f ~/.vaultls_version "$VAULTLS_VERSION_FILE"
-    chmod 0644 "$VAULTLS_VERSION_FILE"
+  if [[ -f "${HOME:-/root}/.vaultls" ]]; then
+    install -m 0644 "${HOME:-/root}/.vaultls" "$VAULTLS_VERSION_FILE"
+  elif [[ -f ~/.vaultls_version ]]; then
+    install -m 0644 ~/.vaultls_version "$VAULTLS_VERSION_FILE"
   fi
   msg_ok "VaulTLS is healthy"
 

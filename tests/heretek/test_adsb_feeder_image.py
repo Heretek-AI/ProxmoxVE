@@ -295,12 +295,16 @@ class AdsbFeederImageInstallerTests(unittest.TestCase):
             (backup / "src" / "marker").write_text("old-src")
             (backup / "adsb").mkdir(parents=True)
             (backup / "adsb" / "marker").write_text("old-adsb")
+            (backup / "adsb" / "config").mkdir(parents=True)
+            (backup / "adsb" / "config" / ".env").write_text("old-config")
             (backup / "env.sample").write_text("old-sample")
             (backup / "version").write_text("3.0.15\n")
             src_dir.mkdir()
             (src_dir / "marker").write_text("new-src")
             base_dir.mkdir()
             (base_dir / "marker").write_text("new-adsb")
+            (base_dir / "config").mkdir()
+            (base_dir / "config" / ".env").write_text("operator-saved-config")
             sample_file.write_text("new-sample")
             version_file.write_text("3.0.16\n")
             script = (
@@ -321,6 +325,9 @@ class AdsbFeederImageInstallerTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertEqual((src_dir / "marker").read_text(), "old-src")
             self.assertEqual((base_dir / "marker").read_text(), "old-adsb")
+            self.assertEqual(
+                (base_dir / "config" / ".env").read_text(), "operator-saved-config"
+            )
             self.assertEqual(sample_file.read_text(), "old-sample")
             self.assertEqual(version_file.read_text(), "3.0.15\n")
             self.assertIn("Rolled back to the previous", proc.stdout)
@@ -524,6 +531,11 @@ class AdsbFeederImageInstallerTests(unittest.TestCase):
             self.ct,
         )
         self.assertIn("adsb_feeder_image_rollback_and_probe", self.ct)
+        self.assertNotIn('adsb_feeder_image_restore_marker "$backup_dir" || true', self.ct)
+        self.assertIn(
+            'Failed to restore ${APP} release marker; backup retained at ${backup_dir}',
+            self.ct,
+        )
         self.assertGreaterEqual(self.ct.count("adsb_feeder_image_wait_for_health"), 3)
 
     def test_update_script_present_in_ct_only(self) -> None:

@@ -288,6 +288,37 @@ exit 2
             self.assertIn("PROBED", proc.stdout)
             self.assertIn("Rolled back to the previous", proc.stdout)
 
+    def test_rollback_removal_failure_keeps_backup(self) -> None:
+        fn = _extract_function(self.ct, "ory_dockertest_rollback_and_probe")
+        marker_fn = _extract_function(self.ct, "ory_dockertest_restore_marker")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            module_dir = tmp / "module"
+            module_dir.mkdir()
+            (module_dir / "go.mod").write_text("new-mod")
+            version_file = tmp / ".ory-dockertest"
+            version_file.write_text("4.0.2\n")
+            backup = tmp / "backup"
+            (backup / "module").mkdir(parents=True)
+            (backup / "module" / "go.mod").write_text("old-mod")
+            (backup / "version").write_text("4.0.1\n")
+            script = (
+                f'ORY_DOCKERTEST_MODULE_DIR="{module_dir}"\n'
+                'APP="Ory Dockertest"\n'
+                'rm() { return 1; }\n'
+                'ory_dockertest_wait_for_ready() { echo PROBED; return 0; }\n'
+                'msg_error() { echo "error:$*"; }\n'
+                + marker_fn.replace("${HOME:-/root}/.ory-dockertest", str(version_file))
+                + "\n"
+                + fn.replace("${HOME:-/root}/.ory-dockertest", str(version_file))
+                + f'\nory_dockertest_rollback_and_probe "{backup}"\n'
+            )
+            proc = self.run_bash(script)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertTrue((backup / "module" / "go.mod").exists())
+            self.assertEqual(version_file.read_text(), "4.0.2\n")
+            self.assertNotIn("PROBED", proc.stdout)
+
     # --- structural: ct script ---------------------------------------
 
     def test_ct_first_three_lines_fixed(self) -> None:

@@ -108,13 +108,21 @@ function update_script() {
 
     msg_info "Downloading ${APP} update"
     if ! fetch_and_deploy_gh_release "linuxgsm" "GameServerManagers/LinuxGSM" "tarball" "latest" "$stage_dir"; then
-      linuxgsm_restore_markers "$backup_dir" || true
+      if ! linuxgsm_restore_markers "$backup_dir"; then
+        rm -rf "$stage_dir"
+        msg_error "Failed to restore ${APP} version metadata; backup retained at ${backup_dir}"
+        exit 1
+      fi
       rm -rf "$stage_dir" "$backup_dir"
       msg_error "Failed to download ${APP} release; running installation untouched"
       exit 1
     fi
     if [[ ! -s "${stage_dir}/linuxgsm.sh" || ! -s "${stage_dir}/lgsm/data/serverlist.csv" ]]; then
-      linuxgsm_restore_markers "$backup_dir" || true
+      if ! linuxgsm_restore_markers "$backup_dir"; then
+        rm -rf "$stage_dir"
+        msg_error "Failed to restore ${APP} version metadata; backup retained at ${backup_dir}"
+        exit 1
+      fi
       rm -rf "$stage_dir" "$backup_dir"
       msg_error "Downloaded ${APP} release is incomplete; running installation untouched"
       exit 1
@@ -122,7 +130,11 @@ function update_script() {
 
     msg_info "Creating Backup"
     if [[ -d "$LINUXGSM_SRC_DIR" ]] && ! cp -a "$LINUXGSM_SRC_DIR" "${backup_dir}/src"; then
-      linuxgsm_restore_markers "$backup_dir" || true
+      if ! linuxgsm_restore_markers "$backup_dir"; then
+        rm -rf "$stage_dir"
+        msg_error "Failed to restore ${APP} version metadata; backup retained at ${backup_dir}"
+        exit 1
+      fi
       rm -rf "$stage_dir" "$backup_dir"
       msg_error "Failed to back up ${APP} source; running installation untouched"
       exit 1

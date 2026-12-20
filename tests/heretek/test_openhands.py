@@ -345,6 +345,30 @@ class OpenHandsInstallerTests(unittest.TestCase):
             self.assertEqual((app_dir / "marker").read_text(), "old-app")
             self.assertIn("Rolled back to the previous", proc.stdout)
 
+    def test_rollback_probe_failure_returns_nonzero(self) -> None:
+        fn = _extract_function(self.ct, "openhands_rollback_and_probe")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            app_dir = tmp / "app"
+            app_dir.mkdir()
+            (app_dir / "marker").write_text("new-app")
+            backup = tmp / "backup"
+            (backup / "app").mkdir(parents=True)
+            (backup / "app" / "marker").write_text("old-app")
+            script = (
+                f'OPENHANDS_APP_DIR="{app_dir}"\n'
+                'APP="OpenHands"\n'
+                'systemctl() { return 0; }\n'
+                'openhands_wait_for_alive() { return 1; }\n'
+                'msg_error() { echo "error:$*"; }\n'
+                + fn
+                + f'\nopenhands_rollback_and_probe "{backup}"\n'
+            )
+            proc = self.run_bash(script)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertEqual((app_dir / "marker").read_text(), "old-app")
+            self.assertIn("Rollback version also failed", proc.stdout)
+
     # --- structural: ct script ---------------------------------------
 
     def test_ct_first_three_lines_fixed(self) -> None:

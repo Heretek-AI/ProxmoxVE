@@ -135,8 +135,32 @@ adsb_feeder_image_rollback_and_probe() {
     cp -a "${backup_dir}/src" "$ADSB_FEEDER_IMAGE_SRC_DIR" || rc=1
   fi
   if [[ -d "${backup_dir}/adsb" ]]; then
-    rm -rf "$ADSB_FEEDER_IMAGE_BASE"
-    cp -a "${backup_dir}/adsb" "$ADSB_FEEDER_IMAGE_BASE" || rc=1
+    local preserve_dir="" entry
+    preserve_dir="$(mktemp -d "${backup_dir}/preserve.XXXXXX")" || rc=1
+    if [[ -n "$preserve_dir" && -d "$preserve_dir" ]]; then
+      for entry in config state logs data rb; do
+        if [[ -e "${ADSB_FEEDER_IMAGE_BASE}/${entry}" ]]; then
+          cp -a "${ADSB_FEEDER_IMAGE_BASE}/${entry}" "${preserve_dir}/" || rc=1
+        fi
+      done
+      for entry in adsb.im.hotspot_disabled adsb.im.passwd.and.keys adsb.im.previous-version adsb.im.secure_image adsb.im.version app.adsb.feeder.image feeder-image.name finish-update.done verbose; do
+        if [[ -f "${ADSB_FEEDER_IMAGE_BASE}/${entry}" ]]; then
+          cp -a "${ADSB_FEEDER_IMAGE_BASE}/${entry}" "${preserve_dir}/" || rc=1
+        fi
+      done
+    fi
+    if ! rm -rf "$ADSB_FEEDER_IMAGE_BASE"; then
+      rc=1
+    fi
+    if ((rc == 0)); then
+      cp -a "${backup_dir}/adsb" "$ADSB_FEEDER_IMAGE_BASE" || rc=1
+    fi
+    if ((rc == 0)) && [[ -n "$preserve_dir" && -d "$preserve_dir" ]]; then
+      cp -a "${preserve_dir}/." "$ADSB_FEEDER_IMAGE_BASE/" || rc=1
+    fi
+    if [[ -n "$preserve_dir" ]]; then
+      rm -rf "$preserve_dir"
+    fi
   fi
   if [[ -f "${backup_dir}/env.sample" ]]; then
     cp -a "${backup_dir}/env.sample" "$ADSB_FEEDER_IMAGE_SAMPLE" || rc=1
@@ -185,14 +209,22 @@ function update_script() {
 
     msg_info "Downloading ${APP} update"
     if ! fetch_and_deploy_gh_release "adsb-feeder-image" "dirkhh/adsb-feeder-image" "tarball" "latest" "$stage_dir"; then
-      adsb_feeder_image_restore_marker "$backup_dir" || true
+      if ! adsb_feeder_image_restore_marker "$backup_dir"; then
+        rm -rf "$stage_dir"
+        msg_error "Failed to restore ${APP} release marker; backup retained at ${backup_dir}"
+        exit 1
+      fi
       rm -rf "$stage_dir" "$backup_dir"
       msg_error "Failed to download ${APP} release; running installation untouched"
       exit 1
     fi
     app_src="${stage_dir}/src/modules/adsb-feeder/filesystem/root/opt/adsb"
     if [[ ! -f "${app_src}/adsb-setup/app.py" || ! -s "${app_src}/docker.image.versions" ]]; then
-      adsb_feeder_image_restore_marker "$backup_dir" || true
+      if ! adsb_feeder_image_restore_marker "$backup_dir"; then
+        rm -rf "$stage_dir"
+        msg_error "Failed to restore ${APP} release marker; backup retained at ${backup_dir}"
+        exit 1
+      fi
       rm -rf "$stage_dir" "$backup_dir"
       msg_error "Upstream adsb-setup tree missing in downloaded release; running installation untouched"
       exit 1
@@ -219,7 +251,11 @@ if old_host not in text or old_port not in text:
 text = text.replace(old_host, new_host, 1).replace(old_port, new_port, 1)
 app_py.write_text(text, encoding="utf-8")
 PY
-      adsb_feeder_image_restore_marker "$backup_dir" || true
+      if ! adsb_feeder_image_restore_marker "$backup_dir"; then
+        rm -rf "$stage_dir"
+        msg_error "Failed to restore ${APP} release marker; backup retained at ${backup_dir}"
+        exit 1
+      fi
       rm -rf "$stage_dir" "$backup_dir"
       msg_error "Failed to patch Flask bind in updated release; running installation untouched"
       exit 1

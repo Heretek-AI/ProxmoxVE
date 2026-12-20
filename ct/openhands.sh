@@ -103,8 +103,11 @@ openhands_wait_for_alive() {
 openhands_rollback_and_probe() {
   local backup_dir="$1"
   if [[ -d "${backup_dir}/app" ]]; then
-    rm -rf "$OPENHANDS_APP_DIR"
-    if ! mv "${backup_dir}/app" "$OPENHANDS_APP_DIR"; then
+    if ! rm -rf "$OPENHANDS_APP_DIR"; then
+      msg_error "Failed to remove current ${APP} app before restore; backup retained at ${backup_dir}"
+      return 1
+    fi
+    if ! mv -T "${backup_dir}/app" "$OPENHANDS_APP_DIR"; then
       msg_error "Failed to restore ${APP} app from backup; backup retained at ${backup_dir}"
       return 1
     fi
@@ -112,9 +115,10 @@ openhands_rollback_and_probe() {
   systemctl restart openhands || true
   if openhands_wait_for_alive; then
     msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-  else
-    msg_error "Rollback version also failed the /alive probe; check journalctl -u openhands"
+    return 0
   fi
+  msg_error "Rollback version also failed the /alive probe; check journalctl -u openhands"
+  return 1
 }
 
 function update_script() {

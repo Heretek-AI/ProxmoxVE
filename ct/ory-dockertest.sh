@@ -79,7 +79,10 @@ ory_dockertest_restore_marker() {
 ory_dockertest_rollback_and_probe() {
   local backup_dir="$1" rc=0
   if [[ -d "${backup_dir}/module" ]]; then
-    rm -rf "$ORY_DOCKERTEST_MODULE_DIR"
+    if ! rm -rf "$ORY_DOCKERTEST_MODULE_DIR"; then
+      msg_error "Failed to remove current ${APP} module before restore; backup retained at ${backup_dir}"
+      return 1
+    fi
     cp -a "${backup_dir}/module" "$ORY_DOCKERTEST_MODULE_DIR" || rc=1
   fi
   ory_dockertest_restore_marker "$backup_dir" || rc=1
@@ -106,7 +109,7 @@ function update_script() {
   fi
 
   if check_for_gh_release "ory-dockertest" "ory/dockertest"; then
-    local stage_dir backup_dir go_ver
+    local stage_dir backup_dir go_ver go_backup_created=0
     stage_dir="$(mktemp -d /opt/ory-dockertest/.stage.XXXXXX)"
     backup_dir="$(mktemp -d /opt/ory-dockertest/.backup.XXXXXX)"
     if [[ -f "${HOME:-/root}/.ory-dockertest" ]]; then
@@ -117,13 +120,21 @@ function update_script() {
 
     msg_info "Downloading ${APP} update"
     if ! fetch_and_deploy_gh_release "ory-dockertest" "ory/dockertest" "tarball" "latest" "$stage_dir"; then
-      ory_dockertest_restore_marker "$backup_dir" || true
+      if ! ory_dockertest_restore_marker "$backup_dir"; then
+        rm -rf "$stage_dir"
+        msg_error "Failed to restore ${APP} release marker; backup retained at ${backup_dir}"
+        exit 1
+      fi
       rm -rf "$stage_dir" "$backup_dir"
       msg_error "Failed to download ${APP} release; running installation untouched"
       exit 1
     fi
     if [[ ! -s "${stage_dir}/go.mod" ]]; then
-      ory_dockertest_restore_marker "$backup_dir" || true
+      if ! ory_dockertest_restore_marker "$backup_dir"; then
+        rm -rf "$stage_dir"
+        msg_error "Failed to restore ${APP} release marker; backup retained at ${backup_dir}"
+        exit 1
+      fi
       rm -rf "$stage_dir" "$backup_dir"
       msg_error "Downloaded ${APP} release is missing go.mod; running installation untouched"
       exit 1
@@ -131,10 +142,47 @@ function update_script() {
 
     go_ver="$(grep -m1 '^go ' "${stage_dir}/go.mod" | awk '{print $2}')"
     if [[ "$go_ver" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
-      GO_VERSION="$go_ver" setup_go
+      if [[ -d /usr/local/go ]]; then
+        if ! cp -a /usr/local/go "${backup_dir}/go"; then
+          if ! ory_dockertest_restore_marker "$backup_dir"; then
+            rm -rf "$stage_dir"
+            msg_error "Failed to back up the Go toolchain and restore ${APP} release marker; backup retained at ${backup_dir}"
+            exit 1
+          fi
+          rm -rf "$stage_dir" "$backup_dir"
+          msg_error "Failed to back up the installed Go toolchain before upgrading to Go ${go_ver}; running installation untouched"
+          exit 1
+        fi
+        go_backup_created=1
+      fi
+      if ! GO_VERSION="$go_ver" setup_go; then
+        if ((go_backup_created == 1)); then
+          rm -rf /usr/local/go
+          if ! cp -a "${backup_dir}/go" /usr/local/go; then
+            rm -rf "$stage_dir"
+            msg_error "Failed to provision Go ${go_ver} and restore the previous Go toolchain; backup retained at ${backup_dir}"
+            exit 1
+          fi
+          ln -sf /usr/local/go/bin/go /usr/local/bin/go
+          ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+        fi
+        if ! ory_dockertest_restore_marker "$backup_dir"; then
+          rm -rf "$stage_dir"
+          msg_error "Failed to provision Go ${go_ver} and restore ${APP} release marker; backup retained at ${backup_dir}"
+          exit 1
+        fi
+        rm -rf "$stage_dir" "$backup_dir"
+        msg_error "Failed to provision Go ${go_ver}; running installation untouched"
+        exit 1
+      fi
+      rm -rf "${backup_dir}/go"
     fi
     if ! (cd "$stage_dir" && $STD go mod vendor) || [[ ! -f "${stage_dir}/vendor/modules.txt" ]]; then
-      ory_dockertest_restore_marker "$backup_dir" || true
+      if ! ory_dockertest_restore_marker "$backup_dir"; then
+        rm -rf "$stage_dir"
+        msg_error "Failed to restore ${APP} release marker; backup retained at ${backup_dir}"
+        exit 1
+      fi
       rm -rf "$stage_dir" "$backup_dir"
       msg_error "Failed to vendor Go dependencies for updated ${APP}; running installation untouched"
       exit 1

@@ -245,5 +245,28 @@ class VaultlsInstallerTests(unittest.TestCase):
             self.assertNotEqual(bad.returncode, 0)
 
 
+    def test_env_writer_quotes_secret_for_bash_and_systemd(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            env_path = Path(td) / "vaultls.env"
+            secret = 'secret with spaces & "quote" \\ slash'
+            proc = subprocess.run(
+                _source_installer_cmd(
+                    f"""
+                    vaultls_write_env_file {json.dumps(str(env_path))} "127.0.0.1" "18443" {json.dumps(secret)} "/opt/vaultls/var/vaultls"
+                    [[ "$(vaultls_env_value VAULTLS_API_SECRET {json.dumps(str(env_path))})" == {json.dumps(secret)} ]]
+                    """
+                ),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            line = next(
+                l for l in env_path.read_text(encoding="utf-8").splitlines()
+                if l.startswith("VAULTLS_API_SECRET=")
+            )
+            self.assertTrue(line.startswith('VAULTLS_API_SECRET="'))
+            self.assertTrue(line.endswith('"'))
+
 if __name__ == "__main__":
     unittest.main()

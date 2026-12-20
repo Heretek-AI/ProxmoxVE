@@ -124,7 +124,10 @@ bigbluebutton_wait_for_health() {
 bigbluebutton_rollback_and_probe() {
   local backup_dir="$1" rc=0
   if [[ -d "${backup_dir}/upstream" ]]; then
-    rm -rf "$BIGBLUEBUTTON_UPSTREAM_DIR"
+    if ! rm -rf "$BIGBLUEBUTTON_UPSTREAM_DIR"; then
+      msg_error "Failed to remove current ${APP} assets before restore; backup retained at ${backup_dir}"
+      return 1
+    fi
     cp -a "${backup_dir}/upstream" "$BIGBLUEBUTTON_UPSTREAM_DIR" || rc=1
   fi
   if [[ -f "${backup_dir}/version" ]]; then

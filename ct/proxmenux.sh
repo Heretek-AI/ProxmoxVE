@@ -65,8 +65,8 @@ function update_script() {
   local version_file="/opt/proxmenux/VERSION"
   local health_marker="<title>ProxMenux Monitor</title>"
 
-  if [[ ! -d "$app_root" ]]; then
-    msg_error "No ${APP} installation found!"
+  if [[ ! -d "$app_root" || -L /usr/local/bin/proxmenux || ! -f /usr/local/bin/proxmenux || ! -d "${app_root}/monitor-app" || ! -d "${app_root}/proxmenux-app" || ! -d "${app_root}/venv" ]]; then
+    msg_error "No native ${APP} installation found; legacy tap containers require recreation"
     exit 1
   fi
 

@@ -243,6 +243,9 @@ class OpenCTIInstallerTests(unittest.TestCase):
         self.assertIn("bin.opencti.next", self.ct)
         self.assertIn("bin.opencti.previous", self.ct)
         self.assertIn("mv -f", self.ct)
+        # staging must reject launcher write/chmod failures, and any swap
+        # failure must roll back instead of stranding stopped services
+        self.assertIn("opencti_rollback_and_probe || true", self.ct)
         self.assertIn('cd "${OPENCTI_ROOT}/app/worker"', self.installer)
 
     def test_metadata(self) -> None:

@@ -178,13 +178,17 @@ opencti_stage_release() {
   chmod 0755 "${OPENCTI_ROOT}/python311-shim/python3-config"
   # Stage the regenerated launcher (same content as the installer) so the
   # Python 3.11 bridge wiring reaches the restarted service on update.
-  cat >"${app_next}/../bin.opencti.next" <<EOF
+  if ! cat >"${app_next}/../bin.opencti.next" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
 OPENCTI_ROOT="${OPENCTI_ROOT}"
 OPENCTI_ENV_FILE="${OPENCTI_ENV_FILE}"
 EOF
-  cat >>"${app_next}/../bin.opencti.next" <<'EOF'
+  then
+    rm -rf "$app_next" "$venv_next" "${app_next}/../bin.opencti.next"
+    return 1
+  fi
+  if ! cat >>"${app_next}/../bin.opencti.next" <<'EOF'
 if [[ -r "$OPENCTI_ENV_FILE" ]]; then
   set -a
   # shellcheck source=/dev/null
@@ -201,7 +205,14 @@ fi
 cd "${OPENCTI_ROOT}/app/opencti-platform/opencti-graphql"
 exec node build/back.mjs "$@"
 EOF
-  chmod 0755 "${app_next}/../bin.opencti.next"
+  then
+    rm -rf "$app_next" "$venv_next" "${app_next}/../bin.opencti.next"
+    return 1
+  fi
+  if ! chmod 0755 "${app_next}/../bin.opencti.next"; then
+    rm -rf "$app_next" "$venv_next" "${app_next}/../bin.opencti.next"
+    return 1
+  fi
 
   local py313
   py313="$(command -v python3.13 || echo /usr/bin/python3.13)"
@@ -304,14 +315,22 @@ function update_script() {
   systemctl stop opencti-worker opencti 2>/dev/null || true
 
   rm -rf "$app_prev" "$venv_prev" "${OPENCTI_ROOT}/bin.opencti.previous"
-  [[ -e "$app_dir" ]] && mv "$app_dir" "$app_prev"
-  [[ -e "$venv_dir" ]] && mv "$venv_dir" "$venv_prev"
-  mv "$app_next" "$app_dir"
-  mv "$venv_next" "$venv_dir"
+  if ! { [[ ! -e "$app_dir" ]] || mv "$app_dir" "$app_prev"; } ||
+    ! { [[ ! -e "$venv_dir" ]] || mv "$venv_dir" "$venv_prev"; } ||
+    ! mv "$app_next" "$app_dir" ||
+    ! mv "$venv_next" "$venv_dir"; then
+    msg_error "Failed to swap staged release into place, rolling back"
+    opencti_rollback_and_probe || true
+    exit 1
+  fi
   if [[ -f "${OPENCTI_ROOT}/bin.opencti.next" ]]; then
-    [[ -f "${OPENCTI_ROOT}/bin/opencti" ]] && cp -a "${OPENCTI_ROOT}/bin/opencti" "${OPENCTI_ROOT}/bin.opencti.previous"
-    mv -f "${OPENCTI_ROOT}/bin.opencti.next" "${OPENCTI_ROOT}/bin/opencti"
-    ln -sf "${OPENCTI_ROOT}/bin/opencti" /usr/local/bin/opencti
+    if ! { { [[ ! -f "${OPENCTI_ROOT}/bin/opencti" ]] || cp -a "${OPENCTI_ROOT}/bin/opencti" "${OPENCTI_ROOT}/bin.opencti.previous"; } &&
+      mv -f "${OPENCTI_ROOT}/bin.opencti.next" "${OPENCTI_ROOT}/bin/opencti" &&
+      ln -sf "${OPENCTI_ROOT}/bin/opencti" /usr/local/bin/opencti; }; then
+      msg_error "Failed to install the regenerated launcher, rolling back"
+      opencti_rollback_and_probe || true
+      exit 1
+    fi
   fi
 
   msg_info "Restarting ${APP} services"

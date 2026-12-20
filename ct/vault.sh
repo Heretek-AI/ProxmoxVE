@@ -21,6 +21,10 @@ export var_vault_version="${var_vault_version:-2.2.2}"
 
 header_info "$APP"
 variables
+# Guarantee the slug matches install/vault-install.sh regardless of
+# how variables() derives NSAPP/var_install from APP.
+NSAPP="vault"
+var_install="${NSAPP}-install"
 color
 catch_errors
 

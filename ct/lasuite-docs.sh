@@ -21,6 +21,10 @@ export var_lasuite_docs_public_scheme="${var_lasuite_docs_public_scheme:-http}"
 
 header_info "$APP"
 variables
+# Guarantee the slug matches install/lasuite-docs-install.sh regardless of
+# how variables() derives NSAPP/var_install from APP.
+NSAPP="lasuite-docs"
+var_install="${NSAPP}-install"
 color
 catch_errors
 

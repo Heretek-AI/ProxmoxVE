@@ -58,6 +58,11 @@ import re
 import unittest
 from pathlib import Path
 
+try:
+    from .test_ct_install_slugs import resolve_ct_install_slug
+except ImportError:
+    from test_ct_install_slugs import resolve_ct_install_slug
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CT_DIR = REPO_ROOT / "ct"
 INSTALL_DIR = REPO_ROOT / "install"
@@ -135,45 +140,14 @@ OS_NOT_IN_FRONTEND_ENUM = {
 # APP contains a space, slugify(APP) != ct slug, and no NSAPP/var_install pin
 # after variables(). core derives NSAPP/var_install from APP (spaces stripped,
 # lowercased), so follow-up is the explicit pin pattern from ct/albyhub.sh
-# (#662/#702/#704). Scripts whose derived slug already equals the ct slug
-# (e.g. llmgateway) need no pin and are not listed.
-SPACE_APP_WITHOUT_NSAPP_PIN = {
-    "bulwark-mail",
-    "dmarc-report-viewer",
-    "element-web",
-    "firefly-pico",
-    "frappe-crm",
-    "frappe-hr",
-    "github-self-hosted-runner",
-    "grafana-alloy",
-    "lasuite-docs",
-    "mindwtr-cloud",
-    "mysterium",
-    "open-dronelog",
-    "open-notebook",
-    "pgadmin",
-    "product-opener",
-    "prometheus-pushgateway",
-    "ps3netsrv",
-    "request-tracker",
-    "ripe-atlas",
-    "simplex-chat",
-    "simplex-xftp",
-    "strix-inference",
-    "theengs-gateway",
-    "traefik-manager",
-    "twitch-miner",
-    "vault",
-}
+# (#662/#702/#704). All legacy Heretek scripts are now pinned; new scripts
+# must pin NSAPP/var_install after variables() when needed.
+SPACE_APP_WITHOUT_NSAPP_PIN: set[str] = set()
 
 # ct scripts whose core-resolved install target (install/${var_install}.sh)
-# does not exist. These are pre-existing legacy entries: upstream-owned ct
-# scripts that have no guest installer (CT_WITHOUT_INSTALL_SCRIPT except
-# netvisor, whose APP="Scanopy" resolves to install/scanopy-install.sh), and
-# Heretek ct scripts whose APP string derives a slug without the hyphen in
-# install/<slug>-install.sh (SPACE_APP_WITHOUT_NSAPP_PIN plus
-# easyappointments and suwayomi, whose APP has no space). Fix by pinning
-# NSAPP/var_install after variables() and removing the slug here.
+# does not exist. Only the 13 upstream-owned scripts without a guest installer
+# remain here (matching UPDATE_ONLY_LEGACY_ALLOWLIST in
+# tests/heretek/test_ct_install_slugs.py).
 CT_RESOLVED_INSTALL_MISSING = {
     # Upstream-owned ct scripts without a guest installer.
     "alpine-komodo",
@@ -189,35 +163,6 @@ CT_RESOLVED_INSTALL_MISSING = {
     "overseerr",
     "runtipi",
     "rwmarkable",
-    # Legacy Heretek APP-derived mismatch pending NSAPP/var_install pin.
-    "bulwark-mail",
-    "dmarc-report-viewer",
-    "easyappointments",
-    "element-web",
-    "firefly-pico",
-    "frappe-crm",
-    "frappe-hr",
-    "github-self-hosted-runner",
-    "grafana-alloy",
-    "lasuite-docs",
-    "mindwtr-cloud",
-    "mysterium",
-    "open-dronelog",
-    "open-notebook",
-    "pgadmin",
-    "product-opener",
-    "prometheus-pushgateway",
-    "ps3netsrv",
-    "request-tracker",
-    "ripe-atlas",
-    "simplex-chat",
-    "simplex-xftp",
-    "strix-inference",
-    "suwayomi",
-    "theengs-gateway",
-    "traefik-manager",
-    "twitch-miner",
-    "vault",
 }
 
 # update_script stops the service before its first download/verify step at
@@ -514,33 +459,7 @@ def _has_heretek_header(text: str, lines: int = 10) -> bool:
 
 def _resolved_var_install(text: str) -> str:
     """Mirror core variables(): APP -> NSAPP -> var_install, then ct pins."""
-    app_match = re.search(r'^APP="([^"]*)"', text, re.MULTILINE)
-    if not app_match:
-        return ""
-    nsapp = ""
-    var_install = ""
-    for line in text.splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        if stripped == "variables":
-            nsapp = app_match.group(1).lower().replace(" ", "")
-            var_install = f"{nsapp}-install"
-            continue
-        nsapp_match = re.match(r'^(?:export\s+)?NSAPP="([^"]*)"$', stripped)
-        if nsapp_match:
-            nsapp = nsapp_match.group(1)
-            continue
-        var_match = re.match(r'^(?:export\s+)?var_install="([^"]*)"$', stripped)
-        if var_match:
-            value = var_match.group(1)
-            if value == "${NSAPP}-install":
-                var_install = f"{nsapp}-install"
-            elif value.startswith("${NSAPP}"):
-                var_install = value.replace("${NSAPP}", nsapp)
-            else:
-                var_install = value
-    return var_install
+    return resolve_ct_install_slug(text, "", fallback_to_stem=False)[1]
 
 
 def _vm_norm_slug(stem: str) -> str:
@@ -729,6 +648,26 @@ class DiscoveryTests(_ContractBase):
             CT_RESOLVED_INSTALL_MISSING,
             "ct resolves to missing install/<var_install>.sh",
         )
+
+    def test_resolved_var_install_delegates_without_stem_fallback(self) -> None:
+        self.assertEqual(_resolved_var_install("variables\n"), "")
+        self.assertEqual(_resolved_var_install('APP="My App"\n'), "")
+        self.assertEqual(
+            _resolved_var_install('APP="My App"   \nvariables\n'),
+            "myapp-install",
+        )
+        self.assertEqual(
+            _resolved_var_install("APP='../evil'\nvariables\n"),
+            "../evil-install",
+        )
+        with self.assertRaises(ValueError):
+            _resolved_var_install(
+                'APP="Redis"\nvariables\nexport OTHER=1 var_install=../evil\n'
+            )
+        with self.assertRaises(ValueError):
+            _resolved_var_install(
+                'APP="Redis"\nvariables\nupdate_script() {\n  NSAPP="other"\n}\n'
+            )
 
     def test_every_install_has_ct_or_vm(self) -> None:
         orphaned = (

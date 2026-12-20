@@ -20,6 +20,10 @@ export var_ps3netsrv_whitelist="${var_ps3netsrv_whitelist:-}"
 
 header_info "$APP"
 variables
+# Guarantee the slug matches install/ps3netsrv-install.sh regardless of
+# how variables() derives NSAPP/var_install from APP.
+NSAPP="ps3netsrv"
+var_install="${NSAPP}-install"
 color
 catch_errors
 

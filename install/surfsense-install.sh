@@ -297,7 +297,7 @@ export SURFSENSE_LOCAL_MODELS_DIR="${SURFSENSE_ROOT}/app/models"
 export SURFSENSE_LOCAL_RUNTIMES_DIR="${SURFSENSE_ROOT}/app"
 install -d -m 0700 "$SURFSENSE_VAR" "$SURFSENSE_DATA_DIR" "${SURFSENSE_VAR}/caddy"
 cp -a "${SURFSENSE_ROOT}/app/caddy/." "${SURFSENSE_VAR}/caddy/"
-sed -i -E "s|^:[0-9]+[[:space:]]*\{|${SURFSENSE_HOST}:${SURFSENSE_PORT} {|" "${SURFSENSE_VAR}/caddy/Caddyfile"
+sed -i -E "s|^:[0-9]+[[:space:]]*\{|http://:${SURFSENSE_PORT} {\n\tbind ${SURFSENSE_HOST}|" "${SURFSENSE_VAR}/caddy/Caddyfile"
 export SURFSENSE_LOCAL_CADDYFILE="${SURFSENSE_VAR}/caddy/Caddyfile"
 export SURFSENSE_LOCAL_CADDY="${SURFSENSE_LOCAL_CADDY:-$(command -v caddy || printf '/usr/bin/caddy')}"
 if [[ -f "${SURFSENSE_ROOT}/app/frontend/dist/index.html" ]]; then

@@ -26,11 +26,41 @@ nutify_version_valid() {
   [[ -n "$version" && "$version" != "latest" && "$version" =~ ^v?[0-9]+(\.[0-9A-Za-z-]+)*$ ]]
 }
 
+nutify_env_value() {
+  local key="$1"
+  local line
+  [[ -r "$NUTIFY_ENV_FILE" ]] || return 1
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%%$'\r'}"
+    line="${line#"${line%%[![:space:]]*}"}"
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    [[ "$line" == *=* ]] || continue
+    local lhs="${line%%=*}"
+    lhs="${lhs%"${lhs##*[![:space:]]}"}"
+    [[ "$lhs" == "$key" ]] || continue
+    local val="${line#*=}"
+    val="${val#"${val%%[![:space:]]*}"}"
+    val="${val%"${val##*[![:space:]]}"}"
+    if [[ ${#val} -ge 2 ]]; then
+      if [[ ( "$val" == \"*\" ) || ( "$val" == \'*\' ) ]]; then
+        val="${val:1:${#val}-2}"
+      fi
+    fi
+    printf '%s\n' "$val"
+    return 0
+  done < "$NUTIFY_ENV_FILE"
+  return 1
+}
+
 nutify_settings_value() {
-  local key="$1" setting_file="${NUTIFY_VAR_DIR}/app/config/settings.txt" val
+  local key="$1" var_dir setting_file val
+  var_dir="$(nutify_env_value "NUTIFY_VAR" || true)"
+  var_dir="${var_dir:-$NUTIFY_VAR_DIR}"
+  setting_file="${var_dir}/app/config/settings.txt"
   [[ -r "$setting_file" ]] || return 1
   val="$(sed -n "s/^[[:space:]]*${key}[[:space:]]*=[[:space:]]*//p" "$setting_file" | tail -n 1)"
   val="${val%%$'\r'}"
+  val="${val%%#*}"
   val="${val%"${val##*[![:space:]]}"}"
   [[ -n "$val" ]] || return 1
   printf '%s\n' "$val"
@@ -205,8 +235,10 @@ ln -sfn "${NUTIFY_VAR}/instance" "${NUTIFY_VAR}/app/instance"
 ln -sfn "${NUTIFY_VAR}/logs" "${NUTIFY_VAR}/app/logs"
 ln -sfn "${NUTIFY_VAR}/config" "${NUTIFY_VAR}/app/config"
 
-if [[ -s "${NUTIFY_ROOT}/app/nutify/config/settings_path.txt" ]]; then
+if [[ -s "${NUTIFY_ROOT}/app/nutify/config/settings_path.txt" && ! -e "${NUTIFY_VAR}/config/settings_path.txt" ]]; then
   cp -f "${NUTIFY_ROOT}/app/nutify/config/settings_path.txt" "${NUTIFY_VAR}/config/settings_path.txt"
+  sed -i -E "s|^SSL_CERT[[:space:]]*=[[:space:]]*/app/ssl/|SSL_CERT = ${NUTIFY_VAR}/app/ssl/|; s|^SSL_KEY[[:space:]]*=[[:space:]]*/app/ssl/|SSL_KEY = ${NUTIFY_VAR}/app/ssl/|" \
+    "${NUTIFY_VAR}/config/settings_path.txt" || true
 fi
 
 cd "${NUTIFY_VAR}/app"

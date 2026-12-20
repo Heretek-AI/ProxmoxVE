@@ -271,6 +271,13 @@ function update_script() {
     exit
   fi
 
+  local launcher_target=""
+  launcher_target="$(readlink -f /usr/local/bin/diskover-ce 2>/dev/null || true)"
+  if [[ "$launcher_target" == *"/current/"* || "$launcher_target" == *"/versions/"* || "$launcher_target" == *"/libexec/"* ]]; then
+    msg_error "${APP} uses a legacy tap layout that cannot be migrated in place; recreate the container with the native installer."
+    exit 1
+  fi
+
   if ! command -v uv >/dev/null 2>&1; then
     PYTHON_VERSION="3.12" setup_uv
   fi

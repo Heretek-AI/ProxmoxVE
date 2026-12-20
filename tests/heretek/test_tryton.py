@@ -157,6 +157,15 @@ class TrytonInstallerTests(unittest.TestCase):
             self.assertEqual((root / "version.txt").read_text(encoding="utf-8").strip(), "8.2.4")
             self.assertTrue((root / "sao" / "orig").exists())
 
+    def test_recovery_preserves_administrator_and_applies_recreated_password(self) -> None:
+        self.assertIn("--administrator --email admin@example.com", self.installer)
+        self.assertIn('admin_args+=(--password)', self.installer)
+        gated = self.installer.index('if [[ "$pass_recreated" == "1" ]]')
+        password_arg = self.installer.index('admin_args+=(--password)')
+        invocation = self.installer.index('/usr/local/bin/trytond-admin "${admin_args[@]}"')
+        self.assertLess(gated, password_arg)
+        self.assertLess(password_arg, invocation)
+
     def test_metadata(self) -> None:
         self.assertEqual(self.meta["slug"], "tryton")
         self.assertEqual(self.meta["interface_port"], 18062)

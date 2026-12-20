@@ -71,6 +71,7 @@ nutify_settings_value() {
   [[ -r "$setting_file" ]] || return 1
   val="$(sed -n "s/^[[:space:]]*${key}[[:space:]]*=[[:space:]]*//p" "$setting_file" | tail -n 1)"
   val="${val%%$'\r'}"
+  val="${val%%#*}"
   val="${val%"${val##*[![:space:]]}"}"
   [[ -n "$val" ]] || return 1
   printf '%s\n' "$val"
@@ -258,6 +259,13 @@ function update_script() {
   if [[ ! -x /usr/local/bin/nutify ]]; then
     msg_error "No ${APP} installation found"
     exit
+  fi
+
+  local launcher_target=""
+  launcher_target="$(readlink -f /usr/local/bin/nutify 2>/dev/null || true)"
+  if [[ "$launcher_target" == *"/current/"* || "$launcher_target" == *"/versions/"* || "$launcher_target" == *"/libexec/"* ]]; then
+    msg_error "${APP} uses a legacy tap layout that cannot be migrated in place; recreate the container with the native installer."
+    exit 1
   fi
 
   if ! command -v node >/dev/null 2>&1; then

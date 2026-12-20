@@ -98,10 +98,9 @@ class WhisperAsrWebserviceInstallerTests(unittest.TestCase):
         self.assertIn('NSAPP="whisper-asr-webservice"', self.ct)
         self.assertIn('PYTHON_VERSION="3.12" setup_uv', self.installer)
         self.assertIn("ahmetoner/whisper-asr-webservice", self.installer)
-        self.assertIn("uv sync --locked --no-build --no-default-groups --group cpu --python 3.12", self.installer)
-        self.assertIn("uv sync --locked --no-build --no-default-groups --group cpu --python 3.12", self.ct)
-        self.assertNotIn("--no-install-project", self.installer)
-        self.assertNotIn("--no-install-project", self.ct)
+        for text in (self.installer, self.ct):
+            self.assertIn("uv sync --locked --no-install-project --no-default-groups --group cpu --python 3.12", text)
+            self.assertIn("uv sync --locked --no-build --no-default-groups --group cpu --python 3.12", text)
         self.assertIn("ExecStart=/usr/local/bin/whisper-asr-webservice", self.installer)
 
     def test_updater_staging_and_rollback(self) -> None:

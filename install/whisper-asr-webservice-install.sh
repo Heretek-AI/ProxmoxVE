@@ -187,6 +187,8 @@ if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
   (
     cd "${WHISPER_ASR_ROOT}/app"
     UV_PROJECT_ENVIRONMENT="${WHISPER_ASR_ROOT}/.venv" \
+      $STD uv sync --locked --no-install-project --no-default-groups --group cpu --python 3.12
+    UV_PROJECT_ENVIRONMENT="${WHISPER_ASR_ROOT}/.venv" \
       $STD uv sync --locked --no-build --no-default-groups --group cpu --python 3.12
   )
   msg_ok "Installed Python Environment"

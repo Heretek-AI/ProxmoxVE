@@ -215,8 +215,11 @@ EOF
     fi
     chmod 600 "$TRYTON_PASS_FILE"
     if [[ ! -f "$tryton_db_initialized_marker" || "$pass_recreated" == "1" ]]; then
-      TRYTONPASSFILE="$TRYTON_PASS_FILE" /usr/local/bin/trytond-admin \
-        -c "$TRYTON_CONFIG_FILE" -d tryton --all --email admin@example.com >/dev/null
+      admin_args=(-c "$TRYTON_CONFIG_FILE" -d tryton --all --administrator --email admin@example.com)
+      if [[ "$pass_recreated" == "1" ]]; then
+        admin_args+=(--password)
+      fi
+      TRYTONPASSFILE="$TRYTON_PASS_FILE" /usr/local/bin/trytond-admin "${admin_args[@]}" >/dev/null
       (
         umask 077
         : >"$tryton_db_initialized_marker"

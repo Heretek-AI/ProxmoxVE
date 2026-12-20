@@ -350,6 +350,14 @@ class DiskoverCeInstallerTests(unittest.TestCase):
             self.assertEqual((root / "version.txt").read_text(encoding="utf-8").strip(), "2.3.4")
             self.assertTrue((root / "app" / "orig").exists())
 
+    def test_update_rejects_legacy_tap_layout(self) -> None:
+        self.assertIn('readlink -f /usr/local/bin/diskover-ce', self.ct)
+        self.assertIn('*"/current/"*', self.ct)
+        self.assertIn("legacy tap layout that cannot be migrated in place", self.ct)
+        guard = self.ct.index('readlink -f /usr/local/bin/diskover-ce')
+        staging = self.ct.index("Staging ${APP} ${version} before stopping service")
+        self.assertLess(guard, staging)
+
     def test_metadata(self) -> None:
         self.assertEqual(self.meta["slug"], "diskover-ce")
         self.assertEqual(self.meta["interface_port"], 18140)

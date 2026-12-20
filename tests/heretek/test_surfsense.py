@@ -171,6 +171,11 @@ class SurfsenseInstallerTests(unittest.TestCase):
             self.assertEqual((root / "version.txt").read_text(encoding="utf-8").strip(), "2.3.0")
             self.assertTrue((root / "app" / "orig").exists())
 
+    def test_caddy_site_is_port_only_http_with_bind(self) -> None:
+        self.assertIn("http://:${SURFSENSE_PORT} {", self.installer)
+        self.assertIn("bind ${SURFSENSE_HOST}", self.installer)
+        self.assertNotIn("${SURFSENSE_HOST}:${SURFSENSE_PORT} {", self.installer)
+
     def test_metadata(self) -> None:
         self.assertEqual(self.meta["slug"], "surfsense")
         self.assertEqual(self.meta["interface_port"], 18142)

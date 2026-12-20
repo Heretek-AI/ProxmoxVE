@@ -170,6 +170,7 @@ if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
     zstd
   msg_ok "Installed System Dependencies"
 
+  wygiwyh_operator_node_options="${NODE_OPTIONS:-}"
   NODE_VERSION="22" setup_nodejs
   PYTHON_VERSION="3.14" setup_uv
 
@@ -194,7 +195,7 @@ if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
     msg_info "Building WYGIWYH Frontend"
     (
       cd "${WYGIWYH_ROOT}/app/frontend"
-      export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=1536}"
+      export NODE_OPTIONS="${wygiwyh_operator_node_options:---max-old-space-size=1536}"
       $STD npm ci --no-audit --no-fund
       $STD npm run build
     )

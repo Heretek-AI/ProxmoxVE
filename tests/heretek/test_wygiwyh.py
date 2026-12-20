@@ -160,8 +160,15 @@ class WygiwyhInstallerTests(unittest.TestCase):
             self.assertTrue((root / "app" / "orig").exists())
 
     def test_frontend_build_caps_node_heap(self) -> None:
-        self.assertIn("--max-old-space-size=1536", self.installer)
-        self.assertIn("--max-old-space-size=1536", self.ct)
+        for name, text in (("ct", self.ct), ("install", self.installer)):
+            with self.subTest(source=name):
+                self.assertIn("--max-old-space-size=1536", text)
+                self.assertIn('wygiwyh_operator_node_options="${NODE_OPTIONS:-}"', text)
+                # the operator value must be captured before setup_nodejs runs
+                self.assertLess(
+                    text.index('wygiwyh_operator_node_options="${NODE_OPTIONS:-}"'),
+                    text.index("setup_nodejs"),
+                )
 
     def test_metadata(self) -> None:
         self.assertEqual(self.meta["slug"], "wygiwyh")

@@ -131,19 +131,15 @@ mermaid_live_editor_wait_for_site() {
   local probe_host port deadline code probe_url
   local probe_scheme="${MERMAID_LIVE_EDITOR_PROBE_SCHEME:-http}"
   case "$probe_scheme" in
-  http | https) ;;
+  http) ;;
   *)
-    msg_error "Invalid MERMAID_LIVE_EDITOR_PROBE_SCHEME: ${probe_scheme} (expected http or https)"
+    msg_error "Invalid MERMAID_LIVE_EDITOR_PROBE_SCHEME: ${probe_scheme} (plain HTTP listener only)"
     return 1
     ;;
   esac
   probe_host="$(mermaid_live_editor_probe_host "$(mermaid_live_editor_env_host)")"
   port="$(mermaid_live_editor_env_port)"
-  if [[ "$probe_host" == "127.0.0.1" ]]; then
-    probe_url="http://127.0.0.1:${port}/"
-  else
-    probe_url="${probe_scheme}://${probe_host}:${port}/"
-  fi
+  probe_url="${probe_scheme}://${probe_host}:${port}/"
   deadline=$((SECONDS + 120))
   while ((SECONDS < deadline)); do
     code="$(curl -sS --proto "=${probe_scheme}" --proto-redir "=${probe_scheme}" -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"

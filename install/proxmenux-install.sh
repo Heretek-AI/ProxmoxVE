@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 
-# Author: BillyOutlast
-# License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
+# Copyright (c) 2021-2026 community-scripts ORG
+# Author: Heretek-AI
+# License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/MacRimi/ProxMenux
 
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
+
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -14,368 +16,459 @@ network_check
 update_os
 
 # ProxMenux settings. All values can be preset for unattended installs.
-#   PROXMENUX_VERSION    Tap package version (default: 1.2.9, the version
-#                        pinned by homebrew-tap pkg/packages.json and its
-#                        formula; "latest" is rejected because the
-#                        per-package release manifest is releases-shaped)
-#   PROXMENUX_HOST       Listen address written to the env file as
-#                        PROXMENUX_MONITOR_HOST (default: var_proxmenux_host
-#                        from the ct script, else 127.0.0.1, the tap
-#                        formula service bind. Set 0.0.0.0 or a LAN address
-#                        only behind a TLS reverse proxy: the monitor
-#                        speaks plain HTTP.)
-#   PROXMENUX_PORT       Listen port written as PROXMENUX_MONITOR_PORT
-#                        (default: var_proxmenux_port from the ct script,
-#                        else 18111, the tap registry port; upstream's
-#                        AppImage hardcodes all-interfaces 8008)
-#   TAP_ARCH             Tap package arch (default: linux-x86_64, the only
-#                        arch the standalone pipeline publishes)
-#   TAP_RELEASE_BASE     Tap release base override (default: the
-#                        per-package proxmenux-latest rolling release)
-# ProxMenux is upstream MacRimi/ProxMenux: a Proxmox VE host-management
-# toolkit plus the Monitor web dashboard. The tap package ships the
-# upstream scripts/menu and a from-source build of the Monitor (Next.js
-# static export + Flask backend with pinned CPython 3.13 wheels). This
-# installer provisions CPython 3.13 via uv and the host tools the Monitor
-# shells out to (borgbackup, ipmitool, lm-sensors, nut-client). Honest
-# scope: host-management features need a real Proxmox VE host with root
-# (/etc/pve, pvesh, qm/pct, systemd, kernel); inside this LXC only the
-# Monitor dashboard and local menu parts work.
-PROXMENUX_VERSION="${PROXMENUX_VERSION:-1.2.9}"
+#   PROXMENUX_HOST   Monitor bind IP/host (default: 127.0.0.1)
+#   PROXMENUX_PORT   Monitor bind port (default: 18111)
 PROXMENUX_HOST="${PROXMENUX_HOST:-${var_proxmenux_host:-127.0.0.1}}"
 PROXMENUX_PORT="${PROXMENUX_PORT:-${var_proxmenux_port:-18111}}"
-TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
-PROXMENUX_DIR="/opt/proxmenux"
-# Stable per-service env file outside the versioned tap keg (the
-# standalone analogue of the formula's brew-services env file). It holds
-# the first-visit setup code, so it is mode 0600.
-PROXMENUX_ENV_FILE="${PROXMENUX_DIR}/proxmenux.env"
-PROXMENUX_STATE_DIR="${PROXMENUX_DIR}/var/proxmenux"
-PROXMENUX_CREDS_FILE="/root/proxmenux-credentials.txt"
-PROXMENUX_DEFAULT_HOST="127.0.0.1"
-PROXMENUX_DEFAULT_PORT="18111"
-PROXMENUX_HEALTH_MARKER="<title>ProxMenux Monitor</title>"
+PROXMENUX_USER="${PROXMENUX_USER:-proxmenux}"
+readonly PROXMENUX_DIR="/opt/proxmenux"
+readonly PROXMENUX_APP_DIR="/opt/proxmenux/proxmenux-app"
+readonly PROXMENUX_MONITOR_DIR="/opt/proxmenux/monitor-app"
+readonly PROXMENUX_VENV="/opt/proxmenux/venv"
+readonly PROXMENUX_STATE_DIR="/opt/proxmenux/var/proxmenux"
+readonly PROXMENUX_ENV_FILE="/opt/proxmenux/proxmenux.env"
+readonly PROXMENUX_CREDS_FILE="/root/proxmenux-credentials.txt"
+readonly PROXMENUX_BIN="/usr/local/bin/proxmenux"
+readonly PROXMENUX_SERVICE="/etc/systemd/system/proxmenux.service"
+readonly PROXMENUX_VERSION_FILE="/opt/proxmenux/VERSION"
+readonly PROXMENUX_HEALTH_MARKER="<title>ProxMenux Monitor</title>"
 
-# HTTPS-only curl options shared by every download below.
-CURL_HTTPS_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2)
-
-# Loopback, wildcard, localhost, or a dotted-quad IPv4 address with
-# each octet in range. Anything else (host names, paths, whitespace)
-# never reaches the env file.
 proxmenux_host_valid() {
-  local host="$1" o1 o2 o3 o4 octet
-  case "$host" in
-  0.0.0.0 | localhost)
-    return 0
-    ;;
-  *)
-    # Anything else falls through to the dotted-quad IPv4 check below.
-    ;;
-  esac
-  if [[ "$host" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
-    o1="${BASH_REMATCH[1]}"
-    o2="${BASH_REMATCH[2]}"
-    o3="${BASH_REMATCH[3]}"
-    o4="${BASH_REMATCH[4]}"
-    for octet in "$o1" "$o2" "$o3" "$o4"; do
-      if ((10#$octet > 255)); then
-        return 1
-      fi
-    done
-    return 0
-  fi
-  return 1
+  local host="$1"
+  [[ -n "$host" ]] || return 1
+  [[ ! "$host" =~ [[:space:]\'\"\\] ]] || return 1
 }
 
 proxmenux_port_valid() {
-  local name="$1" port="$2"
-  case "$port" in
-  '' | *[!0-9]*)
-    msg_error "Invalid ${name} value: $port"
-    return 1
-    ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
-  esac
-  if ((port < 1 || port > 65535)); then
-    msg_error "${name} out of range (1-65535): $port"
-    return 1
-  fi
-  return 0
+  local port="$1"
+  [[ "$port" =~ ^[0-9]+$ ]] || return 1
+  ((port >= 1 && port <= 65535))
 }
 
-if ! proxmenux_port_valid PROXMENUX_PORT "$PROXMENUX_PORT"; then
-  exit 1
-fi
-if ! proxmenux_host_valid "$PROXMENUX_HOST"; then
-  msg_error "Invalid PROXMENUX_HOST value: $PROXMENUX_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
-  exit 1
-fi
-if [[ "$PROXMENUX_VERSION" == "latest" || ! "$PROXMENUX_VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ || "$PROXMENUX_VERSION" == *".."* ]]; then
-  msg_error "Invalid PROXMENUX_VERSION value: $PROXMENUX_VERSION (expected an exact version such as 1.2.9)"
-  exit 1
-fi
-if [[ ! "$TAP_ARCH" =~ ^[A-Za-z0-9._-]+$ ]]; then
-  msg_error "Invalid TAP_ARCH value: $TAP_ARCH"
-  exit 1
-fi
-
-# Read one KEY from the per-service env file without printing secrets.
-# Callers pass only the fixed key names below.
 proxmenux_env_value() {
   local key="$1"
-  sed -n "s/^${key}=//p" "$PROXMENUX_ENV_FILE" 2>/dev/null | tail -n 1
+  local file="${2:-$PROXMENUX_ENV_FILE}"
+  [[ -f "$file" ]] || return 1
+  awk -F= -v k="$key" '
+    $1 == k {
+      val = substr($0, index($0, "=") + 1)
+      gsub(/\r$/, "", val)
+      print val
+      found = 1
+      exit
+    }
+    END { if (!found) exit 1 }
+  ' "$file"
 }
 
-# PROXMENUX_MONITOR_HOST/PORT from the env file (operator-editable after
-# install), falling back to the validated install-time values.
-proxmenux_env_host() {
-  local host=""
-  if [[ -s "$PROXMENUX_ENV_FILE" ]]; then
-    host="$(proxmenux_env_value PROXMENUX_MONITOR_HOST)"
+proxmenux_config_host() {
+  local file="${1:-$PROXMENUX_ENV_FILE}"
+  local val=""
+  if val="$(proxmenux_env_value "PROXMENUX_MONITOR_HOST" "$file" 2>/dev/null)" && proxmenux_host_valid "$val"; then
+    printf '%s\n' "$val"
+  else
+    printf '127.0.0.1\n'
   fi
-  case "$host" in
-  '' | *[!A-Za-z0-9.:-]*)
-    host="$PROXMENUX_HOST"
-    ;;
-  *)
-    # A validated host token passes through unchanged.
-    ;;
-  esac
-  printf '%s\n' "$host"
 }
 
-proxmenux_env_port() {
-  local port=""
-  if [[ -s "$PROXMENUX_ENV_FILE" ]]; then
-    port="$(proxmenux_env_value PROXMENUX_MONITOR_PORT)"
+proxmenux_config_port() {
+  local file="${1:-$PROXMENUX_ENV_FILE}"
+  local val=""
+  if val="$(proxmenux_env_value "PROXMENUX_MONITOR_PORT" "$file" 2>/dev/null)" && proxmenux_port_valid "$val"; then
+    printf '%s\n' "$val"
+  else
+    printf '18111\n'
   fi
-  case "$port" in
-  '' | *[!0-9]*)
-    port="$PROXMENUX_PORT"
-    ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
-  esac
-  if ((port < 1 || port > 65535)); then
-    port="$PROXMENUX_PORT"
-  fi
-  printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 proxmenux_probe_host() {
   local host="$1"
   case "$host" in
-  0.0.0.0 | :: | 127.* | localhost)
-    printf '%s\n' "$PROXMENUX_DEFAULT_HOST"
-    ;;
-  ::1)
-    printf '%s\n' "[::1]"
-    ;;
-  *)
-    printf '%s\n' "$host"
-    ;;
+    0.0.0.0 | :: | "[::]" | "")
+      printf '127.0.0.1\n'
+      ;;
+    *:*)
+      if [[ "$host" == \[*\] ]]; then
+        printf '%s\n' "$host"
+      else
+        printf '[%s]\n' "$host"
+      fi
+      ;;
+    *)
+      printf '%s\n' "$host"
+      ;;
   esac
 }
 
-# One bounded probe of the public dashboard root. Flask serves the
-# built Next.js index.html at GET / with HTTP 200 and the ProxMenux
-# Monitor title; /api/health requires auth/setup selection (403/401),
-# so the public root is the reliable liveness check.
 proxmenux_health_once() {
-  local probe_url="$1" probe code body
-  probe="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
-  code="${probe##*$'\n'}"
-  body="${probe%$'\n'*}"
-  [[ "$code" == "200" && "$body" == *"$PROXMENUX_HEALTH_MARKER"* ]]
+  local host="${1:-127.0.0.1}"
+  local port="${2:-18111}"
+  local probe_host probe_url body=""
+  probe_host="$(proxmenux_probe_host "$host")"
+  case "$probe_host" in
+    127.0.0.1)
+      probe_url="http://127.0.0.1:${port}/"
+      ;;
+    *)
+      probe_url="${probe_host}:${port}/"
+      ;;
+  esac
+  body="$(curl -fsS --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null)" || return 1
+  [[ "$body" == *"$PROXMENUX_HEALTH_MARKER"* ]]
 }
 
 proxmenux_wait_for_health() {
-  local probe_host port deadline probe_url
-  probe_host="$(proxmenux_probe_host "$(proxmenux_env_host)")"
-  port="$(proxmenux_env_port)"
-  probe_url="http://${probe_host}:${port}/"
-  deadline=$((SECONDS + 180))
-  while ((SECONDS < deadline)); do
-    if proxmenux_health_once "$probe_url"; then
+  local host="${1:-127.0.0.1}"
+  local port="${2:-18111}"
+  local attempts="${3:-45}"
+  local i
+  for ((i = 1; i <= attempts; i++)); do
+    if proxmenux_health_once "$host" "$port"; then
       return 0
     fi
-    sleep 5
+    sleep 1
   done
   return 1
 }
 
-# Write the mode-0600 service env file with the generated first-visit
-# setup code. Called only when no env file exists yet so existing
-# operator settings and secrets are never regenerated over.
 proxmenux_write_env_file() {
-  local setup_code="$1"
-  (
-    umask 077
-    {
-      printf '# ProxMenux Monitor service environment (systemd EnvironmentFile, mode 0600).\n'
-      printf '# Apply edits with: systemctl restart proxmenux\n'
-      printf '# PROXMENUX_MONITOR_SETUP_CODE is the one-time first-visit code;\n'
-      printf '# it is written to the monitor-setup-code file on first start and\n'
-      printf '# never printed by the installer or launcher.\n'
-      printf 'PROXMENUX_HOME=%s\n' "$PROXMENUX_STATE_DIR"
-      printf 'PROXMENUX_MONITOR_HOST=%s\n' "$PROXMENUX_HOST"
-      printf 'PROXMENUX_MONITOR_PORT=%s\n' "$PROXMENUX_PORT"
-      printf 'PROXMENUX_MONITOR_SETUP_CODE=%s\n' "$setup_code"
-    } >"$PROXMENUX_ENV_FILE"
-  )
-  chmod 600 "$PROXMENUX_ENV_FILE"
+  local env_file="$1"
+  local host="$2"
+  local port="$3"
+  local setup_code="$4"
+  local state_dir="$5"
+  local home_dir="$6"
+  local tmp_file
+  tmp_file="$(mktemp "${env_file}.tmp.XXXXXX")"
+  chmod 0600 "$tmp_file"
+  cat >"$tmp_file" <<EOF
+PROXMENUX_HOME=${home_dir}
+PROXMENUX_VAR=${state_dir}
+PROXMENUX_MONITOR_HOST=${host}
+PROXMENUX_MONITOR_PORT=${port}
+PROXMENUX_MONITOR_SETUP_CODE=${setup_code}
+EOF
+  chmod 0600 "$tmp_file"
+  mv -f "$tmp_file" "$env_file"
 }
 
-msg_info "Installing Dependencies"
-$STD apt install -y \
-  borgbackup \
-  ca-certificates \
-  curl \
-  dialog \
-  git \
-  ipmitool \
-  jq \
-  lm-sensors \
-  nut-client \
-  openssl \
-  zstd
-msg_ok "Installed Dependencies"
+proxmenux_patch_source() {
+  local src_dir="$1"
+  local monitor_port="$2"
 
-msg_info "Installing CPython 3.13 via uv"
-PYTHON_VERSION="3.13" setup_uv
-proxmenux_python_bin="$(uv python find 3.13 2>/dev/null || true)"
-if [[ -z "$proxmenux_python_bin" || ! -x "$proxmenux_python_bin" ]]; then
-  msg_error "CPython 3.13 not found after setup_uv (uv python find 3.13 returned: ${proxmenux_python_bin:-empty}); refusing to enable a service the launcher would reject."
-  exit 1
+  if [[ -f "${src_dir}/AppImage/lib/api-config.ts" ]]; then
+    python3 - "${src_dir}/AppImage/lib/api-config.ts" "$monitor_port" <<'PYEOF'
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+port = sys.argv[2]
+text = path.read_text(encoding="utf-8")
+old = 'export const API_PORT = process.env.NEXT_PUBLIC_API_PORT || "8008"'
+new = f'export const API_PORT = process.env.NEXT_PUBLIC_API_PORT || (typeof window !== "undefined" ? window.location.port || "{port}" : "{port}")'
+if old in text:
+    text = text.replace(old, new)
+else:
+    text = text.replace('"8008"', f'"{port}"')
+path.write_text(text, encoding="utf-8")
+PYEOF
+  fi
+
+  if [[ -f "${src_dir}/AppImage/components/security.tsx" ]]; then
+    python3 - "${src_dir}/AppImage/components/security.tsx" "$monitor_port" <<'PYEOF'
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+port = sys.argv[2]
+text = path.read_text(encoding="utf-8")
+old = 'const port = window.location.port || "8008"'
+new = f'const port = window.location.port || "{port}"'
+text = text.replace(old, new)
+path.write_text(text, encoding="utf-8")
+PYEOF
+  fi
+
+  if [[ -f "${src_dir}/AppImage/scripts/flask_server.py" ]]; then
+    python3 - "${src_dir}/AppImage/scripts/flask_server.py" "$monitor_port" <<'PYEOF'
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+port = sys.argv[2]
+text = path.read_text(encoding="utf-8")
+text = text.replace(
+    "('::', 8008)",
+    f"(os.environ.get('PROXMENUX_MONITOR_HOST', '127.0.0.1'), int(os.environ.get('PROXMENUX_MONITOR_PORT', '{port}')))",
+)
+text = text.replace(
+    "host='::', port=8008",
+    f"host=os.environ.get('PROXMENUX_MONITOR_HOST', '127.0.0.1'), port=int(os.environ.get('PROXMENUX_MONITOR_PORT', '{port}'))",
+)
+path.write_text(text, encoding="utf-8")
+PYEOF
+  fi
+}
+
+proxmenux_stage_python_shims() {
+  local venv_dir="$1"
+  local app_dir="$2"
+  local site_dir
+  site_dir="$(find "${venv_dir}/lib" -maxdepth 3 -type d -name site-packages | head -n1)"
+  [[ -n "$site_dir" ]] || {
+    msg_error "Unable to locate site-packages inside ${venv_dir}"
+    return 1
+  }
+
+  cat >"${site_dir}/cgi.py" <<'PYEOF'
+from html import escape
+
+
+def parse_header(line):
+    parts = [part.strip() for part in str(line).split(";")]
+    key = parts[0].lower() if parts else ""
+    params = {}
+    for item in parts[1:]:
+        if "=" in item:
+            name, value = item.split("=", 1)
+            params[name.strip().lower()] = value.strip().strip('"')
+    return key, params
+PYEOF
+
+  cat >"${site_dir}/sitecustomize.py" <<PYEOF
+import builtins
+import os
+
+builtins.PROXMENUX_BASE = os.environ.get("PROXMENUX_HOME", "${app_dir}")
+PYEOF
+}
+
+proxmenux_build_and_stage() {
+  local src_dir="$1"
+  local app_dir="$2"
+  local monitor_dir="$3"
+  local venv_dir="$4"
+  local monitor_port="$5"
+
+  proxmenux_patch_source "$src_dir" "$monitor_port"
+
+  rm -rf "$app_dir" "$monitor_dir"
+  mkdir -p "$app_dir" "${monitor_dir}/usr/bin" "${monitor_dir}/config" "${monitor_dir}/web"
+
+  local item
+  for item in menu install_proxmenux.sh version.txt beta_version.txt scripts lang json oci; do
+    if [[ -e "${src_dir}/${item}" ]]; then
+      cp -a "${src_dir}/${item}" "${app_dir}/"
+    fi
+  done
+
+  if [[ -d "${app_dir}" ]]; then
+    python3 - "${app_dir}" <<'PYEOF'
+import pathlib, sys
+root = pathlib.Path(sys.argv[1])
+old = "/usr/local/share/proxmenux"
+new = str(root)
+for path in root.rglob("*"):
+    if not path.is_file():
+        continue
+    try:
+        data = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        continue
+    if old in data:
+        path.write_text(data.replace(old, new), encoding="utf-8")
+PYEOF
+  fi
+
+  chmod +x "${app_dir}/menu" "${app_dir}/install_proxmenux.sh" 2>/dev/null || true
+
+  if [[ -d "${src_dir}/AppImage/scripts" ]]; then
+    cp -a "${src_dir}/AppImage/scripts/." "${monitor_dir}/usr/bin/"
+    rm -rf "${monitor_dir}/usr/bin/tests" \
+      "${monitor_dir}/usr/bin/AppRun" \
+      "${monitor_dir}/usr/bin/build_appimage.sh" \
+      "${monitor_dir}/usr/bin/appimage_arch.sh" \
+      "${monitor_dir}/usr/bin/test_all_notifications.sh" \
+      "${monitor_dir}/usr/bin/test_real_events.sh" \
+      "${monitor_dir}/usr/bin/test_disk_observation.py"
+  fi
+  if [[ -d "${src_dir}/AppImage/config" ]]; then
+    cp -a "${src_dir}/AppImage/config/." "${monitor_dir}/config/"
+  fi
+  if [[ -d "${src_dir}/AppImage/public" ]]; then
+    cp -a "${src_dir}/AppImage/public/." "${monitor_dir}/web/"
+  fi
+  if [[ -f "${src_dir}/AppImage/package.json" ]]; then
+    cp -a "${src_dir}/AppImage/package.json" "${monitor_dir}/web/"
+  fi
+
+  (
+    cd "${src_dir}/AppImage"
+    export NEXT_TELEMETRY_DISABLED=1
+    export NEXT_PUBLIC_API_PORT="${monitor_port}"
+    export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=2048}"
+    npm ci --no-audit --no-fund --legacy-peer-deps
+    npm run export
+  )
+  if [[ -d "${src_dir}/AppImage/out" ]]; then
+    cp -a "${src_dir}/AppImage/out/." "${monitor_dir}/web/"
+  else
+    msg_error "ProxMenux Next.js static export did not produce ${src_dir}/AppImage/out"
+    return 1
+  fi
+
+  rm -rf "$venv_dir"
+  uv venv --python 3.13 "$venv_dir"
+  uv pip install --python "${venv_dir}/bin/python" \
+    apprise \
+    beautifulsoup4 \
+    cryptography \
+    defusedxml \
+    Flask \
+    flask-cors \
+    flask-sock \
+    gevent \
+    gevent-websocket \
+    Markdown \
+    pillow \
+    psutil \
+    PyJWT \
+    PyOTP \
+    PyYAML \
+    requests \
+    segno
+
+  proxmenux_stage_python_shims "$venv_dir" "$app_dir"
+}
+
+proxmenux_install_launcher() {
+  cat >"$PROXMENUX_BIN" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+PROXMENUX_DIR="/opt/proxmenux"
+PROXMENUX_ENV_FILE="/opt/proxmenux/proxmenux.env"
+PROXMENUX_APP_DIR="/opt/proxmenux/proxmenux-app"
+PROXMENUX_MONITOR_DIR="/opt/proxmenux/monitor-app"
+PROXMENUX_VENV="/opt/proxmenux/venv"
+
+if [[ -f "$PROXMENUX_ENV_FILE" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "$PROXMENUX_ENV_FILE"
+  set +a
 fi
-# The standalone launcher resolves the bare name python3.13 from PATH;
-# put the uv-managed interpreter on PATH for it and for the service.
-ln -sf "$proxmenux_python_bin" /usr/local/bin/python3.13
-unset proxmenux_python_bin
-proxmenux_python_minor="$(python3.13 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")' 2>/dev/null || true)"
-if [[ "$proxmenux_python_minor" != "3.13" ]]; then
-  msg_error "ProxMenux Monitor requires CPython 3.13.x (found: ${proxmenux_python_minor:-none}); refusing to enable a service the launcher would reject."
-  exit 1
-fi
-unset proxmenux_python_minor
-for proxmenux_tool in borg ipmitool sensors upsc; do
-  if ! command -v "$proxmenux_tool" >/dev/null 2>&1; then
-    msg_error "${proxmenux_tool} not found on PATH after apt install; the standalone package resolves host tools from PATH."
+
+export PROXMENUX_HOME="${PROXMENUX_HOME:-${PROXMENUX_APP_DIR}}"
+export PROXMENUX_VAR="${PROXMENUX_VAR:-${PROXMENUX_DIR}/var/proxmenux}"
+export PROXMENUX_MONITOR_HOST="${PROXMENUX_MONITOR_HOST:-127.0.0.1}"
+export PROXMENUX_MONITOR_PORT="${PROXMENUX_MONITOR_PORT:-18111}"
+export FLASK_ENV="production"
+export FLASK_DEBUG="0"
+export PYTHONUNBUFFERED="1"
+export PATH="${PROXMENUX_VENV}/bin:${PATH}"
+
+subcommand="${1:-menu}"
+case "$subcommand" in
+  monitor)
+    shift || true
+    mkdir -p "$PROXMENUX_VAR"
+    cd "${PROXMENUX_MONITOR_DIR}/usr/bin"
+    exec "${PROXMENUX_VENV}/bin/python" "${PROXMENUX_MONITOR_DIR}/usr/bin/flask_server.py" "$@"
+    ;;
+  menu)
+    shift || true
+    cd "${PROXMENUX_APP_DIR}"
+    exec bash "${PROXMENUX_APP_DIR}/menu" "$@"
+    ;;
+  --version | -v | version)
+    if [[ -f "${PROXMENUX_DIR}/VERSION" ]]; then
+      cat "${PROXMENUX_DIR}/VERSION"
+    elif [[ -f "${PROXMENUX_APP_DIR}/version.txt" ]]; then
+      cat "${PROXMENUX_APP_DIR}/version.txt"
+    else
+      printf 'unknown\n'
+    fi
+    ;;
+  *)
+    cd "${PROXMENUX_APP_DIR}"
+    exec bash "${PROXMENUX_APP_DIR}/menu" "$subcommand" "${@:2}"
+    ;;
+esac
+EOF
+  chmod 0755 "$PROXMENUX_BIN"
+}
+
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+  if ! proxmenux_host_valid "$PROXMENUX_HOST"; then
+    msg_error "Invalid PROXMENUX_HOST: '${PROXMENUX_HOST}'."
     exit 1
   fi
-done
-unset proxmenux_tool
-msg_ok "Installed CPython 3.13 ($(python3.13 --version 2>/dev/null)) and host tools"
-
-msg_info "Fetching tap-pkg helper"
-mkdir -p /usr/local/lib/heretek
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/heretek/tap-pkg.func \
-  "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
-
-# The standalone publish job creates per-package rolling/versioned
-# releases (proxmenux-latest / proxmenux-<version>, never the
-# repository-wide latest), so point tap-pkg at the rolling tag unless
-# the operator preset TAP_RELEASE_BASE; tap-pkg.func keeps a preset
-# value. Until the proxmenux standalone artifact is published this fails
-# closed and activates nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/proxmenux-latest"
-  export TAP_RELEASE_BASE
-fi
-
-msg_info "Installing ProxMenux from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts
-# array, but the per-package tap release ships a releases-shaped
-# manifest ({"schema_version":1,"package":...,"latest":...,
-# "releases":{"1.2.9":{"linux-x86_64":{...}}}}), so resolving "latest"
-# finds no entry and fails closed. Keep the pin in step with
-# homebrew-tap pkg/packages.json.
-if ! tap_pkg_install proxmenux "$PROXMENUX_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of proxmenux failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=proxmenux); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
-  exit 1
-fi
-if [[ ! -x /opt/proxmenux/current/bin/proxmenux ]]; then
-  msg_error "Tap package activated but /opt/proxmenux/current/bin/proxmenux is missing or not executable."
-  exit 1
-fi
-ln -sf /opt/proxmenux/current/bin/proxmenux /usr/local/bin/proxmenux
-msg_ok "Installed ProxMenux from the tap ($(proxmenux --version 2>/dev/null || printf 'version probe failed'))"
-
-msg_info "Creating ProxMenux state directory"
-mkdir -p "$PROXMENUX_DIR" "$PROXMENUX_STATE_DIR"
-chmod 700 "$PROXMENUX_STATE_DIR"
-msg_ok "Created state directory ${PROXMENUX_STATE_DIR} (mode 0700)"
-
-msg_info "Seeding ProxMenux service environment"
-proxmenux_setup_code=""
-if [[ -s "$PROXMENUX_ENV_FILE" ]]; then
-  # Never regenerate secrets over an existing env file: the first-visit
-  # setup code is one-time and operator edits (bind/port, state home)
-  # must survive reinstalls. The launcher/updater consume the existing
-  # file as-is.
-  msg_info "Existing ${PROXMENUX_ENV_FILE} preserved; secrets not regenerated"
-else
-  proxmenux_code_raw="$(openssl rand -hex 6 | tr '[:lower:]' '[:upper:]')"
-  if [[ ${#proxmenux_code_raw} -ne 12 ]]; then
-    msg_error "Could not generate the ProxMenux Monitor setup code."
+  if ! proxmenux_port_valid "$PROXMENUX_PORT"; then
+    msg_error "Invalid PROXMENUX_PORT: '${PROXMENUX_PORT}' (expected 1..65535)."
     exit 1
   fi
-  proxmenux_setup_code="${proxmenux_code_raw:0:4}-${proxmenux_code_raw:4:4}-${proxmenux_code_raw:8:4}"
-  unset proxmenux_code_raw
-  proxmenux_write_env_file "$proxmenux_setup_code"
-  msg_ok "Generated ProxMenux service environment with first-visit setup code into ${PROXMENUX_ENV_FILE} (mode 0600, never printed)"
-fi
-chmod 600 "$PROXMENUX_ENV_FILE"
 
-# Operator copy of the generated setup code for root access inside the
-# container; the value is read from the variable/env file and written
-# without ever being printed to the terminal or journal.
-if [[ ! -s "$PROXMENUX_CREDS_FILE" ]]; then
-  proxmenux_creds_code="$proxmenux_setup_code"
-  if [[ -z "$proxmenux_creds_code" ]]; then
-    proxmenux_creds_code="$(proxmenux_env_value PROXMENUX_MONITOR_SETUP_CODE)"
-  fi
-  if [[ -n "$proxmenux_creds_code" ]]; then
-    (
-      umask 077
-      {
-        printf '# ProxMenux operator credentials (generated at install time, mode 0600).\n'
-        printf '# Keep this file private: anyone who can read it can complete first-visit setup.\n'
-        printf '# The same setup code lives in %s (mode 0600).\n' "$PROXMENUX_ENV_FILE"
-        printf 'PROXMENUX_MONITOR_SETUP_CODE=%s\n' "$proxmenux_creds_code"
-      } >"$PROXMENUX_CREDS_FILE"
-    )
-    msg_ok "Wrote operator credentials to ${PROXMENUX_CREDS_FILE} (mode 0600, never printed)"
-  fi
-  unset proxmenux_creds_code
-fi
-if [[ -f "$PROXMENUX_CREDS_FILE" ]]; then
-  chmod 600 "$PROXMENUX_CREDS_FILE"
-fi
-unset proxmenux_setup_code
+  msg_info "Installing ProxMenux system dependencies"
+  $STD apt-get install -y --no-install-recommends \
+    borgbackup \
+    ca-certificates \
+    curl \
+    dialog \
+    git \
+    ipmitool \
+    jq \
+    lm-sensors \
+    nut-client \
+    openssl \
+    python3 \
+    zlib1g
+  msg_ok "Installed ProxMenux system dependencies"
 
-msg_info "Creating Service"
-cat <<EOF >/etc/systemd/system/proxmenux.service
+  NODE_VERSION="22" setup_nodejs
+  PYTHON_VERSION="3.13" setup_uv
+
+  msg_info "Creating ProxMenux service user and directories"
+  if ! id "$PROXMENUX_USER" >/dev/null 2>&1; then
+    useradd -r -s /usr/sbin/nologin -d "$PROXMENUX_DIR" -M "$PROXMENUX_USER"
+  fi
+  mkdir -p "$PROXMENUX_DIR" "$PROXMENUX_STATE_DIR"
+  chmod 0750 "$PROXMENUX_DIR"
+  chmod 0700 "$PROXMENUX_STATE_DIR"
+  msg_ok "Created ProxMenux directories"
+
+  PROXMENUX_SRC_STAGE="$(mktemp -d /tmp/proxmenux-src.XXXXXX)"
+  _proxmenux_cleanup() {
+    rm -rf "${PROXMENUX_SRC_STAGE:-}"
+  }
+  trap _proxmenux_cleanup EXIT
+
+  fetch_and_deploy_gh_release "proxmenux" "MacRimi/ProxMenux" "tarball" "latest" "$PROXMENUX_SRC_STAGE"
+
+  msg_info "Building ProxMenux Monitor dashboard and Python runtime"
+  proxmenux_build_and_stage "$PROXMENUX_SRC_STAGE" "$PROXMENUX_APP_DIR" "$PROXMENUX_MONITOR_DIR" "$PROXMENUX_VENV" "$PROXMENUX_PORT"
+  proxmenux_install_launcher
+  msg_ok "Built ProxMenux Monitor dashboard and Python runtime"
+
+  existing_setup_code=""
+  if [[ -f "$PROXMENUX_ENV_FILE" ]]; then
+    existing_setup_code="$(proxmenux_env_value "PROXMENUX_MONITOR_SETUP_CODE" "$PROXMENUX_ENV_FILE" || true)"
+  fi
+  setup_code="${PROXMENUX_MONITOR_SETUP_CODE:-${existing_setup_code:-$(openssl rand -hex 6)}}"
+  proxmenux_write_env_file "$PROXMENUX_ENV_FILE" "$PROXMENUX_HOST" "$PROXMENUX_PORT" "$setup_code" "$PROXMENUX_STATE_DIR" "$PROXMENUX_APP_DIR"
+
+  chown -R "${PROXMENUX_USER}:${PROXMENUX_USER}" "$PROXMENUX_DIR"
+  chmod 0750 "$PROXMENUX_DIR"
+  chmod 0700 "$PROXMENUX_STATE_DIR"
+  chmod 0600 "$PROXMENUX_ENV_FILE"
+
+  cat >"$PROXMENUX_SERVICE" <<EOF
 [Unit]
-Description=ProxMenux Monitor web dashboard
+Description=ProxMenux Monitor Web Dashboard
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
+User=${PROXMENUX_USER}
+Group=${PROXMENUX_USER}
 EnvironmentFile=${PROXMENUX_ENV_FILE}
-Environment=PATH=/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
-ExecStart=/usr/local/bin/proxmenux monitor
-WorkingDirectory=/opt/proxmenux
+WorkingDirectory=${PROXMENUX_MONITOR_DIR}/usr/bin
+ExecStart=${PROXMENUX_BIN} monitor
 Restart=on-failure
 RestartSec=5
 UMask=0077
@@ -383,29 +476,35 @@ UMask=0077
 [Install]
 WantedBy=multi-user.target
 EOF
-systemctl daemon-reload
-systemctl enable -q proxmenux
-systemctl restart proxmenux
-msg_ok "Created Service"
 
-msg_info "Waiting for ProxMenux Monitor dashboard probe"
-if ! proxmenux_wait_for_health; then
-  msg_error "ProxMenux Monitor did not pass the dashboard probe within 180 seconds on $(proxmenux_env_host):$(proxmenux_env_port). Check: journalctl -u proxmenux"
-  exit 1
+  systemctl daemon-reload
+  systemctl enable -q --now proxmenux
+
+  active_host="$(proxmenux_config_host "$PROXMENUX_ENV_FILE")"
+  active_port="$(proxmenux_config_port "$PROXMENUX_ENV_FILE")"
+  msg_info "Verifying ProxMenux Monitor on $(proxmenux_probe_host "$active_host"):${active_port}"
+  if ! proxmenux_wait_for_health "$active_host" "$active_port" 45; then
+    systemctl status proxmenux --no-pager >&2 || true
+    journalctl -u proxmenux -n 40 --no-pager >&2 || true
+    msg_error "ProxMenux Monitor failed health check on $(proxmenux_probe_host "$active_host"):${active_port}."
+    exit 1
+  fi
+
+  if [[ -f ~/.proxmenux_version ]]; then
+    cp -f ~/.proxmenux_version "$PROXMENUX_VERSION_FILE"
+    chmod 0644 "$PROXMENUX_VERSION_FILE"
+  fi
+  msg_ok "ProxMenux Monitor is healthy"
+
+  install -m 0600 /dev/null "$PROXMENUX_CREDS_FILE"
+  cat >"$PROXMENUX_CREDS_FILE" <<EOF
+PROXMENUX_MONITOR_HOST=${active_host}
+PROXMENUX_MONITOR_PORT=${active_port}
+PROXMENUX_MONITOR_SETUP_CODE=${setup_code}
+EOF
+  chmod 0600 "$PROXMENUX_CREDS_FILE"
+
+  motd_ssh
+  customize
+  cleanup_lxc
 fi
-msg_ok "ProxMenux Monitor dashboard probe passed"
-
-case "$(proxmenux_env_host)" in
-127.* | localhost)
-  msg_info "Note: ProxMenux Monitor binds loopback ($(proxmenux_env_host):$(proxmenux_env_port)) in plain HTTP. For LAN or public use set PROXMENUX_MONITOR_HOST/PROXMENUX_MONITOR_PORT in ${PROXMENUX_ENV_FILE} (preset var_proxmenux_host / var_proxmenux_port before container creation only if you must bind beyond loopback), put your own TLS reverse proxy on your public hostname in front of it, and restart: systemctl restart proxmenux. Do not expose the plain-HTTP bind raw to the internet."
-  ;;
-*)
-  msg_info "Warning: ProxMenux Monitor binds $(proxmenux_env_host):$(proxmenux_env_port) in plain HTTP (no TLS listener is configured). Do not expose it raw to the internet; front it with a TLS reverse proxy and/or restrict it to a trusted network."
-  ;;
-esac
-msg_info "Note: the first-visit setup code is in ${PROXMENUX_ENV_FILE} (PROXMENUX_MONITOR_SETUP_CODE, mode 0600) and ${PROXMENUX_CREDS_FILE} (mode 0600, root only); it was never printed. State, auth.json and SQLite databases live under ${PROXMENUX_STATE_DIR} (PROXMENUX_HOME in the env file), outside the versioned tap keg, so updates preserve them. The upstream in-menu self-update is disabled (menu runs --offline)."
-msg_info "Note: honest scope: ProxMenux is a Proxmox VE host-management toolkit. Inside this LXC only the Monitor dashboard and local menu parts work; host-management features require a real Proxmox VE host with root access to /etc/pve, pvesh, qm/pct, systemd and the host kernel. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 1.2.9 (proxmenux-latest is a releases-shaped manifest, so 'latest' fails closed), restart, and gate on the bounded dashboard probe, rolling back on failure. License: GPL-3.0."
-
-motd_ssh
-customize
-cleanup_lxc

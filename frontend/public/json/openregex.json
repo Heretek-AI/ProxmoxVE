@@ -13,7 +13,7 @@
     "website": "https://github.com/SunneV/OpenRegex",
     "logo": null,
     "config_path": "/opt/openregex/openregex.env",
-    "description": "OpenRegex (SunneV/OpenRegex, tap pin 2.3.1.20260823075524-git85f0a80; backend 2.3.1, frontend 2.3.0, worker-python 1.2.0): a self-hosted web platform for testing and debugging regular expressions. This LXC consumes the Heretek-AI/homebrew-tap standalone openregex package (tap-pkg.func, checksum-verified, no Linuxbrew) whose launcher supervises the nginx frontend (static UI proxying /api), the FastAPI backend, and the Python regex worker together, with CPython 3.14 provisioned via the core setup_uv helper (symlinked as /usr/local/bin/python3.14, the name the standalone launcher resolves from PATH) and nginx from apt. Redis, which the formula requires externally, runs in the same container (apt redis-server, loopback 127.0.0.1:6379 only, generated requirepass). The frontend binds loopback 127.0.0.1:18021 (the tap registry port) by default and proxies /api to the loopback-only backend on 18022. A bounded probe requiring /api/health to report healthy and /api/engines to list the python3.14_re engine gates both install and update.",
+    "description": "OpenRegex (SunneV/OpenRegex): a self-hosted web platform for testing and debugging regular expressions. This LXC builds and installs SunneV/OpenRegex directly from GitHub: Vite/React frontend via Node.js 24, FastAPI backend and Python regex worker inside a CPython 3.14 virtualenv via setup_uv, nginx from apt serving the static UI and proxying /api to the loopback-only backend on 18022, and loopback-only redis-server (127.0.0.1:6379, generated requirepass). The native /usr/local/bin/openregex launcher supervises the frontend, backend, and Python worker under systemd on port 18021 (loopback by default). A bounded probe requiring /api/health to report healthy and /api/engines to list python3.14_re gates both install and update.",
     "install_methods": [
         {
             "type": "default",
@@ -45,7 +45,7 @@
             "type": "warning"
         },
         {
-            "text": "Bind warning: the frontend defaults to loopback 127.0.0.1:18021 (the tap registry port), reachable only inside the container and through your reverse proxy. The frontend speaks plain HTTP and has no TLS listener. Setting OPENREGEX_HOST/OPENREGEX_PORT in /opt/openregex/openregex.env (preset var_openregex_host/var_openregex_port before creating the container) to 0.0.0.0 or a LAN address exposes plain HTTP on that interface: do not expose it raw to the internet; reach it through your TLS reverse proxy and/or a host firewall on a trusted network only. The backend always binds loopback 127.0.0.1:18022 (OPENREGEX_BACKEND_PORT) and is only reached through the nginx /api proxy.",
+            "text": "Bind warning: the frontend defaults to loopback 127.0.0.1:18021, reachable only inside the container and through your reverse proxy. The frontend speaks plain HTTP and has no TLS listener. Setting OPENREGEX_HOST/OPENREGEX_PORT in /opt/openregex/openregex.env (preset var_openregex_host/var_openregex_port before creating the container) to 0.0.0.0 or a LAN address exposes plain HTTP on that interface: do not expose it raw to the internet; reach it through your TLS reverse proxy and/or a host firewall on a trusted network only. The backend always binds loopback 127.0.0.1:18022 (OPENREGEX_BACKEND_PORT) and is only reached through the nginx /api proxy.",
             "type": "warning"
         },
         {
@@ -53,7 +53,7 @@
             "type": "warning"
         },
         {
-            "text": "Configuration and updates: all settings live in /opt/openregex/openregex.env (OPENREGEX_HOST, OPENREGEX_PORT, OPENREGEX_BACKEND_PORT, OPENREGEX_VAR, REDIS_URL); apply edits with systemctl restart openregex. State lives outside the versioned tap keg at /opt/openregex/var/openregex (mode 0700) so updates never orphan it. Updates via /usr/bin/update run tap_pkg_update (checksum-verified swap of /opt/openregex/current from the per-package openregex-latest release), restart the service, and gate on the /api/health healthy + /api/engines python3.14_re probe, rolling back to the previous version when the probe fails. The update path first verifies CPython 3.14 is still on PATH as python3.14, since the packaged wheels are cp314 builds and the launcher refuses any other minor. Until the standalone openregex artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated.",
+            "text": "Configuration and updates: all settings live in /opt/openregex/openregex.env (OPENREGEX_HOST, OPENREGEX_PORT, OPENREGEX_BACKEND_PORT, OPENREGEX_VAR, REDIS_URL); apply edits with systemctl restart openregex. State lives at /opt/openregex/var/openregex (mode 0700). Updates via /usr/bin/update pull SunneV/OpenRegex natively from main, stage and build the updated frontend and Python 3.14 venv, back up /opt/openregex/app, restart the service, and gate on the /api/health healthy + /api/engines python3.14_re probe, rolling back to the backup on failure.",
             "type": "info"
         }
     ]

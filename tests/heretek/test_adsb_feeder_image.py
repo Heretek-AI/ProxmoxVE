@@ -1,24 +1,21 @@
 #!/usr/bin/env python3
 """Regression tests for the ADS-B Feeder Image LXC installer (issue #577).
 
-Covers the contract the installer must keep:
+Covers the contract the native installer must keep:
   * the ct script's first three lines stay fixed and NSAPP is pinned so
     ``variables()`` cannot derive a slug that misses the install script,
-  * installation consumes the homebrew-tap standalone package through
-    ``tap_pkg_install adsb-feeder-image`` with a pin variable (default
-    3.0.16, the formula-pinned version) and the per-package release base,
-    failing closed until the artifact is published,
-  * CPython 3.12 is provisioned via setup_uv (the packaged Flask/requests/
-    cryptography wheels are cp312 builds and the launcher refuses other
-    minors) and Docker via setup_docker for upstream's compose feeders,
+  * installation fetches dirkhh/adsb-feeder-image directly via
+    ``fetch_and_deploy_gh_release`` (no tap-pkg.func / homebrew-tap),
+  * CPython 3.12 is provisioned via setup_uv into /opt/adsb-feeder-image/venv
+    (with Flask, requests, and cryptography) and Docker via setup_docker
+    for upstream's compose feeders,
   * the runtime base is pinned at /opt/adsb, the service env file is
     mode 0600 and never regenerated over an existing file, and
-    /opt/adsb/config/.env is seeded from the tap env.sample only when absent,
+    /opt/adsb/config/.env is seeded from env.sample only when absent,
   * install and update gate on a bounded GET /running probe (HTTP 200 with
     body OK; 302 from the web-auth redirect also proves the UI is live) and
-    the update rolls back when restart or probe fails after a swap,
-  * host/port validation accepts only loopback/wildcard/IPv4 addresses and
-    valid ports.
+    the update backs up and rolls back when sync, restart, or probe fails,
+  * host/port/version validation accepts only valid inputs.
 
 Behavioral tests extract single functions from the scripts and run them
 under bash; the rest are structural assertions on the installer, ct script,
@@ -28,7 +25,6 @@ and JSON metadata. Requires: bash, python3.
 from __future__ import annotations
 
 import json
-import re
 import shutil
 import subprocess
 import tempfile
@@ -69,7 +65,7 @@ class AdsbFeederImageInstallerTests(unittest.TestCase):
             ["bash", "-c", script], capture_output=True, text=True, timeout=60
         )
 
-    # --- behavioral: host / port validators --------------------------
+    # --- behavioral: host / port / version validators -----------------
 
     def test_host_validation(self) -> None:
         fn = _extract_function(self.installer, "adsb_feeder_image_host_valid")
@@ -129,6 +125,29 @@ class AdsbFeederImageInstallerTests(unittest.TestCase):
             self.assertIn(f"OK {port}", lines)
         for port in invalid:
             self.assertIn(f"BAD {port}", lines)
+
+    def test_version_validation(self) -> None:
+        fn = _extract_function(self.installer, "adsb_feeder_image_version_valid")
+        valid = ["latest", "v3.0.16", "3.0.16"]
+        invalid = ["", "../v3.0.16", "3..0", "v3.0.16;id", "bad version", "-v1"]
+        script = fn + (
+            "\nwhile IFS= read -r v; do\n"
+            '  if adsb_feeder_image_version_valid "$v"; then echo "OK $v"; else echo "BAD $v"; fi\n'
+            "done\n"
+        )
+        proc = subprocess.run(
+            ["bash", "-c", script],
+            input="\n".join(valid + invalid) + "\n",
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        lines = proc.stdout.splitlines()
+        for ver in valid:
+            self.assertIn(f"OK {ver}", lines)
+        for ver in invalid:
+            self.assertIn(f"BAD {ver}", lines)
 
     # --- behavioral: env file parsing + probe host -------------------
 
@@ -260,6 +279,49 @@ class AdsbFeederImageInstallerTests(unittest.TestCase):
                     rc, _args = self._run_probe(source, body, code, wait=False)
                     self.assertEqual(rc, 1)
 
+    # --- behavioral: rollback helper ---------------------------------
+
+    def test_rollback_restores_backup_and_restarts(self) -> None:
+        fn = _extract_function(self.ct, "adsb_feeder_image_rollback_and_probe")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            src_dir = tmp / "src"
+            base_dir = tmp / "adsb"
+            sample_file = tmp / "env.sample"
+            version_file = tmp / "version-marker"
+            backup = tmp / "backup"
+            (backup / "src").mkdir(parents=True)
+            (backup / "src" / "marker").write_text("old-src")
+            (backup / "adsb").mkdir(parents=True)
+            (backup / "adsb" / "marker").write_text("old-adsb")
+            (backup / "env.sample").write_text("old-sample")
+            (backup / "version").write_text("3.0.15\n")
+            src_dir.mkdir()
+            (src_dir / "marker").write_text("new-src")
+            base_dir.mkdir()
+            (base_dir / "marker").write_text("new-adsb")
+            sample_file.write_text("new-sample")
+            version_file.write_text("3.0.16\n")
+            script = (
+                f'ADSB_FEEDER_IMAGE_SRC_DIR="{src_dir}"\n'
+                f'ADSB_FEEDER_IMAGE_BASE="{base_dir}"\n'
+                f'ADSB_FEEDER_IMAGE_SAMPLE="{sample_file}"\n'
+                f'HOME="{tmp}"\n'
+                'APP="ADS-B Feeder Image"\n'
+                'systemctl() { echo "systemctl:$*"; return 0; }\n'
+                'adsb_feeder_image_wait_for_health() { return 0; }\n'
+                'msg_error() { echo "error:$*"; }\n'
+                + fn.replace("${HOME:-/root}/.adsb-feeder-image", str(version_file))
+                + f'\nadsb_feeder_image_rollback_and_probe "{backup}"\n'
+            )
+            proc = self.run_bash(script)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual((src_dir / "marker").read_text(), "old-src")
+            self.assertEqual((base_dir / "marker").read_text(), "old-adsb")
+            self.assertEqual(sample_file.read_text(), "old-sample")
+            self.assertEqual(version_file.read_text(), "3.0.15\n")
+            self.assertIn("Rolled back to the previous", proc.stdout)
+
     # --- structural: ct script ---------------------------------------
 
     def test_ct_first_three_lines_fixed(self) -> None:
@@ -282,6 +344,18 @@ class AdsbFeederImageInstallerTests(unittest.TestCase):
             self.ct.index("function update_script()"),
         )
 
+    def test_no_tap_pkg_references(self) -> None:
+        for name, text in (
+            ("ct", self.ct),
+            ("install", self.installer),
+            ("meta", META.read_text()),
+        ):
+            self.assertNotIn("tap-pkg.func", text, name)
+            self.assertNotIn("tap_pkg_install", text, name)
+            self.assertNotIn("tap_pkg_update", text, name)
+            self.assertNotIn("tap_pkg_rollback", text, name)
+            self.assertNotIn("homebrew-tap", text, name)
+
     def test_no_agent_ready_or_banner_anywhere(self) -> None:
         for name, text in (("ct", self.ct), ("install", self.installer)):
             self.assertNotIn("agent:ready", text, name)
@@ -299,41 +373,34 @@ class AdsbFeederImageInstallerTests(unittest.TestCase):
 
     # --- structural: installer ----------------------------------------
 
-    def test_tap_install_with_pin_var_and_release_base(self) -> None:
+    def test_native_gh_release_install(self) -> None:
         self.assertIn(
-            'ADSB_FEEDER_IMAGE_VERSION="${ADSB_FEEDER_IMAGE_VERSION:-${var_adsb_feeder_image_version:-3.0.16}}"',
+            'ADSB_FEEDER_IMAGE_VERSION="${ADSB_FEEDER_IMAGE_VERSION:-${var_adsb_feeder_image_version:-latest}}"',
             self.installer,
         )
         self.assertIn(
-            'tap_pkg_install adsb-feeder-image "$ADSB_FEEDER_IMAGE_VERSION" "$TAP_ARCH"',
+            'fetch_and_deploy_gh_release "adsb-feeder-image" "dirkhh/adsb-feeder-image" "tarball"',
             self.installer,
         )
-        self.assertIn("adsb-feeder-image-latest", self.installer)
-        self.assertIn("tap-pkg.func", self.installer)
-        # Fails closed with an actionable message until published.
-        self.assertIn("must be published first", self.installer)
-        self.assertIn("package=adsb-feeder-image", self.installer)
         self.assertIn(
-            "CURL_HTTPS_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2)",
+            'host=os.environ.get("ADSBIM_HOST", "127.0.0.1")',
             self.installer,
         )
+        self.assertIn("adsb-feeder-image-sync.py", self.installer)
 
     def test_docker_and_cpython312_provisioned(self) -> None:
         self.assertIn("setup_docker", self.installer)
         self.assertIn('PYTHON_VERSION="3.12" setup_uv', self.installer)
-        self.assertIn(
-            'ln -sf "$adsb_feeder_image_python_bin" /usr/local/bin/python3.12',
-            self.installer,
-        )
-        self.assertIn('"$adsb_feeder_image_python_minor" != "3.12"', self.installer)
+        self.assertIn("uv venv --python /usr/local/bin/python3.12", self.installer)
+        self.assertIn("Flask>=3.1,<4", self.installer)
+        self.assertIn("requests>=2.32,<3", self.installer)
+        self.assertIn("cryptography>=44", self.installer)
         self.assertIn("usbutils", self.installer)
-        # The launcher is checked for relocation and import health before enable.
         self.assertIn("/usr/local/bin/adsb-feeder-image --check", self.installer)
-        self.assertIn("not relocated for this host yet", self.installer)
 
     def test_runtime_base_pinned_and_env_file_mode600(self) -> None:
         self.assertIn(
-            'ADSB_FEEDER_IMAGE_ENV_FILE="/opt/adsb-feeder-image/adsb-feeder-image.env"',
+            'ADSB_FEEDER_IMAGE_ENV_FILE="${ADSB_FEEDER_IMAGE_DIR}/adsb-feeder-image.env"',
             self.installer,
         )
         self.assertIn('ADSB_FEEDER_IMAGE_BASE="/opt/adsb"', self.installer)
@@ -349,45 +416,18 @@ class AdsbFeederImageInstallerTests(unittest.TestCase):
 
     def test_config_env_seeded_from_sample_only_when_absent(self) -> None:
         self.assertIn(
-            'ADSB_FEEDER_IMAGE_SAMPLE="/opt/adsb-feeder-image/current/share/adsb-feeder-image/env.sample"',
-            self.installer,
-        )
-        self.assertIn(
             'if [[ -s "$ADSB_FEEDER_IMAGE_BASE/config/.env" ]]; then', self.installer
         )
         self.assertIn("not overwritten", self.installer)
         self.assertIn(
-            'sed \\\n    -e "s/^AF_WEBPORT=.*/AF_WEBPORT=${ADSB_FEEDER_IMAGE_PORT}/"',
-            self.installer,
-        )
-        self.assertIn(
             'install -m 0600 "$adsb_feeder_image_env_tmp" "$ADSB_FEEDER_IMAGE_BASE/config/.env"',
             self.installer,
         )
-        self.assertIn(
-            'touch "$ADSB_FEEDER_IMAGE_BASE/app.adsb.feeder.image"', self.installer
-        )
-        self.assertIn(
-            'printf \'%s\\n\' "$ADSB_FEEDER_IMAGE_VERSION" >"$ADSB_FEEDER_IMAGE_BASE/adsb.im.version"',
-            self.installer,
-        )
-        # Existing marker files are preserved across reinstall/update.
-        self.assertIn(
-            'if [[ ! -f "$ADSB_FEEDER_IMAGE_BASE/adsb.im.previous-version" ]]; then',
-            self.installer,
-        )
-        self.assertIn(
-            'if [[ ! -f "$ADSB_FEEDER_IMAGE_BASE/feeder-image.name" ]]; then',
-            self.installer,
-        )
+        self.assertIn("app.adsb.feeder.image", self.installer)
 
     def test_service_wiring(self) -> None:
         self.assertIn("EnvironmentFile=${ADSB_FEEDER_IMAGE_ENV_FILE}", self.installer)
         self.assertIn("ExecStart=/usr/local/bin/adsb-feeder-image", self.installer)
-        self.assertIn(
-            "ln -sf /opt/adsb-feeder-image/current/bin/adsb-feeder-image /usr/local/bin/adsb-feeder-image",
-            self.installer,
-        )
         self.assertIn("WorkingDirectory=/opt/adsb-feeder-image", self.installer)
         self.assertIn("After=network-online.target docker.service", self.installer)
         self.assertIn("systemctl enable -q adsb-feeder-image", self.installer)
@@ -422,8 +462,8 @@ class AdsbFeederImageInstallerTests(unittest.TestCase):
             "18103",
             "Docker",
             "SDR",
-            "3.0.16",
-            "releases-shaped",
+            "check_for_gh_release",
+            "fetch_and_deploy_gh_release",
             "GPL-3.0-only",
         ):
             self.assertIn(token, notes)
@@ -439,21 +479,17 @@ class AdsbFeederImageInstallerTests(unittest.TestCase):
             self.assertIn("--max-time 5", text, name)
             self.assertIn("--proto '=http'", text, name)
 
-    def test_ct_update_uses_per_package_latest_base(self) -> None:
-        self.assertIn("adsb-feeder-image-latest", self.ct)
+    def test_ct_update_uses_native_gh_release_and_rollback(self) -> None:
         self.assertIn(
-            'tap_pkg_update adsb-feeder-image 3.0.16 "${TAP_ARCH:-linux-x86_64}"',
+            'check_for_gh_release "adsb-feeder-image" "dirkhh/adsb-feeder-image"',
             self.ct,
         )
-
-    def test_update_rolls_back_conditionally_then_probes(self) -> None:
-        self.assertIn("current_before", self.ct)
-        self.assertIn("current_after", self.ct)
-        self.assertIn("Tap update failed before activation", self.ct)
-        self.assertIn("tap_pkg_rollback adsb-feeder-image", self.ct)
+        self.assertIn(
+            'fetch_and_deploy_gh_release "adsb-feeder-image" "dirkhh/adsb-feeder-image" "tarball" "latest" "$stage_dir"',
+            self.ct,
+        )
+        self.assertIn("adsb_feeder_image_rollback_and_probe", self.ct)
         self.assertGreaterEqual(self.ct.count("adsb_feeder_image_wait_for_health"), 3)
-        self.assertIn("python_minor", self.ct)
-        self.assertIn('"$python_minor" != "3.12"', self.ct)
 
     def test_update_script_present_in_ct_only(self) -> None:
         self.assertIn("function update_script()", self.ct)

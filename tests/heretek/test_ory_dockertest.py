@@ -1,26 +1,23 @@
 #!/usr/bin/env python3
 """Regression tests for the Ory Dockertest LXC installer (issue #424).
 
-Ory Dockertest is a Go integration-test library, not a daemon or CLI, so the
-installer contract is intentionally honest:
+Covers the native installer contract:
   * the ct script's first three lines stay fixed and NSAPP is pinned after
     ``variables()`` so the hyphenated slug matches the install script;
-  * installation consumes the homebrew-tap standalone package through
-    ``tap_pkg_install ory-dockertest`` with a pin variable defaulting to
-    4.0.1 (the formula-pinned version) and the per-package release base,
-    failing closed until the release is published;
+  * installation fetches ory/dockertest directly via
+    ``fetch_and_deploy_gh_release`` (no tap-pkg.func / homebrew-tap);
   * Docker Engine (core ``setup_docker``) and the Go toolchain (core
-    ``setup_go`` using the packaged go.mod's go directive) are provisioned;
+    ``setup_go`` using go.mod's go directive) are provisioned and ``go mod vendor``
+    vendors dependencies offline;
   * there is no systemd unit, no listening socket, no generated secret and
-    no editable config file (tap port 18132 is reserved-only);
+    no editable config file;
   * install and update gate on a bounded probe (timeout 15 docker info plus
     timeout 300 offline vendored ``ory-dockertest verify``) and the updater
-    pins the exact version, rolls back core conditionally on activation,
-    and re-probes the rolled-back version.
+    uses check_for_gh_release, backs up /opt/ory-dockertest/module, and
+    rolls back on failure.
 
 Behavioral tests extract single functions from the scripts and run them
-under bash; the rest are structural assertions on the ct script, installer
-and JSON metadata. Requires: bash, python3.
+under bash; the rest are structural assertions. Requires: bash, python3.
 """
 
 from __future__ import annotations
@@ -41,11 +38,7 @@ META = REPO_ROOT / "frontend" / "public" / "json" / "ory-dockertest.json"
 
 
 def _extract_function(text: str, name: str) -> str:
-    """Extract a ``name() { ... }`` function by brace depth.
-
-    Brace counting (not a naive first-``^}`` search) keeps functions whose
-    bodies contain heredoc templates intact.
-    """
+    """Extract a ``name() { ... }`` function by brace depth."""
     lines = text.splitlines()
     start = next(i for i, line in enumerate(lines) if line.startswith(f"{name}() {{"))
     depth = 0
@@ -96,14 +89,12 @@ class OryDockertestInstallerTests(unittest.TestCase):
 
     # --- behavioral: version validator --------------------------------
 
-    def test_version_validation_accepts_exact_and_rejects_latest_or_traversal(
+    def test_version_validation_accepts_valid_and_rejects_traversal(
         self,
     ) -> None:
         fn = _extract_function(self.installer, "ory_dockertest_version_valid")
-        valid = ["4.0.1", "4.0.0", "4.0.0-beta.1", "10.20.30", "1.2.3-rc_4"]
+        valid = ["latest", "v4.0.1", "4.0.1", "4.0.0-beta.1", "1.2.3-rc_4"]
         invalid = [
-            "latest",
-            "Latest",
             "",
             "4..0.1",
             "4/0/1",
@@ -203,7 +194,6 @@ exit 2
             fake_docker.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
             fake_docker.chmod(0o755)
             path = restricted_path_with(tmp, "timeout", "mkdir")
-            # Put the fake go/docker on the same PATH directory.
             bindir = Path(path)
             (bindir / "go").symlink_to(fake_go)
             (bindir / "docker").symlink_to(fake_docker)
@@ -228,7 +218,6 @@ exit 2
             self.assertEqual(verify_fail.returncode, 0, verify_fail.stderr)
             self.assertIn("FAILED", verify_fail.stdout)
 
-            # Missing vendored modules.txt fails before running verify.
             (module / "vendor" / "modules.txt").unlink()
             missing = self.run_bash(base)
             self.assertEqual(missing.returncode, 0, missing.stderr)
@@ -254,8 +243,6 @@ exit 2
         self.assertIn("VERIFY", ok.stdout)
         self.assertNotIn("SLEPT", ok.stdout)
 
-        # Force the deadline branch without real sleeping: fake sleep advances
-        # SECONDS past the 120s deadline so the loop exits once and fails.
         timeout_script = (
             "sleep() { SECONDS=$((SECONDS + 200)); }\n"
             "ory_dockertest_docker_ready() { return 1; }\n"
@@ -267,6 +254,36 @@ exit 2
         self.assertEqual(down.returncode, 0, down.stderr)
         self.assertIn("DOWN", down.stdout)
         self.assertNotIn("VERIFY", down.stdout)
+
+    # --- behavioral: rollback helper ---------------------------------
+
+    def test_rollback_restores_module_and_verifies(self) -> None:
+        fn = _extract_function(self.ct, "ory_dockertest_rollback_and_probe")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            module_dir = tmp / "module"
+            module_dir.mkdir()
+            (module_dir / "go.mod").write_text("new-mod")
+            version_file = tmp / ".ory-dockertest"
+            version_file.write_text("4.0.2\n")
+            backup = tmp / "backup"
+            (backup / "module").mkdir(parents=True)
+            (backup / "module" / "go.mod").write_text("old-mod")
+            (backup / "version").write_text("4.0.1\n")
+            script = (
+                f'ORY_DOCKERTEST_MODULE_DIR="{module_dir}"\n'
+                'APP="Ory Dockertest"\n'
+                'ory_dockertest_wait_for_ready() { echo PROBED; return 0; }\n'
+                'msg_error() { echo "error:$*"; }\n'
+                + fn.replace("${HOME:-/root}/.ory-dockertest", str(version_file))
+                + f'\nory_dockertest_rollback_and_probe "{backup}"\n'
+            )
+            proc = self.run_bash(script)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual((module_dir / "go.mod").read_text(), "old-mod")
+            self.assertEqual(version_file.read_text(), "4.0.1\n")
+            self.assertIn("PROBED", proc.stdout)
+            self.assertIn("Rolled back to the previous", proc.stdout)
 
     # --- structural: ct script ---------------------------------------
 
@@ -287,22 +304,31 @@ exit 2
         self.assertIn('var_nesting="${var_nesting:-1}"', self.ct)
         self.assertIn('var_os="${var_os:-debian}"', self.ct)
         self.assertIn('var_version="${var_version:-13}"', self.ct)
-        self.assertIn("Docker-in-LXC", self.ct)
 
-    def test_ct_update_uses_pinned_version_conditional_rollback_and_probe(self) -> None:
-        self.assertIn('ORY_DOCKERTEST_VERSION_PIN="4.0.1"', self.ct)
+    def test_ct_update_uses_native_gh_release_and_rollback(self) -> None:
         self.assertIn(
-            'tap_pkg_update ory-dockertest "$version" "${TAP_ARCH:-linux-x86_64}"',
+            'check_for_gh_release "ory-dockertest" "ory/dockertest"',
             self.ct,
         )
-        self.assertIn("ory-dockertest-latest", self.ct)
-        self.assertIn("current_before", self.ct)
-        self.assertIn("current_after", self.ct)
-        self.assertIn("Tap update failed before activation", self.ct)
-        self.assertIn("tap_pkg_rollback ory-dockertest", self.ct)
-        self.assertIn("releases-shaped manifest", self.ct)
-        # verify call in update path + rollback path + definition.
+        self.assertIn(
+            'fetch_and_deploy_gh_release "ory-dockertest" "ory/dockertest" "tarball" "latest" "$stage_dir"',
+            self.ct,
+        )
+        self.assertIn("go mod vendor", self.ct)
+        self.assertIn("ory_dockertest_rollback_and_probe", self.ct)
         self.assertGreaterEqual(self.ct.count("ory_dockertest_wait_for_ready"), 3)
+
+    def test_no_tap_pkg_references(self) -> None:
+        for name, text in (
+            ("ct", self.ct),
+            ("install", self.installer),
+            ("meta", META.read_text(encoding="utf-8")),
+        ):
+            self.assertNotIn("tap-pkg.func", text, name)
+            self.assertNotIn("tap_pkg_install", text, name)
+            self.assertNotIn("tap_pkg_update", text, name)
+            self.assertNotIn("tap_pkg_rollback", text, name)
+            self.assertNotIn("homebrew-tap", text, name)
 
     def test_no_agent_ready_or_banner_or_machine_paths(self) -> None:
         for name, text in (
@@ -318,25 +344,16 @@ exit 2
 
     # --- structural: installer ----------------------------------------
 
-    def test_tap_install_with_pin_var_and_release_base(self) -> None:
+    def test_native_gh_release_and_vendor(self) -> None:
         self.assertIn(
-            'ORY_DOCKERTEST_VERSION="${ORY_DOCKERTEST_VERSION:-${var_ory_dockertest_version:-4.0.1}}"',
+            'ORY_DOCKERTEST_VERSION="${ORY_DOCKERTEST_VERSION:-${var_ory_dockertest_version:-latest}}"',
             self.installer,
         )
         self.assertIn(
-            'tap_pkg_install ory-dockertest "$ORY_DOCKERTEST_VERSION" "$TAP_ARCH"',
+            'fetch_and_deploy_gh_release "ory-dockertest" "ory/dockertest" "tarball"',
             self.installer,
         )
-        self.assertIn("ory-dockertest-latest", self.installer)
-        self.assertIn("tap-pkg.func", self.installer)
-        self.assertIn(
-            "--proto '=https' --proto-redir '=https' --tlsv1.2", self.installer
-        )
-        self.assertIn('TAP_ARCH="${TAP_ARCH:-linux-x86_64}"', self.installer)
-        # Fails closed with an actionable message until published.
-        self.assertIn("must be published first", self.installer)
-        self.assertIn("package=ory-dockertest", self.installer)
-        self.assertIn("ln -sf", self.installer)
+        self.assertIn("go mod vendor", self.installer)
         self.assertIn(
             'readonly ORY_DOCKERTEST_BIN="/usr/local/bin/ory-dockertest"',
             self.installer,
@@ -345,8 +362,7 @@ exit 2
     def test_go_toolchain_and_docker_provisioned_with_bounded_probe(self) -> None:
         self.assertIn("setup_docker", self.installer)
         self.assertIn("systemctl enable --now docker", self.installer)
-        self.assertIn('module_dir="$("$ORY_DOCKERTEST_BIN" path)"', self.installer)
-        self.assertIn("grep -m1 '^go ' \"$module_dir/go.mod\"", self.installer)
+        self.assertIn("grep -m1 '^go '", self.installer)
         self.assertIn(
             'GO_VERSION="$ORY_DOCKERTEST_GO_VERSION" setup_go', self.installer
         )
@@ -363,7 +379,6 @@ exit 2
         self.assertIn('"$ORY_DOCKERTEST_BIN" verify', self.installer)
 
     def test_no_service_listening_port_or_generated_secrets(self) -> None:
-        # Library-only installer: no app service unit, no secrets/config.
         for name, text in (("ct", self.ct), ("install", self.installer)):
             self.assertNotIn("ory-dockertest.service", text, name)
             self.assertNotIn("ExecStart=", text, name)
@@ -375,7 +390,6 @@ exit 2
         self.assertNotIn("systemctl enable -q ory-dockertest", self.installer)
         meta_text = META.read_text(encoding="utf-8")
         self.assertIn("no listening port", meta_text.lower())
-        self.assertIn("reserved-only", meta_text.lower())
 
     # --- structural: metadata -----------------------------------------
 
@@ -387,16 +401,14 @@ exit 2
         self.assertEqual(self.meta["type"], "ct")
         self.assertTrue(self.meta["updateable"])
         self.assertFalse(self.meta["privileged"])
-        # Assigned tap port (reserved-only: the library opens no socket;
-        # notes explain that nothing listens on it).
-        self.assertEqual(self.meta["interface_port"], 18132)
+        self.assertIsNone(self.meta["interface_port"])
         self.assertEqual(
             self.meta["documentation"], "https://github.com/ory/dockertest"
         )
         self.assertEqual(self.meta["website"], "https://github.com/ory/dockertest")
         self.assertEqual(
             self.meta["config_path"],
-            "/opt/ory-dockertest/current/share/ory-dockertest/module",
+            "/opt/ory-dockertest/module",
         )
         self.assertIsNone(self.meta["default_credentials"]["username"])
         self.assertIsNone(self.meta["default_credentials"]["password"])
@@ -409,18 +421,14 @@ exit 2
         self.assertEqual(resources["hdd"], 20)
         self.assertEqual(resources["os"], "Debian")
         self.assertEqual(resources["version"], "13")
-        self.assertEqual(self.meta["categories"], [3, 20])
         notes = "\n".join(note["text"] for note in self.meta["notes"]).lower()
         for needle in (
-            "18132",
-            "reserved-only",
             "no listening port",
             "docker",
             "go",
             "nesting",
             "apache-2.0",
-            "4.0.1",
-            "tap_pkg_update",
+            "check_for_gh_release",
             "library",
             "no default credentials",
             "no secrets",

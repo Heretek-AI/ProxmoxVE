@@ -175,7 +175,7 @@ opencti_stage_release() {
     return 1
   fi
   if [[ -f "${app_next}/opencti-graphql/src/python/requirements.txt" ]]; then
-    if ! uv pip install --python "${venv_next}/bin/python" \
+    if ! uv pip install --no-build --python "${venv_next}/bin/python" \
       -r "${app_next}/opencti-graphql/src/python/requirements.txt" \
       "opentelemetry-exporter-prometheus==0.56b0" >/dev/null 2>&1; then
       rm -rf "$app_next" "$venv_next"
@@ -310,6 +310,6 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
 
   msg_ok "Completed successfully!\n"
   echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-  echo -e "${INFO}${YW} Access it via an authenticated reverse proxy pointing at:${CL}"
-  echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:${OPENCTI_PORT}${CL}"
+  echo -e "${INFO}${YW} Access it via an authenticated TLS reverse proxy pointing at (plain HTTP):${CL}"
+  echo -e "${TAB}${GATEWAY}${BGN}${IP}:${OPENCTI_PORT}${CL}"
 fi

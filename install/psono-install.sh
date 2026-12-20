@@ -286,7 +286,15 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     msg_ok "Seeded ${PSONO_ENV_FILE} and PostgreSQL database"
   fi
 
-  psono_seed_settings "${PSONO_ROOT}/app/psono/settings.yaml" "$PSONO_SETTINGS_FILE" "http://$(psono_probe_host "$PSONO_HOST"):${PSONO_PORT}"
+  psono_public_scheme="${PSONO_PUBLIC_SCHEME:-http}"
+  case "$psono_public_scheme" in
+  http | https) ;;
+  *)
+    msg_error "Invalid PSONO_PUBLIC_SCHEME: ${psono_public_scheme} (expected http or https)"
+    exit 1
+    ;;
+  esac
+  psono_seed_settings "${PSONO_ROOT}/app/psono/settings.yaml" "$PSONO_SETTINGS_FILE" "${psono_public_scheme}://$(psono_probe_host "$PSONO_HOST"):${PSONO_PORT}"
 
   msg_info "Installing Psono Launcher"
   cat >"${PSONO_ROOT}/bin/psono" <<EOF

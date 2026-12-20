@@ -182,7 +182,7 @@ timetracker_stage_release() {
   rm -rf "$tmp_extract"
 
   if [[ -f "${app_next}/package.json" ]]; then
-    (cd "$app_next" && npm ci --no-audit --no-fund >/dev/null 2>&1 && npm run build:docker >/dev/null 2>&1) || true
+    (cd "$app_next" && npm ci --ignore-scripts --no-audit --no-fund >/dev/null 2>&1 && npm run build:docker >/dev/null 2>&1) || true
   fi
 
   if [[ ! -f "${app_next}/requirements.txt" ]]; then
@@ -330,6 +330,6 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
 
   msg_ok "Completed successfully!\n"
   echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-  echo -e "${INFO}${YW} Access it inside the container or via an authenticated reverse proxy:${CL}"
-  echo -e "${TAB}${GATEWAY}${BGN}http://${TIMETRACKER_HOST}:${TIMETRACKER_PORT}${CL}"
+  echo -e "${INFO}${YW} Access it inside the container (plain HTTP) or via an authenticated TLS reverse proxy:${CL}"
+  echo -e "${TAB}${GATEWAY}${BGN}${TIMETRACKER_HOST}:${TIMETRACKER_PORT}${CL}"
 fi

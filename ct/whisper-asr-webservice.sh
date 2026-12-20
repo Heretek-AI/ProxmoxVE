@@ -199,7 +199,7 @@ whisper_asr_stage_release() {
 
   if ! (
     cd "$app_next"
-    UV_PROJECT_ENVIRONMENT="$venv_next" uv sync --locked --no-default-groups --group cpu --python 3.12 >/dev/null 2>&1
+    UV_PROJECT_ENVIRONMENT="$venv_next" uv sync --locked --no-build --no-default-groups --group cpu --python 3.12 >/dev/null 2>&1
   ); then
     rm -rf "$app_next" "$venv_next"
     return 1
@@ -327,6 +327,6 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
 
   msg_ok "Completed successfully!\n"
   echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-  echo -e "${INFO}${YW} Access it inside the container or via an authenticated reverse proxy:${CL}"
-  echo -e "${TAB}${GATEWAY}${BGN}http://${WHISPER_ASR_HOST}:${WHISPER_ASR_PORT}${CL}"
+  echo -e "${INFO}${YW} Access it inside the container (plain HTTP) or via an authenticated TLS reverse proxy:${CL}"
+  echo -e "${TAB}${GATEWAY}${BGN}${WHISPER_ASR_HOST}:${WHISPER_ASR_PORT}${CL}"
 fi

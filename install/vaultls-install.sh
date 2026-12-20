@@ -161,6 +161,7 @@ vaultls_quote_env_value() {
   local value="$1" escaped
   case "$value" in
   *$'\n'* | *$'\r'*) return 1 ;;
+  *) ;;
   esac
   escaped="$(printf '%s' "$value" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
   printf '"%s"' "$escaped"

@@ -44,9 +44,12 @@ remote.
 
 ## Pairing with `Heretek-AI/homebrew-tap`
 
-For apps that lack official prebuilt Linux binaries and would otherwise
-require compiling heavy toolchains inside an LXC, we build and publish
-relocatable Linux `x86_64` `.tar.zst` packages in
+For genuinely compiled projects (C/C++, Rust, Go, or Elixir) that lack
+official prebuilt Linux `x86_64` binaries, and for AMD ROCm / Strix Halo
+(`gfx1151`) / XDNA 2 AI stacks, we build and publish relocatable Linux
+`x86_64` `.tar.zst` packages in
 [`Heretek-AI/homebrew-tap`](https://github.com/Heretek-AI/homebrew-tap) and
 consume them via [`heretek/lib/tap-pkg.func`](../heretek/lib/tap-pkg.func).
-See [`AGENTS.md`](../AGENTS.md) for the full two-repo workflow and contract.
+Interpreted, web, and wrapper apps install directly without using the tap.
+See [`AGENTS.md`](../AGENTS.md) for the full routing criteria, two-repo
+workflow, and contract.

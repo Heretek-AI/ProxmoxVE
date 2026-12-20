@@ -69,15 +69,22 @@ rejects new `script_only: true` entries outside the explicit allowlist
     `artlite`, `kyojin`, and `rocm-runtime`).
 - **Install directly in `install/<app>-install.sh`** for interpreted, web,
   and wrapper apps — Node.js/pnpm/Next.js, Python/`uv`, PHP, Perl, Java,
-  Ruby, Elixir web apps, Docker Compose stacks, and shell wrappers — and
-  whenever upstream ships clean official Debian packages, APT repositories,
-  or static Linux binaries/tarballs with checksums. Use the standard
-  ProxmoxVE helpers (`setup_uv`, `setup_nodejs`, `setup_php`,
-  `fetch_and_deploy_gh_release`, `apt-get`, `setup_docker`, systemd units,
-  and native `/usr/bin/update` backup/restore rollback) instead of routing
-  `script_only` packages through `homebrew-tap`.
+  Ruby, Docker Compose stacks, and shell wrappers — and whenever upstream
+  ships clean official Debian packages, APT repositories, or static Linux
+  binaries/tarballs with checksums. Use the standard ProxmoxVE helpers
+  (`setup_uv`, `setup_nodejs`, `setup_php`, `fetch_and_deploy_gh_release`,
+  `apt-get`, `setup_docker`, systemd units, and native `/usr/bin/update`
+  backup/restore rollback) instead of routing `script_only` packages through
+  `homebrew-tap`. Compiled Elixir apps that meet the tap criteria (for
+  example `keila` with staged OpenSSL/ncurses/zlib-ng-compat libs) remain in
+  `homebrew-tap`; the compiled-project rule takes precedence over the
+  interpreted-app rule.
 
 ### Mandatory cross-repo order of operations
+
+This procedure applies **only to apps selected for installation through
+`homebrew-tap`** (compiled/source-only and AI/ROCm packages). For direct
+native installs, skip this section and follow the installer helpers above.
 
 1. **Land and publish in `Heretek-AI/homebrew-tap` first:**
    - Add `Formula/<pkg>.rb`, register `<pkg>` in `pkg/packages.json` (with

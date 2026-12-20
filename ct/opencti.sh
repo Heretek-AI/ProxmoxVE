@@ -400,7 +400,7 @@ function update_script() {
   fi
 
   printf '%s\n' "$version" > "${OPENCTI_ROOT}/version.txt"
-  if ! grep -q '^APP__PYTHON_EXECUTION_VENV=' "$OPENCTI_ENV_FILE" 2>/dev/null; then
+  if [[ -f "$OPENCTI_ENV_FILE" ]] && ! grep -q '^APP__PYTHON_EXECUTION_VENV=' "$OPENCTI_ENV_FILE" 2>/dev/null; then
     printf 'APP__PYTHON_EXECUTION_VENV=%s\n' "${bridge_dir}/lib/python3.11/site-packages" >>"$OPENCTI_ENV_FILE"
     chmod 600 "$OPENCTI_ENV_FILE"
   fi

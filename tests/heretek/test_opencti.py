@@ -176,6 +176,7 @@ class OpenCTIInstallerTests(unittest.TestCase):
             (root / "app").mkdir(parents=True, exist_ok=True)
             (root / "app" / "orig").touch()
             (root / ".venv" / "bin").mkdir(parents=True, exist_ok=True)
+            (root / "opencti.env").write_text("", encoding="utf-8")
             (root / "version.txt").write_text("7.261214.0\n", encoding="utf-8")
             launcher = sb.bin_dir / "opencti"
             launcher.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")

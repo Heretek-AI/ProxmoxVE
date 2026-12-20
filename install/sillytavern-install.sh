@@ -94,6 +94,7 @@ sillytavern_config_bind() {
   fi
   case "$bind" in
   \"*\" | \'*\') bind="${bind:1:${#bind}-2}" ;;
+  *) ;;
   esac
   case "$bind" in
   '' | *[!A-Za-z0-9.:-]*) bind="$SILLYTAVERN_HOST" ;;

@@ -90,7 +90,7 @@ mermaid_live_editor_wait_for_site() {
   fi
   deadline=$((SECONDS + 120))
   while ((SECONDS < deadline)); do
-    code="$(curl -sS --proto '=http' --proto-redir '=http' -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
+    code="$(curl -sS --proto "=${probe_scheme}" --proto-redir "=${probe_scheme}" -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
     case "$code" in
     2?? | 3??)
       return 0

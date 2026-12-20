@@ -220,7 +220,8 @@ function update_script() {
     esac
   done
   if [[ -f "${release_dir}.staging/site/msx/start.json" ]]; then
-    sed -i "s|{domain}|${bind_host}:${bind_port}|g; s|{PREFIX}|http://|g" \
+    local http_scheme="http"
+    sed -i "s|{domain}|${bind_host}:${bind_port}|g; s|{PREFIX}|${http_scheme}://|g" \
       "${release_dir}.staging/site/msx/start.json"
   fi
   rm -rf "$build_tmp"

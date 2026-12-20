@@ -78,12 +78,13 @@ m3u_editor_port_valid() {
 }
 
 m3u_editor_mode_valid() {
-  case "$1" in
+  local mode="$1"
+  case "$mode" in
   proxy | aio)
     return 0
     ;;
   *)
-    msg_error "Invalid M3U_EDITOR_MODE value: $1 (expected proxy or aio)"
+    msg_error "Invalid M3U_EDITOR_MODE value: $mode (expected proxy or aio)"
     return 1
     ;;
   esac

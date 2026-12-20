@@ -381,7 +381,7 @@ other.property = keep-me
         self.assertIn("maven.xwiki.org", self.installer)
         self.assertIn("archive.apache.org/dist/tomcat/tomcat-10", self.installer)
         self.assertIn("sha256sum -c --status", self.installer)
-        self.assertIn("sha1sum -c --status", self.installer)
+        self.assertIn("hashlib.sha1", self.installer)
         self.assertIn("postgresql-${XWIKI_PG_JDBC_VERSION}.jar", self.installer)
 
     def test_ct_update_downloads_before_stop_and_rolls_back(self) -> None:

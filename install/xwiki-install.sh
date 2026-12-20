@@ -362,7 +362,23 @@ if ! curl -fsSL "${CURL_HTTPS_OPTS[@]}" --connect-timeout 10 --max-time 600 -o "
   exit 1
 fi
 xwiki_war_sha1="$(curl -fsSL "${CURL_HTTPS_OPTS[@]}" --connect-timeout 10 --max-time 30 "$xwiki_war_sha1_url" | awk '{print $1}' | head -n 1)"
-if [[ ! "$xwiki_war_sha1" =~ ^[0-9a-fA-F]{40}$ ]] || ! printf '%s  %s\n' "${xwiki_war_sha1,,}" "${xwiki_tmp_dir}/xwiki.war" | sha1sum -c --status; then
+if [[ ! "$xwiki_war_sha1" =~ ^[0-9a-fA-F]{40}$ ]]; then
+  rm -rf "$xwiki_tmp_dir"
+  msg_error "SHA-1 verification failed for XWiki WAR ${xwiki_resolved_ver}"
+  exit 1
+fi
+if ! python3 - "$xwiki_war_sha1" "${xwiki_tmp_dir}/xwiki.war" <<'SHA1CHECK'
+import hashlib
+import sys
+from pathlib import Path
+
+digest = hashlib.sha1()
+with Path(sys.argv[2]).open("rb") as handle:
+    for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+        digest.update(chunk)
+raise SystemExit(0 if digest.hexdigest() == sys.argv[1].lower() else 1)
+SHA1CHECK
+then
   rm -rf "$xwiki_tmp_dir"
   msg_error "SHA-1 verification failed for XWiki WAR ${xwiki_resolved_ver}"
   exit 1

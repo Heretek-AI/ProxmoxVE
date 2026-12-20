@@ -204,7 +204,7 @@ function update_script() {
     if [[ -f "${HOME:-/root}/.adsb-feeder-image" ]]; then
       cp -a "${HOME:-/root}/.adsb-feeder-image" "${backup_dir}/version"
     else
-      : >"${backup_dir}/version.absent"
+      touch "${backup_dir}/version.absent"
     fi
 
     msg_info "Downloading ${APP} update"

@@ -98,12 +98,12 @@ function update_script() {
     if [[ -f "${HOME:-/root}/.linuxgsm" ]]; then
       cp -a "${HOME:-/root}/.linuxgsm" "${backup_dir}/version"
     else
-      : >"${backup_dir}/version.absent"
+      touch "${backup_dir}/version.absent"
     fi
     if [[ -f "$LINUXGSM_VERSION_FILE" ]]; then
       cp -a "$LINUXGSM_VERSION_FILE" "${backup_dir}/app-version"
     else
-      : >"${backup_dir}/app-version.absent"
+      touch "${backup_dir}/app-version.absent"
     fi
 
     msg_info "Downloading ${APP} update"

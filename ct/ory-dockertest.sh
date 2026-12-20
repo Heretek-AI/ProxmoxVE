@@ -115,7 +115,7 @@ function update_script() {
     if [[ -f "${HOME:-/root}/.ory-dockertest" ]]; then
       cp -a "${HOME:-/root}/.ory-dockertest" "${backup_dir}/version"
     else
-      : >"${backup_dir}/version.absent"
+      touch "${backup_dir}/version.absent"
     fi
 
     msg_info "Downloading ${APP} update"

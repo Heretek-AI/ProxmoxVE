@@ -18,8 +18,8 @@ var_unprivileged="${var_unprivileged:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
 # Set var_artwork_uploader_host / var_artwork_uploader_port before
-# creating the container to change the bind; empty keeps the tap formula
-# bind (loopback 127.0.0.1:18151, plain HTTP).
+# creating the container to change the bind; empty keeps loopback
+# 127.0.0.1:18151 (plain HTTP).
 export var_artwork_uploader_host="${var_artwork_uploader_host:-}"
 export var_artwork_uploader_port="${var_artwork_uploader_port:-}"
 
@@ -33,22 +33,22 @@ var_install="${NSAPP}-install"
 color
 catch_errors
 
-readonly AU_SLUG="artwork-uploader-for-plex"
-readonly AU_DIR="/opt/artwork-uploader-for-plex"
-readonly AU_VAR_DIR="${AU_DIR}/var/artwork-uploader-for-plex"
-readonly AU_ENV_FILE="${AU_DIR}/artwork-uploader-for-plex.env"
-readonly AU_BIN="/usr/local/bin/artwork-uploader-for-plex"
-readonly AU_DEFAULT_HOST="127.0.0.1"
-readonly AU_DEFAULT_PORT="18151"
+AU_SLUG="artwork-uploader-for-plex"
+AU_DIR="/opt/artwork-uploader-for-plex"
+AU_APP_DIR="${AU_DIR}/app"
+AU_VENV_DIR="${AU_DIR}/.venv"
+AU_VAR_DIR="${AU_DIR}/var/artwork-uploader-for-plex"
+AU_ENV_FILE="${AU_DIR}/artwork-uploader-for-plex.env"
+AU_VERSION_FILE="${AU_DIR}/.installed-version"
+AU_BIN="/usr/local/bin/artwork-uploader-for-plex"
+AU_DEFAULT_HOST="127.0.0.1"
+AU_DEFAULT_PORT="18151"
 
 au_env_value() {
   local key="$1"
   sed -n "s/^${key}=//p" "$AU_ENV_FILE" 2>/dev/null | tail -n 1
 }
 
-# ARTWORK_UPLOADER_HOST/PORT from the per-service env file
-# (operator-editable), falling back to the tap formula bind
-# loopback 127.0.0.1:18151 when unset or malformed.
 au_config_host() {
   local host=""
   if [[ -s "$AU_ENV_FILE" ]]; then
@@ -75,7 +75,7 @@ au_config_port() {
     port="$AU_DEFAULT_PORT"
     ;;
   *)
-    # All-digit port passes through; the range check below applies.
+    # All-digit port passes through; range check applies below.
     ;;
   esac
   if ((port < 1 || port > 65535)); then
@@ -84,8 +84,6 @@ au_config_port() {
   printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 au_probe_host() {
   local host="$1"
   case "$host" in
@@ -98,11 +96,6 @@ au_probe_host() {
   esac
 }
 
-# One bounded probe of the upstream health route. Upstream v1.7.0
-# (web_routes.py health_report) answers GET /api/health publicly with
-# HTTP 200 and JSON {"status":"healthy","timestamp":...,"version":"1.7.0"}
-# even before Plex is configured. The probe checks both the 200 status
-# and the status/healthy tokens in the body.
 au_health_once() {
   local probe_url="$1" probe code body
   probe="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
@@ -127,20 +120,54 @@ au_wait_for_health() {
   return 1
 }
 
-# Roll the tap package back, relink the launcher, restart the previous
-# version, and probe it. Used when an update fails after the current
-# swap (restart or probe failure).
+au_patch_sources() {
+  local app_dir="$1"
+  python3 - "$app_dir" <<'PY'
+import pathlib, sys
+
+app_dir = pathlib.Path(sys.argv[1])
+main_py = app_dir / "artwork_uploader.py"
+text = main_py.read_text(encoding="utf-8")
+old_bind = "web_routes.start_web_server(web_app, DEFAULT_WEB_HOST, port or DEFAULT_WEB_PORT, globals.debug)"
+new_bind = (
+    'web_routes.start_web_server(web_app, os.environ.get("ARTWORK_UPLOADER_HOST", "127.0.0.1"), '
+    "port or DEFAULT_WEB_PORT, globals.debug)"
+)
+if old_bind in text:
+    main_py.write_text(text.replace(old_bind, new_bind, 1), encoding="utf-8")
+
+util_py = app_dir / "services" / "utility_service.py"
+utext = util_py.read_text(encoding="utf-8")
+old_dir = "return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))"
+if old_dir in utext:
+    util_py.write_text(utext.replace(old_dir, "return os.getcwd()", 1), encoding="utf-8")
+PY
+}
+
 au_rollback_and_probe() {
-  if tap_pkg_rollback "$AU_SLUG"; then
-    ln -sf "${AU_DIR}/current/bin/${AU_SLUG}" "$AU_BIN"
-    systemctl restart "$AU_SLUG" || true
-    if au_wait_for_health; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the /api/health probe; check journalctl -u ${AU_SLUG}"
+  local backup_dir="$1"
+  rm -rf "$AU_APP_DIR" "$AU_VENV_DIR"
+  if [[ -d "${AU_APP_DIR}.previous" ]]; then
+    mv "${AU_APP_DIR}.previous" "$AU_APP_DIR" || true
+  fi
+  if [[ -d "${AU_VENV_DIR}.previous" ]]; then
+    mv "${AU_VENV_DIR}.previous" "$AU_VENV_DIR" || true
+  fi
+  if [[ -n "$backup_dir" && -d "$backup_dir" ]]; then
+    if [[ -f "${backup_dir}/config.json" ]]; then
+      cp -a "${backup_dir}/config.json" "${AU_VAR_DIR}/config/config.json" || true
+      chmod 600 "${AU_VAR_DIR}/config/config.json" || true
     fi
+    if [[ -f "${backup_dir}/artwork-uploader-for-plex.env" ]]; then
+      cp -a "${backup_dir}/artwork-uploader-for-plex.env" "$AU_ENV_FILE" || true
+      chmod 600 "$AU_ENV_FILE" || true
+    fi
+  fi
+  systemctl restart "$AU_SLUG" || true
+  if au_wait_for_health; then
+    msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
   else
-    msg_error "Rollback failed; check journalctl -u ${AU_SLUG}"
+    msg_error "Rollback version also failed the /api/health probe; check journalctl -u ${AU_SLUG}"
   fi
 }
 
@@ -149,23 +176,15 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -L "${AU_DIR}/current" && ! -x "${AU_DIR}/current/bin/${AU_SLUG}" ]]; then
+  if [[ ! -d "$AU_APP_DIR" || ! -x "${AU_VENV_DIR}/bin/python" ]]; then
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
-    exit 1
-  fi
-  if [[ ! -s "$AU_ENV_FILE" ]]; then
-    msg_error "Artwork Uploader env file ${AU_ENV_FILE} not found; reinstall ${APP}."
+  if [[ ! -s "$AU_ENV_FILE" || ! -x "$AU_BIN" ]]; then
+    msg_error "Artwork Uploader env file or launcher missing; reinstall ${APP}."
     exit 1
   fi
 
-  # The packaged wheels are CPython 3.14 builds (upstream Dockerfile
-  # base); the launcher refuses any other minor and resolves python3.14
-  # from PATH. Fail before touching the tap package when the runtime no
-  # longer matches; reinstalling the LXC re-provisions it via setup_uv.
   local python_minor=""
   if command -v python3.14 >/dev/null 2>&1; then
     python_minor="$(python3.14 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")' 2>/dev/null || true)"
@@ -174,75 +193,124 @@ function update_script() {
     msg_error "${APP} requires CPython 3.14 on PATH as python3.14 (found: ${python_minor:-none}); reinstall ${APP} to provision it."
     exit 1
   fi
-
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (artwork-uploader-for-plex-latest / -<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag unless
-  # the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/artwork-uploader-for-plex-latest"
-    export TAP_RELEASE_BASE
-  fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
-
-  # The version is pinned deliberately. tap_pkg_update's "latest"
-  # resolution reads a manifest with a top-level packages/artifacts
-  # array, but the per-package tap release ships a releases-shaped
-  # manifest ({"schema_version":1,"package":...,"latest":...,
-  # "releases":{"1.7.0":{"linux-x86_64":{...}}}}), so resolving
-  # "latest" finds no entry and fails closed. Keep the pin in step with
-  # homebrew-tap pkg/packages.json; a newer tap build is picked up when
-  # this script's pin is bumped.
-  local version="1.7.0"
-
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch
-  # or verification failure.
-  local current_before=""
-  current_before=$(readlink "${AU_DIR}/current" 2>/dev/null || true)
-  if ! tap_pkg_update "$AU_SLUG" "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink "${AU_DIR}/current" 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      au_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
+  if ! command -v uv >/dev/null 2>&1; then
+    msg_error "uv is required on PATH to update ${APP}; reinstall ${APP}."
     exit 1
   fi
-  ln -sf "${AU_DIR}/current/bin/${AU_SLUG}" "$AU_BIN"
-  msg_ok "Updated ${APP} package"
 
-  # Re-assert the persistent state tree outside the versioned keg; the
-  # env file and config/config.json are preserved, never regenerated.
+  local target_tag="${ARTWORK_UPLOADER_VERSION:-latest}"
+  if [[ "$target_tag" == "latest" ]]; then
+    msg_info "Checking GitHub for the latest ${APP} release"
+    target_tag="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 \
+      "https://api.github.com/repos/mscodemonkey/artwork-uploader-plex/releases/latest" 2>/dev/null | jq -r '.tag_name // empty' 2>/dev/null || true)"
+  else
+    target_tag="v${target_tag#v}"
+  fi
+  if [[ -z "$target_tag" || ! "$target_tag" =~ ^v?[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$target_tag" == *".."* ]]; then
+    msg_error "Could not resolve a valid target release tag for ${APP} (got: ${target_tag:-empty})."
+    exit 1
+  fi
+
+  local installed_version=""
+  installed_version="$(cat "$AU_VERSION_FILE" 2>/dev/null || true)"
+  if [[ "$installed_version" == "$target_tag" ]]; then
+    msg_ok "Already on ${APP} ${target_tag}"
+    exit 0
+  fi
+
+  msg_info "Downloading and staging ${APP} ${target_tag} (service stays running)"
+  local staging_app="${AU_APP_DIR}.next"
+  local staging_venv="${AU_VENV_DIR}.next"
+  local tarball="/tmp/${AU_SLUG}-${target_tag}.tar.gz"
+  rm -rf "$staging_app" "$staging_venv" "$tarball"
+  mkdir -p "$staging_app"
+  if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 \
+    "https://github.com/mscodemonkey/artwork-uploader-plex/archive/refs/tags/${target_tag}.tar.gz" -o "$tarball"; then
+    rm -rf "$staging_app" "$tarball"
+    msg_error "Failed to download ${APP} ${target_tag}; current version unchanged"
+    exit 1
+  fi
+  if ! tar -xzf "$tarball" -C "$staging_app" --strip-components=1 || [[ ! -f "${staging_app}/requirements.txt" ]]; then
+    rm -rf "$staging_app" "$tarball"
+    msg_error "Failed to extract ${APP} ${target_tag} archive; current version unchanged"
+    exit 1
+  fi
+  rm -f "$tarball"
+  au_patch_sources "$staging_app"
+
+  if ! $STD uv venv "$staging_venv" --python 3.14 ||
+    ! $STD uv pip install --python "${staging_venv}/bin/python" --no-cache -r "${staging_app}/requirements.txt"; then
+    rm -rf "$staging_app" "$staging_venv"
+    msg_error "Failed to build staging virtualenv for ${APP} ${target_tag}; current version unchanged"
+    exit 1
+  fi
+  msg_ok "Staged ${APP} ${target_tag}"
+
+  local backup_dir="${AU_DIR}/.update-backup-$$"
+  mkdir -p "$backup_dir"
+  chmod 700 "$backup_dir"
+  if ! cp -a "$AU_ENV_FILE" "${backup_dir}/artwork-uploader-for-plex.env"; then
+    rm -rf "$backup_dir" "$staging_app" "$staging_venv"
+    msg_error "Failed to back up ${AU_ENV_FILE}; aborting before stopping service"
+    exit 1
+  fi
+  if [[ -f "${AU_VAR_DIR}/config/config.json" ]]; then
+    if ! cp -a "${AU_VAR_DIR}/config/config.json" "${backup_dir}/config.json"; then
+      rm -rf "$backup_dir" "$staging_app" "$staging_venv"
+      msg_error "Failed to back up config.json; aborting before stopping service"
+      exit 1
+    fi
+  fi
+
+  msg_info "Stopping Service"
+  systemctl stop "$AU_SLUG" || true
+  msg_ok "Stopped Service"
+
+  rm -rf "${AU_APP_DIR}.previous" "${AU_VENV_DIR}.previous"
+  if [[ -d "$AU_APP_DIR" ]]; then
+    mv "$AU_APP_DIR" "${AU_APP_DIR}.previous" || {
+      rm -rf "$staging_app" "$staging_venv" "$backup_dir"
+      systemctl start "$AU_SLUG" || true
+      exit 1
+    }
+  fi
+  if [[ -d "$AU_VENV_DIR" ]]; then
+    mv "$AU_VENV_DIR" "${AU_VENV_DIR}.previous" || {
+      mv "${AU_APP_DIR}.previous" "$AU_APP_DIR" || true
+      rm -rf "$staging_app" "$staging_venv" "$backup_dir"
+      systemctl start "$AU_SLUG" || true
+      exit 1
+    }
+  fi
+  if ! mv "$staging_app" "$AU_APP_DIR" || ! mv "$staging_venv" "$AU_VENV_DIR"; then
+    au_rollback_and_probe "$backup_dir"
+    rm -rf "$backup_dir"
+    exit 1
+  fi
+
   mkdir -p "${AU_VAR_DIR}/config" "${AU_VAR_DIR}/bulk_imports" "${AU_VAR_DIR}/logs"
-  chmod 700 "${AU_DIR}" "${AU_VAR_DIR}"
+  chmod 700 "$AU_DIR" "$AU_VAR_DIR"
   [[ -f "${AU_VAR_DIR}/config/config.json" ]] && chmod 600 "${AU_VAR_DIR}/config/config.json"
   chmod 600 "$AU_ENV_FILE"
 
   msg_info "Restarting Service"
   if ! systemctl restart "$AU_SLUG"; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    au_rollback_and_probe
+    msg_error "Failed to restart ${APP} on ${target_tag}; rolling back"
+    au_rollback_and_probe "$backup_dir"
+    rm -rf "$backup_dir"
     exit 1
   fi
   msg_ok "Restarted Service"
 
-  # A swapped-in package can pass checksum verification yet fail to
-  # serve (for example the CPython minor no longer matching the packaged
-  # wheels). Probe /api/health before reporting success; on failure roll
-  # back, restart the previous version, and probe that too.
   if au_wait_for_health; then
-    msg_ok "Updated successfully!"
+    printf '%s\n' "$target_tag" >"$AU_VERSION_FILE"
+    rm -rf "${AU_APP_DIR}.previous" "${AU_VENV_DIR}.previous" "$backup_dir"
+    msg_ok "Updated successfully to ${target_tag}!"
     exit 0
   fi
-  msg_error "${APP} did not pass the /api/health probe on the updated package; rolling back"
-  au_rollback_and_probe
+  msg_error "${APP} did not pass the /api/health probe on ${target_tag}; rolling back"
+  au_rollback_and_probe "$backup_dir"
+  rm -rf "$backup_dir"
   exit 1
 }
 
@@ -252,12 +320,9 @@ description
 
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Artwork Uploader for Plex web UI (plain HTTP on the container address; the packaged service has no TLS listener):${CL}"
-# Scheme-less on purpose: the service binds loopback 127.0.0.1:18151 in
-# this install behind your own TLS reverse proxy, and a bare host keeps
-# this banner free of any clear-text scheme literal.
+echo -e "${INFO}${YW} Artwork Uploader for Plex web UI (plain HTTP on the container address; the service has no TLS listener):${CL}"
 echo -e "${TAB}${GATEWAY}${BGN}${IP}:18151${CL}"
-echo -e "${INFO}${YW} The service binds loopback 127.0.0.1:18151 by default (the tap formula bind). Open the web UI, go to Settings, and enter your external Plex base URL and token plus the TV/movie libraries; the server starts and /api/health answers before Plex is configured. Authentication is OFF upstream by default: enable Basic Auth or OIDC in Settings before exposing the service beyond loopback, and front public/LAN use with your own TLS reverse proxy.${CL}"
-echo -e "${INFO}${YW} State lives under /opt/artwork-uploader-for-plex/var/artwork-uploader-for-plex (config/config.json mode 0600 holds the Plex token, OIDC secret, webhook token, auth hash and schedules; seed config/config.json is editable; bulk_imports/ and logs/ live beside it). The service env file /opt/artwork-uploader-for-plex/artwork-uploader-for-plex.env (mode 0600) holds ARTWORK_UPLOADER_HOST/PORT and ARTWORK_UPLOADER_VAR; apply edits with: systemctl restart artwork-uploader-for-plex${CL}"
-echo -e "${INFO}${YW} Kometa: saving to the Kometa asset directory works with an operator path; Kometa auto-run needs the Docker CLI and a Docker daemon/socket running a Kometa container, which this package does not bundle. Plex local media assets mode needs filesystem access to the media folders; no Plex server or database is bundled.${CL}"
-echo -e "${INFO}${YW} Logs: journalctl -u artwork-uploader-for-plex. Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback artwork-uploader-for-plex && systemctl restart artwork-uploader-for-plex${CL}"
+echo -e "${INFO}${YW} The service binds loopback 127.0.0.1:18151 by default. Open the web UI, go to Settings, and enter your external Plex base URL and token plus the TV/movie libraries; the server starts and /api/health answers before Plex is configured. Authentication is OFF upstream by default: enable Basic Auth or OIDC in Settings before exposing the service beyond loopback, and front public/LAN use with your own TLS reverse proxy.${CL}"
+echo -e "${INFO}${YW} State lives under /opt/artwork-uploader-for-plex/var/artwork-uploader-for-plex (config/config.json mode 0600 holds the Plex token, OIDC secret, webhook token, auth hash and schedules; bulk_imports/ and logs/ live beside it). The service env file /opt/artwork-uploader-for-plex/artwork-uploader-for-plex.env (mode 0600) holds ARTWORK_UPLOADER_HOST/PORT and ARTWORK_UPLOADER_VAR; apply edits with: systemctl restart artwork-uploader-for-plex${CL}"
+echo -e "${INFO}${YW} Kometa: saving to the Kometa asset directory works with an operator path; Kometa auto-run needs the Docker CLI and a Docker daemon/socket running a Kometa container, which this LXC does not bundle. Plex local media assets mode needs filesystem access to the media folders; no Plex server or database is bundled.${CL}"
+echo -e "${INFO}${YW} Logs: journalctl -u artwork-uploader-for-plex. Updates via /usr/bin/update stage the upstream GitHub release and uv CPython 3.14 virtualenv before stopping the service, back up config/env, and gate on /api/health with automatic rollback.${CL}"

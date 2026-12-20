@@ -2,13 +2,14 @@
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
 # shellcheck source=/dev/null
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
-# Author: BillyOutlast
+source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_URL}/core/build.func")
+# Copyright (c) 2021-2026 community-scripts ORG
+# Author: Heretek-AI
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/diskoverdata/diskover-community
 
 APP="Diskover CE"
-var_tags="${var_tags:-files;search;analytics}"
+var_tags="${var_tags:-search;indexing;analytics}"
 var_cpu="${var_cpu:-2}"
 var_ram="${var_ram:-4096}"
 var_disk="${var_disk:-20}"
@@ -16,164 +17,245 @@ var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
-# Only exported variables reach the install script through lxc-attach.
-# Set var_diskover_ce_host / var_diskover_ce_port before creating the
-# container to change the web UI bind; empty keeps the tap formula
-# service defaults (loopback 127.0.0.1:18140, plain HTTP).
-export var_diskover_ce_host="${var_diskover_ce_host:-}"
-export var_diskover_ce_port="${var_diskover_ce_port:-}"
-
 header_info "$APP"
 variables
-# Guarantee the slug matches install/diskover-ce-install.sh regardless
-# of how variables() derives NSAPP/var_install from APP ("Diskover CE"
-# would otherwise derive diskoverce and miss the hyphenated slug).
 NSAPP="diskover-ce"
 var_install="${NSAPP}-install"
 color
 catch_errors
 
-# Per-service environment file outside the versioned tap keg
-# (operator-editable, mode 0600). It holds bind/state/ES settings, not
-# generated secrets: upstream seeds the fixed web login diskover/darkdata
-# in the SQLite database under DISKOVER_CE_VAR and that password must be
-# changed immediately after first login.
-DISKOVER_CE_ENV_FILE="/opt/diskover-ce/diskover-ce.env"
 DISKOVER_CE_DEFAULT_HOST="127.0.0.1"
 DISKOVER_CE_DEFAULT_PORT="18140"
 DISKOVER_CE_DEFAULT_VERSION="2.3.5"
+DISKOVER_CE_ENV_FILE="/opt/diskover-ce/diskover-ce.env"
+DISKOVER_CE_ROOT="/opt/diskover-ce"
+DISKOVER_CE_GITHUB_REPO="diskoverdata/diskover-community"
 
-diskover_ce_env_value() {
-  local key="$1" line value=""
-  if [[ ! -r "$DISKOVER_CE_ENV_FILE" ]]; then
+# Accept valid IPv4 literals or RFC-1123 hostnames without whitespace or
+# path characters (matching formula host validation).
+diskover_host_valid() {
+  local host="$1"
+  [[ -n "$host" && "$host" != [[:space:]]* && "$host" != *[[:space:]]* ]] || return 1
+  if [[ "$host" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+    local IFS='.'
+    local -a octets
+    read -ra octets <<< "$host"
+    local o
+    for o in "${octets[@]}"; do
+      [[ "$o" =~ ^[0-9]+$ ]] && (( 10#$o >= 0 && 10#$o <= 255 )) || return 1
+    done
     return 0
   fi
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    if [[ "$line" =~ ^[[:space:]]*${key}[[:space:]]*=(.*)$ ]]; then
-      value="${BASH_REMATCH[1]}"
-    fi
-  done <"$DISKOVER_CE_ENV_FILE"
-  value="${value#"${value%%[![:space:]]*}"}"
-  value="${value%"${value##*[![:space:]]}"}"
-  case "$value" in
-  \"*\")
-    value="${value#\"}"
-    value="${value%\"}"
-    ;;
-  \'*\')
-    value="${value#\'}"
-    value="${value%\'}"
-    ;;
-  *)
-    ;;
-  esac
-  printf '%s\n' "$value"
+  [[ "$host" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]]
 }
 
+# Strip optional leading zeros, reject values > 5 digits or outside 1..65535.
 diskover_port_normalize() {
   local port="$1"
-  if [[ ! "$port" =~ ^[0-9]{1,5}$ ]]; then
-    return 1
-  fi
-  # Force base 10 so leading zeroes are not parsed as octal.
-  port=$((10#$port))
-  if ((port < 1 || port > 65535)); then
-    return 1
-  fi
-  printf '%s\n' "$port"
+  [[ "$port" =~ ^[0-9]{1,5}$ ]] || return 1
+  local val=$((10#$port))
+  (( val >= 1 && val <= 65535 )) || return 1
+  printf '%s\n' "$val"
+}
+
+diskover_version_valid() {
+  local version="$1"
+  [[ -n "$version" && "$version" != "latest" && "$version" =~ ^v?[0-9]+(\.[0-9A-Za-z-]+)*$ ]]
+}
+
+diskover_ce_env_value() {
+  local key="$1"
+  local line
+  [[ -r "$DISKOVER_CE_ENV_FILE" ]] || return 1
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%%$'\r'}"
+    line="${line#"${line%%[![:space:]]*}"}"
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    [[ "$line" == *=* ]] || continue
+    local lhs="${line%%=*}"
+    lhs="${lhs%"${lhs##*[![:space:]]}"}"
+    [[ "$lhs" == "$key" ]] || continue
+    local val="${line#*=}"
+    val="${val#"${val%%[![:space:]]*}"}"
+    val="${val%"${val##*[![:space:]]}"}"
+    if [[ ${#val} -ge 2 ]]; then
+      if [[ ( "$val" == \"*\" ) || ( "$val" == \'*\' ) ]]; then
+        val="${val:1:${#val}-2}"
+      fi
+    fi
+    printf '%s\n' "$val"
+    return 0
+  done < "$DISKOVER_CE_ENV_FILE"
+  return 1
 }
 
 diskover_ce_config_host() {
-  local host=""
-  if [[ -s "$DISKOVER_CE_ENV_FILE" ]]; then
-    host="$(diskover_ce_env_value DISKOVER_CE_HOST)"
+  local val
+  val="$(diskover_ce_env_value "DISKOVER_CE_HOST" || true)"
+  if [[ -n "$val" ]] && diskover_host_valid "$val"; then
+    printf '%s\n' "$val"
+  else
+    printf '%s\n' "$DISKOVER_CE_DEFAULT_HOST"
   fi
-  case "$host" in
-  '' | *[!A-Za-z0-9._-]*)
-    host="$DISKOVER_CE_DEFAULT_HOST"
-    ;;
-  *)
-    # Validated bind characters pass through unchanged.
-    ;;
-  esac
-  printf '%s\n' "$host"
 }
 
 diskover_ce_config_port() {
-  local port=""
-  if [[ -s "$DISKOVER_CE_ENV_FILE" ]]; then
-    port="$(diskover_ce_env_value DISKOVER_CE_PORT)"
+  local val norm
+  val="$(diskover_ce_env_value "DISKOVER_CE_PORT" || true)"
+  if norm="$(diskover_port_normalize "$val" 2>/dev/null)"; then
+    printf '%s\n' "$norm"
+  else
+    printf '%s\n' "$DISKOVER_CE_DEFAULT_PORT"
   fi
-  if ! port="$(diskover_port_normalize "$port")"; then
-    port="$DISKOVER_CE_DEFAULT_PORT"
-  fi
-  printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 diskover_ce_probe_host() {
   local host="$1"
   case "$host" in
-  0.0.0.0 | :: | 127.* | localhost)
-    printf '%s\n' "127.0.0.1"
-    ;;
-  *)
-    printf '%s\n' "$host"
-    ;;
+    0.0.0.0|127.0.0.1|localhost|"") printf '127.0.0.1\n' ;;
+    *) printf '%s\n' "$host" ;;
   esac
 }
 
-# One bounded probe of the login page: diskover-web answers GET
-# /login.php with HTTP 200 and a page containing "diskover ce" once the
-# PHP built-in server is up (the page does not require Elasticsearch).
 diskover_ce_health_once() {
-  local probe_url="$1" probe code body
-  probe="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
-  code="${probe##*$'\n'}"
-  body="${probe%$'\n'*}"
-  body="${body//$'\n'/}"
-  [[ "$code" == "200" && "$body" == *"diskover ce"* ]]
+  local probe_url="$1"
+  local body code
+  body="$(curl -sS --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
+  code="${body##*$'\n'}"
+  [[ "$code" == "200" ]] || return 1
+  grep -qi "diskover ce" <<< "${body%$'\n'*}"
 }
 
 diskover_ce_wait_for_site() {
-  local host port probe_host deadline probe_url
+  local host port probe_host probe_url deadline
   host="$(diskover_ce_config_host)"
   port="$(diskover_ce_config_port)"
   probe_host="$(diskover_ce_probe_host "$host")"
-  case "$probe_host" in
-  127.0.0.1)
+  if [[ "$probe_host" == "127.0.0.1" ]]; then
     probe_url="http://127.0.0.1:${port}/login.php"
-    ;;
-  *)
+  else
     probe_url="${probe_host}:${port}/login.php"
-    ;;
-  esac
+  fi
   deadline=$((SECONDS + 120))
-  while ((SECONDS < deadline)); do
+  while (( SECONDS < deadline )); do
     if diskover_ce_health_once "$probe_url"; then
       return 0
     fi
-    sleep 3
+    sleep 2
   done
   return 1
 }
 
-# Roll the tap package back, relink the launcher, restart the previous
-# version, and probe it. Used when an update fails after the current
-# swap (relink, restart, or probe failure).
-diskover_ce_rollback_and_probe() {
-  if tap_pkg_rollback diskover-ce; then
-    ln -sf /opt/diskover-ce/current/bin/diskover-ce /usr/local/bin/diskover-ce
-    systemctl restart diskover-ce || true
-    if diskover_ce_wait_for_site; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the /login.php probe; check journalctl -u diskover-ce"
+diskover_ce_resolve_version() {
+  local requested="${1:-}"
+  if [[ -n "$requested" ]]; then
+    if ! diskover_version_valid "$requested"; then
+      msg_error "Invalid DISKOVER_VERSION '${requested}'"
+      return 1
     fi
-  else
-    msg_error "Rollback failed; check journalctl -u diskover-ce"
+    printf '%s\n' "${requested#v}"
+    return 0
   fi
+
+  local tag=""
+  tag="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 15 \
+    "https://api.github.com/repos/${DISKOVER_CE_GITHUB_REPO}/releases/latest" 2>/dev/null |
+    sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1 || true)"
+  tag="${tag#v}"
+  if [[ -n "$tag" ]] && diskover_version_valid "$tag"; then
+    printf '%s\n' "$tag"
+  else
+    printf '%s\n' "$DISKOVER_CE_DEFAULT_VERSION"
+  fi
+}
+
+diskover_ce_patch_python312() {
+  local app_dir="$1"
+  local f
+  for f in "${app_dir}/diskover/diskover_db.py" "${app_dir}/diskover/diskover_elasticsearch.py"; do
+    [[ -f "$f" ]] || continue
+    if grep -q "from distutils.util import strtobool" "$f"; then
+      sed -i 's/from distutils.util import strtobool/def strtobool(v): return str(v).strip().lower() in ("y", "yes", "t", "true", "on", "1")/' "$f"
+    fi
+  done
+}
+
+diskover_ce_stage_release() {
+  local version="$1"
+  local app_next="${DISKOVER_CE_ROOT}/app.next"
+  local venv_next="${DISKOVER_CE_ROOT}/.venv.next"
+  local tmp_tar tmp_extract
+  tmp_tar="$(mktemp /tmp/diskover-ce.XXXXXX.tar.gz)"
+  tmp_extract="$(mktemp -d /tmp/diskover-ce-src.XXXXXX)"
+
+  if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 60 \
+    "https://github.com/${DISKOVER_CE_GITHUB_REPO}/archive/refs/tags/v${version}.tar.gz" -o "$tmp_tar" 2>/dev/null; then
+    if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 60 \
+      "https://github.com/${DISKOVER_CE_GITHUB_REPO}/archive/refs/tags/${version}.tar.gz" -o "$tmp_tar"; then
+      rm -rf "$tmp_tar" "$tmp_extract"
+      return 1
+    fi
+  fi
+
+  if ! tar -xzf "$tmp_tar" -C "$tmp_extract" --strip-components=1; then
+    rm -rf "$tmp_tar" "$tmp_extract"
+    return 1
+  fi
+  rm -f "$tmp_tar"
+
+  rm -rf "$app_next" "$venv_next"
+  mkdir -p "$app_next"
+  cp -a "${tmp_extract}/." "${app_next}/"
+  rm -rf "$tmp_extract"
+
+  diskover_ce_patch_python312 "$app_next"
+
+  if [[ ! -f "${app_next}/requirements.txt" ]]; then
+    rm -rf "$app_next" "$venv_next"
+    return 1
+  fi
+
+  if ! uv venv --python 3.12 "$venv_next" >/dev/null 2>&1; then
+    rm -rf "$app_next" "$venv_next"
+    return 1
+  fi
+
+  if ! uv pip install --python "${venv_next}/bin/python" -r "${app_next}/requirements.txt" >/dev/null 2>&1; then
+    rm -rf "$app_next" "$venv_next"
+    return 1
+  fi
+  return 0
+}
+
+diskover_ce_rollback_and_probe() {
+  local app_dir="${DISKOVER_CE_ROOT}/app"
+  local app_prev="${DISKOVER_CE_ROOT}/app.previous"
+  local venv_dir="${DISKOVER_CE_ROOT}/.venv"
+  local venv_prev="${DISKOVER_CE_ROOT}/.venv.previous"
+
+  if [[ ! -d "$app_prev" || ! -d "$venv_prev" ]]; then
+    msg_error "Backup release directories missing; rollback failed; check journalctl -u diskover-ce"
+    return 1
+  fi
+
+  systemctl stop diskover-ce 2>/dev/null || true
+  rm -rf "${app_dir}.failed" "${venv_dir}.failed"
+  [[ -e "$app_dir" ]] && mv "$app_dir" "${app_dir}.failed"
+  [[ -e "$venv_dir" ]] && mv "$venv_dir" "${venv_dir}.failed"
+  mv "$app_prev" "$app_dir"
+  mv "$venv_prev" "$venv_dir"
+
+  if ! systemctl start diskover-ce; then
+    msg_error "Rollback failed; check journalctl -u diskover-ce"
+    return 1
+  fi
+  if ! diskover_ce_wait_for_site; then
+    msg_error "Rollback restarted service, but login page probe still failed; check journalctl -u diskover-ce"
+    return 1
+  fi
+  rm -rf "${app_dir}.failed" "${venv_dir}.failed"
+  msg_ok "Rolled back ${APP} and verified login page"
+  return 0
 }
 
 function update_script() {
@@ -181,116 +263,97 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -L /opt/diskover-ce/current && ! -x /opt/diskover-ce/current/bin/diskover-ce ]]; then
-    msg_error "No ${APP} Installation Found!"
-    exit 1
-  fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
-    exit 1
-  fi
-  if [[ ! -s "$DISKOVER_CE_ENV_FILE" ]]; then
-    msg_error "Diskover CE env file ${DISKOVER_CE_ENV_FILE} not found; reinstall ${APP}."
-    exit 1
+  if [[ ! -x /usr/local/bin/diskover-ce ]]; then
+    msg_error "No ${APP} installation found"
+    exit
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (diskover-ce-latest / diskover-ce-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag
-  # unless the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/diskover-ce-latest"
-    export TAP_RELEASE_BASE
+  if ! command -v uv >/dev/null 2>&1; then
+    PYTHON_VERSION="3.12" setup_uv
   fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
 
-  # The version is pinned deliberately. tap_pkg_update's "latest"
-  # resolution reads a manifest with a top-level packages/artifacts
-  # array, but the per-package tap release ships a releases-shaped
-  # manifest ({"schema_version":1,"package":...,
-  # "latest":...,"releases":{"2.3.5":{"linux-x86_64":{...}}}}), so
-  # resolving "latest" finds no entry and fails closed. Keep the pin in
-  # step with homebrew-tap pkg/packages.json; a newer tap build is
-  # picked up when this script's pin is bumped.
-  local version="$DISKOVER_CE_DEFAULT_VERSION"
+  local version=""
+  version="$(diskover_ce_resolve_version "${DISKOVER_VERSION:-}")" || exit 1
 
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch
-  # or verification failure.
-  local current_before="" current_after="" update_activated=0
-  current_before=$(readlink /opt/diskover-ce/current 2>/dev/null || true)
-  if ! tap_pkg_update diskover-ce "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    current_after=$(readlink /opt/diskover-ce/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      diskover_ce_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
-    exit 1
+  local current_version=""
+  if [[ -f "${DISKOVER_CE_ROOT}/version.txt" ]]; then
+    current_version="$(cat "${DISKOVER_CE_ROOT}/version.txt")"
   fi
-  current_after=$(readlink /opt/diskover-ce/current 2>/dev/null || true)
-  if [[ "$current_after" != "$current_before" ]]; then
-    update_activated=1
-  fi
-  ln -sf /opt/diskover-ce/current/bin/diskover-ce /usr/local/bin/diskover-ce
-  msg_ok "Updated ${APP} package"
 
-  msg_info "Restarting Service"
-  if ! systemctl restart diskover-ce; then
-    if [[ "$update_activated" == "1" ]]; then
-      msg_error "Failed to restart ${APP} on the updated package; rolling back"
-      diskover_ce_rollback_and_probe
-    else
-      msg_error "Failed to restart ${APP}; current version unchanged, not rolling back"
-    fi
-    exit 1
-  fi
-  msg_ok "Restarted Service"
-
-  # A swapped-in package can pass checksum verification yet fail to
-  # serve (for example a missing PHP sqlite3/curl extension). Probe the
-  # login page before reporting success; on failure roll back only if
-  # this attempt actually activated a different version, restart the
-  # previous version, and probe that too.
-  if diskover_ce_wait_for_site; then
-    msg_ok "Updated successfully!"
+  if [[ -n "$current_version" && "$current_version" == "$version" && -z "${DISKOVER_FORCE_UPDATE:-}" ]]; then
+    msg_ok "${APP} is already at version ${version}"
     exit 0
   fi
-  if [[ "$update_activated" == "1" ]]; then
-    msg_error "${APP} did not pass the /login.php probe on the updated package; rolling back"
-    diskover_ce_rollback_and_probe
-  else
-    msg_error "${APP} did not pass the /login.php probe; current version unchanged, not rolling back"
+
+  msg_info "Staging ${APP} ${version} before stopping service"
+  if ! diskover_ce_stage_release "$version"; then
+    msg_error "Failed to stage ${APP} ${version}; existing installation untouched"
+    exit 1
   fi
-  exit 1
+  msg_ok "Staged ${APP} ${version}"
+
+  local app_dir="${DISKOVER_CE_ROOT}/app"
+  local app_next="${DISKOVER_CE_ROOT}/app.next"
+  local app_prev="${DISKOVER_CE_ROOT}/app.previous"
+  local venv_dir="${DISKOVER_CE_ROOT}/.venv"
+  local venv_next="${DISKOVER_CE_ROOT}/.venv.next"
+  local venv_prev="${DISKOVER_CE_ROOT}/.venv.previous"
+
+  msg_info "Stopping ${APP} service"
+  systemctl stop diskover-ce 2>/dev/null || true
+
+  rm -rf "$app_prev" "$venv_prev"
+  [[ -e "$app_dir" ]] && mv "$app_dir" "$app_prev"
+  [[ -e "$venv_dir" ]] && mv "$venv_dir" "$venv_prev"
+  mv "$app_next" "$app_dir"
+  mv "$venv_next" "$venv_dir"
+
+  msg_info "Starting ${APP}"
+  if ! systemctl start diskover-ce; then
+    msg_error "Service start failed after swap, rolling back"
+    diskover_ce_rollback_and_probe || true
+    exit 1
+  fi
+
+  msg_info "Verifying ${APP} web UI"
+  if ! diskover_ce_wait_for_site; then
+    msg_error "Login page probe failed after swap, rolling back"
+    diskover_ce_rollback_and_probe || true
+    exit 1
+  fi
+
+  printf '%s\n' "$version" > "${DISKOVER_CE_ROOT}/version.txt"
+  rm -rf "$app_prev" "$venv_prev"
+  msg_ok "Updated ${APP} to ${version}"
+  exit
 }
 
-start
-build_container
-description
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+  DISKOVER_HOST="${DISKOVER_HOST:-$DISKOVER_CE_DEFAULT_HOST}"
+  DISKOVER_PORT="${DISKOVER_PORT:-$DISKOVER_CE_DEFAULT_PORT}"
 
-# The footer is built as one printf -v string (colour vars as %s
-# args, reset hoisted into CL_RESET) and printed with a single echo,
-# so no empty string literal is repeated per line (Sonar shell:S1192).
-# The dashboard address is printed scheme-less; the preceding line
-# tells clients it is plain HTTP with no TLS listener configured.
-readonly CL_RESET="${CL}"
-readonly DISKOVER_CE_ENDPOINT="${IP}:${DISKOVER_CE_DEFAULT_PORT}"
-msg_ok "Completed Successfully!\n"
-printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Diskover CE web UI (plain HTTP on the container address; the packaged PHP built-in server has no TLS listener configured):%s\n%s%s%s%s%s\n%s%s Config and bind settings: %s (mode 0600); web login database: /opt/diskover-ce/var/diskover-ce/db/diskoverdb.sqlite3 (mode 0600).%s\n%s%s Upstream seeds the fixed default login diskover/darkdata on first request; change it immediately in Settings -> Profile -> Change Password. No generated application secret is required.%s\n%s%s Elasticsearch 8.x runs in this container bound to loopback 127.0.0.1:9200 with security disabled for local single-node use (upstream configuration); see /etc/elasticsearch/elasticsearch.yml. For an external or shared cluster set ES_HOST/ES_PORT/ES_USER/ES_PASS/ES_HTTPS/ES_SSLVERIFICATION in the env file or the web UI Settings and enable Elasticsearch TLS/authentication there.%s\n%s%s Web UI binds loopback 127.0.0.1:18140 by default (DISKOVER_CE_HOST/DISKOVER_CE_PORT in the env file). Front the port with a TLS reverse proxy on your public hostname for LAN or public use; do not expose the plain-HTTP bind raw to the internet.%s\n%s%s Scans are one-shot CLI jobs, not a daemon: schedule diskover-ce scan (imported from the tap package) with cron or a systemd timer, for example diskover-ce scan -i diskover-test /path/to/crawl.%s\n%s%s Updates use /usr/bin/update with tap_pkg_update pinned to the exact version %s (the per-package diskover-ce-latest release ships a releases-shaped manifest, so latest resolution fails closed); the env file and SQLite state survive updates outside the versioned keg.%s\n%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback diskover-ce && systemctl restart diskover-ce%s' \
-  "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${TAB}" "${GATEWAY}" "${BGN}" "${DISKOVER_CE_ENDPOINT}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${DISKOVER_CE_ENV_FILE}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${DISKOVER_CE_DEFAULT_VERSION}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}"
-echo -e "${_cs_footer}"
+  if ! diskover_host_valid "$DISKOVER_HOST"; then
+    msg_error "Invalid DISKOVER_HOST '${DISKOVER_HOST}' (must be an IPv4 literal or hostname without whitespace)"
+    exit 1
+  fi
+  if ! DISKOVER_PORT="$(diskover_port_normalize "$DISKOVER_PORT")"; then
+    msg_error "Invalid DISKOVER_PORT '${DISKOVER_PORT}' (must be 1..65535)"
+    exit 1
+  fi
+  if [[ -n "${DISKOVER_VERSION:-}" ]] && ! diskover_version_valid "$DISKOVER_VERSION"; then
+    msg_error "Invalid DISKOVER_VERSION '${DISKOVER_VERSION}'"
+    exit 1
+  fi
+
+  export var_diskover_ce_host="$DISKOVER_HOST"
+  export var_diskover_ce_port="$DISKOVER_PORT"
+
+  start
+  build_container
+  description
+
+  msg_ok "Completed successfully!\n"
+  echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
+  echo -e "${INFO}${YW} Access it inside the container or via an authenticated reverse proxy:${CL}"
+  echo -e "${TAB}${GATEWAY}${BGN}http://${DISKOVER_HOST}:${DISKOVER_PORT}/login.php${CL}"
+fi

@@ -17,8 +17,8 @@ var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
 # Optional bind overrides, honoured the same way in ct and install:
-# empty keeps the tap formula service bind loopback 127.0.0.1:18126
-# (plain HTTP; put a TLS reverse proxy in front for non-loopback use).
+# empty keeps the loopback bind 127.0.0.1:18126 (plain HTTP; put a TLS
+# reverse proxy in front for non-loopback use).
 export var_apache_superset_host="${var_apache_superset_host:-}"
 export var_apache_superset_port="${var_apache_superset_port:-}"
 
@@ -32,9 +32,12 @@ var_install="${NSAPP}-install"
 color
 catch_errors
 
-APACHE_SUPERSET_VAR_DIR="/opt/apache-superset/var/apache-superset"
+APACHE_SUPERSET_BASE_DIR="/opt/apache-superset"
+APACHE_SUPERSET_VENV_DIR="${APACHE_SUPERSET_BASE_DIR}/.venv"
+APACHE_SUPERSET_VAR_DIR="${APACHE_SUPERSET_BASE_DIR}/var/apache-superset"
 APACHE_SUPERSET_CONFIG_FILE="${APACHE_SUPERSET_VAR_DIR}/superset_config.py"
-APACHE_SUPERSET_ENV_FILE="/opt/apache-superset/apache-superset.env"
+APACHE_SUPERSET_ENV_FILE="${APACHE_SUPERSET_BASE_DIR}/apache-superset.env"
+APACHE_SUPERSET_VERSION_FILE="${APACHE_SUPERSET_BASE_DIR}/.installed-version"
 
 # Read one KEY from the per-service env file without printing secrets
 # to the terminal. Callers pass only fixed non-secret keys.
@@ -44,8 +47,7 @@ apache_superset_env_value() {
 }
 
 # Bind address from the env file (operator-editable after install),
-# falling back to the loopback tap formula default when unset or
-# malformed.
+# falling back to loopback 127.0.0.1 when unset or malformed.
 apache_superset_env_host() {
   local host=""
   if [[ -s "$APACHE_SUPERSET_ENV_FILE" ]]; then
@@ -125,9 +127,8 @@ apache_superset_wait_for_health() {
   return 1
 }
 
-# Run the packaged Superset CLI against the stable operator config
-# outside the versioned tap keg; secrets stay in the mode-0600 file and
-# are never printed.
+# Run the packaged Superset CLI against the stable operator config;
+# secrets stay in the mode-0600 file and are never printed.
 apache_superset_run_cli() {
   SUPERSET_VAR="$APACHE_SUPERSET_VAR_DIR" \
     SUPERSET_HOME="$APACHE_SUPERSET_VAR_DIR" \
@@ -136,20 +137,29 @@ apache_superset_run_cli() {
     /usr/local/bin/apache-superset "$@"
 }
 
-# Roll the tap package back, relink the launcher, restart the previous
-# version, and probe it. Used when an update fails after the current
-# swap (migration, init, restart, or probe failure).
+# Roll back the staged virtualenv, restore config/env backup if taken,
+# restart the previous version, and probe /health.
 apache_superset_rollback_and_probe() {
-  if tap_pkg_rollback apache-superset; then
-    ln -sf /opt/apache-superset/current/bin/apache-superset /usr/local/bin/apache-superset
-    systemctl restart apache-superset || true
-    if apache_superset_wait_for_health; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the /health probe; check journalctl -u apache-superset"
+  local backup_dir="$1"
+  rm -rf "$APACHE_SUPERSET_VENV_DIR"
+  if [[ -d "${APACHE_SUPERSET_VENV_DIR}.previous" ]]; then
+    mv "${APACHE_SUPERSET_VENV_DIR}.previous" "$APACHE_SUPERSET_VENV_DIR" || true
+  fi
+  if [[ -n "$backup_dir" && -d "$backup_dir" ]]; then
+    if [[ -f "${backup_dir}/superset_config.py" ]]; then
+      cp -a "${backup_dir}/superset_config.py" "$APACHE_SUPERSET_CONFIG_FILE" || true
+      chmod 600 "$APACHE_SUPERSET_CONFIG_FILE" || true
     fi
+    if [[ -f "${backup_dir}/apache-superset.env" ]]; then
+      cp -a "${backup_dir}/apache-superset.env" "$APACHE_SUPERSET_ENV_FILE" || true
+      chmod 600 "$APACHE_SUPERSET_ENV_FILE" || true
+    fi
+  fi
+  systemctl restart apache-superset || true
+  if apache_superset_wait_for_health; then
+    msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
   else
-    msg_error "Rollback failed; check journalctl -u apache-superset"
+    msg_error "Rollback version also failed the /health probe; check journalctl -u apache-superset"
   fi
 }
 
@@ -158,12 +168,8 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -L /opt/apache-superset/current && ! -x /opt/apache-superset/current/bin/apache-superset ]]; then
+  if [[ ! -x "${APACHE_SUPERSET_VENV_DIR}/bin/python" ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit 1
-  fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
     exit 1
   fi
   if [[ ! -s "$APACHE_SUPERSET_ENV_FILE" || ! -s "$APACHE_SUPERSET_CONFIG_FILE" ]]; then
@@ -175,10 +181,6 @@ function update_script() {
     exit 1
   fi
 
-  # The packaged wheels are CPython 3.12 builds (upstream's Dockerfile
-  # pin); the launcher refuses any other minor. Fail before touching
-  # the tap package when the runtime no longer matches; reinstalling
-  # the LXC re-provisions it via setup_uv.
   local python_minor=""
   if command -v python3.12 >/dev/null 2>&1; then
     python_minor="$(python3.12 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")' 2>/dev/null || true)"
@@ -187,88 +189,112 @@ function update_script() {
     msg_error "${APP} requires CPython 3.12 on PATH as python3.12 (found: ${python_minor:-none}); reinstall ${APP} to provision it."
     exit 1
   fi
-
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (apache-superset-latest / apache-superset-<version>, never
-  # the repository-wide latest), so point tap-pkg at the rolling tag
-  # unless the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/apache-superset-latest"
-    export TAP_RELEASE_BASE
-  fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
-
-  # The version is pinned deliberately. tap_pkg_update's "latest"
-  # resolution reads a manifest with a top-level packages/artifacts
-  # array, but the per-package tap release ships a releases-shaped
-  # manifest ({"schema_version":1,"package":...,"latest":...,
-  # "releases":{"6.1.0":{"linux-x86_64":{...}}}}), so resolving
-  # "latest" finds no entry and fails closed. Keep the pin in step with
-  # homebrew-tap pkg/packages.json; a newer tap build is picked up when
-  # this script's pin is bumped.
-  local version="6.1.0"
-
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch
-  # or verification failure.
-  local current_before=""
-  current_before=$(readlink /opt/apache-superset/current 2>/dev/null || true)
-  if ! tap_pkg_update apache-superset "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/apache-superset/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      apache_superset_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
+  if ! command -v uv >/dev/null 2>&1; then
+    msg_error "uv is required on PATH to update ${APP}; reinstall ${APP} to provision it."
     exit 1
   fi
-  ln -sf /opt/apache-superset/current/bin/apache-superset /usr/local/bin/apache-superset
-  msg_ok "Updated ${APP} package"
+
+  local target_version="${APACHE_SUPERSET_VERSION:-latest}"
+  if [[ "$target_version" == "latest" ]]; then
+    msg_info "Checking PyPI for the latest ${APP} release"
+    target_version="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 \
+      "https://pypi.org/pypi/apache-superset/json" 2>/dev/null | jq -r '.info.version // empty' 2>/dev/null || true)"
+  fi
+  if [[ -z "$target_version" || ! "$target_version" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$target_version" == *".."* ]]; then
+    msg_error "Could not resolve a valid target version for ${APP} (got: ${target_version:-empty})."
+    exit 1
+  fi
+
+  local installed_version=""
+  installed_version="$(cat "$APACHE_SUPERSET_VERSION_FILE" 2>/dev/null || true)"
+  if [[ "$installed_version" == "$target_version" && -x "${APACHE_SUPERSET_VENV_DIR}/bin/gunicorn" ]]; then
+    msg_ok "Already on ${APP} ${target_version}"
+    exit 0
+  fi
+
+  msg_info "Staging ${APP} ${target_version} via uv (service stays running)"
+  local staging_venv="${APACHE_SUPERSET_VENV_DIR}.next"
+  rm -rf "$staging_venv"
+  if ! $STD uv venv "$staging_venv" --python 3.12; then
+    rm -rf "$staging_venv"
+    msg_error "Failed to create staging virtualenv for ${APP} ${target_version}; current version unchanged"
+    exit 1
+  fi
+  if ! $STD uv pip install --python "${staging_venv}/bin/python" --no-cache \
+    "apache-superset==${target_version}" \
+    psycopg2-binary \
+    gunicorn \
+    celery \
+    redis; then
+    rm -rf "$staging_venv"
+    msg_error "Failed to install ${APP} ${target_version} packages into staging venv; current version unchanged"
+    exit 1
+  fi
+  msg_ok "Staged ${APP} ${target_version}"
+
+  local backup_dir="${APACHE_SUPERSET_BASE_DIR}/.update-backup-$$"
+  mkdir -p "$backup_dir"
+  chmod 700 "$backup_dir"
+  if ! cp -a "$APACHE_SUPERSET_CONFIG_FILE" "${backup_dir}/superset_config.py" ||
+    ! cp -a "$APACHE_SUPERSET_ENV_FILE" "${backup_dir}/apache-superset.env"; then
+    rm -rf "$backup_dir" "$staging_venv"
+    msg_error "Failed to back up ${APP} configuration; aborting before stopping service"
+    exit 1
+  fi
 
   msg_info "Stopping Service"
-  # catch_errors stops only the app service, never the bundled
-  # PostgreSQL and Redis units.
   systemctl stop apache-superset || true
   msg_ok "Stopped Service"
 
+  rm -rf "${APACHE_SUPERSET_VENV_DIR}.previous"
+  if [[ -d "$APACHE_SUPERSET_VENV_DIR" ]]; then
+    if ! mv "$APACHE_SUPERSET_VENV_DIR" "${APACHE_SUPERSET_VENV_DIR}.previous"; then
+      rm -rf "$staging_venv" "$backup_dir"
+      systemctl start apache-superset || true
+      msg_error "Failed to park previous ${APP} virtualenv; restarted previous version"
+      exit 1
+    fi
+  fi
+  if ! mv "$staging_venv" "$APACHE_SUPERSET_VENV_DIR"; then
+    apache_superset_rollback_and_probe "$backup_dir"
+    rm -rf "$backup_dir"
+    exit 1
+  fi
+
   msg_info "Applying Apache Superset schema migrations and roles"
   if ! apache_superset_run_cli db upgrade; then
-    msg_error "${APP} db upgrade failed on the updated package; rolling back"
-    apache_superset_rollback_and_probe
+    msg_error "${APP} db upgrade failed on ${target_version}; rolling back"
+    apache_superset_rollback_and_probe "$backup_dir"
+    rm -rf "$backup_dir"
     exit 1
   fi
   if ! apache_superset_run_cli init; then
-    msg_error "${APP} init failed on the updated package; rolling back"
-    apache_superset_rollback_and_probe
+    msg_error "${APP} init failed on ${target_version}; rolling back"
+    apache_superset_rollback_and_probe "$backup_dir"
+    rm -rf "$backup_dir"
     exit 1
   fi
   msg_ok "Applied Apache Superset schema migrations and roles"
 
   msg_info "Restarting Service"
   if ! systemctl restart apache-superset; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    apache_superset_rollback_and_probe
+    msg_error "Failed to restart ${APP} on ${target_version}; rolling back"
+    apache_superset_rollback_and_probe "$backup_dir"
+    rm -rf "$backup_dir"
     exit 1
   fi
   msg_ok "Restarted Service"
 
-  # A swapped-in package can pass checksum verification yet fail to
-  # serve (for example a broken build or missing host dependency). Probe
-  # /health before reporting success; on failure roll back, restart the
-  # previous version, and probe that too.
   msg_info "Waiting for Apache Superset health probe"
   if apache_superset_wait_for_health; then
-    msg_ok "Updated successfully!"
+    printf '%s\n' "$target_version" >"$APACHE_SUPERSET_VERSION_FILE"
+    rm -rf "${APACHE_SUPERSET_VENV_DIR}.previous" "$backup_dir"
+    msg_ok "Updated successfully to ${target_version}!"
     exit 0
   fi
-  msg_error "${APP} did not pass the /health probe on the updated package; rolling back"
-  apache_superset_rollback_and_probe
+  msg_error "${APP} did not pass the /health probe on ${target_version}; rolling back"
+  apache_superset_rollback_and_probe "$backup_dir"
+  rm -rf "$backup_dir"
   exit 1
 }
 
@@ -276,15 +302,11 @@ start
 build_container
 description
 
-# Footer. The dashboard is described by port only; no clear-text scheme
-# literal is emitted here (Sonar S5332), and the preceding line tells
-# clients it is plain HTTP with no TLS listener configured.
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Apache Superset dashboard: port 18126 on the container address, plain HTTP (the packaged Gunicorn service has no TLS listener configured).${CL}"
+echo -e "${INFO}${YW} Apache Superset dashboard: port 18126 on the container address, plain HTTP (the Gunicorn service has no TLS listener configured).${CL}"
 echo -e "${INFO}${YW} Admin credentials were generated randomly at install time and written with the generated PostgreSQL password to /root/apache-superset-credentials.txt (mode 0600, root only, never printed here). Sign in and change the admin password after first use.${CL}"
 echo -e "${INFO}${YW} Operator config: /opt/apache-superset/var/apache-superset/superset_config.py (mode 0600; SECRET_KEY, database URI, Redis settings); service env: /opt/apache-superset/apache-superset.env. Keep SECRET_KEY stable across reinstalls because it encrypts stored database credentials, and back up the config and credential files with the PostgreSQL data.${CL}"
-echo -e "${INFO}${YW} The service binds loopback 127.0.0.1:18126 in plain HTTP by default (the tap registry port; upstream's Docker default is all interfaces on port 8088). For LAN or public use, set SUPERSET_BIND_ADDRESS/SUPERSET_PORT in the env file and put your own TLS reverse proxy in front; do not expose the plain-HTTP bind raw to the internet.${CL}"
+echo -e "${INFO}${YW} The service binds loopback 127.0.0.1:18126 in plain HTTP by default. For LAN or public use, set SUPERSET_BIND_ADDRESS/SUPERSET_PORT in the env file and put your own TLS reverse proxy in front; do not expose the plain-HTTP bind raw to the internet.${CL}"
 echo -e "${INFO}${YW} Celery worker and beat (alerts/reports, async SQL Lab, thumbnails) are not started by the web service; run apache-superset worker / apache-superset beat with the env file when you need them. Chromium/Chrome for report screenshots and optional third-party database driver extras are not bundled.${CL}"
-echo -e "${INFO}${YW} Updates pin the exact tap version 6.1.0 (per-package apache-superset-latest release; its releases-shaped manifest cannot resolve latest) and gate on the web /health probe with automatic rollback. Licence: Apache-2.0 with bundled third-party NOTICE subcomponents (including Inter and Fira Code fonts under SIL OFL-1.1).${CL}"
-echo -e "${INFO}${YW} Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback apache-superset && systemctl restart apache-superset${CL}"
+echo -e "${INFO}${YW} Updates via /usr/bin/update stage a fresh uv CPython 3.12 virtualenv from PyPI before stopping the service, back up config/env, run db upgrade + init, and gate on the /health probe with automatic rollback. Licence: Apache-2.0 with bundled third-party NOTICE subcomponents.${CL}"

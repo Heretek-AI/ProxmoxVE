@@ -359,7 +359,7 @@ class ApacheSupersetInstallerTests(unittest.TestCase):
         )
         sb.add_stub(
             "uv",
-            '#!/usr/bin/env bash\n'
+            "#!/usr/bin/env bash\n"
             'printf "uv %s\\n" "$*" >>"$UPDATER_LOG"\n'
             'if [[ "$1" == "venv" ]]; then\n'
             '  mkdir -p "$2/bin"\n'
@@ -367,15 +367,15 @@ class ApacheSupersetInstallerTests(unittest.TestCase):
             '  printf "#!/usr/bin/env bash\\nexit 0\\n" >"$2/bin/gunicorn"\n'
             '  chmod +x "$2/bin/python" "$2/bin/gunicorn"\n'
             'elif [[ "$1" == "pip" && "${UV_FAIL_INSTALL:-0}" == "1" ]]; then\n'
-            '  exit 1\n'
+            "  exit 1\n"
             "fi\n",
         )
         sb.add_stub(
             "apache-superset",
-            '#!/usr/bin/env bash\n'
+            "#!/usr/bin/env bash\n"
             'printf "apache-superset %s\\n" "$*" >>"$UPDATER_LOG"\n'
             'if [[ "${CLI_FAIL_MIGRATE:-0}" == "1" && "$1" == "db" ]]; then\n'
-            '  exit 1\n'
+            "  exit 1\n"
             "fi\n",
         )
         return sb
@@ -440,7 +440,9 @@ class ApacheSupersetInstallerTests(unittest.TestCase):
             sb.rootfs_path("opt/apache-superset/.installed-version"), "6.1.0\n"
         )
         sb.assert_file_preserved(
-            sb.rootfs_path("opt/apache-superset/var/apache-superset/superset_config.py"),
+            sb.rootfs_path(
+                "opt/apache-superset/var/apache-superset/superset_config.py"
+            ),
             'SECRET_KEY = "real-secret"\n',
             0o600,
         )
@@ -459,7 +461,9 @@ class ApacheSupersetInstallerTests(unittest.TestCase):
             sb.rootfs_path("opt/apache-superset/.installed-version"), "6.0.0\n"
         )
 
-    def test_updater_migration_failure_rolls_back_and_preserves_old_marker(self) -> None:
+    def test_updater_migration_failure_rolls_back_and_preserves_old_marker(
+        self,
+    ) -> None:
         sb = self._setup_updater_sandbox()
         sb.set_rules(
             "curl",
@@ -480,7 +484,9 @@ class ApacheSupersetInstallerTests(unittest.TestCase):
             sb.rootfs_path("opt/apache-superset/.installed-version"), "6.0.0\n"
         )
         sb.assert_file_preserved(
-            sb.rootfs_path("opt/apache-superset/var/apache-superset/superset_config.py"),
+            sb.rootfs_path(
+                "opt/apache-superset/var/apache-superset/superset_config.py"
+            ),
             'SECRET_KEY = "real-secret"\n',
             0o600,
         )
@@ -498,7 +504,9 @@ class ApacheSupersetInstallerTests(unittest.TestCase):
             self.assertNotIn("homebrew-tap", text, name)
 
     def test_ct_first_three_lines_and_nsapp(self) -> None:
-        ztnet = (REPO_ROOT / "ct" / "ztnet.sh").read_text(encoding="utf-8").splitlines()[:3]
+        ztnet = (
+            (REPO_ROOT / "ct" / "ztnet.sh").read_text(encoding="utf-8").splitlines()[:3]
+        )
         self.assertEqual(self.ct.splitlines()[:3], ztnet)
         self.assertIn('APP="Apache Superset"', self.ct)
         self.assertIn('NSAPP="apache-superset"', self.ct)
@@ -516,6 +524,8 @@ class ApacheSupersetInstallerTests(unittest.TestCase):
         self.assertIn("uv venv", self.installer)
         self.assertIn("uv pip install", self.installer)
         self.assertIn("apache-superset==", self.installer)
+        self.assertIn("  celery \\\n  redis \\\n  rich\n", self.installer)
+        self.assertIn("    celery \\\n    redis \\\n    rich; then\n", self.ct)
 
     def test_metadata(self) -> None:
         self.assertEqual(self.meta["slug"], "apache-superset")

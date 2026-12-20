@@ -287,7 +287,8 @@ $STD uv pip install --python "${APACHE_SUPERSET_VENV_DIR}/bin/python" --no-cache
   psycopg2-binary \
   gunicorn \
   celery \
-  redis
+  redis \
+  rich
 
 cat <<'PY' >"${APACHE_SUPERSET_LIBEXEC_DIR}/superset-cli.py"
 import sys

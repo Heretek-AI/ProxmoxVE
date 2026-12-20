@@ -225,7 +225,8 @@ function update_script() {
     psycopg2-binary \
     gunicorn \
     celery \
-    redis; then
+    redis \
+    rich; then
     rm -rf "$staging_venv"
     msg_error "Failed to install ${APP} ${target_version} packages into staging venv; current version unchanged"
     exit 1

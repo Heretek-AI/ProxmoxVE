@@ -197,6 +197,7 @@ class OpenCTIInstallerTests(unittest.TestCase):
                     '  [[ "${STAGE_FAIL:-0}" == "1" ]] && return 1',
                     '  mkdir -p "${OPENCTI_ROOT}/app.next" "${OPENCTI_ROOT}/.venv.next/bin"',
                     '  touch "${OPENCTI_ROOT}/app.next/staged"',
+                    '  if [[ "${LAUNCHER_FAIL:-0}" == "1" ]]; then printf "# staged launcher\n" >"${OPENCTI_ROOT}/bin.opencti.next"; fi',
                     "  return 0",
                     "}",
                     'opencti_wait_for_health() { [[ "${PROBE_FAIL:-0}" != "1" ]]; }',
@@ -217,6 +218,29 @@ class OpenCTIInstallerTests(unittest.TestCase):
             res_stage_fail = sb.run(driver, env_extra={"STAGE_FAIL": "1", "MOCK_VER": "7.261215.0"})
             self.assertNotEqual(res_stage_fail.returncode, 0)
             sb.assert_no_calls("systemctl stop")
+            self.assertTrue((root / "app" / "orig").exists())
+
+            # Launcher-install failure must roll back to the previous
+            # launcher and restart services (not strand them stopped).
+            sb.log_file.write_text("", encoding="utf-8")
+            (root / "version.txt").write_text("7.261214.0\n", encoding="utf-8")
+            (root / "app" / "staged").unlink(missing_ok=True)
+            (root / "app" / "orig").touch()
+            (root / "bin").mkdir(parents=True, exist_ok=True)
+            (root / "bin" / "opencti").write_text("# old launcher\n", encoding="utf-8")
+            (root / "bin.opencti.next").write_text("# new launcher\n", encoding="utf-8")
+            # Make the launcher destination unwritable so mv -f fails
+            (root / "bin").chmod(0o555)
+            try:
+                res_launcher_fail = sb.run(
+                    driver, env_extra={"MOCK_VER": "7.261215.0", "LAUNCHER_FAIL": "1"}
+                )
+            finally:
+                (root / "bin").chmod(0o755)
+            self.assertNotEqual(res_launcher_fail.returncode, 0)
+            self.assertEqual(
+                (root / "bin" / "opencti").read_text(encoding="utf-8"), "# old launcher\n"
+            )
             self.assertTrue((root / "app" / "orig").exists())
 
             sb.log_file.write_text("", encoding="utf-8")

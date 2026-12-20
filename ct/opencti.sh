@@ -237,17 +237,18 @@ opencti_rollback_and_probe() {
   local venv_dir="${OPENCTI_ROOT}/.venv"
   local venv_prev="${OPENCTI_ROOT}/.venv.previous"
 
-  if [[ ! -d "$app_prev" || ! -d "$venv_prev" ]]; then
-    msg_error "Backup OpenCTI release directories missing; rollback failed"
-    return 1
-  fi
-
   systemctl stop opencti opencti-worker 2>/dev/null || true
   rm -rf "${app_dir}.failed" "${venv_dir}.failed"
   [[ -e "$app_dir" ]] && mv "$app_dir" "${app_dir}.failed"
   [[ -e "$venv_dir" ]] && mv "$venv_dir" "${venv_dir}.failed"
-  mv "$app_prev" "$app_dir"
-  mv "$venv_prev" "$venv_dir"
+  # Restore whichever backups exist (a swap can fail part-way, leaving only
+  # one backup); always restart services below rather than stranding them.
+  if [[ -d "$app_prev" ]]; then
+    mv "$app_prev" "$app_dir" || true
+  fi
+  if [[ -d "$venv_prev" ]]; then
+    mv "$venv_prev" "$venv_dir" || true
+  fi
   if [[ -f "${OPENCTI_ROOT}/bin.opencti.previous" ]]; then
     mv -f "${OPENCTI_ROOT}/bin.opencti.previous" "${OPENCTI_ROOT}/bin/opencti"
     ln -sf "${OPENCTI_ROOT}/bin/opencti" /usr/local/bin/opencti
@@ -324,9 +325,10 @@ function update_script() {
     exit 1
   fi
   if [[ -f "${OPENCTI_ROOT}/bin.opencti.next" ]]; then
-    if ! { { [[ ! -f "${OPENCTI_ROOT}/bin/opencti" ]] || cp -a "${OPENCTI_ROOT}/bin/opencti" "${OPENCTI_ROOT}/bin.opencti.previous"; } &&
+    if ! { { [[ ! -f "${OPENCTI_ROOT}/bin/opencti" ]] || { cp -a "${OPENCTI_ROOT}/bin/opencti" "${OPENCTI_ROOT}/bin.opencti.previous.tmp" && mv -f "${OPENCTI_ROOT}/bin.opencti.previous.tmp" "${OPENCTI_ROOT}/bin.opencti.previous"; }; } &&
       mv -f "${OPENCTI_ROOT}/bin.opencti.next" "${OPENCTI_ROOT}/bin/opencti" &&
       ln -sf "${OPENCTI_ROOT}/bin/opencti" /usr/local/bin/opencti; }; then
+      rm -f "${OPENCTI_ROOT}/bin.opencti.previous.tmp"
       msg_error "Failed to install the regenerated launcher, rolling back"
       opencti_rollback_and_probe || true
       exit 1

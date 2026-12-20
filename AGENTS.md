@@ -54,16 +54,28 @@ pkg/packages.json                               install/<app>-install.sh
 
 ### When to use `homebrew-tap` vs. direct install in `ProxmoxVE`
 
-- **Use `Heretek-AI/homebrew-tap` (`tap_pkg_install`)** whenever the
+`Heretek-AI/homebrew-tap` is a Linux `x86_64`-only build factory for genuinely
+compiled projects and AMD ROCm / Strix Halo (`gfx1151`) / XDNA 2 AI stacks.
+Its CI gate (`tests/test_standalone_pkg.py::test_no_unallowlisted_script_only_packages`)
+rejects new `script_only: true` entries outside the explicit allowlist
+(`artlite`, `kyojin`, `keila`).
+
+- **Use `Heretek-AI/homebrew-tap` (`tap_pkg_install`)** only when the
   upstream project:
-  - has no official prebuilt Linux `x86_64` binary/deb/tarball and would
-    otherwise require compiling Rust, Go, C/C++, Elixir, or large
-    Node/Next.js/Python trees inside the user's LXC, OR
-  - requires AMD ROCm / Strix Halo (`gfx1151`) or custom runtime packaging.
-- **Install directly in `install/<app>-install.sh`** when upstream ships
-  clean official Debian packages, APT repositories, or static Linux
-  binaries/tarballs with checksums, or when the app is a thin config/Docker
-  wrapper with nothing to compile.
+  - has no official prebuilt Linux `x86_64` binary/deb/tarball and genuinely
+    requires compiling C/C++, Rust, Go, or Elixir, OR
+  - requires AMD ROCm / Strix Halo (`gfx1151`) / XDNA 2 runtime packaging
+    (the retained AI/ROCm formulae such as `gufo`, `libosmos`, `crucible`,
+    `artlite`, `kyojin`, and `rocm-runtime`).
+- **Install directly in `install/<app>-install.sh`** for interpreted, web,
+  and wrapper apps — Node.js/pnpm/Next.js, Python/`uv`, PHP, Perl, Java,
+  Ruby, Elixir web apps, Docker Compose stacks, and shell wrappers — and
+  whenever upstream ships clean official Debian packages, APT repositories,
+  or static Linux binaries/tarballs with checksums. Use the standard
+  ProxmoxVE helpers (`setup_uv`, `setup_nodejs`, `setup_php`,
+  `fetch_and_deploy_gh_release`, `apt-get`, `setup_docker`, systemd units,
+  and native `/usr/bin/update` backup/restore rollback) instead of routing
+  `script_only` packages through `homebrew-tap`.
 
 ### Mandatory cross-repo order of operations
 

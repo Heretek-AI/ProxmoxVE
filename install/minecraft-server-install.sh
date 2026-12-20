@@ -15,18 +15,14 @@ update_os
 
 # Minecraft Server settings. All values can be preset for unattended
 # installs.
-#   MINECRAFT_SERVER_VERSION       Tap package version (default: 26.4,
-#                                  the version pinned by the
-#                                  homebrew-tap formula and
-#                                  pkg/packages.json). Keep the pin in
-#                                  step with the tap; see the update
-#                                  note about the releases-shaped
-#                                  manifest below.
+#   MINECRAFT_SERVER_VERSION       Release version to install (default:
+#                                  latest from Mojang's piston-meta
+#                                  manifest, or an exact version such
+#                                  as 26.4).
 #   MINECRAFT_SERVER_HOST          Listen address written to
 #                                  server.properties as server-ip
 #                                  (default: var_minecraft_server_host
-#                                  from the ct script, else 127.0.0.1,
-#                                  the tap formula service bind).
+#                                  from the ct script, else 127.0.0.1).
 #                                  Upstream's default is empty/all
 #                                  interfaces. Loopback is plain TCP;
 #                                  set 0.0.0.0 or a LAN address only
@@ -35,9 +31,8 @@ update_os
 #   MINECRAFT_SERVER_PORT          Listen port written to
 #                                  server.properties as server-port
 #                                  (default: var_minecraft_server_port
-#                                  from the ct script, else 18138, the
-#                                  tap registry port; upstream default
-#                                  is 25565).
+#                                  from the ct script, else 18138;
+#                                  upstream default is 25565).
 #   MINECRAFT_SERVER_ACCEPT_EULA   Set to "true" ONLY if you have read
 #                                  and accept the Minecraft EULA
 #                                  (https://aka.ms/MinecraftEULA).
@@ -47,36 +42,27 @@ update_os
 #                                  you; with false it installs/enables
 #                                  the unit but does not start it until
 #                                  you edit eula.txt and set eula=true.
-#   TAP_ARCH                       Tap package arch (default:
-#                                  linux-x86_64, the only arch the
-#                                  standalone pipeline publishes for
-#                                  this package).
-#   TAP_RELEASE_BASE               Tap release base override (default:
-#                                  the per-package minecraft-server-latest
-#                                  rolling release).
-# The tap package is the pinned official Mojang server.jar plus a
-# self-locating launcher (text keg, no ELF, no JRE bundled). Java 25
-# (upstream 26.4 java-runtime-epsilon requires Java 25) is provisioned
-# in this container via the core setup_java helper (Temurin from the
-# Adoptium repo) and verified before the service is enabled. No secret
-# is required by vanilla Minecraft (online-mode=true uses Mojang account
-# authentication); the installer generates a strong RCON password once
-# into the mode-0600 server.properties for later optional RCON use, while
-# keeping enable-rcon=false and enable-query=false as the tap sample
-# does. Config, EULA, world data and env live outside the versioned tap
-# keg and are preserved across updates (existing files are never
-# overwritten and the RCON password is never regenerated).
-MINECRAFT_SERVER_VERSION="${MINECRAFT_SERVER_VERSION:-26.4}"
+# Downloads Mojang's official server.jar directly from piston-meta /
+# piston-data, verifies its SHA-1 checksum, provisions Temurin JDK 25
+# via setup_java, and launches via /usr/local/bin/minecraft-server. No
+# secret is required by vanilla Minecraft (online-mode=true uses Mojang
+# account authentication); the installer generates a strong RCON
+# password once into the mode-0600 server.properties while keeping
+# enable-rcon=false and enable-query=false. Config, EULA, world data
+# and env live outside the jar directory and are preserved across updates.
+MINECRAFT_SERVER_VERSION="${MINECRAFT_SERVER_VERSION:-latest}"
 MINECRAFT_SERVER_HOST="${MINECRAFT_SERVER_HOST:-${var_minecraft_server_host:-127.0.0.1}}"
 MINECRAFT_SERVER_PORT="${MINECRAFT_SERVER_PORT:-${var_minecraft_server_port:-18138}}"
 MINECRAFT_SERVER_ACCEPT_EULA="${MINECRAFT_SERVER_ACCEPT_EULA:-${var_minecraft_server_accept_eula:-false}}"
-TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
 MINECRAFT_SERVER_ROOT="/opt/minecraft-server"
+MINECRAFT_SERVER_JAR="/opt/minecraft-server/share/minecraft-server/server.jar"
+MINECRAFT_SERVER_VERSION_FILE="/opt/minecraft-server/.version"
+MINECRAFT_SERVER_MANIFEST_URL="https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 MINECRAFT_SERVER_VAR_DIR="/opt/minecraft-server/var/minecraft-server"
 MINECRAFT_SERVER_CONFIG_FILE="/opt/minecraft-server/var/minecraft-server/server.properties"
 MINECRAFT_SERVER_EULA_FILE="/opt/minecraft-server/var/minecraft-server/eula.txt"
 MINECRAFT_SERVER_ENV_FILE="/opt/minecraft-server/minecraft-server.env"
-MINECRAFT_SERVER_SAMPLE_CONFIG="/opt/minecraft-server/current/share/minecraft-server/server.properties"
+MINECRAFT_SERVER_SAMPLE_CONFIG="/opt/minecraft-server/share/minecraft-server/server.properties"
 MINECRAFT_SERVER_DEFAULT_PORT="18138"
 MINECRAFT_SERVER_PROBE_TIMEOUT_SECONDS="120"
 MINECRAFT_SERVER_PROBE_CONNECT_TIMEOUT="3"
@@ -234,10 +220,10 @@ minecraft_server_rewrite_config() {
   mv -f -- "$tmp" "$MINECRAFT_SERVER_CONFIG_FILE"
 }
 
-# Seed the editable server.properties once from the keg sample, patching
+# Seed the editable server.properties once from the sample, patching
 # the validated bind host/port and generating one strong rcon.password
 # (RCON and query stay disabled in the sample). Existing configs are
-# preserved (mode 0600 enforced) and never get a regenerated password.
+# preserved (mode 0600 enforced) and never regenerated over.
 minecraft_server_seed_config() {
   local sample="$MINECRAFT_SERVER_SAMPLE_CONFIG" rcon_password
   mkdir -p "$(dirname -- "$MINECRAFT_SERVER_CONFIG_FILE")" "$MINECRAFT_SERVER_VAR_DIR"
@@ -283,10 +269,7 @@ minecraft_server_seed_eula() {
   chmod 600 "$MINECRAFT_SERVER_EULA_FILE"
 }
 
-# Stable runtime environment file outside the versioned keg (mode 0600;
-# preserved on updates). It pins MINECRAFT_SERVER_VAR so world/config
-# state never lives inside the swapped tap version directory and sets
-# the default JVM heap.
+# Stable runtime environment file (mode 0600; preserved on updates).
 minecraft_server_seed_env() {
   if [[ -s "$MINECRAFT_SERVER_ENV_FILE" ]]; then
     chmod 600 "$MINECRAFT_SERVER_ENV_FILE"
@@ -296,7 +279,6 @@ minecraft_server_seed_env() {
     umask 077
     {
       printf '# Minecraft Server runtime environment (systemd EnvironmentFile, mode 0600).\n'
-      printf '# MINECRAFT_SERVER_VAR pins config/EULA/world state outside the versioned tap keg.\n'
       printf 'MINECRAFT_SERVER_VAR=%s\n' "$MINECRAFT_SERVER_VAR_DIR"
       printf 'MINECRAFT_SERVER_JAVA_OPTS="-Xms512M -Xmx1G"\n'
     } >"$MINECRAFT_SERVER_ENV_FILE"
@@ -321,7 +303,7 @@ true | false)
   ;;
 esac
 if [[ "$MINECRAFT_SERVER_VERSION" != "latest" && (! "$MINECRAFT_SERVER_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$MINECRAFT_SERVER_VERSION" == *".."*) ]]; then
-  msg_error "Invalid MINECRAFT_SERVER_VERSION value: $MINECRAFT_SERVER_VERSION (expected an exact version such as 26.4)"
+  msg_error "Invalid MINECRAFT_SERVER_VERSION value: $MINECRAFT_SERVER_VERSION (expected 'latest' or an exact version such as 26.4)"
   exit 1
 fi
 
@@ -330,8 +312,7 @@ $STD apt install -y \
   ca-certificates \
   curl \
   jq \
-  openssl \
-  zstd
+  openssl
 msg_ok "Installed Dependencies"
 
 msg_info "Installing Java 25 (Temurin JDK)"
@@ -344,42 +325,98 @@ fi
 msg_ok "Installed Java 25 (java -version major ${minecraft_server_java})"
 unset minecraft_server_java
 
-msg_info "Fetching tap-pkg helper"
-mkdir -p /usr/local/lib/heretek
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/heretek/tap-pkg.func \
-  "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
-
-# The standalone publish job creates per-package rolling/versioned
-# releases (minecraft-server-latest / minecraft-server-<version>, both
-# with --latest=false), so the repository-wide releases/latest/download
-# default in tap-pkg.func never resolves to this package. Point the
-# helper at the per-package tag unless the operator preset
-# TAP_RELEASE_BASE; tap-pkg.func keeps a preset value. Until the
-# minecraft-server standalone artifact is published this fails closed
-# and activates nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/minecraft-server-latest"
-  export TAP_RELEASE_BASE
+msg_info "Downloading official Minecraft Server jar from Mojang"
+mc_manifest_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 "$MINECRAFT_SERVER_MANIFEST_URL")"
+if [[ "$MINECRAFT_SERVER_VERSION" == "latest" ]]; then
+  mc_resolved_ver="$(printf '%s' "$mc_manifest_json" | jq -r '.latest.release // empty')"
+else
+  mc_resolved_ver="$MINECRAFT_SERVER_VERSION"
 fi
-
-msg_info "Installing Minecraft Server from the homebrew-tap standalone release"
-# Exact version pin deliberately: the per-package release manifest is
-# releases-shaped ({"releases":{...}}), so "latest" resolution in
-# tap_pkg_install fails closed; keep the pin in step with homebrew-tap
-# pkg/packages.json and the ct updater.
-if ! tap_pkg_install minecraft-server "$MINECRAFT_SERVER_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of minecraft-server failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=minecraft-server); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+mc_ver_url="$(printf '%s' "$mc_manifest_json" | jq -r --arg v "$mc_resolved_ver" '.versions[] | select(.id == $v) | .url' | head -n 1)"
+if [[ -z "$mc_resolved_ver" || -z "$mc_ver_url" ]]; then
+  msg_error "Failed to resolve version ${MINECRAFT_SERVER_VERSION} in Mojang manifest"
   exit 1
 fi
-if [[ ! -x /opt/minecraft-server/current/bin/minecraft-server ]]; then
-  msg_error "Tap package activated but /opt/minecraft-server/current/bin/minecraft-server is missing or not executable."
+mc_ver_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 "$mc_ver_url")"
+mc_jar_url="$(printf '%s' "$mc_ver_json" | jq -r '.downloads.server.url // empty')"
+mc_jar_sha1="$(printf '%s' "$mc_ver_json" | jq -r '.downloads.server.sha1 // empty')"
+if [[ -z "$mc_jar_url" || ! "$mc_jar_sha1" =~ ^[0-9a-f]{40}$ ]]; then
+  msg_error "Missing official server.jar URL or SHA-1 for ${mc_resolved_ver}"
   exit 1
 fi
-ln -sf /opt/minecraft-server/current/bin/minecraft-server /usr/local/bin/minecraft-server
-msg_ok "Installed Minecraft Server from the tap ($(minecraft-server --version 2>/dev/null || printf 'version probe failed'))"
+mkdir -p "$(dirname -- "$MINECRAFT_SERVER_JAR")" "$MINECRAFT_SERVER_VAR_DIR"
+mc_tmp_jar="$(mktemp /tmp/minecraft-server-jar.XXXXXX)"
+if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 300 -o "$mc_tmp_jar" "$mc_jar_url"; then
+  rm -f "$mc_tmp_jar"
+  msg_error "Failed to download server.jar from ${mc_jar_url}"
+  exit 1
+fi
+if ! printf '%s  %s\n' "$mc_jar_sha1" "$mc_tmp_jar" | sha1sum -c --status; then
+  rm -f "$mc_tmp_jar"
+  msg_error "SHA-1 verification failed for server.jar (${mc_resolved_ver})"
+  exit 1
+fi
+mv -f "$mc_tmp_jar" "$MINECRAFT_SERVER_JAR"
+chmod 0644 "$MINECRAFT_SERVER_JAR"
+printf '%s\n' "$mc_resolved_ver" >"$MINECRAFT_SERVER_VERSION_FILE"
+unset mc_manifest_json mc_ver_url mc_ver_json mc_jar_url mc_jar_sha1 mc_tmp_jar
+msg_ok "Installed Minecraft Server ${mc_resolved_ver}"
+
+msg_info "Writing sample config and launcher"
+cat <<'SAMPLE_EOF' >"$MINECRAFT_SERVER_SAMPLE_CONFIG"
+# Minecraft: Java Edition server sample configuration.
+# Loopback bind on port 18138 (upstream default is all interfaces on 25565).
+server-ip=127.0.0.1
+server-port=18138
+enable-query=false
+enable-rcon=false
+rcon.password=
+online-mode=true
+white-list=false
+enforce-whitelist=false
+max-players=20
+view-distance=10
+simulation-distance=10
+motd=Minecraft Server
+level-name=world
+gamemode=survival
+difficulty=easy
+pvp=true
+enable-status=true
+SAMPLE_EOF
+chmod 0644 "$MINECRAFT_SERVER_SAMPLE_CONFIG"
+
+cat <<'LAUNCHER_EOF' >/usr/local/bin/minecraft-server
+#!/usr/bin/env bash
+set -euo pipefail
+MINECRAFT_SERVER_JAVA="${MINECRAFT_SERVER_JAVA:-java}"
+MINECRAFT_SERVER_JAR="/opt/minecraft-server/share/minecraft-server/server.jar"
+MINECRAFT_SERVER_VERSION_FILE="/opt/minecraft-server/.version"
+MINECRAFT_SERVER_VAR="${MINECRAFT_SERVER_VAR:-/opt/minecraft-server/var/minecraft-server}"
+MINECRAFT_SERVER_JAVA_OPTS="${MINECRAFT_SERVER_JAVA_OPTS:--Xms512M -Xmx1G}"
+
+case "${1:-}" in
+  --version)
+    ver="$(cat "$MINECRAFT_SERVER_VERSION_FILE" 2>/dev/null || echo unknown)"
+    printf 'minecraft-server %s\n' "$ver"
+    exit 0
+    ;;
+  --help|-h)
+    printf 'Usage: minecraft-server [--help|--version] [server args]\n'
+    exit 0
+    ;;
+  *)
+    ;;
+esac
+
+mkdir -p "$MINECRAFT_SERVER_VAR"
+cd "$MINECRAFT_SERVER_VAR"
+# shellcheck disable=SC2086 # MINECRAFT_SERVER_JAVA_OPTS is intentionally word-split
+exec "$MINECRAFT_SERVER_JAVA" $MINECRAFT_SERVER_JAVA_OPTS -jar "$MINECRAFT_SERVER_JAR" nogui "$@"
+LAUNCHER_EOF
+chmod 0755 /usr/local/bin/minecraft-server
+msg_ok "Created launcher ($(minecraft-server --version 2>/dev/null || printf 'version probe failed'))"
+unset mc_resolved_ver
 
 msg_info "Creating stable Minecraft Server data directory"
 mkdir -p "$MINECRAFT_SERVER_ROOT" "$MINECRAFT_SERVER_VAR_DIR"
@@ -450,7 +487,7 @@ else
   msg_info "Warning: the service binds ${MINECRAFT_SERVER_HOST} port ${MINECRAFT_SERVER_PORT} (plain TCP, no TLS listener). Do not expose it raw to the internet; restrict it with a host firewall or a trusted network, and never set online-mode=false on an untrusted network."
 fi
 msg_info "Note: config, EULA, world data and logs live under ${MINECRAFT_SERVER_VAR_DIR} (mode 0700; MINECRAFT_SERVER_VAR in ${MINECRAFT_SERVER_ENV_FILE}). Back up the whole directory. The generated RCON password lives only in ${MINECRAFT_SERVER_CONFIG_FILE} (mode 0600) and is never printed; RCON/query remain disabled in the sample -- enable RCON deliberately and restrict rcon.port if you need it. online-mode=true uses Mojang account authentication. License: Minecraft: Java Edition server is proprietary Mojang software under the Minecraft EULA, not open source; Java 25 is provisioned via setup_java."
-msg_info "Note: updates via /usr/bin/update run tap_pkg_update minecraft-server ${MINECRAFT_SERVER_VERSION:-26.4} from the minecraft-server-latest release (exact pin because the per-package manifest is releases-shaped), re-probe the TCP port, and roll back on failure. Until the standalone artifact is published, install and update fail closed with no version activated."
+msg_info "Note: updates via /usr/bin/update fetch the latest official server.jar from Mojang's piston-meta manifest, verify its SHA-1, back up the existing jar, re-probe the TCP port, and roll back on failure."
 
 motd_ssh
 customize

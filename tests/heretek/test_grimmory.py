@@ -1,35 +1,33 @@
 #!/usr/bin/env python3
-"""Regression tests for the Grimmory LXC installer (ProxmoxVE #650).
+"""Regression tests for the native Grimmory LXC installer (ProxmoxVE #650).
 
 Covers the contract the installer must keep:
   * the ct script's first three lines stay fixed and NSAPP is pinned
     so ``variables()`` cannot derive a slug that misses the install
     script, with exported var_grimmory_host/var_grimmory_port knobs,
-  * installation consumes the homebrew-tap standalone package through
-    ``tap_pkg_install grimmory`` with a pin variable (default 3.6.0,
-    the formula-pinned version) and the per-package release base,
-    failing closed until the artifact is published; the updater pins
-    the same exact version and rolls back conditionally when the probe
-    fails after a swap,
+  * installation fetches ``grimmory.jar`` directly from GitHub Releases
+    (``grimmory-tools/grimmory``) with SHA-256 (when provided) and
+    Spring Boot manifest verification, without tap-pkg.func; the native
+    updater downloads and verifies the new jar before stopping the
+    service, backs up the existing jar, probes health, writes the
+    version marker only after probe success, and rolls back on failure,
   * Java 25 (Temurin) is provisioned via setup_java and verified, and
     MariaDB runs in-container via setup_mariadb / setup_mariadb_db
     with a generated grimmory database/user password stored only in
     mode-0600 files and never printed; an existing env file is
     preserved, never regenerated over,
   * the editable per-service env file lives at
-    /opt/grimmory/grimmory.env outside the tap keg, holds the server
-    bind and data paths, and never overwrites operator edits,
+    /opt/grimmory/grimmory.env, holds the server bind and data paths,
+    and never overwrites operator edits,
   * host/port validation accepts only loopback/wildcard/localhost/IPv4
     binds and 1-65535 ports, the bounded GET /api/v1/healthcheck probe
     checks the upstream "Pong"/"UP" JSON response, and the probe host
     maps wildcard/loopback binds to loopback,
   * catalog metadata matches the ct resources and documents first-run
-    setup, secrets/env persistence, loopback/TLS warning, update pin
-    limitation and AGPL-3.0-only licensing.
+    setup, secrets/env persistence, loopback/TLS warning, native update
+    and AGPL-3.0-only licensing.
 
-Behavioral tests extract single functions from the scripts and run
-them under bash; the rest are structural assertions on the installer,
-ct script, and JSON metadata. Requires: bash, python3.
+Requires: bash, python3.
 """
 
 from __future__ import annotations
@@ -51,7 +49,11 @@ META = REPO_ROOT / "frontend" / "public" / "json" / "grimmory.json"
 def _extract_function(text: str, name: str) -> str:
     """Extract a ``name() { ... }`` function by brace depth."""
     lines = text.splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith(f"{name}() {{"))
+    start = next(
+        i
+        for i, line in enumerate(lines)
+        if line.startswith((f"{name}() {{", f"function {name}() {{"))
+    )
     depth = 0
     out: list[str] = []
     for line in lines[start:]:
@@ -262,15 +264,14 @@ class GrimmoryInstallerTests(unittest.TestCase):
                 self.assertIn("=http", args)
         # A 200 response without the upstream Pong/UP JSON body must not
         # count as healthy.
-        with tempfile.TemporaryDirectory() as td:
-            helpers = _extract_function(self.installer, "grimmory_health_once")
-            script = (
-                helpers
-                + '\ncurl() { printf \'{"status":200,"message":"nope"}\\n200\'; }\n'
-                + 'grimmory_health_once "http://127.0.0.1:18102/api/v1/healthcheck"\n'
-            )
-            result = self.run_bash(script)
-            self.assertNotEqual(result.returncode, 0)
+        helpers = _extract_function(self.installer, "grimmory_health_once")
+        script = (
+            helpers
+            + '\ncurl() { printf \'{"status":200,"message":"nope"}\\n200\'; }\n'
+            + 'grimmory_health_once "http://127.0.0.1:18102/api/v1/healthcheck"\n'
+        )
+        result = self.run_bash(script)
+        self.assertNotEqual(result.returncode, 0)
 
     # --- behavioral: env / creds seeding + preservation --------------
 
@@ -323,7 +324,7 @@ class GrimmoryInstallerTests(unittest.TestCase):
             tmp = Path(td)
             creds = tmp / "root" / "grimmory-credentials.txt"
             script = (
-                f'GRIMMORY_ENV_FILE="/opt/grimmory/grimmory.env"\n'
+                'GRIMMORY_ENV_FILE="/opt/grimmory/grimmory.env"\n'
                 f'GRIMMORY_CREDS_FILE="{creds}"\n'
                 + helpers
                 + '\ngrimmory_write_creds "deadbeefcafe1234"\n'
@@ -339,29 +340,33 @@ class GrimmoryInstallerTests(unittest.TestCase):
             self.assertIn("Password: deadbeefcafe1234", content)
             self.assertNotIn("otherpassword9999", content)
 
-    # --- behavioral: launcher java default validation ----------------
+    # --- behavioral: rollback helper ----------------------------------
 
-    def test_launcher_java_default_validation(self) -> None:
-        fn = _extract_function(self.installer, "grimmory_launcher_java_ok")
-        script = (
-            fn
-            + "\nfor v in '${GRIMMORY_JAVA:-java}' java /bin/sh /nonexistent/java '' ../../evil; do\n"
-            + '  if grimmory_launcher_java_ok "$v"; then echo "OK $v"; else echo "BAD $v"; fi\n'
-            + "done\n"
-        )
-        # Avoid shell expansion of the literal default placeholder.
-        script = script.replace('"${GRIMMORY_JAVA:-java}"', "'${GRIMMORY_JAVA:-java}'")
-        proc = subprocess.run(
-            ["bash", "-c", script], capture_output=True, text=True, timeout=60
-        )
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        lines = proc.stdout.splitlines()
-        self.assertIn("OK ${GRIMMORY_JAVA:-java}", lines)
-        self.assertIn("OK java", lines)
-        self.assertIn("OK /bin/sh", lines)
-        self.assertIn("BAD /nonexistent/java", lines)
-        self.assertIn("BAD ", lines)
-        self.assertIn("BAD ../../evil", lines)
+    def test_rollback_restores_backup_restarts_and_probes(self) -> None:
+        fn = _extract_function(self.ct, "grimmory_rollback_and_probe")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            live = tmp / "grimmory.jar"
+            bak = tmp / "grimmory.jar.bak"
+            live.write_text("broken-new", encoding="utf-8")
+            bak.write_text("good-old", encoding="utf-8")
+            script = (
+                f'GRIMMORY_JAR="{live}"\n'
+                'APP="Grimmory"\n'
+                'GRIMMORY_HEALTH_PATH="/api/v1/healthcheck"\n'
+                'systemctl() { echo "systemctl $*"; }\n'
+                'grimmory_wait_for_health() { echo "probed"; return 0; }\n'
+                'msg_error() { echo "msg_error $*"; }\n'
+                + fn
+                + f'\ngrimmory_rollback_and_probe "{bak}"\n'
+            )
+            proc = self.run_bash(script)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(live.read_text(encoding="utf-8"), "good-old")
+            self.assertFalse(bak.exists())
+            self.assertIn("systemctl restart grimmory", proc.stdout)
+            self.assertIn("probed", proc.stdout)
+            self.assertIn("healthy again", proc.stdout)
 
     # --- structural: ct script ---------------------------------------
 
@@ -387,46 +392,46 @@ class GrimmoryInstallerTests(unittest.TestCase):
         ):
             self.assertIn(resource, self.ct)
 
-    def test_no_agent_ready_banner_or_machine_paths(self) -> None:
+    def test_no_tap_pkg_or_local_paths(self) -> None:
         for name, text in (
             ("ct", self.ct),
             ("install", self.installer),
             ("meta", META.read_text(encoding="utf-8")),
         ):
+            self.assertNotIn("tap-pkg.func", text, name)
+            self.assertNotIn("tap_pkg_", text, name)
+            self.assertNotIn("homebrew-tap", text, name)
             self.assertNotIn("agent:ready", text, name)
             self.assertNotIn("figlet", text, name)
             self.assertNotIn("toilet", text, name)
             self.assertNotIn("/home/john", text, name)
             self.assertNotIn("file:///", text, name)
 
-    # --- structural: installer ---------------------------------------
+    # --- structural: installer + updater -----------------------------
 
-    def test_tap_install_with_pin_var_and_release_base(self) -> None:
-        self.assertIn('GRIMMORY_VERSION="${GRIMMORY_VERSION:-3.6.0}"', self.installer)
-        self.assertIn(
-            'tap_pkg_install grimmory "$GRIMMORY_VERSION" "$TAP_ARCH"',
-            self.installer,
-        )
-        self.assertIn("grimmory-latest", self.installer)
-        self.assertIn("tap-pkg.func", self.installer)
+    def test_native_github_install_with_verification(self) -> None:
+        self.assertIn('GRIMMORY_VERSION="${GRIMMORY_VERSION:-latest}"', self.installer)
+        self.assertIn('GRIMMORY_REPO="grimmory-tools/grimmory"', self.installer)
         self.assertIn(
             "--proto '=https' --proto-redir '=https' --tlsv1.2", self.installer
         )
-        # Fails closed with an actionable message until published.
-        self.assertIn("must be published first", self.installer)
-        self.assertIn("package=grimmory", self.installer)
-        self.assertIn("TAP_ARCH:-linux-x86_64", self.installer)
+        self.assertIn("sha256sum -c --status", self.installer)
+        self.assertIn("BookloreApplication", self.installer)
+        self.assertIn("GRIMMORY_VERSION_FILE", self.installer)
 
-    def test_ct_update_pins_version_and_rolls_back_conditionally(self) -> None:
-        self.assertIn("grimmory-latest", self.ct)
-        self.assertIn('local version="3.6.0"', self.ct)
-        self.assertIn('tap_pkg_update grimmory "$version"', self.ct)
-        self.assertIn("current_before", self.ct)
-        self.assertIn("current_after", self.ct)
-        self.assertIn("Tap update failed before activation", self.ct)
-        self.assertIn("tap_pkg_rollback grimmory", self.ct)
-        self.assertIn("grimmory_wait_for_health", self.ct)
-        self.assertGreaterEqual(self.ct.count("grimmory_wait_for_health"), 3)
+    def test_ct_update_downloads_before_stop_and_rolls_back(self) -> None:
+        body = _extract_function(self.ct, "update_script")
+        self.assertIn("grimmory-tools/grimmory", self.ct)
+        self.assertIn("sha256sum -c --status", body)
+        self.assertIn("BookloreApplication", body)
+        self.assertIn("systemctl stop grimmory", body)
+        self.assertIn("grimmory_rollback_and_probe", body)
+        self.assertIn("grimmory_wait_for_health", body)
+        self.assertLess(body.index("curl -fsSL"), body.index("systemctl stop grimmory"))
+        self.assertLess(
+            body.index("grimmory_wait_for_health"),
+            body.index('printf \'%s\\n\' "$target_ver" >"$GRIMMORY_VERSION_FILE"'),
+        )
         self.assertIn("Java 25 or newer", self.ct)
         self.assertIn("grimmory_java_major", self.ct)
 
@@ -440,18 +445,15 @@ class GrimmoryInstallerTests(unittest.TestCase):
         self.assertIn('MARIADB_DB_CREDS_FILE="$GRIMMORY_CREDS_FILE"', self.installer)
         self.assertIn("/root/grimmory-credentials.txt", self.installer)
         deps = self.installer.split("$STD apt install -y")[1].split("msg_ok")[0]
-        for pkg in ("ca-certificates", "curl", "ffmpeg", "jq", "openssl", "zstd"):
+        for pkg in ("ca-certificates", "curl", "ffmpeg", "jq", "openssl", "unzip"):
             self.assertIn(pkg, deps)
 
     def test_secrets_generated_once_mode600_never_printed(self) -> None:
         self.assertIn("openssl rand -hex 32", self.installer)
         self.assertIn('chmod 600 "$GRIMMORY_ENV_FILE"', self.installer)
         self.assertIn('chmod 600 "$GRIMMORY_CREDS_FILE"', self.installer)
-        self.assertIn('chmod 600 "$GRIMMORY_CREDS_FILE"', self.installer)
-        # Existing env preserved, password never regenerated over it.
         self.assertIn("secrets not regenerated", self.installer)
         self.assertIn("preserved", self.installer)
-        # No msg_* line may interpolate a password value.
         secret_vars = (
             "grimmory_db_password",
             "db_password",
@@ -463,7 +465,6 @@ class GrimmoryInstallerTests(unittest.TestCase):
                 if re.search(r"\bmsg_(info|ok|error|warn)\b", line):
                     for var in secret_vars:
                         self.assertNotIn(var, line, f"{name}: {line}")
-        # The env writer and credential writer guard existing files.
         for fn in ("grimmory_seed_env", "grimmory_write_creds"):
             body = _extract_function(self.installer, fn)
             self.assertIn("if [[ -s ", body)
@@ -471,16 +472,16 @@ class GrimmoryInstallerTests(unittest.TestCase):
             self.assertIn("umask 077", body)
             self.assertIn("chmod 600", body)
 
-    def test_service_wiring_and_launcher_check(self) -> None:
+    def test_service_wiring_and_launcher(self) -> None:
         self.assertIn("EnvironmentFile=${GRIMMORY_ENV_FILE}", self.installer)
         self.assertIn("ExecStart=/usr/local/bin/grimmory", self.installer)
-        self.assertIn("ln -sf /opt/grimmory/current/bin/grimmory", self.installer)
+        self.assertIn("--enable-preview", self.installer)
+        self.assertIn("--enable-native-access=ALL-UNNAMED", self.installer)
+        self.assertIn("-XX:-UseBASE64Intrinsics", self.installer)
         self.assertIn("mariadb.service", self.installer)
         self.assertIn("systemctl enable -q grimmory", self.installer)
         self.assertIn("After=network-online.target mariadb.service", self.installer)
         self.assertIn("UMask=0077", self.installer)
-        self.assertIn("grimmory_launcher_java_ok", self.installer)
-        self.assertIn("not relocated", self.installer)
 
     def test_bounded_health_probe_in_both_scripts(self) -> None:
         for name, text in (("ct", self.ct), ("install", self.installer)):
@@ -519,13 +520,11 @@ class GrimmoryInstallerTests(unittest.TestCase):
         self.assertIn("mode 0600", notes)
         self.assertIn("127.0.0.1:18102", notes)
         self.assertIn("TLS reverse proxy", notes)
-        self.assertIn("3.6.0", notes)
-        self.assertIn("releases-shaped manifest", notes)
+        self.assertIn("GitHub Releases", notes)
         self.assertIn("AGPL-3.0-only", notes)
         self.assertIn("MariaDB", notes)
         self.assertIn("kepubify", notes)
         self.assertIn("BookLore", notes)
-        self.assertIn("java", self.ct.lower())
         self.assertIn("setup_java", self.installer)
         self.assertIn("ffmpeg", self.installer)
 

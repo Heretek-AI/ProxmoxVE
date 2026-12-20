@@ -1,33 +1,20 @@
 #!/usr/bin/env python3
-"""Regression tests for the Moodle LXC installer (issue #434).
+"""Regression tests for the native Moodle LXC installer.
 
-Covers the contract the installer must keep:
-  * the ct script's first three lines stay fixed and NSAPP is pinned
-    so ``variables()`` cannot derive a slug that mismatches the install
-    script,
-  * installation consumes the homebrew-tap standalone package through
-    ``tap_pkg_install moodle`` with the exact version pin (5.3.2) and the
-    per-package ``moodle-latest`` release base, failing closed until the
-    artifact is published,
-  * PHP 8.4 (setup_php with ext-sodium) and PostgreSQL 17 are
-    provisioned through the core helpers, with the generated database
-    password stored only in the mode-0600 env file and never printed,
-  * the editable config lives at /opt/moodle/config.php outside the
-    versioned tap keg, is seeded from the packaged sample only when
-    absent, is never overwritten, and refuses to proceed when a config
-    exists without the env file,
-  * the runtime env file is mode 0600, contains the generated password
-    and bind/wwwroot settings, preserves an existing env file, and no
-    msg_* line interpolates a secret,
+Covers the contract the installer and updater must keep:
+  * the ct script's first three lines stay fixed and NSAPP is pinned,
+  * native installation fetches Moodle directly from GitHub tags without
+    tap-pkg, creates /opt/moodle/app, router, sample config, and launcher,
+  * PHP 8.4 (setup_php with ext-sodium) and PostgreSQL 17 are provisioned
+    through the core helpers, with generated DB/admin secrets stored only
+    in mode-0600 files and never printed,
+  * the editable config lives at /opt/moodle/config.php, is seeded only
+    when absent, never overwrites existing edits, and refuses to proceed
+    when config exists without the env file,
   * install and update gate on a bounded GET /login/index.php probe and
-    the update rolls back (conditionally) when upgrade/restart/probe
-    fails,
-  * host/port validation and wwwroot validation reject malformed
-    values before they reach the env file/service.
-
-Behavioral tests extract single functions from the scripts and run them
-under bash; the rest are structural assertions on the installer, ct
-script, and JSON metadata. Requires: bash, python3.
+    the native updater stages before stop, records version after probe,
+    and rolls back on failure,
+  * host/port validation and wwwroot validation reject malformed values.
 """
 
 from __future__ import annotations
@@ -47,7 +34,6 @@ META = REPO_ROOT / "frontend" / "public" / "json" / "moodle.json"
 
 
 def _extract_function(text: str, name: str) -> str:
-    """Extract a ``name() { ... }`` function by brace depth."""
     lines = text.splitlines()
     start = next(i for i, line in enumerate(lines) if line.startswith(f"{name}() {{"))
     depth = 0
@@ -73,8 +59,6 @@ class MoodleInstallerTests(unittest.TestCase):
         return subprocess.run(
             ["bash", "-c", script], capture_output=True, text=True, timeout=60
         )
-
-    # --- behavioral: host / port validators --------------------------
 
     def test_host_validation(self) -> None:
         fn = _extract_function(self.installer, "moodle_host_valid")
@@ -127,8 +111,6 @@ class MoodleInstallerTests(unittest.TestCase):
             self.assertIn(f"BAD:{port}", lines)
         self.assertIn("ERR:MOODLE_PORT out of range", result.stderr)
 
-    # --- behavioral: env parsing + probe host (installer & ct) -------
-
     def _run_env_helpers(self, source: str, env_content: str) -> dict:
         helpers = "\n".join(
             _extract_function(source, name)
@@ -145,6 +127,7 @@ class MoodleInstallerTests(unittest.TestCase):
             script = (
                 "MOODLE_HOST='127.0.0.1'\n"
                 "MOODLE_PORT='18128'\n"
+                "MOODLE_DEFAULT_PORT='18128'\n"
                 + helpers
                 + f'\nMOODLE_ENV_FILE="{env_file}"\n'
                 + 'printf "host=%s\\n" "$(moodle_env_host)"\n'
@@ -196,8 +179,6 @@ class MoodleInstallerTests(unittest.TestCase):
                 if "not a host" in content or content == "":
                     self.assertEqual(out["host"], "127.0.0.1")
 
-    # --- behavioral: config seeding & preservation --------------------
-
     def test_seed_config_copies_sample_once_mode600(self) -> None:
         fn = _extract_function(self.installer, "moodle_seed_config")
         with tempfile.TemporaryDirectory() as tmp:
@@ -224,8 +205,6 @@ class MoodleInstallerTests(unittest.TestCase):
         lines = result.stdout.splitlines()
         self.assertEqual(lines[0], "<?php // sample")
         self.assertEqual(int(lines[1], 8), 0o600)
-        # Second call must preserve the edited content, not overwrite it,
-        # while re-enforcing owner-only permissions.
         self.assertIn("# edited", "\n".join(lines[2:]))
         self.assertEqual(int(lines[-1], 8), 0o600)
 
@@ -246,8 +225,6 @@ class MoodleInstallerTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("config sample not found", result.stderr)
             self.assertFalse(config.exists())
-
-    # --- behavioral: env writer ---------------------------------------
 
     def test_write_env_mode600_and_contents_without_printing_secret(self) -> None:
         fn = _extract_function(self.installer, "moodle_write_env")
@@ -282,8 +259,6 @@ class MoodleInstallerTests(unittest.TestCase):
             self.assertIn(f"MOODLE_CONFIG_FILE={config}", contents)
             self.assertIn(f"MOODLE_DATAROOT={dataroot}", contents)
             self.assertIn(f"MOODLE_ENV_FILE={env_file}", contents)
-
-    # --- behavioral: health probe URL / bounded curl ------------------
 
     def test_health_probe_uses_loopback_or_schemeless_url(self) -> None:
         cases = (
@@ -330,8 +305,6 @@ class MoodleInstallerTests(unittest.TestCase):
                             any(a.startswith("http://") for a in args), args
                         )
 
-    # --- structural: ct script ---------------------------------------
-
     def test_ct_first_three_lines_fixed(self) -> None:
         lines = self.ct.splitlines()
         self.assertEqual(lines[0], "#!/usr/bin/env bash")
@@ -348,48 +321,42 @@ class MoodleInstallerTests(unittest.TestCase):
         self.assertIn("export var_moodle_port=", self.ct)
         self.assertIn("export var_moodle_wwwroot=", self.ct)
 
-    def test_no_agent_ready_or_banner_anywhere(self) -> None:
-        for name, text in (("ct", self.ct), ("install", self.installer)):
-            self.assertNotIn("agent:ready", text, name)
-            self.assertNotIn("figlet", text, name)
-            self.assertNotIn("toilet", text, name)
-
-    def test_no_machine_local_paths(self) -> None:
+    def test_no_tap_pkg_banner_or_local_paths(self) -> None:
         for name, text in (
             ("ct", self.ct),
             ("install", self.installer),
             ("meta", META.read_text()),
         ):
+            self.assertNotIn("tap_pkg", text, name)
+            self.assertNotIn("tap-pkg", text, name)
+            self.assertNotIn("agent:ready", text, name)
+            self.assertNotIn("figlet", text, name)
+            self.assertNotIn("toilet", text, name)
             self.assertNotIn("/home/john", text, name)
             self.assertNotIn("file:///", text, name)
 
-    # --- structural: tap install + update -----------------------------
+    def test_native_github_install(self) -> None:
+        self.assertIn('MOODLE_REPO="moodle/moodle"', self.installer)
+        self.assertIn("api.github.com/repos/${MOODLE_REPO}/tags", self.installer)
+        self.assertIn("--proto '=https' --proto-redir '=https' --tlsv1.2", self.installer)
+        self.assertIn("moodle_write_runtime_files", self.installer)
+        self.assertIn("/usr/local/bin/moodle", self.installer)
 
-    def test_tap_install_with_pin_var_and_release_base(self) -> None:
-        self.assertIn('MOODLE_VERSION="${MOODLE_VERSION:-5.3.2}"', self.installer)
-        self.assertIn(
-            'tap_pkg_install moodle "$MOODLE_VERSION" "$TAP_ARCH"', self.installer
-        )
-        self.assertIn(
-            "https://github.com/Heretek-AI/homebrew-tap/releases/download/moodle-latest",
-            self.installer,
-        )
-        self.assertIn("tap-pkg.func", self.installer)
-        # Fails closed with an actionable message until published.
-        self.assertIn("must be published first", self.installer)
-        self.assertIn("package=moodle", self.installer)
-
-    def test_ct_update_uses_per_package_latest_base_and_exact_pin(self) -> None:
-        self.assertIn(
-            "https://github.com/Heretek-AI/homebrew-tap/releases/download/moodle-latest",
-            self.ct,
-        )
-        self.assertIn('local version="5.3.2"', self.ct)
-        self.assertIn(
-            'tap_pkg_update moodle "$version" "${TAP_ARCH:-linux-x86_64}"', self.ct
+    def test_ct_update_stages_before_stop_and_rolls_back(self) -> None:
+        self.assertIn('MOODLE_REPO="moodle/moodle"', self.ct)
+        self.assertIn("moodle_resolve_latest_version", self.ct)
+        self.assertLess(
+            self.ct.index("curl -fsSL"),
+            self.ct.index("systemctl stop moodle"),
         )
         self.assertIn("moodle upgrade --non-interactive", self.ct)
         self.assertIn("moodle purge-caches", self.ct)
+        self.assertIn("moodle_rollback_and_probe", self.ct)
+        self.assertGreaterEqual(self.ct.count("moodle_wait_for_health"), 3)
+        self.assertLess(
+            self.ct.index("moodle_wait_for_health"),
+            self.ct.index('"$MOODLE_VERSION_FILE"'),
+        )
 
     def test_php84_and_postgresql17_core_helpers(self) -> None:
         self.assertIn('PHP_VERSION="8.4"', self.installer)
@@ -407,15 +374,12 @@ class MoodleInstallerTests(unittest.TestCase):
     def test_secrets_generated_once_mode600_never_printed(self) -> None:
         self.assertIn("openssl rand -hex 32", self.installer)
         self.assertIn("openssl rand -hex 12", self.installer)
-        self.assertIn('chmod 600 "$MOODLE_ENV_FILE"', self.installer)
-        self.assertIn('chmod 600 "$MOODLE_CONFIG_FILE"', self.installer)
+        self.assertIn('chmod 600 "$MOODLE_ENV_FILE" "$MOODLE_CONFIG_FILE"', self.installer)
         self.assertIn('chmod 600 "$MOODLE_CREDS_FILE"', self.installer)
-        # Existing env/config preserved, database password never regenerated over it.
         self.assertIn("preserved; database password not regenerated", self.installer)
         self.assertIn(
             "Found ${MOODLE_CONFIG_FILE} but not ${MOODLE_ENV_FILE}", self.installer
         )
-        # No msg_* line may interpolate a password value.
         secret_vars = (
             "moodle_db_password",
             "moodle_admin_password",
@@ -428,12 +392,12 @@ class MoodleInstallerTests(unittest.TestCase):
                 for var in secret_vars:
                     self.assertNotIn(var, line, line)
 
-    def test_config_path_stable_outside_keg(self) -> None:
+    def test_config_path_stable_outside_app(self) -> None:
         self.assertIn('MOODLE_ENV_FILE="/opt/moodle/moodle.env"', self.installer)
         self.assertIn('MOODLE_CONFIG_FILE="/opt/moodle/config.php"', self.installer)
         self.assertIn('MOODLE_DATAROOT="/opt/moodle/moodledata"', self.installer)
         self.assertIn(
-            'MOODLE_SAMPLE_CONFIG="/opt/moodle/current/share/moodle/config.php.sample"',
+            'MOODLE_SAMPLE_CONFIG="${MOODLE_SHARE_DIR}/config.php.sample"',
             self.installer,
         )
         self.assertIn('MOODLE_ENV_FILE="/opt/moodle/moodle.env"', self.ct)
@@ -441,7 +405,6 @@ class MoodleInstallerTests(unittest.TestCase):
     def test_service_wiring_and_cron_timer(self) -> None:
         self.assertIn("EnvironmentFile=${MOODLE_ENV_FILE}", self.installer)
         self.assertIn("ExecStart=/usr/local/bin/moodle serve", self.installer)
-        self.assertIn("ln -sf /opt/moodle/current/bin/moodle", self.installer)
         self.assertIn("postgresql.service", self.installer)
         self.assertIn("systemctl enable -q moodle moodle-cron.timer", self.installer)
         self.assertIn("ExecStart=/usr/local/bin/moodle cron", self.installer)
@@ -452,8 +415,6 @@ class MoodleInstallerTests(unittest.TestCase):
             self.installer,
         )
 
-    # --- structural: probe + update rollback --------------------------
-
     def test_bounded_login_probe_in_both_scripts(self) -> None:
         for name, text in (("ct", self.ct), ("install", self.installer)):
             self.assertIn("/login/index.php", text, name)
@@ -461,26 +422,14 @@ class MoodleInstallerTests(unittest.TestCase):
             self.assertIn("moodle_wait_for_health", text, name)
             self.assertIn("--max-time 5", text, name)
 
-    def test_update_rolls_back_conditionally_then_probes(self) -> None:
-        self.assertIn("current_before", self.ct)
-        self.assertIn("current_after", self.ct)
-        self.assertIn("Tap update failed before activation", self.ct)
-        self.assertIn("tap_pkg_rollback moodle", self.ct)
-        self.assertIn("moodle_rollback_and_probe", self.ct)
-        self.assertGreaterEqual(self.ct.count("moodle_wait_for_health"), 3)
-
-    # --- structural: shell hygiene ------------------------------------
-
     def test_no_wait_n_and_col0_heredoc_delimiters(self) -> None:
         for name, text in (("ct", self.ct), ("install", self.installer)):
             self.assertNotIn("wait -n", text, name)
             for line in text.splitlines():
                 if line.strip() in ("EOF", "USAGE", "PHP"):
-                    # Delimiters that close heredocs must start at column 0.
                     self.assertEqual(line, line.strip(), f"{name}: {line!r}")
 
     def test_no_clear_text_remote_http_literals(self) -> None:
-        # Sonar S5332: only loopback/placeholder http:// literals may appear.
         for name, text in (("ct", self.ct), ("install", self.installer)):
             for match in re.finditer(r"http://([A-Za-z0-9._%:-]+)", text):
                 host = match.group(1)
@@ -489,8 +438,6 @@ class MoodleInstallerTests(unittest.TestCase):
                 self.fail(
                     f"{name}: unexpected clear-text http literal {match.group(0)}"
                 )
-
-    # --- structural: metadata -----------------------------------------
 
     def test_metadata(self) -> None:
         self.assertEqual(self.meta["slug"], "moodle")
@@ -513,7 +460,6 @@ class MoodleInstallerTests(unittest.TestCase):
         self.assertIn("PostgreSQL", notes)
         self.assertIn("18128", notes)
         self.assertIn("moodle-cron.timer", notes)
-        self.assertIn("5.3.2", notes)
 
 
 if __name__ == "__main__":

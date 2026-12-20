@@ -14,44 +14,35 @@ network_check
 update_os
 
 # farmOS settings. All values can be preset for unattended installs.
-#   FARMOS_VERSION   Tap package version (default: 3.5.13, the version
-#                    pinned by the homebrew-tap formula and
-#                    pkg/packages.json). The exact version is pinned on
-#                    purpose: tap_pkg_update's "latest" resolution reads
-#                    a manifest with a top-level packages/artifacts
-#                    array, while the per-package farmos release ships a
-#                    releases-shaped manifest, so a newer tap build is
-#                    picked up when this script's pin is bumped.
+#   FARMOS_VERSION   Release version to install (default: latest from
+#                    farmOS/farmOS GitHub Releases, or an exact version
+#                    such as 3.5.13)
 #   FARMOS_HOST      Listen address written to the service env file as
 #                    FARMOS_HOST (default: var_farmos_host from the ct
-#                    script, else 127.0.0.1, the tap formula nginx bind.
-#                    Set 0.0.0.0 or a LAN address only behind a TLS
-#                    reverse proxy: farmOS speaks plain HTTP.)
+#                    script, else 127.0.0.1. Set 0.0.0.0 or a LAN
+#                    address only behind a TLS reverse proxy: farmOS
+#                    speaks plain HTTP.)
 #   FARMOS_PORT      Listen port (default: var_farmos_port from the ct
-#                    script, else 18130, the tap registry port;
-#                    upstream's Docker image serves Apache on port 80)
-#   TAP_ARCH         Tap package arch (default: linux-x86_64, the only
-#                    arch the standalone pipeline publishes)
-#   TAP_RELEASE_BASE Tap release base override (default: the
-#                    per-package farmos-latest rolling release)
-# PostgreSQL 16 runs in this container (core setup_postgresql /
-# setup_postgresql_db); farmOS also supports MariaDB/MySQL and SQLite,
-# but PostgreSQL is upstream's recommended server and matches its
-# compose image. PHP 8.3 FPM is installed through setup_php (the
-# upstream Dockerfile pin); nginx is the apt package. The tap package's
-# launcher serves web/ with its own nginx + php-fpm over a Unix socket
-# (the PHP built-in web server is not used: upstream documents it as
-# insecure for Drupal). The installer generates the database password
-# and Drupal hash_salt once into /opt/farmos/farmos.env (mode 0600,
-# owned by the farmos service user so the launcher can parse it), seeds
-# the mode-0600 settings.php with getenv()-based database settings, and
-# runs 'farmos drush site:install farm' once with a generated admin
-# password stored only in /root/farmos-credentials.txt (mode 0600).
-FARMOS_VERSION="${FARMOS_VERSION:-3.5.13}"
+#                    script, else 18130; upstream's Docker image
+#                    serves Apache on port 80)
+# PostgreSQL 16 runs in this container (setup_postgresql /
+# setup_postgresql_db); PHP 8.3 FPM is installed through setup_php and
+# nginx via apt. Downloads upstream's prebuilt farmOS-<ver>.tar.gz
+# release directly from GitHub Releases (ships web/ + vendor/ + drush;
+# no Composer build needed), installs /usr/local/bin/farmos to manage
+# nginx + php-fpm over a Unix socket, generates the database password
+# and Drupal hash_salt once into /opt/farmos/farmos.env (mode 0600),
+# seeds settings.php (mode 0600), and runs 'farmos drush site:install
+# farm' once with a generated admin password stored only in
+# /root/farmos-credentials.txt (mode 0600).
+FARMOS_VERSION="${FARMOS_VERSION:-latest}"
 FARMOS_HOST="${FARMOS_HOST:-${var_farmos_host:-127.0.0.1}}"
 FARMOS_PORT="${FARMOS_PORT:-${var_farmos_port:-18130}}"
-TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
+FARMOS_REPO="farmOS/farmOS"
 FARMOS_DIR="/opt/farmos"
+FARMOS_APP_SRC="/opt/farmos/app-src"
+FARMOS_SHARE_DIR="/opt/farmos/share"
+FARMOS_VERSION_FILE="/opt/farmos/.version"
 FARMOS_VAR_DIR="/opt/farmos/var/farmos"
 FARMOS_ENV_FILE="/opt/farmos/farmos.env"
 FARMOS_CREDS_FILE="/root/farmos-credentials.txt"
@@ -70,7 +61,6 @@ farmos_host_valid() {
     return 0
     ;;
   *)
-    # Anything else falls through to the dotted-quad IPv4 check below.
     ;;
   esac
   if [[ "$host" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
@@ -96,7 +86,6 @@ farmos_port_valid() {
     return 1
     ;;
   *)
-    # All-digit port passes through; the range check below applies.
     ;;
   esac
   if ((port < 1 || port > 65535)); then
@@ -113,20 +102,16 @@ if ! farmos_host_valid "$FARMOS_HOST"; then
   msg_error "Invalid FARMOS_HOST value: $FARMOS_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
   exit 1
 fi
-if [[ "$FARMOS_VERSION" == "latest" || ! "$FARMOS_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$FARMOS_VERSION" == *".."* ]]; then
-  msg_error "Invalid FARMOS_VERSION value: $FARMOS_VERSION (expected an exact version such as 3.5.13)"
+if [[ "$FARMOS_VERSION" != "latest" && (! "$FARMOS_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$FARMOS_VERSION" == *".."*) ]]; then
+  msg_error "Invalid FARMOS_VERSION value: $FARMOS_VERSION (expected 'latest' or an exact version such as 3.5.13)"
   exit 1
 fi
 
-# Read one KEY from the per-service env file without printing secrets.
-# Callers pass only the fixed FARMOS_HOST/FARMOS_PORT key names.
 farmos_env_value() {
   local key="$1"
   sed -n "s/^${key}=//p" "$FARMOS_ENV_FILE" 2>/dev/null | tail -n 1
 }
 
-# FARMOS_HOST/FARMOS_PORT from the env file (operator-editable after
-# install), falling back to the validated install-time values.
 farmos_env_host() {
   local host=""
   if [[ -s "$FARMOS_ENV_FILE" ]]; then
@@ -154,8 +139,6 @@ farmos_env_port() {
   printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 farmos_probe_host() {
   local host="$1"
   case "$host" in
@@ -169,12 +152,7 @@ farmos_probe_host() {
 }
 
 # Bounded readiness probe: GET /user/login answers HTTP 200 once farmOS
-# (Drupal) is installed and serving. An uninstalled Drupal redirects to
-# /core/install.php (not 200), and the farmOS front page /dashboard
-# requires login (403 anonymous), so /user/login is the stable
-# unauthenticated 200 endpoint. The scheme is a validated knob
-# (FARMOS_PROBE_SCHEME, default http) instead of a hard-coded clear-text
-# scheme literal (Sonar shell:S5332).
+# (Drupal) is installed and serving.
 farmos_wait_for_health() {
   local probe_host port deadline code probe_url probe_scheme
   probe_host="$(farmos_probe_host "$(farmos_env_host)")"
@@ -206,16 +184,13 @@ fi
 msg_ok "Created farmOS service user"
 
 msg_info "Installing Dependencies"
-$STD apt-get install -y nginx
+$STD apt-get install -y ca-certificates curl jq nginx openssl
 msg_ok "Installed Dependencies"
 
 msg_info "Installing PHP 8.3 (FPM)"
 PHP_VERSION="8.3" PHP_FPM="YES" setup_php
 msg_ok "Installed PHP 8.3 (FPM)"
 
-# The standalone launcher resolves php/php-fpm/nginx from PATH after
-# relocation. setup_php provides php8.3 CLI/FPM; create the bare
-# php-fpm command symlink when the distro only ships php-fpm8.3.
 PHP_VERSION_SHORT="8.3"
 PHP_FPM_BIN="$(command -v "php-fpm${PHP_VERSION_SHORT}" || command -v php-fpm || true)"
 if [[ -z "$PHP_FPM_BIN" && -x "/usr/sbin/php-fpm${PHP_VERSION_SHORT}" ]]; then
@@ -241,47 +216,425 @@ if ! command -v nginx >/dev/null 2>&1 && [[ ! -x /usr/sbin/nginx ]]; then
   msg_error "nginx not found on PATH after apt install; refusing to continue"
   exit 1
 fi
+systemctl disable --now nginx php8.3-fpm >/dev/null 2>&1 || true
 
 msg_info "Installing PostgreSQL 16"
 PG_VERSION="16" setup_postgresql
 msg_ok "Installed PostgreSQL 16"
 
-msg_info "Fetching tap-pkg helper"
-mkdir -p /usr/local/lib/heretek
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/heretek/tap-pkg.func \
-  "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
-
-# The standalone publish job creates per-package rolling/versioned
-# releases (farmos-latest / farmos-<version>, never the repository-wide
-# latest), so point tap-pkg at the per-package tag unless the operator
-# preset TAP_RELEASE_BASE; tap-pkg.func keeps a preset value.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/farmos-latest"
-  export TAP_RELEASE_BASE
+msg_info "Downloading farmOS release from GitHub"
+if [[ "$FARMOS_VERSION" == "latest" ]]; then
+  farmos_api_url="https://api.github.com/repos/${FARMOS_REPO}/releases/latest"
+else
+  farmos_api_url="https://api.github.com/repos/${FARMOS_REPO}/releases/tags/${FARMOS_VERSION#v}"
 fi
-
-msg_info "Installing farmOS from the homebrew-tap standalone release"
-if ! tap_pkg_install farmos "$FARMOS_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of farmos failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=farmos); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+farmos_release_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 "$farmos_api_url")"
+farmos_resolved_tag="$(printf '%s' "$farmos_release_json" | jq -r '.tag_name // empty')"
+farmos_resolved_ver="${farmos_resolved_tag#v}"
+farmos_asset_url="$(printf '%s' "$farmos_release_json" | jq -r '.assets[] | select(.name | test("^farmOS-.*\\.tar\\.gz$")) | .browser_download_url' | head -n 1)"
+farmos_asset_sha256="$(printf '%s' "$farmos_release_json" | jq -r '.assets[] | select(.name | test("^farmOS-.*\\.tar\\.gz$")) | .digest // empty' | head -n 1)"
+if [[ -z "$farmos_resolved_ver" || -z "$farmos_asset_url" ]]; then
+  msg_error "Failed to resolve farmOS release tarball from ${farmos_api_url}"
   exit 1
 fi
-if [[ ! -x /opt/farmos/current/bin/farmos ]]; then
-  msg_error "Tap package activated but /opt/farmos/current/bin/farmos is missing or not executable."
+farmos_tmp_dir="$(mktemp -d /tmp/farmos-install.XXXXXX)"
+farmos_tarball="${farmos_tmp_dir}/farmos.tar.gz"
+farmos_extract="${farmos_tmp_dir}/extract"
+mkdir -p "$farmos_extract"
+if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 300 -o "$farmos_tarball" "$farmos_asset_url"; then
+  rm -rf "$farmos_tmp_dir"
+  msg_error "Failed to download farmOS tarball from ${farmos_asset_url}"
   exit 1
 fi
-ln -sf /opt/farmos/current/bin/farmos /usr/local/bin/farmos
-mkdir -p "$FARMOS_VAR_DIR"
-chown -R farmos:farmos "$FARMOS_DIR/var"
-msg_ok "Installed farmOS from the tap"
+if [[ "$farmos_asset_sha256" == sha256:* ]]; then
+  farmos_expected_hex="${farmos_asset_sha256#sha256:}"
+  if ! printf '%s  %s\n' "$farmos_expected_hex" "$farmos_tarball" | sha256sum -c --status; then
+    rm -rf "$farmos_tmp_dir"
+    msg_error "SHA-256 verification failed for farmOS tarball"
+    exit 1
+  fi
+  unset farmos_expected_hex
+fi
+tar -xzf "$farmos_tarball" -C "$farmos_extract"
+if [[ -f "${farmos_extract}/web/index.php" ]]; then
+  farmos_src_root="$farmos_extract"
+elif [[ -f "${farmos_extract}/farmOS/web/index.php" ]]; then
+  farmos_src_root="${farmos_extract}/farmOS"
+elif [[ -f "${farmos_extract}/farmos/web/index.php" ]]; then
+  farmos_src_root="${farmos_extract}/farmos"
+else
+  farmos_src_root="$(find "$farmos_extract" -maxdepth 2 -name index.php -path '*/web/index.php' -exec dirname {} \; | head -n 1)"
+  [[ -n "$farmos_src_root" ]] && farmos_src_root="$(dirname "$farmos_src_root")"
+fi
+if [[ -z "$farmos_src_root" || ! -f "${farmos_src_root}/web/index.php" || ! -f "${farmos_src_root}/vendor/autoload.php" ]]; then
+  rm -rf "$farmos_tmp_dir"
+  msg_error "Extracted farmOS archive missing web/index.php or vendor/autoload.php"
+  exit 1
+fi
+rm -rf -- "$FARMOS_APP_SRC"
+mkdir -p "$FARMOS_APP_SRC" "$FARMOS_SHARE_DIR" "$FARMOS_VAR_DIR"
+for entry in web vendor composer.json composer.lock; do
+  [[ -e "${farmos_src_root}/${entry}" ]] && cp -a "${farmos_src_root}/${entry}" "${FARMOS_APP_SRC}/"
+done
+printf '%s\n' "$farmos_resolved_ver" >"$FARMOS_VERSION_FILE"
+rm -rf "$farmos_tmp_dir"
+unset farmos_api_url farmos_release_json farmos_resolved_tag farmos_asset_url farmos_asset_sha256 farmos_tmp_dir farmos_tarball farmos_extract farmos_src_root
+msg_ok "Installed farmOS v${farmos_resolved_ver}"
+unset farmos_resolved_ver
+
+msg_info "Writing nginx mime types and farmOS launcher"
+cat <<'MIME_EOF' >"${FARMOS_SHARE_DIR}/nginx-mime.types"
+types {
+    text/html html htm shtml;
+    text/css css;
+    text/xml xml;
+    text/plain txt md;
+    text/javascript js mjs;
+    application/json json map;
+    application/ld+json jsonld;
+    application/manifest+json webmanifest;
+    application/pdf pdf;
+    application/wasm wasm;
+    application/octet-stream bin exe dll deb dmg iso img msi;
+    image/gif gif;
+    image/jpeg jpeg jpg;
+    image/png png;
+    image/svg+xml svg svgz;
+    image/webp webp;
+    image/avif avif;
+    image/x-icon ico;
+    font/woff woff;
+    font/woff2 woff2;
+    font/ttf ttf;
+    font/otf otf;
+    audio/mpeg mp3;
+    audio/ogg ogg;
+    video/mp4 mp4;
+    video/webm webm;
+}
+MIME_EOF
+
+cat <<'LAUNCHER_EOF' >/usr/local/bin/farmos
+#!/usr/bin/env bash
+set -euo pipefail
+
+FARMOS_ROOT="/opt/farmos"
+FARMOS_APP_SRC="${FARMOS_ROOT}/app-src"
+FARMOS_SHARE="${FARMOS_ROOT}/share"
+FARMOS_VERSION_FILE="${FARMOS_ROOT}/.version"
+FARMOS_PHP="php"
+FARMOS_PHP_FPM="php-fpm"
+FARMOS_NGINX="nginx"
+FARMOS_VAR_DEFAULT="${FARMOS_ROOT}/var/farmos"
+
+farmos_usage() {
+  cat <<'USAGE'
+Usage: farmos [command]
+
+  (no command) / serve   serve farmOS (nginx + php-fpm) in the foreground
+  drush [args...]        run Drush against the prepared farmOS app
+  --version              print the installed farmOS version
+  --help                 show this help
+USAGE
+}
+
+farmos_load_env_file() {
+  [[ -n "${FARMOS_ENV_FILE:-}" ]] || return 0
+  if [[ ! -f "$FARMOS_ENV_FILE" ]]; then
+    printf 'farmos: FARMOS_ENV_FILE not found: %s\n' "$FARMOS_ENV_FILE" >&2
+    return 1
+  fi
+  local env_mode
+  env_mode="$(stat -c '%a' -- "$FARMOS_ENV_FILE")" || return 1
+  if [[ "${env_mode: -2}" != "00" ]]; then
+    printf 'farmos: FARMOS_ENV_FILE must not be group/world accessible (chmod 600 %s)\n' "$FARMOS_ENV_FILE" >&2
+    return 1
+  fi
+  local env_line env_key env_val
+  while IFS= read -r env_line || [[ -n "$env_line" ]]; do
+    env_line="${env_line%$'\r'}"
+    [[ -z "$env_line" || "$env_line" == \#* ]] && continue
+    if [[ "$env_line" != *=* ]]; then
+      printf 'farmos: invalid line in %s (expected KEY=value)\n' "$FARMOS_ENV_FILE" >&2
+      return 1
+    fi
+    env_key="${env_line%%=*}"
+    env_val="${env_line#*=}"
+    if [[ ! "$env_key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+      printf 'farmos: invalid variable name in %s: %s\n' "$FARMOS_ENV_FILE" "$env_key" >&2
+      return 1
+    fi
+    export "$env_key=$env_val"
+  done < "$FARMOS_ENV_FILE"
+}
+
+farmos_host_valid() {
+  local host="$1" o1 o2 o3 o4 octet
+  case "$host" in
+  0.0.0.0 | localhost)
+    return 0
+    ;;
+  *)
+    ;;
+  esac
+  if [[ "$host" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
+    o1="${BASH_REMATCH[1]}"
+    o2="${BASH_REMATCH[2]}"
+    o3="${BASH_REMATCH[3]}"
+    o4="${BASH_REMATCH[4]}"
+    for octet in "$o1" "$o2" "$o3" "$o4"; do
+      if ((10#$octet > 255)); then
+        return 1
+      fi
+    done
+    return 0
+  fi
+  return 1
+}
+
+farmos_prepare_app() {
+  local src="$FARMOS_APP_SRC"
+  local app="$FARMOS_VAR/app"
+  local sites="$FARMOS_VAR/sites"
+  if [[ ! -d "$src/web" || ! -f "$src/vendor/autoload.php" ]]; then
+    printf 'farmos: app tree missing at %s\n' "$src" >&2
+    return 1
+  fi
+  mkdir -p "$FARMOS_VAR" "$sites"
+  if [[ ! -f "$sites/default/default.settings.php" && ! -f "$sites/default/settings.php" ]]; then
+    cp -a "$src/web/sites/." "$sites/"
+  fi
+  mkdir -p "$sites/default/files" "$sites/default/private/files"
+  chmod 700 "$sites/default/private/files" 2>/dev/null || true
+  local want
+  want="$(cat "${FARMOS_ROOT}/.target-version" 2>/dev/null || cat "$FARMOS_VERSION_FILE" 2>/dev/null || echo unknown)"
+  local stamp="$app/.farmos-version"
+  if [[ ! -d "$app" || ! -f "$stamp" || "$(cat "$stamp" 2>/dev/null || true)" != "$want" ]]; then
+    local staging="$FARMOS_VAR/.app.new.$$"
+    local old="$FARMOS_VAR/.app.old.$$"
+    rm -rf -- "$staging" "$old"
+    mkdir -p "$staging"
+    cp -a "$src/." "$staging/"
+    rm -rf -- "$staging/web/sites"
+    ln -s ../../sites "$staging/web/sites"
+    printf '%s\n' "$want" > "$staging/.farmos-version"
+    if [[ -d "$app" ]]; then
+      mv -- "$app" "$old"
+    fi
+    mv -- "$staging" "$app"
+    rm -rf -- "$old"
+  fi
+}
+
+farmos_nginx_escape() {
+  local value="$1"
+  value="${value//\\/\\\\}"
+  value="${value//\"/\\\"}"
+  printf '%s' "$value"
+}
+
+farmos_render_configs() {
+  local run_dir="$1" host="$2" port="$3" sock="$4" app_root="$5"
+  local esc_run esc_app
+  esc_run="$(farmos_nginx_escape "$run_dir")"
+  esc_app="$(farmos_nginx_escape "$app_root")"
+  cp "$FARMOS_SHARE/nginx-mime.types" "$run_dir/mime.types"
+  cat > "$run_dir/php-fpm.conf" <<EOF
+[global]
+pid = ${run_dir}/php-fpm.pid
+error_log = ${run_dir}/logs/php-fpm-error.log
+daemonize = no
+log_level = notice
+
+[farmos]
+listen = ${sock}
+listen.mode = 0660
+pm = dynamic
+pm.max_children = 5
+pm.start_servers = 1
+pm.min_spare_servers = 1
+pm.max_spare_servers = 3
+catch_workers_output = yes
+decorate_workers_output = no
+clear_env = no
+php_admin_value[memory_limit] = 256M
+php_admin_value[max_execution_time] = 240
+php_admin_value[max_input_time] = 240
+php_admin_value[max_input_vars] = 5000
+php_admin_value[post_max_size] = 100M
+php_admin_value[upload_max_filesize] = 100M
+php_admin_value[expose_php] = Off
+php_admin_value[realpath_cache_size] = 4096K
+php_admin_value[realpath_cache_ttl] = 3600
+php_admin_flag[log_errors] = on
+EOF
+  local nginx_user=""
+  if [[ "$(id -u)" == "0" ]]; then
+    nginx_user="user root root;"
+  fi
+  cat > "$run_dir/nginx.conf" <<EOF
+pid "${esc_run}/nginx.pid";
+error_log "${esc_run}/logs/error.log";
+${nginx_user}
+worker_processes 1;
+events { worker_connections 1024; }
+http {
+    access_log "${esc_run}/logs/access.log";
+    client_body_temp_path "${esc_run}/tmp/client_body";
+    proxy_temp_path "${esc_run}/tmp/proxy";
+    fastcgi_temp_path "${esc_run}/tmp/fastcgi";
+    uwsgi_temp_path "${esc_run}/tmp/uwsgi";
+    scgi_temp_path "${esc_run}/tmp/scgi";
+    include "${esc_run}/mime.types";
+    default_type application/octet-stream;
+    sendfile on;
+    keepalive_timeout 65;
+    server_tokens off;
+    client_max_body_size 100m;
+    fastcgi_read_timeout 240s;
+    server {
+        listen ${host}:${port};
+        server_name _;
+        root "${esc_app}";
+        index index.php;
+        location = /favicon.ico { access_log off; log_not_found off; }
+        location = /robots.txt { allow all; log_not_found off; access_log off; }
+        location ~ ^/sites/.*/private/ { return 403; }
+        location ~ ^/sites/[^/]+/files/.*\.php$ { deny all; }
+        location ~ ^/(?:core|modules|profiles|themes)/.*\.(?:txt|md|php|inc|install|module|profile|po|sh|sql|twig|yml|bak|orig|swp)$ { deny all; }
+        location ~* /\.(?!well-known) { deny all; }
+        location ~ ^/sites/.*/files/styles/ { try_files \$uri @rewrite; }
+        location ~ ^(/[a-z\-]+)?/system/files/ { try_files \$uri /index.php?\$query_string; }
+        location @rewrite { rewrite ^ /index.php; }
+        location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|svgz|webp|avif|woff|woff2|ttf|otf|eot)$ {
+            try_files \$uri @rewrite;
+            expires max;
+            log_not_found off;
+        }
+        location ~ \.php$ {
+            try_files \$uri =404;
+            fastcgi_split_path_info ^(.+?\.php)(/.*)$;
+            fastcgi_param QUERY_STRING \$query_string;
+            fastcgi_param REQUEST_METHOD \$request_method;
+            fastcgi_param CONTENT_TYPE \$content_type;
+            fastcgi_param CONTENT_LENGTH \$content_length;
+            fastcgi_param SCRIPT_NAME \$fastcgi_script_name;
+            fastcgi_param SCRIPT_FILENAME \$document_root\$fastcgi_script_name;
+            fastcgi_param REQUEST_URI \$request_uri;
+            fastcgi_param DOCUMENT_URI \$document_uri;
+            fastcgi_param DOCUMENT_ROOT \$document_root;
+            fastcgi_param SERVER_PROTOCOL \$server_protocol;
+            fastcgi_param REQUEST_SCHEME \$scheme;
+            fastcgi_param HTTPS \$https if_not_empty;
+            fastcgi_param GATEWAY_INTERFACE CGI/1.1;
+            fastcgi_param SERVER_SOFTWARE nginx/\$nginx_version;
+            fastcgi_param REMOTE_ADDR \$remote_addr;
+            fastcgi_param REMOTE_PORT \$remote_port;
+            fastcgi_param SERVER_ADDR \$server_addr;
+            fastcgi_param SERVER_PORT \$server_port;
+            fastcgi_param SERVER_NAME \$server_name;
+            fastcgi_param HTTP_PROXY "";
+            fastcgi_pass unix:${sock};
+            fastcgi_buffers 16 16k;
+            fastcgi_buffer_size 32k;
+        }
+        location / {
+            try_files \$uri /index.php?\$query_string;
+        }
+    }
+}
+EOF
+}
+
+farmos_start_server() {
+  local host="$1" port="$2"
+  farmos_prepare_app
+  local run_dir="$FARMOS_VAR/run"
+  mkdir -p "$run_dir/logs" "$run_dir/tmp/client_body" \
+    "$run_dir/tmp/proxy" "$run_dir/tmp/fastcgi" \
+    "$run_dir/tmp/uwsgi" "$run_dir/tmp/scgi"
+  run_dir="$(cd "$run_dir" && pwd -P)"
+  local sock="$run_dir/php-fpm.sock"
+  farmos_render_configs "$run_dir" "$host" "$port" "$sock" "$FARMOS_VAR/app/web"
+  rm -f "$sock"
+  local -a fpm_args
+  fpm_args=(-F -y "$run_dir/php-fpm.conf")
+  if [[ "$(id -u)" == "0" ]]; then
+    fpm_args=(-F -y "$run_dir/php-fpm.conf" -R)
+  fi
+  "$FARMOS_PHP_FPM" "${fpm_args[@]}" &
+  local fpm_pid=$!
+  "$FARMOS_NGINX" -c "$run_dir/nginx.conf" -p "$run_dir" -g 'daemon off;' &
+  local nginx_pid=$!
+  local stopping=0
+  trap 'stopping=1; kill -TERM "$fpm_pid" "$nginx_pid" 2>/dev/null || true' TERM INT
+  while kill -0 "$fpm_pid" 2>/dev/null && kill -0 "$nginx_pid" 2>/dev/null; do
+    sleep 1
+  done
+  if ((stopping == 0)); then
+    kill -TERM "$fpm_pid" "$nginx_pid" 2>/dev/null || true
+  fi
+  local rc=0
+  wait "$fpm_pid" 2>/dev/null || rc=1
+  wait "$nginx_pid" 2>/dev/null || rc=1
+  if ((stopping == 1)); then
+    exit 0
+  fi
+  exit "$rc"
+}
+
+case "${1:-}" in
+-h | --help | help)
+  farmos_usage
+  exit 0
+  ;;
+--version | version)
+  ver="$(cat "$FARMOS_VERSION_FILE" 2>/dev/null || echo unknown)"
+  printf 'farmos %s\n' "$ver"
+  exit 0
+  ;;
+drush)
+  shift
+  farmos_load_env_file
+  FARMOS_VAR="${FARMOS_VAR:-$FARMOS_VAR_DEFAULT}"
+  mkdir -p "$FARMOS_VAR"
+  FARMOS_VAR="$(cd "$FARMOS_VAR" && pwd -P)"
+  farmos_prepare_app
+  cd "$FARMOS_VAR/app"
+  exec "$FARMOS_PHP" -d memory_limit=256M vendor/bin/drush "$@"
+  ;;
+"" | serve | start)
+  ;;
+*)
+  printf 'farmos: unknown command: %s (try --help)\n' "$1" >&2
+  exit 2
+  ;;
+esac
+
+farmos_load_env_file
+FARMOS_VAR="${FARMOS_VAR:-$FARMOS_VAR_DEFAULT}"
+FARMOS_HOST="${FARMOS_HOST:-127.0.0.1}"
+FARMOS_PORT="${FARMOS_PORT:-18130}"
+if [[ ! "$FARMOS_PORT" =~ ^[0-9]+$ ]] || ((10#$FARMOS_PORT < 1 || 10#$FARMOS_PORT > 65535)); then
+  printf 'farmos: invalid FARMOS_PORT: %s (expected 1-65535)\n' "$FARMOS_PORT" >&2
+  exit 1
+fi
+FARMOS_PORT=$((10#$FARMOS_PORT))
+if ! farmos_host_valid "$FARMOS_HOST"; then
+  printf 'farmos: invalid FARMOS_HOST: %s\n' "$FARMOS_HOST" >&2
+  exit 1
+fi
+mkdir -p "$FARMOS_VAR"
+FARMOS_VAR="$(cd "$FARMOS_VAR" && pwd -P)"
+farmos_start_server "$FARMOS_HOST" "$FARMOS_PORT"
+LAUNCHER_EOF
+chmod 0755 /usr/local/bin/farmos
+chown -R farmos:farmos "$FARMOS_DIR"
+msg_ok "Created farmOS launcher"
 
 msg_info "Seeding farmOS secrets and PostgreSQL database"
 farmos_admin_password=""
 if [[ -s "$FARMOS_ENV_FILE" ]]; then
-  # Never regenerate secrets over an existing env file: the running
-  # database role and Drupal hash_salt already agree with its values.
   msg_info "Existing ${FARMOS_ENV_FILE} preserved; secrets not regenerated"
   if [[ -s "$FARMOS_CREDS_FILE" ]]; then
     farmos_admin_password="$(sed -n 's/^admin password: //p' "$FARMOS_CREDS_FILE" | head -n 1)"
@@ -290,9 +643,6 @@ else
   farmos_db_password="$(openssl rand -hex 32)"
   farmos_hash_salt="$(openssl rand -hex 32)"
   farmos_admin_password="$(openssl rand -hex 16)"
-  # Pre-create the credentials file mode 0600 so the helper's append
-  # never lands in a world-readable file, then enforce the mode again
-  # after the helper has written the generated password into it.
   (
     umask 077
     : >"$FARMOS_DB_CREDS_FILE"
@@ -437,7 +787,7 @@ case "$(farmos_env_host)" in
   msg_info "Warning: farmOS binds $(farmos_env_host):$(farmos_env_port) in plain HTTP (nginx has no TLS listener configured). Do not expose it raw to the internet; front it with a TLS reverse proxy and/or restrict it to a trusted network."
   ;;
 esac
-msg_info "Note: log in at http://127.0.0.1:$(farmos_env_port)/user/login with username admin; the generated admin and PostgreSQL passwords are only in ${FARMOS_CREDS_FILE} (mode 0600, root only) and never printed. PostgreSQL 16 runs in this container; the database/user is farmos and the Drupal sites state (settings.php, files, private files) lives under ${FARMOS_VAR_DIR}/sites outside the versioned tap keg."
+msg_info "Note: log in at http://127.0.0.1:$(farmos_env_port)/user/login with username admin; the generated admin and PostgreSQL passwords are only in ${FARMOS_CREDS_FILE} (mode 0600, root only) and never printed. PostgreSQL 16 runs in this container; the database/user is farmos and the Drupal sites state (settings.php, files, private files) lives under ${FARMOS_VAR_DIR}/sites."
 msg_info "Note: farmOS cron does not run automatically. Schedule runuser -u farmos -- env FARMOS_ENV_FILE=${FARMOS_ENV_FILE} /usr/local/bin/farmos drush cron weekly (for example in /etc/cron.d). The GEOS PHP extension built by upstream's Docker image is not included in the Debian PHP packages; farmOS runs without it but geometry calculations are less accurate."
 
 motd_ssh

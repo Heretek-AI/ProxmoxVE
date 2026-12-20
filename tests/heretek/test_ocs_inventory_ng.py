@@ -1,26 +1,18 @@
 #!/usr/bin/env python3
-"""Regression tests for the OCS Inventory NG LXC installer (issue #455).
+"""Regression tests for the native OCS Inventory NG LXC installer.
 
-Covers the contract the installer must keep:
-  * the ct script's first three lines stay byte-identical to the template
-    and NSAPP is pinned after variables() so the spaced APP name maps to
-    install/ocs-inventory-ng-install.sh,
-  * installation consumes the homebrew-tap standalone package through
-    tap_pkg_install ocs-inventory-ng with the exact 3.1.0 pin (releases-
-    shaped per-package manifest: "latest" fails closed) and the
-    per-package rolling release base,
-  * PostgreSQL 15 is provisioned through the core helpers with a
-    generated ocsdb/ocsuser password stored only in mode-0600 files and
-    never printed; existing env files are preserved, never regenerated
-    over, and the default migration admin/admin password is replaced,
-  * the env reader parses OCS_INVENTORY_NG_HOST/PORT (bind/port fall back
-    to loopback 18120), host/port validation accepts only loopback,
-    localhost, ::1 or dotted-quad IPv4 and 1-65535, and the bounded
-    /api-check/ probe checks both HTTP 200 and "API is online!",
-  * updates run tap_pkg_update before stopping the service, migrate before
-    restart and roll back once when migrate/restart/probe fails; the
-    minutely automation timer is installed,
-  * catalog metadata and resource defaults agree with the ct script.
+Covers the contract the installer and updater must keep:
+  * ct script's first three lines stay byte-identical to ct/ztnet.sh and
+    NSAPP is pinned to ocs-inventory-ng,
+  * native installation fetches upstream backend and frontend releases
+    directly from GitHub, sets up a Python 3.13 venv with gunicorn,
+    nginx, PostgreSQL 15, and state-boundary patches without tap-pkg,
+  * existing env files are preserved, secrets live only in mode-0600
+    files and never printed, and admin/admin is replaced before startup,
+  * host/port validation, env parsing, and bounded /api-check/ probe
+    ("API is online!") work deterministically,
+  * native updater stages and builds before stop, migrates before
+    restart, records version after probe, and rolls back on failure.
 """
 
 from __future__ import annotations
@@ -66,8 +58,6 @@ class OcsInventoryNgInstallerTests(unittest.TestCase):
             ["bash", "-c", script], capture_output=True, text=True, timeout=60
         )
 
-    # --- structure: header, slug, pin, release base -------------------
-
     def test_ct_header_nsapp_and_port(self) -> None:
         ztnet = (REPO_ROOT / "ct" / "ztnet.sh").read_text().splitlines()[:3]
         self.assertEqual(self.ct.splitlines()[:3], ztnet)
@@ -88,56 +78,56 @@ class OcsInventoryNgInstallerTests(unittest.TestCase):
         self.assertNotIn("wait -n", self.ct)
         self.assertNotIn("wait -n", self.installer)
 
-    def test_installer_uses_tap_pkg_pinned_and_fails_closed(self) -> None:
+    def test_no_tap_pkg_banner_or_local_paths(self) -> None:
+        for name, text in (
+            ("ct", self.ct),
+            ("install", self.installer),
+            ("meta", META.read_text()),
+        ):
+            self.assertNotIn("tap_pkg", text, name)
+            self.assertNotIn("tap-pkg", text, name)
+            self.assertNotIn("agent:ready", text, name)
+            self.assertNotIn("figlet", text, name)
+            self.assertNotIn("toilet", text, name)
+            self.assertNotIn("/home/john", text, name)
+            self.assertNotIn("file:///", text, name)
+
+    def test_installer_native_github_python_venv_and_service(self) -> None:
         self.assertIn(
-            'OCS_INVENTORY_NG_VERSION="${OCS_INVENTORY_NG_VERSION:-3.1.0}"',
+            'OCS_INVENTORY_NG_BACKEND_REPO="OCSInventory-NG/OCSInventory-Server-Backend-Rework"',
             self.installer,
         )
         self.assertIn(
-            'TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/ocs-inventory-ng-latest"',
+            'OCS_INVENTORY_NG_FRONTEND_REPO="OCSInventory-NG/OCSInventory-Server-Frontend-Rework"',
             self.installer,
         )
         self.assertIn(
-            'if ! tap_pkg_install ocs-inventory-ng "$OCS_INVENTORY_NG_VERSION" "$TAP_ARCH"; then',
-            self.installer,
+            "--proto '=https' --proto-redir '=https' --tlsv1.2", self.installer
         )
-        self.assertIn(
-            "curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2",
-            self.installer,
-        )
+        self.assertIn("python3.13 -m venv --clear", self.installer)
+        self.assertIn("ocs_inventory_ng_patch_backend", self.installer)
+        self.assertIn("ocs_inventory_ng_write_mime_types", self.installer)
+        self.assertIn("ocs_inventory_ng_write_launcher", self.installer)
         self.assertIn('PG_VERSION="15" setup_postgresql', self.installer)
         self.assertIn(
             'PG_DB_NAME="ocsdb" PG_DB_USER="ocsuser" PG_DB_PASS="$ocs_db_password"',
             self.installer,
         )
-        self.assertIn(
-            "/opt/ocs-inventory-ng/current/bin/ocs-inventory-ng", self.installer
-        )
+        self.assertIn("/usr/local/bin/ocs-inventory-ng", self.installer)
         self.assertIn("/opt/ocs-inventory-ng/ocs-inventory-ng.env", self.installer)
         self.assertIn("/root/ocs-inventory-ng-credentials.txt", self.installer)
         self.assertIn("ocs-inventory-ng-automation.timer", self.installer)
         self.assertIn("OnCalendar=minutely", self.installer)
 
-    def test_updater_order_pin_migrate_probe_and_rollback(self) -> None:
-        # ProxmoxVE keeps update_script in the ct launcher; the guest
-        # install script only creates the container service.
+    def test_updater_order_migrate_probe_and_rollback(self) -> None:
         update = self.ct[self.ct.index("function update_script()") :]
-        self.assertIn('local version="3.1.0"', update)
-        self.assertIn(
-            'tap_pkg_update ocs-inventory-ng "$version" "${TAP_ARCH:-linux-x86_64}"',
-            update,
-        )
-        self.assertIn("tap_pkg_rollback ocs-inventory-ng", self.ct)
+        self.assertIn("ocs_inventory_ng_patch_backend", self.ct)
+        self.assertIn("python3.13 -m venv", update)
         self.assertIn("ocs_inventory_ng_run_migrate", self.ct)
-        self.assertIn("ocs_inventory_ng_run_migrate", self.installer)
         self.assertIn("/api-check/", self.ct)
-        self.assertIn("/api-check/", self.installer)
         self.assertIn("ocs_inventory_ng_rollback_and_probe", self.ct)
-        self.assertIn("ocs_inventory_ng_rollback_and_probe", self.installer)
-        # Download/verify (tap_pkg_update) precedes the first stop/restart,
-        # then migrations, then restart and the bounded health probe.
         self.assertLess(
-            update.index("tap_pkg_update ocs-inventory-ng"),
+            update.index("curl -fsSL"),
             update.index("systemctl stop ocs-inventory-ng"),
         )
         self.assertLess(
@@ -148,13 +138,10 @@ class OcsInventoryNgInstallerTests(unittest.TestCase):
             update.index("ocs_inventory_ng_run_migrate"),
             update.index("systemctl restart ocs-inventory-ng"),
         )
-        # Rollback only when current actually changed on failure.
-        self.assertIn("current_before=", update)
-        self.assertIn("current_after=", update)
-        self.assertIn('if [[ "$current_after" != "$current_before" ]]; then', update)
-        self.assertIn("ocs_inventory_ng_wait_for_health", update)
-        self.assertNotIn("prisma", self.installer)
-        self.assertNotIn("node -v", self.installer)
+        self.assertLess(
+            update.index("ocs_inventory_ng_wait_for_health"),
+            update.index('>"$OCS_INVENTORY_NG_VERSION_FILE"'),
+        )
 
     def test_env_file_permissions_preservation_and_admin_password(self) -> None:
         self.assertIn(
@@ -182,7 +169,6 @@ class OcsInventoryNgInstallerTests(unittest.TestCase):
         self.assertIn("setup_postgresql_db", self.installer)
         self.assertIn("motd_ssh", self.installer)
         self.assertIn("cleanup_lxc", self.installer)
-        # Never echo/print generated secrets to the terminal.
         for secret in (
             "ocs_db_password",
             "ocs_secret_key",
@@ -193,20 +179,16 @@ class OcsInventoryNgInstallerTests(unittest.TestCase):
                 self.installer, rf"msg_(info|ok|warn|error)[^\n]*\$\{{?{secret}\b"
             )
             self.assertNotRegex(self.installer, rf"echo[^\n]*\$\{{?{secret}\b")
-        # Default admin/admin is replaced through the launcher env, never argv.
         self.assertIn(
             'u.set_password(os.environ["OCS_ADMIN_PASSWORD"])', self.installer
         )
         self.assertNotIn('set_password("admin")', self.installer)
-        # Heredoc delimiters at column 0 for embedded systemd units.
         for delimiter in ("EOF",):
             for line in self.installer.splitlines():
                 if line.strip() == delimiter and not line.startswith(delimiter):
                     self.fail(
                         f"heredoc delimiter {delimiter} not at column 0: {line!r}"
                     )
-
-    # --- behavioral: host/port validation ------------------------------
 
     def test_host_and_port_validation(self) -> None:
         host_fn = _extract_function(self.installer, "ocs_inventory_ng_host_valid")
@@ -270,8 +252,6 @@ class OcsInventoryNgInstallerTests(unittest.TestCase):
         for p in ("0", "65536", "abc", "-1", "", "80x"):
             self.assertIn(f"BAD {p}", out)
 
-    # --- behavioral: env parsing + fallback ---------------------------
-
     def test_env_host_port_parsing_and_fallback(self) -> None:
         for source, host_fn, port_fn in (
             (self.ct, "ocs_inventory_ng_config_host", "ocs_inventory_ng_config_port"),
@@ -302,7 +282,6 @@ class OcsInventoryNgInstallerTests(unittest.TestCase):
                 self.assertEqual(proc.returncode, 0, proc.stderr)
                 self.assertEqual(proc.stdout.strip(), "0.0.0.0 18099")
 
-                # Missing/malformed values fall back to loopback and 18120.
                 with tempfile.TemporaryDirectory() as tmp:
                     envfile = Path(tmp) / "ocs.env"
                     envfile.write_text(
@@ -342,8 +321,6 @@ class OcsInventoryNgInstallerTests(unittest.TestCase):
             self.assertIn("192.168.31.10=192.168.31.10", proc.stdout)
             self.assertIn("::1=[::1]", proc.stdout)
 
-    # --- behavioral: health probe -------------------------------------
-
     def test_health_probe_requires_200_and_body_token(self) -> None:
         for source in (self.installer, self.ct):
             helper = _extract_function(source, "ocs_inventory_ng_health_once")
@@ -370,19 +347,15 @@ class OcsInventoryNgInstallerTests(unittest.TestCase):
                     expected,
                     f"body={body} code={code} stderr={proc.stderr}",
                 )
-            # Request is scheme-restricted and bounded.
             self.assertIn("--proto '=http'", helper)
             self.assertIn("--max-time 5", helper)
             self.assertIn("--connect-timeout 2", helper)
 
     def test_wait_for_health_is_bounded_and_hits_api_check(self) -> None:
         for source in (self.installer, self.ct):
-            text = source
-            self.assertIn("deadline=$((SECONDS + 180))", text)
-            self.assertIn("/api-check/", text)
-            self.assertIn("sleep 3", text)
-
-    # --- metadata ------------------------------------------------------
+            self.assertIn("deadline=$((SECONDS + 180))", source)
+            self.assertIn("/api-check/", source)
+            self.assertIn("sleep 3", source)
 
     def test_metadata_matches_script_and_contract(self) -> None:
         meta = self.meta
@@ -414,12 +387,10 @@ class OcsInventoryNgInstallerTests(unittest.TestCase):
             "mode 0600",
             "127.0.0.1:18120",
             "TLS reverse proxy",
-            "3.1.0",
             "GPL-3.0-only",
             "ocs-inventory-ng-automation.timer",
         ):
             self.assertIn(needle, note_text)
-        # No scheme-less host:port literal in JSON notes/description (S5332 parity).
         self.assertNotIn("http://example.com", meta["description"])
 
 

@@ -14,53 +14,46 @@ network_check
 update_os
 
 # XWiki settings. All values can be preset for unattended installs.
-#   XWIKI_VERSION   Tap package version (default: 18.10.1, the version
-#                   pinned by homebrew-tap pkg/packages.json and its
-#                   formula). Must be an exact version; "latest" is
-#                   rejected because the per-package xwiki-latest release
-#                   ships a releases-shaped manifest that tap_pkg_install
-#                   cannot resolve "latest" from.
+#   XWIKI_VERSION   Release version to install (default: latest from
+#                   maven.xwiki.org, or an exact version like 18.10.1)
 #   XWIKI_HOST      Listen address written to the env file as
 #                   XWIKI_HOST (default: var_xwiki_host from the ct
-#                   script, else 127.0.0.1, the tap formula service bind.
-#                   Set 0.0.0.0 or a LAN address only behind a TLS
-#                   reverse proxy: Tomcat speaks plain HTTP.)
+#                   script, else 127.0.0.1. Set 0.0.0.0 or a LAN
+#                   address only behind a TLS reverse proxy: Tomcat
+#                   speaks plain HTTP.)
 #   XWIKI_PORT      Listen port (default: var_xwiki_port from the ct
-#                   script, else 18121, the tap registry port; upstream
-#                   Tomcat default is 8080)
-#   TAP_ARCH        Tap package arch (default: linux-x86_64, the only
-#                   arch the standalone pipeline publishes for xwiki)
-#   TAP_RELEASE_BASE Tap release base override (default: the per-package
-#                   xwiki-latest rolling release)
-# The tap package is a script-only text keg: pre-extracted XWiki 18.10.1
-# WAR, Apache Tomcat 10.1.63, the PostgreSQL JDBC 42.7.15 driver, and a
-# self-locating bin/xwiki launcher. PostgreSQL 16 runs in this container
-# via the core setup_postgresql helpers (database and user "xwiki"); the
-# installer generates the database password once into the mode-0600 env
-# file /opt/xwiki/xwiki.env and never regenerates it over an existing
-# file. Java 25 (openjdk-25-jre-headless) and PostgreSQL run here; LibreOffice
-# and office-document conversion are NOT bundled. Editable XWiki config
-# (hibernate.cfg.xml, xwiki.properties, xwiki.cfg) is seeded once from
-# the keg samples under /opt/xwiki/var/xwiki/data (mode 0600) and
-# preserved across restarts/updates; the launcher syncs it into the
-# deployed webapp before every start.
-XWIKI_VERSION="${XWIKI_VERSION:-18.10.1}"
+#                   script, else 18121; upstream Tomcat default is 8080)
+# Downloads the official XWiki WAR from maven.xwiki.org (SHA-1 verified),
+# Apache Tomcat 10.1.63 (SHA-256 verified), and the PostgreSQL JDBC
+# driver (SHA-256 verified), installs Java 25 (openjdk-25-jre-headless)
+# and PostgreSQL 16 (setup_postgresql), and writes /usr/local/bin/xwiki.
+# Editable XWiki config (hibernate.cfg.xml, xwiki.properties, xwiki.cfg)
+# is seeded once under /opt/xwiki/var/xwiki/data (mode 0600) and
+# preserved across restarts/updates.
+XWIKI_VERSION="${XWIKI_VERSION:-latest}"
 XWIKI_HOST="${XWIKI_HOST:-${var_xwiki_host:-127.0.0.1}}"
 XWIKI_PORT="${XWIKI_PORT:-${var_xwiki_port:-18121}}"
-TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
-XWIKI_VERSION_PIN="18.10.1"
 XWIKI_DEFAULT_HOST="127.0.0.1"
 XWIKI_DEFAULT_PORT="18121"
 XWIKI_PROBE_PATH="/bin/view/Main/"
-# Stable per-service files outside the versioned tap keg. The env file
-# holds the generated PostgreSQL password, so it is mode 0600; the
-# credentials file is the core helper's operator copy (root only).
+XWIKI_MAVEN_BASE="https://maven.xwiki.org/releases/org/xwiki/platform/xwiki-platform-distribution-war"
+XWIKI_TOMCAT_VERSION="10.1.63"
+XWIKI_TOMCAT_URL="https://archive.apache.org/dist/tomcat/tomcat-10/v${XWIKI_TOMCAT_VERSION}/bin/apache-tomcat-${XWIKI_TOMCAT_VERSION}.tar.gz"
+XWIKI_TOMCAT_SHA256="3672298a13a4ae32ea0608cf90a570e1ee1b7301395af088178dc5c91383d72a"
+XWIKI_PG_JDBC_VERSION="42.7.15"
+XWIKI_PG_JDBC_URL="https://repo1.maven.org/maven2/org/postgresql/postgresql/${XWIKI_PG_JDBC_VERSION}/postgresql-${XWIKI_PG_JDBC_VERSION}.jar"
+XWIKI_PG_JDBC_SHA256="9776fca62dfc84f312d5c1aff9791f6f3cf56d518a8eca4a3a8dca7a95ef8881"
+
+XWIKI_ROOT="/opt/xwiki"
+XWIKI_TOMCAT_HOME="/opt/xwiki/tomcat"
+XWIKI_WEBAPP_SRC="/opt/xwiki/webapp/ROOT"
+XWIKI_VERSION_FILE="/opt/xwiki/.version"
 XWIKI_ENV_FILE="/opt/xwiki/xwiki.env"
 XWIKI_CREDS_FILE="/root/xwiki-db-credentials.txt"
 XWIKI_VAR_DIR="/opt/xwiki/var/xwiki"
 XWIKI_DATA_DIR="${XWIKI_VAR_DIR}/data"
-XWIKI_SAMPLE_DIR="/opt/xwiki/current/share/xwiki"
-XWIKI_WEBINF_SAMPLE_DIR="/opt/xwiki/current/libexec/xwiki/webapps/ROOT/WEB-INF"
+XWIKI_SAMPLE_DIR="/opt/xwiki/share/xwiki"
+XWIKI_WEBINF_SAMPLE_DIR="${XWIKI_WEBAPP_SRC}/WEB-INF"
 
 # HTTPS-only curl options shared by every download below.
 CURL_HTTPS_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2)
@@ -118,8 +111,8 @@ if ! xwiki_host_valid "$XWIKI_HOST"; then
   msg_error "Invalid XWIKI_HOST value: $XWIKI_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, localhost, ::1, or ::)"
   exit 1
 fi
-if [[ "$XWIKI_VERSION" == "latest" || ! "$XWIKI_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$XWIKI_VERSION" == *".."* ]]; then
-  msg_error "Invalid XWIKI_VERSION value: $XWIKI_VERSION (expected an exact version such as 18.10.1)"
+if [[ "$XWIKI_VERSION" != "latest" && (! "$XWIKI_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$XWIKI_VERSION" == *".."*) ]]; then
+  msg_error "Invalid XWIKI_VERSION value: $XWIKI_VERSION (expected 'latest' or an exact version such as 18.10.1)"
   exit 1
 fi
 
@@ -254,8 +247,7 @@ xwiki_patch_hibernate() {
 }
 
 # Seed the editable XWiki config under the stable data directory only
-# when each file is absent; existing files are never overwritten. The
-# launcher also seeds them if a service is started without this step.
+# when each file is absent; existing files are never overwritten.
 xwiki_seed_config() {
   local db_password="$1"
   local template="$XWIKI_SAMPLE_DIR/hibernate.cfg.xml"
@@ -263,7 +255,7 @@ xwiki_seed_config() {
   chmod 700 "$XWIKI_DATA_DIR"
   if [[ ! -f "$XWIKI_DATA_DIR/hibernate.cfg.xml" ]]; then
     if [[ ! -s "$template" ]]; then
-      msg_error "Packaged XWiki hibernate sample not found at ${template}; the tap package did not stage it."
+      msg_error "XWiki hibernate sample not found at ${template}"
       return 1
     fi
     (
@@ -273,7 +265,7 @@ xwiki_seed_config() {
   fi
   if [[ ! -f "$XWIKI_DATA_DIR/xwiki.properties" ]]; then
     if [[ ! -s "$XWIKI_WEBINF_SAMPLE_DIR/xwiki.properties" ]]; then
-      msg_error "Packaged XWiki properties sample not found at ${XWIKI_WEBINF_SAMPLE_DIR}/xwiki.properties."
+      msg_error "XWiki properties sample not found at ${XWIKI_WEBINF_SAMPLE_DIR}/xwiki.properties."
       return 1
     fi
     local data_esc
@@ -286,7 +278,7 @@ xwiki_seed_config() {
   fi
   if [[ ! -f "$XWIKI_DATA_DIR/xwiki.cfg" ]]; then
     if [[ ! -s "$XWIKI_WEBINF_SAMPLE_DIR/xwiki.cfg" ]]; then
-      msg_error "Packaged XWiki config sample not found at ${XWIKI_WEBINF_SAMPLE_DIR}/xwiki.cfg."
+      msg_error "XWiki config sample not found at ${XWIKI_WEBINF_SAMPLE_DIR}/xwiki.cfg."
       return 1
     fi
     (
@@ -301,16 +293,15 @@ msg_info "Installing Dependencies"
 $STD apt install -y \
   ca-certificates \
   curl \
-  jq \
   openjdk-25-jre-headless \
   openssl \
-  zstd
+  unzip
 msg_ok "Installed Dependencies"
 
 msg_info "Verifying Java 25"
 java_major="$(java -version 2>&1 | sed -n 's/.*version "\([0-9][0-9]*\).*/\1/p' | head -n 1)"
 if [[ "$java_major" != "25" ]]; then
-  msg_error "XWiki requires Java 25 (OpenJDK 25) for the packaged Tomcat/XWiki build (found: ${java_major:-none}); refusing to continue."
+  msg_error "XWiki requires Java 25 (OpenJDK 25) for Tomcat/XWiki (found: ${java_major:-none}); refusing to continue."
   exit 1
 fi
 msg_ok "Verified Java 25 ($(java -version 2>&1 | head -n 1))"
@@ -320,90 +311,217 @@ msg_info "Installing PostgreSQL 16"
 PG_VERSION="16" setup_postgresql
 msg_ok "Installed PostgreSQL 16"
 
-msg_info "Fetching tap-pkg helper"
-mkdir -p /usr/local/lib/heretek
-curl -fsSL "${CURL_HTTPS_OPTS[@]}" -o /usr/local/lib/heretek/tap-pkg.func \
-  "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
-
-# The standalone publish job creates per-package rolling/versioned
-# releases (xwiki-latest / xwiki-<version>, never the repository-wide
-# latest), so point tap-pkg at the per-package tag unless the operator
-# preset TAP_RELEASE_BASE; tap-pkg.func keeps a preset value. Until the
-# xwiki standalone artifact is published this fails closed and activates
-# nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/xwiki-latest"
-  export TAP_RELEASE_BASE
-fi
-
-msg_info "Installing XWiki from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts array,
-# but the per-package tap release ships a releases-shaped manifest
-# ({"schema_version":1,"package":...,"latest":...,
-# "releases":{"18.10.1":{"linux-x86_64":{...}}}}), so resolving "latest"
-# finds no entry and fails closed. Keep the pin in step with homebrew-tap
-# pkg/packages.json.
-if ! tap_pkg_install xwiki "$XWIKI_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of xwiki failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=xwiki); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+msg_info "Installing Apache Tomcat ${XWIKI_TOMCAT_VERSION} and PostgreSQL JDBC driver"
+mkdir -p "$XWIKI_ROOT" "$XWIKI_SAMPLE_DIR" "$XWIKI_TOMCAT_HOME" "$(dirname "$XWIKI_WEBAPP_SRC")"
+xwiki_tmp_dir="$(mktemp -d /tmp/xwiki-install.XXXXXX)"
+if ! curl -fsSL "${CURL_HTTPS_OPTS[@]}" --connect-timeout 10 --max-time 300 -o "${xwiki_tmp_dir}/tomcat.tar.gz" "$XWIKI_TOMCAT_URL"; then
+  rm -rf "$xwiki_tmp_dir"
+  msg_error "Failed to download Apache Tomcat ${XWIKI_TOMCAT_VERSION}"
   exit 1
 fi
-if [[ ! -x /opt/xwiki/current/bin/xwiki ]]; then
-  msg_error "Tap package activated but /opt/xwiki/current/bin/xwiki is missing or not executable."
+if ! printf '%s  %s\n' "$XWIKI_TOMCAT_SHA256" "${xwiki_tmp_dir}/tomcat.tar.gz" | sha256sum -c --status; then
+  rm -rf "$xwiki_tmp_dir"
+  msg_error "SHA-256 verification failed for Apache Tomcat ${XWIKI_TOMCAT_VERSION}"
   exit 1
 fi
-ln -sf /opt/xwiki/current/bin/xwiki /usr/local/bin/xwiki
-msg_ok "Installed XWiki from the tap ($(xwiki --version 2>/dev/null || printf 'version probe failed'))"
+tar -xzf "${xwiki_tmp_dir}/tomcat.tar.gz" --strip-components=1 -C "$XWIKI_TOMCAT_HOME"
+rm -rf "$XWIKI_TOMCAT_HOME/webapps" "$XWIKI_TOMCAT_HOME/logs" "$XWIKI_TOMCAT_HOME/temp" "$XWIKI_TOMCAT_HOME/work"
+rm -f "$XWIKI_TOMCAT_HOME"/bin/*.bat
+chmod 0755 "$XWIKI_TOMCAT_HOME"/bin/*.sh
 
-# The launcher bakes its Java path; the standalone relocation rewrites
-# it to "java" on PATH (the peergos pattern). An absolute path that does
-# not exist here means the package was not relocated for standalone
-# hosts; fail closed instead of enabling a dead service.
-xwiki_launcher_path="$(readlink -f /usr/local/bin/xwiki)"
-xwiki_launcher_java="$(awk -F':-' '/^XWIKI_JAVA=/ { value=$2; sub(/}"$/, "", value); print value; exit }' "$xwiki_launcher_path")"
-case "$xwiki_launcher_java" in
-java)
-  if ! command -v java >/dev/null 2>&1; then
-    msg_error "XWiki launcher Java runtime 'java' is not on PATH."
-    exit 1
-  fi
-  ;;
-/*)
-  if [[ ! -x "$xwiki_launcher_java" ]]; then
-    msg_error "XWiki launcher points at nonexistent Java runtime ${xwiki_launcher_java}; the standalone package is not relocated for this host yet. Refusing to enable a dead service."
-    exit 1
-  fi
-  ;;
-'')
-  msg_error "XWiki launcher is missing XWIKI_JAVA; refusing to enable a dead service."
+xwiki_jdbc_path="${XWIKI_SAMPLE_DIR}/postgresql-${XWIKI_PG_JDBC_VERSION}.jar"
+if ! curl -fsSL "${CURL_HTTPS_OPTS[@]}" --connect-timeout 10 --max-time 120 -o "$xwiki_jdbc_path" "$XWIKI_PG_JDBC_URL"; then
+  rm -rf "$xwiki_tmp_dir"
+  msg_error "Failed to download PostgreSQL JDBC driver ${XWIKI_PG_JDBC_VERSION}"
   exit 1
-  ;;
-*)
-  if ! command -v "$xwiki_launcher_java" >/dev/null 2>&1; then
-    msg_error "XWiki launcher Java runtime '${xwiki_launcher_java}' is not on PATH."
+fi
+if ! printf '%s  %s\n' "$XWIKI_PG_JDBC_SHA256" "$xwiki_jdbc_path" | sha256sum -c --status; then
+  rm -rf "$xwiki_tmp_dir"
+  msg_error "SHA-256 verification failed for PostgreSQL JDBC driver ${XWIKI_PG_JDBC_VERSION}"
+  exit 1
+fi
+msg_ok "Installed Apache Tomcat ${XWIKI_TOMCAT_VERSION} and PostgreSQL JDBC ${XWIKI_PG_JDBC_VERSION}"
+
+msg_info "Downloading XWiki WAR from maven.xwiki.org"
+if [[ "$XWIKI_VERSION" == "latest" ]]; then
+  xwiki_metadata="$(curl -fsSL "${CURL_HTTPS_OPTS[@]}" --connect-timeout 10 --max-time 30 "${XWIKI_MAVEN_BASE}/maven-metadata.xml")"
+  xwiki_resolved_ver="$(printf '%s\n' "$xwiki_metadata" | sed -n 's|.*<release>\([^<]*\)</release>.*|\1|p' | head -n 1)"
+  if [[ -z "$xwiki_resolved_ver" || ! "$xwiki_resolved_ver" =~ ^[0-9][0-9A-Za-z._-]*$ ]]; then
+    rm -rf "$xwiki_tmp_dir"
+    msg_error "Failed to resolve latest XWiki release from maven-metadata.xml"
     exit 1
   fi
-  ;;
+else
+  xwiki_resolved_ver="$XWIKI_VERSION"
+fi
+xwiki_war_url="${XWIKI_MAVEN_BASE}/${xwiki_resolved_ver}/xwiki-platform-distribution-war-${xwiki_resolved_ver}.war"
+xwiki_war_sha1_url="${xwiki_war_url}.sha1"
+if ! curl -fsSL "${CURL_HTTPS_OPTS[@]}" --connect-timeout 10 --max-time 600 -o "${xwiki_tmp_dir}/xwiki.war" "$xwiki_war_url"; then
+  rm -rf "$xwiki_tmp_dir"
+  msg_error "Failed to download XWiki WAR ${xwiki_resolved_ver}"
+  exit 1
+fi
+xwiki_war_sha1="$(curl -fsSL "${CURL_HTTPS_OPTS[@]}" --connect-timeout 10 --max-time 30 "$xwiki_war_sha1_url" | awk '{print $1}' | head -n 1)"
+if [[ ! "$xwiki_war_sha1" =~ ^[0-9a-fA-F]{40}$ ]] || ! printf '%s  %s\n' "${xwiki_war_sha1,,}" "${xwiki_tmp_dir}/xwiki.war" | sha1sum -c --status; then
+  rm -rf "$xwiki_tmp_dir"
+  msg_error "SHA-1 verification failed for XWiki WAR ${xwiki_resolved_ver}"
+  exit 1
+fi
+rm -rf -- "$XWIKI_WEBAPP_SRC"
+mkdir -p "$XWIKI_WEBAPP_SRC"
+unzip -q "${xwiki_tmp_dir}/xwiki.war" -d "$XWIKI_WEBAPP_SRC"
+cp -f "$xwiki_jdbc_path" "${XWIKI_WEBAPP_SRC}/WEB-INF/lib/"
+printf '%s\n' "$xwiki_resolved_ver" >"$XWIKI_VERSION_FILE"
+rm -rf "$xwiki_tmp_dir"
+unset xwiki_tmp_dir xwiki_metadata xwiki_war_url xwiki_war_sha1_url xwiki_war_sha1 xwiki_jdbc_path
+msg_ok "Installed XWiki ${xwiki_resolved_ver}"
+unset xwiki_resolved_ver
+
+msg_info "Writing XWiki templates and launcher"
+{
+  sed -n '1,/^<hibernate-configuration>/p' "${XWIKI_WEBAPP_SRC}/WEB-INF/hibernate.cfg.xml"
+  cat <<'HIBERNATE_EOF'
+  <session-factory>
+    <property name="show_sql">false</property>
+    <property name="use_outer_join">true</property>
+    <property name="jdbc.use_scrollable_resultset">false</property>
+    <property name="dbcp.defaultAutoCommit">false</property>
+    <property name="dbcp.maxTotal">50</property>
+    <property name="dbcp.maxIdle">5</property>
+    <property name="dbcp.maxWaitMillis">30000</property>
+    <property name="connection.provider_class">com.xpn.xwiki.store.DBCPConnectionProvider</property>
+    <property name="connection.url">@XWIKI_JDBC_URL@</property>
+    <property name="connection.username">@XWIKI_DB_USER@</property>
+    <property name="connection.password">@XWIKI_DB_PASSWORD@</property>
+    <property name="connection.driver_class">org.postgresql.Driver</property>
+    <property name="jdbc.use_streams_for_binary">false</property>
+    <property name="xwiki.virtual_mode">schema</property>
+    <property name="hibernate.connection.charSet">UTF-8</property>
+    <property name="hibernate.connection.useUnicode">true</property>
+    <property name="hibernate.connection.characterEncoding">utf8</property>
+    <mapping resource="xwiki.postgresql.hbm.xml"/>
+    <mapping resource="feeds.hbm.xml"/>
+    <mapping resource="instance.hbm.xml"/>
+    <mapping resource="notification-filter-preferences.hbm.xml"/>
+    <mapping resource="mailsender.hbm.xml"/>
+  </session-factory>
+</hibernate-configuration>
+HIBERNATE_EOF
+} >"${XWIKI_SAMPLE_DIR}/hibernate.cfg.xml"
+
+cat <<'LAUNCHER_EOF' >/usr/local/bin/xwiki
+#!/usr/bin/env bash
+set -euo pipefail
+
+XWIKI_JAVA="${XWIKI_JAVA:-java}"
+XWIKI_ROOT="/opt/xwiki"
+XWIKI_VAR="${XWIKI_VAR:-/opt/xwiki/var/xwiki}"
+XWIKI_VERSION_FILE="${XWIKI_ROOT}/.version"
+
+case "${1:-}" in
+  -h|--help)
+    printf 'Usage: xwiki [--help|--version|start]\n'
+    exit 0
+    ;;
+  --version)
+    ver="$(cat "$XWIKI_VERSION_FILE" 2>/dev/null || echo unknown)"
+    printf 'xwiki %s\n' "$ver"
+    exit 0
+    ;;
+  ""|start)
+    ;;
+  *)
+    printf 'xwiki: error: unknown command: %s\n' "$1" >&2
+    exit 2
+    ;;
 esac
-unset xwiki_launcher_path xwiki_launcher_java
+
+_java="$(command -v "$XWIKI_JAVA" 2>/dev/null || true)"
+if [[ -z "$_java" || ! -x "$_java" ]]; then
+  printf 'xwiki: error: Java runtime not found (%s)\n' "$XWIKI_JAVA" >&2
+  exit 1
+fi
+XWIKI_JAVA="$_java"
+unset _java
+
+XWIKI_HOST="${XWIKI_HOST:-127.0.0.1}"
+XWIKI_PORT="${XWIKI_PORT:-18121}"
+XWIKI_TOMCAT_HOME="$XWIKI_ROOT/tomcat"
+XWIKI_WEBAPP_SRC="$XWIKI_ROOT/webapp/ROOT"
+XWIKI_TOMCAT_BASE="$XWIKI_VAR/tomcat"
+XWIKI_DATA="$XWIKI_VAR/data"
+XWIKI_WEBAPP="$XWIKI_TOMCAT_BASE/webapps/ROOT"
+
+mkdir -p -- "$XWIKI_VAR" "$XWIKI_TOMCAT_BASE" "$XWIKI_DATA/logs" "$XWIKI_DATA/tmp"
+chmod 700 "$XWIKI_VAR" "$XWIKI_TOMCAT_BASE" "$XWIKI_DATA"
+
+_current_ver="$(cat "$XWIKI_VERSION_FILE" 2>/dev/null || echo unknown)"
+_webapp_marker="$XWIKI_TOMCAT_BASE/.xwiki-webapp-version"
+_deployed_ver="$(cat -- "$_webapp_marker" 2>/dev/null || true)"
+if [[ "$_deployed_ver" != "$_current_ver" || ! -d "$XWIKI_WEBAPP" ]]; then
+  mkdir -p -- "$XWIKI_TOMCAT_BASE/webapps"
+  rm -rf -- "$XWIKI_WEBAPP"
+  cp -a -- "$XWIKI_WEBAPP_SRC" "$XWIKI_WEBAPP"
+  printf '%s\n' "$_current_ver" >"$_webapp_marker"
+fi
+
+if [[ ! -f "$XWIKI_TOMCAT_BASE/conf/web.xml" ]]; then
+  mkdir -p -- "$XWIKI_TOMCAT_BASE/conf"
+  cp -a -- "$XWIKI_TOMCAT_HOME/conf/." "$XWIKI_TOMCAT_BASE/conf/"
+fi
+
+cat >"$XWIKI_TOMCAT_BASE/conf/server.xml" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<Server port="-1" shutdown="SHUTDOWN">
+  <Listener className="org.apache.catalina.startup.VersionLoggerListener" />
+  <Listener className="org.apache.catalina.core.JreMemoryLeakPreventionListener" />
+  <Listener className="org.apache.catalina.core.ThreadLocalLeakPreventionListener" />
+  <Service name="Catalina">
+    <Connector port="${XWIKI_PORT}" address="${XWIKI_HOST}" protocol="HTTP/1.1"
+               connectionTimeout="20000" redirectPort="8443"
+               maxParameterCount="1000" URIEncoding="UTF-8" />
+    <Engine name="Catalina" defaultHost="localhost">
+      <Host name="localhost" appBase="webapps"
+            unpackWARs="false" autoDeploy="false" />
+    </Engine>
+  </Service>
+</Server>
+EOF
+
+for _cfg in hibernate.cfg.xml xwiki.cfg xwiki.properties; do
+  if [[ ! -f "$XWIKI_DATA/$_cfg" ]]; then
+    printf 'xwiki: error: configuration file missing: %s\n' "$XWIKI_DATA/$_cfg" >&2
+    exit 1
+  fi
+  (umask 077; cp -- "$XWIKI_DATA/$_cfg" "$XWIKI_WEBAPP/WEB-INF/$_cfg")
+done
+unset _cfg
+
+rm -rf -- "$XWIKI_DATA/tmp"
+mkdir -p -- "$XWIKI_DATA/tmp" "$XWIKI_DATA/logs"
+
+XWIKI_JAVA_HOME="$(dirname -- "$(dirname -- "$(readlink -f -- "$XWIKI_JAVA")")")"
+export JRE_HOME="$XWIKI_JAVA_HOME"
+export JAVA_HOME="$XWIKI_JAVA_HOME"
+export CATALINA_HOME="$XWIKI_TOMCAT_HOME"
+export CATALINA_BASE="$XWIKI_TOMCAT_BASE"
+export CATALINA_TMPDIR="$XWIKI_DATA/tmp"
+export JAVA_OPTS="${JAVA_OPTS:--Xmx1024m -Dorg.apache.tomcat.util.buf.UDecoder.ALLOW_ENCODED_SLASH=true -Dorg.apache.catalina.connector.CoyoteAdapter.ALLOW_BACKSLASH=true -Djava.security.egd=file:/dev/./urandom -Djava.awt.headless=true}"
+unset XWIKI_JAVA_HOME
+
+cd -- "$XWIKI_TOMCAT_BASE"
+exec "$CATALINA_HOME/bin/catalina.sh" run
+LAUNCHER_EOF
+chmod 0755 /usr/local/bin/xwiki
+msg_ok "Created launcher ($(xwiki --version 2>/dev/null || printf 'version probe failed'))"
 
 msg_info "Seeding XWiki service environment and PostgreSQL database"
 mkdir -p "$XWIKI_DATA_DIR/logs"
 chmod 700 "$XWIKI_VAR_DIR" "$XWIKI_DATA_DIR" "$XWIKI_DATA_DIR/logs"
 if [[ -s "$XWIKI_ENV_FILE" ]]; then
-  # Never regenerate secrets over an existing env file: a new database
-  # password breaks the running PostgreSQL role, and PostgreSQL persists
-  # across reinstalls, so the preserved env file is used as-is. Editable
-  # XWiki config files under the data directory are likewise preserved.
   msg_info "Existing ${XWIKI_ENV_FILE} preserved; secrets not regenerated"
 else
   xwiki_db_password="$(openssl rand -hex 32)"
-  # Pre-create the credentials file mode 0600 so the helper's append
-  # never lands in a world-readable file, then enforce the mode again
-  # after the helper has written the generated password into it.
   (
     umask 077
     : >"$XWIKI_CREDS_FILE"
@@ -477,8 +595,8 @@ case "$(xwiki_config_host)" in
   msg_info "Warning: XWiki binds $(xwiki_config_host):$(xwiki_config_port) in plain HTTP (Tomcat has no TLS listener configured). Do not expose it raw to the internet; front it with a TLS reverse proxy and/or restrict it to a trusted network."
   ;;
 esac
-msg_info "Note: PostgreSQL 16 runs in this container (database and user xwiki); the generated password is in ${XWIKI_ENV_FILE} (mode 0600) and the operator copy ${XWIKI_CREDS_FILE} (mode 0600, root only), never printed. Editable XWiki config lives under ${XWIKI_DATA_DIR} (mode 0600, seeded once from the keg samples and preserved across updates); back up ${XWIKI_VAR_DIR}, ${XWIKI_ENV_FILE}, and the PostgreSQL data together."
-msg_info "Note: open the XWiki dashboard and complete the Distribution Wizard to create the admin user and initial wiki; no default application credentials are seeded. LibreOffice/JODConverter office-document conversion is not bundled. The tap update pin is ${XWIKI_VERSION_PIN}; until the xwiki standalone release is published, both install and update fail closed."
+msg_info "Note: PostgreSQL 16 runs in this container (database and user xwiki); the generated password is in ${XWIKI_ENV_FILE} (mode 0600) and the operator copy ${XWIKI_CREDS_FILE} (mode 0600, root only), never printed. Editable XWiki config lives under ${XWIKI_DATA_DIR} (mode 0600, seeded once and preserved across updates); back up ${XWIKI_VAR_DIR}, ${XWIKI_ENV_FILE}, and the PostgreSQL data together."
+msg_info "Note: open the XWiki dashboard and complete the Distribution Wizard to create the admin user and initial wiki; no default application credentials are seeded. LibreOffice/JODConverter office-document conversion is not bundled."
 
 motd_ssh
 customize

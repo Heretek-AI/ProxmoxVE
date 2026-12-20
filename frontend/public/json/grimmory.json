@@ -14,7 +14,7 @@
     "website": "https://grimmory.org",
     "logo": null,
     "config_path": "/opt/grimmory/grimmory.env",
-    "description": "Grimmory (upstream grimmory-tools/grimmory 3.6.0, community successor to BookLore): a self-hosted digital library for ebooks, comics and audiobooks with smart shelves, metadata lookup, a built-in reader, Kobo/KOReader sync, OPDS, BookDrop imports and multi-user accounts. This LXC consumes the Heretek-AI/homebrew-tap standalone grimmory package (tap-pkg.func, checksum-verified, no Linuxbrew) -- the pinned grimmory.jar Spring Boot release asset with the Angular web UI embedded, launched by the formula wrapper on the openjdk@25 runtime. The package bundles no JRE: the installer provisions Temurin JDK 25 via the core setup_java helper and verifies Java >= 25 before enabling the service, exactly as the formula's openjdk@25 dependency does under Homebrew. MariaDB runs in the container via the core setup_mariadb helpers (database and user grimmory) with a generated password, and Flyway migrations embedded in the jar run automatically at first start and on updates. The service binds loopback 127.0.0.1:18102 by default (SERVER_ADDRESS/SERVER_PORT operator-editable in /opt/grimmory/grimmory.env), stores data/bookdrop/books under /opt/grimmory/var, and a bounded GET /api/v1/healthcheck probe gates install and update.",
+    "description": "Grimmory (upstream grimmory-tools/grimmory, community successor to BookLore): a self-hosted digital library for ebooks, comics and audiobooks with smart shelves, metadata lookup, a built-in reader, Kobo/KOReader sync, OPDS, BookDrop imports and multi-user accounts. This LXC installs the upstream grimmory.jar Spring Boot release asset directly from GitHub Releases (with the Angular web UI embedded), launches it via /usr/local/bin/grimmory on Temurin JDK 25 provisioned by setup_java, and runs MariaDB in the container via setup_mariadb (database and user grimmory) with Flyway migrations applied automatically on startup. The service binds loopback 127.0.0.1:18102 by default (SERVER_ADDRESS/SERVER_PORT operator-editable in /opt/grimmory/grimmory.env), stores data/bookdrop/books under /opt/grimmory/var, and gates install and native /usr/bin/update (with backup and rollback) on a bounded GET /api/v1/healthcheck probe.",
     "install_methods": [
         {
             "type": "default",
@@ -42,7 +42,7 @@
             "type": "warning"
         },
         {
-            "text": "TLS warning: the installer binds loopback 127.0.0.1:18102 in plain HTTP by default (the tap formula service bind; the packaged Spring Boot server has no TLS listener configured). For LAN or public use, set SERVER_ADDRESS/SERVER_PORT in /opt/grimmory/grimmory.env (or preset var_grimmory_host / var_grimmory_port before creating the container), put your own TLS reverse proxy on your public hostname in front of the bind, and restart with systemctl restart grimmory. Do not expose the plain-HTTP bind raw to the internet.",
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18102 in plain HTTP by default (the packaged Spring Boot server has no TLS listener configured). For LAN or public use, set SERVER_ADDRESS/SERVER_PORT in /opt/grimmory/grimmory.env (or preset var_grimmory_host / var_grimmory_port before creating the container), put your own TLS reverse proxy on your public hostname in front of the bind, and restart with systemctl restart grimmory. Do not expose the plain-HTTP bind raw to the internet.",
             "type": "warning"
         },
         {
@@ -50,11 +50,11 @@
             "type": "info"
         },
         {
-            "text": "Runtime and optional tools: the standalone package ships the grimmory.jar release asset (the same Spring Boot artifact built with JDK 25 and --enable-preview that upstream's Docker image runs, with the Angular web UI embedded under BOOT-INF/classes/static) plus the formula wrapper with its java/var defaults relocated; no JRE is bundled. The installer provisions Temurin JDK 25 via setup_java and installs ffmpeg (ffprobe) for audiobook chapter extraction. Kobo epub-to-kepub conversion additionally needs kepubify on PATH, which is not bundled by this installer; other tools from upstream's image (Unraid-only extras, external OPDS/Kobo clients) are not included.",
+            "text": "Runtime and optional tools: installs upstream's grimmory.jar Spring Boot release asset directly from GitHub Releases (built with JDK 25 and --enable-preview, with the Angular web UI embedded under BOOT-INF/classes/static) plus /usr/local/bin/grimmory. The installer provisions Temurin JDK 25 via setup_java and installs ffmpeg (ffprobe) for audiobook chapter extraction. Kobo epub-to-kepub conversion additionally needs kepubify on PATH, which is not bundled by this installer.",
             "type": "info"
         },
         {
-            "text": "Updates and licensing: updates via /usr/bin/update run tap_pkg_update pinned to the exact version 3.6.0 (the per-package grimmory-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink the launcher, restart the service, and gate on the bounded /api/v1/healthcheck probe, rolling back to the previous version when the probe fails. The env file, MariaDB data and /opt/grimmory/var live outside the versioned tap keg so updates never orphan them. Until the standalone grimmory artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated. This installer is a fresh install only and does not migrate data from the removed upstream BookLore script. Licence: AGPL-3.0-only.",
+            "text": "Updates and licensing: updates via /usr/bin/update query the latest release from grimmory-tools/grimmory on GitHub, download and verify the new grimmory.jar before stopping the service, back up the previous jar, restart, and gate on the bounded /api/v1/healthcheck probe, rolling back to the backed-up jar when the restart or probe fails. The env file, MariaDB data and /opt/grimmory/var live outside the jar directory so updates preserve them. This installer is a fresh install only and does not migrate data from the removed upstream BookLore script. Licence: AGPL-3.0-only.",
             "type": "info"
         }
     ]

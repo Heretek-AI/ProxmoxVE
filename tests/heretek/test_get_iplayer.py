@@ -1,29 +1,19 @@
 #!/usr/bin/env python3
-"""Regression tests for the Get_iPlayer LXC installer (issue #328).
+"""Regression tests for the native Get_iPlayer LXC installer.
 
-Covers the contract the installer must keep:
-  * the ct script's first three lines stay fixed and NSAPP is pinned
-    so ``variables()`` cannot derive a slug that misses the install
-    script,
-  * installation consumes the homebrew-tap standalone package through
-    ``tap_pkg_install get-iplayer`` with a pin variable (default 3.37,
-    the formula-pinned version) and the per-package release base,
-    failing closed until the artifact is published,
-  * the bundled XS modules' ABI requirement (perl 5.44
-    x86_64-linux-thread-multi) is provisioned by building the
-    checksum-pinned upstream Perl 5.44.0 runtime outside the versioned
-    keg, with ffmpeg and AtomicParsley installed from Debian,
+Covers the contract the installer and updater must keep:
+  * the ct script's first three lines stay fixed and NSAPP is pinned,
+  * native installation fetches get-iplayer/get_iplayer from GitHub
+    and installs Debian's native Perl runtime and CPAN packages
+    (LWP::Protocol::https, XML::LibXML, CGI, Mojolicious), ffmpeg,
+    and AtomicParsley without tap-pkg or Perl source compilation,
   * the mode-0600 service env file is seeded once, preserved across
     reinstalls, and never overwritten; host/port/base-URL validation
     rejects malformed values,
   * install and update gate on a bounded HTTP 200 root probe and the
-    update rolls back (once) when the probe fails after a swap, with
-    the exact version pin documented,
+    native updater stages before stop, records version after probe,
+    and rolls back on failure,
   * metadata fields match the ct resources and honest limits.
-
-Behavioral tests extract single functions from the scripts and run
-them under bash; the rest are structural assertions on the installer,
-ct script, and JSON metadata. Requires: bash, python3.
 """
 
 from __future__ import annotations
@@ -43,7 +33,6 @@ META = REPO_ROOT / "frontend" / "public" / "json" / "get-iplayer.json"
 
 
 def _extract_function(text: str, name: str) -> str:
-    """Extract a ``name() { ... }`` function by brace depth."""
     lines = text.splitlines()
     start = next(i for i, line in enumerate(lines) if line.startswith(f"{name}() {{"))
     depth = 0
@@ -69,8 +58,6 @@ class GetIplayerInstallerTests(unittest.TestCase):
         return subprocess.run(
             ["bash", "-c", script], capture_output=True, text=True, timeout=60
         )
-
-    # --- behavioral: host / port / base-URL validators ---------------
 
     def test_host_validation(self) -> None:
         fn = _extract_function(self.installer, "get_iplayer_host_valid")
@@ -162,8 +149,6 @@ class GetIplayerInstallerTests(unittest.TestCase):
             self.assertIn(f"OK {url}", lines)
         for url in invalid:
             self.assertIn(f"BAD {url}", lines)
-
-    # --- behavioral: env parsing + probe (installer & ct) ------------
 
     def _run_env_helpers(self, source: str, env_content: str) -> dict:
         helpers = "\n".join(
@@ -295,8 +280,6 @@ class GetIplayerInstallerTests(unittest.TestCase):
                             any(a.startswith("http://") for a in args), args
                         )
 
-    # --- behavioral: env seeding / preservation ----------------------
-
     def _run_seed(
         self, env_file: Path, base_url: str = ""
     ) -> subprocess.CompletedProcess:
@@ -346,10 +329,8 @@ class GetIplayerInstallerTests(unittest.TestCase):
             self.assertEqual(env_file.read_text(), operator)
             self.assertEqual(env_file.stat().st_mode & 0o777, 0o600)
 
-    # --- behavioral: Perl runtime check ------------------------------
-
-    def test_perl_runtime_check_requires_executable_and_matching_result(self) -> None:
-        fn = _extract_function(self.installer, "get_iplayer_perl_runtime_ok")
+    def test_perl_modules_check_helper(self) -> None:
+        fn = _extract_function(self.installer, "get_iplayer_perl_modules_ok")
         with tempfile.TemporaryDirectory() as tmp:
             ok_perl = Path(tmp) / "ok-perl"
             ok_perl.write_text("#!/usr/bin/env bash\nexit 0\n")
@@ -359,15 +340,13 @@ class GetIplayerInstallerTests(unittest.TestCase):
             bad_perl.chmod(0o755)
             script = (
                 fn
-                + f'\nif get_iplayer_perl_runtime_ok "{ok_perl}" 5.44.0 x86_64-linux-thread-multi; then echo OK; else echo BAD; fi\n'
-                + f'if get_iplayer_perl_runtime_ok "{bad_perl}" 5.44.0 x86_64-linux-thread-multi; then echo OK; else echo BAD; fi\n'
-                + f'if get_iplayer_perl_runtime_ok "{Path(tmp) / "missing"}" 5.44.0 x86_64-linux-thread-multi; then echo OK; else echo BAD; fi\n'
+                + f'\nif get_iplayer_perl_modules_ok "{ok_perl}"; then echo OK; else echo BAD; fi\n'
+                + f'if get_iplayer_perl_modules_ok "{bad_perl}"; then echo OK; else echo BAD; fi\n'
+                + f'if get_iplayer_perl_modules_ok "{Path(tmp) / "missing"}"; then echo OK; else echo BAD; fi\n'
             )
             result = self.run_bash(script)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.splitlines(), ["OK", "BAD", "BAD"])
-
-    # --- structural: ct script ---------------------------------------
 
     def test_ct_first_three_lines_fixed(self) -> None:
         lines = self.ct.splitlines()
@@ -385,82 +364,45 @@ class GetIplayerInstallerTests(unittest.TestCase):
         self.assertIn("export var_get_iplayer_port=", self.ct)
         self.assertIn("export var_get_iplayer_base_url=", self.ct)
 
-    def test_no_agent_ready_or_banner_anywhere(self) -> None:
-        for name, text in (("ct", self.ct), ("install", self.installer)):
-            self.assertNotIn("agent:ready", text, name)
-            self.assertNotIn("figlet", text, name)
-            self.assertNotIn("toilet", text, name)
-
-    def test_no_machine_local_paths(self) -> None:
+    def test_no_tap_pkg_banner_or_local_paths(self) -> None:
         for name, text in (
             ("ct", self.ct),
             ("install", self.installer),
             ("meta", META.read_text()),
         ):
+            self.assertNotIn("tap_pkg", text, name)
+            self.assertNotIn("tap-pkg", text, name)
+            self.assertNotIn("agent:ready", text, name)
+            self.assertNotIn("figlet", text, name)
+            self.assertNotIn("toilet", text, name)
             self.assertNotIn("/home/john", text, name)
             self.assertNotIn("file:///", text, name)
 
-    # --- structural: installer ----------------------------------------
-
-    def test_tap_install_with_pin_var_and_release_base(self) -> None:
+    def test_native_github_and_debian_perl_install(self) -> None:
+        self.assertIn('GETIPLAYER_REPO="get-iplayer/get_iplayer"', self.installer)
         self.assertIn(
-            'GETIPLAYER_VERSION="${GETIPLAYER_VERSION:-3.37}"', self.installer
+            "api.github.com/repos/${GETIPLAYER_REPO}/releases/latest", self.installer
         )
-        self.assertIn(
-            'tap_pkg_install get-iplayer "$GETIPLAYER_VERSION" "$TAP_ARCH"',
-            self.installer,
-        )
-        self.assertIn("get-iplayer-latest", self.installer)
-        self.assertIn("tap-pkg.func", self.installer)
         self.assertIn(
             "--proto '=https' --proto-redir '=https' --tlsv1.2", self.installer
         )
-        # Fails closed with an actionable message until published.
-        self.assertIn("must be published first", self.installer)
-        self.assertIn("package=get-iplayer", self.installer)
-
-    def test_perl_544_runtime_built_from_pinned_source(self) -> None:
-        self.assertIn('GETIPLAYER_PERL_VERSION="5.44.0"', self.installer)
-        self.assertIn(
-            'GETIPLAYER_PERL_ARCH="x86_64-linux-thread-multi"', self.installer
-        )
-        self.assertIn(
-            'GETIPLAYER_PERL_URL="https://www.cpan.org/src/5.0/perl-${GETIPLAYER_PERL_VERSION}.tar.gz"',
-            self.installer,
-        )
-        match = re.search(
-            r'^GETIPLAYER_PERL_SHA256="([0-9a-f]{64})"$', self.installer, re.M
-        )
-        self.assertIsNotNone(match, "pinned Perl tarball SHA-256 missing")
-        self.assertEqual(
-            match.group(1),
-            "3b855066b92491cb40e86affb1ca57d1a388aa43e51b91c7806a32c2f65f96c3",
-        )
-        self.assertIn("./Configure -des -Dprefix=", self.installer)
-        self.assertIn("-Dusethreads", self.installer)
-        self.assertIn("sha256sum -c -", self.installer)
-        self.assertIn(
-            'GETIPLAYER_RUNTIME_ROOT="/opt/get-iplayer/runtime"', self.installer
-        )
-        self.assertIn(
-            'GETIPLAYER_PERL_PREFIX="${GETIPLAYER_RUNTIME_ROOT}/perl-${GETIPLAYER_PERL_VERSION}"',
-            self.installer,
-        )
-        self.assertIn("$Config{version} eq $ARGV[0]", self.installer)
-        self.assertIn("$Config{archname} eq $ARGV[1]", self.installer)
-
-    def test_debian_runtime_dependencies_installed(self) -> None:
+        self.assertIn("write_get_iplayer_wrappers", self.installer)
         deps = self.installer.split("apt install -y")[1].split("msg_ok")[0]
         for dep in (
             "atomicparsley",
-            "build-essential",
             "ca-certificates",
             "curl",
             "ffmpeg",
             "jq",
-            "libcrypt-dev",
-            "python3",
-            "zstd",
+            "libcgi-pm-perl",
+            "libio-socket-ssl-perl",
+            "liblwp-protocol-https-perl",
+            "libmojolicious-perl",
+            "libnet-ssleay-perl",
+            "libwww-perl",
+            "libxml-libxml-perl",
+            "perl",
+            "tar",
         ):
             self.assertIn(dep, deps)
 
@@ -476,14 +418,11 @@ class GetIplayerInstallerTests(unittest.TestCase):
         self.assertIn("get_iplayer_seed_env", self.installer)
 
     def test_wrappers_and_systemd_service_wiring(self) -> None:
-        self.assertIn("for bin in get-iplayer get-iplayer-web; do", self.installer)
-        self.assertIn('"/opt/get-iplayer/current/bin/${bin}"', self.installer)
-        self.assertIn("export PATH=", self.installer)
+        self.assertIn("/usr/local/bin/get-iplayer", self.installer)
+        self.assertIn("/usr/local/bin/get-iplayer-web", self.installer)
         self.assertIn("EnvironmentFile=${GETIPLAYER_ENV_FILE}", self.installer)
         self.assertIn("Environment=HOME=${GETIPLAYER_VAR_DIR}", self.installer)
-        self.assertIn(
-            "ExecStart=/opt/get-iplayer/current/bin/get-iplayer-web", self.installer
-        )
+        self.assertIn("ExecStart=/usr/local/bin/get-iplayer-web", self.installer)
         self.assertIn("systemctl enable -q get-iplayer", self.installer)
         self.assertIn("${GETIPLAYER_VAR_DIR}/recordings", self.installer)
 
@@ -495,26 +434,18 @@ class GetIplayerInstallerTests(unittest.TestCase):
             self.assertIn("--connect-timeout 2", text, name)
             self.assertIn("--max-time 5", text, name)
 
-    # --- structural: update rollback / pin ----------------------------
-
-    def test_ct_update_pins_version_and_uses_per_package_latest_base(self) -> None:
-        self.assertIn("get-iplayer-latest", self.ct)
-        self.assertIn('local version="3.37"', self.ct)
-        self.assertIn(
-            'tap_pkg_update get-iplayer "$version" "${TAP_ARCH:-linux-x86_64}"',
-            self.ct,
+    def test_ct_update_stages_before_stop_and_rolls_back(self) -> None:
+        self.assertIn('GETIPLAYER_REPO="get-iplayer/get_iplayer"', self.ct)
+        self.assertLess(
+            self.ct.index("curl -fsSL"),
+            self.ct.index("systemctl stop get-iplayer"),
         )
-        self.assertIn("releases-shaped manifest", self.ct)
-
-    def test_update_rolls_back_conditionally_then_probes(self) -> None:
-        self.assertIn("current_before", self.ct)
-        self.assertIn("current_after", self.ct)
-        self.assertIn("Tap update failed before activation", self.ct)
-        self.assertIn("tap_pkg_rollback get-iplayer", self.ct)
         self.assertIn("get_iplayer_rollback_and_probe", self.ct)
         self.assertGreaterEqual(self.ct.count("get_iplayer_wait_for_health"), 3)
-
-    # --- structural: metadata -----------------------------------------
+        self.assertLess(
+            self.ct.index("get_iplayer_wait_for_health"),
+            self.ct.index('"$GETIPLAYER_VERSION_FILE"'),
+        )
 
     def test_metadata(self) -> None:
         self.assertEqual(self.meta["slug"], "get-iplayer")
@@ -538,8 +469,6 @@ class GetIplayerInstallerTests(unittest.TestCase):
         self.assertIn("127.0.0.1:18051", notes)
         self.assertIn("GETIPLAYER_BASE_URL", notes)
         self.assertIn("--pvr", notes)
-        self.assertIn("perl-5.44.0", notes)
-        self.assertIn("3.37", notes)
         self.assertIn("GPL-3.0-or-later", notes)
         self.assertIn("geo-blocked", notes)
 

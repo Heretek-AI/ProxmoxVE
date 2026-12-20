@@ -396,8 +396,8 @@ tar -xzf "$archive" -C "$src_dir" --strip-components=1
   mix local.rebar --force
   mix deps.get --only ce
   mix deps.compile
-  npm install --prefix assets --no-audit --no-fund
-  npm install --prefix tracker --no-audit --no-fund
+  npm install --ignore-scripts --prefix assets --no-audit --no-fund
+  npm install --ignore-scripts --prefix tracker --no-audit --no-fund
   npm run deploy --prefix tracker
   mix compile
   mix assets.deploy

@@ -351,7 +351,18 @@ if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-time
   msg_error "Failed to download server.jar from ${mc_jar_url}"
   exit 1
 fi
-if ! printf '%s  %s\n' "$mc_jar_sha1" "$mc_tmp_jar" | sha1sum -c --status; then
+if ! python3 - "$mc_jar_sha1" "$mc_tmp_jar" <<'SHA1CHECK'
+import hashlib
+import sys
+from pathlib import Path
+
+digest = hashlib.sha1()
+with Path(sys.argv[2]).open("rb") as handle:
+    for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+        digest.update(chunk)
+raise SystemExit(0 if digest.hexdigest() == sys.argv[1].lower() else 1)
+SHA1CHECK
+then
   rm -f "$mc_tmp_jar"
   msg_error "SHA-1 verification failed for server.jar (${mc_resolved_ver})"
   exit 1

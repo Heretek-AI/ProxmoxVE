@@ -553,7 +553,7 @@ class MinecraftServerInstallerTests(unittest.TestCase):
             "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json",
             self.installer,
         )
-        self.assertIn("sha1sum -c --status", self.installer)
+        self.assertIn("hashlib.sha1", self.installer)
         self.assertIn(
             "--proto '=https' --proto-redir '=https' --tlsv1.2", self.installer
         )

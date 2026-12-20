@@ -206,15 +206,40 @@ wygiwyh_stage_release() {
       while [[ -n "${wygiwyh_rest//[[:space:]]/}" ]]; do
         wygiwyh_rest="${wygiwyh_rest#"${wygiwyh_rest%%[![:space:]]*}"}"
         [[ -n "$wygiwyh_rest" ]] || break
-        wygiwyh_first="${wygiwyh_rest:0:1}"
-        if [[ "$wygiwyh_first" == '"' ]]; then
-          wygiwyh_after="${wygiwyh_rest:1}"
-          wygiwyh_tok="\"${wygiwyh_after%%\"*}\""
-          wygiwyh_rest="${wygiwyh_after#*\"}"
-        else
-          wygiwyh_tok="${wygiwyh_rest%% *}"
-          wygiwyh_rest=" ${wygiwyh_rest#* }"
-        fi
+        wygiwyh_tok=""
+        wygiwyh_i=0
+        wygiwyh_len=${#wygiwyh_rest}
+        while (( wygiwyh_i < wygiwyh_len )); do
+          wygiwyh_ch="${wygiwyh_rest:wygiwyh_i:1}"
+          case "$wygiwyh_ch" in
+          '"')
+            wygiwyh_tok+='"'
+            ((wygiwyh_i+=1))
+            while (( wygiwyh_i < wygiwyh_len )) && [[ "${wygiwyh_rest:wygiwyh_i:1}" != '"' ]]; do
+              wygiwyh_tok+="${wygiwyh_rest:wygiwyh_i:1}"
+              ((wygiwyh_i+=1))
+            done
+            [[ "${wygiwyh_rest:wygiwyh_i:1}" == '"' ]] && { wygiwyh_tok+='"'; ((wygiwyh_i+=1)); }
+            ;;
+          "'")
+            wygiwyh_tok+="'"
+            ((wygiwyh_i+=1))
+            while (( wygiwyh_i < wygiwyh_len )) && [[ "${wygiwyh_rest:wygiwyh_i:1}" != "'" ]]; do
+              wygiwyh_tok+="${wygiwyh_rest:wygiwyh_i:1}"
+              ((wygiwyh_i+=1))
+            done
+            [[ "${wygiwyh_rest:wygiwyh_i:1}" == "'" ]] && { wygiwyh_tok+="'"; ((wygiwyh_i+=1)); }
+            ;;
+          [[:space:]])
+            break
+            ;;
+          *)
+            wygiwyh_tok+="$wygiwyh_ch"
+            ((wygiwyh_i+=1))
+            ;;
+          esac
+        done
+        wygiwyh_rest="${wygiwyh_rest:wygiwyh_i}"
         wygiwyh_toks+=("$wygiwyh_tok")
       done
       wygiwyh_build_opts=""

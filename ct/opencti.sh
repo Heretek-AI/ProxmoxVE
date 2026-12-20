@@ -164,9 +164,13 @@ opencti_stage_release() {
   if [[ -d "${app_next}/opencti-platform/opencti-graphql/node_modules/node-calls-python" ]]; then
     if ! (
       cd "${app_next}/opencti-platform/opencti-graphql/node_modules/node-calls-python" || exit 1
-      opencti_gyp_shim="$(mktemp -d /tmp/opencti-gyp.XXXXXX)"
-      ln -sf /usr/bin/python3.13-config "${opencti_gyp_shim}/python3-config"
-      PATH="${opencti_gyp_shim}:${PATH}" PYTHON=/usr/bin/python3.13 node ../node-gyp/bin/node-gyp.js rebuild --python=/usr/bin/python3.13 >/dev/null 2>&1
+      opencti_gyp_shim="$(mktemp -d /tmp/opencti-gyp.XXXXXX)" || exit 1
+      printf '#!/bin/sh\nexec /usr/bin/python3.13-config "$@"\n' >"${opencti_gyp_shim}/python3-config"
+      chmod 0755 "${opencti_gyp_shim}/python3-config"
+      opencti_gyp_rc=0
+      PATH="${opencti_gyp_shim}:${PATH}" PYTHON=/usr/bin/python3.13 node ../node-gyp/bin/node-gyp.js rebuild --python=/usr/bin/python3.13 >/dev/null 2>&1 || opencti_gyp_rc=$?
+      rm -rf "${opencti_gyp_shim}"
+      exit ${opencti_gyp_rc}
     ); then
       rm -rf "$app_next"
       return 1

@@ -192,7 +192,7 @@ class WygiwyhInstallerTests(unittest.TestCase):
             ),
             (
                 '--require="/opt/node  hooks/preload.cjs" --max-old-space-size=4096',
-                '--require="/opt/node hooks/preload.cjs" --max-old-space-size=768',
+                '--require="/opt/node  hooks/preload.cjs" --max-old-space-size=768',
             ),
         ]
         for name, text in (("ct", self.ct), ("install", self.installer)):

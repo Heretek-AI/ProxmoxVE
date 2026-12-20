@@ -65,7 +65,7 @@ diskover_version_valid() {
 
 diskover_ce_env_value() {
   local key="$1"
-  local line
+  local line found=""
   [[ -r "$DISKOVER_CE_ENV_FILE" ]] || return 1
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line%%$'\r'}"
@@ -83,9 +83,12 @@ diskover_ce_env_value() {
         val="${val:1:${#val}-2}"
       fi
     fi
-    printf '%s\n' "$val"
-    return 0
+    found="$val"
   done < "$DISKOVER_CE_ENV_FILE"
+  if [[ -n "$found" ]]; then
+    printf '%s\n' "$found"
+    return 0
+  fi
   return 1
 }
 
@@ -210,7 +213,7 @@ diskover_ce_stage_release() {
 
   diskover_ce_patch_python312 "$app_next"
 
-  if [[ ! -f "${app_next}/requirements.txt" ]]; then
+  if [[ ! -f "${app_next}/diskover/requirements.txt" ]]; then
     rm -rf "$app_next" "$venv_next"
     return 1
   fi
@@ -220,7 +223,7 @@ diskover_ce_stage_release() {
     return 1
   fi
 
-  if ! uv pip install --python "${venv_next}/bin/python" -r "${app_next}/requirements.txt" >/dev/null 2>&1; then
+  if ! uv pip install --python "${venv_next}/bin/python" -r "${app_next}/diskover/requirements.txt" >/dev/null 2>&1; then
     rm -rf "$app_next" "$venv_next"
     return 1
   fi
@@ -305,8 +308,21 @@ function update_script() {
   rm -rf "$app_prev" "$venv_prev"
   [[ -e "$app_dir" ]] && mv "$app_dir" "$app_prev"
   [[ -e "$venv_dir" ]] && mv "$venv_dir" "$venv_prev"
-  mv "$app_next" "$app_dir"
-  mv "$venv_next" "$venv_dir"
+  if ! mv "$app_next" "$app_dir"; then
+    msg_error "Failed to move staged app into place; restoring previous release"
+    [[ -e "$app_prev" ]] && mv "$app_prev" "$app_dir"
+    [[ -e "$venv_prev" ]] && mv "$venv_prev" "$venv_dir"
+    systemctl start diskover-ce 2>/dev/null || true
+    exit 1
+  fi
+  if ! mv "$venv_next" "$venv_dir"; then
+    msg_error "Failed to move staged venv into place; restoring previous release"
+    [[ -e "$app_dir" ]] && mv "$app_dir" "$app_next"
+    [[ -e "$app_prev" ]] && mv "$app_prev" "$app_dir"
+    [[ -e "$venv_prev" ]] && mv "$venv_prev" "$venv_dir"
+    systemctl start diskover-ce 2>/dev/null || true
+    exit 1
+  fi
 
   msg_info "Starting ${APP}"
   if ! systemctl start diskover-ce; then
@@ -329,8 +345,8 @@ function update_script() {
 }
 
 if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
-  DISKOVER_HOST="${DISKOVER_HOST:-$DISKOVER_CE_DEFAULT_HOST}"
-  DISKOVER_PORT="${DISKOVER_PORT:-$DISKOVER_CE_DEFAULT_PORT}"
+  DISKOVER_HOST="${DISKOVER_HOST:-${var_diskover_ce_host:-$DISKOVER_CE_DEFAULT_HOST}}"
+  DISKOVER_PORT="${DISKOVER_PORT:-${var_diskover_ce_port:-$DISKOVER_CE_DEFAULT_PORT}}"
 
   if ! diskover_host_valid "$DISKOVER_HOST"; then
     msg_error "Invalid DISKOVER_HOST '${DISKOVER_HOST}' (must be an IPv4 literal or hostname without whitespace)"

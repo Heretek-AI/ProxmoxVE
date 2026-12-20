@@ -200,7 +200,15 @@ webodm_stage_release() {
   rm -rf "$tmp_extract"
 
   if [[ -f "${app_next}/package.json" ]]; then
-    (cd "$app_next" && npm ci --no-audit --no-fund >/dev/null 2>&1 && npm run build >/dev/null 2>&1) || true
+    if ! (
+      cd "$app_next" || exit 1
+      npm install --no-audit --no-fund >/dev/null 2>&1 &&
+        npm install -g webpack@5.89.0 webpack-cli@5.1.4 >/dev/null 2>&1 &&
+        webpack --mode production >/dev/null 2>&1
+    ); then
+      rm -rf "$app_next" "$venv_next"
+      return 1
+    fi
   fi
 
   gdal_ver="$(gdal-config --version 2>/dev/null | cut -d. -f1-2 || true)"
@@ -254,9 +262,11 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -x /usr/local/bin/web-opendronemap ]]; then
-    msg_error "No ${APP} installation found"
-    exit
+  local launcher_target=""
+  launcher_target="$(readlink -f /usr/local/bin/web-opendronemap 2>/dev/null || true)"
+  if [[ ! -x /usr/local/bin/web-opendronemap || ! -d "${WEBODM_ROOT}/app" || ! -d "${WEBODM_ROOT}/.venv" || "$launcher_target" == *"/current/"* || "$launcher_target" == *"/versions/"* || "$launcher_target" == *"/libexec/"* ]]; then
+    msg_error "${APP} uses a legacy tap layout or incomplete native installation; recreate the container with the native installer."
+    exit 1
   fi
 
   if ! command -v node >/dev/null 2>&1; then

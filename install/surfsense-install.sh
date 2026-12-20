@@ -135,9 +135,11 @@ surfsense_probe_host() {
 
 surfsense_health_once() {
   local probe_url="$1"
-  local code
-  code="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "$probe_url" 2>/dev/null || true)"
-  [[ "$code" == "200" ]]
+  local response code body
+  response="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
+  code="${response##*$'\n'}"
+  body="${response%$'\n'*}"
+  [[ "$code" == "200" && "$body" == *'"status"'* && "$body" == *'"ok"'* ]]
 }
 
 surfsense_wait_for_health() {
@@ -233,7 +235,7 @@ if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
   rm -f "$tmp_deb"
 
   for d in backend frontend models llamacpp sdcpp audiocpp opencode; do
-    [[ -e "${tmp_deb_dir}/opt/SurfSense/resources/${d}" ]] && cp -a "${tmp_deb_dir}/opt/SurfSense/resources/${d}" "${SURFSENSE_ROOT}/app/resources/"
+    [[ -e "${tmp_deb_dir}/opt/SurfSense/resources/${d}" ]] && cp -a "${tmp_deb_dir}/opt/SurfSense/resources/${d}" "${SURFSENSE_ROOT}/app/"
   done
   [[ -d "${tmp_extract}/surfsense_local/headless" ]] && cp -a "${tmp_extract}/surfsense_local/headless" "${SURFSENSE_ROOT}/app/"
   [[ -d "${tmp_extract}/surfsense_local/sidecars" ]] && cp -a "${tmp_extract}/surfsense_local/sidecars" "${SURFSENSE_ROOT}/app/"
@@ -289,8 +291,22 @@ SURFSENSE_HOST="${SURFSENSE_HOST:-127.0.0.1}"
 SURFSENSE_PORT="${SURFSENSE_PORT:-18142}"
 export SURFSENSE_VAR SURFSENSE_HOST SURFSENSE_PORT
 export SURFSENSE_DATA_DIR="${SURFSENSE_VAR}/data"
-export SURFSENSE_RESOURCES_DIR="${SURFSENSE_ROOT}/app/resources"
-install -d -m 0700 "$SURFSENSE_VAR" "$SURFSENSE_DATA_DIR"
+export SURFSENSE_LOCAL_DATA_DIR="$SURFSENSE_DATA_DIR"
+export SURFSENSE_LOCAL_BACKEND_DIR="${SURFSENSE_ROOT}/app/backend"
+export SURFSENSE_LOCAL_MODELS_DIR="${SURFSENSE_ROOT}/app/models"
+export SURFSENSE_LOCAL_RUNTIMES_DIR="${SURFSENSE_ROOT}/app"
+install -d -m 0700 "$SURFSENSE_VAR" "$SURFSENSE_DATA_DIR" "${SURFSENSE_VAR}/caddy"
+cp -a "${SURFSENSE_ROOT}/app/caddy/." "${SURFSENSE_VAR}/caddy/"
+sed -i -E "s|^:[0-9]+[[:space:]]*\{|${SURFSENSE_HOST}:${SURFSENSE_PORT} {|" "${SURFSENSE_VAR}/caddy/Caddyfile"
+export SURFSENSE_LOCAL_CADDYFILE="${SURFSENSE_VAR}/caddy/Caddyfile"
+export SURFSENSE_LOCAL_CADDY="${SURFSENSE_LOCAL_CADDY:-$(command -v caddy || printf '/usr/bin/caddy')}"
+if [[ -f "${SURFSENSE_ROOT}/app/frontend/dist/index.html" ]]; then
+  export SURFSENSE_LOCAL_FRONTEND_DIR="${SURFSENSE_ROOT}/app/frontend/dist"
+elif [[ -f "${SURFSENSE_ROOT}/app/frontend/index.html" ]]; then
+  export SURFSENSE_LOCAL_FRONTEND_DIR="${SURFSENSE_ROOT}/app/frontend"
+else
+  export SURFSENSE_LOCAL_FRONTEND_DIR="${SURFSENSE_ROOT}/app/frontend/dist"
+fi
 
 cd "${SURFSENSE_ROOT}/app"
 exec node "${SURFSENSE_ROOT}/app/headless/main.ts" "$@"

@@ -230,7 +230,8 @@ bind 127.0.0.1
 port 6379
 requirepass ${redis_pw}
 EOF
-    chmod 0644 /etc/redis/redis.conf.d-webodm.conf
+    chmod 0640 /etc/redis/redis.conf.d-webodm.conf
+    chown root:redis /etc/redis/redis.conf.d-webodm.conf 2>/dev/null || true
     if ! grep -q "redis.conf.d-webodm.conf" /etc/redis/redis.conf 2>/dev/null; then
       printf '\ninclude /etc/redis/redis.conf.d-webodm.conf\n' >> /etc/redis/redis.conf
     fi
@@ -251,11 +252,15 @@ EOF
 
   if [[ -f "${WEBODM_ROOT}/app/package.json" ]]; then
     msg_info "Building WebODM Frontend Assets"
-    (
+    if ! (
       cd "${WEBODM_ROOT}/app"
-      $STD npm ci --no-audit --no-fund
-      $STD npm run build
-    )
+      $STD npm install --no-audit --no-fund
+      $STD npm install -g webpack@5.89.0 webpack-cli@5.1.4
+      $STD webpack --mode production
+    ); then
+      msg_error "Failed to build WebODM frontend assets"
+      exit 1
+    fi
     msg_ok "Built Frontend Assets"
   fi
 
@@ -290,7 +295,11 @@ WEBODM_PORT="${WEBODM_PORT:-18145}"
 export WO_MEDIA_ROOT="${WEBODM_MEDIA_ROOT:-${WEBODM_VAR}/media}"
 export PATH="${WEBODM_ROOT}/.venv/bin:${PATH}"
 install -d -m 0755 /run/web-opendronemap
-install -d -m 0700 "$WEBODM_VAR" "$WO_MEDIA_ROOT" "${WEBODM_VAR}/web-opendronemap"
+install -d -m 0755 "$WEBODM_VAR" "$WO_MEDIA_ROOT"
+install -d -m 0700 "${WEBODM_VAR}/web-opendronemap"
+install -d -m 0755 "${WEBODM_ROOT}/app/app"
+rm -rf "${WEBODM_ROOT}/app/app/media"
+ln -sfn "$WO_MEDIA_ROOT" "${WEBODM_ROOT}/app/app/media"
 
 PY="${WEBODM_ROOT}/.venv/bin/python"
 cd "${WEBODM_ROOT}/app"
@@ -329,8 +338,8 @@ http {
   }
 }
 NGINX
-    "${WEBODM_ROOT}/.venv/bin/celery" -A webodm worker -l info &
-    "${WEBODM_ROOT}/.venv/bin/celery" -A webodm beat -l info &
+    "${WEBODM_ROOT}/.venv/bin/celery" -A worker worker -l info &
+    "${WEBODM_ROOT}/.venv/bin/celery" -A worker beat -l info &
     "$PY" manage.py syncgrids --watch &
     "${WEBODM_ROOT}/.venv/bin/gunicorn" --bind unix:/run/web-opendronemap/webodm.sock --workers 2 --timeout 120 webodm.wsgi:application &
     exec nginx -c /run/web-opendronemap/nginx.conf -g "daemon off;"
@@ -360,7 +369,7 @@ EnvironmentFile=${WEBODM_ENV_FILE}
 ExecStart=/usr/local/bin/web-opendronemap start
 Restart=on-failure
 RestartSec=5
-UMask=0077
+UMask=0022
 
 [Install]
 WantedBy=multi-user.target

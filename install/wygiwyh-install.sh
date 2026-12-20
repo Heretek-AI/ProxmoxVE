@@ -237,12 +237,14 @@ if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
     )
     PG_DB_NAME="wygiwyh" PG_DB_USER="wygiwyh" PG_DB_PASS="$sql_pass" PG_DB_CREDS_FILE="$WYGIWYH_CREDS_FILE" setup_postgresql_db
     chmod 600 "$WYGIWYH_CREDS_FILE"
-    umask 077
-    cat >"$WYGIWYH_ENV_FILE" <<EOF
+    (
+      umask 077
+      cat >"$WYGIWYH_ENV_FILE" <<EOF
 WYGIWYH_HOST=${WYGIWYH_HOST}
 WYGIWYH_PORT=${WYGIWYH_PORT}
 WYGIWYH_VAR=${WYGIWYH_VAR_DIR}
 WYGIWYH_ATTACHMENT_MEDIA_ROOT=${WYGIWYH_VAR_DIR}/attachments
+IMPORT_TEMP_ROOT=${WYGIWYH_VAR_DIR}/import-temp
 SECRET_KEY=${secret_key}
 SQL_ENGINE=django.db.backends.postgresql
 SQL_DATABASE=wygiwyh
@@ -252,11 +254,12 @@ SQL_HOST=127.0.0.1
 SQL_PORT=5432
 ADMIN_EMAIL=admin@wygiwyh.local
 ADMIN_PASSWORD=${admin_pass}
-DJANGO_ALLOWED_HOSTS=127.0.0.1,localhost
+DJANGO_ALLOWED_HOSTS="127.0.0.1 localhost"
 URL=${var_wygiwyh_url:-http://127.0.0.1:${WYGIWYH_PORT}}
 HTTPS_ENABLED=false
 DEBUG=false
 EOF
+    )
     chmod 600 "$WYGIWYH_ENV_FILE"
     cat >>"$WYGIWYH_CREDS_FILE" <<EOF
 ADMIN_EMAIL=admin@wygiwyh.local
@@ -277,17 +280,32 @@ WYGIWYH_DEFAULT_VAR="${WYGIWYH_VAR_DIR}"
 EOF
   cat >>"${WYGIWYH_ROOT}/bin/wygiwyh" <<'EOF'
 if [[ -r "$WYGIWYH_ENV_FILE" ]]; then
-  set -a
-  # shellcheck source=/dev/null
-  source "$WYGIWYH_ENV_FILE"
-  set +a
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%%$'\r'}"
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    [[ "$line" == *=* ]] || continue
+    key="${line%%=*}"
+    key="${key#"${key%%[![:space:]]*}"}"
+    key="${key%"${key##*[![:space:]]}"}"
+    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    val="${line#*=}"
+    val="${val#"${val%%[![:space:]]*}"}"
+    val="${val%"${val##*[![:space:]]}"}"
+    if [[ ${#val} -ge 2 ]]; then
+      if [[ ( "$val" == \"*\" ) || ( "$val" == \'*\' ) ]]; then
+        val="${val:1:${#val}-2}"
+      fi
+    fi
+    export "${key}=${val}"
+  done < "$WYGIWYH_ENV_FILE"
 fi
 
 WYGIWYH_VAR="${WYGIWYH_VAR:-$WYGIWYH_DEFAULT_VAR}"
 WYGIWYH_HOST="${WYGIWYH_HOST:-127.0.0.1}"
 WYGIWYH_PORT="${WYGIWYH_PORT:-18116}"
 export WYGIWYH_ATTACHMENT_MEDIA_ROOT="${WYGIWYH_ATTACHMENT_MEDIA_ROOT:-${WYGIWYH_VAR}/attachments}"
-install -d -m 0700 "$WYGIWYH_VAR" "$WYGIWYH_ATTACHMENT_MEDIA_ROOT" "${WYGIWYH_VAR}/cache"
+export IMPORT_TEMP_ROOT="${IMPORT_TEMP_ROOT:-${WYGIWYH_VAR}/import-temp}"
+install -d -m 0700 "$WYGIWYH_VAR" "$WYGIWYH_ATTACHMENT_MEDIA_ROOT" "${WYGIWYH_VAR}/cache" "$IMPORT_TEMP_ROOT"
 
 PY="${WYGIWYH_ROOT}/.venv/bin/python"
 cd "${WYGIWYH_ROOT}/app/app"

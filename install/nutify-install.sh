@@ -26,12 +26,38 @@ nutify_version_valid() {
   [[ -n "$version" && "$version" != "latest" && "$version" =~ ^v?[0-9]+(\.[0-9A-Za-z-]+)*$ ]]
 }
 
+nutify_settings_value() {
+  local key="$1" setting_file="${NUTIFY_VAR_DIR}/app/config/settings.txt" val
+  [[ -r "$setting_file" ]] || return 1
+  val="$(sed -n "s/^[[:space:]]*${key}[[:space:]]*=[[:space:]]*//p" "$setting_file" | tail -n 1)"
+  val="${val%%$'\r'}"
+  val="${val%"${val##*[![:space:]]}"}"
+  [[ -n "$val" ]] || return 1
+  printf '%s\n' "$val"
+}
+
+nutify_probe_host() {
+  local host="$1"
+  case "$host" in
+  0.0.0.0 | 127.* | localhost | "") printf '127.0.0.1\n' ;;
+  ::) printf '127.0.0.1\n' ;;
+  \[*\]) printf '%s\n' "$host" ;;
+  *:*) printf '[%s]\n' "$host" ;;
+  *) printf '%s\n' "$host" ;;
+  esac
+}
+
 nutify_wait_for_health() {
-  local port="$1"
-  local deadline code
+  local host port probe_host probe_url probe_scheme="http" code deadline
+  host="$(nutify_settings_value "SERVER_HOST" || true)"
+  port="$(nutify_settings_value "SERVER_PORT" || true)"
+  [[ -n "$host" ]] || host="${NUTIFY_HOST:-$NUTIFY_DEFAULT_HOST}"
+  [[ -n "$port" ]] || port="${NUTIFY_PORT:-$NUTIFY_DEFAULT_PORT}"
+  probe_host="$(nutify_probe_host "$host")"
+  probe_url="${probe_scheme}://${probe_host}:${port}/"
   deadline=$((SECONDS + 120))
   while (( SECONDS < deadline )); do
-    code="$(curl -sS --proto '=http' --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port}/" 2>/dev/null || true)"
+    code="$(curl -sS --proto '=http' --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "$probe_url" 2>/dev/null || true)"
     if [[ "$code" =~ ^[23][0-9]{2}$ ]]; then
       return 0
     fi
@@ -204,8 +230,8 @@ EOF
   msg_ok "Created Service"
 
   msg_info "Waiting for Nutify Web UI"
-  if ! nutify_wait_for_health "$NUTIFY_PORT"; then
-    msg_error "Nutify failed health probe on 127.0.0.1:${NUTIFY_PORT}"
+  if ! nutify_wait_for_health; then
+    msg_error "Nutify failed health probe on $(nutify_probe_host "${NUTIFY_HOST}"):${NUTIFY_PORT}"
     exit 1
   fi
   msg_ok "Nutify is healthy"

@@ -192,20 +192,51 @@ if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
   msg_ok "Installed Tryton ${TRYTON_VERSION}"
 
   msg_info "Seeding Tryton Configuration, Secrets, and Database"
-  if [[ -s "$TRYTON_CONFIG_FILE" && -s "$TRYTON_ENV_FILE" && -s "$TRYTON_PASS_FILE" ]]; then
-    chmod 600 "$TRYTON_CONFIG_FILE" "$TRYTON_ENV_FILE" "$TRYTON_PASS_FILE"
-    msg_ok "Existing Tryton configuration preserved; secrets not regenerated"
+  tryton_db_initialized_marker="${TRYTON_ROOT}/.db-initialized"
+  if [[ -s "$TRYTON_CONFIG_FILE" ]]; then
+    chmod 600 "$TRYTON_CONFIG_FILE"
+    if [[ ! -s "$TRYTON_ENV_FILE" ]]; then
+      (
+        umask 077
+        cat >"$TRYTON_ENV_FILE" <<EOF
+TRYTON_CONFIG_FILE=${TRYTON_CONFIG_FILE}
+EOF
+      )
+    fi
+    chmod 600 "$TRYTON_ENV_FILE"
+    pass_recreated=0
+    if [[ ! -s "$TRYTON_PASS_FILE" ]]; then
+      admin_pass="$(openssl rand -hex 20)"
+      (
+        umask 077
+        printf '%s\n' "$admin_pass" >"$TRYTON_PASS_FILE"
+      )
+      pass_recreated=1
+    fi
+    chmod 600 "$TRYTON_PASS_FILE"
+    if [[ ! -f "$tryton_db_initialized_marker" || "$pass_recreated" == "1" ]]; then
+      TRYTONPASSFILE="$TRYTON_PASS_FILE" /usr/local/bin/trytond-admin \
+        -c "$TRYTON_CONFIG_FILE" -d tryton --all --email admin@example.com >/dev/null
+      (
+        umask 077
+        : >"$tryton_db_initialized_marker"
+      )
+    fi
+    chmod 600 "$tryton_db_initialized_marker"
+    msg_ok "Existing Tryton configuration preserved; database initialization verified"
   else
     db_pass="$(openssl rand -hex 24)"
     admin_pass="$(openssl rand -hex 20)"
-    (
-      umask 077
-      : >"$TRYTON_DB_CREDS_FILE"
-    )
+    if [[ ! -s "$TRYTON_DB_CREDS_FILE" ]]; then
+      (
+        umask 077
+        : >"$TRYTON_DB_CREDS_FILE"
+      )
+    fi
     PG_DB_NAME="tryton" PG_DB_USER="tryton" PG_DB_PASS="$db_pass" PG_DB_CREDS_FILE="$TRYTON_DB_CREDS_FILE" setup_postgresql_db
     chmod 600 "$TRYTON_DB_CREDS_FILE"
 
-    if [[ ! -s "$TRYTON_CONFIG_FILE" ]]; then
+    (
       umask 077
       cat >"$TRYTON_CONFIG_FILE" <<EOF
 [web]
@@ -217,25 +248,34 @@ uri = postgresql://tryton:${db_pass}@127.0.0.1:5432/tryton
 path = ${TRYTON_VAR_DIR}
 language = en
 EOF
-      chmod 600 "$TRYTON_CONFIG_FILE"
-    fi
+    )
+    chmod 600 "$TRYTON_CONFIG_FILE"
 
     if [[ ! -s "$TRYTON_PASS_FILE" ]]; then
-      umask 077
-      printf '%s\n' "$admin_pass" >"$TRYTON_PASS_FILE"
-      chmod 600 "$TRYTON_PASS_FILE"
+      (
+        umask 077
+        printf '%s\n' "$admin_pass" >"$TRYTON_PASS_FILE"
+      )
     fi
+    chmod 600 "$TRYTON_PASS_FILE"
 
     if [[ ! -s "$TRYTON_ENV_FILE" ]]; then
-      umask 077
-      cat >"$TRYTON_ENV_FILE" <<EOF
+      (
+        umask 077
+        cat >"$TRYTON_ENV_FILE" <<EOF
 TRYTON_CONFIG_FILE=${TRYTON_CONFIG_FILE}
 EOF
-      chmod 600 "$TRYTON_ENV_FILE"
+      )
     fi
+    chmod 600 "$TRYTON_ENV_FILE"
 
     TRYTONPASSFILE="$TRYTON_PASS_FILE" /usr/local/bin/trytond-admin \
       -c "$TRYTON_CONFIG_FILE" -d tryton --all --email admin@example.com >/dev/null
+    (
+      umask 077
+      : >"$tryton_db_initialized_marker"
+    )
+    chmod 600 "$tryton_db_initialized_marker"
     msg_ok "Seeded Tryton Configuration and Database"
   fi
   printf '%s\n' "$TRYTON_VERSION" > "${TRYTON_ROOT}/version.txt"

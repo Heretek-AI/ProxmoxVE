@@ -101,7 +101,9 @@ thirteen_footladder_config_port() {
 thirteen_footladder_probe_host() {
   local host="$1"
   case "$host" in
-    0.0.0.0|127.0.0.1|localhost|"") printf '127.0.0.1\n' ;;
+    0.0.0.0|127.0.0.1|localhost|""|::) printf '127.0.0.1\n' ;;
+    \[*\]) printf '%s\n' "$host" ;;
+    *:*) printf '[%s]\n' "$host" ;;
     *) printf '%s\n' "$host" ;;
   esac
 }
@@ -275,8 +277,21 @@ function update_script() {
   rm -rf "$app_prev" "$venv_prev"
   [[ -e "$app_dir" ]] && mv "$app_dir" "$app_prev"
   [[ -e "$venv_dir" ]] && mv "$venv_dir" "$venv_prev"
-  mv "$app_next" "$app_dir"
-  mv "$venv_next" "$venv_dir"
+  if ! mv "$app_next" "$app_dir"; then
+    msg_error "Failed to move staged app into place; restoring previous app"
+    [[ -e "$app_prev" ]] && mv "$app_prev" "$app_dir"
+    [[ -e "$venv_prev" ]] && mv "$venv_prev" "$venv_dir"
+    systemctl start thirteen-footladder 2>/dev/null || true
+    exit 1
+  fi
+  if ! mv "$venv_next" "$venv_dir"; then
+    msg_error "Failed to move staged venv into place; restoring previous installation"
+    [[ -e "$app_dir" ]] && mv "$app_dir" "$app_next"
+    [[ -e "$app_prev" ]] && mv "$app_prev" "$app_dir"
+    [[ -e "$venv_prev" ]] && mv "$venv_prev" "$venv_dir"
+    systemctl start thirteen-footladder 2>/dev/null || true
+    exit 1
+  fi
 
   msg_info "Restarting ${APP}"
   if ! systemctl restart thirteen-footladder; then

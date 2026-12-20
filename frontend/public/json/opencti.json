@@ -33,7 +33,7 @@
   },
   "notes": [
     {
-      "text": "First run: initial admin credentials (admin@opencti.local), API token, encryption key, health access key, and backing-service passwords are generated once into /opt/opencti/opencti.env (mode 0600) and copied to /root/opencti-credentials.txt (mode 0600).",
+      "text": "First run: the admin email (admin@opencti.local), admin password, and env-file path are written to /root/opencti-credentials.txt (mode 0600); the API token, encryption key, health access key, and backing-service passwords are generated once into /opt/opencti/opencti.env (mode 0600). The credentials file is a pointer for the admin login, not a copy of the other secrets.",
       "type": "info"
     },
     {

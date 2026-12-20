@@ -199,7 +199,7 @@ whisper_asr_stage_release() {
 
   if ! (
     cd "$app_next"
-    UV_PROJECT_ENVIRONMENT="$venv_next" uv sync --locked --no-build --no-default-groups --group cpu --python 3.12 >/dev/null 2>&1
+    UV_PROJECT_ENVIRONMENT="$venv_next" uv sync --locked --no-install-project --no-default-groups --group cpu --python 3.12 >/dev/null 2>&1
   ); then
     rm -rf "$app_next" "$venv_next"
     return 1

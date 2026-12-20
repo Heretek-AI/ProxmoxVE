@@ -145,9 +145,11 @@ surfsense_probe_host() {
 
 surfsense_health_once() {
   local probe_url="$1"
-  local code
-  code="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "$probe_url" 2>/dev/null || true)"
-  [[ "$code" == "200" ]]
+  local response code body
+  response="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
+  code="${response##*$'\n'}"
+  body="${response%$'\n'*}"
+  [[ "$code" == "200" && "$body" == *'"status"'* && "$body" == *'"ok"'* ]]
 }
 
 surfsense_wait_for_health() {
@@ -230,9 +232,9 @@ surfsense_stage_release() {
   rm -f "$tmp_deb"
 
   rm -rf "$app_next"
-  mkdir -p "${app_next}/resources"
+  mkdir -p "$app_next"
   for d in backend frontend models llamacpp sdcpp audiocpp opencode; do
-    [[ -e "${tmp_deb_dir}/opt/SurfSense/resources/${d}" ]] && cp -a "${tmp_deb_dir}/opt/SurfSense/resources/${d}" "${app_next}/resources/"
+    [[ -e "${tmp_deb_dir}/opt/SurfSense/resources/${d}" ]] && cp -a "${tmp_deb_dir}/opt/SurfSense/resources/${d}" "${app_next}/"
   done
   [[ -d "${tmp_extract}/surfsense_local/headless" ]] && cp -a "${tmp_extract}/surfsense_local/headless" "${app_next}/"
   [[ -d "${tmp_extract}/surfsense_local/sidecars" ]] && cp -a "${tmp_extract}/surfsense_local/sidecars" "${app_next}/"

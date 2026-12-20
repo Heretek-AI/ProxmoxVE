@@ -238,9 +238,11 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -x /usr/local/bin/trytond ]]; then
-    msg_error "No ${APP} installation found"
-    exit
+  local launcher_target=""
+  launcher_target="$(readlink -f /usr/local/bin/trytond 2>/dev/null || true)"
+  if [[ ! -x /usr/local/bin/trytond || ! -d "${TRYTON_ROOT}/.venv" || ! -d "${TRYTON_ROOT}/sao" || "$launcher_target" == *"/current/"* || "$launcher_target" == *"/versions/"* || "$launcher_target" == *"/libexec/"* ]]; then
+    msg_error "${APP} uses a legacy tap layout that cannot be migrated in place; recreate the container with the native installer."
+    exit 1
   fi
 
   if ! command -v node >/dev/null 2>&1; then

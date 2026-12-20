@@ -59,7 +59,7 @@ invokeai_version_valid() {
 
 invokeai_env_value() {
   local key="$1"
-  local line
+  local line found=""
   [[ -r "$INVOKEAI_ENV_FILE" ]] || return 1
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line%%$'\r'}"
@@ -77,9 +77,12 @@ invokeai_env_value() {
         val="${val:1:${#val}-2}"
       fi
     fi
-    printf '%s\n' "$val"
-    return 0
+    found="$val"
   done < "$INVOKEAI_ENV_FILE"
+  if [[ -n "$found" ]]; then
+    printf '%s\n' "$found"
+    return 0
+  fi
   return 1
 }
 
@@ -223,9 +226,10 @@ invokeai_rollback_and_probe() {
   [[ -e "$venv_dir" ]] && mv "$venv_dir" "${venv_dir}.failed"
   mv "$venv_prev" "$venv_dir"
 
+  local setup_failed=0
   if ! invokeai_run_setup; then
-    msg_error "Rollback setup failed; check journalctl -u invokeai"
-    return 1
+    msg_error "Rollback setup failed; attempting service restart anyway"
+    setup_failed=1
   fi
   if ! systemctl restart invokeai; then
     msg_error "Rollback service restart failed; check journalctl -u invokeai"
@@ -236,6 +240,10 @@ invokeai_rollback_and_probe() {
     return 1
   fi
   rm -rf "${venv_dir}.failed"
+  if ((setup_failed == 1)); then
+    msg_error "Rolled back ${APP} and restarted, but setup command failed; check journalctl -u invokeai"
+    return 1
+  fi
   msg_ok "Rolled back ${APP} and verified health probe"
   return 0
 }
@@ -322,9 +330,9 @@ function update_script() {
 }
 
 if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
-  INVOKEAI_HOST="${INVOKEAI_HOST:-$INVOKEAI_DEFAULT_HOST}"
-  INVOKEAI_PORT="${INVOKEAI_PORT:-$INVOKEAI_DEFAULT_PORT}"
-  INVOKEAI_TORCH_BACKEND="${INVOKEAI_TORCH_BACKEND:-$INVOKEAI_DEFAULT_BACKEND}"
+  INVOKEAI_HOST="${INVOKEAI_HOST:-${var_invokeai_host:-$INVOKEAI_DEFAULT_HOST}}"
+  INVOKEAI_PORT="${INVOKEAI_PORT:-${var_invokeai_port:-$INVOKEAI_DEFAULT_PORT}}"
+  INVOKEAI_TORCH_BACKEND="${INVOKEAI_TORCH_BACKEND:-${var_invokeai_torch_backend:-$INVOKEAI_DEFAULT_BACKEND}}"
 
   if ! invokeai_host_valid "$INVOKEAI_HOST"; then
     msg_error "Invalid INVOKEAI_HOST '${INVOKEAI_HOST}'"

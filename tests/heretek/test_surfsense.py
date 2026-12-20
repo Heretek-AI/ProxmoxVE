@@ -83,7 +83,7 @@ class SurfsenseInstallerTests(unittest.TestCase):
                 helpers
                 + f'\nSURFSENSE_ENV_FILE="{env_file}"\n'
                 + 'SURFSENSE_DEFAULT_HOST="127.0.0.1"\nSURFSENSE_DEFAULT_PORT="18142"\n'
-                + f'curl() {{ printf "%s\\n" "$@" >> "{args_file}"; printf "200"; }}\n'
+                + f'curl() {{ printf "%s\\n" "$@" >> "{args_file}"; printf \'{{"status":"ok"}}\\n200\'; }}\n'
                 + "surfsense_wait_for_health\n"
             )
             proc = self.run_bash(script)

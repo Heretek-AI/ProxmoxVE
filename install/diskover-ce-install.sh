@@ -55,7 +55,7 @@ diskover_version_valid() {
 
 diskover_ce_env_value() {
   local key="$1"
-  local line
+  local line found=""
   [[ -r "$DISKOVER_CE_ENV_FILE" ]] || return 1
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line%%$'\r'}"
@@ -73,9 +73,12 @@ diskover_ce_env_value() {
         val="${val:1:${#val}-2}"
       fi
     fi
-    printf '%s\n' "$val"
-    return 0
+    found="$val"
   done < "$DISKOVER_CE_ENV_FILE"
+  if [[ -n "$found" ]]; then
+    printf '%s\n' "$found"
+    return 0
+  fi
   return 1
 }
 
@@ -262,7 +265,7 @@ EOF
 
   msg_info "Creating Python 3.12 Virtual Environment and Installing Requirements"
   $STD uv venv --python 3.12 "${DISKOVER_CE_ROOT}/.venv"
-  $STD uv pip install --python "${DISKOVER_CE_ROOT}/.venv/bin/python" -r "${DISKOVER_CE_ROOT}/app/requirements.txt"
+  $STD uv pip install --python "${DISKOVER_CE_ROOT}/.venv/bin/python" -r "${DISKOVER_CE_ROOT}/app/diskover/requirements.txt"
   msg_ok "Installed Python Dependencies"
 
   msg_info "Seeding Diskover CE Environment and Runtime Wrapper"
@@ -318,8 +321,8 @@ case "$cmd" in
     exec "$DISKOVER_CE_PHP" -S "${host}:${port}" -t "${DISKOVER_CE_ROOT}/app/diskover-web/public"
     ;;
   scan)
-    cd "${DISKOVER_CE_ROOT}/app"
-    exec "${DISKOVER_CE_ROOT}/.venv/bin/python" "${DISKOVER_CE_ROOT}/app/diskover.py" "$@"
+    cd "${DISKOVER_CE_ROOT}/app/diskover"
+    exec "${DISKOVER_CE_ROOT}/.venv/bin/python" "${DISKOVER_CE_ROOT}/app/diskover/diskover.py" "$@"
     ;;
   *)
     echo "Usage: diskover-ce {serve|scan [args...]}" >&2

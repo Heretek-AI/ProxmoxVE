@@ -37,7 +37,7 @@
       "type": "info"
     },
     {
-      "text": "Secrets warning: database credentials and six Psono cryptographic secrets (SECRET_KEY, ACTIVATION_LINK_SECRET, DB_SECRET, EMAIL_SECRET_SALT, PRIVATE_KEY, PUBLIC_KEY) are generated once into /opt/psono/psono.env (mode 0600) with a copy in /root/psono-credentials.txt (mode 0600), and preserved across updates.",
+      "text": "Secrets warning: database credentials and six Psono cryptographic secrets (SECRET_KEY, ACTIVATION_LINK_SECRET, DB_SECRET, EMAIL_SECRET_SALT, PRIVATE_KEY, PUBLIC_KEY) are generated once into /opt/psono/psono.env (mode 0600) and preserved across updates. /root/psono-credentials.txt (mode 0600) records only the database URL and env-file path as an operator pointer, not a copy of the six secrets; back up psono.env and the PostgreSQL data together.",
       "type": "warning"
     },
     {

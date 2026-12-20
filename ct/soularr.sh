@@ -333,5 +333,5 @@ if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
   msg_ok "Completed successfully!\n"
   echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
   echo -e "${INFO}${YW} Access the loopback WebUI via SSH tunnel or an authenticated TLS reverse proxy:${CL}"
-  echo -e "${TAB}${GATEWAY}${BGN}http://${SOULARR_HOST}:${SOULARR_PORT}${CL}"
+  echo -e "${TAB}${GATEWAY}${BGN}http://$(soularr_probe_host "$SOULARR_HOST"):${SOULARR_PORT}${CL}"
 fi

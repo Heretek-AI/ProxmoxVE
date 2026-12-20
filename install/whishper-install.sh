@@ -248,9 +248,12 @@ export HOST="$WHISHPER_HOST"
 export PORT="$WHISHPER_PORT"
 export BETTER_AUTH_URL="${BETTER_AUTH_URL:-http://${WHISHPER_HOST}:${WHISHPER_PORT}}"
 export ANYSUB_APP_URL="${ANYSUB_APP_URL:-http://${WHISHPER_HOST}:${WHISHPER_PORT}}"
-export DATABASE_URL="${DATABASE_URL:-file:${WHISHPER_VAR}/app/database/anysub.db}"
-export DATA_DIR="${DATA_DIR:-${WHISHPER_VAR}/app/data}"
-export MODELS_DIR="${MODELS_DIR:-${WHISHPER_VAR}/app/models}"
+export ANYSUB_DATABASE_FILE="${ANYSUB_DATABASE_FILE:-${WHISHPER_VAR}/app/database/anysub.db}"
+export DATA_ROOT="${DATA_ROOT:-${WHISHPER_VAR}/app/data}"
+export ANYSUB_DATA_ROOT="${ANYSUB_DATA_ROOT:-$DATA_ROOT}"
+export ANYSUB_MODEL_ROOT="${ANYSUB_MODEL_ROOT:-${WHISHPER_VAR}/app/models}"
+export ANYSUB_WORKER_TOKEN_FILE="${ANYSUB_WORKER_TOKEN_FILE:-${DATA_ROOT}/.anysub/worker-token}"
+export ANYSUB_WORKER_ID_FILE="${ANYSUB_WORKER_ID_FILE:-${ANYSUB_MODEL_ROOT}/.worker-id}"
 
 "${WHISHPER_VAR}/cpu/venv/bin/anysub-worker" &
 worker_pid=$!

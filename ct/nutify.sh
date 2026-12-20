@@ -63,9 +63,38 @@ nutify_env_value() {
   return 1
 }
 
+nutify_settings_value() {
+  local key="$1" var_dir setting_file val
+  var_dir="$(nutify_env_value "NUTIFY_VAR" || true)"
+  var_dir="${var_dir:-$NUTIFY_VAR_DIR}"
+  setting_file="${var_dir}/app/config/settings.txt"
+  [[ -r "$setting_file" ]] || return 1
+  val="$(sed -n "s/^[[:space:]]*${key}[[:space:]]*=[[:space:]]*//p" "$setting_file" | tail -n 1)"
+  val="${val%%$'\r'}"
+  val="${val%"${val##*[![:space:]]}"}"
+  [[ -n "$val" ]] || return 1
+  printf '%s\n' "$val"
+}
+
+nutify_config_host() {
+  local val
+  val="$(nutify_settings_value "SERVER_HOST" || true)"
+  if [[ -z "$val" ]]; then
+    val="$(nutify_env_value "NUTIFY_HOST" || true)"
+  fi
+  case "$val" in
+  '' | *[!A-Za-z0-9.:-]*) val="$NUTIFY_DEFAULT_HOST" ;;
+  *) ;;
+  esac
+  printf '%s\n' "$val"
+}
+
 nutify_config_port() {
   local val
-  val="$(nutify_env_value "NUTIFY_PORT" || true)"
+  val="$(nutify_settings_value "SERVER_PORT" || true)"
+  if [[ -z "$val" ]]; then
+    val="$(nutify_env_value "NUTIFY_PORT" || true)"
+  fi
   if [[ "$val" =~ ^[0-9]+$ ]] && (( 10#$val >= 1 && 10#$val <= 65535 )); then
     printf '%s\n' "$((10#$val))"
   else
@@ -73,12 +102,26 @@ nutify_config_port() {
   fi
 }
 
+nutify_probe_host() {
+  local host="$1"
+  case "$host" in
+  0.0.0.0 | 127.* | localhost | "") printf '127.0.0.1\n' ;;
+  ::) printf '127.0.0.1\n' ;;
+  \[*\]) printf '%s\n' "$host" ;;
+  *:*) printf '[%s]\n' "$host" ;;
+  *) printf '%s\n' "$host" ;;
+  esac
+}
+
 nutify_wait_for_health() {
-  local port deadline code
+  local host port probe_host deadline code probe_url probe_scheme="http"
+  host="$(nutify_config_host)"
   port="$(nutify_config_port)"
+  probe_host="$(nutify_probe_host "$host")"
+  probe_url="${probe_scheme}://${probe_host}:${port}/"
   deadline=$((SECONDS + 120))
   while (( SECONDS < deadline )); do
-    code="$(curl -sS --proto '=http' --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port}/" 2>/dev/null || true)"
+    code="$(curl -sS --proto '=http' --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "$probe_url" 2>/dev/null || true)"
     if [[ "$code" =~ ^[23][0-9]{2}$ ]]; then
       return 0
     fi

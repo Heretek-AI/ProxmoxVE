@@ -183,7 +183,10 @@ timetracker_stage_release() {
   rm -rf "$tmp_extract"
 
   if [[ -f "${app_next}/package.json" ]]; then
-    (cd "$app_next" && npm ci --ignore-scripts --no-audit --no-fund >/dev/null 2>&1 && npm run build:docker >/dev/null 2>&1) || true
+    if ! (cd "$app_next" && npm ci --ignore-scripts --no-audit --no-fund >/dev/null 2>&1 && npm run build:docker >/dev/null 2>&1); then
+      rm -rf "$app_next" "$venv_next" "$req_tmp"
+      return 1
+    fi
   fi
 
   if [[ ! -f "${app_next}/requirements.txt" ]]; then

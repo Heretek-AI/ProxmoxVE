@@ -265,9 +265,11 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -x /usr/local/bin/whishper ]]; then
-    msg_error "No ${APP} installation found"
-    exit
+  local launcher_target=""
+  launcher_target="$(readlink -f /usr/local/bin/whishper 2>/dev/null || true)"
+  if [[ ! -x /usr/local/bin/whishper || ! -d "${WHISHPER_ROOT}/src" || ! -d "${WHISHPER_ROOT}/web" || ! -d "${WHISHPER_VAR_DIR}/cpu/venv" || "$launcher_target" == *"/current/"* || "$launcher_target" == *"/versions/"* || "$launcher_target" == *"/libexec/"* ]]; then
+    msg_error "${APP} uses a legacy tap layout or incomplete native installation; recreate the container with the native installer."
+    exit 1
   fi
 
   if ! command -v node >/dev/null 2>&1; then

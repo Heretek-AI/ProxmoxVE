@@ -91,7 +91,9 @@ thirteen_footladder_env_port() {
 thirteen_footladder_probe_host() {
   local host="$1"
   case "$host" in
-    0.0.0.0|127.0.0.1|localhost|"") printf '127.0.0.1\n' ;;
+    0.0.0.0|127.0.0.1|localhost|""|::) printf '127.0.0.1\n' ;;
+    \[*\]) printf '%s\n' "$host" ;;
+    *:*) printf '[%s]\n' "$host" ;;
     *) printf '%s\n' "$host" ;;
   esac
 }

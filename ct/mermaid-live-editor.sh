@@ -80,7 +80,14 @@ mermaid_live_editor_probe_host() {
 
 mermaid_live_editor_wait_for_site() {
   local probe_host port deadline code probe_url
-  local probe_scheme="http"
+  local probe_scheme="${MERMAID_LIVE_EDITOR_PROBE_SCHEME:-http}"
+  case "$probe_scheme" in
+  http | https) ;;
+  *)
+    msg_error "Invalid MERMAID_LIVE_EDITOR_PROBE_SCHEME: ${probe_scheme} (expected http or https)"
+    return 1
+    ;;
+  esac
   probe_host="$(mermaid_live_editor_probe_host "$(mermaid_live_editor_config_host)")"
   port="$(mermaid_live_editor_config_port)"
   if [[ "$probe_host" == "127.0.0.1" ]]; then

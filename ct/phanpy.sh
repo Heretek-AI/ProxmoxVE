@@ -80,7 +80,14 @@ phanpy_probe_host() {
 
 phanpy_wait_for_site() {
   local probe_host port deadline code probe_url
-  local probe_scheme="http"
+  local probe_scheme="${PHANPY_PROBE_SCHEME:-http}"
+  case "$probe_scheme" in
+  http | https) ;;
+  *)
+    msg_error "Invalid PHANPY_PROBE_SCHEME: ${probe_scheme} (expected http or https)"
+    return 1
+    ;;
+  esac
   probe_host="$(phanpy_probe_host "$(phanpy_config_host)")"
   port="$(phanpy_config_port)"
   if [[ "$probe_host" == "127.0.0.1" ]]; then

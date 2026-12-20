@@ -220,8 +220,15 @@ function update_script() {
     esac
   done
   if [[ -f "${release_dir}.staging/site/msx/start.json" ]]; then
-    local http_scheme="http"
-    sed -i "s|{domain}|${bind_host}:${bind_port}|g; s|{PREFIX}|${http_scheme}://|g" \
+    local lampa_scheme="${LAMPA_PUBLIC_SCHEME:-http}"
+    case "$lampa_scheme" in
+    http | https) ;;
+    *)
+      msg_error "Invalid LAMPA_PUBLIC_SCHEME: ${lampa_scheme} (expected http or https)"
+      exit 1
+      ;;
+    esac
+    sed -i "s|{domain}|${bind_host}:${bind_port}|g; s|{PREFIX}|${lampa_scheme}://|g" \
       "${release_dir}.staging/site/msx/start.json"
   fi
   rm -rf "$build_tmp"

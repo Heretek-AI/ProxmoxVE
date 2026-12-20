@@ -319,10 +319,10 @@ EOF
   rm -f "$tmp_tar"
   msg_ok "Downloaded OpenCTI ${OPENCTI_VERSION}"
 
-  if [[ -d "${OPENCTI_ROOT}/app/opencti-graphql/node_modules/node-calls-python" ]]; then
+  if [[ -d "${OPENCTI_ROOT}/app/opencti-platform/opencti-graphql/node_modules/node-calls-python" ]]; then
     msg_info "Rebuilding node-calls-python Native Addon"
     (
-      cd "${OPENCTI_ROOT}/app/opencti-graphql/node_modules/node-calls-python"
+      cd "${OPENCTI_ROOT}/app/opencti-platform/opencti-graphql/node_modules/node-calls-python"
       $STD node ../node-gyp/bin/node-gyp.js rebuild
     )
     msg_ok "Rebuilt node-calls-python"
@@ -331,9 +331,9 @@ EOF
   msg_info "Installing OpenCTI Python Worker Environment"
   py313="$(command -v python3.13 || echo /usr/bin/python3.13)"
   $STD uv venv --python "$py313" "${OPENCTI_ROOT}/.venv"
-  if [[ -f "${OPENCTI_ROOT}/app/opencti-graphql/src/python/requirements.txt" ]]; then
+  if [[ -f "${OPENCTI_ROOT}/app/opencti-platform/opencti-graphql/src/python/requirements.txt" ]]; then
     $STD uv pip install --python "${OPENCTI_ROOT}/.venv/bin/python" \
-      -r "${OPENCTI_ROOT}/app/opencti-graphql/src/python/requirements.txt" \
+      -r "${OPENCTI_ROOT}/app/opencti-platform/opencti-graphql/src/python/requirements.txt" \
       "opentelemetry-exporter-prometheus==0.56b0"
   fi
   msg_ok "Installed Python Environment"
@@ -353,8 +353,8 @@ if [[ -r "$OPENCTI_ENV_FILE" ]]; then
   set +a
 fi
 export PATH="${OPENCTI_ROOT}/.venv/bin:${PATH}"
-cd "${OPENCTI_ROOT}/app/opencti-graphql"
-exec node build/back.js "$@"
+cd "${OPENCTI_ROOT}/app/opencti-platform/opencti-graphql"
+exec node build/back.mjs "$@"
 EOF
 
   cat >"${OPENCTI_ROOT}/bin/opencti-worker" <<EOF
@@ -371,8 +371,8 @@ if [[ -r "$OPENCTI_ENV_FILE" ]]; then
   set +a
 fi
 export PATH="${OPENCTI_ROOT}/.venv/bin:${PATH}"
-if [[ -f "${OPENCTI_ROOT}/app/opencti-worker/src/worker.py" ]]; then
-  cd "${OPENCTI_ROOT}/app/opencti-worker/src"
+if [[ -f "${OPENCTI_ROOT}/app/worker/worker.py" ]]; then
+  cd "${OPENCTI_ROOT}/app/worker"
   exec "${OPENCTI_ROOT}/.venv/bin/python" worker.py "$@"
 fi
 exec "${OPENCTI_ROOT}/.venv/bin/python" -m opencti_worker "$@"

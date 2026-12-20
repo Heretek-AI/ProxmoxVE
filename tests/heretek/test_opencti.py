@@ -225,6 +225,15 @@ class OpenCTIInstallerTests(unittest.TestCase):
             self.assertEqual((root / "version.txt").read_text(encoding="utf-8").strip(), "7.261214.0")
             self.assertTrue((root / "app" / "orig").exists())
 
+    def test_release_layout_paths_match_bundled_tree(self) -> None:
+        for name, text in (("ct", self.ct), ("install", self.installer)):
+            with self.subTest(source=name):
+                self.assertIn("opencti-platform/opencti-graphql", text)
+                self.assertNotIn("app/opencti-graphql", text)
+                self.assertNotIn("opencti-worker/src", text)
+        self.assertIn("exec node build/back.mjs", self.installer)
+        self.assertIn('cd "${OPENCTI_ROOT}/app/worker"', self.installer)
+
     def test_metadata(self) -> None:
         self.assertEqual(self.meta["slug"], "opencti")
         self.assertEqual(self.meta["interface_port"], 18143)

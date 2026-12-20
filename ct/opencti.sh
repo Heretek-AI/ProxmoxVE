@@ -161,8 +161,8 @@ opencti_stage_release() {
   fi
   rm -f "$tmp_tar"
 
-  if [[ -d "${app_next}/opencti-graphql/node_modules/node-calls-python" ]]; then
-    if ! (cd "${app_next}/opencti-graphql/node_modules/node-calls-python" && node ../node-gyp/bin/node-gyp.js rebuild >/dev/null 2>&1); then
+  if [[ -d "${app_next}/opencti-platform/opencti-graphql/node_modules/node-calls-python" ]]; then
+    if ! (cd "${app_next}/opencti-platform/opencti-graphql/node_modules/node-calls-python" && node ../node-gyp/bin/node-gyp.js rebuild >/dev/null 2>&1); then
       rm -rf "$app_next"
       return 1
     fi
@@ -174,9 +174,9 @@ opencti_stage_release() {
     rm -rf "$app_next" "$venv_next"
     return 1
   fi
-  if [[ -f "${app_next}/opencti-graphql/src/python/requirements.txt" ]]; then
+  if [[ -f "${app_next}/opencti-platform/opencti-graphql/src/python/requirements.txt" ]]; then
     if ! uv pip install --no-build --python "${venv_next}/bin/python" \
-      -r "${app_next}/opencti-graphql/src/python/requirements.txt" \
+      -r "${app_next}/opencti-platform/opencti-graphql/src/python/requirements.txt" \
       "opentelemetry-exporter-prometheus==0.56b0" >/dev/null 2>&1; then
       rm -rf "$app_next" "$venv_next"
       return 1

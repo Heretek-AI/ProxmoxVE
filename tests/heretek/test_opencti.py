@@ -176,6 +176,7 @@ class OpenCTIInstallerTests(unittest.TestCase):
             (root / "app").mkdir(parents=True, exist_ok=True)
             (root / "app" / "orig").touch()
             (root / ".venv" / "bin").mkdir(parents=True, exist_ok=True)
+            (root / "opencti.env").write_text("", encoding="utf-8")
             (root / "version.txt").write_text("7.261214.0\n", encoding="utf-8")
             launcher = sb.bin_dir / "opencti"
             launcher.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
@@ -195,8 +196,9 @@ class OpenCTIInstallerTests(unittest.TestCase):
                     'opencti_resolve_version() { echo "${MOCK_VER:-7.261215.0}"; }',
                     "opencti_stage_release() {",
                     '  [[ "${STAGE_FAIL:-0}" == "1" ]] && return 1',
-                    '  mkdir -p "${OPENCTI_ROOT}/app.next" "${OPENCTI_ROOT}/.venv.next/bin"',
+                    '  mkdir -p "${OPENCTI_ROOT}/app.next" "${OPENCTI_ROOT}/.venv.next/bin" "${OPENCTI_ROOT}/.venv311.next/bin"', 
                     '  touch "${OPENCTI_ROOT}/app.next/staged"',
+                    '  if [[ "${LAUNCHER_FAIL:-0}" == "1" ]]; then printf "# staged launcher\n" >"${OPENCTI_ROOT}/bin.opencti.next"; fi',
                     "  return 0",
                     "}",
                     'opencti_wait_for_health() { [[ "${PROBE_FAIL:-0}" != "1" ]]; }',
@@ -219,6 +221,29 @@ class OpenCTIInstallerTests(unittest.TestCase):
             sb.assert_no_calls("systemctl stop")
             self.assertTrue((root / "app" / "orig").exists())
 
+            # Launcher-install failure must roll back to the previous
+            # launcher and restart services (not strand them stopped).
+            sb.log_file.write_text("", encoding="utf-8")
+            (root / "version.txt").write_text("7.261214.0\n", encoding="utf-8")
+            (root / "app" / "staged").unlink(missing_ok=True)
+            (root / "app" / "orig").touch()
+            (root / "bin").mkdir(parents=True, exist_ok=True)
+            (root / "bin" / "opencti").write_text("# old launcher\n", encoding="utf-8")
+            (root / "bin.opencti.next").write_text("# new launcher\n", encoding="utf-8")
+            # Make the launcher destination unwritable so mv -f fails
+            (root / "bin").chmod(0o555)
+            try:
+                res_launcher_fail = sb.run(
+                    driver, env_extra={"MOCK_VER": "7.261215.0", "LAUNCHER_FAIL": "1"}
+                )
+            finally:
+                (root / "bin").chmod(0o755)
+            self.assertNotEqual(res_launcher_fail.returncode, 0)
+            self.assertEqual(
+                (root / "bin" / "opencti").read_text(encoding="utf-8"), "# old launcher\n"
+            )
+            self.assertTrue((root / "app" / "orig").exists())
+
             sb.log_file.write_text("", encoding="utf-8")
             res_probe_fail = sb.run(driver, env_extra={"PROBE_FAIL": "1", "MOCK_VER": "7.261215.0"})
             self.assertNotEqual(res_probe_fail.returncode, 0)
@@ -232,8 +257,23 @@ class OpenCTIInstallerTests(unittest.TestCase):
                 self.assertNotIn("app/opencti-graphql", text)
                 self.assertNotIn("opencti-worker/src", text)
         self.assertIn("exec node build/back.mjs", self.installer)
-        self.assertIn("--python=/usr/bin/python3.13", self.installer)
-        self.assertIn("--python=/usr/bin/python3.13", self.ct)
+        self.assertIn("uv python install 3.11", self.installer)
+        self.assertIn("uv python install 3.11", self.ct)
+        self.assertIn("python311-shim", self.installer)
+        self.assertIn("python311-shim", self.ct)
+        self.assertIn("APP__PYTHON_EXECUTION_VENV", self.installer)
+        self.assertIn(".venv311", self.installer)
+        self.assertIn(".venv311", self.ct)
+        self.assertNotIn("node-gyp.js rebuild", self.installer)
+        self.assertNotIn("node-gyp.js rebuild", self.ct)
+        # updater must regenerate the launcher or the 3.11 wiring never
+        # reaches the restarted service (and rollback must restore it)
+        self.assertIn("bin.opencti.next", self.ct)
+        self.assertIn("bin.opencti.previous", self.ct)
+        self.assertIn("mv -f", self.ct)
+        # staging must reject launcher write/chmod failures, and any swap
+        # failure must roll back instead of stranding stopped services
+        self.assertIn("opencti_rollback_and_probe || true", self.ct)
         self.assertIn('cd "${OPENCTI_ROOT}/app/worker"', self.installer)
 
     def test_metadata(self) -> None:

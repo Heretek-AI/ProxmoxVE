@@ -319,20 +319,19 @@ EOF
   rm -f "$tmp_tar"
   msg_ok "Downloaded OpenCTI ${OPENCTI_VERSION}"
 
-  if [[ -d "${OPENCTI_ROOT}/app/opencti-platform/opencti-graphql/node_modules/node-calls-python" ]]; then
-    msg_info "Rebuilding node-calls-python Native Addon"
-    (
-      cd "${OPENCTI_ROOT}/app/opencti-platform/opencti-graphql/node_modules/node-calls-python"
-      opencti_gyp_shim="$(mktemp -d /tmp/opencti-gyp.XXXXXX)" || exit 1
-      printf '#!/bin/sh\nexec /usr/bin/python3.13-config "$@"\n' >"${opencti_gyp_shim}/python3-config" || { rm -rf "${opencti_gyp_shim}"; exit 1; }
-      chmod 0755 "${opencti_gyp_shim}/python3-config" || { rm -rf "${opencti_gyp_shim}"; exit 1; }
-      opencti_gyp_rc=0
-      PATH="${opencti_gyp_shim}:${PATH}" PYTHON=/usr/bin/python3.13 $STD node ../node-gyp/bin/node-gyp.js rebuild --python=/usr/bin/python3.13 || opencti_gyp_rc=$?
-      rm -rf "${opencti_gyp_shim}"
-      exit ${opencti_gyp_rc}
-    )
-    msg_ok "Rebuilt node-calls-python"
-  fi
+  # Upstream ships a prebuilt node-calls-python binding linked against
+  # libpython3.11, and its python bridge shells out to python3/python3-config.
+  # Rebuilding against 3.13 produces an incompatible binary, so install a
+  # uv-managed CPython 3.11 and point the launcher at it instead.
+  $STD uv python install 3.11
+  opencti_py311_bin="$(uv python find 3.11)"
+  opencti_py311_home="$(dirname "$(dirname "${opencti_py311_bin}")")"
+  install -d -m 0755 "${OPENCTI_ROOT}/python311-shim"
+  ln -sf "${opencti_py311_bin}" "${OPENCTI_ROOT}/python311-shim/python3"
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "${opencti_py311_home}/bin/python3.11-config" >"${OPENCTI_ROOT}/python311-shim/python3-config"
+  chmod 0755 "${OPENCTI_ROOT}/python311-shim/python3-config"
+  printf '%s\n' "${opencti_py311_home}" >"${OPENCTI_ROOT}/python311-home.txt"
+  msg_ok "Installed Python 3.11 for node-calls-python bridge"
 
   msg_info "Installing OpenCTI Python Worker Environment"
   py313="$(command -v python3.13 || echo /usr/bin/python3.13)"
@@ -343,6 +342,21 @@ EOF
       "opentelemetry-exporter-prometheus==0.56b0"
   fi
   msg_ok "Installed Python Environment"
+
+  # The native python bridge (node-calls-python) imports its runtime deps
+  # (eql, stix2, ...) from app:python_execution_venv under the 3.11
+  # interpreter, so the bridge venv must be built with 3.11 too.
+  msg_info "Installing OpenCTI Python Bridge Environment (3.11)"
+  $STD uv venv --python "${opencti_py311_bin}" "${OPENCTI_ROOT}/.venv311"
+  if [[ -f "${OPENCTI_ROOT}/app/opencti-platform/opencti-graphql/src/python/requirements.txt" ]]; then
+    $STD uv pip install --python "${OPENCTI_ROOT}/.venv311/bin/python" \
+      -r "${OPENCTI_ROOT}/app/opencti-platform/opencti-graphql/src/python/requirements.txt"
+  fi
+  if ! grep -q '^APP__PYTHON_EXECUTION_VENV=' "$OPENCTI_ENV_FILE" 2>/dev/null; then
+    printf 'APP__PYTHON_EXECUTION_VENV=%s\n' "${OPENCTI_ROOT}/.venv311/lib/python3.11/site-packages" >>"$OPENCTI_ENV_FILE"
+    chmod 600 "$OPENCTI_ENV_FILE"
+  fi
+  msg_ok "Installed Python Bridge Environment"
 
   msg_info "Installing OpenCTI Wrappers"
   cat >"${OPENCTI_ROOT}/bin/opencti" <<EOF
@@ -358,7 +372,13 @@ if [[ -r "$OPENCTI_ENV_FILE" ]]; then
   source "$OPENCTI_ENV_FILE"
   set +a
 fi
-export PATH="${OPENCTI_ROOT}/.venv/bin:${PATH}"
+export PATH="${OPENCTI_ROOT}/python311-shim:${OPENCTI_ROOT}/.venv/bin:${PATH}"
+if [[ -r "${OPENCTI_ROOT}/python311-home.txt" ]]; then
+  opencti_py311_home="$(cat "${OPENCTI_ROOT}/python311-home.txt")"
+  if [[ -d "${opencti_py311_home}/lib" ]]; then
+    export LD_LIBRARY_PATH="${opencti_py311_home}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+  fi
+fi
 cd "${OPENCTI_ROOT}/app/opencti-platform/opencti-graphql"
 exec node build/back.mjs "$@"
 EOF

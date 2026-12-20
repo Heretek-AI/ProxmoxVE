@@ -161,20 +161,66 @@ opencti_stage_release() {
   fi
   rm -f "$tmp_tar"
 
-  if [[ -d "${app_next}/opencti-platform/opencti-graphql/node_modules/node-calls-python" ]]; then
-    if ! (
-      cd "${app_next}/opencti-platform/opencti-graphql/node_modules/node-calls-python" || exit 1
-      opencti_gyp_shim="$(mktemp -d /tmp/opencti-gyp.XXXXXX)" || exit 1
-      printf '#!/bin/sh\nexec /usr/bin/python3.13-config "$@"\n' >"${opencti_gyp_shim}/python3-config" || { rm -rf "${opencti_gyp_shim}"; exit 1; }
-      chmod 0755 "${opencti_gyp_shim}/python3-config" || { rm -rf "${opencti_gyp_shim}"; exit 1; }
-      opencti_gyp_rc=0
-      PATH="${opencti_gyp_shim}:${PATH}" PYTHON=/usr/bin/python3.13 node ../node-gyp/bin/node-gyp.js rebuild --python=/usr/bin/python3.13 >/dev/null 2>&1 || opencti_gyp_rc=$?
-      rm -rf "${opencti_gyp_shim}"
-      exit ${opencti_gyp_rc}
-    ); then
-      rm -rf "$app_next"
-      return 1
-    fi
+  # See installer: upstream binding needs libpython3.11; do not rebuild
+  # against 3.13. Install uv-managed CPython 3.11 for the bridge instead.
+  if ! uv python install 3.11 >/dev/null 2>&1; then
+    rm -rf "$app_next" "$venv_next"
+    return 1
+  fi
+  local opencti_py311_bin opencti_py311_home
+  opencti_py311_bin="$(uv python find 3.11 2>/dev/null || true)"
+  [[ -n "$opencti_py311_bin" && -x "$opencti_py311_bin" ]] || { rm -rf "$app_next" "$venv_next"; return 1; }
+  opencti_py311_home="$(dirname "$(dirname "${opencti_py311_bin}")")"
+  if ! printf '%s\n' "${opencti_py311_home}" >"${app_next}/../python311-home.txt.tmp" ||
+    ! install -d -m 0755 "${OPENCTI_ROOT}/python311-shim" ||
+    ! ln -sf "${opencti_py311_bin}" "${OPENCTI_ROOT}/python311-shim/python3" ||
+    ! printf '#!/bin/sh\nexec "%s" "$@"\n' "${opencti_py311_home}/bin/python3.11-config" >"${OPENCTI_ROOT}/python311-shim/python3-config.tmp" ||
+    ! chmod 0755 "${OPENCTI_ROOT}/python311-shim/python3-config.tmp"; then
+    rm -rf "$app_next" "$venv_next" "${app_next}/../bin.opencti.next" "${app_next}/../python311-home.txt.tmp" "${OPENCTI_ROOT}/python311-shim/python3-config.tmp"
+    return 1
+  fi
+  # Publish atomically only after both temp writes completed; keep the
+  # previous files as .previous for rollback.
+  [[ -f "${OPENCTI_ROOT}/python311-home.txt" ]] && cp -a "${OPENCTI_ROOT}/python311-home.txt" "${OPENCTI_ROOT}/python311-home.txt.previous"
+  [[ -f "${OPENCTI_ROOT}/python311-shim/python3-config" ]] && cp -a "${OPENCTI_ROOT}/python311-shim/python3-config" "${OPENCTI_ROOT}/python311-shim/python3-config.previous"
+  mv -f "${app_next}/../python311-home.txt.tmp" "${OPENCTI_ROOT}/python311-home.txt"
+  mv -f "${OPENCTI_ROOT}/python311-shim/python3-config.tmp" "${OPENCTI_ROOT}/python311-shim/python3-config"
+  # Stage the regenerated launcher (same content as the installer) so the
+  # Python 3.11 bridge wiring reaches the restarted service on update.
+  if ! cat >"${app_next}/../bin.opencti.next" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+OPENCTI_ROOT="${OPENCTI_ROOT}"
+OPENCTI_ENV_FILE="${OPENCTI_ENV_FILE}"
+EOF
+  then
+    rm -rf "$app_next" "$venv_next" "${app_next}/../bin.opencti.next"
+    return 1
+  fi
+  if ! cat >>"${app_next}/../bin.opencti.next" <<'EOF'
+if [[ -r "$OPENCTI_ENV_FILE" ]]; then
+  set -a
+  # shellcheck source=/dev/null
+  source "$OPENCTI_ENV_FILE"
+  set +a
+fi
+export PATH="${OPENCTI_ROOT}/python311-shim:${OPENCTI_ROOT}/.venv/bin:${PATH}"
+if [[ -r "${OPENCTI_ROOT}/python311-home.txt" ]]; then
+  opencti_py311_home="$(cat "${OPENCTI_ROOT}/python311-home.txt")"
+  if [[ -d "${opencti_py311_home}/lib" ]]; then
+    export LD_LIBRARY_PATH="${opencti_py311_home}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+  fi
+fi
+cd "${OPENCTI_ROOT}/app/opencti-platform/opencti-graphql"
+exec node build/back.mjs "$@"
+EOF
+  then
+    rm -rf "$app_next" "$venv_next" "${app_next}/../bin.opencti.next"
+    return 1
+  fi
+  if ! chmod 0755 "${app_next}/../bin.opencti.next"; then
+    rm -rf "$app_next" "$venv_next" "${app_next}/../bin.opencti.next"
+    return 1
   fi
 
   local py313
@@ -182,6 +228,20 @@ opencti_stage_release() {
   if ! uv venv --python "$py313" "$venv_next" >/dev/null 2>&1; then
     rm -rf "$app_next" "$venv_next"
     return 1
+  fi
+  # Bridge venv (3.11) staged alongside; swapped in with the release.
+  local bridge_next="${OPENCTI_ROOT}/.venv311.next"
+  rm -rf "$bridge_next"
+  if ! uv venv --python "${opencti_py311_bin}" "$bridge_next" >/dev/null 2>&1; then
+    rm -rf "$app_next" "$venv_next" "$bridge_next"
+    return 1
+  fi
+  if [[ -f "${app_next}/opencti-platform/opencti-graphql/src/python/requirements.txt" ]]; then
+    if ! uv pip install --no-build --python "${bridge_next}/bin/python" \
+      -r "${app_next}/opencti-platform/opencti-graphql/src/python/requirements.txt" >/dev/null 2>&1; then
+      rm -rf "$app_next" "$venv_next" "$bridge_next"
+      return 1
+    fi
   fi
   if [[ -f "${app_next}/opencti-platform/opencti-graphql/src/python/requirements.txt" ]]; then
     if ! uv pip install --no-build --python "${venv_next}/bin/python" \
@@ -199,18 +259,44 @@ opencti_rollback_and_probe() {
   local app_prev="${OPENCTI_ROOT}/app.previous"
   local venv_dir="${OPENCTI_ROOT}/.venv"
   local venv_prev="${OPENCTI_ROOT}/.venv.previous"
-
-  if [[ ! -d "$app_prev" || ! -d "$venv_prev" ]]; then
-    msg_error "Backup OpenCTI release directories missing; rollback failed"
-    return 1
-  fi
+  local bridge_dir="${OPENCTI_ROOT}/.venv311"
+  local bridge_prev="${OPENCTI_ROOT}/.venv311.previous"
 
   systemctl stop opencti opencti-worker 2>/dev/null || true
-  rm -rf "${app_dir}.failed" "${venv_dir}.failed"
-  [[ -e "$app_dir" ]] && mv "$app_dir" "${app_dir}.failed"
-  [[ -e "$venv_dir" ]] && mv "$venv_dir" "${venv_dir}.failed"
-  mv "$app_prev" "$app_dir"
-  mv "$venv_prev" "$venv_dir"
+  rm -rf "${app_dir}.failed" "${venv_dir}.failed" "${bridge_dir}.failed"
+  # Move a live directory aside only when its backup exists; a swap that
+  # failed part-way may have left one live tree untouched at its path.
+  if [[ -d "$app_prev" && -e "$app_dir" ]]; then
+    mv "$app_dir" "${app_dir}.failed" || msg_error "Could not move ${app_dir} aside"
+  fi
+  if [[ -d "$venv_prev" && -e "$venv_dir" ]]; then
+    mv "$venv_dir" "${venv_dir}.failed" || msg_error "Could not move ${venv_dir} aside"
+  fi
+  if [[ -d "$bridge_prev" && -e "$bridge_dir" ]]; then
+    mv "$bridge_dir" "${bridge_dir}.failed" || msg_error "Could not move ${bridge_dir} aside"
+  fi
+  # Restore a backup only when its live path is gone (mv into an existing
+  # directory would nest the backup inside the live tree); always restart
+  # services below rather than stranding them stopped.
+  if [[ -d "$app_prev" && ! -e "$app_dir" ]]; then
+    mv "$app_prev" "$app_dir" || true
+  fi
+  if [[ -d "$venv_prev" && ! -e "$venv_dir" ]]; then
+    mv "$venv_prev" "$venv_dir" || true
+  fi
+  if [[ -d "$bridge_prev" && ! -e "$bridge_dir" ]]; then
+    mv "$bridge_prev" "$bridge_dir" || true
+  fi
+  if [[ -f "${OPENCTI_ROOT}/bin.opencti.previous" ]]; then
+    mv -f "${OPENCTI_ROOT}/bin.opencti.previous" "${OPENCTI_ROOT}/bin/opencti"
+    ln -sf "${OPENCTI_ROOT}/bin/opencti" /usr/local/bin/opencti
+  fi
+  if [[ -f "${OPENCTI_ROOT}/python311-home.txt.previous" ]]; then
+    mv -f "${OPENCTI_ROOT}/python311-home.txt.previous" "${OPENCTI_ROOT}/python311-home.txt"
+  fi
+  if [[ -f "${OPENCTI_ROOT}/python311-shim/python3-config.previous" ]]; then
+    mv -f "${OPENCTI_ROOT}/python311-shim/python3-config.previous" "${OPENCTI_ROOT}/python311-shim/python3-config"
+  fi
 
   if ! systemctl restart opencti; then
     msg_error "Rollback failed to restart opencti"
@@ -269,15 +355,34 @@ function update_script() {
   local venv_dir="${OPENCTI_ROOT}/.venv"
   local venv_next="${OPENCTI_ROOT}/.venv.next"
   local venv_prev="${OPENCTI_ROOT}/.venv.previous"
+  local bridge_dir="${OPENCTI_ROOT}/.venv311"
+  local bridge_next="${OPENCTI_ROOT}/.venv311.next"
+  local bridge_prev="${OPENCTI_ROOT}/.venv311.previous"
 
   msg_info "Stopping ${APP} services"
   systemctl stop opencti-worker opencti 2>/dev/null || true
 
-  rm -rf "$app_prev" "$venv_prev"
-  [[ -e "$app_dir" ]] && mv "$app_dir" "$app_prev"
-  [[ -e "$venv_dir" ]] && mv "$venv_dir" "$venv_prev"
-  mv "$app_next" "$app_dir"
-  mv "$venv_next" "$venv_dir"
+  rm -rf "$app_prev" "$venv_prev" "$bridge_prev" "${OPENCTI_ROOT}/bin.opencti.previous"
+  if ! { [[ ! -e "$app_dir" ]] || mv "$app_dir" "$app_prev"; } ||
+    ! { [[ ! -e "$venv_dir" ]] || mv "$venv_dir" "$venv_prev"; } ||
+    ! { [[ ! -e "$bridge_dir" ]] || mv "$bridge_dir" "$bridge_prev"; } ||
+    ! mv "$app_next" "$app_dir" ||
+    ! mv "$venv_next" "$venv_dir" ||
+    ! mv "$bridge_next" "$bridge_dir"; then
+    msg_error "Failed to swap staged release into place, rolling back"
+    opencti_rollback_and_probe || true
+    exit 1
+  fi
+  if [[ -f "${OPENCTI_ROOT}/bin.opencti.next" ]]; then
+    if ! { { [[ ! -f "${OPENCTI_ROOT}/bin/opencti" ]] || { cp -a "${OPENCTI_ROOT}/bin/opencti" "${OPENCTI_ROOT}/bin.opencti.previous.tmp" && mv -f "${OPENCTI_ROOT}/bin.opencti.previous.tmp" "${OPENCTI_ROOT}/bin.opencti.previous"; }; } &&
+      mv -f "${OPENCTI_ROOT}/bin.opencti.next" "${OPENCTI_ROOT}/bin/opencti" &&
+      ln -sf "${OPENCTI_ROOT}/bin/opencti" /usr/local/bin/opencti; }; then
+      rm -f "${OPENCTI_ROOT}/bin.opencti.previous.tmp"
+      msg_error "Failed to install the regenerated launcher, rolling back"
+      opencti_rollback_and_probe || true
+      exit 1
+    fi
+  fi
 
   msg_info "Restarting ${APP} services"
   if ! systemctl restart opencti; then
@@ -295,7 +400,11 @@ function update_script() {
   fi
 
   printf '%s\n' "$version" > "${OPENCTI_ROOT}/version.txt"
-  rm -rf "$app_prev" "$venv_prev"
+  if [[ -f "$OPENCTI_ENV_FILE" ]] && ! grep -q '^APP__PYTHON_EXECUTION_VENV=' "$OPENCTI_ENV_FILE" 2>/dev/null; then
+    printf 'APP__PYTHON_EXECUTION_VENV=%s\n' "${bridge_dir}/lib/python3.11/site-packages" >>"$OPENCTI_ENV_FILE"
+    chmod 600 "$OPENCTI_ENV_FILE"
+  fi
+  rm -rf "$app_prev" "$venv_prev" "$bridge_prev" "${OPENCTI_ROOT}/bin.opencti.previous" "${OPENCTI_ROOT}/python311-home.txt.previous" "${OPENCTI_ROOT}/python311-shim/python3-config.previous"
   msg_ok "Updated ${APP} to ${version}"
   exit
 }

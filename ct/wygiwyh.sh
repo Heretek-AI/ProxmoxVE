@@ -199,7 +199,24 @@ wygiwyh_stage_release() {
   rm -f "$tmp_tar"
 
   if [[ -d "${app_next}/frontend" ]]; then
-    if ! (cd "${app_next}/frontend" && wygiwyh_build_opts="${wygiwyh_operator_node_options}"; wygiwyh_build_opts="${wygiwyh_build_opts%%--max-old-space-size*}"; export NODE_OPTIONS="${wygiwyh_build_opts:+${wygiwyh_build_opts} }--max-old-space-size=768"; npm ci --no-audit --no-fund >/dev/null 2>&1 && npm run build >/dev/null 2>&1); then
+    if ! (
+      cd "${app_next}/frontend" || exit 1
+      wygiwyh_build_opts=""
+      wygiwyh_skip_heap_value=0
+      for wygiwyh_tok in ${wygiwyh_operator_node_options}; do
+        if [[ "$wygiwyh_skip_heap_value" == "1" ]]; then
+          wygiwyh_skip_heap_value=0
+          continue
+        fi
+        case "$wygiwyh_tok" in
+        --max-old-space-size=*) ;;
+        --max-old-space-size) wygiwyh_skip_heap_value=1 ;;
+        *) wygiwyh_build_opts="${wygiwyh_build_opts:+${wygiwyh_build_opts} }${wygiwyh_tok}" ;;
+        esac
+      done
+      export NODE_OPTIONS="${wygiwyh_build_opts:+${wygiwyh_build_opts} }--max-old-space-size=768"
+      npm ci --no-audit --no-fund >/dev/null 2>&1 && npm run build >/dev/null 2>&1
+    ); then
       rm -rf "$app_next"
       return 1
     fi

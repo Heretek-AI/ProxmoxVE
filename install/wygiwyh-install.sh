@@ -195,8 +195,19 @@ if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
     msg_info "Building WYGIWYH Frontend"
     (
       cd "${WYGIWYH_ROOT}/app/frontend"
-      wygiwyh_build_node_options="${wygiwyh_operator_node_options}"
-      wygiwyh_build_node_options="${wygiwyh_build_node_options%%--max-old-space-size*}"
+      wygiwyh_build_node_options=""
+      wygiwyh_skip_heap_value=0
+      for wygiwyh_tok in ${wygiwyh_operator_node_options}; do
+        if [[ "$wygiwyh_skip_heap_value" == "1" ]]; then
+          wygiwyh_skip_heap_value=0
+          continue
+        fi
+        case "$wygiwyh_tok" in
+        --max-old-space-size=*) ;;
+        --max-old-space-size) wygiwyh_skip_heap_value=1 ;;
+        *) wygiwyh_build_node_options="${wygiwyh_build_node_options:+${wygiwyh_build_node_options} }${wygiwyh_tok}" ;;
+        esac
+      done
       export NODE_OPTIONS="${wygiwyh_build_node_options:+${wygiwyh_build_node_options} }--max-old-space-size=768"
       $STD npm ci --no-audit --no-fund
       $STD npm run build

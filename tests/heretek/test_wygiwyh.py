@@ -177,8 +177,34 @@ class WygiwyhInstallerTests(unittest.TestCase):
         self.assertLess(update_body.index(capture), update_body.index("setup_nodejs"))
         # setup_nodejs appends its own --max-old-space-size to NODE_OPTIONS;
         # the build must strip it or Node keeps the last (larger) flag.
-        for text in (self.ct, self.installer):
-            self.assertIn("%%--max-old-space-size*", text)
+        # Behavioral check: execute each script's own option-processing
+        # assignments and assert the exact resulting NODE_OPTIONS.
+        cases = [
+            ("", "--max-old-space-size=768"),
+            ("--max-old-space-size=1536", "--max-old-space-size=768"),
+            (
+                "--max-old-space-size=4096 --enable-source-maps",
+                "--enable-source-maps --max-old-space-size=768",
+            ),
+            (
+                "--foo --max-old-space-size 2048 --bar",
+                "--foo --bar --max-old-space-size=768",
+            ),
+        ]
+        for name, text in (("ct", self.ct), ("install", self.installer)):
+            with self.subTest(source=name):
+                start = text.index("wygiwyh_build_node_options=""") if name == "install" else text.index("wygiwyh_build_opts=""")
+                end = text.index("\n", text.index("export NODE_OPTIONS=", start)) + 1
+                snippet = text[start:end]
+                for given, expected in cases:
+                    script = (
+                        f'wygiwyh_operator_node_options={given!r}\n'
+                        + snippet
+                        + 'printf "%s\n" "${NODE_OPTIONS:-}"\n'
+                    )
+                    proc = self.run_bash(script)
+                    self.assertEqual(proc.returncode, 0, proc.stderr)
+                    self.assertEqual(proc.stdout.strip(), expected)
 
     def test_metadata(self) -> None:
         self.assertEqual(self.meta["slug"], "wygiwyh")

@@ -203,7 +203,8 @@ function update_script() {
     export NODE_OPTIONS="--max_old_space_size=4096"
     export DOCKER_BUILD=true
     export NEXT_TELEMETRY_DISABLED=1
-    export NEXT_PUBLIC_BASE_URL="http://NEXT_PUBLIC_BASE_URL_PLACEHOLDER"
+    inbox_zero_build_scheme="${INBOX_ZERO_BUILD_SCHEME:-http}"
+    export NEXT_PUBLIC_BASE_URL="${inbox_zero_build_scheme}://NEXT_PUBLIC_BASE_URL_PLACEHOLDER"
     for suffix in BYPASS_PREMIUM_CHECKS EMAIL_SEND_ENABLED SELF_HOSTED_LOGIN_FOOTER_TEXT CLEANER_ENABLED AUTO_DRAFT_DISABLED MEETING_BRIEFS_ENABLED INTEGRATIONS_ENABLED DIGEST_ENABLED WEBHOOK_ACTION_ENABLED AI_MODEL_SETTINGS_DISABLED; do
       export "NEXT_PUBLIC_${suffix}=NEXT_PUBLIC_${suffix}_PLACEHOLDER"
     done
@@ -220,7 +221,7 @@ function update_script() {
     export DEFAULT_LLM_PROVIDER="anthropic"
     export INTERNAL_API_KEY="dummy_apikey_for_build_only"
     export API_KEY_SALT="dummy_salt_for_build_only"
-    export UPSTASH_REDIS_URL="http://dummy-redis-for-build:6379"
+    export UPSTASH_REDIS_URL="${inbox_zero_build_scheme}://dummy-redis-for-build:6379"
     export UPSTASH_REDIS_TOKEN="dummy_redis_token_for_build"
     export REDIS_URL="redis://dummy:dummy@dummy:6379"
     export QSTASH_TOKEN="dummy_qstash_token_for_build"

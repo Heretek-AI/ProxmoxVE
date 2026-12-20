@@ -443,7 +443,7 @@ PY
     export NEXT_TELEMETRY_DISABLED=1
     export NEXT_PUBLIC_ENTE_ENDPOINT="ENTE_API_ORIGIN_PLACEHOLDER"
     cd "${build_tmp}/src/web"
-    npm ci --no-audit --no-fund --maxsockets 1 --fetch-retries=5 \
+    npm ci --ignore-scripts --no-audit --no-fund --maxsockets 1 --fetch-retries=5 \
       --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
     npm run build:photos
     npm run build:albums

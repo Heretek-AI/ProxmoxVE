@@ -255,7 +255,15 @@ for entry in "${BUILD_TMP}/src"/* "${BUILD_TMP}/src"/.[!.]*; do
 done
 
 if [[ -f "${RELEASE_DIR}.staging/site/msx/start.json" ]]; then
-  sed -i "s|{domain}|${LAMPA_HOST}:${LAMPA_PORT}|g; s|{PREFIX}|http://|g" \
+  lampa_scheme="${LAMPA_PUBLIC_SCHEME:-http}"
+  case "$lampa_scheme" in
+  http | https) ;;
+  *)
+    msg_error "Invalid LAMPA_PUBLIC_SCHEME: ${lampa_scheme} (expected http or https)"
+    exit 1
+    ;;
+  esac
+  sed -i "s|{domain}|${LAMPA_HOST}:${LAMPA_PORT}|g; s|{PREFIX}|${lampa_scheme}://|g" \
     "${RELEASE_DIR}.staging/site/msx/start.json"
 fi
 

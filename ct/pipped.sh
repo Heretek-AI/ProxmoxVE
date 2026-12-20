@@ -588,7 +588,7 @@ PY
     export HOME="${build_tmp}/home"
     export CI=true
     cd "${build_tmp}/bg-helper"
-    bun install --frozen-lockfile --backend=copyfile
+    bun install --ignore-scripts --frozen-lockfile --backend=copyfile
     bun run build
   ); then
     rm -rf "$build_tmp" "$staging_dir"

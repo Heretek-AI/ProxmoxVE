@@ -24,12 +24,20 @@ checklist; `AGENTS.md` wins on any conflict.
 
 ## 2. Decide: `homebrew-tap` package vs. direct install
 
+`Heretek-AI/homebrew-tap` is a Linux `x86_64`-only build factory for genuinely
+compiled projects and AMD ROCm / Strix Halo (`gfx1151`) / XDNA 2 AI stacks.
+Its CI gate (`test_no_unallowlisted_script_only_packages`) rejects new
+`script_only: true` entries outside the explicit legacy allowlist
+(`artlite`, `kyojin`, `keila`).
+
 Before writing `install/<app>-install.sh`, decide how the app is installed:
 
-- **Use `Heretek-AI/homebrew-tap` (`tap_pkg_install`)** if upstream has no
-  official prebuilt Linux `x86_64` binary/deb/tarball and would otherwise
-  require compiling Rust, Go, C/C++, Elixir, or large Node/Next.js/Python
-  trees inside the LXC (or requires ROCm / custom runtime packaging).
+- **Use `Heretek-AI/homebrew-tap` (`tap_pkg_install`)** only when upstream has
+  no official prebuilt Linux `x86_64` binary/deb/tarball and genuinely
+  requires compiling C/C++, Rust, Go, or Elixir, OR requires AMD ROCm /
+  Strix Halo (`gfx1151`) / XDNA 2 runtime packaging (the retained AI/ROCm
+  formulae such as `gufo`, `libosmos`, `crucible`, `artlite`, `kyojin`, and
+  `rocm-runtime`).
   - **Order of operations:** Land `Formula/<pkg>.rb` + `pkg/packages.json`
     in `Heretek-AI/homebrew-tap` **first**, wait for `build-standalone.yml`
     on `main` to publish the immutable `<pkg>-<version>` GitHub Release
@@ -38,8 +46,17 @@ Before writing `install/<app>-install.sh`, decide how the app is installed:
     explicit pin, **then** open the `ProxmoxVE` PR.
   - Use `cross-repo-contract-check` to verify the release assets and
     package name match before merging.
-- **Install directly in `install/<app>-install.sh`** if upstream ships
-  clean official `.deb`/APT packages or checksummed static Linux binaries.
+- **Install directly in `install/<app>-install.sh`** for interpreted, web,
+  and wrapper apps — Node.js/pnpm/Next.js, Python/`uv`, PHP, Perl, Java,
+  Ruby, Docker Compose stacks, and shell wrappers — and whenever upstream
+  ships clean official `.deb`/APT packages or checksummed static Linux
+  binaries/tarballs. Use the standard ProxmoxVE helpers (`setup_uv`,
+  `setup_nodejs`, `setup_php`, `fetch_and_deploy_gh_release`, `apt-get`,
+  `setup_docker`, systemd units, and native `/usr/bin/update`
+  backup/restore rollback). Compiled Elixir apps that meet the tap criteria
+  (for example `keila` with staged OpenSSL/ncurses/zlib-ng-compat libs)
+  remain in `homebrew-tap`; the compiled-project rule takes precedence over
+  the interpreted-app rule.
 
 ## 3. Adding or updating a script
 

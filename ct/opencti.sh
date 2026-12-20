@@ -238,20 +238,18 @@ EOF
     rm -rf "$app_next" "$venv_next" "$bridge_next"
     return 1
   fi
-  if [[ -f "${app_next}/opencti-platform/opencti-graphql/src/python/requirements.txt" ]]; then
-    if ! uv pip install --no-build --python "${bridge_next}/bin/python" \
+  if [[ -f "${app_next}/opencti-platform/opencti-graphql/src/python/requirements.txt" ]] &&
+    ! uv pip install --no-build --python "${bridge_next}/bin/python" \
       -r "${app_next}/opencti-platform/opencti-graphql/src/python/requirements.txt" >/dev/null 2>&1; then
-      rm -rf "$app_next" "$venv_next" "$bridge_next"
-      return 1
-    fi
+    rm -rf "$app_next" "$venv_next" "$bridge_next"
+    return 1
   fi
-  if [[ -f "${app_next}/opencti-platform/opencti-graphql/src/python/requirements.txt" ]]; then
-    if ! uv pip install --no-build --python "${venv_next}/bin/python" \
+  if [[ -f "${app_next}/opencti-platform/opencti-graphql/src/python/requirements.txt" ]] &&
+    ! uv pip install --no-build --python "${venv_next}/bin/python" \
       -r "${app_next}/opencti-platform/opencti-graphql/src/python/requirements.txt" \
       "opentelemetry-exporter-prometheus==0.56b0" >/dev/null 2>&1; then
-      rm -rf "$app_next" "$venv_next"
-      return 1
-    fi
+    rm -rf "$app_next" "$venv_next"
+    return 1
   fi
   return 0
 }

@@ -238,6 +238,11 @@ class OpenCTIInstallerTests(unittest.TestCase):
         self.assertIn("python311-shim", self.ct)
         self.assertNotIn("node-gyp.js rebuild", self.installer)
         self.assertNotIn("node-gyp.js rebuild", self.ct)
+        # updater must regenerate the launcher or the 3.11 wiring never
+        # reaches the restarted service (and rollback must restore it)
+        self.assertIn("bin.opencti.next", self.ct)
+        self.assertIn("bin.opencti.previous", self.ct)
+        self.assertIn("mv -f", self.ct)
         self.assertIn('cd "${OPENCTI_ROOT}/app/worker"', self.installer)
 
     def test_metadata(self) -> None:

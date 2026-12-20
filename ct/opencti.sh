@@ -176,6 +176,32 @@ opencti_stage_release() {
   ln -sf "${opencti_py311_bin}" "${OPENCTI_ROOT}/python311-shim/python3"
   printf '#!/bin/sh\nexec "%s" "$@"\n' "${opencti_py311_home}/bin/python3.11-config" >"${OPENCTI_ROOT}/python311-shim/python3-config"
   chmod 0755 "${OPENCTI_ROOT}/python311-shim/python3-config"
+  # Stage the regenerated launcher (same content as the installer) so the
+  # Python 3.11 bridge wiring reaches the restarted service on update.
+  cat >"${app_next}/../bin.opencti.next" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+OPENCTI_ROOT="${OPENCTI_ROOT}"
+OPENCTI_ENV_FILE="${OPENCTI_ENV_FILE}"
+EOF
+  cat >>"${app_next}/../bin.opencti.next" <<'EOF'
+if [[ -r "$OPENCTI_ENV_FILE" ]]; then
+  set -a
+  # shellcheck source=/dev/null
+  source "$OPENCTI_ENV_FILE"
+  set +a
+fi
+export PATH="${OPENCTI_ROOT}/python311-shim:${OPENCTI_ROOT}/.venv/bin:${PATH}"
+if [[ -r "${OPENCTI_ROOT}/python311-home.txt" ]]; then
+  opencti_py311_home="$(cat "${OPENCTI_ROOT}/python311-home.txt")"
+  if [[ -d "${opencti_py311_home}/lib" ]]; then
+    export LD_LIBRARY_PATH="${opencti_py311_home}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+  fi
+fi
+cd "${OPENCTI_ROOT}/app/opencti-platform/opencti-graphql"
+exec node build/back.mjs "$@"
+EOF
+  chmod 0755 "${app_next}/../bin.opencti.next"
 
   local py313
   py313="$(command -v python3.13 || echo /usr/bin/python3.13)"
@@ -211,6 +237,10 @@ opencti_rollback_and_probe() {
   [[ -e "$venv_dir" ]] && mv "$venv_dir" "${venv_dir}.failed"
   mv "$app_prev" "$app_dir"
   mv "$venv_prev" "$venv_dir"
+  if [[ -f "${OPENCTI_ROOT}/bin.opencti.previous" ]]; then
+    mv -f "${OPENCTI_ROOT}/bin.opencti.previous" "${OPENCTI_ROOT}/bin/opencti"
+    ln -sf "${OPENCTI_ROOT}/bin/opencti" /usr/local/bin/opencti
+  fi
 
   if ! systemctl restart opencti; then
     msg_error "Rollback failed to restart opencti"
@@ -273,11 +303,16 @@ function update_script() {
   msg_info "Stopping ${APP} services"
   systemctl stop opencti-worker opencti 2>/dev/null || true
 
-  rm -rf "$app_prev" "$venv_prev"
+  rm -rf "$app_prev" "$venv_prev" "${OPENCTI_ROOT}/bin.opencti.previous"
   [[ -e "$app_dir" ]] && mv "$app_dir" "$app_prev"
   [[ -e "$venv_dir" ]] && mv "$venv_dir" "$venv_prev"
   mv "$app_next" "$app_dir"
   mv "$venv_next" "$venv_dir"
+  if [[ -f "${OPENCTI_ROOT}/bin.opencti.next" ]]; then
+    [[ -f "${OPENCTI_ROOT}/bin/opencti" ]] && cp -a "${OPENCTI_ROOT}/bin/opencti" "${OPENCTI_ROOT}/bin.opencti.previous"
+    mv -f "${OPENCTI_ROOT}/bin.opencti.next" "${OPENCTI_ROOT}/bin/opencti"
+    ln -sf "${OPENCTI_ROOT}/bin/opencti" /usr/local/bin/opencti
+  fi
 
   msg_info "Restarting ${APP} services"
   if ! systemctl restart opencti; then
@@ -295,7 +330,7 @@ function update_script() {
   fi
 
   printf '%s\n' "$version" > "${OPENCTI_ROOT}/version.txt"
-  rm -rf "$app_prev" "$venv_prev"
+  rm -rf "$app_prev" "$venv_prev" "${OPENCTI_ROOT}/bin.opencti.previous"
   msg_ok "Updated ${APP} to ${version}"
   exit
 }

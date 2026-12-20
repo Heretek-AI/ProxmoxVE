@@ -222,6 +222,7 @@ function update_script() {
   fi
   if ! $STD uv pip install --python "${staging_venv}/bin/python" --no-cache \
     "apache-superset==${target_version}" \
+    "flask-caching==2.3.1" \
     psycopg2-binary \
     gunicorn \
     celery \

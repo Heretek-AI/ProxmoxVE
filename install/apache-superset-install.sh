@@ -284,6 +284,7 @@ chmod 700 "$APACHE_SUPERSET_VAR_DIR"
 $STD uv venv "$APACHE_SUPERSET_VENV_DIR" --python 3.12
 $STD uv pip install --python "${APACHE_SUPERSET_VENV_DIR}/bin/python" --no-cache \
   "apache-superset==${APACHE_SUPERSET_VERSION}" \
+  "flask-caching==2.3.1" \
   psycopg2-binary \
   gunicorn \
   celery \

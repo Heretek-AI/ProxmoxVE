@@ -525,6 +525,8 @@ class ApacheSupersetInstallerTests(unittest.TestCase):
         self.assertIn("uv pip install", self.installer)
         self.assertIn("apache-superset==", self.installer)
         self.assertIn("  celery \\\n  redis \\\n  rich\n", self.installer)
+        self.assertIn('  "flask-caching==2.3.1" \\', self.installer)
+        self.assertIn('    "flask-caching==2.3.1" \\', self.ct)
         self.assertIn("    celery \\\n    redis \\\n    rich; then\n", self.ct)
 
     def test_metadata(self) -> None:

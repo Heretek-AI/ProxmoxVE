@@ -29,9 +29,9 @@ class EntrypointGuardTests(unittest.TestCase):
             SAFE_GUARD
             + '\n  echo RAN\nfi\n'
         )
-        via_stdin = subprocess.run(["bash", "-uc"], input=script, text=True, capture_output=True)
+        via_stdin = subprocess.run(["bash", "-u", "-s"], input=script, text=True, capture_output=True)
         self.assertEqual(via_stdin.stdout.strip(), "RAN", via_stdin.stderr)
-        via_c = subprocess.run(["bash", "-uc", script], text=True, capture_output=True)
+        via_c = subprocess.run(["bash", "-u", "-c", script], text=True, capture_output=True)
         self.assertEqual(via_c.stdout.strip(), "RAN", via_c.stderr)
 
 

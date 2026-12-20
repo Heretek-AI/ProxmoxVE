@@ -195,7 +195,65 @@ if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
     msg_info "Building WYGIWYH Frontend"
     (
       cd "${WYGIWYH_ROOT}/app/frontend"
-      export NODE_OPTIONS="${wygiwyh_operator_node_options:---max-old-space-size=768}"
+      wygiwyh_toks=()
+      wygiwyh_rest="${wygiwyh_operator_node_options} "
+      while [[ -n "${wygiwyh_rest// /}" ]]; do
+        wygiwyh_rest="${wygiwyh_rest#"${wygiwyh_rest%%[! ]*}"}"
+        [[ -n "$wygiwyh_rest" ]] || break
+        wygiwyh_tok=""
+        wygiwyh_i=0
+        wygiwyh_len=${#wygiwyh_rest}
+        while (( wygiwyh_i < wygiwyh_len )); do
+          wygiwyh_ch="${wygiwyh_rest:wygiwyh_i:1}"
+          case "$wygiwyh_ch" in
+          '"')
+            wygiwyh_tok+='"'
+            ((wygiwyh_i+=1))
+            while (( wygiwyh_i < wygiwyh_len )); do
+              wygiwyh_inner="${wygiwyh_rest:wygiwyh_i:1}"
+              if [[ "$wygiwyh_inner" == '"' ]]; then
+                wygiwyh_tok+='"'
+                ((wygiwyh_i+=1))
+                break
+              elif [[ "$wygiwyh_inner" == '\' ]] && (( wygiwyh_i + 1 < wygiwyh_len )); then
+                wygiwyh_tok+="$wygiwyh_inner${wygiwyh_rest:wygiwyh_i+1:1}"
+                ((wygiwyh_i+=2))
+              else
+                wygiwyh_tok+="$wygiwyh_inner"
+                ((wygiwyh_i+=1))
+              fi
+            done
+            ;;
+          ' ')
+            break
+            ;;
+          *)
+            wygiwyh_tok+="$wygiwyh_ch"
+            ((wygiwyh_i+=1))
+            ;;
+          esac
+        done
+        wygiwyh_rest="${wygiwyh_rest:wygiwyh_i}"
+        wygiwyh_toks+=("$wygiwyh_tok")
+      done
+      wygiwyh_build_node_options=""
+      wygiwyh_skip_heap_value=0
+      for wygiwyh_tok in "${wygiwyh_toks[@]}"; do
+        if [[ "$wygiwyh_skip_heap_value" == "1" ]]; then
+          if [[ "$wygiwyh_tok" =~ ^[0-9]+$ ]]; then
+            wygiwyh_skip_heap_value=0
+            continue
+          fi
+          echo "ERROR: --max-old-space-size in NODE_OPTIONS requires a numeric value" >&2
+          exit 1
+        fi
+        case "$wygiwyh_tok" in
+        --max-old-space-size=*) ;;
+        --max-old-space-size) wygiwyh_skip_heap_value=1 ;;
+        *) wygiwyh_build_node_options="${wygiwyh_build_node_options:+${wygiwyh_build_node_options} }${wygiwyh_tok}" ;;
+        esac
+      done
+      export NODE_OPTIONS="${wygiwyh_build_node_options:+${wygiwyh_build_node_options} }--max-old-space-size=768"
       $STD npm ci --no-audit --no-fund
       $STD npm run build
     )

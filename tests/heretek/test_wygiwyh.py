@@ -175,6 +175,70 @@ class WygiwyhInstallerTests(unittest.TestCase):
         self.assertIn(capture, self.ct)
         update_body = self.ct[self.ct.index("function update_script()"):]
         self.assertLess(update_body.index(capture), update_body.index("setup_nodejs"))
+        # setup_nodejs appends its own --max-old-space-size to NODE_OPTIONS;
+        # the build must strip it or Node keeps the last (larger) flag.
+        # Behavioral check: execute each script's own option-processing
+        # assignments and assert the exact resulting NODE_OPTIONS.
+        cases = [
+            ("", "--max-old-space-size=768"),
+            ("--max-old-space-size=1536", "--max-old-space-size=768"),
+            (
+                "--max-old-space-size=4096 --enable-source-maps",
+                "--enable-source-maps --max-old-space-size=768",
+            ),
+            (
+                "--foo --max-old-space-size 2048 --bar",
+                "--foo --bar --max-old-space-size=768",
+            ),
+            (
+                '--require="/opt/node  hooks/preload.cjs" --max-old-space-size=4096',
+                '--require="/opt/node  hooks/preload.cjs" --max-old-space-size=768',
+            ),
+            (
+                '--require="/opt/node\\"  hooks/preload.cjs" --max-old-space-size=4096',
+                '--require="/opt/node\\"  hooks/preload.cjs" --max-old-space-size=768',
+            ),
+            (
+                "--require=/opt/o'neil/a.cjs --require=\"/opt/o'neil  hooks/b.cjs\" --max-old-space-size=4096",
+                "--require=/opt/o'neil/a.cjs --require=\"/opt/o'neil  hooks/b.cjs\" --max-old-space-size=768",
+            ),
+            (
+                "--require=/opt/node\thooks/preload.cjs --max-old-space-size=4096",
+                "--require=/opt/node\thooks/preload.cjs --max-old-space-size=768",
+            ),
+        ]
+        for name, text in (("ct", self.ct), ("install", self.installer)):
+            with self.subTest(source=name):
+                start = text.index("wygiwyh_toks=()")
+                end = text.index("\n", text.index("export NODE_OPTIONS=", start)) + 1
+                snippet = text[start:end]
+                for given, expected in cases:
+                    quoted = "'" + given.replace("'", "'\\''") + "'"
+                    script = (
+                        f'wygiwyh_operator_node_options={quoted}\n'
+                        + snippet
+                        + 'printf "%s\n" "${NODE_OPTIONS:-}"\n'
+                    )
+                    proc = self.run_bash(script)
+                    self.assertEqual(proc.returncode, 0, proc.stderr)
+                    self.assertEqual(proc.stdout.strip(), expected)
+                # A bare heap flag followed by another option must fail
+                # loudly instead of silently consuming that option.
+                for name, text in (("ct", self.ct), ("install", self.installer)):
+                    with self.subTest(source=name, case="missing-heap-value"):
+                        start = text.index("wygiwyh_toks=()")
+                        end = text.index("\n", text.index("export NODE_OPTIONS=", start)) + 1
+                        snippet = text[start:end]
+                        given = "--max-old-space-size --require=/opt/a.cjs"
+                        quoted = "'" + given.replace("'", "'\\''") + "'"
+                        script = (
+                            f'wygiwyh_operator_node_options={quoted}\n'
+                            + snippet
+                            + 'printf "%s\n" "${NODE_OPTIONS:-}"\n'
+                        )
+                        proc = self.run_bash(script)
+                        self.assertNotEqual(proc.returncode, 0)
+                        self.assertIn("requires a numeric value", proc.stderr)
 
     def test_metadata(self) -> None:
         self.assertEqual(self.meta["slug"], "wygiwyh")

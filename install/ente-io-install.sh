@@ -546,7 +546,7 @@ old_line = 'metricsServer := &http.Server{Addr: ":2112"}'
 new_line = 'metricsServer := &http.Server{Addr: "127.0.0.1:2112"}'
 if old_line not in text and new_line not in text:
     sys.stderr.write("server/cmd/museum/main.go missing expected metricsServer line\n")
-    sys.exit(1)
+    raise SystemExit(1)
 if old_line in text:
     main_go.write_text(text.replace(old_line, new_line, 1), encoding="utf-8")
 PY

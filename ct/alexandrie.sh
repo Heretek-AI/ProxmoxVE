@@ -368,7 +368,7 @@ old_listen = 'server.Run(":" + port)'
 new_listen = 'server.Run("127.0.0.1:" + port)'
 if old_listen not in main_text and new_listen not in main_text:
     sys.stderr.write("backend/main.go missing expected server.Run call\n")
-    sys.exit(1)
+    raise SystemExit(1)
 if old_listen in main_text:
     main_go.write_text(main_text.replace(old_listen, new_listen, 1), encoding="utf-8")
 
@@ -379,7 +379,7 @@ if proxy_rule not in nuxt_text:
     marker = "  routeRules: {"
     if marker not in nuxt_text:
         sys.stderr.write("frontend/nuxt.config.ts missing routeRules block\n")
-        sys.exit(1)
+        raise SystemExit(1)
     nuxt_cfg.write_text(
         nuxt_text.replace(marker, f"{marker}\n    {proxy_rule}", 1),
         encoding="utf-8",

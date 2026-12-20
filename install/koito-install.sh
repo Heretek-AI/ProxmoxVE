@@ -401,7 +401,7 @@ old_msg = 'l.Info().Msgf("Engine: Default user created. Login: %s : %s", cfg.Def
 new_msg = 'l.Info().Msgf("Engine: Default user created. Login: %s", cfg.DefaultUsername())'
 if old_msg not in text and new_msg not in text:
     sys.stderr.write("engine/engine.go missing expected password log call\n")
-    sys.exit(1)
+    raise SystemExit(1)
 if old_msg in text:
     engine_go.write_text(text.replace(old_msg, new_msg, 1), encoding="utf-8")
 PY

@@ -284,7 +284,7 @@ if ((missing)); then
   exit 1
 fi
 
-if ! CALENDSO_ENCRYPTION_KEY="$CALENDSO_ENCRYPTION_KEY" "$CAL_COM_NODE" -e 'process.exit(Buffer.from(process.env.CALENDSO_ENCRYPTION_KEY || "", "latin1").length === 32 ? 0 : 1)'; then
+if ! CALENDSO_ENCRYPTION_KEY="$CALENDSO_ENCRYPTION_KEY" "$CAL_COM_NODE" -e 'process.exitCode = Buffer.from(process.env.CALENDSO_ENCRYPTION_KEY || "", "latin1").length === 32 ? 0 : 1'; then
   printf 'cal-com: CALENDSO_ENCRYPTION_KEY must be exactly 32 bytes (Latin-1)\n' >&2
   exit 1
 fi

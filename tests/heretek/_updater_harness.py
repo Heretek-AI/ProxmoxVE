@@ -80,7 +80,7 @@ The updater runs under ``env -i`` with a minimal explicit environment
 sandbox, ``UPDATER_LOG``/``UPDATER_STATE``) so host environment cannot
 leak into scenarios. Core utilities (``cp``, ``sed``, ``jq``, ``mv``,
 ``install`` ...) are the real system binaries via that PATH; tests
-that need a *misbehaving* coreutil install a custom stub with
+that need a *misbehaving* coreutils install a custom stub with
 ``add_stub()`` (which replaces the generated one) or delegate to the
 real binary with ``use_real_binary()``.
 

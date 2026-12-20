@@ -160,6 +160,19 @@ class TimeTrackerInstallerTests(unittest.TestCase):
             self.assertEqual((root / "version.txt").read_text(encoding="utf-8").strip(), "5.23.0")
             self.assertTrue((root / "app" / "orig").exists())
 
+    def test_launcher_exports_app_pythonpath(self) -> None:
+        marker = 'cat >>"${TIMETRACKER_ROOT}/bin/timetracker"'
+        self.assertIn(marker, self.installer)
+        launcher = self.installer[self.installer.index(marker):]
+        export_line = (
+            'export PYTHONPATH="${TIMETRACKER_ROOT}/app${PYTHONPATH:+:${PYTHONPATH}}"'
+        )
+        self.assertIn(export_line, launcher)
+        self.assertLess(
+            launcher.index(export_line),
+            launcher.index('"${TIMETRACKER_ROOT}/app/docker/start-fixed.py"'),
+        )
+
     def test_metadata(self) -> None:
         self.assertEqual(self.meta["slug"], "timetracker")
         self.assertEqual(self.meta["interface_port"], 18060)

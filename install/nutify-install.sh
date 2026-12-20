@@ -48,7 +48,15 @@ nutify_probe_host() {
 }
 
 nutify_wait_for_health() {
-  local host port probe_host probe_url probe_scheme="http" code deadline
+  local host port probe_host probe_url code deadline
+  local probe_scheme="${NUTIFY_PROBE_SCHEME:-http}"
+  case "$probe_scheme" in
+  http | https) ;;
+  *)
+    msg_error "Invalid NUTIFY_PROBE_SCHEME: ${probe_scheme} (expected http or https)"
+    return 1
+    ;;
+  esac
   host="$(nutify_settings_value "SERVER_HOST" || true)"
   port="$(nutify_settings_value "SERVER_PORT" || true)"
   [[ -n "$host" ]] || host="${NUTIFY_HOST:-$NUTIFY_DEFAULT_HOST}"

@@ -223,6 +223,7 @@ export PORT="${PORT:-18060}"
 export UPLOAD_FOLDER="${UPLOAD_FOLDER:-${TIMETRACKER_VAR}/uploads}"
 export BACKUP_FOLDER="${BACKUP_FOLDER:-${TIMETRACKER_VAR}/backups}"
 export PATH="${TIMETRACKER_ROOT}/.venv/bin:${PATH}"
+export PYTHONPATH="${TIMETRACKER_ROOT}/app${PYTHONPATH:+:${PYTHONPATH}}"
 
 cd "${TIMETRACKER_ROOT}/app"
 if [[ -f "${TIMETRACKER_ROOT}/app/docker/start-fixed.py" ]]; then

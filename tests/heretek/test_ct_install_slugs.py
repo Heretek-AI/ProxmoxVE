@@ -145,11 +145,13 @@ def _parse_slug_assignment(stripped: str) -> tuple[str, str, bool] | None:
     raise ValueError(f"Unsupported {name} assignment: {stripped!r}")
 
 
-def resolve_ct_install_slug(text: str, stem: str) -> tuple[str, str]:
+def resolve_ct_install_slug(
+    text: str, stem: str, *, fallback_to_stem: bool = True
+) -> tuple[str, str]:
     """Return effective (nsapp, var_install) for a ct/<stem>.sh script."""
     app_value: str | None = None
-    nsapp = stem
-    var_install = f"{nsapp}-install"
+    nsapp = stem if fallback_to_stem else ""
+    var_install = f"{nsapp}-install" if fallback_to_stem else ""
     seen_variables = False
     seen_nsapp = False
     seen_var_install = False
@@ -189,12 +191,12 @@ def resolve_ct_install_slug(text: str, stem: str) -> tuple[str, str]:
 
         if stripped == "variables":
             seen_variables = True
-            nsapp = (
-                app_value.lower().replace(" ", "")
-                if app_value is not None
-                else stem
-            )
-            var_install = f"{nsapp}-install"
+            if app_value is not None:
+                nsapp = app_value.lower().replace(" ", "")
+                var_install = f"{nsapp}-install"
+            elif fallback_to_stem:
+                nsapp = stem
+                var_install = f"{nsapp}-install"
             continue
         parsed = _parse_slug_assignment(stripped)
         if parsed is None:
@@ -214,7 +216,7 @@ def resolve_ct_install_slug(text: str, stem: str) -> tuple[str, str]:
                     raise ValueError(f"Unsupported {name} assignment: {stripped!r}")
         if name == "APP":
             app_value = value
-            if not seen_variables and not seen_nsapp:
+            if fallback_to_stem and not seen_variables and not seen_nsapp:
                 nsapp = app_value.lower().replace(" ", "")
                 if not seen_var_install:
                     var_install = f"{nsapp}-install"
@@ -224,6 +226,8 @@ def resolve_ct_install_slug(text: str, stem: str) -> tuple[str, str]:
         else:
             seen_var_install = True
             var_install = value
+    if not fallback_to_stem and app_value is None:
+        return "", ""
     return nsapp, var_install
 
 

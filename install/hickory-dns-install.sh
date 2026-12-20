@@ -55,7 +55,7 @@ update_os
 # transaction, including SERVFAIL when the upstream forwarder is not
 # reachable), and updates roll back to the previous tap keg when
 # validation, restart, or the probe fails after the active keg changed.
-HICKORY_DNS_VERSION="${HICKORY_DNS_VERSION:-0.26.4}"
+HICKORY_DNS_VERSION="${HICKORY_DNS_VERSION:-latest}"
 HICKORY_DNS_HOST="${HICKORY_DNS_HOST:-${var_hickory_dns_host:-127.0.0.1}}"
 HICKORY_DNS_PORT="${HICKORY_DNS_PORT:-${var_hickory_dns_port:-18053}}"
 TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
@@ -127,8 +127,8 @@ if ! hickory_dns_port_valid HICKORY_DNS_PORT "$HICKORY_DNS_PORT"; then
   exit 1
 fi
 HICKORY_DNS_PORT=$((10#$HICKORY_DNS_PORT))
-if [[ "$HICKORY_DNS_VERSION" == "latest" || ! "$HICKORY_DNS_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$HICKORY_DNS_VERSION" == *".."* ]]; then
-  msg_error "Invalid HICKORY_DNS_VERSION value: $HICKORY_DNS_VERSION (expected an exact version such as 0.26.4; the per-package release ships a releases-shaped manifest, so 'latest' resolution fails closed)"
+if [[ ! "$HICKORY_DNS_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$HICKORY_DNS_VERSION" == *".."* ]]; then
+  msg_error "Invalid HICKORY_DNS_VERSION value: $HICKORY_DNS_VERSION (expected latest or an exact version such as 0.26.4)"
   exit 1
 fi
 
@@ -200,32 +200,6 @@ hickory_dns_probe_host() {
     printf '%s\n' "$host"
     ;;
   esac
-}
-
-# The published homebrew-tap hickory-dns 0.26.4 linux-x86_64 binary is a
-# native CPU Rust build with no runtime dispatch: it contains unconditional
-# AVX-512 instructions (including AVX-512 VBMI/VBMI2/VPOPCNTDQ and GFNI)
-# and raises SIGILL during startup on hosts missing them. The tap formula
-# builds it on the builder CPU without a baseline target-cpu override, so
-# gate install/update on the host advertising the features the published
-# build requires and name the missing feature. A baseline tap rebuild can
-# drop the requirement together with this gate.
-hickory_dns_require_cpu() {
-  local cpuinfo="${1:-/proc/cpuinfo}" arch="${2:-$(uname -m)}" feature
-  case "$arch" in
-  x86_64 | amd64) ;;
-  *)
-    msg_error "Unsupported CPU architecture '${arch}' for the hickory-dns linux-x86_64 tap binary (requires x86_64 with AVX-512)"
-    return 1
-    ;;
-  esac
-  for feature in avx512f avx512bw avx512cd avx512dq avx512vl avx512vbmi avx512vbmi2 avx512vpopcntdq gfni; do
-    if ! grep -q -w -- "$feature" "$cpuinfo" 2>/dev/null; then
-      msg_error "Host CPU lacks required feature '${feature}' for the published hickory-dns 0.26.4 linux-x86_64 tap binary; refusing to activate it (a baseline tap rebuild would remove this requirement)"
-      return 1
-    fi
-  done
-  return 0
 }
 
 # One bounded DNS liveness probe: send a root NS query over UDP and accept
@@ -357,31 +331,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (hickory-dns-latest / hickory-dns-<version>, never the
-# repository-wide latest), so point tap-pkg at the per-package tag
-# unless the operator preset TAP_RELEASE_BASE; tap-pkg.func keeps a
-# preset value. A missing artifact fails closed and activates nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/hickory-dns-latest"
-  export TAP_RELEASE_BASE
-fi
-
-if ! hickory_dns_require_cpu; then
-  msg_error "Refusing to install ${HICKORY_DNS_VERSION}: host CPU cannot run the published hickory-dns linux-x86_64 tap binary (nothing was activated)"
-  exit 1
-fi
-
 msg_info "Installing Hickory DNS from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts
-# array, but the per-package tap release ships a releases-shaped
-# manifest ({"schema_version":1,"package":...,"latest":...,
-# "releases":{"0.26.4":{"linux-x86_64":{...}}}}), so resolving "latest"
-# finds no entry and fails closed. Keep the pin in step with
-# homebrew-tap pkg/packages.json.
 if ! tap_pkg_install hickory-dns "$HICKORY_DNS_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of hickory-dns failed (nothing was activated). The standalone package must be published in the selected release (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=hickory-dns); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of hickory-dns failed (nothing was activated). The standalone package must be published in the selected release (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=hickory-dns); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/hickory-dns/current/bin/hickory-dns ]]; then

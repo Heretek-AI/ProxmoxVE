@@ -41,7 +41,7 @@ update_os
 # password, JWT_SECRET, initial ADMIN_PASSWORD) live once in the
 # mode-0600 env file (and an operator copy) and are never regenerated
 # over an existing env file or printed.
-READUR_VERSION="${READUR_VERSION:-3.1.6}"
+READUR_VERSION="${READUR_VERSION:-latest}"
 READUR_HOST="${READUR_HOST:-${var_readur_host:-127.0.0.1}}"
 READUR_PORT="${READUR_PORT:-${var_readur_port:-18133}}"
 TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
@@ -105,8 +105,8 @@ if ! readur_host_valid "$READUR_HOST"; then
   msg_error "Invalid READUR_HOST value: $READUR_HOST (expected 127.0.0.1, 0.0.0.0, localhost, or an IPv4 bind address)"
   exit 1
 fi
-if [[ "$READUR_VERSION" == "latest" || ! "$READUR_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$READUR_VERSION" == *".."* ]]; then
-  msg_error "Invalid READUR_VERSION value: $READUR_VERSION (expected an exact version such as 3.1.6)"
+if [[ ! "$READUR_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$READUR_VERSION" == *".."* ]]; then
+  msg_error "Invalid READUR_VERSION value: $READUR_VERSION (expected latest or an exact version such as 3.1.6)"
   exit 1
 fi
 
@@ -237,25 +237,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (readur-latest / readur-<version>, never the repository-wide
-# latest), so point tap-pkg at the rolling tag unless the operator preset
-# TAP_RELEASE_BASE; tap-pkg.func keeps a preset value. Until the readur
-# standalone artifact is published this fails closed and activates
-# nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/readur-latest"
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing Readur from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts array,
-# but the per-package tap release ships a releases-shaped manifest, so
-# resolving "latest" finds no entry and fails closed. Keep this pin in
-# step with homebrew-tap pkg/packages.json.
 if ! tap_pkg_install readur "$READUR_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of readur failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=readur); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of readur failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=readur); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/readur/current/bin/readur ]]; then

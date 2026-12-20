@@ -151,8 +151,8 @@ class BookshelfInstallerTests(unittest.TestCase):
 
     def test_version_validation(self) -> None:
         fn = _extract_function(self.installer, "bookshelf_version_valid")
-        valid = [VERSION, "2.30.0", "1.0.0-rc1"]
-        invalid = ["latest", "", "..", "a..b", "bad/version", "bad version", "x" * 65]
+        valid = [VERSION, "latest", "2.30.0", "1.0.0-rc1"]
+        invalid = ["", "..", "a..b", "bad/version", "bad version", "x" * 65]
         script = fn + (
             "\nwhile IFS= read -r v; do\n"
             '  if bookshelf_version_valid "$v"; then echo "OK $v"; else echo "BAD $v"; fi\n'
@@ -378,10 +378,11 @@ class BookshelfInstallerTests(unittest.TestCase):
         self.assertIn('var_unprivileged="${var_unprivileged:-1}"', self.ct)
 
     def test_ct_update_pins_exact_version_and_rolls_back(self) -> None:
-        self.assertIn("bookshelf-latest", self.ct)
-        self.assertIn(f'BOOKSHELF_PINNED_VERSION="{VERSION}"', self.ct)
-        self.assertIn('tap_pkg_update bookshelf "$BOOKSHELF_PINNED_VERSION"', self.ct)
-        self.assertNotIn("tap_pkg_update bookshelf latest", self.ct)
+        self.assertNotIn("TAP_RELEASE_BASE=", self.ct)
+        self.assertIn('local version="${BOOKSHELF_VERSION:-latest}"', self.ct)
+        self.assertIn(
+            'tap_pkg_update bookshelf "$version" "${TAP_ARCH:-linux-x86_64}"', self.ct
+        )
         self.assertIn("current_before", self.ct)
         self.assertIn("current_after", self.ct)
         self.assertIn("Tap update failed before activation", self.ct)
@@ -418,13 +419,13 @@ class BookshelfInstallerTests(unittest.TestCase):
         )
         self.assertIn('source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"', self.installer)
         self.assertIn(
-            f'BOOKSHELF_VERSION="${{BOOKSHELF_VERSION:-{VERSION}}}"', self.installer
+            'BOOKSHELF_VERSION="${BOOKSHELF_VERSION:-latest}"', self.installer
         )
         self.assertIn('TAP_ARCH="${TAP_ARCH:-linux-x86_64}"', self.installer)
         self.assertIn(
             'tap_pkg_install bookshelf "$BOOKSHELF_VERSION" "$TAP_ARCH"', self.installer
         )
-        self.assertIn("bookshelf-latest", self.installer)
+        self.assertNotRegex(self.installer, r"(?m)^\s*TAP_RELEASE_BASE=")
         self.assertIn("package=bookshelf", self.installer)
         self.assertIn("must be published first", self.installer)
         # Helper fetch is HTTPS-restricted.

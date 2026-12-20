@@ -77,7 +77,7 @@ update_os
 # password breaks the running database roles, a new CLICKHOUSE
 # password breaks the backend's least-privilege provisioning, and a
 # new BETTER_AUTH_SECRET signs every existing session out.
-RYBBIT_VERSION="${RYBBIT_VERSION:-2.10.0}"
+RYBBIT_VERSION="${RYBBIT_VERSION:-latest}"
 RYBBIT_HOST="${RYBBIT_HOST:-${var_rybbit_host:-127.0.0.1}}"
 RYBBIT_PORT="${RYBBIT_PORT:-${var_rybbit_port:-18035}}"
 RYBBIT_BASE_URL="${RYBBIT_BASE_URL:-${var_rybbit_base_url:-}}"
@@ -390,24 +390,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (rybbit-latest / rybbit-<version>, never the
-# repository-wide latest), so point tap-pkg at the per-package tag
-# unless the operator preset TAP_RELEASE_BASE; tap-pkg.func keeps a
-# preset value. Until the rybbit standalone artifact is published
-# this fails closed and activates nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  if [[ "$RYBBIT_VERSION" == "latest" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/rybbit-latest"
-  else
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/rybbit-${RYBBIT_VERSION}"
-  fi
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing Rybbit from the homebrew-tap standalone release"
 if ! tap_pkg_install rybbit "$RYBBIT_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of rybbit failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=rybbit); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of rybbit failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=rybbit); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/rybbit/current/bin/rybbit ]]; then

@@ -358,7 +358,7 @@ class PydioCellsHomeInstallerTests(unittest.TestCase):
         self.assertIn("export var_pydio_cells_home_host=", self.ct)
         self.assertIn("export var_pydio_cells_home_port=", self.ct)
         self.assertIn(
-            'PYDIO_CELLS_HOME_VERSION="${PYDIO_CELLS_HOME_VERSION:-4.4.19}"', self.ct
+            'PYDIO_CELLS_HOME_VERSION="${PYDIO_CELLS_HOME_VERSION:-latest}"', self.ct
         )
 
     def test_no_agent_ready_or_banner_anywhere(self) -> None:
@@ -381,14 +381,14 @@ class PydioCellsHomeInstallerTests(unittest.TestCase):
 
     def test_tap_install_with_pin_var_and_release_base(self) -> None:
         self.assertIn(
-            'PYDIO_CELLS_HOME_VERSION="${PYDIO_CELLS_HOME_VERSION:-4.4.19}"',
+            'PYDIO_CELLS_HOME_VERSION="${PYDIO_CELLS_HOME_VERSION:-latest}"',
             self.installer,
         )
         self.assertIn(
             'tap_pkg_install pydio-cells-home "$PYDIO_CELLS_HOME_VERSION" "$TAP_ARCH"',
             self.installer,
         )
-        self.assertIn("pydio-cells-home-latest", self.installer)
+        self.assertNotRegex(self.installer, r"(?m)^\s*TAP_RELEASE_BASE=")
         self.assertIn("tap-pkg.func", self.installer)
         self.assertIn("must be published first", self.installer)
         self.assertIn("package=pydio-cells-home", self.installer)
@@ -399,9 +399,11 @@ class PydioCellsHomeInstallerTests(unittest.TestCase):
         )
 
     def test_ct_update_uses_per_package_latest_base_and_pin(self) -> None:
-        self.assertIn("pydio-cells-home-latest", self.ct)
+        self.assertNotIn("TAP_RELEASE_BASE=", self.ct)
         self.assertIn("tap_pkg_update pydio-cells-home", self.ct)
-        self.assertIn('local version="${PYDIO_CELLS_HOME_VERSION:-4.4.19}"', self.ct)
+        self.assertIn(
+            'local version="${PYDIO_CELLS_HOME_VERSION:-latest}"', self.ct
+        )
         self.assertIn("current_before", self.ct)
         self.assertIn("current_after", self.ct)
         self.assertIn("Tap update failed before activation", self.ct)

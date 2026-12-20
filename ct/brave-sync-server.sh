@@ -38,8 +38,6 @@ readonly BRAVE_SYNC_SERVER_HEALTH_PATH="/health-check"
 readonly BRAVE_SYNC_SERVER_SERVICE="brave-sync-server"
 readonly BRAVE_SYNC_SERVER_BIN="/opt/brave-sync-server/current/bin/brave-sync-server"
 readonly BRAVE_SYNC_SERVER_BIN_LINK="/usr/local/bin/brave-sync-server"
-readonly BRAVE_SYNC_SERVER_PIN="0.1.21.20261106223504-git76745a6"
-readonly BRAVE_SYNC_SERVER_TAP_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/brave-sync-server-latest"
 
 # Read one fixed KEY from the per-service env file without printing
 # secrets to the terminal.
@@ -155,24 +153,10 @@ function update_script() {
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (brave-sync-server-latest / brave-sync-server-<version>,
-  # never the repository-wide latest), so point tap-pkg at the rolling
-  # tag unless the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="$BRAVE_SYNC_SERVER_TAP_BASE"
-    export TAP_RELEASE_BASE
-  fi
   # shellcheck source=/dev/null
   source /usr/local/lib/heretek/tap-pkg.func
 
-  # The version is pinned deliberately. tap_pkg_update's latest resolution
-  # reads a manifest with a top-level packages/artifacts array, but the
-  # per-package tap release ships a releases-shaped manifest
-  # (schema_version/package/latest/releases), so resolving latest finds no
-  # entry and fails closed. Keep the pin in step with homebrew-tap
-  # pkg/packages.json.
-  local version="$BRAVE_SYNC_SERVER_PIN"
+  local version="${BRAVE_SYNC_SERVER_VERSION:-latest}"
 
   msg_info "Updating ${APP} from the homebrew-tap standalone release"
   # tap_pkg_update only swaps current after download + checksum pass, so

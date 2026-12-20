@@ -48,7 +48,7 @@ update_os
 # config.xml inside the mode-0700 data directory. Keep the env file mode
 # 0600 anyway (it is the place optional PostgreSQL credentials belong);
 # never print its values.
-BOOKSHELF_VERSION="${BOOKSHELF_VERSION:-0.4.21.20260911032746-git3ac41f7}"
+BOOKSHELF_VERSION="${BOOKSHELF_VERSION:-latest}"
 BOOKSHELF_HOST="${BOOKSHELF_HOST:-${var_bookshelf_host:-127.0.0.1}}"
 BOOKSHELF_PORT="${BOOKSHELF_PORT:-${var_bookshelf_port:-18153}}"
 TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
@@ -105,7 +105,7 @@ bookshelf_port_valid() {
 
 bookshelf_version_valid() {
   local version="$1"
-  [[ "$version" != "latest" && "$version" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ && "$version" != *".."* ]]
+  [[ "$version" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ && "$version" != *".."* ]]
 }
 
 if ! bookshelf_port_valid "$BOOKSHELF_PORT"; then
@@ -279,27 +279,9 @@ curl -fsSL "${CURL_HTTPS_OPTS[@]}" -o /usr/local/lib/heretek/tap-pkg.func \
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (bookshelf-latest / bookshelf-<version>, never the
-# repository-wide latest), so point tap-pkg at the per-package tag
-# unless the operator preset TAP_RELEASE_BASE; tap-pkg.func keeps a
-# preset value. Until the bookshelf standalone artifact is published
-# this fails closed and activates nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/bookshelf-latest"
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing Bookshelf from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts
-# array, but the per-package tap release ships a releases-shaped
-# manifest ({"schema_version":1,"package":...,"latest":...,
-# "releases":{"<version>":{"linux-x86_64":{...}}}}), so resolving
-# "latest" finds no entry and fails closed. Keep the pin in step with
-# homebrew-tap pkg/packages.json.
 if ! tap_pkg_install bookshelf "$BOOKSHELF_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of bookshelf failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=bookshelf); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of bookshelf failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=bookshelf); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/bookshelf/current/bin/bookshelf ]]; then

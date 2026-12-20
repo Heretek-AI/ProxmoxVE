@@ -51,7 +51,7 @@ update_os
 # the env file AWS_* settings at a real AWS DynamoDB table. The env file
 # and the generated DynamoDB Local credentials are written once mode 0600
 # and never regenerated over an existing env file.
-BRAVE_SYNC_SERVER_VERSION="${BRAVE_SYNC_SERVER_VERSION:-0.1.21.20261106223504-git76745a6}"
+BRAVE_SYNC_SERVER_VERSION="${BRAVE_SYNC_SERVER_VERSION:-latest}"
 BRAVE_SYNC_SERVER_HOST="${BRAVE_SYNC_SERVER_HOST:-${var_brave_sync_server_host:-127.0.0.1}}"
 BRAVE_SYNC_SERVER_PORT="${BRAVE_SYNC_SERVER_PORT:-${var_brave_sync_server_port:-18110}}"
 TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
@@ -75,7 +75,6 @@ readonly BRAVE_SYNC_SERVER_DDB_PORT="8000"
 readonly BRAVE_SYNC_SERVER_REDIS_PORT="6379"
 readonly BRAVE_SYNC_SERVER_REDIS_CONF="/etc/redis/redis.conf"
 readonly BRAVE_SYNC_SERVER_TABLE_NAME="client-entity-dev"
-readonly BRAVE_SYNC_SERVER_TAP_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/brave-sync-server-latest"
 
 # HTTPS-only curl options shared by every download below.
 CURL_HTTPS_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2)
@@ -126,9 +125,6 @@ brave_sync_server_port_valid() {
 
 brave_sync_server_version_valid() {
   local version="$1"
-  if [[ "$version" == "latest" ]]; then
-    return 1
-  fi
   if [[ ! "$version" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$version" == *".."* ]]; then
     return 1
   fi
@@ -371,24 +367,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (brave-sync-server-latest / brave-sync-server-<version>,
-# never the repository-wide latest), so point tap-pkg at the per-package
-# tag unless the operator preset TAP_RELEASE_BASE. Until the release is
-# published this fails closed and activates nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="$BRAVE_SYNC_SERVER_TAP_BASE"
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing Brave Sync Server from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's latest resolution
-# reads a manifest with a top-level packages/artifacts array, but the
-# per-package tap release ships a releases-shaped manifest, so resolving
-# latest finds no entry and fails closed. Keep the pin in step with
-# homebrew-tap pkg/packages.json.
 if ! tap_pkg_install brave-sync-server "$BRAVE_SYNC_SERVER_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of brave-sync-server failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=brave-sync-server); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of brave-sync-server failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=brave-sync-server); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x "$BRAVE_SYNC_SERVER_BIN" ]]; then

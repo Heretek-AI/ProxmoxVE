@@ -175,8 +175,13 @@ class GufoTapInstallTests(unittest.TestCase):
     def test_install_saves_tap_helper_and_installs_zstd(self):
         self.assertIn("zstd", self.install)
         self.assertIn("/usr/local/lib/heretek/tap-pkg.func", self.install)
-        self.assertIn("tap_pkg_install rocm-runtime", self.install)
-        self.assertIn("tap_pkg_install gufo", self.install)
+        self.assertIn(
+            'tap_pkg_install rocm-runtime latest "${TAP_ARCH:-linux-x86_64}"',
+            self.install,
+        )
+        self.assertIn(
+            'tap_pkg_install gufo latest "${TAP_ARCH:-linux-x86_64}"', self.install
+        )
         self.assertIn("/usr/local/bin/gufo", self.install)
 
     def test_install_verifies_binary_loads_before_accepting_tap(self):
@@ -194,8 +199,12 @@ class GufoTapInstallTests(unittest.TestCase):
         self.assertLess(tap_pos, nix_pos)
 
     def test_ct_update_prefers_tap_and_keeps_nix_path(self):
-        self.assertIn("tap_pkg_update rocm-runtime", self.ct)
-        self.assertIn("tap_pkg_update gufo", self.ct)
+        self.assertIn(
+            'tap_pkg_update rocm-runtime latest "${TAP_ARCH:-linux-x86_64}"', self.ct
+        )
+        self.assertIn(
+            'tap_pkg_update gufo latest "${TAP_ARCH:-linux-x86_64}"', self.ct
+        )
         self.assertIn("systemctl restart gufo", self.ct)
         self.assertIn("gufo-build", self.ct)
         self.assertIn("check_for_gh_release", self.ct)

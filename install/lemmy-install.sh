@@ -45,7 +45,7 @@ update_os
 # Debian libpq5 package installed below. The PostgreSQL password is
 # generated once (openssl rand -hex 32) into the mode-0600 config and
 # credentials files and never regenerated over an existing config.
-LEMMY_VERSION="${LEMMY_VERSION:-0.19.22}"
+LEMMY_VERSION="${LEMMY_VERSION:-latest}"
 LEMMY_HOSTNAME="${LEMMY_HOSTNAME:-${var_lemmy_hostname:-lemmy.local}}"
 LEMMY_BIND="${LEMMY_BIND:-127.0.0.1}"
 LEMMY_PORT="${LEMMY_PORT:-18036}"
@@ -302,24 +302,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (lemmy-latest / lemmy-<version>, both with --latest=false),
-# so the repository-wide releases/latest/download default in
-# tap-pkg.func never resolves to this package. Point the helper at
-# the per-package tag unless the operator preset TAP_RELEASE_BASE;
-# tap-pkg.func keeps a preset value.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  if [[ "$LEMMY_VERSION" == "latest" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/lemmy-latest"
-  else
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/lemmy-${LEMMY_VERSION}"
-  fi
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing Lemmy from the homebrew-tap standalone release"
 if ! tap_pkg_install lemmy "$LEMMY_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of lemmy failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=lemmy); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of lemmy failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=lemmy); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/lemmy/current/bin/lemmy_server ]]; then

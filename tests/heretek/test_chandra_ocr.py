@@ -355,17 +355,14 @@ class TestChandraOcrInstaller(unittest.TestCase):
 
     def test_tap_pkg_install_pin_and_fail_closed(self) -> None:
         self.assertIn(
-            'CHANDRA_OCR_VERSION="${CHANDRA_OCR_VERSION:-0.3.0}"', self.installer
+            'CHANDRA_OCR_VERSION="${CHANDRA_OCR_VERSION:-latest}"', self.installer
         )
         self.assertIn(
             'if ! tap_pkg_install chandra-ocr "$CHANDRA_OCR_VERSION" "$TAP_ARCH"; then',
             self.installer,
         )
         self.assertIn('"Tap install of chandra-ocr failed', self.installer)
-        self.assertIn(
-            "releases/download/chandra-ocr-latest",
-            self.installer,
-        )
+        self.assertNotRegex(self.installer, r"(?m)^\s*TAP_RELEASE_BASE=")
         self.assertIn("TAP_ARCH:-linux-x86_64", self.installer)
         # HTTPS-only helper fetch with a pinned protocol, and no pip install.
         self.assertIn("--proto '=https'", self.installer)
@@ -407,9 +404,10 @@ class TestChandraOcrInstaller(unittest.TestCase):
     def test_update_script_pinned_update_probe_and_rollback(self) -> None:
         update = _extract_function(self.ct, "update_script")
         self.assertIn(
-            'tap_pkg_update chandra-ocr 0.3.0 "${TAP_ARCH:-linux-x86_64}"', update
+            'tap_pkg_update chandra-ocr "${CHANDRA_OCR_VERSION:-latest}" "${TAP_ARCH:-linux-x86_64}"',
+            update,
         )
-        self.assertIn("releases/download/chandra-ocr-latest", self.ct)
+        self.assertNotIn("TAP_RELEASE_BASE=", self.ct)
         self.assertIn("current_before=", update)
         self.assertIn("current_after=", update)
         self.assertIn("chandra_ocr_rollback_and_probe", update)

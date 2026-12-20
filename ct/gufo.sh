@@ -203,7 +203,7 @@ function update_script() {
       gufo_tap_restore_previous gufo || gufo_restore_failed_any=1
       gufo_tap_restore_previous rocm-runtime || gufo_restore_failed_any=1
     }
-    if tap_pkg_update rocm-runtime && tap_pkg_update gufo; then
+    if tap_pkg_update rocm-runtime latest "${TAP_ARCH:-linux-x86_64}" && tap_pkg_update gufo latest "${TAP_ARCH:-linux-x86_64}"; then
       # Checked merge step, before the ldd gate: a failed mkdir/cp must
       # roll both packages back like every other rejection, not abort
       # (errexit) past the restore or load an incomplete library set.

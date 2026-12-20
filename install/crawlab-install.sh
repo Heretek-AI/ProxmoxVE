@@ -55,7 +55,7 @@ update_os
 # -- never the upstream well-known default auth key, and generated
 # values are never committed or printed). Non-secret overrides live
 # in /opt/crawlab/crawlab.env, mirroring the formula service env.
-CRAWLAB_VERSION="${CRAWLAB_VERSION:-0.6.4}"
+CRAWLAB_VERSION="${CRAWLAB_VERSION:-latest}"
 CRAWLAB_API_HOST="${CRAWLAB_API_HOST:-127.0.0.1}"
 CRAWLAB_API_PORT="${CRAWLAB_API_PORT:-18019}"
 CRAWLAB_FILER_PROXY="${CRAWLAB_FILER_PROXY:-http://127.0.0.1:8888}"
@@ -379,24 +379,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (crawlab-latest / crawlab-<version>, both with
-# --latest=false), so the repository-wide releases/latest/download
-# default in tap-pkg.func never resolves to this package. Point the
-# helper at the per-package tag unless the operator preset
-# TAP_RELEASE_BASE; tap-pkg.func keeps a preset value.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  if [[ "$CRAWLAB_VERSION" == "latest" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/crawlab-latest"
-  else
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/crawlab-${CRAWLAB_VERSION}"
-  fi
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing Crawlab from the homebrew-tap standalone release"
 if ! tap_pkg_install crawlab "$CRAWLAB_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of crawlab failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=crawlab); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of crawlab failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=crawlab); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/crawlab/current/bin/crawlab ]]; then

@@ -50,7 +50,7 @@ update_os
 # XDG_DATA_HOME at that stable path in the service env file. Every
 # CLI invocation (create-library/update-library/list-libraries) must
 # use the same XDG_DATA_HOME or the service will not see the library.
-YAC_READER_LIBRARY_VERSION="${YAC_READER_LIBRARY_VERSION:-10.5.1}"
+YAC_READER_LIBRARY_VERSION="${YAC_READER_LIBRARY_VERSION:-latest}"
 TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
 # Stable state directory outside the versioned tap keg. It keeps the
 # formula var/ layout (var/YACReader/YACReaderLibrary) under the tap
@@ -201,24 +201,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (yac-reader-library-latest / yac-reader-library-<version>,
-# both with --latest=false), so the repository-wide
-# releases/latest/download default in tap-pkg.func never resolves to
-# this package. Point the helper at the per-package tag unless the
-# operator preset TAP_RELEASE_BASE; tap-pkg.func keeps a preset value.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  if [[ "$YAC_READER_LIBRARY_VERSION" == "latest" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/yac-reader-library-latest"
-  else
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/yac-reader-library-${YAC_READER_LIBRARY_VERSION}"
-  fi
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing Yac Reader Library from the homebrew-tap standalone release"
 if ! tap_pkg_install yac-reader-library "$YAC_READER_LIBRARY_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of yac-reader-library failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=yac-reader-library); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of yac-reader-library failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=yac-reader-library); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/yac-reader-library/current/bin/YACReaderLibraryServer ]]; then

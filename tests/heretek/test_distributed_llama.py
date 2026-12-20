@@ -89,20 +89,13 @@ class DistributedLlamaInstallerTests(unittest.TestCase):
         self.assertIn('var_disk="${var_disk:-20}"', self.ct)
 
     def test_ct_update_flow_pins_version_and_rolls_back(self) -> None:
-        self.assertIn(
-            'TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/distributed-llama-latest"',
-            self.ct,
-        )
-        self.assertIn('local version="0.17.1"', self.ct)
+        self.assertNotIn("TAP_RELEASE_BASE=", self.ct)
+        self.assertIn('local version="${DLLAMA_VERSION:-latest}"', self.ct)
         self.assertIn(
             'tap_pkg_update distributed-llama "$version" "${TAP_ARCH:-linux-x86_64}"',
             self.ct,
         )
         self.assertIn("tap_pkg_rollback distributed-llama", self.ct)
-        self.assertNotIn("tap_pkg_update distributed-llama latest", self.ct)
-        self.assertIn("releases-shaped manifest", self.ct)
-        self.assertIn('tap_pkg_update\'s "latest"', self.ct)
-        self.assertIn("fails closed", self.ct)
         # Probe is called before the success marker in update_script.
         update = self.ct[self.ct.index("function update_script()") :]
         self.assertLess(
@@ -119,18 +112,13 @@ class DistributedLlamaInstallerTests(unittest.TestCase):
         comm = self.installer.index("COMMUNITY_SCRIPTS_URL=")
         func = self.installer.index('source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"')
         self.assertLess(comm, func)
-        self.assertIn('DLLAMA_VERSION="${DLLAMA_VERSION:-0.17.1}"', self.installer)
+        self.assertIn('DLLAMA_VERSION="${DLLAMA_VERSION:-latest}"', self.installer)
         self.assertIn('TAP_ARCH="${TAP_ARCH:-linux-x86_64}"', self.installer)
-        self.assertIn(
-            'TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/distributed-llama-latest"',
-            self.installer,
-        )
+        self.assertNotRegex(self.installer, r"(?m)^\s*TAP_RELEASE_BASE=")
         self.assertIn(
             'if ! tap_pkg_install distributed-llama "$DLLAMA_VERSION" "$TAP_ARCH"; then',
             self.installer,
         )
-        self.assertIn("releases-shaped manifest", self.installer)
-        self.assertIn('tap_pkg_install\'s "latest" resolution', self.installer)
         self.assertIn("tap-pkg.func", self.installer)
         self.assertIn("/usr/local/lib/heretek/tap-pkg.func", self.installer)
         # host-library and tool dependencies for the native ELFs + tap-pkg

@@ -59,7 +59,7 @@ update_os
 # The env file holds VLLM_API_BASE/VLLM_API_KEY/VLLM_MODEL_NAME and the
 # viewer bind; it is seeded once from the packaged pristine sample and
 # never overwritten on reinstall or update.
-CHANDRA_OCR_VERSION="${CHANDRA_OCR_VERSION:-0.3.0}"
+CHANDRA_OCR_VERSION="${CHANDRA_OCR_VERSION:-latest}"
 CHANDRA_OCR_HOST="${CHANDRA_OCR_HOST:-${var_chandra_ocr_host:-127.0.0.1}}"
 CHANDRA_OCR_PORT="${CHANDRA_OCR_PORT:-${var_chandra_ocr_port:-18147}}"
 CHANDRA_OCR_VLLM_API_BASE="${CHANDRA_OCR_VLLM_API_BASE:-${var_chandra_ocr_vllm_api_base:-}}"
@@ -305,22 +305,9 @@ curl -fsSL "${CURL_HTTPS_OPTS[@]}" -o /usr/local/lib/heretek/tap-pkg.func \
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned releases
-# (chandra-ocr-latest / chandra-ocr-<version>, both with --latest=false), so
-# the repository-wide releases/latest/download default in tap-pkg.func
-# never resolves to this package. Point the helper at the rolling tag unless
-# the operator preset TAP_RELEASE_BASE; tap-pkg.func keeps a preset value.
-# The rolling release carries the pinned 0.3.0 artifact, manifest and
-# SHA256SUMS, and the exact version pin bypasses tap-pkg latest resolution,
-# which cannot read the per-package releases schema.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/chandra-ocr-latest"
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing Chandra OCR from the homebrew-tap standalone release"
 if ! tap_pkg_install chandra-ocr "$CHANDRA_OCR_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of chandra-ocr failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=chandra-ocr); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of chandra-ocr failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=chandra-ocr); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/chandra-ocr/current/bin/chandra_app ]]; then

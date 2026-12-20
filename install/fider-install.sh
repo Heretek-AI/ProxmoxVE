@@ -52,7 +52,7 @@ update_os
 # mode-0600 per-service env file; the database password and the JWT
 # secret are generated once (openssl rand -hex 32 / 64) and never
 # regenerated over an existing env file, and never printed.
-FIDER_VERSION="${FIDER_VERSION:-0.42.0}"
+FIDER_VERSION="${FIDER_VERSION:-latest}"
 FIDER_BASE_URL="${FIDER_BASE_URL:-${var_fider_base_url:-}}"
 FIDER_HOST="${FIDER_HOST:-127.0.0.1}"
 FIDER_PORT="${FIDER_PORT:-18026}"
@@ -307,25 +307,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (fider-latest / fider-<version>, both with --latest=false),
-# so the repository-wide releases/latest/download default in
-# tap-pkg.func never resolves to this package. Point the helper at
-# the per-package tag unless the operator preset TAP_RELEASE_BASE;
-# tap-pkg.func keeps a preset value. Until the fider standalone
-# artifact is published this fails closed with nothing activated.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  if [[ "$FIDER_VERSION" == "latest" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/fider-latest"
-  else
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/fider-${FIDER_VERSION}"
-  fi
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing Fider from the homebrew-tap standalone release"
 if ! tap_pkg_install fider "$FIDER_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of fider failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=fider); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of fider failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=fider); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/fider/current/bin/fider ]]; then

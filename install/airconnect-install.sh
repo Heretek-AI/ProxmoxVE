@@ -45,7 +45,7 @@ update_os
 # The editable XML configs live outside the versioned tap keg under
 # /opt/airconnect, are seeded once from the packaged pristine samples
 # (mode 0600, no credentials stored) and are preserved across updates.
-AIRCONNECT_VERSION="${AIRCONNECT_VERSION:-1.12.7}"
+AIRCONNECT_VERSION="${AIRCONNECT_VERSION:-latest}"
 AIRCONNECT_BIND="${AIRCONNECT_BIND:-${var_airconnect_bind:-}}"
 AIRCONNECT_UPNP_PORT="${AIRCONNECT_UPNP_PORT:-${var_airconnect_upnp_port:-}}"
 TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
@@ -222,20 +222,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (airconnect-latest / airconnect-<version>, both with
-# --latest=false), so the repository-wide releases/latest/download
-# default in tap-pkg.func never resolves to this package. Point the
-# helper at the per-package tag unless the operator preset
-# TAP_RELEASE_BASE; tap-pkg.func keeps a preset value.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/airconnect-latest"
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing AirConnect from the homebrew-tap standalone release"
 if ! tap_pkg_install airconnect "$AIRCONNECT_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of airconnect failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=airconnect); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of airconnect failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=airconnect); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/airconnect/current/bin/airupnp || ! -x /opt/airconnect/current/bin/aircast ]]; then

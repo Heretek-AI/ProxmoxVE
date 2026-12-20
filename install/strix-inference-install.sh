@@ -35,8 +35,8 @@ msg_info "Installing Crucible and Artlite"
 curl -fsSL "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func" -o /usr/local/bin/heretek-tap-pkg.func
 # shellcheck source=/dev/null
 source /usr/local/bin/heretek-tap-pkg.func
-tap_pkg_install crucible || exit 1
-tap_pkg_install artlite || exit 1
+tap_pkg_install crucible latest "${TAP_ARCH:-linux-x86_64}" || exit 1
+tap_pkg_install artlite latest "${TAP_ARCH:-linux-x86_64}" || exit 1
 msg_ok "Installed Crucible and Artlite"
 
 mkdir -p /opt/crucible/models /var/lib/crucible/kv-cache /opt/artlite

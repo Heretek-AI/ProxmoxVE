@@ -55,7 +55,7 @@ function update_script() {
   # or verification failure.
   local current_before=""
   current_before=$(readlink /opt/crucible/current 2>/dev/null || true)
-  if tap_pkg_update crucible latest "${TAP_ARCH:-linux-x86_64}"; then
+  if tap_pkg_update crucible "${CRUCIBLE_VERSION:-latest}" "${TAP_ARCH:-linux-x86_64}"; then
     if [[ -x /opt/crucible/current/bin/crucible ]]; then
       ln -sf /opt/crucible/current/bin/crucible /usr/local/bin/crucible
     fi

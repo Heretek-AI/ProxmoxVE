@@ -143,7 +143,7 @@ class MythtvInstallerTests(unittest.TestCase):
             self.assertIn(f"BAD {port}", lines)
 
     def test_defaults_and_port_collision_guard(self) -> None:
-        self.assertIn('MYTHTV_VERSION="${MYTHTV_VERSION:-36.0}"', self.installer)
+        self.assertIn('MYTHTV_VERSION="${MYTHTV_VERSION:-latest}"', self.installer)
         self.assertIn(
             'MYTHTV_PORT="${MYTHTV_PORT:-${var_mythtv_port:-18146}}"', self.installer
         )
@@ -153,7 +153,7 @@ class MythtvInstallerTests(unittest.TestCase):
         )
         self.assertIn('MYTHTV_PORT" == "$MYTHTV_PROTOCOL_PORT', self.installer)
         self.assertIn("Invalid MYTHTV_VERSION value", self.installer)
-        self.assertIn('"$MYTHTV_VERSION" == "latest"', self.installer)
+        self.assertNotIn('"$MYTHTV_VERSION" == "latest"', self.installer)
 
     # --- behavioral: env/config seeding + preservation ---------------
 
@@ -328,10 +328,11 @@ class MythtvInstallerTests(unittest.TestCase):
         self.assertIn('NSAPP="mythtv"', self.ct)
         self.assertIn('var_install="${NSAPP}-install"', self.ct)
         self.assertLess(self.ct.index("variables\n"), self.ct.index('NSAPP="mythtv"'))
-        self.assertIn("TAP_RELEASE_BASE", self.ct)
-        self.assertIn("releases/download/mythtv-latest", self.ct)
-        self.assertIn('tap_pkg_update mythtv "$version"', self.ct)
-        self.assertIn('local version="36.0"', self.ct)
+        self.assertNotIn("TAP_RELEASE_BASE=", self.ct)
+        self.assertIn(
+            'tap_pkg_update mythtv "$version" "${TAP_ARCH:-linux-x86_64}"', self.ct
+        )
+        self.assertIn('local version="${MYTHTV_VERSION:-latest}"', self.ct)
         self.assertIn("tap_pkg_rollback mythtv", self.ct)
         self.assertIn("mythtv_wait_for_status", self.ct)
         self.assertIn("/Status/GetStatus", self.ct)
@@ -357,7 +358,7 @@ class MythtvInstallerTests(unittest.TestCase):
             "mythtv_wait_for_status",
         ):
             self.assertIn(helper, self.installer)
-        self.assertIn("releases/download/mythtv-latest", self.installer)
+        self.assertNotRegex(self.installer, r"(?m)^\s*TAP_RELEASE_BASE=")
         self.assertIn("openssl rand -hex 32", self.installer)
         self.assertIn("chmod 600", self.installer)
         self.assertIn("chmod 700", self.installer)
@@ -381,7 +382,6 @@ class MythtvInstallerTests(unittest.TestCase):
         for text in (self.installer, self.ct):
             self.assertIn("tap_pkg_rollback mythtv", text)
             self.assertIn("mythtv_wait_for_status", text)
-        self.assertIn("releases-shaped", self.installer)
         self.assertIn("fail closed", META.read_text(encoding="utf-8"))
         self.assertIn("without them", self.installer)
         self.assertIn("time-zone", self.installer)

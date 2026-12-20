@@ -49,7 +49,7 @@ update_os
 # a *_BINDING_HOST value is always required so the endpoint is
 # explicit). EMBEDDING_DIM must equal the embedding model's output
 # dimension and be settled before the first document upload.
-LIGHTRAG_VERSION="${LIGHTRAG_VERSION:-1.5.8}"
+LIGHTRAG_VERSION="${LIGHTRAG_VERSION:-latest}"
 TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
 # Stable state directory outside the versioned tap keg. It keeps the
 # formula var/lightrag layout (rag_storage, inputs, tiktoken and the
@@ -225,23 +225,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (lightrag-latest / lightrag-<version>, both with
-# --latest=false), so the repository-wide releases/latest/download
-# default in tap-pkg.func never resolves to this package. Point the
-# helper at the rolling tag unless the operator preset
-# TAP_RELEASE_BASE; tap-pkg.func keeps a preset value. The rolling
-# release carries the pinned 1.5.8 artifact, manifest and
-# SHA256SUMS, and the exact version pin bypasses tap-pkg latest
-# resolution, which cannot read the per-package releases schema.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/lightrag-latest"
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing LightRAG from the homebrew-tap standalone release"
 if ! tap_pkg_install lightrag "$LIGHTRAG_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of lightrag failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=lightrag); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of lightrag failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=lightrag); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/lightrag/current/bin/lightrag-server ]]; then

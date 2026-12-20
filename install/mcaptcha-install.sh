@@ -78,7 +78,7 @@ update_os
 # The database password, cookie secret and salt are generated once
 # (openssl rand -hex 32) into the mode-0600 config and are never
 # regenerated over an existing config.
-MCAPTCHA_VERSION="${MCAPTCHA_VERSION:-0.1.0.20251007083441-gitb215a41}"
+MCAPTCHA_VERSION="${MCAPTCHA_VERSION:-latest}"
 MCAPTCHA_HOSTNAME="${MCAPTCHA_HOSTNAME:-${var_mcaptcha_hostname:-mcaptcha.local}}"
 MCAPTCHA_BIND="${MCAPTCHA_BIND:-127.0.0.1}"
 MCAPTCHA_PORT="${MCAPTCHA_PORT:-18018}"
@@ -501,24 +501,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (mcaptcha-latest / mcaptcha-<version>, both with
-# --latest=false), so the repository-wide releases/latest/download
-# default in tap-pkg.func never resolves to this package. Point the
-# helper at the per-package tag unless the operator preset
-# TAP_RELEASE_BASE; tap-pkg.func keeps a preset value.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  if [[ "$MCAPTCHA_VERSION" == "latest" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/mcaptcha-latest"
-  else
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/mcaptcha-${MCAPTCHA_VERSION}"
-  fi
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing mCaptcha from the homebrew-tap standalone release"
 if ! tap_pkg_install mcaptcha "$MCAPTCHA_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of mcaptcha failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=mcaptcha); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of mcaptcha failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=mcaptcha); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/mcaptcha/current/bin/mcaptcha ]]; then

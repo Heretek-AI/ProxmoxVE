@@ -41,8 +41,8 @@ function update_script() {
   curl -fsSL "${COMMUNITY_SCRIPTS_URL}/heretek/lib/tap-pkg.func" -o /usr/local/bin/heretek-tap-pkg.func
   # shellcheck source=/dev/null
   source /usr/local/bin/heretek-tap-pkg.func
-  tap_pkg_update crucible || exit 1
-  tap_pkg_update artlite || exit 1
+  tap_pkg_update crucible latest "${TAP_ARCH:-linux-x86_64}" || exit 1
+  tap_pkg_update artlite latest "${TAP_ARCH:-linux-x86_64}" || exit 1
   msg_ok "Updated Crucible and Artlite"
 
   msg_info "Restarting Services"

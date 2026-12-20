@@ -38,7 +38,7 @@ update_os
 # with the rendered error body so an intercepting proxy can substitute
 # only the body; SEND_SAME_HTTP_CODE=true makes it return the rendered
 # status code itself when it is the direct backend.
-ERROR_PAGES_VERSION="${ERROR_PAGES_VERSION:-4.2.8}"
+ERROR_PAGES_VERSION="${ERROR_PAGES_VERSION:-latest}"
 ERROR_PAGES_ADDR="${ERROR_PAGES_ADDR:-${var_error_pages_addr:-127.0.0.1}}"
 ERROR_PAGES_PORT="${ERROR_PAGES_PORT:-${var_error_pages_port:-18043}}"
 TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
@@ -183,26 +183,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates a per-package rolling release
-# (error-pages-latest, never the repository-wide latest) that carries the
-# pinned 4.2.8 artifact; there is no per-version tag to point at. Point
-# the helper there unless the operator preset TAP_RELEASE_BASE (tap-pkg
-# keeps a preset value).
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/error-pages-latest"
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing Error Pages from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts
-# array, but the per-package tap release ships a releases-shaped
-# manifest ({"schema_version":1,"package":...,"latest":...,
-# "releases":{"4.2.8":{"linux-x86_64":{...}}}}), so resolving "latest"
-# finds no entry and fails closed. Keep the pin in step with
-# homebrew-tap pkg/packages.json.
 if ! tap_pkg_install error-pages "$ERROR_PAGES_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of error-pages failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=error-pages); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of error-pages failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=error-pages); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/error-pages/current/bin/error-pages ]]; then

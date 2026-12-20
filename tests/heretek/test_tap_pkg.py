@@ -275,6 +275,101 @@ class TapPkgTests(unittest.TestCase):
         )
         self.assertFalse(any(url == legacy for url in urls))
 
+    def test_omitted_version_install_and_update_resolve_registry_and_rollback(self):
+        rel1 = self.tmp / "rel-1.0.0"
+        rel2 = self.tmp / "rel-2.0.0_1"
+        build_release(rel1, versions=("1.0.0",), manifest_style="per-package")
+        build_release(rel2, versions=("2.0.0_1",), manifest_style="per-package")
+        registry = self.tmp / "packages.json"
+        registry.write_text(
+            json.dumps({"packages": {"mytool": {"version": "1.0.0"}}}),
+            encoding="utf-8",
+        )
+        log = self.tmp / "curl-update.log"
+        curl_stub = (
+            "curl() {\n"
+            "  local dest='' url=''\n"
+            "  while (($#)); do\n"
+            "    case \"$1\" in\n"
+            "      -o) dest=\"$2\"; shift 2 ;;\n"
+            "      --retry) shift 2 ;;\n"
+            "      http*) url=\"$1\"; shift ;;\n"
+            "      *) shift ;;\n"
+            "    esac\n"
+            "  done\n"
+            f"  printf '%s\\n' \"$url\" >> \"{log}\"\n"
+            f"  case \"$url\" in\n"
+            f"    'https://raw.githubusercontent.com/Heretek-AI/homebrew-tap/main/pkg/packages.json') cp \"{registry}\" \"$dest\" ;;\n"
+            f"    'https://github.com/Heretek-AI/homebrew-tap/releases/download/mytool-1.0.0/'*) cp \"{rel1}/${{url##*/}}\" \"$dest\" ;;\n"
+            f"    'https://github.com/Heretek-AI/homebrew-tap/releases/download/mytool-2.0.0_1/'*) cp \"{rel2}/${{url##*/}}\" \"$dest\" ;;\n"
+            "    *) return 22 ;;\n"
+            "  esac\n"
+            "}\n"
+        )
+        script1 = curl_stub + self.source_and(
+            'TAP_ARCH="x86_64"\n'
+            "tap_pkg_install mytool\n"
+        )
+        r1 = self.run_bash(script1, unset=("TAP_RELEASE_BASE",))
+        self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+        self.assertEqual(self.current_text(), "mytool 1.0.0 payload")
+
+        registry.write_text(
+            json.dumps({"packages": {"mytool": {"version": "2.0.0_1"}}}),
+            encoding="utf-8",
+        )
+        script2 = curl_stub + self.source_and(
+            'TAP_ARCH="x86_64"\n'
+            "tap_pkg_update mytool\n"
+        )
+        r2 = self.run_bash(script2, unset=("TAP_RELEASE_BASE",))
+        self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+        self.assertEqual(self.current_text(), "mytool 2.0.0_1 payload")
+
+        r3 = self.run_bash(self.source_and("tap_pkg_rollback mytool"))
+        self.assertEqual(r3.returncode, 0, r3.stdout + r3.stderr)
+        self.assertEqual(self.current_text(), "mytool 1.0.0 payload")
+
+        urls = log.read_text().splitlines()
+        self.assertIn(
+            "https://github.com/Heretek-AI/homebrew-tap/releases/download/mytool-1.0.0/manifest.json",
+            urls,
+        )
+        self.assertIn(
+            "https://github.com/Heretek-AI/homebrew-tap/releases/download/mytool-2.0.0_1/manifest.json",
+            urls,
+        )
+
+    def test_registry_python_fallback_and_unregistered_pkg_rejected(self):
+        registry = self.tmp / "packages.json"
+        registry.write_text(
+            json.dumps({"packages": {"mytool": {"version": "2.0.0_1"}}}),
+            encoding="utf-8",
+        )
+        bin_dir = self.tmp / "python-only-registry-bin"
+        bin_dir.mkdir()
+        for tool in ("python3", "mktemp", "rm", "mkdir", "dirname", "cp"):
+            exe = shutil.which(tool)
+            if exe:
+                (bin_dir / tool).symlink_to(exe)
+        script = (
+            f'export PATH="{bin_dir}"\n'
+            f'source "{TAP_PKG}"\n'
+            f'ver="$(_tap_pkg_registry_version mytool "{registry}")"\n'
+            'printf "ver=%s\\n" "$ver"\n'
+        )
+        r = self.run_bash(script)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("ver=2.0.0_1", r.stdout)
+
+        log = self.tmp / "curl-missing.log"
+        missing_script = self._fake_registry_curl(log) + self.source_and(
+            "tap_pkg_install nonexistent latest x86_64\n"
+        )
+        r2 = self.run_bash(missing_script, unset=("TAP_RELEASE_BASE",))
+        self.assertNotEqual(r2.returncode, 0)
+        self.assertIn("not registered in pkg/packages.json", r2.stderr)
+
     def test_install_latest_resolves_from_per_package_manifest(self):
         shutil.rmtree(self.release)
         build_release(self.release, manifest_style="per-package")

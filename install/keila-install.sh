@@ -53,7 +53,7 @@ update_os
 # ncurses, and zlib-ng-compat shared libraries under lib/; the host
 # provides glibc (libc/libm) and libstdc++.so.6, so libstdc++6 is
 # installed below.
-KEILA_VERSION="${KEILA_VERSION:-0.40.2}"
+KEILA_VERSION="${KEILA_VERSION:-latest}"
 KEILA_PORT="${KEILA_PORT:-${var_keila_port:-18040}}"
 KEILA_URL_HOST="${KEILA_URL_HOST:-${var_keila_url_host:-localhost}}"
 TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
@@ -69,7 +69,6 @@ KEILA_UPLOADS_DIR="/opt/keila/var/keila/uploads"
 KEILA_CURRENT_BIN="/opt/keila/current/bin/keila"
 KEILA_LINK_BIN="/usr/local/bin/keila"
 KEILA_DEFAULT_PORT="18040"
-KEILA_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/keila-latest"
 
 # Port must be an all-digit value in 1-65535.
 keila_port_valid() {
@@ -92,11 +91,9 @@ keila_url_host_valid() {
   [[ "$host" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$ ]]
 }
 
-# Exact version only (no "latest", no traversal): the releases-shaped
-# per-package manifest cannot resolve latest through tap-pkg.func.
 keila_version_valid() {
   local value="$1"
-  if [[ "$value" == "latest" || "$value" == *".."* ]]; then
+  if [[ "$value" == *".."* ]]; then
     return 1
   fi
   [[ "$value" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]
@@ -224,26 +221,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (keila-latest / keila-<version>), so point tap-pkg at the
-# per-package tag unless the operator preset TAP_RELEASE_BASE;
-# tap-pkg.func keeps a preset value. Until the keila standalone artifact
-# is published this fails closed and activates nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="$KEILA_RELEASE_BASE"
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing Keila from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts
-# array, but the per-package tap release ships a releases-shaped
-# manifest ({"schema_version":1,"package":...,"latest":...,
-# "releases":{"0.40.2":{"linux-x86_64":{...}}}}), so resolving "latest"
-# finds no entry and fails closed. Keep the pin in step with
-# homebrew-tap pkg/packages.json.
 if ! tap_pkg_install keila "$KEILA_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of keila failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=keila); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of keila failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=keila); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x "$KEILA_CURRENT_BIN" ]]; then
@@ -384,7 +364,7 @@ if [[ "$KEILA_URL_HOST" == "localhost" ]]; then
   msg_info "Warning: URL_HOST is the placeholder localhost, so unsubscribe and form links point at localhost. Set URL_HOST (and URL_SCHEMA/URL_PORT as needed) to your public hostname in ${KEILA_ENV_FILE}, then restart: systemctl restart keila"
 fi
 msg_info "Note: the seeded root account is root@localhost with a generated password stored only in ${KEILA_ENV_FILE} and ${KEILA_CREDS_FILE} (both mode 0600, root only; never printed). Log in at /auth/login and change the credentials promptly. Replace the MAILER_SMTP_HOST, MAILER_SMTP_FROM_EMAIL, and MAILER_SMTP_PASSWORD placeholders with your real SMTP relay settings before sending campaigns."
-msg_info "Note: uploads and the Erlang distribution cookie live under ${KEILA_VAR_DIR} (KEILA_VAR), outside the versioned tap keg, so package updates preserve them. Updates pin exact version ${KEILA_VERSION} because the per-package keila-latest manifest is releases-shaped."
+msg_info "Note: uploads and the Erlang distribution cookie live under ${KEILA_VAR_DIR} (KEILA_VAR), outside the versioned tap keg, so package updates preserve them. Updates resolve ${KEILA_VERSION} dynamically via pkg/packages.json."
 
 motd_ssh
 customize

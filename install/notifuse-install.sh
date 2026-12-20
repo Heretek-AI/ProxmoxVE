@@ -47,7 +47,7 @@ update_os
 # password are generated once into the mode-0600 per-service env file and
 # never regenerated over an existing env file: rotate them casually and
 # existing encrypted credentials or the matching PostgreSQL role break.
-NOTIFUSE_VERSION="${NOTIFUSE_VERSION:-45.1}"
+NOTIFUSE_VERSION="${NOTIFUSE_VERSION:-latest}"
 NOTIFUSE_HOST="${NOTIFUSE_HOST:-${var_notifuse_host:-127.0.0.1}}"
 NOTIFUSE_PORT="${NOTIFUSE_PORT:-${var_notifuse_port:-18061}}"
 TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
@@ -110,8 +110,8 @@ if ! notifuse_host_valid "$NOTIFUSE_HOST"; then
   msg_error "Invalid NOTIFUSE_HOST value: $NOTIFUSE_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
   exit 1
 fi
-if [[ "$NOTIFUSE_VERSION" == "latest" || ! "$NOTIFUSE_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$NOTIFUSE_VERSION" == *".."* ]]; then
-  msg_error "Invalid NOTIFUSE_VERSION value: $NOTIFUSE_VERSION (expected an exact version such as 45.1)"
+if [[ ! "$NOTIFUSE_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$NOTIFUSE_VERSION" == *".."* ]]; then
+  msg_error "Invalid NOTIFUSE_VERSION value: $NOTIFUSE_VERSION (expected latest or an exact version such as 45.1)"
   exit 1
 fi
 
@@ -258,27 +258,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (notifuse-latest / notifuse-<version>, never the repository-wide
-# latest), so point tap-pkg at the per-package tag unless the operator
-# preset TAP_RELEASE_BASE; tap-pkg.func keeps a preset value. Until the
-# notifuse standalone artifact is published this fails closed and
-# activates nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/notifuse-latest"
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing Notifuse from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts array,
-# but the per-package tap release ships a releases-shaped manifest
-# ({"schema_version":1,"package":...,"latest":...,
-# "releases":{"45.1":{"linux-x86_64":{...}}}}), so resolving "latest"
-# finds no entry and fails closed. Keep the pin in step with
-# homebrew-tap pkg/packages.json.
 if ! tap_pkg_install notifuse "$NOTIFUSE_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of notifuse failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=notifuse); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of notifuse failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=notifuse); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/notifuse/current/bin/notifuse ]]; then

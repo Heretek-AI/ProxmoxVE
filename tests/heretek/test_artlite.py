@@ -571,10 +571,18 @@ class InstallScriptTests(unittest.TestCase):
             tap_branch.index("mkdir -p /opt/artlite"),
             tap_branch.index("-o /opt/artlite/tap-pkg.func"),
         )
-        # Thread: tap default is the manifest "latest", not the source SHA.
+        # Thread: tap default is the manifest "latest", not a hardcoded SHA.
         self.assertIn('ARTLITE_VERSION_SUPPLIED="${ARTLITE_VERSION:-}"', text)
-        self.assertIn('tap_pkg_install artlite "$ARTLITE_VERSION"', text)
+        self.assertIn('ARTLITE_VERSION="${ARTLITE_VERSION:-latest}"', text)
+        self.assertIn(
+            'tap_pkg_install artlite "$ARTLITE_VERSION" "${TAP_ARCH:-linux-x86_64}"',
+            text,
+        )
+        self.assertIn(
+            'tap_pkg_update artlite "$version" "${TAP_ARCH:-linux-x86_64}"', text
+        )
         self.assertIn('ARTLITE_VERSION="${ARTLITE_VERSION_SUPPLIED:-latest}"', text)
+        self.assertNotIn("TAP_RELEASE_BASE=", text)
         self.assertNotIn('tap_pkg_install artlite "${ARTLITE_VERSION:-latest}"', text)
         # Thread: "latest" is resolved for the initial source checkout too.
         self.assertIn(

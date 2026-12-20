@@ -39,7 +39,7 @@ update_os
 # /opt/distributed-llama/distributed-llama.env is seeded once from the
 # packaged sample, never regenerated over operator edits, and holds host/port
 # plus model paths; the app needs no generated secrets.
-DLLAMA_VERSION="${DLLAMA_VERSION:-0.17.1}"
+DLLAMA_VERSION="${DLLAMA_VERSION:-latest}"
 DLLAMA_HOST="${DLLAMA_HOST:-${var_distributed_llama_host:-127.0.0.1}}"
 DLLAMA_PORT="${DLLAMA_PORT:-${var_distributed_llama_port:-18135}}"
 TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
@@ -102,8 +102,8 @@ if ! dllama_host_valid "$DLLAMA_HOST"; then
   msg_error "Invalid DLLAMA_HOST value: $DLLAMA_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, ::1, localhost, or a LAN IPv4 address)"
   exit 1
 fi
-if [[ "$DLLAMA_VERSION" == "latest" || ! "$DLLAMA_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$DLLAMA_VERSION" == *".."* ]]; then
-  msg_error "Invalid DLLAMA_VERSION value: $DLLAMA_VERSION (expected an exact version such as 0.17.1)"
+if [[ ! "$DLLAMA_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$DLLAMA_VERSION" == *".."* ]]; then
+  msg_error "Invalid DLLAMA_VERSION value: $DLLAMA_VERSION (expected latest or an exact version such as 0.17.1)"
   exit 1
 fi
 
@@ -236,27 +236,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned releases
-# (distributed-llama-latest / distributed-llama-<version>, never the
-# repository-wide latest), so point tap-pkg at the per-package tag unless the
-# operator preset TAP_RELEASE_BASE; tap-pkg.func keeps a preset value. Until
-# the distributed-llama standalone artifact is published this fails closed
-# and activates nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/distributed-llama-latest"
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing Distributed Llama from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest" resolution
-# reads a manifest with a top-level packages/artifacts array, but the
-# per-package tap release ships a releases-shaped manifest
-# ({"schema_version":1,"package":...,"latest":...,
-# "releases":{"0.17.1":{"linux-x86_64":{...}}}}), so resolving "latest" finds
-# no entry and fails closed. Keep the pin in step with homebrew-tap
-# pkg/packages.json.
 if ! tap_pkg_install distributed-llama "$DLLAMA_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of distributed-llama failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=distributed-llama); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of distributed-llama failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=distributed-llama); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/distributed-llama/current/bin/distributed-llama || ! -x /opt/distributed-llama/current/bin/dllama || ! -x /opt/distributed-llama/current/bin/dllama-api ]]; then
@@ -346,7 +328,7 @@ case "$(dllama_config_host)" in
   ;;
 esac
 msg_info "Note: The installer downloaded the small default qwen3_0.6b_q40 model from the pinned b4rtaz/Qwen3-0.6B-Q40-Distributed-Llama Hugging Face commit ${DLLAMA_HF_COMMIT} into ${DLLAMA_MODELS_DIR}. To use a larger model or a tokenizer you verified yourself, place the files and edit DLLAMA_MODEL/DLLAMA_TOKENIZER in ${DLLAMA_ENV_FILE} (or set DLLAMA_WORKERS on the root and DLLAMA_MODE=worker on worker nodes for a multi-node 2^n cluster), then restart the service. Upstream publishes no model checksums; the model and env file live outside the versioned tap keg so updates preserve them."
-msg_info "Note: Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 0.17.1 (the per-package distributed-llama-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; keep the pin in step with homebrew-tap pkg/packages.json), relink the launcher/binaries, restart the service, and gate on the bounded /v1/models probe, rolling back to the previous version when the probe fails. Licence: MIT (upstream b4rtaz/distributed-llama)."
+msg_info "Note: Updates via /usr/bin/update run tap_pkg_update (defaulting to latest via pkg/packages.json), relink the launcher/binaries, restart the service, and gate on the bounded /v1/models probe, rolling back to the previous version when the probe fails. Licence: MIT (upstream b4rtaz/distributed-llama)."
 
 motd_ssh
 customize

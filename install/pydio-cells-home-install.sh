@@ -50,7 +50,7 @@ update_os
 # once into the mode-0600 env file and an operator credentials copy, and
 # are never printed or regenerated over an existing env file. The tap
 # package must be published first or installation fails closed.
-PYDIO_CELLS_HOME_VERSION="${PYDIO_CELLS_HOME_VERSION:-4.4.19}"
+PYDIO_CELLS_HOME_VERSION="${PYDIO_CELLS_HOME_VERSION:-latest}"
 PYDIO_CELLS_HOME_HOST="${PYDIO_CELLS_HOME_HOST:-${var_pydio_cells_home_host:-127.0.0.1}}"
 PYDIO_CELLS_HOME_PORT="${PYDIO_CELLS_HOME_PORT:-${var_pydio_cells_home_port:-18109}}"
 TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
@@ -124,8 +124,8 @@ if ! pydio_cells_home_host_valid "$PYDIO_CELLS_HOME_HOST"; then
   msg_error "Invalid PYDIO_CELLS_HOME_HOST value: $PYDIO_CELLS_HOME_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
   exit 1
 fi
-if [[ "$PYDIO_CELLS_HOME_VERSION" == "latest" || ! "$PYDIO_CELLS_HOME_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$PYDIO_CELLS_HOME_VERSION" == *".."* ]]; then
-  msg_error "Invalid PYDIO_CELLS_HOME_VERSION value: $PYDIO_CELLS_HOME_VERSION (expected an exact version such as 4.4.19)"
+if [[ ! "$PYDIO_CELLS_HOME_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$PYDIO_CELLS_HOME_VERSION" == *".."* ]]; then
+  msg_error "Invalid PYDIO_CELLS_HOME_VERSION value: $PYDIO_CELLS_HOME_VERSION (expected latest or an exact version such as 4.4.19)"
   exit 1
 fi
 
@@ -376,27 +376,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (pydio-cells-home-latest / pydio-cells-home-<version>, never the
-# repository-wide latest), so point tap-pkg at the per-package tag unless
-# the operator preset TAP_RELEASE_BASE; tap-pkg.func keeps a preset value.
-# Until the pydio-cells-home standalone artifact is published this fails
-# closed and activates nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/pydio-cells-home-latest"
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing Pydio Cells Home from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts array,
-# but the per-package tap release ships a releases-shaped manifest
-# ({"schema_version":1,"package":...,"latest":...,
-# "releases":{"4.4.19":{"linux-x86_64":{...}}}}), so resolving "latest"
-# finds no entry and fails closed. Keep the pin in step with
-# homebrew-tap pkg/packages.json.
 if ! tap_pkg_install pydio-cells-home "$PYDIO_CELLS_HOME_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of pydio-cells-home failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=pydio-cells-home); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of pydio-cells-home failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=pydio-cells-home); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/pydio-cells-home/current/bin/cells ]]; then
@@ -404,7 +386,7 @@ if [[ ! -x /opt/pydio-cells-home/current/bin/cells ]]; then
   exit 1
 fi
 pydio_cells_home_version_out="$(/opt/pydio-cells-home/current/bin/cells version 2>&1 || true)"
-if [[ "$pydio_cells_home_version_out" != *"$PYDIO_CELLS_HOME_VERSION"* ]]; then
+if [[ "$PYDIO_CELLS_HOME_VERSION" != "latest" && "$pydio_cells_home_version_out" != *"$PYDIO_CELLS_HOME_VERSION"* ]]; then
   msg_error "Tap package activated but its version does not match the pinned ${PYDIO_CELLS_HOME_VERSION}; refusing to enable a mismatched service."
   exit 1
 fi

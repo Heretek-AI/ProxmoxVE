@@ -77,6 +77,32 @@ class NutifySettingsTests(unittest.TestCase):
                     self.assertEqual(proc.returncode, 0, proc.stderr)
                     self.assertEqual(proc.stdout.strip(), "18040")
 
+    def test_env_value_matches_sourced_launcher_semantics(self) -> None:
+        for name, source in (("ct", self.ct), ("install", self.installer)):
+            with self.subTest(source=name):
+                fn = _extract_function(source, "nutify_env_value")
+                with tempfile.TemporaryDirectory() as td:
+                    env_file = Path(td) / "nutify.env"
+                    env_file.write_text(
+                        "NUTIFY_VAR=/opt/nutify/var/nutify # retained state\n"
+                        "export NUTIFY_VAR=/mnt/nutify\n"
+                        "OTHER=#foo\n"
+                        'QUOTED="a # b"\n',
+                        encoding="utf-8",
+                    )
+                    script = (
+                        fn
+                        + f'\nNUTIFY_ENV_FILE="{env_file}"\n'
+                        + 'for k in NUTIFY_VAR OTHER QUOTED; do printf "%s=" "$k";'
+                        + ' nutify_env_value "$k" || echo MISSING; done\n'
+                    )
+                    proc = self.run_bash(script)
+                    self.assertEqual(proc.returncode, 0, proc.stderr)
+                    self.assertEqual(
+                        proc.stdout.splitlines(),
+                        ["NUTIFY_VAR=/mnt/nutify", "OTHER=#foo", "QUOTED=a # b"],
+                    )
+
     def test_update_rejects_legacy_tap_layout(self) -> None:
         self.assertIn("readlink -f /usr/local/bin/nutify", self.ct)
         self.assertIn("legacy tap layout that cannot be migrated in place", self.ct)

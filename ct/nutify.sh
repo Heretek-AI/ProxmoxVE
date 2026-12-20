@@ -48,10 +48,16 @@ nutify_env_value() {
     [[ "$line" == *=* ]] || continue
     local lhs="${line%%=*}"
     lhs="${lhs%"${lhs##*[![:space:]]}"}"
+    lhs="${lhs#export }"
+    lhs="${lhs#"${lhs%%[![:space:]]*}"}"
     [[ "$lhs" == "$key" ]] || continue
     local val="${line#*=}"
     val="${val#"${val%%[![:space:]]*}"}"
     val="${val%"${val##*[![:space:]]}"}"
+    if [[ "$val" != \"*\" && "$val" != \'*\' ]]; then
+      val="${val%%[[:space:]]#*}"
+      val="${val%"${val##*[![:space:]]}"}"
+    fi
     if [[ ${#val} -ge 2 ]]; then
       if [[ ( "$val" == \"*\" ) || ( "$val" == \'*\' ) ]]; then
         val="${val:1:${#val}-2}"

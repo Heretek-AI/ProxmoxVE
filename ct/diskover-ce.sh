@@ -328,7 +328,7 @@ function update_script() {
   exit
 }
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
   DISKOVER_HOST="${DISKOVER_HOST:-$DISKOVER_CE_DEFAULT_HOST}"
   DISKOVER_PORT="${DISKOVER_PORT:-$DISKOVER_CE_DEFAULT_PORT}"
 

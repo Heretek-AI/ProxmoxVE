@@ -158,7 +158,7 @@ EOF
   chmod 600 "$env_file"
 }
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
   DISKOVER_HOST="${DISKOVER_HOST:-${var_diskover_ce_host:-$DISKOVER_CE_DEFAULT_HOST}}"
   DISKOVER_PORT="${DISKOVER_PORT:-${var_diskover_ce_port:-$DISKOVER_CE_DEFAULT_PORT}}"
   DISKOVER_VERSION="${DISKOVER_VERSION:-$DISKOVER_CE_DEFAULT_VERSION}"

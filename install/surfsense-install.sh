@@ -160,7 +160,7 @@ surfsense_wait_for_health() {
   return 1
 }
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
   SURFSENSE_HOST="${SURFSENSE_HOST:-${var_surfsense_host:-$SURFSENSE_DEFAULT_HOST}}"
   SURFSENSE_PORT="${SURFSENSE_PORT:-${var_surfsense_port:-$SURFSENSE_DEFAULT_PORT}}"
   SURFSENSE_ALLOWED_HOSTS="${SURFSENSE_ALLOWED_HOSTS:-${var_surfsense_allowed_hosts:-}}"

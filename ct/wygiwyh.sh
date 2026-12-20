@@ -339,7 +339,7 @@ function update_script() {
   exit
 }
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
   WYGIWYH_HOST="${WYGIWYH_HOST:-$WYGIWYH_DEFAULT_HOST}"
   WYGIWYH_PORT="${WYGIWYH_PORT:-$WYGIWYH_DEFAULT_PORT}"
 

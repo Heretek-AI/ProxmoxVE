@@ -101,7 +101,7 @@ timetracker_wait_for_health() {
   return 1
 }
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
   TIMETRACKER_HOST="${TIMETRACKER_HOST:-${var_timetracker_host:-$TIMETRACKER_DEFAULT_HOST}}"
   TIMETRACKER_PORT="${TIMETRACKER_PORT:-${var_timetracker_port:-$TIMETRACKER_DEFAULT_PORT}}"
   TIMETRACKER_VERSION="${TIMETRACKER_VERSION:-$TIMETRACKER_DEFAULT_VERSION}"

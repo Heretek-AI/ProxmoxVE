@@ -308,7 +308,7 @@ function update_script() {
   exit
 }
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
   WHISPER_ASR_HOST="${WHISPER_ASR_HOST:-$WHISPER_ASR_DEFAULT_HOST}"
   WHISPER_ASR_PORT="${WHISPER_ASR_PORT:-$WHISPER_ASR_DEFAULT_PORT}"
 

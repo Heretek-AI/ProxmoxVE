@@ -231,7 +231,7 @@ function update_script() {
   exit
 }
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
   start
   build_container
   description

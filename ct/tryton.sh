@@ -310,7 +310,7 @@ function update_script() {
   exit
 }
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
   TRYTON_HOST="${TRYTON_HOST:-$TRYTON_DEFAULT_HOST}"
   TRYTON_PORT="${TRYTON_PORT:-$TRYTON_DEFAULT_PORT}"
 

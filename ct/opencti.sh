@@ -291,7 +291,7 @@ function update_script() {
   exit
 }
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
   OPENCTI_PORT="${OPENCTI_PORT:-$OPENCTI_DEFAULT_PORT}"
   OPENCTI_BASE_URL="${OPENCTI_BASE_URL:-http://127.0.0.1:${OPENCTI_PORT}}"
 

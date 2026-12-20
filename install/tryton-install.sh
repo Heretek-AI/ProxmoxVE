@@ -109,7 +109,7 @@ tryton_wait_for_health() {
   return 1
 }
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
   TRYTON_HOST="${TRYTON_HOST:-${var_tryton_host:-$TRYTON_DEFAULT_HOST}}"
   TRYTON_PORT="${TRYTON_PORT:-${var_tryton_port:-$TRYTON_DEFAULT_PORT}}"
   TRYTON_VERSION="${TRYTON_VERSION:-$TRYTON_DEFAULT_VERSION}"

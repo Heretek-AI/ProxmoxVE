@@ -63,7 +63,7 @@ jellyplex_watched_wait_for_running() {
   return 1
 }
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
   JELLYPLEX_WATCHED_VERSION="${JELLYPLEX_WATCHED_VERSION:-$JELLYPLEX_WATCHED_DEFAULT_VERSION}"
   if ! jellyplex_watched_version_valid "$JELLYPLEX_WATCHED_VERSION"; then
     msg_error "Invalid JELLYPLEX_WATCHED_VERSION '${JELLYPLEX_WATCHED_VERSION}'"

@@ -140,7 +140,7 @@ whishper_wait_for_health() {
   return 1
 }
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
   WHISHPER_HOST="${WHISHPER_HOST:-${var_whishper_host:-$WHISHPER_DEFAULT_HOST}}"
   WHISHPER_PORT="${WHISHPER_PORT:-${var_whishper_port:-$WHISHPER_DEFAULT_PORT}}"
   WHISHPER_VERSION="${WHISHPER_VERSION:-$WHISHPER_DEFAULT_VERSION}"

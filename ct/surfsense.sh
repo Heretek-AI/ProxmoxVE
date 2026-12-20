@@ -337,7 +337,7 @@ function update_script() {
   exit
 }
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
   SURFSENSE_HOST="${SURFSENSE_HOST:-$SURFSENSE_DEFAULT_HOST}"
   SURFSENSE_PORT="${SURFSENSE_PORT:-$SURFSENSE_DEFAULT_PORT}"
   SURFSENSE_ALLOWED_HOSTS="${SURFSENSE_ALLOWED_HOSTS:-}"

@@ -195,9 +195,25 @@ if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
     msg_info "Building WYGIWYH Frontend"
     (
       cd "${WYGIWYH_ROOT}/app/frontend"
+      wygiwyh_toks=()
+      wygiwyh_rest="${wygiwyh_operator_node_options} "
+      while [[ -n "${wygiwyh_rest//[[:space:]]/}" ]]; do
+        wygiwyh_rest="${wygiwyh_rest#"${wygiwyh_rest%%[![:space:]]*}"}"
+        [[ -n "$wygiwyh_rest" ]] || break
+        wygiwyh_first="${wygiwyh_rest:0:1}"
+        if [[ "$wygiwyh_first" == '"' ]]; then
+          wygiwyh_after="${wygiwyh_rest:1}"
+          wygiwyh_tok="\"${wygiwyh_after%%\"*}\""
+          wygiwyh_rest="${wygiwyh_after#*\"}"
+        else
+          wygiwyh_tok="${wygiwyh_rest%% *}"
+          wygiwyh_rest=" ${wygiwyh_rest#* }"
+        fi
+        wygiwyh_toks+=("$wygiwyh_tok")
+      done
       wygiwyh_build_node_options=""
       wygiwyh_skip_heap_value=0
-      for wygiwyh_tok in ${wygiwyh_operator_node_options}; do
+      for wygiwyh_tok in "${wygiwyh_toks[@]}"; do
         if [[ "$wygiwyh_skip_heap_value" == "1" ]]; then
           wygiwyh_skip_heap_value=0
           continue

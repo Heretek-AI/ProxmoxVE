@@ -390,14 +390,14 @@ EOF
             }
             return self.run_bash(script, env=env)
 
-    def test_health_probe_accepts_expected_codes_and_is_shared(self) -> None:
+    def test_health_probe_accepts_only_200_and_is_shared(self) -> None:
         for source_name, source in (("install", self.installer), ("ct", self.ct)):
-            for code in ("200", "301", "302", "303"):
+            for code in ("200",):
                 with self.subTest(source=source_name, code=code):
                     proc = self._run_health(source, code, wait=True)
                     self.assertEqual(proc.returncode, 0, proc.stderr)
                     self.assertIn("HEALTH_OK", proc.stdout)
-            for code in ("000", "404", "500", "503"):
+            for code in ("000", "301", "302", "303", "404", "500", "503"):
                 with self.subTest(source=source_name, code=code):
                     proc = self._run_health(source, code, wait=False)
                     self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -453,6 +453,22 @@ EOF
         self.assertIn("command -v perl", self.installer)
         self.assertIn("command -v starman", self.installer)
 
+
+    def test_database_upgrade_and_template_rendering_repair(self) -> None:
+        for text in (self.ct, self.installer):
+            self.assertIn('[[ "$code" == "200" ]]', text)
+        self.assertIn("/usr/local/bin/koha upgrade-db", self.ct)
+        self.assertIn("needs_update.pl", self.installer)
+        self.assertIn("updatedatabase.pl", self.installer)
+        self.assertIn("mysqldump", self.installer)
+        self.assertIn("database restored from %s", self.installer)
+        self.assertIn("koha_repair_koha_conf", self.installer)
+        self.assertIn("/usr/share/koha/intranet/cgi-bin|${KOHA_SRC}", self.installer)
+        update = _extract_function(self.ct, "update_script")
+        self.assertLess(
+            update.index("koha upgrade-db"),
+            update.index("systemctl restart koha"),
+        )
 
 if __name__ == "__main__":
     unittest.main()

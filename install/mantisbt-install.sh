@@ -723,7 +723,7 @@ rm -rf \
   "${MANTISBT_APP_DIR}/build" "${MANTISBT_APP_DIR}/docbook" "${MANTISBT_APP_DIR}/tests" \
   "${MANTISBT_APP_DIR}/composer.json" "${MANTISBT_APP_DIR}/composer.lock" \
   "${MANTISBT_APP_DIR}/api/rest/generated"
-chmod -R a+rX /opt/mantisbt
+chmod -R a+rX "$MANTISBT_APP_DIR" "$MANTISBT_SHARE_DIR"
 
 if [[ -s "${MANTISBT_APP_DIR}/config/config_inc.php.sample" ]]; then
   cp -a "${MANTISBT_APP_DIR}/config/config_inc.php.sample" "${MANTISBT_SHARE_DIR}/config_inc.php.sample"

@@ -96,7 +96,7 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -s "$JANITORR_JAR" && ! -x /usr/local/bin/janitorr ]]; then
+  if [[ ! -s "$JANITORR_JAR" || ! -x /usr/local/bin/janitorr ]]; then
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi
@@ -169,13 +169,25 @@ function update_script() {
   fi
   msg_ok "Built ${APP} v${target_ver}"
 
+  msg_info "Backing up existing ${APP} jar"
+  if ! cp -a "$JANITORR_JAR" "$backup_jar"; then
+    rm -rf "$tmp_dir"
+    msg_error "Failed to back up ${APP} jar; running installation untouched"
+    exit 1
+  fi
   msg_info "Stopping Service"
-  systemctl stop janitorr || true
+  if ! systemctl stop janitorr; then
+    rm -f "$backup_jar"
+    rm -rf "$tmp_dir"
+    msg_error "Failed to stop ${APP} service; running installation untouched"
+    exit 1
+  fi
   msg_ok "Stopped Service"
-
-  cp -a "$JANITORR_JAR" "$backup_jar"
-  mv -f "$built_jar" "$JANITORR_JAR"
-  chmod 0644 "$JANITORR_JAR"
+  if ! mv -f "$built_jar" "$JANITORR_JAR" || ! chmod 0644 "$JANITORR_JAR"; then
+    msg_error "Failed to install ${APP} v${target_ver}; rolling back"
+    janitorr_rollback_and_probe "$backup_jar"
+    exit 1
+  fi
   rm -rf "$tmp_dir"
 
   msg_info "Starting Service"

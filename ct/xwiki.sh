@@ -50,6 +50,21 @@ xwiki_env_value() {
   sed -n "s/^${key}=//p" "$XWIKI_ENV_FILE" 2>/dev/null | tail -n 1
 }
 
+xwiki_var_root() {
+  local configured=""
+  if [[ -s "$XWIKI_ENV_FILE" ]]; then
+    configured="$(xwiki_env_value XWIKI_VAR)"
+  fi
+  case "$configured" in
+  /*) printf '%s\n' "$configured" ;;
+  *) printf '%s\n' "/opt/xwiki/var/xwiki" ;;
+  esac
+}
+
+xwiki_tomcat_webapp_path() {
+  printf '%s/tomcat/webapps/ROOT\n' "$(xwiki_var_root)"
+}
+
 xwiki_config_host() {
   local host=""
   if [[ -s "$XWIKI_ENV_FILE" ]]; then
@@ -148,9 +163,10 @@ xwiki_wait_for_health() {
 }
 
 xwiki_rollback_and_probe() {
-  local backup_dir="$1"
+  local backup_dir="$1" tomat_webapp=""
   if [[ -d "$backup_dir" ]]; then
-    rm -rf -- "$XWIKI_WEBAPP_SRC" "$XWIKI_TOMCAT_WEBAPP"
+    tomat_webapp="$(xwiki_tomcat_webapp_path)"
+    rm -rf -- "$XWIKI_WEBAPP_SRC" "$tomat_webapp"
     mv -f -- "$backup_dir" "$XWIKI_WEBAPP_SRC"
     systemctl restart xwiki || true
     if xwiki_wait_for_health; then
@@ -168,7 +184,7 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -d "$XWIKI_WEBAPP_SRC" && ! -x /usr/local/bin/xwiki ]]; then
+  if [[ ! -d "$XWIKI_WEBAPP_SRC" || ! -x /usr/local/bin/xwiki ]]; then
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi
@@ -189,7 +205,12 @@ function update_script() {
     msg_error "Failed to query XWiki Maven metadata"
     exit 1
   fi
-  target_ver="$(printf '%s\n' "$metadata_xml" | sed -n 's|.*<release>\([^<]*\)</release>.*|\1|p' | head -n 1)"
+  target_ver="$(printf '%s\n' "$metadata_xml" \
+    | grep -oE '<version>[^<]+</version>' \
+    | sed -E 's|</?version>||g' \
+    | grep -E '^[0-9]+\.[0-9]+(\.[0-9]+)?$' \
+    | sort -V \
+    | tail -n 1)"
   if [[ -z "$target_ver" || ! "$target_ver" =~ ^[0-9][0-9A-Za-z._-]*$ ]]; then
     msg_error "Could not parse latest XWiki release version from maven-metadata.xml"
     exit 1
@@ -198,6 +219,12 @@ function update_script() {
   if [[ "$current_ver" == "$target_ver" ]]; then
     msg_ok "No update required. ${APP} is already at ${current_ver}"
     exit 0
+  fi
+  if [[ -n "$current_ver" ]]; then
+    if [[ "$(printf '%s\n%s\n' "$current_ver" "$target_ver" | sort -V | tail -n 1)" != "$target_ver" ]]; then
+      msg_error "Refusing to downgrade ${APP} from ${current_ver} to ${target_ver}"
+      exit 1
+    fi
   fi
 
   local war_url="${XWIKI_MAVEN_BASE}/${target_ver}/xwiki-platform-distribution-war-${target_ver}.war"
@@ -241,7 +268,7 @@ function update_script() {
   rm -rf -- "$backup_dir"
   mv -f -- "$XWIKI_WEBAPP_SRC" "$backup_dir"
   mv -f -- "$staged_root" "$XWIKI_WEBAPP_SRC"
-  rm -rf -- "$XWIKI_TOMCAT_WEBAPP" "$tmp_dir"
+  rm -rf -- "$(xwiki_tomcat_webapp_path)" "$tmp_dir"
 
   msg_info "Starting Service"
   if ! systemctl start xwiki; then

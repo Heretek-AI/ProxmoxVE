@@ -196,19 +196,19 @@ function update_script() {
     export MIX_HOME="${work_dir}/.mix"
     export HEX_HOME="${work_dir}/.hex"
     cd "$src_dir"
-    mix local.hex --force
-    mix local.rebar --force
-    mix deps.get --only ce
-    mix deps.compile
-    npm install --prefix assets --no-audit --no-fund
-    npm install --prefix tracker --no-audit --no-fund
-    npm run deploy --prefix tracker
-    mix compile
-    mix assets.deploy
-    mix phx.digest priv/static
-    mix download_country_database
-    [[ -s priv/geodb/dbip-country.mmdb.gz ]]
-    mix release --overwrite
+    mix local.hex --force || exit 1
+    mix local.rebar --force || exit 1
+    mix deps.get --only ce || exit 1
+    mix deps.compile || exit 1
+    npm install --prefix assets --no-audit --no-fund || exit 1
+    npm install --prefix tracker --no-audit --no-fund || exit 1
+    npm run deploy --prefix tracker || exit 1
+    mix compile || exit 1
+    mix assets.deploy || exit 1
+    mix phx.digest priv/static || exit 1
+    mix download_country_database || exit 1
+    [[ -s priv/geodb/dbip-country.mmdb.gz ]] || exit 1
+    mix release --overwrite || exit 1
   ); then
     rm -rf "$work_dir"
     msg_error "Building ${APP} ${version} failed in staging."
@@ -237,10 +237,6 @@ function update_script() {
     plausible_rollback_and_probe
     exit 1
   }
-  if [[ -x /usr/local/bin/plausible ]]; then
-    sed -i -E "s|^PLAUSIBLE_VERSION=\"[^\"]*\"|PLAUSIBLE_VERSION=\"${version}\"|" /usr/local/bin/plausible || true
-  fi
-
   if ! PLAUSIBLE_ENV_FILE="$PLAUSIBLE_ENV_FILE" /usr/local/bin/plausible migrate; then
     msg_error "plausible migrate failed on ${version}; rolling back"
     plausible_rollback_and_probe
@@ -257,6 +253,9 @@ function update_script() {
   msg_ok "Restarted Service"
 
   if plausible_wait_for_health; then
+    if [[ -x /usr/local/bin/plausible ]]; then
+      sed -i -E "s|^PLAUSIBLE_VERSION=\"[^\"]*\"|PLAUSIBLE_VERSION=\"${version}\"|" /usr/local/bin/plausible
+    fi
     printf '%s\n' "$version" >"$PLAUSIBLE_VERSION_FILE"
     rm -rf "${PLAUSIBLE_APP_DIR}.bak"
     msg_ok "Updated ${APP} to ${version}!"

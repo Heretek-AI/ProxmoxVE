@@ -628,7 +628,7 @@ if [[ ! -f "${MOODLE_APP_DIR}/public/index.php" ]]; then
 fi
 
 moodle_write_runtime_files "$MOODLE_APP_DIR" "$MOODLE_SHARE_DIR" "$MOODLE_ROUTER_FILE" /usr/local/bin/moodle "$MOODLE_VERSION"
-chmod -R a+rX /opt/moodle
+chmod -R a+rX "$MOODLE_APP_DIR" "$MOODLE_SHARE_DIR"
 printf '%s\n' "$MOODLE_VERSION" >"$MOODLE_VERSION_FILE"
 msg_ok "Installed Moodle ${MOODLE_VERSION} ($(moodle --version 2>/dev/null || printf 'version probe failed'))"
 

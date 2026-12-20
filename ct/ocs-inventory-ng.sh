@@ -283,14 +283,6 @@ function update_script() {
     ocs_inventory_ng_rollback_and_probe
     exit 1
   }
-  if [[ -x /usr/local/bin/ocs-inventory-ng ]]; then
-    sed -i -E \
-      -e "s|^OCS_INVENTORY_NG_VERSION=\"[^\"]*\"|OCS_INVENTORY_NG_VERSION=\"${be_ver}\"|" \
-      -e "s|^OCS_INVENTORY_NG_BACKEND_VERSION=\"[^\"]*\"|OCS_INVENTORY_NG_BACKEND_VERSION=\"${be_ver}\"|" \
-      -e "s|^OCS_INVENTORY_NG_FRONTEND_VERSION=\"[^\"]*\"|OCS_INVENTORY_NG_FRONTEND_VERSION=\"${fe_ver}\"|" \
-      /usr/local/bin/ocs-inventory-ng || true
-  fi
-
   if ! ocs_inventory_ng_run_migrate; then
     msg_error "Django migration failed on ${version}; rolling back"
     ocs_inventory_ng_rollback_and_probe
@@ -307,6 +299,13 @@ function update_script() {
   msg_ok "Restarted Service"
 
   if ocs_inventory_ng_wait_for_health; then
+    if [[ -x /usr/local/bin/ocs-inventory-ng ]]; then
+      sed -i -E \
+        -e "s|^OCS_INVENTORY_NG_VERSION=\"[^\"]*\"|OCS_INVENTORY_NG_VERSION=\"${be_ver}\"|" \
+        -e "s|^OCS_INVENTORY_NG_BACKEND_VERSION=\"[^\"]*\"|OCS_INVENTORY_NG_BACKEND_VERSION=\"${be_ver}\"|" \
+        -e "s|^OCS_INVENTORY_NG_FRONTEND_VERSION=\"[^\"]*\"|OCS_INVENTORY_NG_FRONTEND_VERSION=\"${fe_ver}\"|" \
+        /usr/local/bin/ocs-inventory-ng
+    fi
     printf '%s\n' "$version" >"$OCS_INVENTORY_NG_VERSION_FILE"
     rm -rf "${OCS_INVENTORY_NG_APP_DIR}.bak"
     msg_ok "Updated ${APP} to ${version}!"

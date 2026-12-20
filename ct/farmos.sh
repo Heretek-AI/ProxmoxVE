@@ -135,7 +135,7 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -d "$FARMOS_APP_SRC" && ! -x /usr/local/bin/farmos ]]; then
+  if [[ ! -d "$FARMOS_APP_SRC" || ! -x /usr/local/bin/farmos ]]; then
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi
@@ -164,7 +164,22 @@ function update_script() {
     exit 0
   fi
 
-  local tmp_dir="" tarball="" extract_dir="" src_root="" staged_src="" backup_dir="${FARMOS_APP_SRC}.bak"
+  local backup_dir="${FARMOS_APP_SRC}.bak"
+  if [[ -d "$backup_dir" || -f /opt/farmos/.target-version ]]; then
+    msg_info "Recovering previous ${APP} installation from an interrupted update"
+    if [[ -d "$backup_dir" ]]; then
+      rm -rf -- "$FARMOS_APP_SRC"
+      mv -f -- "$backup_dir" "$FARMOS_APP_SRC"
+    fi
+    rm -f "/opt/farmos/.target-version"
+    systemctl restart farmos || true
+    if ! farmos_wait_for_health; then
+      msg_error "Recovered previous ${APP} version failed the /user/login probe; refusing to update"
+      exit 1
+    fi
+  fi
+
+  local tmp_dir="" tarball="" extract_dir="" src_root="" staged_src=""
   tmp_dir="$(mktemp -d /tmp/farmos-update.XXXXXX)"
   tarball="${tmp_dir}/farmos.tar.gz"
   extract_dir="${tmp_dir}/extract"

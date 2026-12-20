@@ -689,5 +689,16 @@ class MinecraftServerInstallerTests(unittest.TestCase):
         self.assertIn("proprietary", notes.lower())
 
 
+    def test_native_guard_and_backup_before_stop(self) -> None:
+        self.assertIn(
+            'if [[ ! -s "$MINECRAFT_SERVER_JAR" || ! -x /usr/local/bin/minecraft-server ]]; then',
+            self.ct,
+        )
+        update = _extract_function(self.ct, "update_script")
+        self.assertLess(
+            update.index('cp -a "$MINECRAFT_SERVER_JAR" "$backup_jar"'),
+            update.index("systemctl stop minecraft-server"),
+        )
+
 if __name__ == "__main__":
     unittest.main()

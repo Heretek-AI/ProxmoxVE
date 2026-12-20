@@ -312,25 +312,34 @@ other.property = keep-me
         self.assertIn("&lt;word&gt;", out["text"])
 
     def test_rollback_restores_webapp_restarts_and_probes(self) -> None:
-        fn = _extract_function(self.ct, "xwiki_rollback_and_probe")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             live = root / "webapp" / "ROOT"
             bak = root / "webapp" / "ROOT.bak"
-            tc_web = root / "tc" / "webapps" / "ROOT"
+            var_root = root / "varroot"
+            tc_web = var_root / "tomcat" / "webapps" / "ROOT"
+            env_file = root / "xwiki.env"
             live.mkdir(parents=True)
             bak.mkdir(parents=True)
             tc_web.mkdir(parents=True)
+            env_file.write_text(f'XWIKI_VAR={var_root}\n', encoding="utf-8")
             (live / "marker").write_text("bad-new")
             (bak / "marker").write_text("good-old")
+            helpers = "\n".join(
+                _extract_function(self.ct, name)
+                for name in ("xwiki_env_value", "xwiki_var_root", "xwiki_tomcat_webapp_path")
+            )
+            fn = _extract_function(self.ct, "xwiki_rollback_and_probe")
             script = (
                 f'XWIKI_WEBAPP_SRC="{live}"\n'
-                f'XWIKI_TOMCAT_WEBAPP="{tc_web}"\n'
+                f'XWIKI_ENV_FILE="{env_file}"\n'
                 'APP="XWiki"\n'
                 'XWIKI_PROBE_PATH="/bin/view/Main/"\n'
                 'systemctl() { echo "systemctl $*"; }\n'
                 'xwiki_wait_for_health() { echo "probed"; return 0; }\n'
                 'msg_error() { echo "msg_error $*"; }\n'
+                + helpers
+                + "\n"
                 + fn
                 + f'\nxwiki_rollback_and_probe "{bak}"\n'
             )
@@ -387,6 +396,8 @@ other.property = keep-me
     def test_ct_update_downloads_before_stop_and_rolls_back(self) -> None:
         body = _extract_function(self.ct, "update_script")
         self.assertIn("maven-metadata.xml", body)
+        self.assertIn("sort -V", body)
+        self.assertIn("Refusing to downgrade", body)
         self.assertIn("sha1sum -c --status", body)
         self.assertIn("systemctl stop xwiki", body)
         self.assertIn("xwiki_rollback_and_probe", body)

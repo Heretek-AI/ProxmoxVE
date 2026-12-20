@@ -146,7 +146,7 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -s "$GRIMMORY_JAR" && ! -x /usr/local/bin/grimmory ]]; then
+  if [[ ! -s "$GRIMMORY_JAR" || ! -x /usr/local/bin/grimmory ]]; then
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi
@@ -209,13 +209,25 @@ function update_script() {
   fi
   msg_ok "Downloaded and verified ${APP} v${target_ver}"
 
+  msg_info "Backing up existing ${APP} jar"
+  if ! cp -a "$GRIMMORY_JAR" "$backup_jar"; then
+    rm -rf "$tmp_dir"
+    msg_error "Failed to back up ${APP} jar; running installation untouched"
+    exit 1
+  fi
   msg_info "Stopping Service"
-  systemctl stop grimmory || true
+  if ! systemctl stop grimmory; then
+    rm -f "$backup_jar"
+    rm -rf "$tmp_dir"
+    msg_error "Failed to stop ${APP} service; running installation untouched"
+    exit 1
+  fi
   msg_ok "Stopped Service"
-
-  cp -a "$GRIMMORY_JAR" "$backup_jar"
-  mv -f "$staged_jar" "$GRIMMORY_JAR"
-  chmod 0644 "$GRIMMORY_JAR"
+  if ! mv -f "$staged_jar" "$GRIMMORY_JAR" || ! chmod 0644 "$GRIMMORY_JAR"; then
+    msg_error "Failed to install ${APP} v${target_ver}; rolling back"
+    grimmory_rollback_and_probe "$backup_jar"
+    exit 1
+  fi
   rm -rf "$tmp_dir"
 
   msg_info "Starting Service"

@@ -36,7 +36,11 @@ META = REPO_ROOT / "frontend" / "public" / "json" / "mantisbt.json"
 
 def _extract_function(text: str, name: str) -> str:
     lines = text.splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith(f"{name}() {{"))
+    start = next(
+        i
+        for i, line in enumerate(lines)
+        if line.startswith(f"{name}() {{") or line.startswith(f"function {name}() {{")
+    )
     depth = 0
     out: list[str] = []
     for line in lines[start:]:
@@ -509,16 +513,16 @@ $g_allow_signup = ON;
     def test_ct_update_stages_before_stop_and_rolls_back(self) -> None:
         self.assertIn('MANTISBT_REPO="mantisbt/mantisbt"', self.ct)
         self.assertIn("mantisbt_resolve_latest_version", self.ct)
-        self.assertIn("composer install", self.ct)
+        update = _extract_function(self.ct, "update_script")
         self.assertLess(
-            self.ct.index("curl -fsSL"),
-            self.ct.index("systemctl stop mantisbt"),
+            update.index("composer install"),
+            update.index("systemctl stop mantisbt"),
         )
         self.assertIn("mantisbt_rollback_and_probe", self.ct)
         self.assertGreaterEqual(self.ct.count("mantisbt_wait_for_probe"), 3)
         self.assertLess(
-            self.ct.index("mantisbt_wait_for_probe"),
-            self.ct.index('"$MANTISBT_VERSION_FILE"'),
+            update.index("if mantisbt_wait_for_probe; then"),
+            update.index('>"$MANTISBT_VERSION_FILE"'),
         )
 
     def test_php_nginx_and_mariadb_provisioning(self) -> None:
@@ -630,6 +634,13 @@ $g_allow_signup = ON;
         self.assertIn("GPL-2.0-or-later", notes)
         self.assertIn("MariaDB", notes)
 
+
+    def test_permissions_limited_to_app_and_share(self) -> None:
+        self.assertIn(
+            'chmod -R a+rX "$MANTISBT_APP_DIR" "$MANTISBT_SHARE_DIR"',
+            self.installer,
+        )
+        self.assertNotIn("chmod -R a+rX /opt/mantisbt", self.installer)
 
 if __name__ == "__main__":
     unittest.main()

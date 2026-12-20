@@ -96,7 +96,7 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -s "$PEERGOS_JAR" && ! -x /usr/local/bin/peergos ]]; then
+  if [[ ! -s "$PEERGOS_JAR" || ! -x /usr/local/bin/peergos ]]; then
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi

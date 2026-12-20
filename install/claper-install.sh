@@ -342,11 +342,53 @@ msg_ok "Installed Dependencies"
 
 msg_info "Installing Node.js 22 and Elixir/OTP (${CLAPER_ELIXIR_SPEC}, ${CLAPER_OTP_SPEC})"
 NODE_VERSION="22" setup_nodejs
-mkdir -p /opt/claper
+mkdir -p /opt/claper "${CLAPER_ELIXIR_ROOT}/installs/otp" "${CLAPER_ELIXIR_ROOT}/installs/elixir"
 elx_tmp="$(mktemp -d)"
-curl -fsSL "${CURL_HTTPS_OPTS[@]}" -o "${elx_tmp}/install.sh" "https://elixir-lang.org/install.sh"
-HOME="/opt/claper" sh "${elx_tmp}/install.sh" "$CLAPER_ELIXIR_SPEC" "$CLAPER_OTP_SPEC"
+claper_otp_version="${CLAPER_OTP_SPEC#otp@}"
+claper_elixir_version="${CLAPER_ELIXIR_SPEC#elixir@}"
+claper_elixir_otp="${claper_otp_version%%.*}"
+case "$claper_elixir_version" in
+1.14.*) if ((claper_elixir_otp > 25)); then claper_elixir_otp=25; fi ;;
+1.15.* | 1.16.*) if ((claper_elixir_otp > 26)); then claper_elixir_otp=26; fi ;;
+1.17.* | 1.18.*) if ((claper_elixir_otp > 27)); then claper_elixir_otp=27; fi ;;
+1.19.*) if ((claper_elixir_otp > 28)); then claper_elixir_otp=28; fi ;;
+*) if ((claper_elixir_otp > 29)); then claper_elixir_otp=29; fi ;;
+esac
+claper_otp_dir="${CLAPER_ELIXIR_ROOT}/installs/otp/${claper_otp_version}"
+claper_elixir_dir="${CLAPER_ELIXIR_ROOT}/installs/elixir/${claper_elixir_version}-otp-${claper_elixir_otp}"
+if ! curl -fsSL "${CURL_HTTPS_OPTS[@]}" -o "${elx_tmp}/otp.tar.gz" \
+  "https://builds.hex.pm/builds/otp/amd64/ubuntu-24.04/OTP-${claper_otp_version}.tar.gz"; then
+  rm -rf "$elx_tmp"
+  msg_error "Failed to download Erlang/OTP ${claper_otp_version} for Debian."
+  exit 1
+fi
+rm -rf "$claper_otp_dir"
+mkdir -p "$claper_otp_dir"
+if ! tar -xzf "${elx_tmp}/otp.tar.gz" --strip-components=1 -C "$claper_otp_dir"; then
+  rm -rf "$elx_tmp"
+  msg_error "Failed to extract Erlang/OTP ${claper_otp_version}."
+  exit 1
+fi
+if ! (cd "$claper_otp_dir" && ./Install -sasl "$claper_otp_dir"); then
+  rm -rf "$elx_tmp"
+  msg_error "Failed to install Erlang/OTP ${claper_otp_version}."
+  exit 1
+fi
+if ! curl -fsSL "${CURL_HTTPS_OPTS[@]}" -o "${elx_tmp}/elixir.zip" \
+  "https://github.com/elixir-lang/elixir/releases/download/v${claper_elixir_version}/elixir-otp-${claper_elixir_otp}.zip"; then
+  rm -rf "$elx_tmp"
+  msg_error "Failed to download Elixir ${claper_elixir_version}."
+  exit 1
+fi
+rm -rf "$claper_elixir_dir"
+mkdir -p "$claper_elixir_dir"
+if ! unzip -q "${elx_tmp}/elixir.zip" -d "$claper_elixir_dir"; then
+  rm -rf "$elx_tmp"
+  msg_error "Failed to extract Elixir ${claper_elixir_version}."
+  exit 1
+fi
 rm -rf "$elx_tmp"
+unset claper_otp_version claper_elixir_version claper_elixir_otp claper_otp_dir claper_elixir_dir
 otp_bin="$(find "${CLAPER_ELIXIR_ROOT}/installs/otp" -maxdepth 2 -type d -name bin 2>/dev/null | sort -V | tail -n 1)"
 elx_bin="$(find "${CLAPER_ELIXIR_ROOT}/installs/elixir" -maxdepth 2 -type d -name bin 2>/dev/null | sort -V | tail -n 1)"
 if [[ -z "$otp_bin" || -z "$elx_bin" ]]; then
@@ -395,12 +437,12 @@ claper_patch_source "$src_dir"
   export MIX_HOME="${build_work}/.mix"
   export HEX_HOME="${build_work}/.hex"
   cd "$src_dir"
-  mix local.hex --force
-  mix local.rebar --force
-  mix deps.get --only prod
-  mix compile
-  mix assets.deploy
-  mix release --overwrite
+  mix local.hex --force || exit 1
+  mix local.rebar --force || exit 1
+  mix deps.get --only prod || exit 1
+  mix compile || exit 1
+  mix assets.deploy || exit 1
+  mix release --overwrite || exit 1
 )
 if [[ ! -x "${src_dir}/_build/prod/rel/claper/bin/claper" ]]; then
   rm -rf "$build_work"

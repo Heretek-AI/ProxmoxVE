@@ -242,9 +242,6 @@ function update_script() {
     mkdir -p "$MANTISBT_SHARE_DIR"
     cp -a "${MANTISBT_APP_DIR}/config/config_inc.php.sample" "${MANTISBT_SHARE_DIR}/config_inc.php.sample"
   fi
-  if [[ -x /usr/local/bin/mantisbt ]]; then
-    sed -i -E "s|^MANTISBT_VERSION=\"[^\"]*\"|MANTISBT_VERSION=\"${version}\"|" /usr/local/bin/mantisbt || true
-  fi
   msg_ok "Swapped ${APP} application tree"
 
   msg_info "Restarting Service"
@@ -256,6 +253,9 @@ function update_script() {
   msg_ok "Restarted Service"
 
   if mantisbt_wait_for_probe; then
+    if [[ -x /usr/local/bin/mantisbt ]]; then
+      sed -i -E "s|^MANTISBT_VERSION=\"[^\"]*\"|MANTISBT_VERSION=\"${version}\"|" /usr/local/bin/mantisbt
+    fi
     printf '%s\n' "$version" >"$MANTISBT_VERSION_FILE"
     rm -rf "${MANTISBT_APP_DIR}.bak" "${MANTISBT_SHARE_DIR}/config_inc.php.sample.bak"
     msg_ok "Updated ${APP} to ${version}!"

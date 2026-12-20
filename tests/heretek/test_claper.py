@@ -204,7 +204,9 @@ class ClaperInstallerTests(unittest.TestCase):
     def test_native_github_elixir_install_and_tools(self) -> None:
         self.assertIn('CLAPER_REPO="ClaperCo/Claper"', self.installer)
         self.assertIn("api.github.com/repos/${CLAPER_REPO}/releases/latest", self.installer)
-        self.assertIn("https://elixir-lang.org/install.sh", self.installer)
+        self.assertIn("https://builds.hex.pm/builds/otp/amd64/ubuntu-24.04/OTP-", self.installer)
+        self.assertIn("https://github.com/elixir-lang/elixir/releases/download/v", self.installer)
+        self.assertNotIn("https://elixir-lang.org/install.sh", self.installer)
         self.assertIn("elixir@1.18.4", self.installer)
         self.assertIn("otp@28.0.1", self.installer)
         self.assertIn('NODE_VERSION="22" setup_nodejs', self.installer)
@@ -265,6 +267,15 @@ class ClaperInstallerTests(unittest.TestCase):
         self.assertEqual(method["script"], "ct/claper.sh")
         self.assertEqual(method["resources"], {"cpu": 2, "ram": 4096, "hdd": 20, "os": "Debian", "version": "13"})
 
+
+    def test_debian_toolchain_and_update_failure_propagation(self) -> None:
+        update = _extract_function(self.ct, "update_script")
+        self.assertIn("mix assets.deploy || exit 1", update)
+        self.assertIn("mix release --overwrite || exit 1", update)
+        self.assertGreater(
+            update.index("s|^CLAPER_VERSION="),
+            update.index("if claper_wait_for_health; then"),
+        )
 
 if __name__ == "__main__":
     unittest.main()

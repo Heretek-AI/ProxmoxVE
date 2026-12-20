@@ -35,7 +35,11 @@ META = REPO_ROOT / "frontend" / "public" / "json" / "moodle.json"
 
 def _extract_function(text: str, name: str) -> str:
     lines = text.splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith(f"{name}() {{"))
+    start = next(
+        i
+        for i, line in enumerate(lines)
+        if line.startswith(f"{name}() {{") or line.startswith(f"function {name}() {{")
+    )
     depth = 0
     out: list[str] = []
     for line in lines[start:]:
@@ -461,6 +465,18 @@ class MoodleInstallerTests(unittest.TestCase):
         self.assertIn("18128", notes)
         self.assertIn("moodle-cron.timer", notes)
 
+
+    def test_permissions_limited_and_launcher_version_after_probe(self) -> None:
+        self.assertIn(
+            'chmod -R a+rX "$MOODLE_APP_DIR" "$MOODLE_SHARE_DIR"',
+            self.installer,
+        )
+        self.assertNotIn("chmod -R a+rX /opt/moodle", self.installer)
+        update = _extract_function(self.ct, "update_script")
+        self.assertGreater(
+            update.index("s|^MOODLE_VERSION="),
+            update.index("if moodle_wait_for_health; then"),
+        )
 
 if __name__ == "__main__":
     unittest.main()

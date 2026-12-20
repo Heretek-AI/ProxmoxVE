@@ -34,7 +34,11 @@ META = REPO_ROOT / "frontend" / "public" / "json" / "get-iplayer.json"
 
 def _extract_function(text: str, name: str) -> str:
     lines = text.splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith(f"{name}() {{"))
+    start = next(
+        i
+        for i, line in enumerate(lines)
+        if line.startswith(f"{name}() {{") or line.startswith(f"function {name}() {{")
+    )
     depth = 0
     out: list[str] = []
     for line in lines[start:]:
@@ -436,15 +440,16 @@ class GetIplayerInstallerTests(unittest.TestCase):
 
     def test_ct_update_stages_before_stop_and_rolls_back(self) -> None:
         self.assertIn('GETIPLAYER_REPO="get-iplayer/get_iplayer"', self.ct)
+        update = _extract_function(self.ct, "update_script")
         self.assertLess(
-            self.ct.index("curl -fsSL"),
-            self.ct.index("systemctl stop get-iplayer"),
+            update.index('-o "$archive" "$tarball_url"'),
+            update.index("systemctl stop get-iplayer"),
         )
         self.assertIn("get_iplayer_rollback_and_probe", self.ct)
         self.assertGreaterEqual(self.ct.count("get_iplayer_wait_for_health"), 3)
         self.assertLess(
-            self.ct.index("get_iplayer_wait_for_health"),
-            self.ct.index('"$GETIPLAYER_VERSION_FILE"'),
+            update.index("if get_iplayer_wait_for_health; then"),
+            update.index('>"$GETIPLAYER_VERSION_FILE"'),
         )
 
     def test_metadata(self) -> None:

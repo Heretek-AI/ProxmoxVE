@@ -241,9 +241,6 @@ function update_script() {
     moodle_rollback_and_probe
     exit 1
   }
-  if [[ -x /usr/local/bin/moodle ]]; then
-    sed -i -E "s|^MOODLE_VERSION=\"[^\"]*\"|MOODLE_VERSION=\"${version}\"|" /usr/local/bin/moodle || true
-  fi
   msg_ok "Swapped ${APP} application tree"
 
   msg_info "Running Moodle database upgrade (admin/cli/upgrade.php)"
@@ -269,6 +266,9 @@ function update_script() {
   msg_ok "Restarted Service"
 
   if moodle_wait_for_health; then
+    if [[ -x /usr/local/bin/moodle ]]; then
+      sed -i -E "s|^MOODLE_VERSION=\"[^\"]*\"|MOODLE_VERSION=\"${version}\"|" /usr/local/bin/moodle
+    fi
     printf '%s\n' "$version" >"$MOODLE_VERSION_FILE"
     rm -rf "${MOODLE_APP_DIR}.bak"
     msg_ok "Updated ${APP} to ${version}!"

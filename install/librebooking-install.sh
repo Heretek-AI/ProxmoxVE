@@ -278,8 +278,9 @@ USAGE
     exit 0
     ;;
   --version)
+    version="$(cat /opt/librebooking/version 2>/dev/null || printf '%s' "$LIBREBOOKING_VERSION")"
     printf 'librebooking %s (upstream LibreBooking/librebooking %s)\n' \
-      "$LIBREBOOKING_VERSION" "$LIBREBOOKING_VERSION"
+      "$version" "$version"
     exit 0
     ;;
   "")
@@ -523,6 +524,7 @@ msg_ok "Installed Dependencies"
 msg_info "Installing PHP 8.4 and Composer"
 PHP_VERSION="8.4"
 PHP_FPM="YES"
+PHP_MODULE="ldap"
 setup_php
 systemctl disable --now "php${PHP_VERSION}-fpm" 2>/dev/null || true
 ln -sf /usr/bin/php8.4 /usr/local/bin/php

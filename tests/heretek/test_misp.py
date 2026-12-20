@@ -261,15 +261,16 @@ class MispInstallerTests(unittest.TestCase):
         self.assertIn('MISP_REPO="MISP/MISP"', self.ct)
         self.assertIn("misp_resolve_latest_version", self.ct)
         self.assertIn("--recurse-submodules", self.ct)
+        update = _extract_function(self.ct, "update_script")
         self.assertLess(
-            self.ct.index("git clone"),
-            self.ct.index("systemctl stop misp"),
+            update.index("git clone"),
+            update.index("systemctl stop misp"),
         )
         self.assertIn("misp_rollback_and_probe", self.ct)
         self.assertGreaterEqual(self.ct.count("misp_wait_for_login"), 3)
         self.assertLess(
-            self.ct.index("misp_wait_for_login"),
-            self.ct.index('"$MISP_VERSION_FILE"'),
+            update.index("if misp_wait_for_login; then"),
+            update.index('>"$MISP_VERSION_FILE"'),
         )
 
     def test_postgresql16_core_helpers_schema_and_redis(self) -> None:
@@ -403,6 +404,22 @@ class MispInstallerTests(unittest.TestCase):
         self.assertIn("TLS reverse proxy", notes)
         self.assertIn("AGPL-3.0-only", notes)
 
+
+    def test_quoted_env_values_and_deployed_app_rollback(self) -> None:
+        self.assertIn('val="${val:1:${#val}-2}"', self.ct)
+        self.assertIn('val="${val:1:${#val}-2}"', self.installer)
+        self.assertIn(".admin-password", self.installer)
+        self.assertIn(".admin-authkey", self.installer)
+        self.assertIn("app.bak", self.ct)
+        update = _extract_function(self.ct, "update_script")
+        self.assertLess(
+            update.index("Backing up deployed"),
+            update.index("systemctl stop misp"),
+        )
+        self.assertGreater(
+            update.index("s|^MISP_VERSION="),
+            update.index("if misp_wait_for_login; then"),
+        )
 
 if __name__ == "__main__":
     unittest.main()

@@ -32,6 +32,16 @@ MISP_ADMIN_STATE_FILE="/opt/misp/.admin-init-state"
 MISP_ADMIN_PASSWORD_FILE="/opt/misp/.admin-init-password"
 MISP_ADMIN_AUTHKEY_FILE="/opt/misp/.admin-init-authkey"
 
+# Preserve operator recovery files created by the previous installer layout.
+if [[ ! -f "$MISP_ADMIN_PASSWORD_FILE" && -f /opt/misp/.admin-password ]]; then
+  mv -f /opt/misp/.admin-password "$MISP_ADMIN_PASSWORD_FILE" || exit 1
+  chmod 600 "$MISP_ADMIN_PASSWORD_FILE"
+fi
+if [[ ! -f "$MISP_ADMIN_AUTHKEY_FILE" && -f /opt/misp/.admin-authkey ]]; then
+  mv -f /opt/misp/.admin-authkey "$MISP_ADMIN_AUTHKEY_FILE" || exit 1
+  chmod 600 "$MISP_ADMIN_AUTHKEY_FILE"
+fi
+
 misp_bind_valid() {
   local host="$1" o1 o2 o3 o4 oct
   [[ "$host" == "localhost" ]] && return 0
@@ -138,6 +148,11 @@ misp_with_env() {
       [[ -z "$line" || "$line" == \#* || "$line" != *=* ]] && continue
       key="${line%%=*}"
       val="${line#*=}"
+      if [[ ${#val} -ge 2 && "${val:0:1}" == "'" && "${val: -1}" == "'" ]]; then
+        val="${val:1:${#val}-2}"
+      elif [[ ${#val} -ge 2 && "${val:0:1}" == '"' && "${val: -1}" == '"' ]]; then
+        val="${val:1:${#val}-2}"
+      fi
       [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && export "$key=$val"
     done <"$MISP_ENV_FILE"
     "$@"

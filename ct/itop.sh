@@ -135,7 +135,7 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -d "$ITOP_APP_WEB" && ! -x /usr/local/bin/itop ]]; then
+  if [[ ! -d "$ITOP_APP_WEB" || ! -x /usr/local/bin/itop ]]; then
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi

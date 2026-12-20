@@ -453,5 +453,16 @@ clients:
         self.assertIn('var_unprivileged="${var_unprivileged:-1}"', self.ct)
 
 
+    def test_native_guard_and_backup_before_stop(self) -> None:
+        self.assertIn(
+            'if [[ ! -s "$JANITORR_JAR" || ! -x /usr/local/bin/janitorr ]]; then',
+            self.ct,
+        )
+        update = _extract_function(self.ct, "update_script")
+        self.assertLess(
+            update.index('cp -a "$JANITORR_JAR" "$backup_jar"'),
+            update.index("systemctl stop janitorr"),
+        )
+
 if __name__ == "__main__":
     unittest.main()

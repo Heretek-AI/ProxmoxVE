@@ -55,7 +55,11 @@ return [
 
 def _extract_function(text: str, name: str) -> str:
     lines = text.splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith(f"{name}() {{"))
+    start = next(
+        i
+        for i, line in enumerate(lines)
+        if line.startswith(f"{name}() {{") or line.startswith(f"function {name}() {{")
+    )
     depth = 0
     out: list[str] = []
     for line in lines[start:]:
@@ -423,17 +427,17 @@ class LibreBookingInstallerTests(unittest.TestCase):
 
     def test_ct_update_stages_before_stop_and_rolls_back(self) -> None:
         self.assertIn('LIBREBOOKING_REPO="LibreBooking/librebooking"', self.ct)
-        self.assertIn("composer install", self.ct)
+        update = _extract_function(self.ct, "update_script")
         self.assertLess(
-            self.ct.index("curl -fsSL"),
-            self.ct.index("systemctl stop librebooking"),
+            update.index("composer install"),
+            update.index("systemctl stop librebooking"),
         )
         self.assertIn("librebooking_refresh_app_tree", self.ct)
         self.assertIn("librebooking_rollback_and_probe", self.ct)
         self.assertGreaterEqual(self.ct.count("librebooking_wait_for_health"), 3)
         self.assertLess(
-            self.ct.index("librebooking_wait_for_health"),
-            self.ct.index('"$LIBREBOOKING_VERSION_FILE"'),
+            update.index("if librebooking_wait_for_health; then"),
+            update.index('>"$LIBREBOOKING_VERSION_FILE"'),
         )
 
     def test_php_nginx_mariadb_provisioning(self) -> None:
@@ -542,6 +546,10 @@ class LibreBookingInstallerTests(unittest.TestCase):
         self.assertIn("Apache", notes)
         self.assertIn("nginx", notes)
 
+
+    def test_ldap_module_and_committed_launcher_version(self) -> None:
+        self.assertIn('PHP_MODULE="ldap"', self.installer)
+        self.assertIn('version="$(cat /opt/librebooking/version', self.installer)
 
 if __name__ == "__main__":
     unittest.main()

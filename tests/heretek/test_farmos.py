@@ -449,5 +449,20 @@ class FarmosInstallerTests(unittest.TestCase):
             self.assertIn(expected, notes)
 
 
+    def test_interrupted_update_recovery_and_native_guard(self) -> None:
+        self.assertIn(
+            'if [[ ! -d "$FARMOS_APP_SRC" || ! -x /usr/local/bin/farmos ]]; then',
+            self.ct,
+        )
+        update = _extract_function(self.ct, "update_script")
+        self.assertIn(
+            'if [[ -d "$backup_dir" || -f /opt/farmos/.target-version ]]; then',
+            update,
+        )
+        self.assertLess(
+            update.index("Recovering previous"),
+            update.index("systemctl stop farmos"),
+        )
+
 if __name__ == "__main__":
     unittest.main()

@@ -529,5 +529,16 @@ class GrimmoryInstallerTests(unittest.TestCase):
         self.assertIn("ffmpeg", self.installer)
 
 
+    def test_native_guard_and_backup_before_stop(self) -> None:
+        self.assertIn(
+            'if [[ ! -s "$GRIMMORY_JAR" || ! -x /usr/local/bin/grimmory ]]; then',
+            self.ct,
+        )
+        update = _extract_function(self.ct, "update_script")
+        self.assertLess(
+            update.index('cp -a "$GRIMMORY_JAR" "$backup_jar"'),
+            update.index("systemctl stop grimmory"),
+        )
+
 if __name__ == "__main__":
     unittest.main()

@@ -324,7 +324,10 @@ ocs_inventory_ng_require_env() {
       missing=1
     fi
   done
-  (( missing )) && exit 1
+  if (( missing )); then
+    exit 1
+  fi
+  return 0
 }
 
 ocs_inventory_ng_require_backend_env() {
@@ -415,6 +418,7 @@ ocs_inventory_ng_render_nginx() {
     "$run_dir/tmp/scgi" "$OCS_INVENTORY_NG_VAR/log/nginx"
   cp "$OCS_INVENTORY_NG_MIME_FILE" "$run_dir/mime.types"
   cat >"$run_dir/nginx.conf" <<EOF
+user root;
 pid "$run_dir/nginx.pid";
 error_log "$OCS_INVENTORY_NG_VAR/log/nginx/error.log";
 worker_processes 1;

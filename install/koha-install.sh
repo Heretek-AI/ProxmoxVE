@@ -321,10 +321,7 @@ koha_probe_host() {
 koha_health_once() {
   local probe_url="$1" code
   code="$(curl -sS -o /dev/null -w '%{http_code}' --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
-  case "$code" in
-  200 | 301 | 302 | 303) return 0 ;;
-  *) return 1 ;;
-  esac
+  [[ "$code" == "200" ]]
 }
 
 koha_wait_for_health() {
@@ -540,7 +537,7 @@ KOHA_WORKERS="${KOHA_WORKERS:-2}"
 
 koha_usage() {
   cat <<'USAGE'
-Usage: koha [setup|init-db|create-admin|serve|--version|--help]
+Usage: koha [setup|init-db|create-admin|upgrade-db|serve|--version|--help]
 USAGE
 }
 
@@ -714,6 +711,39 @@ koha_render_koha_conf() {
     -e "s|<api_secret_passphrase>CHANGEME</api_secret_passphrase>|<api_secret_passphrase>${api_secret}</api_secret_passphrase>|g"
     -e "s|<upload_path></upload_path>|<upload_path>${KOHA_VAR}/uploads</upload_path>|g"
     -e "s|<tmp_path></tmp_path>|<tmp_path>${KOHA_VAR}/tmp</tmp_path>|g"
+    -e "s|/etc/koha/sites/__KOHASITE__|${KOHA_CONF_DIR}|g"
+    -e "s|/etc/koha/zebradb|${KOHA_CONF_DIR}/zebradb|g"
+    -e "s|/etc/koha/|${KOHA_CONF_DIR}/|g"
+    -e "s|/var/lib/koha/__KOHASITE__|${KOHA_VAR}/lib/zebradb|g"
+    -e "s|/var/lock/koha/__KOHASITE__|${KOHA_VAR}/lock/zebradb|g"
+    -e "s|/var/run/koha/__KOHASITE__|${KOHA_VAR}/run/zebradb|g"
+    -e "s|/var/spool/koha/__KOHASITE__|${KOHA_VAR}/spool|g"
+    -e "s|/var/log/koha/|${KOHA_LOG_DIR}/|g"
+    -e "s|/usr/share/koha/misc/koha-install-log|${KOHA_VAR}/koha-install-log|g"
+    -e "s|/usr/share/koha/intranet/htdocs/intranet-tmpl|${KOHA_SRC}/koha-tmpl/intranet-tmpl|g"
+    -e "s|/usr/share/koha/opac/htdocs/opac-tmpl|${KOHA_SRC}/koha-tmpl/opac-tmpl|g"
+    -e "s|/usr/share/koha/intranet/cgi-bin|${KOHA_SRC}|g"
+    -e "s|/usr/share/koha/opac/cgi-bin/opac|${KOHA_SRC}|g"
+    -e "s|/usr/share/koha/lib/|${KOHA_SRC}/|g"
+    -e "s|/usr/share/koha/misc|${KOHA_SRC}/misc|g"
+    -e "s|/usr/share/doc/koha-common|${KOHA_SRC}/docs|g"
+    -e "s|__KOHASITE__|koha|g"
+    -e "s|__UPLOAD_PATH__|${KOHA_VAR}/uploads|g"
+    -e "s|__TMP_PATH__|${KOHA_VAR}/tmp|g"
+    -e "s|__ZEBRA_SRU_HOST__|127.0.0.1|g"
+    -e "s|__ZEBRA_SRU_AUTHORITIES_PORT__|9999|g"
+    -e "s|__SRU_BIBLIOS_PORT__|9998|g"
+    -e "s|__ELASTICSEARCH_SERVER__|localhost:9200|g"
+    -e "s|__TIMEZONE__|UTC|g"
+    -e "s|__KEEP_COOKIE__|0|g"
+    -e "s|__START_SRU_PUBLICSERVER__|<!-- -->|g"
+    -e "s|__END_SRU_PUBLICSERVER__|<!-- -->|g"
+    -e "s|__MESSAGE_BROKER_HOST__|localhost|g"
+    -e "s|__MESSAGE_BROKER_PORT__|61613|g"
+    -e "s|__MESSAGE_BROKER_USER__|guest|g"
+    -e "s|__MESSAGE_BROKER_PASS__|guest|g"
+    -e "s|__MESSAGE_BROKER_VHOST__|/|g"
+    -e "s|<port>3306</port>|<port>${KOHA_DB_PORT}</port>|"
   )
   sed "${sed_args[@]}" "$KOHA_TEMPLATES/koha-conf.xml"
 }
@@ -731,6 +761,21 @@ koha_seed_koha_conf() {
     return 0
   fi
   koha_render_koha_conf | koha_write_private "$KOHA_CONF"
+}
+
+koha_repair_koha_conf() {
+  [[ -f "$KOHA_CONF" ]] || return 0
+  if grep -qE '/usr/share/koha/(intranet/cgi-bin|opac/cgi-bin/opac|intranet/htdocs/intranet-tmpl|opac/htdocs/opac-tmpl)|__UPLOAD_PATH__|__TMP_PATH__' "$KOHA_CONF"; then
+    sed -i \
+      -e "s|/usr/share/koha/intranet/htdocs/intranet-tmpl|${KOHA_SRC}/koha-tmpl/intranet-tmpl|g" \
+      -e "s|/usr/share/koha/opac/htdocs/opac-tmpl|${KOHA_SRC}/koha-tmpl/opac-tmpl|g" \
+      -e "s|/usr/share/koha/intranet/cgi-bin|${KOHA_SRC}|g" \
+      -e "s|/usr/share/koha/opac/cgi-bin/opac|${KOHA_SRC}|g" \
+      -e "s|__UPLOAD_PATH__|${KOHA_VAR}/uploads|g" \
+      -e "s|__TMP_PATH__|${KOHA_VAR}/tmp|g" \
+      "$KOHA_CONF"
+    chmod 600 "$KOHA_CONF"
+  fi
 }
 
 koha_seed_log4perl() {
@@ -783,6 +828,7 @@ koha_setup() {
   [[ -f "$KOHA_TEMPLATES/koha-conf.xml" ]] || koha_die "Koha templates missing under $KOHA_TEMPLATES"
   koha_mkdirs
   koha_seed_koha_conf
+  koha_repair_koha_conf
   koha_seed_log4perl
   koha_seed_zebra
   koha_seed_plack
@@ -819,6 +865,34 @@ init-db)
   koha_require_perl
   koha_perl_env
   "$KOHA_PERL" "$KOHA_HELPER" init-db
+  ;;
+upgrade-db)
+  koha_setup
+  koha_require_perl
+  koha_perl_env
+  mkdir -p "$KOHA_VAR/backup"
+  chmod 700 "$KOHA_VAR/backup"
+  db_backup="$KOHA_VAR/backup/koha-db-$(date +%Y%m%d%H%M%S).sql"
+  if ! MYSQL_PWD="$KOHA_DB_PASS" mysqldump -h "$KOHA_DB_HOST" -P "$KOHA_DB_PORT" -u "$KOHA_DB_USER" \
+    --single-transaction --routines --triggers "$KOHA_DB_NAME" >"$db_backup"; then
+    rm -f "$db_backup"
+    koha_die "database backup failed; refusing schema upgrade"
+  fi
+  chmod 600 "$db_backup"
+  if ! "$KOHA_PERL" "$KOHA_SRC/installer/data/mysql/needs_update.pl"; then
+    printf 'koha: no database schema update required\n'
+    exit 0
+  fi
+  if ! "$KOHA_PERL" "$KOHA_SRC/installer/data/mysql/updatedatabase.pl" --force; then
+    printf 'koha: database schema upgrade failed; restoring %s\n' "$db_backup" >&2
+    if MYSQL_PWD="$KOHA_DB_PASS" mysql -h "$KOHA_DB_HOST" -P "$KOHA_DB_PORT" -u "$KOHA_DB_USER" "$KOHA_DB_NAME" <"$db_backup"; then
+      printf 'koha: database restored from %s\n' "$db_backup" >&2
+    else
+      printf 'koha: database restore from %s failed; restore manually\n' "$db_backup" >&2
+    fi
+    exit 1
+  fi
+  printf 'koha: database schema upgraded\n'
   ;;
 create-admin)
   shift

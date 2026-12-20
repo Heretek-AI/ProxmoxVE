@@ -104,6 +104,11 @@ misp_with_env() {
       [[ -z "$line" || "$line" == \#* || "$line" != *=* ]] && continue
       key="${line%%=*}"
       val="${line#*=}"
+      if [[ ${#val} -ge 2 && "${val:0:1}" == "'" && "${val: -1}" == "'" ]]; then
+        val="${val:1:${#val}-2}"
+      elif [[ ${#val} -ge 2 && "${val:0:1}" == '"' && "${val: -1}" == '"' ]]; then
+        val="${val:1:${#val}-2}"
+      fi
       [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && export "$key=$val"
     done <"$MISP_ENV_FILE"
     "$@"
@@ -123,7 +128,20 @@ misp_resolve_latest_version() {
   printf '%s\n' "${latest_tag#v}"
 }
 
+misp_runtime_home() {
+  local home=""
+  home="$(misp_with_env sh -c 'printf "%s" "${MISP_HOME:-}"' 2>/dev/null || true)"
+  if [[ -z "$home" ]]; then
+    home="/opt/misp/var/misp"
+  fi
+  case "$home" in
+  /*) printf '%s\n' "$home" ;;
+  *) printf '%s\n' "/opt/misp/var/misp" ;;
+  esac
+}
+
 misp_rollback_and_probe() {
+  local misp_home=""
   rm -rf "${MISP_SRC_DIR}.stage" "${MISP_SHARE_DIR}.stage"
   if [[ -d "${MISP_SRC_DIR}.bak" ]]; then
     rm -rf "$MISP_SRC_DIR"
@@ -132,6 +150,12 @@ misp_rollback_and_probe() {
   if [[ -d "${MISP_SHARE_DIR}.bak" ]]; then
     rm -rf "$MISP_SHARE_DIR"
     mv "${MISP_SHARE_DIR}.bak" "$MISP_SHARE_DIR" || true
+  fi
+  misp_home="$(misp_runtime_home 2>/dev/null || true)"
+  [[ -n "$misp_home" ]] || misp_home="/opt/misp/var/misp"
+  if [[ -d "${misp_home}/app.bak" ]]; then
+    rm -rf "${misp_home}/app"
+    mv "${misp_home}/app.bak" "${misp_home}/app" || true
   fi
   systemctl restart misp || true
   if misp_wait_for_login; then
@@ -225,6 +249,19 @@ function update_script() {
   chmod -R a+rX "$src_stage" "$share_stage"
   msg_ok "Staged ${APP} ${version}"
 
+  local misp_home="" deployed_app=""
+  misp_home="$(misp_runtime_home 2>/dev/null || true)"
+  [[ -n "$misp_home" ]] || misp_home="$MISP_HOME_DIR"
+  deployed_app="${misp_home}/app"
+  msg_info "Backing up deployed ${APP} application"
+  if [[ -d "$deployed_app" ]]; then
+    rm -rf "${deployed_app}.bak"
+    if ! cp -a "$deployed_app" "${deployed_app}.bak"; then
+      msg_error "Failed to back up deployed ${APP} application; running installation untouched"
+      exit 1
+    fi
+  fi
+
   msg_info "Stopping service, swapping tree, and running MISP database migrations"
   systemctl stop misp || true
   rm -rf "${MISP_SRC_DIR}.bak" "${MISP_SHARE_DIR}.bak"
@@ -243,10 +280,6 @@ function update_script() {
     misp_rollback_and_probe
     exit 1
   }
-  if [[ -x /usr/local/bin/misp ]]; then
-    sed -i -E "s|^MISP_VERSION=\"[^\"]*\"|MISP_VERSION=\"${version}\"|" /usr/local/bin/misp || true
-  fi
-
   if ! misp_with_env /usr/local/bin/misp migrate; then
     msg_error "MISP migrations (cake Admin runUpdates) failed on ${version}; rolling back"
     misp_rollback_and_probe
@@ -263,8 +296,11 @@ function update_script() {
   msg_ok "Restarted Service"
 
   if misp_wait_for_login; then
+    if [[ -x /usr/local/bin/misp ]]; then
+      sed -i -E "s|^MISP_VERSION=\"[^\"]*\"|MISP_VERSION=\"${version}\"|" /usr/local/bin/misp
+    fi
     printf '%s\n' "$version" >"$MISP_VERSION_FILE"
-    rm -rf "${MISP_SRC_DIR}.bak" "${MISP_SHARE_DIR}.bak"
+    rm -rf "${MISP_SRC_DIR}.bak" "${MISP_SHARE_DIR}.bak" "${deployed_app}.bak"
     msg_ok "Updated ${APP} to ${version}!"
     exit 0
   fi

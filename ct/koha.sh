@@ -88,10 +88,7 @@ koha_probe_host() {
 koha_health_once() {
   local probe_url="$1" code
   code="$(curl -sS -o /dev/null -w '%{http_code}' --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
-  case "$code" in
-  200 | 301 | 302 | 303) return 0 ;;
-  *) return 1 ;;
-  esac
+  [[ "$code" == "200" ]]
 }
 
 koha_wait_for_health() {
@@ -228,9 +225,6 @@ function update_script() {
     koha_rollback_and_probe
     exit 1
   }
-  if [[ -x /usr/local/bin/koha ]]; then
-    sed -i -E "s|^KOHA_VERSION=\"[^\"]*\"|KOHA_VERSION=\"${version}\"|" /usr/local/bin/koha || true
-  fi
   msg_ok "Swapped ${APP} application tree"
 
   msg_info "Refreshing Koha runtime configuration"
@@ -241,6 +235,14 @@ function update_script() {
   fi
   msg_ok "Refreshed Koha configuration"
 
+  msg_info "Backing up and upgrading ${APP} database schema"
+  if ! KOHA_VAR="$KOHA_VAR_DIR" KOHA_ENV_FILE="$KOHA_ENV_FILE" /usr/local/bin/koha upgrade-db; then
+    msg_error "Koha database schema upgrade failed on ${version}; rolling back"
+    koha_rollback_and_probe
+    exit 1
+  fi
+  msg_ok "Upgraded Koha database schema"
+
   msg_info "Restarting Service"
   if ! systemctl restart koha; then
     msg_error "Failed to restart ${APP} on ${version}; rolling back"
@@ -250,6 +252,9 @@ function update_script() {
   msg_ok "Restarted Service"
 
   if koha_wait_for_health; then
+    if [[ -x /usr/local/bin/koha ]]; then
+      sed -i -E "s|^KOHA_VERSION=\"[^\"]*\"|KOHA_VERSION=\"${version}\"|" /usr/local/bin/koha
+    fi
     printf '%s\n' "$version" >"$KOHA_VERSION_FILE"
     rm -rf "${KOHA_APP_DIR}.bak"
     msg_ok "Updated ${APP} to ${version}!"

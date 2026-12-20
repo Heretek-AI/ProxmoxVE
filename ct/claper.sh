@@ -249,12 +249,12 @@ function update_script() {
     export MIX_HOME="${work_dir}/.mix"
     export HEX_HOME="${work_dir}/.hex"
     cd "$src_dir"
-    mix local.hex --force
-    mix local.rebar --force
-    mix deps.get --only prod
-    mix compile
-    mix assets.deploy
-    mix release --overwrite
+    mix local.hex --force || exit 1
+    mix local.rebar --force || exit 1
+    mix deps.get --only prod || exit 1
+    mix compile || exit 1
+    mix assets.deploy || exit 1
+    mix release --overwrite || exit 1
   ); then
     rm -rf "$work_dir"
     msg_error "Building ${APP} ${version} failed in staging."
@@ -283,10 +283,6 @@ function update_script() {
     claper_rollback_and_probe
     exit 1
   }
-  if [[ -x /usr/local/bin/claper ]]; then
-    sed -i -E "s|^CLAPER_VERSION=\"[^\"]*\"|CLAPER_VERSION=\"${version}\"|" /usr/local/bin/claper || true
-  fi
-
   if ! claper_run_migrate; then
     msg_error "claper migrate failed on ${version}; rolling back"
     claper_rollback_and_probe
@@ -303,6 +299,9 @@ function update_script() {
   msg_ok "Restarted Service"
 
   if claper_wait_for_health; then
+    if [[ -x /usr/local/bin/claper ]]; then
+      sed -i -E "s|^CLAPER_VERSION=\"[^\"]*\"|CLAPER_VERSION=\"${version}\"|" /usr/local/bin/claper
+    fi
     printf '%s\n' "$version" >"$CLAPER_VERSION_FILE"
     rm -rf "${CLAPER_APP_DIR}.bak"
     msg_ok "Updated ${APP} to ${version}!"

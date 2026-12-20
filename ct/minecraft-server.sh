@@ -161,7 +161,7 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -s "$MINECRAFT_SERVER_JAR" && ! -x /usr/local/bin/minecraft-server ]]; then
+  if [[ ! -s "$MINECRAFT_SERVER_JAR" || ! -x /usr/local/bin/minecraft-server ]]; then
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi
@@ -229,13 +229,25 @@ function update_script() {
     exit 0
   fi
 
+  msg_info "Backing up existing ${APP} jar"
+  if ! cp -a "$MINECRAFT_SERVER_JAR" "$backup_jar"; then
+    rm -rf "$tmp_dir"
+    msg_error "Failed to back up ${APP} jar; running installation untouched"
+    exit 1
+  fi
   msg_info "Stopping Service"
-  systemctl stop minecraft-server || true
+  if ! systemctl stop minecraft-server; then
+    rm -f "$backup_jar"
+    rm -rf "$tmp_dir"
+    msg_error "Failed to stop ${APP} service; running installation untouched"
+    exit 1
+  fi
   msg_ok "Stopped Service"
-
-  cp -a "$MINECRAFT_SERVER_JAR" "$backup_jar"
-  mv -f "$staged_jar" "$MINECRAFT_SERVER_JAR"
-  chmod 0644 "$MINECRAFT_SERVER_JAR"
+  if ! mv -f "$staged_jar" "$MINECRAFT_SERVER_JAR" || ! chmod 0644 "$MINECRAFT_SERVER_JAR"; then
+    msg_error "Failed to install ${APP} ${target_ver}; rolling back"
+    minecraft_server_rollback_and_probe "$backup_jar"
+    exit 1
+  fi
   rm -rf "$tmp_dir"
 
   msg_info "Starting Service"

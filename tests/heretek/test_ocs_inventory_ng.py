@@ -33,7 +33,11 @@ META = REPO_ROOT / "frontend" / "public" / "json" / "ocs-inventory-ng.json"
 
 def _extract_function(text: str, name: str) -> str:
     lines = text.splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith(f"{name}() {{"))
+    start = next(
+        i
+        for i, line in enumerate(lines)
+        if line.startswith(f"{name}() {{") or line.startswith(f"function {name}() {{")
+    )
     depth = 0
     out: list[str] = []
     for line in lines[start:]:
@@ -393,6 +397,18 @@ class OcsInventoryNgInstallerTests(unittest.TestCase):
             self.assertIn(needle, note_text)
         self.assertNotIn("http://example.com", meta["description"])
 
+
+    def test_require_env_success_and_nginx_worker_identity(self) -> None:
+        self.assertIn(
+            'if (( missing )); then\n    exit 1\n  fi\n  return 0',
+            self.installer,
+        )
+        self.assertIn("user root;", self.installer)
+        update = _extract_function(self.ct, "update_script")
+        self.assertGreater(
+            update.index("s|^OCS_INVENTORY_NG_VERSION="),
+            update.index("if ocs_inventory_ng_wait_for_health; then"),
+        )
 
 if __name__ == "__main__":
     unittest.main()

@@ -345,7 +345,12 @@ msg_ok "Installed Apache Tomcat ${XWIKI_TOMCAT_VERSION} and PostgreSQL JDBC ${XW
 msg_info "Downloading XWiki WAR from maven.xwiki.org"
 if [[ "$XWIKI_VERSION" == "latest" ]]; then
   xwiki_metadata="$(curl -fsSL "${CURL_HTTPS_OPTS[@]}" --connect-timeout 10 --max-time 30 "${XWIKI_MAVEN_BASE}/maven-metadata.xml")"
-  xwiki_resolved_ver="$(printf '%s\n' "$xwiki_metadata" | sed -n 's|.*<release>\([^<]*\)</release>.*|\1|p' | head -n 1)"
+  xwiki_resolved_ver="$(printf '%s\n' "$xwiki_metadata" \
+    | grep -oE '<version>[^<]+</version>' \
+    | sed -E 's|</?version>||g' \
+    | grep -E '^[0-9]+\.[0-9]+(\.[0-9]+)?$' \
+    | sort -V \
+    | tail -n 1)"
   if [[ -z "$xwiki_resolved_ver" || ! "$xwiki_resolved_ver" =~ ^[0-9][0-9A-Za-z._-]*$ ]]; then
     rm -rf "$xwiki_tmp_dir"
     msg_error "Failed to resolve latest XWiki release from maven-metadata.xml"

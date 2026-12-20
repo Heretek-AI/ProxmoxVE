@@ -14,67 +14,35 @@ network_check
 update_os
 
 # Dasharr settings. All values can be preset for unattended installs.
-#   DASHARR_VERSION       Tap package version (default: 0.5.1, the
-#                         version pinned by homebrew-tap pkg/packages.json
-#                         and its formula). Must be an exact version; see
-#                         the releases-shaped manifest note at
-#                         tap_pkg_install below.
+#   DASHARR_VERSION       Upstream release tag or "latest" (default: latest)
 #   DASHARR_HOST          Listen address written to the env file as
 #                         DASHARR_HOST (default: var_dasharr_host from
-#                         the ct script, else 127.0.0.1, the tap formula
-#                         service bind. Set 0.0.0.0 or a LAN address
-#                         only behind a TLS reverse proxy: the nginx
-#                         frontend speaks plain HTTP.)
+#                         the ct script, else 127.0.0.1).
 #   DASHARR_PORT          Frontend listen port (default: var_dasharr_port
-#                         from the ct script, else 18030, the tap registry
-#                         port; upstream Docker uses nginx on port 80)
+#                         from the ct script, else 18030).
 #   DASHARR_BACKEND_PORT  Internal API backend port, loopback only
-#                         (default: 18031, the tap formula service bind;
-#                         upstream Docker uses backend port 8080). Must
-#                         differ from DASHARR_PORT.
-#   TAP_ARCH              Tap package arch (default: linux-x86_64, the
-#                         only arch the standalone pipeline publishes
-#                         for this package)
-#   TAP_RELEASE_BASE      Tap release base override (default: the
-#                         per-package dasharr-latest rolling release)
-# The tap package is a self-locating launcher (bin/dasharr) supervising
-# the built Vue frontend served by nginx and the Rust API backend
-# (libexec/dasharr-backend); relocation rewrites the baked nginx path
-# to nginx from PATH and the var default to <package>/var/dasharr.
-# PostgreSQL 16 is provisioned in this container via the core
-# setup_postgresql helpers (database and user "dasharr"), mirroring the
-# formula caveat that maintenance is external to the package; embedded
-# sqlx migrations run at backend startup. The host must resolve
-# libssl.so.3/libcrypto.so.3 (Debian libssl3t64) and provide nginx. The
-# installer generates the database password and API_KEY once into the
-# mode-0600 per-service env file and never regenerates them over an
-# existing env file: a new database password breaks the PostgreSQL role
-# and a new API_KEY invalidates the web UI login secret. API_KEY is the
-# secret sent as the api-key header and used to log in to the web UI;
-# indexer credentials are entered in the UI after first start and live
-# in PostgreSQL.
-DASHARR_VERSION="${DASHARR_VERSION:-0.5.1}"
+#                         (default: 18031). Must differ from DASHARR_PORT.
+DASHARR_VERSION="${DASHARR_VERSION:-latest}"
 DASHARR_HOST="${DASHARR_HOST:-${var_dasharr_host:-127.0.0.1}}"
 DASHARR_PORT="${DASHARR_PORT:-${var_dasharr_port:-18030}}"
 DASHARR_BACKEND_PORT="${DASHARR_BACKEND_PORT:-18031}"
-TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
 DASHARR_ROOT="/opt/dasharr"
+DASHARR_RELEASES_DIR="${DASHARR_ROOT}/releases"
 DASHARR_ENV_FILE="${DASHARR_ROOT}/dasharr.env"
 DASHARR_VAR="${DASHARR_ROOT}/var/dasharr"
 DASHARR_CURRENT="${DASHARR_ROOT}/current"
 DASHARR_LAUNCHER="${DASHARR_CURRENT}/bin/dasharr"
 DASHARR_BIN="/usr/local/bin/dasharr"
+DASHARR_VERSION_FILE="${DASHARR_ROOT}/.installed_version"
 DASHARR_CREDS_FILE="/root/dasharr-credentials.txt"
 DASHARR_DB_CREDS_FILE="/root/dasharr-db-credentials.txt"
-DASHARR_PACKAGE="dasharr"
 DASHARR_SERVICE="dasharr"
 DASHARR_OK="200"
 DASHARR_PROBE_DEADLINE=120
+SWAGGER_UI_URL="https://github.com/swagger-api/swagger-ui/archive/refs/tags/v5.17.14.zip"
+SWAGGER_UI_SHA256="481244d0812097b11fbaeef79f71d942b171617f9c9f9514e63acbe13e71ccdc"
+CURL_HTTPS_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2)
 
-# Loopback, wildcard, localhost, or a dotted-quad IPv4 address with
-# each octet in range. The tap launcher only accepts [A-Za-z0-9._-]
-# for DASHARR_HOST (no IPv6 colon) and renders it into nginx listen,
-# so host names, paths, whitespace, and IPv6 literals are refused.
 dasharr_host_valid() {
   local host="$1" o1 o2 o3 o4 octet
   case "$host" in
@@ -82,7 +50,6 @@ dasharr_host_valid() {
     return 0
     ;;
   *)
-    # Anything else falls through to the dotted-quad IPv4 check below.
     ;;
   esac
   if [[ "$host" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
@@ -103,12 +70,11 @@ dasharr_host_valid() {
 dasharr_port_valid() {
   local name="$1" port="$2"
   case "$port" in
-  '' | *[!0-9]*)
+  '' | 0* | *[!0-9]*)
     msg_error "Invalid ${name} value: $port"
     return 1
     ;;
   *)
-    # All-digit port passes through; the range check below applies.
     ;;
   esac
   if ((10#$port < 1 || 10#$port > 65535)); then
@@ -125,29 +91,23 @@ if ! dasharr_port_valid DASHARR_BACKEND_PORT "$DASHARR_BACKEND_PORT"; then
   exit 1
 fi
 if [[ "$DASHARR_PORT" == "$DASHARR_BACKEND_PORT" ]]; then
-  msg_error "DASHARR_PORT and DASHARR_BACKEND_PORT must differ (both are $DASHARR_PORT)"
+  msg_error "DASHARR_PORT (${DASHARR_PORT}) and DASHARR_BACKEND_PORT (${DASHARR_BACKEND_PORT}) must differ."
   exit 1
 fi
 if ! dasharr_host_valid "$DASHARR_HOST"; then
   msg_error "Invalid DASHARR_HOST value: $DASHARR_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
   exit 1
 fi
-if [[ "$DASHARR_VERSION" == "latest" || ! "$DASHARR_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$DASHARR_VERSION" == *".."* ]]; then
-  msg_error "Invalid DASHARR_VERSION value: $DASHARR_VERSION (expected an exact version such as 0.5.1)"
+if [[ "$DASHARR_VERSION" != "latest" && (! "$DASHARR_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$DASHARR_VERSION" == *".."*) ]]; then
+  msg_error "Invalid DASHARR_VERSION value: $DASHARR_VERSION"
   exit 1
 fi
 
-# Read one KEY from the per-service env file without printing secrets.
-# Callers pass only fixed non-secret keys DASHARR_HOST/DASHARR_PORT here,
-# and the fixed secret keys only inside the operator-copy block, which
-# writes the values to a mode-0600 file and never prints them.
 dasharr_env_value() {
   local key="$1"
   sed -n "s/^${key}=//p" "$DASHARR_ENV_FILE" 2>/dev/null | tail -n 1
 }
 
-# DASHARR_HOST/DASHARR_PORT from the env file (operator-editable after
-# install), falling back to the validated install-time values.
 dasharr_env_host() {
   local host=""
   if [[ -s "$DASHARR_ENV_FILE" ]]; then
@@ -175,8 +135,6 @@ dasharr_env_port() {
   printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 dasharr_probe_host() {
   local host="$1"
   case "$host" in
@@ -189,10 +147,6 @@ dasharr_probe_host() {
   esac
 }
 
-# Loopback probes use the literal loopback URL (the packaged nginx
-# frontend has no TLS listener); a specific LAN bind is probed
-# scheme-less because curl defaults to plain HTTP, avoiding a
-# clear-text URL literal with a variable remote host (Sonar S5332).
 dasharr_probe_url() {
   local host port
   host="$(dasharr_probe_host "$(dasharr_env_host)")"
@@ -207,10 +161,6 @@ dasharr_probe_url() {
   esac
 }
 
-# One bounded HTTP probe of the nginx-served frontend. GET / answers
-# HTTP 200 with the built Vue index once nginx is listening; the
-# launcher supervisor exits both components together if the backend
-# dies (for example on a bad DATABASE_URL or failed sqlx migration).
 dasharr_health_once() {
   local probe_url="$1" code
   code="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "$probe_url" 2>/dev/null || true)"
@@ -230,10 +180,6 @@ dasharr_wait_for_http() {
   return 1
 }
 
-# Write the per-service env file only when absent. Existing files are
-# preserved byte-for-byte and only re-chmodded to 0600: a new database
-# password would break the matching PostgreSQL role and a new API_KEY
-# would invalidate the web UI login secret.
 dasharr_write_env_file() {
   local db_password="$1" api_key="$2"
   mkdir -p "$DASHARR_ROOT"
@@ -269,89 +215,355 @@ dasharr_seed_env_file() {
   msg_ok "Generated Dasharr secrets into ${DASHARR_ENV_FILE} (mode 0600, never printed)"
 }
 
+dasharr_resolve_tag() {
+  if [[ "$DASHARR_VERSION" != "latest" ]]; then
+    printf '%s\n' "$DASHARR_VERSION"
+    return 0
+  fi
+  local tag=""
+  tag="$(curl -fsSL "${CURL_HTTPS_OPTS[@]}" --connect-timeout 5 --max-time 30 \
+    "https://api.github.com/repos/Arcadia-Solutions/Dasharr/releases/latest" | jq -r '.tag_name // empty')" || return 1
+  if [[ ! "$tag" =~ ^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$ || "$tag" == *".."* ]]; then
+    return 1
+  fi
+  printf '%s\n' "$tag"
+}
+
+dasharr_write_launcher() {
+  local launcher_path="$1" app_version="$2"
+  cat >"$launcher_path" <<'EOS'
+#!/usr/bin/env bash
+set -euo pipefail
+
+DASHARR_VERSION="__VERSION__"
+DASHARR_NGINX="nginx"
+DASHARR_VAR_DEFAULT="/opt/dasharr/var/dasharr"
+
+dasharr_usage() {
+  cat <<'USAGE'
+Usage: dasharr [command]
+
+  (no command)  run the frontend (nginx) and the Rust backend together
+  backend       run only the Rust API backend (loopback DASHARR_BACKEND_PORT, default 18031)
+  frontend      run only the nginx frontend (DASHARR_HOST/DASHARR_PORT, default 127.0.0.1/18030)
+  -h, --help    show this help
+  --version     print the installed Dasharr version
+USAGE
+}
+
+case "${1:-}" in
+-h | --help)
+  dasharr_usage
+  exit 0
+  ;;
+--version)
+  printf 'dasharr %s (upstream Arcadia-Solutions/Dasharr %s)\n' \
+    "$DASHARR_VERSION" "$DASHARR_VERSION"
+  exit 0
+  ;;
+"") MODE="all" ;;
+backend | frontend) MODE="$1" ;;
+*)
+  printf 'dasharr: unknown command: %s\n' "$1" >&2
+  exit 2
+  ;;
+esac
+
+DASHARR_LIBEXEC="$(cd "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)"
+DASHARR_VAR="${DASHARR_VAR:-$DASHARR_VAR_DEFAULT}"
+DASHARR_HOST="${DASHARR_HOST:-127.0.0.1}"
+DASHARR_PORT="${DASHARR_PORT:-18030}"
+DASHARR_BACKEND_PORT="${DASHARR_BACKEND_PORT:-18031}"
+
+if [[ ! "$DASHARR_BACKEND_PORT" =~ ^[0-9]+$ ]] \
+  || [[ ! "$DASHARR_PORT" =~ ^[0-9]+$ ]] \
+  || [[ ! "$DASHARR_HOST" =~ ^[A-Za-z0-9._-]+$ ]]; then
+  printf 'dasharr: error: invalid DASHARR_HOST/DASHARR_PORT/DASHARR_BACKEND_PORT\n' >&2
+  exit 1
+fi
+
+if [[ "$MODE" != "frontend" ]]; then
+  export ENV="${ENV:-Docker}"
+  export WEB_SERVER_PORT="$DASHARR_BACKEND_PORT"
+fi
+
+dasharr_start_backend() {
+  exec "$DASHARR_LIBEXEC/dasharr-backend"
+}
+
+dasharr_start_frontend() {
+  set -e
+  local run_dir="$DASHARR_VAR/run/nginx"
+  mkdir -p "$run_dir/logs" "$run_dir/tmp/client_body" \
+    "$run_dir/tmp/proxy" "$run_dir/tmp/fastcgi" \
+    "$run_dir/tmp/uwsgi" "$run_dir/tmp/scgi"
+  run_dir="$(cd -- "$run_dir" && pwd -P)"
+  cp "$DASHARR_LIBEXEC/nginx-mime.types" "$run_dir/mime.types"
+  cat >"$run_dir/nginx.conf" <<EOF
+pid "$run_dir/nginx.pid";
+error_log "$run_dir/logs/error.log";
+worker_processes 1;
+events { worker_connections 1024; }
+http {
+    access_log "$run_dir/logs/access.log";
+    client_body_temp_path "$run_dir/tmp/client_body";
+    proxy_temp_path "$run_dir/tmp/proxy";
+    fastcgi_temp_path "$run_dir/tmp/fastcgi";
+    uwsgi_temp_path "$run_dir/tmp/uwsgi";
+    scgi_temp_path "$run_dir/tmp/scgi";
+    include "$run_dir/mime.types";
+    default_type application/octet-stream;
+    sendfile on;
+    server {
+        listen ${DASHARR_HOST}:${DASHARR_PORT};
+        server_name localhost;
+        root "$DASHARR_LIBEXEC/frontend";
+        index index.html;
+        location / { try_files \$uri /index.html; }
+        location /api/ {
+            proxy_pass http://127.0.0.1:${DASHARR_BACKEND_PORT};
+            proxy_set_header Host \$host;
+            proxy_set_header X-Real-IP \$remote_addr;
+            proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto \$scheme;
+        }
+        location ~ \.css\$ { add_header Content-Type text/css; }
+        location ~ \.js\$ { add_header Content-Type application/javascript; }
+        location ~* \.(?:ico|css|js|gif|jpe?g|png|woff2?|eot|ttf|svg)\$ {
+            expires 6M;
+            access_log off;
+            add_header Cache-Control "public";
+        }
+    }
+}
+EOF
+  exec "$DASHARR_NGINX" -c "$run_dir/nginx.conf" -p "$run_dir" -g 'daemon off;'
+}
+
+case "$MODE" in
+backend) dasharr_start_backend ;;
+frontend) dasharr_start_frontend ;;
+all)
+  backend_pid=""
+  frontend_pid=""
+  done_dir="$(mktemp -d "${TMPDIR:-/tmp}/dasharr-done.XXXXXX")" || exit 1
+  done_fifo="$done_dir/fifo"
+  mkfifo "$done_fifo" || exit 1
+  # shellcheck disable=SC2329
+  dasharr_cleanup() {
+    local pid job_pids pids=""
+    job_pids="$(jobs -p)"
+    # shellcheck disable=SC2086
+    for pid in "$backend_pid" "$frontend_pid" $job_pids; do
+      [[ -n "$pid" ]] || continue
+      case " $pids " in
+      *" $pid "*) continue ;;
+      *) ;;
+      esac
+      pids="${pids:+$pids }$pid"
+      kill "$pid" 2>/dev/null || true
+    done
+    for pid in $pids; do
+      wait "$pid" 2>/dev/null || true
+    done
+    if [[ -n "${done_dir:-}" ]]; then
+      rm -f -- "$done_dir/fifo" 2>/dev/null || true
+      rmdir -- "$done_dir" 2>/dev/null || true
+    fi
+  }
+  trap dasharr_cleanup EXIT
+  trap 'exit 143' TERM
+  trap 'exit 130' INT
+  # shellcheck disable=SC2329
+  dasharr_watcher_cleanup() {
+    local pid job_pids pids=""
+    job_pids="$(jobs -p)"
+    # shellcheck disable=SC2086
+    for pid in "${dasharr_comp:-}" $job_pids; do
+      [[ -n "$pid" ]] || continue
+      case " $pids " in
+      *" $pid "*) continue ;;
+      *) ;;
+      esac
+      pids="${pids:+$pids }$pid"
+      kill "$pid" 2>/dev/null || true
+    done
+    for pid in $pids; do
+      wait "$pid" 2>/dev/null || true
+    done
+  }
+  set +e
+  (
+    trap dasharr_watcher_cleanup EXIT
+    dasharr_start_backend &
+    dasharr_comp=$!
+    wait "$dasharr_comp"
+    rc=$?
+    dasharr_comp=""
+    echo "backend $rc" >"$done_fifo"
+  ) &
+  backend_pid=$!
+  (
+    trap dasharr_watcher_cleanup EXIT
+    dasharr_start_frontend &
+    dasharr_comp=$!
+    wait "$dasharr_comp"
+    rc=$?
+    dasharr_comp=""
+    echo "frontend $rc" >"$done_fifo"
+  ) &
+  frontend_pid=$!
+  first_kind=""
+  first_rc=""
+  read -r first_kind first_rc <"$done_fifo"
+  case "$first_rc" in
+  '' | *[!0-9]*) first_rc=1 ;;
+  *) ;;
+  esac
+  kill "$backend_pid" "$frontend_pid" 2>/dev/null || true
+  wait "$backend_pid" 2>/dev/null || true
+  wait "$frontend_pid" 2>/dev/null || true
+  set -e
+  rm -f -- "$done_fifo"
+  rmdir -- "$done_dir" 2>/dev/null || true
+  trap - EXIT INT TERM
+  exit "$first_rc"
+  ;;
+*)
+  exit 2
+  ;;
+esac
+EOS
+  sed -i "s|__VERSION__|${app_version}|g" "$launcher_path"
+  chmod 0755 "$launcher_path"
+}
+
 msg_info "Installing Dependencies"
 $STD apt install -y \
+  build-essential \
   ca-certificates \
   curl \
   jq \
+  libssl-dev \
   libssl3t64 \
   nginx \
   openssl \
+  pkg-config \
   python3 \
-  zstd
+  unzip
+if ! command -v nginx >/dev/null 2>&1; then
+  msg_error "nginx not found on PATH after apt install"
+  exit 1
+fi
 msg_ok "Installed Dependencies"
+
+msg_info "Installing Node.js and Rust build toolchains"
+NODE_VERSION="24" setup_nodejs
+setup_rust
+export PATH="/root/.cargo/bin:${PATH}"
+msg_ok "Installed Node.js ($(node -v)) and Rust ($(rustc --version | awk '{print $2}'))"
 
 msg_info "Installing PostgreSQL 16"
 PG_VERSION="16" setup_postgresql
 msg_ok "Installed PostgreSQL 16"
 
-msg_info "Fetching tap-pkg helper"
-mkdir -p /usr/local/lib/heretek
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/heretek/tap-pkg.func \
-  "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
+msg_info "Resolving Dasharr release version"
+TARGET_TAG="$(dasharr_resolve_tag)" || {
+  msg_error "Failed to resolve Dasharr release version"
+  exit 1
+}
+TARGET_VERSION="${TARGET_TAG#v}"
+msg_ok "Resolved Dasharr ${TARGET_TAG}"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (dasharr-latest / dasharr-<version>, never the
-# repository-wide latest), so point tap-pkg at the per-package tag
-# unless the operator preset TAP_RELEASE_BASE; tap-pkg.func keeps a
-# preset value. Until the dasharr standalone artifact is published this
-# fails closed and activates nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/dasharr-latest"
-  export TAP_RELEASE_BASE
-fi
-
-msg_info "Installing Dasharr from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts
-# array, but the per-package tap release ships a releases-shaped
-# manifest ({"schema_version":1,"package":...,"latest":...,
-# "releases":{"0.5.1":{"linux-x86_64":{...}}}}), so resolving "latest"
-# finds no entry and fails closed. Keep the pin in step with
-# homebrew-tap pkg/packages.json.
-if ! tap_pkg_install "$DASHARR_PACKAGE" "$DASHARR_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of dasharr failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=dasharr); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+msg_info "Building Dasharr ${TARGET_TAG} natively"
+BUILD_TMP="$(mktemp -d)"
+trap 'rm -rf "$BUILD_TMP"' EXIT
+ARCHIVE_URL="https://github.com/Arcadia-Solutions/Dasharr/archive/refs/tags/${TARGET_TAG}.tar.gz"
+curl -fsSL "${CURL_HTTPS_OPTS[@]}" --connect-timeout 10 --max-time 300 \
+  -o "${BUILD_TMP}/src.tar.gz" "$ARCHIVE_URL" || {
+  msg_error "Failed to download Dasharr source from ${ARCHIVE_URL}"
+  exit 1
+}
+curl -fsSL "${CURL_HTTPS_OPTS[@]}" --connect-timeout 10 --max-time 180 \
+  -o "${BUILD_TMP}/swagger-ui.zip" "$SWAGGER_UI_URL" || {
+  msg_error "Failed to download Swagger UI archive"
+  exit 1
+}
+if ! printf '%s  %s\n' "$SWAGGER_UI_SHA256" "${BUILD_TMP}/swagger-ui.zip" | sha256sum -c - >/dev/null 2>&1; then
+  msg_error "Swagger UI archive checksum mismatch"
   exit 1
 fi
-if [[ ! -x "$DASHARR_LAUNCHER" ]]; then
-  msg_error "Tap package activated but ${DASHARR_LAUNCHER} is missing or not executable."
+
+mkdir -p "${BUILD_TMP}/src" "${BUILD_TMP}/home" "${BUILD_TMP}/cargo-root"
+tar --no-same-owner --strip-components=1 -xzf "${BUILD_TMP}/src.tar.gz" -C "${BUILD_TMP}/src"
+
+RELEASE_DIR="${DASHARR_RELEASES_DIR}/${TARGET_VERSION}"
+STAGING_DIR="${RELEASE_DIR}.staging"
+LIBEXEC_DIR="${STAGING_DIR}/libexec"
+rm -rf "$STAGING_DIR"
+mkdir -p "${STAGING_DIR}/bin" "${LIBEXEC_DIR}/frontend"
+
+(
+  export HOME="${BUILD_TMP}/home"
+  export CI=true
+  cd "${BUILD_TMP}/src/frontend"
+  $STD npm ci --no-audit --no-fund --maxsockets 1 --fetch-retries=5 \
+    --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
+  $STD npx vite build
+)
+cp -a "${BUILD_TMP}/src/frontend/dist/." "${LIBEXEC_DIR}/frontend/"
+
+(
+  export HOME="${BUILD_TMP}/home"
+  export SQLX_OFFLINE=true
+  export SWAGGER_UI_DOWNLOAD_URL="file://${BUILD_TMP}/swagger-ui.zip"
+  cd "${BUILD_TMP}/src"
+  $STD cargo install --locked --root "${BUILD_TMP}/cargo-root" --path backend
+)
+if [[ ! -x "${BUILD_TMP}/cargo-root/bin/dasharr" ]]; then
+  msg_error "Dasharr backend binary missing after cargo install"
   exit 1
 fi
+install -m 0755 "${BUILD_TMP}/cargo-root/bin/dasharr" "${LIBEXEC_DIR}/dasharr-backend"
+
+cat >"${LIBEXEC_DIR}/nginx-mime.types" <<'MIME'
+types {
+    text/html html htm shtml;
+    text/css css;
+    text/javascript js mjs;
+    text/markdown md;
+    text/plain txt;
+    text/xml xml;
+    application/json json;
+    application/ld+json jsonld;
+    application/pdf pdf;
+    application/octet-stream bin exe dll deb dmg iso img msi;
+    image/gif gif;
+    image/jpeg jpeg jpg;
+    image/png png;
+    image/svg+xml svg;
+    image/webp webp;
+    image/x-icon ico;
+    image/avif avif;
+    font/woff woff;
+    font/woff2 woff2;
+    font/ttf ttf;
+    font/otf otf;
+    audio/mpeg mp3;
+    audio/ogg ogg;
+    video/mp4 mp4;
+    video/webm webm;
+}
+MIME
+
+dasharr_write_launcher "${LIBEXEC_DIR}/dasharr" "$TARGET_VERSION"
+ln -s ../libexec/dasharr "${STAGING_DIR}/bin/dasharr"
+
+rm -rf "$RELEASE_DIR"
+mv "$STAGING_DIR" "$RELEASE_DIR"
+ln -sfn "$RELEASE_DIR" "$DASHARR_CURRENT"
 ln -sf "$DASHARR_LAUNCHER" "$DASHARR_BIN"
-msg_ok "Installed Dasharr from the tap ($("$DASHARR_BIN" --version 2>/dev/null || printf 'version probe failed'))"
-
-# The nginx frontend is launched from the launcher's relocated nginx
-# path. Fail closed instead of enabling a service that cannot start if
-# the package was not relocated for a standalone host or nginx is
-# unavailable.
-dasharr_launcher_nginx="$(sed -n 's/^DASHARR_NGINX="\(.*\)"$/\1/p' "$(readlink -f "$DASHARR_LAUNCHER")" | head -n 1)"
-case "$dasharr_launcher_nginx" in
-'' | 'nginx')
-  if [[ "$dasharr_launcher_nginx" == "nginx" ]] && ! command -v nginx >/dev/null 2>&1; then
-    msg_error "Dasharr launcher uses nginx from PATH, but nginx is not installed."
-    exit 1
-  elif [[ -z "$dasharr_launcher_nginx" ]]; then
-    msg_error "Dasharr launcher is missing DASHARR_NGINX; refusing to enable a dead service."
-    exit 1
-  fi
-  ;;
-/*)
-  if [[ ! -x "$dasharr_launcher_nginx" ]]; then
-    msg_error "Dasharr launcher points at nonexistent nginx ${dasharr_launcher_nginx}; the standalone package is not relocated for this host yet. Refusing to enable a dead service."
-    exit 1
-  fi
-  ;;
-*)
-  if ! command -v "$dasharr_launcher_nginx" >/dev/null 2>&1; then
-    msg_error "Dasharr launcher nginx runtime '${dasharr_launcher_nginx}' is not on PATH."
-    exit 1
-  fi
-  ;;
-esac
-unset dasharr_launcher_nginx
+msg_ok "Installed Dasharr ${TARGET_VERSION} ($("$DASHARR_BIN" --version 2>/dev/null || printf 'version probe failed'))"
 
 msg_info "Creating Dasharr state directory"
 mkdir -p "$DASHARR_VAR"
@@ -360,17 +572,10 @@ msg_ok "Created state directory"
 
 msg_info "Seeding Dasharr service environment and PostgreSQL database"
 if [[ -s "$DASHARR_ENV_FILE" ]]; then
-  # Never regenerate secrets over an existing env file: the running
-  # backend/PostgreSQL agree on the database password already stored
-  # there, and changing API_KEY would invalidate the web UI login.
-  # Recover nothing here; the preserved env file is used as-is.
   dasharr_seed_env_file "" ""
 else
   dasharr_db_password="$(openssl rand -hex 32)"
   dasharr_api_key="$(openssl rand -hex 32)"
-  # Pre-create the credentials file mode 0600 so the helper's append
-  # never lands in a world-readable file, then enforce the mode again
-  # after the helper has written the generated password into it.
   (
     umask 077
     : >"$DASHARR_DB_CREDS_FILE"
@@ -382,9 +587,6 @@ else
 fi
 chmod 600 "$DASHARR_ENV_FILE"
 
-# Operator copy of the generated credentials for pubkey-less root
-# access inside the container. Values are read back from the env file
-# and written without ever being printed to the terminal or journal.
 if [[ ! -s "$DASHARR_CREDS_FILE" ]]; then
   (
     umask 077
@@ -439,18 +641,18 @@ if ! dasharr_wait_for_http; then
   msg_error "Dasharr did not pass the HTTP probe within ${DASHARR_PROBE_DEADLINE} seconds on $(dasharr_env_host):$(dasharr_env_port). Check: journalctl -u ${DASHARR_SERVICE}"
   exit 1
 fi
+printf '%s\n' "$TARGET_VERSION" >"$DASHARR_VERSION_FILE"
 msg_ok "Dasharr health probe passed"
 
 case "$(dasharr_env_host)" in
 127.* | localhost)
-  msg_info "Note: Dasharr binds loopback ($(dasharr_env_host):$(dasharr_env_port)) in plain HTTP. For LAN or public use set DASHARR_HOST/DASHARR_PORT in ${DASHARR_ENV_FILE}, put a TLS reverse proxy on your public hostname in front (the packaged nginx frontend has no TLS listener configured), and restart: systemctl restart ${DASHARR_SERVICE}. Do not expose the plain-HTTP bind raw to the internet."
+  msg_info "Note: Dasharr binds loopback ($(dasharr_env_host):$(dasharr_env_port)) in plain HTTP. For LAN or public use set DASHARR_HOST/DASHARR_PORT in ${DASHARR_ENV_FILE}, put a TLS reverse proxy on your public hostname in front, and restart: systemctl restart ${DASHARR_SERVICE}. Do not expose the plain-HTTP bind raw to the internet."
   ;;
 *)
-  msg_info "Warning: Dasharr binds $(dasharr_env_host):$(dasharr_env_port) in plain HTTP (the packaged nginx frontend has no TLS listener configured). Do not expose it raw to the internet; front it with a TLS reverse proxy and/or restrict it to a trusted network."
+  msg_info "Warning: Dasharr binds $(dasharr_env_host):$(dasharr_env_port) in plain HTTP. Do not expose it raw to the internet; front it with a TLS reverse proxy and/or restrict it to a trusted network."
   ;;
 esac
 msg_info "Note: API_KEY is the web UI login secret (sent as the api-key header) and there are no default credentials; read the generated API_KEY from ${DASHARR_CREDS_FILE} or ${DASHARR_ENV_FILE}, then add your private trackers and indexer credentials in the web UI after first start (stored in PostgreSQL)."
-msg_info "Note: updates via /usr/bin/update use tap_pkg_update with the exact pinned version ${DASHARR_VERSION} from the per-package dasharr-latest release (tap_pkg_update latest fails closed on the releases-shaped per-package manifest; bump the script pin in step with homebrew-tap pkg/packages.json)."
 
 motd_ssh
 customize

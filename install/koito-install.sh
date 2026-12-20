@@ -14,48 +14,35 @@ network_check
 update_os
 
 # Koito settings. All values can be preset for unattended installs.
-#   KOITO_VERSION     Tap package version (default: 0.3.2, the version
-#                     pinned by homebrew-tap pkg/packages.json and its
-#                     formula; exact versions only, "latest" is refused).
-#   KOITO_BIND_ADDR   Listen address written to the env file as
-#                     KOITO_BIND_ADDR (default: var_koito_host from the
-#                     ct script, else 127.0.0.1, the tap formula service
-#                     bind. Set 0.0.0.0 or a LAN address only behind a
-#                     TLS reverse proxy: the Go server speaks plain HTTP.)
-#   KOITO_LISTEN_PORT Listen port (default: var_koito_port from the ct
-#                     script, else 18117, the tap registry port;
-#                     upstream's default is 4110)
-#   TAP_ARCH          Tap package arch (default: linux-x86_64, the only
-#                     arch the standalone pipeline publishes for this
-#                     package)
-#   TAP_RELEASE_BASE  Tap release base override (default: the per-package
-#                     koito-latest rolling release)
-# Koito v0.3.2 is SQLite-only: the database, imports and image cache live
-# under /opt/koito/var/koito/config (mode 0700, outside the versioned tap
-# keg) and embedded migrations run at startup; no external database is
-# provisioned and KOITO_DATABASE_URL must stay unset. The Go server links
-# host libvips.so.42, installed below via Debian libvips42t64 (trixie; libvips42 on bookworm). The admin
-# password is generated once (openssl rand -hex 32) into the mode-0600
-# env file and never regenerated over an existing file; upstream logs the
-# created credentials on first start, so the install output never prints
-# them and the operator should change the password after first login.
-KOITO_VERSION="${KOITO_VERSION:-0.3.2}"
+#   KOITO_VERSION       Upstream tag or "latest" (default: latest)
+#   KOITO_BIND_ADDR     Listen address written to koito.env (default:
+#                       var_koito_host from the ct script, else
+#                       127.0.0.1).
+#   KOITO_LISTEN_PORT   Listen port written to koito.env (default:
+#                       var_koito_port from the ct script, else 18117).
+# Koito v0.3.x is SQLite-only with embedded migrations (KOITO_DATABASE_URL
+# must stay unset). State lives in KOITO_CONFIG_DIR (/opt/koito/var/koito/config).
+KOITO_VERSION="${KOITO_VERSION:-latest}"
 KOITO_BIND_ADDR="${KOITO_BIND_ADDR:-${var_koito_host:-127.0.0.1}}"
 KOITO_LISTEN_PORT="${KOITO_LISTEN_PORT:-${var_koito_port:-18117}}"
-TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
-# Stable per-service env file outside the versioned tap keg (the
-# standalone analogue of the formula's brew-services koito.env). It holds
-# the generated admin password, so it is mode 0600.
+
+KOITO_BASE_DIR="/opt/koito"
+KOITO_RELEASES_DIR="/opt/koito/releases"
+KOITO_CURRENT_LINK="/opt/koito/current"
+KOITO_VAR_DIR="/opt/koito/var/koito"
 KOITO_ENV_FILE="/opt/koito/koito.env"
+KOITO_VERSION_FILE="/opt/koito/.installed_version"
 KOITO_CREDS_FILE="/root/koito-credentials.txt"
 KOITO_CONFIG_DIR="/opt/koito/var/koito/config"
 
-# Loopback, wildcard, localhost, or a dotted-quad IPv4 address with
-# each octet in range. Anything else (host names, paths, whitespace,
-# IPv6 literals) never reaches the env file.
+# HTTPS-only curl options shared by every download below.
+CURL_HTTPS_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2)
+
+# Loopback, wildcard, localhost, or a dotted-quad IPv4 address with each
+# octet in range.
 koito_bind_valid() {
-  local bind="$1" o1 o2 o3 o4 octet
-  case "$bind" in
+  local host="$1" o1 o2 o3 o4 octet
+  case "$host" in
   0.0.0.0 | localhost)
     return 0
     ;;
@@ -63,7 +50,7 @@ koito_bind_valid() {
     # Anything else falls through to the dotted-quad IPv4 check below.
     ;;
   esac
-  if [[ "$bind" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
+  if [[ "$host" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
     o1="${BASH_REMATCH[1]}"
     o2="${BASH_REMATCH[2]}"
     o3="${BASH_REMATCH[3]}"
@@ -81,16 +68,12 @@ koito_bind_valid() {
 koito_port_valid() {
   local name="$1" port="$2"
   case "$port" in
-  '' | *[!0-9]*)
+  '' | 0* | *[!0-9]*)
     msg_error "Invalid ${name} value: $port"
     return 1
     ;;
-  0*)
-    msg_error "Invalid ${name} value: $port (no leading zeros)"
-    return 1
-    ;;
   *)
-    # All-digit port passes through; the range check below applies.
+    # All-digit port without leading zero passes through; range check applies.
     ;;
   esac
   if ((port < 1 || port > 65535)); then
@@ -104,23 +87,19 @@ if ! koito_port_valid KOITO_LISTEN_PORT "$KOITO_LISTEN_PORT"; then
   exit 1
 fi
 if ! koito_bind_valid "$KOITO_BIND_ADDR"; then
-  msg_error "Invalid KOITO_BIND_ADDR value: $KOITO_BIND_ADDR (expected 127.0.0.1, 0.0.0.0, localhost, or an IPv4 address)"
+  msg_error "Invalid KOITO_BIND_ADDR value: $KOITO_BIND_ADDR (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
   exit 1
 fi
-if [[ "$KOITO_VERSION" == "latest" || ! "$KOITO_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$KOITO_VERSION" == *".."* ]]; then
-  msg_error "Invalid KOITO_VERSION value: $KOITO_VERSION (expected an exact version such as 0.3.2)"
+if [[ "$KOITO_VERSION" != "latest" && (! "$KOITO_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$KOITO_VERSION" == *".."*) ]]; then
+  msg_error "Invalid KOITO_VERSION value: $KOITO_VERSION"
   exit 1
 fi
 
-# Read one KEY from the per-service env file without printing secrets
-# to the terminal. Callers pass only the fixed key names below.
 koito_env_value() {
   local key="$1"
   sed -n "s/^${key}=//p" "$KOITO_ENV_FILE" 2>/dev/null | tail -n 1
 }
 
-# KOITO_BIND_ADDR/KOITO_LISTEN_PORT from the env file (operator-editable
-# after install), falling back to the validated install-time values.
 koito_env_host() {
   local host=""
   if [[ -s "$KOITO_ENV_FILE" ]]; then
@@ -148,8 +127,6 @@ koito_env_port() {
   printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 koito_probe_host() {
   local host="$1"
   case "$host" in
@@ -162,9 +139,6 @@ koito_probe_host() {
   esac
 }
 
-# One bounded probe of the upstream health route. Koito serves
-# GET /apis/web/v1/health (engine/routes.go) with HTTP 200 and an empty
-# body once ready, and 503 "not ready" before that.
 koito_health_once() {
   local probe_url="$1" code
   code="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "$probe_url" 2>/dev/null || true)"
@@ -180,8 +154,6 @@ koito_wait_for_health() {
     probe_url="http://127.0.0.1:${port}/apis/web/v1/health"
     ;;
   *)
-    # A specific LAN bind is probed scheme-less (curl defaults to HTTP;
-    # the server has no TLS listener).
     probe_url="${probe_host}:${port}/apis/web/v1/health"
     ;;
   esac
@@ -195,67 +167,298 @@ koito_wait_for_health() {
   return 1
 }
 
+koito_resolve_version() {
+  if [[ "$KOITO_VERSION" != "latest" ]]; then
+    printf '%s\n' "${KOITO_VERSION#v}"
+    return 0
+  fi
+  local tag=""
+  tag="$(curl -fsSL "${CURL_HTTPS_OPTS[@]}" --connect-timeout 5 --max-time 30 \
+    "https://api.github.com/repos/gabehf/Koito/releases/latest" | jq -r '.tag_name // empty')" || return 1
+  tag="${tag#v}"
+  if [[ ! "$tag" =~ ^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$ || "$tag" == *".."* ]]; then
+    return 1
+  fi
+  printf '%s\n' "$tag"
+}
+
+koito_write_launcher() {
+  local launcher_path="$1" app_version="$2"
+  cat >"$launcher_path" <<'EOS'
+#!/usr/bin/env bash
+set -euo pipefail
+
+KOITO_VERSION="__VERSION__"
+KOITO_VAR_DEFAULT="/opt/koito/var/koito"
+
+koito_usage() {
+  cat <<'USAGE'
+Usage: koito [command]
+
+  (no command)  run the Koito music scrobbler server (foreground)
+  reset-password
+                reset the admin password to a random value and print it once
+  -h, --help    show this help
+  --version     print the installed Koito version
+USAGE
+}
+
+koito_env_or_file() {
+  local name="$1"
+  local direct="${!name:-}"
+  local file_var="${name}_FILE"
+  local file_path="${!file_var:-}"
+  local content
+  if [[ -n "$direct" ]]; then
+    printf '%s\n' "$direct"
+    return 0
+  fi
+  if [[ -z "$file_path" ]]; then
+    return 0
+  fi
+  if [[ ! -f "$file_path" || ! -r "$file_path" ]]; then
+    printf 'koito: cannot read %s: %s\n' "$file_var" "$file_path" >&2
+    return 1
+  fi
+  content="$(<"$file_path")" || {
+    printf 'koito: cannot read %s: %s\n' "$file_var" "$file_path" >&2
+    return 1
+  }
+  content="${content#"${content%%[![:space:]]*}"}"
+  content="${content%"${content##*[![:space:]]}"}"
+  printf '%s\n' "$content"
+}
+
+koito_abs_path() {
+  local path="$1"
+  if [[ "$path" = /* ]]; then
+    printf '%s\n' "$path"
+  else
+    printf '%s/%s\n' "$PWD" "$path"
+  fi
+}
+
+if [[ -n "${KOITO_DEFAULT_PASSWORD_FILE:-}" ]]; then
+  KOITO_DEFAULT_PASSWORD_FILE="$(koito_abs_path "$KOITO_DEFAULT_PASSWORD_FILE")"
+  export KOITO_DEFAULT_PASSWORD_FILE
+fi
+
+case "${1:-}" in
+-h | --help)
+  koito_usage
+  exit 0
+  ;;
+--version)
+  printf 'koito %s (upstream gabehf/Koito %s)\n' "$KOITO_VERSION" "$KOITO_VERSION"
+  exit 0
+  ;;
+reset-password)
+  KOITO_LIBEXEC="$(cd "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)"
+  KOITO_VAR="${KOITO_VAR:-$KOITO_VAR_DEFAULT}"
+  KOITO_VAR="$(koito_abs_path "$KOITO_VAR")"
+  KOITO_CONFIG_DIR="$(koito_env_or_file KOITO_CONFIG_DIR)" || exit 1
+  KOITO_CONFIG_DIR="${KOITO_CONFIG_DIR:-$KOITO_VAR/config}"
+  KOITO_CONFIG_DIR="$(koito_abs_path "$KOITO_CONFIG_DIR")"
+  export KOITO_CONFIG_DIR
+  case "${KOITO_LOG_LEVEL:-}" in
+  debug | info) ;;
+  *) export KOITO_LOG_LEVEL=info ;;
+  esac
+  cd "$KOITO_LIBEXEC/koito-app"
+  exec "$KOITO_LIBEXEC/koito-server" reset-password
+  ;;
+"")
+  ;;
+*)
+  printf 'koito: unknown command: %s (see --help)\n' "$1" >&2
+  exit 2
+  ;;
+esac
+
+KOITO_LIBEXEC="$(cd "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)"
+KOITO_VAR="${KOITO_VAR:-$KOITO_VAR_DEFAULT}"
+KOITO_VAR="$(koito_abs_path "$KOITO_VAR")"
+
+koito_default_password="$(koito_env_or_file KOITO_DEFAULT_PASSWORD)" || exit 1
+if [[ -z "$koito_default_password" ]]; then
+  printf 'koito: KOITO_DEFAULT_PASSWORD is not set; set a unique admin password (at least 8 characters) in the service env file\n' >&2
+  exit 1
+fi
+if ((${#koito_default_password} < 8)); then
+  printf 'koito: KOITO_DEFAULT_PASSWORD must be at least 8 characters (upstream user creation minimum)\n' >&2
+  exit 1
+fi
+
+KOITO_BIND_ADDR="$(koito_env_or_file KOITO_BIND_ADDR)" || exit 1
+KOITO_BIND_ADDR="${KOITO_BIND_ADDR:-127.0.0.1}"
+KOITO_LISTEN_PORT="$(koito_env_or_file KOITO_LISTEN_PORT)" || exit 1
+KOITO_LISTEN_PORT="${KOITO_LISTEN_PORT:-18117}"
+if [[ ! "$KOITO_LISTEN_PORT" =~ ^[1-9][0-9]{0,4}$ ]] || ((KOITO_LISTEN_PORT > 65535)); then
+  printf 'koito: invalid KOITO_LISTEN_PORT: %s (expected 1-65535)\n' "$KOITO_LISTEN_PORT" >&2
+  exit 1
+fi
+if [[ ! "$KOITO_BIND_ADDR" =~ ^[A-Za-z0-9.-]+$ ]]; then
+  printf 'koito: invalid KOITO_BIND_ADDR: %s (use an IPv4 address or hostname such as 127.0.0.1)\n' "$KOITO_BIND_ADDR" >&2
+  exit 1
+fi
+export KOITO_BIND_ADDR KOITO_LISTEN_PORT
+
+KOITO_CONFIG_DIR="$(koito_env_or_file KOITO_CONFIG_DIR)" || exit 1
+KOITO_CONFIG_DIR="${KOITO_CONFIG_DIR:-$KOITO_VAR/config}"
+KOITO_CONFIG_DIR="$(koito_abs_path "$KOITO_CONFIG_DIR")"
+export KOITO_CONFIG_DIR
+umask 077
+mkdir -p "$KOITO_CONFIG_DIR"
+chmod 700 "$KOITO_CONFIG_DIR"
+
+cd "$KOITO_LIBEXEC/koito-app"
+exec "$KOITO_LIBEXEC/koito-server" "$@"
+EOS
+  sed -i "s|__VERSION__|${app_version}|g" "$launcher_path"
+  chmod 0755 "$launcher_path"
+}
+
 msg_info "Installing Dependencies"
 $STD apt install -y \
+  build-essential \
   ca-certificates \
   curl \
+  gzip \
   jq \
+  libvips-dev \
   libvips42t64 \
   openssl \
-  zstd
+  pkg-config \
+  python3
 msg_ok "Installed Dependencies"
 
 if ! ldconfig -p 2>/dev/null | grep -q 'libvips\.so\.42'; then
-  msg_error "libvips.so.42 is not available in the loader cache; the Koito server links it and cannot start. Install Debian's libvips42t64 package (trixie; libvips42 on bookworm) and retry."
+  msg_error "libvips.so.42 is not available in the loader cache; the Koito server links it and cannot start."
   exit 1
 fi
 
-msg_info "Fetching tap-pkg helper"
-mkdir -p /usr/local/lib/heretek
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/heretek/tap-pkg.func \
-  "${COMMUNITY_SCRIPTS_URL}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
+msg_info "Installing Node.js and Go build toolchains"
+NODE_VERSION="24" setup_nodejs
+setup_go
+msg_ok "Installed Node.js ($(node -v)) and Go ($(go version | awk '{print $3}'))"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (koito-latest / koito-<version>, never the repository-wide
-# latest), so point tap-pkg at the per-package tag unless the operator
-# preset TAP_RELEASE_BASE; tap-pkg.func keeps a preset value. Until the
-# koito standalone artifact is published this fails closed and activates
-# nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/koito-latest"
-  export TAP_RELEASE_BASE
+msg_info "Resolving Koito release version"
+TARGET_VERSION="$(koito_resolve_version)" || {
+  msg_error "Failed to resolve Koito release version"
+  exit 1
+}
+msg_ok "Resolved Koito v${TARGET_VERSION}"
+
+msg_info "Building Koito v${TARGET_VERSION} natively"
+BUILD_TMP="$(mktemp -d)"
+trap 'rm -rf "$BUILD_TMP"' EXIT
+ARCHIVE_URL="https://github.com/gabehf/Koito/archive/refs/tags/v${TARGET_VERSION}.tar.gz"
+curl -fsSL "${CURL_HTTPS_OPTS[@]}" --connect-timeout 10 --max-time 300 \
+  -o "${BUILD_TMP}/src.tar.gz" "$ARCHIVE_URL" || {
+  msg_error "Failed to download Koito source from ${ARCHIVE_URL}"
+  exit 1
+}
+mkdir -p "${BUILD_TMP}/src" "${BUILD_TMP}/home" "${BUILD_TMP}/yarn-cli"
+tar --no-same-owner --strip-components=1 -xzf "${BUILD_TMP}/src.tar.gz" -C "${BUILD_TMP}/src"
+
+(
+  export HOME="${build_tmp:-${BUILD_TMP}}/home"
+  export CI=true
+  cd "${BUILD_TMP}/yarn-cli"
+  $STD npm install --no-save --no-audit --no-fund --maxsockets 1 --fetch-retries=5 \
+    --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 @yarnpkg/cli-dist@4.14.1
+)
+YARN_JS="${BUILD_TMP}/yarn-cli/node_modules/@yarnpkg/cli-dist/bin/yarn.js"
+if [[ ! -f "$YARN_JS" ]]; then
+  msg_error "Yarn 4.14.1 CLI missing after npm install"
+  exit 1
 fi
 
-msg_info "Installing Koito from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts array,
-# but the per-package tap release ships a releases-shaped manifest
-# ({"schema_version":1,"package":...,"latest":...,
-# "releases":{"0.3.2":{"linux-x86_64":{...}}}}), so resolving "latest"
-# finds no entry and fails closed. Keep the pin in step with
-# homebrew-tap pkg/packages.json.
-if ! tap_pkg_install koito "$KOITO_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of koito failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=koito); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
-  exit 1
-fi
-if [[ ! -x /opt/koito/current/bin/koito ]]; then
-  msg_error "Tap package activated but /opt/koito/current/bin/koito is missing or not executable."
-  exit 1
-fi
-if [[ ! -x /opt/koito/current/libexec/koito-server ]]; then
-  msg_error "Tap package activated but /opt/koito/current/libexec/koito-server is missing or not executable."
-  exit 1
-fi
-ln -sf /opt/koito/current/bin/koito /usr/local/bin/koito
-msg_ok "Installed Koito from the tap ($(koito --version 2>/dev/null || printf 'version probe failed'))"
+(
+  export HOME="${BUILD_TMP}/home"
+  export CI=true
+  export YARN_ENABLE_TELEMETRY=0
+  export BUILD_TARGET=docker
+  export NODE_OPTIONS="--max-old-space-size=2048"
+  cd "${BUILD_TMP}/src/client"
+  $STD node "$YARN_JS" install --immutable
+  $STD node "$YARN_JS" run build
+)
+
+(
+  cd "${BUILD_TMP}/src/client/build/client"
+  find . -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' \) -exec gzip -k -9 {} +
+)
+
+python3 - "${BUILD_TMP}/src" <<'PY'
+import pathlib
+import sys
+
+root = pathlib.Path(sys.argv[1])
+engine_go = root / "engine" / "engine.go"
+text = engine_go.read_text(encoding="utf-8")
+old_msg = 'l.Info().Msgf("Engine: Default user created. Login: %s : %s", cfg.DefaultUsername(), cfg.DefaultPassword())'
+new_msg = 'l.Info().Msgf("Engine: Default user created. Login: %s", cfg.DefaultUsername())'
+if old_msg not in text and new_msg not in text:
+    sys.stderr.write("engine/engine.go missing expected password log call\n")
+    sys.exit(1)
+if old_msg in text:
+    engine_go.write_text(text.replace(old_msg, new_msg, 1), encoding="utf-8")
+PY
+
+RELEASE_DIR="${KOITO_RELEASES_DIR}/${TARGET_VERSION}"
+STAGING_DIR="${RELEASE_DIR}.staging"
+LIBEXEC_DIR="${STAGING_DIR}/libexec"
+APP_DIR="${LIBEXEC_DIR}/koito-app"
+rm -rf "$STAGING_DIR"
+mkdir -p "${STAGING_DIR}/bin" "${APP_DIR}/client"
+
+(
+  export HOME="${BUILD_TMP}/home"
+  export CGO_ENABLED=1
+  cd "${BUILD_TMP}/src"
+  $STD go mod download
+  bimg_dir="$(go list -m -f '{{.Dir}}' github.com/h2non/bimg)"
+  if [[ -n "$bimg_dir" && -d "$bimg_dir" ]]; then
+    bimg_local="${BUILD_TMP}/bimg-src"
+    cp -a "$bimg_dir" "$bimg_local"
+    chmod -R u+w "$bimg_local"
+    python3 - "$bimg_local" <<'PY'
+import pathlib
+import sys
+
+bimg = pathlib.Path(sys.argv[1])
+go_mod = bimg / "go.mod"
+if not go_mod.exists():
+    go_mod.write_text("module github.com/h2non/bimg\n", encoding="utf-8")
+vips_h = bimg / "vips.h"
+if vips_h.exists():
+    h_text = vips_h.read_text(encoding="utf-8")
+    vips_h.write_text(h_text.replace("#include <vips/vips7compat.h>\n", ""), encoding="utf-8")
+vips_go = bimg / "vips.go"
+if vips_go.exists():
+    g_text = vips_go.read_text(encoding="utf-8")
+    vips_go.write_text(g_text.replace("C.im__print_all()", "C.vips_object_print_all()"), encoding="utf-8")
+PY
+    go mod edit -replace "github.com/h2non/bimg=${bimg_local}"
+  fi
+  $STD go build -ldflags "-s -w -X main.Version=${TARGET_VERSION}" -o "${LIBEXEC_DIR}/koito-server" ./cmd/api
+)
+
+cp -a "${BUILD_TMP}/src/client/build" "${APP_DIR}/client/build"
+cp -a "${BUILD_TMP}/src/client/public" "${APP_DIR}/client/public"
+cp -a "${BUILD_TMP}/src/assets" "${APP_DIR}/assets"
+koito_write_launcher "${LIBEXEC_DIR}/koito" "$TARGET_VERSION"
+ln -s ../libexec/koito "${STAGING_DIR}/bin/koito"
+
+rm -rf "$RELEASE_DIR"
+mv "$STAGING_DIR" "$RELEASE_DIR"
+ln -sfn "$RELEASE_DIR" "$KOITO_CURRENT_LINK"
+ln -sf "${KOITO_CURRENT_LINK}/bin/koito" /usr/local/bin/koito
+msg_ok "Installed Koito v${TARGET_VERSION} ($(koito --version 2>/dev/null || printf 'version probe failed'))"
 
 # Generate the service env file once. Never regenerate secrets over an
-# existing env file: the generated password is the admin password created
-# in the SQLite database on first start, so an install rerun preserves
-# the existing env file and database instead of changing credentials.
+# existing env file.
 koito_seed_env() {
   if [[ -s "$KOITO_ENV_FILE" ]]; then
     chmod 600 "$KOITO_ENV_FILE"
@@ -296,9 +499,6 @@ koito_seed_env() {
   msg_ok "Generated Koito admin password into ${KOITO_ENV_FILE} (mode 0600, never printed)"
 }
 
-# Operator copy of the generated credentials for pubkey-less root access
-# inside the container. Values are read back from the env file and
-# written without ever being printed to the terminal or journal.
 koito_write_creds() {
   if [[ ! -s "$KOITO_CREDS_FILE" ]]; then
     (
@@ -332,6 +532,7 @@ koito_write_creds() {
 }
 
 msg_info "Seeding Koito service environment"
+mkdir -p "$KOITO_BASE_DIR"
 koito_seed_env
 koito_write_creds
 
@@ -346,7 +547,7 @@ msg_ok "Prepared ${KOITO_CONFIG_DIR} (mode 0700)"
 msg_info "Creating Service"
 cat <<EOF >/etc/systemd/system/koito.service
 [Unit]
-Description=Koito music scrobbler (standalone tap package)
+Description=Koito music scrobbler
 After=network-online.target
 Wants=network-online.target
 
@@ -373,17 +574,18 @@ if ! koito_wait_for_health; then
   msg_error "Koito did not pass the /apis/web/v1/health probe within 180 seconds on $(koito_env_host):$(koito_env_port). Check: journalctl -u koito"
   exit 1
 fi
+printf '%s\n' "$TARGET_VERSION" >"$KOITO_VERSION_FILE"
 msg_ok "Koito health probe passed"
 
 case "$(koito_env_host)" in
 127.* | localhost)
-  msg_info "Note: Koito binds loopback ($(koito_env_host):$(koito_env_port)) in plain HTTP. For LAN or public use set KOITO_BIND_ADDR/KOITO_LISTEN_PORT in ${KOITO_ENV_FILE}, put a TLS reverse proxy in front (the packaged Go server has no TLS listener), and restart: systemctl restart koito."
+  msg_info "Note: Koito binds loopback ($(koito_env_host):$(koito_env_port)) in plain HTTP. For LAN or public use set KOITO_BIND_ADDR/KOITO_LISTEN_PORT in ${KOITO_ENV_FILE}, put a TLS reverse proxy in front, and restart: systemctl restart koito."
   ;;
 *)
-  msg_info "Warning: Koito binds $(koito_env_host):$(koito_env_port) in plain HTTP (the packaged Go server has no TLS listener). Do not expose it raw to the internet; front it with a TLS reverse proxy and/or restrict it to a trusted network."
+  msg_info "Warning: Koito binds $(koito_env_host):$(koito_env_port) in plain HTTP. Do not expose it raw to the internet; front it with a TLS reverse proxy and/or restrict it to a trusted network."
   ;;
 esac
-msg_info "Note: on first start Koito logs the created admin credentials to journalctl -u koito. Sign in with the generated password, change it in the web UI (or run koito reset-password, which sets and prints a random password once), and restrict/rotate the journal entry. Outbound metadata/cover-art lookups use MusicBrainz/Cover Art Archive/Deezer over HTTPS unless disabled in the env file."
+msg_info "Note: on first start Koito logs account creation to journalctl -u koito (with password redacted). Sign in with the generated password in ${KOITO_CREDS_FILE}, change it in the web UI (or run koito reset-password), and restrict/rotate as needed."
 
 motd_ssh
 customize

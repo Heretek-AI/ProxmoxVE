@@ -14,69 +14,34 @@ network_check
 update_os
 
 # Alexandrie settings. All values can be preset for unattended installs.
-#   ALEXANDRIE_VERSION     Tap package version (default: 8.14.4, the
-#                          version pinned by homebrew-tap pkg/packages.json
-#                          and its formula). Keep the pin in step with the
-#                          tap package; see the releases-shaped manifest
-#                          note at tap_pkg_install below.
+#   ALEXANDRIE_VERSION     Upstream tag or "latest" (default: latest)
 #   ALEXANDRIE_HOST        Listen address written to the env file as HOST
 #                          (default: var_alexandrie_host from the ct
-#                          script, else 127.0.0.1, the tap formula service
-#                          bind. Set 0.0.0.0 or a LAN address only behind
-#                          a TLS reverse proxy: the Nuxt/Nitro server
-#                          speaks plain HTTP.)
+#                          script, else 127.0.0.1).
 #   ALEXANDRIE_PORT        Listen port (default: var_alexandrie_port from
-#                          the ct script, else 18123, the tap registry
-#                          port; upstream's Docker frontend default is
-#                          8200, backend 8201). Must not equal the fixed
-#                          internal backend port 18201.
-#   ALEXANDRIE_PUBLIC_URL  Public origin used for FRONTEND_URL (CORS,
-#                          password-reset links) and NUXT_PUBLIC_BASE_URL
-#                          (default: var_alexandrie_public_url from the ct
-#                          script, else http://127.0.0.1:${PORT}). Set a
-#                          public https:// origin behind your TLS reverse
-#                          proxy; ALLOW_UNSECURE is derived false for
-#                          https:// and true for http://.
-#   TAP_ARCH               Tap package arch (default: linux-x86_64, the
-#                          only arch the standalone pipeline publishes
-#                          for this package)
-#   TAP_RELEASE_BASE       Tap release base override (default: the
-#                          per-package alexandrie-latest rolling release)
-# The tap package is a self-locating launcher supervising the Go API
-# backend (internal loopback 127.0.0.1:18201; the backend listen call is
-# patched from all interfaces) and the Nuxt server on HOST/PORT, whose
-# Nitro routeRule proxies /api/** same-origin to the backend. MySQL/MariaDB
-# runs in this container via the core setup_mysql helpers (database and
-# user "alexandrie"), mirroring upstream's compose MySQL 8 service. The
-# backend connects at startup and applies its embedded golang-migrate SQL
-# migrations automatically (there is no separate migrate command). The
-# database password and JWT_SECRET are generated once into the mode-0600
-# per-service env file and never regenerated over an existing env file:
-# rotating JWT_SECRET signs every user out, and a new database password
-# would not match the existing MySQL role. S3-compatible object storage
-# (upstream RustFS) is optional and NOT bundled: with MINIO_* unset the
-# backend runs with no S3 client so Markdown notes/workspaces work while
-# file/avatar uploads and ZIP import/export/backup stay disabled; add
-# external S3 variables to the env file and restart to enable them. No
-# default account is seeded; register the first user on loopback and
-# optionally add its ID to ADMIN_ACCOUNTS (restart) for app admin.
-ALEXANDRIE_VERSION="${ALEXANDRIE_VERSION:-8.14.4}"
+#                          the ct script, else 18123). Must not equal the
+#                          fixed internal backend port 18201.
+#   ALEXANDRIE_PUBLIC_URL  Public origin used for FRONTEND_URL and
+#                          NUXT_PUBLIC_BASE_URL (default: var_alexandrie_public_url
+#                          or http://127.0.0.1:${PORT}).
+ALEXANDRIE_VERSION="${ALEXANDRIE_VERSION:-latest}"
 ALEXANDRIE_HOST="${ALEXANDRIE_HOST:-${var_alexandrie_host:-127.0.0.1}}"
 ALEXANDRIE_PORT="${ALEXANDRIE_PORT:-${var_alexandrie_port:-18123}}"
 ALEXANDRIE_PUBLIC_URL="${ALEXANDRIE_PUBLIC_URL:-${var_alexandrie_public_url:-}}"
-TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
-# Stable per-service env file outside the versioned tap keg (the
-# standalone analogue of the formula's brew-services alexandrie.env). It
-# holds the database password and JWT secret, so it is mode 0600.
+
+ALEXANDRIE_BASE_DIR="/opt/alexandrie"
+ALEXANDRIE_RELEASES_DIR="/opt/alexandrie/releases"
+ALEXANDRIE_CURRENT_LINK="/opt/alexandrie/current"
+ALEXANDRIE_VAR_DIR="/opt/alexandrie/var/alexandrie"
 ALEXANDRIE_ENV_FILE="/opt/alexandrie/alexandrie.env"
+ALEXANDRIE_VERSION_FILE="/opt/alexandrie/.installed_version"
 ALEXANDRIE_CREDS_FILE="/root/alexandrie-credentials.txt"
 
 # HTTPS-only curl options shared by every download below.
 CURL_HTTPS_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2)
 
 # Loopback, wildcard, localhost, or a dotted-quad IPv4 address with each
-# octet in range. Anything else (host names, paths, whitespace, IPv6
-# literals) never reaches the env file.
+# octet in range. Anything else never reaches the env file.
 alexandrie_host_valid() {
   local host="$1" o1 o2 o3 o4 octet
   case "$host" in
@@ -148,15 +113,11 @@ if ! alexandrie_host_valid "$ALEXANDRIE_HOST"; then
   msg_error "Invalid ALEXANDRIE_HOST value: $ALEXANDRIE_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
   exit 1
 fi
-if [[ "$ALEXANDRIE_VERSION" == "latest" || ! "$ALEXANDRIE_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$ALEXANDRIE_VERSION" == *".."* ]]; then
-  msg_error "Invalid ALEXANDRIE_VERSION value: $ALEXANDRIE_VERSION (expected an exact version such as 8.14.4)"
+if [[ "$ALEXANDRIE_VERSION" != "latest" && (! "$ALEXANDRIE_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$ALEXANDRIE_VERSION" == *".."*) ]]; then
+  msg_error "Invalid ALEXANDRIE_VERSION value: $ALEXANDRIE_VERSION"
   exit 1
 fi
 
-# Default the public origin to the loopback frontend URL when no
-# hostname was preset. A bare IP keeps this default free of any
-# clear-text scheme literal in variable position; the backend/frontend
-# need the full origin, so the scheme is attached exactly once here.
 if [[ -z "$ALEXANDRIE_PUBLIC_URL" ]]; then
   ALEXANDRIE_PUBLIC_URL="http://127.0.0.1:${ALEXANDRIE_PORT}"
 fi
@@ -165,15 +126,11 @@ if ! alexandrie_public_url_valid "$ALEXANDRIE_PUBLIC_URL"; then
   exit 1
 fi
 
-# Read one KEY from the per-service env file without printing secrets
-# to the terminal. Callers pass only the fixed key names below.
 alexandrie_env_value() {
   local key="$1"
   sed -n "s/^${key}=//p" "$ALEXANDRIE_ENV_FILE" 2>/dev/null | tail -n 1
 }
 
-# HOST/PORT from the env file (operator-editable after install),
-# falling back to the validated install-time values.
 alexandrie_env_host() {
   local host=""
   if [[ -s "$ALEXANDRIE_ENV_FILE" ]]; then
@@ -201,8 +158,6 @@ alexandrie_env_port() {
   printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 alexandrie_probe_host() {
   local host="$1"
   case "$host" in
@@ -215,14 +170,6 @@ alexandrie_probe_host() {
   esac
 }
 
-# One bounded probe through the Nuxt same-origin /api proxy to the Go
-# backend. Upstream has no dedicated health route; GET
-# /api/auth/oidc/providers is handled by the backend and returns HTTP
-# 404 with JSON {"status":"error","message":"OIDC is not configured"}
-# when OIDC is not configured (the default), or HTTP 200 with a JSON
-# status envelope when providers exist. Requiring one of those codes and
-# a "status" body token proves both the frontend proxy and backend are
-# serving.
 alexandrie_health_once() {
   local probe_url="$1" probe code body
   probe="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
@@ -240,7 +187,11 @@ alexandrie_wait_for_health() {
   local probe_host port deadline probe_url
   probe_host="$(alexandrie_probe_host "$(alexandrie_env_host)")"
   port="$(alexandrie_env_port)"
-  probe_url="http://${probe_host}:${port}/api/auth/oidc/providers"
+  if [[ "$probe_host" == "127.0.0.1" ]]; then
+    probe_url="http://127.0.0.1:${port}/api/auth/oidc/providers"
+  else
+    probe_url="${probe_host}:${port}/api/auth/oidc/providers"
+  fi
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
     if alexandrie_health_once "$probe_url"; then
@@ -251,12 +202,220 @@ alexandrie_wait_for_health() {
   return 1
 }
 
+alexandrie_resolve_version() {
+  if [[ "$ALEXANDRIE_VERSION" != "latest" ]]; then
+    printf '%s\n' "${ALEXANDRIE_VERSION#v}"
+    return 0
+  fi
+  local tag=""
+  tag="$(curl -fsSL "${CURL_HTTPS_OPTS[@]}" --connect-timeout 5 --max-time 30 \
+    "https://api.github.com/repos/Smaug6739/Alexandrie/releases/latest" | jq -r '.tag_name // empty')" || return 1
+  tag="${tag#v}"
+  if [[ ! "$tag" =~ ^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$ || "$tag" == *".."* ]]; then
+    return 1
+  fi
+  printf '%s\n' "$tag"
+}
+
+alexandrie_write_launcher() {
+  local launcher_path="$1" app_version="$2"
+  cat >"$launcher_path" <<'EOS'
+#!/usr/bin/env bash
+set -euo pipefail
+
+ALEXANDRIE_VERSION="__VERSION__"
+ALEXANDRIE_NODE="node"
+ALEXANDRIE_NODE_MAJOR="26"
+ALEXANDRIE_VAR_DEFAULT="/opt/alexandrie/var/alexandrie"
+ALEXANDRIE_BACKEND_PORT="18201"
+
+alexandrie_usage() {
+  cat <<'USAGE'
+Usage: alexandrie [command]
+
+  (no command)  run the Go API backend and Nuxt frontend together
+  backend       run only the backend (internal 127.0.0.1:18201)
+  frontend      run only the Nuxt server (HOST/PORT; default
+                127.0.0.1:18123, proxying /api/** to the backend)
+  --help        show this help
+  --version     print the installed version
+USAGE
+}
+
+case "${1:-}" in
+-h | --help)
+  alexandrie_usage
+  exit 0
+  ;;
+--version)
+  printf 'alexandrie %s (upstream Smaug6739/Alexandrie %s)\n' \
+    "$ALEXANDRIE_VERSION" "$ALEXANDRIE_VERSION"
+  exit 0
+  ;;
+"") MODE="all" ;;
+backend | frontend) MODE="$1" ;;
+*)
+  printf 'alexandrie: unknown command: %s\n' "$1" >&2
+  exit 2
+  ;;
+esac
+
+ALEXANDRIE_BIN_DIR="$(cd "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)"
+ALEXANDRIE_RELEASE_DIR="$(dirname -- "$ALEXANDRIE_BIN_DIR")"
+ALEXANDRIE_APP="${ALEXANDRIE_RELEASE_DIR}/libexec/alexandrie-app"
+ALEXANDRIE_VAR="${ALEXANDRIE_VAR:-$ALEXANDRIE_VAR_DEFAULT}"
+ALEXANDRIE_LISTEN_HOST="${HOST:-127.0.0.1}"
+ALEXANDRIE_LISTEN_PORT="${PORT:-18123}"
+
+case "$ALEXANDRIE_LISTEN_HOST" in
+'' | *[!A-Za-z0-9._:-]*)
+  printf 'alexandrie: error: invalid HOST: %s\n' "$ALEXANDRIE_LISTEN_HOST" >&2
+  exit 1
+  ;;
+*)
+  ;;
+esac
+case "$ALEXANDRIE_LISTEN_PORT" in
+'' | *[!0-9]*)
+  printf 'alexandrie: error: invalid PORT: %s\n' "$ALEXANDRIE_LISTEN_PORT" >&2
+  exit 1
+  ;;
+*)
+  ;;
+esac
+if ((ALEXANDRIE_LISTEN_PORT < 1 || ALEXANDRIE_LISTEN_PORT > 65535)); then
+  printf 'alexandrie: error: PORT out of range (1-65535): %s\n' "$ALEXANDRIE_LISTEN_PORT" >&2
+  exit 1
+fi
+if [[ "$ALEXANDRIE_LISTEN_PORT" == "$ALEXANDRIE_BACKEND_PORT" ]]; then
+  printf 'alexandrie: error: PORT %s is reserved for the internal backend (127.0.0.1:%s)\n' \
+    "$ALEXANDRIE_LISTEN_PORT" "$ALEXANDRIE_BACKEND_PORT" >&2
+  exit 1
+fi
+
+alexandrie_require_node() {
+  local node_version
+  node_version="$("$ALEXANDRIE_NODE" --version 2>/dev/null || true)"
+  if [[ "$node_version" != v"$ALEXANDRIE_NODE_MAJOR".* ]]; then
+    printf 'alexandrie: error: requires Node %s.x; found %s (%s).\n' \
+      "$ALEXANDRIE_NODE_MAJOR" "${node_version:-none}" "$ALEXANDRIE_NODE" >&2
+    exit 1
+  fi
+}
+
+alexandrie_require_env() {
+  local missing=0 var
+  for var in "$@"; do
+    if [[ -z "${!var:-}" ]]; then
+      printf 'alexandrie: %s is not set\n' "$var" >&2
+      missing=1
+    fi
+  done
+  if ((missing)); then
+    exit 1
+  fi
+}
+
+alexandrie_apply_defaults() {
+  export BACKEND_PORT="$ALEXANDRIE_BACKEND_PORT"
+  export DATABASE_HOST="${DATABASE_HOST:-127.0.0.1}"
+  export DATABASE_PORT="${DATABASE_PORT:-3306}"
+  export DATABASE_NAME="${DATABASE_NAME:-alexandrie}"
+  export GIN_MODE="${GIN_MODE:-release}"
+  export NODE_ENV="${NODE_ENV:-production}"
+  export HOST="$ALEXANDRIE_LISTEN_HOST"
+  export NITRO_HOST="$ALEXANDRIE_LISTEN_HOST"
+  export PORT="$ALEXANDRIE_LISTEN_PORT"
+  export NITRO_PORT="$ALEXANDRIE_LISTEN_PORT"
+  : "${FRONTEND_URL:=http://127.0.0.1:${ALEXANDRIE_LISTEN_PORT}}"
+  export FRONTEND_URL
+  export NUXT_PUBLIC_BASE_URL="${NUXT_PUBLIC_BASE_URL:-$FRONTEND_URL}"
+  export NUXT_PUBLIC_I18N_BASE_URL="${NUXT_PUBLIC_I18N_BASE_URL:-$NUXT_PUBLIC_BASE_URL}"
+  export NUXT_PUBLIC_BASE_API=""
+  export ALLOW_UNSECURE="${ALLOW_UNSECURE:-true}"
+}
+
+alexandrie_start_backend() {
+  cd "$ALEXANDRIE_APP"
+  exec ./alexandrie-backend
+}
+
+alexandrie_start_frontend() {
+  alexandrie_require_node
+  cd "$ALEXANDRIE_APP"
+  exec "$ALEXANDRIE_NODE" ./frontend/.output/server/index.mjs
+}
+
+case "$MODE" in
+backend)
+  alexandrie_apply_defaults
+  alexandrie_require_env DATABASE_USER DATABASE_PASSWORD JWT_SECRET
+  alexandrie_start_backend
+  ;;
+frontend)
+  alexandrie_apply_defaults
+  alexandrie_start_frontend
+  ;;
+all)
+  alexandrie_apply_defaults
+  alexandrie_require_env DATABASE_USER DATABASE_PASSWORD JWT_SECRET
+  mkdir -p "$ALEXANDRIE_VAR"
+  backend_pid=""
+  frontend_pid=""
+  alexandrie_cleanup() {
+    trap - EXIT INT TERM
+    local pid
+    for pid in "$backend_pid" "$frontend_pid"; do
+      if [[ -n "$pid" ]]; then
+        kill "$pid" 2>/dev/null || true
+      fi
+    done
+    for pid in "$backend_pid" "$frontend_pid"; do
+      if [[ -n "$pid" ]]; then
+        wait "$pid" 2>/dev/null || true
+      fi
+    done
+  }
+  trap alexandrie_cleanup EXIT
+  trap 'exit 143' TERM
+  trap 'exit 130' INT
+  alexandrie_start_backend &
+  backend_pid=$!
+  alexandrie_start_frontend &
+  frontend_pid=$!
+  while kill -0 "$backend_pid" 2>/dev/null && kill -0 "$frontend_pid" 2>/dev/null; do
+    sleep 1
+  done
+  set +e
+  if ! kill -0 "$backend_pid" 2>/dev/null; then
+    wait "$backend_pid"
+    rc=$?
+  else
+    wait "$frontend_pid"
+    rc=$?
+  fi
+  set -e
+  alexandrie_cleanup
+  trap - EXIT INT TERM
+  exit "$rc"
+  ;;
+*)
+  exit 2
+  ;;
+esac
+EOS
+  sed -i "s|__VERSION__|${app_version}|g" "$launcher_path"
+  chmod 0755 "$launcher_path"
+}
+
 msg_info "Installing Dependencies"
 $STD apt install -y \
   ca-certificates \
   curl \
   jq \
   openssl \
+  python3 \
+  unzip \
   zstd
 msg_ok "Installed Dependencies"
 
@@ -264,10 +423,21 @@ msg_info "Installing Node.js 26"
 NODE_VERSION="26" setup_nodejs
 node_major="$(node -v 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p')"
 if [[ "$node_major" != "26" ]]; then
-  msg_error "Alexandrie requires Node 26.x (found: ${node_major:-none}); refusing to enable a service the packaged build targets."
+  msg_error "Alexandrie requires Node 26.x (found: ${node_major:-none}); refusing to enable a service the build targets."
   exit 1
 fi
 msg_ok "Installed Node.js 26 ($(node -v))"
+
+msg_info "Installing Go toolchain"
+setup_go
+msg_ok "Installed Go ($(go version | awk '{print $3}'))"
+
+msg_info "Installing Bun runtime for build"
+export BUN_INSTALL="/root/.bun"
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 https://bun.sh/install | $STD bash
+ln -sf /root/.bun/bin/bun /usr/local/bin/bun
+ln -sf /root/.bun/bin/bunx /usr/local/bin/bunx
+msg_ok "Installed Bun ($(bun --version))"
 
 msg_info "Installing MySQL"
 MYSQL_VERSION="${MYSQL_VERSION:-8.0}" setup_mysql
@@ -276,89 +446,102 @@ if ! systemctl is-active --quiet mysql 2>/dev/null && ! systemctl is-active --qu
 fi
 msg_ok "Installed MySQL/MariaDB"
 
-msg_info "Fetching tap-pkg helper"
-mkdir -p /usr/local/lib/heretek
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/heretek/tap-pkg.func \
-  "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
+msg_info "Resolving Alexandrie release version"
+TARGET_VERSION="$(alexandrie_resolve_version)" || {
+  msg_error "Failed to resolve Alexandrie release version"
+  exit 1
+}
+msg_ok "Resolved Alexandrie v${TARGET_VERSION}"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (alexandrie-latest / alexandrie-<version>, never the
-# repository-wide latest), so point tap-pkg at the per-package tag
-# unless the operator preset TAP_RELEASE_BASE; tap-pkg.func keeps a
-# preset value. Until the alexandrie standalone artifact is published
-# this fails closed and activates nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/alexandrie-latest"
-  export TAP_RELEASE_BASE
-fi
+msg_info "Building Alexandrie v${TARGET_VERSION} natively"
+BUILD_TMP="$(mktemp -d)"
+trap 'rm -rf "$BUILD_TMP"' EXIT
+ARCHIVE_URL="https://github.com/Smaug6739/Alexandrie/archive/refs/tags/v${TARGET_VERSION}.tar.gz"
+curl -fsSL "${CURL_HTTPS_OPTS[@]}" --connect-timeout 10 --max-time 300 \
+  -o "${BUILD_TMP}/src.tar.gz" "$ARCHIVE_URL" || {
+  msg_error "Failed to download Alexandrie source from ${ARCHIVE_URL}"
+  exit 1
+}
+mkdir -p "${BUILD_TMP}/src" "${BUILD_TMP}/home"
+: >"${BUILD_TMP}/home/.npmrc"
+tar --no-same-owner --strip-components=1 -xzf "${BUILD_TMP}/src.tar.gz" -C "${BUILD_TMP}/src"
 
-msg_info "Installing Alexandrie from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts
-# array, but the per-package tap release ships a releases-shaped
-# manifest ({"schema_version":1,"package":...,"latest":...,
-# "releases":{"8.14.4":{"linux-x86_64":{...}}}}), so resolving
-# "latest" finds no entry and fails closed. Keep the pin in step with
-# homebrew-tap pkg/packages.json.
-if ! tap_pkg_install alexandrie "$ALEXANDRIE_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of alexandrie failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=alexandrie); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+python3 - "${BUILD_TMP}/src" <<'PY'
+import pathlib
+import sys
+
+root = pathlib.Path(sys.argv[1])
+
+main_go = root / "backend" / "main.go"
+main_text = main_go.read_text(encoding="utf-8")
+old_listen = 'server.Run(":" + port)'
+new_listen = 'server.Run("127.0.0.1:" + port)'
+if old_listen not in main_text and new_listen not in main_text:
+    sys.stderr.write("backend/main.go missing expected server.Run call\n")
+    sys.exit(1)
+if old_listen in main_text:
+    main_go.write_text(main_text.replace(old_listen, new_listen, 1), encoding="utf-8")
+
+nuxt_cfg = root / "frontend" / "nuxt.config.ts"
+nuxt_text = nuxt_cfg.read_text(encoding="utf-8")
+proxy_rule = "'/api/**': { proxy: 'http://127.0.0.1:18201/api/**' },"
+if proxy_rule not in nuxt_text:
+    marker = "  routeRules: {"
+    if marker not in nuxt_text:
+        sys.stderr.write("frontend/nuxt.config.ts missing routeRules block\n")
+        sys.exit(1)
+    nuxt_cfg.write_text(
+        nuxt_text.replace(marker, f"{marker}\n    {proxy_rule}", 1),
+        encoding="utf-8",
+    )
+PY
+
+rm -f "${BUILD_TMP}/src/frontend/.env"
+RELEASE_DIR="${ALEXANDRIE_RELEASES_DIR}/${TARGET_VERSION}"
+STAGING_DIR="${RELEASE_DIR}.staging"
+APP_DIR="${STAGING_DIR}/libexec/alexandrie-app"
+rm -rf "$STAGING_DIR"
+mkdir -p "${STAGING_DIR}/bin" "${APP_DIR}/frontend"
+
+(
+  export HOME="${BUILD_TMP}/home"
+  export CGO_ENABLED=0
+  cd "${BUILD_TMP}/src/backend"
+  $STD go build -o "${APP_DIR}/alexandrie-backend" .
+)
+cp -a "${BUILD_TMP}/src/backend/emails" "${APP_DIR}/emails"
+
+(
+  export HOME="${BUILD_TMP}/home"
+  export CI=true
+  export NODE_ENV=production
+  export NUXT_TELEMETRY_DISABLED=1
+  cd "${BUILD_TMP}/src/frontend"
+  $STD bun install --frozen-lockfile
+  $STD bun run build
+)
+
+if [[ ! -f "${BUILD_TMP}/src/frontend/.output/server/index.mjs" ]]; then
+  msg_error "Alexandrie frontend build produced no .output/server/index.mjs"
   exit 1
 fi
-if [[ ! -x /opt/alexandrie/current/bin/alexandrie ]]; then
-  msg_error "Tap package activated but /opt/alexandrie/current/bin/alexandrie is missing or not executable."
-  exit 1
-fi
-ln -sf /opt/alexandrie/current/bin/alexandrie /usr/local/bin/alexandrie
-msg_ok "Installed Alexandrie from the tap ($(alexandrie --version 2>/dev/null || printf 'version probe failed'))"
+cp -a "${BUILD_TMP}/src/frontend/.output" "${APP_DIR}/frontend/.output"
+chmod 0644 "${APP_DIR}/frontend/.output/server/index.mjs"
+alexandrie_write_launcher "${STAGING_DIR}/bin/alexandrie" "$TARGET_VERSION"
 
-# The launcher embeds its Node runtime path. In the standalone
-# package that is relocated to "node" from PATH (the bluesky-pds
-# pattern); an absolute path that does not exist here means the
-# package was not relocated for standalone hosts. Fail closed
-# instead of writing a service that cannot start.
-alexandrie_launcher_node="$(sed -n 's/^ALEXANDRIE_NODE="\(.*\)"$/\1/p' "$(readlink -f /opt/alexandrie/current/bin/alexandrie)" | head -n 1)"
-case "$alexandrie_launcher_node" in
-/*)
-  if [[ ! -x "$alexandrie_launcher_node" ]]; then
-    msg_error "Alexandrie launcher points at nonexistent Node runtime ${alexandrie_launcher_node}; the standalone package is not relocated for this host yet. Refusing to enable a dead service."
-    exit 1
-  fi
-  ;;
-node | "")
-  if [[ -z "$alexandrie_launcher_node" ]]; then
-    msg_error "Alexandrie launcher is missing ALEXANDRIE_NODE; refusing to enable a dead service."
-    exit 1
-  fi
-  if ! command -v node >/dev/null 2>&1; then
-    msg_error "Alexandrie launcher Node runtime 'node' is not on PATH."
-    exit 1
-  fi
-  ;;
-*)
-  if ! command -v "$alexandrie_launcher_node" >/dev/null 2>&1; then
-    msg_error "Alexandrie launcher Node runtime '${alexandrie_launcher_node}' is not on PATH."
-    exit 1
-  fi
-  ;;
-esac
-unset alexandrie_launcher_node
+rm -rf "$RELEASE_DIR"
+mv "$STAGING_DIR" "$RELEASE_DIR"
+ln -sfn "$RELEASE_DIR" "$ALEXANDRIE_CURRENT_LINK"
+ln -sf "${ALEXANDRIE_CURRENT_LINK}/bin/alexandrie" /usr/local/bin/alexandrie
+mkdir -p "$ALEXANDRIE_VAR_DIR"
+msg_ok "Installed Alexandrie v${TARGET_VERSION} ($(alexandrie --version 2>/dev/null || printf 'version probe failed'))"
 
 msg_info "Seeding Alexandrie service environment and MySQL database"
 if [[ -s "$ALEXANDRIE_ENV_FILE" ]]; then
-  # Never regenerate secrets over an existing env file: a new database
-  # password breaks the running MySQL role and a new JWT_SECRET signs
-  # every user out. The database role and password persist across
-  # reinstalls, so the preserved env file is used as-is.
   msg_info "Existing ${ALEXANDRIE_ENV_FILE} preserved; secrets not regenerated"
 else
   alexandrie_db_password="$(openssl rand -hex 32)"
   alexandrie_jwt_secret="$(openssl rand -hex 32)"
-  # Pre-create the credentials file mode 0600 so the helper's append
-  # never lands in a world-readable file, then enforce the mode again
-  # after the helper has written the generated password into it.
   (
     umask 077
     : >"$ALEXANDRIE_CREDS_FILE"
@@ -426,9 +609,6 @@ else
 fi
 chmod 600 "$ALEXANDRIE_ENV_FILE"
 
-# Operator copy of the generated credentials for pubkey-less root
-# access inside the container. Values are read back from the env file
-# and written without ever being printed to the terminal or journal.
 if [[ ! -s "$ALEXANDRIE_CREDS_FILE" ]]; then
   (
     umask 077
@@ -486,18 +666,19 @@ if ! alexandrie_wait_for_health; then
   msg_error "Alexandrie did not pass the /api/auth/oidc/providers probe within 180 seconds on $(alexandrie_env_host):$(alexandrie_env_port). Check: journalctl -u alexandrie -u mysql"
   exit 1
 fi
+printf '%s\n' "$TARGET_VERSION" >"$ALEXANDRIE_VERSION_FILE"
 msg_ok "Alexandrie health probe passed"
 
 case "$(alexandrie_env_host)" in
 127.* | localhost)
-  msg_info "Note: Alexandrie binds loopback ($(alexandrie_env_host):$(alexandrie_env_port)) in plain HTTP. For LAN or public use set HOST/PORT in ${ALEXANDRIE_ENV_FILE}, set FRONTEND_URL and NUXT_PUBLIC_BASE_URL to your public origin, set ALLOW_UNSECURE=false, put a TLS reverse proxy in front (the packaged Nuxt server has no TLS listener configured), and restart: systemctl restart alexandrie."
+  msg_info "Note: Alexandrie binds loopback ($(alexandrie_env_host):$(alexandrie_env_port)) in plain HTTP. For LAN or public use set HOST/PORT in ${ALEXANDRIE_ENV_FILE}, set FRONTEND_URL and NUXT_PUBLIC_BASE_URL to your public origin, set ALLOW_UNSECURE=false, put a TLS reverse proxy in front, and restart: systemctl restart alexandrie."
   ;;
 *)
-  msg_info "Warning: Alexandrie binds $(alexandrie_env_host):$(alexandrie_env_port) in plain HTTP (the packaged Nuxt server has no TLS listener configured). Do not expose it raw to the internet; front it with a TLS reverse proxy and/or restrict it to a trusted network."
+  msg_info "Warning: Alexandrie binds $(alexandrie_env_host):$(alexandrie_env_port) in plain HTTP. Do not expose it raw to the internet; front it with a TLS reverse proxy and/or restrict it to a trusted network."
   ;;
 esac
 msg_info "Note: no default account is seeded. Register the first user at /signup on the loopback frontend, then optionally put its user ID (query SELECT id, username FROM users; as MySQL root) in ADMIN_ACCOUNTS in ${ALEXANDRIE_ENV_FILE} and restart the service to grant the application admin role."
-msg_info "Note: optional S3-compatible object storage (upstream RustFS) is not bundled. File/avatar uploads and ZIP import/export/backup stay disabled while MINIO_* is empty; point MINIO_ENDPOINT/MINIO_PUBLIC_URL/MINIO_ACCESSKEY/MINIO_SECRETKEY/MINIO_BUCKET (and NUXT_PUBLIC_BASE_CDN) at an external S3 service and restart to enable them."
+msg_info "Note: optional S3-compatible object storage (upstream RustFS) is not bundled. File/avatar uploads and ZIP import/export/backup stay disabled while MINIO_* is empty; point MINIO_* (and NUXT_PUBLIC_BASE_CDN) at an external S3 service and restart to enable them."
 
 motd_ssh
 customize

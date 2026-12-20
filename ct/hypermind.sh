@@ -16,26 +16,21 @@ var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
-# Only exported variables reach the install script through lxc-attach.
-# Optional bind overrides, honoured the same way in the ct and install
-# scripts: empty keeps the tap formula service bind loopback
-# 127.0.0.1:18137 (plain HTTP, front with your own TLS reverse proxy).
 export var_hypermind_host="${var_hypermind_host:-}"
 export var_hypermind_port="${var_hypermind_port:-}"
 
 header_info "$APP"
 variables
-# Guarantee the slug matches install/hypermind-install.sh regardless of
-# how variables() derives NSAPP/var_install from APP.
 NSAPP="hypermind"
 var_install="${NSAPP}-install"
 color
 catch_errors
 
-# HOST/PORT from the per-service env file (operator-editable), falling
-# back to the tap formula service bind loopback 127.0.0.1:18137 when
-# unset or malformed.
-HYPERMIND_ENV_FILE="/opt/hypermind/hypermind.env"
+HYPERMIND_DIR="/opt/hypermind"
+HYPERMIND_RELEASES_DIR="${HYPERMIND_DIR}/releases"
+HYPERMIND_CURRENT_LINK="${HYPERMIND_DIR}/current"
+HYPERMIND_ENV_FILE="${HYPERMIND_DIR}/hypermind.env"
+HYPERMIND_VERSION_FILE="${HYPERMIND_DIR}/.installed_version"
 
 hypermind_env_value() {
   local key="$1"
@@ -48,12 +43,8 @@ hypermind_config_host() {
     host="$(hypermind_env_value HOST)"
   fi
   case "$host" in
-  '' | *[!A-Za-z0-9.:-]*)
-    host="127.0.0.1"
-    ;;
-  *)
-    # Validated bind characters pass through unchanged.
-    ;;
+  '' | *[!A-Za-z0-9.:-]*) host="127.0.0.1" ;;
+  *) ;;
   esac
   printf '%s\n' "$host"
 }
@@ -64,12 +55,8 @@ hypermind_config_port() {
     port="$(hypermind_env_value PORT)"
   fi
   case "$port" in
-  '' | *[!0-9]*)
-    port="18137"
-    ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
+  '' | *[!0-9]*) port="18137" ;;
+  *) ;;
   esac
   if ((port < 1 || port > 65535)); then
     port="18137"
@@ -77,8 +64,6 @@ hypermind_config_port() {
   printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 hypermind_probe_host() {
   local host="$1"
   case "$host" in
@@ -91,11 +76,6 @@ hypermind_probe_host() {
   esac
 }
 
-# One bounded probe of the upstream stats API. Hypermind only starts
-# listening after its Hyperswarm node has joined the swarm (usually a
-# few seconds), then GET /api/stats answers HTTP 200 with JSON carrying
-# the live "count" and "totalUnique" fields (src/web/routes/stats.js).
-# The probe requires both the 200 status and those JSON keys.
 hypermind_health_once() {
   local probe_url="$1" probe code body
   probe="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
@@ -109,7 +89,11 @@ hypermind_wait_for_health() {
   local probe_host port deadline probe_url
   probe_host="$(hypermind_probe_host "$(hypermind_config_host)")"
   port="$(hypermind_config_port)"
-  probe_url="http://${probe_host}:${port}/api/stats"
+  if [[ "$probe_host" == "127.0.0.1" ]]; then
+    probe_url="http://127.0.0.1:${port}/api/stats"
+  else
+    probe_url="${probe_host}:${port}/api/stats"
+  fi
   deadline=$((SECONDS + 120))
   while ((SECONDS < deadline)); do
     if hypermind_health_once "$probe_url"; then
@@ -120,111 +104,142 @@ hypermind_wait_for_health() {
   return 1
 }
 
-# Roll the tap package back, relink the launcher, restart the previous
-# version, and probe it. Used when an update fails after the current
-# swap (restart or probe failure).
 hypermind_rollback_and_probe() {
-  if tap_pkg_rollback hypermind; then
-    ln -sf /opt/hypermind/current/bin/hypermind /usr/local/bin/hypermind
-    systemctl restart hypermind || true
-    if hypermind_wait_for_health; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the /api/stats probe; check journalctl -u hypermind"
-    fi
-  else
-    msg_error "Rollback failed; check journalctl -u hypermind"
+  local previous_target="$1" failed_dir="$2"
+  if [[ -n "$previous_target" && -d "$previous_target" ]]; then
+    ln -sfn "$previous_target" "$HYPERMIND_CURRENT_LINK"
   fi
+  if [[ -n "$failed_dir" && -d "$failed_dir" ]]; then
+    rm -rf "$failed_dir"
+  fi
+  if ! systemctl restart hypermind; then
+    msg_error "Hypermind rollback failed to restart the previous release"
+    return 1
+  fi
+  if ! hypermind_wait_for_health; then
+    msg_error "Hypermind rollback restarted but failed the /api/stats probe"
+    return 1
+  fi
+  return 0
 }
 
 function update_script() {
   header_info
   check_container_storage
   check_container_resources
-
-  if [[ ! -L /opt/hypermind/current && ! -x /opt/hypermind/current/bin/hypermind ]]; then
+  if [[ ! -d "$HYPERMIND_DIR" || ! -e "$HYPERMIND_CURRENT_LINK" ]]; then
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
-    exit 1
-  fi
   if [[ ! -s "$HYPERMIND_ENV_FILE" ]]; then
-    msg_error "Hypermind env file ${HYPERMIND_ENV_FILE} not found; reinstall ${APP}."
+    msg_error "Required ${HYPERMIND_ENV_FILE} missing; refusing to update."
     exit 1
   fi
 
-  # The packaged launcher enforces Node 24.x; fail before touching the
-  # tap package when the runtime no longer matches.
-  local node_major=""
-  node_major="$(node -v 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p')"
-  if [[ "$node_major" != "24" ]]; then
-    msg_error "${APP} requires Node 24.x on PATH (found: ${node_major:-none}); reinstall ${APP} to provision it."
+  local release_tag="" target_version="" installed_version="" rel_json=""
+  local previous_target="" release_dir="" build_tmp=""
+  if [[ -s "$HYPERMIND_VERSION_FILE" ]]; then
+    installed_version="$(cat "$HYPERMIND_VERSION_FILE")"
+  fi
+
+  msg_info "Checking upstream Hypermind release"
+  if [[ -n "${HYPERMIND_VERSION:-}" && "${HYPERMIND_VERSION}" != "latest" ]]; then
+    release_tag="v${HYPERMIND_VERSION#v}"
+  else
+    rel_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 30 \
+      "https://api.github.com/repos/lklynet/hypermind/releases/latest")" || {
+      msg_error "Failed to query upstream lklynet/hypermind release"
+      exit 1
+    }
+    release_tag="$(printf '%s\n' "$rel_json" | jq -r '.tag_name // empty')"
+  fi
+  target_version="${release_tag#v}"
+  if [[ -z "$release_tag" || ! "$target_version" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$target_version" == *".."* ]]; then
+    msg_error "Invalid resolved target release: ${release_tag}"
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (hypermind-latest / hypermind-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag
-  # unless the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/hypermind-latest"
-    export TAP_RELEASE_BASE
+  if [[ "$installed_version" == "$target_version" && -f "${HYPERMIND_CURRENT_LINK}/server.js" ]]; then
+    msg_ok "${APP} is already up to date (${installed_version})"
+    exit 0
   fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
 
-  # The version is pinned deliberately. tap_pkg_update's "latest"
-  # resolution reads a manifest with a top-level packages/artifacts
-  # array, but the per-package tap release ships a releases-shaped
-  # manifest ({"schema_version":1,"package":...,"latest":...,
-  # "releases":{"1.0.1":{"linux-x86_64":{...}}}}), so resolving
-  # "latest" finds no entry and fails closed. Keep the pin in step with
-  # homebrew-tap pkg/packages.json; a newer tap build is picked up when
-  # this script's pin is bumped.
-  local version="1.0.1"
+  if ! command -v node >/dev/null 2>&1; then
+    NODE_VERSION="24" setup_nodejs
+  fi
 
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an
-  # unconditional rollback would silently downgrade to .previous on a
-  # transient fetch or verification failure.
-  local current_before=""
-  current_before=$(readlink /opt/hypermind/current 2>/dev/null || true)
-  if ! tap_pkg_update hypermind "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/hypermind/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      hypermind_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
+  msg_info "Downloading and installing ${APP} (${release_tag})"
+  build_tmp="$(mktemp -d)"
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 180 \
+    -o "${build_tmp}/src.tar.gz" "https://github.com/lklynet/hypermind/archive/refs/tags/${release_tag}.tar.gz" || {
+    rm -rf "$build_tmp"
+    msg_error "Failed to download ${APP} archive (${release_tag})"
+    exit 1
+  }
+  mkdir -p "${build_tmp}/src"
+  tar --no-same-owner --strip-components=1 -xzf "${build_tmp}/src.tar.gz" -C "${build_tmp}/src"
+
+  if ! (
+    export HOME="${build_tmp}/home"
+    mkdir -p "$HOME"
+    : >"${HOME}/.npmrc"
+    export npm_config_cache="${build_tmp}/npm-cache"
+    export NODE_ENV=production
+    cd "${build_tmp}/src"
+    $STD npm ci --omit=dev --maxsockets 1 --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
+    node - "${build_tmp}/src/src/web/server.js" <<'NODEPATCH'
+const fs = require("fs");
+const p = process.argv[2];
+let src = fs.readFileSync(p, "utf8");
+const target = "app.listen(PORT, () => {";
+if (!src.includes(target)) {
+  throw new Error("unexpected upstream src/web/server.js (app.listen(PORT) call missing)");
+}
+src = src.replace(target, 'app.listen(PORT, process.env.HOST || "127.0.0.1", () => {');
+fs.writeFileSync(p, src, "utf8");
+NODEPATCH
+    node --check "${build_tmp}/src/src/web/server.js"
+  ); then
+    rm -rf "$build_tmp"
+    msg_error "Build failed for ${APP} (${release_tag}); live service was not touched"
+    exit 1
+  fi
+
+  release_dir="${HYPERMIND_RELEASES_DIR}/${target_version}"
+  rm -rf "${release_dir}.staging"
+  mkdir -p "${release_dir}.staging"
+  for entry in package.json package-lock.json server.js LICENSE src public node_modules; do
+    if [[ -e "${build_tmp}/src/${entry}" ]]; then
+      cp -a "${build_tmp}/src/${entry}" "${release_dir}.staging/"
     fi
-    exit 1
-  fi
-  ln -sf /opt/hypermind/current/bin/hypermind /usr/local/bin/hypermind
-  msg_ok "Updated ${APP} package"
+  done
+  rm -rf "$build_tmp"
+
+  previous_target="$(readlink -f "$HYPERMIND_CURRENT_LINK" 2>/dev/null || true)"
+  rm -rf "$release_dir"
+  mv "${release_dir}.staging" "$release_dir"
+  ln -sfn "$release_dir" "$HYPERMIND_CURRENT_LINK"
+  msg_ok "Staged ${APP} (${release_tag})"
 
   msg_info "Restarting Service"
   if ! systemctl restart hypermind; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    hypermind_rollback_and_probe
+    msg_error "Service restart failed on updated release; rolling back"
+    hypermind_rollback_and_probe "$previous_target" "$release_dir"
     exit 1
   fi
   msg_ok "Restarted Service"
 
-  # A swapped-in package can pass checksum verification yet fail to
-  # serve (a bad build, a bind conflict, a missing Node runtime). Probe
-  # /api/stats before reporting success; on failure roll back, restart
-  # the previous version, and probe that too.
   if hypermind_wait_for_health; then
+    printf '%s\n' "$target_version" >"$HYPERMIND_VERSION_FILE"
+    if [[ -n "$previous_target" && -d "$previous_target" && "$previous_target" != "$release_dir" ]]; then
+      find "$HYPERMIND_RELEASES_DIR" -mindepth 1 -maxdepth 1 -type d ! -path "$release_dir" ! -path "$previous_target" -exec rm -rf {} + 2>/dev/null || true
+    fi
     msg_ok "Updated successfully!"
     exit 0
   fi
-  msg_error "${APP} did not pass the /api/stats probe on the updated package; rolling back"
-  hypermind_rollback_and_probe
+
+  msg_error "${APP} did not pass the /api/stats probe on the updated release; rolling back"
+  hypermind_rollback_and_probe "$previous_target" "$release_dir"
   exit 1
 }
 
@@ -232,19 +247,10 @@ start
 build_container
 description
 
-# The footer is built as one printf -v string (colour vars as %s
-# args, reset hoisted into CL_RESET) and printed with a single echo,
-# so no empty string literal is repeated per line (Sonar shell:S1192).
-# The dashboard address is printed scheme-less; the preceding line
-# tells clients it is plain HTTP with no TLS listener configured.
 readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Hypermind dashboard (plain HTTP on the container address; the packaged Node server has no TLS listener configured):%s\n%s%s%s%s:18137%s\n%s%s Settings live in /opt/hypermind/hypermind.env (mode 0600). No secrets, database, accounts, or default credentials are required: the P2P node identity is generated in memory at each start and live/total counts reset when the service restarts.%s\n%s%s The service binds loopback 127.0.0.1:18137 by default (the tap formula service bind; HOST/PORT are operator-editable in the env file, and the packaging patch makes the Express listener honour HOST). Front the loopback port with a TLS reverse proxy on your public hostname for LAN or public use; do not expose the plain-HTTP port raw to the internet.%s\n%s%s Optional non-secret flags in the env file: ENABLE_CHAT=true enables the ephemeral P2P chat, ENABLE_MAP=true the peer map, plus ENABLE_THEMES, VISUAL_LIMIT, MAX_PEERS, MAX_CONNECTIONS, MAX_RELAY_HOPS, PEER_TIMEOUT, HEARTBEAT_INTERVAL, CONNECTION_ROTATION_INTERVAL, MAX_MESSAGE_SIZE, CHAT_RATE_LIMIT, and TOPIC_NAME. The node joins the public Hyperswarm DHT over outbound UDP/TCP: allow egress and NAT/UDP forwarding; upstream recommends host networking for best connectivity.%s\n%s%s Licence: MIT. Hypermind is a joke/novelty P2P project that counts deployments of itself and offers ephemeral chat; upstream separates the Hypermind-Swarm social fork, which is not bundled here.%s\n%s%s Updates: /usr/bin/update runs tap_pkg_update with the exact pinned version 1.0.1 (the per-package hypermind-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), restarts the service, and gates on the bounded GET /api/stats probe, rolling back to the previous version on failure. The env file lives outside the versioned tap keg so updates never orphan it.%s\n%s%s Health probe: GET /api/stats returns JSON with count, totalUnique, and diagnostics; the live dashboard uses Server-Sent Events. Logs: journalctl -u hypermind. Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback hypermind && ln -sf /opt/hypermind/current/bin/hypermind /usr/local/bin/hypermind && systemctl restart hypermind%s' \
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Hypermind dashboard (plain HTTP on the container loopback/configured bind):%s\n%s%s Service env: /opt/hypermind/hypermind.env (mode 0600, preserved across updates).%s\n%s%s Loopback bind 127.0.0.1:18137 by default; front with a TLS reverse proxy for LAN or public use.%s\n%s%s Updates via /usr/bin/update install the latest lklynet/hypermind release before restarting, gate on /api/stats, and roll back automatically on failure.%s' \
   "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \

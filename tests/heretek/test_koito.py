@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
-"""Regression tests for the Koito LXC installer (issue #465).
+"""Regression tests for the Koito LXC installer (native Go + Yarn build).
 
 Covers the contract the installer must keep:
   * the ct script's first three lines stay fixed and NSAPP is pinned
     so ``variables()`` cannot derive a slug that misses the install
     script,
-  * installation consumes the homebrew-tap standalone package through
-    ``tap_pkg_install koito`` with a pin variable (default 0.3.2, the
-    formula-pinned version) and the per-package release base, failing
-    closed until the artifact is published,
-  * host libvips42t64 (Debian 13; libvips42 on bookworm) is installed and verified in the loader cache (the
-    Go server links libvips.so.42), while Koito 0.3.x stays SQLite-only
-    with no PostgreSQL provisioning and documents that KOITO_DATABASE_URL
-    must stay unset,
+  * installation builds directly from upstream GitHub release source
+    using Node.js + Yarn 4.14.1 (pre-compressed React Router SPA) and
+    Go (CGO_ENABLED=1 linking Debian libvips42t64/libvips-dev) without
+    tap-pkg, staging releases under /opt/koito/releases and swapping
+    /opt/koito/current,
+  * host libvips42t64/libvips-dev is installed and verified in the loader
+    cache, while Koito stays SQLite-only with no PostgreSQL provisioning
+    and documents that KOITO_DATABASE_URL must stay unset,
   * the generated admin password is written once into a mode-0600 env
-    file outside the versioned keg, never printed, never regenerated over
+    file outside versioned releases, never printed, never regenerated over
     an existing file, and an operator copy is mode 0600,
   * bind/port validation is behavioural, health probes are bounded and
-    scheme-safe for loopback vs LAN binds, and the updater pins the exact
-    version, restarts, probes, and rolls back on failure,
+    scheme-safe for loopback vs LAN binds, and the updater stages the
+    native build before restarting, probes, and rolls back on failure,
   * metadata fields/resources match the ct script defaults.
 """
 
@@ -305,32 +305,38 @@ class KoitoInstallerTests(unittest.TestCase):
 
     # --- structural: installer ----------------------------------------
 
-    def test_tap_install_with_pin_var_and_release_base(self) -> None:
-        self.assertIn('KOITO_VERSION="${KOITO_VERSION:-0.3.2}"', self.installer)
-        self.assertIn(
-            'tap_pkg_install koito "$KOITO_VERSION" "$TAP_ARCH"', self.installer
-        )
-        self.assertIn("koito-latest", self.installer)
-        self.assertIn("koito-<version>", self.installer)
-        self.assertIn("tap-pkg.func", self.installer)
-        self.assertIn("must be published first", self.installer)
-        self.assertIn("package=koito", self.installer)
-        # Exact version only: latest is rejected before installation.
-        self.assertIn('"$KOITO_VERSION" == "latest"', self.installer)
+    def test_native_build_no_tap_dependency(self) -> None:
+        for name, text in (
+            ("ct", self.ct),
+            ("install", self.installer),
+            ("meta", META.read_text(encoding="utf-8")),
+        ):
+            self.assertNotIn("tap-pkg", text, name)
+            self.assertNotIn("tap_pkg_", text, name)
+            self.assertNotIn("homebrew-tap", text, name)
 
-    def test_ct_update_uses_per_package_latest_base_and_exact_pin(self) -> None:
-        self.assertIn("koito-latest", self.ct)
-        self.assertIn('local version="0.3.2"', self.ct)
-        self.assertIn(
-            'tap_pkg_update koito "$version" "${TAP_ARCH:-linux-x86_64}"', self.ct
-        )
-        self.assertIn("releases-shaped", self.ct)
+        self.assertIn('KOITO_VERSION="${KOITO_VERSION:-latest}"', self.installer)
+        self.assertIn("gabehf/Koito", self.installer)
+        self.assertIn("gabehf/Koito", self.ct)
+        self.assertIn("@yarnpkg/cli-dist@4.14.1", self.installer)
+        self.assertIn("@yarnpkg/cli-dist@4.14.1", self.ct)
+        self.assertIn("CGO_ENABLED=1", self.installer)
+        self.assertIn("CGO_ENABLED=1", self.ct)
+        self.assertIn("NODE_VERSION=\"24\" setup_nodejs", self.installer)
+        self.assertIn("setup_go", self.installer)
+
+    def test_ct_update_stages_natively_and_gates_version_marker(self) -> None:
+        self.assertIn("koito_build_staging", self.ct)
+        self.assertIn("command -v go", self.ct)
+        self.assertIn("command -v node", self.ct)
+        self.assertIn("already at v${target_version}", self.ct)
 
     def test_sqlite_only_no_postgresql_and_libvips_host_dep(self) -> None:
         self.assertNotIn("setup_postgresql", self.installer)
         self.assertNotIn("postgresql", self.installer.lower())
         deps = self.installer.split("apt install -y")[1].split("msg_ok")[0]
         self.assertIn("libvips42t64", deps)
+        self.assertIn("libvips-dev", deps)
         self.assertIn("openssl", deps)
         self.assertIn("curl", deps)
         self.assertIn("libvips\\.so\\.42", self.installer)
@@ -435,7 +441,8 @@ class KoitoInstallerTests(unittest.TestCase):
         self.assertIn("EnvironmentFile=${KOITO_ENV_FILE}", self.installer)
         self.assertIn("ExecStart=/usr/local/bin/koito", self.installer)
         self.assertIn(
-            "ln -sf /opt/koito/current/bin/koito /usr/local/bin/koito", self.installer
+            'ln -sf "${KOITO_CURRENT_LINK}/bin/koito" /usr/local/bin/koito',
+            self.installer,
         )
         self.assertIn("UMask=0077", self.installer)
         self.assertIn("systemctl enable -q koito", self.installer)
@@ -448,19 +455,18 @@ class KoitoInstallerTests(unittest.TestCase):
             self.assertIn("--max-time 5", text, name)
 
     def test_update_rolls_back_conditionally_then_probes(self) -> None:
-        self.assertIn("current_before", self.ct)
-        self.assertIn("current_after", self.ct)
-        self.assertIn("Tap update failed before activation", self.ct)
-        self.assertIn("tap_pkg_rollback koito", self.ct)
+        self.assertIn("previous_target", self.ct)
+        self.assertIn("koito_build_staging", self.ct)
         self.assertIn("koito_rollback_and_probe", self.ct)
         self.assertGreaterEqual(self.ct.count("koito_wait_for_health"), 2)
-        # No stop-before-download updater ordering: within update_script
-        # the package update (download/checksum/swap) precedes the first
-        # service restart.
         update_body = self.ct[self.ct.index("function update_script()") :]
         self.assertLess(
-            update_body.index("tap_pkg_update koito"),
+            update_body.index("koito_build_staging"),
             update_body.index("systemctl restart koito"),
+        )
+        self.assertLess(
+            update_body.index("koito_wait_for_health"),
+            update_body.index('>"$KOITO_VERSION_FILE"'),
         )
 
     # --- structural: metadata -----------------------------------------
@@ -484,9 +490,9 @@ class KoitoInstallerTests(unittest.TestCase):
         method = self.meta["install_methods"][0]
         self.assertEqual(method["script"], "ct/koito.sh")
         resources = method["resources"]
-        self.assertEqual(resources["cpu"], 1)
-        self.assertEqual(resources["ram"], 1024)
-        self.assertEqual(resources["hdd"], 8)
+        self.assertEqual(resources["cpu"], 2)
+        self.assertEqual(resources["ram"], 2048)
+        self.assertEqual(resources["hdd"], 10)
         self.assertEqual(resources["os"], "Debian")
         self.assertEqual(resources["version"], "13")
         notes = "\n".join(n["text"] for n in self.meta["notes"])
@@ -495,7 +501,6 @@ class KoitoInstallerTests(unittest.TestCase):
         self.assertIn("SQLite", notes)
         self.assertIn("KOITO_DATABASE_URL", notes)
         self.assertIn("libvips42t64", notes)
-        self.assertIn("releases-shaped", notes)
         self.assertIn("MIT", notes)
 
 

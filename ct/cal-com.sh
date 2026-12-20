@@ -9,34 +9,27 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-r
 
 APP="Cal.com"
 var_tags="${var_tags:-scheduling;booking;calendar}"
-var_cpu="${var_cpu:-2}"
-var_ram="${var_ram:-4096}"
+var_cpu="${var_cpu:-4}"
+var_ram="${var_ram:-6144}"
 var_disk="${var_disk:-20}"
 var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
-# Only exported variables reach the install script through lxc-attach.
-# Set var_cal_com_hostname to the public domain (for example
-# cal.example.com) before creating the container when public bookings
-# are intended; empty seeds the loopback launcher default
-# http://127.0.0.1:18020, which the launcher bakes into the static
-# chunks on first start and cannot be changed afterwards.
 export var_cal_com_hostname="${var_cal_com_hostname:-}"
 
 header_info "$APP"
 variables
-# Guarantee the slug matches install/cal-com-install.sh regardless of
-# how variables() derives NSAPP/var_install from APP ("Cal.com" would
-# not survive lowercasing with the hyphen intact).
 NSAPP="cal-com"
 var_install="${NSAPP}-install"
 color
 catch_errors
 
-# Per-service env file (operator-editable), falling back to the tap
-# registry port 18020 when unset or malformed.
-CAL_COM_ENV_FILE="/opt/cal-com/cal-com.env"
+CAL_COM_BASE_DIR="/opt/cal-com"
+CAL_COM_RELEASES_DIR="${CAL_COM_BASE_DIR}/releases"
+CAL_COM_CURRENT_LINK="${CAL_COM_BASE_DIR}/current"
+CAL_COM_ENV_FILE="${CAL_COM_BASE_DIR}/cal-com.env"
+CAL_COM_VERSION_FILE="${CAL_COM_BASE_DIR}/.installed_version"
 
 cal_com_env_value() {
   local key="$1"
@@ -58,197 +51,209 @@ cal_com_env_port() {
   printf '%s\n' "$port"
 }
 
-# Node major the packaged deasync prebuild was built for, read from
-# the installed keg; falls back to upstream's Dockerfile major (20).
-cal_com_required_node_major() {
-  local dir=""
-  dir="$(find /opt/cal-com/current/libexec/app -type d -path '*/deasync/bin/linux-*-node-*' 2>/dev/null | head -n 1)"
-  if [[ -n "$dir" ]]; then
-    dir="${dir##*node-}"
-    case "$dir" in
-    '' | *[!0-9]*)
-      # Malformed suffix: fall through to the upstream default below.
-      ;;
-    *)
-      printf '%s\n' "$dir"
-      return 0
-      ;;
-    esac
-  fi
-  printf '%s\n' "20"
-}
-
-cal_com_node_major() {
-  node -v 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p'
-}
-
-# Bounded login-page probe: Cal.com answers GET /auth/login with a
-# 2xx/3xx response once it is serving (unauthenticated). Any other
-# result keeps the loop going until the deadline.
 cal_com_wait_for_login() {
   local port deadline code
   port="$(cal_com_env_port)"
-  deadline=$((SECONDS + 120))
+  deadline=$((SECONDS + 240))
   while ((SECONDS < deadline)); do
     code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "http://127.0.0.1:${port}/auth/login" 2>/dev/null || true)"
-    case "$code" in
-    2* | 3*)
+    if [[ "$code" == "200" ]]; then
       return 0
-      ;;
-    *)
-      # Not serving yet; keep probing until the deadline.
-      ;;
-    esac
+    fi
     sleep 3
   done
   return 1
 }
 
-# Re-apply the keg-local Prisma migrations after a tap upgrade
-# (idempotent, forward-only). Uses the env file
-# (DATABASE_URL/DATABASE_DIRECT_URL) and the pinned schema + CLI
-# staged in the active keg; never prints the database URL.
 cal_com_run_migrate() {
-  local prisma_cli="/opt/cal-com/current/libexec/app/node_modules/prisma/build/index.js"
-  local schema="/opt/cal-com/current/share/cal-com/prisma/schema.prisma"
-  if [[ ! -s "$prisma_cli" ]]; then
-    msg_error "Prisma CLI not found at ${prisma_cli}; the tap package did not stage it."
-    return 1
-  fi
-  if [[ ! -s "$schema" ]]; then
-    schema="$(find /opt/cal-com/current -name schema.prisma -path '*prisma*' -type f 2>/dev/null | head -n 1)"
-  fi
-  if [[ -z "$schema" || ! -s "$schema" ]]; then
-    msg_error "Prisma schema not found under /opt/cal-com/current; the tap package did not stage it."
-    return 1
-  fi
-  set -a
-  # shellcheck source=/dev/null
-  source "$CAL_COM_ENV_FILE"
-  set +a
-  node "$prisma_cli" migrate deploy --schema "$schema"
+  local prisma_cli="${CAL_COM_CURRENT_LINK}/app/node_modules/prisma/build/index.js"
+  local schema="${CAL_COM_CURRENT_LINK}/share/cal-com/prisma/schema.prisma"
+  [[ -s "$prisma_cli" && -s "$schema" ]] || return 1
+  (
+    set -a
+    # shellcheck source=/dev/null
+    source "$CAL_COM_ENV_FILE"
+    set +a
+    node "$prisma_cli" migrate deploy --schema "$schema"
+  )
 }
 
-# Roll the tap package back, relink the launcher, restart the
-# previous version, and probe it. Used when an update fails after
-# the current swap (migrate, restart, or probe failure).
 cal_com_rollback_and_probe() {
-  if tap_pkg_rollback cal-com; then
-    ln -sf /opt/cal-com/current/bin/cal-com /usr/local/bin/cal-com
-    systemctl restart cal-com || true
-    if cal_com_wait_for_login; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the login probe; check journalctl -u cal-com"
-    fi
-  else
-    msg_error "Rollback failed; check journalctl -u cal-com"
+  local previous_target="$1" failed_dir="$2"
+  if [[ -n "$previous_target" && -d "$previous_target" ]]; then
+    ln -sfn "$previous_target" "$CAL_COM_CURRENT_LINK"
   fi
+  if [[ -n "$failed_dir" && -d "$failed_dir" ]]; then
+    rm -rf "$failed_dir"
+  fi
+  if ! systemctl restart cal-com; then
+    msg_error "Cal.com rollback failed to restart the previous release"
+    return 1
+  fi
+  if ! cal_com_wait_for_login; then
+    msg_error "Cal.com rollback restarted but failed the /auth/login probe"
+    return 1
+  fi
+  return 0
 }
 
 function update_script() {
   header_info
   check_container_storage
   check_container_resources
-
-  if [[ ! -L /opt/cal-com/current && ! -x /opt/cal-com/current/bin/cal-com ]]; then
+  if [[ ! -d "$CAL_COM_BASE_DIR" || ! -e "$CAL_COM_CURRENT_LINK" ]]; then
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
-    exit 1
-  fi
   if [[ ! -s "$CAL_COM_ENV_FILE" ]]; then
-    msg_error "Cal.com env file ${CAL_COM_ENV_FILE} not found; reinstall ${APP}."
+    msg_error "Required ${CAL_COM_ENV_FILE} missing; refusing to update."
     exit 1
   fi
 
-  # The packaged deasync prebuild is built for one Node major (read
-  # from the keg after the swap below); the launcher needs that
-  # major on PATH. A missing runtime fails before anything changes.
+  local release_tag="" target_version="" installed_version="" rel_json=""
+  local previous_target="" release_dir="" build_tmp="" server_js="" standalone_root=""
+  if [[ -s "$CAL_COM_VERSION_FILE" ]]; then
+    installed_version="$(cat "$CAL_COM_VERSION_FILE")"
+  fi
+
+  msg_info "Checking upstream Cal.com release"
+  if [[ -n "${CAL_COM_VERSION:-}" && "${CAL_COM_VERSION}" != "latest" ]]; then
+    release_tag="v${CAL_COM_VERSION#v}"
+  else
+    rel_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 30 \
+      "https://api.github.com/repos/calcom/cal.com/releases/latest")" || {
+      msg_error "Failed to query upstream calcom/cal.com release"
+      exit 1
+    }
+    release_tag="$(printf '%s\n' "$rel_json" | jq -r '.tag_name // empty')"
+  fi
+  target_version="${release_tag#v}"
+  if [[ -z "$release_tag" || ! "$target_version" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$target_version" == *".."* ]]; then
+    msg_error "Invalid resolved target release: ${release_tag}"
+    exit 1
+  fi
+
+  if [[ "$installed_version" == "$target_version" && -f "${CAL_COM_CURRENT_LINK}/app/apps/web/server.js" ]]; then
+    msg_ok "${APP} is already up to date (${installed_version})"
+    exit 0
+  fi
+
   if ! command -v node >/dev/null 2>&1; then
-    msg_error "${APP} requires Node on PATH (the packaged deasync prebuild ABI); reinstall ${APP} to provision it."
+    NODE_VERSION="24" setup_nodejs
+  fi
+
+  msg_info "Downloading and building ${APP} (${release_tag})"
+  build_tmp="$(mktemp -d)"
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 300 \
+    -o "${build_tmp}/src.tar.gz" "https://github.com/calcom/cal.com/archive/refs/tags/${release_tag}.tar.gz" || {
+    rm -rf "$build_tmp"
+    msg_error "Failed to download ${APP} archive (${release_tag})"
     exit 1
-  fi
+  }
+  mkdir -p "${build_tmp}/src"
+  tar --no-same-owner --strip-components=1 -xzf "${build_tmp}/src.tar.gz" -C "${build_tmp}/src"
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (cal-com-latest / cal-com-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag
-  # unless the operator preset TAP_RELEASE_BASE. Until the cal-com
-  # standalone artifact is published this fails closed and leaves
-  # the running version alone.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/cal-com-latest"
-    export TAP_RELEASE_BASE
-  fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
-
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch
-  # or verification failure.
-  local current_before=""
-  current_before=$(readlink /opt/cal-com/current 2>/dev/null || true)
-  if ! tap_pkg_update cal-com latest "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/cal-com/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      cal_com_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
+  if ! (
+    cd "${build_tmp}/src"
+    yarn_release="$(find .yarn/releases -maxdepth 1 -name 'yarn-*.cjs' -type f | head -n 1)"
+    [[ -n "$yarn_release" ]] || exit 1
+    rm -rf example-apps apps/api/v1 apps/api/package.json apps/api/index.js
+    export HOME="${build_tmp}/home"
+    mkdir -p "$HOME"
+    : >"${HOME}/.npmrc"
+    export NEXT_PUBLIC_WEBAPP_URL="http://NEXT_PUBLIC_WEBAPP_URL_PLACEHOLDER"
+    export DATABASE_URL="postgresql://postgres:postgres@localhost:5432/calendso"
+    export DATABASE_DIRECT_URL="postgresql://postgres:postgres@localhost:5432/calendso"
+    export NEXTAUTH_SECRET="secret"
+    export CALENDSO_ENCRYPTION_KEY="secret"
+    export BUILD_STANDALONE="true"
+    export NODE_OPTIONS="--max-old-space-size=6144"
+    export CALCOM_TELEMETRY_DISABLED="1"
+    export NEXT_TELEMETRY_DISABLED="1"
+    export TURBO_TELEMETRY_DISABLED="1"
+    $STD node "$yarn_release" config set httpTimeout 1200000
+    $STD node "$yarn_release" install --no-immutable
+    if [[ -f packages/embeds/embed-core/package.json ]]; then
+      sed -i 's|npx rimraf dist|rm -rf dist|g; s|npx shx cp -r ../../../apps/web/public/embed ./dist/|cp -r ../../../apps/web/public/embed ./dist/|g' \
+        packages/embeds/embed-core/package.json
     fi
-    exit 1
-  fi
-  ln -sf /opt/cal-com/current/bin/cal-com /usr/local/bin/cal-com
-  msg_ok "Updated ${APP} package"
-
-  # The new keg may carry a deasync prebuild for a different Node
-  # major than the running version. Roll back before touching the
-  # database when PATH node does not match the new package.
-  local required_major=""
-  required_major="$(cal_com_required_node_major)"
-  if [[ "$(cal_com_node_major)" != "$required_major" ]]; then
-    msg_error "${APP} update requires Node ${required_major}.x (found: $(cal_com_node_major)); rolling back. Reinstall ${APP} to provision the new runtime."
-    cal_com_rollback_and_probe
+    $STD node "$yarn_release" workspace @calcom/trpc run build
+    $STD node "$yarn_release" --cwd packages/embeds/embed-core workspace @calcom/embed-core run build
+    $STD node "$yarn_release" --cwd apps/web workspace @calcom/web run copy-app-store-static
+    if [[ -f apps/web/next.config.ts ]]; then
+      node -e 'const fs=require("fs");const p="apps/web/next.config.ts";const b=process.cwd();let s=fs.readFileSync(p,"utf8");s=s.replace("turbopack: {},",`turbopack: { root: ${JSON.stringify(b)} },`);fs.writeFileSync(p,s,"utf8");'
+    fi
+    $STD node "$yarn_release" --cwd apps/web workspace @calcom/web run build
+  ); then
+    rm -rf "$build_tmp"
+    msg_error "Build failed for ${APP} (${release_tag}); live service was not touched"
     exit 1
   fi
 
-  msg_info "Running Cal.com database migrations (prisma migrate deploy)"
-  systemctl stop cal-com || true
+  server_js="$(find "${build_tmp}/src/apps/web/.next/standalone" -path '*/apps/web/server.js' -type f | awk '{print length, $0}' | sort -n | head -n 1 | cut -d' ' -f2-)"
+  if [[ -z "$server_js" || ! -f "$server_js" ]]; then
+    rm -rf "$build_tmp"
+    msg_error "Build missing Next.js standalone server.js; live service was not touched"
+    exit 1
+  fi
+  standalone_root="$(cd "$(dirname -- "$server_js")/../.." && pwd -P)"
+
+  release_dir="${CAL_COM_RELEASES_DIR}/${target_version}"
+  rm -rf "${release_dir}.staging"
+  mkdir -p "${release_dir}.staging/app" "${release_dir}.staging/share/cal-com/prisma"
+  cp -aL "${standalone_root}/." "${release_dir}.staging/app/"
+  cp -aL "${build_tmp}/src/apps/web/.next/static" "${release_dir}.staging/app/apps/web/.next/static"
+  cp -aL "${build_tmp}/src/apps/web/public" "${release_dir}.staging/app/apps/web/public"
+  rm -rf "${release_dir}.staging/app/apps/web/.next/cache"
+  if [[ -d "${build_tmp}/src/node_modules/prisma" ]]; then
+    cp -aL "${build_tmp}/src/node_modules/prisma" "${release_dir}.staging/app/node_modules/prisma"
+  fi
+  mkdir -p "${release_dir}.staging/app/node_modules/@prisma"
+  for entry in "${build_tmp}/src/node_modules/@prisma"/*; do
+    [[ -e "$entry" ]] || continue
+    case "$(basename -- "$entry")" in
+    client | adapter-pg | extension-accelerate) continue ;;
+    *) cp -aL "$entry" "${release_dir}.staging/app/node_modules/@prisma/" ;;
+    esac
+  done
+  cp -f "${build_tmp}/src/packages/prisma/schema.prisma" "${release_dir}.staging/share/cal-com/prisma/schema.prisma"
+  cp -aL "${build_tmp}/src/packages/prisma/migrations" "${release_dir}.staging/share/cal-com/prisma/migrations"
+  rm -rf "$build_tmp"
+
+  previous_target="$(readlink -f "$CAL_COM_CURRENT_LINK" 2>/dev/null || true)"
+  systemctl stop cal-com 2>/dev/null || true
+  rm -rf "$release_dir"
+  mv "${release_dir}.staging" "$release_dir"
+  ln -sfn "$release_dir" "$CAL_COM_CURRENT_LINK"
+  msg_ok "Staged ${APP} (${release_tag})"
+
+  msg_info "Running Prisma migrations"
   if ! cal_com_run_migrate; then
-    # Migrations are forward-only: a failed deploy may have applied
-    # some migrations. Rolling the code back is best-effort; the
-    # migrated schema stays compatible with the previous version in
-    # the normal additive case, and the probe below confirms it.
-    msg_error "prisma migrate deploy failed on the updated package; rolling back"
-    cal_com_rollback_and_probe
+    msg_error "Prisma migrate deploy failed on updated release; rolling back"
+    cal_com_rollback_and_probe "$previous_target" "$release_dir"
     exit 1
   fi
-  msg_ok "Cal.com database migrations applied"
+  msg_ok "Applied Prisma migrations"
 
-  msg_info "Restarting Service"
-  if ! systemctl restart cal-com; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    cal_com_rollback_and_probe
+  msg_info "Starting Service"
+  if ! systemctl start cal-com; then
+    msg_error "Service start failed on updated release; rolling back"
+    cal_com_rollback_and_probe "$previous_target" "$release_dir"
     exit 1
   fi
-  msg_ok "Restarted Service"
+  msg_ok "Started Service"
 
-  # A swapped-in package can pass checksum verification yet fail to
-  # serve (for example a Node ABI edge the launcher does not catch).
-  # Probe the login page before reporting success; on failure roll
-  # back, restart the previous version, and probe that too.
   if cal_com_wait_for_login; then
+    printf '%s\n' "$target_version" >"$CAL_COM_VERSION_FILE"
+    if [[ -n "$previous_target" && -d "$previous_target" && "$previous_target" != "$release_dir" ]]; then
+      find "$CAL_COM_RELEASES_DIR" -mindepth 1 -maxdepth 1 -type d ! -path "$release_dir" ! -path "$previous_target" -exec rm -rf {} + 2>/dev/null || true
+    fi
     msg_ok "Updated successfully!"
     exit 0
   fi
-  msg_error "${APP} did not pass the /auth/login probe on the updated package; rolling back"
-  cal_com_rollback_and_probe
+
+  msg_error "${APP} did not pass the /auth/login probe on the updated release; rolling back"
+  cal_com_rollback_and_probe "$previous_target" "$release_dir"
   exit 1
 }
 
@@ -256,15 +261,12 @@ start
 build_container
 description
 
+readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Cal.com login (plain HTTP on loopback inside the container; upstream has no TLS listener):${CL}"
-# Scheme-less on purpose: Cal.com serves plain HTTP on port 18020 in
-# this install behind your own TLS reverse proxy, and a bare host
-# keeps this banner free of any clear-text scheme literal.
-echo -e "${TAB}${GATEWAY}${BGN}${IP}:18020/auth/login${CL}"
-echo -e "${INFO}${YW} Service secrets and settings: /opt/cal-com/cal-com.env (mode 0600); operator copy with the generated credentials: /root/cal-com-credentials.txt (mode 0600, root only, never printed here).${CL}"
-echo -e "${INFO}${YW} PostgreSQL 16 runs in this container (database and user calcom); the generated password lives only in the env file above.${CL}"
-echo -e "${INFO}${YW} The service binds loopback 127.0.0.1:18020 by default (the tap formula service bind). Front it with a TLS reverse proxy on your public hostname for public bookings. NEXT_PUBLIC_WEBAPP_URL was baked in at first start: changing it later requires reinstalling the package.${CL}"
-echo -e "${INFO}${YW} On first launch the app redirects to /auth/setup to create the first admin account.${CL}"
-echo -e "${INFO}${YW} Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback cal-com && systemctl restart cal-com${CL}"
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Cal.com scheduling server (port %s):%s\n%s%s Service env and secrets: /opt/cal-com/cal-com.env (mode 0600, preserved across updates; operator copy at /root/cal-com-credentials.txt).%s\n%s%s Loopback bind 127.0.0.1:%s by default; front with your TLS reverse proxy.%s\n%s%s Updates via /usr/bin/update build the latest calcom/cal.com release, apply Prisma migrations, gate on /auth/login, and roll back automatically on failure.%s' \
+  "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "$(cal_com_env_port)" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "$(cal_com_env_port)" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_footer}"

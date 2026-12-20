@@ -9,33 +9,30 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-r
 
 APP="Phanpy"
 var_tags="${var_tags:-social;fediverse;mastodon}"
-var_cpu="${var_cpu:-1}"
-var_ram="${var_ram:-512}"
+var_cpu="${var_cpu:-2}"
+var_ram="${var_ram:-2048}"
 var_disk="${var_disk:-8}"
 var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
-# Only exported variables reach the install script through lxc-attach.
-# Set var_phanpy_host / var_phanpy_port before creating the container
-# to change the bind the launcher renders; empty keeps the tap
-# formula defaults (loopback 127.0.0.1:18032, plain HTTP).
 export var_phanpy_host="${var_phanpy_host:-}"
 export var_phanpy_port="${var_phanpy_port:-}"
 
 header_info "$APP"
 variables
-# Guarantee the slug matches install/phanpy-install.sh regardless of
-# how variables() derives NSAPP/var_install from APP.
 NSAPP="phanpy"
 var_install="${NSAPP}-install"
 color
 catch_errors
 
-# PHANPY_HOST/PHANPY_PORT from the per-service env file
-# (operator-editable), falling back to the tap formula loopback
-# bind 127.0.0.1:18032 when unset or malformed.
-PHANPY_ENV_FILE="/opt/phanpy/phanpy.env"
+readonly PHANPY_DEFAULT_HOST="127.0.0.1"
+readonly PHANPY_DEFAULT_PORT="18032"
+PHANPY_BASE_DIR="/opt/phanpy"
+PHANPY_RELEASES_DIR="${PHANPY_BASE_DIR}/releases"
+PHANPY_CURRENT_LINK="${PHANPY_BASE_DIR}/current"
+PHANPY_ENV_FILE="${PHANPY_BASE_DIR}/phanpy.env"
+PHANPY_VERSION_FILE="${PHANPY_BASE_DIR}/.installed_version"
 
 phanpy_env_value() {
   local key="$1"
@@ -48,12 +45,8 @@ phanpy_config_host() {
     host="$(phanpy_env_value PHANPY_HOST)"
   fi
   case "$host" in
-  '' | *[!A-Za-z0-9.:-]*)
-    host="127.0.0.1"
-    ;;
-  *)
-    # Validated bind characters pass through unchanged.
-    ;;
+  '' | *[!A-Za-z0-9.:-]*) host="$PHANPY_DEFAULT_HOST" ;;
+  *) ;;
   esac
   printf '%s\n' "$host"
 }
@@ -64,21 +57,15 @@ phanpy_config_port() {
     port="$(phanpy_env_value PHANPY_PORT)"
   fi
   case "$port" in
-  '' | *[!0-9]*)
-    port="18032"
-    ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
+  '' | *[!0-9]*) port="$PHANPY_DEFAULT_PORT" ;;
+  *) ;;
   esac
   if ((port < 1 || port > 65535)); then
-    port="18032"
+    port="$PHANPY_DEFAULT_PORT"
   fi
   printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 phanpy_probe_host() {
   local host="$1"
   case "$host" in
@@ -91,23 +78,23 @@ phanpy_probe_host() {
   esac
 }
 
-# Bounded site probe: nginx answers GET / with a 2xx or 3xx status
-# once it is serving the static site (the formula caveat check).
-# Any other result keeps the loop going until the deadline.
 phanpy_wait_for_site() {
   local probe_host port deadline code probe_url
   probe_host="$(phanpy_probe_host "$(phanpy_config_host)")"
   port="$(phanpy_config_port)"
-  probe_url="http://${probe_host}:${port}/"
+  if [[ "$probe_host" == "127.0.0.1" ]]; then
+    probe_url="http://127.0.0.1:${port}/"
+  else
+    probe_url="${probe_host}:${port}/"
+  fi
   deadline=$((SECONDS + 120))
   while ((SECONDS < deadline)); do
-    code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
+    code="$(curl -sS --proto '=http' --proto-redir '=http' -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
     case "$code" in
     2?? | 3??)
       return 0
       ;;
     *)
-      # Not serving yet (still starting, or nginx failed); keep probing.
       ;;
     esac
     sleep 3
@@ -115,86 +102,142 @@ phanpy_wait_for_site() {
   return 1
 }
 
+phanpy_rollback_and_probe() {
+  local previous_target="$1" failed_dir="$2"
+  if [[ -n "$previous_target" && -d "$previous_target" ]]; then
+    ln -sfn "$previous_target" "$PHANPY_CURRENT_LINK"
+  fi
+  if [[ -n "$failed_dir" && -d "$failed_dir" ]]; then
+    rm -rf "$failed_dir"
+  fi
+  if ! systemctl restart phanpy; then
+    msg_error "Phanpy rollback failed to restart the previous release"
+    return 1
+  fi
+  if ! phanpy_wait_for_site; then
+    msg_error "Phanpy rollback restarted but failed the HTTP health probe"
+    return 1
+  fi
+  return 0
+}
+
 function update_script() {
   header_info
   check_container_storage
   check_container_resources
-
-  if [[ ! -L /opt/phanpy/current && ! -x /opt/phanpy/current/bin/phanpy ]]; then
+  if [[ ! -d "$PHANPY_BASE_DIR" || ! -e "$PHANPY_CURRENT_LINK" ]]; then
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
+  if [[ ! -s "$PHANPY_ENV_FILE" ]]; then
+    msg_error "Required ${PHANPY_ENV_FILE} is missing or empty; refusing to update."
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (phanpy-latest / phanpy-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag
-  # unless the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/phanpy-latest"
-    export TAP_RELEASE_BASE
+  local target_version="" installed_version="" rel_json="" pub_at=""
+  local commit_hash="" commit_time="" previous_target="" release_dir="" build_tmp=""
+  if [[ -s "$PHANPY_VERSION_FILE" ]]; then
+    installed_version="$(cat "$PHANPY_VERSION_FILE")"
   fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
 
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch
-  # or verification failure.
-  local current_before=""
-  current_before=$(readlink /opt/phanpy/current 2>/dev/null || true)
-  if ! tap_pkg_update phanpy latest "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/phanpy/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      tap_pkg_rollback phanpy || msg_error "Rollback failed"
-      ln -sf /opt/phanpy/current/bin/phanpy /usr/local/bin/phanpy 2>/dev/null || true
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
+  msg_info "Checking upstream Phanpy release"
+  if [[ -n "${PHANPY_VERSION:-}" && "${PHANPY_VERSION}" != "latest" ]]; then
+    target_version="${PHANPY_VERSION}"
+    commit_time="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  else
+    rel_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 30 \
+      "https://api.github.com/repos/cheeaun/phanpy/releases/latest")" || {
+      msg_error "Failed to query upstream Phanpy release"
+      exit 1
+    }
+    target_version="$(printf '%s\n' "$rel_json" | jq -r '.tag_name // empty')"
+    pub_at="$(printf '%s\n' "$rel_json" | jq -r '.published_at // empty')"
+    commit_time="${pub_at:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
+  fi
+  if [[ ! "$target_version" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$target_version" == *".."* ]]; then
+    msg_error "Invalid resolved target version: ${target_version}"
     exit 1
   fi
-  ln -sf /opt/phanpy/current/bin/phanpy /usr/local/bin/phanpy
-  msg_ok "Updated ${APP} package"
+  commit_hash="${target_version##*.}"
+
+  if [[ "$installed_version" == "$target_version" && -f "${PHANPY_CURRENT_LINK}/site/index.html" ]]; then
+    msg_ok "${APP} is already up to date (${installed_version})"
+    exit 0
+  fi
+
+  if ! command -v node >/dev/null 2>&1; then
+    NODE_VERSION="24" setup_nodejs
+  fi
+
+  msg_info "Downloading and building ${APP} (${target_version})"
+  build_tmp="$(mktemp -d)"
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 180 \
+    -o "${build_tmp}/src.tar.gz" "https://github.com/cheeaun/phanpy/archive/refs/tags/${target_version}.tar.gz" || {
+    rm -rf "$build_tmp"
+    msg_error "Failed to download ${APP} release archive (${target_version})"
+    exit 1
+  }
+  mkdir -p "${build_tmp}/src"
+  tar --no-same-owner --strip-components=1 -xzf "${build_tmp}/src.tar.gz" -C "${build_tmp}/src"
+
+  if ! (
+    unset PHANPY_WEBSITE PHANPY_DEFAULT_INSTANCE PHANPY_DEFAULT_INSTANCE_REGISTRATION_URL \
+      PHANPY_PRIVACY_POLICY_URL PHANPY_DEFAULT_LANG PHANPY_REFERRER_POLICY \
+      PHANPY_LINGVA_INSTANCES PHANPY_TRANSLANG_INSTANCES PHANPY_IMG_ALT_API_URL \
+      PHANPY_GIPHY_API_KEY PHANPY_DISALLOW_ROBOTS PHANPY_APP_ERROR_LOGGING PHANPY_DEV
+    export PHANPY_CLIENT_NAME="Phanpy"
+    export PHANPY_COMMIT_HASH="$commit_hash"
+    export PHANPY_COMMIT_TIME="$commit_time"
+    export CI=true
+    export HOME="${build_tmp}/home"
+    mkdir -p "$HOME"
+    : >"${HOME}/.npmrc"
+    cd "${build_tmp}/src"
+    $STD npm ci --maxsockets 1 --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
+    $STD npm run build
+  ); then
+    rm -rf "$build_tmp"
+    msg_error "Build failed for ${APP} (${target_version}); live service was not touched"
+    exit 1
+  fi
+
+  if [[ ! -f "${build_tmp}/src/dist/index.html" ]] || [[ ! -f "${build_tmp}/src/dist/compose/index.html" ]]; then
+    rm -rf "$build_tmp"
+    msg_error "Build output missing dist files; live service was not touched"
+    exit 1
+  fi
+
+  release_dir="${PHANPY_RELEASES_DIR}/${target_version}"
+  rm -rf "${release_dir}.staging"
+  mkdir -p "${release_dir}.staging/site"
+  cp -a "${build_tmp}/src/dist/." "${release_dir}.staging/site/"
+  rm -rf "$build_tmp"
+
+  previous_target="$(readlink -f "$PHANPY_CURRENT_LINK" 2>/dev/null || true)"
+  rm -rf "$release_dir"
+  mv "${release_dir}.staging" "$release_dir"
+  ln -sfn "$release_dir" "$PHANPY_CURRENT_LINK"
+  msg_ok "Staged ${APP} (${target_version})"
 
   msg_info "Restarting Service"
   if ! systemctl restart phanpy; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    if tap_pkg_rollback phanpy; then
-      ln -sf /opt/phanpy/current/bin/phanpy /usr/local/bin/phanpy
-      systemctl restart phanpy || true
-    else
-      msg_error "Rollback failed; check journalctl -u phanpy"
-    fi
+    msg_error "Service restart failed on updated release; rolling back"
+    phanpy_rollback_and_probe "$previous_target" "$release_dir"
     exit 1
   fi
   msg_ok "Restarted Service"
 
-  # A swapped-in package can pass checksum verification yet fail to
-  # serve. Probe GET / before reporting success; on failure roll
-  # back, restart the previous version, and probe that too.
   if phanpy_wait_for_site; then
+    printf '%s\n' "$target_version" >"$PHANPY_VERSION_FILE"
+    if [[ -n "$previous_target" && -d "$previous_target" && "$previous_target" != "$release_dir" ]]; then
+      find "$PHANPY_RELEASES_DIR" -mindepth 1 -maxdepth 1 -type d ! -path "$release_dir" ! -path "$previous_target" -exec rm -rf {} + 2>/dev/null || true
+    fi
     msg_ok "Updated successfully!"
     exit 0
   fi
-  msg_error "${APP} did not pass the GET / probe on the updated package; rolling back"
-  if tap_pkg_rollback phanpy; then
-    ln -sf /opt/phanpy/current/bin/phanpy /usr/local/bin/phanpy
-    systemctl restart phanpy || true
-    if phanpy_wait_for_site; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the site probe; check journalctl -u phanpy"
-    fi
-  else
-    msg_error "Rollback failed; check journalctl -u phanpy"
-  fi
+
+  msg_error "${APP} did not pass the HTTP probe on the updated release; rolling back"
+  phanpy_rollback_and_probe "$previous_target" "$release_dir"
   exit 1
 }
 
@@ -204,12 +247,5 @@ description
 
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Phanpy static PWA (plain HTTP on the container address; nginx here has no TLS listener configured):${CL}"
-# Scheme-less on purpose: the launcher serves plain HTTP on port
-# 18032 in this install behind your own TLS reverse proxy, and a
-# bare host keeps this banner free of any clear-text scheme literal.
-echo -e "${TAB}${GATEWAY}${BGN}${IP}:18032${CL}"
-echo -e "${INFO}${YW} The installer binds loopback 127.0.0.1:18032 by default (the tap formula service bind). For LAN or public use, set PHANPY_HOST/PHANPY_PORT in /opt/phanpy/phanpy.env (mode 0600), put a TLS reverse proxy on your public hostname in front of the bind, and restart: systemctl restart phanpy. Do not expose the plain-HTTP bind raw to the internet; the PWA service worker and install prompts only appear over HTTPS.${CL}"
-echo -e "${INFO}${YW} There is no server account system, database, or server-side state: users log into their own Mastodon instance from the browser, and accounts, drafts, and settings live in the browser on each device. Nothing is stored on this host beyond the static site and the nginx runtime tree under /opt/phanpy/var/phanpy/run/nginx.${CL}"
-echo -e "${INFO}${YW} Build-time configuration is baked into the package and cannot be changed at runtime without rebuilding it: post translations use the default translang service (translang.phanpy.social, contacted only when a user translates a post), and the optional GIPHY and image-alt integrations stay disabled.${CL}"
-echo -e "${INFO}${YW} Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback phanpy && systemctl restart phanpy${CL}"
+echo -e "${INFO}${YW} Access it using the following URL:${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:$(phanpy_config_port)${CL}"

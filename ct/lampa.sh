@@ -16,26 +16,23 @@ var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
-# Only exported variables reach the install script through lxc-attach.
-# Set var_lampa_host / var_lampa_port before creating the container to
-# change the bind the launcher renders; empty keeps the tap formula
-# defaults (loopback 127.0.0.1:18064, plain HTTP).
 export var_lampa_host="${var_lampa_host:-}"
 export var_lampa_port="${var_lampa_port:-}"
 
 header_info "$APP"
 variables
-# Guarantee the slug matches install/lampa-install.sh regardless of
-# how variables() derives NSAPP/var_install from APP.
 NSAPP="lampa"
 var_install="${NSAPP}-install"
 color
 catch_errors
 
-# LAMPA_HOST/LAMPA_PORT from the per-service env file (operator-editable),
-# falling back to the tap formula loopback bind 127.0.0.1:18064 when
-# unset or malformed.
-LAMPA_ENV_FILE="/opt/lampa/lampa.env"
+readonly LAMPA_DEFAULT_HOST="127.0.0.1"
+readonly LAMPA_DEFAULT_PORT="18064"
+LAMPA_BASE_DIR="/opt/lampa"
+LAMPA_RELEASES_DIR="${LAMPA_BASE_DIR}/releases"
+LAMPA_CURRENT_LINK="${LAMPA_BASE_DIR}/current"
+LAMPA_ENV_FILE="${LAMPA_BASE_DIR}/lampa.env"
+LAMPA_VERSION_FILE="${LAMPA_BASE_DIR}/.installed_version"
 
 lampa_env_value() {
   local key="$1" raw
@@ -60,12 +57,8 @@ lampa_config_host() {
     host="$(lampa_env_value LAMPA_HOST)"
   fi
   case "$host" in
-  '' | *[!A-Za-z0-9.:-]*)
-    host="127.0.0.1"
-    ;;
-  *)
-    # Validated bind characters pass through unchanged.
-    ;;
+  '' | *[!A-Za-z0-9.:-]*) host="$LAMPA_DEFAULT_HOST" ;;
+  *) ;;
   esac
   printf '%s\n' "$host"
 }
@@ -81,15 +74,12 @@ lampa_config_port() {
   esac
   digits="${port#"${port%%[!0]*}"}"
   if [[ -z "$digits" || ${#digits} -gt 5 ]] || ((10#$digits < 1 || 10#$digits > 65535)); then
-    port="18064"
-  else
-    port="$digits"
+    printf '%s\n' "$LAMPA_DEFAULT_PORT"
+    return 0
   fi
-  printf '%s\n' "$port"
+  printf '%s\n' "$digits"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 lampa_probe_host() {
   local host="$1"
   case "$host" in
@@ -102,9 +92,6 @@ lampa_probe_host() {
   esac
 }
 
-# One bounded probe of the static site. nginx answers GET / with HTTP
-# 200 and the pinned index.html contains the Lampa title once serving.
-# The probe checks both the status and the body token.
 lampa_health_once() {
   local probe_url="$1" probe code body
   probe="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
@@ -122,127 +109,140 @@ lampa_wait_for_health() {
   else
     probe_url="${probe_host}:${port}/"
   fi
-  deadline=$((SECONDS + 180))
+  deadline=$((SECONDS + 120))
   while ((SECONDS < deadline)); do
     if lampa_health_once "$probe_url"; then
       return 0
     fi
-    sleep 5
+    sleep 3
   done
   return 1
 }
 
-# Roll the tap package back, relink the launcher, restart the previous
-# version, and probe it. Used when an update fails after the current
-# swap (restart or probe failure).
 lampa_rollback_and_probe() {
-  if tap_pkg_rollback lampa; then
-    ln -sf /opt/lampa/current/bin/lampa /usr/local/bin/lampa
-    systemctl restart lampa || true
-    if lampa_wait_for_health; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the site probe; check journalctl -u lampa"
-    fi
-  else
-    msg_error "Rollback failed; check journalctl -u lampa"
+  local previous_target="$1" failed_dir="$2"
+  if [[ -n "$previous_target" && -d "$previous_target" ]]; then
+    ln -sfn "$previous_target" "$LAMPA_CURRENT_LINK"
   fi
+  if [[ -n "$failed_dir" && -d "$failed_dir" ]]; then
+    rm -rf "$failed_dir"
+  fi
+  if ! systemctl restart lampa; then
+    msg_error "Lampa rollback failed to restart the previous release"
+    return 1
+  fi
+  if ! lampa_wait_for_health; then
+    msg_error "Lampa rollback restarted but failed the health probe"
+    return 1
+  fi
+  return 0
 }
 
 function update_script() {
   header_info
   check_container_storage
   check_container_resources
-
-  if [[ ! -L /opt/lampa/current && ! -x /opt/lampa/current/bin/lampa ]]; then
+  if [[ ! -d "$LAMPA_BASE_DIR" || ! -e "$LAMPA_CURRENT_LINK" ]]; then
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
-    exit 1
-  fi
   if [[ ! -s "$LAMPA_ENV_FILE" ]]; then
-    msg_error "Lampa env file ${LAMPA_ENV_FILE} not found; reinstall ${APP}."
+    msg_error "Required ${LAMPA_ENV_FILE} is missing or empty; refusing to update."
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (lampa-latest / lampa-<version>, never the repository-wide
-  # latest), so point tap-pkg at the rolling tag unless the operator
-  # preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/lampa-latest"
-    export TAP_RELEASE_BASE
+  local ref="${LAMPA_REF:-main}" target_version="" installed_version=""
+  local commit_json="" previous_target="" release_dir="" build_tmp=""
+  local bind_host bind_port
+  bind_host="$(lampa_config_host)"
+  bind_port="$(lampa_config_port)"
+  if [[ -s "$LAMPA_VERSION_FILE" ]]; then
+    installed_version="$(cat "$LAMPA_VERSION_FILE")"
   fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
 
-  # The version is pinned deliberately. tap_pkg_update's "latest"
-  # resolution reads a manifest with a top-level packages/artifacts
-  # array, but the per-package tap release ships a releases-shaped
-  # manifest ({"schema_version":1,"package":...,"latest":...,
-  # "releases":{"3.5.3.20261213070401-gita299315":{"linux-x86_64":{...}}}}),
-  # so resolving "latest" finds no entry and fails closed. Keep the pin
-  # in step with homebrew-tap pkg/packages.json; a newer tap build is
-  # picked up when this script's pin is bumped.
-  local version="3.5.3.20261213070401-gita299315"
-
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch
-  # or verification failure.
-  local current_before="" current_after=""
-  current_before=$(readlink /opt/lampa/current 2>/dev/null || true)
-  if ! tap_pkg_update lampa "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    current_after=$(readlink /opt/lampa/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      lampa_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
+  msg_info "Checking upstream Lampa commit (${ref})"
+  if [[ -n "${LAMPA_VERSION:-}" && "${LAMPA_VERSION}" != "latest" ]]; then
+    target_version="${LAMPA_VERSION}"
+  else
+    commit_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 30 \
+      "https://api.github.com/repos/yumata/lampa/commits/${ref}")" || {
+      msg_error "Failed to query upstream Lampa commit on ${ref}"
+      exit 1
+    }
+    target_version="$(printf '%s\n' "$commit_json" | jq -r '.sha // empty')"
+  fi
+  if [[ ! "$target_version" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$target_version" == *".."* ]]; then
+    msg_error "Invalid resolved target version: ${target_version}"
     exit 1
   fi
-  # tap_pkg_update also succeeds when current already names the pinned
-  # version (it leaves .previous pointing at an older install). Track
-  # whether this attempt actually changed the active version so a later
-  # restart/probe failure does not roll back an unchanged selection.
-  local activated="false"
-  current_after=$(readlink /opt/lampa/current 2>/dev/null || true)
-  if [[ "$current_after" != "$current_before" ]]; then
-    activated="true"
+
+  if [[ "$installed_version" == "$target_version" && -f "${LAMPA_CURRENT_LINK}/site/index.html" ]]; then
+    msg_ok "${APP} is already up to date (${installed_version})"
+    exit 0
   fi
-  ln -sf /opt/lampa/current/bin/lampa /usr/local/bin/lampa
-  msg_ok "Updated ${APP} package"
+
+  msg_info "Downloading and staging ${APP} (${target_version})"
+  build_tmp="$(mktemp -d)"
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 180 \
+    -o "${build_tmp}/src.tar.gz" "https://github.com/yumata/lampa/archive/${target_version}.tar.gz" || {
+    rm -rf "$build_tmp"
+    msg_error "Failed to download ${APP} source archive (${target_version})"
+    exit 1
+  }
+  mkdir -p "${build_tmp}/src"
+  tar --no-same-owner --strip-components=1 -xzf "${build_tmp}/src.tar.gz" -C "${build_tmp}/src"
+
+  if [[ ! -f "${build_tmp}/src/index.html" ]] || [[ ! -f "${build_tmp}/src/app.min.js" ]]; then
+    rm -rf "$build_tmp"
+    msg_error "${APP} archive missing index.html or app.min.js; live service was not touched"
+    exit 1
+  fi
+
+  release_dir="${LAMPA_RELEASES_DIR}/${target_version}"
+  rm -rf "${release_dir}.staging"
+  mkdir -p "${release_dir}.staging/site"
+  for entry in "${build_tmp}/src"/* "${build_tmp}/src"/.[!.]*; do
+    [[ -e "$entry" ]] || continue
+    case "$(basename -- "$entry")" in
+    Dockerfile | .dockerignore)
+      continue
+      ;;
+    *)
+      cp -a "$entry" "${release_dir}.staging/site/"
+      ;;
+    esac
+  done
+  if [[ -f "${release_dir}.staging/site/msx/start.json" ]]; then
+    sed -i "s|{domain}|${bind_host}:${bind_port}|g; s|{PREFIX}|http://|g" \
+      "${release_dir}.staging/site/msx/start.json"
+  fi
+  rm -rf "$build_tmp"
+
+  previous_target="$(readlink -f "$LAMPA_CURRENT_LINK" 2>/dev/null || true)"
+  rm -rf "$release_dir"
+  mv "${release_dir}.staging" "$release_dir"
+  ln -sfn "$release_dir" "$LAMPA_CURRENT_LINK"
+  msg_ok "Staged ${APP} (${target_version})"
 
   msg_info "Restarting Service"
   if ! systemctl restart lampa; then
-    if [[ "$activated" == "true" ]]; then
-      msg_error "Failed to restart ${APP} on the updated package; rolling back"
-      lampa_rollback_and_probe
-    else
-      msg_error "Failed to restart ${APP}; this update did not change the active version, keeping it unchanged"
-    fi
+    msg_error "Service restart failed on updated release; rolling back"
+    lampa_rollback_and_probe "$previous_target" "$release_dir"
     exit 1
   fi
   msg_ok "Restarted Service"
 
-  # A swapped-in package can pass checksum verification yet fail to
-  # serve. Probe GET / before reporting success; on failure roll back,
-  # restart the previous version, and probe that too.
   if lampa_wait_for_health; then
+    printf '%s\n' "$target_version" >"$LAMPA_VERSION_FILE"
+    if [[ -n "$previous_target" && -d "$previous_target" && "$previous_target" != "$release_dir" ]]; then
+      find "$LAMPA_RELEASES_DIR" -mindepth 1 -maxdepth 1 -type d ! -path "$release_dir" ! -path "$previous_target" -exec rm -rf {} + 2>/dev/null || true
+    fi
     msg_ok "Updated successfully!"
     exit 0
   fi
-  if [[ "$activated" == "true" ]]; then
-    msg_error "${APP} did not pass the site probe on the updated package; rolling back"
-    lampa_rollback_and_probe
-  else
-    msg_error "${APP} did not pass the site probe; this update did not change the active version, keeping it unchanged"
-  fi
+
+  msg_error "${APP} did not pass the health probe on the updated release; rolling back"
+  lampa_rollback_and_probe "$previous_target" "$release_dir"
   exit 1
 }
 
@@ -250,14 +250,13 @@ start
 build_container
 description
 
-readonly LAMPA_LOOPBACK_URL="http://127.0.0.1:18064/"
+readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Lampa static web client (plain HTTP on the container bind; nginx here has no TLS listener configured). Default loopback URL:%s\n%s%s%s%s%s\n%s%s The installer binds loopback 127.0.0.1:18064 by default (the tap formula service bind). For LAN or public use set LAMPA_HOST/LAMPA_PORT in /opt/lampa/lampa.env (mode 0600), put a TLS reverse proxy on your public hostname in front of the bind, and restart: systemctl restart lampa. Do not expose the plain-HTTP bind raw to the internet.%s\n%s%s Honest scope: Lampa is a pure static frontend with no backend, database, or server-side state. Catalog data and playback run in the browser against third-party sources (by default the public CUB API cub.best/cub.black) plus any plugins or optional Lampac backend you configure in the app (Lampac is a separate .NET app not packaged here). Serving it locally does not make content offline and does not add a media library; settings, profile, and bookmarks live in browser localStorage on each device, and only nginx logs render on this host under /opt/lampa/var/lampa/run/nginx/logs.%s\n%s%s The MSX entry /opt/lampa/current/libexec/site/msx/start.json is baked for http://127.0.0.1:18064/: behind a reverse proxy or whenever LAMPA_HOST/LAMPA_PORT change the bind, edit it to the reachable origin if you use the MSX client.%s\n%s%s The service state (nginx config and logs) lives under /opt/lampa/var/lampa outside the versioned tap keg; the env file is preserved across reinstalls. Updates pin exact version 3.5.3.20261213070401-gita299315 (the tap release manifest is releases-shaped so latest resolution fails closed) and roll back on restart/probe failure. Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback lampa && systemctl restart lampa%s' \
-  "${CREATING}" "${GN}" "${APP}" "${CL}" \
-  "${INFO}" "${YW}" "${CL}" \
-  "${TAB}" "${GATEWAY}" "${BGN}" "${LAMPA_LOOPBACK_URL}" "${CL}" \
-  "${INFO}" "${YW}" "${CL}" \
-  "${INFO}" "${YW}" "${CL}" \
-  "${INFO}" "${YW}" "${CL}" \
-  "${INFO}" "${YW}" "${CL}"
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Lampa static web client (plain HTTP on the container address; nginx has no TLS listener configured):%s\n%s%s Service environment: /opt/lampa/lampa.env (mode 0600, preserved across updates); nginx logs under /opt/lampa/var/lampa/run/nginx/logs.%s\n%s%s No default credentials or server-side accounts: catalog data and playback happen in the browser against third-party sources.%s\n%s%s Loopback bind 127.0.0.1:18064 by default. For LAN or public use, edit /opt/lampa/lampa.env, place a TLS reverse proxy in front, and restart: systemctl restart lampa.%s\n%s%s Updates via /usr/bin/update stage the latest yumata/lampa main commit before restarting nginx, gate on the bounded GET / probe, and roll back automatically on failure.%s' \
+  "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}"
 echo -e "${_cs_footer}"

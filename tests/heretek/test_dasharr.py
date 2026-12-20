@@ -386,36 +386,38 @@ class DasharrInstallerTests(unittest.TestCase):
 
     # --- structural: installer --------------------------------------
 
-    def test_tap_install_with_exact_pin_and_release_base(self) -> None:
-        self.assertIn('DASHARR_VERSION="${DASHARR_VERSION:-0.5.1}"', self.installer)
-        self.assertIn(
-            'tap_pkg_install "$DASHARR_PACKAGE" "$DASHARR_VERSION" "$TAP_ARCH"',
-            self.installer,
-        )
-        self.assertIn("dasharr-latest", self.installer)
-        self.assertIn("tap-pkg.func", self.installer)
-        self.assertIn(
-            "curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2",
-            self.installer,
-        )
-        # Fails closed with an actionable message until published.
-        self.assertIn("must be published first", self.installer)
-        self.assertIn("package=dasharr", self.installer)
-        # Exact pinned version only; "latest" is rejected explicitly.
-        self.assertIn('"$DASHARR_VERSION" == "latest"', self.installer)
+    def test_native_build_no_tap_dependency(self) -> None:
+        for name, text in (
+            ("ct", self.ct),
+            ("install", self.installer),
+            ("meta", META.read_text()),
+        ):
+            self.assertNotIn("tap-pkg", text, name)
+            self.assertNotIn("tap_pkg_", text, name)
+            self.assertNotIn("homebrew-tap", text, name)
 
-    def test_ct_update_pins_exact_version_and_release_base(self) -> None:
-        self.assertIn("dasharr-latest", self.ct)
-        self.assertIn('local version="0.5.1"', self.ct)
+        self.assertIn('DASHARR_VERSION="${DASHARR_VERSION:-latest}"', self.installer)
+        self.assertIn("Arcadia-Solutions/Dasharr", self.installer)
+        self.assertIn("Arcadia-Solutions/Dasharr", self.ct)
+        self.assertIn("SQLX_OFFLINE=true", self.installer)
+        self.assertIn("SQLX_OFFLINE=true", self.ct)
+        self.assertIn("SWAGGER_UI_DOWNLOAD_URL=", self.installer)
+        self.assertIn("sha256sum -c -", self.installer)
         self.assertIn(
-            'tap_pkg_update "$DASHARR_PACKAGE" "$version" "${TAP_ARCH:-linux-x86_64}"',
-            self.ct,
+            "curl -fsSL \"${CURL_HTTPS_OPTS[@]}\" --connect-timeout 10",
+            self.installer,
         )
-        self.assertIn("releases-shaped", self.ct)
-        self.assertIn("keep the pin", self.ct.lower())
+
+    def test_ct_update_stages_natively_and_gates_version_marker(self) -> None:
+        self.assertIn("dasharr_build_staging", self.ct)
+        self.assertIn("command -v cargo", self.ct)
+        self.assertIn("command -v npm", self.ct)
+        self.assertIn("already at ${installed_version}", self.ct)
 
     def test_postgresql16_core_helpers_and_host_deps(self) -> None:
         self.assertIn('PG_VERSION="16" setup_postgresql', self.installer)
+        self.assertIn('NODE_VERSION="24" setup_nodejs', self.installer)
+        self.assertIn("setup_rust", self.installer)
         self.assertIn('PG_DB_NAME="dasharr"', self.installer)
         self.assertIn('PG_DB_USER="dasharr"', self.installer)
         self.assertIn('PG_DB_PASS="$dasharr_db_password"', self.installer)
@@ -426,14 +428,17 @@ class DasharrInstallerTests(unittest.TestCase):
         )
         deps = self.installer.split("apt install -y")[1].split("msg_ok")[0]
         for pkg in (
+            "build-essential",
             "ca-certificates",
             "curl",
             "jq",
+            "libssl-dev",
             "libssl3t64",
             "nginx",
             "openssl",
+            "pkg-config",
             "python3",
-            "zstd",
+            "unzip",
         ):
             self.assertIn(pkg, deps)
 
@@ -498,12 +503,19 @@ class DasharrInstallerTests(unittest.TestCase):
             self.assertIn('"${host}:${port}/"', text, name)
 
     def test_update_rolls_back_conditionally_then_probes(self) -> None:
-        self.assertIn("current_before", self.ct)
-        self.assertIn("current_after", self.ct)
-        self.assertIn("Tap update failed before activation", self.ct)
-        self.assertIn('tap_pkg_rollback "$DASHARR_PACKAGE"', self.ct)
+        self.assertIn("previous_target", self.ct)
+        self.assertIn("dasharr_build_staging", self.ct)
         self.assertIn("dasharr_rollback_and_probe", self.ct)
         self.assertGreaterEqual(self.ct.count("dasharr_wait_for_http"), 3)
+        update_body = self.ct[self.ct.index("function update_script()") :]
+        self.assertLess(
+            update_body.index("dasharr_build_staging"),
+            update_body.index('systemctl restart "$DASHARR_SERVICE"'),
+        )
+        self.assertLess(
+            update_body.index("dasharr_wait_for_http"),
+            update_body.index('>"$DASHARR_VERSION_FILE"'),
+        )
 
     # --- structural: metadata -----------------------------------------
 
@@ -523,16 +535,14 @@ class DasharrInstallerTests(unittest.TestCase):
         self.assertEqual(method["script"], "ct/dasharr.sh")
         resources = method["resources"]
         self.assertEqual(resources["cpu"], 2)
-        self.assertEqual(resources["ram"], 2048)
-        self.assertEqual(resources["hdd"], 10)
+        self.assertEqual(resources["ram"], 4096)
+        self.assertEqual(resources["hdd"], 12)
         self.assertEqual(resources["os"], "Debian")
         self.assertEqual(resources["version"], "13")
         notes = "\n".join(n["text"] for n in self.meta["notes"])
         self.assertIn("API_KEY", notes)
         self.assertIn("PostgreSQL", notes)
         self.assertIn("TLS", notes)
-        self.assertIn("dasharr-latest", notes)
-        self.assertIn("0.5.1", notes)
         self.assertIn("AGPL-3.0-only", notes)
         self.assertIn("18030", notes)
         self.assertIn("18031", notes)

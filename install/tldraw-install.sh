@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 
+# Copyright (c) 2021-2026 community-scripts ORG
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/tldraw/tldraw
@@ -13,56 +14,21 @@ setting_up_container
 network_check
 update_os
 
-# tldraw settings. All values can be preset for unattended installs.
-#   TLDRAW_VERSION  Tap package version (default: 5.7.0, the version
-#                   pinned by homebrew-tap pkg/packages.json and its
-#                   formula; "latest" is rejected because the
-#                   per-package tldraw-latest release ships a
-#                   releases-shaped manifest that latest resolution
-#                   cannot resolve, so installs stay on the exact pin)
-#   TLDRAW_HOST     Listen address written to the env file (default:
-#                   var_tldraw_host from the ct script, else
-#                   127.0.0.1, the tap formula service bind. Set
-#                   0.0.0.0 or a LAN address only behind an
-#                   authenticating TLS reverse proxy: the Node server
-#                   speaks plain HTTP and has no authentication.)
-#   TLDRAW_PORT     Listen port (default: var_tldraw_port from the ct
-#                   script, else 18113, the tap registry port;
-#                   upstream's example hardcodes 5858)
-#   TAP_ARCH        Tap package arch (default: linux-x86_64, the only
-#                   arch the standalone pipeline publishes for this
-#                   package)
-#   TAP_RELEASE_BASE Tap release base override (default: the
-#                   per-package tldraw-latest rolling release)
-# The tap package is the upstream tldraw/tldraw v5.7.0 template
-# templates/simple-server-example built for Node 24: one self-locating
-# launcher runs the built Vite client and the Fastify/WebSocket sync
-# server (SQLite rooms through Node's built-in node:sqlite, filesystem
-# asset uploads, bookmark unfurl) from one process. There is no
-# database server to provision and no generated secret; the env file
-# holds only bind/state configuration and is preserved across
-# reinstalls and updates. The standalone relocation rewrites the baked
-# node@24 path to node resolved from PATH, so Node 24 is provisioned
-# below. State lives outside the versioned tap keg at
-# /opt/tldraw/var/tldraw (rooms/ and assets/, mode 0700) so tap updates
-# never orphan it. The upstream example has no authentication and
-# hardcodes one shared room (test-room); the tldraw SDK is under the
-# non-SPDX tldraw license (production use requires a purchased key).
-readonly TLDRAW_DEFAULT_HOST="127.0.0.1"
-readonly TLDRAW_DEFAULT_PORT="18113"
-TLDRAW_VERSION="${TLDRAW_VERSION:-5.7.0}"
-TLDRAW_HOST="${TLDRAW_HOST:-${var_tldraw_host:-$TLDRAW_DEFAULT_HOST}}"
-TLDRAW_PORT="${TLDRAW_PORT:-${var_tldraw_port:-$TLDRAW_DEFAULT_PORT}}"
-TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
-# Stable per-service env file outside the versioned tap keg (the
-# standalone analogue of the formula's brew-services tldraw.env); it
-# holds only bind/state configuration, never secrets, and is mode 0600.
-TLDRAW_ENV_FILE="/opt/tldraw/tldraw.env"
-TLDRAW_VAR_DIR="/opt/tldraw/var/tldraw"
+# tldraw (tldraw/tldraw templates/simple-server-example) built natively from
+# GitHub release source on Node.js 24, serving the bundled Vite client and
+# Fastify/WebSocket sync server on loopback 127.0.0.1:18113 by default.
+TLDRAW_VERSION="${TLDRAW_VERSION:-latest}"
+TLDRAW_HOST="${TLDRAW_HOST:-${var_tldraw_host:-127.0.0.1}}"
+TLDRAW_PORT="${TLDRAW_PORT:-${var_tldraw_port:-18113}}"
 
-# Loopback, wildcard, localhost, or a dotted-quad IPv4 address with
-# each octet in range. Anything else (host names, paths, whitespace,
-# IPv6 literals) never reaches the env file.
+TLDRAW_BASE_DIR="/opt/tldraw"
+TLDRAW_RELEASES_DIR="${TLDRAW_BASE_DIR}/releases"
+TLDRAW_CURRENT_LINK="${TLDRAW_BASE_DIR}/current"
+TLDRAW_VAR_DIR="${TLDRAW_BASE_DIR}/var/tldraw"
+TLDRAW_ENV_FILE="${TLDRAW_BASE_DIR}/tldraw.env"
+TLDRAW_VERSION_FILE="${TLDRAW_BASE_DIR}/.installed_version"
+TLDRAW_LAUNCHER="/usr/local/bin/tldraw"
+
 tldraw_host_valid() {
   local host="$1" o1 o2 o3 o4 octet
   case "$host" in
@@ -70,7 +36,6 @@ tldraw_host_valid() {
     return 0
     ;;
   *)
-    # Anything else falls through to the dotted-quad IPv4 check below.
     ;;
   esac
   if [[ "$host" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
@@ -96,7 +61,6 @@ tldraw_port_valid() {
     return 1
     ;;
   *)
-    # All-digit port passes through; the range check below applies.
     ;;
   esac
   if ((port < 1 || port > 65535)); then
@@ -110,23 +74,19 @@ if ! tldraw_port_valid TLDRAW_PORT "$TLDRAW_PORT"; then
   exit 1
 fi
 if ! tldraw_host_valid "$TLDRAW_HOST"; then
-  msg_error "Invalid TLDRAW_HOST value: $TLDRAW_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
+  msg_error "Invalid TLDRAW_HOST value: $TLDRAW_HOST"
   exit 1
 fi
-if [[ "$TLDRAW_VERSION" == "latest" || ! "$TLDRAW_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$TLDRAW_VERSION" == *".."* ]]; then
-  msg_error "Invalid TLDRAW_VERSION value: $TLDRAW_VERSION (expected an exact version such as 5.7.0)"
+if [[ "$TLDRAW_VERSION" != "latest" && (! "$TLDRAW_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$TLDRAW_VERSION" == *".."*) ]]; then
+  msg_error "Invalid TLDRAW_VERSION value: $TLDRAW_VERSION"
   exit 1
 fi
 
-# Read one KEY from the per-service env file. Callers pass only the
-# fixed key names below; the file holds no secrets.
 tldraw_env_value() {
   local key="$1"
   sed -n "s/^${key}=//p" "$TLDRAW_ENV_FILE" 2>/dev/null | tail -n 1
 }
 
-# TLDRAW_HOST/TLDRAW_PORT from the env file (operator-editable after
-# install), falling back to the validated install-time values.
 tldraw_env_host() {
   local host=""
   if [[ -s "$TLDRAW_ENV_FILE" ]]; then
@@ -154,8 +114,6 @@ tldraw_env_port() {
   printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 tldraw_probe_host() {
   local host="$1"
   case "$host" in
@@ -168,9 +126,6 @@ tldraw_probe_host() {
   esac
 }
 
-# One bounded probe of the server root. The bundled client index.html
-# contains the root mount element, so HTTP 200 with that marker is a
-# liveness check for both the Fastify server and the static build.
 tldraw_health_once() {
   local probe_url="$1" probe code body
   probe="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
@@ -183,7 +138,11 @@ tldraw_wait_for_health() {
   local probe_host port deadline probe_url
   probe_host="$(tldraw_probe_host "$(tldraw_env_host)")"
   port="$(tldraw_env_port)"
-  probe_url="http://${probe_host}:${port}/"
+  if [[ "$probe_host" == "127.0.0.1" ]]; then
+    probe_url="http://127.0.0.1:${port}/"
+  else
+    probe_url="${probe_host}:${port}/"
+  fi
   deadline=$((SECONDS + 120))
   while ((SECONDS < deadline)); do
     if tldraw_health_once "$probe_url"; then
@@ -194,81 +153,311 @@ tldraw_wait_for_health() {
   return 1
 }
 
+tldraw_resolve_tag() {
+  if [[ "$TLDRAW_VERSION" != "latest" ]]; then
+    printf 'v%s\n' "${TLDRAW_VERSION#v}"
+    return 0
+  fi
+  local rel_json tag
+  rel_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 30 \
+    "https://api.github.com/repos/tldraw/tldraw/releases/latest")" || return 1
+  tag="$(printf '%s\n' "$rel_json" | jq -r '.tag_name // empty')"
+  [[ -n "$tag" ]] || return 1
+  printf '%s\n' "$tag"
+}
+
+tldraw_patch_template() {
+  local tpl="$1" ver="$2"
+  node - "$tpl" "$ver" <<'NODEPATCH'
+const fs = require("fs");
+const path = require("path");
+const tpl = process.argv[2];
+const ver = process.argv[3];
+
+const pkgPath = path.join(tpl, "package.json");
+const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+for (const [k, v] of Object.entries(pkg.dependencies || {})) {
+  if (v === "workspace:*") pkg.dependencies[k] = ver;
+}
+pkg.devDependencies = pkg.devDependencies || {};
+for (const name of ["@tldraw/sync", "@vitejs/plugin-react", "react", "react-dom", "react-router-dom", "tldraw", "vite"]) {
+  if (Object.prototype.hasOwnProperty.call(pkg.dependencies, name)) {
+    pkg.devDependencies[name] = pkg.dependencies[name];
+    delete pkg.dependencies[name];
+  }
+}
+fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n", "utf8");
+
+fs.writeFileSync(
+  path.join(tpl, "tsconfig.json"),
+  JSON.stringify(
+    {
+      compilerOptions: {
+        target: "ES2022",
+        module: "ESNext",
+        moduleResolution: "Bundler",
+        jsx: "react-jsx",
+        strict: true,
+        skipLibCheck: true,
+        noEmit: true,
+        types: ["node"]
+      },
+      include: ["src"]
+    },
+    null,
+    2
+  ) + "\n",
+  "utf8"
+);
+
+const serverPath = path.join(tpl, "src/server/server.ts");
+let serverTs = fs.readFileSync(serverPath, "utf8");
+const staticShim = `import type { FastifyReply } from 'fastify'
+import { readFile, stat } from 'node:fs/promises'
+import { extname, resolve, sep } from 'node:path'
+
+const PORT = Number(process.env.TLDRAW_PORT ?? 5858)
+const HOST = process.env.TLDRAW_HOST ?? '127.0.0.1'
+const STATIC_DIR = resolve(process.env.TLDRAW_STATIC_DIR ?? './dist')
+const MIME_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.map': 'application/json; charset=utf-8',
+  '.wasm': 'application/wasm',
+}
+
+async function serveStaticFile(pathname: string, reply: FastifyReply) {
+  let decoded: string
+  try {
+    decoded = decodeURIComponent(pathname)
+  } catch {
+    return reply.code(400).send('Bad Request')
+  }
+  if (decoded.includes('\\0')) {
+    return reply.code(400).send('Bad Request')
+  }
+  let target = resolve(STATIC_DIR, \`.\${decoded}\`)
+  if (target !== STATIC_DIR && !target.startsWith(\`\${STATIC_DIR}\${sep}\`)) {
+    return reply.code(403).send('Forbidden')
+  }
+  let info = await stat(target).catch(() => null)
+  if (!info || !info.isFile()) {
+    target = resolve(STATIC_DIR, 'index.html')
+    info = await stat(target).catch(() => null)
+    if (!info || !info.isFile()) {
+      return reply.code(404).send('Not Found')
+    }
+  }
+  const data = await readFile(target)
+  return reply
+    .header('Content-Type', MIME_TYPES[extname(target).toLowerCase()] ?? 'application/octet-stream')
+    .header('X-Content-Type-Options', 'nosniff')
+    .send(data)
+}`;
+
+serverTs = serverTs.replace("const PORT = 5858", staticShim);
+serverTs = serverTs.replace(
+  "app.listen({ port: PORT }, (err) => {",
+  `app.setNotFoundHandler((req, reply) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    return reply.code(404).send({ error: 'Not Found' })
+  }
+  const pathname = new URL(req.url, 'http://localhost').pathname
+  return serveStaticFile(pathname, reply)
+})
+
+app.listen({ host: HOST, port: PORT }, (err) => {`
+);
+fs.writeFileSync(serverPath, serverTs, "utf8");
+
+const roomsPath = path.join(tpl, "src/server/rooms.ts");
+fs.writeFileSync(
+  roomsPath,
+  fs.readFileSync(roomsPath, "utf8").replace("const DIR = './.rooms'", "const DIR = process.env.TLDRAW_ROOMS_DIR || './.rooms'"),
+  "utf8"
+);
+
+const assetsPath = path.join(tpl, "src/server/assets.ts");
+let assetsTs = fs.readFileSync(assetsPath, "utf8");
+assetsTs = assetsTs
+  .replace(
+    "const DIR = resolve('./.assets')",
+    "const DIR = resolve(process.env.TLDRAW_ASSETS_DIR || './.assets')\nfunction assetPath(id: string) { return join(DIR, Buffer.from(id, 'utf8').toString('base64url')) }"
+  )
+  .replace("await writeFile(join(DIR, id), stream)", "await writeFile(assetPath(id), stream)")
+  .replace("return await readFile(join(DIR, id))", "return await readFile(assetPath(id))");
+fs.writeFileSync(assetsPath, assetsTs, "utf8");
+
+const appTsxPath = path.join(tpl, "src/client/App.tsx");
+fs.writeFileSync(
+  appTsxPath,
+  fs.readFileSync(appTsxPath, "utf8").replace("const WORKER_URL = `http://localhost:5858`", "const WORKER_URL = window.location.origin"),
+  "utf8"
+);
+
+const indexHtmlPath = path.join(tpl, "src/client/index.html");
+fs.writeFileSync(
+  indexHtmlPath,
+  fs.readFileSync(indexHtmlPath, "utf8").replace("<title>tldraw node server example</title>", "<title>tldraw</title>"),
+  "utf8"
+);
+NODEPATCH
+}
+
 msg_info "Installing Dependencies"
 $STD apt install -y \
   ca-certificates \
   curl \
-  jq \
-  zstd
+  jq
 msg_ok "Installed Dependencies"
 
 msg_info "Installing Node.js 24"
 NODE_VERSION="24" setup_nodejs
 node_major="$(node -v 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p')"
 if [[ "$node_major" != "24" ]]; then
-  msg_error "tldraw requires Node 24.x (found: ${node_major:-none}); refusing to enable a service the packaged launcher targets."
+  msg_error "tldraw requires Node 24.x (found: ${node_major:-none})"
   exit 1
 fi
 msg_ok "Installed Node.js 24 ($(node -v))"
 
-msg_info "Fetching tap-pkg helper"
-mkdir -p /usr/local/lib/heretek
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/heretek/tap-pkg.func \
-  "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
+msg_info "Resolving tldraw upstream release"
+RELEASE_TAG="$(tldraw_resolve_tag)" || {
+  msg_error "Failed to resolve latest tldraw/tldraw release from GitHub"
+  exit 1
+}
+TARGET_VERSION="${RELEASE_TAG#v}"
+msg_ok "Resolved tldraw (${RELEASE_TAG})"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (tldraw-latest / tldraw-<version>, both with --latest=false),
-# so point tap-pkg at the per-package tag unless the operator preset
-# TAP_RELEASE_BASE; tap-pkg.func keeps a preset value. Until the tldraw
-# standalone artifact is published this fails closed and activates
-# nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/tldraw-latest"
-  export TAP_RELEASE_BASE
-fi
+msg_info "Building tldraw (${RELEASE_TAG})"
+BUILD_TMP="$(mktemp -d)"
+trap 'rm -rf "$BUILD_TMP"' EXIT
+ARCHIVE_URL="https://github.com/tldraw/tldraw/archive/refs/tags/${RELEASE_TAG}.tar.gz"
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 180 \
+  -o "${BUILD_TMP}/src.tar.gz" "$ARCHIVE_URL" || {
+  msg_error "Failed to download tldraw archive from ${ARCHIVE_URL}"
+  exit 1
+}
+mkdir -p "${BUILD_TMP}/src"
+tar --no-same-owner --strip-components=1 -xzf "${BUILD_TMP}/src.tar.gz" -C "${BUILD_TMP}/src"
 
-msg_info "Installing tldraw from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts
-# array, but the per-package tap release ships a releases-shaped
-# manifest (schema_version 1, package, latest, releases map), so
-# resolving "latest" finds no entry and fails closed. Keep the pin in
-# step with homebrew-tap pkg/packages.json.
-if ! tap_pkg_install tldraw "$TLDRAW_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of tldraw failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=tldraw); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+TPL_DIR="${BUILD_TMP}/src/templates/simple-server-example"
+if [[ ! -f "${TPL_DIR}/package.json" ]]; then
+  msg_error "Upstream archive missing templates/simple-server-example/package.json"
   exit 1
 fi
-if [[ ! -x /opt/tldraw/current/bin/tldraw ]]; then
-  msg_error "Tap package activated but /opt/tldraw/current/bin/tldraw is missing or not executable."
+
+(
+  export HOME="${BUILD_TMP}/home"
+  mkdir -p "$HOME"
+  : >"${HOME}/.npmrc"
+  export npm_config_cache="${BUILD_TMP}/npm-cache"
+  cd "$TPL_DIR"
+  tldraw_patch_template "$TPL_DIR" "$TARGET_VERSION"
+  $STD npm install --maxsockets 1 --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
+  $STD ./node_modules/.bin/vite build
+  $STD ./node_modules/.bin/esbuild src/server/server.ts --bundle --platform=node --format=esm --packages=external --outfile=server.mjs
+  $STD npm prune --omit=dev --no-audit --no-fund
+)
+
+if [[ ! -f "${TPL_DIR}/src/client/dist/index.html" ]] || [[ ! -f "${TPL_DIR}/server.mjs" ]]; then
+  msg_error "tldraw build did not produce dist/index.html and server.mjs"
   exit 1
 fi
-ln -sf /opt/tldraw/current/bin/tldraw /usr/local/bin/tldraw
-msg_ok "Installed tldraw from the tap ($(tldraw --version 2>/dev/null || printf 'version probe failed'))"
 
-msg_info "Creating tldraw state directory"
-mkdir -p "$TLDRAW_VAR_DIR/rooms" "$TLDRAW_VAR_DIR/assets"
-chmod 700 "$TLDRAW_VAR_DIR" "$TLDRAW_VAR_DIR/rooms" "$TLDRAW_VAR_DIR/assets"
-msg_ok "Created state directory"
+RELEASE_DIR="${TLDRAW_RELEASES_DIR}/${TARGET_VERSION}"
+rm -rf "${RELEASE_DIR}.staging"
+mkdir -p "${RELEASE_DIR}.staging/app/dist"
+cp -a "${TPL_DIR}/src/client/dist/." "${RELEASE_DIR}.staging/app/dist/"
+cp -f "${TPL_DIR}/server.mjs" "${TPL_DIR}/package.json" "${RELEASE_DIR}.staging/app/"
+cp -a "${TPL_DIR}/node_modules" "${RELEASE_DIR}.staging/app/"
+rm -rf "${RELEASE_DIR}.staging/app/node_modules/.bin"
+rm -rf "$RELEASE_DIR"
+mv "${RELEASE_DIR}.staging" "$RELEASE_DIR"
+ln -sfn "$RELEASE_DIR" "$TLDRAW_CURRENT_LINK"
+msg_ok "Built tldraw (${RELEASE_TAG})"
 
-msg_info "Seeding tldraw service environment"
+msg_info "Installing native tldraw launcher"
+cat <<'EOF' >"$TLDRAW_LAUNCHER"
+#!/usr/bin/env bash
+set -euo pipefail
+
+TLDRAW_BASE_DIR="/opt/tldraw"
+TLDRAW_CURRENT="${TLDRAW_BASE_DIR}/current"
+TLDRAW_APP="${TLDRAW_CURRENT}/app"
+TLDRAW_NODE="${TLDRAW_NODE:-node}"
+TLDRAW_NODE_MAJOR="24"
+TLDRAW_VAR_DEFAULT="${TLDRAW_BASE_DIR}/var/tldraw"
+
+case "${1:-}" in
+-h | --help)
+  printf 'Usage: tldraw [--version]\n'
+  exit 0
+  ;;
+--version)
+  if [[ -s "${TLDRAW_BASE_DIR}/.installed_version" ]]; then
+    printf 'tldraw %s\n' "$(cat "${TLDRAW_BASE_DIR}/.installed_version")"
+  else
+    printf 'tldraw unknown\n'
+  fi
+  exit 0
+  ;;
+"")
+  ;;
+*)
+  printf 'tldraw: unknown option: %s\n' "$1" >&2
+  exit 2
+  ;;
+esac
+
+node_ver="$("$TLDRAW_NODE" --version 2>/dev/null || true)"
+if [[ "$node_ver" != v"${TLDRAW_NODE_MAJOR}".* ]]; then
+  printf 'tldraw: error: requires Node %s.x; found %s\n' "$TLDRAW_NODE_MAJOR" "${node_ver:-none}" >&2
+  exit 1
+fi
+
+export TLDRAW_HOST="${TLDRAW_HOST:-127.0.0.1}"
+export TLDRAW_PORT="${TLDRAW_PORT:-18113}"
+export TLDRAW_VAR="${TLDRAW_VAR:-$TLDRAW_VAR_DEFAULT}"
+export TLDRAW_ROOMS_DIR="${TLDRAW_ROOMS_DIR:-${TLDRAW_VAR}/rooms}"
+export TLDRAW_ASSETS_DIR="${TLDRAW_ASSETS_DIR:-${TLDRAW_VAR}/assets}"
+export TLDRAW_STATIC_DIR="${TLDRAW_STATIC_DIR:-${TLDRAW_APP}/dist}"
+
+mkdir -p "$TLDRAW_ROOMS_DIR" "$TLDRAW_ASSETS_DIR"
+cd "$TLDRAW_APP"
+exec "$TLDRAW_NODE" server.mjs
+EOF
+chmod 0755 "$TLDRAW_LAUNCHER"
+msg_ok "Installed native tldraw launcher"
+
+msg_info "Creating tldraw state directory and service environment"
+mkdir -p "${TLDRAW_VAR_DIR}/rooms" "${TLDRAW_VAR_DIR}/assets"
+chmod 700 "$TLDRAW_VAR_DIR" "${TLDRAW_VAR_DIR}/rooms" "${TLDRAW_VAR_DIR}/assets"
+
 if [[ -s "$TLDRAW_ENV_FILE" ]]; then
-  # Preserve operator edits to bind/port/state across reinstalls; the
-  # file holds no secrets, so there is nothing to regenerate.
   msg_info "Existing ${TLDRAW_ENV_FILE} preserved"
 else
   (
     umask 077
     {
       printf '# tldraw service environment (systemd EnvironmentFile, mode 0600).\n'
-      printf '# Apply edits with: systemctl restart tldraw\n'
       printf 'TLDRAW_HOST=%s\n' "$TLDRAW_HOST"
       printf 'TLDRAW_PORT=%s\n' "$TLDRAW_PORT"
       printf 'TLDRAW_VAR=%s\n' "$TLDRAW_VAR_DIR"
-      printf 'TLDRAW_ROOMS_DIR=%s\n' "$TLDRAW_VAR_DIR/rooms"
-      printf 'TLDRAW_ASSETS_DIR=%s\n' "$TLDRAW_VAR_DIR/assets"
+      printf 'TLDRAW_ROOMS_DIR=%s/rooms\n' "$TLDRAW_VAR_DIR"
+      printf 'TLDRAW_ASSETS_DIR=%s/assets\n' "$TLDRAW_VAR_DIR"
     } >"$TLDRAW_ENV_FILE"
   )
   msg_ok "Seeded ${TLDRAW_ENV_FILE} (mode 0600)"
@@ -278,18 +467,25 @@ chmod 600 "$TLDRAW_ENV_FILE"
 msg_info "Creating Service"
 cat <<EOF >/etc/systemd/system/tldraw.service
 [Unit]
-Description=tldraw self-hosted whiteboard (upstream simple-server-example)
+Description=tldraw self-hosted whiteboard (simple-server-example)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
 EnvironmentFile=${TLDRAW_ENV_FILE}
-Environment=PATH=/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
-ExecStart=/usr/local/bin/tldraw
-WorkingDirectory=/opt/tldraw
+ExecStart=${TLDRAW_LAUNCHER}
+WorkingDirectory=${TLDRAW_BASE_DIR}
 Restart=on-failure
 RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=${TLDRAW_VAR_DIR}
+ProtectHome=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+RestrictRealtime=yes
 UMask=0077
 
 [Install]
@@ -302,22 +498,11 @@ msg_ok "Created Service"
 
 msg_info "Waiting for tldraw health probe"
 if ! tldraw_wait_for_health; then
-  msg_error "tldraw did not pass the GET / probe within 120 seconds on $(tldraw_env_host):$(tldraw_env_port). Check: journalctl -u tldraw"
+  msg_error "tldraw did not pass GET / on $(tldraw_probe_host "$(tldraw_env_host)"):$(tldraw_env_port)"
   exit 1
 fi
+printf '%s\n' "$TARGET_VERSION" >"$TLDRAW_VERSION_FILE"
 msg_ok "tldraw health probe passed"
-
-case "$(tldraw_env_host)" in
-127.* | localhost)
-  msg_info "Note: tldraw binds loopback ($(tldraw_env_host):$(tldraw_env_port)) in plain HTTP. For LAN or public use set TLDRAW_HOST/TLDRAW_PORT in ${TLDRAW_ENV_FILE}, put an authenticating TLS reverse proxy in front (the packaged Node server has no TLS listener configured), and restart: systemctl restart tldraw. The upstream example has no account system; do not expose the plain-HTTP bind raw to the internet."
-  ;;
-*)
-  msg_info "Warning: tldraw binds $(tldraw_env_host):$(tldraw_env_port) in plain HTTP with no authentication or TLS listener configured. Do not expose it raw to the internet; front it with an authenticating TLS reverse proxy and/or restrict it to a trusted network."
-  ;;
-esac
-msg_info "Note: the upstream example server has no account system or authentication and hardcodes one shared room id (test-room); anyone who can reach the port can edit the board and upload files. The /unfurl endpoint fetches user-supplied URLs server-side (SSRF surface); rate limiting and input validation are minimal. State lives at ${TLDRAW_VAR_DIR} (rooms/ SQLite databases and assets/ uploads); back up that directory as a unit."
-msg_info "Note: Licence: the template is MIT, but the bundled client uses the tldraw SDK under the non-SPDX tldraw license (development use is free; production use requires a purchased licence key and the SDK enforcement stays enabled). Review upstream LICENSE.md before production or commercial use."
-msg_info "Note: Updates via /usr/bin/update run tap_pkg_update with the exact pinned version ${TLDRAW_VERSION} (the per-package tldraw-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; keep the pin in step with homebrew-tap pkg/packages.json), restart, and gate on the bounded GET / probe, rolling back on failure."
 
 motd_ssh
 customize

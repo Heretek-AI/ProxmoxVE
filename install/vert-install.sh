@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 
+# Copyright (c) 2021-2026 community-scripts ORG
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/VERT-sh/VERT
@@ -13,66 +14,23 @@ setting_up_container
 network_check
 update_os
 
-# VERT settings. Values can be preset for unattended installs.
-#   VERT_VERSION  Tap package version (default:
-#                 0.0.1.20261126202441-git5f014fb, the exact version
-#                 pinned by the homebrew-tap formula and
-#                 pkg/packages.json). The installer rejects "latest"
-#                 deliberately; see the releases-shaped manifest note
-#                 at tap_pkg_install below.
-#   VERT_HOST     Listen address written to the env file as VERT_HOST
-#                 (default: var_vert_host from the ct script, else
-#                 127.0.0.1, the tap formula service bind. Set 0.0.0.0
-#                 or a LAN address only behind a TLS reverse proxy:
-#                 nginx serves plain HTTP here.)
-#   VERT_PORT     Listen port (default: var_vert_port from the ct
-#                 script, else 18127, the tap registry port; upstream's
-#                 Docker nginx listens on port 80, published as 3000)
-#   TAP_ARCH      Tap package arch (default: linux-x86_64, the only
-#                 arch the standalone pipeline publishes for this
-#                 package)
-#   TAP_RELEASE_BASE
-#                 Tap release base override (default: the per-package
-#                 vert-latest rolling release)
-# VERT is a browser-based file converter: image, audio, document, and
-# supported video conversions run entirely in the browser using bundled
-# WebAssembly libraries, with no database, account system, or
-# server-side data store. The tap package is a text-only keg: a
-# self-locating launcher plus the built static SvelteKit site and an
-# nginx mime-types copy; it renders an nginx config (loopback bind,
-# upstream try_files fallback, 10M body limit, security headers) under
-# the var run tree at every launch and execs nginx in the foreground.
-# Bun is build-only in the formula and is NOT needed at runtime here;
-# nginx is the sole runtime dependency. The standalone relocation
-# rewrites the baked nginx path to the name nginx resolved from PATH,
-# so this installer provisions nginx on the host via apt (the same
-# contract phanpy and mermaid-live-editor use). Build-time baked
-# configuration cannot be changed at runtime without rebuilding the
-# tap package: analytics and Stripe donations are disabled; some
-# server-side video conversions use upstream's official vertd at
-# vertd.vert.sh by default (the browser can point Settings > VERTD
-# instance URL at a self-hosted vertd instead); and the About page may
-# fetch contributor data from api.github.com.
-VERT_VERSION="${VERT_VERSION:-0.0.1.20261126202441-git5f014fb}"
+# Vert (VERT-sh/VERT) is a SvelteKit static file converter PWA built natively
+# from source with Bun and served via host nginx on loopback 127.0.0.1:18127.
+VERT_VERSION="${VERT_VERSION:-latest}"
+VERT_REF="${VERT_REF:-main}"
 VERT_HOST="${VERT_HOST:-${var_vert_host:-127.0.0.1}}"
 VERT_PORT="${VERT_PORT:-${var_vert_port:-18127}}"
-TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
-# Stable state directory outside the versioned tap keg. The launcher
-# default var tree is <package>/var/vert inside the version directory,
-# which a tap update would orphan; VERT_VAR in the env file pins this
-# stable path instead (the launcher renders its nginx runtime tree
-# under $VERT_VAR/run/nginx at every launch).
-VERT_VAR_DIR="/opt/vert/var/vert"
-VERT_ENV_FILE="/opt/vert/vert.env"
+
+VERT_BASE_DIR="/opt/vert"
+VERT_RELEASES_DIR="${VERT_BASE_DIR}/releases"
+VERT_CURRENT_LINK="${VERT_BASE_DIR}/current"
+VERT_VAR_DIR="${VERT_BASE_DIR}/var/vert"
+VERT_ENV_FILE="${VERT_BASE_DIR}/vert.env"
+VERT_VERSION_FILE="${VERT_BASE_DIR}/.installed_version"
+VERT_LAUNCHER="/usr/local/bin/vert"
 readonly VERT_DEFAULT_HOST="127.0.0.1"
 readonly VERT_DEFAULT_PORT="18127"
 
-# Loopback, wildcard, localhost, or a dotted-quad IPv4 address with
-# each octet in range. The launcher additionally rejects anything
-# outside the plain host character set before rendering its nginx
-# config, so IPv6 literals (with colons) are refused here too.
-# Anything else (other names, paths, whitespace) never reaches the
-# env file.
 vert_host_valid() {
   local host="$1" o1 o2 o3 o4 octet
   case "$host" in
@@ -80,7 +38,6 @@ vert_host_valid() {
     return 0
     ;;
   *)
-    # Anything else falls through to the dotted-quad IPv4 check below.
     ;;
   esac
   if [[ "$host" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
@@ -106,7 +63,6 @@ vert_port_valid() {
     return 1
     ;;
   *)
-    # All-digit port passes through; the range check below applies.
     ;;
   esac
   if ((port < 1 || port > 65535)); then
@@ -119,17 +75,15 @@ vert_port_valid() {
 if ! vert_port_valid VERT_PORT "$VERT_PORT"; then
   exit 1
 fi
-if ! vert_host_valid VERT_HOST; then
+if ! vert_host_valid "$VERT_HOST"; then
   msg_error "Invalid VERT_HOST value: $VERT_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
   exit 1
 fi
-if [[ "$VERT_VERSION" == "latest" || ! "$VERT_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$VERT_VERSION" == *".."* ]]; then
-  msg_error "Invalid VERT_VERSION value: $VERT_VERSION (expected an exact version such as 0.0.1.20261126202441-git5f014fb)"
+if [[ "$VERT_VERSION" != "latest" && (! "$VERT_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$VERT_VERSION" == *".."*) ]]; then
+  msg_error "Invalid VERT_VERSION value: $VERT_VERSION"
   exit 1
 fi
 
-# Read one KEY from the per-service env file. Callers pass only the
-# fixed key names below; the file holds no secrets.
 vert_env_value() {
   local key="$1"
   sed -n "s/^${key}=//p" "$VERT_ENV_FILE" 2>/dev/null | tail -n 1
@@ -162,8 +116,6 @@ vert_env_host() {
   printf '%s\n' "$host"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 vert_probe_host() {
   local host="$1"
   case "$host" in
@@ -176,14 +128,15 @@ vert_probe_host() {
   esac
 }
 
-# Bounded probe: GET / must answer with a 2xx or 3xx status once
-# nginx is serving the static VERT site. Any other result keeps the
-# loop going until the deadline.
 vert_wait_for_site() {
   local probe_host port deadline code probe_url
   probe_host="$(vert_probe_host "$(vert_env_host)")"
   port="$(vert_env_port)"
-  probe_url="http://${probe_host}:${port}/"
+  if [[ "$probe_host" == "127.0.0.1" ]]; then
+    probe_url="http://127.0.0.1:${port}/"
+  else
+    probe_url="${probe_host}:${port}/"
+  fi
   deadline=$((SECONDS + 120))
   while ((SECONDS < deadline)); do
     code="$(curl -sS --proto '=http' --proto-redir '=http' -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
@@ -192,7 +145,6 @@ vert_wait_for_site() {
       return 0
       ;;
     *)
-      # Not serving yet (still starting, or nginx failed); keep probing.
       ;;
     esac
     sleep 3
@@ -200,104 +152,13 @@ vert_wait_for_site() {
   return 1
 }
 
-msg_info "Installing Dependencies"
-$STD apt install -y \
-  ca-certificates \
-  curl \
-  jq \
-  nginx \
-  zstd
-if ! command -v nginx >/dev/null 2>&1; then
-  msg_error "nginx not found on PATH after apt install; the standalone launcher resolves it from PATH."
-  exit 1
-fi
-msg_ok "Installed Dependencies (nginx $(nginx -v 2>&1 | sed 's/.*nginx\///'))"
-
-msg_info "Fetching tap-pkg helper"
-mkdir -p /usr/local/lib/heretek
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/heretek/tap-pkg.func \
-  "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
-
-# The standalone publish job creates per-package rolling/versioned
-# releases (vert-latest / vert-<version>, both with --latest=false), so
-# the repository-wide releases/latest/download default in tap-pkg.func
-# never resolves to this package. Point the helper at the per-package
-# rolling tag unless the operator preset TAP_RELEASE_BASE; tap-pkg.func
-# keeps a preset value. The version passed below is the exact pin, not
-# "latest" (the rolling release manifest is releases-shaped, so latest
-# resolution would fail closed). Until the vert standalone artifact is
-# published this fails closed and activates nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/vert-latest"
-  export TAP_RELEASE_BASE
-fi
-
-msg_info "Installing Vert from the homebrew-tap standalone release"
-if ! tap_pkg_install vert "$VERT_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of vert failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=vert); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
-  exit 1
-fi
-if [[ ! -x /opt/vert/current/bin/vert ]]; then
-  msg_error "Tap package activated but /opt/vert/current/bin/vert is missing or not executable."
-  exit 1
-fi
-ln -sf /opt/vert/current/bin/vert /usr/local/bin/vert
-msg_ok "Installed Vert from the tap ($(vert --version 2>/dev/null || printf 'version probe failed'))"
-
-# The launcher embeds its nginx binary path. In the standalone package
-# that is relocated to "nginx" from PATH (the phanpy/mermaid pattern);
-# an absolute path that does not exist here means the package was not
-# relocated for standalone hosts. Fail closed instead of enabling a
-# service that cannot start.
-vert_launcher_nginx() {
-  local launcher="${1:-/opt/vert/current/bin/vert}"
-  sed -n 's/^VERT_NGINX="\(.*\)"$/\1/p' "$(readlink -f -- "$launcher")" | head -n 1
-}
-
-vert_launcher_nginx_path="$(vert_launcher_nginx)"
-case "$vert_launcher_nginx_path" in
-/*)
-  if [[ ! -x "$vert_launcher_nginx_path" ]]; then
-    msg_error "Vert launcher points at nonexistent nginx binary ${vert_launcher_nginx_path}; the standalone package is not relocated for this host yet. Refusing to enable a dead service."
-    exit 1
-  fi
-  ;;
-nginx | "")
-  if [[ -z "$vert_launcher_nginx_path" ]]; then
-    msg_error "Vert launcher is missing VERT_NGINX; refusing to enable a dead service."
-    exit 1
-  fi
-  if ! command -v nginx >/dev/null 2>&1; then
-    msg_error "Vert launcher nginx runtime 'nginx' is not on PATH."
-    exit 1
-  fi
-  ;;
-*)
-  if ! command -v "$vert_launcher_nginx_path" >/dev/null 2>&1; then
-    msg_error "Vert launcher nginx runtime '${vert_launcher_nginx_path}' is not on PATH."
-    exit 1
-  fi
-  ;;
-esac
-unset vert_launcher_nginx_path
-
-msg_info "Creating Vert state directory"
-mkdir -p "$VERT_VAR_DIR"
-chmod 700 "$VERT_VAR_DIR"
-msg_ok "Created state directory"
-
-# Seed the editable env file once (mode 0600) and never overwrite an
-# existing one across reinstalls, so operator bind/port/var edits are
-# preserved. The file holds no secrets, so there is nothing to
-# regenerate.
 vert_seed_env_file() {
   if [[ -s "$VERT_ENV_FILE" ]]; then
+    chmod 600 "$VERT_ENV_FILE"
     msg_info "Existing ${VERT_ENV_FILE} preserved"
     return 0
   fi
+  mkdir -p "$(dirname -- "$VERT_ENV_FILE")"
   (
     umask 077
     {
@@ -310,24 +171,252 @@ vert_seed_env_file() {
   msg_ok "Seeded ${VERT_ENV_FILE} (mode 0600)"
 }
 
-msg_info "Seeding Vert service environment"
-vert_seed_env_file
+vert_resolve_commit() {
+  if [[ "$VERT_VERSION" != "latest" ]]; then
+    printf '%s\n' "$VERT_VERSION"
+    return 0
+  fi
+  local commit_json sha
+  commit_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 30 \
+    "https://api.github.com/repos/VERT-sh/VERT/commits/${VERT_REF}")" || return 1
+  sha="$(printf '%s\n' "$commit_json" | jq -r '.sha // empty')"
+  if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+    return 1
+  fi
+  printf '%s\n' "$sha"
+}
 
-msg_info "Creating Service"
+msg_info "Installing Dependencies"
+$STD apt install -y \
+  ca-certificates \
+  curl \
+  jq \
+  nginx \
+  unzip
+if ! command -v nginx >/dev/null 2>&1; then
+  msg_error "nginx not found on PATH after apt install"
+  exit 1
+fi
+msg_ok "Installed Dependencies (nginx $(nginx -v 2>&1 | sed 's/.*nginx\///'))"
+
+msg_info "Installing Bun runtime for build"
+export BUN_INSTALL="/root/.bun"
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 https://bun.sh/install | $STD bash
+ln -sf /root/.bun/bin/bun /usr/local/bin/bun
+ln -sf /root/.bun/bin/bunx /usr/local/bin/bunx
+msg_ok "Installed Bun ($(bun --version))"
+
+msg_info "Resolving Vert upstream source"
+TARGET_VERSION="$(vert_resolve_commit)" || {
+  msg_error "Failed to resolve Vert upstream commit from GitHub"
+  exit 1
+}
+msg_ok "Resolved Vert (${TARGET_VERSION})"
+
+msg_info "Building Vert (${TARGET_VERSION})"
+BUILD_TMP="$(mktemp -d)"
+trap 'rm -rf "$BUILD_TMP"' EXIT
+ARCHIVE_URL="https://github.com/VERT-sh/VERT/archive/${TARGET_VERSION}.tar.gz"
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 180 \
+  -o "${BUILD_TMP}/src.tar.gz" "$ARCHIVE_URL" || {
+  msg_error "Failed to download Vert archive from ${ARCHIVE_URL}"
+  exit 1
+}
+mkdir -p "${BUILD_TMP}/src"
+tar --no-same-owner --strip-components=1 -xzf "${BUILD_TMP}/src.tar.gz" -C "${BUILD_TMP}/src"
+
+(
+  export CI=true
+  export PUB_ENV=production
+  export PUB_HOSTNAME=localhost
+  export PUB_PLAUSIBLE_URL=""
+  export PUB_VERTD_URL="https://vertd.vert.sh"
+  export PUB_DISABLE_ALL_EXTERNAL_REQUESTS=false
+  export PUB_DISABLE_FAILURE_BLOCKS=true
+  export PUB_DONATION_URL=""
+  export PUB_STRIPE_KEY=""
+  export SOURCE_COMMIT="${TARGET_VERSION:0:7}"
+  export HOME="${BUILD_TMP}/home"
+  mkdir -p "$HOME"
+  : >"${HOME}/.npmrc"
+  cd "${BUILD_TMP}/src"
+  $STD bun install --frozen-lockfile
+  $STD bun run build
+)
+
+if [[ ! -f "${BUILD_TMP}/src/build/index.html" ]] || [[ ! -f "${BUILD_TMP}/src/build/sw.js" ]]; then
+  msg_error "Vert build did not produce build/index.html and build/sw.js"
+  exit 1
+fi
+
+RELEASE_DIR="${VERT_RELEASES_DIR}/${TARGET_VERSION}"
+rm -rf "${RELEASE_DIR}.staging"
+mkdir -p "${RELEASE_DIR}.staging/site"
+cp -a "${BUILD_TMP}/src/build/." "${RELEASE_DIR}.staging/site/"
+rm -rf "$RELEASE_DIR"
+mv "${RELEASE_DIR}.staging" "$RELEASE_DIR"
+ln -sfn "$RELEASE_DIR" "$VERT_CURRENT_LINK"
+msg_ok "Built Vert (${TARGET_VERSION})"
+
+msg_info "Installing Vert nginx launcher"
+cat <<'EOF' >"${VERT_BASE_DIR}/nginx-mime.types"
+types {
+    text/html html htm shtml;
+    text/css css;
+    text/plain txt;
+    text/xml xml;
+    text/javascript js mjs;
+    application/json json;
+    application/manifest+json webmanifest;
+    application/xml xml;
+    application/wasm wasm;
+    image/gif gif;
+    image/jpeg jpeg jpg;
+    image/png png;
+    image/svg+xml svg;
+    image/webp webp;
+    image/x-icon ico;
+    image/avif avif;
+    font/woff woff;
+    font/woff2 woff2;
+    font/ttf ttf;
+    font/otf otf;
+    audio/mpeg mp3;
+    audio/ogg ogg;
+    audio/wav wav;
+    video/mp4 mp4;
+    video/webm webm;
+}
+EOF
+chmod 0644 "${VERT_BASE_DIR}/nginx-mime.types"
+
+cat <<'EOF' >"$VERT_LAUNCHER"
+#!/usr/bin/env bash
+set -euo pipefail
+
+VERT_BASE_DIR="/opt/vert"
+VERT_SITE_DIR="${VERT_BASE_DIR}/current/site"
+VERT_VAR="${VERT_VAR:-/opt/vert/var/vert}"
+VERT_HOST="${VERT_HOST:-127.0.0.1}"
+VERT_PORT="${VERT_PORT:-18127}"
+VERT_NGINX="${VERT_NGINX:-nginx}"
+
+case "${1:-}" in
+--version)
+  if [[ -s "${VERT_BASE_DIR}/.installed_version" ]]; then
+    printf 'vert %s\n' "$(cat "${VERT_BASE_DIR}/.installed_version")"
+  else
+    printf 'vert unknown\n'
+  fi
+  exit 0
+  ;;
+-h | --help)
+  printf 'Usage: vert [--version]\n'
+  exit 0
+  ;;
+"")
+  ;;
+*)
+  printf 'vert: unknown option: %s\n' "$1" >&2
+  exit 2
+  ;;
+esac
+
+if [[ ! "$VERT_PORT" =~ ^[0-9]+$ ]] || ((VERT_PORT < 1 || VERT_PORT > 65535)) || [[ ! "$VERT_HOST" =~ ^[A-Za-z0-9._-]+$ ]]; then
+  printf 'vert: error: invalid VERT_HOST/VERT_PORT\n' >&2
+  exit 1
+fi
+
+if [[ ! -f "${VERT_SITE_DIR}/index.html" ]]; then
+  printf 'vert: error: static site missing at %s\n' "$VERT_SITE_DIR" >&2
+  exit 1
+fi
+
+run_dir="${VERT_VAR}/run/nginx"
+mkdir -p "${run_dir}/logs" "${run_dir}/tmp/client_body" "${run_dir}/tmp/proxy" \
+  "${run_dir}/tmp/fastcgi" "${run_dir}/tmp/uwsgi" "${run_dir}/tmp/scgi"
+chmod 0755 "${VERT_BASE_DIR}/var" "$VERT_VAR" "${VERT_VAR}/run" "$run_dir" \
+  "${run_dir}/logs" "${run_dir}/tmp" "${run_dir}/tmp/client_body" "${run_dir}/tmp/proxy" \
+  "${run_dir}/tmp/fastcgi" "${run_dir}/tmp/uwsgi" "${run_dir}/tmp/scgi"
+run_dir="$(cd "$run_dir" && pwd -P)"
+site_dir="$(cd "$VERT_SITE_DIR" && pwd -P)"
+cp "${VERT_BASE_DIR}/nginx-mime.types" "${run_dir}/mime.types"
+chmod 0644 "${run_dir}/mime.types"
+
+cat >"${run_dir}/nginx.conf" <<NGINXCONF
+pid "${run_dir}/nginx.pid";
+error_log "${run_dir}/logs/error.log";
+worker_processes 1;
+events { worker_connections 1024; }
+http {
+    access_log "${run_dir}/logs/access.log";
+    client_body_temp_path "${run_dir}/tmp/client_body";
+    proxy_temp_path "${run_dir}/tmp/proxy";
+    fastcgi_temp_path "${run_dir}/tmp/fastcgi";
+    uwsgi_temp_path "${run_dir}/tmp/uwsgi";
+    scgi_temp_path "${run_dir}/tmp/scgi";
+    include "${run_dir}/mime.types";
+    default_type application/octet-stream;
+    sendfile on;
+    client_max_body_size 10M;
+    server {
+        listen ${VERT_HOST}:${VERT_PORT};
+        server_name localhost;
+        root "${site_dir}";
+        index index.html;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Permissions-Policy "geolocation=(), microphone=(), camera=()" always;
+        location / { try_files \$uri \$uri/ /index.html; }
+        error_page 404 /index.html;
+    }
+}
+NGINXCONF
+exec "$VERT_NGINX" -c "${run_dir}/nginx.conf" -p "$run_dir" -g 'daemon off;'
+EOF
+chmod 0755 "$VERT_LAUNCHER"
+msg_ok "Installed Vert nginx launcher"
+
+msg_info "Preparing Vert runtime directories and environment"
+mkdir -p \
+  "${VERT_VAR_DIR}/run/nginx/logs" \
+  "${VERT_VAR_DIR}/run/nginx/tmp/client_body" \
+  "${VERT_VAR_DIR}/run/nginx/tmp/proxy" \
+  "${VERT_VAR_DIR}/run/nginx/tmp/fastcgi" \
+  "${VERT_VAR_DIR}/run/nginx/tmp/uwsgi" \
+  "${VERT_VAR_DIR}/run/nginx/tmp/scgi"
+chmod 0755 "${VERT_BASE_DIR}/var" "$VERT_VAR_DIR" "${VERT_VAR_DIR}/run" \
+  "${VERT_VAR_DIR}/run/nginx" "${VERT_VAR_DIR}/run/nginx/logs" \
+  "${VERT_VAR_DIR}/run/nginx/tmp" "${VERT_VAR_DIR}/run/nginx/tmp/client_body" \
+  "${VERT_VAR_DIR}/run/nginx/tmp/proxy" "${VERT_VAR_DIR}/run/nginx/tmp/fastcgi" \
+  "${VERT_VAR_DIR}/run/nginx/tmp/uwsgi" "${VERT_VAR_DIR}/run/nginx/tmp/scgi"
+vert_seed_env_file
+msg_ok "Prepared Vert runtime directories and environment"
+
+msg_info "Creating systemd Service"
+systemctl disable --now nginx >/dev/null 2>&1 || true
 cat <<EOF >/etc/systemd/system/vert.service
 [Unit]
-Description=Vert browser-based file converter static site (served by nginx)
+Description=Vert Browser File Converter (nginx)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
 EnvironmentFile=${VERT_ENV_FILE}
-Environment=PATH=/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
-ExecStart=/usr/local/bin/vert
-WorkingDirectory=/opt/vert
+ExecStart=${VERT_LAUNCHER}
 Restart=on-failure
 RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=${VERT_VAR_DIR}
+ProtectHome=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_SETUID CAP_SETGID
+LockPersonality=yes
+RestrictRealtime=yes
 UMask=0077
 
 [Install]
@@ -335,25 +424,18 @@ WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
 systemctl enable -q vert
-systemctl restart vert
-msg_ok "Created Service"
-
-msg_info "Waiting for Vert site probe"
-if ! vert_wait_for_site; then
-  msg_error "Vert did not pass the GET / probe within 120 seconds on $(vert_env_host):$(vert_env_port). Check: journalctl -u vert"
+if ! systemctl restart vert; then
+  msg_error "vert service failed to start; inspect journalctl -u vert"
   exit 1
 fi
-msg_ok "Vert site probe passed"
 
-case "$(vert_env_host)" in
-127.* | localhost)
-  msg_info "Note: Vert binds loopback ($(vert_env_host):$(vert_env_port)) in plain HTTP. For LAN or public use set VERT_HOST/VERT_PORT in ${VERT_ENV_FILE}, put a TLS reverse proxy in front (nginx here has no TLS listener configured), and restart: systemctl restart vert. The PWA service worker and cross-origin isolated conversion paths require HTTPS or a loopback origin."
-  ;;
-*)
-  msg_info "Warning: Vert binds $(vert_env_host):$(vert_env_port) in plain HTTP (no TLS listener is configured). Do not expose it raw to the internet; front it with a TLS reverse proxy and/or restrict it to a trusted network. The PWA service worker and cross-origin isolated conversion paths require HTTPS or a loopback origin."
-  ;;
-esac
-msg_info "Note: there is no database, account system, or server-side state: conversions run in the browser and settings/cache live in the browser. Build-time configuration is baked into the package: analytics and Stripe donations are disabled; server-side video conversion defaults to upstream's official vertd at vertd.vert.sh (Settings > VERTD instance URL can point at a self-hosted vertd instead), and the About page may fetch contributor data from api.github.com. Changing baked configuration requires rebuilding the tap package."
+msg_info "Waiting for Vert web client to answer on /"
+if ! vert_wait_for_site; then
+  msg_error "Vert did not become ready on $(vert_probe_host "$(vert_env_host)"):$(vert_env_port); check journalctl -u vert"
+  exit 1
+fi
+printf '%s\n' "$TARGET_VERSION" >"$VERT_VERSION_FILE"
+msg_ok "Created and verified systemd Service"
 
 motd_ssh
 customize

@@ -440,8 +440,8 @@ DISABLE_REGISTRATION:false
         ):
             self.assertIn(f"export {var}=", self.ct, var)
         for line in (
-            'var_cpu="${var_cpu:-2}"',
-            'var_ram="${var_ram:-4096}"',
+            'var_cpu="${var_cpu:-4}"',
+            'var_ram="${var_ram:-6144}"',
             'var_disk="${var_disk:-20}"',
             'var_os="${var_os:-debian}"',
             'var_version="${var_version:-13}"',
@@ -463,7 +463,15 @@ DISABLE_REGISTRATION:false
 
     # --- structural: installer ----------------------------------------
 
-    def test_install_bootstrap_contract_and_pin(self) -> None:
+    def test_install_bootstrap_contract_and_native_build(self) -> None:
+        for name, text in (
+            ("ct", self.ct),
+            ("install", self.installer),
+            ("meta", META.read_text(encoding="utf-8")),
+        ):
+            self.assertNotIn("tap-pkg", text, name)
+            self.assertNotIn("tap_pkg_", text, name)
+            self.assertNotIn("homebrew-tap", text, name)
         self.assertIn(
             'COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"',
             self.installer,
@@ -476,40 +484,43 @@ DISABLE_REGISTRATION:false
             "setting_up_container",
             "network_check",
             "update_os",
-            'PIPPED_VERSION="${PIPPED_VERSION:-' + PINNED_VERSION + '}"',
-            'tap_pkg_install pipped "$PIPPED_VERSION" "$TAP_ARCH"',
-            "pipped-latest",
-            "must be published first",
-            "package=pipped",
-            "tap-pkg.func",
+            'PIPPED_VERSION="${PIPPED_VERSION:-latest}"',
+            "TeamPiped/Piped-Backend",
+            "TeamPiped/Piped",
+            "TeamPiped/piped-proxy",
+            "TeamPiped/bg-helper-server",
+            "shadowJar",
             "CURL_HTTPS_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2)",
         ):
             self.assertIn(line, self.installer, line)
-        self.assertIn(PINNED_VERSION, self.meta["description"])
 
-    def test_ct_update_pins_exact_version_and_probes(self) -> None:
-        self.assertIn("pipped-latest", self.ct)
-        self.assertIn(f'local version="{PINNED_VERSION}"', self.ct)
-        self.assertIn(
-            'tap_pkg_update pipped "$version" "${TAP_ARCH:-linux-x86_64}"', self.ct
-        )
-        self.assertIn("current_before", self.ct)
-        self.assertIn("current_after", self.ct)
-        self.assertIn("Tap update failed before activation", self.ct)
-        self.assertIn("tap_pkg_rollback pipped", self.ct)
-        self.assertIn("tap_pkg_update latest", self.ct)
-        self.assertIn("releases-shaped", self.ct)
+    def test_ct_update_stages_natively_and_probes(self) -> None:
+        self.assertIn("pipped_build_staging", self.ct)
+        self.assertIn("pipped_rollback_and_probe", self.ct)
+        self.assertIn("previous_target", self.ct)
         self.assertGreaterEqual(self.ct.count("pipped_wait_for_health"), 3)
+        update_body = self.ct[self.ct.index("function update_script()") :]
+        self.assertLess(
+            update_body.index("pipped_build_staging"),
+            update_body.index("systemctl stop pipped || true"),
+        )
+        self.assertLess(
+            update_body.index("pipped_wait_for_health"),
+            update_body.index('>"$PIPPED_VERSION_FILE"'),
+        )
 
     def test_postgresql_and_runtime_dependencies(self) -> None:
         self.assertIn('PG_VERSION="17" setup_postgresql', self.installer)
+        self.assertIn('JAVA_VERSION="21" setup_java', self.installer)
+        self.assertIn('NODE_VERSION="24" NODE_MODULE="pnpm" setup_nodejs', self.installer)
+        self.assertIn("setup_rust", self.installer)
         self.assertIn('PG_DB_NAME="pipped"', self.installer)
         self.assertIn('PG_DB_USER="pipped"', self.installer)
         self.assertIn('PG_DB_PASS="$pipped_db_password"', self.installer)
         self.assertIn('PG_DB_CREDS_FILE="$PIPPED_DB_CREDS_FILE"', self.installer)
         self.assertIn("/root/pipped-db-credentials.txt", self.installer)
-        deps = self.installer.split("apt install -y")[1].split("msg_ok")[0]
-        for pkg in ("nginx", "openjdk-21-jre-headless", "openssl", "zstd"):
+        deps = self.installer.split("apt install -y")[1].split("if ! command -v nginx")[0]
+        for pkg in ("build-essential", "cmake", "nginx", "openssl", "pkg-config", "zstd"):
             self.assertIn(pkg, deps)
         self.assertIn('export BUN_INSTALL="/opt/bun"', self.installer)
         self.assertIn("https://bun.sh/install", self.installer)
@@ -588,10 +599,10 @@ DISABLE_REGISTRATION:false
             self.assertIn("pipped_probe_host()", source, name)
 
     def test_update_rolls_back_conditionally_then_probes(self) -> None:
-        self.assertIn('if [[ "$current_after" != "$current_before" ]]; then', self.ct)
+        self.assertIn("previous_target", self.ct)
         self.assertIn("pipped_rollback_and_probe", self.ct)
         self.assertIn(
-            "ln -sf /opt/pipped/current/bin/pipped /usr/local/bin/pipped", self.ct
+            'ln -sf "${PIPPED_CURRENT_LINK}/bin/pipped" /usr/local/bin/pipped', self.ct
         )
         self.assertIn("systemctl stop pipped || true", self.ct)
         self.assertIn("systemctl restart pipped", self.ct)
@@ -621,7 +632,7 @@ DISABLE_REGISTRATION:false
         self.assertEqual(method["script"], "ct/pipped.sh")
         self.assertEqual(
             method["resources"],
-            {"cpu": 2, "ram": 4096, "hdd": 20, "os": "Debian", "version": "13"},
+            {"cpu": 4, "ram": 6144, "hdd": 20, "os": "Debian", "version": "13"},
         )
         notes = "\n".join(n["text"] for n in meta["notes"])
         for token in (
@@ -642,12 +653,7 @@ DISABLE_REGISTRATION:false
             "YouTube bans server IPs",
             "PoToken",
             "AGPL-3.0-only",
-            PINNED_VERSION,
-            "pipped-latest",
-            "releases-shaped manifest",
-            "fails closed",
-            "rolls back",
-            "outside the versioned tap keg",
+            "roll back",
         ):
             self.assertIn(token, notes, token)
 

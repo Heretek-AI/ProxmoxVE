@@ -18,21 +18,21 @@ var_unprivileged="${var_unprivileged:-1}"
 
 header_info "$APP"
 variables
-# Guarantee the slug matches install/gamevault-install.sh regardless of
-# how variables() derives NSAPP/var_install from APP ("GameVault" would
-# derive "gamevault", which matches, but the pin keeps the contract
-# explicit and identical to the other tap installers).
 NSAPP="gamevault"
 var_install="${NSAPP}-install"
 color
 catch_errors
 
-# SERVER_PORT from the per-service env file (operator-editable),
-# falling back to the tap registry port 18024 when unset or malformed.
+GAMEVAULT_BASE_DIR="/opt/gamevault"
+GAMEVAULT_RELEASES_DIR="${GAMEVAULT_BASE_DIR}/releases"
+GAMEVAULT_CURRENT_LINK="${GAMEVAULT_BASE_DIR}/current"
+GAMEVAULT_ENV_FILE="${GAMEVAULT_BASE_DIR}/gamevault.env"
+GAMEVAULT_VERSION_FILE="${GAMEVAULT_BASE_DIR}/.installed_version"
+
 gamevault_health_port() {
   local port=""
-  if [[ -s /opt/gamevault/gamevault.env ]]; then
-    port="$(sed -n 's/^SERVER_PORT=//p' /opt/gamevault/gamevault.env | tail -n 1)"
+  if [[ -s "$GAMEVAULT_ENV_FILE" ]]; then
+    port="$(sed -n 's/^SERVER_PORT=//p' "$GAMEVAULT_ENV_FILE" | tail -n 1)"
   fi
   case "$port" in
   '' | *[!0-9]*) port="18024" ;;
@@ -44,10 +44,6 @@ gamevault_health_port() {
   printf '%s\n' "$port"
 }
 
-# Bounded health probe: GameVault answers /api/status with HTTP 200
-# once it is serving (the formula test asserts status HEALTHY there).
-# A 2xx/3xx response counts as serving; anything else keeps the loop
-# going until the deadline.
 gamevault_wait_for_health() {
   local port deadline code
   port="$(gamevault_health_port)"
@@ -55,105 +51,160 @@ gamevault_wait_for_health() {
   while ((SECONDS < deadline)); do
     code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "http://127.0.0.1:${port}/api/status" 2>/dev/null || true)"
     case "$code" in
-    2* | 3*) return 0 ;;
-    *) ;;
+    2?? | 3??)
+      return 0
+      ;;
+    *)
+      ;;
     esac
     sleep 3
   done
   return 1
 }
 
+gamevault_rollback_and_probe() {
+  local previous_target="$1" failed_dir="$2"
+  if [[ -n "$previous_target" && -d "$previous_target" ]]; then
+    ln -sfn "$previous_target" "$GAMEVAULT_CURRENT_LINK"
+  fi
+  if [[ -n "$failed_dir" && -d "$failed_dir" ]]; then
+    rm -rf "$failed_dir"
+  fi
+  if ! systemctl restart gamevault; then
+    msg_error "GameVault rollback failed to restart the previous release"
+    return 1
+  fi
+  if ! gamevault_wait_for_health; then
+    msg_error "GameVault rollback restarted but failed the /api/status probe"
+    return 1
+  fi
+  return 0
+}
+
 function update_script() {
   header_info
   check_container_storage
   check_container_resources
-
-  if [[ ! -L /opt/gamevault/current && ! -x /opt/gamevault/current/bin/gamevault ]]; then
+  if [[ ! -d "$GAMEVAULT_BASE_DIR" || ! -e "$GAMEVAULT_CURRENT_LINK" ]]; then
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
+  if [[ ! -s "$GAMEVAULT_ENV_FILE" ]]; then
+    msg_error "Required ${GAMEVAULT_ENV_FILE} missing; refusing to update."
     exit 1
   fi
 
-  # The packaged better-sqlite3/bcrypt addons are built for Node 24;
-  # the launcher refuses any other major. Fail before touching the
-  # tap package when the runtime no longer matches.
-  local node_major=""
-  node_major="$(node -v 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p')"
-  if [[ "$node_major" != "24" ]]; then
-    msg_error "${APP} requires Node 24.x on PATH (found: ${node_major:-none}); reinstall ${APP} to provision it."
+  local release_tag="" target_version="" installed_version="" rel_json=""
+  local previous_target="" release_dir="" build_tmp=""
+  if [[ -s "$GAMEVAULT_VERSION_FILE" ]]; then
+    installed_version="$(cat "$GAMEVAULT_VERSION_FILE")"
+  fi
+
+  msg_info "Checking upstream GameVault release"
+  if [[ -n "${GAMEVAULT_VERSION:-}" && "${GAMEVAULT_VERSION}" != "latest" ]]; then
+    release_tag="${GAMEVAULT_VERSION}"
+  else
+    rel_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 30 \
+      "https://api.github.com/repos/Phalcode/gamevault-backend/releases/latest")" || {
+      msg_error "Failed to query upstream Phalcode/gamevault-backend release"
+      exit 1
+    }
+    release_tag="$(printf '%s\n' "$rel_json" | jq -r '.tag_name // empty')"
+  fi
+  target_version="${release_tag#v}"
+  if [[ -z "$release_tag" || ! "$target_version" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$target_version" == *".."* ]]; then
+    msg_error "Invalid resolved target release: ${release_tag}"
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (gamevault-latest / gamevault-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag
-  # unless the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/gamevault-latest"
-    export TAP_RELEASE_BASE
+  if [[ "$installed_version" == "$target_version" && -f "${GAMEVAULT_CURRENT_LINK}/dist/src/main.js" ]]; then
+    msg_ok "${APP} is already up to date (${installed_version})"
+    exit 0
   fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
 
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch
-  # or verification failure.
-  local current_before=""
-  current_before=$(readlink /opt/gamevault/current 2>/dev/null || true)
-  if ! tap_pkg_update gamevault latest "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/gamevault/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      tap_pkg_rollback gamevault || msg_error "Rollback failed"
-      ln -sf /opt/gamevault/current/bin/gamevault /usr/local/bin/gamevault 2>/dev/null || true
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
+  if ! command -v node >/dev/null 2>&1 || ! command -v pnpm >/dev/null 2>&1; then
+    NODE_VERSION="24" NODE_MODULE="pnpm" setup_nodejs
+  fi
+
+  msg_info "Downloading and building ${APP} (${release_tag})"
+  build_tmp="$(mktemp -d)"
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 180 \
+    -o "${build_tmp}/src.tar.gz" "https://github.com/Phalcode/gamevault-backend/archive/refs/tags/${release_tag}.tar.gz" || {
+    rm -rf "$build_tmp"
+    msg_error "Failed to download ${APP} archive (${release_tag})"
+    exit 1
+  }
+  mkdir -p "${build_tmp}/src" "${build_tmp}/prod"
+  tar --no-same-owner --strip-components=1 -xzf "${build_tmp}/src.tar.gz" -C "${build_tmp}/src"
+
+  if ! (
+    export HOME="${build_tmp}/home"
+    mkdir -p "$HOME"
+    : >"${HOME}/.npmrc"
+    cd "${build_tmp}/src"
+    $STD pnpm install --frozen-lockfile --network-concurrency=1 --fetch-timeout=120000
+    $STD pnpm run build
+    cp -f package.json pnpm-lock.yaml "${build_tmp}/prod/"
+    if [[ -f pnpm-workspace.yaml ]]; then
+      cp -f pnpm-workspace.yaml "${build_tmp}/prod/"
     fi
+    cd "${build_tmp}/prod"
+    $STD pnpm install --prod --frozen-lockfile --network-concurrency=1 --fetch-timeout=120000
+  ); then
+    rm -rf "$build_tmp"
+    msg_error "Build failed for ${APP} (${release_tag}); live service was not touched"
     exit 1
   fi
-  ln -sf /opt/gamevault/current/bin/gamevault /usr/local/bin/gamevault
-  msg_ok "Updated ${APP} package"
+
+  if [[ ! -f "${build_tmp}/src/dist/src/main.js" ]]; then
+    rm -rf "$build_tmp"
+    msg_error "Build output missing dist/src/main.js; live service was not touched"
+    exit 1
+  fi
+
+  release_dir="${GAMEVAULT_RELEASES_DIR}/${target_version}"
+  rm -rf "${release_dir}.staging"
+  mkdir -p "${release_dir}.staging"
+  cp -a "${build_tmp}/src/dist" "${build_tmp}/src/package.json" "${build_tmp}/prod/node_modules" "${release_dir}.staging/"
+  if [[ -f "${release_dir}.staging/dist/src/modules/database/database.service.js" ]]; then
+    node - "${release_dir}.staging/dist/src/modules/database/database.service.js" <<'NODEPATCH'
+const fs = require("fs");
+const p = process.argv[2];
+let s = fs.readFileSync(p, "utf8");
+s = s.replace(
+  /env:\s*\{\s*PGPASSWORD:\s*this\.config\.DB\.PASSWORD\s*\}/g,
+  'env: { PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin", PGPASSWORD: this.config.DB.PASSWORD }'
+);
+fs.writeFileSync(p, s, "utf8");
+NODEPATCH
+  fi
+  rm -rf "$build_tmp"
+
+  previous_target="$(readlink -f "$GAMEVAULT_CURRENT_LINK" 2>/dev/null || true)"
+  rm -rf "$release_dir"
+  mv "${release_dir}.staging" "$release_dir"
+  ln -sfn "$release_dir" "$GAMEVAULT_CURRENT_LINK"
+  msg_ok "Staged ${APP} (${release_tag})"
 
   msg_info "Restarting Service"
   if ! systemctl restart gamevault; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    if tap_pkg_rollback gamevault; then
-      ln -sf /opt/gamevault/current/bin/gamevault /usr/local/bin/gamevault
-      systemctl restart gamevault || true
-    else
-      msg_error "Rollback failed; check journalctl -u gamevault"
-    fi
+    msg_error "Service restart failed on updated release; rolling back"
+    gamevault_rollback_and_probe "$previous_target" "$release_dir"
     exit 1
   fi
   msg_ok "Restarted Service"
 
-  # A swapped-in package can pass checksum verification yet fail to
-  # serve (for example a Node ABI edge the launcher does not catch).
-  # Probe the health endpoint before reporting success; on failure
-  # roll back, restart the previous version, and probe that too.
   if gamevault_wait_for_health; then
+    printf '%s\n' "$target_version" >"$GAMEVAULT_VERSION_FILE"
+    if [[ -n "$previous_target" && -d "$previous_target" && "$previous_target" != "$release_dir" ]]; then
+      find "$GAMEVAULT_RELEASES_DIR" -mindepth 1 -maxdepth 1 -type d ! -path "$release_dir" ! -path "$previous_target" -exec rm -rf {} + 2>/dev/null || true
+    fi
     msg_ok "Updated successfully!"
     exit 0
   fi
-  msg_error "${APP} did not pass the /api/status probe on the updated package; rolling back"
-  if tap_pkg_rollback gamevault; then
-    ln -sf /opt/gamevault/current/bin/gamevault /usr/local/bin/gamevault
-    systemctl restart gamevault || true
-    if gamevault_wait_for_health; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the health probe; check journalctl -u gamevault"
-    fi
-  else
-    msg_error "Rollback failed; check journalctl -u gamevault"
-  fi
+
+  msg_error "${APP} did not pass the /api/status probe on the updated release; rolling back"
+  gamevault_rollback_and_probe "$previous_target" "$release_dir"
   exit 1
 }
 
@@ -161,14 +212,12 @@ start
 build_container
 description
 
+readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} GameVault backend (plain HTTP on the container address; upstream has no TLS listener of its own):${CL}"
-# Scheme-less on purpose: the server serves plain HTTP on port 18024
-# in this install behind your own TLS reverse proxy, and a bare host
-# keeps this banner free of any clear-text scheme literal.
-echo -e "${TAB}${GATEWAY}${BGN}${IP}:18024/api/status${CL}"
-echo -e "${INFO}${YW} Service secrets (generated AUTH_SEED and PostgreSQL password, never printed here): /opt/gamevault/gamevault.env (mode 0600) and /root/gamevault-db-credentials.txt (mode 0600, root only).${CL}"
-echo -e "${INFO}${YW} PostgreSQL 16 runs in this container (database and user 'gamevault') and GameVault is seeded with DB_SYSTEM=POSTGRESQL against it. The service depends on postgresql.service.${CL}"
-echo -e "${INFO}${YW} The server binds all interfaces on port 18024 (upstream passes only the port to listen(), so no loopback bind exists). Do not expose it raw to the internet: front it with a TLS reverse proxy and/or restrict the port with a host firewall.${CL}"
-echo -e "${INFO}${YW} Game library: put DRM-free games under /opt/gamevault/var/gamevault/files (VOLUMES_FILES); media, logs, db, plugins, savefiles and config.yaml live beside it under /opt/gamevault/var/gamevault.${CL}"
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s GameVault server (port %s):%s\n%s%s Service env and secrets: /opt/gamevault/gamevault.env (mode 0600, preserved across updates; operator copy at /root/gamevault-db-credentials.txt).%s\n%s%s Front port %s with your own TLS reverse proxy before exposing beyond localhost.%s\n%s%s Updates via /usr/bin/update build the latest Phalcode/gamevault-backend release before restarting, gate on /api/status, and roll back automatically on failure.%s' \
+  "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "$(gamevault_health_port)" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "$(gamevault_health_port)" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_footer}"

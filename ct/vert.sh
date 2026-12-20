@@ -9,36 +9,30 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-r
 
 APP="Vert"
 var_tags="${var_tags:-converter;files;media;productivity}"
-var_cpu="${var_cpu:-1}"
-var_ram="${var_ram:-512}"
+var_cpu="${var_cpu:-2}"
+var_ram="${var_ram:-2048}"
 var_disk="${var_disk:-8}"
 var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
-# Only exported variables reach the install script through lxc-attach.
-# Set var_vert_host / var_vert_port before creating the container to
-# change the bind the launcher renders; empty keeps the tap formula
-# defaults (loopback 127.0.0.1:18127, plain HTTP).
 export var_vert_host="${var_vert_host:-}"
 export var_vert_port="${var_vert_port:-}"
 
 header_info "$APP"
 variables
-# Guarantee the slug matches install/vert-install.sh regardless of how
-# variables() derives NSAPP/var_install from APP.
 NSAPP="vert"
 var_install="${NSAPP}-install"
 color
 catch_errors
 
-# VERT_HOST/VERT_PORT from the per-service env file (operator-editable),
-# falling back to the tap formula loopback bind 127.0.0.1:18127 when
-# unset or malformed.
 readonly VERT_ENV_FILE="/opt/vert/vert.env"
 readonly VERT_DEFAULT_HOST="127.0.0.1"
 readonly VERT_DEFAULT_PORT="18127"
-readonly VERT_INSTALL_DIR="/opt/vert"
+readonly VERT_BASE_DIR="/opt/vert"
+readonly VERT_RELEASES_DIR="${VERT_BASE_DIR}/releases"
+readonly VERT_CURRENT_LINK="${VERT_BASE_DIR}/current"
+readonly VERT_VERSION_FILE="${VERT_BASE_DIR}/.installed_version"
 
 vert_env_value() {
   local key="$1"
@@ -51,12 +45,8 @@ vert_config_host() {
     host="$(vert_env_value VERT_HOST)"
   fi
   case "$host" in
-  '' | *[!A-Za-z0-9.:-]*)
-    host="$VERT_DEFAULT_HOST"
-    ;;
-  *)
-    # Validated bind characters pass through unchanged.
-    ;;
+  '' | *[!A-Za-z0-9.:-]*) host="$VERT_DEFAULT_HOST" ;;
+  *) ;;
   esac
   printf '%s\n' "$host"
 }
@@ -67,12 +57,8 @@ vert_config_port() {
     port="$(vert_env_value VERT_PORT)"
   fi
   case "$port" in
-  '' | *[!0-9]*)
-    port="$VERT_DEFAULT_PORT"
-    ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
+  '' | *[!0-9]*) port="$VERT_DEFAULT_PORT" ;;
+  *) ;;
   esac
   if ((port < 1 || port > 65535)); then
     port="$VERT_DEFAULT_PORT"
@@ -80,12 +66,10 @@ vert_config_port() {
   printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 vert_probe_host() {
   local host="$1"
   case "$host" in
-  0.0.0.0 | :: | 127.* | localhost)
+  0.0.0.0 | 127.* | localhost)
     printf '%s\n' "127.0.0.1"
     ;;
   *)
@@ -94,14 +78,15 @@ vert_probe_host() {
   esac
 }
 
-# Bounded site probe: nginx answers GET / with a 2xx or 3xx status once
-# it is serving the static VERT site. Any other result keeps the loop
-# going until the deadline.
 vert_wait_for_site() {
   local probe_host port deadline code probe_url
   probe_host="$(vert_probe_host "$(vert_config_host)")"
   port="$(vert_config_port)"
-  probe_url="http://${probe_host}:${port}/"
+  if [[ "$probe_host" == "127.0.0.1" ]]; then
+    probe_url="http://127.0.0.1:${port}/"
+  else
+    probe_url="${probe_host}:${port}/"
+  fi
   deadline=$((SECONDS + 120))
   while ((SECONDS < deadline)); do
     code="$(curl -sS --proto '=http' --proto-redir '=http' -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
@@ -110,7 +95,6 @@ vert_wait_for_site() {
       return 0
       ;;
     *)
-      # Not serving yet (still starting, or nginx failed); keep probing.
       ;;
     esac
     sleep 3
@@ -118,91 +102,142 @@ vert_wait_for_site() {
   return 1
 }
 
-# Roll the tap package back, relink the launcher, restart the previous
-# version, and probe it. Used when an update fails after the current
-# swap (restart or site-probe failure).
 vert_rollback_and_probe() {
-  if tap_pkg_rollback vert; then
-    ln -sf /opt/vert/current/bin/vert /usr/local/bin/vert
-    systemctl restart vert || true
-    if vert_wait_for_site; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the site probe; check journalctl -u vert"
-    fi
-  else
-    msg_error "Rollback failed; check journalctl -u vert"
+  local previous_target="$1" failed_dir="$2"
+  if [[ -n "$previous_target" && -d "$previous_target" ]]; then
+    ln -sfn "$previous_target" "$VERT_CURRENT_LINK"
   fi
+  if [[ -n "$failed_dir" && -d "$failed_dir" ]]; then
+    rm -rf "$failed_dir"
+  fi
+  if ! systemctl restart vert; then
+    msg_error "Vert rollback failed to restart the previous release"
+    return 1
+  fi
+  if ! vert_wait_for_site; then
+    msg_error "Vert rollback restarted but failed the HTTP health probe"
+    return 1
+  fi
+  return 0
 }
 
 function update_script() {
   header_info
   check_container_storage
   check_container_resources
-
-  if [[ ! -L /opt/vert/current && ! -x /opt/vert/current/bin/vert ]]; then
+  if [[ ! -d "$VERT_BASE_DIR" || ! -e "$VERT_CURRENT_LINK" ]]; then
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
+  if [[ ! -s "$VERT_ENV_FILE" ]]; then
+    msg_error "Required ${VERT_ENV_FILE} is missing or empty; refusing to update."
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (vert-latest / vert-<version>, never the repository-wide
-  # latest), so point tap-pkg at the per-package rolling tag unless the
-  # operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/vert-latest"
-    export TAP_RELEASE_BASE
+  local ref="${VERT_REF:-main}" target_version="" installed_version=""
+  local commit_json="" previous_target="" release_dir="" build_tmp=""
+  if [[ -s "$VERT_VERSION_FILE" ]]; then
+    installed_version="$(cat "$VERT_VERSION_FILE")"
   fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
 
-  # The version is pinned deliberately. tap_pkg_update's "latest"
-  # resolution reads a manifest with a top-level packages/artifacts
-  # array, but the per-package tap release ships a releases-shaped
-  # manifest ({"schema_version":1,"package":...,"latest":...,
-  # "releases":{"<version>":{"linux-x86_64":{...}}}}), so resolving
-  # "latest" finds no entry and fails closed. Keep the pin in step with
-  # homebrew-tap pkg/packages.json; a newer tap build is picked up when
-  # this script's pin is bumped.
-  local version="0.0.1.20261126202441-git5f014fb"
-  local current_before=""
-  current_before=$(readlink /opt/vert/current 2>/dev/null || true)
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  if ! tap_pkg_update vert "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/vert/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      vert_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
+  msg_info "Checking upstream Vert commit (${ref})"
+  if [[ -n "${VERT_VERSION:-}" && "${VERT_VERSION}" != "latest" ]]; then
+    target_version="${VERT_VERSION}"
+  else
+    commit_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 30 \
+      "https://api.github.com/repos/VERT-sh/VERT/commits/${ref}")" || {
+      msg_error "Failed to query upstream Vert commit on ${ref}"
+      exit 1
+    }
+    target_version="$(printf '%s\n' "$commit_json" | jq -r '.sha // empty')"
+  fi
+  if [[ ! "$target_version" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$target_version" == *".."* ]]; then
+    msg_error "Invalid resolved target version: ${target_version}"
     exit 1
   fi
-  ln -sf /opt/vert/current/bin/vert /usr/local/bin/vert
-  msg_ok "Updated ${APP} package"
+
+  if [[ "$installed_version" == "$target_version" && -f "${VERT_CURRENT_LINK}/site/index.html" ]]; then
+    msg_ok "${APP} is already up to date (${installed_version})"
+    exit 0
+  fi
+
+  if ! command -v bun >/dev/null 2>&1; then
+    export BUN_INSTALL="/root/.bun"
+    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 https://bun.sh/install | $STD bash
+    ln -sf /root/.bun/bin/bun /usr/local/bin/bun
+  fi
+
+  msg_info "Downloading and building ${APP} (${target_version})"
+  build_tmp="$(mktemp -d)"
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 180 \
+    -o "${build_tmp}/src.tar.gz" "https://github.com/VERT-sh/VERT/archive/${target_version}.tar.gz" || {
+    rm -rf "$build_tmp"
+    msg_error "Failed to download ${APP} source archive (${target_version})"
+    exit 1
+  }
+  mkdir -p "${build_tmp}/src"
+  tar --no-same-owner --strip-components=1 -xzf "${build_tmp}/src.tar.gz" -C "${build_tmp}/src"
+
+  if ! (
+    export CI=true
+    export PUB_ENV=production
+    export PUB_HOSTNAME=localhost
+    export PUB_PLAUSIBLE_URL=""
+    export PUB_VERTD_URL="https://vertd.vert.sh"
+    export PUB_DISABLE_ALL_EXTERNAL_REQUESTS=false
+    export PUB_DISABLE_FAILURE_BLOCKS=true
+    export PUB_DONATION_URL=""
+    export PUB_STRIPE_KEY=""
+    export SOURCE_COMMIT="${target_version:0:7}"
+    export HOME="${build_tmp}/home"
+    mkdir -p "$HOME"
+    : >"${HOME}/.npmrc"
+    cd "${build_tmp}/src"
+    $STD bun install --frozen-lockfile
+    $STD bun run build
+  ); then
+    rm -rf "$build_tmp"
+    msg_error "Build failed for ${APP} (${target_version}); live service was not touched"
+    exit 1
+  fi
+
+  if [[ ! -f "${build_tmp}/src/build/index.html" ]] || [[ ! -f "${build_tmp}/src/build/sw.js" ]]; then
+    rm -rf "$build_tmp"
+    msg_error "Build output missing build/index.html or build/sw.js; live service was not touched"
+    exit 1
+  fi
+
+  release_dir="${VERT_RELEASES_DIR}/${target_version}"
+  rm -rf "${release_dir}.staging"
+  mkdir -p "${release_dir}.staging/site"
+  cp -a "${build_tmp}/src/build/." "${release_dir}.staging/site/"
+  rm -rf "$build_tmp"
+
+  previous_target="$(readlink -f "$VERT_CURRENT_LINK" 2>/dev/null || true)"
+  rm -rf "$release_dir"
+  mv "${release_dir}.staging" "$release_dir"
+  ln -sfn "$release_dir" "$VERT_CURRENT_LINK"
+  msg_ok "Staged ${APP} (${target_version})"
 
   msg_info "Restarting Service"
   if ! systemctl restart vert; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    vert_rollback_and_probe
+    msg_error "Service restart failed on updated release; rolling back"
+    vert_rollback_and_probe "$previous_target" "$release_dir"
     exit 1
   fi
   msg_ok "Restarted Service"
 
-  # A swapped-in package can pass checksum verification yet fail to
-  # serve. Probe GET / before reporting success; on failure roll back,
-  # restart the previous version, and probe that too.
   if vert_wait_for_site; then
+    printf '%s\n' "$target_version" >"$VERT_VERSION_FILE"
+    if [[ -n "$previous_target" && -d "$previous_target" && "$previous_target" != "$release_dir" ]]; then
+      find "$VERT_RELEASES_DIR" -mindepth 1 -maxdepth 1 -type d ! -path "$release_dir" ! -path "$previous_target" -exec rm -rf {} + 2>/dev/null || true
+    fi
     msg_ok "Updated successfully!"
     exit 0
   fi
-  msg_error "${APP} did not pass the GET / probe on the updated package; rolling back"
-  vert_rollback_and_probe
+
+  msg_error "${APP} did not pass the HTTP probe on the updated release; rolling back"
+  vert_rollback_and_probe "$previous_target" "$release_dir"
   exit 1
 }
 
@@ -210,14 +245,7 @@ start
 build_container
 description
 
-readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Vert browser-based file converter (plain HTTP on the container address; nginx here has no TLS listener configured):%s\n%s%s%s port 18127%s\n%s%s The installer binds loopback 127.0.0.1:18127 by default (the tap formula service bind). For LAN or public use, set VERT_HOST/VERT_PORT in /opt/vert/vert.env (mode 0600), put a TLS reverse proxy on your public hostname in front of the bind, and restart: systemctl restart vert. Do not expose the plain-HTTP bind raw to the internet; the PWA service worker and cross-origin isolated conversion paths require HTTPS or a loopback origin.%s\n%s%s There is no database, account system, or server-side state: image, audio, and document conversions run entirely in the browser with bundled WebAssembly, and settings/cache live in the browser. Nothing is stored on this host beyond the static site and the nginx runtime tree under /opt/vert/var/vert/run/nginx.%s\n%s%s Build-time configuration is baked into the package and cannot be changed at runtime without rebuilding it: analytics and Stripe donations are disabled; server-side video conversion defaults to upstream official vertd at vertd.vert.sh (Settings > VERTD instance URL can point at a self-hosted vertd instead), and the About page may fetch contributor data from api.github.com.%s\n%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback vert && systemctl restart vert%s' \
-  "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${TAB}" "${GATEWAY}" "${BGN}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}"
-echo -e "${_cs_footer}"
+echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
+echo -e "${INFO}${YW} Access it using the following URL:${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:$(vert_config_port)${CL}"

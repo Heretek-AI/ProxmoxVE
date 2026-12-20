@@ -24,8 +24,7 @@ var_unprivileged="${var_unprivileged:-1}"
 # NUXT_PUBLIC_BASE_URL (reset links, CORS, canonical metadata).
 export var_alexandrie_public_url="${var_alexandrie_public_url:-}"
 # Optional bind overrides, honoured the same way in the ct and
-# install scripts: empty keeps the tap formula service bind
-# loopback 127.0.0.1:18123 (plain HTTP).
+# install scripts: empty keeps loopback 127.0.0.1:18123 (plain HTTP).
 export var_alexandrie_host="${var_alexandrie_host:-}"
 export var_alexandrie_port="${var_alexandrie_port:-}"
 
@@ -39,10 +38,14 @@ color
 catch_errors
 
 # HOST/PORT from the per-service env file (operator-editable), falling
-# back to the tap formula service bind loopback 127.0.0.1:18123 when
-# unset or malformed. The tap launcher keeps the Go backend on internal
-# loopback 127.0.0.1:18201 and proxies /api/** same-origin to it.
+# back to loopback 127.0.0.1:18123 when unset or malformed. The
+# native launcher keeps the Go backend on internal loopback
+# 127.0.0.1:18201 and proxies /api/** same-origin to it.
+ALEXANDRIE_BASE_DIR="/opt/alexandrie"
+ALEXANDRIE_RELEASES_DIR="/opt/alexandrie/releases"
+ALEXANDRIE_CURRENT_LINK="/opt/alexandrie/current"
 ALEXANDRIE_ENV_FILE="/opt/alexandrie/alexandrie.env"
+ALEXANDRIE_VERSION_FILE="/opt/alexandrie/.installed_version"
 
 alexandrie_env_value() {
   local key="$1"
@@ -100,12 +103,8 @@ alexandrie_probe_host() {
 
 # One bounded probe through the Nuxt same-origin /api proxy to the Go
 # backend. Upstream has no dedicated health route; GET
-# /api/auth/oidc/providers is handled by the backend and returns HTTP
-# 404 with JSON {"status":"error","message":"OIDC is not configured"}
-# when OIDC is not configured (the default), or HTTP 200 with a JSON
-# status envelope when providers exist. Requiring one of those codes and
-# a "status" body token proves both the frontend proxy and backend are
-# serving.
+# /api/auth/oidc/providers returns HTTP 404 with JSON status when OIDC
+# is unconfigured or HTTP 200 with a JSON status envelope when enabled.
 alexandrie_health_once() {
   local probe_url="$1" probe code body
   probe="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
@@ -123,7 +122,11 @@ alexandrie_wait_for_health() {
   local probe_host port deadline probe_url
   probe_host="$(alexandrie_probe_host "$(alexandrie_config_host)")"
   port="$(alexandrie_config_port)"
-  probe_url="http://${probe_host}:${port}/api/auth/oidc/providers"
+  if [[ "$probe_host" == "127.0.0.1" ]]; then
+    probe_url="http://127.0.0.1:${port}/api/auth/oidc/providers"
+  else
+    probe_url="${probe_host}:${port}/api/auth/oidc/providers"
+  fi
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
     if alexandrie_health_once "$probe_url"; then
@@ -134,14 +137,308 @@ alexandrie_wait_for_health() {
   return 1
 }
 
-# Roll the tap package back, relink the launcher, restart the previous
-# version, and probe it. Used when an update fails after the current
-# swap (restart or probe failure). Note the backend migrates its MySQL
-# schema on startup and upstream migrations are forward-only, so back up
-# the database before updates.
+alexandrie_resolve_latest_version() {
+  local tag=""
+  tag="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 30 \
+    "https://api.github.com/repos/Smaug6739/Alexandrie/releases/latest" | jq -r '.tag_name // empty')" || return 1
+  tag="${tag#v}"
+  if [[ ! "$tag" =~ ^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$ || "$tag" == *".."* ]]; then
+    return 1
+  fi
+  printf '%s\n' "$tag"
+}
+
+alexandrie_write_launcher() {
+  local launcher_path="$1" app_version="$2"
+  cat >"$launcher_path" <<'EOS'
+#!/usr/bin/env bash
+set -euo pipefail
+
+ALEXANDRIE_VERSION="__VERSION__"
+ALEXANDRIE_NODE="node"
+ALEXANDRIE_NODE_MAJOR="26"
+ALEXANDRIE_VAR_DEFAULT="/opt/alexandrie/var/alexandrie"
+ALEXANDRIE_BACKEND_PORT="18201"
+
+alexandrie_usage() {
+  cat <<'USAGE'
+Usage: alexandrie [command]
+
+  (no command)  run the Go API backend and Nuxt frontend together
+  backend       run only the backend (internal 127.0.0.1:18201)
+  frontend      run only the Nuxt server (HOST/PORT; default
+                127.0.0.1:18123, proxying /api/** to the backend)
+  --help        show this help
+  --version     print the installed version
+USAGE
+}
+
+case "${1:-}" in
+-h | --help)
+  alexandrie_usage
+  exit 0
+  ;;
+--version)
+  printf 'alexandrie %s (upstream Smaug6739/Alexandrie %s)\n' \
+    "$ALEXANDRIE_VERSION" "$ALEXANDRIE_VERSION"
+  exit 0
+  ;;
+"") MODE="all" ;;
+backend | frontend) MODE="$1" ;;
+*)
+  printf 'alexandrie: unknown command: %s\n' "$1" >&2
+  exit 2
+  ;;
+esac
+
+ALEXANDRIE_BIN_DIR="$(cd "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)"
+ALEXANDRIE_RELEASE_DIR="$(dirname -- "$ALEXANDRIE_BIN_DIR")"
+ALEXANDRIE_APP="${ALEXANDRIE_RELEASE_DIR}/libexec/alexandrie-app"
+ALEXANDRIE_VAR="${ALEXANDRIE_VAR:-$ALEXANDRIE_VAR_DEFAULT}"
+ALEXANDRIE_LISTEN_HOST="${HOST:-127.0.0.1}"
+ALEXANDRIE_LISTEN_PORT="${PORT:-18123}"
+
+case "$ALEXANDRIE_LISTEN_HOST" in
+'' | *[!A-Za-z0-9._:-]*)
+  printf 'alexandrie: error: invalid HOST: %s\n' "$ALEXANDRIE_LISTEN_HOST" >&2
+  exit 1
+  ;;
+*)
+  ;;
+esac
+case "$ALEXANDRIE_LISTEN_PORT" in
+'' | *[!0-9]*)
+  printf 'alexandrie: error: invalid PORT: %s\n' "$ALEXANDRIE_LISTEN_PORT" >&2
+  exit 1
+  ;;
+*)
+  ;;
+esac
+if ((ALEXANDRIE_LISTEN_PORT < 1 || ALEXANDRIE_LISTEN_PORT > 65535)); then
+  printf 'alexandrie: error: PORT out of range (1-65535): %s\n' "$ALEXANDRIE_LISTEN_PORT" >&2
+  exit 1
+fi
+if [[ "$ALEXANDRIE_LISTEN_PORT" == "$ALEXANDRIE_BACKEND_PORT" ]]; then
+  printf 'alexandrie: error: PORT %s is reserved for the internal backend (127.0.0.1:%s)\n' \
+    "$ALEXANDRIE_LISTEN_PORT" "$ALEXANDRIE_BACKEND_PORT" >&2
+  exit 1
+fi
+
+alexandrie_require_node() {
+  local node_version
+  node_version="$("$ALEXANDRIE_NODE" --version 2>/dev/null || true)"
+  if [[ "$node_version" != v"$ALEXANDRIE_NODE_MAJOR".* ]]; then
+    printf 'alexandrie: error: requires Node %s.x; found %s (%s).\n' \
+      "$ALEXANDRIE_NODE_MAJOR" "${node_version:-none}" "$ALEXANDRIE_NODE" >&2
+    exit 1
+  fi
+}
+
+alexandrie_require_env() {
+  local missing=0 var
+  for var in "$@"; do
+    if [[ -z "${!var:-}" ]]; then
+      printf 'alexandrie: %s is not set\n' "$var" >&2
+      missing=1
+    fi
+  done
+  if ((missing)); then
+    exit 1
+  fi
+}
+
+alexandrie_apply_defaults() {
+  export BACKEND_PORT="$ALEXANDRIE_BACKEND_PORT"
+  export DATABASE_HOST="${DATABASE_HOST:-127.0.0.1}"
+  export DATABASE_PORT="${DATABASE_PORT:-3306}"
+  export DATABASE_NAME="${DATABASE_NAME:-alexandrie}"
+  export GIN_MODE="${GIN_MODE:-release}"
+  export NODE_ENV="${NODE_ENV:-production}"
+  export HOST="$ALEXANDRIE_LISTEN_HOST"
+  export NITRO_HOST="$ALEXANDRIE_LISTEN_HOST"
+  export PORT="$ALEXANDRIE_LISTEN_PORT"
+  export NITRO_PORT="$ALEXANDRIE_LISTEN_PORT"
+  : "${FRONTEND_URL:=http://127.0.0.1:${ALEXANDRIE_LISTEN_PORT}}"
+  export FRONTEND_URL
+  export NUXT_PUBLIC_BASE_URL="${NUXT_PUBLIC_BASE_URL:-$FRONTEND_URL}"
+  export NUXT_PUBLIC_I18N_BASE_URL="${NUXT_PUBLIC_I18N_BASE_URL:-$NUXT_PUBLIC_BASE_URL}"
+  export NUXT_PUBLIC_BASE_API=""
+  export ALLOW_UNSECURE="${ALLOW_UNSECURE:-true}"
+}
+
+alexandrie_start_backend() {
+  cd "$ALEXANDRIE_APP"
+  exec ./alexandrie-backend
+}
+
+alexandrie_start_frontend() {
+  alexandrie_require_node
+  cd "$ALEXANDRIE_APP"
+  exec "$ALEXANDRIE_NODE" ./frontend/.output/server/index.mjs
+}
+
+case "$MODE" in
+backend)
+  alexandrie_apply_defaults
+  alexandrie_require_env DATABASE_USER DATABASE_PASSWORD JWT_SECRET
+  alexandrie_start_backend
+  ;;
+frontend)
+  alexandrie_apply_defaults
+  alexandrie_start_frontend
+  ;;
+all)
+  alexandrie_apply_defaults
+  alexandrie_require_env DATABASE_USER DATABASE_PASSWORD JWT_SECRET
+  mkdir -p "$ALEXANDRIE_VAR"
+  backend_pid=""
+  frontend_pid=""
+  alexandrie_cleanup() {
+    trap - EXIT INT TERM
+    local pid
+    for pid in "$backend_pid" "$frontend_pid"; do
+      if [[ -n "$pid" ]]; then
+        kill "$pid" 2>/dev/null || true
+      fi
+    done
+    for pid in "$backend_pid" "$frontend_pid"; do
+      if [[ -n "$pid" ]]; then
+        wait "$pid" 2>/dev/null || true
+      fi
+    done
+  }
+  trap alexandrie_cleanup EXIT
+  trap 'exit 143' TERM
+  trap 'exit 130' INT
+  alexandrie_start_backend &
+  backend_pid=$!
+  alexandrie_start_frontend &
+  frontend_pid=$!
+  while kill -0 "$backend_pid" 2>/dev/null && kill -0 "$frontend_pid" 2>/dev/null; do
+    sleep 1
+  done
+  set +e
+  if ! kill -0 "$backend_pid" 2>/dev/null; then
+    wait "$backend_pid"
+    rc=$?
+  else
+    wait "$frontend_pid"
+    rc=$?
+  fi
+  set -e
+  alexandrie_cleanup
+  trap - EXIT INT TERM
+  exit "$rc"
+  ;;
+*)
+  exit 2
+  ;;
+esac
+EOS
+  sed -i "s|__VERSION__|${app_version}|g" "$launcher_path"
+  chmod 0755 "$launcher_path"
+}
+
+alexandrie_build_staging() {
+  local version="$1" staging_dir="$2"
+  local build_tmp archive_url app_dir
+  build_tmp="$(mktemp -d)"
+  archive_url="https://github.com/Smaug6739/Alexandrie/archive/refs/tags/v${version}.tar.gz"
+  if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 300 \
+    -o "${build_tmp}/src.tar.gz" "$archive_url"; then
+    rm -rf "$build_tmp"
+    return 1
+  fi
+  mkdir -p "${build_tmp}/src" "${build_tmp}/home"
+  : >"${build_tmp}/home/.npmrc"
+  if ! tar --no-same-owner --strip-components=1 -xzf "${build_tmp}/src.tar.gz" -C "${build_tmp}/src"; then
+    rm -rf "$build_tmp"
+    return 1
+  fi
+
+  if ! python3 - "$build_tmp/src" <<'PY'; then
+import pathlib
+import sys
+
+root = pathlib.Path(sys.argv[1])
+
+main_go = root / "backend" / "main.go"
+main_text = main_go.read_text(encoding="utf-8")
+old_listen = 'server.Run(":" + port)'
+new_listen = 'server.Run("127.0.0.1:" + port)'
+if old_listen not in main_text and new_listen not in main_text:
+    sys.stderr.write("backend/main.go missing expected server.Run call\n")
+    sys.exit(1)
+if old_listen in main_text:
+    main_go.write_text(main_text.replace(old_listen, new_listen, 1), encoding="utf-8")
+
+nuxt_cfg = root / "frontend" / "nuxt.config.ts"
+nuxt_text = nuxt_cfg.read_text(encoding="utf-8")
+proxy_rule = "'/api/**': { proxy: 'http://127.0.0.1:18201/api/**' },"
+if proxy_rule not in nuxt_text:
+    marker = "  routeRules: {"
+    if marker not in nuxt_text:
+        sys.stderr.write("frontend/nuxt.config.ts missing routeRules block\n")
+        sys.exit(1)
+    nuxt_cfg.write_text(
+        nuxt_text.replace(marker, f"{marker}\n    {proxy_rule}", 1),
+        encoding="utf-8",
+    )
+PY
+    rm -rf "$build_tmp"
+    return 1
+  fi
+
+  rm -f "${build_tmp}/src/frontend/.env"
+  rm -rf "$staging_dir"
+  app_dir="${staging_dir}/libexec/alexandrie-app"
+  mkdir -p "${staging_dir}/bin" "${app_dir}/frontend"
+
+  if ! (
+    export HOME="${build_tmp}/home"
+    export CGO_ENABLED=0
+    cd "${build_tmp}/src/backend"
+    go build -o "${app_dir}/alexandrie-backend" .
+  ); then
+    rm -rf "$build_tmp" "$staging_dir"
+    return 1
+  fi
+  cp -a "${build_tmp}/src/backend/emails" "${app_dir}/emails"
+
+  if ! (
+    export HOME="${build_tmp}/home"
+    export CI=true
+    export NODE_ENV=production
+    export NUXT_TELEMETRY_DISABLED=1
+    cd "${build_tmp}/src/frontend"
+    bun install --frozen-lockfile
+    bun run build
+  ); then
+    rm -rf "$build_tmp" "$staging_dir"
+    return 1
+  fi
+
+  if [[ ! -f "${build_tmp}/src/frontend/.output/server/index.mjs" ]]; then
+    rm -rf "$build_tmp" "$staging_dir"
+    return 1
+  fi
+  cp -a "${build_tmp}/src/frontend/.output" "${app_dir}/frontend/.output"
+  chmod 0644 "${app_dir}/frontend/.output/server/index.mjs"
+  alexandrie_write_launcher "${staging_dir}/bin/alexandrie" "$version"
+  rm -rf "$build_tmp"
+  return 0
+}
+
+# Restore the previous release symlink, relink the launcher, restart the
+# previous version, and probe it. Used when an update fails after swap.
 alexandrie_rollback_and_probe() {
-  if tap_pkg_rollback alexandrie; then
-    ln -sf /opt/alexandrie/current/bin/alexandrie /usr/local/bin/alexandrie
+  local previous_target="$1" failed_dir="${2:-}"
+  if [[ -n "$previous_target" && -d "$previous_target" ]]; then
+    ln -sfn "$previous_target" "$ALEXANDRIE_CURRENT_LINK"
+    ln -sf "${ALEXANDRIE_CURRENT_LINK}/bin/alexandrie" /usr/local/bin/alexandrie
+    if [[ -n "$failed_dir" && "$failed_dir" != "$previous_target" ]]; then
+      rm -rf "$failed_dir"
+    fi
     systemctl restart alexandrie || true
     if alexandrie_wait_for_health; then
       msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
@@ -149,7 +446,7 @@ alexandrie_rollback_and_probe() {
       msg_error "Rollback version also failed the health probe; check journalctl -u alexandrie"
     fi
   else
-    msg_error "Rollback failed; check journalctl -u alexandrie"
+    msg_error "Rollback failed (previous release unavailable); check journalctl -u alexandrie"
   fi
 }
 
@@ -158,12 +455,8 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -L /opt/alexandrie/current && ! -x /opt/alexandrie/current/bin/alexandrie ]]; then
+  if [[ ! -L "$ALEXANDRIE_CURRENT_LINK" || ! -x "${ALEXANDRIE_CURRENT_LINK}/bin/alexandrie" ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit 1
-  fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
     exit 1
   fi
   if [[ ! -s "$ALEXANDRIE_ENV_FILE" ]]; then
@@ -171,76 +464,66 @@ function update_script() {
     exit 1
   fi
 
-  # The packaged Nuxt server targets Node 26 (the upstream Dockerfile
-  # pin); fail before touching the tap package when the runtime no
-  # longer matches.
   local node_major=""
   node_major="$(node -v 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p')"
   if [[ "$node_major" != "26" ]]; then
     msg_error "${APP} requires Node 26.x on PATH (found: ${node_major:-none}); reinstall ${APP} to provision it."
     exit 1
   fi
-
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (alexandrie-latest / alexandrie-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag
-  # unless the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/alexandrie-latest"
-    export TAP_RELEASE_BASE
-  fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
-
-  # The version is pinned deliberately. tap_pkg_update's "latest"
-  # resolution reads a manifest with a top-level packages/artifacts
-  # array, but the per-package tap release ships a releases-shaped
-  # manifest ({"schema_version":1,"package":...,"latest":...,
-  # "releases":{"8.14.4":{"linux-x86_64":{...}}}}), so resolving
-  # "latest" finds no entry and fails closed. Keep the pin in step with
-  # homebrew-tap pkg/packages.json; a newer tap build is picked up when
-  # this script's pin is bumped.
-  local version="8.14.4"
-
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch
-  # or verification failure.
-  local current_before=""
-  current_before=$(readlink /opt/alexandrie/current 2>/dev/null || true)
-  if ! tap_pkg_update alexandrie "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/alexandrie/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      alexandrie_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
+  if ! command -v go >/dev/null 2>&1 || ! command -v bun >/dev/null 2>&1; then
+    msg_error "Go and Bun build toolchains are required for native updates; reinstall ${APP}."
     exit 1
   fi
-  ln -sf /opt/alexandrie/current/bin/alexandrie /usr/local/bin/alexandrie
-  msg_ok "Updated ${APP} package"
 
-  # The backend applies embedded golang-migrate migrations on startup;
-  # no separate migrate command exists. Restart and probe the new
-  # version before reporting success.
+  local target_version="${ALEXANDRIE_VERSION:-latest}"
+  if [[ "$target_version" == "latest" ]]; then
+    msg_info "Checking latest ${APP} upstream release"
+    if ! target_version="$(alexandrie_resolve_latest_version)"; then
+      msg_error "Failed to resolve latest ${APP} release from GitHub"
+      exit 1
+    fi
+  fi
+
+  local installed_version=""
+  if [[ -s "$ALEXANDRIE_VERSION_FILE" ]]; then
+    installed_version="$(<"$ALEXANDRIE_VERSION_FILE")"
+  fi
+  if [[ -n "$installed_version" && "$installed_version" == "$target_version" ]]; then
+    msg_ok "No update required. ${APP} is already at v${target_version}"
+    exit 0
+  fi
+
+  local release_dir="${ALEXANDRIE_RELEASES_DIR}/${target_version}"
+  local staging_dir="${release_dir}.staging"
+  msg_info "Building ${APP} v${target_version} natively"
+  if ! alexandrie_build_staging "$target_version" "$staging_dir"; then
+    msg_error "Native build of ${APP} v${target_version} failed; active installation unchanged"
+    exit 1
+  fi
+
+  local previous_target=""
+  previous_target="$(readlink -f "$ALEXANDRIE_CURRENT_LINK" 2>/dev/null || true)"
+  rm -rf "$release_dir"
+  mv "$staging_dir" "$release_dir"
+  ln -sfn "$release_dir" "$ALEXANDRIE_CURRENT_LINK"
+  ln -sf "${ALEXANDRIE_CURRENT_LINK}/bin/alexandrie" /usr/local/bin/alexandrie
+  msg_ok "Staged ${APP} v${target_version}"
+
   msg_info "Restarting Service"
   if ! systemctl restart alexandrie; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    alexandrie_rollback_and_probe
+    msg_error "Failed to restart ${APP} on v${target_version}; rolling back"
+    alexandrie_rollback_and_probe "$previous_target" "$release_dir"
     exit 1
   fi
   msg_ok "Restarted Service"
 
   if alexandrie_wait_for_health; then
+    printf '%s\n' "$target_version" >"$ALEXANDRIE_VERSION_FILE"
     msg_ok "Updated successfully!"
     exit 0
   fi
-  msg_error "${APP} did not pass the /api/auth/oidc/providers probe on the updated package; rolling back"
-  alexandrie_rollback_and_probe
+  msg_error "${APP} did not pass the /api/auth/oidc/providers probe on v${target_version}; rolling back"
+  alexandrie_rollback_and_probe "$previous_target" "$release_dir"
   exit 1
 }
 
@@ -248,21 +531,7 @@ start
 build_container
 description
 
-# The footer is built as one printf -v string (colour vars as %s
-# args, reset hoisted into CL_RESET) and printed with a single echo,
-# so no empty string literal is repeated per line (Sonar shell:S1192).
-# The dashboard address is printed scheme-less; the preceding line
-# tells clients it is plain HTTP with no TLS listener configured.
-readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Alexandrie notes UI (plain HTTP on the container address; the packaged Nuxt server has no TLS listener configured):%s\n%s%s%s%s:18123%s\n%s%s Service secrets and settings: /opt/alexandrie/alexandrie.env (mode 0600); operator copy with the generated credentials: /root/alexandrie-credentials.txt (mode 0600, root only, never printed here).%s\n%s%s MySQL/MariaDB runs in this container (database and user alexandrie); the backend applies its embedded schema migrations on startup. No default account is seeded: register the first user at /signup on loopback, then optionally add that account ID (SELECT id, username FROM users;) to ADMIN_ACCOUNTS in the env file and restart to grant app admin.%s\n%s%s Optional S3-compatible object storage (upstream RustFS) is not bundled: uploads, avatars and ZIP import/export/backup stay disabled while MINIO_* is empty. Point MINIO_ENDPOINT/MINIO_PUBLIC_URL/MINIO_ACCESSKEY/MINIO_SECRETKEY/MINIO_BUCKET (and NUXT_PUBLIC_BASE_CDN) at an external S3 service and restart to enable media.%s\n%s%s The service binds loopback 127.0.0.1:18123 by default (the tap formula service bind; HOST/PORT are operator-editable in the env file). Set FRONTEND_URL/NUXT_PUBLIC_BASE_URL to your public origin and ALLOW_UNSECURE=false behind TLS; front the plain-HTTP bind with a TLS reverse proxy for LAN or public use.%s\n%s%s Updates are pinned to the exact tap version 8.14.4 because the per-package release manifest is releases-shaped (tap_pkg_update latest fails closed); bump the pin in this ct script when a newer tap build is published, and back up MySQL before updates because migrations are forward-only. Licence: MIT.%s\n%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback alexandrie && systemctl restart alexandrie%s' \
-  "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}"
-echo -e "${_cs_footer}"
+echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
+echo -e "${INFO}${YW} Bound inside container to http://127.0.0.1:18123 (override with var_alexandrie_host/var_alexandrie_port or /opt/alexandrie/alexandrie.env):${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}http://127.0.0.1:18123${CL}"

@@ -351,20 +351,22 @@ class LemmyInstallerTests(unittest.TestCase):
     # --- structural: installer ----------------------------------------
 
     def test_tap_install_with_pin_var_and_release_base(self) -> None:
-        self.assertIn('LEMMY_VERSION="${LEMMY_VERSION:-0.19.22}"', self.installer)
+        self.assertIn('LEMMY_VERSION="${LEMMY_VERSION:-latest}"', self.installer)
         self.assertIn(
             'tap_pkg_install lemmy "$LEMMY_VERSION" "$TAP_ARCH"', self.installer
         )
-        self.assertIn("lemmy-latest", self.installer)
-        self.assertIn("lemmy-${LEMMY_VERSION}", self.installer)
+        self.assertNotRegex(self.installer, r"(?m)^\s*TAP_RELEASE_BASE=")
         self.assertIn("tap-pkg.func", self.installer)
         # Fails closed with an actionable message until published.
         self.assertIn("must be published first", self.installer)
         self.assertIn("package=lemmy", self.installer)
 
     def test_ct_update_uses_per_package_latest_base(self) -> None:
-        self.assertIn("lemmy-latest", self.ct)
-        self.assertIn("tap_pkg_update lemmy latest", self.ct)
+        self.assertNotIn("TAP_RELEASE_BASE=", self.ct)
+        self.assertIn(
+            'tap_pkg_update lemmy "${LEMMY_VERSION:-latest}" "${TAP_ARCH:-linux-x86_64}"',
+            self.ct,
+        )
 
     def test_postgresql16_core_helpers_and_libpq(self) -> None:
         self.assertIn('PG_VERSION="16" setup_postgresql', self.installer)

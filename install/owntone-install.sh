@@ -14,11 +14,9 @@ network_check
 update_os
 
 # OwnTone settings. All values can be preset for unattended installs.
-#   OWNTONE_VERSION    Tap package version (default: 29.4, the version
-#                      pinned by homebrew-tap pkg/packages.json and its
-#                      formula; "latest" requires a manifest with a
-#                      top-level packages/artifacts array and fails closed
-#                      on the releases-shaped per-package release).
+#   OWNTONE_VERSION    Tap package version (default: "latest", resolved
+#                      dynamically from homebrew-tap pkg/packages.json;
+#                      set OWNTONE_VERSION to pin an explicit version).
 #   OWNTONE_HOST       Listen address written to the seeded config as
 #                      bind_address (default: var_owntone_host from the
 #                      ct script, else 127.0.0.1, the tap formula
@@ -30,9 +28,8 @@ update_os
 #                      upstream's default is 3689)
 #   TAP_ARCH           Tap package arch (default: linux-x86_64, the only
 #                      arch the standalone pipeline publishes)
-#   TAP_RELEASE_BASE   Tap release base override (default: the
-#                      per-package owntone-latest rolling release, or
-#                      owntone-<version> when a version is pinned)
+#   TAP_RELEASE_BASE   Optional tap release base override (unset by
+#                      default; tap-pkg.func resolves owntone-<version>)
 # The installer generates the admin password once into the mode-0600
 # runtime env file /opt/owntone/owntone.env and writes the same value as
 # admin_password into the editable mode-0600 config outside the versioned
@@ -40,7 +37,7 @@ update_os
 # is preserved and secrets are never regenerated or printed. The packaged
 # sample's vetted paths are rewritten to the stable state root, its uid is
 # pinned to the owntone service user, and the bind/port are validated.
-OWNTONE_VERSION="${OWNTONE_VERSION:-29.4}"
+OWNTONE_VERSION="${OWNTONE_VERSION:-latest}"
 OWNTONE_HOST="${OWNTONE_HOST:-${var_owntone_host:-127.0.0.1}}"
 OWNTONE_PORT="${OWNTONE_PORT:-${var_owntone_port:-18104}}"
 TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
@@ -105,8 +102,8 @@ if ! owntone_host_valid "$OWNTONE_HOST"; then
   msg_error "Invalid OWNTONE_HOST value: $OWNTONE_HOST (expected an IPv4 bind such as 127.0.0.1 or 0.0.0.0, localhost, or ::1)"
   exit 1
 fi
-if [[ "$OWNTONE_VERSION" == "latest" || ! "$OWNTONE_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$OWNTONE_VERSION" == *".."* ]]; then
-  msg_error "Invalid OWNTONE_VERSION value: $OWNTONE_VERSION (expected an exact version such as 29.4)"
+if [[ ! "$OWNTONE_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$OWNTONE_VERSION" == *".."* ]]; then
+  msg_error "Invalid OWNTONE_VERSION value: $OWNTONE_VERSION (expected latest or an exact version such as 29.4)"
   exit 1
 fi
 
@@ -316,30 +313,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (owntone-latest / owntone-<version>, never the repository-wide
-# latest), so point tap-pkg at the per-package tag unless the operator
-# preset TAP_RELEASE_BASE; tap-pkg.func keeps a preset value. Until the
-# owntone standalone artifact is published this fails closed.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  if [[ "$OWNTONE_VERSION" == "latest" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/owntone-latest"
-  else
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/owntone-${OWNTONE_VERSION}"
-  fi
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing OwnTone from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts
-# array, but the per-package tap release ships a releases-shaped
-# manifest ({"schema_version":1,"package":...,"latest":...,
-# "releases":{"29.4":{"linux-x86_64":{...}}}}), so resolving "latest"
-# finds no entry and fails closed. Keep the pin in step with
-# homebrew-tap pkg/packages.json.
 if ! tap_pkg_install owntone "$OWNTONE_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of owntone failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=owntone); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of owntone failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=owntone); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/owntone/current/bin/owntone ]]; then

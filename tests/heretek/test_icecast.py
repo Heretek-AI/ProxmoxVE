@@ -362,11 +362,11 @@ class IcecastInstallerTests(unittest.TestCase):
     # --- structural: installer ----------------------------------------
 
     def test_tap_install_with_pin_var_and_release_base(self) -> None:
-        self.assertIn('ICECAST_VERSION="${ICECAST_VERSION:-2.5.0}"', self.installer)
+        self.assertIn('ICECAST_VERSION="${ICECAST_VERSION:-latest}"', self.installer)
         self.assertIn(
             'tap_pkg_install icecast "$ICECAST_VERSION" "$TAP_ARCH"', self.installer
         )
-        self.assertIn("icecast-latest", self.installer)
+        self.assertNotRegex(self.installer, r"(?m)^\s*TAP_RELEASE_BASE=")
         self.assertIn("tap-pkg.func", self.installer)
         # HTTPS-only fetch of the helper.
         self.assertIn(
@@ -377,14 +377,13 @@ class IcecastInstallerTests(unittest.TestCase):
         self.assertIn("package=icecast", self.installer)
 
     def test_ct_update_uses_pinned_tap_update_and_rollback(self) -> None:
-        self.assertIn("icecast-latest", self.ct)
-        self.assertIn('local version="2.5.0"', self.ct)
+        self.assertNotIn("TAP_RELEASE_BASE=", self.ct)
+        self.assertIn('local version="${ICECAST_VERSION:-latest}"', self.ct)
         self.assertIn(
             'tap_pkg_update icecast "$version" "${TAP_ARCH:-linux-x86_64}"', self.ct
         )
         self.assertIn("Tap update failed before activation", self.ct)
         self.assertIn("tap_pkg_rollback icecast", self.ct)
-        self.assertIn("releases-shaped", self.ct)
 
     def test_host_runtime_dependencies_and_unprivileged_user(self) -> None:
         deps = self.installer.split("apt install -y")[1].split("msg_ok")[0]

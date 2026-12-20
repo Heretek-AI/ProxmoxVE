@@ -25,10 +25,13 @@ update_os
 #                           preset it to reuse an existing key file)
 #   CRUCIBLE_DOWNLOAD_MODEL yes|no — download the model at install (default: yes)
 #   CRUCIBLE_ARGS           Extra serve flags (default: --vision)
+#   CRUCIBLE_VERSION        Tap package version (default: latest, resolved
+#                           dynamically from pkg/packages.json)
 #   TAP_ARCH                Tap package arch (default: linux-x86_64)
 # A HIP runtime (ROCm 10.2+) must already be present — as a system install
 # or bundled with the package. The installer stops with an error when none
 # is found instead of enabling a service that cannot start.
+CRUCIBLE_VERSION="${CRUCIBLE_VERSION:-latest}"
 CRUCIBLE_MODEL="${CRUCIBLE_MODEL:-ProCreations/Qwen4-35B-A3B-EXL3-5.05bpw}"
 CRUCIBLE_PORT="${CRUCIBLE_PORT:-8790}"
 CRUCIBLE_HOST="${CRUCIBLE_HOST:-0.0.0.0}"
@@ -115,7 +118,7 @@ mkdir -p /opt/crucible/models /var/lib/crucible/kv-cache
 
 INSTALL_MODE="tap"
 msg_info "Installing Crucible from the homebrew-tap standalone release"
-if tap_pkg_install crucible latest "$TAP_ARCH"; then
+if tap_pkg_install crucible "$CRUCIBLE_VERSION" "$TAP_ARCH"; then
   msg_ok "Installed Crucible from the tap"
 else
   msg_error "Tap install failed; falling back to the upstream release bundle"

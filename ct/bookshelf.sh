@@ -37,7 +37,6 @@ catch_errors
 # loopback 127.0.0.1:18153 when unset or malformed.
 BOOKSHELF_ENV_FILE="/opt/bookshelf/bookshelf.env"
 BOOKSHELF_DEFAULT_PORT="18153"
-BOOKSHELF_PINNED_VERSION="0.4.21.20260911032746-git3ac41f7"
 
 bookshelf_env_value() {
   local key="$1"
@@ -155,25 +154,11 @@ function update_script() {
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (bookshelf-latest / bookshelf-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag
-  # unless the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/bookshelf-latest"
-    export TAP_RELEASE_BASE
-  fi
   # shellcheck source=/dev/null
   source /usr/local/lib/heretek/tap-pkg.func
 
-  # The version is pinned deliberately. tap_pkg_update's "latest"
-  # resolution reads a manifest with a top-level packages/artifacts
-  # array, but the per-package tap release ships a releases-shaped
-  # manifest ({"schema_version":1,"package":...,"latest":...,
-  # "releases":{"<version>":{"linux-x86_64":{...}}}}), so resolving
-  # "latest" finds no entry and fails closed. Keep the pin in step with
-  # homebrew-tap pkg/packages.json; a newer tap build is picked up when
-  # this script's pin is bumped.
+  local version="${BOOKSHELF_VERSION:-latest}"
+
   msg_info "Updating ${APP} from the homebrew-tap standalone release"
   # tap_pkg_update only swaps current after download + checksum pass, so
   # a failure before the swap leaves the running version untouched. Roll
@@ -182,7 +167,7 @@ function update_script() {
   # or verification failure.
   local current_before=""
   current_before=$(readlink /opt/bookshelf/current 2>/dev/null || true)
-  if ! tap_pkg_update bookshelf "$BOOKSHELF_PINNED_VERSION" "${TAP_ARCH:-linux-x86_64}"; then
+  if ! tap_pkg_update bookshelf "$version" "${TAP_ARCH:-linux-x86_64}"; then
     local current_after=""
     current_after=$(readlink /opt/bookshelf/current 2>/dev/null || true)
     if [[ "$current_after" != "$current_before" ]]; then
@@ -234,5 +219,5 @@ echo -e "${TAB}${GATEWAY}${BGN}${IP}:${BOOKSHELF_DEFAULT_PORT}${CL}"
 echo -e "${INFO}${YW} Service settings: ${BOOKSHELF_ENV_FILE} (mode 0600). Data (config.xml, SQLite databases and logs) lives in /opt/bookshelf/var/bookshelf (mode 0700); both survive updates and rollbacks. Complete the first-run wizard in the web UI immediately and configure authentication there: no default account or password is seeded, and the app writes its API key into config.xml itself.${CL}"
 echo -e "${INFO}${YW} The service binds loopback 127.0.0.1:18153 by default (Readarr__Server__BindAddress/Readarr__Server__Port in ${BOOKSHELF_ENV_FILE}, which override config.xml; upstream default is * on port 8787). Front it with a TLS reverse proxy for LAN or public use; do not expose the plain-HTTP bind raw to the internet.${CL}"
 echo -e "${INFO}${YW} Metadata defaults to Hardcover (METADATA_URL=https://hardcover.bookinfo.pro, HARDCOVER=true); set METADATA_URL=https://api.bookinfo.pro and HARDCOVER=false for the Goodreads softcover variant. Embedded SQLite is used by default; optional external PostgreSQL requires creating readarr-main/readarr-log/readarr-cache and setting Readarr__Postgres__* in the env file.${CL}"
-echo -e "${INFO}${YW} Updates via /usr/bin/update use tap_pkg_update with the exact pinned version ${BOOKSHELF_PINNED_VERSION} (the bookshelf-latest release manifest is releases-shaped, so latest resolution fails closed) and roll back on a failed /ping probe. Licence: GPL-3.0-only (upstream is a GPLv3 derivative of Readarr and Prowlarr).${CL}"
+echo -e "${INFO}${YW} Updates via /usr/bin/update use tap_pkg_update (defaulting to latest via pkg/packages.json) and roll back on a failed /ping probe. Licence: GPL-3.0-only (upstream is a GPLv3 derivative of Readarr and Prowlarr).${CL}"
 echo -e "${INFO}${YW} Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback bookshelf && systemctl restart bookshelf${CL}"

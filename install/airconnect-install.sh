@@ -14,9 +14,9 @@ network_check
 update_os
 
 # AirConnect settings. All values can be preset for unattended installs.
-#   AIRCONNECT_VERSION       Tap package version (default: 1.12.7, the
-#                            version pinned by homebrew-tap
-#                            pkg/packages.json and its formula)
+#   AIRCONNECT_VERSION       Tap package version (default: "latest", resolved
+#                            dynamically from homebrew-tap pkg/packages.json;
+#                            set AIRCONNECT_VERSION to pin an explicit version)
 #   AIRCONNECT_BIND          Optional upstream -b interface name (up to 15
 #                            chars) or IPv4 address other than 0.0.0.0
 #                            (default: var_airconnect_bind, else empty so
@@ -30,8 +30,8 @@ update_os
 #   TAP_ARCH                 Tap package arch (default: linux-x86_64, the
 #                            only arch the standalone pipeline publishes
 #                            for this package)
-#   TAP_RELEASE_BASE         Tap release base override (default: the
-#                            per-package airconnect-latest rolling release)
+#   TAP_RELEASE_BASE         Optional tap release base override (unset by
+#                            default; tap-pkg.func resolves airconnect-<version>)
 # AirConnect is a LAN discovery daemon, not a web application: it has
 # no web UI, fixed management HTTP port, database or credentials (it does
 # start a per-stream audio HTTP server on a dynamic port in the streaming
@@ -45,7 +45,7 @@ update_os
 # The editable XML configs live outside the versioned tap keg under
 # /opt/airconnect, are seeded once from the packaged pristine samples
 # (mode 0600, no credentials stored) and are preserved across updates.
-AIRCONNECT_VERSION="${AIRCONNECT_VERSION:-1.12.7}"
+AIRCONNECT_VERSION="${AIRCONNECT_VERSION:-latest}"
 AIRCONNECT_BIND="${AIRCONNECT_BIND:-${var_airconnect_bind:-}}"
 AIRCONNECT_UPNP_PORT="${AIRCONNECT_UPNP_PORT:-${var_airconnect_upnp_port:-}}"
 TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
@@ -222,20 +222,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (airconnect-latest / airconnect-<version>, both with
-# --latest=false), so the repository-wide releases/latest/download
-# default in tap-pkg.func never resolves to this package. Point the
-# helper at the per-package tag unless the operator preset
-# TAP_RELEASE_BASE; tap-pkg.func keeps a preset value.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/airconnect-latest"
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing AirConnect from the homebrew-tap standalone release"
 if ! tap_pkg_install airconnect "$AIRCONNECT_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of airconnect failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=airconnect); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of airconnect failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=airconnect); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/airconnect/current/bin/airupnp || ! -x /opt/airconnect/current/bin/aircast ]]; then

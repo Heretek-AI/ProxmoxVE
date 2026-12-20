@@ -170,26 +170,10 @@ function update_script() {
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (owntone-latest / owntone-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag unless
-  # the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/owntone-latest"
-    export TAP_RELEASE_BASE
-  fi
   # shellcheck source=/dev/null
   source /usr/local/lib/heretek/tap-pkg.func
 
-  # The version is pinned deliberately. tap_pkg_update's "latest"
-  # resolution reads a manifest with a top-level packages/artifacts
-  # array, but the per-package tap release ships a releases-shaped
-  # manifest ({"schema_version":1,"package":...,"latest":...,
-  # "releases":{"29.4":{"linux-x86_64":{...}}}}), so resolving
-  # "latest" finds no entry and fails closed. Keep the pin in step with
-  # homebrew-tap pkg/packages.json; a newer tap build is picked up when
-  # this script's pin is bumped.
-  local version="29.4"
+  local version="${OWNTONE_VERSION:-latest}"
 
   msg_info "Updating ${APP} from the homebrew-tap standalone release"
   # tap_pkg_update only swaps current after download + checksum pass, so
@@ -242,7 +226,7 @@ description
 # the listener is plain HTTP with no TLS configured.
 readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s OwnTone dashboard and JSON API (plain HTTP on the container address; no TLS listener is configured):%s\n%s%s%s%s:18104%s\n%s%s Editable config: %s (mode 0600, owned by owntone); runtime paths and generated admin password copy: %s (mode 0600).%s\n%s%s The service binds loopback 127.0.0.1:18104 by default (upstream defaults to all interfaces on port 3689); websocket_port 3688 and MPD 6600 are also loopback-only unless set to 0 in the config. Front the port with a TLS reverse proxy for LAN or public use.%s\n%s%s State (songs3.db, cache/), logs and the indexed music library live under /opt/owntone/var/owntone (music in var/owntone/music). Updates are pinned to 29.4 (tap per-package releases are releases-shaped; latest resolution fails closed).%s\n%s%s Licence: GPL-2.0-or-later. Spotify playback requires a Premium account and interactive login in the web UI.%s\n%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback owntone && systemctl restart owntone%s' \
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s OwnTone dashboard and JSON API (plain HTTP on the container address; no TLS listener is configured):%s\n%s%s%s%s:18104%s\n%s%s Editable config: %s (mode 0600, owned by owntone); runtime paths and generated admin password copy: %s (mode 0600).%s\n%s%s The service binds loopback 127.0.0.1:18104 by default (upstream defaults to all interfaces on port 3689); websocket_port 3688 and MPD 6600 are also loopback-only unless set to 0 in the config. Front the port with a TLS reverse proxy for LAN or public use.%s\n%s%s State (songs3.db, cache/), logs and the indexed music library live under /opt/owntone/var/owntone (music in var/owntone/music). Updates default to latest resolved dynamically via homebrew-tap pkg/packages.json (set OWNTONE_VERSION to pin an explicit version).%s\n%s%s Licence: GPL-2.0-or-later. Spotify playback requires a Premium account and interactive login in the web UI.%s\n%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback owntone && systemctl restart owntone%s' \
   "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}" \

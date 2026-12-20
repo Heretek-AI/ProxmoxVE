@@ -85,7 +85,7 @@ if [[ -s /usr/local/lib/heretek/tap-pkg.func ]]; then
   # shellcheck disable=SC1091
   source /usr/local/lib/heretek/tap-pkg.func
   msg_info "Trying prebuilt Gufo tap package"
-  if tap_pkg_install rocm-runtime && tap_pkg_install gufo &&
+  if tap_pkg_install rocm-runtime latest "${TAP_ARCH:-linux-x86_64}" && tap_pkg_install gufo latest "${TAP_ARCH:-linux-x86_64}" &&
     mkdir -p "${TAP_ROOT}/gufo/current/lib" &&
     cp -a "${TAP_ROOT}/rocm-runtime/current/lib/." "${TAP_ROOT}/gufo/current/lib/"; then
     gufo_bin="${TAP_ROOT}/gufo/current/bin/gufo"

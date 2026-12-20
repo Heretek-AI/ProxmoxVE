@@ -535,13 +535,12 @@ class PgBackWebInstallerTests(unittest.TestCase):
 
     def test_ct_update_pins_version_and_uses_latest_release_base(self) -> None:
         update = _extract_update_script(self.ct)
-        self.assertIn('local version="0.6.2"', update)
+        self.assertIn('local version="${PGBACKWEB_VERSION:-latest}"', update)
         self.assertIn(
             'tap_pkg_update pgbackweb "$version" "${TAP_ARCH:-linux-x86_64}"',
             update,
         )
-        self.assertIn("pgbackweb-latest", update)
-        self.assertIn("releases-shaped", update)
+        self.assertNotIn("TAP_RELEASE_BASE=", update)
         self.assertNotIn("tap_pkg_update pgbackweb latest", self.ct)
         self.assertIn("current_before", update)
         self.assertIn("current_after", update)
@@ -625,13 +624,12 @@ class PgBackWebInstallerTests(unittest.TestCase):
     # --- structural: installer ---------------------------------------
 
     def test_tap_install_with_pin_var_and_release_base(self) -> None:
-        self.assertIn('PGBACKWEB_VERSION="${PGBACKWEB_VERSION:-0.6.2}"', self.installer)
+        self.assertIn('PGBACKWEB_VERSION="${PGBACKWEB_VERSION:-latest}"', self.installer)
         self.assertIn(
             'tap_pkg_install pgbackweb "$PGBACKWEB_VERSION" "$TAP_ARCH"',
             self.installer,
         )
-        self.assertIn("pgbackweb-latest", self.installer)
-        self.assertIn("releases-shaped", self.installer)
+        self.assertNotRegex(self.installer, r"(?m)^\s*TAP_RELEASE_BASE=")
         self.assertIn("tap-pkg.func", self.installer)
         self.assertNotIn("tap_pkg_install pgbackweb latest", self.installer)
         # Fails closed with an actionable message until published.

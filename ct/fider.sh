@@ -181,16 +181,6 @@ function update_script() {
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (fider-latest / fider-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag
-  # unless the operator preset TAP_RELEASE_BASE. Until the fider
-  # standalone artifact is published this fails closed and leaves
-  # the running version alone.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/fider-latest"
-    export TAP_RELEASE_BASE
-  fi
   # shellcheck source=/dev/null
   source /usr/local/lib/heretek/tap-pkg.func
 
@@ -202,7 +192,7 @@ function update_script() {
   # or verification failure.
   local current_before=""
   current_before=$(readlink /opt/fider/current 2>/dev/null || true)
-  if ! tap_pkg_update fider latest "${TAP_ARCH:-linux-x86_64}"; then
+  if ! tap_pkg_update fider "${FIDER_VERSION:-latest}" "${TAP_ARCH:-linux-x86_64}"; then
     local current_after=""
     current_after=$(readlink /opt/fider/current 2>/dev/null || true)
     if [[ "$current_after" != "$current_before" ]]; then

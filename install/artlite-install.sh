@@ -3,16 +3,16 @@ set -euo pipefail
 
 # Artlite NPU installer (Heretek-owned). Two install paths, chosen by probing
 # the tap manifest at install time:
-#   tap    — Heretek-AI/homebrew-tap publishes an `artlite` standalone package
+#   tap    — Heretek-AI/homebrew-tap publishes an artlite standalone package
 #            (heretek/lib/tap-pkg.func: tap_pkg_install / tap_pkg_update).
-#   source — pinned `uv sync --no-dev` checkout under /opt/artlite.
+#   source — pinned uv sync --no-dev checkout under /opt/artlite.
 # The tap package is not published yet (Heretek-AI/homebrew-tap#157), so the
 # source path is the one that runs today. No model downloads by default.
 
 # Remember whether the caller supplied a version: the SHA default below is
 # a source pin, never a valid tap package version (tap mode wants latest).
 ARTLITE_VERSION_SUPPLIED="${ARTLITE_VERSION:-}"
-ARTLITE_VERSION="${ARTLITE_VERSION:-5c0390749220}"
+ARTLITE_VERSION="${ARTLITE_VERSION:-latest}"
 ARTLITE_BIND="${ARTLITE_BIND:-127.0.0.1}"
 ARTLITE_PORT="${ARTLITE_PORT:-8080}"
 ARTLITE_MODELS_DIR="${ARTLITE_MODELS_DIR:-/opt/artlite/models}"
@@ -22,7 +22,6 @@ ARTLITE_TAP_PROBE="${ARTLITE_TAP_PROBE:-yes}"
 ARTLITE_REPO="${ARTLITE_REPO:-https://github.com/artlite-project/artlite}"
 ARTLITE_SRC_DIR="${ARTLITE_SRC_DIR:-/opt/artlite/src}"
 ARTLITE_DEVICE="${ARTLITE_DEVICE:-/dev/accel/accel0}"
-TAP_RELEASE_BASE="${TAP_RELEASE_BASE:-https://github.com/Heretek-AI/homebrew-tap/releases/latest/download}"
 
 artlite_validate_ipv4() {
   local value="${1:-}" octet
@@ -92,34 +91,56 @@ artlite_validate_inputs() {
   return 0
 }
 
-# True when the tap manifest already publishes an `artlite` entry for this
+# True when the tap manifest already publishes an artlite entry for this
 # arch. Any probe failure (no network, no manifest) means "not published":
 # the caller falls back to the source install instead of failing.
 artlite_tap_available() {
-  local base="${TAP_RELEASE_BASE:-https://github.com/Heretek-AI/homebrew-tap/releases/latest/download}"
-  local arch="${TAP_ARCH:-}"
-  if [[ -z "$arch" ]]; then
-    case "$(uname -m)" in
-      x86_64|amd64) arch="x86_64" ;;
-      aarch64|arm64) arch="aarch64" ;;
-      *) arch="$(uname -m)" ;;
-    esac
+  local base="${TAP_RELEASE_BASE:-}"
+  local arch="${TAP_ARCH:-linux-x86_64}"
+  local ver="${ARTLITE_VERSION:-latest}"
+  if [[ -z "$base" ]]; then
+    if [[ "$ver" == "latest" ]]; then
+      local reg
+      reg="$(curl -fsSL --proto '=https' --tlsv1.2 --max-time 15 "https://raw.githubusercontent.com/Heretek-AI/homebrew-tap/main/pkg/packages.json" 2>/dev/null)" || return 1
+      ver="$(printf '%s' "$reg" | python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    data = {}
+entry = (data.get("packages") or {}).get(sys.argv[1])
+if isinstance(entry, dict) and isinstance(entry.get("version"), str):
+    ver = entry["version"].strip()
+    if ver:
+        print(ver)
+' "artlite")" || return 1
+      [[ -n "$ver" ]] || return 1
+    elif [[ ! "$ver" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$ver" == *..* ]]; then
+      return 1
+    fi
+    base="https://github.com/Heretek-AI/homebrew-tap/releases/download/artlite-${ver}"
   fi
-  local tmp
-  tmp="$(curl -fsSL --max-time 15 "$base/manifest.json" 2>/dev/null)" || return 1
-  printf '%s' "$tmp" | python3 -c '
+  local tmp found
+  tmp="$(curl -fsSL --proto '=https' --tlsv1.2 --max-time 15 "$base/manifest.json" 2>/dev/null)" || return 1
+  found="$(printf '%s' "$tmp" | python3 -c '
 import json, sys
 pkg, arch = sys.argv[1:3]
 try:
     data = json.load(sys.stdin)
 except Exception:
-    sys.exit(1)
+    data = {}
+if isinstance(data.get("releases"), dict) and data.get("package") == pkg:
+    for entries in data["releases"].values():
+        if isinstance(entries, dict) and isinstance(entries.get(arch), dict):
+            print("1")
+            raise SystemExit
 items = data.get("packages") or data.get("artifacts") or []
 for item in items:
-    if (item.get("name") or item.get("pkg") or "") == pkg and (item.get("arch") or "") == arch:
-        sys.exit(0)
-sys.exit(1)
-' "artlite" "$arch"
+    if isinstance(item, dict) and (item.get("name") or item.get("pkg") or "") == pkg and (item.get("arch") or "") == arch:
+        print("1")
+        raise SystemExit
+' "artlite" "$arch")" || return 1
+  [[ "$found" == "1" ]]
 }
 
 # artlite_resolve_source_ref <src_dir> <version>
@@ -135,7 +156,7 @@ artlite_resolve_source_ref() {
   fi
 }
 
-# artlite.env is read by TWO parsers: bash `source` (the generated updater)
+# artlite.env is read by TWO parsers: bash source (the generated updater)
 # and systemd's EnvironmentFile= reader. Serialize every value double-quoted
 # with backslash, double-quote, dollar and backtick escaped: bash double
 # quotes decode exactly those four escapes, and systemd's
@@ -225,7 +246,7 @@ EOF
     cat >> /usr/local/bin/artlite-update <<'EOF'
 # shellcheck source=/dev/null
 source "${ARTLITE_TAP_FUNC:-/opt/artlite/tap-pkg.func}"
-tap_pkg_update artlite "$version"
+tap_pkg_update artlite "$version" "${TAP_ARCH:-linux-x86_64}"
 trap - ERR
 systemctl restart artlite-npu.service
 EOF
@@ -369,7 +390,7 @@ if [[ -z "${ARTLITE_TEST_STUB_FUNCTIONS:-}" ]]; then
     # The SHA default is a source pin, not a tap package version: with no
     # caller-supplied version, let the tap helper resolve "latest".
     ARTLITE_VERSION="${ARTLITE_VERSION_SUPPLIED:-latest}"
-    tap_pkg_install artlite "$ARTLITE_VERSION"
+    tap_pkg_install artlite "$ARTLITE_VERSION" "${TAP_ARCH:-linux-x86_64}"
     ln -sf /opt/artlite/current/bin/artlite-server /usr/local/bin/artlite-server
     ln -sf /opt/artlite/current/bin/artlite-probe /usr/local/bin/artlite-probe
     msg_ok "Installed Artlite from the tap"

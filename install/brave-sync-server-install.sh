@@ -15,13 +15,11 @@ update_os
 
 # Brave Sync Server settings. All values can be preset for unattended
 # installs.
-#   BRAVE_SYNC_SERVER_VERSION  Tap package version (default:
-#                              0.1.21.20261106223504-git76745a6, the
-#                              version pinned by the homebrew-tap formula
-#                              and pkg/packages.json). Exact version only:
-#                              the per-package tap release ships a
-#                              releases-shaped manifest, so latest fails
-#                              closed.
+#   BRAVE_SYNC_SERVER_VERSION  Tap package version (default: "latest",
+#                              resolved dynamically from homebrew-tap
+#                              pkg/packages.json; set
+#                              BRAVE_SYNC_SERVER_VERSION to pin an
+#                              explicit version).
 #   BRAVE_SYNC_SERVER_HOST     Listen address written to the env file
 #                              (default: var_brave_sync_server_host from
 #                              the ct script, else 127.0.0.1, the tap
@@ -35,9 +33,9 @@ update_os
 #   TAP_ARCH                   Tap package arch (default: linux-x86_64,
 #                              the only arch the standalone pipeline
 #                              publishes for this package)
-#   TAP_RELEASE_BASE           Tap release base override (default: the
-#                              per-package brave-sync-server-latest rolling
-#                              release)
+#   TAP_RELEASE_BASE           Optional tap release base override (unset by
+#                              default; tap-pkg.func resolves
+#                              brave-sync-server-<version>)
 # Redis runs in this container on loopback 127.0.0.1:6379. Upstream
 # go-sync parses REDIS_URL as a comma-separated host:port address list and
 # sends no AUTH password, so the client cannot use a Redis password; keep
@@ -51,7 +49,7 @@ update_os
 # the env file AWS_* settings at a real AWS DynamoDB table. The env file
 # and the generated DynamoDB Local credentials are written once mode 0600
 # and never regenerated over an existing env file.
-BRAVE_SYNC_SERVER_VERSION="${BRAVE_SYNC_SERVER_VERSION:-0.1.21.20261106223504-git76745a6}"
+BRAVE_SYNC_SERVER_VERSION="${BRAVE_SYNC_SERVER_VERSION:-latest}"
 BRAVE_SYNC_SERVER_HOST="${BRAVE_SYNC_SERVER_HOST:-${var_brave_sync_server_host:-127.0.0.1}}"
 BRAVE_SYNC_SERVER_PORT="${BRAVE_SYNC_SERVER_PORT:-${var_brave_sync_server_port:-18110}}"
 TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
@@ -75,7 +73,6 @@ readonly BRAVE_SYNC_SERVER_DDB_PORT="8000"
 readonly BRAVE_SYNC_SERVER_REDIS_PORT="6379"
 readonly BRAVE_SYNC_SERVER_REDIS_CONF="/etc/redis/redis.conf"
 readonly BRAVE_SYNC_SERVER_TABLE_NAME="client-entity-dev"
-readonly BRAVE_SYNC_SERVER_TAP_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/brave-sync-server-latest"
 
 # HTTPS-only curl options shared by every download below.
 CURL_HTTPS_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2)
@@ -126,9 +123,6 @@ brave_sync_server_port_valid() {
 
 brave_sync_server_version_valid() {
   local version="$1"
-  if [[ "$version" == "latest" ]]; then
-    return 1
-  fi
   if [[ ! "$version" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$version" == *".."* ]]; then
     return 1
   fi
@@ -371,24 +365,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (brave-sync-server-latest / brave-sync-server-<version>,
-# never the repository-wide latest), so point tap-pkg at the per-package
-# tag unless the operator preset TAP_RELEASE_BASE. Until the release is
-# published this fails closed and activates nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="$BRAVE_SYNC_SERVER_TAP_BASE"
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing Brave Sync Server from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's latest resolution
-# reads a manifest with a top-level packages/artifacts array, but the
-# per-package tap release ships a releases-shaped manifest, so resolving
-# latest finds no entry and fails closed. Keep the pin in step with
-# homebrew-tap pkg/packages.json.
 if ! tap_pkg_install brave-sync-server "$BRAVE_SYNC_SERVER_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of brave-sync-server failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=brave-sync-server); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of brave-sync-server failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=brave-sync-server); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x "$BRAVE_SYNC_SERVER_BIN" ]]; then
@@ -583,6 +562,6 @@ echo -e "${INFO}${YW} The installer binds loopback 127.0.0.1:18110 by default (t
 echo -e "${INFO}${YW} Datastores bundled in this container: Redis on loopback 127.0.0.1:6379 (no AUTH password: upstream go-sync parses REDIS_URL as a host:port address list and sends no AUTH, so keep Redis loopback-only) and DynamoDB Local at 127.0.0.1:8000 (table client-entity-dev created from the pinned table.json schema with ClientIDDataTypeMtimeIndex GSI and ExpirationTime TTL; data under /opt/brave-sync-server/dynamodb/data). Upstream DynamoDB Local has no bind-address flag and listens on all container interfaces on port 8000: firewall it at the container/host edge or point AWS_ENDPOINT and AWS_* at a real AWS DynamoDB table instead. Both datastore units are required by brave-sync-server.service.${CL}"
 echo -e "${INFO}${YW} Configuration and secrets: /opt/brave-sync-server/brave-sync-server.env (mode 0600) holds the bind host/port and datastore settings; generated DynamoDB Local access/secret keys are in that file and an operator copy at /root/brave-sync-server-credentials.txt (mode 0600, root only), and the installer never prints them. Existing env files are preserved and secrets are never regenerated over them across reinstalls or updates. Back up the env file and /opt/brave-sync-server/dynamodb/data together.${CL}"
 echo -e "${INFO}${YW} First run: there are no default application credentials and no admin account. Brave Sync authentication is client-side: the browser generates an ed25519 key pair and signs short-lived access tokens that the server verifies (optional BLOCKED_CLIENT_IDS in the env file). The upstream server exposes POST /v2/command/, GET /health-check and GET /metrics, with no web UI; keep /metrics and the optional PPROF_ENABLED :6061 listener off public exposure.${CL}"
-echo -e "${INFO}${YW} Updates: /usr/bin/update runs tap_pkg_update with the exact pinned version 0.1.21.20261106223504-git76745a6 (the per-package brave-sync-server-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; bump the pin with the installer), relinks the launcher, restarts the service and gates on the bounded /health-check probe, rolling back to the previous version when restart or probe fails. The env file, DynamoDB data and Redis data live outside the versioned tap keg so updates never orphan them.${CL}"
+echo -e "${INFO}${YW} Updates: /usr/bin/update runs tap_pkg_update with BRAVE_SYNC_SERVER_VERSION (default: latest resolved dynamically via homebrew-tap pkg/packages.json; set BRAVE_SYNC_SERVER_VERSION to pin an explicit version), relinks the launcher, restarts the service and gates on the bounded /health-check probe, rolling back to the previous version when restart or probe fails. The env file, DynamoDB data and Redis data live outside the versioned tap keg so updates never orphan them.${CL}"
 echo -e "${INFO}${YW} Licence: MPL-2.0 (upstream brave/go-sync); the packaged build is pinned to upstream master commit 76745a639255 and patches the hardcoded :8295 listener line to honor GOSYNC_LISTEN_ADDR.${CL}"
 echo -e "${INFO}${YW} Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback brave-sync-server && systemctl restart brave-sync-server${CL}"

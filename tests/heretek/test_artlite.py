@@ -290,7 +290,7 @@ class InstallScriptTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("rc=0", r.stdout)
 
-    def test_install_rejects_lan_bind_without_optin(self):
+    def test_install_rejects_lan_bind_without_opt_in(self):
         r = run_bash(
             self.validators()
             + "export ARTLITE_BIND=192.168.1.10; artlite_validate_inputs; echo rc=$?"
@@ -571,10 +571,19 @@ class InstallScriptTests(unittest.TestCase):
             tap_branch.index("mkdir -p /opt/artlite"),
             tap_branch.index("-o /opt/artlite/tap-pkg.func"),
         )
-        # Thread: tap default is the manifest "latest", not the source SHA.
+        # Thread: tap default is the manifest "latest", not a hardcoded SHA.
         self.assertIn('ARTLITE_VERSION_SUPPLIED="${ARTLITE_VERSION:-}"', text)
-        self.assertIn('tap_pkg_install artlite "$ARTLITE_VERSION"', text)
+        self.assertIn('ARTLITE_VERSION="${ARTLITE_VERSION:-latest}"', text)
+        self.assertIn(
+            'tap_pkg_install artlite "$ARTLITE_VERSION" "${TAP_ARCH:-linux-x86_64}"',
+            text,
+        )
+        self.assertIn(
+            'tap_pkg_update artlite "$version" "${TAP_ARCH:-linux-x86_64}"', text
+        )
         self.assertIn('ARTLITE_VERSION="${ARTLITE_VERSION_SUPPLIED:-latest}"', text)
+        self.assertNotIn("TAP_RELEASE_BASE=", text)
+        self.assertNotIn("TAP_REPO", text)
         self.assertNotIn('tap_pkg_install artlite "${ARTLITE_VERSION:-latest}"', text)
         # Thread: "latest" is resolved for the initial source checkout too.
         self.assertIn(
@@ -599,6 +608,86 @@ class InstallScriptTests(unittest.TestCase):
         # No model downloads by default.
         self.assertIn('ARTLITE_SEED_MODELS="${ARTLITE_SEED_MODELS:-no}"', text)
         self.assertIn('ARTLITE_BIND="${ARTLITE_BIND:-127.0.0.1}"', text)
+
+    def test_artlite_tap_available_checks_registry_and_manifest(self):
+        script_prefix = (
+            self.validators()
+            + 'export TAP_RELEASE_BASE="" TAP_ARCH="linux-x86_64"\n'
+            + 'curl() {\n'
+            + '  local url="${@: -1}"\n'
+            + '  case "$url" in\n'
+            + '    https://raw.githubusercontent.com/Heretek-AI/homebrew-tap/main/pkg/packages.json) printf "%s" "$MOCK_REG_BODY" ;;\n'
+            + '    https://github.com/Heretek-AI/homebrew-tap/releases/download/artlite-0.1.0/manifest.json) [[ -n "${MOCK_MANIFEST_BODY:-}" ]] && printf "%s" "$MOCK_MANIFEST_BODY" || return 22 ;;\n'
+            + '    https://example.invalid/releases/manifest.json) [[ -n "${MOCK_CUSTOM_MANIFEST:-}" ]] && printf "%s" "$MOCK_CUSTOM_MANIFEST" || return 22 ;;\n'
+            + '    *) return 22 ;;\n'
+            + '  esac\n'
+            + '}\n'
+        )
+        r_hit = run_bash(
+            script_prefix
+            + 'MOCK_REG_BODY=\'{"packages":{"artlite":{"version":"0.1.0"}}}\' '
+            + 'MOCK_MANIFEST_BODY=\'{"package":"artlite","releases":{"0.1.0":{"linux-x86_64":{"sha256":"abc"}}}}\' '
+            + 'artlite_tap_available; echo rc=$?'
+        )
+        self.assertIn("rc=0", r_hit.stdout, r_hit.stdout + r_hit.stderr)
+
+        r_reg_miss = run_bash(
+            script_prefix
+            + 'MOCK_REG_BODY=\'{"packages":{"gufo":{"version":"1.0.0"}}}\' '
+            + 'MOCK_MANIFEST_BODY=\'{"package":"artlite","releases":{"0.1.0":{"linux-x86_64":{"sha256":"abc"}}}}\' '
+            + 'artlite_tap_available; echo rc=$?'
+        )
+        self.assertIn("rc=1", r_reg_miss.stdout, r_reg_miss.stdout + r_reg_miss.stderr)
+
+        r_unpub = run_bash(
+            script_prefix
+            + 'MOCK_REG_BODY=\'{"packages":{"artlite":{"version":"0.1.0"}}}\' '
+            + 'artlite_tap_available; echo rc=$?'
+        )
+        self.assertIn("rc=1", r_unpub.stdout, r_unpub.stdout + r_unpub.stderr)
+
+        r_manifest = run_bash(
+            script_prefix
+            + 'TAP_RELEASE_BASE="https://example.invalid/releases" '
+            + 'MOCK_CUSTOM_MANIFEST=\'{"package":"artlite","releases":{"0.1.0":{"linux-x86_64":{"sha256":"abc"}}}}\' '
+            + 'artlite_tap_available; echo rc=$?'
+        )
+        self.assertIn("rc=0", r_manifest.stdout, r_manifest.stdout + r_manifest.stderr)
+
+        r_manifest_miss = run_bash(
+            script_prefix
+            + 'TAP_RELEASE_BASE="https://example.invalid/releases" '
+            + 'MOCK_CUSTOM_MANIFEST=\'{"package":"artlite","releases":{"0.1.0":{"linux-arm64":{"sha256":"abc"}}}}\' '
+            + 'artlite_tap_available; echo rc=$?'
+        )
+        self.assertIn("rc=1", r_manifest_miss.stdout, r_manifest_miss.stdout + r_manifest_miss.stderr)
+
+        r_explicit_pin = run_bash(
+            script_prefix
+            + 'ARTLITE_VERSION="0.1.0" '
+            + 'MOCK_REG_BODY=\'{"packages":{"artlite":{"version":"0.2.0"}}}\' '
+            + 'MOCK_MANIFEST_BODY=\'{"package":"artlite","releases":{"0.1.0":{"linux-x86_64":{"sha256":"abc"}}}}\' '
+            + 'artlite_tap_available; echo rc=$?'
+        )
+        self.assertIn("rc=0", r_explicit_pin.stdout, r_explicit_pin.stdout + r_explicit_pin.stderr)
+
+        r_explicit_unpub = run_bash(
+            script_prefix
+            + 'ARTLITE_VERSION="0.2.0" '
+            + 'MOCK_REG_BODY=\'{"packages":{"artlite":{"version":"0.1.0"}}}\' '
+            + 'MOCK_MANIFEST_BODY=\'{"package":"artlite","releases":{"0.1.0":{"linux-x86_64":{"sha256":"abc"}}}}\' '
+            + 'artlite_tap_available; echo rc=$?'
+        )
+        self.assertIn("rc=1", r_explicit_unpub.stdout, r_explicit_unpub.stdout + r_explicit_unpub.stderr)
+
+        r_ignore_tap_repo = run_bash(
+            script_prefix
+            + 'TAP_REPO="evil/fork" '
+            + 'MOCK_REG_BODY=\'{"packages":{"artlite":{"version":"0.1.0"}}}\' '
+            + 'MOCK_MANIFEST_BODY=\'{"package":"artlite","releases":{"0.1.0":{"linux-x86_64":{"sha256":"abc"}}}}\' '
+            + 'artlite_tap_available; echo rc=$?'
+        )
+        self.assertIn("rc=0", r_ignore_tap_repo.stdout, r_ignore_tap_repo.stdout + r_ignore_tap_repo.stderr)
 
     def test_shellcheck_severity_warning(self):
         exe = SHELLCHECK if Path(SHELLCHECK).is_file() else None

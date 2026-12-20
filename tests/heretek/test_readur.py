@@ -315,12 +315,12 @@ class ReadurInstallerTests(unittest.TestCase):
     # --- structural: installer ----------------------------------------
 
     def test_tap_install_with_pin_var_and_release_base(self) -> None:
-        self.assertIn('READUR_VERSION="${READUR_VERSION:-3.1.6}"', self.installer)
+        self.assertIn('READUR_VERSION="${READUR_VERSION:-latest}"', self.installer)
         self.assertIn(
             'tap_pkg_install readur "$READUR_VERSION" "$TAP_ARCH"', self.installer
         )
         self.assertIn('TAP_ARCH="${TAP_ARCH:-linux-x86_64}"', self.installer)
-        self.assertIn("readur-latest", self.installer)
+        self.assertNotRegex(self.installer, r"(?m)^\s*TAP_RELEASE_BASE=")
         self.assertIn("tap-pkg.func", self.installer)
         self.assertIn(
             "curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2",
@@ -337,8 +337,8 @@ class ReadurInstallerTests(unittest.TestCase):
         )
 
     def test_ct_update_uses_pinned_tap_update_and_conditional_rollback(self) -> None:
-        self.assertIn("readur-latest", self.ct)
-        self.assertIn('local version="3.1.6"', self.ct)
+        self.assertNotIn("TAP_RELEASE_BASE=", self.ct)
+        self.assertIn('local version="${READUR_VERSION:-latest}"', self.ct)
         self.assertIn(
             'tap_pkg_update readur "$version" "${TAP_ARCH:-linux-x86_64}"', self.ct
         )

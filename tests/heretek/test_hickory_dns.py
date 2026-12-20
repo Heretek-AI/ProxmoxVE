@@ -250,7 +250,6 @@ class HickoryDnsInstallerTests(unittest.TestCase):
             "hickory_dns_config_host",
             "hickory_dns_config_port",
             "hickory_dns_probe_host",
-            "hickory_dns_require_cpu",
             "hickory_dns_dns_once",
             "hickory_dns_wait_for_dns",
         ):
@@ -522,59 +521,15 @@ timeout = 5
             self.assertNotIn("file:///", payload, f"{label}: file:///")
             self.assertIsNone(home_path.search(payload), f"{label}: home path")
 
-    def test_cpu_gate_accepts_full_features_and_names_missing(self) -> None:
-        fn = _extract_function(self.installer, "hickory_dns_require_cpu")
-        features = [
-            "avx512f",
-            "avx512bw",
-            "avx512cd",
-            "avx512dq",
-            "avx512vl",
-            "avx512vbmi",
-            "avx512vbmi2",
-            "avx512vpopcntdq",
-            "gfni",
-        ]
-        with tempfile.TemporaryDirectory() as tmp:
-            full = Path(tmp) / "cpuinfo-full"
-            full.write_text("flags\t: " + " ".join(features) + "\n")
-            missing = Path(tmp) / "cpuinfo-missing"
-            missing.write_text(
-                "flags\t: " + " ".join(f for f in features if f != "avx512vbmi2") + "\n"
-            )
-            prefix = "msg_error() { printf 'ERR %s\\n' \"$1\" >&2; }\n" + fn
-            ok = self.run_bash(prefix + f'\nhickory_dns_require_cpu "{full}" x86_64\n')
-            self.assertEqual(ok.returncode, 0, ok.stderr)
-            bad = self.run_bash(
-                prefix + f'\nhickory_dns_require_cpu "{missing}" x86_64\n'
-            )
-            self.assertEqual(bad.returncode, 1, bad.stderr)
-            self.assertIn("lacks required feature 'avx512vbmi2'", bad.stderr)
-            arch = self.run_bash(
-                prefix + f'\nhickory_dns_require_cpu "{full}" aarch64\n'
-            )
-            self.assertEqual(arch.returncode, 1, arch.stderr)
-            self.assertIn("Unsupported CPU architecture 'aarch64'", arch.stderr)
-
-    def test_cpu_gate_precedes_activation_and_version_probe_fails_closed(self) -> None:
+    def test_portable_binary_has_no_avx512_gate_and_keeps_version_probe(
+        self,
+    ) -> None:
         for label, payload in (("ct", self.ct), ("install", self.installer)):
-            self.assertIn("if ! hickory_dns_require_cpu; then", payload, label)
+            self.assertNotIn("hickory_dns_require_cpu", payload, label)
+            self.assertNotIn("avx512f", payload, label)
             self.assertIn(
                 "failed its --version execution probe on this host", payload, label
             )
-        install_gate = self.installer.index("if ! hickory_dns_require_cpu; then")
-        self.assertLess(
-            install_gate,
-            self.installer.index(
-                'tap_pkg_install hickory-dns "$HICKORY_DNS_VERSION" "$TAP_ARCH"'
-            ),
-        )
-        update_start = self.ct.index("function update_script() {")
-        ct_gate = self.ct.index("if ! hickory_dns_require_cpu; then", update_start)
-        self.assertLess(
-            ct_gate,
-            self.ct.index('tap_pkg_update hickory-dns "$version"', update_start),
-        )
 
     def test_ct_completion_labels_endpoint_as_default(self) -> None:
         endpoint_lines = [
@@ -590,26 +545,23 @@ timeout = 5
 
     def test_tap_install_with_exact_pin_and_release_base(self) -> None:
         self.assertIn(
-            'HICKORY_DNS_VERSION="${HICKORY_DNS_VERSION:-0.26.4}"', self.installer
+            'HICKORY_DNS_VERSION="${HICKORY_DNS_VERSION:-latest}"', self.installer
         )
         self.assertIn(
             'tap_pkg_install hickory-dns "$HICKORY_DNS_VERSION" "$TAP_ARCH"',
             self.installer,
         )
-        self.assertIn("hickory-dns-latest", self.installer)
+        self.assertNotRegex(self.installer, r"(?m)^\s*TAP_RELEASE_BASE=")
         self.assertIn("tap-pkg.func", self.installer)
         # Fails closed with an actionable message until published.
         self.assertIn("failed (nothing was activated)", self.installer)
         self.assertIn("package=hickory-dns", self.installer)
         self.assertIn("must be published", self.installer)
-        # "latest" is refused because the manifest is releases-shaped.
-        self.assertIn('"$HICKORY_DNS_VERSION" == "latest"', self.installer)
-        self.assertIn("releases-shaped", self.installer)
-        self.assertIn("releases-shaped", self.ct)
+        self.assertNotIn('"$HICKORY_DNS_VERSION" == "latest"', self.installer)
 
     def test_ct_update_uses_per_package_base_and_pin(self) -> None:
-        self.assertIn("hickory-dns-latest", self.ct)
-        self.assertIn('local version="0.26.4"', self.ct)
+        self.assertNotIn("TAP_RELEASE_BASE=", self.ct)
+        self.assertIn('local version="${HICKORY_DNS_VERSION:-latest}"', self.ct)
         self.assertIn(
             'tap_pkg_update hickory-dns "$version" "${TAP_ARCH:-linux-x86_64}"',
             self.ct,
@@ -745,13 +697,16 @@ timeout = 5
         self.assertIn("loopback 127.0.0.1:18053", notes)
         self.assertIn("UDP and TCP", notes)
         self.assertIn("0.0.0.0:53", notes)
-        self.assertIn("releases-shaped manifest", notes)
-        self.assertIn("0.26.4", notes)
+        self.assertIn("pkg/packages.json", notes)
         self.assertIn("/opt/hickory-dns/etc/hickory-dns/named.toml", notes)
         self.assertIn("no upstream binary release assets exist", notes)
         self.assertIn("systemctl restart hickory-dns", notes)
-        self.assertIn("CPU requirement", notes)
-        self.assertIn("AVX-512", notes)
+        self.assertIn("0.26.4_1", notes)
+        self.assertIn("portable x86-64-v2", notes)
+        self.assertIn("no AVX-512 requirement", notes)
+        self.assertIn("may still require AVX-512", notes)
+        self.assertNotIn("CPU requirement", notes)
+        self.assertNotIn("releases-shaped manifest", notes)
 
 
 if __name__ == "__main__":

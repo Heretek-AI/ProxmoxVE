@@ -215,6 +215,19 @@ class CrucibleInstallerTests(unittest.TestCase):
         guard = self.ct[capture:rollback]
         self.assertIn("!=", guard)
 
+    def test_dynamic_version_resolution_and_arch(self):
+        self.assertIn('CRUCIBLE_VERSION="${CRUCIBLE_VERSION:-latest}"', self.installer)
+        self.assertIn('TAP_ARCH="${TAP_ARCH:-linux-x86_64}"', self.installer)
+        self.assertIn(
+            'tap_pkg_install crucible "$CRUCIBLE_VERSION" "$TAP_ARCH"', self.installer
+        )
+        self.assertIn(
+            'tap_pkg_update crucible "${CRUCIBLE_VERSION:-latest}" "${TAP_ARCH:-linux-x86_64}"',
+            self.ct,
+        )
+        self.assertNotIn("TAP_RELEASE_BASE", self.installer)
+        self.assertNotIn("TAP_RELEASE_BASE", self.ct)
+
     def test_manual_rollback_instructions_restart_service(self):
         self.assertIn(
             "tap_pkg_rollback crucible && systemctl restart crucible-llm", self.ct

@@ -108,32 +108,6 @@ hickory_dns_probe_host() {
   esac
 }
 
-# The published homebrew-tap hickory-dns 0.26.4 linux-x86_64 binary is a
-# native CPU Rust build with no runtime dispatch: it contains unconditional
-# AVX-512 instructions (including AVX-512 VBMI/VBMI2/VPOPCNTDQ and GFNI)
-# and raises SIGILL during startup on hosts missing them. The tap formula
-# builds it on the builder CPU without a baseline target-cpu override, so
-# gate install/update on the host advertising the features the published
-# build requires and name the missing feature. A baseline tap rebuild can
-# drop the requirement together with this gate.
-hickory_dns_require_cpu() {
-  local cpuinfo="${1:-/proc/cpuinfo}" arch="${2:-$(uname -m)}" feature
-  case "$arch" in
-  x86_64 | amd64) ;;
-  *)
-    msg_error "Unsupported CPU architecture '${arch}' for the hickory-dns linux-x86_64 tap binary (requires x86_64 with AVX-512)"
-    return 1
-    ;;
-  esac
-  for feature in avx512f avx512bw avx512cd avx512dq avx512vl avx512vbmi avx512vbmi2 avx512vpopcntdq gfni; do
-    if ! grep -q -w -- "$feature" "$cpuinfo" 2>/dev/null; then
-      msg_error "Host CPU lacks required feature '${feature}' for the published hickory-dns 0.26.4 linux-x86_64 tap binary; refusing to activate it (a baseline tap rebuild would remove this requirement)"
-      return 1
-    fi
-  done
-  return 0
-}
-
 # One bounded DNS liveness probe: send a root NS query over UDP and accept
 # any well-formed reply for that transaction (including SERVFAIL when the
 # upstream forwarder is unreachable), which proves hickory-dns is serving
@@ -223,31 +197,10 @@ function update_script() {
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (hickory-dns-latest / hickory-dns-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag unless
-  # the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/hickory-dns-latest"
-    export TAP_RELEASE_BASE
-  fi
   # shellcheck source=/dev/null
   source /usr/local/lib/heretek/tap-pkg.func
 
-  # The version is pinned deliberately. tap_pkg_update's "latest"
-  # resolution reads a manifest with a top-level packages/artifacts
-  # array, but the per-package tap release ships a releases-shaped
-  # manifest ({"schema_version":1,"package":...,"latest":...,
-  # "releases":{"0.26.4":{"linux-x86_64":{...}}}}), so resolving
-  # "latest" finds no entry and fails closed. Keep the pin in step with
-  # homebrew-tap pkg/packages.json; a newer tap build is picked up when
-  # this script's pin is bumped.
-  local version="0.26.4"
-
-  if ! hickory_dns_require_cpu; then
-    msg_error "Refusing to update ${APP}: host CPU cannot run the published tap binary; current version left unchanged"
-    exit 1
-  fi
+  local version="${HICKORY_DNS_VERSION:-latest}"
 
   msg_info "Updating ${APP} from the homebrew-tap standalone release"
   # tap_pkg_update only swaps current after download + checksum pass, so

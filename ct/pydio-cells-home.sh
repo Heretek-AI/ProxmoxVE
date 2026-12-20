@@ -34,7 +34,7 @@ var_install="${NSAPP}-install"
 color
 catch_errors
 
-PYDIO_CELLS_HOME_VERSION="${PYDIO_CELLS_HOME_VERSION:-4.4.19}"
+PYDIO_CELLS_HOME_VERSION="${PYDIO_CELLS_HOME_VERSION:-latest}"
 PYDIO_CELLS_HOME_ENV_FILE="/opt/pydio-cells-home/pydio-cells-home.env"
 PYDIO_CELLS_HOME_DEFAULT_HOST="127.0.0.1"
 PYDIO_CELLS_HOME_DEFAULT_PORT="18109"
@@ -220,28 +220,10 @@ function update_script() {
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (pydio-cells-home-latest / pydio-cells-home-<version>, never
-  # the repository-wide latest), so point tap-pkg at the rolling tag
-  # unless the operator preset TAP_RELEASE_BASE. Until the pydio-cells-home
-  # standalone artifact is published this fails closed and leaves the
-  # running version alone.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/pydio-cells-home-latest"
-    export TAP_RELEASE_BASE
-  fi
   # shellcheck source=/dev/null
   source /usr/local/lib/heretek/tap-pkg.func
 
-  # The version is pinned deliberately. tap_pkg_update's "latest"
-  # resolution reads a manifest with a top-level packages/artifacts array,
-  # but the per-package tap release ships a releases-shaped manifest
-  # ({"schema_version":1,"package":...,"latest":...,
-  # "releases":{"4.4.19":{"linux-x86_64":{...}}}}), so resolving "latest"
-  # finds no entry and fails closed. Keep the pin in step with
-  # homebrew-tap pkg/packages.json; a newer tap build is picked up when
-  # this script's pin is bumped.
-  local version="${PYDIO_CELLS_HOME_VERSION:-4.4.19}"
+  local version="${PYDIO_CELLS_HOME_VERSION:-latest}"
 
   msg_info "Updating ${APP} from the homebrew-tap standalone release"
   # tap_pkg_update only swaps current after download + checksum pass, so

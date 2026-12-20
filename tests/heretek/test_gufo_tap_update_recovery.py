@@ -463,7 +463,13 @@ class GufoInstallerThreadTests(unittest.TestCase):
         start = self.install.index("if tap_pkg_install rocm-runtime")
         end = self.install.index("; then", start)
         condition = self.install[start:end]
-        self.assertIn("tap_pkg_install gufo &&", condition)
+        self.assertIn(
+            'tap_pkg_install rocm-runtime latest "${TAP_ARCH:-linux-x86_64}" &&',
+            condition,
+        )
+        self.assertIn(
+            'tap_pkg_install gufo latest "${TAP_ARCH:-linux-x86_64}" &&', condition
+        )
         self.assertIn('mkdir -p "${TAP_ROOT}/gufo/current/lib"', condition)
         self.assertIn(
             'cp -a "${TAP_ROOT}/rocm-runtime/current/lib/." "${TAP_ROOT}/gufo/current/lib/"',

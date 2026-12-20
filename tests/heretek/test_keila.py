@@ -143,9 +143,8 @@ class KeilaInstallerTests(unittest.TestCase):
 
     def test_version_validation_refuses_latest_and_traversal(self) -> None:
         fn = _extract_function(self.installer, "keila_version_valid")
-        valid = ["0.40.2", "1.2.3", "0.40.2-rc1", "10.0.0"]
+        valid = ["latest", "0.40.2", "1.2.3", "0.40.2-rc1", "10.0.0"]
         invalid = [
-            "latest",
             "",
             "..",
             "0.40.2/evil",
@@ -322,17 +321,16 @@ class KeilaInstallerTests(unittest.TestCase):
     # --- structural: installer ----------------------------------------
 
     def test_tap_install_with_pin_var_and_release_base(self) -> None:
-        self.assertIn('KEILA_VERSION="${KEILA_VERSION:-0.40.2}"', self.installer)
+        self.assertIn('KEILA_VERSION="${KEILA_VERSION:-latest}"', self.installer)
         self.assertIn(
             'tap_pkg_install keila "$KEILA_VERSION" "$TAP_ARCH"', self.installer
         )
-        self.assertIn("keila-latest", self.installer)
+        self.assertNotRegex(self.installer, r"(?m)^\s*TAP_RELEASE_BASE=")
         self.assertIn("tap-pkg.func", self.installer)
         # Fails closed with an actionable message until published.
         self.assertIn("must be published first", self.installer)
         self.assertIn("package=keila", self.installer)
-        # Exact versions only; the releases-shaped manifest cannot resolve latest.
-        self.assertIn('"$value" == "latest"', self.installer)
+        self.assertNotIn('"$value" == "latest"', self.installer)
 
     def test_postgresql16_core_helpers_and_host_libs(self) -> None:
         self.assertIn('PG_VERSION="16" setup_postgresql', self.installer)
@@ -398,13 +396,11 @@ class KeilaInstallerTests(unittest.TestCase):
             self.assertIn("keila_wait_for_health", text, name)
 
     def test_update_pins_exact_version_and_uses_per_package_base(self) -> None:
-        self.assertIn("keila-latest", self.ct)
-        self.assertIn('KEILA_PINNED_VERSION="0.40.2"', self.ct)
-        self.assertIn('local version="$KEILA_PINNED_VERSION"', self.ct)
+        self.assertNotIn("TAP_RELEASE_BASE=", self.ct)
+        self.assertIn('local version="${KEILA_VERSION:-latest}"', self.ct)
         self.assertIn(
             'tap_pkg_update keila "$version" "${TAP_ARCH:-linux-x86_64}"', self.ct
         )
-        self.assertIn("releases-shaped", self.ct)
 
     def test_update_runs_migrate_and_rolls_back_conditionally_then_probes(self) -> None:
         self.assertIn("current_before", self.ct)

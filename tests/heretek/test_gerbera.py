@@ -349,16 +349,12 @@ class GerberaInstallerTests(unittest.TestCase):
     # --- structural: installer ----------------------------------------
 
     def test_tap_install_with_pin_var_and_release_base(self) -> None:
-        self.assertIn('GERBERA_VERSION="${GERBERA_VERSION:-3.3.0}"', self.installer)
+        self.assertIn('GERBERA_VERSION="${GERBERA_VERSION:-latest}"', self.installer)
         self.assertIn(
             'tap_pkg_install gerbera "$GERBERA_VERSION" "$TAP_ARCH"', self.installer
         )
-        self.assertIn("gerbera-latest", self.installer)
+        self.assertNotRegex(self.installer, r"(?m)^\s*TAP_RELEASE_BASE=")
         self.assertIn("tap-pkg.func", self.installer)
-        self.assertIn(
-            "https://github.com/Heretek-AI/homebrew-tap/releases/download/gerbera-latest",
-            self.installer,
-        )
         self.assertIn("must be published first", self.installer)
         self.assertIn("package=gerbera", self.installer)
         self.assertIn(
@@ -367,9 +363,11 @@ class GerberaInstallerTests(unittest.TestCase):
         )
 
     def test_ct_update_pins_exact_version_and_rolls_back_conditionally(self) -> None:
-        self.assertIn("gerbera-latest", self.ct)
-        self.assertIn('local version="3.3.0"', self.ct)
-        self.assertIn('tap_pkg_update gerbera "$version"', self.ct)
+        self.assertNotIn("TAP_RELEASE_BASE=", self.ct)
+        self.assertIn('local version="${GERBERA_VERSION:-latest}"', self.ct)
+        self.assertIn(
+            'tap_pkg_update gerbera "$version" "${TAP_ARCH:-linux-x86_64}"', self.ct
+        )
         self.assertIn("current_before", self.ct)
         self.assertIn("current_after", self.ct)
         self.assertIn("Tap update failed before activation", self.ct)

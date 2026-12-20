@@ -14,8 +14,9 @@ network_check
 update_os
 
 # error-pages settings. All values can be preset for unattended installs.
-#   ERROR_PAGES_VERSION  Tap package version (default: 4.2.8, the version
-#                        pinned by homebrew-tap pkg/packages.json)
+#   ERROR_PAGES_VERSION  Tap package version (default: "latest", resolved
+#                        dynamically from homebrew-tap pkg/packages.json; set
+#                        ERROR_PAGES_VERSION to pin an explicit version)
 #   ERROR_PAGES_ADDR     Listen address written to the env file (default:
 #                        var_error_pages_addr from the ct script, else
 #                        127.0.0.1, the tap formula service bind. It must
@@ -26,8 +27,8 @@ update_os
 #   TAP_ARCH             Tap package arch (default: linux-x86_64, the only
 #                        arch the standalone pipeline publishes for this
 #                        package)
-#   TAP_RELEASE_BASE     Tap release base override (default: the
-#                        per-package error-pages-latest rolling release)
+#   TAP_RELEASE_BASE     Optional tap release base override (unset by
+#                        default; tap-pkg.func resolves error-pages-<version>)
 # error-pages (tarampampam/error-pages) is a tiny zero-dependency Go HTTP
 # server plus a static-page generator. Both binaries come from the same
 # upstream module; every built-in template is embedded in the binary, so
@@ -38,7 +39,7 @@ update_os
 # with the rendered error body so an intercepting proxy can substitute
 # only the body; SEND_SAME_HTTP_CODE=true makes it return the rendered
 # status code itself when it is the direct backend.
-ERROR_PAGES_VERSION="${ERROR_PAGES_VERSION:-4.2.8}"
+ERROR_PAGES_VERSION="${ERROR_PAGES_VERSION:-latest}"
 ERROR_PAGES_ADDR="${ERROR_PAGES_ADDR:-${var_error_pages_addr:-127.0.0.1}}"
 ERROR_PAGES_PORT="${ERROR_PAGES_PORT:-${var_error_pages_port:-18043}}"
 TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
@@ -183,26 +184,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates a per-package rolling release
-# (error-pages-latest, never the repository-wide latest) that carries the
-# pinned 4.2.8 artifact; there is no per-version tag to point at. Point
-# the helper there unless the operator preset TAP_RELEASE_BASE (tap-pkg
-# keeps a preset value).
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/error-pages-latest"
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing Error Pages from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts
-# array, but the per-package tap release ships a releases-shaped
-# manifest ({"schema_version":1,"package":...,"latest":...,
-# "releases":{"4.2.8":{"linux-x86_64":{...}}}}), so resolving "latest"
-# finds no entry and fails closed. Keep the pin in step with
-# homebrew-tap pkg/packages.json.
 if ! tap_pkg_install error-pages "$ERROR_PAGES_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of error-pages failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=error-pages); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of error-pages failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=error-pages); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/error-pages/current/bin/error-pages ]]; then

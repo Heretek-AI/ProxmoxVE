@@ -14,10 +14,10 @@ network_check
 update_os
 
 # prefetcharr settings. All values can be preset for unattended installs.
-#   PREFETCHARR_VERSION              Tap package version (default: 1.7.1,
-#                                    the version pinned by homebrew-tap
-#                                    pkg/packages.json; "latest" resolves
-#                                    from the tap manifest)
+#   PREFETCHARR_VERSION              Tap package version (default: "latest",
+#                                    resolved dynamically from homebrew-tap
+#                                    pkg/packages.json; set PREFETCHARR_VERSION
+#                                    to pin an explicit version)
 #   PREFETCHARR_MEDIA_SERVER_TYPE    Media server kind: Jellyfin, Emby,
 #                                    Plex, or Tautulli (default:
 #                                    var_prefetcharr_media_server_type,
@@ -40,10 +40,9 @@ update_os
 #   TAP_ARCH                         Tap package arch (default: linux-x86_64,
 #                                    the only arch the standalone pipeline
 #                                    publishes for this package)
-#   TAP_RELEASE_BASE                 Tap release base override (default: the
-#                                    per-package prefetcharr-latest rolling
-#                                    release, or prefetcharr-<version> when
-#                                    a version is pinned)
+#   TAP_RELEASE_BASE                 Optional tap release base override (unset
+#                                    by default; tap-pkg.func resolves
+#                                    prefetcharr-<version>)
 # prefetcharr is a Rust polling daemon: it periodically polls a
 # Jellyfin/Emby/Plex/Tautulli media server for active TV playback and
 # asks Sonarr to monitor and search upcoming episodes/seasons. It
@@ -53,7 +52,7 @@ update_os
 # config seeded from the packaged sample, and seeding fails closed
 # naming any missing variable. Sonarr and the media server are
 # external components and are not bundled.
-PREFETCHARR_VERSION="${PREFETCHARR_VERSION:-1.7.1}"
+PREFETCHARR_VERSION="${PREFETCHARR_VERSION:-latest}"
 PREFETCHARR_MEDIA_SERVER_TYPE="${PREFETCHARR_MEDIA_SERVER_TYPE:-${var_prefetcharr_media_server_type:-Jellyfin}}"
 PREFETCHARR_MEDIA_SERVER_URL="${PREFETCHARR_MEDIA_SERVER_URL:-${var_prefetcharr_media_server_url:-http://127.0.0.1:8096}}"
 PREFETCHARR_MEDIA_SERVER_API_KEY="${PREFETCHARR_MEDIA_SERVER_API_KEY:-${var_prefetcharr_media_server_api_key:-}}"
@@ -210,24 +209,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (prefetcharr-latest / prefetcharr-<version>, both with
-# --latest=false), so the repository-wide releases/latest/download
-# default in tap-pkg.func never resolves to this package. Point the
-# helper at the per-package tag unless the operator preset
-# TAP_RELEASE_BASE; tap-pkg.func keeps a preset value.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  if [[ "$PREFETCHARR_VERSION" == "latest" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/prefetcharr-latest"
-  else
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/prefetcharr-${PREFETCHARR_VERSION}"
-  fi
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing prefetcharr from the homebrew-tap standalone release"
 if ! tap_pkg_install prefetcharr "$PREFETCHARR_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of prefetcharr failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=prefetcharr); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of prefetcharr failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=prefetcharr); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/prefetcharr/current/bin/prefetcharr ]]; then

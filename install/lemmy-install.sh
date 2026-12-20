@@ -14,9 +14,9 @@ network_check
 update_os
 
 # Lemmy settings. All values can be preset for unattended installs.
-#   LEMMY_VERSION       Tap package version (default: 0.19.22, the
-#                       version pinned by the homebrew-tap formula;
-#                       "latest" resolves from the tap manifest)
+#   LEMMY_VERSION       Tap package version (default: "latest", resolved
+#                       dynamically from homebrew-tap pkg/packages.json;
+#                       set LEMMY_VERSION to pin an explicit version)
 #   LEMMY_HOSTNAME      Public domain for the config hostname:
 #                       (default: var_lemmy_hostname from the ct
 #                       script, else the placeholder lemmy.local).
@@ -32,9 +32,8 @@ update_os
 #   TAP_ARCH            Tap package arch (default: linux-x86_64, the
 #                       only arch the standalone pipeline publishes
 #                       for this package)
-#   TAP_RELEASE_BASE    Tap release base override (default: the
-#                       per-package lemmy-latest rolling release, or
-#                       lemmy-<version> when a version is pinned)
+#   TAP_RELEASE_BASE    Optional tap release base override (unset by
+#                       default; tap-pkg.func resolves lemmy-<version>)
 # PostgreSQL 16 runs in this container (core setup_postgresql /
 # setup_postgresql_db); the binary's embedded migrations run against
 # it at first start. pict-rs and the lemmy-ui web frontend are NOT
@@ -45,7 +44,7 @@ update_os
 # Debian libpq5 package installed below. The PostgreSQL password is
 # generated once (openssl rand -hex 32) into the mode-0600 config and
 # credentials files and never regenerated over an existing config.
-LEMMY_VERSION="${LEMMY_VERSION:-0.19.22}"
+LEMMY_VERSION="${LEMMY_VERSION:-latest}"
 LEMMY_HOSTNAME="${LEMMY_HOSTNAME:-${var_lemmy_hostname:-lemmy.local}}"
 LEMMY_BIND="${LEMMY_BIND:-127.0.0.1}"
 LEMMY_PORT="${LEMMY_PORT:-18036}"
@@ -302,24 +301,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (lemmy-latest / lemmy-<version>, both with --latest=false),
-# so the repository-wide releases/latest/download default in
-# tap-pkg.func never resolves to this package. Point the helper at
-# the per-package tag unless the operator preset TAP_RELEASE_BASE;
-# tap-pkg.func keeps a preset value.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  if [[ "$LEMMY_VERSION" == "latest" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/lemmy-latest"
-  else
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/lemmy-${LEMMY_VERSION}"
-  fi
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing Lemmy from the homebrew-tap standalone release"
 if ! tap_pkg_install lemmy "$LEMMY_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of lemmy failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=lemmy); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of lemmy failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=lemmy); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/lemmy/current/bin/lemmy_server ]]; then

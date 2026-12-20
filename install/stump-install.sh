@@ -14,9 +14,9 @@ network_check
 update_os
 
 # Stump settings. All values can be preset for unattended installs.
-#   STUMP_VERSION       Tap package version (default: 0.1.16, the
-#                       version pinned by the homebrew-tap formula;
-#                       "latest" resolves from the tap manifest)
+#   STUMP_VERSION       Tap package version (default: "latest", resolved
+#                       dynamically from homebrew-tap pkg/packages.json;
+#                       set STUMP_VERSION=0.1.16 to pin a fixed version)
 #   STUMP_IP            Listen address (default: var_stump_ip from
 #                       the ct script, else 127.0.0.1, the tap formula
 #                       service bind. Set 0.0.0.0 or a LAN address
@@ -38,9 +38,8 @@ update_os
 #   TAP_ARCH            Tap package arch (default: linux-x86_64, the
 #                       only arch the standalone pipeline publishes
 #                       for this package)
-#   TAP_RELEASE_BASE    Tap release base override (default: the
-#                       per-package stump-latest rolling release, or
-#                       stump-<version> when a version is pinned)
+#   TAP_RELEASE_BASE    Optional tap release base override (unset by
+#                       default; tap-pkg.func resolves stump-<version>)
 # The server embeds its SQLite database (stump.db) in the config
 # directory alongside Stump.toml, created on first run; no external
 # database is bundled or required. Configuration loads Stump.toml
@@ -51,7 +50,7 @@ update_os
 # directory). The host loader path must resolve libstdc++.so.6,
 # libgcc_s.so.1, libm.so.6 and libc.so.6; PDFium (PDFIUM_PATH above)
 # is likewise host-supplied.
-STUMP_VERSION="${STUMP_VERSION:-0.1.16}"
+STUMP_VERSION="${STUMP_VERSION:-latest}"
 STUMP_IP="${STUMP_IP:-${var_stump_ip:-127.0.0.1}}"
 STUMP_PORT="${STUMP_PORT:-18027}"
 STUMP_PDFIUM_PATH="${STUMP_PDFIUM_PATH:-${var_stump_pdfium_path:-}}"
@@ -231,24 +230,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (stump-latest / stump-<version>, both with --latest=false),
-# so the repository-wide releases/latest/download default in
-# tap-pkg.func never resolves to this package. Point the helper at
-# the per-package tag unless the operator preset TAP_RELEASE_BASE;
-# tap-pkg.func keeps a preset value.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  if [[ "$STUMP_VERSION" == "latest" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/stump-latest"
-  else
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/stump-${STUMP_VERSION}"
-  fi
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing Stump from the homebrew-tap standalone release"
 if ! tap_pkg_install stump "$STUMP_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of stump failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=stump); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of stump failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=stump); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/stump/current/bin/stump_server ]]; then

@@ -141,8 +141,8 @@ class BraveSyncServerInstallerTests(unittest.TestCase):
 
     def test_version_validation(self) -> None:
         fn = _extract_function(self.installer, "brave_sync_server_version_valid")
-        valid = [PIN, "1.0.0", "v0.1.21-rc1"]
-        invalid = ["latest", "..", "a..b", "", "bad/version", "bad version"]
+        valid = [PIN, "latest", "1.0.0", "v0.1.21-rc1"]
+        invalid = ["..", "a..b", "", "bad/version", "bad version"]
         script = fn + (
             "\nwhile IFS= read -r v; do\n"
             '  if brave_sync_server_version_valid "$v"; then echo "OK $v"; else echo "BAD $v"; fi\n'
@@ -453,7 +453,7 @@ class BraveSyncServerInstallerTests(unittest.TestCase):
 
     def test_tap_install_with_pin_var_and_release_base(self) -> None:
         self.assertIn(
-            f'BRAVE_SYNC_SERVER_VERSION="${{BRAVE_SYNC_SERVER_VERSION:-{PIN}}}"',
+            'BRAVE_SYNC_SERVER_VERSION="${BRAVE_SYNC_SERVER_VERSION:-latest}"',
             self.installer,
         )
         self.assertIn('TAP_ARCH="${TAP_ARCH:-linux-x86_64}"', self.installer)
@@ -461,15 +461,7 @@ class BraveSyncServerInstallerTests(unittest.TestCase):
             'if ! tap_pkg_install brave-sync-server "$BRAVE_SYNC_SERVER_VERSION" "$TAP_ARCH"; then',
             self.installer,
         )
-        self.assertIn(
-            "https://github.com/Heretek-AI/homebrew-tap/releases/download/brave-sync-server-latest",
-            self.installer,
-        )
-        self.assertIn(
-            'readonly BRAVE_SYNC_SERVER_TAP_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/brave-sync-server-latest"',
-            self.installer,
-        )
-        self.assertIn('TAP_RELEASE_BASE="$BRAVE_SYNC_SERVER_TAP_BASE"', self.installer)
+        self.assertNotRegex(self.installer, r"(?m)^\s*TAP_RELEASE_BASE=")
         self.assertIn(
             'ln -sf "$BRAVE_SYNC_SERVER_BIN" "$BRAVE_SYNC_SERVER_BIN_LINK"',
             self.installer,
@@ -478,12 +470,8 @@ class BraveSyncServerInstallerTests(unittest.TestCase):
     def test_ct_update_per_package_base_exact_pin_and_conditional_rollback(
         self,
     ) -> None:
-        self.assertIn(
-            'readonly BRAVE_SYNC_SERVER_TAP_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/brave-sync-server-latest"',
-            self.ct,
-        )
-        self.assertIn(f'readonly BRAVE_SYNC_SERVER_PIN="{PIN}"', self.ct)
-        self.assertIn('local version="$BRAVE_SYNC_SERVER_PIN"', self.ct)
+        self.assertNotIn("TAP_RELEASE_BASE=", self.ct)
+        self.assertIn('local version="${BRAVE_SYNC_SERVER_VERSION:-latest}"', self.ct)
         self.assertIn(
             'tap_pkg_update "$BRAVE_SYNC_SERVER_SERVICE" "$version" "${TAP_ARCH:-linux-x86_64}"',
             self.ct,

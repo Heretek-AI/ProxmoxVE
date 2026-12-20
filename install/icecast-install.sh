@@ -14,10 +14,9 @@ network_check
 update_os
 
 # Icecast settings. All values can be preset for unattended installs.
-#   ICECAST_VERSION    Tap package version (default: 2.5.0, the
-#                      version pinned by homebrew-tap pkg/packages.json
-#                      and its formula; see the releases-shaped manifest
-#                      note at tap_pkg_install below)
+#   ICECAST_VERSION    Tap package version (default: "latest", resolved
+#                      dynamically from homebrew-tap pkg/packages.json;
+#                      set ICECAST_VERSION to pin an explicit version)
 #   ICECAST_HOST       Listen address written to <bind-address>
 #                      (default: var_icecast_host from the ct script,
 #                      else 127.0.0.1, the tap formula service bind.
@@ -30,8 +29,8 @@ update_os
 #   TAP_ARCH           Tap package arch (default: linux-x86_64, the
 #                      only arch the standalone pipeline publishes for
 #                      this package)
-#   TAP_RELEASE_BASE   Tap release base override (default: the
-#                      per-package icecast-latest rolling release)
+#   TAP_RELEASE_BASE   Optional tap release base override (unset by
+#                      default; tap-pkg.func resolves icecast-<version>)
 # The tap package is a self-locating launcher plus the upstream 2.5.0
 # server binary, bundled runtime libraries (libigloo, librhash,
 # libtheora, libspeex, libcrypt and the openssl@4 closure) and the
@@ -44,7 +43,7 @@ update_os
 # 0600): it is seeded once from the packaged sample with freshly
 # generated source/relay/admin passwords and is never overwritten on
 # upgrades. Logs live at /opt/icecast/var/log/icecast.
-ICECAST_VERSION="${ICECAST_VERSION:-2.5.0}"
+ICECAST_VERSION="${ICECAST_VERSION:-latest}"
 ICECAST_HOST="${ICECAST_HOST:-${var_icecast_host:-127.0.0.1}}"
 ICECAST_PORT="${ICECAST_PORT:-${var_icecast_port:-18034}}"
 TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
@@ -106,8 +105,8 @@ if ! icecast_host_valid "$ICECAST_HOST"; then
   msg_error "Invalid ICECAST_HOST value: $ICECAST_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
   exit 1
 fi
-if [[ "$ICECAST_VERSION" == "latest" || ! "$ICECAST_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$ICECAST_VERSION" == *".."* ]]; then
-  msg_error "Invalid ICECAST_VERSION value: $ICECAST_VERSION (expected an exact version such as 2.5.0)"
+if [[ ! "$ICECAST_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$ICECAST_VERSION" == *".."* ]]; then
+  msg_error "Invalid ICECAST_VERSION value: $ICECAST_VERSION (expected latest or an exact version such as 2.5.0)"
   exit 1
 fi
 
@@ -347,27 +346,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (icecast-latest / icecast-<version>, never the
-# repository-wide latest), so point tap-pkg at the per-package tag
-# unless the operator preset TAP_RELEASE_BASE; tap-pkg.func keeps a
-# preset value. Until the icecast standalone artifact is published
-# this fails closed and activates nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/icecast-latest"
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing Icecast from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts
-# array, but the per-package tap release ships a releases-shaped
-# manifest ({"schema_version":1,"package":...,"latest":...,
-# "releases":{"2.5.0":{"linux-x86_64":{...}}}}), so resolving "latest"
-# finds no entry and fails closed. Keep the pin in step with
-# homebrew-tap pkg/packages.json.
 if ! tap_pkg_install icecast "$ICECAST_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of icecast failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=icecast); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of icecast failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=icecast); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/icecast/current/bin/icecast ]]; then
@@ -442,7 +423,7 @@ case "$(icecast_config_bind)" in
   ;;
 esac
 msg_info "Note: source/relay/admin passwords are generated once into ${ICECAST_CONFIG_FILE} (mode 0600, owned by the icecast service user); read them there before connecting a source encoder (user 'source'). The admin interface (/admin/) uses user 'admin'. The launcher refuses to start while any placeholder remains."
-msg_info "Note: updates via /usr/bin/update are pinned to tap package version 2.5.0 (the per-package icecast-latest release ships a releases-shaped manifest, so resolving 'latest' fails closed; bump the pin with homebrew-tap pkg/packages.json) and roll back to the previous version when the /status-json.xsl probe fails."
+msg_info "Note: updates via /usr/bin/update resolve ${ICECAST_VERSION} dynamically via pkg/packages.json and roll back to the previous version when the /status-json.xsl probe fails."
 
 motd_ssh
 customize

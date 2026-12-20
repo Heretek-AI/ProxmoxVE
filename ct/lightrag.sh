@@ -72,20 +72,6 @@ function update_script() {
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (lightrag-latest / lightrag-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag
-  # unless the operator preset TAP_RELEASE_BASE. The version is
-  # pinned (1.5.8, from homebrew-tap pkg/packages.json) rather than
-  # "latest": the published manifest uses the per-package "releases"
-  # schema (schema_version/package/latest/releases), which tap-pkg
-  # latest resolution (packages//artifacts[]) cannot resolve, so a
-  # "latest" update would fail closed. Bump the pin here when the
-  # tap publishes a new version.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/lightrag-latest"
-    export TAP_RELEASE_BASE
-  fi
   # shellcheck source=/dev/null
   source /usr/local/lib/heretek/tap-pkg.func
 
@@ -97,7 +83,7 @@ function update_script() {
   # or verification failure.
   local current_before=""
   current_before=$(readlink /opt/lightrag/current 2>/dev/null || true)
-  if ! tap_pkg_update lightrag 1.5.8 "${TAP_ARCH:-linux-x86_64}"; then
+  if ! tap_pkg_update lightrag "${LIGHTRAG_VERSION:-latest}" "${TAP_ARCH:-linux-x86_64}"; then
     local current_after=""
     current_after=$(readlink /opt/lightrag/current 2>/dev/null || true)
     if [[ "$current_after" != "$current_before" ]]; then

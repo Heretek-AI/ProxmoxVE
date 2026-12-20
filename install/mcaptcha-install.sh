@@ -21,10 +21,9 @@ network_check
 update_os
 
 # mCaptcha settings. All values can be preset for unattended installs.
-#   MCAPTCHA_VERSION      Tap package version (default:
-#                         0.1.0.20251007083441-gitb215a41, the version
-#                         pinned by the homebrew-tap formula;
-#                         "latest" resolves from the tap manifest)
+#   MCAPTCHA_VERSION      Tap package version (default: "latest", resolved
+#                         dynamically from homebrew-tap pkg/packages.json;
+#                         set MCAPTCHA_VERSION to pin an explicit version)
 #   MCAPTCHA_HOSTNAME     Public domain written to server.domain in
 #                         the seeded config (default:
 #                         var_mcaptcha_hostname from the ct script,
@@ -56,10 +55,9 @@ update_os
 #   TAP_ARCH              Tap package arch (default: linux-x86_64,
 #                         the only arch the standalone pipeline
 #                         publishes for this package)
-#   TAP_RELEASE_BASE      Tap release base override (default: the
-#                         per-package mcaptcha-latest rolling
-#                         release, or mcaptcha-<version> when a
-#                         version is pinned)
+#   TAP_RELEASE_BASE      Optional tap release base override (unset by
+#                         default; tap-pkg.func resolves
+#                         mcaptcha-<version>)
 # PostgreSQL 16 runs natively in this container (core setup_postgresql /
 # setup_postgresql_db), as with the Lemmy installer; the binary's
 # embedded sqlx migrations run against it at first start. Only the
@@ -78,7 +76,7 @@ update_os
 # The database password, cookie secret and salt are generated once
 # (openssl rand -hex 32) into the mode-0600 config and are never
 # regenerated over an existing config.
-MCAPTCHA_VERSION="${MCAPTCHA_VERSION:-0.1.0.20251007083441-gitb215a41}"
+MCAPTCHA_VERSION="${MCAPTCHA_VERSION:-latest}"
 MCAPTCHA_HOSTNAME="${MCAPTCHA_HOSTNAME:-${var_mcaptcha_hostname:-mcaptcha.local}}"
 MCAPTCHA_BIND="${MCAPTCHA_BIND:-127.0.0.1}"
 MCAPTCHA_PORT="${MCAPTCHA_PORT:-18018}"
@@ -501,24 +499,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (mcaptcha-latest / mcaptcha-<version>, both with
-# --latest=false), so the repository-wide releases/latest/download
-# default in tap-pkg.func never resolves to this package. Point the
-# helper at the per-package tag unless the operator preset
-# TAP_RELEASE_BASE; tap-pkg.func keeps a preset value.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  if [[ "$MCAPTCHA_VERSION" == "latest" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/mcaptcha-latest"
-  else
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/mcaptcha-${MCAPTCHA_VERSION}"
-  fi
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing mCaptcha from the homebrew-tap standalone release"
 if ! tap_pkg_install mcaptcha "$MCAPTCHA_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of mcaptcha failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=mcaptcha); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of mcaptcha failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=mcaptcha); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/mcaptcha/current/bin/mcaptcha ]]; then
@@ -646,7 +629,7 @@ else
   if ! grep -Fq '[redis]' "$MCAPTCHA_CONFIG_FILE" ||
     ! grep -Fq "redis://127.0.0.1:${MCAPTCHA_REDIS_PORT}" "$MCAPTCHA_CONFIG_FILE" ||
     ! grep -Fq "domain = \"${MCAPTCHA_HOSTNAME}\"" "$MCAPTCHA_CONFIG_FILE"; then
-    msg_error "Seeded ${MCAPTCHA_CONFIG_FILE} is missing the expected [redis] section or server.domain; refusing to start with a mis-seeded config."
+    msg_error "Seeded ${MCAPTCHA_CONFIG_FILE} is missing the expected [redis] section or server.domain; refusing to start with an incomplete config."
     exit 1
   fi
   msg_ok "Generated mCaptcha PostgreSQL password, cookie secret and captcha salt into the mode-0600 config and ${MCAPTCHA_DB_CREDS_FILE} (never printed)"

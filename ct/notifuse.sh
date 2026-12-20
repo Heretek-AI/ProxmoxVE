@@ -157,26 +157,10 @@ function update_script() {
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (notifuse-latest / notifuse-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag
-  # unless the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/notifuse-latest"
-    export TAP_RELEASE_BASE
-  fi
   # shellcheck source=/dev/null
   source /usr/local/lib/heretek/tap-pkg.func
 
-  # The version is pinned deliberately. tap_pkg_update's "latest"
-  # resolution reads a manifest with a top-level packages/artifacts
-  # array, but the per-package tap release ships a releases-shaped
-  # manifest ({"schema_version":1,"package":...,"latest":...,
-  # "releases":{"45.1":{"linux-x86_64":{...}}}}), so resolving
-  # "latest" finds no entry and fails closed. Keep the pin in step with
-  # homebrew-tap pkg/packages.json; a newer tap build is picked up when
-  # this script's pin is bumped.
-  local version="45.1"
+  local version="${NOTIFUSE_VERSION:-latest}"
 
   msg_info "Updating ${APP} from the homebrew-tap standalone release"
   # tap_pkg_update only swaps current after download + checksum pass, so
@@ -232,7 +216,7 @@ description
 # tells clients it is plain HTTP with no TLS listener configured.
 readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Notifuse dashboard (plain HTTP on the container address; the Notifuse server has no TLS listener configured):%s\n%s%s%s%s:18061%s\n%s%s Finish the setup wizard on first run to create the root account, API endpoint, and sender/provider settings; there are no default credentials.%s\n%s%s Service secrets and settings: /opt/notifuse/notifuse.env (mode 0600); operator copy with the generated credentials: /root/notifuse-credentials.txt (mode 0600, root only, never printed here).%s\n%s%s PostgreSQL 17 runs in this container (database and user notifuse_system/notifuse, role with CREATEDB); the generated password and SECRET_KEY live only in the files above. Embedded migrations run automatically at server start.%s\n%s%s The service binds loopback 127.0.0.1:18061 by default (the tap formula service bind; SERVER_HOST/SERVER_PORT are operator-editable in the env file). Front the port with a TLS reverse proxy on your public hostname for LAN or public use; do not expose the plain-HTTP bind raw to the internet.%s\n%s%s Optional features: the inbound SMTP bridge is off by default (do not set SMTP_BRIDGE_ENABLED unless intended; firewall SMTP_BRIDGE_PORT if enabled). Override GEOIP_DB_PATH in the env file for a fresher GeoLite2-City database.%s\n%s%s Licence: v45.1 is BUSL-1.1 for the main work (eight Licensed Features need a paid NOTIFUSE_LICENSE_KEY; everything else is granted, converting to AGPL-3.0-or-later four years after publication) and AGPL-3.0-or-later for web_analytics_sdk/ only.%s\n%s%s Updates pin the exact tap version 45.1 (the per-package notifuse-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed); bump the pin in ct/notifuse.sh when homebrew-tap publishes a newer build.%s\n%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback notifuse && systemctl restart notifuse%s' \
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Notifuse dashboard (plain HTTP on the container address; the Notifuse server has no TLS listener configured):%s\n%s%s%s%s:18061%s\n%s%s Finish the setup wizard on first run to create the root account, API endpoint, and sender/provider settings; there are no default credentials.%s\n%s%s Service secrets and settings: /opt/notifuse/notifuse.env (mode 0600); operator copy with the generated credentials: /root/notifuse-credentials.txt (mode 0600, root only, never printed here).%s\n%s%s PostgreSQL 17 runs in this container (database and user notifuse_system/notifuse, role with CREATEDB); the generated password and SECRET_KEY live only in the files above. Embedded migrations run automatically at server start.%s\n%s%s The service binds loopback 127.0.0.1:18061 by default (the tap formula service bind; SERVER_HOST/SERVER_PORT are operator-editable in the env file). Front the port with a TLS reverse proxy on your public hostname for LAN or public use; do not expose the plain-HTTP bind raw to the internet.%s\n%s%s Optional features: the inbound SMTP bridge is off by default (do not set SMTP_BRIDGE_ENABLED unless intended; firewall SMTP_BRIDGE_PORT if enabled). Override GEOIP_DB_PATH in the env file for a fresher GeoLite2-City database.%s\n%s%s Licence: v45.1 is BUSL-1.1 for the main work (eight Licensed Features need a paid NOTIFUSE_LICENSE_KEY; everything else is granted, converting to AGPL-3.0-or-later four years after publication) and AGPL-3.0-or-later for web_analytics_sdk/ only.%s\n%s%s Updates default to latest resolved dynamically via homebrew-tap pkg/packages.json (set NOTIFUSE_VERSION to pin an explicit version).%s\n%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback notifuse && systemctl restart notifuse%s' \
   "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}" \

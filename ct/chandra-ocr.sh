@@ -164,19 +164,6 @@ function update_script() {
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (chandra-ocr-latest / chandra-ocr-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag unless the
-  # operator preset TAP_RELEASE_BASE. The version is pinned (0.3.0, from
-  # homebrew-tap pkg/packages.json) rather than "latest": the published
-  # manifest uses the per-package "releases" schema (schema_version/package/
-  # latest/releases), which tap-pkg latest resolution (packages//artifacts[])
-  # cannot resolve, so a "latest" update would fail closed. Bump the pin
-  # here when the tap publishes a new version.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/chandra-ocr-latest"
-    export TAP_RELEASE_BASE
-  fi
   # shellcheck source=/dev/null
   source /usr/local/lib/heretek/tap-pkg.func
 
@@ -188,7 +175,7 @@ function update_script() {
   # verification failure.
   local current_before=""
   current_before=$(readlink /opt/chandra-ocr/current 2>/dev/null || true)
-  if ! tap_pkg_update chandra-ocr 0.3.0 "${TAP_ARCH:-linux-x86_64}"; then
+  if ! tap_pkg_update chandra-ocr "${CHANDRA_OCR_VERSION:-latest}" "${TAP_ARCH:-linux-x86_64}"; then
     local current_after=""
     current_after=$(readlink /opt/chandra-ocr/current 2>/dev/null || true)
     if [[ "$current_after" != "$current_before" ]]; then

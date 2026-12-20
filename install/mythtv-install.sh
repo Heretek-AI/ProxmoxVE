@@ -14,12 +14,9 @@ network_check
 update_os
 
 # MythTV settings. All values can be preset for unattended installs.
-#   MYTHTV_VERSION        Tap package version (default: 36.0, the version
-#                         pinned by homebrew-tap pkg/packages.json and its
-#                         formula). Exact version only; "latest" is
-#                         rejected because the per-package release ships a
-#                         releases-shaped manifest and the updater pins
-#                         this version (see the pin note below).
+#   MYTHTV_VERSION        Tap package version (default: "latest", resolved
+#                         dynamically from homebrew-tap pkg/packages.json;
+#                         set MYTHTV_VERSION to pin an explicit version).
 #   MYTHTV_HOST           Backend bind address written to the env file as
 #                         MYTHTV_HOST (default: var_mythtv_host from the
 #                         ct script, else 127.0.0.1, the tap formula
@@ -38,8 +35,8 @@ update_os
 #   TAP_ARCH              Tap package arch (default: linux-x86_64, the
 #                         only arch the standalone pipeline publishes
 #                         for this package).
-#   TAP_RELEASE_BASE      Tap release base override (default: the
-#                         per-package mythtv-latest rolling release).
+#   TAP_RELEASE_BASE      Optional tap release base override (unset by
+#                         default; tap-pkg.func resolves mythtv-<version>).
 # The tap package is the headless MythTV backend suite (mythbackend,
 # mythtv-setup, mythfilldatabase, mythmetadatalookup, mythexternrecorder,
 # mythfilerecorder plus the embedded-FFmpeg mythffmpeg/mythffprobe
@@ -55,7 +52,7 @@ update_os
 # printed by the installer. The editable config.xml is seeded once from
 # the packaged sample (mode 0600) and preserved across upgrades. Secrets:
 # reinstall keeps both files; back them up with the MariaDB data.
-MYTHTV_VERSION="${MYTHTV_VERSION:-36.0}"
+MYTHTV_VERSION="${MYTHTV_VERSION:-latest}"
 MYTHTV_HOST="${MYTHTV_HOST:-${var_mythtv_host:-127.0.0.1}}"
 MYTHTV_PORT="${MYTHTV_PORT:-${var_mythtv_port:-18146}}"
 MYTHTV_PROTOCOL_PORT="${MYTHTV_PROTOCOL_PORT:-${var_mythtv_protocol_port:-18147}}"
@@ -141,8 +138,8 @@ if ! mythtv_host_valid "$MYTHTV_HOST"; then
   msg_error "Invalid MYTHTV_HOST value: $MYTHTV_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
   exit 1
 fi
-if [[ "$MYTHTV_VERSION" == "latest" || ! "$MYTHTV_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$MYTHTV_VERSION" == *".."* ]]; then
-  msg_error "Invalid MYTHTV_VERSION value: $MYTHTV_VERSION (expected an exact version such as 36.0)"
+if [[ ! "$MYTHTV_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$MYTHTV_VERSION" == *".."* ]]; then
+  msg_error "Invalid MYTHTV_VERSION value: $MYTHTV_VERSION (expected latest or an exact version such as 36.0)"
   exit 1
 fi
 
@@ -499,20 +496,9 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (mythtv-latest / mythtv-<version>, both with --latest=false),
-# so the repository-wide releases/latest/download default in
-# tap-pkg.func never resolves to this package. Point the helper at the
-# per-package tag unless the operator preset TAP_RELEASE_BASE;
-# tap-pkg.func keeps a preset value.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/mythtv-latest"
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing MythTV from the homebrew-tap standalone release"
 if ! tap_pkg_install mythtv "$MYTHTV_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of mythtv failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=mythtv); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of mythtv failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=mythtv); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/mythtv/current/bin/mythbackend ]]; then
@@ -620,7 +606,7 @@ case "$(mythtv_env_host)" in
   ;;
 esac
 msg_info "Note: this package is the headless MythTV backend suite only. Finish tuner, video-source and storage-group setup in the backend web app (or mythtv-setup on a display), then configure XMLTV/recording paths; the Qt desktop frontend and mythplugins are not bundled."
-msg_info "Note: updates are pinned to tap version ${MYTHTV_VERSION} (the per-package release manifest is releases-shaped, so latest resolution fails closed until this pin is bumped)."
+msg_info "Note: updates resolve ${MYTHTV_VERSION} dynamically via pkg/packages.json."
 
 motd_ssh
 customize

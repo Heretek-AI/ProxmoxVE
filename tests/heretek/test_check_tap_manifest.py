@@ -35,6 +35,13 @@ class ValidateManifestTests(unittest.TestCase):
     def test_valid_manifest(self):
         self.assertEqual(ctm.validate_manifest(manifest()), [])
 
+    def test_multiple_concrete_versions_accepted_for_latest_resolution(self):
+        older = dict(GOOD_ENTRY, version="1.2.3", file="mytool-1.2.3-x86_64.tar.zst")
+        newer = dict(
+            GOOD_ENTRY, version="1.2.4_1", file="mytool-1.2.4_1-x86_64.tar.zst"
+        )
+        self.assertEqual(ctm.validate_manifest(manifest(packages=[older, newer])), [])
+
     def test_artifacts_alias_accepted(self):
         data = {"schema": 1, "artifacts": [dict(GOOD_ENTRY)]}
         self.assertEqual(ctm.validate_manifest(data), [])

@@ -163,26 +163,10 @@ function update_script() {
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (icecast-latest / icecast-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag
-  # unless the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/icecast-latest"
-    export TAP_RELEASE_BASE
-  fi
   # shellcheck source=/dev/null
   source /usr/local/lib/heretek/tap-pkg.func
 
-  # The version is pinned deliberately. tap_pkg_update's "latest"
-  # resolution reads a manifest with a top-level packages/artifacts
-  # array, but the per-package tap release ships a releases-shaped
-  # manifest ({"schema_version":1,"package":...,"latest":...,
-  # "releases":{"2.5.0":{"linux-x86_64":{...}}}}), so resolving
-  # "latest" finds no entry and fails closed. Keep the pin in step with
-  # homebrew-tap pkg/packages.json; a newer tap build is picked up when
-  # this script's pin is bumped.
-  local version="2.5.0"
+  local version="${ICECAST_VERSION:-latest}"
 
   msg_info "Updating ${APP} from the homebrew-tap standalone release"
   # tap_pkg_update only swaps current after download + checksum pass, so
@@ -238,4 +222,4 @@ echo -e "${TAB}${GATEWAY}${BGN}http://127.0.0.1:18034/status-json.xsl${CL}"
 echo -e "${INFO}${YW} The service binds loopback 127.0.0.1:18034 by default (the tap formula service bind; upstream defaults to all interfaces on 8000). For LAN or public streaming edit <bind-address>/<port> in /opt/icecast/etc/icecast.xml (mode 0600), front it with your own TLS reverse proxy, and restart: systemctl restart icecast. Listener and source credentials travel in plain HTTP without TLS.${CL}"
 echo -e "${INFO}${YW} Generated source, relay and admin passwords live only in /opt/icecast/etc/icecast.xml (mode 0600, owned by the unprivileged icecast service user). Read them there before connecting a source encoder (user 'source'); the admin UI (/admin/) uses user 'admin'.${CL}"
 echo -e "${INFO}${YW} The launcher refuses to start while any placeholder password remains. Public streaming requires an operator bind/port change plus your own TLS reverse proxy or host port-forward.${CL}"
-echo -e "${INFO}${YW} Updates are pinned to tap package version 2.5.0 (the per-package icecast-latest release ships a releases-shaped manifest, so resolving 'latest' fails closed; bump the pin with homebrew-tap pkg/packages.json). Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback icecast && systemctl restart icecast${CL}"
+echo -e "${INFO}${YW} Updates default to latest resolved dynamically via homebrew-tap pkg/packages.json (set ICECAST_VERSION to pin an explicit version). Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback icecast && systemctl restart icecast${CL}"

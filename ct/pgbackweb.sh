@@ -330,23 +330,10 @@ function update_script() {
     exit 1
   fi
 
-  # The standalone publish job creates a per-package rolling release
-  # (pgbackweb-latest, never the repository-wide latest), so point
-  # tap-pkg at that tag unless the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/pgbackweb-latest"
-    export TAP_RELEASE_BASE
-  fi
   # shellcheck source=/dev/null
   source /usr/local/lib/heretek/tap-pkg.func
 
-  # The version is pinned deliberately. tap_pkg_update's "latest"
-  # resolution reads a manifest with a top-level packages/artifacts
-  # array, but the per-package tap release ships a releases-shaped
-  # manifest, so resolving "latest" finds no entry and fails closed. Keep
-  # the pin in step with homebrew-tap pkg/packages.json; a newer tap
-  # build is picked up when this script's pin is bumped.
-  local version="0.6.2"
+  local version="${PGBACKWEB_VERSION:-latest}"
 
   msg_info "Updating ${APP} from the homebrew-tap standalone release"
   # tap_pkg_update only swaps current after download + checksum pass, so
@@ -440,4 +427,4 @@ echo -e "${INFO}${YW} The service binds loopback 127.0.0.1:18015 by default (the
 echo -e "${INFO}${YW} Secrets: PostgreSQL password and PBW_ENCRYPTION_KEY live only in /opt/pgbackweb/pgbackweb.env (mode 0600); the generated database password also lives in /root/pgbackweb-db-credentials.txt (mode 0600, root only). Values are never printed and existing secrets are preserved across reinstalls. A new PBW_ENCRYPTION_KEY cannot decrypt stored secrets; back up both files with the PostgreSQL data.${CL}"
 echo -e "${INFO}${YW} PostgreSQL 18 runs in this container (database/user pgbackweb), matching upstream's compose postgres:18. PG Back Web shells out to hardcoded Debian paths /usr/lib/postgresql/<major>/bin/{psql,pg_dump} (PostgreSQL 13-19, no PATH lookup), so install matching postgresql-client-<major> packages for every other server version you back up. Local destinations write to the fixed /backups directory, linked to /opt/pgbackweb/var/pgbackweb/backups.${CL}"
 echo -e "${INFO}${YW} Migrations run once at install with goose from /opt/pgbackweb/current/share/pgbackweb/migrations; the service never migrates on its own, and updates re-run goose after each package swap. Reset a forgotten password with /opt/pgbackweb/current/libexec/change-password after exporting PBW_ENCRYPTION_KEY and PBW_POSTGRES_CONN_STRING from the env file in your shell (do not source the unquoted env file).${CL}"
-echo -e "${INFO}${YW} Updates are pinned to homebrew-tap 0.6.2 from the pgbackweb-latest release; the per-package manifest is releases-shaped, so latest resolution fails closed. Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback pgbackweb && systemctl restart pgbackweb${CL}"
+echo -e "${INFO}${YW} Updates default to latest resolved dynamically via homebrew-tap pkg/packages.json (set PGBACKWEB_VERSION to pin an explicit version). Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback pgbackweb && systemctl restart pgbackweb${CL}"

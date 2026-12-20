@@ -14,11 +14,10 @@ network_check
 update_os
 
 # PG Back Web settings. All values can be preset for unattended installs.
-#   PGBACKWEB_VERSION       Tap package version (default: 0.6.2, the
-#                           version pinned by homebrew-tap pkg/packages.json
-#                           and its formula; exact versions only, because the
-#                           per-package manifest is releases-shaped and
-#                           "latest" resolution fails closed)
+#   PGBACKWEB_VERSION       Tap package version (default: "latest",
+#                           resolved dynamically from homebrew-tap
+#                           pkg/packages.json; set PGBACKWEB_VERSION to
+#                           pin an explicit version)
 #   PGBACKWEB_HOST          Listen address written to the env file as
 #                           PBW_LISTEN_HOST (default: var_pgbackweb_host from
 #                           the ct script, else 127.0.0.1, the tap formula
@@ -32,8 +31,8 @@ update_os
 #   TAP_ARCH                Tap package arch (default: linux-x86_64, the only
 #                           arch the standalone pipeline publishes for this
 #                           package)
-#   TAP_RELEASE_BASE        Tap release base override (default: the
-#                           per-package pgbackweb-latest rolling release)
+#   TAP_RELEASE_BASE        Optional tap release base override (unset by
+#                           default; tap-pkg.func resolves pgbackweb-<version>)
 # The tap package is the pgbackweb Go binary plus the change-password helper
 # and pinned goose SQL migrations under share/pgbackweb/migrations. PostgreSQL
 # 18 is external to the package and runs in this container via the core
@@ -50,7 +49,7 @@ update_os
 # /usr/lib/postgresql/<major>/bin/ (PostgreSQL 13-19); the local backup
 # destination is the fixed /backups directory with no relocation env knob, so
 # the installer links /backups to a writable stable directory inside the LXC.
-PGBACKWEB_VERSION="${PGBACKWEB_VERSION:-0.6.2}"
+PGBACKWEB_VERSION="${PGBACKWEB_VERSION:-latest}"
 PGBACKWEB_HOST="${PGBACKWEB_HOST:-${var_pgbackweb_host:-127.0.0.1}}"
 PGBACKWEB_PORT="${PGBACKWEB_PORT:-${var_pgbackweb_port:-18015}}"
 TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
@@ -115,8 +114,8 @@ if ! pgbackweb_host_valid "$PGBACKWEB_HOST"; then
   msg_error "Invalid PGBACKWEB_HOST value: $PGBACKWEB_HOST (expected an IPv4 listen address such as 127.0.0.1 or 0.0.0.0; upstream rejects host names and IPv6)"
   exit 1
 fi
-if [[ "$PGBACKWEB_VERSION" == "latest" || ! "$PGBACKWEB_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$PGBACKWEB_VERSION" == *".."* ]]; then
-  msg_error "Invalid PGBACKWEB_VERSION value: $PGBACKWEB_VERSION (expected an exact version such as 0.6.2; latest resolution fails closed on the releases-shaped manifest)"
+if [[ ! "$PGBACKWEB_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$PGBACKWEB_VERSION" == *".."* ]]; then
+  msg_error "Invalid PGBACKWEB_VERSION value: $PGBACKWEB_VERSION (expected latest or an exact version such as 0.6.2)"
   exit 1
 fi
 
@@ -458,25 +457,9 @@ fi
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates a per-package rolling release
-# (pgbackweb-latest, never the repository-wide latest) that carries the
-# pinned 0.6.2 artifact. Point the helper there unless the operator preset
-# TAP_RELEASE_BASE; tap-pkg.func keeps a preset value.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/pgbackweb-latest"
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing PG Back Web from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts array,
-# but the per-package tap release ships a releases-shaped manifest
-# ({"schema_version":1,"package":...,"latest":...,
-# "releases":{"0.6.2":{"linux-x86_64":{...}}}}), so resolving "latest"
-# finds no entry and fails closed. Keep the pin in step with
-# homebrew-tap pkg/packages.json.
 if ! tap_pkg_install pgbackweb "$PGBACKWEB_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of pgbackweb failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=pgbackweb); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of pgbackweb failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=pgbackweb); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/pgbackweb/current/bin/pgbackweb ]]; then
@@ -630,7 +613,7 @@ case "$(pgbackweb_env_host)" in
 esac
 msg_info "Note: there are no default credentials and no admin account is seeded. Open /auth/create-first-user on first start to create the first admin user promptly. Reset a forgotten password with /opt/pgbackweb/current/libexec/change-password after exporting PBW_ENCRYPTION_KEY and PBW_POSTGRES_CONN_STRING from ${PGBACKWEB_ENV_FILE} in your shell (do not source the unquoted env file)."
 msg_info "Note: PostgreSQL 18 runs in this container (database and user 'pgbackweb'); the generated password lives only in ${PGBACKWEB_ENV_FILE} and ${PGBACKWEB_CREDS_FILE} (both mode 0600, root only) and is never printed. PG Back Web shells out to psql/pg_dump at the hardcoded Debian paths /usr/lib/postgresql/<major>/bin/ (PostgreSQL 13-19, no PATH lookup): postgresql-client-18 is present for this server, and to back up another server major install the matching postgresql-client-<major> package."
-msg_info "Note: local backup destinations write to the fixed /backups directory (linked to ${PGBACKWEB_BACKUPS_DIR}); remote restores shell out to wget and unzip, both installed. Upgrades are pinned to 0.6.2 from the pgbackweb-latest release (releases-shaped manifest, so latest resolution fails closed) and re-run goose migrations from /opt/pgbackweb/current/share/pgbackweb/migrations."
+msg_info "Note: local backup destinations write to the fixed /backups directory (linked to ${PGBACKWEB_BACKUPS_DIR}); remote restores shell out to wget and unzip, both installed. Upgrades default to latest resolved dynamically via homebrew-tap pkg/packages.json (set PGBACKWEB_VERSION to pin an explicit version) and re-run goose migrations from /opt/pgbackweb/current/share/pgbackweb/migrations."
 
 motd_ssh
 customize

@@ -41,8 +41,6 @@ catch_errors
 # password, so it is mode 0600.
 KEILA_ENV_FILE="/opt/keila/keila.env"
 KEILA_DEFAULT_PORT="18040"
-KEILA_PINNED_VERSION="0.40.2"
-KEILA_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/keila-latest"
 KEILA_CURRENT_BIN="/opt/keila/current/bin/keila"
 KEILA_LINK_BIN="/usr/local/bin/keila"
 
@@ -166,25 +164,10 @@ function update_script() {
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (keila-latest / keila-<version>), so point tap-pkg at the
-  # rolling tag unless the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="$KEILA_RELEASE_BASE"
-    export TAP_RELEASE_BASE
-  fi
   # shellcheck source=/dev/null
   source /usr/local/lib/heretek/tap-pkg.func
 
-  # The version is pinned deliberately. tap_pkg_update's "latest"
-  # resolution reads a manifest with a top-level packages/artifacts
-  # array, but the per-package tap release ships a releases-shaped
-  # manifest ({"schema_version":1,"package":...,"latest":...,
-  # "releases":{"0.40.2":{"linux-x86_64":{...}}}}), so resolving
-  # "latest" finds no entry and fails closed. Keep the pin in step with
-  # homebrew-tap pkg/packages.json; a newer tap build is picked up when
-  # this script's pin is bumped.
-  local version="$KEILA_PINNED_VERSION"
+  local version="${KEILA_VERSION:-latest}"
 
   msg_info "Updating ${APP} from the homebrew-tap standalone release"
   # tap_pkg_update only swaps current after download + checksum pass, so
@@ -253,7 +236,7 @@ description
 # so no empty string literal is repeated per line (Sonar shell:S1192).
 readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Keila login (plain HTTP on the container address; upstream has no TLS listener):%s\n%s%s%s%s:18040/auth/login%s\n%s%s Service secrets and settings: /opt/keila/keila.env (mode 0600); operator copy with the seeded root account and generated password: /root/keila-credentials.txt (mode 0600, root only, never printed here).%s\n%s%s PostgreSQL 16 runs in this container (database and user keila); the generated password lives only in the files above. The keg-local Keila.ReleaseTasks.init() was applied; updates run Keila.ReleaseTasks.migrate() automatically.%s\n%s%s The service binds ALL interfaces on port 18040 (upstream has no loopback-bind knob; PORT only). Do not expose it raw to the internet: front it with a TLS reverse proxy on your public hostname and a host firewall, and set URL_HOST (plus URL_SCHEMA/URL_PORT as needed) in the env file so unsubscribe and form links use the public URL.%s\n%s%s Replace the MAILER_SMTP_HOST, MAILER_SMTP_FROM_EMAIL, and MAILER_SMTP_PASSWORD placeholders in the env file with your real SMTP relay and sender settings, then restart the service (systemctl restart keila) before sending campaigns.%s\n%s%s Licence: AGPL-3.0-only. Updates pin exact version 0.40.2 (the per-package keila-latest manifest is releases-shaped, so latest resolution fails closed); bump the pin in step with homebrew-tap pkg/packages.json.%s\n%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback keila && systemctl restart keila%s' \
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Keila login (plain HTTP on the container address; upstream has no TLS listener):%s\n%s%s%s%s:18040/auth/login%s\n%s%s Service secrets and settings: /opt/keila/keila.env (mode 0600); operator copy with the seeded root account and generated password: /root/keila-credentials.txt (mode 0600, root only, never printed here).%s\n%s%s PostgreSQL 16 runs in this container (database and user keila); the generated password lives only in the files above. The keg-local Keila.ReleaseTasks.init() was applied; updates run Keila.ReleaseTasks.migrate() automatically.%s\n%s%s The service binds ALL interfaces on port 18040 (upstream has no loopback-bind knob; PORT only). Do not expose it raw to the internet: front it with a TLS reverse proxy on your public hostname and a host firewall, and set URL_HOST (plus URL_SCHEMA/URL_PORT as needed) in the env file so unsubscribe and form links use the public URL.%s\n%s%s Replace the MAILER_SMTP_HOST, MAILER_SMTP_FROM_EMAIL, and MAILER_SMTP_PASSWORD placeholders in the env file with your real SMTP relay and sender settings, then restart the service (systemctl restart keila) before sending campaigns.%s\n%s%s Licence: AGPL-3.0-only. Updates default to latest resolved dynamically via homebrew-tap pkg/packages.json (set KEILA_VERSION to pin an explicit version).%s\n%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback keila && systemctl restart keila%s' \
   "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}" \

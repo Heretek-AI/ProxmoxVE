@@ -14,11 +14,9 @@ network_check
 update_os
 
 # Gerbera settings. All values can be preset for unattended installs.
-#   GERBERA_VERSION   Tap package version (default: 3.3.0, the
-#                     version pinned by homebrew-tap pkg/packages.json
-#                     and its formula; "latest" is rejected because the
-#                     per-package release ships a releases-shaped manifest
-#                     and the updater pins exact versions)
+#   GERBERA_VERSION   Tap package version (default: "latest", resolved
+#                     dynamically from homebrew-tap pkg/packages.json;
+#                     set GERBERA_VERSION to pin an explicit version)
 #   GERBERA_HOST      Listen/bind IPv4 address written to the config as
 #                     <ip> (default: var_gerbera_host from the ct script,
 #                     else 127.0.0.1, the tap formula service bind).
@@ -32,8 +30,8 @@ update_os
 #   TAP_ARCH          Tap package arch (default: linux-x86_64, the only
 #                     arch the standalone pipeline publishes for this
 #                     package)
-#   TAP_RELEASE_BASE  Tap release base override (default: the per-package
-#                     gerbera-latest rolling release)
+#   TAP_RELEASE_BASE  Optional tap release base override (unset by default;
+#                     tap-pkg.func resolves gerbera-<version>)
 # The tap package is a self-locating launcher plus the Gerbera 3.3.0 ELF
 # and bundled shared-library closure (libupnp/ixml, spdlog, fmt, jsoncpp,
 # pugixml, duktape, taglib, libmagic, libexif, libebml, libmatroska, ICU
@@ -44,7 +42,7 @@ update_os
 # password once into the mode-0600 config; an existing config and its
 # password are preserved across reinstalls and updates. Data lives under
 # /opt/gerbera/data outside the versioned keg.
-GERBERA_VERSION="${GERBERA_VERSION:-3.3.0}"
+GERBERA_VERSION="${GERBERA_VERSION:-latest}"
 GERBERA_HOST="${GERBERA_HOST:-${var_gerbera_host:-127.0.0.1}}"
 GERBERA_PORT="${GERBERA_PORT:-${var_gerbera_port:-18107}}"
 TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
@@ -53,7 +51,6 @@ GERBERA_ENV_FILE="/opt/gerbera/gerbera.env"
 GERBERA_DATA_DIR="/opt/gerbera/data"
 GERBERA_CREDS_FILE="/root/gerbera-credentials.txt"
 GERBERA_SAMPLE_CONFIG="/opt/gerbera/current/share/gerbera/config.xml"
-GERBERA_PACKAGE_VERSION="3.3.0"
 
 # HTTPS-only curl options shared by every download below.
 CURL_HTTPS_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2)
@@ -130,8 +127,8 @@ if ! gerbera_host_valid "$GERBERA_HOST"; then
   exit 1
 fi
 GERBERA_HOST="$(gerbera_normalize_host "$GERBERA_HOST")"
-if [[ "$GERBERA_VERSION" == "latest" || ! "$GERBERA_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$GERBERA_VERSION" == *".."* ]]; then
-  msg_error "Invalid GERBERA_VERSION value: $GERBERA_VERSION (expected an exact version such as 3.3.0)"
+if [[ ! "$GERBERA_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$GERBERA_VERSION" == *".."* ]]; then
+  msg_error "Invalid GERBERA_VERSION value: $GERBERA_VERSION (expected latest or an exact version such as 3.3.0)"
   exit 1
 fi
 
@@ -274,26 +271,9 @@ curl -fsSL "${CURL_HTTPS_OPTS[@]}" -o /usr/local/lib/heretek/tap-pkg.func \
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (gerbera-latest / gerbera-<version>, never the repository-wide
-# latest), so point tap-pkg at the per-package tag unless the operator
-# preset TAP_RELEASE_BASE. Until the gerbera standalone artifact is
-# published this fails closed and activates nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/gerbera-latest"
-  export TAP_RELEASE_BASE
-fi
-
 msg_info "Installing Gerbera from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts array,
-# but the per-package tap release ships a releases-shaped manifest
-# ({"schema_version":1,"package":...,"latest":...,
-# "releases":{"3.3.0":{"linux-x86_64":{...}}}}), so resolving "latest"
-# finds no entry and fails closed. Keep the pin in step with
-# homebrew-tap pkg/packages.json.
 if ! tap_pkg_install gerbera "$GERBERA_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of gerbera failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=gerbera); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+  msg_error "Tap install of gerbera failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=gerbera); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
   exit 1
 fi
 if [[ ! -x /opt/gerbera/current/bin/gerbera ]]; then
@@ -382,7 +362,7 @@ case "$(gerbera_config_host)" in
   ;;
 esac
 msg_info "Note: the admin account is admin with a generated password stored in ${GERBERA_CONFIG_FILE} (mode 0600) and ${GERBERA_CREDS_FILE} (mode 0600, root only); the installer never prints it. UI accounts are enabled because the web UI can browse and download files visible to the service user."
-msg_info "Note: this tap build uses SQLite only (data under ${GERBERA_DATA_DIR}); MySQL/PostgreSQL storage, libexiv2, ffmpeg/avcodec, wavpack, ZIP package download and libsystemd integration are not compiled. Updates pin version ${GERBERA_PACKAGE_VERSION} via the gerbera-latest release and fail closed until the standalone artifact is published."
+msg_info "Note: this tap build uses SQLite only (data under ${GERBERA_DATA_DIR}); MySQL/PostgreSQL storage, libexiv2, ffmpeg/avcodec, wavpack, ZIP package download and libsystemd integration are not compiled. Updates default to latest resolved dynamically via homebrew-tap pkg/packages.json (set GERBERA_VERSION to pin an explicit version)."
 
 motd_ssh
 customize

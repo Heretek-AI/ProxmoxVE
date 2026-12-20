@@ -149,20 +149,6 @@ function update_script() {
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (yac-reader-library-latest / yac-reader-library-<version>,
-  # never the repository-wide latest), so point tap-pkg at the rolling
-  # tag unless the operator preset TAP_RELEASE_BASE. The version is
-  # pinned (10.5.1, from pkg/packages.json in homebrew-tap) rather than
-  # "latest": the published manifest uses the per-package "releases"
-  # schema (schema_version/package/latest/releases), which tap-pkg's
-  # latest resolution (packages//artifacts[]) cannot resolve, so a
-  # "latest" update would fail closed. Bump the pin here when the tap
-  # publishes a new version.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/yac-reader-library-latest"
-    export TAP_RELEASE_BASE
-  fi
   # shellcheck source=/dev/null
   source /usr/local/lib/heretek/tap-pkg.func
 
@@ -174,7 +160,7 @@ function update_script() {
   # or verification failure.
   local current_before
   current_before=$(readlink /opt/yac-reader-library/current 2>/dev/null || true)
-  if ! tap_pkg_update yac-reader-library 10.5.1 "${TAP_ARCH:-linux-x86_64}"; then
+  if ! tap_pkg_update yac-reader-library "${YAC_READER_LIBRARY_VERSION:-latest}" "${TAP_ARCH:-linux-x86_64}"; then
     local current_after
     current_after=$(readlink /opt/yac-reader-library/current 2>/dev/null || true)
     if [[ "$current_after" != "$current_before" ]]; then

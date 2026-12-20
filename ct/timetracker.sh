@@ -2,13 +2,14 @@
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
 # shellcheck source=/dev/null
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
-# Author: BillyOutlast
+source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_URL}/core/build.func")
+# Copyright (c) 2021-2026 community-scripts ORG
+# Author: Heretek-AI
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/DRYTRIX/TimeTracker
 
 APP="TimeTracker"
-var_tags="${var_tags:-productivity;time-tracking;invoicing}"
+var_tags="${var_tags:-time-tracking;invoicing;productivity}"
 var_cpu="${var_cpu:-2}"
 var_ram="${var_ram:-4096}"
 var_disk="${var_disk:-20}"
@@ -16,140 +17,225 @@ var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
-# Only exported variables reach the install script through lxc-attach.
-# The packaged launcher patches upstream's gunicorn bind to loopback
-# 127.0.0.1, so the host override is validated as loopback-only
-# (127.0.0.1 or localhost); front non-loopback access with a TLS reverse
-# proxy. The port override changes the service PORT (default 18060, the
-# tap registry port; upstream Docker default is 8080).
-export var_timetracker_host="${var_timetracker_host:-}"
-export var_timetracker_port="${var_timetracker_port:-}"
-
 header_info "$APP"
 variables
-# Guarantee the slug matches install/timetracker-install.sh regardless of
-# how variables() derives NSAPP/var_install from APP.
 NSAPP="timetracker"
 var_install="${NSAPP}-install"
 color
 catch_errors
 
-readonly TIMETRACKER_DEFAULT_PORT="18060"
-# Stable per-service env file outside the versioned tap keg (mirrors the
-# formula's brew-services timetracker.env, but survives 'current' swaps).
-# It holds the generated SECRET_KEY, so it is mode 0600.
-TIMETRACKER_ENV_FILE="/opt/timetracker/timetracker.env"
-
-timetracker_env_value() {
-  local key="$1"
-  if [[ -s "$TIMETRACKER_ENV_FILE" ]]; then
-    sed -n "s/^${key}=//p" "$TIMETRACKER_ENV_FILE" 2>/dev/null | tail -n 1
-  fi
-}
+TIMETRACKER_DEFAULT_HOST="127.0.0.1"
+TIMETRACKER_DEFAULT_PORT="18060"
+TIMETRACKER_DEFAULT_VERSION="5.24.0"
+TIMETRACKER_ROOT="/opt/timetracker"
+TIMETRACKER_ENV_FILE="${TIMETRACKER_ROOT}/timetracker.env"
+TIMETRACKER_GITHUB_REPO="DRYTRIX/TimeTracker"
 
 timetracker_host_valid() {
-  local host="$1"
-  case "$host" in
-  127.0.0.1 | localhost)
-    return 0
-    ;;
-  *)
-    return 1
-    ;;
+  case "$1" in
+    127.0.0.1|localhost) return 0 ;;
+    *) return 1 ;;
   esac
 }
 
 timetracker_port_valid() {
-  local port="$1"
-  case "$port" in
-  '' | *[!0-9]*)
+  local name="$1" port="$2"
+  [[ "$port" =~ ^[0-9]{1,5}$ ]] && (( 10#$port >= 1 && 10#$port <= 65535 )) || {
+    msg_error "${name} must be 1..65535 (got '${port}')"
     return 1
-    ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
-  esac
-  if ((port < 1 || port > 65535)); then
-    return 1
-  fi
-  return 0
+  }
 }
 
-# Loopback host from the per-service env file (operator-editable),
-# falling back to the tap formula service bind 127.0.0.1 when unset or
-# malformed. The packaged launcher binds 127.0.0.1 only.
-timetracker_config_host() {
-  local host=""
-  host="$(timetracker_env_value TIMETRACKER_HOST)"
-  if ! timetracker_host_valid "$host"; then
-    host="127.0.0.1"
+timetracker_version_valid() {
+  local version="$1"
+  [[ -n "$version" && "$version" != "latest" && "$version" =~ ^v?[0-9]+(\.[0-9A-Za-z-]+)*$ ]]
+}
+
+timetracker_env_value() {
+  local key="$1"
+  local line found=""
+  [[ -r "$TIMETRACKER_ENV_FILE" ]] || return 1
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%%$'\r'}"
+    line="${line#"${line%%[![:space:]]*}"}"
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    [[ "$line" == *=* ]] || continue
+    local lhs="${line%%=*}"
+    lhs="${lhs%"${lhs##*[![:space:]]}"}"
+    [[ "$lhs" == "$key" ]] || continue
+    local val="${line#*=}"
+    val="${val#"${val%%[![:space:]]*}"}"
+    val="${val%"${val##*[![:space:]]}"}"
+    if [[ ${#val} -ge 2 ]]; then
+      if [[ ( "$val" == \"*\" ) || ( "$val" == \'*\' ) ]]; then
+        val="${val:1:${#val}-2}"
+      fi
+    fi
+    found="$val"
+  done < "$TIMETRACKER_ENV_FILE"
+  if [[ -n "$found" ]]; then
+    printf '%s\n' "$found"
+    return 0
   fi
-  printf '%s\n' "$host"
+  return 1
 }
 
 timetracker_config_port() {
-  local port=""
-  port="$(timetracker_env_value PORT)"
-  if ! timetracker_port_valid "$port"; then
-    port="${TIMETRACKER_DEFAULT_PORT:-18060}"
+  local val
+  val="$(timetracker_env_value "PORT" || true)"
+  if [[ "$val" =~ ^[0-9]{1,5}$ ]] && (( 10#$val >= 1 && 10#$val <= 65535 )); then
+    printf '%s\n' "$((10#$val))"
+  else
+    printf '%s\n' "$TIMETRACKER_DEFAULT_PORT"
   fi
-  printf '%s\n' "$port"
 }
 
-# Probe host for the validated loopback bind: localhost resolves to
-# 127.0.0.1 just like the launcher's literal loopback bind.
-timetracker_probe_host() {
-  local host="$1"
-  case "$host" in
-  localhost)
-    printf '%s\n' "127.0.0.1"
-    ;;
-  *)
-    printf '%s\n' "$host"
-    ;;
-  esac
-}
-
-# One bounded probe of the upstream readiness route. The tap README
-# documents GET /_ready on the launcher port as the readiness endpoint;
-# it answers HTTP 200 once the app, migrations and seeded admin/settings
-# are serving.
 timetracker_health_once() {
-  local probe_url="$1" code
+  local probe_url="$1"
+  local code
   code="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "$probe_url" 2>/dev/null || true)"
   [[ "$code" == "200" ]]
 }
 
 timetracker_wait_for_health() {
-  local probe_host port deadline probe_url
-  probe_host="$(timetracker_probe_host "$(timetracker_config_host)")"
+  local port deadline probe_url
   port="$(timetracker_config_port)"
-  probe_url="http://${probe_host}:${port}/_ready"
+  probe_url="http://127.0.0.1:${port}/_ready"
   deadline=$((SECONDS + 180))
-  while ((SECONDS < deadline)); do
+  while (( SECONDS < deadline )); do
     if timetracker_health_once "$probe_url"; then
       return 0
     fi
-    sleep 5
+    sleep 3
   done
   return 1
 }
 
-# Roll the tap package back, relink the launcher, restart the previous
-# version, and probe it. Used when an update fails after activation
-# (restart or probe failure).
-timetracker_rollback_and_probe() {
-  if tap_pkg_rollback timetracker; then
-    ln -sf /opt/timetracker/current/bin/timetracker /usr/local/bin/timetracker
-    systemctl restart timetracker || true
-    if timetracker_wait_for_health; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the /_ready probe; check journalctl -u timetracker"
+timetracker_resolve_version() {
+  local requested="${1:-}"
+  if [[ -n "$requested" ]]; then
+    if ! timetracker_version_valid "$requested"; then
+      msg_error "Invalid TIMETRACKER_VERSION '${requested}'"
+      return 1
     fi
-  else
-    msg_error "Rollback failed; check journalctl -u timetracker"
+    printf '%s\n' "${requested#v}"
+    return 0
   fi
+
+  local tag=""
+  tag="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 15 \
+    "https://api.github.com/repos/${TIMETRACKER_GITHUB_REPO}/releases/latest" 2>/dev/null |
+    sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1 || true)"
+  tag="${tag#v}"
+  if [[ -n "$tag" ]] && timetracker_version_valid "$tag"; then
+    printf '%s\n' "$tag"
+  else
+    printf '%s\n' "$TIMETRACKER_DEFAULT_VERSION"
+  fi
+}
+
+timetracker_patch_start() {
+  local app_dir="$1"
+  local venv_dir="$2"
+  local target=""
+  if [[ -f "${app_dir}/docker/start-fixed.py" ]]; then
+    target="${app_dir}/docker/start-fixed.py"
+  elif [[ -f "${app_dir}/start.py" ]]; then
+    target="${app_dir}/start.py"
+  fi
+  if [[ -n "$target" ]]; then
+    sed -i \
+      -e "s|0\.0\.0\.0|127.0.0.1|g" \
+      -e "s|/app|${app_dir}|g" \
+      -e "s|gunicorn|${venv_dir}/bin/gunicorn|g" \
+      "$target"
+  fi
+}
+
+timetracker_stage_release() {
+  local version="$1"
+  local app_next="${TIMETRACKER_ROOT}/app.next"
+  local venv_next="${TIMETRACKER_ROOT}/.venv.next"
+  local tmp_tar tmp_extract req_tmp
+  tmp_tar="$(mktemp /tmp/timetracker.XXXXXX.tar.gz)"
+  tmp_extract="$(mktemp -d /tmp/timetracker-src.XXXXXX)"
+  req_tmp="$(mktemp /tmp/timetracker-req.XXXXXX.txt)"
+
+  if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 60 \
+    "https://github.com/${TIMETRACKER_GITHUB_REPO}/archive/refs/tags/v${version}.tar.gz" -o "$tmp_tar" 2>/dev/null; then
+    if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 60 \
+      "https://github.com/${TIMETRACKER_GITHUB_REPO}/archive/refs/tags/${version}.tar.gz" -o "$tmp_tar"; then
+      rm -rf "$tmp_tar" "$tmp_extract" "$req_tmp"
+      return 1
+    fi
+  fi
+
+  if ! tar -xzf "$tmp_tar" -C "$tmp_extract" --strip-components=1; then
+    rm -rf "$tmp_tar" "$tmp_extract" "$req_tmp"
+    return 1
+  fi
+  rm -f "$tmp_tar"
+
+  rm -rf "$app_next" "$venv_next"
+  mkdir -p "$app_next"
+  cp -a "${tmp_extract}/." "${app_next}/"
+  rm -rf "$tmp_extract"
+
+  if [[ -f "${app_next}/package.json" ]]; then
+    (cd "$app_next" && npm ci --no-audit --no-fund >/dev/null 2>&1 && npm run build:docker >/dev/null 2>&1) || true
+  fi
+
+  if [[ ! -f "${app_next}/requirements.txt" ]]; then
+    rm -rf "$app_next" "$venv_next" "$req_tmp"
+    return 1
+  fi
+  grep -vi '^psycogreen==' "${app_next}/requirements.txt" >"$req_tmp"
+
+  if ! uv venv --python 3.13 "$venv_next" >/dev/null 2>&1; then
+    rm -rf "$app_next" "$venv_next" "$req_tmp"
+    return 1
+  fi
+  if ! uv pip install --python "${venv_next}/bin/python" -r "$req_tmp" >/dev/null 2>&1; then
+    rm -rf "$app_next" "$venv_next" "$req_tmp"
+    return 1
+  fi
+  rm -f "$req_tmp"
+  if [[ -d "${app_next}/translations" ]]; then
+    (cd "$app_next" && "${venv_next}/bin/pybabel" compile -d translations >/dev/null 2>&1) || true
+  fi
+  timetracker_patch_start "$app_next" "${TIMETRACKER_ROOT}/.venv"
+  return 0
+}
+
+timetracker_rollback_and_probe() {
+  local app_dir="${TIMETRACKER_ROOT}/app"
+  local app_prev="${TIMETRACKER_ROOT}/app.previous"
+  local venv_dir="${TIMETRACKER_ROOT}/.venv"
+  local venv_prev="${TIMETRACKER_ROOT}/.venv.previous"
+
+  if [[ ! -d "$app_prev" || ! -d "$venv_prev" ]]; then
+    msg_error "Backup TimeTracker directories missing; rollback failed"
+    return 1
+  fi
+
+  systemctl stop timetracker 2>/dev/null || true
+  rm -rf "${app_dir}.failed" "${venv_dir}.failed"
+  [[ -e "$app_dir" ]] && mv "$app_dir" "${app_dir}.failed"
+  [[ -e "$venv_dir" ]] && mv "$venv_dir" "${venv_dir}.failed"
+  mv "$app_prev" "$app_dir"
+  mv "$venv_prev" "$venv_dir"
+
+  if ! systemctl restart timetracker; then
+    msg_error "Rollback failed to restart timetracker"
+    return 1
+  fi
+  if ! timetracker_wait_for_health; then
+    msg_error "Rolled back TimeTracker, but /_ready probe still failed"
+    return 1
+  fi
+  rm -rf "${app_dir}.failed" "${venv_dir}.failed"
+  msg_ok "Rolled back ${APP} and verified /_ready"
+  return 0
 }
 
 function update_script() {
@@ -157,105 +243,93 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -L /opt/timetracker/current && ! -x /opt/timetracker/current/bin/timetracker ]]; then
-    msg_error "No ${APP} Installation Found!"
-    exit 1
-  fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
-    exit 1
-  fi
-  if [[ ! -s "$TIMETRACKER_ENV_FILE" ]]; then
-    msg_error "TimeTracker env file ${TIMETRACKER_ENV_FILE} not found; reinstall ${APP}."
-    exit 1
+  if [[ ! -x /usr/local/bin/timetracker ]]; then
+    msg_error "No ${APP} installation found"
+    exit
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (timetracker-latest / timetracker-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag unless
-  # the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/timetracker-latest"
-    export TAP_RELEASE_BASE
+  if ! command -v node >/dev/null 2>&1; then
+    NODE_VERSION="22" setup_nodejs
   fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
-
-  # The version is pinned deliberately. tap_pkg_update's "latest"
-  # resolution reads a manifest with a top-level packages/artifacts
-  # array, but the per-package tap release ships a releases-shaped
-  # manifest ({"schema_version":1,"package":...,"latest":...,
-  # "releases":{"5.24.0":{"linux-x86_64":{...}}}}), so resolving
-  # "latest" finds no entry and fails closed. Keep the pin in step with
-  # homebrew-tap Formula/timetracker.rb (v5.24.0) and pkg/packages.json
-  # once a standalone package entry exists; a newer tap build is picked
-  # up when this script's pin is bumped.
-  local version="5.24.0"
-
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch
-  # or verification failure.
-  local current_before=""
-  current_before=$(readlink /opt/timetracker/current 2>/dev/null || true)
-  if ! tap_pkg_update timetracker "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/timetracker/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      timetracker_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
-    exit 1
+  if ! command -v uv >/dev/null 2>&1; then
+    PYTHON_VERSION="3.13" setup_uv
   fi
-  ln -sf /opt/timetracker/current/bin/timetracker /usr/local/bin/timetracker
-  msg_ok "Updated ${APP} package"
 
-  msg_info "Restarting Service"
-  if ! systemctl restart timetracker; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    timetracker_rollback_and_probe
-    exit 1
+  local version=""
+  version="$(timetracker_resolve_version "${TIMETRACKER_VERSION:-}")" || exit 1
+
+  local current_version=""
+  if [[ -f "${TIMETRACKER_ROOT}/version.txt" ]]; then
+    current_version="$(cat "${TIMETRACKER_ROOT}/version.txt")"
   fi
-  msg_ok "Restarted Service"
 
-  # A swapped-in package can pass checksum verification yet fail to serve
-  # (for example an unrelocated venv python or missing host library).
-  # Probe the readiness route before reporting success; on failure roll
-  # back, restart the previous version, and probe that too.
-  if timetracker_wait_for_health; then
-    msg_ok "Updated successfully!"
+  if [[ -n "$current_version" && "$current_version" == "$version" && -z "${TIMETRACKER_FORCE_UPDATE:-}" ]]; then
+    msg_ok "${APP} is already at version ${version}"
     exit 0
   fi
-  msg_error "${APP} did not pass the /_ready probe on the updated package; rolling back"
-  timetracker_rollback_and_probe
-  exit 1
+
+  msg_info "Staging ${APP} ${version} before stopping service"
+  if ! timetracker_stage_release "$version"; then
+    msg_error "Failed to stage ${APP} ${version}; existing installation untouched"
+    exit 1
+  fi
+  msg_ok "Staged ${APP} ${version}"
+
+  local app_dir="${TIMETRACKER_ROOT}/app"
+  local app_next="${TIMETRACKER_ROOT}/app.next"
+  local app_prev="${TIMETRACKER_ROOT}/app.previous"
+  local venv_dir="${TIMETRACKER_ROOT}/.venv"
+  local venv_next="${TIMETRACKER_ROOT}/.venv.next"
+  local venv_prev="${TIMETRACKER_ROOT}/.venv.previous"
+
+  msg_info "Stopping ${APP} service"
+  systemctl stop timetracker 2>/dev/null || true
+
+  rm -rf "$app_prev" "$venv_prev"
+  [[ -e "$app_dir" ]] && mv "$app_dir" "$app_prev"
+  [[ -e "$venv_dir" ]] && mv "$venv_dir" "$venv_prev"
+  mv "$app_next" "$app_dir"
+  mv "$venv_next" "$venv_dir"
+
+  msg_info "Restarting ${APP}"
+  if ! systemctl restart timetracker; then
+    msg_error "Service restart failed after swap, rolling back"
+    timetracker_rollback_and_probe || true
+    exit 1
+  fi
+
+  msg_info "Verifying ${APP} /_ready"
+  if ! timetracker_wait_for_health; then
+    msg_error "/_ready probe failed after swap, rolling back"
+    timetracker_rollback_and_probe || true
+    exit 1
+  fi
+
+  printf '%s\n' "$version" > "${TIMETRACKER_ROOT}/version.txt"
+  rm -rf "$app_prev" "$venv_prev"
+  msg_ok "Updated ${APP} to ${version}"
+  exit
 }
 
-start
-build_container
-description
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+  TIMETRACKER_HOST="${TIMETRACKER_HOST:-$TIMETRACKER_DEFAULT_HOST}"
+  TIMETRACKER_PORT="${TIMETRACKER_PORT:-$TIMETRACKER_DEFAULT_PORT}"
 
-# The footer is built as one printf -v string (colour vars as %s args,
-# reset hoisted into CL_RESET) and printed with a single echo so no
-# repeated empty literal is emitted per line (Sonar shell:S1192). The
-# dashboard address is printed scheme-less; the preceding line tells
-# clients it is plain HTTP with no TLS listener configured.
-readonly CL_RESET="${CL}"
-TIMETRACKER_PORT="$(timetracker_config_port)"
-msg_ok "Completed Successfully!\n"
-printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s TimeTracker dashboard (plain HTTP on the container loopback bind; the packaged launcher has no TLS listener configured):%s\n%s%s%s%s:%s%s\n%s%s Service secrets and settings: /opt/timetracker/timetracker.env (mode 0600); the generated SECRET_KEY is never printed here.%s\n%s%s SECRET_KEY is required and was generated once at install time; it is preserved across reinstall/update and never regenerated over an existing env file. Back it up with /opt/timetracker/var/timetracker and any external database.%s\n%s%s The service binds loopback 127.0.0.1:%s by default (the tap formula service bind; the packaged launcher patches gunicorn to 127.0.0.1). Front the port with a TLS reverse proxy on your public hostname for LAN or public use; do not expose the plain-HTTP bind raw to the internet.%s\n%s%s Database: SQLite at /opt/timetracker/var/timetracker/timetracker.db by default (upstream local-test path). For production PostgreSQL, set DATABASE_URL in the env file before first start; switching later starts a fresh empty database.%s\n%s%s Updates via /usr/bin/update use tap_pkg_update with the exact pinned version 5.24.0 (the per-package timetracker-latest release ships a releases-shaped manifest, so latest resolution fails closed), then restart and probe /_ready with rollback. Until the standalone timetracker artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated.%s\n%s%s Upstream limits: the app alone is packaged (Peppol bridge, Ollama and Redis are not bundled; optional Redis is external). Invoice PDFs use WeasyPrint (pango/cairo/gdk-pixbuf), receipt OCR uses tesseract; GPL-3.0-only licence.%s\n%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback timetracker && systemctl restart timetracker%s' \
-  "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${TIMETRACKER_PORT}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${TIMETRACKER_PORT}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}"
-echo -e "${_cs_footer}"
+  if ! timetracker_host_valid "$TIMETRACKER_HOST"; then
+    msg_error "Invalid TIMETRACKER_HOST '${TIMETRACKER_HOST}' (must be 127.0.0.1 or localhost)"
+    exit 1
+  fi
+  timetracker_port_valid "TIMETRACKER_PORT" "$TIMETRACKER_PORT" || exit 1
+
+  export var_timetracker_host="$TIMETRACKER_HOST"
+  export var_timetracker_port="$TIMETRACKER_PORT"
+
+  start
+  build_container
+  description
+
+  msg_ok "Completed successfully!\n"
+  echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
+  echo -e "${INFO}${YW} Access it inside the container or via an authenticated reverse proxy:${CL}"
+  echo -e "${TAB}${GATEWAY}${BGN}http://${TIMETRACKER_HOST}:${TIMETRACKER_PORT}${CL}"
+fi

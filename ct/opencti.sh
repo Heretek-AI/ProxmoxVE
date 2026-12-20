@@ -2,13 +2,14 @@
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
 # shellcheck source=/dev/null
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
-# Author: BillyOutlast
+source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_URL}/core/build.func")
+# Copyright (c) 2021-2026 community-scripts ORG
+# Author: Heretek-AI
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/OpenCTI-Platform/opencti
 
 APP="OpenCTI"
-var_tags="${var_tags:-security;threat-intelligence;cti}"
+var_tags="${var_tags:-threat-intelligence;security;stix2}"
 var_cpu="${var_cpu:-4}"
 var_ram="${var_ram:-8192}"
 var_disk="${var_disk:-30}"
@@ -16,111 +17,204 @@ var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
-# Only exported variables reach the install script through lxc-attach.
-# OpenCTI's httpServer.listen(PORT) has no bind-host knob, so the
-# platform listens on ALL interfaces on APP__PORT (plain HTTP); front
-# it with your own TLS reverse proxy and/or firewall. var_opencti_host
-# is the public hostname used to build APP__BASE_URL when
-# var_opencti_base_url is empty; var_opencti_port overrides 18143.
-export var_opencti_host="${var_opencti_host:-}"
-export var_opencti_port="${var_opencti_port:-}"
-export var_opencti_base_url="${var_opencti_base_url:-}"
-
 header_info "$APP"
 variables
-# Guarantee the slug matches install/opencti-install.sh regardless of
-# how variables() derives NSAPP/var_install from APP.
 NSAPP="opencti"
 var_install="${NSAPP}-install"
 color
 catch_errors
 
-# Stable per-service env file outside the versioned tap keg (mirrors
-# the formula's brew-services opencti.env, but survives 'current'
-# swaps). It holds the admin/encryption/dependency secrets, so it is
-# mode 0600.
-OPENCTI_ENV_FILE="/opt/opencti/opencti.env"
+OPENCTI_DEFAULT_PORT="18143"
+OPENCTI_DEFAULT_VERSION="7.261215.0"
+OPENCTI_ROOT="/opt/opencti"
+OPENCTI_ENV_FILE="${OPENCTI_ROOT}/opencti.env"
+OPENCTI_GITHUB_REPO="OpenCTI-Platform/opencti"
+
+opencti_port_valid() {
+  local name="$1" port="$2"
+  [[ "$port" =~ ^[0-9]{1,5}$ ]] && (( 10#$port >= 1 && 10#$port <= 65535 )) || {
+    msg_error "${name} must be 1..65535 (got '${port}')"
+    return 1
+  }
+}
+
+opencti_base_url_valid() {
+  local url="$1"
+  [[ "$url" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$ ]] || return 1
+  if [[ "$url" =~ :([0-9]+)$ ]]; then
+    local p="${BASH_REMATCH[1]}"
+    (( ${#p} <= 5 && 10#$p >= 1 && 10#$p <= 65535 )) || return 1
+  fi
+  return 0
+}
+
+opencti_version_valid() {
+  local version="$1"
+  [[ -n "$version" && "$version" != "latest" && "$version" =~ ^v?[0-9]+(\.[0-9A-Za-z-]+)*$ ]]
+}
 
 opencti_env_value() {
   local key="$1"
-  sed -n "s/^${key}=//p" "$OPENCTI_ENV_FILE" 2>/dev/null | tail -n 1
-}
-
-# APP__PORT from the env file (operator-editable after install),
-# falling back to the tap registry port 18143 when unset or malformed.
-opencti_env_port() {
-  local port=""
-  if [[ -s "$OPENCTI_ENV_FILE" ]]; then
-    port="$(opencti_env_value APP__PORT)"
-  fi
-  case "$port" in
-  '' | *[!0-9]*)
-    port="18143"
-    ;;
-  *)
-    if [[ ${#port} -gt 5 ]]; then
-      port="18143"
-    elif ((10#$port < 1 || 10#$port > 65535)); then
-      port="18143"
-    else
-      port=$((10#$port))
+  local line
+  [[ -r "$OPENCTI_ENV_FILE" ]] || return 1
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%%$'\r'}"
+    line="${line#"${line%%[![:space:]]*}"}"
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    [[ "$line" == *=* ]] || continue
+    local lhs="${line%%=*}"
+    lhs="${lhs%"${lhs##*[![:space:]]}"}"
+    [[ "$lhs" == "$key" ]] || continue
+    local val="${line#*=}"
+    val="${val#"${val%%[![:space:]]*}"}"
+    val="${val%"${val##*[![:space:]]}"}"
+    if [[ ${#val} -ge 2 ]]; then
+      if [[ ( "$val" == \"*\" ) || ( "$val" == \'*\' ) ]]; then
+        val="${val:1:${#val}-2}"
+      fi
     fi
-    ;;
-  esac
-  printf '%s\n' "$port"
+    printf '%s\n' "$val"
+    return 0
+  done < "$OPENCTI_ENV_FILE"
+  return 1
 }
 
-# One bounded probe of the platform health route. GET /health with the
-# configured APP__HEALTH_ACCESS_KEY answers HTTP 200 with
-# {"status":"success"} once the platform is initialized and the health
-# monitor reports Elasticsearch/S3/RabbitMQ/Redis healthy; a default
-# ChangeMe or wrong key answers 401. Never prints the key.
-opencti_health_once() {
-  local port="$1" health_key probe_url probe code body
-  health_key="$(opencti_env_value APP__HEALTH_ACCESS_KEY)"
-  if [[ -z "$health_key" ]]; then
-    return 1
+opencti_env_port() {
+  local val
+  val="$(opencti_env_value "APP__PORT" || true)"
+  if [[ "$val" =~ ^[0-9]{1,5}$ ]] && (( 10#$val >= 1 && 10#$val <= 65535 )); then
+    printf '%s\n' "$((10#$val))"
+  else
+    printf '%s\n' "$OPENCTI_DEFAULT_PORT"
   fi
-  probe_url="http://127.0.0.1:${port}/health?health_access_key=${health_key}"
-  probe="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
-  code="${probe##*$'\n'}"
-  body="${probe%$'\n'*}"
-  body="${body//$'\n'/}"
-  [[ "$code" == "200" && "$body" == *'"status"'* && "$body" == *'"success"'* ]]
+}
+
+opencti_health_once() {
+  local port="$1"
+  local key body code
+  key="$(opencti_env_value "APP__HEALTH_ACCESS_KEY" || true)"
+  local url="http://127.0.0.1:${port}/health"
+  [[ -n "$key" ]] && url="http://127.0.0.1:${port}/health?health_access_key=${key}"
+  body="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$url" 2>/dev/null || true)"
+  code="${body##*$'\n'}"
+  [[ "$code" == "200" ]] || return 1
+  grep -qiE '"status"\s*:\s*"success"|ok' <<< "${body%$'\n'*}"
 }
 
 opencti_wait_for_health() {
-  local deadline port
+  local port deadline
+  port="$(opencti_env_port)"
   deadline=$((SECONDS + 240))
-  while ((SECONDS < deadline)); do
-    port="$(opencti_env_port)"
+  while (( SECONDS < deadline )); do
     if opencti_health_once "$port"; then
       return 0
     fi
-    sleep 5
+    sleep 3
   done
   return 1
 }
 
-# Roll the tap package back, relink both launchers, restart the
-# platform, and probe it. Used when an update fails after the current
-# swap (restart or probe failure).
-opencti_rollback_and_probe() {
-  if tap_pkg_rollback opencti; then
-    ln -sf /opt/opencti/current/bin/opencti /usr/local/bin/opencti
-    ln -sf /opt/opencti/current/bin/opencti-worker /usr/local/bin/opencti-worker
-    systemctl restart opencti || true
-    if opencti_wait_for_health; then
-      if systemctl is-enabled -q opencti-worker 2>/dev/null; then
-        systemctl restart opencti-worker || true
-      fi
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the /health probe; check journalctl -u opencti"
+opencti_resolve_version() {
+  local requested="${1:-}"
+  if [[ -n "$requested" ]]; then
+    if ! opencti_version_valid "$requested"; then
+      msg_error "Invalid OPENCTI_VERSION '${requested}'"
+      return 1
     fi
-  else
-    msg_error "Rollback failed; check journalctl -u opencti"
+    printf '%s\n' "${requested#v}"
+    return 0
   fi
+
+  local tag=""
+  tag="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 15 \
+    "https://api.github.com/repos/${OPENCTI_GITHUB_REPO}/releases/latest" 2>/dev/null |
+    sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1 || true)"
+  tag="${tag#v}"
+  if [[ -n "$tag" ]] && opencti_version_valid "$tag"; then
+    printf '%s\n' "$tag"
+  else
+    printf '%s\n' "$OPENCTI_DEFAULT_VERSION"
+  fi
+}
+
+opencti_stage_release() {
+  local version="$1"
+  local app_next="${OPENCTI_ROOT}/app.next"
+  local venv_next="${OPENCTI_ROOT}/.venv.next"
+  local tmp_tar
+  tmp_tar="$(mktemp /tmp/opencti.XXXXXX.tar.gz)"
+
+  if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 120 \
+    "https://github.com/${OPENCTI_GITHUB_REPO}/releases/download/${version}/opencti-release-${version}.tar.gz" -o "$tmp_tar" 2>/dev/null; then
+    if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 120 \
+      "https://github.com/${OPENCTI_GITHUB_REPO}/releases/download/v${version}/opencti-release-v${version}.tar.gz" -o "$tmp_tar"; then
+      rm -f "$tmp_tar"
+      return 1
+    fi
+  fi
+
+  rm -rf "$app_next" "$venv_next"
+  mkdir -p "$app_next"
+  if ! tar -xzf "$tmp_tar" -C "$app_next" --strip-components=1; then
+    rm -rf "$tmp_tar" "$app_next"
+    return 1
+  fi
+  rm -f "$tmp_tar"
+
+  if [[ -d "${app_next}/opencti-graphql/node_modules/node-calls-python" ]]; then
+    if ! (cd "${app_next}/opencti-graphql/node_modules/node-calls-python" && node ../node-gyp/bin/node-gyp.js rebuild >/dev/null 2>&1); then
+      rm -rf "$app_next"
+      return 1
+    fi
+  fi
+
+  local py313
+  py313="$(command -v python3.13 || echo /usr/bin/python3.13)"
+  if ! uv venv --python "$py313" "$venv_next" >/dev/null 2>&1; then
+    rm -rf "$app_next" "$venv_next"
+    return 1
+  fi
+  if [[ -f "${app_next}/opencti-graphql/src/python/requirements.txt" ]]; then
+    if ! uv pip install --python "${venv_next}/bin/python" \
+      -r "${app_next}/opencti-graphql/src/python/requirements.txt" \
+      "opentelemetry-exporter-prometheus==0.56b0" >/dev/null 2>&1; then
+      rm -rf "$app_next" "$venv_next"
+      return 1
+    fi
+  fi
+  return 0
+}
+
+opencti_rollback_and_probe() {
+  local app_dir="${OPENCTI_ROOT}/app"
+  local app_prev="${OPENCTI_ROOT}/app.previous"
+  local venv_dir="${OPENCTI_ROOT}/.venv"
+  local venv_prev="${OPENCTI_ROOT}/.venv.previous"
+
+  if [[ ! -d "$app_prev" || ! -d "$venv_prev" ]]; then
+    msg_error "Backup OpenCTI release directories missing; rollback failed"
+    return 1
+  fi
+
+  systemctl stop opencti opencti-worker 2>/dev/null || true
+  rm -rf "${app_dir}.failed" "${venv_dir}.failed"
+  [[ -e "$app_dir" ]] && mv "$app_dir" "${app_dir}.failed"
+  [[ -e "$venv_dir" ]] && mv "$venv_dir" "${venv_dir}.failed"
+  mv "$app_prev" "$app_dir"
+  mv "$venv_prev" "$venv_dir"
+
+  if ! systemctl restart opencti; then
+    msg_error "Rollback failed to restart opencti"
+    return 1
+  fi
+  systemctl restart opencti-worker 2>/dev/null || true
+  if ! opencti_wait_for_health; then
+    msg_error "Rolled back OpenCTI, but /health probe still failed"
+    return 1
+  fi
+  rm -rf "${app_dir}.failed" "${venv_dir}.failed"
+  msg_ok "Rolled back ${APP} and verified /health"
+  return 0
 }
 
 function update_script() {
@@ -128,134 +222,94 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -L /opt/opencti/current && ! -x /opt/opencti/current/bin/opencti ]]; then
-    msg_error "No ${APP} Installation Found!"
-    exit 1
-  fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
-    exit 1
-  fi
-  if [[ ! -s "$OPENCTI_ENV_FILE" ]]; then
-    msg_error "OpenCTI env file ${OPENCTI_ENV_FILE} not found; reinstall ${APP}."
-    exit 1
+  if [[ ! -x /usr/local/bin/opencti ]]; then
+    msg_error "No ${APP} installation found"
+    exit
   fi
 
-  # The standalone package's relaunched platform requires Node 24.x on
-  # PATH (the tap node@24 runtime the package is built against); fail
-  # before touching the tap package when the runtime no longer matches.
-  local node_major=""
-  node_major="$(node -v 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p')"
-  if [[ "$node_major" != "24" ]]; then
-    msg_error "${APP} requires Node 24.x on PATH (found: ${node_major:-none}); reinstall ${APP} to provision it."
+  if ! command -v node >/dev/null 2>&1; then
+    NODE_VERSION="24" setup_nodejs
+  fi
+  if ! command -v uv >/dev/null 2>&1; then
+    PYTHON_VERSION="3.13" setup_uv
+  fi
+
+  local version=""
+  version="$(opencti_resolve_version "${OPENCTI_VERSION:-}")" || exit 1
+
+  local current_version=""
+  if [[ -f "${OPENCTI_ROOT}/version.txt" ]]; then
+    current_version="$(cat "${OPENCTI_ROOT}/version.txt")"
+  fi
+
+  if [[ -n "$current_version" && "$current_version" == "$version" && -z "${OPENCTI_FORCE_UPDATE:-}" ]]; then
+    msg_ok "${APP} is already at version ${version}"
+    exit 0
+  fi
+
+  msg_info "Staging ${APP} ${version} before stopping service"
+  if ! opencti_stage_release "$version"; then
+    msg_error "Failed to stage ${APP} ${version}; existing installation untouched"
     exit 1
   fi
+  msg_ok "Staged ${APP} ${version}"
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (opencti-latest / opencti-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag
-  # unless the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/opencti-latest"
-    export TAP_RELEASE_BASE
-  fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
+  local app_dir="${OPENCTI_ROOT}/app"
+  local app_next="${OPENCTI_ROOT}/app.next"
+  local app_prev="${OPENCTI_ROOT}/app.previous"
+  local venv_dir="${OPENCTI_ROOT}/.venv"
+  local venv_next="${OPENCTI_ROOT}/.venv.next"
+  local venv_prev="${OPENCTI_ROOT}/.venv.previous"
 
-  # The version is pinned deliberately. tap_pkg_update's "latest"
-  # resolution reads a manifest with a top-level packages/artifacts
-  # array, but the per-package tap release ships a releases-shaped
-  # manifest ({"schema_version":1,"package":...,"latest":...,
-  # "releases":{"7.261215.0":{"linux-x86_64":{...}}}}), so resolving
-  # "latest" finds no entry and fails closed. Keep the pin in step with
-  # homebrew-tap pkg/packages.json.
-  local version="7.261215.0"
+  msg_info "Stopping ${APP} services"
+  systemctl stop opencti-worker opencti 2>/dev/null || true
 
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an
-  # unconditional rollback would silently downgrade to .previous on a
-  # transient fetch or verification failure.
-  local current_before="" current_after="" activated="false"
-  current_before=$(readlink /opt/opencti/current 2>/dev/null || true)
-  if ! tap_pkg_update opencti "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    current_after=$(readlink /opt/opencti/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      opencti_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
-    exit 1
-  fi
-  current_after=$(readlink /opt/opencti/current 2>/dev/null || true)
-  if [[ "$current_after" != "$current_before" ]]; then
-    activated="true"
-  fi
-  ln -sf /opt/opencti/current/bin/opencti /usr/local/bin/opencti
-  ln -sf /opt/opencti/current/bin/opencti-worker /usr/local/bin/opencti-worker
-  msg_ok "Updated ${APP} package"
+  rm -rf "$app_prev" "$venv_prev"
+  [[ -e "$app_dir" ]] && mv "$app_dir" "$app_prev"
+  [[ -e "$venv_dir" ]] && mv "$venv_dir" "$venv_prev"
+  mv "$app_next" "$app_dir"
+  mv "$venv_next" "$venv_dir"
 
-  # The platform applies its own schema/data migrations on startup; the
-  # env file and /opt/opencti/var/opencti live outside the versioned keg
-  # and persist across the swap.
-  msg_info "Restarting Service"
+  msg_info "Restarting ${APP} services"
   if ! systemctl restart opencti; then
-    if [[ "$activated" == "true" ]]; then
-      msg_error "Failed to restart ${APP} on the updated package; rolling back"
-      opencti_rollback_and_probe
-    else
-      msg_error "Failed to restart ${APP}; package version was already current, not rolling back"
-    fi
+    msg_error "Service restart failed after swap, rolling back"
+    opencti_rollback_and_probe || true
     exit 1
   fi
-  msg_ok "Restarted Service"
+  systemctl restart opencti-worker 2>/dev/null || true
 
-  # A swapped-in package can pass checksum verification yet fail to
-  # serve (for example a missing libpython3.13 or an app boot error).
-  # Probe the platform /health route before reporting success; on
-  # failure roll back only if this update activated a different
-  # package, then restart the previous version and probe that too.
+  msg_info "Verifying ${APP} /health"
   if ! opencti_wait_for_health; then
-    if [[ "$activated" == "true" ]]; then
-      msg_error "${APP} did not pass the /health probe on the updated package; rolling back"
-      opencti_rollback_and_probe
-    else
-      msg_error "${APP} did not pass the /health probe; package version was already current, not rolling back"
-    fi
+    msg_error "/health probe failed after swap, rolling back"
+    opencti_rollback_and_probe || true
     exit 1
   fi
 
-  if systemctl is-enabled -q opencti-worker 2>/dev/null; then
-    if ! systemctl restart opencti-worker; then
-      msg_error "Platform updated and healthy, but restarting the ${APP} worker failed; check journalctl -u opencti-worker"
-      exit 1
-    fi
-  fi
-  msg_ok "Updated successfully!"
-  exit 0
+  printf '%s\n' "$version" > "${OPENCTI_ROOT}/version.txt"
+  rm -rf "$app_prev" "$venv_prev"
+  msg_ok "Updated ${APP} to ${version}"
+  exit
 }
 
-start
-build_container
-description
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+  OPENCTI_PORT="${OPENCTI_PORT:-$OPENCTI_DEFAULT_PORT}"
+  OPENCTI_BASE_URL="${OPENCTI_BASE_URL:-http://127.0.0.1:${OPENCTI_PORT}}"
 
-# The footer is built as one printf -v string (colour vars as %s
-# args, reset hoisted into CL_RESET) and printed with a single echo,
-# so no empty string literal is repeated per line (Sonar shell:S1192).
-# The dashboard address is printed scheme-less; the preceding line
-# tells clients it is plain HTTP with no TLS listener configured.
-readonly CL_RESET="${CL}"
-msg_ok "Completed Successfully!\n"
-printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s OpenCTI dashboard (plain HTTP on the container address; the packaged platform has no TLS listener configured):%s\n%s%s%s%s:%s%s\n%s%s Initial admin credentials and secrets: /root/opencti-credentials.txt (mode 0600, root only) and /opt/opencti/opencti.env (mode 0600); never printed here. Change the generated admin password after first sign-in and keep the env file private.%s\n%s%s Managed backing services run loopback-only in this container: Elasticsearch 8 (127.0.0.1:9200), Redis (127.0.0.1:6379, password-protected), RabbitMQ (127.0.0.1:5672, management 127.0.0.1:15672, distribution 127.0.0.1:25672, epmd 127.0.0.1:4369), and Silo S3 (127.0.0.1:9000, console 127.0.0.1:9001). The opencti-worker service is enabled for connector/ingestion queues; connector images are not bundled.%s\n%s%s The platform binds ALL interfaces on APP__PORT (default 18143; upstream httpServer.listen has no bind-host knob) in plain HTTP. Set APP__BASE_URL in /opt/opencti/opencti.env to your public origin, front the port with your own TLS reverse proxy and/or firewall, and restart opencti; do not expose the plain-HTTP port raw to the internet.%s\n%s%s SMTP is disabled by default (SMTP__ENABLED=false); configure a relay and edit the env file, then restart opencti. OpenCTI Community Edition is Apache-2.0; Enterprise Edition features require a separate Filigran licence.%s\n%s%s Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 7.261215.0 (the per-package opencti-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; keep the pin in step with homebrew-tap pkg/packages.json), relink the launchers, restart opencti, gate on the bounded /health probe, and roll back to the previous version on failure. Until the standalone opencti artifact is published, install and update fail closed.%s\n%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback opencti && systemctl restart opencti; once the /health probe passes, run: systemctl is-enabled -q opencti-worker && systemctl restart opencti-worker%s' \
-  "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${var_opencti_port:-18143}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}"
-echo -e "${_cs_footer}"
+  opencti_port_valid "OPENCTI_PORT" "$OPENCTI_PORT" || exit 1
+  if ! opencti_base_url_valid "$OPENCTI_BASE_URL"; then
+    msg_error "Invalid OPENCTI_BASE_URL '${OPENCTI_BASE_URL}'"
+    exit 1
+  fi
+
+  export var_opencti_port="$OPENCTI_PORT"
+  export var_opencti_base_url="$OPENCTI_BASE_URL"
+
+  start
+  build_container
+  description
+
+  msg_ok "Completed successfully!\n"
+  echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
+  echo -e "${INFO}${YW} Access it via an authenticated reverse proxy pointing at:${CL}"
+  echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:${OPENCTI_PORT}${CL}"
+fi

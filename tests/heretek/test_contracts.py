@@ -452,30 +452,139 @@ def _has_heretek_header(text: str, lines: int = 10) -> bool:
     return any("Heretek-AI/ProxmoxVE" in line for line in text.splitlines()[:lines])
 
 
-_SLUG_ASSIGN_LHS_RE = re.compile(r"^(?:export\s+)?(NSAPP|var_install)=(.*)$")
+_SLUG_VARS = r"(?:APP|NSAPP|var_install)"
+_SLUG_ASSIGN_LHS_RE = re.compile(rf"^(?:export\s+)?({_SLUG_VARS})=(.*)$")
 _SLUG_UNSUPPORTED_RE = re.compile(
-    r"^(?:(?:declare|typeset|readonly|export)(?:\s+(?:[-+]\w+|--))*\s+)?(?:NSAPP|var_install)\+?="
+    rf"^(?:(?:declare|typeset|readonly|export)(?=\s).*\s"
+    rf"|(?:[A-Za-z_]\w*=(?:\"[^\"]*\"|'[^']*'|[^\s\"'`$;|&<>()]*)\s+)*)"
+    rf"{_SLUG_VARS}\+?="
 )
 _SLUG_DQ_RHS_RE = re.compile(r'^"([^"]*)"(?:\s+#.*)?$')
 _SLUG_SQ_RHS_RE = re.compile(r"^'([^']*)'(?:\s+#.*)?$")
 _SLUG_UQ_RHS_RE = re.compile(r"""^([^\s"'#`;|&<>()]*)(?:\s+#.*)?$""")
+_SLUG_FUNC_START_RE = re.compile(
+    r"^(?:function\s+[A-Za-z_][\w-]*(?:\s*\(\))?|[A-Za-z_][\w-]*\s*\(\))\s*(?:\{|$)"
+)
+_SLUG_HEREDOC_START_RE = re.compile(
+    r"""(?<!<)<<(?!<)-?\s*['"]?([A-Za-z_]\w*)['"]?"""
+)
+
+
+def _slug_unquoted_brace_delta(line: str) -> int:
+    """Count top-level bash block brace depth change on a line."""
+    delta = 0
+    in_sq = False
+    in_dq = False
+    escaped = False
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
+        if escaped:
+            escaped = False
+            i += 1
+            continue
+        if in_sq:
+            if ch == "'":
+                in_sq = False
+            i += 1
+            continue
+        if ch == "\\":
+            escaped = True
+            i += 1
+            continue
+        if in_dq:
+            if ch == '"':
+                in_dq = False
+            i += 1
+            continue
+        if ch == "'":
+            in_sq = True
+        elif ch == '"':
+            in_dq = True
+        elif ch == "#" and (i == 0 or line[i - 1] in " \t;|&("):
+            break
+        elif ch == "$" and i + 1 < n and line[i + 1] == "{":
+            i += 2
+            pdepth = 1
+            while i < n and pdepth > 0:
+                if line[i] == "\\":
+                    i += 2
+                    continue
+                if line[i] == "{":
+                    pdepth += 1
+                elif line[i] == "}":
+                    pdepth -= 1
+                i += 1
+            continue
+        elif ch == "{":
+            if m := re.match(r"\{\d+(?:,\d*)?\}", line[i:]):
+                i += m.end()
+                continue
+            delta += 1
+        elif ch == "}":
+            delta -= 1
+        i += 1
+    return delta
+
+
+def _reject_slug_assignments_in_func(segment: str) -> None:
+    """Reject top-level-style slug assignments placed inside a function body."""
+    for part in segment.split(";"):
+        stmt = part.strip().lstrip("{ \t")
+        if not stmt or stmt.startswith("#") or stmt == "}":
+            continue
+        if _SLUG_ASSIGN_LHS_RE.match(stmt) or _SLUG_UNSUPPORTED_RE.match(stmt):
+            raise ValueError(f"Unsupported slug assignment inside function: {stmt!r}")
 
 
 def _resolved_var_install(text: str) -> str:
     """Mirror core variables(): APP -> NSAPP -> var_install, then ct pins."""
-    app_match = re.search(
-        r'^APP="([^"]*)"(?:[ \t]+#.*)?[ \t]*$', text, re.MULTILINE
-    )
-    if not app_match:
-        return ""
+    app_value: str | None = None
     nsapp = ""
     var_install = ""
+    func_depth = 0
+    pending_func = False
+    heredoc_end: str | None = None
+
     for line in text.splitlines():
+        if heredoc_end is not None:
+            if line.strip() == heredoc_end:
+                heredoc_end = None
+            continue
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
+        if m := _SLUG_HEREDOC_START_RE.search(stripped):
+            heredoc_end = m.group(1)
+        if (
+            func_depth == 0
+            and not pending_func
+            and _SLUG_FUNC_START_RE.match(stripped)
+        ):
+            if "{" in stripped:
+                inline_body = stripped[stripped.index("{") + 1 :]
+                func_depth = max(0, _slug_unquoted_brace_delta(stripped))
+                _reject_slug_assignments_in_func(inline_body)
+            else:
+                pending_func = True
+            continue
+        if pending_func:
+            if stripped.startswith("{"):
+                func_depth = max(0, _slug_unquoted_brace_delta(stripped))
+                pending_func = False
+                _reject_slug_assignments_in_func(stripped[1:])
+                continue
+            pending_func = False
+        if func_depth > 0:
+            _reject_slug_assignments_in_func(stripped)
+            func_depth = max(0, func_depth + _slug_unquoted_brace_delta(stripped))
+            continue
+
         if stripped == "variables":
-            nsapp = app_match.group(1).lower().replace(" ", "")
+            if app_value is None:
+                return ""
+            nsapp = app_value.lower().replace(" ", "")
             var_install = f"{nsapp}-install"
             continue
         lhs_match = _SLUG_ASSIGN_LHS_RE.match(stripped)
@@ -493,18 +602,24 @@ def _resolved_var_install(text: str) -> str:
         else:
             raise ValueError(f"Unsupported {name} assignment: {stripped!r}")
         if expand_vars:
-            value = re.sub(
-                r"\$\{NSAPP\}|\$NSAPP(?![A-Za-z0-9_])",
-                lambda _: nsapp,
-                value,
-            )
-            if "$" in value or "`" in value:
-                raise ValueError(f"Unsupported {name} assignment: {stripped!r}")
-        if name == "NSAPP":
+            if name == "APP":
+                if "$" in value or "`" in value:
+                    raise ValueError(f"Unsupported APP assignment: {stripped!r}")
+            else:
+                value = re.sub(
+                    r"\$\{NSAPP\}|\$NSAPP(?![A-Za-z0-9_])",
+                    lambda _: nsapp,
+                    value,
+                )
+                if "$" in value or "`" in value:
+                    raise ValueError(f"Unsupported {name} assignment: {stripped!r}")
+        if name == "APP":
+            app_value = value
+        elif name == "NSAPP":
             nsapp = value
         else:
             var_install = value
-    return var_install
+    return var_install if app_value is not None else ""
 
 
 def _vm_norm_slug(stem: str) -> str:
@@ -704,8 +819,19 @@ class DiscoveryTests(_ContractBase):
             "myapp-install",
         )
         self.assertEqual(
+            _resolved_var_install("APP='../evil'\nvariables\n"),
+            "../evil-install",
+        )
+        self.assertEqual(
             _resolved_var_install(
-                'APP="Redis"\nvariables\ndeclare OTHER=1\nlocal var_install=x\n'
+                'APP="Redis"\n'
+                "variables\n"
+                "declare OTHER=1\n"
+                "local var_install=x\n"
+                "local OTHER=1 var_install=x\n"
+                "update_script() {\n"
+                "  local var_install=x\n"
+                "}\n"
             ),
             "redis-install",
         )
@@ -716,8 +842,17 @@ class DiscoveryTests(_ContractBase):
             'APP="Redis"\nvariables\nreadonly var_install=x\n',
             'APP="Redis"\nvariables\nexport -n var_install=x\n',
             'APP="Redis"\nvariables\nexport var_install+=x\n',
+            'APP="Redis"\nvariables\nexport OTHER=1 var_install=../evil\n',
+            'APP="Redis"\nvariables\nexport OTHER=1 NSAPP=../x\n',
+            'APP="Redis"\nvariables\nOTHER=1 var_install=../evil\n',
             'APP="Redis"\nvariables\nvar_install+=-x\n',
             'APP="Redis"\nvariables\nNSAPP+=-x\n',
+            'APP="$(evil)"\nvariables\n',
+            'declare APP="Redis"\nvariables\n',
+            'export OTHER=1 APP="Redis"\nvariables\n',
+            'APP="SimpleX XFTP/SMP"\nvariables\nupdate_script() {\n  NSAPP="simplex-xftp"\n  var_install="${NSAPP}-install"\n}\n',
+            'APP="Redis"\nvariables\nfunction update_script {\n  var_install="custom-install"\n}\n',
+            'APP="Redis"\nvariables\nhelper() { var_install="custom-install"; }\n',
         ):
             with self.subTest(bad=bad):
                 with self.assertRaises(ValueError):

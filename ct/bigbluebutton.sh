@@ -122,21 +122,26 @@ bigbluebutton_wait_for_health() {
 }
 
 bigbluebutton_rollback_and_probe() {
-  local backup_dir="$1"
+  local backup_dir="$1" rc=0
   if [[ -d "${backup_dir}/upstream" ]]; then
     rm -rf "$BIGBLUEBUTTON_UPSTREAM_DIR"
-    cp -a "${backup_dir}/upstream" "$BIGBLUEBUTTON_UPSTREAM_DIR" || true
+    cp -a "${backup_dir}/upstream" "$BIGBLUEBUTTON_UPSTREAM_DIR" || rc=1
   fi
   if [[ -f "${backup_dir}/version" ]]; then
-    cp -a "${backup_dir}/version" "$BIGBLUEBUTTON_VERSION_FILE" || true
+    cp -a "${backup_dir}/version" "$BIGBLUEBUTTON_VERSION_FILE" || rc=1
+  fi
+  if ((rc != 0)); then
+    msg_error "Failed to restore ${APP} assets from backup; backup retained at ${backup_dir}"
+    return 1
   fi
   /usr/local/bin/bigbluebutton render >/dev/null 2>&1 || true
   systemctl restart bigbluebutton || true
   if bigbluebutton_wait_for_health; then
     msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-  else
-    msg_error "Rollback version also failed the /bigbluebutton/api probe; check journalctl -u bigbluebutton"
+    return 0
   fi
+  msg_error "Rollback version also failed the /bigbluebutton/api probe; check journalctl -u bigbluebutton"
+  return 1
 }
 
 function update_script() {
@@ -203,7 +208,10 @@ function update_script() {
 
   if ! /usr/local/bin/bigbluebutton render >/dev/null; then
     msg_error "Failed to render Compose stack from updated assets; rolling back"
-    bigbluebutton_rollback_and_probe "$backup_dir"
+    if ! bigbluebutton_rollback_and_probe "$backup_dir"; then
+      msg_error "Backup retained at ${backup_dir} for recovery"
+      exit 1
+    fi
     rm -rf "$backup_dir"
     exit 1
   fi
@@ -212,7 +220,10 @@ function update_script() {
   msg_info "Restarting Service"
   if ! systemctl restart bigbluebutton; then
     msg_error "Failed to restart ${APP}; rolling back"
-    bigbluebutton_rollback_and_probe "$backup_dir"
+    if ! bigbluebutton_rollback_and_probe "$backup_dir"; then
+      msg_error "Backup retained at ${backup_dir} for recovery"
+      exit 1
+    fi
     rm -rf "$backup_dir"
     exit 1
   fi
@@ -225,7 +236,10 @@ function update_script() {
     exit 0
   fi
   msg_error "${APP} did not pass the /bigbluebutton/api probe after update; rolling back"
-  bigbluebutton_rollback_and_probe "$backup_dir"
+  if ! bigbluebutton_rollback_and_probe "$backup_dir"; then
+    msg_error "Backup retained at ${backup_dir} for recovery"
+    exit 1
+  fi
   rm -rf "$backup_dir"
   exit 1
 }

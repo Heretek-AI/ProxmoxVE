@@ -40,6 +40,17 @@ deepdetect_env_value() {
   sed -n "s/^${key}=//p" "$DEEPDETECT_ENV_FILE" 2>/dev/null | tail -n 1
 }
 
+deepdetect_var_root() {
+  local configured=""
+  if [[ -s "$DEEPDETECT_ENV_FILE" ]]; then
+    configured="$(deepdetect_env_value DEEPDETECT_VAR || true)"
+  fi
+  case "$configured" in
+  /*) printf '%s\n' "$configured" ;;
+  *) printf '%s\n' "$DEEPDETECT_VAR_DIR" ;;
+  esac
+}
+
 deepdetect_config_host() {
   local host=""
   if [[ -s "$DEEPDETECT_ENV_FILE" ]]; then
@@ -108,17 +119,22 @@ deepdetect_wait_for_health() {
 }
 
 deepdetect_rollback_and_probe() {
-  local backup_dir="$1"
+  local backup_dir="$1" var_dir="${2:-$DEEPDETECT_VAR_DIR}" rc=0
   if [[ -d "${backup_dir}/cpu" ]]; then
-    rm -rf "${DEEPDETECT_VAR_DIR}/cpu"
-    cp -a "${backup_dir}/cpu" "${DEEPDETECT_VAR_DIR}/cpu" || true
+    rm -rf "${var_dir}/cpu"
+    cp -a "${backup_dir}/cpu" "${var_dir}/cpu" || rc=1
+  fi
+  if ((rc != 0)); then
+    msg_error "Failed to restore ${APP} runtime from backup; backup retained at ${backup_dir}"
+    return 1
   fi
   systemctl restart deepdetect || true
   if deepdetect_wait_for_health; then
     msg_error "Rolled back to the previous ${APP} runtime (healthy again); the update itself failed"
-  else
-    msg_error "Rollback runtime also failed the /info probe; check journalctl -u deepdetect"
+    return 0
   fi
+  msg_error "Rollback runtime also failed the /info probe; check journalctl -u deepdetect"
+  return 1
 }
 
 function update_script() {
@@ -143,11 +159,14 @@ function update_script() {
     exit 1
   fi
 
-  local backup_dir
+  local backup_dir var_dir
+  var_dir="$(deepdetect_var_root)"
   backup_dir="$(mktemp -d /opt/deepdetect/.backup.XXXXXX)"
   msg_info "Creating Backup"
-  if [[ -d "${DEEPDETECT_VAR_DIR}/cpu" ]]; then
-    cp -a "${DEEPDETECT_VAR_DIR}/cpu" "${backup_dir}/cpu"
+  if [[ -d "${var_dir}/cpu" ]] && ! cp -a "${var_dir}/cpu" "${backup_dir}/cpu"; then
+    rm -rf "$backup_dir"
+    msg_error "Failed to back up ${APP} runtime under ${var_dir}; running installation untouched"
+    exit 1
   fi
   msg_ok "Backup Created"
 
@@ -157,10 +176,15 @@ function update_script() {
     msg_error "OS package upgrade failed; running installation untouched"
     exit 1
   fi
-  if ! $STD env DEEPDETECT_VAR="$DEEPDETECT_VAR_DIR" /usr/local/bin/deepdetect-setup --repair; then
+  msg_info "Stopping ${APP} service before runtime repair"
+  systemctl stop deepdetect || true
+  if ! $STD env DEEPDETECT_VAR="$var_dir" /usr/local/bin/deepdetect-setup --repair; then
     msg_error "DeepDetect runtime repair failed; rolling back"
-    deepdetect_rollback_and_probe "$backup_dir"
-    rm -rf "$backup_dir"
+    if deepdetect_rollback_and_probe "$backup_dir" "$var_dir"; then
+      rm -rf "$backup_dir"
+    else
+      msg_error "Backup retained at ${backup_dir} for recovery"
+    fi
     exit 1
   fi
   msg_ok "Updated ${APP} runtime"
@@ -168,8 +192,11 @@ function update_script() {
   msg_info "Restarting Service"
   if ! systemctl restart deepdetect; then
     msg_error "Failed to restart ${APP}; rolling back"
-    deepdetect_rollback_and_probe "$backup_dir"
-    rm -rf "$backup_dir"
+    if deepdetect_rollback_and_probe "$backup_dir" "$var_dir"; then
+      rm -rf "$backup_dir"
+    else
+      msg_error "Backup retained at ${backup_dir} for recovery"
+    fi
     exit 1
   fi
   msg_ok "Restarted Service"
@@ -180,8 +207,11 @@ function update_script() {
     exit 0
   fi
   msg_error "${APP} did not pass the /info probe after update; rolling back"
-  deepdetect_rollback_and_probe "$backup_dir"
-  rm -rf "$backup_dir"
+  if deepdetect_rollback_and_probe "$backup_dir" "$var_dir"; then
+    rm -rf "$backup_dir"
+  else
+    msg_error "Backup retained at ${backup_dir} for recovery"
+  fi
   exit 1
 }
 

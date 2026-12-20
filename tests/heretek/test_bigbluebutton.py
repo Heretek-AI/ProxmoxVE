@@ -412,6 +412,31 @@ class BigBlueButtonInstallerTests(unittest.TestCase):
             self.assertEqual(version_file.read_text(), "old-sha\n")
             self.assertIn("Rolled back to the previous", proc.stdout)
 
+    def test_rollback_failure_keeps_backup_and_returns_nonzero(self) -> None:
+        fn = _extract_function(self.ct, "bigbluebutton_rollback_and_probe")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            upstream_dir = tmp / "upstream"
+            version_file = tmp / ".version"
+            backup = tmp / "backup"
+            (backup / "upstream").mkdir(parents=True)
+            (backup / "version").write_text("old-sha\n")
+            script = (
+                f'BIGBLUEBUTTON_UPSTREAM_DIR="{upstream_dir}"\n'
+                f'BIGBLUEBUTTON_VERSION_FILE="{version_file}"\n'
+                'APP="BigBlueButton"\n'
+                'cp() { return 1; }\n'
+                'systemctl() { return 0; }\n'
+                'bigbluebutton_wait_for_health() { return 0; }\n'
+                'msg_error() { echo "error:$*"; }\n'
+                + fn
+                + f'\nbigbluebutton_rollback_and_probe "{backup}"\n'
+            )
+            proc = self.run_bash(script)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertTrue((backup / "upstream").exists())
+            self.assertIn("backup retained", proc.stdout)
+
     # --- structural: ct script ----------------------------------------
 
     def test_ct_first_three_lines_fixed(self) -> None:
@@ -483,6 +508,8 @@ class BigBlueButtonInstallerTests(unittest.TestCase):
             self.installer,
         )
         self.assertIn("https://github.com/bigbluebutton/docker/archive/", self.installer)
+        self.assertIn('[[ ! "$bbb_ref" =~ ^[0-9a-fA-F]{40}$ ]]', self.installer)
+        self.assertIn("commits/${bbb_branch_ref}", self.installer)
         self.assertIn("cat <<'LAUNCHER' >/usr/local/bin/bigbluebutton", self.installer)
 
     def test_docker_setup_and_systemd_wiring(self) -> None:

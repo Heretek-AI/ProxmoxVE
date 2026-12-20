@@ -22,7 +22,13 @@ def _source_installer_cmd(body: str) -> list[str]:
         "setup_nodejs() { :; }; setup_rust() { :; }; fetch_and_deploy_gh_release() { :; }; "
         "motd_ssh() { :; }; customize() { :; }; cleanup_lxc() { :; }"
     )
-    script = f"FUNCTIONS_FILE_PATH={json.dumps(stub)}\nsource {json.dumps(str(INSTALL_PATH))}\n{body}\n"
+    script = (
+        f"FUNCTIONS_FILE_PATH={json.dumps(stub)}\n"
+        f"source {json.dumps(str(INSTALL_PATH))}\n"
+        "set -euo pipefail\n"
+        'reject() { if "$@"; then echo "expected failure: $*" >&2; exit 1; fi; }\n'
+        f"{body}\n"
+    )
     return ["bash", "-c", script]
 
 
@@ -90,21 +96,31 @@ class VaultlsInstallerTests(unittest.TestCase):
         self.assertLess(stop_idx, probe_idx)
         self.assertLess(probe_idx, ver_idx)
         self.assertIn("rolling back", update_section)
-        self.assertIn("mv \"${backup_dir}/frontend\" \"${app_root}/frontend\"", update_section)
+        self.assertIn("_vtls_service_identity", update_section)
+        self.assertIn('cp -a "${backup_dir}/frontend" "${app_root}/frontend"', update_section)
+        self.assertIn("Backup retained at ${backup_dir}", update_section)
 
     def test_host_port_and_probe_host_helpers(self) -> None:
         proc = subprocess.run(
             _source_installer_cmd(
                 """
                 vaultls_host_valid "127.0.0.1"
-                ! vaultls_host_valid ""
-                ! vaultls_host_valid "127.0.0.1 bad"
+                vaultls_host_valid "example.com"
+                vaultls_host_valid "::"
+                vaultls_host_valid "[::1]"
+                reject vaultls_host_valid ""
+                reject vaultls_host_valid "127.0.0.1 bad"
+                reject vaultls_host_valid "127.0.0.1;false"
+                reject vaultls_host_valid "example.com;false"
+                reject vaultls_host_valid "localhost:18063"
                 vaultls_port_valid "18063"
-                ! vaultls_port_valid "0"
-                ! vaultls_port_valid "70000"
-                ! vaultls_port_valid "abc"
+                reject vaultls_port_valid "0"
+                reject vaultls_port_valid "70000"
+                reject vaultls_port_valid "abc"
                 [[ "$(vaultls_probe_host '0.0.0.0')" == "127.0.0.1" ]]
-                [[ "$(vaultls_probe_host '::')" == "127.0.0.1" ]]
+                [[ "$(vaultls_probe_host '')" == "127.0.0.1" ]]
+                [[ "$(vaultls_probe_host '::')" == "[::1]" ]]
+                [[ "$(vaultls_probe_host '[::]')" == "[::1]" ]]
                 [[ "$(vaultls_probe_host '::1')" == "[::1]" ]]
                 [[ "$(vaultls_probe_host '[::1]')" == "[::1]" ]]
                 [[ "$(vaultls_probe_host '10.0.0.9')" == "10.0.0.9" ]]
@@ -135,6 +151,50 @@ class VaultlsInstallerTests(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0, msg=proc.stderr)
             self.assertEqual(stat.S_IMODE(env_path.stat().st_mode), 0o600)
+
+    def test_env_reader_last_assignment_wins(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            env_path = Path(td) / "vaultls.env"
+            env_path.write_text(
+                "VAULTLS_PORT=18063\nVAULTLS_PORT=18444\nVAULTLS_HOST=127.0.0.1\n",
+                encoding="utf-8",
+            )
+            proc = subprocess.run(
+                _source_installer_cmd(
+                    f"""
+                    [[ "$(vaultls_env_value VAULTLS_PORT {json.dumps(str(env_path))})" == "18444" ]]
+                    [[ "$(vaultls_config_port {json.dumps(str(env_path))})" == "18444" ]]
+                    """
+                ),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+
+    def test_health_probe_ipv6_wildcard_uses_ipv6_loopback(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            bin_dir = Path(td) / "bin"
+            bin_dir.mkdir()
+            log_file = Path(td) / "curl.log"
+            curl_stub = bin_dir / "curl"
+            curl_stub.write_text(
+                f"#!/usr/bin/env bash\necho \"$*\" >> {json.dumps(str(log_file))}\necho '1.4.1'\n",
+                encoding="utf-8",
+            )
+            curl_stub.chmod(0o755)
+            env = os.environ.copy()
+            env["PATH"] = f"{bin_dir}:{env['PATH']}"
+            proc = subprocess.run(
+                _source_installer_cmd('vaultls_health_once "::" 18063'),
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            args = log_file.read_text(encoding="utf-8")
+            self.assertIn("http://[::1]:18063/api/server/version", args)
 
     def test_prepare_mime_types_adds_crl(self) -> None:
         with tempfile.TemporaryDirectory() as td:

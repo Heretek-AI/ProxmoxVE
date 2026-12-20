@@ -104,7 +104,10 @@ openhands_rollback_and_probe() {
   local backup_dir="$1"
   if [[ -d "${backup_dir}/app" ]]; then
     rm -rf "$OPENHANDS_APP_DIR"
-    cp -a "${backup_dir}/app" "$OPENHANDS_APP_DIR" || true
+    if ! mv "${backup_dir}/app" "$OPENHANDS_APP_DIR"; then
+      msg_error "Failed to restore ${APP} app from backup; backup retained at ${backup_dir}"
+      return 1
+    fi
   fi
   systemctl restart openhands || true
   if openhands_wait_for_alive; then
@@ -178,7 +181,10 @@ function update_script() {
   msg_info "Restarting Service"
   if ! systemctl restart openhands; then
     msg_error "Failed to restart ${APP}; rolling back"
-    openhands_rollback_and_probe "$backup_dir"
+    if ! openhands_rollback_and_probe "$backup_dir"; then
+      msg_error "Backup retained at ${backup_dir} for recovery"
+      exit 1
+    fi
     rm -rf "$backup_dir"
     exit 1
   fi
@@ -190,7 +196,10 @@ function update_script() {
     exit 0
   fi
   msg_error "${APP} did not pass the /alive probe on ${target_ver}; rolling back"
-  openhands_rollback_and_probe "$backup_dir"
+  if ! openhands_rollback_and_probe "$backup_dir"; then
+    msg_error "Backup retained at ${backup_dir} for recovery"
+    exit 1
+  fi
   rm -rf "$backup_dir"
   exit 1
 }

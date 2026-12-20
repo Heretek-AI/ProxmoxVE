@@ -67,20 +67,32 @@ ory_dockertest_wait_for_ready() {
   ory_dockertest_verify_package
 }
 
+ory_dockertest_restore_marker() {
+  local backup_dir="$1" marker="${HOME:-/root}/.ory-dockertest"
+  if [[ -f "${backup_dir}/version" ]]; then
+    cp -a "${backup_dir}/version" "$marker"
+  elif [[ -f "${backup_dir}/version.absent" ]]; then
+    rm -f "$marker"
+  fi
+}
+
 ory_dockertest_rollback_and_probe() {
-  local backup_dir="$1"
+  local backup_dir="$1" rc=0
   if [[ -d "${backup_dir}/module" ]]; then
     rm -rf "$ORY_DOCKERTEST_MODULE_DIR"
-    cp -a "${backup_dir}/module" "$ORY_DOCKERTEST_MODULE_DIR" || true
+    cp -a "${backup_dir}/module" "$ORY_DOCKERTEST_MODULE_DIR" || rc=1
   fi
-  if [[ -f "${backup_dir}/version" ]]; then
-    cp -a "${backup_dir}/version" "${HOME:-/root}/.ory-dockertest" || true
+  ory_dockertest_restore_marker "$backup_dir" || rc=1
+  if ((rc != 0)); then
+    msg_error "Failed to restore ${APP} module from backup; backup retained at ${backup_dir}"
+    return 1
   fi
   if ory_dockertest_wait_for_ready; then
     msg_error "Rolled back to the previous ${APP} version (verified again); the update itself failed"
-  else
-    msg_error "Rollback version also failed the probe; check Docker/Go and ${ORY_DOCKERTEST_MODULE_DIR}"
+    return 0
   fi
+  msg_error "Rollback version also failed the probe; check Docker/Go and ${ORY_DOCKERTEST_MODULE_DIR}"
+  return 1
 }
 
 function update_script() {
@@ -97,14 +109,21 @@ function update_script() {
     local stage_dir backup_dir go_ver
     stage_dir="$(mktemp -d /opt/ory-dockertest/.stage.XXXXXX)"
     backup_dir="$(mktemp -d /opt/ory-dockertest/.backup.XXXXXX)"
+    if [[ -f "${HOME:-/root}/.ory-dockertest" ]]; then
+      cp -a "${HOME:-/root}/.ory-dockertest" "${backup_dir}/version"
+    else
+      : >"${backup_dir}/version.absent"
+    fi
 
     msg_info "Downloading ${APP} update"
     if ! fetch_and_deploy_gh_release "ory-dockertest" "ory/dockertest" "tarball" "latest" "$stage_dir"; then
+      ory_dockertest_restore_marker "$backup_dir" || true
       rm -rf "$stage_dir" "$backup_dir"
       msg_error "Failed to download ${APP} release; running installation untouched"
       exit 1
     fi
     if [[ ! -s "${stage_dir}/go.mod" ]]; then
+      ory_dockertest_restore_marker "$backup_dir" || true
       rm -rf "$stage_dir" "$backup_dir"
       msg_error "Downloaded ${APP} release is missing go.mod; running installation untouched"
       exit 1
@@ -115,6 +134,7 @@ function update_script() {
       GO_VERSION="$go_ver" setup_go
     fi
     if ! (cd "$stage_dir" && $STD go mod vendor) || [[ ! -f "${stage_dir}/vendor/modules.txt" ]]; then
+      ory_dockertest_restore_marker "$backup_dir" || true
       rm -rf "$stage_dir" "$backup_dir"
       msg_error "Failed to vendor Go dependencies for updated ${APP}; running installation untouched"
       exit 1
@@ -122,10 +142,10 @@ function update_script() {
 
     msg_info "Creating Backup"
     [[ -d "$ORY_DOCKERTEST_MODULE_DIR" ]] && cp -a "$ORY_DOCKERTEST_MODULE_DIR" "${backup_dir}/module"
-    [[ -f "${HOME:-/root}/.ory-dockertest" ]] && cp -a "${HOME:-/root}/.ory-dockertest" "${backup_dir}/version"
     msg_ok "Backup Created"
 
     rm -rf "$ORY_DOCKERTEST_MODULE_DIR"
+    chmod 0755 "$stage_dir"
     mv "$stage_dir" "$ORY_DOCKERTEST_MODULE_DIR"
     msg_ok "Updated ${APP} module"
 
@@ -136,7 +156,10 @@ function update_script() {
       exit 0
     fi
     msg_error "${APP} did not pass the post-update probe; rolling back"
-    ory_dockertest_rollback_and_probe "$backup_dir"
+    if ! ory_dockertest_rollback_and_probe "$backup_dir"; then
+      msg_error "Backup retained at ${backup_dir} for recovery"
+      exit 1
+    fi
     rm -rf "$backup_dir"
     exit 1
   fi

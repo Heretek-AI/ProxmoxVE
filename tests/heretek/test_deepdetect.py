@@ -119,6 +119,11 @@ class DeepdetectInstallerTests(unittest.TestCase):
     def test_ct_update_repairs_and_rolls_back(self) -> None:
         self.assertIn("apt_update_safe", self.ct)
         self.assertIn("deepdetect-setup --repair", self.ct)
+        self.assertIn("deepdetect_var_root", self.ct)
+        self.assertLess(
+            self.ct.index("systemctl stop deepdetect"),
+            self.ct.index("deepdetect-setup --repair"),
+        )
         self.assertIn("deepdetect_rollback_and_probe", self.ct)
         self.assertIn("deepdetect_wait_for_health", self.ct)
         self.assertIn("/info", self.ct)

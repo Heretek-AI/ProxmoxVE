@@ -27,6 +27,34 @@ var_install="${NSAPP}-install"
 export var_proxmenux_host="${var_proxmenux_host:-127.0.0.1}"
 export var_proxmenux_port="${var_proxmenux_port:-18111}"
 
+_pmx_service_identity() {
+  local requested_root="$1" unit="/etc/systemd/system/proxmenux.service" user="" group=""
+  if [[ -r "$unit" ]]; then
+    user="$(sed -n 's/^User=//p' "$unit" | tail -n 1)"
+    group="$(sed -n 's/^Group=//p' "$unit" | tail -n 1)"
+  fi
+  user="${user:-root}"
+  group="${group:-$user}"
+  if [[ "$user" == "root" ]]; then
+    printf 'root:root\n'
+    return 0
+  fi
+  if [[ ! "$user" =~ ^[a-z_][a-z0-9_-]*$ || ! "$group" =~ ^[a-z_][a-z0-9_-]*$ ]]; then
+    return 1
+  fi
+  if ! id -u "$user" >/dev/null 2>&1; then
+    if ! getent group "$group" >/dev/null 2>&1; then
+      groupadd --system "$group" 2>/dev/null || return 1
+    fi
+    useradd --system --gid "$group" --home-dir "$requested_root" --shell /usr/sbin/nologin --no-create-home "$user" 2>/dev/null || return 1
+  fi
+  if ! getent group "$group" >/dev/null 2>&1; then
+    group="$user"
+  fi
+  getent group "$group" >/dev/null 2>&1 || return 1
+  printf '%s:%s\n' "$user" "$group"
+}
+
 function update_script() {
   header_info
   check_container_storage
@@ -124,12 +152,11 @@ function update_script() {
   NODE_VERSION="22" setup_nodejs
   PYTHON_VERSION="3.13" setup_uv
 
-  local stage_root src_stage build_stage backup_dir
+  local stage_root src_stage build_stage backup_dir service_identity dir_name
   stage_root="$(mktemp -d /tmp/proxmenux-update.XXXXXX)"
   src_stage="${stage_root}/src"
   build_stage="${stage_root}/build"
-  backup_dir="${stage_root}/backup"
-  mkdir -p "$src_stage" "$build_stage" "$backup_dir"
+  mkdir -p "$src_stage" "$build_stage"
   # shellcheck disable=SC2064
   trap "rm -rf '$stage_root'" EXIT
 
@@ -264,44 +291,134 @@ builtins.PROXMENUX_BASE = os.environ.get("PROXMENUX_HOME", "${app_root}/proxmenu
 PYEOF
   msg_ok "Staged ${APP} v${latest_ver} build"
 
-  msg_info "Stopping ${APP} service and backing up previous installation"
-  systemctl stop proxmenux
-  for dir_name in proxmenux-app monitor-app venv; do
-    if [[ -e "${app_root}/${dir_name}" ]]; then
-      mv "${app_root}/${dir_name}" "${backup_dir}/${dir_name}"
-    fi
-    mv "${build_stage}/${dir_name}" "${app_root}/${dir_name}"
-  done
-  if [[ -f "$version_file" ]]; then
-    cp -a "$version_file" "${backup_dir}/VERSION"
+  if ! service_identity="$(_pmx_service_identity "$app_root")"; then
+    msg_error "Unable to resolve ${APP} service user/group; refusing update"
+    exit 1
   fi
-  chown -R proxmenux:proxmenux "${app_root}/proxmenux-app" "${app_root}/monitor-app" "${app_root}/venv"
-  msg_ok "Swapped ${APP} installation"
+  backup_dir="$(mktemp -d /opt/proxmenux/.backup.XXXXXX)" || {
+    msg_error "Failed to create ${APP} backup directory"
+    exit 1
+  }
+  if [[ -f "$version_file" ]]; then
+    if ! cp -a "$version_file" "${backup_dir}/VERSION"; then
+      rm -rf "$backup_dir"
+      msg_error "Failed to back up ${APP} version marker; running installation untouched"
+      exit 1
+    fi
+  else
+    : >"${backup_dir}/VERSION.absent"
+  fi
+  if [[ -f "${HOME:-/root}/.proxmenux_version" ]]; then
+    if ! cp -a "${HOME:-/root}/.proxmenux_version" "${backup_dir}/proxy_version"; then
+      rm -rf "$backup_dir"
+      msg_error "Failed to back up ${APP} proxy version marker; running installation untouched"
+      exit 1
+    fi
+  else
+    : >"${backup_dir}/proxy_version.absent"
+  fi
 
-  msg_info "Restarting ${APP} service"
-  systemctl restart proxmenux
+  declare -A pmx_dir_state=()
+  for dir_name in proxmenux-app monitor-app venv; do
+    pmx_dir_state[$dir_name]="none"
+  done
 
-  if ! _pmx_wait_health "$monitor_host" "$monitor_port"; then
-    msg_error "${APP} v${latest_ver} failed health check; rolling back"
+  _pmx_rollback_update() {
+    local rollback_rc=0
     systemctl stop proxmenux || true
     for dir_name in proxmenux-app monitor-app venv; do
-      rm -rf "${app_root:?}/${dir_name:?}"
-      if [[ -e "${backup_dir}/${dir_name}" ]]; then
-        mv "${backup_dir}/${dir_name}" "${app_root}/${dir_name}"
-      fi
+      case "${pmx_dir_state[$dir_name]:-none}" in
+      old_backed)
+        rm -rf "${app_root:?}/${dir_name:?}" || rollback_rc=1
+        mv "${backup_dir}/${dir_name}" "${app_root}/${dir_name}" || rollback_rc=1
+        ;;
+      new_placed)
+        rm -rf "${app_root:?}/${dir_name:?}" || rollback_rc=1
+        if [[ -e "${backup_dir}/${dir_name}" ]]; then
+          mv "${backup_dir}/${dir_name}" "${app_root}/${dir_name}" || rollback_rc=1
+        fi
+        ;;
+      *) ;;
+      esac
     done
     if [[ -f "${backup_dir}/VERSION" ]]; then
-      cp -a "${backup_dir}/VERSION" "$version_file"
+      cp -a "${backup_dir}/VERSION" "$version_file" || rollback_rc=1
+    elif [[ -f "${backup_dir}/VERSION.absent" ]]; then
+      rm -f "$version_file" || rollback_rc=1
     fi
-    chown -R proxmenux:proxmenux "${app_root}"
+    if [[ -f "${backup_dir}/proxy_version" ]]; then
+      cp -a "${backup_dir}/proxy_version" "${HOME:-/root}/.proxmenux_version" || rollback_rc=1
+    elif [[ -f "${backup_dir}/proxy_version.absent" ]]; then
+      rm -f "${HOME:-/root}/.proxmenux_version" || rollback_rc=1
+    fi
+    if ((rollback_rc == 0)); then
+      chown -R "$service_identity" "$app_root" || rollback_rc=1
+    fi
+    if ((rollback_rc != 0)); then
+      msg_error "Failed to restore the previous ${APP} installation; backup retained at ${backup_dir}"
+      return 1
+    fi
     systemctl restart proxmenux || true
     _pmx_wait_health "$monitor_host" "$monitor_port" || true
+    return 0
+  }
+
+  msg_info "Stopping ${APP} service and backing up previous installation"
+  if ! systemctl stop proxmenux; then
+    rm -rf "$backup_dir"
+    msg_error "Failed to stop ${APP} service; running installation untouched"
+    exit 1
+  fi
+
+  local pmx_swap_failed=0
+  for dir_name in proxmenux-app monitor-app venv; do
+    if [[ -e "${app_root}/${dir_name}" ]]; then
+      if ! mv "${app_root}/${dir_name}" "${backup_dir}/${dir_name}"; then
+        pmx_swap_failed=1
+        break
+      fi
+      pmx_dir_state[$dir_name]="old_backed"
+    fi
+    if ! mv "${build_stage}/${dir_name}" "${app_root}/${dir_name}"; then
+      pmx_swap_failed=1
+      break
+    fi
+    pmx_dir_state[$dir_name]="new_placed"
+  done
+  if ((pmx_swap_failed == 0)); then
+    if ! chown -R "$service_identity" "${app_root}/proxmenux-app" "${app_root}/monitor-app" "${app_root}/venv"; then
+      pmx_swap_failed=1
+    fi
+  fi
+
+  local pmx_activation_failed=$pmx_swap_failed
+  if ((pmx_activation_failed == 0)); then
+    msg_ok "Swapped ${APP} installation"
+    msg_info "Restarting ${APP} service"
+    if ! systemctl restart proxmenux; then
+      msg_error "Failed to restart ${APP}; rolling back"
+      pmx_activation_failed=1
+    elif ! _pmx_wait_health "$monitor_host" "$monitor_port"; then
+      msg_error "${APP} v${latest_ver} failed health check; rolling back"
+      pmx_activation_failed=1
+    fi
+  else
+    msg_error "Swapping ${APP} files or ownership failed; rolling back"
+  fi
+
+  if ((pmx_activation_failed != 0)); then
+    if ! _pmx_rollback_update; then
+      msg_error "Backup retained at ${backup_dir} for recovery"
+      exit 1
+    fi
+    rm -rf "$backup_dir"
     exit 1
   fi
 
   printf '%s\n' "$latest_ver" >"$version_file"
   printf '%s\n' "$latest_ver" >~/.proxmenux_version
   chmod 0644 "$version_file"
+  rm -rf "$backup_dir"
   msg_ok "Updated ${APP} to v${latest_ver}"
   exit 0
 }

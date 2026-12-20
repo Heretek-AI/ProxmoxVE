@@ -259,9 +259,14 @@ old_host = 'host="0.0.0.0",'
 new_host = 'host=os.environ.get("ADSBIM_HOST", "127.0.0.1"),'
 old_port = 'port=self._d.env_by_tags("webport").valueint,'
 new_port = 'port=int(os.environ.get("ADSBIM_PORT") or self._d.env_by_tags("webport").valueint),'
-if old_host not in text or old_port not in text:
-    raise RuntimeError("unexpected upstream app.py Flask bind shape")
-text = text.replace(old_host, new_host, 1).replace(old_port, new_port, 1)
+if new_host not in text:
+    if old_host not in text:
+        raise RuntimeError("unexpected upstream app.py Flask bind shape")
+    text = text.replace(old_host, new_host, 1)
+if new_port not in text:
+    if old_port not in text:
+        raise RuntimeError("unexpected upstream app.py Flask bind shape")
+    text = text.replace(old_port, new_port, 1)
 app_py.write_text(text, encoding="utf-8")
 PY
 

@@ -393,7 +393,7 @@ EOF
   chmod 0755 "$PROXMENUX_BIN"
 }
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
   if ! proxmenux_host_valid "$PROXMENUX_HOST"; then
     msg_error "Invalid PROXMENUX_HOST: '${PROXMENUX_HOST}'."
     exit 1

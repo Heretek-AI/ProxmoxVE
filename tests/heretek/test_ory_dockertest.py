@@ -259,6 +259,7 @@ exit 2
 
     def test_rollback_restores_module_and_verifies(self) -> None:
         fn = _extract_function(self.ct, "ory_dockertest_rollback_and_probe")
+        marker_fn = _extract_function(self.ct, "ory_dockertest_restore_marker")
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             module_dir = tmp / "module"
@@ -275,6 +276,8 @@ exit 2
                 'APP="Ory Dockertest"\n'
                 'ory_dockertest_wait_for_ready() { echo PROBED; return 0; }\n'
                 'msg_error() { echo "error:$*"; }\n'
+                + marker_fn.replace("${HOME:-/root}/.ory-dockertest", str(version_file))
+                + "\n"
                 + fn.replace("${HOME:-/root}/.ory-dockertest", str(version_file))
                 + f'\nory_dockertest_rollback_and_probe "{backup}"\n'
             )
@@ -315,6 +318,8 @@ exit 2
             self.ct,
         )
         self.assertIn("go mod vendor", self.ct)
+        self.assertIn('chmod 0755 "$stage_dir"', self.ct)
+        self.assertIn("ory_dockertest_restore_marker", self.ct)
         self.assertIn("ory_dockertest_rollback_and_probe", self.ct)
         self.assertGreaterEqual(self.ct.count("ory_dockertest_wait_for_ready"), 3)
 

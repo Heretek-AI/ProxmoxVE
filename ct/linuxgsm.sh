@@ -27,6 +27,7 @@ catch_errors
 
 LINUXGSM_SRC_DIR="/opt/linuxgsm/src"
 LINUXGSM_STATE_DIR="/opt/linuxgsm/var/linuxgsm"
+LINUXGSM_VERSION_FILE="/opt/linuxgsm/VERSION"
 LINUXGSM_LAUNCHER="/usr/local/bin/linuxgsm"
 LINUXGSM_PROBE_TIMEOUT=15
 
@@ -44,20 +45,40 @@ linuxgsm_probe() {
   return 0
 }
 
+linuxgsm_restore_markers() {
+  local backup_dir="$1" rc=0
+  if [[ -f "${backup_dir}/version" ]]; then
+    cp -a "${backup_dir}/version" "${HOME:-/root}/.linuxgsm" || rc=1
+  elif [[ -f "${backup_dir}/version.absent" ]]; then
+    rm -f "${HOME:-/root}/.linuxgsm" || rc=1
+  fi
+  if [[ -f "${backup_dir}/app-version" ]]; then
+    cp -a "${backup_dir}/app-version" "$LINUXGSM_VERSION_FILE" || rc=1
+  elif [[ -f "${backup_dir}/app-version.absent" ]]; then
+    rm -f "$LINUXGSM_VERSION_FILE" || rc=1
+  fi
+  return "$rc"
+}
+
 linuxgsm_rollback_and_probe() {
-  local backup_dir="$1"
+  local backup_dir="$1" rc=0
   if [[ -d "${backup_dir}/src" ]]; then
     rm -rf "$LINUXGSM_SRC_DIR"
-    cp -a "${backup_dir}/src" "$LINUXGSM_SRC_DIR" || true
+    cp -a "${backup_dir}/src" "$LINUXGSM_SRC_DIR" || rc=1
   fi
-  if [[ -f "${backup_dir}/version" ]]; then
-    cp -a "${backup_dir}/version" "${HOME:-/root}/.linuxgsm" || true
+  if ((rc == 0)); then
+    linuxgsm_restore_markers "$backup_dir" || rc=1
+  fi
+  if ((rc != 0)); then
+    msg_error "Failed to restore ${APP} from backup; backup retained at ${backup_dir}"
+    return 1
   fi
   if linuxgsm_probe "$LINUXGSM_LAUNCHER"; then
     msg_error "Rolled back to the previous ${APP} version (probe passed); the update itself failed"
-  else
-    msg_error "Rollback version also failed the local launcher probe; reinstall ${APP}"
+    return 0
   fi
+  msg_error "Rollback version also failed the local launcher probe; reinstall ${APP}"
+  return 1
 }
 
 function update_script() {
@@ -74,26 +95,61 @@ function update_script() {
     local stage_dir backup_dir
     stage_dir="$(mktemp -d /opt/linuxgsm/.stage.XXXXXX)"
     backup_dir="$(mktemp -d /opt/linuxgsm/.backup.XXXXXX)"
+    if [[ -f "${HOME:-/root}/.linuxgsm" ]]; then
+      cp -a "${HOME:-/root}/.linuxgsm" "${backup_dir}/version"
+    else
+      : >"${backup_dir}/version.absent"
+    fi
+    if [[ -f "$LINUXGSM_VERSION_FILE" ]]; then
+      cp -a "$LINUXGSM_VERSION_FILE" "${backup_dir}/app-version"
+    else
+      : >"${backup_dir}/app-version.absent"
+    fi
 
     msg_info "Downloading ${APP} update"
     if ! fetch_and_deploy_gh_release "linuxgsm" "GameServerManagers/LinuxGSM" "tarball" "latest" "$stage_dir"; then
+      linuxgsm_restore_markers "$backup_dir" || true
       rm -rf "$stage_dir" "$backup_dir"
       msg_error "Failed to download ${APP} release; running installation untouched"
       exit 1
     fi
     if [[ ! -s "${stage_dir}/linuxgsm.sh" || ! -s "${stage_dir}/lgsm/data/serverlist.csv" ]]; then
+      linuxgsm_restore_markers "$backup_dir" || true
       rm -rf "$stage_dir" "$backup_dir"
       msg_error "Downloaded ${APP} release is incomplete; running installation untouched"
       exit 1
     fi
 
     msg_info "Creating Backup"
-    [[ -d "$LINUXGSM_SRC_DIR" ]] && cp -a "$LINUXGSM_SRC_DIR" "${backup_dir}/src"
-    [[ -f "${HOME:-/root}/.linuxgsm" ]] && cp -a "${HOME:-/root}/.linuxgsm" "${backup_dir}/version"
+    if [[ -d "$LINUXGSM_SRC_DIR" ]] && ! cp -a "$LINUXGSM_SRC_DIR" "${backup_dir}/src"; then
+      linuxgsm_restore_markers "$backup_dir" || true
+      rm -rf "$stage_dir" "$backup_dir"
+      msg_error "Failed to back up ${APP} source; running installation untouched"
+      exit 1
+    fi
     msg_ok "Backup Created"
 
     rm -rf "$LINUXGSM_SRC_DIR"
+    chmod 0755 "$stage_dir"
     mv "$stage_dir" "$LINUXGSM_SRC_DIR"
+    if [[ ! -f "${HOME:-/root}/.linuxgsm" ]]; then
+      msg_error "Resolved ${APP} version marker missing after fetch; rolling back"
+      if ! linuxgsm_rollback_and_probe "$backup_dir"; then
+        msg_error "Backup retained at ${backup_dir} for recovery"
+        exit 1
+      fi
+      rm -rf "$backup_dir"
+      exit 1
+    fi
+    if ! install -m 0644 "${HOME:-/root}/.linuxgsm" "$LINUXGSM_VERSION_FILE"; then
+      msg_error "Failed to write ${APP} version metadata; rolling back"
+      if ! linuxgsm_rollback_and_probe "$backup_dir"; then
+        msg_error "Backup retained at ${backup_dir} for recovery"
+        exit 1
+      fi
+      rm -rf "$backup_dir"
+      exit 1
+    fi
     msg_ok "Updated ${APP} source"
 
     if linuxgsm_probe "$LINUXGSM_LAUNCHER"; then
@@ -102,7 +158,10 @@ function update_script() {
       exit 0
     fi
     msg_error "${APP} did not pass the local launcher probe on the updated release; rolling back"
-    linuxgsm_rollback_and_probe "$backup_dir"
+    if ! linuxgsm_rollback_and_probe "$backup_dir"; then
+      msg_error "Backup retained at ${backup_dir} for recovery"
+      exit 1
+    fi
     rm -rf "$backup_dir"
     exit 1
   fi

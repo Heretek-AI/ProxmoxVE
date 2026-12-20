@@ -283,6 +283,7 @@ class AdsbFeederImageInstallerTests(unittest.TestCase):
 
     def test_rollback_restores_backup_and_restarts(self) -> None:
         fn = _extract_function(self.ct, "adsb_feeder_image_rollback_and_probe")
+        marker_fn = _extract_function(self.ct, "adsb_feeder_image_restore_marker")
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             src_dir = tmp / "src"
@@ -311,6 +312,8 @@ class AdsbFeederImageInstallerTests(unittest.TestCase):
                 'systemctl() { echo "systemctl:$*"; return 0; }\n'
                 'adsb_feeder_image_wait_for_health() { return 0; }\n'
                 'msg_error() { echo "error:$*"; }\n'
+                + marker_fn.replace("${HOME:-/root}/.adsb-feeder-image", str(version_file))
+                + "\n"
                 + fn.replace("${HOME:-/root}/.adsb-feeder-image", str(version_file))
                 + f'\nadsb_feeder_image_rollback_and_probe "{backup}"\n'
             )
@@ -321,6 +324,36 @@ class AdsbFeederImageInstallerTests(unittest.TestCase):
             self.assertEqual(sample_file.read_text(), "old-sample")
             self.assertEqual(version_file.read_text(), "3.0.15\n")
             self.assertIn("Rolled back to the previous", proc.stdout)
+
+    def test_rollback_failure_keeps_backup_and_returns_nonzero(self) -> None:
+        fn = _extract_function(self.ct, "adsb_feeder_image_rollback_and_probe")
+        marker_fn = _extract_function(self.ct, "adsb_feeder_image_restore_marker")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            src_dir = tmp / "src"
+            base_dir = tmp / "adsb"
+            sample_file = tmp / "env.sample"
+            backup = tmp / "backup"
+            (backup / "src").mkdir(parents=True)
+            (backup / "src" / "marker").write_text("old-src")
+            script = (
+                f'ADSB_FEEDER_IMAGE_SRC_DIR="{src_dir}"\n'
+                f'ADSB_FEEDER_IMAGE_BASE="{base_dir}"\n'
+                f'ADSB_FEEDER_IMAGE_SAMPLE="{sample_file}"\n'
+                'APP="ADS-B Feeder Image"\n'
+                'cp() { return 1; }\n'
+                'systemctl() { echo "systemctl:$*"; return 0; }\n'
+                'adsb_feeder_image_wait_for_health() { return 0; }\n'
+                'msg_error() { echo "error:$*"; }\n'
+                + marker_fn
+                + "\n"
+                + fn
+                + f'\nadsb_feeder_image_rollback_and_probe "{backup}"\n'
+            )
+            proc = self.run_bash(script)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertTrue((backup / "src" / "marker").exists())
+            self.assertIn("backup retained", proc.stdout)
 
     # --- structural: ct script ---------------------------------------
 
@@ -387,6 +420,8 @@ class AdsbFeederImageInstallerTests(unittest.TestCase):
             self.installer,
         )
         self.assertIn("adsb-feeder-image-sync.py", self.installer)
+        self.assertIn("if new_host not in text:", self.installer)
+        self.assertIn("if new_port not in text:", self.installer)
 
     def test_docker_and_cpython312_provisioned(self) -> None:
         self.assertIn("setup_docker", self.installer)

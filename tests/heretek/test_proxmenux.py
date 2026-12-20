@@ -22,7 +22,13 @@ def _source_installer_cmd(body: str) -> list[str]:
         "setup_nodejs() { :; }; setup_uv() { :; }; fetch_and_deploy_gh_release() { :; }; "
         "motd_ssh() { :; }; customize() { :; }; cleanup_lxc() { :; }"
     )
-    script = f"FUNCTIONS_FILE_PATH={json.dumps(stub)}\nsource {json.dumps(str(INSTALL_PATH))}\n{body}\n"
+    script = (
+        f"FUNCTIONS_FILE_PATH={json.dumps(stub)}\n"
+        f"source {json.dumps(str(INSTALL_PATH))}\n"
+        "set -euo pipefail\n"
+        'reject() { if "$@"; then echo "expected failure: $*" >&2; exit 1; fi; }\n'
+        f"{body}\n"
+    )
     return ["bash", "-c", script]
 
 
@@ -87,19 +93,21 @@ class ProxMenuxInstallerTests(unittest.TestCase):
         self.assertLess(stop_idx, probe_idx)
         self.assertLess(probe_idx, ver_idx)
         self.assertIn("rolling back", update_section)
+        self.assertIn("_pmx_service_identity", update_section)
         self.assertIn("mv \"${backup_dir}/${dir_name}\" \"${app_root}/${dir_name}\"", update_section)
+        self.assertIn("Backup retained at ${backup_dir}", update_section)
 
     def test_host_port_and_probe_host_helpers(self) -> None:
         proc = subprocess.run(
             _source_installer_cmd(
                 """
                 proxmenux_host_valid "127.0.0.1"
-                ! proxmenux_host_valid ""
-                ! proxmenux_host_valid "127.0.0.1 bad"
+                reject proxmenux_host_valid ""
+                reject proxmenux_host_valid "127.0.0.1 bad"
                 proxmenux_port_valid "18111"
-                ! proxmenux_port_valid "0"
-                ! proxmenux_port_valid "70000"
-                ! proxmenux_port_valid "abc"
+                reject proxmenux_port_valid "0"
+                reject proxmenux_port_valid "70000"
+                reject proxmenux_port_valid "abc"
                 [[ "$(proxmenux_probe_host '0.0.0.0')" == "127.0.0.1" ]]
                 [[ "$(proxmenux_probe_host '::')" == "127.0.0.1" ]]
                 [[ "$(proxmenux_probe_host '::1')" == "[::1]" ]]

@@ -252,7 +252,6 @@ set -euo pipefail
 OPENHANDS_APP_PKG="/opt/openhands/app/node_modules/@openhands/agent-canvas"
 OPENHANDS_BIN="${OPENHANDS_APP_PKG}/bin/agent-canvas.mjs"
 OPENHANDS_PKG_JSON="${OPENHANDS_APP_PKG}/package.json"
-OPENHANDS_VAR_ROOT="${OPENHANDS_VAR:-/opt/openhands/var/openhands}"
 OPENHANDS_PORT_DEFAULT="18148"
 OPENHANDS_BACKEND_PORT_DEFAULT="18149"
 OPENHANDS_AUTOMATION_PORT_DEFAULT="18150"
@@ -322,6 +321,8 @@ if [[ -n "${OPENHANDS_ENV_FILE:-}" ]]; then
     export "$env_key=$env_val"
   done <"$OPENHANDS_ENV_FILE"
 fi
+
+OPENHANDS_VAR_ROOT="${OPENHANDS_VAR:-/opt/openhands/var/openhands}"
 
 if [[ "${1:-}" == "--info" ]]; then
   exec node "$OPENHANDS_BIN" "$@"

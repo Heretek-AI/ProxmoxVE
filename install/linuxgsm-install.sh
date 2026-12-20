@@ -31,6 +31,7 @@ LINUXGSM_VERSION="${LINUXGSM_VERSION:-latest}"
 LINUXGSM_USER="${LINUXGSM_USER:-linuxgsm}"
 LINUXGSM_DIR="/opt/linuxgsm"
 LINUXGSM_SRC_DIR="/opt/linuxgsm/src"
+LINUXGSM_VERSION_FILE="/opt/linuxgsm/VERSION"
 LINUXGSM_BIN="/opt/linuxgsm/bin/linuxgsm"
 LINUXGSM_STATE_DIR="/opt/linuxgsm/var/linuxgsm"
 LINUXGSM_LAUNCHER="/usr/local/bin/linuxgsm"
@@ -97,6 +98,13 @@ if [[ ! -s "${LINUXGSM_SRC_DIR}/linuxgsm.sh" || ! -s "${LINUXGSM_SRC_DIR}/lgsm/d
   msg_error "Downloaded LinuxGSM source under ${LINUXGSM_SRC_DIR} is incomplete."
   exit 1
 fi
+if [[ ! -f "${HOME:-/root}/.linuxgsm" ]]; then
+  msg_error "LinuxGSM release version marker missing after fetch."
+  exit 1
+fi
+install -d -m 0755 "$LINUXGSM_DIR"
+chmod 0755 "$LINUXGSM_SRC_DIR"
+install -m 0644 "${HOME:-/root}/.linuxgsm" "$LINUXGSM_VERSION_FILE"
 
 msg_info "Installing native LinuxGSM launcher"
 install -d -m 0755 "${LINUXGSM_DIR}/bin"
@@ -107,7 +115,7 @@ set -euo pipefail
 LINUXGSM_SOURCE_DIR="${LINUXGSM_SOURCE_DIR:-/opt/linuxgsm/src}"
 LINUXGSM_VAR_ROOT="${LINUXGSM_VAR:-/opt/linuxgsm/var/linuxgsm}"
 LINUXGSM_SERVERLIST="${LINUXGSM_SOURCE_DIR}/lgsm/data/serverlist.csv"
-LINUXGSM_VERSION_FILE="/root/.linuxgsm"
+LINUXGSM_VERSION_FILE="/opt/linuxgsm/VERSION"
 
 current_version() {
   if [[ -s "$LINUXGSM_VERSION_FILE" ]]; then

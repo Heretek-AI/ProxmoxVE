@@ -399,6 +399,10 @@ class OpenHandsInstallerTests(unittest.TestCase):
         )
         self.assertIn("@openhands/agent-canvas", self.installer)
         self.assertIn("cat <<'LAUNCHER' >/usr/local/bin/openhands", self.installer)
+        self.assertLess(
+            self.installer.index('done <"$OPENHANDS_ENV_FILE"'),
+            self.installer.index('OPENHANDS_VAR_ROOT="${OPENHANDS_VAR:-/opt/openhands/var/openhands}"'),
+        )
 
     def test_runtime_dependencies_provisioned(self) -> None:
         self.assertIn('NODE_VERSION="24" setup_nodejs', self.installer)

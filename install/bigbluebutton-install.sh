@@ -298,13 +298,24 @@ msg_ok "Installed Docker"
 
 msg_info "Downloading BigBlueButton Docker stack from bigbluebutton/docker"
 bbb_ref="$BIGBLUEBUTTON_VERSION"
-if [[ "$bbb_ref" == "latest" ]]; then
+if [[ "$BIGBLUEBUTTON_VERSION" == "latest" ]]; then
+  bbb_branch_ref="$BIGBLUEBUTTON_BRANCH"
+else
+  bbb_branch_ref="$BIGBLUEBUTTON_VERSION"
+fi
+if [[ ! "$bbb_ref" =~ ^[0-9a-fA-F]{40}$ ]]; then
   bbb_ref="$(curl -fsSL "${CURL_HTTPS_OPTS[@]}" --connect-timeout 10 --max-time 30 \
-    "https://api.github.com/repos/bigbluebutton/docker/commits/${BIGBLUEBUTTON_BRANCH}" | jq -r '.sha // empty' || true)"
+    "https://api.github.com/repos/bigbluebutton/docker/commits/${bbb_branch_ref}" | jq -r '.sha // empty' || true)"
   if [[ -z "$bbb_ref" ]]; then
-    bbb_ref="$BIGBLUEBUTTON_FALLBACK_COMMIT"
+    if [[ "$BIGBLUEBUTTON_VERSION" == "latest" ]]; then
+      bbb_ref="$BIGBLUEBUTTON_FALLBACK_COMMIT"
+    else
+      msg_error "Failed to resolve bigbluebutton/docker ref ${BIGBLUEBUTTON_VERSION} to a commit."
+      exit 1
+    fi
   fi
 fi
+unset bbb_branch_ref
 bbb_tmpdir="$(mktemp -d)"
 if ! curl -fsSL "${CURL_HTTPS_OPTS[@]}" --connect-timeout 10 --max-time 120 \
   -o "${bbb_tmpdir}/bbb.tar.gz" "https://github.com/bigbluebutton/docker/archive/${bbb_ref}.tar.gz"; then

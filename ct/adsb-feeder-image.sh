@@ -119,28 +119,40 @@ adsb_feeder_image_wait_for_health() {
   return 1
 }
 
+adsb_feeder_image_restore_marker() {
+  local backup_dir="$1" marker="${HOME:-/root}/.adsb-feeder-image"
+  if [[ -f "${backup_dir}/version" ]]; then
+    cp -a "${backup_dir}/version" "$marker"
+  elif [[ -f "${backup_dir}/version.absent" ]]; then
+    rm -f "$marker"
+  fi
+}
+
 adsb_feeder_image_rollback_and_probe() {
-  local backup_dir="$1"
+  local backup_dir="$1" rc=0
   if [[ -d "${backup_dir}/src" ]]; then
     rm -rf "$ADSB_FEEDER_IMAGE_SRC_DIR"
-    cp -a "${backup_dir}/src" "$ADSB_FEEDER_IMAGE_SRC_DIR" || true
+    cp -a "${backup_dir}/src" "$ADSB_FEEDER_IMAGE_SRC_DIR" || rc=1
   fi
   if [[ -d "${backup_dir}/adsb" ]]; then
     rm -rf "$ADSB_FEEDER_IMAGE_BASE"
-    cp -a "${backup_dir}/adsb" "$ADSB_FEEDER_IMAGE_BASE" || true
+    cp -a "${backup_dir}/adsb" "$ADSB_FEEDER_IMAGE_BASE" || rc=1
   fi
   if [[ -f "${backup_dir}/env.sample" ]]; then
-    cp -a "${backup_dir}/env.sample" "$ADSB_FEEDER_IMAGE_SAMPLE" || true
+    cp -a "${backup_dir}/env.sample" "$ADSB_FEEDER_IMAGE_SAMPLE" || rc=1
   fi
-  if [[ -f "${backup_dir}/version" ]]; then
-    cp -a "${backup_dir}/version" "${HOME:-/root}/.adsb-feeder-image" || true
+  adsb_feeder_image_restore_marker "$backup_dir" || rc=1
+  if ((rc != 0)); then
+    msg_error "Failed to restore ${APP} files from backup; backup retained at ${backup_dir}"
+    return 1
   fi
   systemctl restart adsb-feeder-image || true
   if adsb_feeder_image_wait_for_health; then
     msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-  else
-    msg_error "Rollback version also failed the ADSB Feeder Image /running probe; check journalctl -u adsb-feeder-image"
+    return 0
   fi
+  msg_error "Rollback version also failed the ADSB Feeder Image /running probe; check journalctl -u adsb-feeder-image"
+  return 1
 }
 
 function update_script() {
@@ -165,15 +177,22 @@ function update_script() {
     local stage_dir backup_dir new_version app_src port
     stage_dir="$(mktemp -d /opt/adsb-feeder-image/.stage.XXXXXX)"
     backup_dir="$(mktemp -d /opt/adsb-feeder-image/.backup.XXXXXX)"
+    if [[ -f "${HOME:-/root}/.adsb-feeder-image" ]]; then
+      cp -a "${HOME:-/root}/.adsb-feeder-image" "${backup_dir}/version"
+    else
+      : >"${backup_dir}/version.absent"
+    fi
 
     msg_info "Downloading ${APP} update"
     if ! fetch_and_deploy_gh_release "adsb-feeder-image" "dirkhh/adsb-feeder-image" "tarball" "latest" "$stage_dir"; then
+      adsb_feeder_image_restore_marker "$backup_dir" || true
       rm -rf "$stage_dir" "$backup_dir"
       msg_error "Failed to download ${APP} release; running installation untouched"
       exit 1
     fi
     app_src="${stage_dir}/src/modules/adsb-feeder/filesystem/root/opt/adsb"
     if [[ ! -f "${app_src}/adsb-setup/app.py" || ! -s "${app_src}/docker.image.versions" ]]; then
+      adsb_feeder_image_restore_marker "$backup_dir" || true
       rm -rf "$stage_dir" "$backup_dir"
       msg_error "Upstream adsb-setup tree missing in downloaded release; running installation untouched"
       exit 1
@@ -183,7 +202,6 @@ function update_script() {
     [[ -d "$ADSB_FEEDER_IMAGE_SRC_DIR" ]] && cp -a "$ADSB_FEEDER_IMAGE_SRC_DIR" "${backup_dir}/src"
     [[ -d "$ADSB_FEEDER_IMAGE_BASE" ]] && cp -a "$ADSB_FEEDER_IMAGE_BASE" "${backup_dir}/adsb"
     [[ -f "$ADSB_FEEDER_IMAGE_SAMPLE" ]] && cp -a "$ADSB_FEEDER_IMAGE_SAMPLE" "${backup_dir}/env.sample"
-    [[ -f "${HOME:-/root}/.adsb-feeder-image" ]] && cp -a "${HOME:-/root}/.adsb-feeder-image" "${backup_dir}/version"
     msg_ok "Backup Created"
 
     if ! "${ADSB_FEEDER_IMAGE_VENV}/bin/python" - "${app_src}/adsb-setup/app.py" <<'PY'; then
@@ -201,6 +219,7 @@ if old_host not in text or old_port not in text:
 text = text.replace(old_host, new_host, 1).replace(old_port, new_port, 1)
 app_py.write_text(text, encoding="utf-8")
 PY
+      adsb_feeder_image_restore_marker "$backup_dir" || true
       rm -rf "$stage_dir" "$backup_dir"
       msg_error "Failed to patch Flask bind in updated release; running installation untouched"
       exit 1
@@ -224,7 +243,10 @@ EOF
     mv "$stage_dir" "$ADSB_FEEDER_IMAGE_SRC_DIR"
     if ! ADSB_FEEDER_IMAGE_PORT="$port" ADSB_FEEDER_IMAGE_BASE="$ADSB_FEEDER_IMAGE_BASE" /usr/local/bin/adsb-feeder-image --prepare >/dev/null; then
       msg_error "Failed to sync updated ${APP} tree; rolling back"
-      adsb_feeder_image_rollback_and_probe "$backup_dir"
+      if ! adsb_feeder_image_rollback_and_probe "$backup_dir"; then
+        msg_error "Backup retained at ${backup_dir} for recovery"
+        exit 1
+      fi
       rm -rf "$backup_dir"
       exit 1
     fi
@@ -233,7 +255,10 @@ EOF
     msg_info "Restarting Service"
     if ! systemctl restart adsb-feeder-image; then
       msg_error "Failed to restart ${APP}; rolling back"
-      adsb_feeder_image_rollback_and_probe "$backup_dir"
+      if ! adsb_feeder_image_rollback_and_probe "$backup_dir"; then
+        msg_error "Backup retained at ${backup_dir} for recovery"
+        exit 1
+      fi
       rm -rf "$backup_dir"
       exit 1
     fi
@@ -245,7 +270,10 @@ EOF
       exit 0
     fi
     msg_error "${APP} did not pass the /running probe after update; rolling back"
-    adsb_feeder_image_rollback_and_probe "$backup_dir"
+    if ! adsb_feeder_image_rollback_and_probe "$backup_dir"; then
+      msg_error "Backup retained at ${backup_dir} for recovery"
+      exit 1
+    fi
     rm -rf "$backup_dir"
     exit 1
   fi

@@ -184,6 +184,7 @@ class LinuxgsmInstallerTests(unittest.TestCase):
 
     def test_rollback_helper_restores_backup_then_probes(self) -> None:
         fn = _extract_function(self.ct, "linuxgsm_rollback_and_probe")
+        markers_fn = _extract_function(self.ct, "linuxgsm_restore_markers")
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             src_dir = tmp / "src"
@@ -191,16 +192,22 @@ class LinuxgsmInstallerTests(unittest.TestCase):
             (src_dir / "linuxgsm.sh").write_text("new-src")
             version_file = tmp / ".linuxgsm"
             version_file.write_text("26.7.0\n")
+            app_version_file = tmp / "VERSION"
+            app_version_file.write_text("26.7.0\n")
             backup = tmp / "backup"
             (backup / "src").mkdir(parents=True)
             (backup / "src" / "linuxgsm.sh").write_text("old-src")
             (backup / "version").write_text("26.6.0\n")
+            (backup / "app-version").write_text("26.6.0\n")
             script = (
                 f'LINUXGSM_SRC_DIR="{src_dir}"\n'
+                f'LINUXGSM_VERSION_FILE="{app_version_file}"\n'
                 'LINUXGSM_LAUNCHER="/usr/local/bin/linuxgsm"\n'
                 'APP="LinuxGSM"\n'
                 'linuxgsm_probe() { echo "probe:$1"; return 0; }\n'
                 'msg_error() { echo "error:$*"; }\n'
+                + markers_fn.replace("${HOME:-/root}/.linuxgsm", str(version_file))
+                + "\n"
                 + fn.replace("${HOME:-/root}/.linuxgsm", str(version_file))
                 + f'\nlinuxgsm_rollback_and_probe "{backup}"\n'
             )
@@ -208,6 +215,7 @@ class LinuxgsmInstallerTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertEqual((src_dir / "linuxgsm.sh").read_text(), "old-src")
             self.assertEqual(version_file.read_text(), "26.6.0\n")
+            self.assertEqual(app_version_file.read_text(), "26.6.0\n")
             self.assertIn("probe:/usr/local/bin/linuxgsm", proc.stdout)
             self.assertIn("Rolled back to the previous", proc.stdout)
 
@@ -269,6 +277,10 @@ class LinuxgsmInstallerTests(unittest.TestCase):
         )
         self.assertIn('LINUXGSM_BIN="/opt/linuxgsm/bin/linuxgsm"', self.installer)
         self.assertIn('LINUXGSM_SRC_DIR="/opt/linuxgsm/src"', self.installer)
+        self.assertIn('LINUXGSM_VERSION_FILE="/opt/linuxgsm/VERSION"', self.installer)
+        self.assertIn('LINUXGSM_VERSION_FILE="/opt/linuxgsm/VERSION"', self.ct)
+        self.assertIn('chmod 0755 "$stage_dir"', self.ct)
+        self.assertIn('install -m 0644 "$LINUXGSM_VERSION_FILE"', self.ct.replace('"${HOME:-/root}/.linuxgsm" ', ''))
 
     def test_ct_update_uses_native_gh_release_and_rollback(self) -> None:
         self.assertIn(

@@ -103,20 +103,25 @@ openregex_wait_for_health() {
 }
 
 openregex_rollback_and_probe() {
-  local backup_dir="$1"
+  local backup_dir="$1" rc=0
   if [[ -d "${backup_dir}/app" ]]; then
     rm -rf "$OPENREGEX_APP_DIR"
-    cp -a "${backup_dir}/app" "$OPENREGEX_APP_DIR" || true
+    cp -a "${backup_dir}/app" "$OPENREGEX_APP_DIR" || rc=1
   fi
   if [[ -f "${backup_dir}/version" ]]; then
-    cp -a "${backup_dir}/version" "$OPENREGEX_VERSION_FILE" || true
+    cp -a "${backup_dir}/version" "$OPENREGEX_VERSION_FILE" || rc=1
+  fi
+  if ((rc != 0)); then
+    msg_error "Failed to restore ${APP} application from backup; backup retained at ${backup_dir}"
+    return 1
   fi
   systemctl restart openregex || true
   if openregex_wait_for_health; then
     msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-  else
-    msg_error "Rollback version also failed the health probe; check journalctl -u openregex"
+    return 0
   fi
+  msg_error "Rollback version also failed the health probe; backup retained at ${backup_dir}"
+  return 1
 }
 
 function update_script() {
@@ -229,7 +234,10 @@ EOF
   msg_info "Restarting Service"
   if ! systemctl restart openregex; then
     msg_error "Failed to restart ${APP}; rolling back"
-    openregex_rollback_and_probe "$backup_dir"
+    if ! openregex_rollback_and_probe "$backup_dir"; then
+      msg_error "Backup retained at ${backup_dir} for recovery"
+      exit 1
+    fi
     rm -rf "$backup_dir"
     exit 1
   fi
@@ -242,7 +250,10 @@ EOF
     exit 0
   fi
   msg_error "${APP} did not pass the /api/health + /api/engines probe after update; rolling back"
-  openregex_rollback_and_probe "$backup_dir"
+  if ! openregex_rollback_and_probe "$backup_dir"; then
+    msg_error "Backup retained at ${backup_dir} for recovery"
+    exit 1
+  fi
   rm -rf "$backup_dir"
   exit 1
 }

@@ -33,9 +33,33 @@ readonly VAULTLS_SERVICE="/etc/systemd/system/vaultls.service"
 readonly VAULTLS_VERSION_FILE="/opt/vaultls/VERSION"
 
 vaultls_host_valid() {
-  local host="$1"
-  [[ -n "$host" ]] || return 1
-  [[ ! "$host" =~ [[:space:]\'\"\\] ]] || return 1
+  local host="$1" label octets o
+  [[ -n "$host" && ${#host} -le 253 ]] || return 1
+  if [[ "$host" == \[*\] ]]; then
+    host="${host#\[}"
+    host="${host%\]}"
+    [[ "$host" == *:* ]] || return 1
+    [[ "$host" =~ ^[0-9A-Fa-f:]+$ ]] || return 1
+    [[ "$host" =~ ^[0-9A-Fa-f]{0,4}(:[0-9A-Fa-f]{0,4}){2,7}$ ]] || return 1
+    return 0
+  fi
+  if [[ "$host" == *:* ]]; then
+    [[ "$host" =~ ^[0-9A-Fa-f:]+$ ]] || return 1
+    [[ "$host" =~ ^[0-9A-Fa-f]{0,4}(:[0-9A-Fa-f]{0,4}){2,7}$ ]] || return 1
+    return 0
+  fi
+  if [[ "$host" =~ ^[0-9]+(\.[0-9]+){3}$ ]]; then
+    IFS=. read -r -a octets <<<"$host"
+    for o in "${octets[@]}"; do
+      ((10#$o <= 255)) || return 1
+    done
+    return 0
+  fi
+  if [[ "$host" =~ ^[0-9.]+$ ]]; then
+    return 1
+  fi
+  label='^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$'
+  [[ "$host" =~ $label ]]
 }
 
 vaultls_port_valid() {
@@ -52,11 +76,12 @@ vaultls_env_value() {
     $1 == k {
       val = substr($0, index($0, "=") + 1)
       gsub(/\r$/, "", val)
-      print val
       found = 1
-      exit
     }
-    END { if (!found) exit 1 }
+    END {
+      if (!found) exit 1
+      print val
+    }
   ' "$file"
 }
 
@@ -83,15 +108,17 @@ vaultls_config_port() {
 vaultls_probe_host() {
   local host="$1"
   case "$host" in
-    0.0.0.0 | :: | "[::]" | "")
+    0.0.0.0 | "")
       printf '127.0.0.1\n'
       ;;
+    :: | "[::]")
+      printf '[::1]\n'
+      ;;
+    \[*\])
+      printf '%s\n' "$host"
+      ;;
     *:*)
-      if [[ "$host" == \[*\] ]]; then
-        printf '%s\n' "$host"
-      else
-        printf '[%s]\n' "$host"
-      fi
+      printf '[%s]\n' "$host"
       ;;
     *)
       printf '%s\n' "$host"
@@ -104,14 +131,7 @@ vaultls_health_once() {
   local port="${2:-18063}"
   local probe_host probe_url body=""
   probe_host="$(vaultls_probe_host "$host")"
-  case "$probe_host" in
-    127.0.0.1)
-      probe_url="http://127.0.0.1:${port}/api/server/version"
-      ;;
-    *)
-      probe_url="${probe_host}:${port}/api/server/version"
-      ;;
-  esac
+  probe_url="http://${probe_host}:${port}/api/server/version"
   body="$(curl -fsS --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null)" || return 1
   [[ -n "${body//[[:space:]]/}" ]]
 }
@@ -361,7 +381,7 @@ EOF
   chmod 0755 "$VAULTLS_BIN"
 }
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
   if ! vaultls_host_valid "$VAULTLS_HOST"; then
     msg_error "Invalid VAULTLS_HOST: '${VAULTLS_HOST}'."
     exit 1
@@ -403,6 +423,7 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
   }
   trap _vaultls_cleanup EXIT
 
+  rm -f "${HOME:-/root}/.vaultls"
   fetch_and_deploy_gh_release "vaultls" "7ritn/VaulTLS" "tarball" "latest" "$VAULTLS_SRC_STAGE"
 
   msg_info "Building VaulTLS frontend and Rust backend (this may take a few minutes)"

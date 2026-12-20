@@ -27,6 +27,29 @@ var_install="${NSAPP}-install"
 export var_vaultls_host="${var_vaultls_host:-127.0.0.1}"
 export var_vaultls_port="${var_vaultls_port:-18063}"
 
+_vtls_service_identity() {
+  local unit="/etc/systemd/system/vaultls.service" user="" group=""
+  if [[ -r "$unit" ]]; then
+    user="$(sed -n 's/^User=//p' "$unit" | tail -n 1)"
+    group="$(sed -n 's/^Group=//p' "$unit" | tail -n 1)"
+  fi
+  user="${user:-root}"
+  group="${group:-$user}"
+  if [[ "$user" == "root" ]]; then
+    printf 'root:root\n'
+    return 0
+  fi
+  if [[ ! "$user" =~ ^[a-z_][a-z0-9_-]*$ || ! "$group" =~ ^[a-z_][a-z0-9_-]*$ ]]; then
+    return 1
+  fi
+  id -u "$user" >/dev/null 2>&1 || return 1
+  if ! getent group "$group" >/dev/null 2>&1; then
+    group="$user"
+  fi
+  getent group "$group" >/dev/null 2>&1 || return 1
+  printf '%s:%s\n' "$user" "$group"
+}
+
 function update_script() {
   header_info
   check_container_storage
@@ -48,11 +71,12 @@ function update_script() {
       $1 == k {
         val = substr($0, index($0, "=") + 1)
         gsub(/\r$/, "", val)
-        print val
         found = 1
-        exit
       }
-      END { if (!found) exit 1 }
+      END {
+        if (!found) exit 1
+        print val
+      }
     ' "$env_file"
   }
 
@@ -61,28 +85,23 @@ function update_script() {
     local port="$2"
     local probe_host probe_url body attempt
     case "$host" in
-      0.0.0.0 | :: | "[::]" | "")
+      0.0.0.0 | "")
         probe_host="127.0.0.1"
         ;;
+      :: | "[::]")
+        probe_host="[::1]"
+        ;;
+      \[*\])
+        probe_host="$host"
+        ;;
       *:*)
-        if [[ "$host" == \[*\] ]]; then
-          probe_host="$host"
-        else
-          probe_host="[${host}]"
-        fi
+        probe_host="[${host}]"
         ;;
       *)
         probe_host="$host"
         ;;
     esac
-    case "$probe_host" in
-      127.0.0.1)
-        probe_url="http://127.0.0.1:${port}/api/server/version"
-        ;;
-      *)
-        probe_url="${probe_host}:${port}/api/server/version"
-        ;;
-    esac
+    probe_url="http://${probe_host}:${port}/api/server/version"
     for ((attempt = 1; attempt <= 45; attempt++)); do
       body="$(curl -fsS --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
       if [[ -n "${body//[[:space:]]/}" ]]; then
@@ -94,8 +113,10 @@ function update_script() {
   }
 
   local bind_host bind_port current_ver latest_ver
-  bind_host="$(_vtls_env_value "VAULTLS_HOST" || printf '127.0.0.1\n')"
-  bind_port="$(_vtls_env_value "VAULTLS_PORT" || printf '18063\n')"
+  bind_host="$(_vtls_env_value "VAULTLS_HOST" || true)"
+  [[ -n "$bind_host" ]] || bind_host="127.0.0.1"
+  bind_port="$(_vtls_env_value "VAULTLS_PORT" || true)"
+  [[ -n "$bind_port" ]] || bind_port="18063"
   current_ver=""
   if [[ -f "$version_file" ]]; then
     current_ver="$(tr -d '[:space:]' <"$version_file")"
@@ -123,12 +144,11 @@ function update_script() {
   NODE_VERSION="24" setup_nodejs
   RUST_PROFILE="minimal" RUST_TOOLCHAIN="stable" setup_rust
 
-  local stage_root src_stage build_stage backup_dir
+  local stage_root src_stage build_stage backup_dir service_identity
   stage_root="$(mktemp -d /tmp/vaultls-update.XXXXXX)"
   src_stage="${stage_root}/src"
   build_stage="${stage_root}/build"
-  backup_dir="${stage_root}/backup"
-  mkdir -p "$src_stage" "${build_stage}/frontend" "$backup_dir"
+  mkdir -p "$src_stage" "${build_stage}/frontend"
   # shellcheck disable=SC2064
   trap "rm -rf '$stage_root'" EXIT
 
@@ -172,40 +192,109 @@ PYEOF
   install -m 0755 "${src_stage}/backend/target/release/backend" "${build_stage}/vaultls-backend"
   msg_ok "Built ${APP} v${latest_ver}"
 
+  if ! service_identity="$(_vtls_service_identity)"; then
+    msg_error "Unable to resolve ${APP} service user/group; refusing update"
+    exit 1
+  fi
+  backup_dir="$(mktemp -d /opt/vaultls/.backup.XXXXXX)" || {
+    msg_error "Failed to create ${APP} backup directory"
+    exit 1
+  }
+
+  _vtls_rollback_update() {
+    local rollback_rc=0
+    systemctl stop vaultls || true
+    if [[ -f "${backup_dir}/vaultls-backend" ]]; then
+      install -m 0755 "${backup_dir}/vaultls-backend" "${app_root}/bin/vaultls-backend" || rollback_rc=1
+    fi
+    if [[ -d "${backup_dir}/frontend" ]]; then
+      rm -rf "${app_root:?}/frontend" || rollback_rc=1
+      cp -a "${backup_dir}/frontend" "${app_root}/frontend" || rollback_rc=1
+    fi
+    if [[ -f "${backup_dir}/VERSION" ]]; then
+      cp -a "${backup_dir}/VERSION" "$version_file" || rollback_rc=1
+    fi
+    if ((rollback_rc == 0)); then
+      chown -R "$service_identity" "${app_root}/bin" "${app_root}/frontend" || rollback_rc=1
+    fi
+    if ((rollback_rc != 0)); then
+      msg_error "Failed to restore the previous ${APP} build; backup retained at ${backup_dir}"
+      return 1
+    fi
+    systemctl restart vaultls || {
+      msg_error "Rollback restart failed; backup retained at ${backup_dir}"
+      return 1
+    }
+    _vtls_wait_health "$bind_host" "$bind_port" || {
+      msg_error "Rollback build failed health check; backup retained at ${backup_dir}"
+      return 1
+    }
+    return 0
+  }
+
   msg_info "Stopping ${APP} service and backing up previous build"
-  systemctl stop vaultls
-  cp -a "${app_root}/bin/vaultls-backend" "${backup_dir}/vaultls-backend"
-  mv "${app_root}/frontend" "${backup_dir}/frontend"
-  if [[ -f "$version_file" ]]; then
-    cp -a "$version_file" "${backup_dir}/VERSION"
+  if ! systemctl stop vaultls; then
+    rm -rf "$backup_dir"
+    msg_error "Failed to stop ${APP} service; running installation untouched"
+    exit 1
   fi
 
-  install -m 0755 "${build_stage}/vaultls-backend" "${app_root}/bin/vaultls-backend"
-  mv "${build_stage}/frontend" "${app_root}/frontend"
-  chown -R vaultls:vaultls "${app_root}/bin" "${app_root}/frontend"
-  msg_ok "Swapped ${APP} build"
-
-  msg_info "Restarting ${APP} service"
-  systemctl restart vaultls
-
-  if ! _vtls_wait_health "$bind_host" "$bind_port"; then
-    msg_error "${APP} v${latest_ver} failed health check; rolling back"
-    systemctl stop vaultls || true
-    install -m 0755 "${backup_dir}/vaultls-backend" "${app_root}/bin/vaultls-backend"
-    rm -rf "${app_root:?}/frontend"
-    mv "${backup_dir}/frontend" "${app_root}/frontend"
-    if [[ -f "${backup_dir}/VERSION" ]]; then
-      cp -a "${backup_dir}/VERSION" "$version_file"
-    fi
-    chown -R vaultls:vaultls "${app_root}"
+  local backup_failed=0
+  if [[ -f "$version_file" ]]; then
+    cp -a "$version_file" "${backup_dir}/VERSION" || backup_failed=1
+  fi
+  if ((backup_failed == 0)); then
+    cp -a "${app_root}/bin/vaultls-backend" "${backup_dir}/vaultls-backend" || backup_failed=1
+  fi
+  if ((backup_failed == 0)); then
+    cp -a "${app_root}/frontend" "${backup_dir}/frontend" || backup_failed=1
+  fi
+  if ((backup_failed != 0)); then
+    rm -rf "$backup_dir"
     systemctl restart vaultls || true
-    _vtls_wait_health "$bind_host" "$bind_port" || true
+    msg_error "Failed to back up the previous ${APP} build; running installation untouched"
+    exit 1
+  fi
+
+  local activation_failed=0
+  install -m 0755 "${build_stage}/vaultls-backend" "${app_root}/bin/vaultls-backend" || activation_failed=1
+  if ((activation_failed == 0)); then
+    rm -rf "${app_root:?}/frontend" || activation_failed=1
+  fi
+  if ((activation_failed == 0)); then
+    mv "${build_stage}/frontend" "${app_root}/frontend" || activation_failed=1
+  fi
+  if ((activation_failed == 0)); then
+    chown -R "$service_identity" "${app_root}/bin" "${app_root}/frontend" || activation_failed=1
+  fi
+
+  if ((activation_failed == 0)); then
+    msg_ok "Swapped ${APP} build"
+    msg_info "Restarting ${APP} service"
+    if ! systemctl restart vaultls; then
+      msg_error "Failed to restart ${APP}; rolling back"
+      activation_failed=1
+    elif ! _vtls_wait_health "$bind_host" "$bind_port"; then
+      msg_error "${APP} v${latest_ver} failed health check; rolling back"
+      activation_failed=1
+    fi
+  else
+    msg_error "Activating ${APP} v${latest_ver} failed; rolling back"
+  fi
+
+  if ((activation_failed != 0)); then
+    if ! _vtls_rollback_update; then
+      msg_error "Backup retained at ${backup_dir} for recovery"
+      exit 1
+    fi
+    rm -rf "$backup_dir"
     exit 1
   fi
 
   printf '%s\n' "$latest_ver" >"$version_file"
   printf '%s\n' "$latest_ver" >~/.vaultls_version
   chmod 0644 "$version_file"
+  rm -rf "$backup_dir"
   msg_ok "Updated ${APP} to v${latest_ver}"
   exit 0
 }

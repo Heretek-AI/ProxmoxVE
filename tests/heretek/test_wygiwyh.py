@@ -194,6 +194,14 @@ class WygiwyhInstallerTests(unittest.TestCase):
                 '--require="/opt/node  hooks/preload.cjs" --max-old-space-size=4096',
                 '--require="/opt/node  hooks/preload.cjs" --max-old-space-size=768',
             ),
+            (
+                '--require="/opt/node\\"  hooks/preload.cjs" --max-old-space-size=4096',
+                '--require="/opt/node\\"  hooks/preload.cjs" --max-old-space-size=768',
+            ),
+            (
+                "--require=/opt/o'neil/a.cjs --require=\"/opt/o'neil  hooks/b.cjs\" --max-old-space-size=4096",
+                "--require=/opt/o'neil/a.cjs --require=\"/opt/o'neil  hooks/b.cjs\" --max-old-space-size=768",
+            ),
         ]
         for name, text in (("ct", self.ct), ("install", self.installer)):
             with self.subTest(source=name):
@@ -201,8 +209,9 @@ class WygiwyhInstallerTests(unittest.TestCase):
                 end = text.index("\n", text.index("export NODE_OPTIONS=", start)) + 1
                 snippet = text[start:end]
                 for given, expected in cases:
+                    quoted = "'" + given.replace("'", "'\\''") + "'"
                     script = (
-                        f'wygiwyh_operator_node_options={given!r}\n'
+                        f'wygiwyh_operator_node_options={quoted}\n'
                         + snippet
                         + 'printf "%s\n" "${NODE_OPTIONS:-}"\n'
                     )

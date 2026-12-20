@@ -324,8 +324,8 @@ EOF
     (
       cd "${OPENCTI_ROOT}/app/opencti-platform/opencti-graphql/node_modules/node-calls-python"
       opencti_gyp_shim="$(mktemp -d /tmp/opencti-gyp.XXXXXX)" || exit 1
-      printf '#!/bin/sh\nexec /usr/bin/python3.13-config "$@"\n' >"${opencti_gyp_shim}/python3-config"
-      chmod 0755 "${opencti_gyp_shim}/python3-config"
+      printf '#!/bin/sh\nexec /usr/bin/python3.13-config "$@"\n' >"${opencti_gyp_shim}/python3-config" || { rm -rf "${opencti_gyp_shim}"; exit 1; }
+      chmod 0755 "${opencti_gyp_shim}/python3-config" || { rm -rf "${opencti_gyp_shim}"; exit 1; }
       opencti_gyp_rc=0
       PATH="${opencti_gyp_shim}:${PATH}" PYTHON=/usr/bin/python3.13 $STD node ../node-gyp/bin/node-gyp.js rebuild --python=/usr/bin/python3.13 || opencti_gyp_rc=$?
       rm -rf "${opencti_gyp_shim}"

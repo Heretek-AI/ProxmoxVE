@@ -215,20 +215,20 @@ wygiwyh_stage_release() {
           '"')
             wygiwyh_tok+='"'
             ((wygiwyh_i+=1))
-            while (( wygiwyh_i < wygiwyh_len )) && [[ "${wygiwyh_rest:wygiwyh_i:1}" != '"' ]]; do
-              wygiwyh_tok+="${wygiwyh_rest:wygiwyh_i:1}"
-              ((wygiwyh_i+=1))
+            while (( wygiwyh_i < wygiwyh_len )); do
+              wygiwyh_inner="${wygiwyh_rest:wygiwyh_i:1}"
+              if [[ "$wygiwyh_inner" == '"' ]]; then
+                wygiwyh_tok+='"'
+                ((wygiwyh_i+=1))
+                break
+              elif [[ "$wygiwyh_inner" == '\' ]] && (( wygiwyh_i + 1 < wygiwyh_len )); then
+                wygiwyh_tok+="$wygiwyh_inner${wygiwyh_rest:wygiwyh_i+1:1}"
+                ((wygiwyh_i+=2))
+              else
+                wygiwyh_tok+="$wygiwyh_inner"
+                ((wygiwyh_i+=1))
+              fi
             done
-            [[ "${wygiwyh_rest:wygiwyh_i:1}" == '"' ]] && { wygiwyh_tok+='"'; ((wygiwyh_i+=1)); }
-            ;;
-          "'")
-            wygiwyh_tok+="'"
-            ((wygiwyh_i+=1))
-            while (( wygiwyh_i < wygiwyh_len )) && [[ "${wygiwyh_rest:wygiwyh_i:1}" != "'" ]]; do
-              wygiwyh_tok+="${wygiwyh_rest:wygiwyh_i:1}"
-              ((wygiwyh_i+=1))
-            done
-            [[ "${wygiwyh_rest:wygiwyh_i:1}" == "'" ]] && { wygiwyh_tok+="'"; ((wygiwyh_i+=1)); }
             ;;
           [[:space:]])
             break

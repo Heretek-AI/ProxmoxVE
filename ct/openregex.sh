@@ -190,7 +190,7 @@ function update_script() {
   if ! (
     cd "$fe_src" &&
       VITE_APP_VERSION="$fe_ver" VITE_APP_RELEASE_DATE="Unreleased" VITE_APP_TERMS="" ROBOTS_META="noindex, nofollow" \
-      npm install --no-audit --no-fund >/dev/null 2>&1 &&
+      npm install --ignore-scripts --no-audit --no-fund >/dev/null 2>&1 &&
       VITE_APP_VERSION="$fe_ver" VITE_APP_RELEASE_DATE="Unreleased" VITE_APP_TERMS="" ROBOTS_META="noindex, nofollow" \
       npm run build >/dev/null 2>&1
   ) || [[ ! -f "${fe_src}/dist/index.html" ]]; then

@@ -205,7 +205,7 @@ PYEOF
   (
     cd "${src_dir}/frontend"
     export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=2048}"
-    npm ci --no-audit --no-fund
+    npm ci --ignore-scripts --no-audit --no-fund
     npm run build
   )
 

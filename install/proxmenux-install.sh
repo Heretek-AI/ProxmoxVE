@@ -301,7 +301,7 @@ PYEOF
     export NEXT_TELEMETRY_DISABLED=1
     export NEXT_PUBLIC_API_PORT="${monitor_port}"
     export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=2048}"
-    npm ci --no-audit --no-fund --legacy-peer-deps
+    npm ci --ignore-scripts --no-audit --no-fund --legacy-peer-deps
     npm run export
   )
   if [[ -d "${src_dir}/AppImage/out" ]]; then

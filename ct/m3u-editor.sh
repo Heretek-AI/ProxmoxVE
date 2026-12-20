@@ -15,81 +15,85 @@ var_disk="${var_disk:-16}"
 var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
-# Docker runs nested in an unprivileged LXC (overlay2 needs nesting,
-# keyctl for container runtime permissions).
 var_nesting="${var_nesting:-1}"
 var_keyctl="${var_keyctl:-1}"
 
-# Only exported variables reach the install script through lxc-attach.
-# Optional overrides for the published editor listener and compose shape:
-# empty keeps the tap package defaults 127.0.0.1:18154 and mode proxy.
 export var_m3u_editor_host="${var_m3u_editor_host:-}"
 export var_m3u_editor_port="${var_m3u_editor_port:-}"
 export var_m3u_editor_mode="${var_m3u_editor_mode:-}"
 
 header_info "$APP"
 variables
-# Guarantee the slug matches install/m3u-editor-install.sh regardless of
-# how variables() derives NSAPP/var_install from "M3U Editor".
 NSAPP="m3u-editor"
 var_install="${NSAPP}-install"
 color
 catch_errors
 
-M3U_EDITOR_ENV_FILE="/opt/m3u-editor/m3u-editor.env"
+M3U_EDITOR_BASE_DIR="/opt/m3u-editor"
+M3U_EDITOR_RELEASES_DIR="${M3U_EDITOR_BASE_DIR}/releases"
+M3U_EDITOR_CURRENT_LINK="${M3U_EDITOR_BASE_DIR}/current"
+M3U_EDITOR_STATE_DIR="${M3U_EDITOR_BASE_DIR}/var/m3u-editor"
+M3U_EDITOR_ENV_FILE="${M3U_EDITOR_BASE_DIR}/m3u-editor.env"
+M3U_EDITOR_VERSION_FILE="${M3U_EDITOR_BASE_DIR}/.installed_version"
 M3U_EDITOR_DEFAULT_PORT="18154"
 M3U_EDITOR_DEFAULT_HOST="127.0.0.1"
 
-# Read one key from the per-service env file without printing secrets.
 m3u_editor_env_value() {
   local key="$1"
   sed -n "s/^${key}=//p" "$M3U_EDITOR_ENV_FILE" 2>/dev/null | tail -n 1
 }
 
-# Effective bind host from the env file (operator-editable), falling back
-# to the tap default 127.0.0.1 when unset or malformed.
 m3u_editor_env_host() {
-  local host=""
+  local host="" o1 o2 o3 o4 octet
   if [[ -s "$M3U_EDITOR_ENV_FILE" ]]; then
     host="$(m3u_editor_env_value M3U_EDITOR_BIND_HOST)"
   fi
   case "$host" in
-  '' | *[!A-Za-z0-9.:-]*)
-    host="$M3U_EDITOR_DEFAULT_HOST"
+  0.0.0.0 | localhost)
+    printf '%s\n' "$host"
+    return 0
     ;;
   *)
-    # Validated bind characters pass through unchanged.
     ;;
   esac
-  printf '%s\n' "$host"
+  if [[ "$host" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
+    o1="${BASH_REMATCH[1]}"
+    o2="${BASH_REMATCH[2]}"
+    o3="${BASH_REMATCH[3]}"
+    o4="${BASH_REMATCH[4]}"
+    for octet in "$o1" "$o2" "$o3" "$o4"; do
+      if ((10#$octet > 255)); then
+        printf '%s\n' "$M3U_EDITOR_DEFAULT_HOST"
+        return 0
+      fi
+    done
+    printf '%s\n' "$host"
+    return 0
+  fi
+  printf '%s\n' "$M3U_EDITOR_DEFAULT_HOST"
 }
 
-# Effective published port from the env file, falling back to 18154.
 m3u_editor_env_port() {
-  local port=""
+  local port="" digits=""
   if [[ -s "$M3U_EDITOR_ENV_FILE" ]]; then
     port="$(m3u_editor_env_value APP_PORT)"
   fi
   case "$port" in
-  '' | *[!0-9]*)
-    port="$M3U_EDITOR_DEFAULT_PORT"
-    ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
+  '' | *[!0-9]*) port="" ;;
+  *) ;;
   esac
-  if ((10#$port < 1 || 10#$port > 65535)); then
-    port="$M3U_EDITOR_DEFAULT_PORT"
+  digits="${port#"${port%%[!0]*}"}"
+  if [[ -z "$digits" || ${#digits} -gt 5 ]] || ((10#$digits < 1 || 10#$digits > 65535)); then
+    printf '%s\n' "$M3U_EDITOR_DEFAULT_PORT"
+    return 0
   fi
-  printf '%s\n' "$port"
+  printf '%s\n' "$digits"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are probed
-# over loopback; a specific LAN bind is probed at that address.
 m3u_editor_probe_host() {
   local host="$1"
   case "$host" in
-  0.0.0.0 | :: | 127.* | localhost)
+  0.0.0.0 | 127.* | localhost)
     printf '%s\n' "127.0.0.1"
     ;;
   *)
@@ -98,11 +102,6 @@ m3u_editor_probe_host() {
   esac
 }
 
-# Bounded readiness probe: upstream GET /up answers HTTP 200 once nginx and
-# the Laravel app boot (the same healthcheck route used by upstream's
-# compose healthcheck and Dockerfile). The packaged service speaks plain
-# HTTP with no TLS listener; scheme knob keeps clear-text literals
-# out of variable interpolation.
 m3u_editor_wait_for_health() {
   local host port probe_host deadline code probe_url probe_scheme
   host="$(m3u_editor_env_host)"
@@ -112,11 +111,15 @@ m3u_editor_wait_for_health() {
   case "$probe_scheme" in
   http | https) ;;
   *)
-    msg_error "Invalid M3U_EDITOR_PROBE_SCHEME: ${probe_scheme} (expected http or https)"
+    msg_error "Invalid M3U_EDITOR_PROBE_SCHEME: ${probe_scheme}"
     return 1
     ;;
   esac
-  probe_url="${probe_scheme}://${probe_host}:${port}/up"
+  if [[ "$probe_host" == "127.0.0.1" ]]; then
+    probe_url="${probe_scheme}://127.0.0.1:${port}/up"
+  else
+    probe_url="${probe_scheme}://${probe_host}:${port}/up"
+  fi
   deadline=$((SECONDS + 300))
   while ((SECONDS < deadline)); do
     code="$(curl -sS --proto "=${probe_scheme}" --proto-redir "=${probe_scheme}" -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
@@ -128,118 +131,151 @@ m3u_editor_wait_for_health() {
   return 1
 }
 
-# Roll the tap package back, relink the launcher, restart the previous
-# version, and probe it. Used when an update fails after the current swap
-# (restart or probe failure).
 m3u_editor_rollback_and_probe() {
-  if tap_pkg_rollback m3u-editor; then
-    ln -sfn /opt/m3u-editor/current/bin/m3u-editor /usr/local/bin/m3u-editor
-    systemctl restart m3u-editor || true
-    if m3u_editor_wait_for_health; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the /up probe; check journalctl -u m3u-editor"
-    fi
-  else
-    msg_error "Rollback failed; check journalctl -u m3u-editor"
+  local previous_target="$1" failed_dir="$2"
+  if [[ -n "$previous_target" && -d "$previous_target" ]]; then
+    ln -sfn "$previous_target" "$M3U_EDITOR_CURRENT_LINK"
   fi
+  if [[ -n "$failed_dir" && -d "$failed_dir" ]]; then
+    rm -rf "$failed_dir"
+  fi
+  if ! systemctl restart m3u-editor; then
+    msg_error "M3U Editor rollback failed to restart the previous release"
+    return 1
+  fi
+  if ! m3u_editor_wait_for_health; then
+    msg_error "M3U Editor rollback restarted but failed the /up probe"
+    return 1
+  fi
+  return 0
 }
 
 function update_script() {
   header_info
   check_container_storage
   check_container_resources
-
-  if [[ ! -L /opt/m3u-editor/current && ! -x /opt/m3u-editor/current/bin/m3u-editor ]]; then
+  if [[ ! -d "$M3U_EDITOR_BASE_DIR" || ! -e "$M3U_EDITOR_CURRENT_LINK" ]]; then
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
+  local current_target=""
+  current_target="$(readlink -f "$M3U_EDITOR_CURRENT_LINK" 2>/dev/null || true)"
+  if [[ "$current_target" != "${M3U_EDITOR_RELEASES_DIR}/"* || ! -f "${M3U_EDITOR_CURRENT_LINK}/compose/proxy.yml" ]]; then
+    msg_error "${APP} uses a legacy tap layout that cannot be migrated in place; recreate the container with the native installer."
     exit 1
   fi
   if [[ ! -s "$M3U_EDITOR_ENV_FILE" ]]; then
-    msg_error "M3U Editor env file ${M3U_EDITOR_ENV_FILE} not found; reinstall ${APP}."
+    msg_error "Existing ${M3U_EDITOR_ENV_FILE} not found; refusing to update without preserved secrets."
     exit 1
   fi
   if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
-    msg_error "${APP} requires Docker Engine with the Compose v2 plugin (docker compose); reinstall ${APP} to provision it."
+    msg_error "Docker Compose v2 is required to update ${APP}."
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (m3u-editor-latest / m3u-editor-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag unless
-  # the operator preset TAP_RELEASE_BASE. The version is pinned
-  # deliberately (0.14.9, the formula and packages.json pin) rather than
-  # "latest": the published manifest uses the per-package releases schema
-  # (schema_version/package/latest/releases), which tap-pkg latest
-  # resolution (packages/artifacts[]) cannot resolve, so a "latest" update
-  # would fail closed. Bump this pin with the tap package version.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/m3u-editor-latest"
-    export TAP_RELEASE_BASE
+  local editor_tag="" proxy_tag="" installed_version="" rel_json="" proxy_json=""
+  local previous_target="" release_dir="" mode="proxy" compose_file="" installed_proxy=""
+  if [[ -s "$M3U_EDITOR_VERSION_FILE" ]]; then
+    installed_version="$(cat "$M3U_EDITOR_VERSION_FILE")"
   fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
 
-  local version="0.14.9"
-
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so a
-  # failure before the swap leaves the running version untouched. Roll back
-  # only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch or
-  # verification failure.
-  local current_before=""
-  current_before=$(readlink /opt/m3u-editor/current 2>/dev/null || true)
-  if ! tap_pkg_update m3u-editor "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/m3u-editor/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      m3u_editor_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
+  msg_info "Checking upstream M3U Editor release"
+  if [[ -n "${M3U_EDITOR_VERSION:-}" && "${M3U_EDITOR_VERSION}" != "latest" ]]; then
+    editor_tag="${M3U_EDITOR_VERSION#v}"
+  else
+    rel_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 30 \
+      "https://api.github.com/repos/m3ue/m3u-editor/releases/latest")" || {
+      msg_error "Failed to query upstream m3ue/m3u-editor release"
+      exit 1
+    }
+    editor_tag="$(printf '%s\n' "$rel_json" | jq -r '.tag_name // empty')"
+    editor_tag="${editor_tag#v}"
+  fi
+  if [[ -n "${M3U_PROXY_VERSION:-}" && "${M3U_PROXY_VERSION}" != "latest" ]]; then
+    proxy_tag="${M3U_PROXY_VERSION#v}"
+  else
+    proxy_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 30 \
+      "https://api.github.com/repos/m3ue/m3u-proxy/releases/latest" 2>/dev/null || true)"
+    proxy_tag="$(printf '%s\n' "$proxy_json" | jq -r '.tag_name // empty')"
+    proxy_tag="${proxy_tag#v}"
+    proxy_tag="${proxy_tag:-0.5.3}"
+  fi
+  if [[ ! "$editor_tag" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$editor_tag" == *".."* ]]; then
+    msg_error "Invalid resolved target release: ${editor_tag}"
     exit 1
   fi
-  ln -sfn /opt/m3u-editor/current/bin/m3u-editor /usr/local/bin/m3u-editor
-  msg_ok "Updated ${APP} package"
-
-  msg_info "Pulling pinned container images for the updated package"
-  if ! /usr/local/bin/m3u-editor pull; then
-    msg_error "Pinned image pull failed on the updated package; rolling the tap package back before any restart"
-    if tap_pkg_rollback m3u-editor; then
-      ln -sfn /opt/m3u-editor/current/bin/m3u-editor /usr/local/bin/m3u-editor
-      msg_error "Rolled back to the previous package; the running stack was not restarted"
-    else
-      msg_error "Rollback failed; check journalctl -u m3u-editor"
-    fi
+  if [[ ! "$proxy_tag" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$proxy_tag" == *".."* ]]; then
+    msg_error "Invalid resolved proxy release: ${proxy_tag}"
     exit 1
   fi
-  msg_ok "Pulled pinned container images"
+
+  if [[ -f "${M3U_EDITOR_CURRENT_LINK}/.proxy_version" ]]; then
+    installed_proxy="$(cat "${M3U_EDITOR_CURRENT_LINK}/.proxy_version")"
+  elif [[ -f "${M3U_EDITOR_CURRENT_LINK}/compose/proxy.yml" ]]; then
+    installed_proxy="$(sed -n 's/.*sparkison\/m3u-proxy:\([^[:space:]"'"'"']*\).*/\1/p' "${M3U_EDITOR_CURRENT_LINK}/compose/proxy.yml" | head -n 1)"
+  fi
+  if [[ "$installed_version" == "$editor_tag" && "$installed_proxy" == "$proxy_tag" && -f "${M3U_EDITOR_CURRENT_LINK}/compose/proxy.yml" ]]; then
+    msg_ok "${APP} is already up to date (${installed_version}, proxy ${proxy_tag})"
+    exit 0
+  fi
+  if [[ "$installed_version" == "$editor_tag" && -f "${M3U_EDITOR_CURRENT_LINK}/compose/proxy.yml" ]]; then
+    msg_info "Refreshing M3U Proxy version (${installed_proxy:-unknown} -> ${proxy_tag})"
+  fi
+
+  msg_info "Staging compose definitions and pulling images (${editor_tag})"
+  release_dir="${M3U_EDITOR_RELEASES_DIR}/${editor_tag}"
+  rm -rf "${release_dir}.staging"
+  mkdir -p "${release_dir}.staging/compose" "${release_dir}.staging/share/m3u-editor"
+  sed "s/sparkison\/m3u-editor:[^ ]*/sparkison\/m3u-editor:${editor_tag}/g; s/sparkison\/m3u-proxy:[^ ]*/sparkison\/m3u-proxy:${proxy_tag}/g" \
+    "${M3U_EDITOR_CURRENT_LINK}/compose/proxy.yml" >"${release_dir}.staging/compose/proxy.yml"
+  sed "s/sparkison\/m3u-editor:[^ ]*/sparkison\/m3u-editor:${editor_tag}/g" \
+    "${M3U_EDITOR_CURRENT_LINK}/compose/aio.yml" >"${release_dir}.staging/compose/aio.yml"
+  cp -f "${M3U_EDITOR_CURRENT_LINK}/share/m3u-editor/m3u-editor.env.example" "${release_dir}.staging/share/m3u-editor/m3u-editor.env.example"
+  printf '%s\n' "$editor_tag" >"${release_dir}.staging/.editor_version"
+  printf '%s\n' "$proxy_tag" >"${release_dir}.staging/.proxy_version"
+
+  mode="$(m3u_editor_env_value M3U_EDITOR_MODE)"
+  compose_file="${release_dir}.staging/compose/${mode:-proxy}.yml"
+  if [[ ! -f "$compose_file" ]]; then
+    compose_file="${release_dir}.staging/compose/proxy.yml"
+  fi
+  if ! docker compose --project-name m3u-editor --project-directory "$M3U_EDITOR_STATE_DIR" \
+    --env-file "$M3U_EDITOR_ENV_FILE" -f "$compose_file" pull; then
+    rm -rf "${release_dir}.staging"
+    msg_error "Pulling images for ${editor_tag} failed; live service was not touched"
+    exit 1
+  fi
+
+  previous_target="$(readlink -f "$M3U_EDITOR_CURRENT_LINK" 2>/dev/null || true)"
+  if [[ -n "$previous_target" && "$previous_target" == "$release_dir" ]]; then
+    previous_target="${release_dir}.previous.$$"
+    rm -rf "$previous_target"
+    mv "$release_dir" "$previous_target"
+  fi
+  rm -rf "$release_dir"
+  mv "${release_dir}.staging" "$release_dir"
+  ln -sfn "$release_dir" "$M3U_EDITOR_CURRENT_LINK"
+  msg_ok "Staged ${APP} (${editor_tag})"
 
   msg_info "Restarting Service"
   if ! systemctl restart m3u-editor; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    m3u_editor_rollback_and_probe
+    msg_error "Service restart failed on updated release; rolling back"
+    m3u_editor_rollback_and_probe "$previous_target" "$release_dir"
     exit 1
   fi
   msg_ok "Restarted Service"
 
-  # A swapped-in package can pass checksum verification yet fail to serve
-  # (bad image pull state, failed DB migration inside the new editor image,
-  # or a port conflict). Probe the upstream /up route before reporting
-  # success; on failure roll back, restart the previous version, and probe
-  # that too. The env file and persistent data/storage trees + named volumes
-  # are preserved across updates and rollbacks.
   if m3u_editor_wait_for_health; then
+    printf '%s\n' "$editor_tag" >"$M3U_EDITOR_VERSION_FILE"
+    if [[ -n "$previous_target" && -d "$previous_target" && "$previous_target" != "$release_dir" ]]; then
+      find "$M3U_EDITOR_RELEASES_DIR" -mindepth 1 -maxdepth 1 -type d ! -path "$release_dir" ! -path "$previous_target" -exec rm -rf {} + 2>/dev/null || true
+    fi
     msg_ok "Updated successfully!"
     exit 0
   fi
-  msg_error "${APP} did not pass the /up probe on the updated package; rolling back"
-  m3u_editor_rollback_and_probe
+
+  msg_error "${APP} did not pass the /up probe on the updated release; rolling back"
+  m3u_editor_rollback_and_probe "$previous_target" "$release_dir"
   exit 1
 }
 
@@ -249,15 +285,11 @@ description
 
 readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s M3U Editor (%s, mode: %s):%s\n%s%s Plain HTTP on the container address (the packaged service has no TLS listener):%s\n%s%s%s%s:18154%s\n%s%s First login: upstream defaults to admin / admin. Change the password immediately after first login before exposing the service beyond loopback.%s\n%s%s Runtime env file (mode 0600, generated secrets never printed; edit and restart with systemctl restart m3u-editor): /opt/m3u-editor/m3u-editor.env%s\n%s%s Docker is required inside this container (installed by the script) for the pinned images sparkison/m3u-editor:0.14.9, sparkison/m3u-proxy:0.5.3 and redis:alpine3.22; embedded PostgreSQL 17 and data/storage trees live under /opt/m3u-editor/var/m3u-editor plus Docker named volumes.%s\n%s%s For LAN or public use, front loopback 127.0.0.1:18154 with your own TLS reverse proxy and set APP_URL in the env file to your public HTTPS origin (upstream publishes 0.0.0.0:36400 for LAN players). Do not expose the plain-HTTP bind raw to the internet.%s\n%s%s Updates use /usr/bin/update with tap_pkg_update, PINNED to 0.14.9 (the per-package m3u-editor-latest release ships a releases-shaped manifest, so latest resolves nothing and fails closed); bump the pin with homebrew-tap pkg/packages.json. Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback m3u-editor && ln -sfn /opt/m3u-editor/current/bin/m3u-editor /usr/local/bin/m3u-editor && systemctl restart m3u-editor%s\n%s%s License: upstream LICENSE/README declare CC BY-NC-SA 4.0 while Dockerfile/composer.json say MIT; review upstream non-commercial terms before use.%s' \
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Access M3U Editor (plain HTTP on the container loopback/configured address):%s\n%s%s Default login: admin / admin -- change immediately after signing in.%s\n%s%s Service env and secrets: /opt/m3u-editor/m3u-editor.env (mode 0600, preserved across updates).%s\n%s%s Loopback bind 127.0.0.1:18154 by default; front with a TLS reverse proxy and set APP_URL to your HTTPS origin before LAN/public exposure.%s\n%s%s Updates via /usr/bin/update stage the latest m3ue/m3u-editor release and pull images before restarting, gate on /up, and roll back automatically on failure.%s' \
   "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${APP}" "${var_m3u_editor_mode:-proxy}" "${CL_RESET}" \
-  "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}"
-echo -e "$_cs_footer"
+echo -e "${_cs_footer}"

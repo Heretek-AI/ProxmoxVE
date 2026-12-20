@@ -9,39 +9,33 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-r
 
 APP="Jellyfin Vue"
 var_tags="${var_tags:-media;streaming;web}"
-var_cpu="${var_cpu:-1}"
-var_ram="${var_ram:-512}"
+var_cpu="${var_cpu:-2}"
+var_ram="${var_ram:-2048}"
 var_disk="${var_disk:-8}"
 var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
-# Only exported variables reach the install script through lxc-attach.
-# Set var_jellyfin_vue_host / var_jellyfin_vue_port before creating the
-# container to change the bind the launcher renders; empty keeps the
-# tap formula defaults (loopback 127.0.0.1:18114, plain HTTP).
 export var_jellyfin_vue_host="${var_jellyfin_vue_host:-}"
 export var_jellyfin_vue_port="${var_jellyfin_vue_port:-}"
 
 header_info "$APP"
 variables
 # Guarantee the slug matches install/jellyfin-vue-install.sh regardless
-# of how variables() derives NSAPP/var_install from APP ("Jellyfin Vue"
-# would strip the space to jellyfinvue and miss the hyphenated slug).
+# of how variables() derives NSAPP/var_install from APP.
 NSAPP="jellyfin-vue"
 var_install="${NSAPP}-install"
 color
 catch_errors
 
-# JELLYFIN_VUE_HOST/PORT from the per-service env file
-# (operator-editable), falling back to the tap formula loopback bind
-# 127.0.0.1:18114 when unset or malformed. The editable browser
-# config.json lives at /opt/jellyfin-vue/config.json outside the
-# versioned keg and is preserved across updates.
 readonly JELLYFIN_VUE_DEFAULT_HOST="127.0.0.1"
 readonly JELLYFIN_VUE_DEFAULT_PORT="18114"
-JELLYFIN_VUE_ENV_FILE="/opt/jellyfin-vue/jellyfin-vue.env"
-JELLYFIN_VUE_CONFIG_FILE="/opt/jellyfin-vue/config.json"
+JELLYFIN_VUE_BASE_DIR="/opt/jellyfin-vue"
+JELLYFIN_VUE_RELEASES_DIR="${JELLYFIN_VUE_BASE_DIR}/releases"
+JELLYFIN_VUE_CURRENT_LINK="${JELLYFIN_VUE_BASE_DIR}/current"
+JELLYFIN_VUE_ENV_FILE="${JELLYFIN_VUE_BASE_DIR}/jellyfin-vue.env"
+JELLYFIN_VUE_CONFIG_FILE="${JELLYFIN_VUE_BASE_DIR}/config.json"
+JELLYFIN_VUE_VERSION_FILE="${JELLYFIN_VUE_BASE_DIR}/.installed_version"
 
 jellyfin_vue_env_value() {
   local key="$1"
@@ -54,12 +48,8 @@ jellyfin_vue_config_host() {
     host="$(jellyfin_vue_env_value JELLYFIN_VUE_HOST)"
   fi
   case "$host" in
-  '' | *[!A-Za-z0-9.:-]*)
-    host="$JELLYFIN_VUE_DEFAULT_HOST"
-    ;;
-  *)
-    # Validated bind characters pass through unchanged.
-    ;;
+  '' | *[!A-Za-z0-9.:-]*) host="$JELLYFIN_VUE_DEFAULT_HOST" ;;
+  *) ;;
   esac
   printf '%s\n' "$host"
 }
@@ -70,12 +60,8 @@ jellyfin_vue_config_port() {
     port="$(jellyfin_vue_env_value JELLYFIN_VUE_PORT)"
   fi
   case "$port" in
-  '' | *[!0-9]*)
-    port="$JELLYFIN_VUE_DEFAULT_PORT"
-    ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
+  '' | *[!0-9]*) port="$JELLYFIN_VUE_DEFAULT_PORT" ;;
+  *) ;;
   esac
   if ((port < 1 || port > 65535)); then
     port="$JELLYFIN_VUE_DEFAULT_PORT"
@@ -83,8 +69,6 @@ jellyfin_vue_config_port() {
   printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 jellyfin_vue_probe_host() {
   local host="$1"
   case "$host" in
@@ -97,11 +81,6 @@ jellyfin_vue_probe_host() {
   esac
 }
 
-# One bounded health check: GET / must answer 200 with the built client
-# index (title Jellyfin Vue) and GET /config.json must answer 200 with
-# the service's JSON config carrying routerMode. The config.json check
-# catches a missing editable seed or a broken nginx alias. Both curls
-# use explicit plain-HTTP proto restriction and tight timeouts.
 jellyfin_vue_health_once() {
   local probe_url="$1" config_url="$2" probe code body
   probe="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
@@ -118,6 +97,7 @@ jellyfin_vue_health_once() {
 
 jellyfin_vue_wait_for_health() {
   local probe_host port deadline probe_url config_url
+  local probe_scheme="http"
   probe_host="$(jellyfin_vue_probe_host "$(jellyfin_vue_config_host)")"
   port="$(jellyfin_vue_config_port)"
   case "$probe_host" in
@@ -126,10 +106,8 @@ jellyfin_vue_wait_for_health() {
     config_url="http://127.0.0.1:${port}/config.json"
     ;;
   *)
-    # A specific LAN bind is probed scheme-less (curl defaults to plain
-    # HTTP); no literal clear-text URL with a variable remote host.
-    probe_url="${probe_host}:${port}/"
-    config_url="${probe_host}:${port}/config.json"
+    probe_url="${probe_scheme}://${probe_host}:${port}/"
+    config_url="${probe_scheme}://${probe_host}:${port}/config.json"
     ;;
   esac
   deadline=$((SECONDS + 120))
@@ -142,105 +120,156 @@ jellyfin_vue_wait_for_health() {
   return 1
 }
 
-# Roll the tap package back, relink the launcher, restart the previous
-# version, and probe it. Used when an update fails after the current
-# swap (restart or probe failure).
 jellyfin_vue_rollback_and_probe() {
-  if tap_pkg_rollback jellyfin-vue; then
-    ln -sf /opt/jellyfin-vue/current/bin/jellyfin-vue /usr/local/bin/jellyfin-vue
-    systemctl restart jellyfin-vue || true
-    if jellyfin_vue_wait_for_health; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the / and /config.json probe; check journalctl -u jellyfin-vue"
-    fi
-  else
-    msg_error "Rollback failed; check journalctl -u jellyfin-vue"
+  local previous_target="$1" failed_dir="$2"
+  if [[ -n "$previous_target" && -d "$previous_target" ]]; then
+    ln -sfn "$previous_target" "$JELLYFIN_VUE_CURRENT_LINK"
   fi
+  if [[ -n "$failed_dir" && -d "$failed_dir" ]]; then
+    rm -rf "$failed_dir"
+  fi
+  if ! systemctl restart jellyfin-vue; then
+    msg_error "Jellyfin Vue rollback failed to restart the previous release"
+    return 1
+  fi
+  if ! jellyfin_vue_wait_for_health; then
+    msg_error "Jellyfin Vue rollback restarted but failed the / and /config.json probe"
+    return 1
+  fi
+  return 0
 }
 
 function update_script() {
   header_info
   check_container_storage
   check_container_resources
-
-  if [[ ! -L /opt/jellyfin-vue/current && ! -x /opt/jellyfin-vue/current/bin/jellyfin-vue ]]; then
+  if [[ ! -d "$JELLYFIN_VUE_BASE_DIR" || ! -e "$JELLYFIN_VUE_CURRENT_LINK" ]]; then
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
+  local current_target=""
+  current_target="$(readlink -f "${JELLYFIN_VUE_CURRENT_LINK}" 2>/dev/null || true)"
+  if [[ "$current_target" != "${JELLYFIN_VUE_RELEASES_DIR}/"* ]]; then
+    msg_error "${APP} uses a legacy tap layout that cannot be migrated in place; recreate the container with the native installer."
     exit 1
   fi
   if [[ ! -s "$JELLYFIN_VUE_ENV_FILE" ]]; then
-    msg_error "Jellyfin Vue env file ${JELLYFIN_VUE_ENV_FILE} not found; reinstall ${APP}."
+    msg_error "Required ${JELLYFIN_VUE_ENV_FILE} is missing or empty; refusing to update."
     exit 1
   fi
   if [[ ! -s "$JELLYFIN_VUE_CONFIG_FILE" ]]; then
-    msg_error "Jellyfin Vue config ${JELLYFIN_VUE_CONFIG_FILE} not found; reinstall ${APP}."
+    msg_error "Required ${JELLYFIN_VUE_CONFIG_FILE} is missing or empty; refusing to update."
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (jellyfin-vue-latest / jellyfin-vue-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag
-  # unless the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/jellyfin-vue-latest"
-    export TAP_RELEASE_BASE
+  local ref="${JELLYFIN_VUE_REF:-master}" target_version="" installed_version=""
+  local commit_json="" previous_target="" release_dir="" build_tmp=""
+  if [[ -s "$JELLYFIN_VUE_VERSION_FILE" ]]; then
+    installed_version="$(cat "$JELLYFIN_VUE_VERSION_FILE")"
   fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
 
-  # The version is pinned deliberately. tap_pkg_update's "latest"
-  # resolution reads a manifest with a top-level packages/artifacts
-  # array, but the per-package tap release ships a releases-shaped
-  # manifest ({"schema_version":1,"package":...,"latest":...,
-  # "releases":{"..."}}), so resolving "latest" finds no entry and
-  # fails closed. Keep the pin in step with homebrew-tap
-  # pkg/packages.json; a newer tap build is picked up when this
-  # script's pin is bumped.
-  local version="0.3.1.20261202000227-git112c143"
-
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch
-  # or verification failure.
-  local current_before="" current_after=""
-  current_before=$(readlink /opt/jellyfin-vue/current 2>/dev/null || true)
-  if ! tap_pkg_update jellyfin-vue "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    current_after=$(readlink /opt/jellyfin-vue/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      jellyfin_vue_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
+  msg_info "Checking upstream Jellyfin Vue commit (${ref})"
+  if [[ -n "${JELLYFIN_VUE_VERSION:-}" && "${JELLYFIN_VUE_VERSION}" != "latest" ]]; then
+    target_version="${JELLYFIN_VUE_VERSION}"
+  else
+    commit_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 30 \
+      "https://api.github.com/repos/jellyfin/jellyfin-vue/commits/${ref}")" || {
+      msg_error "Failed to query upstream Jellyfin Vue commit on ${ref}"
+      exit 1
+    }
+    target_version="$(printf '%s\n' "$commit_json" | jq -r '.sha // empty')"
+  fi
+  if [[ ! "$target_version" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$target_version" == *".."* ]]; then
+    msg_error "Invalid resolved target version: ${target_version}"
     exit 1
   fi
-  ln -sf /opt/jellyfin-vue/current/bin/jellyfin-vue /usr/local/bin/jellyfin-vue
-  msg_ok "Updated ${APP} package"
+
+  if [[ "$installed_version" == "$target_version" && -f "${JELLYFIN_VUE_CURRENT_LINK}/site/index.html" ]]; then
+    msg_ok "${APP} is already up to date (${installed_version})"
+    exit 0
+  fi
+
+  if ! command -v node >/dev/null 2>&1 || ! command -v pnpm >/dev/null 2>&1; then
+    NODE_VERSION="24" NODE_MODULE="pnpm" setup_nodejs
+  fi
+
+  msg_info "Downloading and building ${APP} (${target_version})"
+  build_tmp="$(mktemp -d)"
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 180 \
+    -o "${build_tmp}/src.tar.gz" "https://github.com/jellyfin/jellyfin-vue/archive/${target_version}.tar.gz" || {
+    rm -rf "$build_tmp"
+    msg_error "Failed to download ${APP} source archive (${target_version})"
+    exit 1
+  }
+  mkdir -p "${build_tmp}/src"
+  tar --no-same-owner --strip-components=1 -xzf "${build_tmp}/src.tar.gz" -C "${build_tmp}/src"
+
+  if ! (
+    export CI=true
+    export IS_STABLE=0
+    export COMMIT_HASH="$target_version"
+    export HOME="${build_tmp}/home"
+    mkdir -p "$HOME"
+    : >"${HOME}/.npmrc"
+    cd "${build_tmp}/src/packages/frontend"
+    $STD pnpm install --frozen-lockfile --network-concurrency=1 --fetch-timeout=120000
+    $STD pnpm build
+  ); then
+    rm -rf "$build_tmp"
+    msg_error "Build failed for ${APP} (${target_version}); live service was not touched"
+    exit 1
+  fi
+
+  if [[ ! -f "${build_tmp}/src/packages/frontend/dist/index.html" ]] || [[ ! -f "${build_tmp}/src/packages/frontend/dist/config.json" ]]; then
+    rm -rf "$build_tmp"
+    msg_error "Build output missing dist/{index.html,config.json}; live service was not touched"
+    exit 1
+  fi
+
+  release_dir="${JELLYFIN_VUE_RELEASES_DIR}/${target_version}"
+  rm -rf "${release_dir}.staging"
+  mkdir -p "${release_dir}.staging/site" "${JELLYFIN_VUE_BASE_DIR}/share"
+  cp -a "${build_tmp}/src/packages/frontend/dist/." "${release_dir}.staging/site/"
+  if ! grep -qi '<base[[:space:]]' "${release_dir}.staging/site/index.html"; then
+    local idx_tmp="${build_tmp}/index.html.tmp"
+    awk 'BEGIN{done=0} {if(!done && tolower($0) ~ /<head[^>]*>/){sub(/<head[^>]*>/, "&\n    <base href=\"/\">"); done=1} print}' \
+      "${release_dir}.staging/site/index.html" >"$idx_tmp"
+    mv -f "$idx_tmp" "${release_dir}.staging/site/index.html"
+  fi
+  cp -f "${build_tmp}/src/packages/frontend/public/config.json" "${JELLYFIN_VUE_BASE_DIR}/share/config.json"
+  chmod 0644 "${JELLYFIN_VUE_BASE_DIR}/share/config.json"
+  rm -rf "$build_tmp"
+
+  previous_target="$(readlink -f "$JELLYFIN_VUE_CURRENT_LINK" 2>/dev/null || true)"
+  if [[ -n "$previous_target" && "$previous_target" == "$release_dir" ]]; then
+    previous_target="${release_dir}.previous.$$"
+    rm -rf "$previous_target"
+    mv "$release_dir" "$previous_target"
+  fi
+  rm -rf "$release_dir"
+  mv "${release_dir}.staging" "$release_dir"
+  ln -sfn "$release_dir" "$JELLYFIN_VUE_CURRENT_LINK"
+  msg_ok "Staged ${APP} (${target_version})"
 
   msg_info "Restarting Service"
   if ! systemctl restart jellyfin-vue; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    jellyfin_vue_rollback_and_probe
+    msg_error "Service restart failed on updated release; rolling back"
+    jellyfin_vue_rollback_and_probe "$previous_target" "$release_dir"
     exit 1
   fi
   msg_ok "Restarted Service"
 
-  # A swapped-in package can pass checksum verification yet fail to
-  # serve (missing nginx symlink/relocation, broken static tree). Probe
-  # / and /config.json before reporting success; on failure roll back,
-  # restart the previous version, and probe that too.
   if jellyfin_vue_wait_for_health; then
+    printf '%s\n' "$target_version" >"$JELLYFIN_VUE_VERSION_FILE"
+    if [[ -n "$previous_target" && -d "$previous_target" && "$previous_target" != "$release_dir" ]]; then
+      find "$JELLYFIN_VUE_RELEASES_DIR" -mindepth 1 -maxdepth 1 -type d ! -path "$release_dir" ! -path "$previous_target" -exec rm -rf {} + 2>/dev/null || true
+    fi
     msg_ok "Updated successfully!"
     exit 0
   fi
-  msg_error "${APP} did not pass the / and /config.json probe on the updated package; rolling back"
-  jellyfin_vue_rollback_and_probe
+
+  msg_error "${APP} did not pass the / and /config.json probe on the updated release; rolling back"
+  jellyfin_vue_rollback_and_probe "$previous_target" "$release_dir"
   exit 1
 }
 
@@ -248,18 +277,10 @@ start
 build_container
 description
 
-# The footer is built as one printf -v string (colour vars as %s
-# args, reset hoisted into CL_RESET) and printed with a single echo,
-# so no empty string literal is repeated per line (Sonar shell:S1192).
-# The container address is described in prose rather than as a
-# scheme-less container-address-with-port literal (Sonar S5332); the
-# line above says the listener is plain HTTP with no TLS configured.
 readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Jellyfin Vue web client (plain HTTP on the container address; the packaged nginx has no TLS listener configured):%s\n%s%s Service environment: /opt/jellyfin-vue/jellyfin-vue.env (mode 0600); editable browser config: /opt/jellyfin-vue/config.json (mode 0644, seeded once from the packaged upstream sample).%s\n%s%s No server account, database, or server-side state is provisioned and there are no default credentials: open the client in a browser and point it at your own Jellyfin server. Accounts, preferences, and cached data live in the browser (localStorage/IndexedDB); the browser must be able to reach that Jellyfin server. Serve the client over HTTPS only with an HTTPS Jellyfin server (mixed content is blocked) and CORS permitting the client origin, or put both behind the same reverse proxy.%s\n%s%s The installer binds loopback 127.0.0.1:18114 by default (the tap formula service bind; upstream Docker nginx listens on port 80). For LAN or public use, set JELLYFIN_VUE_HOST/JELLYFIN_VUE_PORT in /opt/jellyfin-vue/jellyfin-vue.env (mode 0600), put a TLS reverse proxy on your public hostname in front of the bind, and restart: systemctl restart jellyfin-vue.%s\n%s%s Editable browser config lives at /opt/jellyfin-vue/config.json and holds defaultServerURLs, allowServerSelection, and routerMode; apply edits with systemctl restart jellyfin-vue. Upstream is experimental, not feature-complete, and GPL-3.0-only licensed.%s\n%s%s Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 0.3.1.20261202000227-git112c143 (the per-package jellyfin-vue-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink the launcher, restart the service, and gate on the bounded / and /config.json probe, rolling back to the previous version when restart or probe fails. The env and config files live outside the versioned tap keg so updates never orphan them.%s\n%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback jellyfin-vue && systemctl restart jellyfin-vue%s' \
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Jellyfin Vue web client (plain HTTP on the container address; nginx has no TLS listener configured):%s\n%s%s Service environment: /opt/jellyfin-vue/jellyfin-vue.env (mode 0600); editable browser config: /opt/jellyfin-vue/config.json (mode 0644, seeded once from upstream sample).%s\n%s%s No server account, database, or server-side state is provisioned and there are no default credentials: open the client in a browser and point it at your own Jellyfin server. Serve the client over HTTPS only with an HTTPS Jellyfin server behind your reverse proxy.%s\n%s%s The installer binds loopback 127.0.0.1:18114 by default. For LAN or public use, set JELLYFIN_VUE_HOST/JELLYFIN_VUE_PORT in /opt/jellyfin-vue/jellyfin-vue.env, put a TLS reverse proxy in front, and restart: systemctl restart jellyfin-vue.%s\n%s%s Updates via /usr/bin/update stage and build the latest master commit before restarting nginx, gate on the bounded / and /config.json probe, and roll back automatically on failure.%s' \
   "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \

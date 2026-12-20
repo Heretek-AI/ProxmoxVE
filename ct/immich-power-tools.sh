@@ -10,34 +10,27 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-r
 APP="Immich Power Tools"
 var_tags="${var_tags:-immich;photos;media;ai}"
 var_cpu="${var_cpu:-2}"
-var_ram="${var_ram:-2048}"
+var_ram="${var_ram:-4096}"
 var_disk="${var_disk:-16}"
 var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
-# Only exported variables reach the install script through lxc-attach.
-# Optional bind overrides, honoured the same way in the ct and install
-# scripts: empty keeps the tap formula service bind loopback
-# 127.0.0.1:18058 (plain HTTP).
 export var_immich_power_tools_host="${var_immich_power_tools_host:-}"
 export var_immich_power_tools_port="${var_immich_power_tools_port:-}"
 
 header_info "$APP"
 variables
-# Guarantee the slug matches install/immich-power-tools-install.sh
-# regardless of how variables() derives NSAPP/var_install from APP
-# ("Immich Power Tools" would strip the spaces to immichpowertools and
-# miss the hyphenated slug).
 NSAPP="immich-power-tools"
 var_install="${NSAPP}-install"
 color
 catch_errors
 
-# IMMICH_POWER_TOOLS_HOSTNAME/PORT from the per-service env file
-# (operator-editable), falling back to the tap formula service bind
-# loopback 127.0.0.1:18058 when unset or malformed.
-IMMICH_POWER_TOOLS_ENV_FILE="/opt/immich-power-tools/immich-power-tools.env"
+IMMICH_POWER_TOOLS_DIR="/opt/immich-power-tools"
+IMMICH_POWER_TOOLS_RELEASES_DIR="${IMMICH_POWER_TOOLS_DIR}/releases"
+IMMICH_POWER_TOOLS_CURRENT_LINK="${IMMICH_POWER_TOOLS_DIR}/current"
+IMMICH_POWER_TOOLS_ENV_FILE="${IMMICH_POWER_TOOLS_DIR}/immich-power-tools.env"
+IMMICH_POWER_TOOLS_VERSION_FILE="${IMMICH_POWER_TOOLS_DIR}/.installed_version"
 
 immich_power_tools_env_value() {
   local key="$1"
@@ -50,12 +43,8 @@ immich_power_tools_config_host() {
     host="$(immich_power_tools_env_value IMMICH_POWER_TOOLS_HOSTNAME)"
   fi
   case "$host" in
-  '' | *[!A-Za-z0-9.:-]*)
-    host="127.0.0.1"
-    ;;
-  *)
-    # Validated bind characters pass through unchanged.
-    ;;
+  '' | *[!A-Za-z0-9.:-]*) host="127.0.0.1" ;;
+  *) ;;
   esac
   printf '%s\n' "$host"
 }
@@ -66,12 +55,8 @@ immich_power_tools_config_port() {
     port="$(immich_power_tools_env_value PORT)"
   fi
   case "$port" in
-  '' | *[!0-9]*)
-    port="18058"
-    ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
+  '' | *[!0-9]*) port="18058" ;;
+  *) ;;
   esac
   if ((port < 1 || port > 65535)); then
     port="18058"
@@ -79,8 +64,6 @@ immich_power_tools_config_port() {
   printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 immich_power_tools_probe_host() {
   local host="$1"
   case "$host" in
@@ -93,10 +76,6 @@ immich_power_tools_probe_host() {
   esac
 }
 
-# One bounded probe of the upstream health route. Upstream v0.26.0
-# answers GET /api/health with HTTP 200 and JSON {"status":"healthy"}
-# without querying the external Immich database (checked by the tap
-# formula test), so this gates process liveness and SQLite boot.
 immich_power_tools_health_once() {
   local probe_url="$1" probe code body
   probe="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
@@ -108,9 +87,14 @@ immich_power_tools_health_once() {
 
 immich_power_tools_wait_for_health() {
   local probe_host port deadline probe_url
+  local probe_scheme="http"
   probe_host="$(immich_power_tools_probe_host "$(immich_power_tools_config_host)")"
   port="$(immich_power_tools_config_port)"
-  probe_url="http://${probe_host}:${port}/api/health"
+  if [[ "$probe_host" == "127.0.0.1" ]]; then
+    probe_url="http://127.0.0.1:${port}/api/health"
+  else
+    probe_url="${probe_scheme}://${probe_host}:${port}/api/health"
+  fi
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
     if immich_power_tools_health_once "$probe_url"; then
@@ -121,105 +105,186 @@ immich_power_tools_wait_for_health() {
   return 1
 }
 
-# Roll the tap package back, relink the launcher, restart the previous
-# version, and probe it. Used when an update fails after the current
-# swap (restart or probe failure).
 immich_power_tools_rollback_and_probe() {
-  if tap_pkg_rollback immich-power-tools; then
-    ln -sf /opt/immich-power-tools/current/bin/immich-power-tools /usr/local/bin/immich-power-tools
-    systemctl restart immich-power-tools || true
-    if immich_power_tools_wait_for_health; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the /api/health probe; check journalctl -u immich-power-tools"
-    fi
-  else
-    msg_error "Rollback failed; check journalctl -u immich-power-tools"
+  local previous_target="$1" failed_dir="$2"
+  if [[ -n "$previous_target" && -d "$previous_target" ]]; then
+    ln -sfn "$previous_target" "$IMMICH_POWER_TOOLS_CURRENT_LINK"
   fi
+  if [[ -n "$failed_dir" && -d "$failed_dir" ]]; then
+    rm -rf "$failed_dir"
+  fi
+  if ! systemctl restart immich-power-tools; then
+    msg_error "Immich Power Tools rollback failed to restart the previous release"
+    return 1
+  fi
+  if ! immich_power_tools_wait_for_health; then
+    msg_error "Immich Power Tools rollback restarted but failed the /api/health probe"
+    return 1
+  fi
+  return 0
 }
 
 function update_script() {
   header_info
   check_container_storage
   check_container_resources
-
-  if [[ ! -L /opt/immich-power-tools/current && ! -x /opt/immich-power-tools/current/bin/immich-power-tools ]]; then
+  if [[ ! -d "$IMMICH_POWER_TOOLS_DIR" || ! -e "$IMMICH_POWER_TOOLS_CURRENT_LINK" ]]; then
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
+  local current_target=""
+  current_target="$(readlink -f "${IMMICH_POWER_TOOLS_CURRENT_LINK}" 2>/dev/null || true)"
+  if [[ "$current_target" != "${IMMICH_POWER_TOOLS_RELEASES_DIR}/"* ]]; then
+    msg_error "${APP} uses a legacy tap layout that cannot be migrated in place; recreate the container with the native installer."
     exit 1
   fi
   if [[ ! -s "$IMMICH_POWER_TOOLS_ENV_FILE" ]]; then
-    msg_error "Immich Power Tools env file ${IMMICH_POWER_TOOLS_ENV_FILE} not found; reinstall ${APP}."
+    msg_error "Required ${IMMICH_POWER_TOOLS_ENV_FILE} missing; refusing to update."
     exit 1
   fi
+
+  local release_tag="" target_version="" installed_version="" rel_json=""
+  local previous_target="" release_dir="" build_tmp=""
+  if [[ -s "$IMMICH_POWER_TOOLS_VERSION_FILE" ]]; then
+    installed_version="$(cat "$IMMICH_POWER_TOOLS_VERSION_FILE")"
+  fi
+
+  msg_info "Checking upstream Immich Power Tools release"
+  if [[ -n "${IMMICH_POWER_TOOLS_VERSION:-}" && "${IMMICH_POWER_TOOLS_VERSION}" != "latest" ]]; then
+    release_tag="v${IMMICH_POWER_TOOLS_VERSION#v}"
+  else
+    rel_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 30 \
+      "https://api.github.com/repos/immich-power-tools/immich-power-tools/releases/latest")" || {
+      msg_error "Failed to query upstream release"
+      exit 1
+    }
+    release_tag="$(printf '%s\n' "$rel_json" | jq -r '.tag_name // empty')"
+  fi
+  target_version="${release_tag#v}"
+  if [[ -z "$release_tag" || ! "$target_version" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$target_version" == *".."* ]]; then
+    msg_error "Invalid resolved target release: ${release_tag}"
+    exit 1
+  fi
+
+  if [[ "$installed_version" == "$target_version" && -f "${IMMICH_POWER_TOOLS_CURRENT_LINK}/app/server.js" ]]; then
+    msg_ok "${APP} is already up to date (${installed_version})"
+    exit 0
+  fi
+
   if ! command -v node >/dev/null 2>&1; then
-    msg_error "${APP} requires Node.js on PATH; reinstall ${APP} to provision it."
+    NODE_VERSION="22" setup_nodejs
+  fi
+  if ! command -v bun >/dev/null 2>&1; then
+    export BUN_INSTALL="/root/.bun"
+    curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 https://bun.sh/install | $STD bash
+    ln -sf /root/.bun/bin/bun /usr/local/bin/bun
+  fi
+
+  msg_info "Downloading and building ${APP} (${release_tag})"
+  build_tmp="$(mktemp -d)"
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 180 \
+    -o "${build_tmp}/src.tar.gz" "https://github.com/immich-power-tools/immich-power-tools/archive/refs/tags/${release_tag}.tar.gz" || {
+    rm -rf "$build_tmp"
+    msg_error "Failed to download ${APP} archive"
+    exit 1
+  }
+  mkdir -p "${build_tmp}/src"
+  tar --no-same-owner --strip-components=1 -xzf "${build_tmp}/src.tar.gz" -C "${build_tmp}/src"
+
+  if ! (
+    export HOME="${build_tmp}/home"
+    mkdir -p "$HOME"
+    : >"${HOME}/.npmrc"
+    export NEXT_TELEMETRY_DISABLED=1
+    export BUN_INSTALL_CACHE_DIR="${build_tmp}/.bun-cache"
+    export VERSION="$target_version"
+    cd "${build_tmp}/src"
+    node - "${build_tmp}/src" <<'NODEPATCH'
+const fs = require("fs");
+const path = require("path");
+const root = process.argv[2];
+const nextCfgPath = path.join(root, "next.config.mjs");
+let nextCfg = fs.readFileSync(nextCfgPath, "utf8");
+nextCfg = nextCfg.replace(
+  "output: 'standalone',",
+  `output: 'standalone',\n  outputFileTracingRoot: ${JSON.stringify(root)},`
+);
+fs.writeFileSync(nextCfgPath, nextCfg, "utf8");
+const dbIdxPath = path.join(root, "src/db/index.ts");
+let dbIdx = fs.readFileSync(dbIdxPath, "utf8");
+if (!dbIdx.includes("pathToFileURL")) {
+  dbIdx = dbIdx.replace('import * as schema from "./schema";', 'import { pathToFileURL } from "url";\nimport * as schema from "./schema";');
+  dbIdx = dbIdx.replace("createClient({ url: `file:${DB_PATH}` })", "createClient({ url: pathToFileURL(DB_PATH).href })");
+  fs.writeFileSync(dbIdxPath, dbIdx, "utf8");
+}
+NODEPATCH
+    $STD bun install --frozen-lockfile
+    $STD npm run build
+  ); then
+    rm -rf "$build_tmp"
+    msg_error "Build failed for ${APP} (${release_tag}); live service was not touched"
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (immich-power-tools-latest / immich-power-tools-<version>,
-  # never the repository-wide latest), so point tap-pkg at the rolling
-  # tag unless the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/immich-power-tools-latest"
-    export TAP_RELEASE_BASE
-  fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
-
-  # The version is pinned deliberately. tap_pkg_update's "latest"
-  # resolution reads a manifest with a top-level packages/artifacts
-  # array, but the per-package tap release ships a releases-shaped
-  # manifest ({"schema_version":1,"package":...,"latest":...,
-  # "releases":{"0.26.0":{"linux-x86_64":{...}}}}), so resolving
-  # "latest" finds no entry and fails closed. Keep the pin in step with
-  # homebrew-tap pkg/packages.json and Formula/immich-power-tools.rb.
-  local version="0.26.0"
-
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch
-  # or verification failure.
-  local current_before=""
-  current_before=$(readlink /opt/immich-power-tools/current 2>/dev/null || true)
-  if ! tap_pkg_update immich-power-tools "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/immich-power-tools/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      immich_power_tools_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
+  if [[ ! -f "${build_tmp}/src/.next/standalone/server.js" ]]; then
+    rm -rf "$build_tmp"
+    msg_error "Build missing server.js; live service was not touched"
     exit 1
   fi
-  ln -sf /opt/immich-power-tools/current/bin/immich-power-tools /usr/local/bin/immich-power-tools
-  msg_ok "Updated ${APP} package"
+
+  release_dir="${IMMICH_POWER_TOOLS_RELEASES_DIR}/${target_version}"
+  rm -rf "${release_dir}.staging"
+  mkdir -p "${release_dir}.staging/app" "${release_dir}.staging/share/immich-power-tools"
+  cp -aL "${build_tmp}/src/.next/standalone/." "${release_dir}.staging/app/"
+  cp -aL "${build_tmp}/src/.next/static" "${release_dir}.staging/app/.next/static"
+  rm -rf "${release_dir}.staging/app/.next/cache"
+  cp -aL "${build_tmp}/src/public" "${release_dir}.staging/app/public"
+  if [[ -d "${build_tmp}/src/node_modules/@libsql" ]]; then
+    cp -aL "${build_tmp}/src/node_modules/@libsql" "${release_dir}.staging/app/node_modules/@libsql"
+  fi
+  if [[ -d "${build_tmp}/src/node_modules/libsql" ]]; then
+    cp -aL "${build_tmp}/src/node_modules/libsql" "${release_dir}.staging/app/node_modules/libsql"
+  fi
+  if [[ -d "${build_tmp}/src/src/db/migrations" ]]; then
+    mkdir -p "${release_dir}.staging/app/src/db"
+    cp -aL "${build_tmp}/src/src/db/migrations" "${release_dir}.staging/app/src/db/migrations"
+  fi
+  find "${release_dir}.staging/app" -name '*musl*' -exec rm -rf {} + 2>/dev/null || true
+  if [[ -f "${build_tmp}/src/.env.sample" ]]; then
+    cp -f "${build_tmp}/src/.env.sample" "${release_dir}.staging/share/immich-power-tools/.env.sample"
+  fi
+  rm -rf "$build_tmp"
+
+  previous_target="$(readlink -f "$IMMICH_POWER_TOOLS_CURRENT_LINK" 2>/dev/null || true)"
+  if [[ -n "$previous_target" && "$previous_target" == "$release_dir" ]]; then
+    previous_target="${release_dir}.previous.$$"
+    rm -rf "$previous_target"
+    mv "$release_dir" "$previous_target"
+  fi
+  rm -rf "$release_dir"
+  mv "${release_dir}.staging" "$release_dir"
+  ln -sfn "$release_dir" "$IMMICH_POWER_TOOLS_CURRENT_LINK"
+  msg_ok "Staged ${APP} (${release_tag})"
 
   msg_info "Restarting Service"
   if ! systemctl restart immich-power-tools; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    immich_power_tools_rollback_and_probe
+    msg_error "Service restart failed on updated release; rolling back"
+    immich_power_tools_rollback_and_probe "$previous_target" "$release_dir"
     exit 1
   fi
   msg_ok "Restarted Service"
 
-  # A swapped-in package can pass checksum verification yet fail to
-  # serve (for example a bad Next.js build or missing native module).
-  # Probe the upstream health route before reporting success; on
-  # failure roll back, restart the previous version, and probe that too.
   if immich_power_tools_wait_for_health; then
+    printf '%s\n' "$target_version" >"$IMMICH_POWER_TOOLS_VERSION_FILE"
+    if [[ -n "$previous_target" && -d "$previous_target" && "$previous_target" != "$release_dir" ]]; then
+      find "$IMMICH_POWER_TOOLS_RELEASES_DIR" -mindepth 1 -maxdepth 1 -type d ! -path "$release_dir" ! -path "$previous_target" -exec rm -rf {} + 2>/dev/null || true
+    fi
     msg_ok "Updated successfully!"
     exit 0
   fi
-  msg_error "${APP} did not pass the /api/health probe on the updated package; rolling back"
-  immich_power_tools_rollback_and_probe
+
+  msg_error "${APP} did not pass /api/health on the updated release; rolling back"
+  immich_power_tools_rollback_and_probe "$previous_target" "$release_dir"
   exit 1
 }
 
@@ -227,20 +292,10 @@ start
 build_container
 description
 
-# The footer is built as one printf -v string (colour vars as %s
-# args, reset hoisted into CL_RESET) and printed with a single echo,
-# so no empty string literal is repeated per line (Sonar shell:S1192).
-# The dashboard address is printed scheme-less; the preceding line
-# tells clients it is plain HTTP with no TLS listener configured.
 readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Immich Power Tools dashboard (plain HTTP on the container address; the packaged Next.js server has no TLS listener configured):%s\n%s%s%s%s:18058%s\n%s%s Service settings and secrets: /opt/immich-power-tools/immich-power-tools.env (mode 0600); the JWT_SECRET was generated once and is never printed. An upstream variable reference is kept at /opt/immich-power-tools/immich-power-tools.env.sample (mode 0600).%s\n%s%s External requirements (not bundled): a reachable Immich server (3.0+ required by upstream v0.22.0+) at IMMICH_URL and direct PostgreSQL access to the Immich database (DB_USERNAME/DB_PASSWORD/DB_HOST/DB_PORT/DB_DATABASE_NAME). IMMICH_URL and the DB_* values are seeded as non-empty placeholders so the server boots and answers /api/health; replace them with your real Immich and PostgreSQL connection details and set IMMICH_API_KEY (all Immich permissions) as needed, then restart: systemctl restart immich-power-tools.%s\n%s%s Power Tools keeps its own SQLite state at /opt/immich-power-tools/var/app.db (mode 0700 directory; auto-migrated on boot, stores saved API keys unencrypted). It never migrates the Immich PostgreSQL schema. Back up app.db together with the env file and your Immich database.%s\n%s%s The service binds loopback 127.0.0.1:18058 by default (the tap formula service bind; set IMMICH_POWER_TOOLS_HOSTNAME/PORT in the env file or var_immich_power_tools_host/var_immich_power_tools_port before creating the container). Front the port with a TLS reverse proxy on your public hostname for LAN or public use; do not expose the plain-HTTP bind raw to the internet.%s\n%s%s Updates via /usr/bin/update pull the exact pinned tap version 0.26.0 through tap_pkg_update (the per-package immich-power-tools-latest release ships a releases-shaped manifest, so latest resolution fails closed), restart the service, gate on the bounded /api/health probe, and roll back to the previous version on failure. The env file and SQLite state live outside the versioned tap keg and survive upgrades.%s\n%s%s Licence: AGPL-3.0-only (upstream immich-power-tools/immich-power-tools). Review upstream terms before organisational use.%s\n%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback immich-power-tools && systemctl restart immich-power-tools%s' \
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Immich Power Tools web client (plain HTTP on loopback/configured address):%s\n%s%s Service env and secrets: /opt/immich-power-tools/immich-power-tools.env (mode 0600, preserved across updates).%s\n%s%s Replace IMMICH_URL and DB_* placeholders with your Immich 3.0+ server and PostgreSQL details, then front with a TLS reverse proxy.%s\n%s%s Updates via /usr/bin/update build the latest immich-power-tools release before restarting, gate on /api/health, and roll back automatically on failure.%s' \
   "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \

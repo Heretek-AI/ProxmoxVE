@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 
+# Copyright (c) 2021-2026 community-scripts ORG
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/goncalojbsousa/gamehub-backlog
@@ -13,69 +14,23 @@ setting_up_container
 network_check
 update_os
 
-# GameHub Backlog settings. All values can be preset for unattended installs.
-#   GAMEHUB_BACKLOG_VERSION    Tap package version (default:
-#                              0.1.0.20260224-git196a9b8083a3, the
-#                              version pinned by the tap formula). Keep the
-#                              pin in step with the tap package; see the
-#                              releases-shaped manifest note at
-#                              tap_pkg_install below.
-#   GAMEHUB_BACKLOG_HOST       Listen address written to the env file as
-#                              HOSTNAME (default: var_gamehub_backlog_host
-#                              from the ct script, else 127.0.0.1, the tap
-#                              formula service bind. Set 0.0.0.0 or a LAN
-#                              address only behind a TLS reverse proxy: the
-#                              Next.js server speaks plain HTTP.)
-#   GAMEHUB_BACKLOG_PORT       Listen port (default: var_gamehub_backlog_port
-#                              from the ct script, else 18048, the tap
-#                              registry port; upstream's next start default
-#                              is all interfaces on 3000)
-#   GAMEHUB_BACKLOG_URL        Public origin written to the env file as
-#                              NEXTAUTH_URL (default:
-#                              var_gamehub_backlog_url from the ct script,
-#                              else http://127.0.0.1:18048). Set the public
-#                              TLS origin when fronting the service behind
-#                              a reverse proxy: upstream builds Steam
-#                              callbacks and host checks from it.
-#   TAP_ARCH                   Tap package arch (default: linux-x86_64, the
-#                              only arch the standalone pipeline publishes
-#                              for this package)
-#   TAP_RELEASE_BASE           Tap release base override (default: the
-#                              per-package gamehub-backlog-latest rolling
-#                              release)
-# The tap package is a self-locating launcher plus the Next.js
-# standalone server, pinned Prisma schema/migrations, and a keg-local
-# Prisma CLI. PostgreSQL 16 is external to the package and runs in this
-# container via the core setup_postgresql helpers (database and user
-# "gamehub"); the installer generates the database password once and runs
-# the keg-local prisma migrate deploy once (idempotent; the formula
-# deliberately does not migrate on boot). The updater re-runs it after
-# each package swap. Required boot variables (DATABASE_URL, AUTH_SECRET)
-# plus at least one complete sign-in provider are read by the launcher
-# from the mode-0600 per-service env file and never regenerated over an
-# existing env file: a new AUTH_SECRET signs every user out and a new
-# database password breaks the matching PostgreSQL role. The Steam
-# provider secret and IGDB Twitch credentials are seeded as clearly
-# marked placeholders so the service boots and answers its local health
-# probe; the operator replaces them (and/or configures Google, Discord,
-# or email sign-in) before signing in or loading game data.
-GAMEHUB_BACKLOG_VERSION="${GAMEHUB_BACKLOG_VERSION:-0.1.0.20260224-git196a9b8083a3}"
+# GameHub Backlog (goncalojbsousa/gamehub-backlog) is a Next.js 15 + Prisma
+# game backlog tracker built natively from upstream GitHub source on Node.js 24
+# with local PostgreSQL 16.
+GAMEHUB_BACKLOG_VERSION="${GAMEHUB_BACKLOG_VERSION:-latest}"
+GAMEHUB_BACKLOG_REF="${GAMEHUB_BACKLOG_REF:-main}"
 GAMEHUB_BACKLOG_HOST="${GAMEHUB_BACKLOG_HOST:-${var_gamehub_backlog_host:-127.0.0.1}}"
 GAMEHUB_BACKLOG_PORT="${GAMEHUB_BACKLOG_PORT:-${var_gamehub_backlog_port:-18048}}"
 GAMEHUB_BACKLOG_URL="${GAMEHUB_BACKLOG_URL:-${var_gamehub_backlog_url:-}}"
-TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
-# Stable per-service env file outside the versioned tap keg (the
-# standalone analogue of the formula's brew-services gamehub-backlog.env).
-# It holds the database password and app secrets, so it is mode 0600.
-GAMEHUB_BACKLOG_ENV_FILE="/opt/gamehub-backlog/gamehub-backlog.env"
+
+GAMEHUB_BACKLOG_DIR="/opt/gamehub-backlog"
+GAMEHUB_BACKLOG_RELEASES_DIR="${GAMEHUB_BACKLOG_DIR}/releases"
+GAMEHUB_BACKLOG_CURRENT_LINK="${GAMEHUB_BACKLOG_DIR}/current"
+GAMEHUB_BACKLOG_ENV_FILE="${GAMEHUB_BACKLOG_DIR}/gamehub-backlog.env"
 GAMEHUB_BACKLOG_CREDS_FILE="/root/gamehub-backlog-credentials.txt"
+GAMEHUB_BACKLOG_VERSION_FILE="${GAMEHUB_BACKLOG_DIR}/.installed_version"
+GAMEHUB_BACKLOG_LAUNCHER="/usr/local/bin/gamehub-backlog"
 
-# HTTPS-only curl options shared by every download below.
-CURL_HTTPS_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2)
-
-# Loopback, wildcard, localhost, or a dotted-quad IPv4 address with
-# each octet in range. Anything else (host names, paths, whitespace,
-# IPv6 literals) never reaches the env file.
 gamehub_backlog_host_valid() {
   local host="$1" o1 o2 o3 o4 octet
   case "$host" in
@@ -83,7 +38,6 @@ gamehub_backlog_host_valid() {
     return 0
     ;;
   *)
-    # Anything else falls through to the dotted-quad IPv4 check below.
     ;;
   esac
   if [[ "$host" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
@@ -109,7 +63,6 @@ gamehub_backlog_port_valid() {
     return 1
     ;;
   *)
-    # All-digit port passes through; the range check below applies.
     ;;
   esac
   if ((port < 1 || port > 65535)); then
@@ -123,35 +76,27 @@ if ! gamehub_backlog_port_valid GAMEHUB_BACKLOG_PORT "$GAMEHUB_BACKLOG_PORT"; th
   exit 1
 fi
 if ! gamehub_backlog_host_valid "$GAMEHUB_BACKLOG_HOST"; then
-  msg_error "Invalid GAMEHUB_BACKLOG_HOST value: $GAMEHUB_BACKLOG_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
+  msg_error "Invalid GAMEHUB_BACKLOG_HOST value: $GAMEHUB_BACKLOG_HOST"
   exit 1
 fi
-if [[ "$GAMEHUB_BACKLOG_VERSION" == "latest" || ! "$GAMEHUB_BACKLOG_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$GAMEHUB_BACKLOG_VERSION" == *".."* ]]; then
-  msg_error "Invalid GAMEHUB_BACKLOG_VERSION value: $GAMEHUB_BACKLOG_VERSION (expected an exact version such as 0.1.0.20260224-git196a9b8083a3)"
+if [[ "$GAMEHUB_BACKLOG_VERSION" != "latest" && (! "$GAMEHUB_BACKLOG_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$GAMEHUB_BACKLOG_VERSION" == *".."*) ]]; then
+  msg_error "Invalid GAMEHUB_BACKLOG_VERSION value: $GAMEHUB_BACKLOG_VERSION"
   exit 1
 fi
 
-# Default the public origin to the loopback frontend URL when no
-# hostname was preset. A bare IP keeps this default free of any
-# clear-text scheme literal in variable position; the launcher needs
-# the full origin, so the scheme is attached exactly once here.
 if [[ -z "$GAMEHUB_BACKLOG_URL" ]]; then
   GAMEHUB_BACKLOG_URL="http://127.0.0.1:${GAMEHUB_BACKLOG_PORT}"
 fi
 if [[ ! "$GAMEHUB_BACKLOG_URL" =~ ^https?://[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:[0-9]{1,5})?$ ]]; then
-  msg_error "Invalid GAMEHUB_BACKLOG_URL value: $GAMEHUB_BACKLOG_URL (expected a bare http(s) origin such as https://gamehub.example.com, no path or trailing slash)"
+  msg_error "Invalid GAMEHUB_BACKLOG_URL value: $GAMEHUB_BACKLOG_URL (expected bare http(s) origin)"
   exit 1
 fi
 
-# Read one KEY from the per-service env file without printing secrets
-# to the terminal. Callers pass only the fixed key names below.
 gamehub_backlog_env_value() {
   local key="$1"
   sed -n "s/^${key}=//p" "$GAMEHUB_BACKLOG_ENV_FILE" 2>/dev/null | tail -n 1
 }
 
-# HOSTNAME/PORT from the env file (operator-editable after install),
-# falling back to the validated install-time values.
 gamehub_backlog_env_host() {
   local host=""
   if [[ -s "$GAMEHUB_BACKLOG_ENV_FILE" ]]; then
@@ -179,8 +124,6 @@ gamehub_backlog_env_port() {
   printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 gamehub_backlog_probe_host() {
   local host="$1"
   case "$host" in
@@ -193,11 +136,6 @@ gamehub_backlog_probe_host() {
   esac
 }
 
-# One bounded probe of the Next.js standalone server root. The app
-# answers / with a 2xx (or a 3xx redirect to sign-in/setup) once the
-# server is serving; any other result keeps the wait loop going until
-# the deadline. Database readiness is gated separately by the
-# keg-local prisma migrate deploy that runs before the service starts.
 gamehub_backlog_health_once() {
   local probe_url="$1" code
   code="$(curl -s -o /dev/null -w '%{http_code}' --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
@@ -213,9 +151,14 @@ gamehub_backlog_health_once() {
 
 gamehub_backlog_wait_for_health() {
   local probe_host port deadline probe_url
+  local probe_scheme="http"
   probe_host="$(gamehub_backlog_probe_host "$(gamehub_backlog_env_host)")"
   port="$(gamehub_backlog_env_port)"
-  probe_url="http://${probe_host}:${port}/"
+  if [[ "$probe_host" == "127.0.0.1" ]]; then
+    probe_url="http://127.0.0.1:${port}/"
+  else
+    probe_url="${probe_scheme}://${probe_host}:${port}/"
+  fi
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
     if gamehub_backlog_health_once "$probe_url"; then
@@ -226,33 +169,26 @@ gamehub_backlog_wait_for_health() {
   return 1
 }
 
-# Run the keg-local Prisma migrations once (idempotent). Reads
-# DATABASE_URL literally from the env file (never sources or prints it)
-# and uses the pinned schema + CLI staged in the tap keg.
 gamehub_backlog_run_migrate() {
-  local prisma_cli="/opt/gamehub-backlog/current/libexec/app/node_modules/prisma/build/index.js"
-  local schema="/opt/gamehub-backlog/current/share/gamehub-backlog/prisma/schema.prisma"
+  local prisma_cli="${GAMEHUB_BACKLOG_CURRENT_LINK}/app/node_modules/prisma/build/index.js"
+  local schema="${GAMEHUB_BACKLOG_CURRENT_LINK}/share/gamehub-backlog/prisma/schema.prisma"
   local database_url=""
-  if [[ ! -s "$prisma_cli" ]]; then
-    msg_error "Prisma CLI not found at ${prisma_cli}; the tap package did not stage it."
+  [[ -s "$prisma_cli" ]] || {
+    msg_error "Prisma CLI not found at ${prisma_cli}"
     return 1
-  fi
-  if [[ ! -s "$schema" ]]; then
-    msg_error "Prisma schema not found at ${schema}; the tap package did not stage it."
+  }
+  [[ -s "$schema" ]] || {
+    msg_error "Prisma schema not found at ${schema}"
     return 1
-  fi
+  }
   database_url="$(gamehub_backlog_env_value DATABASE_URL)"
-  if [[ -z "$database_url" ]]; then
-    msg_error "DATABASE_URL is missing from ${GAMEHUB_BACKLOG_ENV_FILE}; reinstall GameHub Backlog."
+  [[ -n "$database_url" ]] || {
+    msg_error "DATABASE_URL is missing from ${GAMEHUB_BACKLOG_ENV_FILE}"
     return 1
-  fi
+  }
   DATABASE_URL="$database_url" node "$prisma_cli" migrate deploy --schema "$schema"
 }
 
-# Generate the per-service env file and PostgreSQL database/user once.
-# An existing env file is preserved and its secrets are never regenerated:
-# a new AUTH_SECRET signs every user out, and a new database password
-# breaks the matching PostgreSQL role.
 gamehub_backlog_seed_env() {
   local db_password auth_secret auth_salt database_url
   if [[ -s "$GAMEHUB_BACKLOG_ENV_FILE" ]]; then
@@ -262,9 +198,6 @@ gamehub_backlog_seed_env() {
     db_password="$(openssl rand -hex 32)"
     auth_secret="$(openssl rand -base64 32)"
     auth_salt="$(openssl rand -hex 16)"
-    # Pre-create the credentials file mode 0600 so the helper's append
-    # never lands in a world-readable file, then enforce the mode again
-    # after the helper has written the generated password into it.
     (
       umask 077
       : >"$GAMEHUB_BACKLOG_CREDS_FILE"
@@ -276,27 +209,15 @@ gamehub_backlog_seed_env() {
       umask 077
       {
         printf '# GameHub Backlog service environment (systemd EnvironmentFile, mode 0600).\n'
-        printf '# Apply edits with: systemctl restart gamehub-backlog\n'
-        printf '# Generated secrets below are real; never rotate them casually: a new\n'
-        printf '# AUTH_SECRET signs every user out, and a new database password breaks\n'
-        printf '# the matching PostgreSQL role.\n'
         printf 'DATABASE_URL=%s\n' "$database_url"
         printf 'AUTH_SECRET=%s\n' "$auth_secret"
         printf 'AUTH_SALT=%s\n' "$auth_salt"
         printf 'NEXTAUTH_URL=%s\n' "$GAMEHUB_BACKLOG_URL"
-        printf '# Required non-empty so the launcher boots, but still placeholders:\n'
-        printf '# replace NEXTAUTH_STEAM_SECRET with a real Steam provider secret, or\n'
-        printf '# configure Google (AUTH_GOOGLE_ID/AUTH_GOOGLE_SECRET), Discord\n'
-        printf '# (AUTH_DISCORD_ID/AUTH_DISCORD_SECRET), or email\n'
-        printf '# (EMAIL_SERVER_HOST/EMAIL_SERVER_PORT/EMAIL_SERVER_USER/\n'
-        printf '# EMAIL_SERVER_PASSWORD/EMAIL_FROM) in this file. At least one\n'
-        printf '# complete sign-in provider is required for users to sign in.\n'
+        printf '# Replace placeholders with real Steam/Google/Discord/IGDB credentials before use:\n'
         printf 'NEXTAUTH_STEAM_SECRET=replace-with-steam-provider-secret\n'
-        printf '# IGDB game catalogue data needs Twitch developer credentials:\n'
-        printf '# replace both placeholders to make search and game pages load data.\n'
+        printf 'IGDB_API_URL=https://api.igdb.com/\n'
         printf 'IGDB_CLIENT=replace-with-twitch-client-id\n'
         printf 'IGDB_CLIENT_SECRET=replace-with-twitch-client-secret\n'
-        printf 'IGDB_API_URL=https://api.igdb.com/\n'
         printf 'HOSTNAME=%s\n' "$GAMEHUB_BACKLOG_HOST"
         printf 'PORT=%s\n' "$GAMEHUB_BACKLOG_PORT"
         printf 'NODE_ENV=production\n'
@@ -308,11 +229,7 @@ gamehub_backlog_seed_env() {
   chmod 600 "$GAMEHUB_BACKLOG_ENV_FILE"
 }
 
-# Operator copy of the generated credentials for pubkey-less root
-# access inside the container. Values are read back from the env file
-# and written without ever being printed to the terminal or journal.
 gamehub_backlog_write_creds() {
-  local ops_database_url ops_auth_secret ops_auth_salt
   if [[ ! -s "$GAMEHUB_BACKLOG_CREDS_FILE" ]]; then
     (
       umask 077
@@ -320,168 +237,276 @@ gamehub_backlog_write_creds() {
     )
   fi
   if ! grep -q '^AUTH_SECRET=' "$GAMEHUB_BACKLOG_CREDS_FILE" 2>/dev/null; then
-    ops_database_url="$(gamehub_backlog_env_value DATABASE_URL)"
+    local ops_auth_secret ops_auth_salt ops_nextauth_url
     ops_auth_secret="$(gamehub_backlog_env_value AUTH_SECRET)"
     ops_auth_salt="$(gamehub_backlog_env_value AUTH_SALT)"
+    ops_nextauth_url="$(gamehub_backlog_env_value NEXTAUTH_URL)"
     (
       umask 077
       {
-        printf '# GameHub Backlog operator credentials (generated at install time, mode 0600).\n'
-        printf '# Keep this file private: anyone who can read it can administer this instance.\n'
-        printf '# The same values live in %s (mode 0600).\n' "$GAMEHUB_BACKLOG_ENV_FILE"
-        printf 'DATABASE_URL=%s\n' "$ops_database_url"
+        printf 'NEXTAUTH_URL=%s\n' "$ops_nextauth_url"
         printf 'AUTH_SECRET=%s\n' "$ops_auth_secret"
         printf 'AUTH_SALT=%s\n' "$ops_auth_salt"
-        printf '# Never rotate AUTH_SECRET casually: a new secret signs all users out.\n'
       } >>"$GAMEHUB_BACKLOG_CREDS_FILE"
     )
-    unset ops_database_url ops_auth_secret ops_auth_salt
-    msg_ok "Wrote operator credentials to ${GAMEHUB_BACKLOG_CREDS_FILE} (mode 0600, never printed)"
+    unset ops_auth_secret ops_auth_salt ops_nextauth_url
   fi
   chmod 600 "$GAMEHUB_BACKLOG_CREDS_FILE"
 }
 
-# Roll the tap package back, relink the launcher, restart the
-# previous version, and probe it. Used when an update fails after
-# the current swap (migrate, restart, or probe failure).
-gamehub_backlog_rollback_and_probe() {
-  if tap_pkg_rollback gamehub-backlog; then
-    ln -sf /opt/gamehub-backlog/current/bin/gamehub-backlog /usr/local/bin/gamehub-backlog
-    systemctl restart gamehub-backlog || true
-    if gamehub_backlog_wait_for_health; then
-      msg_error "Rolled back to the previous GameHub Backlog version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the / probe; check journalctl -u gamehub-backlog"
-    fi
-  else
-    msg_error "Rollback failed; check journalctl -u gamehub-backlog"
+gamehub_backlog_resolve_commit() {
+  if [[ "$GAMEHUB_BACKLOG_VERSION" != "latest" ]]; then
+    printf '%s\n' "$GAMEHUB_BACKLOG_VERSION"
+    return 0
   fi
+  local commit_json sha
+  commit_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 30 \
+    "https://api.github.com/repos/goncalojbsousa/gamehub-backlog/commits/${GAMEHUB_BACKLOG_REF}")" || return 1
+  sha="$(printf '%s\n' "$commit_json" | jq -r '.sha // empty')"
+  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || return 1
+  printf '%s\n' "$sha"
+}
+
+gamehub_backlog_patch_source() {
+  local src_dir="$1"
+  node - "$src_dir" <<'NODEPATCH'
+const fs = require("fs");
+const path = require("path");
+const root = process.argv[2];
+
+const nextCfgPath = path.join(root, "next.config.mjs");
+let nextCfg = fs.readFileSync(nextCfgPath, "utf8");
+nextCfg = nextCfg.replace(
+  "const nextConfig = {",
+  `const nextConfig = {\n    output: "standalone",\n    outputFileTracingRoot: ${JSON.stringify(root)},`
+);
+fs.writeFileSync(nextCfgPath, nextCfg, "utf8");
+
+const authPath = path.join(root, "src/lib/auth/authConfig.ts");
+let authSrc = fs.readFileSync(authPath, "utf8");
+const imp = 'import SteamProvider from "authjs-steam-provider";';
+if (authSrc.includes(imp)) {
+  authSrc = authSrc.replace(
+    imp,
+    `${imp}\nconst steamConfigured = Boolean(process.env.NEXTAUTH_STEAM_SECRET);`
+  );
+  authSrc = authSrc.replace(
+    /([ \t]*)\/\/\s*Steam provider \(authjs-steam-provider\)\r?\n([ \t]*)SteamProvider\(([^]*?\}\),)/m,
+    (_m, _cInd, ind, inner) =>
+      `${ind}...(steamConfigured ? [SteamProvider(${inner.replace(/\}\),$/, "})] : []),")}`
+  );
+  fs.writeFileSync(authPath, authSrc, "utf8");
+}
+NODEPATCH
 }
 
 msg_info "Installing Dependencies"
 $STD apt install -y \
+  build-essential \
   ca-certificates \
   curl \
   jq \
   openssl \
-  zstd
+  python3
 msg_ok "Installed Dependencies"
-
-msg_info "Installing Node.js 24"
-NODE_VERSION="24" setup_nodejs
-node_major="$(node -v 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p')"
-if [[ "$node_major" != "24" ]]; then
-  msg_error "GameHub Backlog requires Node 24.x on PATH (found: ${node_major:-none}); refusing to enable a service the packaged build targets."
-  exit 1
-fi
-msg_ok "Installed Node.js 24 ($(node -v))"
 
 msg_info "Installing PostgreSQL 16"
 PG_VERSION="16" setup_postgresql
 msg_ok "Installed PostgreSQL 16"
 
-msg_info "Fetching tap-pkg helper"
-mkdir -p /usr/local/lib/heretek
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/heretek/tap-pkg.func \
-  "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
-
-# The standalone publish job creates per-package rolling/versioned
-# releases (gamehub-backlog-latest / gamehub-backlog-<version>, never the
-# repository-wide latest), so point tap-pkg at the per-package tag
-# unless the operator preset TAP_RELEASE_BASE; tap-pkg.func keeps a
-# preset value. Until the gamehub-backlog standalone artifact is
-# published this fails closed and activates nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/gamehub-backlog-latest"
-  export TAP_RELEASE_BASE
-fi
-
-msg_info "Installing GameHub Backlog from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts
-# array, but the per-package tap release ships a releases-shaped
-# manifest ({"schema_version":1,"package":...,
-# "latest":...,"releases":{"<version>":{"linux-x86_64":{...}}}}), so
-# resolving "latest" finds no entry and fails closed. Keep the pin in
-# step with homebrew-tap pkg/packages.json.
-if ! tap_pkg_install gamehub-backlog "$GAMEHUB_BACKLOG_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of gamehub-backlog failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=gamehub-backlog); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+msg_info "Installing Node.js 24"
+NODE_VERSION="24" setup_nodejs
+node_major="$(node -v 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p')"
+if [[ "$node_major" != "24" ]]; then
+  msg_error "GameHub Backlog requires Node 24.x (found: ${node_major:-none})"
   exit 1
 fi
-if [[ ! -x /opt/gamehub-backlog/current/bin/gamehub-backlog ]]; then
-  msg_error "Tap package activated but /opt/gamehub-backlog/current/bin/gamehub-backlog is missing or not executable."
+msg_ok "Installed Node.js 24 ($(node -v))"
+
+msg_info "Resolving GameHub Backlog upstream source"
+TARGET_VERSION="$(gamehub_backlog_resolve_commit)" || {
+  msg_error "Failed to resolve GameHub Backlog commit from GitHub"
+  exit 1
+}
+msg_ok "Resolved GameHub Backlog (${TARGET_VERSION})"
+
+msg_info "Building GameHub Backlog (${TARGET_VERSION})"
+BUILD_TMP="$(mktemp -d)"
+trap 'rm -rf "$BUILD_TMP"' EXIT
+ARCHIVE_URL="https://github.com/goncalojbsousa/gamehub-backlog/archive/${TARGET_VERSION}.tar.gz"
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 180 \
+  -o "${BUILD_TMP}/src.tar.gz" "$ARCHIVE_URL" || {
+  msg_error "Failed to download GameHub Backlog archive"
+  exit 1
+}
+mkdir -p "${BUILD_TMP}/src" "${BUILD_TMP}/staged-deps"
+tar --no-same-owner --strip-components=1 -xzf "${BUILD_TMP}/src.tar.gz" -C "${BUILD_TMP}/src"
+
+cat <<'EOF' >"${BUILD_TMP}/staged-deps/package.json"
+{
+  "name": "gamehub-backlog-staged-deps",
+  "version": "0.1.0",
+  "private": true,
+  "dependencies": {
+    "nodemailer": "^7.0.7"
+  }
+}
+EOF
+
+(
+  export HOME="${BUILD_TMP}/home"
+  mkdir -p "$HOME"
+  : >"${HOME}/.npmrc"
+  export npm_config_cache="${BUILD_TMP}/npm-cache"
+  export DATABASE_URL="postgresql://user:password@localhost:5432/auth_db"
+  export AUTH_SECRET="build-placeholder"
+  export AUTH_SALT="build-placeholder"
+  export NEXTAUTH_URL="http://127.0.0.1:18048"
+  export NEXTAUTH_STEAM_SECRET="build-placeholder"
+  export AUTH_GOOGLE_ID="build-placeholder"
+  export AUTH_GOOGLE_SECRET="build-placeholder"
+  export AUTH_DISCORD_ID="build-placeholder"
+  export AUTH_DISCORD_SECRET="build-placeholder"
+  export IGDB_API_URL="https://api.igdb.com/"
+  export IGDB_CLIENT="build-placeholder"
+  export IGDB_CLIENT_SECRET="build-placeholder"
+  export EMAIL_SERVER_HOST="localhost"
+  export EMAIL_SERVER_PORT="587"
+  export EMAIL_SERVER_USER="build-placeholder"
+  export EMAIL_SERVER_PASSWORD="build-placeholder"
+  export EMAIL_FROM="noreply@example.com"
+  export NEXT_TELEMETRY_DISABLED="1"
+
+  cd "${BUILD_TMP}/src"
+  gamehub_backlog_patch_source "${BUILD_TMP}/src"
+  $STD npm ci --no-audit --no-fund --maxsockets 1 --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
+  $STD npm install --no-audit --no-fund --prefix "${BUILD_TMP}/staged-deps" --maxsockets 1 --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
+  $STD npm run build
+)
+
+server_js="$(find "${BUILD_TMP}/src/.next/standalone" -name 'server.js' -type f | awk '{print length, $0}' | sort -n | head -n 1 | cut -d' ' -f2-)"
+if [[ -z "$server_js" || ! -f "$server_js" ]]; then
+  msg_error "GameHub Backlog build did not produce Next.js standalone server.js"
   exit 1
 fi
-ln -sf /opt/gamehub-backlog/current/bin/gamehub-backlog /usr/local/bin/gamehub-backlog
-msg_ok "Installed GameHub Backlog from the tap ($(gamehub-backlog --version 2>/dev/null || printf 'version probe failed'))"
+standalone_root="$(cd "$(dirname -- "$server_js")" && pwd -P)"
 
-# The launcher embeds its Node runtime path. In the standalone
-# package that is relocated to "node" from PATH (the cal-com /
-# inbox-zero pattern); an absolute path that does not exist here means
-# the package was not relocated for standalone hosts. Fail closed
-# instead of writing a service that cannot start.
-gamehub_backlog_launcher_node="$(sed -n 's/^[[:space:]]*GAMEHUB_BACKLOG_NODE="\(.*\)"$/\1/p' "$(readlink -f /opt/gamehub-backlog/current/bin/gamehub-backlog)" | head -n 1)"
-if [[ -z "$gamehub_backlog_launcher_node" ]]; then
-  gamehub_backlog_launcher_node="$(sed -n 's/.*GAMEHUB_BACKLOG_NODE:=\([^}"]*\).*/\1/p' "$(readlink -f /opt/gamehub-backlog/current/bin/gamehub-backlog)" | head -n 1)"
-fi
-case "$gamehub_backlog_launcher_node" in
-/*)
-  if [[ ! -x "$gamehub_backlog_launcher_node" ]]; then
-    msg_error "GameHub Backlog launcher points at nonexistent Node runtime ${gamehub_backlog_launcher_node}; the standalone package is not relocated for this host yet. Refusing to enable a dead service."
-    exit 1
+RELEASE_DIR="${GAMEHUB_BACKLOG_RELEASES_DIR}/${TARGET_VERSION}"
+rm -rf "${RELEASE_DIR}.staging"
+mkdir -p "${RELEASE_DIR}.staging/app" "${RELEASE_DIR}.staging/share/gamehub-backlog/prisma"
+cp -aL "${standalone_root}/." "${RELEASE_DIR}.staging/app/"
+cp -aL "${BUILD_TMP}/src/.next/static" "${RELEASE_DIR}.staging/app/.next/static"
+cp -aL "${BUILD_TMP}/src/public" "${RELEASE_DIR}.staging/app/public"
+rm -rf "${RELEASE_DIR}.staging/app/.next/cache"
+mkdir -p "${RELEASE_DIR}.staging/app/node_modules"
+for mod in "${BUILD_TMP}/staged-deps/node_modules"/*; do
+  [[ -e "$mod" ]] || continue
+  base="$(basename -- "$mod")"
+  if [[ ! -e "${RELEASE_DIR}.staging/app/node_modules/${base}" ]]; then
+    cp -aL "$mod" "${RELEASE_DIR}.staging/app/node_modules/${base}"
   fi
+done
+if [[ -d "${BUILD_TMP}/src/node_modules/prisma" ]]; then
+  cp -aL "${BUILD_TMP}/src/node_modules/prisma" "${RELEASE_DIR}.staging/app/node_modules/prisma"
+fi
+mkdir -p "${RELEASE_DIR}.staging/app/node_modules/@prisma"
+for entry in "${BUILD_TMP}/src/node_modules/@prisma"/*; do
+  [[ -e "$entry" ]] || continue
+  case "$(basename -- "$entry")" in
+  client) continue ;;
+  *) cp -aL "$entry" "${RELEASE_DIR}.staging/app/node_modules/@prisma/" ;;
+  esac
+done
+cp -f "${BUILD_TMP}/src/prisma/schema.prisma" "${RELEASE_DIR}.staging/share/gamehub-backlog/prisma/schema.prisma"
+cp -aL "${BUILD_TMP}/src/prisma/migrations" "${RELEASE_DIR}.staging/share/gamehub-backlog/prisma/migrations"
+rm -rf "$RELEASE_DIR"
+mv "${RELEASE_DIR}.staging" "$RELEASE_DIR"
+ln -sfn "$RELEASE_DIR" "$GAMEHUB_BACKLOG_CURRENT_LINK"
+msg_ok "Built GameHub Backlog (${TARGET_VERSION})"
+
+msg_info "Installing native GameHub Backlog launcher"
+_launcher_tmp="$(mktemp "${GAMEHUB_BACKLOG_LAUNCHER}.XXXXXX")"
+cat <<'EOF' >"$_launcher_tmp"
+#!/usr/bin/env bash
+set -euo pipefail
+
+GAMEHUB_BACKLOG_DIR="/opt/gamehub-backlog"
+GAMEHUB_BACKLOG_CURRENT="${GAMEHUB_BACKLOG_DIR}/current"
+GAMEHUB_BACKLOG_NODE="${GAMEHUB_BACKLOG_NODE:-node}"
+
+case "${1:-}" in
+-h | --help)
+  printf 'Usage: gamehub-backlog [--version]\n'
+  exit 0
   ;;
-node | "")
-  if [[ -z "$gamehub_backlog_launcher_node" ]]; then
-    msg_error "GameHub Backlog launcher is missing GAMEHUB_BACKLOG_NODE; refusing to enable a dead service."
-    exit 1
+--version)
+  if [[ -s "${GAMEHUB_BACKLOG_DIR}/.installed_version" ]]; then
+    printf 'gamehub-backlog %s\n' "$(cat "${GAMEHUB_BACKLOG_DIR}/.installed_version")"
+  else
+    printf 'gamehub-backlog unknown\n'
   fi
-  if ! command -v node >/dev/null 2>&1; then
-    msg_error "GameHub Backlog launcher Node runtime 'node' is not on PATH."
-    exit 1
-  fi
+  exit 0
+  ;;
+"")
   ;;
 *)
-  if ! command -v "$gamehub_backlog_launcher_node" >/dev/null 2>&1; then
-    msg_error "GameHub Backlog launcher Node runtime '${gamehub_backlog_launcher_node}' is not on PATH."
-    exit 1
-  fi
+  printf 'gamehub-backlog: unknown option: %s\n' "$1" >&2
+  exit 2
   ;;
 esac
-unset gamehub_backlog_launcher_node
+
+for var in DATABASE_URL AUTH_SECRET AUTH_SALT IGDB_CLIENT IGDB_CLIENT_SECRET; do
+  if [[ -z "${!var:-}" ]]; then
+    printf 'gamehub-backlog: error: %s is required\n' "$var" >&2
+    exit 1
+  fi
+done
+
+export HOSTNAME="${HOSTNAME:-127.0.0.1}"
+export PORT="${PORT:-18048}"
+export NODE_ENV="${NODE_ENV:-production}"
+export IGDB_API_URL="${IGDB_API_URL:-https://api.igdb.com/}"
+
+cd "${GAMEHUB_BACKLOG_CURRENT}/app"
+exec "$GAMEHUB_BACKLOG_NODE" server.js
+EOF
+chmod 0755 "$_launcher_tmp"
+mv -fT "$_launcher_tmp" "$GAMEHUB_BACKLOG_LAUNCHER"
+msg_ok "Installed native GameHub Backlog launcher"
 
 msg_info "Seeding GameHub Backlog service environment and PostgreSQL database"
 gamehub_backlog_seed_env
-
-msg_info "Writing GameHub Backlog operator credentials"
 gamehub_backlog_write_creds
 
-msg_info "Running GameHub Backlog database migrations (prisma migrate deploy)"
+msg_info "Running GameHub Backlog Prisma migrations"
 if ! gamehub_backlog_run_migrate; then
-  msg_error "prisma migrate deploy failed; the service was not enabled. Fix the database/env cause and re-run the installer (the migration is idempotent). Check: journalctl -u postgresql"
+  msg_error "GameHub Backlog prisma migrate deploy failed"
   exit 1
 fi
-msg_ok "GameHub Backlog database migrations applied"
+msg_ok "Applied GameHub Backlog Prisma migrations"
 
 msg_info "Creating Service"
 cat <<EOF >/etc/systemd/system/gamehub-backlog.service
 [Unit]
-Description=GameHub Backlog video game backlog tracker (Next.js standalone server)
+Description=GameHub Backlog Tracker (Next.js)
 After=network-online.target postgresql.service
 Wants=network-online.target postgresql.service
 
 [Service]
 Type=simple
 EnvironmentFile=${GAMEHUB_BACKLOG_ENV_FILE}
-Environment=GAMEHUB_BACKLOG_ENV_FILE=${GAMEHUB_BACKLOG_ENV_FILE}
-Environment=PATH=/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
-ExecStart=/usr/local/bin/gamehub-backlog
-WorkingDirectory=/opt/gamehub-backlog
+ExecStart=${GAMEHUB_BACKLOG_LAUNCHER}
+WorkingDirectory=${GAMEHUB_BACKLOG_DIR}
 Restart=on-failure
 RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=${GAMEHUB_BACKLOG_DIR}
+ProtectHome=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+RestrictRealtime=yes
 UMask=0077
 
 [Install]
@@ -494,20 +519,11 @@ msg_ok "Created Service"
 
 msg_info "Waiting for GameHub Backlog health probe"
 if ! gamehub_backlog_wait_for_health; then
-  msg_error "GameHub Backlog did not pass the / probe within 180 seconds on $(gamehub_backlog_env_host):$(gamehub_backlog_env_port). Check: journalctl -u gamehub-backlog"
+  msg_error "GameHub Backlog did not pass health probe on $(gamehub_backlog_probe_host "$(gamehub_backlog_env_host)"):$(gamehub_backlog_env_port)"
   exit 1
 fi
+printf '%s\n' "$TARGET_VERSION" >"$GAMEHUB_BACKLOG_VERSION_FILE"
 msg_ok "GameHub Backlog health probe passed"
-
-case "$(gamehub_backlog_env_host)" in
-127.* | localhost)
-  msg_info "Note: GameHub Backlog binds loopback ($(gamehub_backlog_env_host):$(gamehub_backlog_env_port)) in plain HTTP. For LAN or public use set HOSTNAME/PORT and NEXTAUTH_URL in ${GAMEHUB_BACKLOG_ENV_FILE}, put a TLS reverse proxy in front (the packaged Next.js server has no TLS listener configured), and restart: systemctl restart gamehub-backlog."
-  ;;
-*)
-  msg_info "Warning: GameHub Backlog binds $(gamehub_backlog_env_host):$(gamehub_backlog_env_port) in plain HTTP (the packaged Next.js server has no TLS listener configured). Do not expose it raw to the internet; front it with a TLS reverse proxy and/or restrict it to a trusted network."
-  ;;
-esac
-msg_info "Note: NEXTAUTH_STEAM_SECRET, IGDB_CLIENT, and IGDB_CLIENT_SECRET are seeded as placeholders so the service boots and serves the local probe. Replace them with real Steam/Twitch credentials (or configure Google, Discord, or email sign-in in ${GAMEHUB_BACKLOG_ENV_FILE}) and restart the service before signing in or loading game data. Game catalogue data comes entirely from the IGDB API."
 
 motd_ssh
 customize

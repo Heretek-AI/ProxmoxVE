@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 
+# Copyright (c) 2021-2026 community-scripts ORG
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/SillyTavern/SillyTavern
@@ -13,57 +14,30 @@ setting_up_container
 network_check
 update_os
 
-# SillyTavern settings. All values can be preset for unattended installs.
-#   SILLYTAVERN_VERSION  Tap package version (default: 1.19.1, matching
-#                        homebrew-tap Formula/sillytavern.rb and
-#                        pkg/packages.json; the per-package release tag
-#                        is sillytavern-latest with a releases-shaped
-#                        manifest, so the exact version is pinned below
-#                        and tap_pkg_update latest fails closed).
-#   SILLYTAVERN_HOST     IPv4 listen address written to the seeded
-#                        config as listenAddress.ipv4 (default:
-#                        var_sillytavern_host from ct/sillytavern.sh,
-#                        else 127.0.0.1, the tap formula loopback bind;
-#                        "localhost" normalizes to 127.0.0.1. The
-#                        template keeps listen: true so upstream's
-#                        basic-auth middleware stays active.)
-#   SILLYTAVERN_PORT     Listen port (default: var_sillytavern_port
-#                        from the ct script, else 18134, the tap
-#                        registry port; upstream Docker default 8000)
-#   TAP_ARCH             Tap package arch (default: linux-x86_64, the
-#                        only arch the standalone pipeline publishes
-#                        for this package)
-#   TAP_RELEASE_BASE     Tap release base override (default: the
-#                        per-package sillytavern-latest rolling release)
-# The tap package is a pure-JS Node app tree plus a self-locating shell
-# launcher. Node 24 is provisioned below via setup_nodejs; the launcher
-# enforces major 24. No database or external service is required:
-# config lives at /opt/sillytavern/config/config.yaml (mode 0600,
-# outside the versioned tap keg) and data/backups/extensions under
-# /opt/sillytavern/var (mode 0700). The installer generates one 64-hex
-# basic-auth password for user admin once into the config and never
-# regenerates it over an existing file; values are never printed. LLM
-# backends and API keys are configured in the web UI, never bundled.
-SILLYTAVERN_VERSION="${SILLYTAVERN_VERSION:-1.19.1}"
+# SillyTavern (SillyTavern/SillyTavern) built natively from GitHub release
+# source on Node.js 24, patched to keep writable backups/extensions under
+# $SILLYTAVERN_VAR, seeded once with loopback basic auth and mode-0600 secrets.
+SILLYTAVERN_VERSION="${SILLYTAVERN_VERSION:-latest}"
 SILLYTAVERN_HOST="${SILLYTAVERN_HOST:-${var_sillytavern_host:-127.0.0.1}}"
 SILLYTAVERN_PORT="${SILLYTAVERN_PORT:-${var_sillytavern_port:-18134}}"
-TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
+
+readonly SILLYTAVERN_ROOT="/opt/sillytavern"
+readonly SILLYTAVERN_RELEASES_DIR="${SILLYTAVERN_ROOT}/releases"
+readonly SILLYTAVERN_CURRENT_LINK="${SILLYTAVERN_ROOT}/current"
+readonly SILLYTAVERN_VAR_DIR="${SILLYTAVERN_ROOT}/var"
+readonly SILLYTAVERN_DATA_DIR="${SILLYTAVERN_VAR_DIR}/data"
+readonly SILLYTAVERN_CONFIG_FILE="${SILLYTAVERN_ROOT}/config/config.yaml"
+readonly SILLYTAVERN_ENV_FILE="${SILLYTAVERN_ROOT}/sillytavern.env"
+readonly SILLYTAVERN_CREDS_FILE="/root/sillytavern-credentials.txt"
+readonly SILLYTAVERN_VERSION_FILE="${SILLYTAVERN_ROOT}/.installed_version"
+readonly SILLYTAVERN_LAUNCHER="/usr/local/bin/sillytavern"
 readonly SILLYTAVERN_DEFAULT_HOST="127.0.0.1"
 readonly SILLYTAVERN_DEFAULT_PORT="18134"
-readonly SILLYTAVERN_ROOT="/opt/sillytavern"
-SILLYTAVERN_CONFIG_FILE="${SILLYTAVERN_ROOT}/config/config.yaml"
-SILLYTAVERN_ENV_FILE="${SILLYTAVERN_ROOT}/sillytavern.env"
-SILLYTAVERN_VAR_DIR="${SILLYTAVERN_ROOT}/var"
-SILLYTAVERN_DATA_DIR="${SILLYTAVERN_VAR_DIR}/data"
-SILLYTAVERN_CREDS_FILE="/root/sillytavern-credentials.txt"
 
-# Loopback, wildcard, localhost, or a dotted-quad IPv4 address with
-# each octet in range. Anything else (host names, paths, whitespace,
-# IPv6 literals) never reaches the config file.
 sillytavern_host_valid() {
   local host="$1" o1 o2 o3 o4 octet
   case "$host" in
-  127.0.0.1 | 0.0.0.0 | localhost)
+  0.0.0.0 | localhost)
     return 0
     ;;
   *)
@@ -105,32 +79,26 @@ if ! sillytavern_port_valid SILLYTAVERN_PORT "$SILLYTAVERN_PORT"; then
   exit 1
 fi
 if ! sillytavern_host_valid "$SILLYTAVERN_HOST"; then
-  msg_error "Invalid SILLYTAVERN_HOST value: $SILLYTAVERN_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
+  msg_error "Invalid SILLYTAVERN_HOST value: $SILLYTAVERN_HOST"
   exit 1
 fi
-if [[ "$SILLYTAVERN_VERSION" == "latest" || ! "$SILLYTAVERN_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$SILLYTAVERN_VERSION" == *".."* ]]; then
-  msg_error "Invalid SILLYTAVERN_VERSION value: $SILLYTAVERN_VERSION (expected an exact version such as 1.19.1)"
+if [[ "$SILLYTAVERN_VERSION" != "latest" && (! "$SILLYTAVERN_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$SILLYTAVERN_VERSION" == *".."*) ]]; then
+  msg_error "Invalid SILLYTAVERN_VERSION value: $SILLYTAVERN_VERSION"
   exit 1
 fi
 
-# Read one KEY or quoted YAML scalar from the editable config without
-# printing secrets to the terminal. Callers pass only the fixed keys
-# below; the password is never echoed by the installer.
 sillytavern_config_bind() {
   local bind=""
   if [[ -s "$SILLYTAVERN_CONFIG_FILE" ]]; then
-    bind="$(sed -n 's/^  ipv4:[[:space:]]*//p' "$SILLYTAVERN_CONFIG_FILE" | head -n 1)"
-    bind="${bind%\"}"
-    bind="${bind#\"}"
-    bind="${bind%\'}"
-    bind="${bind#\'}"
+    bind="$(sed -n 's/^[[:space:]]*ipv4:[[:space:]]*\([^[:space:]#]*\).*/\1/p' "$SILLYTAVERN_CONFIG_FILE" | head -n 1)"
   fi
   case "$bind" in
-  '' | *[!A-Za-z0-9.:-]*)
-    bind="$SILLYTAVERN_DEFAULT_HOST"
-    ;;
-  *)
-    ;;
+  \"*\" | \'*\') bind="${bind:1:${#bind}-2}" ;;
+  *) ;;
+  esac
+  case "$bind" in
+  '' | *[!A-Za-z0-9.:-]*) bind="$SILLYTAVERN_HOST" ;;
+  *) ;;
   esac
   printf '%s\n' "$bind"
 }
@@ -138,17 +106,14 @@ sillytavern_config_bind() {
 sillytavern_config_port() {
   local port=""
   if [[ -s "$SILLYTAVERN_CONFIG_FILE" ]]; then
-    port="$(sed -n 's/^port:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$SILLYTAVERN_CONFIG_FILE" | head -n 1)"
+    port="$(sed -n 's/^port:[[:space:]]*\([0-9]*\).*/\1/p' "$SILLYTAVERN_CONFIG_FILE" | head -n 1)"
   fi
   case "$port" in
-  '' | *[!0-9]*)
-    port="$SILLYTAVERN_DEFAULT_PORT"
-    ;;
-  *)
-    ;;
+  '' | *[!0-9]*) port="$SILLYTAVERN_PORT" ;;
+  *) ;;
   esac
   if ((port < 1 || port > 65535)); then
-    port="$SILLYTAVERN_DEFAULT_PORT"
+    port="$SILLYTAVERN_PORT"
   fi
   printf '%s\n' "$port"
 }
@@ -158,14 +123,7 @@ sillytavern_config_username() {
   if [[ -s "$SILLYTAVERN_CONFIG_FILE" ]]; then
     user="$(sed -n 's/^  username:[[:space:]]*"\([^"]*\)".*/\1/p' "$SILLYTAVERN_CONFIG_FILE" | head -n 1)"
   fi
-  case "$user" in
-  '' | *[!A-Za-z0-9._-]*)
-    user="admin"
-    ;;
-  *)
-    ;;
-  esac
-  printf '%s\n' "$user"
+  printf '%s\n' "${user:-admin}"
 }
 
 sillytavern_config_password() {
@@ -176,8 +134,6 @@ sillytavern_config_password() {
   printf '%s\n' "$pass"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 sillytavern_probe_host() {
   local host="$1"
   case "$host" in
@@ -190,12 +146,6 @@ sillytavern_probe_host() {
   esac
 }
 
-# One bounded probe of the upstream /version route. Upstream enables
-# its basic-auth middleware only while listen: true, and every route
-# (including /version) sits behind it, so the probe authenticates with
-# the config's basicAuthUser credentials passed to curl through stdin
-# config (-K -), never on the command line or in the journal. The
-# response must be HTTP 200 with the pkgVersion JSON key.
 sillytavern_health_once() {
   local probe_url="$1" user pass result code body
   user="$(sillytavern_config_username)"
@@ -218,9 +168,14 @@ sillytavern_health_once() {
 
 sillytavern_wait_for_health() {
   local probe_host port deadline probe_url
+  local probe_scheme="http"
   probe_host="$(sillytavern_probe_host "$(sillytavern_config_bind)")"
   port="$(sillytavern_config_port)"
-  probe_url="http://${probe_host}:${port}/version"
+  if [[ "$probe_host" == "127.0.0.1" ]]; then
+    probe_url="http://127.0.0.1:${port}/version"
+  else
+    probe_url="${probe_scheme}://${probe_host}:${port}/version"
+  fi
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
     if sillytavern_health_once "$probe_url"; then
@@ -231,11 +186,6 @@ sillytavern_wait_for_health() {
   return 1
 }
 
-# Render the seed template into a mode-0600 config at $2, substituting
-# the validated bind/port and generated password. Values reaching sed
-# are validated or hex, so none can contain the | delimiter or sed
-# metacharacters; every marker is checked gone before the file is
-# installed. The caller must only invoke this when $2 does not exist.
 sillytavern_render_config() {
   local template="$1" out="$2" bind="$3" port="$4" password="$5"
   local bind_value="$bind" tmp
@@ -276,9 +226,6 @@ sillytavern_render_config() {
   return 0
 }
 
-# Seed the editable config once; never overwrite an existing file, so
-# the generated basic-auth password and operator edits persist across
-# reinstalls and tap updates.
 sillytavern_seed_config() {
   local config_dir sample password
   config_dir="$(dirname -- "$SILLYTAVERN_CONFIG_FILE")"
@@ -289,28 +236,25 @@ sillytavern_seed_config() {
     chmod 600 "$SILLYTAVERN_CONFIG_FILE" 2>/dev/null || true
     return 0
   fi
-  sample="${SILLYTAVERN_ROOT}/current/share/sillytavern/config.yaml"
+  sample="${SILLYTAVERN_CURRENT_LINK}/share/sillytavern/config.yaml"
   if [[ ! -f "$sample" ]]; then
-    msg_error "SillyTavern seed template missing at ${sample}; the tap package did not stage it."
+    msg_error "SillyTavern seed template missing at ${sample}"
     return 1
   fi
   password="$(openssl rand -hex 32)"
   if [[ ${#password} -ne 64 ]]; then
-    msg_error "Failed to generate the SillyTavern basic-auth password"
+    msg_error "Failed to generate SillyTavern basic-auth password"
     return 1
   fi
   if ! sillytavern_render_config "$sample" "$SILLYTAVERN_CONFIG_FILE" "$SILLYTAVERN_HOST" "$SILLYTAVERN_PORT" "$password"; then
     unset password
-    msg_error "Failed to render ${SILLYTAVERN_CONFIG_FILE} from ${sample}"
+    msg_error "Failed to render ${SILLYTAVERN_CONFIG_FILE}"
     return 1
   fi
   unset password
   msg_ok "Seeded ${SILLYTAVERN_CONFIG_FILE} (mode 0600, generated basic-auth password for admin, never printed)"
 }
 
-# Stable launcher environment file (systemd EnvironmentFile). It holds
-# only paths and NODE_ENV; the generated password stays in the mode-0600
-# YAML config. Existing files are preserved.
 sillytavern_seed_env_file() {
   if [[ -e "$SILLYTAVERN_ENV_FILE" || -L "$SILLYTAVERN_ENV_FILE" ]]; then
     msg_info "Existing ${SILLYTAVERN_ENV_FILE} preserved"
@@ -319,7 +263,6 @@ sillytavern_seed_env_file() {
       umask 077
       {
         printf '# SillyTavern launcher environment (systemd EnvironmentFile, mode 0600).\n'
-        printf '# Paths live outside the versioned tap keg; apply edits with: systemctl restart sillytavern\n'
         printf 'SILLYTAVERN_VAR=%s\n' "$SILLYTAVERN_VAR_DIR"
         printf 'SILLYTAVERN_CONFIG=%s\n' "$SILLYTAVERN_CONFIG_FILE"
         printf 'SILLYTAVERN_DATA=%s\n' "$SILLYTAVERN_DATA_DIR"
@@ -331,9 +274,6 @@ sillytavern_seed_env_file() {
   chmod 600 "$SILLYTAVERN_ENV_FILE"
 }
 
-# Operator copy of the generated credentials for root access inside
-# the container (never printed to the terminal or journal). Written
-# once; an existing copy is preserved.
 sillytavern_write_credentials() {
   local user pass
   if [[ ! -e "$SILLYTAVERN_CREDS_FILE" && ! -L "$SILLYTAVERN_CREDS_FILE" ]]; then
@@ -344,8 +284,6 @@ sillytavern_write_credentials() {
         umask 077
         {
           printf '# SillyTavern operator credentials (generated at install time, mode 0600).\n'
-          printf '# Keep this file private: anyone who can read it can access this instance.\n'
-          printf '# The same values live in %s (mode 0600).\n' "$SILLYTAVERN_CONFIG_FILE"
           printf 'username=%s\n' "$user"
           printf 'password=%s\n' "$pass"
         } >"$SILLYTAVERN_CREDS_FILE"
@@ -357,121 +295,211 @@ sillytavern_write_credentials() {
   chmod 600 "$SILLYTAVERN_CREDS_FILE" 2>/dev/null || true
 }
 
+sillytavern_resolve_tag() {
+  if [[ "$SILLYTAVERN_VERSION" != "latest" ]]; then
+    printf '%s\n' "${SILLYTAVERN_VERSION#v}"
+    return 0
+  fi
+  local rel_json tag
+  rel_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 30 \
+    "https://api.github.com/repos/SillyTavern/SillyTavern/releases/latest")" || return 1
+  tag="$(printf '%s\n' "$rel_json" | jq -r '.tag_name // empty')"
+  [[ -n "$tag" ]] || return 1
+  printf '%s\n' "$tag"
+}
+
+sillytavern_patch_and_prepare() {
+  local app_dir="$1" src_dir="$2" share_dir="$3"
+  node - "$app_dir" "$src_dir" "$share_dir" <<'NODEPATCH'
+const fs = require("fs");
+const path = require("path");
+const appDir = process.argv[2];
+const srcDir = process.argv[3];
+const shareDir = process.argv[4];
+
+const constPath = path.join(appDir, "src/constants.js");
+let constTxt = fs.readFileSync(constPath, "utf8");
+if (!constTxt.includes("sillyTavernStateRoot")) {
+  constTxt = constTxt.replace(
+    "export const PUBLIC_DIRECTORIES = {",
+    "import path from 'node:path';\nconst sillyTavernStateRoot = process.env.SILLYTAVERN_VAR;\nexport const PUBLIC_DIRECTORIES = {"
+  );
+  constTxt = constTxt.replace(
+    "backups: 'backups/',",
+    "backups: sillyTavernStateRoot ? path.join(sillyTavernStateRoot, 'backups') : 'backups/',"
+  );
+  constTxt = constTxt.replace(
+    "globalExtensions: 'public/scripts/extensions/third-party',",
+    "globalExtensions: sillyTavernStateRoot ? path.join(sillyTavernStateRoot, 'extensions/third-party') : 'public/scripts/extensions/third-party',"
+  );
+  fs.writeFileSync(constPath, constTxt, "utf8");
+}
+
+const usersPath = path.join(appDir, "src/users.js");
+let usersTxt = fs.readFileSync(usersPath, "utf8");
+usersTxt = usersTxt.replace(
+  "const backupDirectory = path.join(process.cwd(), PUBLIC_DIRECTORIES.backups, '_migration', currentDate);",
+  "const backupDirectory = path.resolve(PUBLIC_DIRECTORIES.backups, '_migration', currentDate);"
+);
+fs.writeFileSync(usersPath, usersTxt, "utf8");
+
+let seed = fs.readFileSync(path.join(srcDir, "default/config.yaml"), "utf8");
+seed = seed
+  .replace(/^listen: false$/m, "listen: true")
+  .replace(/^  ipv4: 0\.0\.0\.0$/m, "  ipv4: __SILLYTAVERN_BIND__")
+  .replace(/^port: 8000$/m, "port: __SILLYTAVERN_PORT__")
+  .replace(/^  enabled: true\n(?=  # Browser to use)/m, "  enabled: false\n")
+  .replace(/^basicAuthMode: false$/m, "basicAuthMode: true")
+  .replace(/^  username: "user"$/m, '  username: "admin"')
+  .replace(/^  password: "password"$/m, '  password: "__SILLYTAVERN_PASSWORD__"');
+fs.mkdirSync(shareDir, { recursive: true });
+fs.writeFileSync(path.join(shareDir, "config.yaml"), seed, "utf8");
+NODEPATCH
+}
+
 msg_info "Installing Dependencies"
 $STD apt install -y \
   ca-certificates \
   curl \
-  git \
   jq \
-  openssl \
-  zstd
+  openssl
 msg_ok "Installed Dependencies"
 
 msg_info "Installing Node.js 24"
 NODE_VERSION="24" setup_nodejs
 node_major="$(node -v 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p')"
 if [[ "$node_major" != "24" ]]; then
-  msg_error "SillyTavern requires Node 24.x (found: ${node_major:-none}); refusing to enable a service the packaged build targets."
+  msg_error "SillyTavern requires Node 24.x (found: ${node_major:-none})"
   exit 1
 fi
 msg_ok "Installed Node.js 24 ($(node -v))"
 
-msg_info "Fetching tap-pkg helper"
-mkdir -p /usr/local/lib/heretek
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/heretek/tap-pkg.func \
-  "${COMMUNITY_SCRIPTS_URL}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
-
-# The standalone publish job creates per-package rolling/versioned
-# releases (sillytavern-latest / sillytavern-<version>), so point
-# tap-pkg at the per-package tag unless the operator preset
-# TAP_RELEASE_BASE; tap-pkg.func keeps a preset value. Until the
-# sillytavern standalone artifact is published this fails closed.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/sillytavern-latest"
-  export TAP_RELEASE_BASE
-fi
-
-msg_info "Installing SillyTavern from the homebrew-tap standalone release"
-# The version is pinned deliberately: tap_pkg_install's "latest"
-# resolution reads a top-level packages/artifacts manifest array, while
-# the per-package tap release ships a releases-shaped manifest, so
-# resolving latest fails closed. Keep the pin in step with
-# homebrew-tap pkg/packages.json.
-if ! tap_pkg_install sillytavern "$SILLYTAVERN_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of sillytavern failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=sillytavern); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+msg_info "Resolving SillyTavern upstream release"
+RELEASE_TAG="$(sillytavern_resolve_tag)" || {
+  msg_error "Failed to resolve latest SillyTavern release from GitHub"
   exit 1
-fi
-if [[ ! -x "${SILLYTAVERN_ROOT}/current/bin/sillytavern" ]]; then
-  msg_error "Tap package activated but ${SILLYTAVERN_ROOT}/current/bin/sillytavern is missing or not executable."
-  exit 1
-fi
-ln -sf "${SILLYTAVERN_ROOT}/current/bin/sillytavern" /usr/local/bin/sillytavern
-msg_ok "Installed SillyTavern from the tap ($(sillytavern --version 2>/dev/null || printf 'version probe failed'))"
+}
+TARGET_VERSION="${RELEASE_TAG#v}"
+msg_ok "Resolved SillyTavern (${RELEASE_TAG})"
 
-# The launcher embeds its Node runtime path. In the standalone package
-# that is relocated to "node" from PATH; an absolute path that does not
-# exist here means the package was not relocated for standalone hosts.
-# Fail closed instead of writing a service that cannot start.
-sillytavern_launcher_node="$(sed -n 's/^SILLYTAVERN_NODE="\(.*\)"$/\1/p' "$(readlink -f "${SILLYTAVERN_ROOT}/current/bin/sillytavern")" | head -n 1)"
-case "$sillytavern_launcher_node" in
-/*)
-  if [[ ! -x "$sillytavern_launcher_node" ]]; then
-    msg_error "SillyTavern launcher points at nonexistent Node runtime ${sillytavern_launcher_node}; the standalone package is not relocated for this host yet. Refusing to enable a dead service."
-    exit 1
+msg_info "Building SillyTavern (${RELEASE_TAG})"
+BUILD_TMP="$(mktemp -d)"
+trap 'rm -rf "$BUILD_TMP"' EXIT
+ARCHIVE_URL="https://github.com/SillyTavern/SillyTavern/archive/refs/tags/${RELEASE_TAG}.tar.gz"
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 180 \
+  -o "${BUILD_TMP}/src.tar.gz" "$ARCHIVE_URL" || {
+  msg_error "Failed to download SillyTavern archive from ${ARCHIVE_URL}"
+  exit 1
+}
+mkdir -p "${BUILD_TMP}/src"
+tar --no-same-owner --strip-components=1 -xzf "${BUILD_TMP}/src.tar.gz" -C "${BUILD_TMP}/src"
+
+(
+  export HOME="${BUILD_TMP}/home"
+  mkdir -p "$HOME"
+  : >"${HOME}/.npmrc"
+  export NODE_ENV=production
+  cd "${BUILD_TMP}/src"
+  $STD npm ci --no-audit --no-fund --loglevel=error --no-progress --omit=dev --ignore-scripts \
+    --maxsockets 1 --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
+  $STD node ./docker/build-lib.js
+)
+
+RELEASE_DIR="${SILLYTAVERN_RELEASES_DIR}/${TARGET_VERSION}"
+rm -rf "${RELEASE_DIR}.staging"
+mkdir -p "${RELEASE_DIR}.staging/sillytavern-app" "${RELEASE_DIR}.staging/share/sillytavern"
+for entry in src public default plugins server.js plugins.js webpack.config.js package.json package-lock.json LICENSE README.md index.d.ts jsconfig.json node_modules dist; do
+  if [[ -e "${BUILD_TMP}/src/${entry}" ]]; then
+    cp -a "${BUILD_TMP}/src/${entry}" "${RELEASE_DIR}.staging/sillytavern-app/"
   fi
+done
+sillytavern_patch_and_prepare "${RELEASE_DIR}.staging/sillytavern-app" "${BUILD_TMP}/src" "${RELEASE_DIR}.staging/share/sillytavern"
+rm -rf "$RELEASE_DIR"
+mv "${RELEASE_DIR}.staging" "$RELEASE_DIR"
+ln -sfn "$RELEASE_DIR" "$SILLYTAVERN_CURRENT_LINK"
+msg_ok "Built SillyTavern (${RELEASE_TAG})"
+
+msg_info "Installing native SillyTavern launcher"
+_launcher_tmp="$(mktemp "${SILLYTAVERN_LAUNCHER}.XXXXXX")"
+cat <<'EOF' >"$_launcher_tmp"
+#!/usr/bin/env bash
+set -euo pipefail
+
+SILLYTAVERN_ROOT="/opt/sillytavern"
+SILLYTAVERN_CURRENT="${SILLYTAVERN_ROOT}/current"
+SILLYTAVERN_APP="${SILLYTAVERN_CURRENT}/sillytavern-app"
+SILLYTAVERN_NODE="${SILLYTAVERN_NODE:-node}"
+SILLYTAVERN_NODE_MAJOR="24"
+
+case "${1:-}" in
+-h | --help)
+  printf 'Usage: sillytavern [--version]\n'
+  exit 0
   ;;
-node)
-  if ! command -v node >/dev/null 2>&1; then
-    msg_error "SillyTavern launcher Node runtime 'node' is not on PATH."
-    exit 1
+--version)
+  if [[ -s "${SILLYTAVERN_ROOT}/.installed_version" ]]; then
+    printf 'sillytavern %s\n' "$(cat "${SILLYTAVERN_ROOT}/.installed_version")"
+  else
+    printf 'sillytavern unknown\n'
   fi
+  exit 0
   ;;
 "")
-  msg_error "SillyTavern launcher is missing SILLYTAVERN_NODE; refusing to enable a dead service."
-  exit 1
   ;;
 *)
-  if ! command -v "$sillytavern_launcher_node" >/dev/null 2>&1; then
-    msg_error "SillyTavern launcher Node runtime '${sillytavern_launcher_node}' is not on PATH."
-    exit 1
-  fi
+  printf 'sillytavern: unknown option: %s\n' "$1" >&2
+  exit 2
   ;;
 esac
-unset sillytavern_launcher_node
 
-msg_info "Creating SillyTavern state directories"
-mkdir -p "$SILLYTAVERN_VAR_DIR" "$SILLYTAVERN_DATA_DIR" \
-  "$SILLYTAVERN_VAR_DIR/backups" "$SILLYTAVERN_VAR_DIR/extensions/third-party"
-chmod 700 "$SILLYTAVERN_VAR_DIR" "$SILLYTAVERN_DATA_DIR" \
-  "$SILLYTAVERN_VAR_DIR/backups" "$SILLYTAVERN_VAR_DIR/extensions" \
-  "$SILLYTAVERN_VAR_DIR/extensions/third-party"
-msg_ok "Created SillyTavern state directories (mode 0700)"
-
-msg_info "Seeding SillyTavern configuration and launcher environment"
-if ! sillytavern_seed_config; then
+node_ver="$("$SILLYTAVERN_NODE" --version 2>/dev/null || true)"
+if [[ "$node_ver" != v"${SILLYTAVERN_NODE_MAJOR}".* ]]; then
+  printf 'sillytavern: error: requires Node %s.x; found %s\n' "$SILLYTAVERN_NODE_MAJOR" "${node_ver:-none}" >&2
   exit 1
 fi
+
+export SILLYTAVERN_VAR="${SILLYTAVERN_VAR:-${SILLYTAVERN_ROOT}/var}"
+export SILLYTAVERN_CONFIG="${SILLYTAVERN_CONFIG:-${SILLYTAVERN_ROOT}/config/config.yaml}"
+export SILLYTAVERN_DATA="${SILLYTAVERN_DATA:-${SILLYTAVERN_VAR}/data}"
+export NODE_ENV="${NODE_ENV:-production}"
+
+mkdir -p "$SILLYTAVERN_VAR" "$SILLYTAVERN_DATA" "${SILLYTAVERN_VAR}/backups" "${SILLYTAVERN_VAR}/extensions/third-party"
+cd "$SILLYTAVERN_APP"
+exec "$SILLYTAVERN_NODE" server.js --configPath "$SILLYTAVERN_CONFIG" --dataRoot "$SILLYTAVERN_DATA"
+EOF
+chmod 0755 "$_launcher_tmp"
+mv -fT "$_launcher_tmp" "$SILLYTAVERN_LAUNCHER"
+msg_ok "Installed native SillyTavern launcher"
+
+msg_info "Preparing SillyTavern state directories and configuration"
+mkdir -p "$SILLYTAVERN_VAR_DIR" "$SILLYTAVERN_DATA_DIR" "${SILLYTAVERN_VAR_DIR}/backups" "${SILLYTAVERN_VAR_DIR}/extensions/third-party"
+chmod 700 "$SILLYTAVERN_VAR_DIR" "$SILLYTAVERN_DATA_DIR"
+sillytavern_seed_config
 sillytavern_seed_env_file
 sillytavern_write_credentials
 
 msg_info "Creating Service"
 cat <<EOF >/etc/systemd/system/sillytavern.service
 [Unit]
-Description=SillyTavern LLM roleplay web UI
+Description=SillyTavern LLM Frontend Server
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
 EnvironmentFile=${SILLYTAVERN_ENV_FILE}
-Environment=PATH=/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
-ExecStart=/usr/local/bin/sillytavern
+ExecStart=${SILLYTAVERN_LAUNCHER}
 WorkingDirectory=${SILLYTAVERN_VAR_DIR}
 Restart=on-failure
 RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=${SILLYTAVERN_VAR_DIR} ${SILLYTAVERN_ROOT}/config
+ProtectHome=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+RestrictRealtime=yes
 UMask=0077
 
 [Install]
@@ -482,23 +510,13 @@ systemctl enable -q sillytavern
 systemctl restart sillytavern
 msg_ok "Created Service"
 
-msg_info "Waiting for SillyTavern health probe"
+msg_info "Waiting for SillyTavern authenticated health probe"
 if ! sillytavern_wait_for_health; then
-  msg_error "SillyTavern did not pass the /version probe within 180 seconds on $(sillytavern_probe_host "$(sillytavern_config_bind)"):$(sillytavern_config_port). Check: journalctl -u sillytavern"
+  msg_error "SillyTavern did not pass GET /version on $(sillytavern_probe_host "$(sillytavern_config_bind)"):$(sillytavern_config_port)"
   exit 1
 fi
+printf '%s\n' "$TARGET_VERSION" >"$SILLYTAVERN_VERSION_FILE"
 msg_ok "SillyTavern health probe passed"
-
-case "$(sillytavern_config_bind)" in
-127.* | localhost)
-  msg_info "Note: SillyTavern binds loopback ($(sillytavern_config_bind):$(sillytavern_config_port)) in plain HTTP with basic auth enabled. For LAN or public use, edit listenAddress.ipv4/port in ${SILLYTAVERN_CONFIG_FILE} (or preset var_sillytavern_host/var_sillytavern_port before creating the container), put a TLS reverse proxy in front, and restart: systemctl restart sillytavern."
-  ;;
-*)
-  msg_info "Warning: SillyTavern binds $(sillytavern_config_bind):$(sillytavern_config_port) in plain HTTP (no TLS listener is enabled). Do not expose it raw to the internet; front it with a TLS reverse proxy and/or restrict it to a trusted network."
-  ;;
-esac
-msg_info "Note: LLM backends (OpenRouter, Ollama, OpenAI, Anthropic, and others) and their API keys are configured in the SillyTavern web UI and are not bundled. The generated basic-auth credentials are in ${SILLYTAVERN_CONFIG_FILE} (mode 0600) and ${SILLYTAVERN_CREDS_FILE} (root only); they are never printed by the installer and are preserved across updates."
-msg_info "Note: the standalone release ships a releases-shaped manifest, so /usr/bin/update pins the exact tap version ${SILLYTAVERN_VERSION} and fails closed for latest; bump the pin in this installer when homebrew-tap publishes a newer version. Data, backups, global extensions, the config, and the env file live outside the versioned tap keg."
 
 motd_ssh
 customize

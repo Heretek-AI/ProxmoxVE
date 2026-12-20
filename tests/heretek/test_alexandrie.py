@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Regression tests for the Alexandrie LXC installer (issue #448).
+"""Regression tests for the Alexandrie LXC installer (native Go + Nuxt build).
 
 Covers the contract the installer must keep:
   * the ct script's first three lines stay fixed and NSAPP is pinned
     so ``variables()`` cannot derive a slug that misses the install
     script,
-  * installation consumes the homebrew-tap standalone package through
-    ``tap_pkg_install alexandrie`` with a pin variable (default 8.14.4,
-    the formula-pinned version) and the per-package release base,
-    failing closed until the artifact is published,
+  * installation builds directly from upstream GitHub release source
+    using Go (CGO_ENABLED=0), Bun, and Node.js 26 without tap-pkg,
+    staging releases under /opt/alexandrie/releases and swapping
+    /opt/alexandrie/current,
   * MySQL/MariaDB is provisioned through the core setup_mysql helpers
     with a generated ``alexandrie`` database/user password stored only
     in mode-0600 files and never printed; an existing env file is
     preserved, never regenerated over,
-  * the editable service env lives outside the tap keg at
+  * the editable service env lives outside versioned releases at
     /opt/alexandrie/alexandrie.env, holds HOST/PORT, FRONTEND_URL,
     NUXT_PUBLIC_BASE_URL, generated secrets and commented external
     S3/SMTP/OIDC/ADMIN_ACCOUNTS options, and an existing file is never
@@ -21,7 +21,7 @@ Covers the contract the installer must keep:
   * install and update gate on a bounded GET
     /api/auth/oidc/providers probe through the Nitro same-origin /api
     proxy (HTTP 200 or 404 with a JSON status body) and the update rolls
-    back when restart or probe fails after a swap,
+    back to the previous release symlink when restart or probe fails,
   * host/port/public-URL validation accepts only loopback/wildcard/IPv4
     binds, ports in range excluding the internal backend port, and bare
     http(s) origins; ALLOW_UNSECURE is derived from the URL scheme.
@@ -372,24 +372,31 @@ class AlexandrieInstallerTests(unittest.TestCase):
         self, rollback_rc: int = 0, health_rc: int = 0
     ) -> subprocess.CompletedProcess:
         fn = _extract_function(self.ct, "alexandrie_rollback_and_probe")
-        script = (
-            'APP="Alexandrie"\n'
-            f'tap_pkg_rollback() {{ echo "rollback:$*"; return {rollback_rc}; }}\n'
-            "alexandrie_wait_for_health() { echo health; return "
-            f"{health_rc}; }}\n"
-            'ln() { echo "ln:$*"; }\n'
-            'systemctl() { echo "systemctl:$*"; return 0; }\n'
-            'msg_error() { echo "error:$*"; }\n'
-            + fn
-            + "\nalexandrie_rollback_and_probe\n"
-        )
-        return self.run_bash(script)
+        with tempfile.TemporaryDirectory() as tmp:
+            prev_dir = Path(tmp) / "prev"
+            failed_dir = Path(tmp) / "failed"
+            prev_dir.mkdir()
+            failed_dir.mkdir()
+            arg = str(prev_dir) if rollback_rc == 0 else "/nonexistent/prev"
+            script = (
+                'APP="Alexandrie"\n'
+                f'ALEXANDRIE_CURRENT_LINK="{Path(tmp) / "current"}"\n'
+                "alexandrie_wait_for_health() { echo health; return "
+                f"{health_rc}; }}\n"
+                'ln() { echo "ln:$*"; }\n'
+                'systemctl() { echo "systemctl:$*"; return 0; }\n'
+                'msg_error() { echo "error:$*"; }\n'
+                + fn
+                + f'\nalexandrie_rollback_and_probe "{arg}" "{failed_dir}"\n'
+            )
+            return self.run_bash(script)
 
     def test_rollback_helper_relinks_restarts_and_probes(self) -> None:
         proc = self._run_rollback(0, 0)
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("rollback:alexandrie", proc.stdout)
-        self.assertIn("ln:-sf /opt/alexandrie/current/bin/alexandrie", proc.stdout)
+        self.assertIn("ln:-sfn", proc.stdout)
+        self.assertIn("ln:-sf", proc.stdout)
+        self.assertIn("/usr/local/bin/alexandrie", proc.stdout)
         self.assertIn("systemctl:restart alexandrie", proc.stdout)
         self.assertIn("health", proc.stdout)
         self.assertIn("Rolled back to the previous Alexandrie version", proc.stdout)
@@ -476,19 +483,23 @@ class AlexandrieInstallerTests(unittest.TestCase):
             self.assertIn(needle, self.installer)
         self.assertNotIn("core/build.func", self.installer)
 
-    def test_tap_install_pin_var_and_release_base(self) -> None:
-        self.assertIn(
-            'ALEXANDRIE_VERSION="${ALEXANDRIE_VERSION:-8.14.4}"', self.installer
-        )
-        self.assertIn(
-            'tap_pkg_install alexandrie "$ALEXANDRIE_VERSION" "$TAP_ARCH"',
-            self.installer,
-        )
-        self.assertIn("alexandrie-latest", self.installer)
-        self.assertIn("tap-pkg.func", self.installer)
-        self.assertIn("must be published first", self.installer)
-        self.assertIn("package=alexandrie", self.installer)
-        self.assertIn('TAP_ARCH="${TAP_ARCH:-linux-x86_64}"', self.installer)
+    def test_native_build_no_tap_dependency(self) -> None:
+        for name, text in (
+            ("ct", self.ct),
+            ("install", self.installer),
+            ("meta", META.read_text()),
+        ):
+            self.assertNotIn("tap-pkg", text, name)
+            self.assertNotIn("tap_pkg_", text, name)
+            self.assertNotIn("homebrew-tap", text, name)
+
+        self.assertIn('ALEXANDRIE_VERSION="${ALEXANDRIE_VERSION:-latest}"', self.installer)
+        self.assertIn("Smaug6739/Alexandrie", self.installer)
+        self.assertIn("Smaug6739/Alexandrie", self.ct)
+        self.assertIn("CGO_ENABLED=0", self.installer)
+        self.assertIn("CGO_ENABLED=0", self.ct)
+        self.assertIn("bun install --frozen-lockfile", self.installer)
+        self.assertIn("bun run build", self.installer)
         # HTTPS download preset with protocol restrictions.
         self.assertIn("--proto '=https'", self.installer)
         self.assertIn("--proto-redir '=https'", self.installer)
@@ -499,8 +510,10 @@ class AlexandrieInstallerTests(unittest.TestCase):
                     line,
                 )
 
-    def test_mysql_and_node26_provisioning(self) -> None:
+    def test_mysql_and_toolchains_provisioning(self) -> None:
         self.assertIn('NODE_VERSION="26" setup_nodejs', self.installer)
+        self.assertIn("setup_go", self.installer)
+        self.assertIn("https://bun.sh/install", self.installer)
         self.assertIn(
             'MYSQL_VERSION="${MYSQL_VERSION:-8.0}" setup_mysql', self.installer
         )
@@ -509,10 +522,11 @@ class AlexandrieInstallerTests(unittest.TestCase):
         self.assertIn('MYSQL_DB_PASS="$alexandrie_db_password"', self.installer)
         self.assertIn('MYSQL_DB_CREDS_FILE="$ALEXANDRIE_CREDS_FILE"', self.installer)
         self.assertIn("/root/alexandrie-credentials.txt", self.installer)
-        # Update path refuses other Node majors and pins the exact version.
+        # Update path refuses other Node majors and requires Go/Bun.
         self.assertIn('node_major="$(node -v 2>/dev/null | sed -n', self.ct)
         self.assertIn('if [[ "$node_major" != "26" ]]; then', self.ct)
-        self.assertIn('local version="8.14.4"', self.ct)
+        self.assertIn("command -v go", self.ct)
+        self.assertIn("command -v bun", self.ct)
 
     def test_secrets_generated_once_mode600_never_printed(self) -> None:
         self.assertIn("openssl rand -hex 32", self.installer)
@@ -571,14 +585,14 @@ class AlexandrieInstallerTests(unittest.TestCase):
         self.assertIn("EnvironmentFile=${ALEXANDRIE_ENV_FILE}", self.installer)
         self.assertIn("ExecStart=/usr/local/bin/alexandrie", self.installer)
         self.assertIn(
-            "ln -sf /opt/alexandrie/current/bin/alexandrie /usr/local/bin/alexandrie",
+            'ln -sf "${ALEXANDRIE_CURRENT_LINK}/bin/alexandrie" /usr/local/bin/alexandrie',
             self.installer,
         )
         self.assertIn("/etc/systemd/system/alexandrie.service", self.installer)
         self.assertIn("mysql.service mariadb.service", self.installer)
         self.assertIn("systemctl enable -q alexandrie", self.installer)
         self.assertIn("systemctl restart alexandrie", self.installer)
-        # The Nuxt server listens on tap port 18123 by default, backend
+        # The Nuxt server listens on port 18123 by default, backend
         # internal port is fixed loopback-only 18201.
         self.assertIn(
             'ALEXANDRIE_PORT="${ALEXANDRIE_PORT:-${var_alexandrie_port:-18123}}"',
@@ -587,9 +601,6 @@ class AlexandrieInstallerTests(unittest.TestCase):
         self.assertIn('ALEXANDRIE_ENV_FILE="/opt/alexandrie/alexandrie.env"', self.ct)
         self.assertIn("18201", self.installer)
         self.assertIn("18201", self.ct)
-        # Launcher Node runtime relocation fail-closed check.
-        self.assertIn("ALEXANDRIE_NODE=", self.installer)
-        self.assertIn("not relocated for this host yet", self.installer)
 
     def test_health_probe_route_and_deadline_in_both(self) -> None:
         for name, text in (("ct", self.ct), ("install", self.installer)):
@@ -599,20 +610,24 @@ class AlexandrieInstallerTests(unittest.TestCase):
             self.assertIn("--connect-timeout 2 --max-time 5", text, name)
             self.assertIn("alexandrie_health_once", text, name)
 
-    def test_update_pins_version_and_rolls_back_conditionally_then_probes(self) -> None:
-        self.assertIn("alexandrie-latest", self.ct)
-        self.assertIn('tap_pkg_update alexandrie "$version"', self.ct)
-        self.assertNotIn("tap_pkg_update alexandrie latest", self.ct)
-        self.assertIn('local version="8.14.4"', self.ct)
-        self.assertIn("current_before", self.ct)
-        self.assertIn("current_after", self.ct)
-        self.assertIn("Tap update failed before activation", self.ct)
-        self.assertIn("tap_pkg_rollback alexandrie", self.ct)
-        self.assertIn("releases-shaped", self.ct)
-        # Probe gates success and rollback probes again.
+    def test_update_stages_before_swap_and_rolls_back_conditionally(self) -> None:
+        self.assertIn("previous_target", self.ct)
+        self.assertIn("alexandrie_build_staging", self.ct)
+        self.assertIn("alexandrie_rollback_and_probe", self.ct)
+        self.assertIn("already at v${target_version}", self.ct)
+        # Staging and build happen before systemctl restart; version marker
+        # is written only after health probe succeeds.
+        update_start = self.ct.index("function update_script()")
+        update_body = self.ct[update_start:]
+        self.assertLess(
+            update_body.index("alexandrie_build_staging"),
+            update_body.index("systemctl restart alexandrie"),
+        )
+        self.assertLess(
+            update_body.index("alexandrie_wait_for_health"),
+            update_body.index('>"$ALEXANDRIE_VERSION_FILE"'),
+        )
         self.assertGreaterEqual(self.ct.count("alexandrie_wait_for_health"), 3)
-        self.assertIn("systemctl restart alexandrie", self.ct)
-        # Restart failure triggers rollback.
         self.assertIn("Failed to restart ${APP}", self.ct)
 
     # --- structural: metadata -----------------------------------------
@@ -644,8 +659,7 @@ class AlexandrieInstallerTests(unittest.TestCase):
             match = re.search(rf'^{var}="\$\{{{var}:-(\d+)\}}"', self.ct, re.M)
             self.assertIsNotNone(match, var)
             self.assertEqual(int(match.group(1)), resources[key])
-        self.assertIn("8.14.4", self.meta["description"])
-        self.assertIn("tap-pkg.func", self.meta["description"])
+        self.assertIn("native", self.meta["description"].lower())
         self.assertIn("18123", self.meta["description"])
         notes = "\n".join(n["text"] for n in self.meta["notes"])
         lowered = notes.lower()
@@ -660,8 +674,6 @@ class AlexandrieInstallerTests(unittest.TestCase):
         self.assertIn("rustfs", lowered)
         self.assertIn("does not bundle", lowered)
         self.assertIn("minio_", lowered)
-        self.assertIn("8.14.4", notes)
-        self.assertIn("releases-shaped", notes)
         self.assertIn("probe", lowered)
         self.assertIn("mit", lowered)
         self.assertIn("mysql", lowered)

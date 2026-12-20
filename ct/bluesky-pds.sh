@@ -16,32 +16,29 @@ var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
-# Only exported variables reach the install script through lxc-attach.
-# Set var_bluesky_pds_hostname to the public domain (for example
-# pds.example.com) before creating the container when real federation
-# is intended; empty seeds the placeholder bluesky-pds.local, which
-# only works for the local health probe.
 export var_bluesky_pds_hostname="${var_bluesky_pds_hostname:-}"
 
 header_info "$APP"
 variables
-# Guarantee the slug matches install/bluesky-pds-install.sh regardless of
-# how variables() derives NSAPP/var_install from APP ("Bluesky PDS" would
-# not survive lowercasing with the hyphen intact).
 NSAPP="bluesky-pds"
 var_install="${NSAPP}-install"
 color
 catch_errors
 
-# PDS_PORT from the per-service env file (operator-editable), falling
-# back to the tap registry port 18017 when unset or malformed.
+BLUESKY_PDS_BASE_DIR="/opt/bluesky-pds"
+BLUESKY_PDS_RELEASES_DIR="${BLUESKY_PDS_BASE_DIR}/releases"
+BLUESKY_PDS_CURRENT_LINK="${BLUESKY_PDS_BASE_DIR}/current"
+BLUESKY_PDS_ENV_FILE="${BLUESKY_PDS_BASE_DIR}/bluesky-pds.env"
+BLUESKY_PDS_VERSION_FILE="${BLUESKY_PDS_BASE_DIR}/.installed_version"
+
 bluesky_pds_health_port() {
   local port=""
-  if [[ -s /opt/bluesky-pds/bluesky-pds.env ]]; then
-    port="$(sed -n 's/^PDS_PORT=//p' /opt/bluesky-pds/bluesky-pds.env | tail -n 1)"
+  if [[ -s "$BLUESKY_PDS_ENV_FILE" ]]; then
+    port="$(sed -n 's/^PDS_PORT=//p' "$BLUESKY_PDS_ENV_FILE" | tail -n 1)"
   fi
   case "$port" in
   '' | *[!0-9]*) port="18017" ;;
+  *) ;;
   esac
   if ((port < 1 || port > 65535)); then
     port="18017"
@@ -49,9 +46,6 @@ bluesky_pds_health_port() {
   printf '%s\n' "$port"
 }
 
-# Bounded health probe: the PDS answers /xrpc/_health with HTTP 200
-# once it is serving (the formula caveat check). Any other result
-# keeps the loop going until the deadline.
 bluesky_pds_wait_for_health() {
   local port deadline code
   port="$(bluesky_pds_health_port)"
@@ -66,97 +60,141 @@ bluesky_pds_wait_for_health() {
   return 1
 }
 
+bluesky_pds_rollback_and_probe() {
+  local previous_target="$1" failed_dir="$2"
+  if [[ -n "$previous_target" && -d "$previous_target" ]]; then
+    ln -sfn "$previous_target" "$BLUESKY_PDS_CURRENT_LINK"
+  fi
+  if [[ -n "$failed_dir" && -d "$failed_dir" ]]; then
+    rm -rf "$failed_dir"
+  fi
+  if ! systemctl restart bluesky-pds; then
+    msg_error "Bluesky PDS rollback failed to restart the previous release"
+    return 1
+  fi
+  if ! bluesky_pds_wait_for_health; then
+    msg_error "Bluesky PDS rollback restarted but failed the /xrpc/_health probe"
+    return 1
+  fi
+  return 0
+}
+
 function update_script() {
   header_info
   check_container_storage
   check_container_resources
-
-  if [[ ! -L /opt/bluesky-pds/current && ! -x /opt/bluesky-pds/current/bin/bluesky-pds ]]; then
+  if [[ ! -d "$BLUESKY_PDS_BASE_DIR" || ! -e "$BLUESKY_PDS_CURRENT_LINK" ]]; then
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
+  local current_target=""
+  current_target="$(readlink -f "${BLUESKY_PDS_CURRENT_LINK}" 2>/dev/null || true)"
+  if [[ "$current_target" != "${BLUESKY_PDS_RELEASES_DIR}/"* ]]; then
+    msg_error "${APP} uses a legacy tap layout that cannot be migrated in place; recreate the container with the native installer."
+    exit 1
+  fi
+  if [[ ! -s "$BLUESKY_PDS_ENV_FILE" ]]; then
+    msg_error "Required ${BLUESKY_PDS_ENV_FILE} missing; refusing to update."
     exit 1
   fi
 
-  # The packaged better-sqlite3 addon is built for Node 24 (upstream
-  # Dockerfile pin); the launcher refuses any other major. Fail before
-  # touching the tap package when the runtime no longer matches.
-  local node_major=""
-  node_major="$(node -v 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p')"
-  if [[ "$node_major" != "24" ]]; then
-    msg_error "${APP} requires Node 24.x on PATH (found: ${node_major:-none}); reinstall ${APP} to provision it."
+  local release_tag="" target_version="" installed_version="" rel_json=""
+  local previous_target="" release_dir="" build_tmp=""
+  if [[ -s "$BLUESKY_PDS_VERSION_FILE" ]]; then
+    installed_version="$(cat "$BLUESKY_PDS_VERSION_FILE")"
+  fi
+
+  msg_info "Checking upstream Bluesky PDS release"
+  if [[ -n "${BLUESKY_PDS_VERSION:-}" && "${BLUESKY_PDS_VERSION}" != "latest" ]]; then
+    release_tag="v${BLUESKY_PDS_VERSION#v}"
+  else
+    rel_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 30 \
+      "https://api.github.com/repos/bluesky-social/pds/tags?per_page=1")" || {
+      msg_error "Failed to query upstream bluesky-social/pds tags"
+      exit 1
+    }
+    release_tag="$(printf '%s\n' "$rel_json" | jq -r '.[0].name // empty')"
+  fi
+  target_version="${release_tag#v}"
+  if [[ -z "$release_tag" || ! "$target_version" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$target_version" == *".."* ]]; then
+    msg_error "Invalid resolved target release: ${release_tag}"
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (bluesky-pds-latest / bluesky-pds-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag
-  # unless the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/bluesky-pds-latest"
-    export TAP_RELEASE_BASE
+  if [[ "$installed_version" == "$target_version" && -f "${BLUESKY_PDS_CURRENT_LINK}/service/index.ts" ]]; then
+    msg_ok "${APP} is already up to date (${installed_version})"
+    exit 0
   fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
 
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps `current` after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed `current`; an unconditional
-  # rollback would silently downgrade to `.previous` on a transient fetch
-  # or verification failure.
-  local current_before=""
-  current_before=$(readlink /opt/bluesky-pds/current 2>/dev/null || true)
-  if ! tap_pkg_update bluesky-pds latest "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/bluesky-pds/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      tap_pkg_rollback bluesky-pds || msg_error "Rollback failed"
-      ln -sf /opt/bluesky-pds/current/bin/bluesky-pds /usr/local/bin/bluesky-pds 2>/dev/null || true
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
+  if ! command -v node >/dev/null 2>&1 || ! command -v pnpm >/dev/null 2>&1; then
+    NODE_VERSION="24" NODE_MODULE="pnpm" setup_nodejs
+  fi
+
+  msg_info "Downloading and building ${APP} (${release_tag})"
+  build_tmp="$(mktemp -d)"
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 180 \
+    -o "${build_tmp}/src.tar.gz" "https://github.com/bluesky-social/pds/archive/refs/tags/${release_tag}.tar.gz" || {
+    rm -rf "$build_tmp"
+    msg_error "Failed to download ${APP} archive (${release_tag})"
+    exit 1
+  }
+  mkdir -p "${build_tmp}/src"
+  tar --no-same-owner --strip-components=1 -xzf "${build_tmp}/src.tar.gz" -C "${build_tmp}/src"
+
+  if ! (
+    export HOME="${build_tmp}/home"
+    mkdir -p "$HOME"
+    : >"${HOME}/.npmrc"
+    cd "${build_tmp}/src/service"
+    $STD pnpm install --production --frozen-lockfile --network-concurrency=1 --fetch-timeout=120000
+  ); then
+    rm -rf "$build_tmp"
+    msg_error "Build failed for ${APP} (${release_tag}); live service was not touched"
     exit 1
   fi
-  ln -sf /opt/bluesky-pds/current/bin/bluesky-pds /usr/local/bin/bluesky-pds
-  msg_ok "Updated ${APP} package"
+
+  if [[ ! -f "${build_tmp}/src/service/index.ts" ]]; then
+    rm -rf "$build_tmp"
+    msg_error "Release missing service/index.ts; live service was not touched"
+    exit 1
+  fi
+
+  release_dir="${BLUESKY_PDS_RELEASES_DIR}/${target_version}"
+  rm -rf "${release_dir}.staging"
+  mkdir -p "${release_dir}.staging/service"
+  cp -a "${build_tmp}/src/service/." "${release_dir}.staging/service/"
+  rm -rf "$build_tmp"
+
+  previous_target="$(readlink -f "$BLUESKY_PDS_CURRENT_LINK" 2>/dev/null || true)"
+  if [[ -n "$previous_target" && "$previous_target" == "$release_dir" ]]; then
+    previous_target="${release_dir}.previous.$$"
+    rm -rf "$previous_target"
+    mv "$release_dir" "$previous_target"
+  fi
+  rm -rf "$release_dir"
+  mv "${release_dir}.staging" "$release_dir"
+  ln -sfn "$release_dir" "$BLUESKY_PDS_CURRENT_LINK"
+  msg_ok "Staged ${APP} (${release_tag})"
 
   msg_info "Restarting Service"
   if ! systemctl restart bluesky-pds; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    if tap_pkg_rollback bluesky-pds; then
-      ln -sf /opt/bluesky-pds/current/bin/bluesky-pds /usr/local/bin/bluesky-pds
-      systemctl restart bluesky-pds || true
-    else
-      msg_error "Rollback failed; check journalctl -u bluesky-pds"
-    fi
+    msg_error "Service restart failed on updated release; rolling back"
+    bluesky_pds_rollback_and_probe "$previous_target" "$release_dir"
     exit 1
   fi
   msg_ok "Restarted Service"
 
-  # A swapped-in package can pass checksum verification yet fail to
-  # serve (for example a Node ABI edge the launcher does not catch).
-  # Probe the health endpoint before reporting success; on failure
-  # roll back, restart the previous version, and probe that too.
   if bluesky_pds_wait_for_health; then
+    printf '%s\n' "$target_version" >"$BLUESKY_PDS_VERSION_FILE"
+    if [[ -n "$previous_target" && -d "$previous_target" && "$previous_target" != "$release_dir" ]]; then
+      find "$BLUESKY_PDS_RELEASES_DIR" -mindepth 1 -maxdepth 1 -type d ! -path "$release_dir" ! -path "$previous_target" -exec rm -rf {} + 2>/dev/null || true
+    fi
     msg_ok "Updated successfully!"
     exit 0
   fi
-  msg_error "${APP} did not pass the /xrpc/_health probe on the updated package; rolling back"
-  if tap_pkg_rollback bluesky-pds; then
-    ln -sf /opt/bluesky-pds/current/bin/bluesky-pds /usr/local/bin/bluesky-pds
-    systemctl restart bluesky-pds || true
-    if bluesky_pds_wait_for_health; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the health probe; check journalctl -u bluesky-pds"
-    fi
-  else
-    msg_error "Rollback failed; check journalctl -u bluesky-pds"
-  fi
+
+  msg_error "${APP} did not pass the /xrpc/_health probe on the updated release; rolling back"
+  bluesky_pds_rollback_and_probe "$previous_target" "$release_dir"
   exit 1
 }
 
@@ -164,14 +202,12 @@ start
 build_container
 description
 
+readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Local health probe (plain HTTP on the container address; upstream has no TLS listener):${CL}"
-# Scheme-less on purpose: the PDS serves plain HTTP on port 18017 in
-# this install behind your own TLS reverse proxy, and a bare
-# host keeps this banner free of any clear-text scheme literal.
-echo -e "${TAB}${GATEWAY}${BGN}${IP}:18017/xrpc/_health${CL}"
-echo -e "${INFO}${YW} Operator credentials (generated PDS admin password, never printed here): /root/bluesky-pds-credentials.txt (mode 0600, root only).${CL}"
-echo -e "${INFO}${YW} Service secrets and settings: /opt/bluesky-pds/bluesky-pds.env (mode 0600). Set PDS_HOSTNAME there to your public domain before federating for real.${CL}"
-echo -e "${INFO}${YW} The PDS binds all interfaces on port 18017 (upstream passes only the port to listen(), so no loopback bind exists). Do not expose it raw to the internet: front it with a TLS reverse proxy on your public hostname, exactly as upstream's compose stack puts Caddy in front.${CL}"
-echo -e "${INFO}${YW} Data: /opt/bluesky-pds/var/bluesky-pds (SQLite state and disk blobstore, mode 0700).${CL}"
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Access it via HTTPS reverse proxy (port %s):%s\n%s%s Service env and secrets: /opt/bluesky-pds/bluesky-pds.env (mode 0600, preserved across updates; operator copy at /root/bluesky-pds-credentials.txt).%s\n%s%s Set PDS_HOSTNAME to your public domain and front port %s with your TLS reverse proxy.%s\n%s%s Updates via /usr/bin/update build the latest bluesky-social/pds release before restarting, gate on /xrpc/_health, and roll back automatically on failure.%s' \
+  "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "$(bluesky_pds_health_port)" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "$(bluesky_pds_health_port)" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_footer}"

@@ -317,39 +317,64 @@ class EnteIoInstallerTests(unittest.TestCase):
 
     # --- structural: tap package consumption -------------------------
 
-    def test_tap_install_with_exact_pin_and_fail_closed_message(self) -> None:
-        self.assertIn(
-            f'ENTE_VERSION="${{ENTE_VERSION:-{FORMULA_VERSION}}}"', self.installer
-        )
-        self.assertIn(
-            'tap_pkg_install ente-io "$ENTE_VERSION" "$TAP_ARCH"', self.installer
-        )
-        self.assertIn("TAP_RELEASE_BASE", self.installer)
-        self.assertIn("/download/ente-io-latest", self.installer)
-        self.assertIn("must be published first", self.installer)
-        self.assertIn("package=ente-io", self.installer)
-        self.assertIn("tap-pkg.func", self.installer)
-        self.assertIn("TAP_ARCH:-linux-x86_64", self.installer)
+    def test_native_build_no_tap_dependency(self) -> None:
+        for name, text in (
+            ("ct", self.ct),
+            ("install", self.installer),
+            ("meta", META.read_text()),
+        ):
+            self.assertNotIn("tap-pkg", text, name)
+            self.assertNotIn("tap_pkg_", text, name)
+            self.assertNotIn("homebrew-tap", text, name)
 
-    def test_ct_update_pins_exact_version_and_release_base(self) -> None:
-        self.assertIn("/download/ente-io-latest", self.ct)
-        self.assertIn(f'local version="{FORMULA_VERSION}"', self.ct)
-        self.assertIn(
-            'tap_pkg_update ente-io "$version" "${TAP_ARCH:-linux-x86_64}"', self.ct
-        )
-        self.assertIn("tap_pkg_rollback ente-io", self.ct)
-        self.assertIn("releases-shaped manifest", self.ct)
+        self.assertIn('ENTE_VERSION="${ENTE_VERSION:-latest}"', self.installer)
+        self.assertIn("ente-io/ente", self.installer)
+        self.assertIn("ente-io/ente", self.ct)
+        self.assertIn("CGO_ENABLED=0", self.installer)
+        self.assertIn("CGO_ENABLED=0", self.ct)
+        self.assertIn("wasm32-unknown-unknown", self.installer)
+        self.assertIn("npm run build:photos", self.installer)
+        self.assertIn("npm run build:albums", self.installer)
 
-    def test_installer_rejects_latest_version(self) -> None:
-        self.assertIn('"$ENTE_VERSION" == "latest"', self.installer)
-        self.assertIn("expected an exact pinned version", self.installer)
+    def test_rustup_toolchain_env_survives_isolated_build_home(self) -> None:
+        for name, text in (("ct", self.ct), ("install", self.installer)):
+            home_overrides = text.count('export HOME="${BUILD_TMP}/home"') + text.count(
+                'export HOME="${build_tmp}/home"'
+            )
+            self.assertGreater(home_overrides, 0, name)
+            self.assertEqual(
+                text.count('export RUSTUP_HOME="/root/.rustup"'), home_overrides, name
+            )
+            self.assertEqual(
+                text.count('export CARGO_HOME="/root/.cargo"'), home_overrides, name
+            )
 
-    # --- structural: dependencies, PostgreSQL, MinIO -----------------
+    def test_ct_update_stages_natively_and_gates_version_marker(self) -> None:
+        self.assertIn("ente_io_build_staging", self.ct)
+        self.assertIn("ente_io_rollback_and_probe", self.ct)
+        self.assertIn("command -v go", self.ct)
+        self.assertIn("command -v cargo", self.ct)
+        self.assertIn("is already at ${target_version:0:12}", self.ct)
 
     def test_dependencies_and_postgresql16_core_helpers(self) -> None:
-        deps = self.installer.split("$STD apt install -y")[1].split("msg_ok")[0]
-        for pkg in ("ca-certificates", "curl", "jq", "nginx", "openssl", "zstd"):
+        deps = self.installer.split("$STD apt install -y")[1].split(
+            "if ! command -v nginx"
+        )[0]
+        for pkg in (
+            "build-essential",
+            "ca-certificates",
+            "curl",
+            "jq",
+            "nginx",
+            "openssl",
+            "pkg-config",
+            "python3",
+            "zstd",
+        ):
             self.assertIn(pkg, deps)
+        self.assertIn("setup_go", self.installer)
+        self.assertIn('NODE_VERSION="24" setup_nodejs', self.installer)
+        self.assertIn("setup_rust", self.installer)
         self.assertIn('PG_VERSION="16" setup_postgresql', self.installer)
         self.assertIn('PG_DB_NAME="ente_db"', self.installer)
         self.assertIn('PG_DB_USER="ente"', self.installer)
@@ -399,7 +424,7 @@ class EnteIoInstallerTests(unittest.TestCase):
         self.assertIn("ENTE_JWT_SECRET=%s", self.installer)
         self.assertIn("ENTE_S3_ARE_LOCAL_BUCKETS=true", self.installer)
         self.assertIn("ENTE_S3_USE_PATH_STYLE_URLS=true", self.installer)
-        self.assertIn("ENTE_S3_PROXY_TARGET=http://%s:%s", self.installer)
+        self.assertIn("ENTE_S3_PROXY_TARGET=http://127.0.0.1:%s", self.installer)
         self.assertIn("ENTE_S3_B2_EU_CEN_ENDPOINT=%s", self.installer)
         self.assertIn("ENTE_APPS_PUBLIC_ALBUMS=%s", self.installer)
         self.assertIn("ENTE_VAR=%s", self.installer)
@@ -434,11 +459,10 @@ class EnteIoInstallerTests(unittest.TestCase):
             self.installer,
         )
         self.assertIn(
-            "ln -sf /opt/ente-io/current/bin/ente-io /usr/local/bin/ente-io",
+            'ln -sf "${ENTE_CURRENT_LINK}/bin/ente-io" /usr/local/bin/ente-io',
             self.installer,
         )
-        self.assertIn("ENTE_NGINX", self.installer)
-        self.assertIn('case "$ente_launcher_nginx" in', self.installer)
+        self.assertIn("ENTE_NGINX=", self.installer)
         self.assertIn("systemctl enable -q ente-io", self.installer)
         self.assertIn("systemctl enable -q ente-io-minio", self.installer)
         self.assertIn("ente_io_wait_for_health", self.installer)
@@ -452,18 +476,24 @@ class EnteIoInstallerTests(unittest.TestCase):
             self.assertIn('"pong"', text)
             self.assertIn("--max-time 5", text)
             self.assertIn("deadline=$((SECONDS + 180))", text)
-            self.assertIn("ente_io_rollback_and_probe", text)
-            self.assertIn("tap_pkg_rollback ente-io", text)
-        self.assertIn("systemctl restart ente-io || true", self.installer)
+        self.assertIn("ente_io_rollback_and_probe", self.ct)
         self.assertIn("systemctl restart ente-io || true", self.ct)
-        self.assertIn("Rolled back to the previous ${APP} version", self.installer)
         self.assertIn("Rolled back to the previous ${APP} version", self.ct)
+        update_body = self.ct[self.ct.index("function update_script()") :]
+        self.assertLess(
+            update_body.index("ente_io_build_staging"),
+            update_body.index("systemctl restart ente-io"),
+        )
+        self.assertLess(
+            update_body.index("ente_io_wait_for_health"),
+            update_body.index('>"$ENTE_VERSION_FILE"'),
+        )
 
     def test_no_wait_n_and_heredoc_terminators_at_column_zero(self) -> None:
         for name, text in (("ct", self.ct), ("install", self.installer)):
             self.assertNotIn("wait -n", text, name)
             for m in re.finditer(r"<<[A-Za-z0-9_'\"-]*\n", text):
-                opener_line = text[: m.start()].splitlines()[-1]
+                opener_line = text[: m.end() - 1].splitlines()[-1]
                 label = re.search(r"<<-?['\"]?([A-Za-z0-9_]+)['\"]?", opener_line)
                 self.assertIsNotNone(label, opener_line)
                 delimiter = label.group(1)
@@ -516,13 +546,12 @@ class EnteIoInstallerTests(unittest.TestCase):
             "127.0.0.1:8080",
             "127.0.0.1:3002",
             "127.0.0.1:2112",
-            "FIRST start",
+            "restart ente-io",
+            "regenerates",
             "ENTE_API_ORIGIN",
             "ENTE_APPS_PUBLIC_ALBUMS",
             "ENTE_S3_PROXY_TARGET",
-            "tap_pkg_update",
-            FORMULA_VERSION,
-            "releases-shaped manifest",
+            "rolling back",
             "not bundled",
             "AGPL-3.0-only",
         ):

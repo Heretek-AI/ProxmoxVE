@@ -31,3 +31,4 @@ HSA = "HSA"
 [default.extend-identifiers]
 UPnP = "UPnP"
 AirUPnP = "AirUPnP"
+m3ue = "m3ue"

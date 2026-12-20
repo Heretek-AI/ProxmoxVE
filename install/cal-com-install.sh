@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 
+# Copyright (c) 2021-2026 community-scripts ORG
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/calcom/cal.com
@@ -13,58 +14,21 @@ setting_up_container
 network_check
 update_os
 
-# Cal.com settings. All values can be preset for unattended installs.
-#   CAL_COM_VERSION       Tap package version (default: 6.2.0, the
-#                         version pinned by the homebrew-tap formula;
-#                         "latest" resolves from the tap manifest)
-#   CAL_COM_WEBAPP_URL    Public base URL baked into the webapp
-#                         (default: https://$CAL_COM_HOSTNAME when a
-#                         hostname is preset, else the launcher default
-#                         http://127.0.0.1:18020). The formula launcher
-#                         rewrites the build placeholder to this URL in
-#                         the staged static chunks on FIRST start only
-#                         (mirroring upstream replace-placeholder.sh),
-#                         so set it correctly before the first start;
-#                         the installer always sets it before enabling
-#                         the service.
-#   CAL_COM_HOSTNAME      Bare public domain for the https webapp URL
-#                         (default: var_cal_com_hostname from the ct
-#                         script, else empty). Only a real public DNS
-#                         name works for public bookings/calendar OAuth.
-#   CAL_COM_PORT          Listen port (default: 18020, the tap
-#                         registry port; upstream's Docker default is
-#                         3000). The service binds loopback (HOSTNAME
-#                         127.0.0.1 in the env file, the formula
-#                         service bind); front it with your own TLS
-#                         reverse proxy for public use.
-#   TAP_ARCH              Tap package arch (default: linux-x86_64, the
-#                         only arch the standalone pipeline publishes
-#                         for this package)
-#   TAP_RELEASE_BASE      Tap release base override (default: the
-#                         per-package cal-com-latest rolling release,
-#                         or cal-com-<version> when a version is pinned)
-# PostgreSQL 16 runs in this container (core setup_postgresql /
-# setup_postgresql_db; database and user "calcom"). The formula does
-# not bundle or auto-run migrations on boot: the installer runs the
-# keg-local prisma migrate deploy once (idempotent; re-run after
-# upgrades by the updater) before enabling the service. The Node
-# major the packaged deasync prebuild was built for is read back
-# from the installed keg and provisioned via setup_nodejs, so the
-# runtime matches the package instead of a guessed version. Secrets
-# are generated once (openssl rand) into the mode-0600 per-service
-# env file and never regenerated over an existing env file: a new
-# CALENDSO_ENCRYPTION_KEY cannot decrypt credentials already stored
-# in the database, and a new NEXTAUTH_SECRET invalidates sessions.
-CAL_COM_VERSION="${CAL_COM_VERSION:-6.2.0}"
-CAL_COM_HOSTNAME="${CAL_COM_HOSTNAME:-${var_cal_com_hostname:-}}"
+# Cal.com (calcom/cal.com) scheduling platform built natively from GitHub
+# release source using Yarn 4 + Node.js 24 (Next.js standalone) with local
+# PostgreSQL 16.
+CAL_COM_VERSION="${CAL_COM_VERSION:-latest}"
 CAL_COM_PORT="${CAL_COM_PORT:-18020}"
+CAL_COM_HOSTNAME="${CAL_COM_HOSTNAME:-${var_cal_com_hostname:-}}"
 CAL_COM_WEBAPP_URL="${CAL_COM_WEBAPP_URL:-}"
-TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
-# Stable per-service env file outside the versioned tap keg (the
-# standalone analogue of the formula's brew-services cal-com.env). It
-# holds the database password and both app secrets, so it is mode 0600.
-CAL_COM_ENV_FILE="/opt/cal-com/cal-com.env"
+
+CAL_COM_BASE_DIR="/opt/cal-com"
+CAL_COM_RELEASES_DIR="${CAL_COM_BASE_DIR}/releases"
+CAL_COM_CURRENT_LINK="${CAL_COM_BASE_DIR}/current"
+CAL_COM_ENV_FILE="${CAL_COM_BASE_DIR}/cal-com.env"
 CAL_COM_CREDS_FILE="/root/cal-com-credentials.txt"
+CAL_COM_VERSION_FILE="${CAL_COM_BASE_DIR}/.installed_version"
+CAL_COM_LAUNCHER="/usr/local/bin/cal-com"
 
 case "$CAL_COM_PORT" in
 *[!0-9]* | '')
@@ -72,7 +36,6 @@ case "$CAL_COM_PORT" in
   exit 1
   ;;
 *)
-  # All-digit port passes through; the range check below applies.
   ;;
 esac
 if ((CAL_COM_PORT < 1 || CAL_COM_PORT > 65535)); then
@@ -80,7 +43,7 @@ if ((CAL_COM_PORT < 1 || CAL_COM_PORT > 65535)); then
   exit 1
 fi
 if [[ -n "$CAL_COM_HOSTNAME" && ! "$CAL_COM_HOSTNAME" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$ ]]; then
-  msg_error "Invalid CAL_COM_HOSTNAME value: $CAL_COM_HOSTNAME (expected a bare public domain such as cal.example.com, no scheme or path)"
+  msg_error "Invalid CAL_COM_HOSTNAME value: $CAL_COM_HOSTNAME"
   exit 1
 fi
 if [[ -z "$CAL_COM_WEBAPP_URL" ]]; then
@@ -90,8 +53,8 @@ if [[ -z "$CAL_COM_WEBAPP_URL" ]]; then
     CAL_COM_WEBAPP_URL="http://127.0.0.1:${CAL_COM_PORT}"
   fi
 fi
-if [[ ! "$CAL_COM_WEBAPP_URL" =~ ^https?://[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:[0-9]{1,5})?$ ]]; then
-  msg_error "Invalid CAL_COM_WEBAPP_URL value: $CAL_COM_WEBAPP_URL (expected a bare http(s) origin such as https://cal.example.com, no path)"
+if [[ ! "$CAL_COM_WEBAPP_URL" =~ ^https?://[A-Za-z0-9._-]+(:[0-9]{1,5})?$ ]]; then
+  msg_error "Invalid CAL_COM_WEBAPP_URL value: $CAL_COM_WEBAPP_URL"
   exit 1
 fi
 if [[ "$CAL_COM_VERSION" != "latest" && (! "$CAL_COM_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$CAL_COM_VERSION" == *".."*) ]]; then
@@ -99,15 +62,11 @@ if [[ "$CAL_COM_VERSION" != "latest" && (! "$CAL_COM_VERSION" =~ ^[a-zA-Z0-9][a-
   exit 1
 fi
 
-# Read one KEY from the per-service env file without printing secrets
-# to the terminal. Callers pass only the fixed key names below.
 cal_com_env_value() {
   local key="$1"
   sed -n "s/^${key}=//p" "$CAL_COM_ENV_FILE" 2>/dev/null | tail -n 1
 }
 
-# PORT from the env file (operator-editable after install), falling
-# back to the validated install-time port.
 cal_com_env_port() {
   local port=""
   if [[ -s "$CAL_COM_ENV_FILE" ]]; then
@@ -123,179 +82,248 @@ cal_com_env_port() {
   printf '%s\n' "$port"
 }
 
-# Node major the packaged deasync prebuild was built for, read from
-# the installed keg (bin/linux-<arch>-node-<major>/). The formula
-# keeps only the build node's prebuild, so the runtime Node major
-# must match it; fall back to upstream's Dockerfile major (20) when
-# no prebuild directory is found.
-cal_com_required_node_major() {
-  local dir=""
-  dir="$(find /opt/cal-com/current/libexec/app -type d -path '*/deasync/bin/linux-*-node-*' 2>/dev/null | head -n 1)"
-  if [[ -n "$dir" ]]; then
-    dir="${dir##*node-}"
-    case "$dir" in
-    '' | *[!0-9]*)
-      # Malformed suffix: fall through to the upstream default below.
-      ;;
-    *)
-      printf '%s\n' "$dir"
-      return 0
-      ;;
-    esac
-  fi
-  printf '%s\n' "20"
-}
-
-cal_com_node_major() {
-  node -v 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p'
-}
-
-# Bounded login-page probe: Cal.com answers GET /auth/login with a
-# 2xx/3xx response once it is serving (unauthenticated). Any other
-# result keeps the loop going until the deadline.
 cal_com_wait_for_login() {
   local port deadline code
   port="$(cal_com_env_port)"
-  deadline=$((SECONDS + 120))
+  deadline=$((SECONDS + 240))
   while ((SECONDS < deadline)); do
-    code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "http://127.0.0.1:${port}/auth/login" 2>/dev/null || true)"
-    case "$code" in
-    2* | 3*)
+    code="$(curl -sL --max-redirs 5 -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "http://127.0.0.1:${port}/auth/login" 2>/dev/null || true)"
+    if [[ "$code" == "200" ]]; then
       return 0
-      ;;
-    *)
-      # Not serving yet; keep probing until the deadline.
-      ;;
-    esac
+    fi
     sleep 3
   done
   return 1
 }
 
-# Run the keg-local Prisma migrations once (idempotent). Uses the
-# env file (DATABASE_URL/DATABASE_DIRECT_URL) and the pinned schema
-# + CLI staged in the tap keg; never prints the database URL.
 cal_com_run_migrate() {
-  local prisma_cli="/opt/cal-com/current/libexec/app/node_modules/prisma/build/index.js"
-  local schema="/opt/cal-com/current/share/cal-com/prisma/schema.prisma"
-  if [[ ! -s "$prisma_cli" ]]; then
-    msg_error "Prisma CLI not found at ${prisma_cli}; the tap package did not stage it."
+  local prisma_cli="${CAL_COM_CURRENT_LINK}/app/node_modules/prisma/build/index.js"
+  local schema="${CAL_COM_CURRENT_LINK}/share/cal-com/prisma/schema.prisma"
+  [[ -s "$prisma_cli" ]] || {
+    msg_error "Prisma CLI not found at ${prisma_cli}"
     return 1
-  fi
-  if [[ ! -s "$schema" ]]; then
-    schema="$(find /opt/cal-com/current -name schema.prisma -path '*prisma*' -type f 2>/dev/null | head -n 1)"
-  fi
-  if [[ -z "$schema" || ! -s "$schema" ]]; then
-    msg_error "Prisma schema not found under /opt/cal-com/current; the tap package did not stage it."
+  }
+  [[ -s "$schema" ]] || {
+    msg_error "Prisma schema not found at ${schema}"
     return 1
+  }
+  (
+    set -a
+    # shellcheck source=/dev/null
+    source "$CAL_COM_ENV_FILE"
+    set +a
+    node "$prisma_cli" migrate deploy --schema "$schema"
+  )
+}
+
+cal_com_resolve_tag() {
+  if [[ "$CAL_COM_VERSION" != "latest" ]]; then
+    printf 'v%s\n' "${CAL_COM_VERSION#v}"
+    return 0
   fi
-  set -a
-  # shellcheck source=/dev/null
-  source "$CAL_COM_ENV_FILE"
-  set +a
-  node "$prisma_cli" migrate deploy --schema "$schema"
+  local rel_json tag
+  rel_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 30 \
+    "https://api.github.com/repos/calcom/cal.com/releases/latest")" || return 1
+  tag="$(printf '%s\n' "$rel_json" | jq -r '.tag_name // empty')"
+  [[ -n "$tag" ]] || return 1
+  printf '%s\n' "$tag"
 }
 
 msg_info "Installing Dependencies"
 $STD apt install -y \
+  build-essential \
   ca-certificates \
   curl \
   jq \
   openssl \
-  zstd
+  python3
 msg_ok "Installed Dependencies"
 
 msg_info "Installing PostgreSQL 16"
 PG_VERSION="16" setup_postgresql
 msg_ok "Installed PostgreSQL 16"
 
-msg_info "Fetching tap-pkg helper"
-mkdir -p /usr/local/lib/heretek
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/heretek/tap-pkg.func \
-  "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
-
-# The standalone publish job creates per-package rolling/versioned
-# releases (cal-com-latest / cal-com-<version>, never the
-# repository-wide latest), so point tap-pkg at the per-package tag
-# unless the operator preset TAP_RELEASE_BASE; tap-pkg.func keeps a
-# preset value. Until the cal-com standalone artifact is published
-# this fails closed and activates nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  if [[ "$CAL_COM_VERSION" == "latest" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/cal-com-latest"
-  else
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/cal-com-${CAL_COM_VERSION}"
-  fi
-  export TAP_RELEASE_BASE
-fi
-
-msg_info "Installing Cal.com from the homebrew-tap standalone release"
-if ! tap_pkg_install cal-com "$CAL_COM_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of cal-com failed (nothing was activated). The standalone package must be published first (homebrew-tap: Build Standalone Packages with package=cal-com); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+msg_info "Installing Node.js 24"
+NODE_VERSION="24" setup_nodejs
+node_major="$(node -v 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p')"
+if [[ "$node_major" != "24" ]]; then
+  msg_error "Cal.com requires Node 24.x (found: ${node_major:-none})"
   exit 1
 fi
-if [[ ! -x /opt/cal-com/current/bin/cal-com ]]; then
-  msg_error "Tap package activated but /opt/cal-com/current/bin/cal-com is missing or not executable."
-  exit 1
-fi
-ln -sf /opt/cal-com/current/bin/cal-com /usr/local/bin/cal-com
-msg_ok "Installed Cal.com from the tap ($(cal-com --version 2>/dev/null || printf 'version probe failed'))"
+msg_ok "Installed Node.js 24 ($(node -v))"
 
-msg_info "Installing Node.js Runtime"
-cal_com_node="$(cal_com_required_node_major)"
-NODE_VERSION="$cal_com_node" setup_nodejs
-if [[ "$(cal_com_node_major)" != "$cal_com_node" ]]; then
-  msg_error "Cal.com requires Node ${cal_com_node}.x (the packaged deasync prebuild ABI; found: $(cal_com_node_major 2>/dev/null || printf 'none')); refusing to enable a service the package cannot run on."
+msg_info "Resolving Cal.com upstream release"
+RELEASE_TAG="$(cal_com_resolve_tag)" || {
+  msg_error "Failed to resolve latest calcom/cal.com release from GitHub"
   exit 1
-fi
-# The launcher embeds its Node runtime path. In the standalone
-# package that is relocated to "node" from PATH (the bluesky-pds
-# pattern); an absolute path that does not exist here means the
-# package was not relocated for standalone hosts. Fail closed
-# instead of writing a service that cannot start.
-cal_com_launcher_node="$(sed -n 's/^CAL_COM_NODE="\\([^"]*\\)".*/\\1/p' "$(readlink -f /opt/cal-com/current/bin/cal-com)" | head -n 1)"
-case "$cal_com_launcher_node" in
-/*)
-  if [[ ! -x "$cal_com_launcher_node" ]]; then
-    msg_error "Cal.com launcher points at nonexistent Node runtime ${cal_com_launcher_node}; the standalone package is not relocated for this host yet. Refusing to enable a dead service."
+}
+TARGET_VERSION="${RELEASE_TAG#v}"
+msg_ok "Resolved Cal.com (${RELEASE_TAG})"
+
+msg_info "Building Cal.com (${RELEASE_TAG})"
+BUILD_TMP="$(mktemp -d)"
+trap 'rm -rf "$BUILD_TMP"' EXIT
+ARCHIVE_URL="https://github.com/calcom/cal.com/archive/refs/tags/${RELEASE_TAG}.tar.gz"
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 300 \
+  -o "${BUILD_TMP}/src.tar.gz" "$ARCHIVE_URL" || {
+  msg_error "Failed to download Cal.com archive from ${ARCHIVE_URL}"
+  exit 1
+}
+mkdir -p "${BUILD_TMP}/src"
+tar --no-same-owner --strip-components=1 -xzf "${BUILD_TMP}/src.tar.gz" -C "${BUILD_TMP}/src"
+
+(
+  cd "${BUILD_TMP}/src"
+  yarn_release="$(find .yarn/releases -maxdepth 1 -name 'yarn-*.cjs' -type f | head -n 1)"
+  [[ -n "$yarn_release" ]] || {
+    msg_error "Bundled Yarn release missing under .yarn/releases"
     exit 1
+  }
+  rm -rf example-apps apps/api/v1 apps/api/package.json apps/api/index.js
+  export HOME="${BUILD_TMP}/home"
+  mkdir -p "$HOME"
+  : >"${HOME}/.npmrc"
+  export NEXT_PUBLIC_WEBAPP_URL="http://NEXT_PUBLIC_WEBAPP_URL_PLACEHOLDER"
+  export DATABASE_URL="postgresql://postgres:postgres@localhost:5432/calendso"
+  export DATABASE_DIRECT_URL="postgresql://postgres:postgres@localhost:5432/calendso"
+  export NEXTAUTH_SECRET="secret"
+  export CALENDSO_ENCRYPTION_KEY="secret"
+  export BUILD_STANDALONE="true"
+  export NODE_OPTIONS="--max-old-space-size=6144"
+  export CALCOM_TELEMETRY_DISABLED="1"
+  export NEXT_TELEMETRY_DISABLED="1"
+  export TURBO_TELEMETRY_DISABLED="1"
+
+  $STD node "$yarn_release" config set httpTimeout 1200000
+  $STD node "$yarn_release" install --no-immutable
+  if [[ -f packages/embeds/embed-core/package.json ]]; then
+    sed -i 's|npx rimraf dist|rm -rf dist|g; s|npx shx cp -r ../../../apps/web/public/embed ./dist/|cp -r ../../../apps/web/public/embed ./dist/|g' \
+      packages/embeds/embed-core/package.json
   fi
+  $STD node "$yarn_release" workspace @calcom/trpc run build
+  $STD node "$yarn_release" --cwd packages/embeds/embed-core workspace @calcom/embed-core run build
+  $STD node "$yarn_release" --cwd apps/web workspace @calcom/web run copy-app-store-static
+  if [[ -f apps/web/next.config.ts ]]; then
+    node -e 'const fs=require("fs");const p="apps/web/next.config.ts";const b=process.cwd();let s=fs.readFileSync(p,"utf8");s=s.replace("turbopack: {},",`turbopack: { root: ${JSON.stringify(b)} },`);fs.writeFileSync(p,s,"utf8");'
+  fi
+  $STD node "$yarn_release" --cwd apps/web workspace @calcom/web run build
+)
+
+server_js="$(find "${BUILD_TMP}/src/apps/web/.next/standalone" -path '*/apps/web/server.js' -type f | awk '{print length, $0}' | sort -n | head -n 1 | cut -d' ' -f2-)"
+if [[ -z "$server_js" || ! -f "$server_js" ]]; then
+  msg_error "Cal.com build did not produce Next.js standalone apps/web/server.js"
+  exit 1
+fi
+standalone_root="$(cd "$(dirname -- "$server_js")/../.." && pwd -P)"
+
+RELEASE_DIR="${CAL_COM_RELEASES_DIR}/${TARGET_VERSION}"
+rm -rf "${RELEASE_DIR}.staging"
+mkdir -p "${RELEASE_DIR}.staging/app" "${RELEASE_DIR}.staging/share/cal-com/prisma"
+cp -aL "${standalone_root}/." "${RELEASE_DIR}.staging/app/"
+cp -aL "${BUILD_TMP}/src/apps/web/.next/static" "${RELEASE_DIR}.staging/app/apps/web/.next/static"
+cp -aL "${BUILD_TMP}/src/apps/web/public" "${RELEASE_DIR}.staging/app/apps/web/public"
+rm -rf "${RELEASE_DIR}.staging/app/apps/web/.next/cache"
+if [[ -d "${BUILD_TMP}/src/node_modules/prisma" ]]; then
+  cp -aL "${BUILD_TMP}/src/node_modules/prisma" "${RELEASE_DIR}.staging/app/node_modules/prisma"
+fi
+mkdir -p "${RELEASE_DIR}.staging/app/node_modules/@prisma"
+for entry in "${BUILD_TMP}/src/node_modules/@prisma"/*; do
+  [[ -e "$entry" ]] || continue
+  case "$(basename -- "$entry")" in
+  client | adapter-pg | extension-accelerate) continue ;;
+  *) cp -aL "$entry" "${RELEASE_DIR}.staging/app/node_modules/@prisma/" ;;
+  esac
+done
+cp -f "${BUILD_TMP}/src/packages/prisma/schema.prisma" "${RELEASE_DIR}.staging/share/cal-com/prisma/schema.prisma"
+cp -aL "${BUILD_TMP}/src/packages/prisma/migrations" "${RELEASE_DIR}.staging/share/cal-com/prisma/migrations"
+rm -rf "$RELEASE_DIR"
+mv "${RELEASE_DIR}.staging" "$RELEASE_DIR"
+ln -sfn "$RELEASE_DIR" "$CAL_COM_CURRENT_LINK"
+msg_ok "Built Cal.com (${RELEASE_TAG})"
+
+msg_info "Installing native Cal.com launcher"
+_launcher_tmp="$(mktemp "${CAL_COM_LAUNCHER}.XXXXXX")"
+cat <<'EOF' >"$_launcher_tmp"
+#!/usr/bin/env bash
+set -euo pipefail
+
+CAL_COM_BASE_DIR="/opt/cal-com"
+CAL_COM_CURRENT="${CAL_COM_BASE_DIR}/current"
+CAL_COM_APP="${CAL_COM_CURRENT}/app"
+CAL_COM_NODE="${CAL_COM_NODE:-node}"
+BUILT_WEBAPP_URL="http://NEXT_PUBLIC_WEBAPP_URL_PLACEHOLDER"
+
+case "${1:-}" in
+-h | --help)
+  printf 'Usage: cal-com [--version]\n'
+  exit 0
+  ;;
+--version)
+  if [[ -s "${CAL_COM_BASE_DIR}/.installed_version" ]]; then
+    printf 'cal-com %s\n' "$(cat "${CAL_COM_BASE_DIR}/.installed_version")"
+  else
+    printf 'cal-com unknown\n'
+  fi
+  exit 0
+  ;;
+"")
   ;;
 *)
-  if ! command -v "${cal_com_launcher_node:-node}" >/dev/null 2>&1; then
-    msg_error "Cal.com launcher Node runtime '${cal_com_launcher_node:-node}' is not on PATH."
-    exit 1
-  fi
+  printf 'cal-com: unknown option: %s\n' "$1" >&2
+  exit 2
   ;;
 esac
-unset cal_com_launcher_node cal_com_node
-msg_ok "Installed Node.js Runtime ($(node -v))"
+
+missing=0
+for var in DATABASE_URL NEXTAUTH_SECRET CALENDSO_ENCRYPTION_KEY; do
+  if [[ -z "${!var:-}" ]]; then
+    printf 'cal-com: %s is not set\n' "$var" >&2
+    missing=1
+  fi
+done
+if ((missing)); then
+  exit 1
+fi
+
+if ! CALENDSO_ENCRYPTION_KEY="$CALENDSO_ENCRYPTION_KEY" "$CAL_COM_NODE" -e 'process.exitCode = Buffer.from(process.env.CALENDSO_ENCRYPTION_KEY || "", "latin1").length === 32 ? 0 : 1'; then
+  printf 'cal-com: CALENDSO_ENCRYPTION_KEY must be exactly 32 bytes (Latin-1)\n' >&2
+  exit 1
+fi
+
+export DATABASE_DIRECT_URL="${DATABASE_DIRECT_URL:-$DATABASE_URL}"
+export NEXT_PUBLIC_WEBAPP_URL="${NEXT_PUBLIC_WEBAPP_URL:-http://127.0.0.1:18020}"
+export NEXTAUTH_URL="${NEXTAUTH_URL:-$NEXT_PUBLIC_WEBAPP_URL}"
+export HOSTNAME="${HOSTNAME:-127.0.0.1}"
+export PORT="${PORT:-18020}"
+export NODE_ENV="${NODE_ENV:-production}"
+
+if [[ "$NEXT_PUBLIC_WEBAPP_URL" != "$BUILT_WEBAPP_URL" ]]; then
+  sed_replacement="${NEXT_PUBLIC_WEBAPP_URL//&/\\&}"
+  while IFS= read -r -d '' file; do
+    sed -i -e "s|$BUILT_WEBAPP_URL|$sed_replacement|g" "$file"
+  done < <(grep -rlZ -F -- "$BUILT_WEBAPP_URL" \
+    "${CAL_COM_APP}/apps/web/.next" \
+    "${CAL_COM_APP}/apps/web/public" 2>/dev/null || true)
+fi
+
+cd "${CAL_COM_APP}/apps/web"
+exec "$CAL_COM_NODE" server.js
+EOF
+chmod 0755 "$_launcher_tmp"
+mv -fT "$_launcher_tmp" "$CAL_COM_LAUNCHER"
+msg_ok "Installed native Cal.com launcher"
 
 msg_info "Seeding Cal.com service environment and PostgreSQL database"
 if [[ -s "$CAL_COM_ENV_FILE" ]]; then
-  # Never regenerate secrets over an existing env file: a new
-  # CALENDSO_ENCRYPTION_KEY cannot decrypt credentials already
-  # stored in the database (the launcher feeds it as the raw 32-byte
-  # AES key), and a new NEXTAUTH_SECRET or database password breaks
-  # existing sessions and the running database role.
   msg_info "Existing ${CAL_COM_ENV_FILE} preserved; secrets not regenerated"
 else
   cal_com_db_password="$(openssl rand -hex 32)"
   cal_com_nextauth_secret="$(openssl rand -base64 32)"
   cal_com_encryption_key="$(openssl rand -base64 24)"
-  # openssl rand -base64 24 yields exactly 32 characters: the raw
-  # 32-byte Latin-1 AES-256 key the launcher enforces. Refuse to
-  # seed anything else instead of brick-on-first-encrypt.
   if [[ ${#cal_com_encryption_key} -ne 32 ]]; then
-    msg_error "Generated CALENDSO_ENCRYPTION_KEY is ${#cal_com_encryption_key} characters, not exactly 32; refusing to seed a key the launcher would reject."
+    msg_error "Generated CALENDSO_ENCRYPTION_KEY is not 32 characters"
     exit 1
   fi
-  # Pre-create the credentials file mode 0600 so the helper's append
-  # never lands in a world-readable file, then enforce the mode again
-  # after the helper has written the generated password into it.
   (
     umask 077
     : >"$CAL_COM_CREDS_FILE"
@@ -321,11 +349,6 @@ else
 fi
 chmod 600 "$CAL_COM_ENV_FILE"
 
-# Operator copy of the generated credentials for pubkey-less root
-# access inside the container. Values are read back from the env
-# file and written without ever being printed to the terminal or
-# journal. On a fresh install setup_postgresql_db already wrote the
-# database credential lines; the app secrets are appended once.
 if [[ ! -s "$CAL_COM_CREDS_FILE" ]]; then
   (
     umask 077
@@ -333,48 +356,50 @@ if [[ ! -s "$CAL_COM_CREDS_FILE" ]]; then
   )
 fi
 if ! grep -q '^NEXTAUTH_SECRET=' "$CAL_COM_CREDS_FILE" 2>/dev/null; then
-  ops_database_url="$(cal_com_env_value DATABASE_URL)"
   ops_nextauth_secret="$(cal_com_env_value NEXTAUTH_SECRET)"
   ops_encryption_key="$(cal_com_env_value CALENDSO_ENCRYPTION_KEY)"
   ops_webapp_url="$(cal_com_env_value NEXT_PUBLIC_WEBAPP_URL)"
   (
     umask 077
     {
-      printf '# Cal.com operator credentials (generated at install time, mode 0600).\n'
-      printf '# Keep this file private: anyone who can read it can administer this instance.\n'
-      printf '# The same values live in %s (mode 0600).\n' "$CAL_COM_ENV_FILE"
-      printf 'DATABASE_URL=%s\n' "$ops_database_url"
+      printf 'NEXT_PUBLIC_WEBAPP_URL=%s\n' "$ops_webapp_url"
       printf 'NEXTAUTH_SECRET=%s\n' "$ops_nextauth_secret"
       printf 'CALENDSO_ENCRYPTION_KEY=%s\n' "$ops_encryption_key"
-      printf 'NEXT_PUBLIC_WEBAPP_URL=%s\n' "$ops_webapp_url"
     } >>"$CAL_COM_CREDS_FILE"
   )
-  unset ops_database_url ops_nextauth_secret ops_encryption_key ops_webapp_url
-  msg_ok "Wrote operator credentials to ${CAL_COM_CREDS_FILE} (mode 0600, never printed)"
+  unset ops_nextauth_secret ops_encryption_key ops_webapp_url
 fi
 chmod 600 "$CAL_COM_CREDS_FILE"
 
-msg_info "Running Cal.com database migrations (prisma migrate deploy)"
+msg_info "Running Cal.com Prisma migrations"
 if ! cal_com_run_migrate; then
-  msg_error "prisma migrate deploy failed; the service was not enabled. Fix the database/env cause and re-run the installer (the migration is idempotent). Check: journalctl -u postgresql"
+  msg_error "Cal.com prisma migrate deploy failed"
   exit 1
 fi
-msg_ok "Cal.com database migrations applied"
+msg_ok "Applied Cal.com Prisma migrations"
 
 msg_info "Creating Service"
 cat <<EOF >/etc/systemd/system/cal-com.service
 [Unit]
-Description=Cal.com scheduling and booking platform
+Description=Cal.com Scheduling Platform
 After=network-online.target postgresql.service
 Wants=network-online.target postgresql.service
 
 [Service]
 Type=simple
 EnvironmentFile=${CAL_COM_ENV_FILE}
-ExecStart=/usr/local/bin/cal-com
-WorkingDirectory=/opt/cal-com
+ExecStart=${CAL_COM_LAUNCHER}
+WorkingDirectory=${CAL_COM_BASE_DIR}
 Restart=on-failure
 RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=${CAL_COM_BASE_DIR}
+ProtectHome=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+RestrictRealtime=yes
 UMask=0077
 
 [Install]
@@ -385,18 +410,13 @@ systemctl enable -q cal-com
 systemctl restart cal-com
 msg_ok "Created Service"
 
-msg_info "Waiting for Cal.com login probe"
+msg_info "Waiting for Cal.com login page probe"
 if ! cal_com_wait_for_login; then
-  msg_error "Cal.com did not pass the /auth/login probe within 120 seconds on port $(cal_com_env_port). Check: journalctl -u cal-com"
+  msg_error "Cal.com did not become healthy on port $(cal_com_env_port) within 240 seconds"
   exit 1
 fi
-msg_ok "Cal.com login probe passed"
-
-if [[ "$CAL_COM_WEBAPP_URL" == "http://127.0.0.1:${CAL_COM_PORT}" ]]; then
-  msg_info "Warning: NEXT_PUBLIC_WEBAPP_URL is the loopback placeholder ${CAL_COM_WEBAPP_URL}. The launcher rewrote the build placeholder to it on first start, and changing it later requires reinstalling the package. For public bookings, set CAL_COM_WEBAPP_URL (or CAL_COM_HOSTNAME) before creating the container and reinstall."
-fi
-msg_info "Note: Cal.com binds loopback 127.0.0.1:$(cal_com_env_port) (plain HTTP, no TLS listener). Front it with your own TLS reverse proxy on your public hostname for LAN or public use; do not expose the port raw to the internet."
-msg_info "Note: on first launch the app redirects to /auth/setup to create the first admin account. Optional upstream variables (SMTP via EMAIL_SERVER_*, calendar OAuth clients) can be added to ${CAL_COM_ENV_FILE}; restart the service after editing."
+printf '%s\n' "$TARGET_VERSION" >"$CAL_COM_VERSION_FILE"
+msg_ok "Cal.com health probe passed"
 
 motd_ssh
 customize

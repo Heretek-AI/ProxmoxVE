@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 
+# Copyright (c) 2021-2026 community-scripts ORG
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/nikunjsingh93/react-glass-keep
@@ -13,58 +14,23 @@ setting_up_container
 network_check
 update_os
 
-# Glass Keep settings. All values can be preset for unattended installs.
-#   GLASS_KEEP_VERSION  Tap package version (default: 1.0.22, the version
-#                       pinned by the homebrew-tap formula and its
-#                       pkg/packages.json; keep in step with the tap
-#                       package. The per-package release manifest is
-#                       releases-shaped, so "latest" resolution fails
-#                       closed and an exact version is required.)
-#   GLASS_KEEP_HOST     Listen address written to the env file as
-#                       API_HOST (default: var_glass_keep_host from the
-#                       ct script, else 127.0.0.1, the tap formula
-#                       service bind. Set 0.0.0.0 or a LAN address only
-#                       behind a TLS reverse proxy: the Express server
-#                       speaks plain HTTP and has no TLS listener.)
-#   GLASS_KEEP_PORT     Listen port (default: var_glass_keep_port from
-#                       the ct script, else 18065, the tap registry port;
-#                       upstream Docker default is 8080)
-#   TAP_ARCH            Tap package arch (default: linux-x86_64, the only
-#                       arch the standalone pipeline publishes)
-#   TAP_RELEASE_BASE    Tap release base override (default: the
-#                       per-package glass-keep-latest rolling release)
-# The tap package is a self-locating launcher over the pinned v1.0.22
-# source build (dist/, server/, pruned production node_modules incl. the
-# better-sqlite3 linux-x64 prebuilt addon) on Node 24. Two documented
-# tap build-time patches apply: API_HOST selects the listen address
-# (default 127.0.0.1) instead of upstream's hardcoded 0.0.0.0, and
-# JWT_SECRET fails closed unless set (never upstream's shipped dev
-# fallback). The installer generates JWT_SECRET and a first-boot admin
-# password once into the mode-0600 env file and never regenerates them
-# over an existing file; SQLite state lives under /opt/glass-keep/state
-# (outside the versioned keg). llama-server is not bundled: note
-# features work without it and an AI question reports guidance until
-# LLAMA_SERVER_BIN points at a compatible llama.cpp build.
-GLASS_KEEP_VERSION="${GLASS_KEEP_VERSION:-1.0.22}"
+# Glass Keep (nikunjsingh93/react-glass-keep) is a self-hosted Google Keep-style
+# notes server (Vite/React frontend + Express/better-sqlite3 backend on one port).
+# Built natively from GitHub release source on Node.js 24, patched to honour
+# API_HOST (loopback 127.0.0.1:18065 default) and fail closed on weak JWT_SECRET.
+GLASS_KEEP_VERSION="${GLASS_KEEP_VERSION:-latest}"
 GLASS_KEEP_HOST="${GLASS_KEEP_HOST:-${var_glass_keep_host:-127.0.0.1}}"
 GLASS_KEEP_PORT="${GLASS_KEEP_PORT:-${var_glass_keep_port:-18065}}"
-TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
-# Stable per-service env file outside the versioned tap keg (the
-# standalone analogue of the formula's brew-services glass-keep.env). It
-# holds JWT_SECRET and the first-boot admin credentials, so it is mode
-# 0600; SQLite state and the optional AI model cache live under
-# GLASS_KEEP_STATE_DIR (0700).
+
 GLASS_KEEP_DIR="/opt/glass-keep"
-GLASS_KEEP_ENV_FILE="/opt/glass-keep/glass-keep.env"
+GLASS_KEEP_RELEASES_DIR="${GLASS_KEEP_DIR}/releases"
+GLASS_KEEP_CURRENT_LINK="${GLASS_KEEP_DIR}/current"
+GLASS_KEEP_STATE_DIR="${GLASS_KEEP_DIR}/state"
+GLASS_KEEP_ENV_FILE="${GLASS_KEEP_DIR}/glass-keep.env"
 GLASS_KEEP_CREDS_FILE="/root/glass-keep-credentials.txt"
-GLASS_KEEP_STATE_DIR="/opt/glass-keep/state"
+GLASS_KEEP_VERSION_FILE="${GLASS_KEEP_DIR}/.installed_version"
+GLASS_KEEP_LAUNCHER="/usr/local/bin/glass-keep"
 
-# HTTPS-only curl options shared by every download below.
-CURL_HTTPS_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2)
-
-# Loopback, wildcard, localhost, or a dotted-quad IPv4 address with
-# each octet in range. Anything else (host names, paths, whitespace,
-# IPv6 literals) never reaches the env file.
 glass_keep_host_valid() {
   local host="$1" o1 o2 o3 o4 octet
   case "$host" in
@@ -72,7 +38,6 @@ glass_keep_host_valid() {
     return 0
     ;;
   *)
-    # Anything else falls through to the dotted-quad IPv4 check below.
     ;;
   esac
   if [[ "$host" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
@@ -98,7 +63,6 @@ glass_keep_port_valid() {
     return 1
     ;;
   *)
-    # All-digit port passes through; the range check below applies.
     ;;
   esac
   if ((port < 1 || port > 65535)); then
@@ -112,36 +76,27 @@ if ! glass_keep_port_valid GLASS_KEEP_PORT "$GLASS_KEEP_PORT"; then
   exit 1
 fi
 if ! glass_keep_host_valid "$GLASS_KEEP_HOST"; then
-  msg_error "Invalid GLASS_KEEP_HOST value: $GLASS_KEEP_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
+  msg_error "Invalid GLASS_KEEP_HOST value: $GLASS_KEEP_HOST"
   exit 1
 fi
-if [[ "$GLASS_KEEP_VERSION" == "latest" || ! "$GLASS_KEEP_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$GLASS_KEEP_VERSION" == *".."* ]]; then
-  msg_error "Invalid GLASS_KEEP_VERSION value: $GLASS_KEEP_VERSION (expected an exact version such as 1.0.22)"
+if [[ "$GLASS_KEEP_VERSION" != "latest" && (! "$GLASS_KEEP_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$GLASS_KEEP_VERSION" == *".."*) ]]; then
+  msg_error "Invalid GLASS_KEEP_VERSION value: $GLASS_KEEP_VERSION"
   exit 1
 fi
 
-# Read one KEY from the per-service env file without printing secrets
-# to the terminal. Callers pass only the fixed key names below.
 glass_keep_env_value() {
   local key="$1"
   sed -n "s/^${key}=//p" "$GLASS_KEEP_ENV_FILE" 2>/dev/null | tail -n 1
 }
 
-# API_HOST/API_PORT from the env file (operator-editable after install),
-# falling back to the tap formula loopback bind 127.0.0.1:18065 when
-# unset or malformed.
 glass_keep_env_host() {
   local host=""
   if [[ -s "$GLASS_KEEP_ENV_FILE" ]]; then
     host="$(glass_keep_env_value API_HOST)"
   fi
   case "$host" in
-  '' | *[!A-Za-z0-9.:-]*)
-    host="127.0.0.1"
-    ;;
-  *)
-    # Validated bind characters pass through unchanged.
-    ;;
+  '' | *[!A-Za-z0-9.:-]*) host="$GLASS_KEEP_HOST" ;;
+  *) ;;
   esac
   printf '%s\n' "$host"
 }
@@ -152,21 +107,15 @@ glass_keep_env_port() {
     port="$(glass_keep_env_value API_PORT)"
   fi
   case "$port" in
-  '' | *[!0-9]*)
-    port="18065"
-    ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
+  '' | *[!0-9]*) port="$GLASS_KEEP_PORT" ;;
+  *) ;;
   esac
   if ((port < 1 || port > 65535)); then
-    port="18065"
+    port="$GLASS_KEEP_PORT"
   fi
   printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 glass_keep_probe_host() {
   local host="$1"
   case "$host" in
@@ -179,13 +128,9 @@ glass_keep_probe_host() {
   esac
 }
 
-# One bounded probe of the upstream health route. In upstream v1.0.22
-# (server/index.js) GET /api/health answers HTTP 200 with JSON
-# {"ok":true,"env":"production","version":"1.0.22"} once Express and
-# SQLite are serving.
 glass_keep_health_once() {
   local probe_scheme="$1" probe_url="$2" probe code body
-  probe="$(curl --proto "${probe_scheme}" --proto-redir "${probe_scheme}" -sS --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
+  probe="$(curl --proto "=${probe_scheme}" --proto-redir "=${probe_scheme}" -sS --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
   code="${probe##*$'\n'}"
   body="${probe%$'\n'*}"
   body="${body//$'\n'/}"
@@ -196,11 +141,6 @@ glass_keep_wait_for_health() {
   local probe_host port deadline probe_url probe_scheme
   probe_host="$(glass_keep_probe_host "$(glass_keep_env_host)")"
   port="$(glass_keep_env_port)"
-  # The packaged Express server speaks plain HTTP (no TLS listener
-  # configured), so the probe scheme is a validated knob
-  # (GLASS_KEEP_PROBE_SCHEME, default http) instead of a hard-coded
-  # clear-text scheme literal (Sonar shell:S5332); https is only
-  # correct when the configured listener itself speaks TLS.
   probe_scheme="${GLASS_KEEP_PROBE_SCHEME:-http}"
   case "$probe_scheme" in
   http | https) ;;
@@ -209,7 +149,11 @@ glass_keep_wait_for_health() {
     return 1
     ;;
   esac
-  probe_url="${probe_scheme}://${probe_host}:${port}/api/health"
+  if [[ "$probe_host" == "127.0.0.1" ]]; then
+    probe_url="${probe_scheme}://127.0.0.1:${port}/api/health"
+  else
+    probe_url="${probe_scheme}://${probe_host}:${port}/api/health"
+  fi
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
     if glass_keep_health_once "$probe_scheme" "$probe_url"; then
@@ -220,9 +164,6 @@ glass_keep_wait_for_health() {
   return 1
 }
 
-# Write the operator credentials copy from the env file without ever
-# printing secret values. Existing credentials are preserved, never
-# regenerated over.
 glass_keep_write_creds_from_env() {
   if [[ -s "$GLASS_KEEP_CREDS_FILE" ]]; then
     chmod 600 "$GLASS_KEEP_CREDS_FILE"
@@ -237,21 +178,15 @@ glass_keep_write_creds_from_env() {
     {
       printf '# Glass Keep operator credentials (generated at install time, mode 0600).\n'
       printf '# Keep this file private: anyone who can read it can sign tokens or administer this instance.\n'
-      printf '# The same values live in %s (mode 0600).\n' "$GLASS_KEEP_ENV_FILE"
       printf 'JWT_SECRET=%s\n' "$jwt_secret"
       printf 'INITIAL_ADMIN_USERNAME=%s\n' "$admin_username"
       printf 'INITIAL_ADMIN_PASSWORD=%s\n' "$admin_password"
-      printf '# Remove INITIAL_ADMIN_PASSWORD from %s after the first login.\n' "$GLASS_KEEP_ENV_FILE"
     } >"$GLASS_KEEP_CREDS_FILE"
   )
   chmod 600 "$GLASS_KEEP_CREDS_FILE"
   unset jwt_secret admin_username admin_password
 }
 
-# Seed the service env once. Existing env is preserved as-is (callers
-# check first), so JWT_SECRET and the boot admin password are never
-# regenerated over a running install: a new JWT secret signs every user
-# out and a new admin password cannot update the existing account.
 glass_keep_seed_env() {
   if [[ -s "$GLASS_KEEP_ENV_FILE" ]]; then
     chmod 600 "$GLASS_KEEP_ENV_FILE"
@@ -268,9 +203,6 @@ glass_keep_seed_env() {
     {
       printf '# Glass Keep service environment (systemd EnvironmentFile, mode 0600).\n'
       printf '# Apply edits with: systemctl restart glass-keep\n'
-      printf '# JWT_SECRET is required and must stay stable across restarts: a new\n'
-      printf '# secret invalidates every existing session. Remove the\n'
-      printf '# INITIAL_ADMIN_PASSWORD line after the first admin account exists.\n'
       printf 'JWT_SECRET=%s\n' "$jwt_secret"
       printf 'INITIAL_ADMIN_USERNAME=admin\n'
       printf 'INITIAL_ADMIN_PASSWORD=%s\n' "$admin_password"
@@ -287,128 +219,195 @@ glass_keep_seed_env() {
   glass_keep_write_creds_from_env
 }
 
+glass_keep_resolve_tag() {
+  if [[ "$GLASS_KEEP_VERSION" != "latest" ]]; then
+    printf 'v%s\n' "${GLASS_KEEP_VERSION#v}"
+    return 0
+  fi
+  local rel_json tag
+  rel_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 30 \
+    "https://api.github.com/repos/nikunjsingh93/react-glass-keep/releases/latest")" || return 1
+  tag="$(printf '%s\n' "$rel_json" | jq -r '.tag_name // empty')"
+  [[ -n "$tag" ]] || return 1
+  printf '%s\n' "$tag"
+}
+
+glass_keep_patch_server() {
+  local server_js="$1"
+  node - "$server_js" <<'NODEPATCH'
+const fs = require("fs");
+const p = process.argv[2];
+let src = fs.readFileSync(p, "utf8");
+src = src.replace(
+  "const PORT = Number(process.env.API_PORT || process.env.PORT || 8080);",
+  "const PORT = Number(process.env.API_PORT || process.env.PORT || 8080);\nconst HOST = process.env.API_HOST || \"127.0.0.1\";"
+);
+src = src.replace(
+  'const JWT_SECRET = process.env.JWT_SECRET || "dev-secret-please-change";',
+  'const JWT_SECRET = process.env.JWT_SECRET;\nif (!JWT_SECRET || JWT_SECRET === "dev-secret-please-change") {\n  throw new Error("JWT_SECRET is required and must not be the upstream development default.");\n}'
+);
+src = src.replace('app.listen(PORT, "0.0.0.0", () => {', "app.listen(PORT, HOST, () => {");
+fs.writeFileSync(p, src, "utf8");
+NODEPATCH
+  node --check "$server_js"
+}
+
 msg_info "Installing Dependencies"
 $STD apt install -y \
+  build-essential \
   ca-certificates \
   curl \
   jq \
   openssl \
-  zstd
+  python3
 msg_ok "Installed Dependencies"
 
 msg_info "Installing Node.js 24"
 NODE_VERSION="24" setup_nodejs
 node_major="$(node -v 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p')"
 if [[ "$node_major" != "24" ]]; then
-  msg_error "Glass Keep requires Node 24.x (found: ${node_major:-none}); refusing to enable a service the packaged better-sqlite3 prebuild targets."
+  msg_error "Glass Keep requires Node 24.x (found: ${node_major:-none})"
   exit 1
 fi
 msg_ok "Installed Node.js 24 ($(node -v))"
 
-msg_info "Fetching tap-pkg helper"
-mkdir -p /usr/local/lib/heretek
-curl -fsSL "${CURL_HTTPS_OPTS[@]}" -o /usr/local/lib/heretek/tap-pkg.func \
-  "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
+msg_info "Resolving Glass Keep upstream release"
+RELEASE_TAG="$(glass_keep_resolve_tag)" || {
+  msg_error "Failed to resolve latest nikunjsingh93/react-glass-keep release from GitHub"
+  exit 1
+}
+TARGET_VERSION="${RELEASE_TAG#v}"
+msg_ok "Resolved Glass Keep (${RELEASE_TAG})"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (glass-keep-latest / glass-keep-<version>, never the
-# repository-wide latest), so point tap-pkg at the per-package tag
-# unless the operator preset TAP_RELEASE_BASE; tap-pkg.func keeps a
-# preset value. Until the glass-keep standalone artifact is published
-# this fails closed and activates nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/glass-keep-latest"
-  export TAP_RELEASE_BASE
-fi
+msg_info "Building Glass Keep (${RELEASE_TAG})"
+BUILD_TMP="$(mktemp -d)"
+trap 'rm -rf "$BUILD_TMP"' EXIT
+ARCHIVE_URL="https://github.com/nikunjsingh93/react-glass-keep/archive/refs/tags/${RELEASE_TAG}.tar.gz"
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 180 \
+  -o "${BUILD_TMP}/src.tar.gz" "$ARCHIVE_URL" || {
+  msg_error "Failed to download Glass Keep archive from ${ARCHIVE_URL}"
+  exit 1
+}
+mkdir -p "${BUILD_TMP}/src"
+tar --no-same-owner --strip-components=1 -xzf "${BUILD_TMP}/src.tar.gz" -C "${BUILD_TMP}/src"
 
-msg_info "Installing Glass Keep from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts
-# array, but the per-package tap release ships a releases-shaped
-# manifest ({"schema_version":1,"package":...,"latest":...,
-# "releases":{"1.0.22":{"linux-x86_64":{...}}}}), so resolving
-# "latest" finds no entry and fails closed. Keep the pin in step with
-# homebrew-tap pkg/packages.json.
-if ! tap_pkg_install glass-keep "$GLASS_KEEP_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of glass-keep failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=glass-keep); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+(
+  export HOME="${BUILD_TMP}/home"
+  mkdir -p "$HOME"
+  : >"${HOME}/.npmrc"
+  export npm_config_cache="${BUILD_TMP}/npm-cache"
+  cd "${BUILD_TMP}/src"
+  $STD npm ci --maxsockets 1 --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
+  $STD npm run build
+  $STD npm prune --omit=dev
+  glass_keep_patch_server "${BUILD_TMP}/src/server/index.js"
+)
+
+if [[ ! -f "${BUILD_TMP}/src/server/index.js" ]] || [[ ! -f "${BUILD_TMP}/src/dist/index.html" ]]; then
+  msg_error "Glass Keep build did not produce expected dist/index.html or server/index.js"
   exit 1
 fi
-if [[ ! -x /opt/glass-keep/current/bin/glass-keep ]]; then
-  msg_error "Tap package activated but /opt/glass-keep/current/bin/glass-keep is missing or not executable."
-  exit 1
-fi
-ln -sf /opt/glass-keep/current/bin/glass-keep /usr/local/bin/glass-keep
-msg_ok "Installed Glass Keep from the tap ($(glass-keep --version 2>/dev/null || printf 'version probe failed'))"
 
-# The launcher embeds its Node runtime path. In the standalone package
-# that is relocated to "node" from PATH (the bluesky-pds/gamevault
-# pattern); an absolute path that does not exist here means the package
-# was not relocated for standalone hosts. Fail closed instead of
-# writing a service that cannot start.
-glass_keep_launcher_node="$(sed -n 's/^GLASS_KEEP_NODE="\(.*\)"$/\1/p' "$(readlink -f /opt/glass-keep/current/bin/glass-keep)" | head -n 1)"
-case "$glass_keep_launcher_node" in
-/*)
-  if [[ ! -x "$glass_keep_launcher_node" ]]; then
-    msg_error "Glass Keep launcher points at nonexistent Node runtime ${glass_keep_launcher_node}; the standalone package is not relocated for this host yet. Refusing to enable a dead service."
-    exit 1
-  fi
+RELEASE_DIR="${GLASS_KEEP_RELEASES_DIR}/${TARGET_VERSION}"
+rm -rf "${RELEASE_DIR}.staging"
+mkdir -p "${RELEASE_DIR}.staging"
+cp -a "${BUILD_TMP}/src/dist" "${BUILD_TMP}/src/server" "${BUILD_TMP}/src/package.json" "${BUILD_TMP}/src/package-lock.json" "${BUILD_TMP}/src/node_modules" "${RELEASE_DIR}.staging/"
+rm -rf "$RELEASE_DIR"
+mv "${RELEASE_DIR}.staging" "$RELEASE_DIR"
+ln -sfn "$RELEASE_DIR" "$GLASS_KEEP_CURRENT_LINK"
+msg_ok "Built Glass Keep (${RELEASE_TAG})"
+
+msg_info "Installing native Glass Keep launcher"
+_launcher_tmp="$(mktemp "${GLASS_KEEP_LAUNCHER}.XXXXXX")"
+cat <<'EOF' >"$_launcher_tmp"
+#!/usr/bin/env bash
+set -euo pipefail
+
+GLASS_KEEP_DIR="/opt/glass-keep"
+GLASS_KEEP_CURRENT="${GLASS_KEEP_DIR}/current"
+GLASS_KEEP_NODE="${GLASS_KEEP_NODE:-node}"
+GLASS_KEEP_NODE_MAJOR="24"
+GLASS_KEEP_STATE_DEFAULT="${GLASS_KEEP_DIR}/state"
+
+case "${1:-}" in
+-h | --help)
+  printf 'Usage: glass-keep [--version]\n'
+  exit 0
   ;;
-node | "")
-  if [[ -z "$glass_keep_launcher_node" ]]; then
-    msg_error "Glass Keep launcher is missing GLASS_KEEP_NODE; refusing to enable a dead service."
-    exit 1
+--version)
+  if [[ -s "${GLASS_KEEP_DIR}/.installed_version" ]]; then
+    printf 'glass-keep %s\n' "$(cat "${GLASS_KEEP_DIR}/.installed_version")"
+  else
+    printf 'glass-keep unknown\n'
   fi
-  if ! command -v node >/dev/null 2>&1; then
-    msg_error "Glass Keep launcher Node runtime 'node' is not on PATH."
-    exit 1
-  fi
+  exit 0
+  ;;
+"")
   ;;
 *)
-  if ! command -v "$glass_keep_launcher_node" >/dev/null 2>&1; then
-    msg_error "Glass Keep launcher Node runtime '${glass_keep_launcher_node}' is not on PATH."
-    exit 1
-  fi
+  printf 'glass-keep: unknown option: %s\n' "$1" >&2
+  exit 2
   ;;
 esac
-unset glass_keep_launcher_node
 
-msg_info "Seeding Glass Keep service environment"
+node_ver="$("$GLASS_KEEP_NODE" --version 2>/dev/null || true)"
+if [[ "$node_ver" != v"${GLASS_KEEP_NODE_MAJOR}".* ]]; then
+  printf 'glass-keep: error: requires Node %s.x; found %s\n' "$GLASS_KEEP_NODE_MAJOR" "${node_ver:-none}" >&2
+  exit 1
+fi
+
+if [[ -z "${JWT_SECRET:-}" || "${JWT_SECRET}" == "dev-secret-please-change" || ${#JWT_SECRET} -lt 16 ]]; then
+  printf 'glass-keep: error: JWT_SECRET must be set (>= 16 chars) and non-default\n' >&2
+  exit 1
+fi
+
+umask 077
+export API_HOST="${API_HOST:-127.0.0.1}"
+export API_PORT="${API_PORT:-18065}"
+export NODE_ENV="${NODE_ENV:-production}"
+export ALLOW_REGISTRATION="${ALLOW_REGISTRATION:-false}"
+export DB_FILE="${DB_FILE:-${GLASS_KEEP_STATE_DEFAULT}/notes.db}"
+export AI_CACHE_DIR="${AI_CACHE_DIR:-${GLASS_KEEP_STATE_DEFAULT}/ai-models}"
+mkdir -p "$(dirname -- "$DB_FILE")" "$AI_CACHE_DIR"
+
+cd "$GLASS_KEEP_CURRENT"
+exec "$GLASS_KEEP_NODE" server/index.js
+EOF
+chmod 0755 "$_launcher_tmp"
+mv -fT "$_launcher_tmp" "$GLASS_KEEP_LAUNCHER"
+msg_ok "Installed native Glass Keep launcher"
+
+msg_info "Seeding Glass Keep service environment and credentials"
 if [[ -s "$GLASS_KEEP_ENV_FILE" ]]; then
-  # Never regenerate secrets over an existing env file: JWT_SECRET and
-  # the boot admin credentials persist with the existing database, and
-  # the operator may have edited API_HOST/API_PORT/TRUST_PROXY/LLAMA_*
-  # in place.
   msg_info "Existing ${GLASS_KEEP_ENV_FILE} preserved; secrets not regenerated"
+  glass_keep_seed_env
 else
   glass_keep_seed_env
-  msg_ok "Generated Glass Keep JWT secret and initial admin password into ${GLASS_KEEP_ENV_FILE} (mode 0600, never printed)"
-fi
-chmod 600 "$GLASS_KEEP_ENV_FILE"
-mkdir -p "$GLASS_KEEP_STATE_DIR"
-chmod 700 "$GLASS_KEEP_STATE_DIR"
-glass_keep_write_creds_from_env
-if [[ -s "$GLASS_KEEP_CREDS_FILE" ]]; then
-  msg_ok "Operator credentials available at ${GLASS_KEEP_CREDS_FILE} (mode 0600, never printed)"
+  msg_ok "Generated Glass Keep secrets into ${GLASS_KEEP_ENV_FILE} and ${GLASS_KEEP_CREDS_FILE} (mode 0600, never printed)"
 fi
 
 msg_info "Creating Service"
 cat <<EOF >/etc/systemd/system/glass-keep.service
 [Unit]
-Description=Glass Keep self-hosted notes server (Express + SQLite)
+Description=Glass Keep Self-Hosted Notes Server
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
 EnvironmentFile=${GLASS_KEEP_ENV_FILE}
-Environment=PATH=/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
-ExecStart=/usr/local/bin/glass-keep
-WorkingDirectory=/opt/glass-keep
+ExecStart=${GLASS_KEEP_LAUNCHER}
+WorkingDirectory=${GLASS_KEEP_STATE_DIR}
 Restart=on-failure
 RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=${GLASS_KEEP_STATE_DIR}
+ProtectHome=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+RestrictRealtime=yes
 UMask=0077
 
 [Install]
@@ -421,20 +420,11 @@ msg_ok "Created Service"
 
 msg_info "Waiting for Glass Keep health probe"
 if ! glass_keep_wait_for_health; then
-  msg_error "Glass Keep did not pass the /api/health probe within 180 seconds on $(glass_keep_env_host):$(glass_keep_env_port). Check: journalctl -u glass-keep"
+  msg_error "Glass Keep did not become healthy on $(glass_keep_probe_host "$(glass_keep_env_host)"):$(glass_keep_env_port) within 180 seconds"
   exit 1
 fi
+printf '%s\n' "$TARGET_VERSION" >"$GLASS_KEEP_VERSION_FILE"
 msg_ok "Glass Keep health probe passed"
-
-case "$(glass_keep_env_host)" in
-127.* | localhost)
-  msg_info "Note: Glass Keep binds loopback ($(glass_keep_env_host):$(glass_keep_env_port)) in plain HTTP. For LAN or public use set API_HOST/API_PORT in ${GLASS_KEEP_ENV_FILE}, put a TLS reverse proxy in front (the Express server has no TLS listener configured), set TRUST_PROXY to the proxy hop count when proxied, and restart: systemctl restart glass-keep."
-  ;;
-*)
-  msg_info "Warning: Glass Keep binds $(glass_keep_env_host):$(glass_keep_env_port) in plain HTTP (the Express server has no TLS listener configured). Do not expose it raw to the internet; front it with a TLS reverse proxy and/or restrict it to a trusted network."
-  ;;
-esac
-msg_info "Note: generated initial admin credentials live in ${GLASS_KEEP_CREDS_FILE} (mode 0600, root only, never printed). Log in with INITIAL_ADMIN_USERNAME/INITIAL_ADMIN_PASSWORD from ${GLASS_KEEP_ENV_FILE}, then remove the INITIAL_ADMIN_PASSWORD line and restart the service. SQLite state lives under ${GLASS_KEEP_STATE_DIR}; llama-server and the 533 MB AI model are not bundled (note features work; set LLAMA_SERVER_BIN in the env file to enable AI)."
 
 motd_ssh
 customize

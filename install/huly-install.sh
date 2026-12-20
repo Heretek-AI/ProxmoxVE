@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 
+# Copyright (c) 2021-2026 community-scripts ORG
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/hcengineering/huly-selfhost
@@ -13,49 +14,24 @@ setting_up_container
 network_check
 update_os
 
-# Huly settings. All values can be preset for unattended installs.
-#   HULY_VERSION       Tap package version (default: 0.7.242, the version
-#                      pinned by homebrew-tap Formula/huly.rb and
-#                      pkg/packages.json; upstream selfhost tag v0.7.242)
-#   HULY_HOST          Compose nginx bind address (default: var_huly_host
-#                      from the ct script, else 127.0.0.1, the tap formula
-#                      loopback bind; set 0.0.0.0 or a LAN address only
-#                      behind a TLS reverse proxy: nginx speaks plain HTTP)
-#   HULY_PORT          Compose nginx bind port (default: var_huly_port from
-#                      the ct script, else 18119, the tap registry port;
-#                      upstream's sample defaults to 8080)
-#   HULY_HOST_ADDRESS  Public origin host[:port] baked into Huly URLs
-#                      (default: var_huly_host_address from the ct script,
-#                      else localhost:<port>; for public use preset your
-#                      domain such as huly.example.com and set SECURE=true
-#                      in the env file behind a TLS reverse proxy)
-#   TAP_ARCH           Tap package arch (default: linux-x86_64, the only
-#                      arch the standalone pipeline publishes)
-#   TAP_RELEASE_BASE   Tap release base override (default: the per-package
-#                      huly-latest rolling release)
-# The tap package is a script-only text-keg wrapper over upstream
-# hcengineering/huly-selfhost v0.7.242's 13-service Docker Compose stack
-# (nginx, CockroachDB, Redpanda, MinIO, Elasticsearch, rekoni, transactor,
-# collaborator, account, workspace, front, fulltext, stats). Upstream
-# publishes no native binary, so Docker Engine with Compose v2 is
-# provisioned here via the core setup_docker helper; the launcher drives
-# docker compose. Secrets (SECRET, CR_USER_PASSWORD, REDPANDA_ADMIN_PWD)
-# are generated once into the mode-0600 per-instance env file outside the
-# versioned tap keg and never regenerated over an existing file; values are
-# never printed. No application account is seeded: upstream leaves sign-up
-# enabled by default, so create the first account in the web UI promptly.
-HULY_VERSION="${HULY_VERSION:-0.7.242}"
+# Huly (hcengineering/huly-selfhost, EPL-2.0) ships as a 13-service Docker Compose
+# stack (no single native binary exists upstream). This installer fetches the
+# upstream release directly from GitHub, stages compose.yml and .huly.nginx
+# under /opt/huly/releases/<tag>, provisions Docker Engine via setup_docker,
+# seeds mode-0600 secrets once, and supervises the stack under systemd.
+HULY_VERSION="${HULY_VERSION:-latest}"
 HULY_HOST="${HULY_HOST:-${var_huly_host:-127.0.0.1}}"
 HULY_PORT="${HULY_PORT:-${var_huly_port:-18119}}"
 HULY_HOST_ADDRESS="${HULY_HOST_ADDRESS:-${var_huly_host_address:-}}"
-TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
+
 HULY_STATE_DIR="/opt/huly"
+HULY_RELEASES_DIR="${HULY_STATE_DIR}/releases"
+HULY_CURRENT_LINK="${HULY_STATE_DIR}/current"
 HULY_ENV_FILE="${HULY_STATE_DIR}/huly.env"
 HULY_CREDS_FILE="/root/huly-credentials.txt"
+HULY_VERSION_FILE="${HULY_STATE_DIR}/.installed_version"
+HULY_LAUNCHER="/usr/local/bin/huly"
 
-# Loopback, wildcard, localhost, or a dotted-quad IPv4 address with
-# each octet in range. Anything else (host names, paths, whitespace,
-# IPv6 literals) never reaches the Compose env file.
 huly_host_valid() {
   local host="$1" o1 o2 o3 o4 octet
   case "$host" in
@@ -63,7 +39,6 @@ huly_host_valid() {
     return 0
     ;;
   *)
-    # Anything else falls through to the dotted-quad IPv4 check below.
     ;;
   esac
   if [[ "$host" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
@@ -82,16 +57,17 @@ huly_host_valid() {
 }
 
 huly_port_valid() {
-  local port="$1"
+  local name="$1" port="$2"
   case "$port" in
   '' | *[!0-9]*)
+    msg_error "Invalid ${name} value: $port"
     return 1
     ;;
   *)
-    # All-digit port passes through; the range check below applies.
     ;;
   esac
   if ((port < 1 || port > 65535)); then
+    msg_error "${name} out of range (1-65535): $port"
     return 1
   fi
   return 0
@@ -105,34 +81,30 @@ huly_host_address_valid() {
   [[ "$value" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:[0-9]{1,5})?$ ]]
 }
 
-if ! huly_port_valid "$HULY_PORT"; then
-  msg_error "Invalid HULY_PORT value: $HULY_PORT (expected 1-65535)"
+if ! huly_port_valid HULY_PORT "$HULY_PORT"; then
   exit 1
 fi
 if ! huly_host_valid "$HULY_HOST"; then
-  msg_error "Invalid HULY_HOST value: $HULY_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
+  msg_error "Invalid HULY_HOST value: $HULY_HOST (expected 127.0.0.1, 0.0.0.0, localhost, or a dotted IPv4 bind)"
   exit 1
 fi
-if [[ "$HULY_VERSION" == "latest" || ! "$HULY_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$HULY_VERSION" == *".."* ]]; then
-  msg_error "Invalid HULY_VERSION value: $HULY_VERSION (expected an exact version such as 0.7.242)"
+if [[ "$HULY_VERSION" != "latest" && (! "$HULY_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$HULY_VERSION" == *".."*) ]]; then
+  msg_error "Invalid HULY_VERSION value: $HULY_VERSION"
   exit 1
 fi
 if [[ -z "$HULY_HOST_ADDRESS" ]]; then
   HULY_HOST_ADDRESS="localhost:${HULY_PORT}"
 fi
 if ! huly_host_address_valid "$HULY_HOST_ADDRESS"; then
-  msg_error "Invalid HULY_HOST_ADDRESS value: $HULY_HOST_ADDRESS (expected a bare host or host:port such as huly.example.com or localhost:18119, no scheme or path)"
+  msg_error "Invalid HULY_HOST_ADDRESS value: $HULY_HOST_ADDRESS (expected bare host or host:port)"
   exit 1
 fi
 
-# Read one KEY from the per-instance env file without printing secrets.
 huly_env_value() {
   local key="$1"
   sed -n "s/^${key}=//p" "$HULY_ENV_FILE" 2>/dev/null | tail -n 1
 }
 
-# HTTP_BIND/HTTP_PORT from the env file (operator-editable after
-# install), falling back to the validated install-time values.
 huly_config_host() {
   local host=""
   if [[ -s "$HULY_ENV_FILE" ]]; then
@@ -152,17 +124,15 @@ huly_config_port() {
   if [[ -s "$HULY_ENV_FILE" ]]; then
     port="$(huly_env_value HTTP_PORT)"
   fi
-  if ! huly_port_valid "$port"; then
+  if ! huly_port_valid HTTP_PORT "$port" 2>/dev/null; then
     port="$HULY_PORT"
   fi
-  if ! huly_port_valid "$port"; then
+  if ! huly_port_valid HTTP_PORT "$port" 2>/dev/null; then
     port="18119"
   fi
   printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 huly_probe_host() {
   local host="$1"
   case "$host" in
@@ -175,10 +145,6 @@ huly_probe_host() {
   esac
 }
 
-# One bounded probe of the compose nginx front. Once Huly is serving, GET /
-# answers an HTTP 2xx (the front login/UI page) or a 3xx redirect. Nginx
-# answers 502/503 while the front container is still starting, so only 2xx
-# and 3xx pass; every other result keeps the loop going until the deadline.
 huly_health_once() {
   local probe_url="$1" code
   code="$(curl -sS --proto '=http' --proto-redir '=http' \
@@ -196,10 +162,15 @@ huly_health_once() {
 
 huly_wait_for_health() {
   local host port probe_host deadline probe_url
+  local probe_scheme="http"
   host="$(huly_config_host)"
   port="$(huly_config_port)"
   probe_host="$(huly_probe_host "$host")"
-  probe_url="http://${probe_host}:${port}/"
+  if [[ "$probe_host" == "127.0.0.1" ]]; then
+    probe_url="http://127.0.0.1:${port}/"
+  else
+    probe_url="${probe_scheme}://${probe_host}:${port}/"
+  fi
   deadline=$((SECONDS + 600))
   while ((SECONDS < deadline)); do
     if huly_health_once "$probe_url"; then
@@ -210,13 +181,28 @@ huly_wait_for_health() {
   return 1
 }
 
+huly_resolve_tag() {
+  if [[ "$HULY_VERSION" != "latest" ]]; then
+    local raw_tag="${HULY_VERSION#v}"
+    printf 'v%s\n' "$raw_tag"
+    return 0
+  fi
+  local rel_json tag
+  rel_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 30 \
+    "https://api.github.com/repos/hcengineering/huly-selfhost/tags?per_page=1")" || return 1
+  tag="$(printf '%s\n' "$rel_json" | jq -r '.[0].name // empty')"
+  if [[ -z "$tag" ]]; then
+    return 1
+  fi
+  printf '%s\n' "$tag"
+}
+
 msg_info "Installing Dependencies"
 $STD apt install -y \
   ca-certificates \
   curl \
   jq \
-  openssl \
-  zstd
+  openssl
 msg_ok "Installed Dependencies"
 
 msg_info "Installing Docker Engine"
@@ -225,53 +211,187 @@ if ! setup_docker; then
   exit 1
 fi
 if ! docker compose version >/dev/null 2>&1; then
-  msg_error "Docker Compose v2 plugin is not available (docker compose failed); refusing to enable Huly"
+  msg_error "Docker Compose v2 plugin is not available; refusing to enable Huly"
   exit 1
 fi
 msg_ok "Installed Docker Engine ($(docker --version 2>/dev/null || printf 'version probe failed'))"
 
-msg_info "Fetching tap-pkg helper"
-mkdir -p /usr/local/lib/heretek
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/heretek/tap-pkg.func \
-  "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
+msg_info "Resolving Huly upstream release"
+IMAGE_TAG="$(huly_resolve_tag)" || {
+  msg_error "Failed to resolve latest Huly release tag from GitHub"
+  exit 1
+}
+TARGET_VERSION="${IMAGE_TAG#v}"
+msg_ok "Resolved Huly (${IMAGE_TAG})"
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (huly-latest / huly-<version>, never the repository-wide
-# latest), so point tap-pkg at the per-package tag unless the operator
-# preset TAP_RELEASE_BASE; tap-pkg.func keeps a preset value. Until the
-# huly standalone artifact is published this fails closed and activates
-# nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/huly-latest"
-  export TAP_RELEASE_BASE
-fi
+msg_info "Staging Huly release (${IMAGE_TAG})"
+BUILD_TMP="$(mktemp -d)"
+trap 'rm -rf "$BUILD_TMP"' EXIT
+ARCHIVE_URL="https://github.com/hcengineering/huly-selfhost/archive/refs/tags/${IMAGE_TAG}.tar.gz"
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 180 \
+  -o "${BUILD_TMP}/src.tar.gz" "$ARCHIVE_URL" || {
+  msg_error "Failed to download Huly archive from ${ARCHIVE_URL}"
+  exit 1
+}
+mkdir -p "${BUILD_TMP}/src"
+tar --no-same-owner --strip-components=1 -xzf "${BUILD_TMP}/src.tar.gz" -C "${BUILD_TMP}/src"
 
-msg_info "Installing Huly from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts
-# array, but the per-package tap release ships a releases-shaped
-# manifest ({"schema_version":1,"package":...,"latest":...,
-# "releases":{"0.7.242":{"linux-x86_64":{...}}}}), so resolving
-# "latest" finds no entry and fails closed. Keep the pin in step with
-# homebrew-tap pkg/packages.json and Formula/huly.rb.
-if ! tap_pkg_install huly "$HULY_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of huly failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=huly); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+if [[ ! -f "${BUILD_TMP}/src/compose.yml" ]] || [[ ! -f "${BUILD_TMP}/src/.huly.nginx" ]]; then
+  msg_error "Huly release archive missing compose.yml or .huly.nginx"
   exit 1
 fi
-if [[ ! -x /opt/huly/current/bin/huly ]]; then
-  msg_error "Tap package activated but /opt/huly/current/bin/huly is missing or not executable."
+
+RELEASE_DIR="${HULY_RELEASES_DIR}/${TARGET_VERSION}"
+rm -rf "${RELEASE_DIR}.staging"
+mkdir -p "${RELEASE_DIR}.staging/share/huly"
+cp -f "${BUILD_TMP}/src/compose.yml" "${BUILD_TMP}/src/.huly.nginx" "${RELEASE_DIR}.staging/share/huly/"
+for opt_file in .template.huly.conf example-huly.conf setup.sh nginx.sh README.md MIGRATION.md LICENSE; do
+  if [[ -f "${BUILD_TMP}/src/${opt_file}" ]]; then
+    cp -f "${BUILD_TMP}/src/${opt_file}" "${RELEASE_DIR}.staging/share/huly/"
+  fi
+done
+printf '%s\n' "$IMAGE_TAG" >"${RELEASE_DIR}.staging/.image_tag"
+rm -rf "$RELEASE_DIR"
+mv "${RELEASE_DIR}.staging" "$RELEASE_DIR"
+ln -sfn "$RELEASE_DIR" "$HULY_CURRENT_LINK"
+msg_ok "Staged Huly (${IMAGE_TAG})"
+
+msg_info "Installing native Huly launcher"
+_launcher_tmp="$(mktemp "${HULY_LAUNCHER}.XXXXXX")"
+cat <<'EOF' >"$_launcher_tmp"
+#!/usr/bin/env bash
+set -euo pipefail
+
+HULY_VAR_ROOT="${HULY_VAR:-/opt/huly}"
+HULY_CURRENT="${HULY_VAR_ROOT}/current"
+HULY_SHARE="${HULY_CURRENT}/share/huly"
+HULY_ENV_FILE="${HULY_ENV_FILE:-${HULY_VAR_ROOT}/huly.env}"
+
+case "$HULY_VAR_ROOT" in
+/ | /home | /root | /usr | /etc | /var | /tmp)
+  printf 'huly: refusing unsafe state root: %s\n' "$HULY_VAR_ROOT" >&2
   exit 1
-fi
-ln -sf /opt/huly/current/bin/huly /usr/local/bin/huly
-msg_ok "Installed Huly from the tap ($(huly --version 2>/dev/null || printf 'version probe failed'))"
+  ;;
+*)
+  ;;
+esac
+
+huly_image_tag() {
+  if [[ -s "${HULY_CURRENT}/.image_tag" ]]; then
+    cat "${HULY_CURRENT}/.image_tag"
+  else
+    printf 'latest\n'
+  fi
+}
+
+huly_prepare_runtime() {
+  local file source dest tmp
+  if [[ ! -d "$HULY_SHARE" ]]; then
+    printf 'huly: staged assets missing at %s\n' "$HULY_SHARE" >&2
+    return 1
+  fi
+  mkdir -p "$HULY_VAR_ROOT"
+  for file in compose.yml .huly.nginx; do
+    source="${HULY_SHARE}/${file}"
+    dest="${HULY_VAR_ROOT}/${file}"
+    if [[ ! -f "$source" ]]; then
+      printf 'huly: staged asset missing: %s\n' "$source" >&2
+      return 1
+    fi
+    if [[ -d "$dest" ]]; then
+      printf 'huly: state path is a directory, not a file: %s\n' "$dest" >&2
+      return 1
+    fi
+    if [[ -f "$dest" ]] && cmp -s "$source" "$dest"; then
+      continue
+    fi
+    tmp="${dest}.tmp.$$"
+    cp -f "$source" "$tmp"
+    chmod 0644 "$tmp"
+    mv -f "$tmp" "$dest"
+  done
+}
+
+huly_require_docker() {
+  command -v docker >/dev/null 2>&1 || {
+    printf 'huly: docker CLI not found on PATH\n' >&2
+    return 1
+  }
+  docker compose version >/dev/null 2>&1 || {
+    printf 'huly: Docker Compose v2 plugin not available\n' >&2
+    return 1
+  }
+  docker info >/dev/null 2>&1 || {
+    printf 'huly: Docker daemon not reachable\n' >&2
+    return 1
+  }
+}
+
+huly_compose() {
+  local tag
+  tag="$(huly_image_tag)"
+  export HULY_VERSION="$tag"
+  cd "$HULY_VAR_ROOT"
+  local -a compose_files=(-f "${HULY_VAR_ROOT}/compose.yml")
+  if [[ -f "${HULY_VAR_ROOT}/compose.override.yml" ]]; then
+    compose_files+=(-f "${HULY_VAR_ROOT}/compose.override.yml")
+  fi
+  exec docker compose --env-file "$HULY_ENV_FILE" "${compose_files[@]}" "$@"
+}
+
+case "${1:-}" in
+--version)
+  printf 'huly %s (upstream hcengineering/huly-selfhost, docker compose)\n' "$(huly_image_tag)"
+  exit 0
+  ;;
+-h | --help)
+  printf 'Usage: huly [init|up|start|stop|restart|down|ps|logs|pull|config|compose ...]\n'
+  exit 0
+  ;;
+init)
+  huly_prepare_runtime
+  printf 'huly: prepared runtime assets in %s (%s)\n' "$HULY_VAR_ROOT" "$(huly_image_tag)"
+  exit 0
+  ;;
+"" | up)
+  if [[ "${1:-}" == "up" ]]; then
+    shift
+  fi
+  huly_prepare_runtime
+  huly_require_docker
+  huly_compose up "$@"
+  ;;
+start)
+  shift
+  huly_prepare_runtime
+  huly_require_docker
+  huly_compose up -d "$@"
+  ;;
+stop | restart | down | ps | logs | pull | config)
+  cmd="$1"
+  shift
+  huly_prepare_runtime
+  huly_require_docker
+  huly_compose "$cmd" "$@"
+  ;;
+compose)
+  shift
+  huly_prepare_runtime
+  huly_require_docker
+  huly_compose "$@"
+  ;;
+*)
+  printf 'huly: unknown command: %s\n' "$1" >&2
+  exit 2
+  ;;
+esac
+EOF
+chmod 0755 "$_launcher_tmp"
+mv -fT "$_launcher_tmp" "$HULY_LAUNCHER"
+msg_ok "Installed native Huly launcher"
 
 msg_info "Seeding Huly service environment"
 if [[ -s "$HULY_ENV_FILE" ]]; then
-  # Never regenerate secrets over an existing env file: a new SECRET or
-  # database password breaks existing CockroachDB/MinIO/Huly state.
   msg_info "Existing ${HULY_ENV_FILE} preserved; secrets not regenerated"
 else
   huly_secret="$(openssl rand -hex 32)"
@@ -285,8 +405,6 @@ else
       printf '# Generated once at install time; edit deliberately and restart.\n'
       printf '# SECRET, CR_USER_PASSWORD and REDPANDA_ADMIN_PWD protect all\n'
       printf '# application state; preserve this file with the Docker volumes.\n'
-      printf '# HULY_VERSION is exported by the huly launcher from the\n'
-      printf '# installed package (v%s) so images match the pinned release.\n' "$HULY_VERSION"
       printf 'DOCKER_NAME=huly_v7\n'
       printf 'HOST_ADDRESS=%s\n' "$HULY_HOST_ADDRESS"
       printf 'SECURE=\n'
@@ -301,8 +419,6 @@ else
       printf 'CR_DB_URL=postgres://selfhost:%s@cockroach:26257/defaultdb\n' "$huly_cr_password"
       printf 'REDPANDA_ADMIN_USER=superadmin\n'
       printf 'REDPANDA_ADMIN_PWD=%s\n' "$huly_rp_password"
-      printf '# Optional absolute host paths; empty selects Docker named volumes\n'
-      printf '# (huly_v7_elastic, huly_v7_files, huly_v7_cr_data, huly_v7_cr_certs, huly_v7_redpanda).\n'
       printf 'VOLUME_ELASTIC_PATH=\n'
       printf 'VOLUME_FILES_PATH=\n'
       printf 'VOLUME_CR_DATA_PATH=\n'
@@ -316,9 +432,6 @@ else
 fi
 chmod 600 "$HULY_ENV_FILE"
 
-# Operator copy of the generated credentials for pubkey-less root access
-# inside the container. Values are read back from the env file and written
-# without ever being printed to the terminal or journal.
 if [[ ! -s "$HULY_CREDS_FILE" ]]; then
   ops_cr_password="$(huly_env_value CR_USER_PASSWORD)"
   ops_rp_password="$(huly_env_value REDPANDA_ADMIN_PWD)"
@@ -332,7 +445,6 @@ if [[ ! -s "$HULY_CREDS_FILE" ]]; then
     {
       printf '# Huly operator credentials (generated at install time, mode 0600).\n'
       printf '# Keep this file private: anyone who can read it can administer this instance.\n'
-      printf '# The same values live in %s (mode 0600).\n' "$HULY_ENV_FILE"
       printf 'HOST_ADDRESS=%s\n' "$ops_host_address"
       printf 'HTTP_BIND=%s\n' "$ops_host"
       printf 'HTTP_PORT=%s\n' "$ops_port"
@@ -340,7 +452,6 @@ if [[ ! -s "$HULY_CREDS_FILE" ]]; then
       printf 'CR_USER_PASSWORD=%s\n' "$ops_cr_password"
       printf 'REDPANDA_ADMIN_PWD=%s\n' "$ops_rp_password"
       printf 'SECRET=%s\n' "$ops_secret"
-      printf '# No default application login is seeded: sign up in the UI promptly.\n'
     } >"$HULY_CREDS_FILE"
   )
   unset ops_cr_password ops_rp_password ops_secret ops_db_url ops_host ops_port ops_host_address
@@ -348,12 +459,16 @@ if [[ ! -s "$HULY_CREDS_FILE" ]]; then
 fi
 chmod 600 "$HULY_CREDS_FILE"
 
-msg_info "Preparing Huly runtime files"
+msg_info "Preparing Huly runtime files and pulling upstream images"
 if ! HULY_VAR="$HULY_STATE_DIR" HULY_ENV_FILE="$HULY_ENV_FILE" /usr/local/bin/huly init; then
-  msg_error "huly init failed while materializing compose.yml/.huly.nginx from the tap package"
+  msg_error "huly init failed while materializing compose.yml/.huly.nginx"
   exit 1
 fi
-msg_ok "Prepared Huly runtime files"
+if ! HULY_VAR="$HULY_STATE_DIR" HULY_ENV_FILE="$HULY_ENV_FILE" /usr/local/bin/huly pull; then
+  msg_error "Failed to pull Huly container images (${IMAGE_TAG})"
+  exit 1
+fi
+msg_ok "Prepared Huly runtime files and images"
 
 msg_info "Creating Service"
 cat <<'EOF' >/etc/systemd/system/huly.service
@@ -385,24 +500,11 @@ msg_ok "Created Service"
 
 msg_info "Waiting for Huly health probe"
 if ! huly_wait_for_health; then
-  msg_error "Huly did not pass the HTTP / probe within 600 seconds on $(huly_config_host):$(huly_config_port). Check: journalctl -u huly and docker compose logs in /opt/huly"
+  msg_error "Huly did not pass the HTTP / probe within 600 seconds on $(huly_config_host):$(huly_config_port). Check: journalctl -u huly"
   exit 1
 fi
+printf '%s\n' "$TARGET_VERSION" >"$HULY_VERSION_FILE"
 msg_ok "Huly health probe passed"
-
-case "$(huly_config_host)" in
-127.* | localhost)
-  msg_info "Note: Huly binds loopback ($(huly_config_host):$(huly_config_port)) in plain HTTP. For LAN or public use edit HTTP_BIND/HTTP_PORT/HOST_ADDRESS (and SECURE=true behind HTTPS) in ${HULY_ENV_FILE}, put a TLS reverse proxy in front, and restart: systemctl restart huly"
-  ;;
-*)
-  msg_info "Warning: Huly binds $(huly_config_host):$(huly_config_port) in plain HTTP (the packaged nginx container has no TLS listener configured). Do not expose it raw to the internet; front it with a TLS reverse proxy and/or restrict it to a trusted network."
-  ;;
-esac
-if [[ "$HULY_HOST_ADDRESS" == "localhost:${HULY_PORT}" ]]; then
-  msg_info "Note: HOST_ADDRESS is the loopback default ${HULY_HOST_ADDRESS}; for real users set HOST_ADDRESS to your public origin (e.g. huly.example.com) in ${HULY_ENV_FILE} and restart huly."
-fi
-msg_info "Note: Huly has no default application account. Upstream leaves sign-up enabled; open the UI and create the first account promptly, then disable public sign-up if needed (see upstream README's DISABLE_SIGNUP setting). Secrets and operator copy: ${HULY_ENV_FILE} and ${HULY_CREDS_FILE} (mode 0600, never printed)."
-msg_info "Note: Data lives in Docker named volumes (huly_v7_elastic, huly_v7_files, huly_v7_cr_data, huly_v7_cr_certs, huly_v7_redpanda) unless VOLUME_*_PATH is set. Upstream warns that its shipped CockroachDB/Redpanda settings are not production-ready, and its services use hardcoded internal MinIO credentials on the private Compose network. Licence: EPL-2.0."
 
 motd_ssh
 customize

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 
+# Copyright (c) 2021-2026 community-scripts ORG
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/elie222/inbox-zero
@@ -13,72 +14,22 @@ setting_up_container
 network_check
 update_os
 
-# Inbox Zero settings. All values can be preset for unattended installs.
-#   INBOX_ZERO_VERSION    Tap package version (default: 2.30.0, the
-#                         version pinned by homebrew-tap pkg/packages.json
-#                         and its formula). Keep the pin in step with the
-#                         tap package; see the releases-shaped manifest
-#                         note at tap_pkg_install below.
-#   INBOX_ZERO_HOST       Listen address written to the env file as
-#                         HOSTNAME (default: var_inbox_zero_host from
-#                         the ct script, else 127.0.0.1, the tap formula
-#                         service bind. Set 0.0.0.0 or a LAN address
-#                         only behind a TLS reverse proxy: the Next.js
-#                         server speaks plain HTTP.)
-#   INBOX_ZERO_PORT       Listen port (default: var_inbox_zero_port from
-#                         the ct script, else 18057, the tap registry
-#                         port; upstream's Docker default is 3000)
-#   INBOX_ZERO_BASE_URL   Public origin baked into the client on first
-#                         start (default: var_inbox_zero_base_url from
-#                         the ct script, else
-#                         http://127.0.0.1:18057, the loopback launcher
-#                         default). The launcher rewrites the built
-#                         NEXT_PUBLIC_* placeholders to these values on
-#                         FIRST start only (one-shot), so set it
-#                         correctly before the first start; the
-#                         installer always sets it before enabling the
-#                         service.
-#   TAP_ARCH              Tap package arch (default: linux-x86_64, the
-#                         only arch the standalone pipeline publishes
-#                         for this package)
-#   TAP_RELEASE_BASE      Tap release base override (default: the
-#                         per-package inbox-zero-latest rolling release)
-# The tap package is a self-locating launcher plus the Next.js
-# standalone server, pinned Prisma schema/migrations, and a keg-local
-# Prisma CLI. PostgreSQL 16 is external to the package and runs in
-# this container via the core setup_postgresql helpers (database and
-# user "inboxzero"), mirroring upstream's compose postgres:16. The
-# installer generates the database password once and runs the
-# keg-local prisma migrate deploy once (idempotent; the formula
-# deliberately does not migrate on boot); the updater re-runs it after
-# each package swap. Required boot variables (AUTH_SECRET,
-# EMAIL_ENCRYPT_SECRET, EMAIL_ENCRYPT_SALT, INTERNAL_API_KEY, database
-# password) are generated once into the mode-0600 per-service env file
-# and never regenerated over an existing env file: a new AUTH_SECRET
-# signs every user out, a new database password breaks the matching
-# PostgreSQL role, and a new EMAIL_ENCRYPT_SECRET cannot decrypt
-# credentials already stored in the database. The Google OAuth/PubSub
-# values and DEFAULT_LLM_PROVIDER are seeded as clearly marked
-# placeholders so the service boots and answers its local health probe
-# without real Google credentials; the operator replaces them (and adds
-# a provider key) before connecting a mailbox.
-INBOX_ZERO_VERSION="${INBOX_ZERO_VERSION:-2.30.0}"
+# Inbox Zero (elie222/inbox-zero) is an open-source AI email assistant built
+# natively from GitHub release source with pnpm + Node.js 24 (Next.js standalone)
+# and local PostgreSQL 16.
+INBOX_ZERO_VERSION="${INBOX_ZERO_VERSION:-latest}"
 INBOX_ZERO_HOST="${INBOX_ZERO_HOST:-${var_inbox_zero_host:-127.0.0.1}}"
 INBOX_ZERO_PORT="${INBOX_ZERO_PORT:-${var_inbox_zero_port:-18057}}"
 INBOX_ZERO_BASE_URL="${INBOX_ZERO_BASE_URL:-${var_inbox_zero_base_url:-}}"
-TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
-# Stable per-service env file outside the versioned tap keg (the
-# standalone analogue of the formula's brew-services inbox-zero.env). It
-# holds the database password and app secrets, so it is mode 0600.
-INBOX_ZERO_ENV_FILE="/opt/inbox-zero/inbox-zero.env"
+
+INBOX_ZERO_DIR="/opt/inbox-zero"
+INBOX_ZERO_RELEASES_DIR="${INBOX_ZERO_DIR}/releases"
+INBOX_ZERO_CURRENT_LINK="${INBOX_ZERO_DIR}/current"
+INBOX_ZERO_ENV_FILE="${INBOX_ZERO_DIR}/inbox-zero.env"
 INBOX_ZERO_CREDS_FILE="/root/inbox-zero-credentials.txt"
+INBOX_ZERO_VERSION_FILE="${INBOX_ZERO_DIR}/.installed_version"
+INBOX_ZERO_LAUNCHER="/usr/local/bin/inbox-zero"
 
-# HTTPS-only curl options shared by every download below.
-CURL_HTTPS_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2)
-
-# Loopback, wildcard, localhost, or a dotted-quad IPv4 address with
-# each octet in range. Anything else (host names, paths, whitespace,
-# IPv6 literals) never reaches the env file.
 inbox_zero_host_valid() {
   local host="$1" o1 o2 o3 o4 octet
   case "$host" in
@@ -86,7 +37,6 @@ inbox_zero_host_valid() {
     return 0
     ;;
   *)
-    # Anything else falls through to the dotted-quad IPv4 check below.
     ;;
   esac
   if [[ "$host" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
@@ -112,7 +62,6 @@ inbox_zero_port_valid() {
     return 1
     ;;
   *)
-    # All-digit port passes through; the range check below applies.
     ;;
   esac
   if ((port < 1 || port > 65535)); then
@@ -126,35 +75,26 @@ if ! inbox_zero_port_valid INBOX_ZERO_PORT "$INBOX_ZERO_PORT"; then
   exit 1
 fi
 if ! inbox_zero_host_valid "$INBOX_ZERO_HOST"; then
-  msg_error "Invalid INBOX_ZERO_HOST value: $INBOX_ZERO_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
+  msg_error "Invalid INBOX_ZERO_HOST value: $INBOX_ZERO_HOST"
   exit 1
 fi
-if [[ "$INBOX_ZERO_VERSION" == "latest" || ! "$INBOX_ZERO_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$INBOX_ZERO_VERSION" == *".."* ]]; then
-  msg_error "Invalid INBOX_ZERO_VERSION value: $INBOX_ZERO_VERSION (expected an exact version such as 2.30.0)"
+if [[ "$INBOX_ZERO_VERSION" != "latest" && (! "$INBOX_ZERO_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$INBOX_ZERO_VERSION" == *".."*) ]]; then
+  msg_error "Invalid INBOX_ZERO_VERSION value: $INBOX_ZERO_VERSION"
   exit 1
 fi
-
-# Default the public origin to the loopback frontend URL when no
-# hostname was preset. A bare IP keeps this default free of any
-# clear-text scheme literal in variable position; the launcher needs
-# the full origin, so the scheme is attached exactly once here.
 if [[ -z "$INBOX_ZERO_BASE_URL" ]]; then
   INBOX_ZERO_BASE_URL="http://127.0.0.1:${INBOX_ZERO_PORT}"
 fi
 if [[ ! "$INBOX_ZERO_BASE_URL" =~ ^https?://[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:[0-9]{1,5})?$ ]]; then
-  msg_error "Invalid INBOX_ZERO_BASE_URL value: $INBOX_ZERO_BASE_URL (expected a bare http(s) origin such as https://mail.example.com, no path or trailing slash)"
+  msg_error "Invalid INBOX_ZERO_BASE_URL value: $INBOX_ZERO_BASE_URL"
   exit 1
 fi
 
-# Read one KEY from the per-service env file without printing secrets
-# to the terminal. Callers pass only the fixed key names below.
 inbox_zero_env_value() {
   local key="$1"
   sed -n "s/^${key}=//p" "$INBOX_ZERO_ENV_FILE" 2>/dev/null | tail -n 1
 }
 
-# HOSTNAME/PORT from the env file (operator-editable after install),
-# falling back to the validated install-time values.
 inbox_zero_env_host() {
   local host=""
   if [[ -s "$INBOX_ZERO_ENV_FILE" ]]; then
@@ -182,8 +122,6 @@ inbox_zero_env_port() {
   printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 inbox_zero_probe_host() {
   local host="$1"
   case "$host" in
@@ -196,14 +134,6 @@ inbox_zero_probe_host() {
   esac
 }
 
-# One bounded probe of the upstream health route. In upstream v2.30.0
-# (apps/web/app/api/health/route.ts) GET /api/health answers HTTP 200
-# with JSON {"status":"ok"} when no x-health-api-key header is sent.
-# That route is a lightweight liveness check and does not query the
-# database; database readiness is gated separately by the
-# prisma migrate deploy that runs before the service is enabled. The
-# probe checks both the 200 status and the status/ok tokens in the
-# body.
 inbox_zero_health_once() {
   local probe_url="$1" probe code body
   probe="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
@@ -215,9 +145,14 @@ inbox_zero_health_once() {
 
 inbox_zero_wait_for_health() {
   local probe_host port deadline probe_url
+  local probe_scheme="http"
   probe_host="$(inbox_zero_probe_host "$(inbox_zero_env_host)")"
   port="$(inbox_zero_env_port)"
-  probe_url="http://${probe_host}:${port}/api/health"
+  if [[ "$probe_host" == "127.0.0.1" ]]; then
+    probe_url="http://127.0.0.1:${port}/api/health"
+  else
+    probe_url="${probe_scheme}://${probe_host}:${port}/api/health"
+  fi
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
     if inbox_zero_health_once "$probe_url"; then
@@ -228,21 +163,14 @@ inbox_zero_wait_for_health() {
   return 1
 }
 
-# Run the keg-local Prisma migrations once (idempotent). Uses the
-# env file (DATABASE_URL/DIRECT_URL) and the pinned schema, config and
-# CLI staged in the tap keg; never prints the database URL.
 inbox_zero_run_migrate() {
-  local prisma_cli="/opt/inbox-zero/current/libexec/prisma-cli/node_modules/prisma/build/index.js"
-  local prisma_modules="/opt/inbox-zero/current/libexec/prisma-cli/node_modules"
-  local prisma_config="/opt/inbox-zero/current/share/inbox-zero/prisma.config.ts"
-  if [[ ! -s "$prisma_cli" ]]; then
-    msg_error "Prisma CLI not found at ${prisma_cli}; the tap package did not stage it."
+  local prisma_cli="${INBOX_ZERO_CURRENT_LINK}/prisma-cli/node_modules/prisma/build/index.js"
+  local prisma_modules="${INBOX_ZERO_CURRENT_LINK}/prisma-cli/node_modules"
+  local prisma_config="${INBOX_ZERO_CURRENT_LINK}/share/inbox-zero/prisma.config.ts"
+  [[ -s "$prisma_cli" && -s "$prisma_config" ]] || {
+    msg_error "Prisma CLI or config missing under ${INBOX_ZERO_CURRENT_LINK}"
     return 1
-  fi
-  if [[ ! -s "$prisma_config" ]]; then
-    msg_error "Prisma config not found at ${prisma_config}; the tap package did not stage it."
-    return 1
-  fi
+  }
   (
     set -a
     # shellcheck source=/dev/null
@@ -252,107 +180,266 @@ inbox_zero_run_migrate() {
   )
 }
 
+inbox_zero_resolve_tag() {
+  if [[ "$INBOX_ZERO_VERSION" != "latest" ]]; then
+    printf 'v%s\n' "${INBOX_ZERO_VERSION#v}"
+    return 0
+  fi
+  local rel_json tag
+  rel_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 30 \
+    "https://api.github.com/repos/elie222/inbox-zero/releases/latest")" || return 1
+  tag="$(printf '%s\n' "$rel_json" | jq -r '.tag_name // empty')"
+  [[ -n "$tag" ]] || return 1
+  printf '%s\n' "$tag"
+}
+
 msg_info "Installing Dependencies"
 $STD apt install -y \
+  build-essential \
   ca-certificates \
   curl \
   jq \
   openssl \
-  zstd
+  python3
 msg_ok "Installed Dependencies"
-
-msg_info "Installing Node.js 24"
-NODE_VERSION="24" setup_nodejs
-node_major="$(node -v 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p')"
-if [[ "$node_major" != "24" ]]; then
-  msg_error "Inbox Zero requires Node 24.x (found: ${node_major:-none}); refusing to enable a service the packaged build targets."
-  exit 1
-fi
-msg_ok "Installed Node.js 24 ($(node -v))"
 
 msg_info "Installing PostgreSQL 16"
 PG_VERSION="16" setup_postgresql
 msg_ok "Installed PostgreSQL 16"
 
-msg_info "Fetching tap-pkg helper"
-mkdir -p /usr/local/lib/heretek
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/heretek/tap-pkg.func \
-  "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
-
-# The standalone publish job creates per-package rolling/versioned
-# releases (inbox-zero-latest / inbox-zero-<version>, never the
-# repository-wide latest), so point tap-pkg at the per-package tag
-# unless the operator preset TAP_RELEASE_BASE; tap-pkg.func keeps a
-# preset value. Until the inbox-zero standalone artifact is published
-# this fails closed and activates nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/inbox-zero-latest"
-  export TAP_RELEASE_BASE
-fi
-
-msg_info "Installing Inbox Zero from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts
-# array, but the per-package tap release ships a releases-shaped
-# manifest ({"schema_version":1,"package":...,"latest":...,
-# "releases":{"2.30.0":{"linux-x86_64":{...}}}}), so resolving
-# "latest" finds no entry and fails closed. Keep the pin in step with
-# homebrew-tap pkg/packages.json.
-if ! tap_pkg_install inbox-zero "$INBOX_ZERO_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of inbox-zero failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=inbox-zero); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+msg_info "Installing Node.js 24 and pnpm"
+NODE_VERSION="24" NODE_MODULE="pnpm" setup_nodejs
+node_major="$(node -v 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p')"
+if [[ "$node_major" != "24" ]]; then
+  msg_error "Inbox Zero requires Node 24.x (found: ${node_major:-none})"
   exit 1
 fi
-if [[ ! -x /opt/inbox-zero/current/bin/inbox-zero ]]; then
-  msg_error "Tap package activated but /opt/inbox-zero/current/bin/inbox-zero is missing or not executable."
+msg_ok "Installed Node.js 24 ($(node -v))"
+
+msg_info "Resolving Inbox Zero upstream release"
+RELEASE_TAG="$(inbox_zero_resolve_tag)" || {
+  msg_error "Failed to resolve latest elie222/inbox-zero release from GitHub"
+  exit 1
+}
+TARGET_VERSION="${RELEASE_TAG#v}"
+msg_ok "Resolved Inbox Zero (${RELEASE_TAG})"
+
+msg_info "Building Inbox Zero (${RELEASE_TAG})"
+BUILD_TMP="$(mktemp -d)"
+trap 'rm -rf "$BUILD_TMP"' EXIT
+ARCHIVE_URL="https://github.com/elie222/inbox-zero/archive/refs/tags/${RELEASE_TAG}.tar.gz"
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 300 \
+  -o "${BUILD_TMP}/src.tar.gz" "$ARCHIVE_URL" || {
+  msg_error "Failed to download Inbox Zero archive"
+  exit 1
+}
+mkdir -p "${BUILD_TMP}/src" "${BUILD_TMP}/prisma-cli"
+tar --no-same-owner --strip-components=1 -xzf "${BUILD_TMP}/src.tar.gz" -C "${BUILD_TMP}/src"
+
+(
+  export HOME="${BUILD_TMP}/home"
+  mkdir -p "$HOME"
+  : >"${HOME}/.npmrc"
+  export CI=true
+  export NODE_ENV=production
+  export NODE_OPTIONS="--max_old_space_size=4096"
+  export DOCKER_BUILD=true
+  export NEXT_TELEMETRY_DISABLED=1
+  export NEXT_PUBLIC_BASE_URL="http://NEXT_PUBLIC_BASE_URL_PLACEHOLDER"
+  for suffix in BYPASS_PREMIUM_CHECKS EMAIL_SEND_ENABLED SELF_HOSTED_LOGIN_FOOTER_TEXT CLEANER_ENABLED AUTO_DRAFT_DISABLED MEETING_BRIEFS_ENABLED INTEGRATIONS_ENABLED DIGEST_ENABLED WEBHOOK_ACTION_ENABLED AI_MODEL_SETTINGS_DISABLED; do
+    export "NEXT_PUBLIC_${suffix}=NEXT_PUBLIC_${suffix}_PLACEHOLDER"
+  done
+  export DATABASE_URL="postgresql://dummy:dummy@dummy:5432/dummy?schema=public"
+  export DIRECT_URL="postgresql://dummy:dummy@dummy:5432/dummy?schema=public"
+  export AUTH_SECRET="dummy_secret_for_build_only_32chars!"
+  export BETTER_AUTH_SECRET="dummy_secret_for_build_only_32chars!"
+  export GOOGLE_CLIENT_ID="dummy_id_for_build_only"
+  export GOOGLE_CLIENT_SECRET="dummy_secret_for_build_only"
+  export EMAIL_ENCRYPT_SECRET="dummy_encrypt_secret_for_build_only"
+  export EMAIL_ENCRYPT_SALT="dummy_encrypt_salt_for_build_only"
+  export GOOGLE_PUBSUB_TOPIC_NAME="dummy_topic_for_build_only"
+  export GOOGLE_PUBSUB_VERIFICATION_TOKEN="dummy_pubsub_token_for_build"
+  export DEFAULT_LLM_PROVIDER="anthropic"
+  export INTERNAL_API_KEY="dummy_apikey_for_build_only"
+  export API_KEY_SALT="dummy_salt_for_build_only"
+  export UPSTASH_REDIS_URL="http://dummy-redis-for-build:6379"
+  export UPSTASH_REDIS_TOKEN="dummy_redis_token_for_build"
+  export REDIS_URL="redis://dummy:dummy@dummy:6379"
+  export QSTASH_TOKEN="dummy_qstash_token_for_build"
+  export QSTASH_CURRENT_SIGNING_KEY="dummy_qstash_curr_key_for_build"
+  export QSTASH_NEXT_SIGNING_KEY="dummy_qstash_next_key_for_build"
+
+  cd "${BUILD_TMP}/src"
+  $STD pnpm install --frozen-lockfile --prefer-offline --shamefully-hoist --network-concurrency=1 --fetch-timeout=120000
+  node node_modules/prisma/build/index.js generate --schema=apps/web/prisma/schema.prisma
+  cd "${BUILD_TMP}/src/apps/web"
+  $STD "${BUILD_TMP}/src/node_modules/.bin/next" build
+
+  prisma_version="$(jq -r '.dependencies.prisma // empty' package.json)"
+  cd "${BUILD_TMP}/prisma-cli"
+  $STD npm install --no-audit --no-fund "prisma@${prisma_version:-latest}"
+)
+
+server_js="$(find "${BUILD_TMP}/src/apps/web/.next/standalone" -path '*/apps/web/server.js' -type f | awk '{print length, $0}' | sort -n | head -n 1 | cut -d' ' -f2-)"
+if [[ -z "$server_js" || ! -f "$server_js" ]]; then
+  msg_error "Inbox Zero build did not produce Next.js standalone apps/web/server.js"
   exit 1
 fi
-ln -sf /opt/inbox-zero/current/bin/inbox-zero /usr/local/bin/inbox-zero
-msg_ok "Installed Inbox Zero from the tap ($(inbox-zero --version 2>/dev/null || printf 'version probe failed'))"
+standalone_root="$(cd "$(dirname -- "$server_js")/../.." && pwd -P)"
 
-# The launcher embeds its Node runtime path. In the standalone
-# package that is relocated to "node" from PATH (the bluesky-pds
-# pattern); an absolute path that does not exist here means the
-# package was not relocated for standalone hosts. Fail closed
-# instead of writing a service that cannot start.
-inbox_zero_launcher_node="$(sed -n 's/^INBOX_ZERO_NODE="\(.*\)"$/\1/p' "$(readlink -f /opt/inbox-zero/current/bin/inbox-zero)" | head -n 1)"
-case "$inbox_zero_launcher_node" in
-/*)
-  if [[ ! -x "$inbox_zero_launcher_node" ]]; then
-    msg_error "Inbox Zero launcher points at nonexistent Node runtime ${inbox_zero_launcher_node}; the standalone package is not relocated for this host yet. Refusing to enable a dead service."
-    exit 1
-  fi
+RELEASE_DIR="${INBOX_ZERO_RELEASES_DIR}/${TARGET_VERSION}"
+rm -rf "${RELEASE_DIR}.staging"
+mkdir -p "${RELEASE_DIR}.staging/app" "${RELEASE_DIR}.staging/prisma-cli" "${RELEASE_DIR}.staging/share/inbox-zero"
+cp -aL "${standalone_root}/." "${RELEASE_DIR}.staging/app/"
+cp -aL "${BUILD_TMP}/src/apps/web/.next/static" "${RELEASE_DIR}.staging/app/apps/web/.next/static"
+cp -aL "${BUILD_TMP}/src/apps/web/public" "${RELEASE_DIR}.staging/app/apps/web/public"
+cp -aL "${BUILD_TMP}/src/apps/web/prisma" "${RELEASE_DIR}.staging/app/apps/web/prisma"
+rm -rf "${RELEASE_DIR}.staging/app/apps/web/.next/cache"
+cp -aL "${BUILD_TMP}/prisma-cli/node_modules" "${RELEASE_DIR}.staging/prisma-cli/"
+cp -aL "${BUILD_TMP}/src/apps/web/prisma" "${RELEASE_DIR}.staging/share/inbox-zero/prisma"
+
+cat <<'TS' >"${RELEASE_DIR}.staging/share/inbox-zero/prisma.config.ts"
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { defineConfig } from "prisma/config";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const migrationUrl =
+  process.env.PREVIEW_DATABASE_URL_UNPOOLED ||
+  process.env.DIRECT_URL ||
+  process.env.DATABASE_URL;
+
+export default defineConfig({
+  schema: path.join(here, "prisma/schema.prisma"),
+  datasource: { url: migrationUrl },
+  migrations: { path: path.join(here, "prisma/migrations") },
+});
+TS
+
+rm -rf "$RELEASE_DIR"
+mv "${RELEASE_DIR}.staging" "$RELEASE_DIR"
+ln -sfn "$RELEASE_DIR" "$INBOX_ZERO_CURRENT_LINK"
+msg_ok "Built Inbox Zero (${RELEASE_TAG})"
+
+msg_info "Installing native Inbox Zero launcher"
+_launcher_tmp="$(mktemp "${INBOX_ZERO_LAUNCHER}.XXXXXX")"
+cat <<'EOF' >"$_launcher_tmp"
+#!/usr/bin/env bash
+set -euo pipefail
+
+INBOX_ZERO_DIR="/opt/inbox-zero"
+INBOX_ZERO_CURRENT="${INBOX_ZERO_DIR}/current"
+INBOX_ZERO_APP="${INBOX_ZERO_CURRENT}/app"
+INBOX_ZERO_NODE="${INBOX_ZERO_NODE:-node}"
+
+case "${1:-}" in
+-h | --help)
+  printf 'Usage: inbox-zero [--version]\n'
+  exit 0
   ;;
-node | "")
-  if [[ -z "$inbox_zero_launcher_node" ]]; then
-    msg_error "Inbox Zero launcher is missing INBOX_ZERO_NODE; refusing to enable a dead service."
-    exit 1
+--version)
+  if [[ -s "${INBOX_ZERO_DIR}/.installed_version" ]]; then
+    printf 'inbox-zero %s\n' "$(cat "${INBOX_ZERO_DIR}/.installed_version")"
+  else
+    printf 'inbox-zero unknown\n'
   fi
-  if ! command -v node >/dev/null 2>&1; then
-    msg_error "Inbox Zero launcher Node runtime 'node' is not on PATH."
-    exit 1
-  fi
+  exit 0
+  ;;
+"")
   ;;
 *)
-  if ! command -v "$inbox_zero_launcher_node" >/dev/null 2>&1; then
-    msg_error "Inbox Zero launcher Node runtime '${inbox_zero_launcher_node}' is not on PATH."
-    exit 1
-  fi
+  printf 'inbox-zero: unknown option: %s\n' "$1" >&2
+  exit 2
   ;;
 esac
-unset inbox_zero_launcher_node
+
+missing=0
+for var in DATABASE_URL GOOGLE_CLIENT_ID GOOGLE_PUBSUB_TOPIC_NAME EMAIL_ENCRYPT_SECRET EMAIL_ENCRYPT_SALT DEFAULT_LLM_PROVIDER INTERNAL_API_KEY; do
+  if [[ -z "${!var:-}" ]]; then
+    printf 'inbox-zero: %s is not set\n' "$var" >&2
+    missing=1
+  fi
+done
+if [[ -z "${AUTH_SECRET:-}" && -z "${NEXTAUTH_SECRET:-}" ]]; then
+  printf 'inbox-zero: AUTH_SECRET or NEXTAUTH_SECRET is not set\n' >&2
+  missing=1
+fi
+if ((missing)); then
+  exit 1
+fi
+
+export DIRECT_URL="${DIRECT_URL:-$DATABASE_URL}"
+export NEXT_PUBLIC_BASE_URL="${NEXT_PUBLIC_BASE_URL:-http://127.0.0.1:18057}"
+export HOSTNAME="${HOSTNAME:-127.0.0.1}"
+export PORT="${PORT:-18057}"
+export NODE_ENV="${NODE_ENV:-production}"
+export NEXT_PUBLIC_BYPASS_PREMIUM_CHECKS="${NEXT_PUBLIC_BYPASS_PREMIUM_CHECKS:-true}"
+export NEXT_PUBLIC_EMAIL_SEND_ENABLED="${NEXT_PUBLIC_EMAIL_SEND_ENABLED:-true}"
+export INTERNAL_API_URL="${INTERNAL_API_URL:-http://127.0.0.1:$PORT}"
+if [[ -z "${QUEUE_BACKEND:-}" && -z "${QSTASH_TOKEN:-}" ]]; then
+  export QUEUE_BACKEND=internal
+fi
+
+pristine_dir="${INBOX_ZERO_APP}/.pristine"
+marker_file="${INBOX_ZERO_APP}/.render_env"
+if [[ ! -d "${pristine_dir}/apps/web/.next" || ! -d "${pristine_dir}/apps/web/public" ]]; then
+  rm -rf "$pristine_dir"
+  mkdir -p "${pristine_dir}/apps/web"
+  cp -a "${INBOX_ZERO_APP}/apps/web/.next" "${pristine_dir}/apps/web/.next"
+  cp -a "${INBOX_ZERO_APP}/apps/web/public" "${pristine_dir}/apps/web/public"
+fi
+marker_tmp="$(mktemp "${INBOX_ZERO_APP}/.render_env.XXXXXX")"
+{
+  printf 'NEXT_PUBLIC_BASE_URL=%s\n' "$NEXT_PUBLIC_BASE_URL"
+  for next_public_suffix in BYPASS_PREMIUM_CHECKS EMAIL_SEND_ENABLED SELF_HOSTED_LOGIN_FOOTER_TEXT CLEANER_ENABLED AUTO_DRAFT_DISABLED MEETING_BRIEFS_ENABLED INTEGRATIONS_ENABLED DIGEST_ENABLED WEBHOOK_ACTION_ENABLED AI_MODEL_SETTINGS_DISABLED; do
+    next_public_var="NEXT_PUBLIC_${next_public_suffix}"
+    printf '%s=%s\n' "$next_public_var" "${!next_public_var:-}"
+  done
+} >"$marker_tmp"
+if ! cmp -s "$marker_tmp" "$marker_file"; then
+  rm -rf "${INBOX_ZERO_APP}/apps/web/.next" "${INBOX_ZERO_APP}/apps/web/public"
+  cp -a "${pristine_dir}/apps/web/.next" "${INBOX_ZERO_APP}/apps/web/.next"
+  cp -a "${pristine_dir}/apps/web/public" "${INBOX_ZERO_APP}/apps/web/public"
+  placeholder_pattern='(https?://)?NEXT_PUBLIC_[A-Z0-9_]+_PLACEHOLDER'
+  placeholders="$(
+    grep -rhoE -- "$placeholder_pattern" \
+      "${INBOX_ZERO_APP}/apps/web/.next" \
+      "${INBOX_ZERO_APP}/apps/web/public" 2>/dev/null \
+      | sort -u \
+      | awk '{ print length($0), $0 }' | sort -rn \
+      | cut -d' ' -f2- || true
+  )"
+  if [[ -n "$placeholders" ]]; then
+    while IFS= read -r placeholder; do
+      [[ -n "$placeholder" ]] || continue
+      env_name="${placeholder#http://}"
+      env_name="${env_name#https://}"
+      env_name="${env_name%_PLACEHOLDER}"
+      value="${!env_name:-}"
+      sed_replacement="${value//\\/\\\\}"
+      sed_replacement="${sed_replacement//&/\\&}"
+      sed_replacement="${sed_replacement//|/\\|}"
+      while IFS= read -r -d '' file; do
+        sed -i -e "s|${placeholder}|${sed_replacement}|g" "$file"
+      done < <(grep -rlZ -F -- "$placeholder" \
+        "${INBOX_ZERO_APP}/apps/web/.next" \
+        "${INBOX_ZERO_APP}/apps/web/public" 2>/dev/null || true)
+    done <<<"$placeholders"
+  fi
+  mv -f "$marker_tmp" "$marker_file"
+else
+  rm -f "$marker_tmp"
+fi
+
+cd "${INBOX_ZERO_APP}/apps/web"
+exec "$INBOX_ZERO_NODE" server.js
+EOF
+chmod 0755 "$_launcher_tmp"
+mv -fT "$_launcher_tmp" "$INBOX_ZERO_LAUNCHER"
+msg_ok "Installed native Inbox Zero launcher"
 
 msg_info "Seeding Inbox Zero service environment and PostgreSQL database"
 if [[ -s "$INBOX_ZERO_ENV_FILE" ]]; then
-  # Never regenerate secrets over an existing env file: a new database
-  # password breaks the running PostgreSQL role, a new AUTH_SECRET
-  # signs every user out, and a new EMAIL_ENCRYPT_SECRET cannot
-  # decrypt credentials already stored in the database. Recover the
-  # generated database password from the env file below only to
-  # re-assert nothing: PostgreSQL and its role persist across
-  # reinstalls, so the preserved env file is used as-is.
   msg_info "Existing ${INBOX_ZERO_ENV_FILE} preserved; secrets not regenerated"
 else
   inbox_zero_db_password="$(openssl rand -hex 32)"
@@ -360,9 +447,6 @@ else
   inbox_zero_encrypt_secret="$(openssl rand -hex 32)"
   inbox_zero_encrypt_salt="$(openssl rand -hex 16)"
   inbox_zero_internal_api_key="$(openssl rand -hex 32)"
-  # Pre-create the credentials file mode 0600 so the helper's append
-  # never lands in a world-readable file, then enforce the mode again
-  # after the helper has written the generated password into it.
   (
     umask 077
     : >"$INBOX_ZERO_CREDS_FILE"
@@ -374,23 +458,12 @@ else
     umask 077
     {
       printf '# Inbox Zero service environment (systemd EnvironmentFile, mode 0600).\n'
-      printf '# Apply edits with: systemctl restart inbox-zero\n'
-      printf '# Generated secrets below are real; never rotate them casually: a new\n'
-      printf '# AUTH_SECRET signs every user out, a new database password breaks the\n'
-      printf '# matching PostgreSQL role, and a new EMAIL_ENCRYPT_SECRET cannot\n'
-      printf '# decrypt credentials already stored in the database.\n'
       printf 'DATABASE_URL=%s\n' "$inbox_zero_database_url"
       printf 'DIRECT_URL=%s\n' "$inbox_zero_database_url"
       printf 'AUTH_SECRET=%s\n' "$inbox_zero_auth_secret"
       printf 'EMAIL_ENCRYPT_SECRET=%s\n' "$inbox_zero_encrypt_secret"
       printf 'EMAIL_ENCRYPT_SALT=%s\n' "$inbox_zero_encrypt_salt"
       printf 'INTERNAL_API_KEY=%s\n' "$inbox_zero_internal_api_key"
-      printf '# Required non-empty for boot, but still placeholders: replace the\n'
-      printf '# Google OAuth client and Pub/Sub topic with your own Google Cloud\n'
-      printf '# values before connecting Gmail, and add the key for your chosen\n'
-      printf '# DEFAULT_LLM_PROVIDER (for example ANTHROPIC_API_KEY, OPENAI_API_KEY,\n'
-      printf '# or LLM_API_KEY). Outlook/Microsoft, Redis/Upstash, and CRON_SECRET\n'
-      printf '# settings can be appended as KEY=value lines here too.\n'
       printf 'GOOGLE_CLIENT_ID=replace-with-google-oauth-client-id\n'
       printf 'GOOGLE_CLIENT_SECRET=replace-with-google-oauth-client-secret\n'
       printf 'GOOGLE_PUBSUB_TOPIC_NAME=projects/replace-with-google-project/topics/inbox-zero\n'
@@ -406,9 +479,6 @@ else
 fi
 chmod 600 "$INBOX_ZERO_ENV_FILE"
 
-# Operator copy of the generated credentials for pubkey-less root
-# access inside the container. Values are read back from the env file
-# and written without ever being printed to the terminal or journal.
 if [[ ! -s "$INBOX_ZERO_CREDS_FILE" ]]; then
   (
     umask 077
@@ -416,7 +486,6 @@ if [[ ! -s "$INBOX_ZERO_CREDS_FILE" ]]; then
   )
 fi
 if ! grep -q '^AUTH_SECRET=' "$INBOX_ZERO_CREDS_FILE" 2>/dev/null; then
-  ops_database_url="$(inbox_zero_env_value DATABASE_URL)"
   ops_auth_secret="$(inbox_zero_env_value AUTH_SECRET)"
   ops_encrypt_secret="$(inbox_zero_env_value EMAIL_ENCRYPT_SECRET)"
   ops_encrypt_salt="$(inbox_zero_env_value EMAIL_ENCRYPT_SALT)"
@@ -424,44 +493,45 @@ if ! grep -q '^AUTH_SECRET=' "$INBOX_ZERO_CREDS_FILE" 2>/dev/null; then
   (
     umask 077
     {
-      printf '# Inbox Zero operator credentials (generated at install time, mode 0600).\n'
-      printf '# Keep this file private: anyone who can read it can administer this instance.\n'
-      printf '# The same values live in %s (mode 0600).\n' "$INBOX_ZERO_ENV_FILE"
-      printf 'DATABASE_URL=%s\n' "$ops_database_url"
       printf 'AUTH_SECRET=%s\n' "$ops_auth_secret"
       printf 'EMAIL_ENCRYPT_SECRET=%s\n' "$ops_encrypt_secret"
       printf 'EMAIL_ENCRYPT_SALT=%s\n' "$ops_encrypt_salt"
       printf 'INTERNAL_API_KEY=%s\n' "$ops_internal_api_key"
-      printf '# Never rotate AUTH_SECRET casually: a new secret signs all users out.\n'
     } >>"$INBOX_ZERO_CREDS_FILE"
   )
-  unset ops_database_url ops_auth_secret ops_encrypt_secret ops_encrypt_salt ops_internal_api_key
-  msg_ok "Wrote operator credentials to ${INBOX_ZERO_CREDS_FILE} (mode 0600, never printed)"
+  unset ops_auth_secret ops_encrypt_secret ops_encrypt_salt ops_internal_api_key
 fi
 chmod 600 "$INBOX_ZERO_CREDS_FILE"
 
-msg_info "Running Inbox Zero database migrations (prisma migrate deploy)"
+msg_info "Running Inbox Zero Prisma migrations"
 if ! inbox_zero_run_migrate; then
-  msg_error "prisma migrate deploy failed; the service was not enabled. Fix the database/env cause and re-run the installer (the migration is idempotent). Check: journalctl -u postgresql"
+  msg_error "Inbox Zero prisma migrate deploy failed"
   exit 1
 fi
-msg_ok "Inbox Zero database migrations applied"
+msg_ok "Applied Inbox Zero Prisma migrations"
 
 msg_info "Creating Service"
 cat <<EOF >/etc/systemd/system/inbox-zero.service
 [Unit]
-Description=Inbox Zero AI email assistant (Next.js standalone server)
+Description=Inbox Zero AI Email Assistant
 After=network-online.target postgresql.service
 Wants=network-online.target postgresql.service
 
 [Service]
 Type=simple
 EnvironmentFile=${INBOX_ZERO_ENV_FILE}
-Environment=PATH=/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
-ExecStart=/usr/local/bin/inbox-zero
-WorkingDirectory=/opt/inbox-zero
+ExecStart=${INBOX_ZERO_LAUNCHER}
+WorkingDirectory=${INBOX_ZERO_DIR}
 Restart=on-failure
 RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=${INBOX_ZERO_DIR}
+ProtectHome=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+RestrictRealtime=yes
 UMask=0077
 
 [Install]
@@ -474,23 +544,11 @@ msg_ok "Created Service"
 
 msg_info "Waiting for Inbox Zero health probe"
 if ! inbox_zero_wait_for_health; then
-  msg_error "Inbox Zero did not pass the /api/health probe within 180 seconds on $(inbox_zero_env_host):$(inbox_zero_env_port). Check: journalctl -u inbox-zero"
+  msg_error "Inbox Zero did not pass /api/health on $(inbox_zero_probe_host "$(inbox_zero_env_host)"):$(inbox_zero_env_port)"
   exit 1
 fi
+printf '%s\n' "$TARGET_VERSION" >"$INBOX_ZERO_VERSION_FILE"
 msg_ok "Inbox Zero health probe passed"
-
-case "$(inbox_zero_env_host)" in
-127.* | localhost)
-  msg_info "Note: Inbox Zero binds loopback ($(inbox_zero_env_host):$(inbox_zero_env_port)) in plain HTTP. For LAN or public use set HOSTNAME/PORT in ${INBOX_ZERO_ENV_FILE}, put a TLS reverse proxy in front (the packaged Next.js server has no TLS listener configured), and restart: systemctl restart inbox-zero. NEXT_PUBLIC_BASE_URL was rewritten into the client bundle on first start; changing it later requires reinstalling the package."
-  ;;
-*)
-  msg_info "Warning: Inbox Zero binds $(inbox_zero_env_host):$(inbox_zero_env_port) in plain HTTP (the packaged Next.js server has no TLS listener configured). Do not expose it raw to the internet; front it with a TLS reverse proxy and/or restrict it to a trusted network."
-  ;;
-esac
-if [[ "$INBOX_ZERO_BASE_URL" == "http://127.0.0.1:${INBOX_ZERO_PORT}" ]]; then
-  msg_info "Note: NEXT_PUBLIC_BASE_URL is the loopback default ${INBOX_ZERO_BASE_URL}. The launcher rewrote the build placeholders to it on first start (one-shot); for Gmail/Outlook OAuth callbacks and webhooks set INBOX_ZERO_BASE_URL (var_inbox_zero_base_url) to your public origin before creating the container, or reinstall."
-fi
-msg_info "Note: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and GOOGLE_PUBSUB_TOPIC_NAME are seeded as placeholders so the service boots and serves the local health probe; replace them with your Google Cloud OAuth/PubSub values, set your LLM provider key (for example ANTHROPIC_API_KEY, OPENAI_API_KEY, or LLM_API_KEY), and restart the service (systemctl restart inbox-zero) before connecting Gmail or Outlook. Scheduled jobs, BullMQ worker, and optional Redis/Upstash are not run by the web process; see upstream compose and the tap formula caveats for the CRON_SECRET scheduler endpoints and optional Redis variables."
 
 motd_ssh
 customize

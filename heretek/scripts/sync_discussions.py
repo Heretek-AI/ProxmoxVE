@@ -67,6 +67,8 @@ Fixture JSON shape:
 from __future__ import annotations
 
 import argparse
+import http.client
+import io
 import json
 import os
 import re
@@ -740,11 +742,127 @@ _DISCUSSION_FIELDS = (
 
 
 _RETRYABLE_STATUS = {403, 429, 502, 503}
+_UNVERIFIED_HTTP_STATUS = {403, 404, 451}
+_RATE_LIMIT_BODY_MARKERS = (
+    "secondary rate limit",
+    "rate limit",
+    "abuse detection",
+)
 _MAX_ATTEMPTS = 5
 
 
+def _restore_error_stream(
+    exc: urllib.error.HTTPError, old_fp, raw_bytes: bytes
+) -> None:
+    """Restore exc.fp so downstream callers can still read exc after inspection."""
+    if old_fp is None:
+        return
+    if hasattr(old_fp, "seekable") and old_fp.seekable():
+        old_fp.seek(0)
+        return
+    if hasattr(old_fp, "close"):
+        try:
+            old_fp.close()
+        except Exception:  # noqa: BLE001 - best-effort stream cleanup
+            pass
+    new_fp = io.BytesIO(raw_bytes)
+    exc.fp = new_fp
+    if hasattr(exc, "file"):
+        exc.file = new_fp
+    closer = getattr(exc, "_closer", None)
+    if closer is not None and hasattr(closer, "file"):
+        closer.file = new_fp
+    for attr in ("read", "readline", "readlines"):
+        exc.__dict__.pop(attr, None)
+
+
+def _inspect_error_body(exc: urllib.error.HTTPError) -> tuple[str, bool]:
+    """Read and cache an HTTPError body without consuming exc.read().
+
+    Returns ``(body_text, complete)`` where ``complete`` is True only when the
+    body read completed without raising. On ``http.client.IncompleteRead``,
+    ``partial`` bytes are preserved and decoded while ``complete`` stays False.
+    """
+    cached = getattr(exc, "_cached_body_state", None)
+    if isinstance(cached, tuple) and len(cached) == 2:
+        return cached
+    body = ""
+    complete = False
+    old_fp = getattr(exc, "fp", None)
+    try:
+        raw = old_fp.read() if old_fp is not None else exc.read()
+        if isinstance(raw, (bytes, bytearray)):
+            raw_bytes = bytes(raw)
+            body = raw_bytes.decode(errors="replace").strip()
+            complete = True
+            try:
+                _restore_error_stream(exc, old_fp, raw_bytes)
+            except Exception:  # noqa: BLE001 - best-effort stream restore
+                pass
+        elif isinstance(raw, str):
+            body = raw.strip()
+            complete = True
+    except http.client.IncompleteRead as read_exc:
+        partial = getattr(read_exc, "partial", b"")
+        if isinstance(partial, (bytes, bytearray)):
+            partial_bytes = bytes(partial)
+            body = partial_bytes.decode(errors="replace").strip()
+            try:
+                _restore_error_stream(exc, old_fp, partial_bytes)
+            except Exception:  # noqa: BLE001 - best-effort stream restore
+                pass
+        elif isinstance(partial, str):
+            body = partial.strip()
+        complete = False
+    except Exception:  # noqa: BLE001 - diagnostics only
+        body = ""
+        complete = False
+    state = (body, complete)
+    try:
+        setattr(exc, "_cached_body_state", state)
+    except Exception:  # noqa: BLE001 - best-effort cache on custom exc
+        pass
+    return state
+
+
+def _read_error_body(exc: urllib.error.HTTPError) -> str:
+    """Read and cache an HTTPError body without consuming exc.read()."""
+    body, _ = _inspect_error_body(exc)
+    return body
+
+
+def _classify_403(exc: urllib.error.HTTPError) -> str:
+    """Classify an HTTP 403 as 'rate_limit', 'access_failure', or 'unknown'."""
+    if getattr(exc, "code", None) != 403:
+        return "unknown"
+    if exc.headers:
+        lowered = {str(k).lower(): str(v).strip() for k, v in exc.headers.items()}
+        if lowered.get("x-ratelimit-remaining") == "0" or bool(lowered.get("retry-after")):
+            return "rate_limit"
+    body, complete = _inspect_error_body(exc)
+    body_lower = body.lower()
+    if any(marker in body_lower for marker in _RATE_LIMIT_BODY_MARKERS):
+        return "rate_limit"
+    return "access_failure" if complete else "unknown"
+
+
+def _is_rate_limit_403(exc: urllib.error.HTTPError) -> bool:
+    """Return True when an HTTP 403 response indicates a GitHub rate limit."""
+    return _classify_403(exc) == "rate_limit"
+
+
+def _is_confirmed_access_failure_403(exc: urllib.error.HTTPError) -> bool:
+    """Return True only for a complete, non-rate-limit HTTP 403 response."""
+    return _classify_403(exc) == "access_failure"
+
+
 def _retry_delay(exc: urllib.error.HTTPError, attempt: int) -> float:
-    retry_after = exc.headers.get("Retry-After") if exc.headers else None
+    retry_after = None
+    if exc.headers:
+        for k, v in exc.headers.items():
+            if str(k).lower() == "retry-after":
+                retry_after = v
+                break
     if retry_after:
         try:
             return min(float(retry_after), 300.0)
@@ -760,13 +878,13 @@ def _read_with_retries(make_request) -> bytes:
             with urllib.request.urlopen(make_request(), timeout=60) as resp:  # noqa: S310 - fixed GitHub URL
                 return resp.read()
         except urllib.error.HTTPError as exc:
-            if exc.code not in _RETRYABLE_STATUS or attempt == _MAX_ATTEMPTS - 1:
+            if (
+                exc.code not in _RETRYABLE_STATUS
+                or (exc.code == 403 and _is_confirmed_access_failure_403(exc))
+                or attempt == _MAX_ATTEMPTS - 1
+            ):
                 raise
-            body = ""
-            try:
-                body = exc.read().decode(errors="replace").strip()
-            except Exception:  # noqa: BLE001 - diagnostics only
-                pass
+            body = _read_error_body(exc)
             wait = _retry_delay(exc, attempt)
             print(
                 f"warning: HTTP {exc.code} ({body[:200]}); "
@@ -932,11 +1050,28 @@ def make_activity_resolver(token: str):
     """Live activity resolver: ``owner/repo`` -> record dict or None.
 
     Caches per run (one REPO lookup + at most one releases/tags lookup per
-    unique source repo). A 404 (renamed/deleted/wrongly extracted repo)
-    resolves to None = unverified, never an exception. Any other HTTP
-    error propagates through the retrying REST helper.
+    unique source repo). Repo-level HTTP 403 (disabled/private/blocked), 404
+    (renamed/deleted/wrongly extracted repo), or 451 (unavailable for legal
+    reasons) resolves to None = unverified (or False for a releases/tags
+    probe), never an exception. Rate-limit 403s and all other HTTP errors
+    propagate through the retrying REST helper.
     """
     cache: dict[str, dict | None] = {}
+
+    def _probe_nonempty_list(repo: str, endpoint: str) -> bool:
+        try:
+            items = _rest(token, "GET", f"/repos/{repo}/{endpoint}?per_page=1")
+        except urllib.error.HTTPError as exc:
+            if exc.code == 403 and not _is_confirmed_access_failure_403(exc):
+                raise
+            if exc.code in _UNVERIFIED_HTTP_STATUS:
+                print(
+                    f"notice: {endpoint} check skipped for {repo} (HTTP {exc.code})",
+                    file=sys.stderr,
+                )
+                return False
+            raise
+        return isinstance(items, list) and bool(items)
 
     def resolve(repo: str) -> dict | None:
         if repo in cache:
@@ -945,16 +1080,21 @@ def make_activity_resolver(token: str):
         try:
             data = _rest(token, "GET", f"/repos/{repo}")
         except urllib.error.HTTPError as exc:
-            if exc.code != 404:
+            if exc.code == 403 and not _is_confirmed_access_failure_403(exc):
                 raise
-            data = {}
+            if exc.code in _UNVERIFIED_HTTP_STATUS:
+                print(
+                    f"notice: activity check skipped for {repo} (HTTP {exc.code})",
+                    file=sys.stderr,
+                )
+                cache[repo] = None
+                return None
+            raise
         if isinstance(data, dict) and data.get("full_name"):
-            releases = _rest(token, "GET", f"/repos/{repo}/releases?per_page=1")
-            if isinstance(releases, list) and releases:
-                has_release = True
-            else:
-                tags = _rest(token, "GET", f"/repos/{repo}/tags?per_page=1")
-                has_release = isinstance(tags, list) and bool(tags)
+            has_release = (
+                _probe_nonempty_list(repo, "releases")
+                or _probe_nonempty_list(repo, "tags")
+            )
             info = {
                 "archived": bool(data.get("archived")),
                 "pushed_at": data.get("pushed_at"),

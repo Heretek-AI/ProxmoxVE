@@ -1,23 +1,22 @@
 #!/usr/bin/env python3
 """Regression tests for the BigBlueButton LXC installer (issue #520).
 
-Covers the contract the installer must keep:
+Covers the contract the native installer must keep:
   * the ct script's first three lines stay fixed and NSAPP is pinned to the
     bigbluebutton slug, with resource defaults matching the catalog entry,
-  * installation consumes the homebrew-tap standalone package through
-    ``tap_pkg_install bigbluebutton`` with the exact pinned version and the
-    per-package release base, failing closed until the artifact is published,
+  * installation fetches bigbluebutton/docker directly from GitHub
+    (no tap-pkg.func / homebrew-tap) and installs /usr/local/bin/bigbluebutton,
   * Docker Engine (Compose v2) is provisioned via the core setup_docker
     helper and systemd runs the launcher in the foreground with the stable
-    env file and var directory outside the versioned tap keg,
+    env file and var directory,
   * the stable env file /opt/bigbluebutton/bigbluebutton.env is seeded once
-    from the keg sample.env with generated secrets (mode 0600, never printed)
+    from sample.env with generated secrets (mode 0600, never printed)
     and preserved across reinstalls; the runtime .env is a symlink to it,
   * the seeded env defaults DOMAIN=localhost, EXTERNAL_IPv4=127.0.0.1 and
     disables ENABLE_HTTPS_PROXY/ENABLE_COTURN for the loopback seed,
-  * host/port/domain/IPv4 validation rejects malformed values,
+  * host/port/domain/IPv4/version validation rejects malformed values,
   * install and update gate on a bounded /bigbluebutton/api probe through
-    the tap nginx mapping and the update rolls back on failure,
+    the nginx mapping and the update backs up and rolls back on failure,
   * catalog metadata fields and resources are consistent with the scripts.
 
 Behavioral tests extract single functions from the scripts and run them
@@ -39,7 +38,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 INSTALLER = REPO_ROOT / "install" / "bigbluebutton-install.sh"
 CT = REPO_ROOT / "ct" / "bigbluebutton.sh"
 META = REPO_ROOT / "frontend" / "public" / "json" / "bigbluebutton.json"
-EXPECTED_VERSION = "4.0.3.20261121141321-git94534da"
+FALLBACK_COMMIT = "94534da7abf67bd47835d21e154e45ad56be60a8"
 
 SAMPLE_ENV = """\
 # fixture sample.env
@@ -93,7 +92,9 @@ class BigBlueButtonInstallerTests(unittest.TestCase):
             ["bash", "-c", script], capture_output=True, text=True, timeout=60
         )
 
-    def _run_bool_validator(self, source: str, fn_name: str, valid: list[str], invalid: list[str]) -> None:
+    def _run_bool_validator(
+        self, source: str, fn_name: str, valid: list[str], invalid: list[str]
+    ) -> None:
         fn = _extract_function(source, fn_name)
         script = fn + (
             "\nwhile IFS= read -r v; do\n"
@@ -172,15 +173,15 @@ class BigBlueButtonInstallerTests(unittest.TestCase):
         self._run_bool_validator(
             self.installer,
             "bigbluebutton_version_valid",
-            [EXPECTED_VERSION, "4.0.3", "1.2.3-rc.1"],
-            ["latest", "", "../4.0.3", "4..0", "bad version", "x" * 65],
+            ["latest", FALLBACK_COMMIT, "bbb-4.0.3", "1.2.3-rc.1"],
+            ["", "../4.0.3", "4..0", "bad version", "x" * 65],
         )
 
     # --- behavioral: env seeding ---------------------------------------
 
     def _run_seed(
         self, installer: str, sample_content: str | None
-    ) -> tuple[subprocess.CompletedProcess, Path, str]:
+    ) -> tuple[subprocess.CompletedProcess, Path, str, int]:
         helpers = "\n".join(
             _extract_function(installer, name)
             for name in ("bigbluebutton_set_env_line", "bigbluebutton_seed_env")
@@ -231,8 +232,6 @@ class BigBlueButtonInstallerTests(unittest.TestCase):
             self.assertNotIn(match.group(1), proc.stdout + proc.stderr)
         self.assertNotIn("SuperSecret", proc.stdout + proc.stderr)
 
-        # Second seed from the same sample produces different secrets (fresh
-        # random values; the installer itself only calls this on a missing file).
         proc2, _tmp2, content2, _mode2 = self._run_seed(self.installer, SAMPLE_ENV)
         self.assertEqual(proc2.returncode, 0, proc2.stderr)
         secret1 = re.search(r"^SHARED_SECRET=(.+)$", content, re.MULTILINE).group(1)
@@ -377,6 +376,67 @@ class BigBlueButtonInstallerTests(unittest.TestCase):
                     self.assertIn("Invalid BIGBLUEBUTTON_PROBE_SCHEME", result.stderr)
                     self.assertFalse(args_file.exists())
 
+    # --- behavioral: rollback helper ----------------------------------
+
+    def test_rollback_restores_upstream_and_version(self) -> None:
+        fn = _extract_function(self.ct, "bigbluebutton_rollback_and_probe")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            upstream_dir = tmp / "upstream"
+            version_file = tmp / ".version"
+            backup = tmp / "backup"
+            (backup / "upstream").mkdir(parents=True)
+            (backup / "upstream" / "sample.env").write_text("old-sample")
+            (backup / "version").write_text("old-sha\n")
+            upstream_dir.mkdir()
+            (upstream_dir / "sample.env").write_text("new-sample")
+            version_file.write_text("new-sha\n")
+            fake_bin = tmp / "bin"
+            fake_bin.mkdir()
+            fake_bbb = fake_bin / "bigbluebutton"
+            fake_bbb.write_text("#!/bin/sh\nexit 0\n")
+            fake_bbb.chmod(0o755)
+            script = (
+                f'BIGBLUEBUTTON_UPSTREAM_DIR="{upstream_dir}"\n'
+                f'BIGBLUEBUTTON_VERSION_FILE="{version_file}"\n'
+                'APP="BigBlueButton"\n'
+                'systemctl() { echo "systemctl:$*"; return 0; }\n'
+                'bigbluebutton_wait_for_health() { return 0; }\n'
+                'msg_error() { echo "error:$*"; }\n'
+                + fn.replace("/usr/local/bin/bigbluebutton", str(fake_bbb))
+                + f'\nbigbluebutton_rollback_and_probe "{backup}"\n'
+            )
+            proc = self.run_bash(script)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual((upstream_dir / "sample.env").read_text(), "old-sample")
+            self.assertEqual(version_file.read_text(), "old-sha\n")
+            self.assertIn("Rolled back to the previous", proc.stdout)
+
+    def test_rollback_failure_keeps_backup_and_returns_nonzero(self) -> None:
+        fn = _extract_function(self.ct, "bigbluebutton_rollback_and_probe")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            upstream_dir = tmp / "upstream"
+            version_file = tmp / ".version"
+            backup = tmp / "backup"
+            (backup / "upstream").mkdir(parents=True)
+            (backup / "version").write_text("old-sha\n")
+            script = (
+                f'BIGBLUEBUTTON_UPSTREAM_DIR="{upstream_dir}"\n'
+                f'BIGBLUEBUTTON_VERSION_FILE="{version_file}"\n'
+                'APP="BigBlueButton"\n'
+                'cp() { return 1; }\n'
+                'systemctl() { return 0; }\n'
+                'bigbluebutton_wait_for_health() { return 0; }\n'
+                'msg_error() { echo "error:$*"; }\n'
+                + fn
+                + f'\nbigbluebutton_rollback_and_probe "{backup}"\n'
+            )
+            proc = self.run_bash(script)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertTrue((backup / "upstream").exists())
+            self.assertIn("backup retained", proc.stdout)
+
     # --- structural: ct script ----------------------------------------
 
     def test_ct_first_three_lines_fixed(self) -> None:
@@ -396,30 +456,37 @@ class BigBlueButtonInstallerTests(unittest.TestCase):
             "var_bigbluebutton_external_ipv4",
             "var_bigbluebutton_host",
             "var_bigbluebutton_port",
+            "var_bigbluebutton_version",
         ):
             self.assertIn(f"export {var}=", self.ct)
 
-    def test_ct_resource_defaults_and_pin(self) -> None:
+    def test_ct_resource_defaults(self) -> None:
         self.assertIn('APP="BigBlueButton"', self.ct)
         self.assertIn('var_cpu="${var_cpu:-4}"', self.ct)
         self.assertIn('var_ram="${var_ram:-8192}"', self.ct)
         self.assertIn('var_disk="${var_disk:-32}"', self.ct)
         self.assertIn('var_unprivileged="${var_unprivileged:-1}"', self.ct)
-        self.assertIn(f'local version="{EXPECTED_VERSION}"', self.ct)
 
-    def test_ct_update_uses_per_package_base_pin_and_rollback(self) -> None:
-        self.assertIn("bigbluebutton-latest", self.ct)
+    def test_ct_update_uses_native_github_and_rollback(self) -> None:
         self.assertIn(
-            'tap_pkg_update bigbluebutton "$version" "${TAP_ARCH:-linux-x86_64}"',
+            "https://api.github.com/repos/bigbluebutton/docker/commits/${BIGBLUEBUTTON_BRANCH}",
             self.ct,
         )
-        self.assertIn("current_before", self.ct)
-        self.assertIn("current_after", self.ct)
-        self.assertIn("Tap update failed before activation", self.ct)
-        self.assertIn("tap_pkg_rollback bigbluebutton", self.ct)
-        self.assertIn("releases-shaped manifest", self.ct)
+        self.assertIn("bigbluebutton_rollback_and_probe", self.ct)
         self.assertGreaterEqual(self.ct.count("bigbluebutton_wait_for_health"), 3)
         self.assertIn("systemctl restart bigbluebutton", self.ct)
+
+    def test_no_tap_pkg_references(self) -> None:
+        for name, text in (
+            ("ct", self.ct),
+            ("install", self.installer),
+            ("meta", META.read_text()),
+        ):
+            self.assertNotIn("tap-pkg.func", text, name)
+            self.assertNotIn("tap_pkg_install", text, name)
+            self.assertNotIn("tap_pkg_update", text, name)
+            self.assertNotIn("tap_pkg_rollback", text, name)
+            self.assertNotIn("homebrew-tap", text, name)
 
     # --- structural: installer + metadata -----------------------------
 
@@ -435,20 +502,15 @@ class BigBlueButtonInstallerTests(unittest.TestCase):
             self.assertNotIn("/home/john", text, name)
             self.assertNotIn("file:///", text, name)
 
-    def test_tap_install_with_pin_var_and_fail_closed(self) -> None:
+    def test_native_github_install(self) -> None:
         self.assertIn(
-            f'BIGBLUEBUTTON_VERSION="${{BIGBLUEBUTTON_VERSION:-{EXPECTED_VERSION}}}"',
+            'BIGBLUEBUTTON_VERSION="${BIGBLUEBUTTON_VERSION:-${var_bigbluebutton_version:-latest}}"',
             self.installer,
         )
-        self.assertIn(
-            'tap_pkg_install bigbluebutton "$BIGBLUEBUTTON_VERSION" "$TAP_ARCH"',
-            self.installer,
-        )
-        self.assertIn("bigbluebutton-latest", self.installer)
-        self.assertIn("tap-pkg.func", self.installer)
-        self.assertIn("must be published first", self.installer)
-        self.assertIn("package=bigbluebutton", self.installer)
-        self.assertIn("TAP_ARCH=\"${TAP_ARCH:-linux-x86_64}\"", self.installer)
+        self.assertIn("https://github.com/bigbluebutton/docker/archive/", self.installer)
+        self.assertIn('[[ ! "$bbb_ref" =~ ^[0-9a-fA-F]{40}$ ]]', self.installer)
+        self.assertIn("commits/${bbb_branch_ref}", self.installer)
+        self.assertIn("cat <<'LAUNCHER' >/usr/local/bin/bigbluebutton", self.installer)
 
     def test_docker_setup_and_systemd_wiring(self) -> None:
         self.assertIn("setup_docker", self.installer)
@@ -457,14 +519,15 @@ class BigBlueButtonInstallerTests(unittest.TestCase):
         self.assertIn(
             "Environment=BIGBLUEBUTTON_VAR=${BIGBLUEBUTTON_VAR_DIR}", self.installer
         )
-        self.assertIn("ExecStart=/usr/local/bin/bigbluebutton up --foreground", self.installer)
+        self.assertIn(
+            "ExecStart=/usr/local/bin/bigbluebutton up --foreground", self.installer
+        )
         self.assertIn("WorkingDirectory=${BIGBLUEBUTTON_VAR_DIR}", self.installer)
         self.assertIn("After=network-online.target docker.service", self.installer)
-        self.assertIn("ln -sf /opt/bigbluebutton/current/bin/bigbluebutton /usr/local/bin/bigbluebutton", self.installer)
         self.assertIn("systemctl enable -q bigbluebutton", self.installer)
         self.assertIn("systemctl restart bigbluebutton", self.installer)
 
-    def test_env_file_stable_outside_keg_mode600_preserved(self) -> None:
+    def test_env_file_stable_mode600_preserved(self) -> None:
         for name, text in (("install", self.installer), ("ct", self.ct)):
             self.assertIn(
                 'BIGBLUEBUTTON_ENV_FILE="/opt/bigbluebutton/bigbluebutton.env"',
@@ -480,11 +543,19 @@ class BigBlueButtonInstallerTests(unittest.TestCase):
         self.assertIn("openssl rand -hex 64", self.installer)
         self.assertIn("openssl rand -hex 16", self.installer)
         self.assertIn('chmod 600 "$BIGBLUEBUTTON_ENV_FILE"', self.installer)
-        self.assertIn('umask 077', self.installer)
-        self.assertIn("Existing ${BIGBLUEBUTTON_ENV_FILE} preserved; secrets not regenerated", self.installer)
-        self.assertIn('ln -sfn "$BIGBLUEBUTTON_ENV_FILE" "${BIGBLUEBUTTON_VAR_DIR}/.env"', self.installer)
-        self.assertIn("BIGBLUEBUTTON_SAMPLE_ENV=\"/opt/bigbluebutton/current/share/bigbluebutton/upstream/sample.env\"", self.installer)
-        # No msg_* line may interpolate a generated secret value or variable.
+        self.assertIn("umask 077", self.installer)
+        self.assertIn(
+            "Existing ${BIGBLUEBUTTON_ENV_FILE} preserved; secrets not regenerated",
+            self.installer,
+        )
+        self.assertIn(
+            'ln -sfn "$BIGBLUEBUTTON_ENV_FILE" "${BIGBLUEBUTTON_VAR_DIR}/.env"',
+            self.installer,
+        )
+        self.assertIn(
+            'BIGBLUEBUTTON_SAMPLE_ENV="/opt/bigbluebutton/upstream/sample.env"',
+            self.installer,
+        )
         secret_vars = (
             "shared_secret",
             "rails_secret",
@@ -513,7 +584,9 @@ class BigBlueButtonInstallerTests(unittest.TestCase):
             self.assertIn("--connect-timeout 2 --max-time 5", text, name)
         self.assertIn("bigbluebutton_rollback_and_probe", self.ct)
         self.assertIn("Rolled back to the previous ${APP} version", self.ct)
-        self.assertIn("Rollback version also failed the /bigbluebutton/api probe", self.ct)
+        self.assertIn(
+            "Rollback version also failed the /bigbluebutton/api probe", self.ct
+        )
 
     def test_metadata(self) -> None:
         self.assertEqual(self.meta["slug"], "bigbluebutton")
@@ -545,10 +618,7 @@ class BigBlueButtonInstallerTests(unittest.TestCase):
         self.assertIn("18112", notes)
         self.assertIn("Docker", notes)
         self.assertIn("setup_docker", self.meta["description"])
-        self.assertIn("bigbluebutton-latest", notes)
-        self.assertIn("releases-shaped", notes)
-        self.assertIn("no bundled binaries or images", self.meta["description"])
-        self.assertIn("94534da", self.meta["description"])
+        self.assertIn("bbb-4.0.3", self.meta["description"])
 
 
 if __name__ == "__main__":

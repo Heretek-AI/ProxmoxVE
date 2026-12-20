@@ -18,14 +18,14 @@ var_unprivileged="${var_unprivileged:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
 # Set var_bigbluebutton_domain and var_bigbluebutton_external_ipv4 before
-# creating the container for a public classroom (for example
-# bbb.example.com plus the public IPv4); empty seeds localhost and
-# 127.0.0.1, which only serves the loopback probe. Optional host/port
-# overrides keep the tap formula bind loopback 127.0.0.1:18112 when empty.
+# creating the container for a public classroom; empty seeds localhost and
+# 127.0.0.1. Optional host/port overrides keep the loopback default
+# 127.0.0.1:18112 when empty.
 export var_bigbluebutton_domain="${var_bigbluebutton_domain:-}"
 export var_bigbluebutton_external_ipv4="${var_bigbluebutton_external_ipv4:-}"
 export var_bigbluebutton_host="${var_bigbluebutton_host:-}"
 export var_bigbluebutton_port="${var_bigbluebutton_port:-}"
+export var_bigbluebutton_version="${var_bigbluebutton_version:-}"
 
 header_info "$APP"
 variables
@@ -36,13 +36,15 @@ var_install="${NSAPP}-install"
 color
 catch_errors
 
-# Stable paths outside the versioned tap keg. The env file holds generated
-# secrets and is symlinked as the runtime .env so compose interpolates it and
-# systemd passes BIGBLUEBUTTON_HOST/PORT/VAR to the launcher.
+# Stable paths. The env file holds generated secrets and is symlinked as the
+# runtime .env so compose interpolates it.
 BIGBLUEBUTTON_DIR="/opt/bigbluebutton"
+BIGBLUEBUTTON_UPSTREAM_DIR="/opt/bigbluebutton/upstream"
 BIGBLUEBUTTON_VAR_DIR="/opt/bigbluebutton/var/bigbluebutton"
 BIGBLUEBUTTON_ENV_FILE="/opt/bigbluebutton/bigbluebutton.env"
 BIGBLUEBUTTON_COMPOSE_FILE="/opt/bigbluebutton/var/bigbluebutton/docker-compose.yml"
+BIGBLUEBUTTON_VERSION_FILE="/opt/bigbluebutton/.version"
+BIGBLUEBUTTON_BRANCH="bbb-4.0.3"
 
 bigbluebutton_env_value() {
   local key="$1"
@@ -58,9 +60,7 @@ bigbluebutton_config_host() {
   '' | *[!A-Za-z0-9.:-]*)
     host="127.0.0.1"
     ;;
-  *)
-    # Validated bind characters pass through unchanged.
-    ;;
+  *) ;;
   esac
   printf '%s\n' "$host"
 }
@@ -74,9 +74,7 @@ bigbluebutton_config_port() {
   '' | *[!0-9]*)
     port="18112"
     ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
+  *) ;;
   esac
   if ((port < 1 || port > 65535)); then
     port="18112"
@@ -84,8 +82,6 @@ bigbluebutton_config_port() {
   printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are probed
-# over loopback; a specific LAN bind is probed at that address.
 bigbluebutton_probe_host() {
   local host="$1"
   case "$host" in
@@ -98,11 +94,6 @@ bigbluebutton_probe_host() {
   esac
 }
 
-# Bounded HTTP probe of the BigBlueButton API through the tap nginx mapping.
-# /bigbluebutton/api is the path upstream's own bbb-web healthcheck probes;
-# nginx returns 502/504 while the backend container is down. The scheme comes
-# from a validated knob (default http, the plain-HTTP nginx mapping) to keep
-# clear-text schemes out of literal URLs (Sonar shell:S5332).
 bigbluebutton_wait_for_health() {
   local probe_host port probe_scheme deadline probe_url code
   probe_host="$(bigbluebutton_probe_host "$(bigbluebutton_config_host)")"
@@ -123,28 +114,37 @@ bigbluebutton_wait_for_health() {
     200 | 204 | 301 | 302 | 307 | 308)
       return 0
       ;;
-    *)
-      ;;
+    *) ;;
     esac
     sleep 5
   done
   return 1
 }
 
-# Roll the tap package back, relink the launcher, restart the service, and
-# probe the previous version. Used after a failed restart or probe.
 bigbluebutton_rollback_and_probe() {
-  if tap_pkg_rollback bigbluebutton; then
-    ln -sf /opt/bigbluebutton/current/bin/bigbluebutton /usr/local/bin/bigbluebutton
-    systemctl restart bigbluebutton || true
-    if bigbluebutton_wait_for_health; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the /bigbluebutton/api probe; check journalctl -u bigbluebutton"
+  local backup_dir="$1" rc=0
+  if [[ -d "${backup_dir}/upstream" ]]; then
+    if ! rm -rf "$BIGBLUEBUTTON_UPSTREAM_DIR"; then
+      msg_error "Failed to remove current ${APP} assets before restore; backup retained at ${backup_dir}"
+      return 1
     fi
-  else
-    msg_error "Rollback failed; check journalctl -u bigbluebutton"
+    cp -a "${backup_dir}/upstream" "$BIGBLUEBUTTON_UPSTREAM_DIR" || rc=1
   fi
+  if [[ -f "${backup_dir}/version" ]]; then
+    cp -a "${backup_dir}/version" "$BIGBLUEBUTTON_VERSION_FILE" || rc=1
+  fi
+  if ((rc != 0)); then
+    msg_error "Failed to restore ${APP} assets from backup; backup retained at ${backup_dir}"
+    return 1
+  fi
+  /usr/local/bin/bigbluebutton render >/dev/null 2>&1 || true
+  systemctl restart bigbluebutton || true
+  if bigbluebutton_wait_for_health; then
+    msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
+    return 0
+  fi
+  msg_error "Rollback version also failed the /bigbluebutton/api probe; check journalctl -u bigbluebutton"
+  return 1
 }
 
 function update_script() {
@@ -152,12 +152,8 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -L /opt/bigbluebutton/current && ! -x /opt/bigbluebutton/current/bin/bigbluebutton ]]; then
+  if [[ ! -d "$BIGBLUEBUTTON_UPSTREAM_DIR" || ! -x /usr/local/bin/bigbluebutton ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit 1
-  fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
     exit 1
   fi
   if [[ ! -s "$BIGBLUEBUTTON_ENV_FILE" ]]; then
@@ -169,65 +165,85 @@ function update_script() {
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (bigbluebutton-latest / bigbluebutton-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag unless the
-  # operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/bigbluebutton-latest"
-    export TAP_RELEASE_BASE
-  fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
-
-  # The version is pinned deliberately. tap_pkg_update's "latest" resolution
-  # reads a manifest with a top-level packages/artifacts array, but the
-  # per-package tap release ships a releases-shaped manifest
-  # ({"schema_version":1,"package":...,"latest":...,
-  # "releases":{"<version>":{"linux-x86_64":{...}}}}), so resolving "latest"
-  # finds no entry and fails closed. Keep the pin in step with homebrew-tap
-  # pkg/packages.json; a newer tap build is picked up when this script's pin
-  # is bumped.
-  local version="4.0.3.20261121141321-git94534da"
-
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so a
-  # failure before the swap leaves the running version untouched. Roll back
-  # only when this attempt actually changed current.
-  local current_before=""
-  current_before=$(readlink /opt/bigbluebutton/current 2>/dev/null || true)
-  if ! tap_pkg_update bigbluebutton "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/bigbluebutton/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      bigbluebutton_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
+  local current_ref target_ref stage_dir backup_dir
+  current_ref="$(cat "$BIGBLUEBUTTON_VERSION_FILE" 2>/dev/null || true)"
+  msg_info "Checking for ${APP} updates on bigbluebutton/docker (${BIGBLUEBUTTON_BRANCH})"
+  target_ref="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 \
+    "https://api.github.com/repos/bigbluebutton/docker/commits/${BIGBLUEBUTTON_BRANCH}" | jq -r '.sha // empty' || true)"
+  if [[ -z "$target_ref" ]]; then
+    msg_error "Failed to query latest commit for bigbluebutton/docker (${BIGBLUEBUTTON_BRANCH}); running installation untouched"
     exit 1
   fi
-  ln -sf /opt/bigbluebutton/current/bin/bigbluebutton /usr/local/bin/bigbluebutton
-  msg_ok "Updated ${APP} package"
+  if [[ "$current_ref" == "$target_ref" ]]; then
+    msg_ok "${APP} is already up-to-date (${current_ref:0:12})"
+    exit 0
+  fi
+
+  stage_dir="$(mktemp -d /opt/bigbluebutton/.stage.XXXXXX)"
+  backup_dir="$(mktemp -d /opt/bigbluebutton/.backup.XXXXXX)"
+  msg_info "Downloading bigbluebutton/docker (${target_ref:0:12})"
+  if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 120 \
+    -o "${stage_dir}/bbb.tar.gz" "https://github.com/bigbluebutton/docker/archive/${target_ref}.tar.gz"; then
+    rm -rf "$stage_dir" "$backup_dir"
+    msg_error "Download of bigbluebutton/docker (${target_ref:0:12}) failed; running installation untouched"
+    exit 1
+  fi
+  mkdir -p "${stage_dir}/upstream"
+  if ! tar -xzf "${stage_dir}/bbb.tar.gz" --strip-components=1 -C "${stage_dir}/upstream"; then
+    rm -rf "$stage_dir" "$backup_dir"
+    msg_error "Failed to unpack bigbluebutton/docker archive; running installation untouched"
+    exit 1
+  fi
+  if [[ ! -f "${stage_dir}/upstream/docker-compose.tmpl.yml" || ! -f "${stage_dir}/upstream/sample.env" ]]; then
+    rm -rf "$stage_dir" "$backup_dir"
+    msg_error "Downloaded bigbluebutton/docker archive is missing docker-compose.tmpl.yml or sample.env"
+    exit 1
+  fi
+
+  msg_info "Creating Backup"
+  [[ -d "$BIGBLUEBUTTON_UPSTREAM_DIR" ]] && cp -a "$BIGBLUEBUTTON_UPSTREAM_DIR" "${backup_dir}/upstream"
+  [[ -f "$BIGBLUEBUTTON_VERSION_FILE" ]] && cp -a "$BIGBLUEBUTTON_VERSION_FILE" "${backup_dir}/version"
+  msg_ok "Backup Created"
+
+  rm -rf "$BIGBLUEBUTTON_UPSTREAM_DIR"
+  mv "${stage_dir}/upstream" "$BIGBLUEBUTTON_UPSTREAM_DIR"
+  rm -rf "$stage_dir"
+
+  if ! /usr/local/bin/bigbluebutton render >/dev/null; then
+    msg_error "Failed to render Compose stack from updated assets; rolling back"
+    if ! bigbluebutton_rollback_and_probe "$backup_dir"; then
+      msg_error "Backup retained at ${backup_dir} for recovery"
+      exit 1
+    fi
+    rm -rf "$backup_dir"
+    exit 1
+  fi
+  msg_ok "Updated ${APP} Compose assets"
 
   msg_info "Restarting Service"
   if ! systemctl restart bigbluebutton; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    bigbluebutton_rollback_and_probe
+    msg_error "Failed to restart ${APP}; rolling back"
+    if ! bigbluebutton_rollback_and_probe "$backup_dir"; then
+      msg_error "Backup retained at ${backup_dir} for recovery"
+      exit 1
+    fi
+    rm -rf "$backup_dir"
     exit 1
   fi
   msg_ok "Restarted Service"
 
-  # A swapped-in package can pass checksum verification yet fail to start
-  # the stack. Probe the API through the tap nginx mapping before reporting
-  # success; on failure roll back, restart the previous version, and probe
-  # that too.
   if bigbluebutton_wait_for_health; then
+    printf '%s\n' "$target_ref" >"$BIGBLUEBUTTON_VERSION_FILE"
+    rm -rf "$backup_dir"
     msg_ok "Updated successfully!"
     exit 0
   fi
-  msg_error "${APP} did not pass the /bigbluebutton/api probe on the updated package; rolling back"
-  bigbluebutton_rollback_and_probe
+  msg_error "${APP} did not pass the /bigbluebutton/api probe after update; rolling back"
+  if ! bigbluebutton_rollback_and_probe "$backup_dir"; then
+    msg_error "Backup retained at ${backup_dir} for recovery"
+    exit 1
+  fi
+  rm -rf "$backup_dir"
   exit 1
 }
 
@@ -237,16 +253,13 @@ description
 
 # The footer is built as one printf -v string (colour vars as %s args, reset
 # hoisted into CL_RESET) and printed with a single echo, so no empty string
-# literal is repeated per line (Sonar shell:S1192). The dashboard address is
-# printed scheme-less; the preceding line says it is plain HTTP with no TLS
-# listener configured.
+# literal is repeated per line (Sonar shell:S1192).
 readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s BigBlueButton dashboard/API (plain HTTP on the container address; the Compose nginx mapping has no TLS listener configured):%s\n%s%s%s%s:18112%s\n%s%s Service env file (mode 0600): /opt/bigbluebutton/bigbluebutton.env; generated secrets live only there and are never printed.%s\n%s%s Docker Engine (Compose v2) runs the bigbluebutton/docker stack with bundled PostgreSQL, Redis, Greenlight and collabora containers in this container; runtime data lives under /opt/bigbluebutton/var/bigbluebutton and survives updates.%s\n%s%s The fresh seed binds loopback 127.0.0.1:18112 (BIGBLUEBUTTON_HOST/BIGBLUEBUTTON_PORT in the env file). For public classrooms set DOMAIN and EXTERNAL_IPv4, enable ENABLE_HTTPS_PROXY=true and ENABLE_COTURN=true, open 80/443 and the media UDP ports, and front with TLS; upstream does not support NAT and needs a public IPv4.%s\n%s%s No Greenlight admin account is seeded; create one with: docker compose -f /opt/bigbluebutton/var/bigbluebutton/docker-compose.yml exec greenlight bundle exec rake admin:create%s\n%s%s Updates use tap_pkg_update with the exact pinned version 4.0.3.20261121141321-git94534da (the per-package bigbluebutton-latest manifest is releases-shaped, so latest resolution fails closed).%s\n%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback bigbluebutton && systemctl restart bigbluebutton%s' \
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s BigBlueButton dashboard/API (plain HTTP on the container address; the Compose nginx mapping has no TLS listener configured):%s\n%s%s%s%s:18112%s\n%s%s Service env file (mode 0600): /opt/bigbluebutton/bigbluebutton.env; generated secrets live only there and are never printed.%s\n%s%s Docker Engine (Compose v2) runs the bigbluebutton/docker stack with bundled PostgreSQL, Redis, Greenlight and collabora containers in this container; runtime data lives under /opt/bigbluebutton/var/bigbluebutton and survives updates.%s\n%s%s The fresh seed binds loopback 127.0.0.1:18112 (BIGBLUEBUTTON_HOST/BIGBLUEBUTTON_PORT in the env file). For public classrooms set DOMAIN and EXTERNAL_IPv4, enable ENABLE_HTTPS_PROXY=true and ENABLE_COTURN=true, open 80/443 and the media UDP ports, and front with TLS; upstream does not support NAT and needs a public IPv4.%s\n%s%s No Greenlight admin account is seeded; create one with: docker compose -f /opt/bigbluebutton/var/bigbluebutton/docker-compose.yml exec greenlight bundle exec rake admin:create%s\n%s%s Updates via /usr/bin/update pull bigbluebutton/docker (bbb-4.0.3) natively, render docker-compose.yml, restart the service, and gate on the /bigbluebutton/api probe with backup-and-restore rollback on failure.%s' \
   "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \

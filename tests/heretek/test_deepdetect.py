@@ -3,13 +3,12 @@
 
 Covers:
   * ct first lines / NSAPP pin and install/catalog pairing,
-  * pinned tap install/update of deepdetect 0.30.2 through tap_pkg_install /
-    tap_pkg_update with the per-package deepdetect-latest release base and
-    fail-closed errors before activation,
-  * Python 3.12 + uv provisioning, runtime bootstrap and /opt/deepdetect
-    state/env/model paths outside the versioned tap keg,
+  * native installation of the official deepdetect-cpu 0.30.2 wheel
+    (SHA256 verified) + PyTorch CPU wheels via uv and Python 3.12
+    (no tap-pkg.func / homebrew-tap),
+  * /opt/deepdetect/libexec scripts and /usr/local/bin symlinks,
   * env file seeding/preservation and mode 0600, host/port validation,
-  * bounded /info health probe and rollback flow,
+  * bounded /info health probe and backup/rollback flow in update_script,
   * honest metadata (facade is not upstream C++ dede; Docker-only server).
 """
 
@@ -79,20 +78,24 @@ class DeepdetectInstallerTests(unittest.TestCase):
         self.assertIn("start\nbuild_container\ndescription", self.ct)
         self.assertIn("motd_ssh\ncustomize\ncleanup_lxc", self.installer)
 
-    def test_install_pins_tap_package_and_fails_closed(self) -> None:
+    def test_no_tap_pkg_references(self) -> None:
+        for name, text in (
+            ("ct", self.ct),
+            ("install", self.installer),
+            ("meta", META.read_text(encoding="utf-8")),
+        ):
+            self.assertNotIn("tap-pkg.func", text, name)
+            self.assertNotIn("tap_pkg_install", text, name)
+            self.assertNotIn("tap_pkg_update", text, name)
+            self.assertNotIn("tap_pkg_rollback", text, name)
+            self.assertNotIn("homebrew-tap", text, name)
+
+    def test_install_provisions_native_runtime_and_wheel(self) -> None:
+        self.assertIn('DEEPDETECT_VERSION="${DEEPDETECT_VERSION:-0.30.2}"', self.installer)
         self.assertIn(
-            'DEEPDETECT_VERSION="${DEEPDETECT_VERSION:-0.30.2}"', self.installer
-        )
-        self.assertIn('TAP_ARCH="${TAP_ARCH:-linux-x86_64}"', self.installer)
-        self.assertIn(
-            'TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/deepdetect-latest"',
+            "70b2405b457df996a376e77b0fa809a0c14cc1b48068c26a65a90a755ff16027",
             self.installer,
         )
-        self.assertIn(
-            'if ! tap_pkg_install deepdetect "$DEEPDETECT_VERSION" "$TAP_ARCH"; then',
-            self.installer,
-        )
-        self.assertIn("The standalone package must be published first", self.installer)
         self.assertIn(
             "curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2",
             self.installer,
@@ -105,39 +108,29 @@ class DeepdetectInstallerTests(unittest.TestCase):
             "for deepdetect_cmd in deepdetect deepdetect-serve deepdetect-setup; do",
             self.installer,
         )
-        self.assertIn("/opt/deepdetect/current/bin/${deepdetect_cmd}", self.installer)
         self.assertIn(
-            'ln -sf "/opt/deepdetect/current/bin/${deepdetect_cmd}" "/usr/local/bin/${deepdetect_cmd}"',
+            'ln -sf "${DEEPDETECT_LIBEXEC}/${deepdetect_cmd}" "/usr/local/bin/${deepdetect_cmd}"',
             self.installer,
         )
         self.assertIn(
             'DEEPDETECT_VAR_DIR="${DEEPDETECT_DIR}/var/deepdetect"', self.installer
         )
 
-    def test_ct_update_pin_and_rollback_probe(self) -> None:
-        self.assertIn(
-            'TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/deepdetect-latest"',
-            self.ct,
+    def test_ct_update_repairs_and_rolls_back(self) -> None:
+        self.assertIn("apt_update_safe", self.ct)
+        self.assertIn("deepdetect-setup --repair", self.ct)
+        self.assertIn("deepdetect_var_root", self.ct)
+        self.assertLess(
+            self.ct.index("systemctl stop deepdetect"),
+            self.ct.index("deepdetect-setup --repair"),
         )
-        self.assertIn('local version="0.30.2"', self.ct)
-        self.assertIn(
-            'if ! tap_pkg_update deepdetect "$version" "${TAP_ARCH:-linux-x86_64}"; then',
-            self.ct,
-        )
-        self.assertIn("if tap_pkg_rollback deepdetect; then", self.ct)
+        self.assertIn("deepdetect_rollback_and_probe", self.ct)
         self.assertIn("deepdetect_wait_for_health", self.ct)
         self.assertIn("/info", self.ct)
         self.assertIn("127.0.0.1:18144", self.ct)
         self.assertIn('DEEPDETECT_ENV_FILE="/opt/deepdetect/deepdetect.env"', self.ct)
-        # The updater fails before touching current when python3.12/uv are missing.
         self.assertIn("command -v python3.12", self.ct)
         self.assertIn("command -v uv", self.ct)
-        # Rollback relinks all three launchers.
-        for cmd in ("deepdetect", "deepdetect-serve", "deepdetect-setup"):
-            self.assertIn(
-                f"ln -sf /opt/deepdetect/current/bin/{cmd} /usr/local/bin/{cmd}",
-                self.ct,
-            )
 
     def test_env_file_seeding_preservation_and_mode(self) -> None:
         self.assertIn(
@@ -156,10 +149,8 @@ class DeepdetectInstallerTests(unittest.TestCase):
         self.assertIn(
             'chmod 700 "$DEEPDETECT_VAR_DIR" "$DEEPDETECT_MODELS_DIR"', self.installer
         )
-        # There are no generated secrets/auth credentials in this installer.
         self.assertNotIn("openssl rand", self.installer)
         self.assertNotIn("PASSWORD=", self.installer)
-        # Stable var tree is passed to the launcher and to the unit.
         self.assertIn("EnvironmentFile=${DEEPDETECT_ENV_FILE}", self.installer)
         self.assertIn("ExecStart=/usr/local/bin/deepdetect-serve", self.installer)
         self.assertIn('DEEPDETECT_VAR="$DEEPDETECT_VAR_DIR"', self.installer)
@@ -328,7 +319,6 @@ class DeepdetectInstallerTests(unittest.TestCase):
     def test_health_once_checks_status_and_body(self) -> None:
         ok = '{"status":{"code":200,"msg":"OK"},"head":{"method":"/info","services":[]}}\n200'
         self.assertEqual(self._run_health_once(ok), 0)
-        # Wrong HTTP status, malformed JSON, wrong method or error code all fail.
         for bad in (
             ok.replace("\n200", "\n500"),
             '{"status":{"code":200},"head":{"method":"/info"}}\n404',
@@ -338,6 +328,32 @@ class DeepdetectInstallerTests(unittest.TestCase):
         ):
             with self.subTest(output=bad):
                 self.assertNotEqual(self._run_health_once(bad), 0)
+
+    # --- behavioral: rollback helper ---------------------------------
+
+    def test_rollback_restores_cpu_dir_and_restarts(self) -> None:
+        fn = _extract_function(self.ct, "deepdetect_rollback_and_probe")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            var_dir = tmp / "var"
+            (var_dir / "cpu").mkdir(parents=True)
+            (var_dir / "cpu" / "marker").write_text("new-cpu")
+            backup = tmp / "backup"
+            (backup / "cpu").mkdir(parents=True)
+            (backup / "cpu" / "marker").write_text("old-cpu")
+            script = (
+                f'DEEPDETECT_VAR_DIR="{var_dir}"\n'
+                'APP="DeepDetect"\n'
+                'systemctl() { echo "systemctl:$*"; return 0; }\n'
+                'deepdetect_wait_for_health() { return 0; }\n'
+                'msg_error() { echo "error:$*"; }\n'
+                + fn
+                + f'\ndeepdetect_rollback_and_probe "{backup}"\n'
+            )
+            proc = self.run_bash(script)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual((var_dir / "cpu" / "marker").read_text(), "old-cpu")
+            self.assertIn("Rolled back to the previous", proc.stdout)
 
     # --- metadata + honesty ------------------------------------------
 
@@ -373,8 +389,7 @@ class DeepdetectInstallerTests(unittest.TestCase):
         self.assertIn("not the upstream C++ dede", notes)
         self.assertIn("Docker image", notes)
         self.assertIn("0.30.2", notes)
-        self.assertIn("tap_pkg_update", notes)
-        self.assertIn("releases-shaped manifest", notes)
+        self.assertIn("deepdetect-setup --repair", notes)
         self.assertIn("Models, weights and datasets are not bundled", notes)
         self.assertIn("/opt/deepdetect/deepdetect.env", notes)
         self.assertIn("mode 0600", notes)

@@ -14,57 +14,30 @@ network_check
 update_os
 
 # Cloudflare Mesh settings. All values can be preset for unattended installs.
-#   CLOUDFLARE_MESH_VERSION  Tap wrapper package version (default:
-#                            2026.9.3927.0, the version pinned by the
-#                            homebrew-tap formula and pkg/packages.json).
 #   CLOUDFLARE_MESH_TOKEN    Cloudflare Mesh node token (starts with
 #                            eyJhIjoi; default: var_cloudflare_mesh_token
 #                            from the ct script). Empty seeds a placeholder
 #                            env file and leaves the service enabled but
 #                            stopped until you set MESH_NODE_TOKEN.
-#   TAP_ARCH                 Tap package arch (default: linux-x86_64, the
-#                            only arch the standalone pipeline publishes
-#                            for this package).
-#   TAP_RELEASE_BASE         Tap release base override (default: the
-#                            per-package cloudflare-mesh-latest rolling
-#                            release).
 # Cloudflare Mesh nodes run the proprietary Cloudflare One Client
 # (cloudflare-mesh package from pkg.cloudflareclient.com, the GUI-less
 # cloudflare-warp variant), which owns the warp-svc daemon and warp-cli.
-# The homebrew-tap standalone package is a pure text-keg wrapper (shell
-# launcher only, no Cloudflare binaries): the installer apt-installs the
-# upstream client, downloads the wrapper through tap-pkg.func, and drives
-# enrollment through the launcher. The node token is an operator secret, so
-# it is never generated or printed: an existing mode-0600 env file is
-# preserved across reinstalls and updates, and a supplied token is written
-# once. A MASQUE Mesh-node device profile is required for hostname routes,
-# IPv6 CIDR routes, and high availability; the node opens no listening
-# socket (tap port 18106 is reserved only, configurable: false).
-CLOUDFLARE_MESH_VERSION="${CLOUDFLARE_MESH_VERSION:-${var_cloudflare_mesh_version:-2026.9.3927.0}}"
+# This installer adds Cloudflare's official deb822 APT repository, installs
+# cloudflare-mesh, writes the native /usr/local/bin/cloudflare-mesh launcher,
+# and manages enrollment via the mode-0600 env file. The node token is an
+# operator secret, so it is never generated or printed: an existing mode-0600
+# env file is preserved across reinstalls and updates.
 CLOUDFLARE_MESH_TOKEN="${CLOUDFLARE_MESH_TOKEN:-${var_cloudflare_mesh_token:-}}"
-TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
 CLOUDFLARE_MESH_ENV_FILE="/opt/cloudflare-mesh/cloudflare-mesh.env"
 CLOUDFLARE_MESH_TOKEN_PLACEHOLDER="REPLACE_WITH_CLOUDFLARE_MESH_NODE_TOKEN"
 
-# HTTPS-only curl options shared by every download below.
-CURL_HTTPS_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2)
-
-if [[ ! "$CLOUDFLARE_MESH_VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ || "$CLOUDFLARE_MESH_VERSION" == *".."* || "$CLOUDFLARE_MESH_VERSION" == "latest" ]]; then
-  msg_error "Invalid CLOUDFLARE_MESH_VERSION value: $CLOUDFLARE_MESH_VERSION (expected an exact version such as 2026.9.3927.0)"
-  exit 1
-fi
-
 # Read one KEY from the per-service env file without printing secrets.
-# Callers pass only the fixed key names below.
 cloudflare_mesh_env_value() {
   local key="$1"
   sed -n "s/^${key}=//p" "$CLOUDFLARE_MESH_ENV_FILE" 2>/dev/null | tail -n 1
 }
 
 # Validate a supplied Cloudflare Mesh node token without ever echoing it.
-# The dashboard connector token is base64 (starts with eyJhIjoi), so accept
-# base64/base64url-ish characters plus . _ - and reject whitespace/control
-# characters, over-long values, and the seeded placeholder.
 cloudflare_mesh_token_valid() {
   local token="$1"
   if [[ -z "$token" ]]; then
@@ -74,8 +47,7 @@ cloudflare_mesh_token_valid() {
   "$CLOUDFLARE_MESH_TOKEN_PLACEHOLDER" | replace-with-*)
     return 1
     ;;
-  *)
-    ;;
+  *) ;;
   esac
   if [[ "${#token}" -gt 8192 ]]; then
     return 1
@@ -91,8 +63,7 @@ cloudflare_mesh_token_valid() {
 }
 
 # True when the env file is missing, empty, or still carries the seeded
-# placeholder. Used to skip the Connected probe until the operator supplies
-# a real node token.
+# placeholder.
 cloudflare_mesh_token_is_placeholder() {
   local token=""
   if [[ -s "$CLOUDFLARE_MESH_ENV_FILE" ]]; then
@@ -109,8 +80,7 @@ cloudflare_mesh_token_is_placeholder() {
 }
 
 # Seed the per-service env file once (mode 0600); never overwrite an existing
-# file so an operator token survives reinstalls and tap updates. The token is
-# written without printing it; an empty token seeds the refusal placeholder.
+# file so an operator token survives reinstalls and updates.
 cloudflare_mesh_seed_env_file() {
   local token="$1"
   if [[ -s "$CLOUDFLARE_MESH_ENV_FILE" ]]; then
@@ -136,8 +106,7 @@ cloudflare_mesh_seed_env_file() {
 }
 
 # Bounded local daemon probe: warp-cli talks to the local warp-svc daemon
-# and reports Status update: Connected once the node is online. There is no
-# listening port to probe (tap port 18106 is reserved-only).
+# and reports Status update: Connected once the node is online.
 cloudflare_mesh_health_once() {
   local out=""
   out="$(timeout 10 warp-cli --accept-tos status 2>/dev/null || true)"
@@ -155,24 +124,6 @@ cloudflare_mesh_wait_for_health() {
   return 1
 }
 
-# Roll the tap package back, relink the launcher, restart the previous
-# version, and probe it. Used when an update fails after the current swap.
-cloudflare_mesh_rollback_and_probe() {
-  if tap_pkg_rollback cloudflare-mesh; then
-    ln -sf /opt/cloudflare-mesh/current/bin/cloudflare-mesh /usr/local/bin/cloudflare-mesh
-    systemctl restart warp-svc cloudflare-mesh || true
-    if cloudflare_mesh_token_is_placeholder; then
-      msg_error "Rolled back to the previous Cloudflare Mesh version; service is waiting for a real MESH_NODE_TOKEN"
-    elif cloudflare_mesh_wait_for_health; then
-      msg_error "Rolled back to the previous Cloudflare Mesh version (Connected again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the Connected probe; check journalctl -u warp-svc -u cloudflare-mesh"
-    fi
-  else
-    msg_error "Rollback failed; check journalctl -u cloudflare-mesh"
-  fi
-}
-
 if [[ -n "$CLOUDFLARE_MESH_TOKEN" ]]; then
   if ! cloudflare_mesh_token_valid "$CLOUDFLARE_MESH_TOKEN"; then
     msg_error "Invalid CLOUDFLARE_MESH_TOKEN value (expected the base64 Cloudflare Mesh node token; value not printed)"
@@ -184,10 +135,7 @@ msg_info "Installing Dependencies"
 $STD apt install -y \
   ca-certificates \
   curl \
-  gnupg \
-  jq \
-  openssl \
-  zstd
+  gnupg
 msg_ok "Installed Dependencies"
 
 msg_info "Installing Cloudflare Mesh client (upstream cloudflare-mesh package)"
@@ -208,43 +156,140 @@ if [[ ! -c /dev/net/tun ]]; then
 fi
 msg_ok "Installed Cloudflare Mesh client ($(warp-cli --version 2>/dev/null | head -n 1 || printf 'version probe failed'))"
 
-msg_info "Fetching tap-pkg helper"
-mkdir -p /usr/local/lib/heretek
-curl -fsSL "${CURL_HTTPS_OPTS[@]}" -o /usr/local/lib/heretek/tap-pkg.func \
-  "${COMMUNITY_SCRIPTS_URL}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
+msg_info "Installing native Cloudflare Mesh launcher"
+cat <<'LAUNCHER' >/usr/local/bin/cloudflare-mesh
+#!/usr/bin/env bash
+set -euo pipefail
 
-# The standalone publish job creates per-package rolling/versioned releases
-# (cloudflare-mesh-latest / cloudflare-mesh-<version>, never the
-# repository-wide latest), so point tap-pkg at the per-package tag unless
-# the operator preset TAP_RELEASE_BASE; tap-pkg.func keeps a preset value.
-# Until the cloudflare-mesh standalone artifact is published this fails
-# closed and activates nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/cloudflare-mesh-latest"
-  export TAP_RELEASE_BASE
-fi
+CLOUDFLARE_MESH_ENV_FILE="${CLOUDFLARE_MESH_ENV_FILE:-/opt/cloudflare-mesh/cloudflare-mesh.env}"
 
-msg_info "Installing Cloudflare Mesh wrapper from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's latest resolution
-# reads a manifest with a top-level packages/artifacts array, but the
-# per-package tap release ships a releases-shaped manifest
-# ({"schema_version":1,"package":...,"latest":...,
-# "releases":{"2026.9.3927.0":{"linux-x86_64":{...}}}}), so resolving latest
-# finds no entry and fails closed. Keep the pin in step with homebrew-tap
-# pkg/packages.json.
-if ! tap_pkg_install cloudflare-mesh "$CLOUDFLARE_MESH_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of cloudflare-mesh failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=cloudflare-mesh); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
-  exit 1
-fi
-if [[ ! -x /opt/cloudflare-mesh/current/bin/cloudflare-mesh ]]; then
-  msg_error "Tap package activated but /opt/cloudflare-mesh/current/bin/cloudflare-mesh is missing or not executable."
-  exit 1
-fi
-ln -sf /opt/cloudflare-mesh/current/bin/cloudflare-mesh /usr/local/bin/cloudflare-mesh
-msg_ok "Installed Cloudflare Mesh wrapper from the tap ($(cloudflare-mesh --version 2>/dev/null || printf 'version probe failed'))"
+cloudflare_mesh_usage() {
+  cat <<'USAGE'
+Usage: cloudflare-mesh [start|status|connect|disconnect|registration-show|registration-delete|--version|--help]
+
+Runs a Cloudflare Mesh node through the OS-installed proprietary
+Cloudflare One Client (cloudflare-mesh package from pkg.cloudflareclient.com).
+start reads MESH_NODE_TOKEN from the private mode-0600 env file, registers
+once via warp-cli --accept-tos connector new, connects, and follows
+warp-cli --listen.
+USAGE
+}
+
+cloudflare_mesh_load_env_file() {
+  local env_file="$1" line key val mode
+  if [[ ! -f "$env_file" ]]; then
+    printf 'cloudflare-mesh: MESH_NODE_TOKEN is not set and env file not found: %s\n' "$env_file" >&2
+    return 1
+  fi
+  mode="$(stat -c '%a' -- "$env_file" 2>/dev/null || true)"
+  if [[ "${mode: -2}" != "00" ]]; then
+    printf 'cloudflare-mesh: env file must not be group/world accessible (chmod 600 %s)\n' "$env_file" >&2
+    return 1
+  fi
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    if [[ "$line" != *=* ]]; then
+      printf 'cloudflare-mesh: invalid line in %s (expected MESH_NODE_TOKEN=value)\n' "$env_file" >&2
+      return 1
+    fi
+    key="${line%%=*}"
+    val="${line#*=}"
+    if [[ "$key" != "MESH_NODE_TOKEN" ]]; then
+      printf 'cloudflare-mesh: unsupported variable in %s: %s\n' "$env_file" "$key" >&2
+      return 1
+    fi
+    MESH_NODE_TOKEN="$val"
+  done <"$env_file"
+  if [[ -z "${MESH_NODE_TOKEN:-}" ]]; then
+    printf 'cloudflare-mesh: MESH_NODE_TOKEN is empty in %s\n' "$env_file" >&2
+    return 1
+  fi
+  export MESH_NODE_TOKEN
+}
+
+cloudflare_mesh_validate_token() {
+  local token="$1"
+  if [[ -z "$token" ]]; then
+    printf 'cloudflare-mesh: MESH_NODE_TOKEN is empty\n' >&2
+    return 1
+  fi
+  if [[ "$token" == "REPLACE_WITH_CLOUDFLARE_MESH_NODE_TOKEN" || "$token" == replace-with-* ]]; then
+    printf 'cloudflare-mesh: MESH_NODE_TOKEN still holds the placeholder\n' >&2
+    return 1
+  fi
+  if [[ "${#token}" -gt 8192 ]]; then
+    printf 'cloudflare-mesh: MESH_NODE_TOKEN is too long\n' >&2
+    return 1
+  fi
+  case "$token" in
+  *[!A-Za-z0-9+/=._-]*)
+    printf 'cloudflare-mesh: MESH_NODE_TOKEN contains unexpected characters\n' >&2
+    return 1
+    ;;
+  *) ;;
+  esac
+  return 0
+}
+
+cloudflare_mesh_require_warp_cli() {
+  if ! command -v warp-cli >/dev/null 2>&1; then
+    printf 'cloudflare-mesh: warp-cli not found on PATH\n' >&2
+    return 1
+  fi
+}
+
+case "${1:-start}" in
+-h | --help | help)
+  cloudflare_mesh_usage
+  exit 0
+  ;;
+--version | version)
+  ver="$(dpkg-query -W -f='${Version}' cloudflare-mesh 2>/dev/null || printf 'unknown')"
+  printf 'cloudflare-mesh %s (native Cloudflare One Client wrapper)\n' "$ver"
+  exit 0
+  ;;
+*) ;;
+esac
+
+cloudflare_mesh_require_warp_cli
+
+case "${1:-start}" in
+start)
+  if [[ -z "${MESH_NODE_TOKEN:-}" ]]; then
+    cloudflare_mesh_load_env_file "$CLOUDFLARE_MESH_ENV_FILE"
+  fi
+  cloudflare_mesh_validate_token "${MESH_NODE_TOKEN:-}"
+  export MESH_NODE_TOKEN
+  if ! timeout 15 warp-cli --accept-tos registration show >/dev/null 2>&1; then
+    timeout 60 warp-cli --accept-tos connector new "$MESH_NODE_TOKEN"
+  fi
+  timeout 30 warp-cli --accept-tos connect
+  exec warp-cli --accept-tos --listen
+  ;;
+status)
+  exec warp-cli --accept-tos status
+  ;;
+connect)
+  exec warp-cli --accept-tos connect
+  ;;
+disconnect)
+  exec warp-cli --accept-tos disconnect
+  ;;
+registration-show)
+  exec warp-cli --accept-tos registration show
+  ;;
+registration-delete)
+  exec warp-cli --accept-tos registration delete
+  ;;
+*)
+  printf 'cloudflare-mesh: unknown command: %s (try --help)\n' "$1" >&2
+  exit 2
+  ;;
+esac
+LAUNCHER
+chmod 0755 /usr/local/bin/cloudflare-mesh
+msg_ok "Installed native Cloudflare Mesh launcher ($(/usr/local/bin/cloudflare-mesh --version 2>/dev/null || printf 'version probe failed'))"
 
 msg_info "Seeding Cloudflare Mesh service environment"
 if [[ -s "$CLOUDFLARE_MESH_ENV_FILE" ]]; then
@@ -305,8 +350,8 @@ else
 fi
 
 msg_info "Note: the node token is an operator secret stored only in ${CLOUDFLARE_MESH_ENV_FILE} (mode 0600); the installer never prints it and preserves the file across reinstalls and updates. Back it up with your Cloudflare Mesh node identity."
-msg_info "Note: Cloudflare Mesh opens no local listening port (tap port 18106 is reserved-only); use a MASQUE Mesh-node device profile routing 100.96.0.0/12, keep /dev/net/tun passed through, and do not run this node in the same container as cloudflared. For CIDR routes enable forwarding with sysctl -p on /etc/sysctl.d/99-zzz-cloudflare-warp-connector.conf (plain sysctl --system fails in unprivileged CTs)."
-msg_info "Note: the upstream Cloudflare One Client is proprietary/closed-source (Debian License: unknown, Cloudflare terms); update it with apt, and update the tap wrapper through ProxmoxVE /usr/bin/update (pinned 2026.9.3927.0; rollback on probe failure)."
+msg_info "Note: Cloudflare Mesh opens no local listening port; use a MASQUE Mesh-node device profile routing 100.96.0.0/12, keep /dev/net/tun passed through, and do not run this node in the same container as cloudflared. For CIDR routes enable forwarding with sysctl -p on /etc/sysctl.d/99-zzz-cloudflare-warp-connector.conf (plain sysctl --system fails in unprivileged CTs)."
+msg_info "Note: the upstream Cloudflare One Client is proprietary/closed-source (Debian License: unknown, Cloudflare terms); update it via /usr/bin/update (APT upgrade + restart + Connected probe)."
 
 motd_ssh
 customize

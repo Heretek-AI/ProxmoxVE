@@ -1,29 +1,23 @@
 #!/usr/bin/env python3
 """Regression tests for the OpenHands LXC installer (issue #365).
 
-Covers the contract the installer must keep:
+Covers the contract the native installer must keep:
   * the ct script's first three lines stay fixed and NSAPP is pinned
     so ``variables()`` cannot derive a slug that misses the install
     script,
-  * installation consumes the homebrew-tap standalone package through
-    ``tap_pkg_install openhands`` with a pin variable (default 1.54.0,
-    the formula-pinned version) and the per-package release base,
-    failing closed until the artifact is published,
+  * installation consumes @openhands/agent-canvas directly via npm
+    (no tap-pkg.func / homebrew-tap),
   * Node.js 24 and uv/uvx (+ CPython 3.12) are provisioned through the
-    core helpers, since the packaged frontend targets Node 24 and the
-    pinned Python services are fetched by uvx on first start,
+    core helpers,
   * generated secrets are written once into a mode-0600 env file and
-    never regenerated over an existing file or printed; state lives
-    outside the versioned tap keg,
+    never regenerated over an existing file or printed,
   * install and update gate on a bounded ``GET /alive`` probe and the
-    update rolls back (conditionally) when restart or the probe fails
-    after a swap, with the exact pinned version documented,
-  * host/port validation accepts only loopback/wildcard/IPv4 binds and
-    valid ports.
+    update queries npm, backs up /opt/openhands/app, and rolls back
+    when restart or the probe fails,
+  * host/port/version validation accepts only valid inputs.
 
 Behavioral tests extract single functions from the scripts and run
-them under bash; the rest are structural assertions on the installer,
-ct script, and JSON metadata. Requires: bash, python3, openssl.
+them under bash; the rest are structural assertions. Requires: bash, python3, openssl.
 """
 
 from __future__ import annotations
@@ -77,7 +71,7 @@ class OpenHandsInstallerTests(unittest.TestCase):
             timeout=60,
         )
 
-    # --- behavioral: host / port validators -------------------------
+    # --- behavioral: host / port / version validators ----------------
 
     def test_host_validation(self) -> None:
         fn = _extract_function(self.installer, "openhands_host_valid")
@@ -136,6 +130,29 @@ class OpenHandsInstallerTests(unittest.TestCase):
                 )
                 proc = self.run_bash(script)
                 self.assertEqual(proc.returncode == 0, expected, proc.stderr)
+
+    def test_version_validation(self) -> None:
+        fn = _extract_function(self.installer, "openhands_version_valid")
+        valid = ["latest", "1.57.0", "1.54.0-rc.1"]
+        invalid = ["", "../1.57.0", "1..57", "1.57;id", "bad ver", "-1.0"]
+        script = fn + (
+            "\nwhile IFS= read -r v; do\n"
+            '  if openhands_version_valid "$v"; then echo "OK $v"; else echo "BAD $v"; fi\n'
+            "done\n"
+        )
+        proc = subprocess.run(
+            ["bash", "-c", script],
+            input="\n".join(valid + invalid) + "\n",
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        lines = proc.stdout.splitlines()
+        for ver in valid:
+            self.assertIn(f"OK {ver}", lines)
+        for ver in invalid:
+            self.assertIn(f"BAD {ver}", lines)
 
     # --- behavioral: env parsing and probe ---------------------------
 
@@ -295,14 +312,62 @@ class OpenHandsInstallerTests(unittest.TestCase):
                 (root / "var" / "openhands" / "state").stat().st_mode & 0o777, 0o700
             )
 
-            # Existing env file preserved verbatim (never regenerated) and
-            # its permissions re-tightened to 0600.
             env_file.chmod(0o644)
             second = self.run_bash(script)
             self.assertEqual(second.returncode, 0, second.stderr)
             self.assertIn("MODE=600", second.stdout)
             self.assertIn("secrets not regenerated", second.stdout)
             self.assertEqual(env_file.read_text(), content)
+
+    # --- behavioral: rollback helper --------------------------------
+
+    def test_rollback_restores_app_dir_and_restarts(self) -> None:
+        fn = _extract_function(self.ct, "openhands_rollback_and_probe")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            app_dir = tmp / "app"
+            app_dir.mkdir()
+            (app_dir / "marker").write_text("new-app")
+            backup = tmp / "backup"
+            (backup / "app").mkdir(parents=True)
+            (backup / "app" / "marker").write_text("old-app")
+            script = (
+                f'OPENHANDS_APP_DIR="{app_dir}"\n'
+                'APP="OpenHands"\n'
+                'systemctl() { echo "systemctl:$*"; return 0; }\n'
+                'openhands_wait_for_alive() { return 0; }\n'
+                'msg_error() { echo "error:$*"; }\n'
+                + fn
+                + f'\nopenhands_rollback_and_probe "{backup}"\n'
+            )
+            proc = self.run_bash(script)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual((app_dir / "marker").read_text(), "old-app")
+            self.assertIn("Rolled back to the previous", proc.stdout)
+
+    def test_rollback_probe_failure_returns_nonzero(self) -> None:
+        fn = _extract_function(self.ct, "openhands_rollback_and_probe")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            app_dir = tmp / "app"
+            app_dir.mkdir()
+            (app_dir / "marker").write_text("new-app")
+            backup = tmp / "backup"
+            (backup / "app").mkdir(parents=True)
+            (backup / "app" / "marker").write_text("old-app")
+            script = (
+                f'OPENHANDS_APP_DIR="{app_dir}"\n'
+                'APP="OpenHands"\n'
+                'systemctl() { return 0; }\n'
+                'openhands_wait_for_alive() { return 1; }\n'
+                'msg_error() { echo "error:$*"; }\n'
+                + fn
+                + f'\nopenhands_rollback_and_probe "{backup}"\n'
+            )
+            proc = self.run_bash(script)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertEqual((app_dir / "marker").read_text(), "old-app")
+            self.assertIn("Rollback version also failed", proc.stdout)
 
     # --- structural: ct script ---------------------------------------
 
@@ -321,6 +386,18 @@ class OpenHandsInstallerTests(unittest.TestCase):
         self.assertIn("export var_openhands_host=", self.ct)
         self.assertIn("export var_openhands_port=", self.ct)
 
+    def test_no_tap_pkg_references(self) -> None:
+        for name, text in (
+            ("ct", self.ct),
+            ("install", self.installer),
+            ("meta", META.read_text()),
+        ):
+            self.assertNotIn("tap-pkg.func", text, name)
+            self.assertNotIn("tap_pkg_install", text, name)
+            self.assertNotIn("tap_pkg_update", text, name)
+            self.assertNotIn("tap_pkg_rollback", text, name)
+            self.assertNotIn("homebrew-tap", text, name)
+
     def test_no_agent_ready_or_banner_anywhere(self) -> None:
         for name, text in (("ct", self.ct), ("install", self.installer)):
             self.assertNotIn("agent:ready", text, name)
@@ -338,22 +415,17 @@ class OpenHandsInstallerTests(unittest.TestCase):
 
     # --- structural: installer ---------------------------------------
 
-    def test_tap_install_with_pin_var_and_release_base(self) -> None:
+    def test_native_npm_install(self) -> None:
+        self.assertIn('OPENHANDS_VERSION="${OPENHANDS_VERSION:-latest}"', self.installer)
         self.assertIn(
-            'OPENHANDS_VERSION="${OPENHANDS_VERSION:-1.54.0}"', self.installer
-        )
-        self.assertIn(
-            'tap_pkg_install openhands "$OPENHANDS_VERSION" "$TAP_ARCH"',
+            'npm install --prefix "$OPENHANDS_APP_DIR" --omit=dev --no-audit --no-fund',
             self.installer,
         )
-        self.assertIn("openhands-latest", self.installer)
-        self.assertIn("tap-pkg.func", self.installer)
-        self.assertIn("must be published first", self.installer)
-        self.assertIn("package=openhands", self.installer)
-        self.assertIn("releases-shaped manifest", self.installer)
-        self.assertIn(
-            "CURL_HTTPS_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2)",
-            self.installer,
+        self.assertIn("@openhands/agent-canvas", self.installer)
+        self.assertIn("cat <<'LAUNCHER' >/usr/local/bin/openhands", self.installer)
+        self.assertLess(
+            self.installer.index('done <"$OPENHANDS_ENV_FILE"'),
+            self.installer.index('OPENHANDS_VAR_ROOT="${OPENHANDS_VAR:-/opt/openhands/var/openhands}"'),
         )
 
     def test_runtime_dependencies_provisioned(self) -> None:
@@ -366,7 +438,6 @@ class OpenHandsInstallerTests(unittest.TestCase):
         self.assertIn("tmux", deps)
         self.assertIn("curl", deps)
         self.assertIn("openssl", deps)
-        self.assertIn("zstd", deps)
 
     def test_secrets_generated_once_mode600_never_printed(self) -> None:
         self.assertGreaterEqual(self.installer.count("openssl rand -hex 32"), 2)
@@ -384,7 +455,7 @@ class OpenHandsInstallerTests(unittest.TestCase):
             self.installer.replace("${OPENHANDS_ENV_FILE}", ""),
         )
 
-    def test_state_and_env_outside_versioned_keg(self) -> None:
+    def test_state_and_env_paths(self) -> None:
         self.assertIn(
             'OPENHANDS_ENV_FILE="/opt/openhands/openhands.env"', self.installer
         )
@@ -393,12 +464,6 @@ class OpenHandsInstallerTests(unittest.TestCase):
             'OPENHANDS_VAR_ROOT="/opt/openhands/var/openhands"', self.installer
         )
         self.assertIn("OPENHANDS_VAR=%s", self.installer)
-        self.assertIn(
-            "ln -sf /opt/openhands/current/bin/openhands /usr/local/bin/openhands",
-            self.installer,
-        )
-        self.assertIn("openhands_verify_launcher_tool OPENHANDS_NODE", self.installer)
-        self.assertIn("openhands_verify_launcher_tool OPENHANDS_UVX", self.installer)
 
     def test_service_unit_wiring(self) -> None:
         self.assertIn("EnvironmentFile=${OPENHANDS_ENV_FILE}", self.installer)
@@ -415,17 +480,15 @@ class OpenHandsInstallerTests(unittest.TestCase):
             self.assertIn("--proto '=http' --proto-redir '=http'", text, name)
             self.assertIn("openhands_wait_for_alive", text, name)
 
-    def test_update_exact_pin_probe_and_conditional_rollback(self) -> None:
-        self.assertIn('local version="1.54.0"', self.ct)
+    def test_update_uses_native_npm_and_rollback(self) -> None:
         self.assertIn(
-            'tap_pkg_update openhands "$version" "${TAP_ARCH:-linux-x86_64}"', self.ct
+            "https://registry.npmjs.org/@openhands/agent-canvas/latest", self.ct
         )
-        self.assertIn("openhands-latest", self.ct)
-        self.assertIn("tap_pkg_rollback openhands", self.ct)
+        self.assertIn(
+            'npm install --prefix "$stage_dir" --omit=dev --no-audit --no-fund "@openhands/agent-canvas@${target_ver}"',
+            self.ct,
+        )
         self.assertIn("openhands_rollback_and_probe", self.ct)
-        self.assertIn("current_before", self.ct)
-        self.assertIn("current_after", self.ct)
-        self.assertIn("Tap update failed before activation", self.ct)
         update_body = self.ct.split("function update_script()", 1)[1]
         self.assertLess(
             update_body.index("openhands_wait_for_alive"),
@@ -460,8 +523,7 @@ class OpenHandsInstallerTests(unittest.TestCase):
         self.assertIn("uvx", notes)
         self.assertIn("600 seconds", notes)
         self.assertIn("MIT", notes)
-        self.assertIn("1.54.0", notes)
-        self.assertIn("fail closed", notes)
+        self.assertIn("@openhands/agent-canvas", notes)
 
 
 if __name__ == "__main__":

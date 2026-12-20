@@ -171,11 +171,14 @@ opencti_stage_release() {
   opencti_py311_bin="$(uv python find 3.11 2>/dev/null || true)"
   [[ -n "$opencti_py311_bin" && -x "$opencti_py311_bin" ]] || { rm -rf "$app_next" "$venv_next"; return 1; }
   opencti_py311_home="$(dirname "$(dirname "${opencti_py311_bin}")")"
-  printf '%s\n' "${opencti_py311_home}" >"${app_next}/../python311-home.txt"
-  install -d -m 0755 "${OPENCTI_ROOT}/python311-shim"
-  ln -sf "${opencti_py311_bin}" "${OPENCTI_ROOT}/python311-shim/python3"
-  printf '#!/bin/sh\nexec "%s" "$@"\n' "${opencti_py311_home}/bin/python3.11-config" >"${OPENCTI_ROOT}/python311-shim/python3-config"
-  chmod 0755 "${OPENCTI_ROOT}/python311-shim/python3-config"
+  if ! printf '%s\n' "${opencti_py311_home}" >"${app_next}/../python311-home.txt" ||
+    ! install -d -m 0755 "${OPENCTI_ROOT}/python311-shim" ||
+    ! ln -sf "${opencti_py311_bin}" "${OPENCTI_ROOT}/python311-shim/python3" ||
+    ! printf '#!/bin/sh\nexec "%s" "$@"\n' "${opencti_py311_home}/bin/python3.11-config" >"${OPENCTI_ROOT}/python311-shim/python3-config" ||
+    ! chmod 0755 "${OPENCTI_ROOT}/python311-shim/python3-config"; then
+    rm -rf "$app_next" "$venv_next" "${app_next}/../bin.opencti.next"
+    return 1
+  fi
   # Stage the regenerated launcher (same content as the installer) so the
   # Python 3.11 bridge wiring reaches the restarted service on update.
   if ! cat >"${app_next}/../bin.opencti.next" <<EOF
@@ -239,10 +242,16 @@ opencti_rollback_and_probe() {
 
   systemctl stop opencti opencti-worker 2>/dev/null || true
   rm -rf "${app_dir}.failed" "${venv_dir}.failed"
-  [[ -e "$app_dir" ]] && mv "$app_dir" "${app_dir}.failed"
-  [[ -e "$venv_dir" ]] && mv "$venv_dir" "${venv_dir}.failed"
-  # Restore whichever backups exist (a swap can fail part-way, leaving only
-  # one backup); always restart services below rather than stranding them.
+  # Move a live directory aside only when its backup exists; a swap that
+  # failed part-way may have left one live tree untouched at its path.
+  if [[ -d "$app_prev" && -e "$app_dir" ]]; then
+    mv "$app_dir" "${app_dir}.failed" || true
+  fi
+  if [[ -d "$venv_prev" && -e "$venv_dir" ]]; then
+    mv "$venv_dir" "${venv_dir}.failed" || true
+  fi
+  # Restore whichever backups exist; always restart services below rather
+  # than stranding them stopped.
   if [[ -d "$app_prev" ]]; then
     mv "$app_prev" "$app_dir" || true
   fi

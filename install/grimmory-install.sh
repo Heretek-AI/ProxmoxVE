@@ -110,7 +110,7 @@ if [[ "$GRIMMORY_VERSION" != "latest" && (! "$GRIMMORY_VERSION" =~ ^[a-zA-Z0-9][
 fi
 
 # Major version of the java on PATH (empty when java is missing or
-# unparseable). Temurin prints e.g. openjdk version "25.0.1".
+# unparsable). Temurin prints e.g. openjdk version "25.0.1".
 grimmory_java_major() {
   java -version 2>&1 | sed -n 's/.*version "\([0-9][0-9]*\)\..*/\1/p' | head -n 1
 }

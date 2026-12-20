@@ -33,7 +33,7 @@ JANITORR_VERSION_FILE="/opt/janitorr/.version"
 JANITORR_REPO="Schaka/janitorr"
 
 # Major version of the java on PATH (empty when java is missing or
-# unparseable). OpenJDK prints e.g. openjdk version "25.0.1".
+# unparsable). OpenJDK prints e.g. openjdk version "25.0.1".
 janitorr_java_major() {
   java -version 2>&1 | sed -n 's/.*version "\([0-9][0-9]*\)\..*/\1/p' | head -n 1
 }

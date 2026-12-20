@@ -110,7 +110,7 @@ minecraft_server_port_valid() {
 }
 
 # Major version of the java on PATH (empty when java is missing or
-# unparseable). OpenJDK prints e.g. openjdk version "25.0.1".
+# unparsable). OpenJDK prints e.g. openjdk version "25.0.1".
 minecraft_server_java_major() {
   java -version 2>&1 | sed -n 's/.*version "\([0-9][0-9]*\)\..*/\1/p' | head -n 1
 }
@@ -360,7 +360,8 @@ digest = hashlib.sha1()
 with Path(sys.argv[2]).open("rb") as handle:
     for chunk in iter(lambda: handle.read(1024 * 1024), b""):
         digest.update(chunk)
-raise SystemExit(0 if digest.hexdigest() == sys.argv[1].lower() else 1)
+if digest.hexdigest() != sys.argv[1].lower():
+    quit(1)
 SHA1CHECK
 then
   rm -f "$mc_tmp_jar"

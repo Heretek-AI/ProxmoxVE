@@ -97,10 +97,27 @@ artlite_validate_inputs() {
 artlite_tap_available() {
   local base="${TAP_RELEASE_BASE:-}"
   local arch="${TAP_ARCH:-linux-x86_64}"
-  if [[ -n "$base" ]]; then
-    local tmp found
-    tmp="$(curl -fsSL --proto '=https' --tlsv1.2 --max-time 15 "$base/manifest.json" 2>/dev/null)" || return 1
-    found="$(printf '%s' "$tmp" | python3 -c '
+  if [[ -z "$base" ]]; then
+    local reg ver repo="${TAP_REPO:-Heretek-AI/homebrew-tap}"
+    reg="$(curl -fsSL --proto '=https' --tlsv1.2 --max-time 15 "https://raw.githubusercontent.com/${repo}/main/pkg/packages.json" 2>/dev/null)" || return 1
+    ver="$(printf '%s' "$reg" | python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    data = {}
+entry = (data.get("packages") or {}).get(sys.argv[1])
+if isinstance(entry, dict) and isinstance(entry.get("version"), str):
+    ver = entry["version"].strip()
+    if ver:
+        print(ver)
+' "artlite")" || return 1
+    [[ -n "$ver" ]] || return 1
+    base="https://github.com/${repo}/releases/download/artlite-${ver}"
+  fi
+  local tmp found
+  tmp="$(curl -fsSL --proto '=https' --tlsv1.2 --max-time 15 "$base/manifest.json" 2>/dev/null)" || return 1
+  found="$(printf '%s' "$tmp" | python3 -c '
 import json, sys
 pkg, arch = sys.argv[1:3]
 try:
@@ -118,21 +135,6 @@ for item in items:
         print("1")
         raise SystemExit
 ' "artlite" "$arch")" || return 1
-    [[ "$found" == "1" ]]
-    return $?
-  fi
-  local reg found
-  reg="$(curl -fsSL --proto '=https' --tlsv1.2 --max-time 15 "https://raw.githubusercontent.com/Heretek-AI/homebrew-tap/main/pkg/packages.json" 2>/dev/null)" || return 1
-  found="$(printf '%s' "$reg" | python3 -c '
-import json, sys
-try:
-    data = json.load(sys.stdin)
-except Exception:
-    data = {}
-entry = (data.get("packages") or {}).get(sys.argv[1])
-if isinstance(entry, dict) and isinstance(entry.get("version"), str) and entry["version"]:
-    print("1")
-' "artlite")" || return 1
   [[ "$found" == "1" ]]
 }
 

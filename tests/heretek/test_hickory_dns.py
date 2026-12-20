@@ -697,13 +697,14 @@ timeout = 5
         self.assertIn("loopback 127.0.0.1:18053", notes)
         self.assertIn("UDP and TCP", notes)
         self.assertIn("0.0.0.0:53", notes)
-        self.assertIn("releases-shaped manifest", notes)
-        self.assertIn("0.26.4", notes)
+        self.assertIn("pkg/packages.json", notes)
         self.assertIn("/opt/hickory-dns/etc/hickory-dns/named.toml", notes)
         self.assertIn("no upstream binary release assets exist", notes)
         self.assertIn("systemctl restart hickory-dns", notes)
-        self.assertIn("CPU requirement", notes)
-        self.assertIn("AVX-512", notes)
+        self.assertIn("portable x86-64-v2", notes)
+        self.assertIn("no AVX-512 requirement", notes)
+        self.assertNotIn("CPU requirement", notes)
+        self.assertNotIn("releases-shaped manifest", notes)
 
 
 if __name__ == "__main__":

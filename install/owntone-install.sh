@@ -14,11 +14,9 @@ network_check
 update_os
 
 # OwnTone settings. All values can be preset for unattended installs.
-#   OWNTONE_VERSION    Tap package version (default: 29.4, the version
-#                      pinned by homebrew-tap pkg/packages.json and its
-#                      formula; "latest" requires a manifest with a
-#                      top-level packages/artifacts array and fails closed
-#                      on the releases-shaped per-package release).
+#   OWNTONE_VERSION    Tap package version (default: "latest", resolved
+#                      dynamically from homebrew-tap pkg/packages.json;
+#                      set OWNTONE_VERSION to pin an explicit version).
 #   OWNTONE_HOST       Listen address written to the seeded config as
 #                      bind_address (default: var_owntone_host from the
 #                      ct script, else 127.0.0.1, the tap formula
@@ -30,9 +28,8 @@ update_os
 #                      upstream's default is 3689)
 #   TAP_ARCH           Tap package arch (default: linux-x86_64, the only
 #                      arch the standalone pipeline publishes)
-#   TAP_RELEASE_BASE   Tap release base override (default: the
-#                      per-package owntone-latest rolling release, or
-#                      owntone-<version> when a version is pinned)
+#   TAP_RELEASE_BASE   Optional tap release base override (unset by
+#                      default; tap-pkg.func resolves owntone-<version>)
 # The installer generates the admin password once into the mode-0600
 # runtime env file /opt/owntone/owntone.env and writes the same value as
 # admin_password into the editable mode-0600 config outside the versioned

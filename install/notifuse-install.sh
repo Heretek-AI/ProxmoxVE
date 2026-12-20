@@ -14,11 +14,9 @@ network_check
 update_os
 
 # Notifuse settings. All values can be preset for unattended installs.
-#   NOTIFUSE_VERSION   Tap package version (default: 45.1, the version
-#                      pinned by homebrew-tap pkg/packages.json and its
-#                      formula). Keep the pin in step with the tap
-#                      package; see the releases-shaped manifest note at
-#                      tap_pkg_install below.
+#   NOTIFUSE_VERSION   Tap package version (default: "latest", resolved
+#                      dynamically from homebrew-tap pkg/packages.json;
+#                      set NOTIFUSE_VERSION to pin an explicit version).
 #   NOTIFUSE_HOST      Listen address written to the env file as
 #                      SERVER_HOST (default: var_notifuse_host from the
 #                      ct script, else 127.0.0.1, the tap formula service
@@ -30,8 +28,8 @@ update_os
 #   TAP_ARCH           Tap package arch (default: linux-x86_64, the only
 #                      arch the standalone pipeline publishes for this
 #                      package)
-#   TAP_RELEASE_BASE   Tap release base override (default: the
-#                      per-package notifuse-latest rolling release)
+#   TAP_RELEASE_BASE   Optional tap release base override (unset by
+#                      default; tap-pkg.func resolves notifuse-<version>)
 # The tap package is a self-locating launcher plus a static CGO_ENABLED=0
 # Go server and the built console, notification-center, and web-analytics
 # trees, mirroring upstream's Docker /app layout under

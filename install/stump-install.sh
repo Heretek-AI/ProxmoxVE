@@ -14,9 +14,9 @@ network_check
 update_os
 
 # Stump settings. All values can be preset for unattended installs.
-#   STUMP_VERSION       Tap package version (default: 0.1.16, the
-#                       version pinned by the homebrew-tap formula;
-#                       "latest" resolves from the tap manifest)
+#   STUMP_VERSION       Tap package version (default: "latest", resolved
+#                       dynamically from homebrew-tap pkg/packages.json;
+#                       set STUMP_VERSION=0.1.16 to pin a fixed version)
 #   STUMP_IP            Listen address (default: var_stump_ip from
 #                       the ct script, else 127.0.0.1, the tap formula
 #                       service bind. Set 0.0.0.0 or a LAN address
@@ -38,9 +38,8 @@ update_os
 #   TAP_ARCH            Tap package arch (default: linux-x86_64, the
 #                       only arch the standalone pipeline publishes
 #                       for this package)
-#   TAP_RELEASE_BASE    Tap release base override (default: the
-#                       per-package stump-latest rolling release, or
-#                       stump-<version> when a version is pinned)
+#   TAP_RELEASE_BASE    Optional tap release base override (unset by
+#                       default; tap-pkg.func resolves stump-<version>)
 # The server embeds its SQLite database (stump.db) in the config
 # directory alongside Stump.toml, created on first run; no external
 # database is bundled or required. Configuration loads Stump.toml

@@ -18,9 +18,9 @@ network_check
 update_os
 
 # Crawlab settings. All values can be preset for unattended installs.
-#   CRAWLAB_VERSION       Tap package version (default: 0.6.4, the
-#                         version pinned by the homebrew-tap formula;
-#                         "latest" resolves from the tap manifest)
+#   CRAWLAB_VERSION       Tap package version (default: "latest", resolved
+#                         dynamically from homebrew-tap pkg/packages.json;
+#                         set CRAWLAB_VERSION to pin an explicit version)
 #   CRAWLAB_API_HOST      API listen address written to
 #                         CRAWLAB_SERVER_HOST in the non-secret env
 #                         file (default: 127.0.0.1, the tap formula
@@ -38,10 +38,8 @@ update_os
 #   TAP_ARCH              Tap package arch (default: linux-x86_64,
 #                         the only arch the standalone pipeline
 #                         publishes for this package)
-#   TAP_RELEASE_BASE      Tap release base override (default: the
-#                         per-package crawlab-latest rolling release,
-#                         or crawlab-<version> when a version is
-#                         pinned)
+#   TAP_RELEASE_BASE      Optional tap release base override (unset by
+#                         default; tap-pkg.func resolves crawlab-<version>)
 # The tap package is the Crawlab Go node binary only ("crawlab
 # server": API server, gRPC node service, task scheduler/runner).
 # Upstream's web UI (nginx serving the frontend) and its embedded

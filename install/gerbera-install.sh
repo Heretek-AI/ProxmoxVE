@@ -14,11 +14,9 @@ network_check
 update_os
 
 # Gerbera settings. All values can be preset for unattended installs.
-#   GERBERA_VERSION   Tap package version (default: 3.3.0, the
-#                     version pinned by homebrew-tap pkg/packages.json
-#                     and its formula; "latest" is rejected because the
-#                     per-package release ships a releases-shaped manifest
-#                     and the updater pins exact versions)
+#   GERBERA_VERSION   Tap package version (default: "latest", resolved
+#                     dynamically from homebrew-tap pkg/packages.json;
+#                     set GERBERA_VERSION to pin an explicit version)
 #   GERBERA_HOST      Listen/bind IPv4 address written to the config as
 #                     <ip> (default: var_gerbera_host from the ct script,
 #                     else 127.0.0.1, the tap formula service bind).
@@ -32,8 +30,8 @@ update_os
 #   TAP_ARCH          Tap package arch (default: linux-x86_64, the only
 #                     arch the standalone pipeline publishes for this
 #                     package)
-#   TAP_RELEASE_BASE  Tap release base override (default: the per-package
-#                     gerbera-latest rolling release)
+#   TAP_RELEASE_BASE  Optional tap release base override (unset by default;
+#                     tap-pkg.func resolves gerbera-<version>)
 # The tap package is a self-locating launcher plus the Gerbera 3.3.0 ELF
 # and bundled shared-library closure (libupnp/ixml, spdlog, fmt, jsoncpp,
 # pugixml, duktape, taglib, libmagic, libexif, libebml, libmatroska, ICU
@@ -364,7 +362,7 @@ case "$(gerbera_config_host)" in
   ;;
 esac
 msg_info "Note: the admin account is admin with a generated password stored in ${GERBERA_CONFIG_FILE} (mode 0600) and ${GERBERA_CREDS_FILE} (mode 0600, root only); the installer never prints it. UI accounts are enabled because the web UI can browse and download files visible to the service user."
-msg_info "Note: this tap build uses SQLite only (data under ${GERBERA_DATA_DIR}); MySQL/PostgreSQL storage, libexiv2, ffmpeg/avcodec, wavpack, ZIP package download and libsystemd integration are not compiled. Updates resolve ${GERBERA_VERSION} dynamically via pkg/packages.json and fail closed until the standalone artifact is published."
+msg_info "Note: this tap build uses SQLite only (data under ${GERBERA_DATA_DIR}); MySQL/PostgreSQL storage, libexiv2, ffmpeg/avcodec, wavpack, ZIP package download and libsystemd integration are not compiled. Updates default to latest resolved dynamically via homebrew-tap pkg/packages.json (set GERBERA_VERSION to pin an explicit version)."
 
 motd_ssh
 customize

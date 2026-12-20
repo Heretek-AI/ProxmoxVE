@@ -15,17 +15,17 @@ update_os
 
 # Yac Reader Library settings. All values can be preset for
 # unattended installs.
-#   YAC_READER_LIBRARY_VERSION  Tap package version (default: 10.5.1,
-#                           the version pinned by the homebrew-tap
-#                           formula and pkg/packages.json; "latest"
-#                           resolves from the tap manifest)
+#   YAC_READER_LIBRARY_VERSION  Tap package version (default: "latest",
+#                           resolved dynamically from homebrew-tap
+#                           pkg/packages.json; set
+#                           YAC_READER_LIBRARY_VERSION to pin an
+#                           explicit version)
 #   TAP_ARCH                Tap package arch (default: linux-x86_64,
 #                           the only arch the standalone pipeline publishes
 #                           for this package)
-#   TAP_RELEASE_BASE        Tap release base override (default: the
-#                           per-package yac-reader-library-latest rolling
-#                           release, or yac-reader-library-<version> when
-#                           a version is pinned)
+#   TAP_RELEASE_BASE        Optional tap release base override (unset by
+#                           default; tap-pkg.func resolves
+#                           yac-reader-library-<version>)
 # YACReaderLibraryServer is upstream's headless comic-library server
 # (REST API + bundled web UI; qtbase/libarchive/poppler backends per
 # the tap formula). The standalone package is a self-locating

@@ -14,11 +14,9 @@ network_check
 update_os
 
 # Keila settings. All values can be preset for unattended installs.
-#   KEILA_VERSION       Tap package version (default: 0.40.2, the exact
-#                       version pinned by homebrew-tap pkg/packages.json
-#                       and its formula; "latest" is refused because the
-#                       per-package keila-latest manifest is
-#                       releases-shaped)
+#   KEILA_VERSION       Tap package version (default: "latest", resolved
+#                       dynamically from homebrew-tap pkg/packages.json;
+#                       set KEILA_VERSION to pin an explicit version)
 #   KEILA_PORT          Listen port written to the env file as PORT
 #                       (default: var_keila_port from the ct script,
 #                       else 18040, the tap registry port; upstream
@@ -33,8 +31,8 @@ update_os
 #   TAP_ARCH            Tap package arch (default: linux-x86_64, the
 #                       only arch the standalone pipeline publishes for
 #                       this package)
-#   TAP_RELEASE_BASE    Tap release base override (default: the
-#                       per-package keila-latest rolling release)
+#   TAP_RELEASE_BASE    Optional tap release base override (unset by
+#                       default; tap-pkg.func resolves keila-<version>)
 # The tap package is the full Elixir/Phoenix mix release tree (Erlang
 # runtime included) built from the pinned 0.40.2 source tarball, with
 # bin/keila as a self-locating launcher. PostgreSQL is external to the

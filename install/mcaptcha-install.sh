@@ -21,10 +21,9 @@ network_check
 update_os
 
 # mCaptcha settings. All values can be preset for unattended installs.
-#   MCAPTCHA_VERSION      Tap package version (default:
-#                         0.1.0.20251007083441-gitb215a41, the version
-#                         pinned by the homebrew-tap formula;
-#                         "latest" resolves from the tap manifest)
+#   MCAPTCHA_VERSION      Tap package version (default: "latest", resolved
+#                         dynamically from homebrew-tap pkg/packages.json;
+#                         set MCAPTCHA_VERSION to pin an explicit version)
 #   MCAPTCHA_HOSTNAME     Public domain written to server.domain in
 #                         the seeded config (default:
 #                         var_mcaptcha_hostname from the ct script,
@@ -56,10 +55,9 @@ update_os
 #   TAP_ARCH              Tap package arch (default: linux-x86_64,
 #                         the only arch the standalone pipeline
 #                         publishes for this package)
-#   TAP_RELEASE_BASE      Tap release base override (default: the
-#                         per-package mcaptcha-latest rolling
-#                         release, or mcaptcha-<version> when a
-#                         version is pinned)
+#   TAP_RELEASE_BASE      Optional tap release base override (unset by
+#                         default; tap-pkg.func resolves
+#                         mcaptcha-<version>)
 # PostgreSQL 16 runs natively in this container (core setup_postgresql /
 # setup_postgresql_db), as with the Lemmy installer; the binary's
 # embedded sqlx migrations run against it at first start. Only the

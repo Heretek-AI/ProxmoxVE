@@ -14,12 +14,9 @@ network_check
 update_os
 
 # MythTV settings. All values can be preset for unattended installs.
-#   MYTHTV_VERSION        Tap package version (default: 36.0, the version
-#                         pinned by homebrew-tap pkg/packages.json and its
-#                         formula). Exact version only; "latest" is
-#                         rejected because the per-package release ships a
-#                         releases-shaped manifest and the updater pins
-#                         this version (see the pin note below).
+#   MYTHTV_VERSION        Tap package version (default: "latest", resolved
+#                         dynamically from homebrew-tap pkg/packages.json;
+#                         set MYTHTV_VERSION to pin an explicit version).
 #   MYTHTV_HOST           Backend bind address written to the env file as
 #                         MYTHTV_HOST (default: var_mythtv_host from the
 #                         ct script, else 127.0.0.1, the tap formula
@@ -38,8 +35,8 @@ update_os
 #   TAP_ARCH              Tap package arch (default: linux-x86_64, the
 #                         only arch the standalone pipeline publishes
 #                         for this package).
-#   TAP_RELEASE_BASE      Tap release base override (default: the
-#                         per-package mythtv-latest rolling release).
+#   TAP_RELEASE_BASE      Optional tap release base override (unset by
+#                         default; tap-pkg.func resolves mythtv-<version>).
 # The tap package is the headless MythTV backend suite (mythbackend,
 # mythtv-setup, mythfilldatabase, mythmetadatalookup, mythexternrecorder,
 # mythfilerecorder plus the embedded-FFmpeg mythffmpeg/mythffprobe

@@ -14,8 +14,9 @@ network_check
 update_os
 
 # error-pages settings. All values can be preset for unattended installs.
-#   ERROR_PAGES_VERSION  Tap package version (default: 4.2.8, the version
-#                        pinned by homebrew-tap pkg/packages.json)
+#   ERROR_PAGES_VERSION  Tap package version (default: "latest", resolved
+#                        dynamically from homebrew-tap pkg/packages.json; set
+#                        ERROR_PAGES_VERSION to pin an explicit version)
 #   ERROR_PAGES_ADDR     Listen address written to the env file (default:
 #                        var_error_pages_addr from the ct script, else
 #                        127.0.0.1, the tap formula service bind. It must
@@ -26,8 +27,8 @@ update_os
 #   TAP_ARCH             Tap package arch (default: linux-x86_64, the only
 #                        arch the standalone pipeline publishes for this
 #                        package)
-#   TAP_RELEASE_BASE     Tap release base override (default: the
-#                        per-package error-pages-latest rolling release)
+#   TAP_RELEASE_BASE     Optional tap release base override (unset by
+#                        default; tap-pkg.func resolves error-pages-<version>)
 # error-pages (tarampampam/error-pages) is a tiny zero-dependency Go HTTP
 # server plus a static-page generator. Both binaries come from the same
 # upstream module; every built-in template is embedded in the binary, so

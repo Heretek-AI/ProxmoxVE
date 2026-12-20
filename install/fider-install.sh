@@ -14,9 +14,9 @@ network_check
 update_os
 
 # Fider settings. All values can be preset for unattended installs.
-#   FIDER_VERSION       Tap package version (default: 0.42.0, the
-#                       version pinned by the homebrew-tap formula;
-#                       "latest" resolves from the tap manifest)
+#   FIDER_VERSION       Tap package version (default: "latest", resolved
+#                       dynamically from homebrew-tap pkg/packages.json;
+#                       set FIDER_VERSION to pin an explicit version)
 #   FIDER_BASE_URL      Public URL users open (default:
 #                       var_fider_base_url from the ct script, else
 #                       the loopback http://127.0.0.1:<port>). It
@@ -38,9 +38,8 @@ update_os
 #   TAP_ARCH            Tap package arch (default: linux-x86_64, the
 #                       only arch the standalone pipeline publishes
 #                       for this package)
-#   TAP_RELEASE_BASE    Tap release base override (default: the
-#                       per-package fider-latest rolling release, or
-#                       fider-<version> when a version is pinned)
+#   TAP_RELEASE_BASE    Optional tap release base override (unset by
+#                       default; tap-pkg.func resolves fider-<version>)
 # PostgreSQL 16 runs in this container (core setup_postgresql /
 # setup_postgresql_db); storage is external PostgreSQL over the
 # pure-Go driver (the formula bundles no database and no libpq

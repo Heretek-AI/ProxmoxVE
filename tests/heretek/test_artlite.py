@@ -609,25 +609,46 @@ class InstallScriptTests(unittest.TestCase):
         self.assertIn('ARTLITE_BIND="${ARTLITE_BIND:-127.0.0.1}"', text)
 
     def test_artlite_tap_available_checks_registry_and_manifest(self):
-        script_prefix = self.validators() + 'curl() { printf "%s" "$MOCK_CURL_BODY"; }\n'
+        script_prefix = (
+            self.validators()
+            + 'export TAP_RELEASE_BASE="" TAP_ARCH="linux-x86_64"\n'
+            + 'curl() {\n'
+            + '  local url="${@: -1}"\n'
+            + '  case "$url" in\n'
+            + '    */pkg/packages.json) printf "%s" "$MOCK_REG_BODY" ;;\n'
+            + '    */releases/download/artlite-0.1.0/manifest.json) [[ -n "${MOCK_MANIFEST_BODY:-}" ]] && printf "%s" "$MOCK_MANIFEST_BODY" || return 22 ;;\n'
+            + '    */manifest.json) [[ -n "${MOCK_CUSTOM_MANIFEST:-}" ]] && printf "%s" "$MOCK_CUSTOM_MANIFEST" || return 22 ;;\n'
+            + '    *) return 22 ;;\n'
+            + '  esac\n'
+            + '}\n'
+        )
         r_hit = run_bash(
             script_prefix
-            + 'MOCK_CURL_BODY=\'{"packages":{"artlite":{"version":"0.1.0"}}}\' '
+            + 'MOCK_REG_BODY=\'{"packages":{"artlite":{"version":"0.1.0"}}}\' '
+            + 'MOCK_MANIFEST_BODY=\'{"package":"artlite","releases":{"0.1.0":{"linux-x86_64":{"sha256":"abc"}}}}\' '
             + 'artlite_tap_available; echo rc=$?'
         )
         self.assertIn("rc=0", r_hit.stdout, r_hit.stdout + r_hit.stderr)
 
-        r_miss = run_bash(
+        r_reg_miss = run_bash(
             script_prefix
-            + 'MOCK_CURL_BODY=\'{"packages":{"gufo":{"version":"1.0.0"}}}\' '
+            + 'MOCK_REG_BODY=\'{"packages":{"gufo":{"version":"1.0.0"}}}\' '
+            + 'MOCK_MANIFEST_BODY=\'{"package":"artlite","releases":{"0.1.0":{"linux-x86_64":{"sha256":"abc"}}}}\' '
             + 'artlite_tap_available; echo rc=$?'
         )
-        self.assertIn("rc=1", r_miss.stdout, r_miss.stdout + r_miss.stderr)
+        self.assertIn("rc=1", r_reg_miss.stdout, r_reg_miss.stdout + r_reg_miss.stderr)
+
+        r_unpub = run_bash(
+            script_prefix
+            + 'MOCK_REG_BODY=\'{"packages":{"artlite":{"version":"0.1.0"}}}\' '
+            + 'artlite_tap_available; echo rc=$?'
+        )
+        self.assertIn("rc=1", r_unpub.stdout, r_unpub.stdout + r_unpub.stderr)
 
         r_manifest = run_bash(
             script_prefix
             + 'TAP_RELEASE_BASE="https://example.invalid/releases" '
-            + 'MOCK_CURL_BODY=\'{"package":"artlite","releases":{"0.1.0":{"linux-x86_64":{"sha256":"abc"}}}}\' '
+            + 'MOCK_CUSTOM_MANIFEST=\'{"package":"artlite","releases":{"0.1.0":{"linux-x86_64":{"sha256":"abc"}}}}\' '
             + 'artlite_tap_available; echo rc=$?'
         )
         self.assertIn("rc=0", r_manifest.stdout, r_manifest.stdout + r_manifest.stderr)
@@ -635,7 +656,7 @@ class InstallScriptTests(unittest.TestCase):
         r_manifest_miss = run_bash(
             script_prefix
             + 'TAP_RELEASE_BASE="https://example.invalid/releases" '
-            + 'MOCK_CURL_BODY=\'{"package":"artlite","releases":{"0.1.0":{"linux-arm64":{"sha256":"abc"}}}}\' '
+            + 'MOCK_CUSTOM_MANIFEST=\'{"package":"artlite","releases":{"0.1.0":{"linux-arm64":{"sha256":"abc"}}}}\' '
             + 'artlite_tap_available; echo rc=$?'
         )
         self.assertIn("rc=1", r_manifest_miss.stdout, r_manifest_miss.stdout + r_manifest_miss.stderr)

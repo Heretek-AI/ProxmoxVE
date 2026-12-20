@@ -14,11 +14,9 @@ network_check
 update_os
 
 # Readur settings. All values can be preset for unattended installs.
-#   READUR_VERSION    Tap package version (default: 3.1.6, the version
-#                     pinned by homebrew-tap pkg/packages.json and its
-#                     formula; "latest" is rejected because the
-#                     per-package release ships a releases-shaped
-#                     manifest where latest resolution fails closed)
+#   READUR_VERSION    Tap package version (default: "latest", resolved
+#                     dynamically from homebrew-tap pkg/packages.json; set
+#                     READUR_VERSION to pin an explicit version)
 #   READUR_HOST       Listen address written to SERVER_ADDRESS (default:
 #                     var_readur_host from the ct script, else
 #                     127.0.0.1, the tap formula service bind. Set
@@ -31,8 +29,8 @@ update_os
 #   TAP_ARCH          Tap package arch (default: linux-x86_64, the only
 #                     arch the standalone pipeline publishes for this
 #                     package)
-#   TAP_RELEASE_BASE  Tap release base override (default: the
-#                     per-package readur-latest rolling release)
+#   TAP_RELEASE_BASE  Optional tap release base override (unset by
+#                     default; tap-pkg.func resolves readur-<version>)
 # PostgreSQL 16 runs in this container (core setup_postgresql /
 # setup_postgresql_db); Readur's embedded SQLx migrations run against it
 # automatically at server start. The tesseract/poppler/ocrmypdf runtime

@@ -14,12 +14,9 @@ network_check
 update_os
 
 # Bookshelf settings. All values can be preset for unattended installs.
-#   BOOKSHELF_VERSION       Tap package version (default:
-#                           0.4.21.20260911032746-git3ac41f7, the version
-#                           pinned by homebrew-tap pkg/packages.json and
-#                           its formula). Keep the pin in step with the tap
-#                           package; see the releases-shaped manifest note
-#                           at tap_pkg_install below.
+#   BOOKSHELF_VERSION       Tap package version (default: "latest", resolved
+#                           dynamically from homebrew-tap pkg/packages.json;
+#                           set BOOKSHELF_VERSION to pin an explicit version).
 #   BOOKSHELF_HOST          Listen address written to the env file as
 #                           Readarr__Server__BindAddress (default:
 #                           var_bookshelf_host from the ct script, else
@@ -34,8 +31,8 @@ update_os
 #   TAP_ARCH                Tap package arch (default: linux-x86_64, the
 #                           only arch the standalone pipeline publishes
 #                           for this package)
-#   TAP_RELEASE_BASE        Tap release base override (default: the
-#                           per-package bookshelf-latest rolling release)
+#   TAP_RELEASE_BASE        Optional tap release base override (unset by
+#                           default; tap-pkg.func resolves bookshelf-<version>)
 # The tap package is a self-locating launcher plus the self-contained
 # .NET 6 publish tree (Readarr executable, bundled runtime, UI and
 # Readarr.Update). It uses the embedded SQLite databases under the data
@@ -354,7 +351,7 @@ case "$(bookshelf_env_host)" in
 esac
 msg_info "Note: complete the first-run wizard in the web UI immediately and configure authentication there; no default account or password is seeded, and the app generates its API key into ${BOOKSHELF_DATA_DIR}/config.xml itself. Back up ${BOOKSHELF_ENV_FILE} and ${BOOKSHELF_DATA_DIR} as one unit; both survive updates and rollbacks."
 msg_info "Note: metadata defaults to Hardcover (METADATA_URL=https://hardcover.bookinfo.pro, HARDCOVER=true); edit those keys in ${BOOKSHELF_ENV_FILE} for the Goodreads softcover variant (https://api.bookinfo.pro with HARDCOVER=false) before first start. Embedded SQLite is used by default; optional PostgreSQL is external and requires creating readarr-main, readarr-log and readarr-cache and setting Readarr__Postgres__* in the env file."
-msg_info "Note: licence GPL-3.0-only (upstream is a GPLv3 derivative of Readarr and Prowlarr). Updates use /usr/bin/update with the exact pinned version ${BOOKSHELF_VERSION}; the rolling bookshelf-latest release ships a releases-shaped manifest so latest resolution fails closed. Check the existing Readarr metadata compatibility note before pointing an old Readarr database at this release."
+msg_info "Note: licence GPL-3.0-only (upstream is a GPLv3 derivative of Readarr and Prowlarr). Updates use /usr/bin/update with BOOKSHELF_VERSION (default: latest resolved dynamically via homebrew-tap pkg/packages.json; set BOOKSHELF_VERSION to pin an explicit version). Check the existing Readarr metadata compatibility note before pointing an old Readarr database at this release."
 
 motd_ssh
 customize

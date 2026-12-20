@@ -14,10 +14,9 @@ network_check
 update_os
 
 # Icecast settings. All values can be preset for unattended installs.
-#   ICECAST_VERSION    Tap package version (default: 2.5.0, the
-#                      version pinned by homebrew-tap pkg/packages.json
-#                      and its formula; see the releases-shaped manifest
-#                      note at tap_pkg_install below)
+#   ICECAST_VERSION    Tap package version (default: "latest", resolved
+#                      dynamically from homebrew-tap pkg/packages.json;
+#                      set ICECAST_VERSION to pin an explicit version)
 #   ICECAST_HOST       Listen address written to <bind-address>
 #                      (default: var_icecast_host from the ct script,
 #                      else 127.0.0.1, the tap formula service bind.
@@ -30,8 +29,8 @@ update_os
 #   TAP_ARCH           Tap package arch (default: linux-x86_64, the
 #                      only arch the standalone pipeline publishes for
 #                      this package)
-#   TAP_RELEASE_BASE   Tap release base override (default: the
-#                      per-package icecast-latest rolling release)
+#   TAP_RELEASE_BASE   Optional tap release base override (unset by
+#                      default; tap-pkg.func resolves icecast-<version>)
 # The tap package is a self-locating launcher plus the upstream 2.5.0
 # server binary, bundled runtime libraries (libigloo, librhash,
 # libtheora, libspeex, libcrypt and the openssl@4 closure) and the

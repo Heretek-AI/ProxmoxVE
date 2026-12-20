@@ -14,13 +14,10 @@ network_check
 update_os
 
 # Chandra OCR settings. All values can be preset for unattended installs.
-#   CHANDRA_OCR_VERSION         Tap package version (default: 0.3.0, the
-#                               version pinned by homebrew-tap
-#                               pkg/packages.json and its formula). The
-#                               published manifest uses the per-package
-#                               "releases" schema, which tap-pkg latest
-#                               resolution cannot read, so keep the exact
-#                               pin.
+#   CHANDRA_OCR_VERSION         Tap package version (default: "latest",
+#                               resolved dynamically from homebrew-tap
+#                               pkg/packages.json; set
+#                               CHANDRA_OCR_VERSION to pin a fixed version).
 #   CHANDRA_OCR_HOST            Bind host written to CHANDRA_HOST in the
 #                               env file (default: var_chandra_ocr_host
 #                               from the ct script, else 127.0.0.1). The
@@ -48,10 +45,9 @@ update_os
 #   TAP_ARCH                    Tap package arch (default: linux-x86_64,
 #                               the only arch the standalone pipeline
 #                               publishes for this package).
-#   TAP_RELEASE_BASE            Tap release base override (default: the
-#                               per-package chandra-ocr-latest rolling
-#                               release, which carries the pinned 0.3.0
-#                               artifact, manifest and SHA256SUMS).
+#   TAP_RELEASE_BASE            Optional tap release base override (unset by
+#                               default; tap-pkg.func resolves
+#                               chandra-ocr-<version>).
 # The tap package is base-install only: the upstream chandra_cli/viewer
 # Python deps (no hf extra, no torch/transformers/vLLM) are venv-free
 # cp312 wheels under libexec/site-packages and require CPython 3.12 on

@@ -15,11 +15,11 @@ update_os
 
 # Pydio Cells Home settings. All values can be preset for unattended
 # installs.
-#   PYDIO_CELLS_HOME_VERSION  Tap package version (default: 4.4.19, the
-#                             version pinned by the homebrew-tap formula
-#                             and pkg/packages.json). Keep the pin in step
-#                             with the tap package; see the releases-shaped
-#                             manifest note at tap_pkg_install below.
+#   PYDIO_CELLS_HOME_VERSION  Tap package version (default: "latest",
+#                             resolved dynamically from homebrew-tap
+#                             pkg/packages.json; set
+#                             PYDIO_CELLS_HOME_VERSION to pin an
+#                             explicit version).
 #   PYDIO_CELLS_HOME_HOST     Site bind host written to the env file as
 #                             CELLS_SITE_BIND (default: var_pydio_cells_home_host
 #                             from the ct script, else 127.0.0.1, the tap
@@ -35,9 +35,9 @@ update_os
 #   TAP_ARCH                  Tap package arch (default: linux-x86_64, the
 #                             only arch the standalone pipeline publishes
 #                             for this package)
-#   TAP_RELEASE_BASE          Tap release base override (default: the
-#                             per-package pydio-cells-home-latest rolling
-#                             release)
+#   TAP_RELEASE_BASE          Optional tap release base override (unset by
+#                             default; tap-pkg.func resolves
+#                             pydio-cells-home-<version>)
 # The tap package is the pinned upstream Cells Home Edition 4.4.19
 # linux-amd64 release zip: the static Go cells server (embedded web UI,
 # Caddy gateway and migrations) plus the glibc-only cells-fuse offline

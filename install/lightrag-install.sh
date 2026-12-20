@@ -14,19 +14,14 @@ network_check
 update_os
 
 # LightRAG settings. All values can be preset for unattended installs.
-#   LIGHTRAG_VERSION    Tap package version (default: 1.5.8, the
-#                       version pinned by the homebrew-tap formula
-#                       and pkg/packages.json. The pinned default is
-#                       the working path: the published manifest uses
-#                       the per-package "releases" schema, which
-#                       tap-pkg latest resolution cannot read)
+#   LIGHTRAG_VERSION    Tap package version (default: "latest", resolved
+#                       dynamically from homebrew-tap pkg/packages.json;
+#                       set LIGHTRAG_VERSION to pin an explicit version)
 #   TAP_ARCH            Tap package arch (default: linux-x86_64, the
 #                       only arch the standalone pipeline publishes
 #                       for this package)
-#   TAP_RELEASE_BASE    Tap release base override (default: the
-#                       per-package lightrag-latest rolling release,
-#                       which carries the pinned 1.5.8 artifact,
-#                       manifest and SHA256SUMS)
+#   TAP_RELEASE_BASE    Optional tap release base override (unset by
+#                       default; tap-pkg.func resolves lightrag-<version>)
 # The tap package requires CPython 3.12 on PATH as python3.12 (the
 # packaged wheels are cp312 builds; the launcher refuses any other
 # minor), provisioned below via setup_uv, and a system libcairo

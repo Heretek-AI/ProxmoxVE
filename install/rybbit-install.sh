@@ -14,15 +14,10 @@ network_check
 update_os
 
 # Rybbit settings. All values can be preset for unattended installs.
-#   RYBBIT_VERSION        Tap package version (default: 2.10.0, the
-#                         version pinned by the homebrew-tap formula
-#                         and pkg/packages.json; "latest" resolves
-#                         from the per-package rybbit-latest rolling
-#                         release). The version stays pinned on
-#                         purpose: the rolling manifest.json only
-#                         names its own releases, so latest-style
-#                         resolution fails closed on it (see
-#                         TAP_RELEASE_BASE below).
+#   RYBBIT_VERSION        Tap package version (default: "latest",
+#                         resolved dynamically from homebrew-tap
+#                         pkg/packages.json; set RYBBIT_VERSION
+#                         explicitly to pin a fixed version).
 #   RYBBIT_HOST           Frontend bind written to the env file
 #                         (default: var_rybbit_host from the ct
 #                         script, else 127.0.0.1, the tap formula
@@ -58,9 +53,8 @@ update_os
 #   TAP_ARCH              Tap package arch (default: linux-x86_64,
 #                         the only arch the standalone pipeline
 #                         publishes for this package)
-#   TAP_RELEASE_BASE      Tap release base override (default: the
-#                         per-package rybbit-latest rolling release,
-#                         or rybbit-<version> when a version is pinned)
+#   TAP_RELEASE_BASE      Optional tap release base override (unset by
+#                         default; tap-pkg.func resolves rybbit-<version>)
 # The tap package is a launcher supervising backend + Next.js client
 # + embedded nginx frontend together. Three datastores are required
 # upstream and all three run in this container (apt/PostgreSQL 17

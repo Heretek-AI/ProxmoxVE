@@ -14,8 +14,9 @@ network_check
 update_os
 
 # Distributed Llama settings. All values can be preset for unattended installs.
-#   DLLAMA_VERSION    Tap package version (default: 0.17.1, the version pinned
-#                     by homebrew-tap pkg/packages.json and its formula)
+#   DLLAMA_VERSION    Tap package version (default: "latest", resolved
+#                     dynamically from homebrew-tap pkg/packages.json; set
+#                     DLLAMA_VERSION to pin an explicit version)
 #   DLLAMA_HOST       Listen address written to the env file as DLLAMA_HOST
 #                     (default: var_distributed_llama_host from the ct
 #                     script, else 127.0.0.1, the tap formula service bind).
@@ -27,8 +28,8 @@ update_os
 #                     upstream's dllama-api default is 9990)
 #   TAP_ARCH          Tap package arch (default: linux-x86_64, the only arch
 #                     the standalone pipeline publishes for this package)
-#   TAP_RELEASE_BASE  Tap release base override (default: the per-package
-#                     distributed-llama-latest rolling release)
+#   TAP_RELEASE_BASE  Optional tap release base override (unset by default;
+#                     tap-pkg.func resolves distributed-llama-<version>)
 # The tap package is the native dllama CLI/worker plus the dllama-api
 # OpenAI-compatible server and a self-locating launcher. No model weights are
 # bundled in the package: the installer downloads upstream's small default

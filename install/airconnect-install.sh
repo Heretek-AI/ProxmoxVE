@@ -14,9 +14,9 @@ network_check
 update_os
 
 # AirConnect settings. All values can be preset for unattended installs.
-#   AIRCONNECT_VERSION       Tap package version (default: 1.12.7, the
-#                            version pinned by homebrew-tap
-#                            pkg/packages.json and its formula)
+#   AIRCONNECT_VERSION       Tap package version (default: "latest", resolved
+#                            dynamically from homebrew-tap pkg/packages.json;
+#                            set AIRCONNECT_VERSION to pin an explicit version)
 #   AIRCONNECT_BIND          Optional upstream -b interface name (up to 15
 #                            chars) or IPv4 address other than 0.0.0.0
 #                            (default: var_airconnect_bind, else empty so
@@ -30,8 +30,8 @@ update_os
 #   TAP_ARCH                 Tap package arch (default: linux-x86_64, the
 #                            only arch the standalone pipeline publishes
 #                            for this package)
-#   TAP_RELEASE_BASE         Tap release base override (default: the
-#                            per-package airconnect-latest rolling release)
+#   TAP_RELEASE_BASE         Optional tap release base override (unset by
+#                            default; tap-pkg.func resolves airconnect-<version>)
 # AirConnect is a LAN discovery daemon, not a web application: it has
 # no web UI, fixed management HTTP port, database or credentials (it does
 # start a per-stream audio HTTP server on a dynamic port in the streaming

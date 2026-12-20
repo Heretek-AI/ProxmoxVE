@@ -14,9 +14,9 @@ network_check
 update_os
 
 # Lemmy settings. All values can be preset for unattended installs.
-#   LEMMY_VERSION       Tap package version (default: 0.19.22, the
-#                       version pinned by the homebrew-tap formula;
-#                       "latest" resolves from the tap manifest)
+#   LEMMY_VERSION       Tap package version (default: "latest", resolved
+#                       dynamically from homebrew-tap pkg/packages.json;
+#                       set LEMMY_VERSION to pin an explicit version)
 #   LEMMY_HOSTNAME      Public domain for the config hostname:
 #                       (default: var_lemmy_hostname from the ct
 #                       script, else the placeholder lemmy.local).
@@ -32,9 +32,8 @@ update_os
 #   TAP_ARCH            Tap package arch (default: linux-x86_64, the
 #                       only arch the standalone pipeline publishes
 #                       for this package)
-#   TAP_RELEASE_BASE    Tap release base override (default: the
-#                       per-package lemmy-latest rolling release, or
-#                       lemmy-<version> when a version is pinned)
+#   TAP_RELEASE_BASE    Optional tap release base override (unset by
+#                       default; tap-pkg.func resolves lemmy-<version>)
 # PostgreSQL 16 runs in this container (core setup_postgresql /
 # setup_postgresql_db); the binary's embedded migrations run against
 # it at first start. pict-rs and the lemmy-ui web frontend are NOT

@@ -14,10 +14,10 @@ network_check
 update_os
 
 # prefetcharr settings. All values can be preset for unattended installs.
-#   PREFETCHARR_VERSION              Tap package version (default: 1.7.1,
-#                                    the version pinned by homebrew-tap
-#                                    pkg/packages.json; "latest" resolves
-#                                    from the tap manifest)
+#   PREFETCHARR_VERSION              Tap package version (default: "latest",
+#                                    resolved dynamically from homebrew-tap
+#                                    pkg/packages.json; set PREFETCHARR_VERSION
+#                                    to pin an explicit version)
 #   PREFETCHARR_MEDIA_SERVER_TYPE    Media server kind: Jellyfin, Emby,
 #                                    Plex, or Tautulli (default:
 #                                    var_prefetcharr_media_server_type,
@@ -40,10 +40,9 @@ update_os
 #   TAP_ARCH                         Tap package arch (default: linux-x86_64,
 #                                    the only arch the standalone pipeline
 #                                    publishes for this package)
-#   TAP_RELEASE_BASE                 Tap release base override (default: the
-#                                    per-package prefetcharr-latest rolling
-#                                    release, or prefetcharr-<version> when
-#                                    a version is pinned)
+#   TAP_RELEASE_BASE                 Optional tap release base override (unset
+#                                    by default; tap-pkg.func resolves
+#                                    prefetcharr-<version>)
 # prefetcharr is a Rust polling daemon: it periodically polls a
 # Jellyfin/Emby/Plex/Tautulli media server for active TV playback and
 # asks Sonarr to monitor and search upcoming episodes/seasons. It

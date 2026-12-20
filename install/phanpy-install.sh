@@ -117,7 +117,7 @@ phanpy_env_host() {
 phanpy_probe_host() {
   local host="$1"
   case "$host" in
-  0.0.0.0 | 127.* | localhost)
+  0.0.0.0 | localhost)
     printf '%s\n' "127.0.0.1"
     ;;
   *)

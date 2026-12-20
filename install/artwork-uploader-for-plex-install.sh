@@ -15,61 +15,34 @@ update_os
 
 # Artwork Uploader for Plex settings. All values can be preset for
 # unattended installs.
-#   ARTWORK_UPLOADER_VERSION  Tap package version (default: 1.7.0, the
-#                             version pinned by homebrew-tap
-#                             pkg/packages.json and its formula). The
-#                             exact pin is the working path: the published
-#                             per-package manifest uses the releases schema
-#                             (schema_version/package/latest/releases),
-#                             which tap-pkg latest resolution cannot read.
+#   ARTWORK_UPLOADER_VERSION  Upstream GitHub tag (default: latest, resolved
+#                             from GitHub releases; e.g. v1.7.0 to pin).
 #   ARTWORK_UPLOADER_HOST     Listen address written to the env file as
 #                             ARTWORK_UPLOADER_HOST (default:
-#                             var_artwork_uploader_host from the ct script,
-#                             else 127.0.0.1, the tap formula launcher
-#                             default). Set 0.0.0.0 or a LAN address only
-#                             behind a TLS reverse proxy: the Flask server
-#                             speaks plain HTTP.
+#                             var_artwork_uploader_host from ct, else 127.0.0.1).
 #   ARTWORK_UPLOADER_PORT     Listen port (default: var_artwork_uploader_port
-#                             from the ct script, else 18151, the tap
-#                             registry port; upstream's default is 4567)
-#   TAP_ARCH                  Tap package arch (default: linux-x86_64, the
-#                             only arch the standalone pipeline publishes
-#                             for this package)
-#   TAP_RELEASE_BASE          Tap release base override (default: the
-#                             per-package artwork-uploader-for-plex-latest
-#                             rolling release)
-# The standalone package is a self-locating launcher over the Flask app
-# sources and pinned cp314 wheels (cpython@3.14 provisioned below via
-# setup_uv). Plex is external and required for artwork operations: the
-# web UI starts and /api/health answers before Plex is configured, and the
-# operator enters the Plex base URL/token and libraries in Settings. The
-# app's state is cwd-relative; ARTWORK_UPLOADER_VAR points at the stable
-# /opt/artwork-uploader-for-plex/var/artwork-uploader-for-plex tree outside
-# the versioned tap keg, so updates swap only /opt/.../current. The
-# installer seeds config/config.json (mode 0600) once from the packaged
-# pristine config.json.example sample, inserting a generated webhook_token
-# (used only if Sonarr/Radarr webhooks are enabled later in Settings), and
-# never overwrites an existing config or env file. Upstream authentication
-# is off by default: enable Basic Auth/OIDC in Settings before exposing the
-# service beyond loopback.
-ARTWORK_UPLOADER_VERSION="${ARTWORK_UPLOADER_VERSION:-1.7.0}"
+#                             from ct, else 18151; upstream default is 4567).
+# Native direct install via uv (CPython 3.14) and upstream GitHub release
+# source archive. Plex is external and configured in the web UI Settings.
+# config/config.json (mode 0600) is seeded once from config.json.example
+# with a generated webhook_token and preserved across updates/reinstalls.
+ARTWORK_UPLOADER_VERSION="${ARTWORK_UPLOADER_VERSION:-latest}"
 ARTWORK_UPLOADER_HOST="${ARTWORK_UPLOADER_HOST:-${var_artwork_uploader_host:-127.0.0.1}}"
 ARTWORK_UPLOADER_PORT="${ARTWORK_UPLOADER_PORT:-${var_artwork_uploader_port:-18151}}"
-TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
-readonly AU_SLUG="artwork-uploader-for-plex"
-readonly AU_DIR="/opt/artwork-uploader-for-plex"
-readonly AU_VAR_DIR="${AU_DIR}/var/artwork-uploader-for-plex"
-readonly AU_ENV_FILE="${AU_DIR}/artwork-uploader-for-plex.env"
-readonly AU_CONFIG_DIR="${AU_VAR_DIR}/config"
-readonly AU_CONFIG_FILE="${AU_CONFIG_DIR}/config.json"
-readonly AU_BULK_DIR="${AU_VAR_DIR}/bulk_imports"
-readonly AU_LOG_DIR="${AU_VAR_DIR}/logs"
-readonly AU_SAMPLE_CONFIG="${AU_DIR}/current/share/artwork-uploader-for-plex/config.json.example"
-readonly AU_BIN="/usr/local/bin/artwork-uploader-for-plex"
+AU_SLUG="artwork-uploader-for-plex"
+AU_DIR="/opt/artwork-uploader-for-plex"
+AU_APP_DIR="${AU_DIR}/app"
+AU_VENV_DIR="${AU_DIR}/.venv"
+AU_VAR_DIR="${AU_DIR}/var/artwork-uploader-for-plex"
+AU_ENV_FILE="${AU_DIR}/artwork-uploader-for-plex.env"
+AU_CONFIG_DIR="${AU_VAR_DIR}/config"
+AU_CONFIG_FILE="${AU_CONFIG_DIR}/config.json"
+AU_BULK_DIR="${AU_VAR_DIR}/bulk_imports"
+AU_LOG_DIR="${AU_VAR_DIR}/logs"
+AU_SAMPLE_CONFIG="${AU_APP_DIR}/config/config.json.example"
+AU_VERSION_FILE="${AU_DIR}/.installed-version"
+AU_BIN="/usr/local/bin/artwork-uploader-for-plex"
 
-# Loopback, wildcard, localhost, or a dotted-quad IPv4 address with each
-# octet in range. Anything else (host names, paths, whitespace, IPv6
-# literals) never reaches the env file.
 au_host_valid() {
   local host="$1" o1 o2 o3 o4 octet
   case "$host" in
@@ -77,7 +50,6 @@ au_host_valid() {
     return 0
     ;;
   *)
-    # Anything else falls through to the dotted-quad IPv4 check below.
     ;;
   esac
   if [[ "$host" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
@@ -103,7 +75,6 @@ au_port_valid() {
     return 1
     ;;
   *)
-    # All-digit port passes through; the range check below applies.
     ;;
   esac
   if ((port < 1 || port > 65535)); then
@@ -120,20 +91,16 @@ if ! au_host_valid "$ARTWORK_UPLOADER_HOST"; then
   msg_error "Invalid ARTWORK_UPLOADER_HOST value: $ARTWORK_UPLOADER_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
   exit 1
 fi
-if [[ "$ARTWORK_UPLOADER_VERSION" == "latest" || ! "$ARTWORK_UPLOADER_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$ARTWORK_UPLOADER_VERSION" == *".."* ]]; then
-  msg_error "Invalid ARTWORK_UPLOADER_VERSION value: $ARTWORK_UPLOADER_VERSION (expected an exact version such as 1.7.0)"
+if [[ "$ARTWORK_UPLOADER_VERSION" != "latest" && (! "$ARTWORK_UPLOADER_VERSION" =~ ^v?[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$ARTWORK_UPLOADER_VERSION" == *".."*) ]]; then
+  msg_error "Invalid ARTWORK_UPLOADER_VERSION value: $ARTWORK_UPLOADER_VERSION"
   exit 1
 fi
 
-# Read one KEY from the per-service env file without printing secrets to
-# the terminal. Callers pass only the fixed key names below.
 au_env_value() {
   local key="$1"
   sed -n "s/^${key}=//p" "$AU_ENV_FILE" 2>/dev/null | tail -n 1
 }
 
-# ARTWORK_UPLOADER_HOST/PORT from the env file (operator-editable after
-# install), falling back to the validated install-time values.
 au_env_host() {
   local host=""
   if [[ -s "$AU_ENV_FILE" ]]; then
@@ -161,8 +128,6 @@ au_env_port() {
   printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 au_probe_host() {
   local host="$1"
   case "$host" in
@@ -175,11 +140,6 @@ au_probe_host() {
   esac
 }
 
-# One bounded probe of the upstream health route. Upstream v1.7.0
-# (web_routes.py health_report) answers GET /api/health publicly with
-# HTTP 200 and JSON {"status":"healthy","timestamp":...,"version":"1.7.0"}
-# even before Plex is configured. The probe checks both the 200 status
-# and the status/healthy tokens in the body.
 au_health_once() {
   local probe_url="$1" probe code body
   probe="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
@@ -204,8 +164,6 @@ au_wait_for_health() {
   return 1
 }
 
-# Seed the mode-0600 service env file once; an existing file (operator
-# edits preserved across reinstalls/updates) is never overwritten.
 au_seed_env_file() {
   if [[ -s "$AU_ENV_FILE" ]]; then
     msg_info "Existing ${AU_ENV_FILE} preserved"
@@ -215,9 +173,6 @@ au_seed_env_file() {
       {
         printf '# Artwork Uploader for Plex service environment (systemd EnvironmentFile, mode 0600).\n'
         printf '# Apply edits with: systemctl restart artwork-uploader-for-plex\n'
-        printf '# No application secret is generated here: the Plex token, OIDC\n'
-        printf '# client secret, basic-auth hash and generated webhook_token live in\n'
-        printf '# config/config.json (mode 0600) under ARTWORK_UPLOADER_VAR. Keep it private.\n'
         printf 'ARTWORK_UPLOADER_HOST=%s\n' "$ARTWORK_UPLOADER_HOST"
         printf 'ARTWORK_UPLOADER_PORT=%s\n' "$ARTWORK_UPLOADER_PORT"
         printf 'ARTWORK_UPLOADER_VAR=%s\n' "$AU_VAR_DIR"
@@ -229,9 +184,6 @@ au_seed_env_file() {
   chmod 600 "$AU_ENV_FILE"
 }
 
-# Seed config/config.json once from the packaged pristine sample; an
-# existing operator config is never overwritten. The generated
-# webhook_token is written only into the mode-0600 config, never printed.
 au_seed_config_file() {
   if [[ -s "$AU_CONFIG_FILE" ]]; then
     msg_info "Existing ${AU_CONFIG_FILE} preserved"
@@ -239,7 +191,7 @@ au_seed_config_file() {
     return 0
   fi
   if [[ ! -s "$AU_SAMPLE_CONFIG" ]]; then
-    msg_error "Packaged pristine config sample not found at ${AU_SAMPLE_CONFIG}; refusing to invent configuration."
+    msg_error "Pristine config sample not found at ${AU_SAMPLE_CONFIG}; refusing to invent configuration."
     return 1
   fi
   (
@@ -259,101 +211,123 @@ au_seed_config_file() {
   mv -f "$au_config_tmp" "$AU_CONFIG_FILE"
   chmod 600 "$AU_CONFIG_FILE"
   unset au_webhook_token au_config_tmp
-  msg_ok "Seeded ${AU_CONFIG_FILE} (mode 0600) from the packaged sample with a generated webhook_token (never printed)"
+  msg_ok "Seeded ${AU_CONFIG_FILE} (mode 0600) from the upstream sample with a generated webhook_token (never printed)"
 }
 
 msg_info "Installing Dependencies"
-$STD apt install -y \
+$STD apt-get install -y \
   ca-certificates \
   curl \
   jq \
-  openssl \
-  zstd
+  openssl
 msg_ok "Installed Dependencies"
 
 msg_info "Installing CPython 3.14 via uv"
 PYTHON_VERSION="3.14" setup_uv
 au_python_bin="$(uv python find 3.14 2>/dev/null || true)"
 if [[ -z "$au_python_bin" || ! -x "$au_python_bin" ]]; then
-  msg_error "CPython 3.14 not found after setup_uv (uv python find 3.14 returned: ${au_python_bin:-empty}); refusing to enable a service the launcher would reject."
+  msg_error "CPython 3.14 not found after setup_uv (uv python find 3.14 returned: ${au_python_bin:-empty})."
   exit 1
 fi
-# The standalone launcher resolves the bare name python3.14 from PATH;
-# put the uv-managed interpreter on PATH for it and for the service.
 ln -sf "$au_python_bin" /usr/local/bin/python3.14
 unset au_python_bin
 au_python_minor="$(python3.14 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")' 2>/dev/null || true)"
 if [[ "$au_python_minor" != "3.14" ]]; then
-  msg_error "Artwork Uploader requires CPython 3.14.x (found: ${au_python_minor:-none}); refusing to enable a service the launcher would reject."
+  msg_error "Artwork Uploader requires CPython 3.14.x (found: ${au_python_minor:-none})."
   exit 1
 fi
 unset au_python_minor
 msg_ok "Installed CPython 3.14 ($(python3.14 --version 2>/dev/null))"
 
-msg_info "Fetching tap-pkg helper"
-mkdir -p /usr/local/lib/heretek
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/heretek/tap-pkg.func \
-  "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
-
-# The standalone publish job creates per-package rolling/versioned
-# releases (artwork-uploader-for-plex-latest / -<version>, both with
-# --latest=false), so the repository-wide releases/latest/download
-# default in tap-pkg.func never resolves to this package. Point the
-# helper at the rolling tag unless the operator preset TAP_RELEASE_BASE;
-# tap-pkg.func keeps a preset value. The rolling release carries the
-# pinned 1.7.0 artifact, manifest and SHA256SUMS, and the exact version
-# pin bypasses tap-pkg latest resolution, which cannot read the
-# per-package releases schema.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/artwork-uploader-for-plex-latest"
-  export TAP_RELEASE_BASE
+if [[ "$ARTWORK_UPLOADER_VERSION" == "latest" ]]; then
+  msg_info "Resolving latest Artwork Uploader for Plex release"
+  ARTWORK_UPLOADER_VERSION="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 \
+    "https://api.github.com/repos/mscodemonkey/artwork-uploader-plex/releases/latest" | jq -r '.tag_name // empty')"
+else
+  ARTWORK_UPLOADER_VERSION="v${ARTWORK_UPLOADER_VERSION#v}"
 fi
-
-msg_info "Installing Artwork Uploader for Plex from the homebrew-tap standalone release"
-if ! tap_pkg_install "$AU_SLUG" "$ARTWORK_UPLOADER_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of artwork-uploader-for-plex failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=artwork-uploader-for-plex); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
+if [[ -z "$ARTWORK_UPLOADER_VERSION" || ! "$ARTWORK_UPLOADER_VERSION" =~ ^v?[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$ARTWORK_UPLOADER_VERSION" == *".."* ]]; then
+  msg_error "Could not resolve a valid Artwork Uploader for Plex release tag (got: ${ARTWORK_UPLOADER_VERSION:-empty})."
   exit 1
 fi
-if [[ ! -x "${AU_DIR}/current/bin/${AU_SLUG}" ]]; then
-  msg_error "Tap package activated but ${AU_DIR}/current/bin/${AU_SLUG} is missing or not executable."
-  exit 1
-fi
-ln -sf "${AU_DIR}/current/bin/${AU_SLUG}" "$AU_BIN"
-msg_ok "Installed Artwork Uploader for Plex from the tap ($(artwork-uploader-for-plex --version 2>/dev/null || printf 'version probe failed'))"
 
-# The launcher embeds its Python runtime path. In the standalone package
-# that is relocated to "python3.14" from PATH; an absolute path that does
-# not exist here means the package was not relocated for standalone
-# hosts. Fail closed instead of writing a service that cannot start.
-au_launcher_python="$(sed -n 's/^ARTWORK_UPLOADER_PYTHON="\(.*\)"$/\1/p' "$(readlink -f "${AU_DIR}/current/bin/${AU_SLUG}")" | head -n 1)"
-case "$au_launcher_python" in
-/*)
-  if [[ ! -x "$au_launcher_python" ]]; then
-    msg_error "Artwork Uploader launcher points at nonexistent Python runtime ${au_launcher_python}; the standalone package is not relocated for this host yet. Refusing to enable a dead service."
-    exit 1
-  fi
-  ;;
-python3.14 | "")
-  if [[ -z "$au_launcher_python" ]]; then
-    msg_error "Artwork Uploader launcher is missing ARTWORK_UPLOADER_PYTHON; refusing to enable a dead service."
-    exit 1
-  fi
-  if ! command -v python3.14 >/dev/null 2>&1; then
-    msg_error "Artwork Uploader launcher Python runtime 'python3.14' is not on PATH."
-    exit 1
-  fi
-  ;;
-*)
-  if ! command -v "$au_launcher_python" >/dev/null 2>&1; then
-    msg_error "Artwork Uploader launcher Python runtime '${au_launcher_python}' is not on PATH."
-    exit 1
-  fi
-  ;;
+msg_info "Downloading and Installing Artwork Uploader for Plex ${ARTWORK_UPLOADER_VERSION}"
+mkdir -p "$AU_DIR" "$AU_APP_DIR"
+au_tarball="/tmp/${AU_SLUG}-${ARTWORK_UPLOADER_VERSION}.tar.gz"
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 \
+  "https://github.com/mscodemonkey/artwork-uploader-plex/archive/refs/tags/${ARTWORK_UPLOADER_VERSION}.tar.gz" -o "$au_tarball"
+rm -rf "$AU_APP_DIR"
+mkdir -p "$AU_APP_DIR"
+tar -xzf "$au_tarball" -C "$AU_APP_DIR" --strip-components=1
+rm -f "$au_tarball"
+unset au_tarball
+
+python3 - "$AU_APP_DIR" <<'PY'
+import pathlib, sys
+
+app_dir = pathlib.Path(sys.argv[1])
+main_py = app_dir / "artwork_uploader.py"
+text = main_py.read_text(encoding="utf-8")
+old_bind = "web_routes.start_web_server(web_app, DEFAULT_WEB_HOST, port or DEFAULT_WEB_PORT, globals.debug)"
+new_bind = (
+    'web_routes.start_web_server(web_app, os.environ.get("ARTWORK_UPLOADER_HOST", "127.0.0.1"), '
+    "port or DEFAULT_WEB_PORT, globals.debug)"
+)
+if old_bind in text:
+    main_py.write_text(text.replace(old_bind, new_bind, 1), encoding="utf-8")
+
+util_py = app_dir / "services" / "utility_service.py"
+utext = util_py.read_text(encoding="utf-8")
+old_dir = "return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))"
+if old_dir in utext:
+    util_py.write_text(utext.replace(old_dir, "return os.getcwd()", 1), encoding="utf-8")
+PY
+
+$STD uv venv "$AU_VENV_DIR" --python 3.14
+$STD uv pip install --python "${AU_VENV_DIR}/bin/python" --no-cache -r "${AU_APP_DIR}/requirements.txt"
+
+cat <<'LAUNCHER_EOF' >"$AU_BIN"
+#!/usr/bin/env bash
+set -euo pipefail
+
+AU_BASE="/opt/artwork-uploader-for-plex"
+AU_APP="${AU_BASE}/app"
+AU_PYTHON="${AU_BASE}/.venv/bin/python"
+AU_VAR_DEFAULT="${AU_BASE}/var/artwork-uploader-for-plex"
+
+case "${1:-}" in
+  -h|--help)
+    cat <<'USAGE'
+Usage: artwork-uploader-for-plex [--version|--help] [upstream args]
+USAGE
+    exit 0
+    ;;
+  --version)
+    ver="$(cat "${AU_BASE}/.installed-version" 2>/dev/null || echo unknown)"
+    printf 'artwork-uploader-for-plex %s\n' "$ver"
+    exit 0
+    ;;
+  *)
+    ;;
 esac
-unset au_launcher_python
+
+ARTWORK_UPLOADER_VAR="${ARTWORK_UPLOADER_VAR:-$AU_VAR_DEFAULT}"
+ARTWORK_UPLOADER_HOST="${ARTWORK_UPLOADER_HOST:-127.0.0.1}"
+ARTWORK_UPLOADER_PORT="${ARTWORK_UPLOADER_PORT:-18151}"
+
+mkdir -p -- "$ARTWORK_UPLOADER_VAR/config" "$ARTWORK_UPLOADER_VAR/bulk_imports" "$ARTWORK_UPLOADER_VAR/logs"
+chmod 700 "$ARTWORK_UPLOADER_VAR" 2>/dev/null || true
+
+export ARTWORK_UPLOADER_HOST ARTWORK_UPLOADER_PORT
+export PYTHONPATH="${AU_APP}${PYTHONPATH:+:$PYTHONPATH}"
+cd -- "$ARTWORK_UPLOADER_VAR"
+if (($# == 0)); then
+  set -- --port "$ARTWORK_UPLOADER_PORT"
+fi
+exec "$AU_PYTHON" "$AU_APP/artwork_uploader.py" "$@"
+LAUNCHER_EOF
+chmod 0755 "$AU_BIN"
+msg_ok "Installed Artwork Uploader for Plex ${ARTWORK_UPLOADER_VERSION}"
 
 msg_info "Creating Artwork Uploader data directories"
 mkdir -p "$AU_CONFIG_DIR" "$AU_BULK_DIR" "$AU_LOG_DIR"
@@ -398,6 +372,7 @@ if ! au_wait_for_health; then
   msg_error "Artwork Uploader did not pass the /api/health probe within 120 seconds on $(au_env_host):$(au_env_port). Check: journalctl -u ${AU_SLUG}"
   exit 1
 fi
+printf '%s\n' "$ARTWORK_UPLOADER_VERSION" >"$AU_VERSION_FILE"
 msg_ok "Artwork Uploader health probe passed"
 
 case "$(au_env_host)" in
@@ -405,10 +380,10 @@ case "$(au_env_host)" in
   msg_info "Note: Artwork Uploader binds loopback ($(au_env_host):$(au_env_port)) in plain HTTP. Open the web UI, go to Settings, enter your external Plex base URL/token and libraries, and enable Basic Auth or OIDC before exposing the service beyond loopback; for LAN or public use put a TLS reverse proxy in front and restart: systemctl restart ${AU_SLUG}."
   ;;
 *)
-  msg_info "Warning: Artwork Uploader binds $(au_env_host):$(au_env_port) in plain HTTP (the packaged Flask server has no TLS listener configured). Do not expose it raw to the internet; front it with a TLS reverse proxy and/or restrict it to a trusted network, and enable Basic Auth or OIDC in Settings."
+  msg_info "Warning: Artwork Uploader binds $(au_env_host):$(au_env_port) in plain HTTP (the Flask server has no TLS listener configured). Do not expose it raw to the internet; front it with a TLS reverse proxy and/or restrict it to a trusted network, and enable Basic Auth or OIDC in Settings."
   ;;
 esac
-msg_info "Note: state lives under ${AU_VAR_DIR} outside the versioned tap keg (config/config.json mode 0600, bulk_imports/, logs/); the service env file ${AU_ENV_FILE} is mode 0600. Plex is external and required for artwork operations; authentication is off upstream by default, and Kometa auto-run needs the Docker CLI plus a Docker daemon/socket running a Kometa container, which this package does not bundle (Kometa asset-directory mode works with an operator path)."
+msg_info "Note: state lives under ${AU_VAR_DIR} (config/config.json mode 0600, bulk_imports/, logs/); the service env file ${AU_ENV_FILE} is mode 0600. Plex is external and required for artwork operations; authentication is off upstream by default."
 
 motd_ssh
 customize

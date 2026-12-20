@@ -3,74 +3,261 @@ COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.co
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
 # shellcheck source=/dev/null
 source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
-# Author: BillyOutlast
+# Copyright (c) 2021-2026 community-scripts ORG
+# Author: Heretek-AI
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/DartSteven/Nutify
 
 APP="Nutify"
-var_tags="${var_tags:-monitoring;ups;network-ups-tools}"
+var_tags="${var_tags:-ups;monitoring;nut}"
 var_cpu="${var_cpu:-2}"
-var_ram="${var_ram:-2048}"
-var_disk="${var_disk:-16}"
+var_ram="${var_ram:-4096}"
+var_disk="${var_disk:-8}"
 var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
 header_info "$APP"
 variables
-# Guarantee the slug matches install/nutify-install.sh regardless of
-# how variables() derives NSAPP/var_install from APP.
 NSAPP="nutify"
 var_install="${NSAPP}-install"
 color
 catch_errors
 
-# Per-service env file (operator-editable, mode 0600), holding the
-# generated SECRET_KEY and the stable NUTIFY_VAR path. The probe port
-# is read back from the seeded app config with the tap registry port
-# 18039 as the fallback when a value is unset or malformed.
-NUTIFY_APP_SETTINGS="/opt/nutify/var/nutify/app/config/settings.txt"
+NUTIFY_DEFAULT_HOST="127.0.0.1"
+NUTIFY_DEFAULT_PORT="18039"
+NUTIFY_DEFAULT_VERSION="0.3.0"
+NUTIFY_ROOT="/opt/nutify"
+NUTIFY_ENV_FILE="${NUTIFY_ROOT}/nutify.env"
+NUTIFY_VAR_DIR="${NUTIFY_ROOT}/var/nutify"
+NUTIFY_GITHUB_REPO="DartSteven/Nutify"
 
-nutify_settings_port() {
-  local port=""
-  if [[ -s "$NUTIFY_APP_SETTINGS" ]]; then
-    port="$(sed -n 's/^[[:space:]]*SERVER_PORT[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$NUTIFY_APP_SETTINGS" | head -n 1)"
-  fi
-  case "$port" in
-  '' | *[!0-9]*)
-    port="18039"
-    ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
-  esac
-  if ((port < 1 || port > 65535)); then
-    port="18039"
-  fi
-  printf '%s\n' "$port"
+nutify_version_valid() {
+  local version="$1"
+  [[ -n "$version" && "$version" != "latest" && "$version" =~ ^v?[0-9]+(\.[0-9A-Za-z-]+)*$ ]]
 }
 
-# Bounded web probe: Nutify answers GET / with an HTTP 2xx/3xx once it
-# is serving (the setup wizard may answer with a redirect to the
-# first-run flow). Any other result keeps the loop going until the
-# deadline.
-nutify_wait_for_web() {
-  local port deadline code
-  port="$(nutify_settings_port)"
+nutify_env_value() {
+  local key="$1"
+  local line found=""
+  [[ -r "$NUTIFY_ENV_FILE" ]] || return 1
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%%$'\r'}"
+    line="${line#"${line%%[![:space:]]*}"}"
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    [[ "$line" == *=* ]] || continue
+    local lhs="${line%%=*}"
+    lhs="${lhs%"${lhs##*[![:space:]]}"}"
+    lhs="${lhs#export }"
+    lhs="${lhs#"${lhs%%[![:space:]]*}"}"
+    [[ "$lhs" == "$key" ]] || continue
+    local val="${line#*=}"
+    val="${val#"${val%%[![:space:]]*}"}"
+    val="${val%"${val##*[![:space:]]}"}"
+    if [[ "$val" != \"*\" && "$val" != \'*\' ]]; then
+      val="${val%%[[:space:]]#*}"
+      val="${val%"${val##*[![:space:]]}"}"
+    fi
+    if [[ ${#val} -ge 2 ]]; then
+      if [[ ( "$val" == \"*\" ) || ( "$val" == \'*\' ) ]]; then
+        val="${val:1:${#val}-2}"
+      fi
+    fi
+    found="$val"
+  done < "$NUTIFY_ENV_FILE"
+  if [[ -n "$found" ]]; then
+    printf '%s\n' "$found"
+    return 0
+  fi
+  return 1
+}
+
+nutify_settings_value() {
+  local key="$1" var_dir setting_file val
+  var_dir="$(nutify_env_value "NUTIFY_VAR" || true)"
+  var_dir="${var_dir:-$NUTIFY_VAR_DIR}"
+  setting_file="${var_dir}/app/config/settings.txt"
+  [[ -r "$setting_file" ]] || return 1
+  val="$(sed -n "s/^[[:space:]]*${key}[[:space:]]*=[[:space:]]*//p" "$setting_file" | tail -n 1)"
+  val="${val%%$'\r'}"
+  val="${val%%#*}"
+  val="${val%"${val##*[![:space:]]}"}"
+  [[ -n "$val" ]] || return 1
+  printf '%s\n' "$val"
+}
+
+nutify_config_host() {
+  local val
+  val="$(nutify_settings_value "SERVER_HOST" || true)"
+  if [[ -z "$val" ]]; then
+    val="$(nutify_env_value "NUTIFY_HOST" || true)"
+  fi
+  case "$val" in
+  '' | *[!A-Za-z0-9.:-]*) val="$NUTIFY_DEFAULT_HOST" ;;
+  *) ;;
+  esac
+  printf '%s\n' "$val"
+}
+
+nutify_config_port() {
+  local val
+  val="$(nutify_settings_value "SERVER_PORT" || true)"
+  if [[ -z "$val" ]]; then
+    val="$(nutify_env_value "NUTIFY_PORT" || true)"
+  fi
+  if [[ "$val" =~ ^[0-9]+$ ]] && (( 10#$val >= 1 && 10#$val <= 65535 )); then
+    printf '%s\n' "$((10#$val))"
+  else
+    printf '%s\n' "$NUTIFY_DEFAULT_PORT"
+  fi
+}
+
+nutify_probe_host() {
+  local host="$1"
+  case "$host" in
+  0.0.0.0 | 127.* | localhost | "") printf '127.0.0.1\n' ;;
+  ::) printf '127.0.0.1\n' ;;
+  \[*\]) printf '%s\n' "$host" ;;
+  *:*) printf '[%s]\n' "$host" ;;
+  *) printf '%s\n' "$host" ;;
+  esac
+}
+
+nutify_wait_for_health() {
+  local host port probe_host deadline code probe_url
+  local probe_scheme="${NUTIFY_PROBE_SCHEME:-http}"
+  case "$probe_scheme" in
+  http | https) ;;
+  *)
+    msg_error "Invalid NUTIFY_PROBE_SCHEME: ${probe_scheme} (expected http or https)"
+    return 1
+    ;;
+  esac
+  host="$(nutify_config_host)"
+  port="$(nutify_config_port)"
+  probe_host="$(nutify_probe_host "$host")"
+  probe_url="${probe_scheme}://${probe_host}:${port}/"
   deadline=$((SECONDS + 120))
-  while ((SECONDS < deadline)); do
-    code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "http://127.0.0.1:${port}/" 2>/dev/null || true)"
-    case "$code" in
-    2?? | 3??)
+  while (( SECONDS < deadline )); do
+    code="$(curl -sS --proto "=${probe_scheme}" --proto-redir "=${probe_scheme}" --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "$probe_url" 2>/dev/null || true)"
+    if [[ "$code" =~ ^[23][0-9]{2}$ ]]; then
       return 0
-      ;;
-    *)
-      # Not serving yet (still starting, or the service failed).
-      ;;
-    esac
-    sleep 3
+    fi
+    sleep 2
   done
   return 1
+}
+
+nutify_resolve_version() {
+  local requested="${1:-}"
+  if [[ -n "$requested" ]]; then
+    if ! nutify_version_valid "$requested"; then
+      msg_error "Invalid NUTIFY_VERSION '${requested}'"
+      return 1
+    fi
+    printf '%s\n' "${requested#v}"
+    return 0
+  fi
+
+  local tag=""
+  tag="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 15 \
+    "https://api.github.com/repos/${NUTIFY_GITHUB_REPO}/releases/latest" 2>/dev/null |
+    sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1 || true)"
+  tag="${tag#v}"
+  if [[ -n "$tag" ]] && nutify_version_valid "$tag"; then
+    printf '%s\n' "$tag"
+  else
+    printf '%s\n' "$NUTIFY_DEFAULT_VERSION"
+  fi
+}
+
+nutify_stage_release() {
+  local version="$1"
+  local app_next="${NUTIFY_ROOT}/app.next"
+  local venv_next="${NUTIFY_ROOT}/.venv.next"
+  local tmp_tar tmp_extract req_tmp
+  tmp_tar="$(mktemp /tmp/nutify.XXXXXX.tar.gz)"
+  tmp_extract="$(mktemp -d /tmp/nutify-src.XXXXXX)"
+  req_tmp="$(mktemp /tmp/nutify-req.XXXXXX.txt)"
+
+  if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 60 \
+    "https://github.com/${NUTIFY_GITHUB_REPO}/archive/refs/tags/v${version}.tar.gz" -o "$tmp_tar" 2>/dev/null; then
+    if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 60 \
+      "https://github.com/${NUTIFY_GITHUB_REPO}/archive/refs/tags/${version}.tar.gz" -o "$tmp_tar"; then
+      rm -rf "$tmp_tar" "$tmp_extract" "$req_tmp"
+      return 1
+    fi
+  fi
+
+  if ! tar -xzf "$tmp_tar" -C "$tmp_extract" --strip-components=1; then
+    rm -rf "$tmp_tar" "$tmp_extract" "$req_tmp"
+    return 1
+  fi
+  rm -f "$tmp_tar"
+
+  rm -rf "$app_next" "$venv_next"
+  mkdir -p "$app_next"
+  cp -a "${tmp_extract}/." "${app_next}/"
+  rm -rf "$tmp_extract"
+
+  if [[ -d "${app_next}/nutify/frontend/app" ]]; then
+    if ! (
+      cd "${app_next}/nutify/frontend/app" || exit 1
+      export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=2048}"
+      npm ci --no-audit --no-fund >/dev/null 2>&1 && npm run build >/dev/null 2>&1
+    ); then
+      rm -rf "$app_next" "$venv_next" "$req_tmp"
+      return 1
+    fi
+  fi
+
+  if [[ ! -f "${app_next}/nutify/requirements.txt" ]]; then
+    rm -rf "$app_next" "$venv_next" "$req_tmp"
+    return 1
+  fi
+  grep -vi '^kaleido==' "${app_next}/nutify/requirements.txt" >"$req_tmp"
+
+  if ! uv venv --python 3.13 "$venv_next" >/dev/null 2>&1; then
+    rm -rf "$app_next" "$venv_next" "$req_tmp"
+    return 1
+  fi
+  if ! uv pip install --python "${venv_next}/bin/python" -r "$req_tmp" >/dev/null 2>&1; then
+    rm -rf "$app_next" "$venv_next" "$req_tmp"
+    return 1
+  fi
+  rm -f "$req_tmp"
+  return 0
+}
+
+nutify_rollback_and_probe() {
+  local app_dir="${NUTIFY_ROOT}/app"
+  local app_prev="${NUTIFY_ROOT}/app.previous"
+  local venv_dir="${NUTIFY_ROOT}/.venv"
+  local venv_prev="${NUTIFY_ROOT}/.venv.previous"
+
+  if [[ ! -d "$app_prev" || ! -d "$venv_prev" ]]; then
+    msg_error "Backup release directories missing; rollback failed; check journalctl -u nutify"
+    return 1
+  fi
+
+  systemctl stop nutify 2>/dev/null || true
+  rm -rf "${app_dir}.failed" "${venv_dir}.failed"
+  [[ -e "$app_dir" ]] && mv "$app_dir" "${app_dir}.failed"
+  [[ -e "$venv_dir" ]] && mv "$venv_dir" "${venv_dir}.failed"
+  mv "$app_prev" "$app_dir"
+  mv "$venv_prev" "$venv_dir"
+
+  if ! systemctl start nutify; then
+    msg_error "Rollback service start failed; check journalctl -u nutify"
+    return 1
+  fi
+  if ! nutify_wait_for_health; then
+    msg_error "Rollback started service, but health probe still failed"
+    return 1
+  fi
+  rm -rf "${app_dir}.failed" "${venv_dir}.failed"
+  msg_ok "Rolled back ${APP} and verified health probe"
+  return 0
 }
 
 function update_script() {
@@ -78,122 +265,91 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -L /opt/nutify/current && ! -x /opt/nutify/current/bin/nutify ]]; then
-    msg_error "No ${APP} Installation Found!"
-    exit 1
-  fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
-    exit 1
+  if [[ ! -x /usr/local/bin/nutify ]]; then
+    msg_error "No ${APP} installation found"
+    exit
   fi
 
-  # The packaged wheels are CPython 3.13 builds (upstream's pin); the
-  # launcher refuses any other minor, and the standalone launcher
-  # resolves python3.13 from PATH. Fail before touching the tap
-  # package when the runtime no longer matches; reinstalling the LXC
-  # re-provisions it via setup_uv.
-  local python_minor=""
-  if command -v python3.13 >/dev/null 2>&1; then
-    python_minor="$(python3.13 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")' 2>/dev/null || true)"
-  fi
-  if [[ "$python_minor" != "3.13" ]]; then
-    msg_error "${APP} requires CPython 3.13 on PATH as python3.13 (found: ${python_minor:-none}); reinstall ${APP} to provision it."
+  local launcher_target=""
+  launcher_target="$(readlink -f /usr/local/bin/nutify 2>/dev/null || true)"
+  if [[ "$launcher_target" == *"/current/"* || "$launcher_target" == *"/versions/"* || "$launcher_target" == *"/libexec/"* ]]; then
+    msg_error "${APP} uses a legacy tap layout that cannot be migrated in place; recreate the container with the native installer."
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (nutify-latest / nutify-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag
-  # unless the operator preset TAP_RELEASE_BASE. Until the nutify
-  # standalone artifact is published this fails closed and leaves the
-  # running version alone. The version is pinned (0.3.0) rather than
-  # "latest": the published manifest uses the per-package "releases"
-  # schema (schema_version/package/latest/releases), which tap-pkg's
-  # latest resolution (packages//artifacts[]) cannot resolve, so a
-  # "latest" update would fail closed after the service is already
-  # stopped. Bump the pin here when the tap publishes a new version.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/nutify-latest"
-    export TAP_RELEASE_BASE
+  if ! command -v node >/dev/null 2>&1; then
+    NODE_VERSION="22" setup_nodejs
   fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
-
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps 'current' after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed 'current'; an unconditional
-  # rollback would silently downgrade to '.previous' on a transient fetch
-  # or verification failure.
-  local current_before=""
-  current_before=$(readlink /opt/nutify/current 2>/dev/null || true)
-  if ! tap_pkg_update nutify 0.3.0 "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/nutify/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      tap_pkg_rollback nutify || msg_error "Rollback failed"
-      ln -sf /opt/nutify/current/bin/nutify /usr/local/bin/nutify 2>/dev/null || true
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
-    exit 1
+  if ! command -v uv >/dev/null 2>&1; then
+    PYTHON_VERSION="3.13" setup_uv
   fi
-  ln -sf /opt/nutify/current/bin/nutify /usr/local/bin/nutify
-  msg_ok "Updated ${APP} package"
 
-  msg_info "Restarting Service"
-  if ! systemctl restart nutify; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    if tap_pkg_rollback nutify; then
-      ln -sf /opt/nutify/current/bin/nutify /usr/local/bin/nutify
-      systemctl restart nutify || true
-    else
-      msg_error "Rollback failed; check journalctl -u nutify"
-    fi
-    exit 1
+  local version=""
+  version="$(nutify_resolve_version "${NUTIFY_VERSION:-}")" || exit 1
+
+  local current_version=""
+  if [[ -f "${NUTIFY_ROOT}/version.txt" ]]; then
+    current_version="$(cat "${NUTIFY_ROOT}/version.txt")"
   fi
-  msg_ok "Restarted Service"
 
-  # A swapped-in package can pass checksum verification yet fail to
-  # serve (for example the CPython minor no longer matching the
-  # packaged wheels). Probe the web UI before reporting success; on
-  # failure roll back, restart the previous version, and probe that
-  # too. The seeded var tree (SQLite database and config under
-  # /opt/nutify/var/nutify/app) is never touched by an update or a
-  # rollback: only the versioned tap keg 'current' symlink moves.
-  if nutify_wait_for_web; then
-    msg_ok "Updated successfully!"
+  if [[ -n "$current_version" && "$current_version" == "$version" && -z "${NUTIFY_FORCE_UPDATE:-}" ]]; then
+    msg_ok "${APP} is already at version ${version}"
     exit 0
   fi
-  msg_error "${APP} did not pass the web probe on the updated package; rolling back"
-  if tap_pkg_rollback nutify; then
-    ln -sf /opt/nutify/current/bin/nutify /usr/local/bin/nutify
-    systemctl restart nutify || true
-    if nutify_wait_for_web; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the web probe; check journalctl -u nutify"
-    fi
-  else
-    msg_error "Rollback failed; check journalctl -u nutify"
+
+  msg_info "Staging ${APP} ${version} before stopping service"
+  if ! nutify_stage_release "$version"; then
+    msg_error "Failed to stage ${APP} ${version}; existing installation untouched"
+    exit 1
   fi
-  exit 1
+  msg_ok "Staged ${APP} ${version}"
+
+  local app_dir="${NUTIFY_ROOT}/app"
+  local app_next="${NUTIFY_ROOT}/app.next"
+  local app_prev="${NUTIFY_ROOT}/app.previous"
+  local venv_dir="${NUTIFY_ROOT}/.venv"
+  local venv_next="${NUTIFY_ROOT}/.venv.next"
+  local venv_prev="${NUTIFY_ROOT}/.venv.previous"
+
+  msg_info "Stopping ${APP} service"
+  systemctl stop nutify 2>/dev/null || true
+
+  rm -rf "$app_prev" "$venv_prev"
+  [[ -e "$app_dir" ]] && mv "$app_dir" "$app_prev"
+  [[ -e "$venv_dir" ]] && mv "$venv_dir" "$venv_prev"
+  mv "$app_next" "$app_dir"
+  mv "$venv_next" "$venv_dir"
+
+  msg_info "Starting ${APP}"
+  if ! systemctl start nutify; then
+    msg_error "Service start failed after swap, rolling back"
+    nutify_rollback_and_probe || true
+    exit 1
+  fi
+
+  msg_info "Verifying ${APP} health"
+  if ! nutify_wait_for_health; then
+    msg_error "Health probe failed after swap, rolling back"
+    nutify_rollback_and_probe || true
+    exit 1
+  fi
+
+  printf '%s\n' "$version" > "${NUTIFY_ROOT}/version.txt"
+  rm -rf "$app_prev" "$venv_prev"
+  msg_ok "Updated ${APP} to ${version}"
+  exit
 }
 
-start
-build_container
-description
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
+  export var_nutify_host="${NUTIFY_HOST:-$NUTIFY_DEFAULT_HOST}"
+  export var_nutify_port="${NUTIFY_PORT:-$NUTIFY_DEFAULT_PORT}"
 
-msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Nutify web UI (Flask, plain HTTP on loopback inside the container):${CL}"
-# Scheme-less on purpose: the app binds loopback 127.0.0.1:18039 in
-# this install behind your own TLS reverse proxy, and a bare host
-# keeps this banner free of any clear-text scheme literal.
-echo -e "${TAB}${GATEWAY}${BGN}${IP}:18039/${CL}"
-echo -e "${INFO}${YW} The installer binds loopback 127.0.0.1:18039 by default (the tap registry port; upstream's Docker default is all interfaces on 5050). For LAN use, change SERVER_HOST/SERVER_PORT in /opt/nutify/var/nutify/app/config/settings.txt, put a TLS reverse proxy in front (SSL_ENABLED stays false upstream-side), and restart: systemctl restart nutify.${CL}"
-echo -e "${INFO}${YW} No default password is seeded: open the setup wizard on first start and create the admin account there. SECRET_KEY was generated once into /opt/nutify/nutify.env (mode 0600, root only) and is never regenerated or printed; changing it later invalidates stored provider credentials.${CL}"
-echo -e "${INFO}${YW} Data: /opt/nutify/var/nutify/app (seeded once on first start: SQLite database instance/nutify.db.sqlite, logs, generated NUT config). Updates never overwrite this tree; back it up together with /opt/nutify/nutify.env.${CL}"
-echo -e "${INFO}${YW} NUT scope (honest limitation): remote monitoring and netclient mode against a NUT server you operate (another host's upsd on port 3493, a NAS, ...). Local-driver mode is not claimed: there is no nut-scanner auto-detection and no SNMP driver here, and attached-device/driver management is unverified without hardware -- use upstream's Docker image, which compiles its own full NUT, for a UPS physically attached to this host. Chart PNG export and graphic notification cards are excluded (no kaleido/Pillow) and degrade with a clean upstream error.${CL}"
-echo -e "${INFO}${YW} Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback nutify && systemctl restart nutify${CL}"
+  start
+  build_container
+  description
+
+  msg_ok "Completed successfully!\n"
+  echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
+  echo -e "${INFO}${YW} Access it inside the container or via an authenticated reverse proxy:${CL}"
+  echo -e "${TAB}${GATEWAY}${BGN}http://${var_nutify_host}:${var_nutify_port}${CL}"
+fi

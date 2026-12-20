@@ -3,12 +3,13 @@ COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.co
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
 # shellcheck source=/dev/null
 source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
-# Author: BillyOutlast
+# Copyright (c) 2021-2026 community-scripts ORG
+# Author: Heretek-AI
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/pluja/anysub
 
 APP="Whishper"
-var_tags="${var_tags:-media;ai;transcription}"
+var_tags="${var_tags:-ai;transcription;subtitles;whisper}"
 var_cpu="${var_cpu:-4}"
 var_ram="${var_ram:-4096}"
 var_disk="${var_disk:-32}"
@@ -16,163 +17,247 @@ var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
-# Only exported variables reach the install script through lxc-attach.
-# Empty keeps the tap formula service bind loopback 127.0.0.1:18016
-# (plain HTTP). Set var_whishper_host / var_whishper_port before
-# creating the container to override it (put a TLS reverse proxy in
-# front first: the packaged SvelteKit server has no TLS listener).
-export var_whishper_host="${var_whishper_host:-}"
-export var_whishper_port="${var_whishper_port:-}"
-
 header_info "$APP"
 variables
-# Guarantee the slug matches install/whishper-install.sh regardless of
-# how variables() derives NSAPP/var_install from APP.
 NSAPP="whishper"
 var_install="${NSAPP}-install"
 color
 catch_errors
 
-# Stable runtime settings outside the versioned tap keg: the env file
-# (mode 0600), runtime/data tree and service user are shared with the
-# installer and survive current symlink swaps.
-WHISHPER_USER="whishper"
-WHISHPER_VAR_DIR="/opt/whishper/var/whishper"
-WHISHPER_ENV_FILE="/opt/whishper/whishper.env"
+WHISHPER_DEFAULT_HOST="127.0.0.1"
+WHISHPER_DEFAULT_PORT="18016"
+WHISHPER_DEFAULT_VERSION="4.4.0"
+WHISHPER_ROOT="/opt/whishper"
+WHISHPER_ENV_FILE="${WHISHPER_ROOT}/whishper.env"
+WHISHPER_VAR_DIR="${WHISHPER_ROOT}/var/whishper"
+WHISHPER_GITHUB_REPO="pluja/anysub"
 
-# Read one KEY from the per-service env file without printing values
-# to the terminal.
+whishper_host_valid() {
+  local host="$1"
+  [[ -n "$host" ]] || return 1
+  case "$host" in
+    localhost|0.0.0.0) return 0 ;;
+    *) ;;
+  esac
+  if [[ "$host" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+    local IFS='.'
+    local -a octets
+    read -ra octets <<< "$host"
+    local o
+    for o in "${octets[@]}"; do
+      [[ "$o" =~ ^[0-9]+$ ]] && (( 10#$o >= 0 && 10#$o <= 255 )) || return 1
+    done
+    return 0
+  fi
+  return 1
+}
+
+whishper_port_valid() {
+  local name="$1" port="$2"
+  [[ "$port" =~ ^[0-9]{1,5}$ ]] && (( 10#$port >= 1 && 10#$port <= 65535 )) || {
+    msg_error "${name} must be 1..65535 (got '${port}')"
+    return 1
+  }
+}
+
+whishper_version_valid() {
+  local version="$1"
+  [[ -n "$version" && "$version" != "latest" && "$version" =~ ^v?[0-9]+(\.[0-9A-Za-z-]+)*$ ]]
+}
+
 whishper_env_value() {
   local key="$1"
-  sed -n "s/^${key}=//p" "$WHISHPER_ENV_FILE" 2>/dev/null | tail -n 1
+  local line found=""
+  [[ -r "$WHISHPER_ENV_FILE" ]] || return 1
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%%$'\r'}"
+    line="${line#"${line%%[![:space:]]*}"}"
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    [[ "$line" == *=* ]] || continue
+    local lhs="${line%%=*}"
+    lhs="${lhs%"${lhs##*[![:space:]]}"}"
+    [[ "$lhs" == "$key" ]] || continue
+    local val="${line#*=}"
+    val="${val#"${val%%[![:space:]]*}"}"
+    val="${val%"${val##*[![:space:]]}"}"
+    if [[ ${#val} -ge 2 ]]; then
+      if [[ ( "$val" == \"*\" ) || ( "$val" == \'*\' ) ]]; then
+        val="${val:1:${#val}-2}"
+      fi
+    fi
+    found="$val"
+  done < "$WHISHPER_ENV_FILE"
+  if [[ -n "$found" ]]; then
+    printf '%s\n' "$found"
+    return 0
+  fi
+  return 1
 }
 
-# WHISHPER_HOST/PORT from the env file (operator-editable after
-# install), falling back to the tap formula loopback bind
-# 127.0.0.1:18016 when unset or malformed.
-whishper_env_host() {
-  local host=""
-  if [[ -s "$WHISHPER_ENV_FILE" ]]; then
-    host="$(whishper_env_value WHISHPER_HOST)"
+whishper_config_host() {
+  local val
+  val="$(whishper_env_value "WHISHPER_HOST" || true)"
+  if [[ -n "$val" ]] && whishper_host_valid "$val"; then
+    printf '%s\n' "$val"
+  else
+    printf '%s\n' "$WHISHPER_DEFAULT_HOST"
   fi
-  case "$host" in
-  '' | *[!A-Za-z0-9.:-]*) host="127.0.0.1" ;;
-  *)
-    # Validated bind characters pass through unchanged.
-    ;;
-  esac
-  printf '%s\n' "$host"
 }
 
-whishper_env_port() {
-  local port=""
-  if [[ -s "$WHISHPER_ENV_FILE" ]]; then
-    port="$(whishper_env_value WHISHPER_PORT)"
+whishper_config_port() {
+  local val
+  val="$(whishper_env_value "WHISHPER_PORT" || true)"
+  if [[ "$val" =~ ^[0-9]{1,5}$ ]] && (( 10#$val >= 1 && 10#$val <= 65535 )); then
+    printf '%s\n' "$((10#$val))"
+  else
+    printf '%s\n' "$WHISHPER_DEFAULT_PORT"
   fi
-  case "$port" in
-  '' | *[!0-9]*) port="18016" ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
-  esac
-  if ((port < 1 || port > 65535)); then
-    port="18016"
-  fi
-  printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 whishper_probe_host() {
   local host="$1"
   case "$host" in
-  0.0.0.0 | :: | 127.* | localhost)
-    printf '%s\n' "127.0.0.1"
-    ;;
-  *)
-    printf '%s\n' "$host"
-    ;;
+    0.0.0.0|127.0.0.1|localhost|"") printf '127.0.0.1\n' ;;
+    *) printf '%s\n' "$host" ;;
   esac
 }
 
-# One bounded probe of the upstream health route. In upstream 4.4.0
-# (apps/web/src/routes/api/health/+server.ts) GET /api/health runs
-# select 1 against the SQLite database and answers HTTP 200 with
-# JSON {"status":"ok"}, or HTTP 503 {"status":"unavailable"} when the
-# database query fails. The probe checks both the 200 status and the
-# status/ok tokens in the body.
 whishper_health_once() {
-  local probe_url="$1" probe code body
-  probe="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
-  code="${probe##*$'\n'}"
-  body="${probe%$'\n'*}"
-  body="${body//$'\n'/}"
-  [[ "$code" == "200" && "$body" == *'"status"'* && "$body" == *'"ok"'* ]]
+  local probe_url="$1"
+  local body code
+  body="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
+  code="${body##*$'\n'}"
+  [[ "$code" == "200" ]] || return 1
+  grep -qi '"ok"' <<< "${body%$'\n'*}"
 }
 
 whishper_wait_for_health() {
-  local probe_host port deadline probe_url
-  probe_host="$(whishper_probe_host "$(whishper_env_host)")"
-  port="$(whishper_env_port)"
-  probe_url="http://${probe_host}:${port}/api/health"
+  local host port probe_host probe_url deadline
+  host="$(whishper_config_host)"
+  port="$(whishper_config_port)"
+  probe_host="$(whishper_probe_host "$host")"
+  if [[ "$probe_host" == "127.0.0.1" ]]; then
+    probe_url="http://127.0.0.1:${port}/api/health"
+  else
+    probe_url="${probe_host}:${port}/api/health"
+  fi
   deadline=$((SECONDS + 180))
-  while ((SECONDS < deadline)); do
+  while (( SECONDS < deadline )); do
     if whishper_health_once "$probe_url"; then
       return 0
     fi
-    sleep 5
+    sleep 3
   done
   return 1
 }
 
-# Relink every packaged launcher outside the versioned keg.
-whishper_link_bins() {
-  local name
-  for name in whishper whishper-serve whishper-worker whishper-setup; do
-    ln -sf "/opt/whishper/current/bin/${name}" "/usr/local/bin/${name}"
-  done
-}
-
-# Run the packaged first-run runtime setup as the unprivileged service
-# user (never as root: the formula's root refusal is relaxed only for
-# standalone kegs, and the runtime tree belongs to the whishper user).
-# WHISHPER_VAR is pinned to the stable tree outside the versioned keg;
-# WHISHPER_HOST/PORT mirror the editable env file.
-whishper_run_setup() {
-  local host port
-  host="$(whishper_env_host)"
-  port="$(whishper_env_port)"
-  runuser -u "$WHISHPER_USER" -- env \
-    HOME=/opt/whishper/var/whishper \
-    PATH="/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin" \
-    WHISHPER_VAR=/opt/whishper/var/whishper \
-    WHISHPER_HOST="$host" \
-    WHISHPER_PORT="$port" \
-    ANYSUB_DEVICE=cpu \
-    /opt/whishper/current/bin/whishper-setup
-}
-
-# Stop the service (releasing its shared runtime lock), roll the tap
-# package back, re-assert the previous version's runtime metadata
-# (var/cpu/state.json is shared across versions and may name the failed
-# update's runtime id), restart and probe. Used whenever an update
-# fails after the current swap.
-whishper_rollback_and_probe() {
-  systemctl stop whishper || true
-  if tap_pkg_rollback whishper; then
-    whishper_link_bins
-    if ! whishper_run_setup; then
-      msg_error "Rollback runtime setup failed; check ${WHISHPER_VAR_DIR}/cpu/setup.log"
+whishper_resolve_version() {
+  local requested="${1:-}"
+  if [[ -n "$requested" ]]; then
+    if ! whishper_version_valid "$requested"; then
+      msg_error "Invalid WHISHPER_VERSION '${requested}'"
+      return 1
     fi
-    systemctl restart whishper || true
-    if whishper_wait_for_health; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the /api/health probe; check journalctl -u whishper"
-    fi
-  else
-    msg_error "Rollback failed; check journalctl -u whishper"
+    printf '%s\n' "${requested#v}"
+    return 0
   fi
+
+  local tag=""
+  tag="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 15 \
+    "https://api.github.com/repos/${WHISHPER_GITHUB_REPO}/releases/latest" 2>/dev/null |
+    sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1 || true)"
+  tag="${tag#v}"
+  if [[ -n "$tag" ]] && whishper_version_valid "$tag"; then
+    printf '%s\n' "$tag"
+  else
+    printf '%s\n' "$WHISHPER_DEFAULT_VERSION"
+  fi
+}
+
+whishper_stage_release() {
+  local version="$1"
+  local src_next="${WHISHPER_ROOT}/src.next"
+  local web_next="${WHISHPER_ROOT}/web.next"
+  local venv_next="${WHISHPER_VAR_DIR}/cpu/venv.next"
+  local tmp_tar
+  tmp_tar="$(mktemp /tmp/whishper.XXXXXX.tar.gz)"
+
+  if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 120 \
+    "https://github.com/${WHISHPER_GITHUB_REPO}/archive/refs/tags/v${version}.tar.gz" -o "$tmp_tar" 2>/dev/null; then
+    if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 120 \
+      "https://github.com/${WHISHPER_GITHUB_REPO}/archive/refs/tags/${version}.tar.gz" -o "$tmp_tar"; then
+      rm -f "$tmp_tar"
+      return 1
+    fi
+  fi
+
+  rm -rf "$src_next" "$web_next" "$venv_next"
+  mkdir -p "$src_next" "$web_next" "$(dirname "$venv_next")"
+  if ! tar -xzf "$tmp_tar" -C "$src_next" --strip-components=1; then
+    rm -rf "$tmp_tar" "$src_next" "$web_next"
+    return 1
+  fi
+  rm -f "$tmp_tar"
+
+  if ! (
+    cd "$src_next"
+    pnpm install --frozen-lockfile >/dev/null 2>&1
+    pnpm --filter @anysub/web build >/dev/null 2>&1
+    pnpm --filter @anysub/web deploy --prod "$web_next" >/dev/null 2>&1
+  ); then
+    rm -rf "$src_next" "$web_next"
+    return 1
+  fi
+
+  for sub in build migrations scripts; do
+    [[ -d "${src_next}/apps/web/${sub}" ]] && cp -a "${src_next}/apps/web/${sub}" "${web_next}/"
+  done
+
+  if ! (
+    cd "${src_next}/workers/inference"
+    UV_PYTHON_INSTALL_DIR=/opt/uv-python UV_PROJECT_ENVIRONMENT="$venv_next" \
+      uv sync --locked --no-dev --extra speech --extra cpu --python 3.12 >/dev/null 2>&1
+  ); then
+    rm -rf "$src_next" "$web_next" "$venv_next"
+    return 1
+  fi
+  id whishper >/dev/null 2>&1 && chown -R whishper:whishper "$web_next" "$venv_next"
+  return 0
+}
+
+whishper_rollback_and_probe() {
+  local src_dir="${WHISHPER_ROOT}/src"
+  local src_prev="${WHISHPER_ROOT}/src.previous"
+  local web_dir="${WHISHPER_ROOT}/web"
+  local web_prev="${WHISHPER_ROOT}/web.previous"
+  local venv_dir="${WHISHPER_VAR_DIR}/cpu/venv"
+  local venv_prev="${WHISHPER_VAR_DIR}/cpu/venv.previous"
+
+  if [[ ! -d "$web_prev" || ! -d "$venv_prev" ]]; then
+    msg_error "Backup Whishper directories missing; rollback failed"
+    return 1
+  fi
+
+  systemctl stop whishper 2>/dev/null || true
+  rm -rf "${src_dir}.failed" "${web_dir}.failed" "${venv_dir}.failed"
+  [[ -e "$src_dir" ]] && mv "$src_dir" "${src_dir}.failed"
+  [[ -e "$web_dir" ]] && mv "$web_dir" "${web_dir}.failed"
+  [[ -e "$venv_dir" ]] && mv "$venv_dir" "${venv_dir}.failed"
+  [[ -d "$src_prev" ]] && mv "$src_prev" "$src_dir"
+  mv "$web_prev" "$web_dir"
+  mv "$venv_prev" "$venv_dir"
+
+  if ! systemctl restart whishper; then
+    msg_error "Rollback failed to restart whishper"
+    return 1
+  fi
+  if ! whishper_wait_for_health; then
+    msg_error "Rolled back Whishper, but /api/health probe still failed"
+    return 1
+  fi
+  rm -rf "${src_dir}.failed" "${web_dir}.failed" "${venv_dir}.failed"
+  msg_ok "Rolled back ${APP} and verified /api/health"
+  return 0
 }
 
 function update_script() {
@@ -180,146 +265,109 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -L /opt/whishper/current && ! -x /opt/whishper/current/bin/whishper ]]; then
-    msg_error "No ${APP} Installation Found!"
-    exit 1
-  fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
-    exit 1
-  fi
-  if [[ ! -s "$WHISHPER_ENV_FILE" ]]; then
-    msg_error "Whishper env file ${WHISHPER_ENV_FILE} not found; reinstall ${APP}."
-    exit 1
-  fi
-  if ! id -u "$WHISHPER_USER" >/dev/null 2>&1; then
-    msg_error "Whishper service user ${WHISHPER_USER} not found; reinstall ${APP}."
+  local launcher_target=""
+  launcher_target="$(readlink -f /usr/local/bin/whishper 2>/dev/null || true)"
+  if [[ ! -x /usr/local/bin/whishper || ! -d "${WHISHPER_ROOT}/src" || ! -d "${WHISHPER_ROOT}/web" || ! -d "${WHISHPER_VAR_DIR}/cpu/venv" || "$launcher_target" == *"/current/"* || "$launcher_target" == *"/versions/"* || "$launcher_target" == *"/libexec/"* ]]; then
+    msg_error "${APP} uses a legacy tap layout or incomplete native installation; recreate the container with the native installer."
     exit 1
   fi
 
-  # The packaged SvelteKit/better-sqlite3 build runs on Node 24 and the
-  # worker venv on CPython 3.12; the standalone launcher resolves node,
-  # python3.12, uv and ffmpeg from PATH. Fail before touching the tap
-  # package when a runtime no longer matches; reinstalling the LXC
-  # re-provisions it.
-  local node_major=""
-  node_major="$(node -v 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p')"
-  if [[ "$node_major" != "24" ]]; then
-    msg_error "${APP} requires Node 24.x on PATH (found: ${node_major:-none}); reinstall ${APP} to provision it."
-    exit 1
+  if ! command -v node >/dev/null 2>&1; then
+    NODE_VERSION="24" setup_nodejs
   fi
-  local python_minor=""
-  if command -v python3.12 >/dev/null 2>&1; then
-    python_minor="$(python3.12 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")' 2>/dev/null || true)"
-  fi
-  if [[ "$python_minor" != "3.12" ]]; then
-    msg_error "${APP} requires CPython 3.12 on PATH as python3.12 (found: ${python_minor:-none}); reinstall ${APP} to provision it."
-    exit 1
+  if ! command -v pnpm >/dev/null 2>&1; then
+    npm install -g pnpm >/dev/null 2>&1
   fi
   if ! command -v uv >/dev/null 2>&1; then
-    msg_error "uv not found on PATH; the standalone first-run runtime setup needs it. Reinstall ${APP}."
-    exit 1
-  fi
-  if ! command -v ffmpeg >/dev/null 2>&1; then
-    msg_error "ffmpeg not found on PATH; the standalone worker needs it for media decoding. Reinstall ${APP}."
-    exit 1
+    PYTHON_VERSION="3.12" setup_uv
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (whishper-latest / whishper-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag
-  # unless the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/whishper-latest"
-    export TAP_RELEASE_BASE
+  local version=""
+  version="$(whishper_resolve_version "${WHISHPER_VERSION:-}")" || exit 1
+
+  local current_version=""
+  if [[ -f "${WHISHPER_ROOT}/version.txt" ]]; then
+    current_version="$(cat "${WHISHPER_ROOT}/version.txt")"
   fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
 
-  # The version is pinned deliberately. tap_pkg_update's "latest"
-  # resolution reads a manifest with a top-level packages/artifacts
-  # array, but the per-package tap release ships a releases-shaped
-  # manifest ({"schema_version":1,"package":...,"latest":...,
-  # "releases":{"4.4.0":{"linux-x86_64":{...}}}}), so resolving
-  # "latest" finds no entry and fails closed. Keep the pin in step with
-  # homebrew-tap pkg/packages.json; a newer tap build is picked up when
-  # this script's pin is bumped.
-  local version="4.4.0"
-
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch
-  # or verification failure.
-  local current_before=""
-  current_before=$(readlink /opt/whishper/current 2>/dev/null || true)
-  if ! tap_pkg_update whishper "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/whishper/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      whishper_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
-    exit 1
-  fi
-  whishper_link_bins
-  msg_ok "Updated ${APP} package"
-
-  # The shared var/cpu runtime metadata is keyed to the package
-  # version, so a new tap version re-runs the uv PyTorch setup (about
-  # 2 GiB; outbound HTTPS required once, or cached under
-  # var/cpu/cache/uv). Stop the service first: a running whishper holds
-  # the shared runtime lock for its lifetime. The var tree itself
-  # (database, media data, models, uv cache) is never touched.
-  msg_info "Stopping Service"
-  if ! systemctl stop whishper; then
-    msg_error "Failed to stop ${APP} before runtime setup; rolling back"
-    whishper_rollback_and_probe
-    exit 1
-  fi
-  msg_ok "Stopped Service"
-
-  msg_info "Refreshing ${APP} Python/PyTorch runtime as ${WHISHPER_USER} (outbound network required once if the runtime version changed)"
-  if ! whishper_run_setup; then
-    msg_error "Runtime setup failed on the updated package; rolling back"
-    whishper_rollback_and_probe
-    exit 1
-  fi
-  msg_ok "Whishper runtime ready"
-
-  msg_info "Restarting Service"
-  if ! systemctl restart whishper; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    whishper_rollback_and_probe
-    exit 1
-  fi
-  msg_ok "Restarted Service"
-
-  # A swapped-in package can pass checksum verification yet fail to
-  # serve (for example a missing Node/Python dependency). Probe the
-  # database-backed /api/health route before reporting success; on
-  # failure roll back, restart the previous version, and probe that too.
-  if whishper_wait_for_health; then
-    msg_ok "Updated successfully!"
+  if [[ -n "$current_version" && "$current_version" == "$version" && -z "${WHISHPER_FORCE_UPDATE:-}" ]]; then
+    msg_ok "${APP} is already at version ${version}"
     exit 0
   fi
-  msg_error "${APP} did not pass the /api/health probe on the updated package; rolling back"
-  whishper_rollback_and_probe
-  exit 1
+
+  msg_info "Staging ${APP} ${version} before stopping service"
+  if ! whishper_stage_release "$version"; then
+    msg_error "Failed to stage ${APP} ${version}; existing installation untouched"
+    exit 1
+  fi
+  msg_ok "Staged ${APP} ${version}"
+
+  local src_dir="${WHISHPER_ROOT}/src"
+  local src_next="${WHISHPER_ROOT}/src.next"
+  local src_prev="${WHISHPER_ROOT}/src.previous"
+  local web_dir="${WHISHPER_ROOT}/web"
+  local web_next="${WHISHPER_ROOT}/web.next"
+  local web_prev="${WHISHPER_ROOT}/web.previous"
+  local venv_dir="${WHISHPER_VAR_DIR}/cpu/venv"
+  local venv_next="${WHISHPER_VAR_DIR}/cpu/venv.next"
+  local venv_prev="${WHISHPER_VAR_DIR}/cpu/venv.previous"
+
+  msg_info "Stopping ${APP} service"
+  systemctl stop whishper 2>/dev/null || true
+
+  rm -rf "$src_prev" "$web_prev" "$venv_prev"
+  [[ -e "$src_dir" ]] && mv "$src_dir" "$src_prev"
+  [[ -e "$web_dir" ]] && mv "$web_dir" "$web_prev"
+  [[ -e "$venv_dir" ]] && mv "$venv_dir" "$venv_prev"
+  mv "$src_next" "$src_dir"
+  mv "$web_next" "$web_dir"
+  mv "$venv_next" "$venv_dir"
+  for _venv_script in "${venv_dir}/bin"/*; do
+    [[ -f "$_venv_script" && ! -L "$_venv_script" ]] || continue
+    if IFS= read -r _shebang_line < "$_venv_script" && [[ "$_shebang_line" == '#!'*python* ]]; then
+      sed -i "1s|.*|#!${venv_dir}/bin/python|" "$_venv_script"
+    fi
+  done
+
+  msg_info "Restarting ${APP}"
+  if ! systemctl restart whishper; then
+    msg_error "Service restart failed after swap, rolling back"
+    whishper_rollback_and_probe || true
+    exit 1
+  fi
+
+  msg_info "Verifying ${APP} /api/health"
+  if ! whishper_wait_for_health; then
+    msg_error "/api/health probe failed after swap, rolling back"
+    whishper_rollback_and_probe || true
+    exit 1
+  fi
+
+  printf '%s\n' "$version" > "${WHISHPER_ROOT}/version.txt"
+  rm -rf "$src_prev" "$web_prev" "$venv_prev"
+  msg_ok "Updated ${APP} to ${version}"
+  exit
 }
 
-start
-build_container
-description
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
+  WHISHPER_HOST="${WHISHPER_HOST:-$WHISHPER_DEFAULT_HOST}"
+  WHISHPER_PORT="${WHISHPER_PORT:-$WHISHPER_DEFAULT_PORT}"
 
-msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Whishper web UI and local transcription worker (plain HTTP on the container address; the packaged SvelteKit server has no TLS listener):${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}${IP}:18016${CL}"
-echo -e "${INFO}${YW} The service binds loopback 127.0.0.1:18016 by default (the tap registry port; the tap formula service bind). For LAN or public use set WHISHPER_HOST/WHISHPER_PORT in /opt/whishper/whishper.env (mode 0600), put your own TLS reverse proxy in front, and restart: systemctl restart whishper.${CL}"
-echo -e "${INFO}${YW} No default credentials are seeded: open /setup in the browser and enter the one-time setup code from journalctl -u whishper to create the owner account.${CL}"
-echo -e "${INFO}${YW} The install script created the Python 3.12/WhisperX CPU runtime (PyTorch CPU wheels, about 2 GiB, outbound network once) under /opt/whishper/var/whishper/cpu, owned by the non-root whishper user. Transcription models (tiny..large-v3-turbo) download on first transcription via Administration > Transcription. CPU only: ANYSUB_DEVICE=cuda is rejected (upstream CUDA is a separate container image). Runtime data and the SQLite database live under /opt/whishper/var/whishper/app and survive updates.${CL}"
-echo -e "${INFO}${YW} Licence: AGPL-3.0-only (upstream pluja/anysub). Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback whishper && systemctl restart whishper (the whishper service user re-runs the runtime setup if the version changed).${CL}"
+  if ! whishper_host_valid "$WHISHPER_HOST"; then
+    msg_error "Invalid WHISHPER_HOST '${WHISHPER_HOST}'"
+    exit 1
+  fi
+  whishper_port_valid "WHISHPER_PORT" "$WHISHPER_PORT" || exit 1
+
+  export var_whishper_host="$WHISHPER_HOST"
+  export var_whishper_port="$WHISHPER_PORT"
+
+  start
+  build_container
+  description
+
+  msg_ok "Completed successfully!\n"
+  echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
+  echo -e "${INFO}${YW} Access it inside the container or via an authenticated reverse proxy:${CL}"
+  echo -e "${TAB}${GATEWAY}${BGN}http://${WHISHPER_HOST}:${WHISHPER_PORT}${CL}"
+fi

@@ -14,61 +14,38 @@ network_check
 update_os
 
 # Apache Superset settings. All values can be preset for unattended installs.
-#   APACHE_SUPERSET_VERSION  Tap package version (default: 6.1.0, the
-#                            version pinned by homebrew-tap
-#                            pkg/packages.json and its formula). The
-#                            pinned default is the working path: the
-#                            published manifest uses the per-package
-#                            "releases" schema, which tap-pkg latest
-#                            resolution cannot read. Exact version
-#                            only; "latest" is rejected fail-closed.
+#   APACHE_SUPERSET_VERSION  PyPI release version (default: latest, resolved
+#                            from PyPI; pin an exact version such as 6.1.0
+#                            to freeze).
 #   APACHE_SUPERSET_HOST     Listen address written to the env file as
 #                            SUPERSET_BIND_ADDRESS (default:
-#                            var_apache_superset_host from the ct
-#                            script, else 127.0.0.1, the tap formula
-#                            service bind. Plain HTTP; set 0.0.0.0 or a
+#                            var_apache_superset_host from the ct script,
+#                            else 127.0.0.1. Plain HTTP; set 0.0.0.0 or a
 #                            LAN address only behind a TLS reverse proxy.)
 #   APACHE_SUPERSET_PORT     Listen port (default: var_apache_superset_port
-#                            from the ct script, else 18126, the tap
-#                            registry port; upstream Docker default 8088)
-#   TAP_ARCH                 Tap package arch (default: linux-x86_64, the
-#                            only arch the standalone pipeline publishes)
-#   TAP_RELEASE_BASE         Tap release base override (default: the
-#                            per-package apache-superset-latest release)
-# The tap package is the CPython 3.12 site-packages closure plus a
-# self-locating Gunicorn launcher; CPython 3.12 is provisioned below via
-# setup_uv and symlinked into /usr/local/bin as python3.12 (the launcher
-# refuses any other minor). PostgreSQL 17 (upstream compose image) and
-# Redis (apt redis-server, loopback) run in this container. PostgreSQL
-# is provisioned through the core setup_postgresql helpers with database
-# and user "superset". The generated database password, SECRET_KEY and
-# random admin password are written once into the mode-0600 config /
-# credentials files and never regenerated over existing files: a new
-# SECRET_KEY cannot decrypt stored database credentials, and a new
-# database password breaks the matching PostgreSQL role. The editable
-# config at /opt/apache-superset/var/apache-superset/superset_config.py
-# is seeded from the packaged sample only if absent and persists across
-# updates; the service env file at /opt/apache-superset/apache-superset.env
-# is likewise preserved. The installer runs db upgrade, fab create-admin
-# (fresh config only), and init once and gates on the bounded local
-# /health probe; the updater repeats db upgrade + init and rolls back on
-# failure.
-APACHE_SUPERSET_VERSION="${APACHE_SUPERSET_VERSION:-6.1.0}"
+#                            from the ct script, else 18126; upstream
+#                            Docker default is 8088).
+# Native direct install via uv (CPython 3.12) + PyPI apache-superset,
+# PostgreSQL 17 (core setup_postgresql helpers, database/user "superset"),
+# and Redis (apt redis-server, loopback). Secrets (DB password, SECRET_KEY,
+# admin password) are generated once into mode-0600 files and never
+# overwritten on re-runs.
+APACHE_SUPERSET_VERSION="${APACHE_SUPERSET_VERSION:-latest}"
 APACHE_SUPERSET_HOST="${APACHE_SUPERSET_HOST:-${var_apache_superset_host:-127.0.0.1}}"
 APACHE_SUPERSET_PORT="${APACHE_SUPERSET_PORT:-${var_apache_superset_port:-18126}}"
-TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
-APACHE_SUPERSET_VAR_DIR="/opt/apache-superset/var/apache-superset"
+APACHE_SUPERSET_BASE_DIR="/opt/apache-superset"
+APACHE_SUPERSET_VENV_DIR="${APACHE_SUPERSET_BASE_DIR}/.venv"
+APACHE_SUPERSET_LIBEXEC_DIR="${APACHE_SUPERSET_BASE_DIR}/libexec"
+APACHE_SUPERSET_SHARE_DIR="${APACHE_SUPERSET_BASE_DIR}/share"
+APACHE_SUPERSET_VAR_DIR="${APACHE_SUPERSET_BASE_DIR}/var/apache-superset"
 APACHE_SUPERSET_CONFIG_FILE="${APACHE_SUPERSET_VAR_DIR}/superset_config.py"
-APACHE_SUPERSET_ENV_FILE="/opt/apache-superset/apache-superset.env"
-APACHE_SUPERSET_SAMPLE_CONFIG="/opt/apache-superset/current/share/apache-superset/superset_config.py.sample"
+APACHE_SUPERSET_ENV_FILE="${APACHE_SUPERSET_BASE_DIR}/apache-superset.env"
+APACHE_SUPERSET_SAMPLE_CONFIG="${APACHE_SUPERSET_SHARE_DIR}/superset_config.py.sample"
 APACHE_SUPERSET_CREDS_FILE="/root/apache-superset-credentials.txt"
+APACHE_SUPERSET_VERSION_FILE="${APACHE_SUPERSET_BASE_DIR}/.installed-version"
 
-# HTTPS-only curl options shared by every download below.
 CURL_HTTPS_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2)
 
-# Loopback, wildcard, localhost, or a dotted-quad IPv4 address with each
-# octet in range. Anything else (host names, paths, whitespace, IPv6
-# literals) never reaches the env file.
 apache_superset_host_valid() {
   local host="$1" o1 o2 o3 o4 octet
   case "$host" in
@@ -76,7 +53,6 @@ apache_superset_host_valid() {
     return 0
     ;;
   *)
-    # Anything else falls through to the dotted-quad IPv4 check below.
     ;;
   esac
   if [[ "$host" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
@@ -102,7 +78,6 @@ apache_superset_port_valid() {
     return 1
     ;;
   *)
-    # All-digit port passes through; the range check below applies.
     ;;
   esac
   if ((port < 1 || port > 65535)); then
@@ -119,21 +94,16 @@ if ! apache_superset_host_valid "$APACHE_SUPERSET_HOST"; then
   msg_error "Invalid APACHE_SUPERSET_HOST value: $APACHE_SUPERSET_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
   exit 1
 fi
-if [[ "$APACHE_SUPERSET_VERSION" == "latest" || ! "$APACHE_SUPERSET_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$APACHE_SUPERSET_VERSION" == *".."* ]]; then
-  msg_error "Invalid APACHE_SUPERSET_VERSION value: $APACHE_SUPERSET_VERSION (expected an exact version such as 6.1.0)"
+if [[ "$APACHE_SUPERSET_VERSION" != "latest" && (! "$APACHE_SUPERSET_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$APACHE_SUPERSET_VERSION" == *".."*) ]]; then
+  msg_error "Invalid APACHE_SUPERSET_VERSION value: $APACHE_SUPERSET_VERSION (expected 'latest' or an exact version such as 6.1.0)"
   exit 1
 fi
 
-# Read one KEY from the per-service env file without printing secrets
-# to the terminal. Callers pass only fixed non-secret keys.
 apache_superset_env_value() {
   local key="$1"
   sed -n "s/^${key}=//p" "$APACHE_SUPERSET_ENV_FILE" 2>/dev/null | tail -n 1
 }
 
-# Bind address from the env file (operator-editable after install),
-# falling back to the loopback tap formula default when unset or
-# malformed.
 apache_superset_env_host() {
   local host=""
   if [[ -s "$APACHE_SUPERSET_ENV_FILE" ]]; then
@@ -144,14 +114,11 @@ apache_superset_env_host() {
     host="127.0.0.1"
     ;;
   *)
-    # Validated bind characters pass through unchanged.
     ;;
   esac
   printf '%s\n' "$host"
 }
 
-# Port from the env file (operator-editable after install), falling
-# back to 18126 when unset or malformed.
 apache_superset_env_port() {
   local port=""
   if [[ -s "$APACHE_SUPERSET_ENV_FILE" ]]; then
@@ -162,7 +129,6 @@ apache_superset_env_port() {
     port="18126"
     ;;
   *)
-    # All-digit port passes through; the range check below applies.
     ;;
   esac
   if ((port < 1 || port > 65535)); then
@@ -171,8 +137,6 @@ apache_superset_env_port() {
   printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 apache_superset_probe_host() {
   local host="$1"
   case "$host" in
@@ -185,9 +149,6 @@ apache_superset_probe_host() {
   esac
 }
 
-# One bounded probe of the upstream health route. Superset's
-# superset/views/health.py answers GET /health with HTTP 200 and body
-# "OK" once the app is serving.
 apache_superset_health_once() {
   local probe_url="$1" probe code body
   probe="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
@@ -212,9 +173,6 @@ apache_superset_wait_for_health() {
   return 1
 }
 
-# Run the packaged Superset CLI against the stable operator config
-# outside the versioned tap keg; secrets stay in the mode-0600 file and
-# are never printed.
 apache_superset_run_cli() {
   SUPERSET_VAR="$APACHE_SUPERSET_VAR_DIR" \
     SUPERSET_HOME="$APACHE_SUPERSET_VAR_DIR" \
@@ -223,9 +181,6 @@ apache_superset_run_cli() {
     /usr/local/bin/apache-superset "$@"
 }
 
-# Seed the service env file only when absent; an existing file is
-# preserved (operator bind/port edits survive reinstalls) and re-chmodded
-# to 0600. Returns 2 when preserved, 0 when created.
 apache_superset_seed_env_file() {
   local env_file="$1" var_dir="$2" config_file="$3" host="$4" port="$5"
   if [[ -s "$env_file" ]]; then
@@ -252,12 +207,6 @@ apache_superset_seed_env_file() {
   return 0
 }
 
-# Seed the editable Python config from the packaged sample only when
-# absent, replacing the placeholder SECRET_KEY and database password
-# with generated values, enforcing mode 0600, and failing if either
-# placeholder survives. Returns 2 when an existing file is preserved
-# (never overwritten), 0 when seeded, 1 on a missing sample or failed
-# substitution.
 apache_superset_seed_config() {
   local sample="$1" dest="$2" secret_key="$3" db_password="$4"
   if [[ -s "$dest" ]]; then
@@ -284,13 +233,17 @@ apache_superset_seed_config() {
 }
 
 msg_info "Installing Dependencies"
-$STD apt install -y \
+$STD apt-get install -y \
+  build-essential \
   ca-certificates \
   curl \
   jq \
+  libffi-dev \
+  libpq-dev \
+  libssl-dev \
   openssl \
-  redis-server \
-  zstd
+  python3-dev \
+  redis-server
 msg_ok "Installed Dependencies"
 systemctl enable -q --now redis-server
 
@@ -298,16 +251,14 @@ msg_info "Installing CPython 3.12 via uv"
 PYTHON_VERSION="3.12" setup_uv
 apache_superset_python_bin="$(uv python find 3.12 2>/dev/null || true)"
 if [[ -z "$apache_superset_python_bin" || ! -x "$apache_superset_python_bin" ]]; then
-  msg_error "CPython 3.12 not found after setup_uv (uv python find 3.12 returned: ${apache_superset_python_bin:-empty}); refusing to enable a service the launcher would reject."
+  msg_error "CPython 3.12 not found after setup_uv (uv python find 3.12 returned: ${apache_superset_python_bin:-empty})."
   exit 1
 fi
-# The standalone launcher resolves the bare name python3.12 from PATH;
-# put the uv-managed interpreter on PATH for it and for the service.
 ln -sf "$apache_superset_python_bin" /usr/local/bin/python3.12
 unset apache_superset_python_bin
 apache_superset_python_minor="$(python3.12 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")' 2>/dev/null || true)"
 if [[ "$apache_superset_python_minor" != "3.12" ]]; then
-  msg_error "Apache Superset requires CPython 3.12.x (found: ${apache_superset_python_minor:-none}); refusing to enable a service the launcher would reject."
+  msg_error "Apache Superset requires CPython 3.12.x (found: ${apache_superset_python_minor:-none})."
   exit 1
 fi
 unset apache_superset_python_minor
@@ -317,94 +268,205 @@ msg_info "Installing PostgreSQL 17"
 PG_VERSION="17" setup_postgresql
 msg_ok "Installed PostgreSQL 17"
 
-msg_info "Fetching tap-pkg helper"
-mkdir -p /usr/local/lib/heretek
-curl -fsSL "${CURL_HTTPS_OPTS[@]}" -o /usr/local/lib/heretek/tap-pkg.func \
-  "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
-
-# The standalone publish job creates per-package rolling/versioned
-# releases (apache-superset-latest / apache-superset-<version>, both
-# with --latest=false), so the repository-wide releases/latest/download
-# default in tap-pkg.func never resolves to this package. Point the
-# helper at the rolling tag unless the operator preset TAP_RELEASE_BASE;
-# tap-pkg.func keeps a preset value. Until the apache-superset standalone
-# artifact is published this fails closed and activates nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/apache-superset-latest"
-  export TAP_RELEASE_BASE
-fi
-
-msg_info "Installing Apache Superset from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts
-# array, but the per-package tap release ships a releases-shaped
-# manifest ({"schema_version":1,"package":...,"latest":...,
-# "releases":{"6.1.0":{"linux-x86_64":{...}}}}), so resolving "latest"
-# finds no entry and fails closed. Keep the pin in step with
-# homebrew-tap pkg/packages.json.
-if ! tap_pkg_install apache-superset "$APACHE_SUPERSET_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of apache-superset failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=apache-superset); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
-  exit 1
-fi
-if [[ ! -x /opt/apache-superset/current/bin/apache-superset ]]; then
-  msg_error "Tap package activated but /opt/apache-superset/current/bin/apache-superset is missing or not executable."
-  exit 1
-fi
-ln -sf /opt/apache-superset/current/bin/apache-superset /usr/local/bin/apache-superset
-msg_ok "Installed Apache Superset from the tap ($(apache-superset --version 2>/dev/null || printf 'version probe failed'))"
-
-# The launcher embeds its CPython path. In the standalone package that
-# is relocated to python3.12 from PATH; fail closed when the launcher
-# points at a missing absolute interpreter instead of writing a service
-# that cannot start.
-apache_superset_launcher_python="$(sed -n 's/^APACHE_SUPERSET_PYTHON="\(.*\)"$/\1/p' "$(readlink -f /opt/apache-superset/current/bin/apache-superset)" | head -n 1)"
-case "$apache_superset_launcher_python" in
-/*)
-  if [[ ! -x "$apache_superset_launcher_python" ]]; then
-    msg_error "Apache Superset launcher points at nonexistent CPython runtime ${apache_superset_launcher_python}; the standalone package is not relocated for this host yet. Refusing to enable a dead service."
+if [[ "$APACHE_SUPERSET_VERSION" == "latest" ]]; then
+  msg_info "Resolving latest Apache Superset version from PyPI"
+  APACHE_SUPERSET_VERSION="$(curl "${CURL_HTTPS_OPTS[@]}" -fsSL --connect-timeout 10 --max-time 30 \
+    "https://pypi.org/pypi/apache-superset/json" | jq -r '.info.version // empty')"
+  if [[ -z "$APACHE_SUPERSET_VERSION" || ! "$APACHE_SUPERSET_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$APACHE_SUPERSET_VERSION" == *".."* ]]; then
+    msg_error "Could not resolve a valid Apache Superset version from PyPI (got: ${APACHE_SUPERSET_VERSION:-empty})."
     exit 1
   fi
-  ;;
-python3.12 | "")
-  if [[ -z "$apache_superset_launcher_python" ]]; then
-    msg_error "Apache Superset launcher is missing APACHE_SUPERSET_PYTHON; refusing to enable a dead service."
-    exit 1
-  fi
-  if ! command -v python3.12 >/dev/null 2>&1; then
-    msg_error "Apache Superset launcher CPython runtime 'python3.12' is not on PATH."
-    exit 1
-  fi
-  ;;
-*)
-  if ! command -v "$apache_superset_launcher_python" >/dev/null 2>&1; then
-    msg_error "Apache Superset launcher CPython runtime '${apache_superset_launcher_python}' is not on PATH."
-    exit 1
-  fi
-  ;;
-esac
-unset apache_superset_launcher_python
-
-if [[ ! -s "$APACHE_SUPERSET_SAMPLE_CONFIG" ]]; then
-  msg_error "Packaged config sample not found at ${APACHE_SUPERSET_SAMPLE_CONFIG}; the tap package did not stage share/apache-superset/superset_config.py.sample."
-  exit 1
 fi
 
-msg_info "Creating Apache Superset state directory"
-mkdir -p "$APACHE_SUPERSET_VAR_DIR"
+msg_info "Installing Apache Superset ${APACHE_SUPERSET_VERSION} with uv"
+mkdir -p "$APACHE_SUPERSET_BASE_DIR" "$APACHE_SUPERSET_LIBEXEC_DIR" "$APACHE_SUPERSET_SHARE_DIR" "$APACHE_SUPERSET_VAR_DIR"
 chmod 700 "$APACHE_SUPERSET_VAR_DIR"
-msg_ok "Created state directory"
+$STD uv venv "$APACHE_SUPERSET_VENV_DIR" --python 3.12
+$STD uv pip install --python "${APACHE_SUPERSET_VENV_DIR}/bin/python" --no-cache \
+  "apache-superset==${APACHE_SUPERSET_VERSION}" \
+  "flask-caching==2.3.1" \
+  psycopg2-binary \
+  gunicorn \
+  celery \
+  redis \
+  rich
+
+cat <<'PY' >"${APACHE_SUPERSET_LIBEXEC_DIR}/superset-cli.py"
+import sys
+
+from superset.cli.main import superset
+
+if __name__ == "__main__":
+    quit(superset())
+PY
+
+cat <<'PY' >"$APACHE_SUPERSET_SAMPLE_CONFIG"
+# Apache Superset configuration sample.
+import os
+
+from celery.schedules import crontab
+
+SECRET_KEY = "CHANGE_ME_TO_A_COMPLEX_RANDOM_SECRET"
+
+SQLALCHEMY_DATABASE_URI = (
+    "postgresql+psycopg2://superset:CHANGE_ME@127.0.0.1:5432/superset"
+)
+
+REDIS_HOST = os.environ.get("REDIS_HOST", "127.0.0.1")
+REDIS_PORT = int(os.environ.get("REDIS_PORT", "6379"))
+REDIS_CELERY_DB = os.environ.get("REDIS_CELERY_DB", "0")
+REDIS_RESULTS_DB = os.environ.get("REDIS_RESULTS_DB", "1")
+
+CACHE_CONFIG = {
+    "CACHE_TYPE": "RedisCache",
+    "CACHE_DEFAULT_TIMEOUT": 300,
+    "CACHE_KEY_PREFIX": "superset_",
+    "CACHE_REDIS_HOST": REDIS_HOST,
+    "CACHE_REDIS_PORT": REDIS_PORT,
+    "CACHE_REDIS_DB": REDIS_RESULTS_DB,
+}
+DATA_CACHE_CONFIG = CACHE_CONFIG
+THUMBNAIL_CACHE_CONFIG = CACHE_CONFIG
+
+
+class CeleryConfig:
+    broker_url = f"redis://{REDIS_HOST}:{REDIS_PORT}/{REDIS_CELERY_DB}"
+    imports = (
+        "superset.sql_lab",
+        "superset.tasks.scheduler",
+        "superset.tasks.thumbnails",
+        "superset.tasks.cache",
+    )
+    result_backend = f"redis://{REDIS_HOST}:{REDIS_PORT}/{REDIS_RESULTS_DB}"
+    worker_prefetch_multiplier = 1
+    task_acks_late = False
+    beat_schedule = {
+        "reports.scheduler": {
+            "task": "reports.scheduler",
+            "schedule": crontab(minute="*", hour="*"),
+        },
+        "reports.prune_log": {
+            "task": "reports.prune_log",
+            "schedule": crontab(minute=10, hour=0),
+        },
+    }
+
+
+CELERY_CONFIG = CeleryConfig
+PY
+
+cat <<'LAUNCHER_EOF' >/usr/local/bin/apache-superset
+#!/usr/bin/env bash
+set -euo pipefail
+
+APACHE_SUPERSET_BASE="/opt/apache-superset"
+APACHE_SUPERSET_PYTHON="${APACHE_SUPERSET_BASE}/.venv/bin/python"
+APACHE_SUPERSET_LIBEXEC="${APACHE_SUPERSET_BASE}/libexec"
+APACHE_SUPERSET_SAMPLE="${APACHE_SUPERSET_BASE}/share/superset_config.py.sample"
+APACHE_SUPERSET_VAR_DEFAULT="${APACHE_SUPERSET_BASE}/var/apache-superset"
+
+apache_superset_usage() {
+  cat <<'USAGE'
+Usage: apache-superset [command] [args]
+
+  (no args) or `start`
+      run the Gunicorn web server (gthread worker) on
+      SUPERSET_BIND_ADDRESS:SUPERSET_PORT (defaults 127.0.0.1:18126)
+  db upgrade | init | fab ... | <superset cli args>
+      pass through to the bundled Superset CLI
+  worker
+      run a Celery worker
+  beat
+      run Celery beat
+USAGE
+}
+
+case "${1:-}" in
+  -h|--help)
+    apache_superset_usage
+    exit 0
+    ;;
+  --version)
+    ver="$(cat "${APACHE_SUPERSET_BASE}/.installed-version" 2>/dev/null || "$APACHE_SUPERSET_PYTHON" -c 'from importlib.metadata import version; print(version("apache-superset"))' 2>/dev/null || echo unknown)"
+    printf 'apache-superset %s (upstream Apache Superset %s)\n' "$ver" "$ver"
+    exit 0
+    ;;
+  *)
+    ;;
+esac
+
+APACHE_SUPERSET_VAR="${SUPERSET_VAR:-$APACHE_SUPERSET_VAR_DEFAULT}"
+APACHE_SUPERSET_CONFIG="${SUPERSET_CONFIG_PATH:-$APACHE_SUPERSET_VAR/superset_config.py}"
+
+if [[ ! -f "$APACHE_SUPERSET_CONFIG" ]]; then
+  printf 'apache-superset: error: config file not found: %s\n' "$APACHE_SUPERSET_CONFIG" >&2
+  printf 'Create it (mode 600) from %s and set a strong SECRET_KEY, SQLALCHEMY_DATABASE_URI and Redis settings.\n' "$APACHE_SUPERSET_SAMPLE" >&2
+  exit 1
+fi
+if [[ ! -r "$APACHE_SUPERSET_CONFIG" ]]; then
+  printf 'apache-superset: error: config file is not readable: %s\n' "$APACHE_SUPERSET_CONFIG" >&2
+  exit 1
+fi
+if grep -Eq '^[[:space:]]*SECRET_KEY[[:space:]]*=[[:space:]]*"CHANGE_ME_TO_A_COMPLEX_RANDOM_SECRET"' "$APACHE_SUPERSET_CONFIG"; then
+  printf 'apache-superset: error: %s still contains the placeholder SECRET_KEY.\n' "$APACHE_SUPERSET_CONFIG" >&2
+  exit 1
+fi
+if grep -q 'CHANGE_ME@127.0.0.1:5432/superset' "$APACHE_SUPERSET_CONFIG"; then
+  printf 'apache-superset: error: %s still contains the placeholder database password.\n' "$APACHE_SUPERSET_CONFIG" >&2
+  exit 1
+fi
+
+export SUPERSET_CONFIG_PATH="$APACHE_SUPERSET_CONFIG"
+export SUPERSET_HOME="${SUPERSET_HOME:-$APACHE_SUPERSET_VAR}"
+export SUPERSET_ENV="${SUPERSET_ENV:-production}"
+mkdir -p "$SUPERSET_HOME"
+cd "$SUPERSET_HOME"
+
+case "${1:-start}" in
+  start)
+    shift || true
+    bind_address="${SUPERSET_BIND_ADDRESS:-127.0.0.1}"
+    bind_port="${SUPERSET_PORT:-18126}"
+    exec "$APACHE_SUPERSET_PYTHON" -m gunicorn \
+      --bind "${bind_address}:${bind_port}" \
+      --access-logfile "${ACCESS_LOG_FILE:--}" \
+      --error-logfile "${ERROR_LOG_FILE:--}" \
+      --workers "${SERVER_WORKER_AMOUNT:-1}" \
+      --worker-class "${SERVER_WORKER_CLASS:-gthread}" \
+      --threads "${SERVER_THREADS_AMOUNT:-20}" \
+      --log-level "${GUNICORN_LOGLEVEL:-info}" \
+      --timeout "${GUNICORN_TIMEOUT:-60}" \
+      --keep-alive "${GUNICORN_KEEPALIVE:-2}" \
+      --max-requests "${WORKER_MAX_REQUESTS:-0}" \
+      --max-requests-jitter "${WORKER_MAX_REQUESTS_JITTER:-0}" \
+      --limit-request-line "${SERVER_LIMIT_REQUEST_LINE:-0}" \
+      --limit-request-field_size "${SERVER_LIMIT_REQUEST_FIELD_SIZE:-0}" \
+      "superset.app:create_app()" "$@"
+    ;;
+  worker)
+    shift
+    exec "$APACHE_SUPERSET_PYTHON" -m celery \
+      --app=superset.tasks.celery_app:app worker -O fair -l INFO \
+      --concurrency="${CELERYD_CONCURRENCY:-2}" "$@"
+    ;;
+  beat)
+    shift
+    exec "$APACHE_SUPERSET_PYTHON" -m celery \
+      --app=superset.tasks.celery_app:app beat \
+      --pidfile="${CELERYBEAT_PIDFILE:-$SUPERSET_HOME/celerybeat.pid}" \
+      -l INFO -s "$SUPERSET_HOME/celerybeat-schedule" "$@"
+    ;;
+  *)
+    exec "$APACHE_SUPERSET_PYTHON" "${APACHE_SUPERSET_LIBEXEC}/superset-cli.py" "$@"
+    ;;
+esac
+LAUNCHER_EOF
+chmod 0755 /usr/local/bin/apache-superset
+msg_ok "Installed Apache Superset ${APACHE_SUPERSET_VERSION}"
 
 msg_info "Seeding Apache Superset configuration and PostgreSQL database"
 apache_superset_seeded_config=0
 if [[ -s "$APACHE_SUPERSET_CONFIG_FILE" ]]; then
-  # Never regenerate secrets over an existing config: a new SECRET_KEY
-  # cannot decrypt credentials already stored in the database, and a new
-  # database password breaks the matching PostgreSQL role. PostgreSQL
-  # and its role persist across reinstalls, so the preserved config is
-  # used as-is.
   chmod 600 "$APACHE_SUPERSET_CONFIG_FILE"
   msg_info "Existing ${APACHE_SUPERSET_CONFIG_FILE} preserved; secrets not regenerated"
 else
@@ -509,11 +571,12 @@ if ! apache_superset_wait_for_health; then
   msg_error "Apache Superset did not pass the /health probe within 180 seconds on $(apache_superset_probe_host "$(apache_superset_env_host)"):$(apache_superset_env_port). Check: journalctl -u apache-superset"
   exit 1
 fi
+printf '%s\n' "$APACHE_SUPERSET_VERSION" >"$APACHE_SUPERSET_VERSION_FILE"
 msg_ok "Apache Superset health probe passed"
 
-msg_info "Note: the web service binds loopback 127.0.0.1:18126 in plain HTTP by default (the tap registry port; upstream's Docker default is all interfaces on 8088). For LAN or public use set SUPERSET_BIND_ADDRESS/SUPERSET_PORT in ${APACHE_SUPERSET_ENV_FILE}, put your own TLS reverse proxy on your public hostname in front, and restart: systemctl restart apache-superset. Do not expose the plain-HTTP bind raw to the internet."
-msg_info "Warning: sign in as admin with the password in ${APACHE_SUPERSET_CREDS_FILE} (mode 0600, root only, never printed) and change it immediately. Keep ${APACHE_SUPERSET_CONFIG_FILE} (SECRET_KEY, SQLALCHEMY_DATABASE_URI, Redis cache config) and ${APACHE_SUPERSET_ENV_FILE} private and backed up together with the PostgreSQL data; the installer and updater preserve existing files and never regenerate secrets over them. A new SECRET_KEY cannot decrypt stored database credentials."
-msg_info "Note: PostgreSQL 17 and Redis run in this container (database and user superset, Redis on loopback); Celery worker and beat (alerts/reports, async SQL Lab, thumbnails) are not started by the web service: run apache-superset worker / apache-superset beat with ${APACHE_SUPERSET_ENV_FILE} when needed. Chromium/Chrome for report screenshots and optional third-party database driver extras are not bundled. Updates pin the exact tap version (apache-superset-latest releases-shaped manifest cannot resolve latest), rerun db upgrade + init, and gate on the /health probe with automatic rollback."
+msg_info "Note: the web service binds loopback 127.0.0.1:18126 in plain HTTP by default. For LAN or public use set SUPERSET_BIND_ADDRESS/SUPERSET_PORT in ${APACHE_SUPERSET_ENV_FILE}, put your own TLS reverse proxy on your public hostname in front, and restart: systemctl restart apache-superset. Do not expose the plain-HTTP bind raw to the internet."
+msg_info "Warning: sign in as admin with the password in ${APACHE_SUPERSET_CREDS_FILE} (mode 0600, root only, never printed) and change it immediately. Keep ${APACHE_SUPERSET_CONFIG_FILE} (SECRET_KEY, SQLALCHEMY_DATABASE_URI, Redis cache config) and ${APACHE_SUPERSET_ENV_FILE} private and backed up together with the PostgreSQL data; the installer and updater preserve existing files and never regenerate secrets over them."
+msg_info "Note: PostgreSQL 17 and Redis run in this container (database and user superset, Redis on loopback); Celery worker and beat (alerts/reports, async SQL Lab, thumbnails) are not started by the web service: run apache-superset worker / apache-superset beat with ${APACHE_SUPERSET_ENV_FILE} when needed. Chromium/Chrome for report screenshots and optional third-party database driver extras are not bundled."
 
 motd_ssh
 customize

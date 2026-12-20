@@ -373,6 +373,12 @@ def _driver_preamble(app_display: str, extra: str = "", *, errexit: bool = True)
         "check_container_resources() { :; }",
         "color() { :; }",
         "catch_errors() { :; }",
+        # Updaters lazily call these core/build.func helpers when a runtime
+        # is missing; stub them so tests do not depend on host /usr/bin tools.
+        "setup_nodejs() { :; }",
+        "setup_uv() { :; }",
+        "setup_rust() { :; }",
+        "setup_go() { :; }",
         'msg_info() { echo "INFO $*"; }',
         'msg_ok() { echo "OK $*"; }',
         'msg_error() { echo "ERROR $*" >&2; }',

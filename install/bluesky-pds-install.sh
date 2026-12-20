@@ -89,10 +89,10 @@ bluesky_pds_resolve_tag() {
     printf 'v%s\n' "${BLUESKY_PDS_VERSION#v}"
     return 0
   fi
-  local rel_json tag
-  rel_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 30 \
-    "https://api.github.com/repos/bluesky-social/pds/releases/latest")" || return 1
-  tag="$(printf '%s\n' "$rel_json" | jq -r '.tag_name // empty')"
+  local tags_json tag
+  tags_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 30 \
+    "https://api.github.com/repos/bluesky-social/pds/tags?per_page=1")" || return 1
+  tag="$(printf '%s\n' "$tags_json" | jq -r '.[0].name // empty')"
   [[ -n "$tag" ]] || return 1
   printf '%s\n' "$tag"
 }

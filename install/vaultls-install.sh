@@ -381,7 +381,7 @@ EOF
   chmod 0755 "$VAULTLS_BIN"
 }
 
-if [[ "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
   if ! vaultls_host_valid "$VAULTLS_HOST"; then
     msg_error "Invalid VAULTLS_HOST: '${VAULTLS_HOST}'."
     exit 1

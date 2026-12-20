@@ -282,8 +282,14 @@ EOF
 
   msg_info "Installing pgsty/silo S3 (${SILO_VERSION})"
   silo_deb="$(mktemp /tmp/silo.XXXXXX.deb)"
+  silo_stamp="${SILO_VERSION#RELEASE.}"
+  silo_stamp="${silo_stamp//-/}"
+  silo_stamp="${silo_stamp//:/}"
+  silo_stamp="${silo_stamp//T/}"
+  silo_stamp="${silo_stamp%Z}"
+  silo_asset_url="https://github.com/pgsty/silo/releases/download/${SILO_VERSION}/silo_${silo_stamp}.0.0-1PGSTY_amd64.deb"
   curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 60 \
-    "https://github.com/pgsty/silo/releases/download/${SILO_VERSION}/silo_${SILO_VERSION#RELEASE.}_amd64.deb" -o "$silo_deb" 2>/dev/null \
+    "$silo_asset_url" -o "$silo_deb" 2>/dev/null \
     || curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 60 \
       "https://github.com/pgsty/silo/releases/download/${SILO_VERSION}/silo_amd64.deb" -o "$silo_deb"
   echo "${SILO_DEB_SHA256}  ${silo_deb}" | sha256sum -c -

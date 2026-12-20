@@ -142,11 +142,19 @@ EOF
   fi
 
   if [[ ! -f "${NUTIFY_VAR_DIR}/config/settings.txt" ]]; then
-    umask 077
-    cat >"${NUTIFY_VAR_DIR}/config/settings.txt" <<EOF
+    (
+      umask 077
+      if [[ -s "${NUTIFY_ROOT}/app/nutify/config/settings.txt" ]]; then
+        cp -f "${NUTIFY_ROOT}/app/nutify/config/settings.txt" "${NUTIFY_VAR_DIR}/config/settings.txt"
+        sed -i -E "s/^[[:space:]]*SERVER_HOST[[:space:]]*=.*/SERVER_HOST = ${NUTIFY_HOST}/; s/^[[:space:]]*SERVER_PORT[[:space:]]*=.*/SERVER_PORT = ${NUTIFY_PORT}/" \
+          "${NUTIFY_VAR_DIR}/config/settings.txt"
+      else
+        cat >"${NUTIFY_VAR_DIR}/config/settings.txt" <<EOF
 SERVER_HOST = ${NUTIFY_HOST}
 SERVER_PORT = ${NUTIFY_PORT}
 EOF
+      fi
+    )
     chmod 600 "${NUTIFY_VAR_DIR}/config/settings.txt"
   fi
 
@@ -189,13 +197,8 @@ ln -sfn "${NUTIFY_VAR}/instance" "${NUTIFY_VAR}/app/instance"
 ln -sfn "${NUTIFY_VAR}/logs" "${NUTIFY_VAR}/app/logs"
 ln -sfn "${NUTIFY_VAR}/config" "${NUTIFY_VAR}/app/config"
 
-if [[ -f "${NUTIFY_VAR}/config/settings_path.txt" || -f "${NUTIFY_ROOT}/app/nutify/config/settings_path.txt" ]]; then
-  cat >"${NUTIFY_VAR}/config/settings_path.txt" <<PATHS
-NUT_UPSC_PATH=/usr/bin/upsc
-NUT_UPSMON_PATH=/sbin/upsmon
-MSMTP_PATH=/usr/bin/msmtp
-NUTIFY_DATA_DIR=${NUTIFY_VAR}
-PATHS
+if [[ -s "${NUTIFY_ROOT}/app/nutify/config/settings_path.txt" ]]; then
+  cp -f "${NUTIFY_ROOT}/app/nutify/config/settings_path.txt" "${NUTIFY_VAR}/config/settings_path.txt"
 fi
 
 cd "${NUTIFY_VAR}/app"

@@ -288,6 +288,12 @@ function update_script() {
   rm -rf "$venv_prev"
   [[ -e "$venv_dir" ]] && mv "$venv_dir" "$venv_prev"
   mv "$venv_next" "$venv_dir"
+  for _venv_script in "${venv_dir}/bin"/*; do
+    [[ -f "$_venv_script" && ! -L "$_venv_script" ]] || continue
+    if IFS= read -r _shebang_line < "$_venv_script" && [[ "$_shebang_line" == '#!'*python* ]]; then
+      sed -i "1s|.*|#!${venv_dir}/bin/python|" "$_venv_script"
+    fi
+  done
 
   if ! invokeai_run_setup; then
     msg_error "invokeai-setup failed after swap, rolling back"

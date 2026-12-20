@@ -276,23 +276,24 @@ ln -sfn "${SOULARR_VAR}/logs" "${SOULARR_ROOT}/app/logs"
 PY="${SOULARR_ROOT}/.venv/bin/python"
 cd "${SOULARR_ROOT}/app"
 
-if [[ "$WEBUI_ENABLED" == "true" && -f "${SOULARR_ROOT}/app/webui.py" ]]; then
-  "$PY" -c "
-import os, subprocess, sys, threading, time
-from waitress import serve
-import webui
-def worker():
-    interval = int(os.environ.get('SCRIPT_INTERVAL', '300'))
-    while True:
-        subprocess.run([sys.executable, 'soularr.py'], check=False)
-        time.sleep(interval)
-threading.Thread(target=worker, daemon=True).start()
-serve(webui.app, host=os.environ.get('SOULARR_HOST', '127.0.0.1'), port=int(os.environ.get('SOULARR_PORT', '18047')))
-"
+if [[ "$WEBUI_ENABLED" == "true" && -f "${SOULARR_ROOT}/app/webui/webui.py" ]]; then
+  "$PY" -u "${SOULARR_ROOT}/app/webui/webui.py" --var-dir "$SOULARR_VAR" --host "$SOULARR_HOST" --port "$SOULARR_PORT" &
+  webui_pid=$!
+  trap 'kill "$webui_pid" 2>/dev/null || true' EXIT INT TERM
+  while true; do
+    "$PY" -u "${SOULARR_ROOT}/app/soularr.py" || true
+    sleep "$SCRIPT_INTERVAL" &
+    wait $! || true
+    if ! kill -0 "$webui_pid" 2>/dev/null; then
+      wait "$webui_pid" || true
+      exit 1
+    fi
+  done
 else
   while true; do
-    "$PY" soularr.py || true
-    sleep "$SCRIPT_INTERVAL"
+    "$PY" -u "${SOULARR_ROOT}/app/soularr.py" || true
+    sleep "$SCRIPT_INTERVAL" &
+    wait $! || true
   done
 fi
 EOF

@@ -83,6 +83,7 @@ if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
     msg_info "Building Nutify Frontend"
     (
       cd "${NUTIFY_ROOT}/app/nutify/frontend/app"
+      export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=2048}"
       $STD npm ci --no-audit --no-fund
       $STD npm run build
     )

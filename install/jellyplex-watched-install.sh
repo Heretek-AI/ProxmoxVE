@@ -135,7 +135,11 @@ if [[ ! -x "$JELLYPLEX_WATCHED_PYTHON" ]]; then
 fi
 export YAML_FILE="${YAML_FILE:-$JELLYPLEX_WATCHED_CONFIG_DEFAULT}"
 export PYTHONUNBUFFERED=1
-exec "$JELLYPLEX_WATCHED_PYTHON" "${JELLYPLEX_WATCHED_ROOT}/app/app/main.py" "$@"
+JELLYPLEX_WATCHED_ENTRY="${JELLYPLEX_WATCHED_ROOT}/app/main.py"
+if [[ ! -f "$JELLYPLEX_WATCHED_ENTRY" && -f "${JELLYPLEX_WATCHED_ROOT}/app/app/main.py" ]]; then
+  JELLYPLEX_WATCHED_ENTRY="${JELLYPLEX_WATCHED_ROOT}/app/app/main.py"
+fi
+exec "$JELLYPLEX_WATCHED_PYTHON" "$JELLYPLEX_WATCHED_ENTRY" "$@"
 EOF
   chmod 0755 "${JELLYPLEX_WATCHED_ROOT}/bin/jellyplex-watched"
   ln -sf "${JELLYPLEX_WATCHED_ROOT}/bin/jellyplex-watched" /usr/local/bin/jellyplex-watched

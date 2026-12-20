@@ -11,7 +11,7 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-r
 APP="Nutify"
 var_tags="${var_tags:-ups;monitoring;nut}"
 var_cpu="${var_cpu:-2}"
-var_ram="${var_ram:-2048}"
+var_ram="${var_ram:-4096}"
 var_disk="${var_disk:-8}"
 var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
@@ -140,7 +140,11 @@ nutify_stage_release() {
   rm -rf "$tmp_extract"
 
   if [[ -d "${app_next}/nutify/frontend/app" ]]; then
-    if ! (cd "${app_next}/nutify/frontend/app" && npm ci --no-audit --no-fund >/dev/null 2>&1 && npm run build >/dev/null 2>&1); then
+    if ! (
+      cd "${app_next}/nutify/frontend/app" || exit 1
+      export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=2048}"
+      npm ci --no-audit --no-fund >/dev/null 2>&1 && npm run build >/dev/null 2>&1
+    ); then
       rm -rf "$app_next" "$venv_next" "$req_tmp"
       return 1
     fi

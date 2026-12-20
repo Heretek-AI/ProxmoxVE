@@ -201,8 +201,9 @@ if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
     )
     PG_DB_NAME="webodm" PG_DB_USER="webodm" PG_DB_PASS="$db_pw" PG_DB_CREDS_FILE="$WEBODM_DB_CREDS_FILE" setup_postgresql_db
     chmod 600 "$WEBODM_DB_CREDS_FILE"
-    umask 077
-    cat >"$WEBODM_ENV_FILE" <<EOF
+    (
+      umask 077
+      cat >"$WEBODM_ENV_FILE" <<EOF
 WEBODM_HOST=${WEBODM_HOST}
 WEBODM_PORT=${WEBODM_PORT}
 WEBODM_VAR=${WEBODM_VAR_DIR}
@@ -218,6 +219,7 @@ WO_BROKER=redis://:${redis_pw}@127.0.0.1:6379/0
 WO_DEFAULT_NODES=0
 WO_DEBUG=NO
 EOF
+    )
     chmod 600 "$WEBODM_ENV_FILE"
     msg_ok "Seeded ${WEBODM_ENV_FILE} and PostgreSQL 18 database"
   fi
@@ -228,6 +230,7 @@ bind 127.0.0.1
 port 6379
 requirepass ${redis_pw}
 EOF
+    chmod 0644 /etc/redis/redis.conf.d-webodm.conf
     if ! grep -q "redis.conf.d-webodm.conf" /etc/redis/redis.conf 2>/dev/null; then
       printf '\ninclude /etc/redis/redis.conf.d-webodm.conf\n' >> /etc/redis/redis.conf
     fi

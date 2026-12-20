@@ -143,8 +143,9 @@ diskover_seed_env() {
   local var_dir="$4"
   install -d -m 0700 "$(dirname "$env_file")" "$var_dir" "${var_dir}/db" "${var_dir}/logs" "${var_dir}/cache"
   if [[ ! -f "$env_file" ]]; then
-    umask 0177
-    cat >"$env_file" <<EOF
+    (
+      umask 0177
+      cat >"$env_file" <<EOF
 # Diskover CE environment configuration (no generated application secret;
 # upstream ships fixed default login diskover / darkdata — rotate via UI).
 DISKOVER_CE_HOST=${host}
@@ -154,6 +155,7 @@ DATABASE=${var_dir}/db/diskoverdb.sqlite3
 ES_HOST=127.0.0.1
 ES_PORT=9200
 EOF
+    )
   fi
   chmod 600 "$env_file"
 }
@@ -216,6 +218,8 @@ network.host: 127.0.0.1
 http.port: 9200
 discovery.type: single-node
 xpack.security.enabled: false
+xpack.security.transport.ssl.enabled: false
+xpack.security.http.ssl.enabled: false
 path.data: /var/lib/elasticsearch
 path.logs: /var/log/elasticsearch
 EOF
@@ -223,6 +227,7 @@ EOF
 -Xms${ES_HEAP}
 -Xmx${ES_HEAP}
 EOF
+  chmod 0644 /etc/elasticsearch/elasticsearch.yml /etc/elasticsearch/jvm.options.d/heap.options
   systemctl enable -q --now elasticsearch
   es_deadline=$((SECONDS + 120))
   until curl -fsS --connect-timeout 2 --max-time 5 "http://127.0.0.1:9200/_cluster/health" >/dev/null 2>&1; do

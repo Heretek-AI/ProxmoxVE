@@ -136,7 +136,8 @@ timetracker_resolve_version() {
 
 timetracker_patch_start() {
   local app_dir="$1"
-  local venv_dir="$2"
+  local run_dir="${2:-$app_dir}"
+  local venv_dir="${3:-${TIMETRACKER_ROOT}/.venv}"
   local target=""
   if [[ -f "${app_dir}/docker/start-fixed.py" ]]; then
     target="${app_dir}/docker/start-fixed.py"
@@ -146,8 +147,8 @@ timetracker_patch_start() {
   if [[ -n "$target" ]]; then
     sed -i \
       -e "s|0\.0\.0\.0|127.0.0.1|g" \
-      -e "s|/app|${app_dir}|g" \
-      -e "s|gunicorn|${venv_dir}/bin/gunicorn|g" \
+      -e "s|/usr/local/bin/gunicorn|${venv_dir}/bin/gunicorn|g" \
+      -e "s|/app|${run_dir}|g" \
       "$target"
   fi
 }
@@ -203,7 +204,7 @@ timetracker_stage_release() {
   if [[ -d "${app_next}/translations" ]]; then
     (cd "$app_next" && "${venv_next}/bin/pybabel" compile -d translations >/dev/null 2>&1) || true
   fi
-  timetracker_patch_start "$app_next" "${TIMETRACKER_ROOT}/.venv"
+  timetracker_patch_start "$app_next" "${TIMETRACKER_ROOT}/app" "${TIMETRACKER_ROOT}/.venv"
   return 0
 }
 
@@ -290,6 +291,12 @@ function update_script() {
   [[ -e "$venv_dir" ]] && mv "$venv_dir" "$venv_prev"
   mv "$app_next" "$app_dir"
   mv "$venv_next" "$venv_dir"
+  for _venv_script in "${venv_dir}/bin"/*; do
+    [[ -f "$_venv_script" && ! -L "$_venv_script" ]] || continue
+    if IFS= read -r _shebang_line < "$_venv_script" && [[ "$_shebang_line" == '#!'*python* ]]; then
+      sed -i "1s|.*|#!${venv_dir}/bin/python|" "$_venv_script"
+    fi
+  done
 
   msg_info "Restarting ${APP}"
   if ! systemctl restart timetracker; then

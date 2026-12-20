@@ -261,8 +261,23 @@ install -d -m 0700 "$INVOKEAI_VAR" "$INVOKEAI_ROOT"
 venv="${INVOKEAI_VAR}/${INVOKEAI_TORCH_BACKEND}/venv"
 cmd="${1:-invokeai-web}"
 case "$cmd" in
-  invokeai-web|invokeai-setup|invokeai-configure|invokeai-batch|invokeai-db-maintenance)
+  invokeai-web)
     shift || true
+    exec "${venv}/bin/invokeai-web" "$@"
+    ;;
+  invokeai-setup)
+    shift || true
+    if [[ -x "${venv}/bin/invokeai-setup" ]]; then
+      exec "${venv}/bin/invokeai-setup" "$@"
+    fi
+    exit 0
+    ;;
+  invokeai-configure|invokeai-batch|invokeai-db-maintenance)
+    shift || true
+    if [[ ! -x "${venv}/bin/${cmd}" ]]; then
+      echo "invokeai: ${cmd} is not provided by the installed InvokeAI release" >&2
+      exit 1
+    fi
     exec "${venv}/bin/${cmd}" "$@"
     ;;
   *)

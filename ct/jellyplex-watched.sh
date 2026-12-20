@@ -107,7 +107,7 @@ jellyplex_watched_stage_release() {
   cp -a "${tmp_extract}/." "${app_next}/"
   rm -rf "$tmp_extract"
 
-  if [[ ! -f "${app_next}/app/main.py" ]]; then
+  if [[ ! -f "${app_next}/main.py" && ! -f "${app_next}/app/main.py" ]]; then
     rm -rf "$app_next" "$venv_next"
     return 1
   fi

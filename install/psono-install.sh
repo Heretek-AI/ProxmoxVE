@@ -294,7 +294,7 @@ if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
     exit 1
     ;;
   esac
-  psono_seed_settings "${PSONO_ROOT}/app/psono/settings.yaml" "$PSONO_SETTINGS_FILE" "${psono_public_scheme}://$(psono_probe_host "$PSONO_HOST"):${PSONO_PORT}"
+  psono_seed_settings "${PSONO_ROOT}/app/configs/mainconfig/settings.yaml" "$PSONO_SETTINGS_FILE" "${psono_public_scheme}://$(psono_probe_host "$PSONO_HOST"):${PSONO_PORT}"
 
   msg_info "Installing Psono Launcher"
   cat >"${PSONO_ROOT}/bin/psono" <<EOF
@@ -326,7 +326,7 @@ cmd="${1:-start}"
 shift || true
 case "$cmd" in
   start)
-    exec "${PSONO_ROOT}/.venv/bin/daphne" -b "${PSONO_HOST:-127.0.0.1}" -p "${PSONO_PORT:-18115}" psono.asgi:application
+    exec "${PSONO_ROOT}/.venv/bin/daphne" -b "${PSONO_HOST:-127.0.0.1}" -p "${PSONO_PORT:-18115}" asgi:application
     ;;
   migrate)
     "$VENV_PY" manage.py migrate --noinput

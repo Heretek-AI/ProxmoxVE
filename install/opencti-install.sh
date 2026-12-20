@@ -100,8 +100,9 @@ opencti_seed_env() {
   rabbit_pw="$(openssl rand -hex 32)"
   minio_pw="$(openssl rand -hex 32)"
 
-  umask 077
-  cat >"$OPENCTI_ENV_FILE" <<EOF
+  (
+    umask 077
+    cat >"$OPENCTI_ENV_FILE" <<EOF
 OPENCTI_VAR=${OPENCTI_VAR_DIR}
 APP__PORT=${OPENCTI_PORT}
 APP__BASE_URL=${OPENCTI_BASE_URL}
@@ -129,6 +130,7 @@ MINIO__ACCESS_KEY=opencti
 MINIO__SECRET_KEY=${minio_pw}
 SMTP__ENABLED=false
 EOF
+  )
   chmod 600 "$OPENCTI_ENV_FILE"
 
   install -d -m 0700 "$(dirname "$OPENCTI_CREDS_FILE")"
@@ -228,6 +230,8 @@ network.host: 127.0.0.1
 http.port: 9200
 discovery.type: single-node
 xpack.security.enabled: false
+xpack.security.transport.ssl.enabled: false
+xpack.security.http.ssl.enabled: false
 path.data: /var/lib/elasticsearch
 path.logs: /var/log/elasticsearch
 EOF
@@ -235,6 +239,7 @@ EOF
 -Xms${ES_HEAP}
 -Xmx${ES_HEAP}
 EOF
+  chmod 0644 /etc/elasticsearch/elasticsearch.yml /etc/elasticsearch/jvm.options.d/heap.options
   systemctl enable -q --now elasticsearch
   es_deadline=$((SECONDS + 120))
   until curl -fsS --connect-timeout 2 --max-time 5 "http://127.0.0.1:9200/_cluster/health" >/dev/null 2>&1; do

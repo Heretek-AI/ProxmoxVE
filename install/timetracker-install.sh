@@ -176,8 +176,8 @@ if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
     [[ -f "$start_script" ]] || continue
     sed -i \
       -e "s|0\.0\.0\.0|127.0.0.1|g" \
+      -e "s|/usr/local/bin/gunicorn|${TIMETRACKER_ROOT}/.venv/bin/gunicorn|g" \
       -e "s|/app|${TIMETRACKER_ROOT}/app|g" \
-      -e "s|gunicorn|${TIMETRACKER_ROOT}/.venv/bin/gunicorn|g" \
       "$start_script"
   done
   msg_ok "Installed Python Dependencies"

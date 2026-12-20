@@ -217,7 +217,7 @@ class KoitoInstallerTests(unittest.TestCase):
             ("127.0.0.1", "http://127.0.0.1:18117/apis/web/v1/health"),
             ("0.0.0.0", "http://127.0.0.1:18117/apis/web/v1/health"),
             ("localhost", "http://127.0.0.1:18117/apis/web/v1/health"),
-            ("192.168.31.10", "192.168.31.10:18117/apis/web/v1/health"),
+            ("192.168.31.10", "http://192.168.31.10:18117/apis/web/v1/health"),
         )
         for name, source in (("ct", self.ct), ("install", self.installer)):
             self.assertNotIn('"http://${probe_host}', source, name)

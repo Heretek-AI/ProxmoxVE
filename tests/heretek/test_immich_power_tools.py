@@ -88,6 +88,8 @@ class ImmichPowerToolsInstallerTests(unittest.TestCase):
         self.assertIn("https://bun.sh/install", self.installer)
         self.assertIn("https://api.github.com/repos/immich-power-tools/immich-power-tools/releases/latest", self.installer)
         self.assertIn("immich_power_tools_patch_source", self.installer)
+        self.assertIn("ProtectSystem=full", self.installer)
+        self.assertNotIn("ProtectSystem=strict", self.installer)
 
         updater = _extract_function(self.ct, "update_script")
         self.assertIn("immich_power_tools_rollback_and_probe", updater)

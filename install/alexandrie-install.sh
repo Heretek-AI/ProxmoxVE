@@ -185,12 +185,13 @@ alexandrie_health_once() {
 
 alexandrie_wait_for_health() {
   local probe_host port deadline probe_url
+  local probe_scheme="http"
   probe_host="$(alexandrie_probe_host "$(alexandrie_env_host)")"
   port="$(alexandrie_env_port)"
   if [[ "$probe_host" == "127.0.0.1" ]]; then
     probe_url="http://127.0.0.1:${port}/api/auth/oidc/providers"
   else
-    probe_url="${probe_host}:${port}/api/auth/oidc/providers"
+    probe_url="${probe_scheme}://${probe_host}:${port}/api/auth/oidc/providers"
   fi
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do

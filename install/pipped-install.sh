@@ -138,8 +138,8 @@ for pipped_url_pair in \
     exit 1
   fi
 done
-if [[ "$PIPPED_VERSION" != "latest" && (! "$PIPPED_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$PIPPED_VERSION" == *".."*) ]]; then
-  msg_error "Invalid PIPPED_VERSION value: $PIPPED_VERSION"
+if [[ "$PIPPED_VERSION" != "latest" ]]; then
+  msg_error "PIPPED_VERSION pinning is not supported: Pipped builds from the HEAD commits of its four upstream repositories; leave PIPPED_VERSION=latest."
   exit 1
 fi
 

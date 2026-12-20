@@ -292,7 +292,8 @@ ln -sfn "$RELEASE_DIR" "$MUSICBRAINZ_SERVER_CURRENT_LINK"
 msg_ok "Staged MusicBrainz Docker stack (${RELEASE_TAG})"
 
 msg_info "Installing native MusicBrainz Server launcher"
-cat <<'EOF' >"$MUSICBRAINZ_SERVER_LAUNCHER"
+_launcher_tmp="$(mktemp "${MUSICBRAINZ_SERVER_LAUNCHER}.XXXXXX")"
+cat <<'EOF' >"$_launcher_tmp"
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -365,7 +366,7 @@ musicbrainz_compose() {
 }
 
 cmd_seed_sample() {
-  local standalone pg_user deadline ready=0 db_state=fresh
+  local standalone pg_user deadline ready=0 db_state=fresh db_exists="" schema_exists="" artist_exists=""
   standalone="$(musicbrainz_env_or_default MUSICBRAINZ_STANDALONE_SERVER 1)"
   [[ "$standalone" == "1" ]] || die "seed-sample requires MUSICBRAINZ_STANDALONE_SERVER=1"
   pg_user="$(musicbrainz_env_or_default POSTGRES_USER musicbrainz)"
@@ -379,28 +380,48 @@ cmd_seed_sample() {
     sleep 3
   done
   ((ready == 1)) || die "PostgreSQL container did not become ready within 180 seconds"
-  if ! db_state="$(musicbrainz_compose exec -T db psql -U "$pg_user" -d musicbrainz_db -tAc "
-    SELECT CASE
-      WHEN to_regclass('musicbrainz.artist') IS NULL
-       AND NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'musicbrainz')
-        THEN 'fresh'
-      WHEN to_regclass('musicbrainz.artist') IS NOT NULL
-       AND EXISTS (SELECT 1 FROM musicbrainz.artist LIMIT 1)
-       AND EXISTS (
-         SELECT 1
-           FROM pg_constraint c
-           JOIN pg_class r ON r.oid = c.conrelid
-           JOIN pg_namespace n ON n.oid = r.relnamespace
-          WHERE c.conname = 'artist_fk_type'
-            AND c.contype = 'f'
-            AND r.relname = 'artist'
-            AND n.nspname = 'musicbrainz'
-       )
-        THEN 'complete'
-      ELSE 'incomplete'
-    END
-  " 2>/dev/null)"; then
+  if ! db_exists="$(musicbrainz_compose exec -T db psql -U "$pg_user" -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = 'musicbrainz_db'")"; then
+    die "failed to query PostgreSQL database list"
+  fi
+  if [[ "$db_exists" != "1" ]]; then
     db_state="fresh"
+  else
+    if ! schema_exists="$(musicbrainz_compose exec -T db psql -U "$pg_user" -d musicbrainz_db -tAc "SELECT 1 FROM pg_namespace WHERE nspname = 'musicbrainz'")"; then
+      die "failed to query musicbrainz schema state"
+    fi
+    if [[ "$schema_exists" != "1" ]]; then
+      db_state="fresh"
+    else
+      if ! artist_exists="$(musicbrainz_compose exec -T db psql -U "$pg_user" -d musicbrainz_db -tAc "SELECT to_regclass('musicbrainz.artist') IS NOT NULL")"; then
+        die "failed to query musicbrainz sample database tables"
+      fi
+      case "$artist_exists" in
+      t | true)
+        if ! db_state="$(musicbrainz_compose exec -T db psql -U "$pg_user" -d musicbrainz_db -tAc "
+          SELECT CASE
+            WHEN EXISTS (SELECT 1 FROM musicbrainz.artist LIMIT 1)
+             AND EXISTS (
+               SELECT 1
+                 FROM pg_constraint c
+                 JOIN pg_class r ON r.oid = c.conrelid
+                 JOIN pg_namespace n ON n.oid = r.relnamespace
+                WHERE c.conname = 'artist_fk_type'
+                  AND c.contype = 'f'
+                  AND r.relname = 'artist'
+                  AND n.nspname = 'musicbrainz'
+             )
+              THEN 'complete'
+            ELSE 'incomplete'
+          END
+        ")"; then
+          die "failed to query musicbrainz sample database state"
+        fi
+        ;;
+      *)
+        db_state="incomplete"
+        ;;
+      esac
+    fi
   fi
   case "$db_state" in
   complete)
@@ -455,7 +476,8 @@ ps | logs | pull | build)
   ;;
 esac
 EOF
-chmod 0755 "$MUSICBRAINZ_SERVER_LAUNCHER"
+chmod 0755 "$_launcher_tmp"
+mv -fT "$_launcher_tmp" "$MUSICBRAINZ_SERVER_LAUNCHER"
 msg_ok "Installed native MusicBrainz Server launcher"
 
 msg_info "Seeding MusicBrainz Server environment"

@@ -118,7 +118,7 @@ m3u_editor_wait_for_health() {
   if [[ "$probe_host" == "127.0.0.1" ]]; then
     probe_url="${probe_scheme}://127.0.0.1:${port}/up"
   else
-    probe_url="${probe_host}:${port}/up"
+    probe_url="${probe_scheme}://${probe_host}:${port}/up"
   fi
   deadline=$((SECONDS + 300))
   while ((SECONDS < deadline)); do
@@ -158,6 +158,12 @@ function update_script() {
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi
+  local current_target=""
+  current_target="$(readlink -f "$M3U_EDITOR_CURRENT_LINK" 2>/dev/null || true)"
+  if [[ "$current_target" != "${M3U_EDITOR_RELEASES_DIR}/"* || ! -f "${M3U_EDITOR_CURRENT_LINK}/compose/proxy.yml" ]]; then
+    msg_error "${APP} uses a legacy tap layout that cannot be migrated in place; recreate the container with the native installer."
+    exit 1
+  fi
   if [[ ! -s "$M3U_EDITOR_ENV_FILE" ]]; then
     msg_error "Existing ${M3U_EDITOR_ENV_FILE} not found; refusing to update without preserved secrets."
     exit 1
@@ -168,7 +174,7 @@ function update_script() {
   fi
 
   local editor_tag="" proxy_tag="" installed_version="" rel_json="" proxy_json=""
-  local previous_target="" release_dir="" mode="proxy" compose_file=""
+  local previous_target="" release_dir="" mode="proxy" compose_file="" installed_proxy=""
   if [[ -s "$M3U_EDITOR_VERSION_FILE" ]]; then
     installed_version="$(cat "$M3U_EDITOR_VERSION_FILE")"
   fi
@@ -198,10 +204,22 @@ function update_script() {
     msg_error "Invalid resolved target release: ${editor_tag}"
     exit 1
   fi
+  if [[ ! "$proxy_tag" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$proxy_tag" == *".."* ]]; then
+    msg_error "Invalid resolved proxy release: ${proxy_tag}"
+    exit 1
+  fi
 
-  if [[ "$installed_version" == "$editor_tag" && -f "${M3U_EDITOR_CURRENT_LINK}/compose/proxy.yml" ]]; then
-    msg_ok "${APP} is already up to date (${installed_version})"
+  if [[ -f "${M3U_EDITOR_CURRENT_LINK}/.proxy_version" ]]; then
+    installed_proxy="$(cat "${M3U_EDITOR_CURRENT_LINK}/.proxy_version")"
+  elif [[ -f "${M3U_EDITOR_CURRENT_LINK}/compose/proxy.yml" ]]; then
+    installed_proxy="$(sed -n 's/.*sparkison\/m3u-proxy:\([^[:space:]"'"'"']*\).*/\1/p' "${M3U_EDITOR_CURRENT_LINK}/compose/proxy.yml" | head -n 1)"
+  fi
+  if [[ "$installed_version" == "$editor_tag" && "$installed_proxy" == "$proxy_tag" && -f "${M3U_EDITOR_CURRENT_LINK}/compose/proxy.yml" ]]; then
+    msg_ok "${APP} is already up to date (${installed_version}, proxy ${proxy_tag})"
     exit 0
+  fi
+  if [[ "$installed_version" == "$editor_tag" && -f "${M3U_EDITOR_CURRENT_LINK}/compose/proxy.yml" ]]; then
+    msg_info "Refreshing M3U Proxy version (${installed_proxy:-unknown} -> ${proxy_tag})"
   fi
 
   msg_info "Staging compose definitions and pulling images (${editor_tag})"
@@ -214,6 +232,7 @@ function update_script() {
     "${M3U_EDITOR_CURRENT_LINK}/compose/aio.yml" >"${release_dir}.staging/compose/aio.yml"
   cp -f "${M3U_EDITOR_CURRENT_LINK}/share/m3u-editor/m3u-editor.env.example" "${release_dir}.staging/share/m3u-editor/m3u-editor.env.example"
   printf '%s\n' "$editor_tag" >"${release_dir}.staging/.editor_version"
+  printf '%s\n' "$proxy_tag" >"${release_dir}.staging/.proxy_version"
 
   mode="$(m3u_editor_env_value M3U_EDITOR_MODE)"
   compose_file="${release_dir}.staging/compose/${mode:-proxy}.yml"
@@ -228,6 +247,11 @@ function update_script() {
   fi
 
   previous_target="$(readlink -f "$M3U_EDITOR_CURRENT_LINK" 2>/dev/null || true)"
+  if [[ -n "$previous_target" && "$previous_target" == "$release_dir" ]]; then
+    previous_target="${release_dir}.previous.$$"
+    rm -rf "$previous_target"
+    mv "$release_dir" "$previous_target"
+  fi
   rm -rf "$release_dir"
   mv "${release_dir}.staging" "$release_dir"
   ln -sfn "$release_dir" "$M3U_EDITOR_CURRENT_LINK"

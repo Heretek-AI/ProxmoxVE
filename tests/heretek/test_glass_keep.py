@@ -69,6 +69,7 @@ class GlassKeepInstallerTests(unittest.TestCase):
             env_file = root / "glass-keep.env"
             creds_file = Path(tmp) / "creds.txt"
             res = self.run_bash(
+                "set -euo pipefail\n"
                 f'GLASS_KEEP_DIR="{root}"\nGLASS_KEEP_STATE_DIR="{state}"\nGLASS_KEEP_ENV_FILE="{env_file}"\nGLASS_KEEP_CREDS_FILE="{creds_file}"\nGLASS_KEEP_HOST="127.0.0.1"\nGLASS_KEEP_PORT="18065"\n'
                 + seed_fns
                 + "\nglass_keep_seed_env\n"
@@ -76,7 +77,14 @@ class GlassKeepInstallerTests(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertEqual(env_file.stat().st_mode & 0o777, 0o600)
             self.assertEqual(creds_file.stat().st_mode & 0o777, 0o600)
-            self.assertIn("JWT_SECRET=", env_file.read_text(encoding="utf-8"))
+            env_text = env_file.read_text(encoding="utf-8")
+            creds_text = creds_file.read_text(encoding="utf-8")
+            jwt_match = re.search(r"^JWT_SECRET=([0-9a-f]{64})$", env_text, re.M)
+            password_match = re.search(r"^INITIAL_ADMIN_PASSWORD=([0-9a-f]{32})$", env_text, re.M)
+            self.assertIsNotNone(jwt_match)
+            self.assertIsNotNone(password_match)
+            self.assertIn(f"JWT_SECRET={jwt_match.group(1)}", creds_text)
+            self.assertIn(f"INITIAL_ADMIN_PASSWORD={password_match.group(1)}", creds_text)
 
     def test_ct_contract_and_update_rollback(self) -> None:
         ztnet = (REPO_ROOT / "ct" / "ztnet.sh").read_text(encoding="utf-8")

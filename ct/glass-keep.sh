@@ -100,7 +100,7 @@ glass_keep_wait_for_health() {
   if [[ "$probe_host" == "127.0.0.1" ]]; then
     probe_url="${probe_scheme}://127.0.0.1:${port}/api/health"
   else
-    probe_url="${probe_host}:${port}/api/health"
+    probe_url="${probe_scheme}://${probe_host}:${port}/api/health"
   fi
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
@@ -137,6 +137,12 @@ function update_script() {
   check_container_resources
   if [[ ! -d "$GLASS_KEEP_DIR" || ! -e "$GLASS_KEEP_CURRENT_LINK" ]]; then
     msg_error "No ${APP} Installation Found!"
+    exit 1
+  fi
+  local current_target=""
+  current_target="$(readlink -f "${GLASS_KEEP_CURRENT_LINK}" 2>/dev/null || true)"
+  if [[ "$current_target" != "${GLASS_KEEP_RELEASES_DIR}/"* ]]; then
+    msg_error "${APP} uses a legacy tap layout that cannot be migrated in place; recreate the container with the native installer."
     exit 1
   fi
   if [[ ! -s "$GLASS_KEEP_ENV_FILE" ]]; then
@@ -225,6 +231,11 @@ NODEPATCH
   rm -rf "$build_tmp"
 
   previous_target="$(readlink -f "$GLASS_KEEP_CURRENT_LINK" 2>/dev/null || true)"
+  if [[ -n "$previous_target" && "$previous_target" == "$release_dir" ]]; then
+    previous_target="${release_dir}.previous.$$"
+    rm -rf "$previous_target"
+    mv "$release_dir" "$previous_target"
+  fi
   rm -rf "$release_dir"
   mv "${release_dir}.staging" "$release_dir"
   ln -sfn "$release_dir" "$GLASS_KEEP_CURRENT_LINK"

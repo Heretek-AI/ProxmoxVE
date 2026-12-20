@@ -484,9 +484,9 @@ EOS
 pipped_build_staging() {
   local version="$1" backend_sha="$2" frontend_sha="$3" proxy_sha="$4" bg_sha="$5" staging_dir="$6"
   local build_tmp libexec_dir backend_jar
-  build_tmp="$(mktemp -d)"
-  mkdir -p "${build_tmp}/backend" "${build_tmp}/frontend" "${build_tmp}/proxy" "${build_tmp}/bg-helper" "${build_tmp}/home" "${build_tmp}/proxy-root"
-  : >"${build_tmp}/home/.npmrc"
+  build_tmp="$(mktemp -d)" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
+  mkdir -p "${build_tmp}/backend" "${build_tmp}/frontend" "${build_tmp}/proxy" "${build_tmp}/bg-helper" "${build_tmp}/home" "${build_tmp}/proxy-root" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
+  : >"${build_tmp}/home/.npmrc" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
 
   if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 300 \
     -o "${build_tmp}/backend.tar.gz" "https://github.com/TeamPiped/Piped-Backend/archive/${backend_sha}.tar.gz" \
@@ -500,21 +500,21 @@ pipped_build_staging() {
     return 1
   fi
 
-  tar --no-same-owner --strip-components=1 -xzf "${build_tmp}/backend.tar.gz" -C "${build_tmp}/backend"
-  tar --no-same-owner --strip-components=1 -xzf "${build_tmp}/frontend.tar.gz" -C "${build_tmp}/frontend"
-  tar --no-same-owner --strip-components=1 -xzf "${build_tmp}/proxy.tar.gz" -C "${build_tmp}/proxy"
-  tar --no-same-owner --strip-components=1 -xzf "${build_tmp}/bg-helper.tar.gz" -C "${build_tmp}/bg-helper"
+  tar --no-same-owner --strip-components=1 -xzf "${build_tmp}/backend.tar.gz" -C "${build_tmp}/backend" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
+  tar --no-same-owner --strip-components=1 -xzf "${build_tmp}/frontend.tar.gz" -C "${build_tmp}/frontend" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
+  tar --no-same-owner --strip-components=1 -xzf "${build_tmp}/proxy.tar.gz" -C "${build_tmp}/proxy" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
+  tar --no-same-owner --strip-components=1 -xzf "${build_tmp}/bg-helper.tar.gz" -C "${build_tmp}/bg-helper" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
 
-  rm -rf "$staging_dir"
+  rm -rf "$staging_dir" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
   libexec_dir="${staging_dir}/libexec"
-  mkdir -p "${staging_dir}/bin" "${staging_dir}/share/pipped" "${libexec_dir}/frontend" "${libexec_dir}/bg-helper"
+  mkdir -p "${staging_dir}/bin" "${staging_dir}/share/pipped" "${libexec_dir}/frontend" "${libexec_dir}/bg-helper" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
 
   if ! (
-    export HOME="${build_tmp}/home"
-    export RUSTUP_HOME="/root/.rustup"
-    export CARGO_HOME="/root/.cargo"
-    cd "${build_tmp}/backend"
-    ./gradlew --no-daemon shadowJar
+    export HOME="${build_tmp}/home" &&
+      export RUSTUP_HOME="/root/.rustup" &&
+      export CARGO_HOME="/root/.cargo" &&
+      cd "${build_tmp}/backend" &&
+      ./gradlew --no-daemon shadowJar
   ); then
     rm -rf "$build_tmp" "$staging_dir"
     return 1
@@ -524,21 +524,21 @@ pipped_build_staging() {
     rm -rf "$build_tmp" "$staging_dir"
     return 1
   fi
-  cp -a "$backend_jar" "${libexec_dir}/piped.jar"
-  printf '%s\n' "$version" >"${libexec_dir}/VERSION"
+  cp -a "$backend_jar" "${libexec_dir}/piped.jar" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
+  printf '%s\n' "$version" >"${libexec_dir}/VERSION" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
 
   if ! (
-    export HOME="${build_tmp}/home"
-    export RUSTUP_HOME="/root/.rustup"
-    export CARGO_HOME="/root/.cargo"
-    export CI=true
-    unset VITE_PIPED_INSTANCES || true
-    export VITE_PIPED_API="https://PIPPED_API_HOST_PLACEHOLDER"
-    export VITE_PIPED_PROXY="https://PIPPED_PROXY_HOST_PLACEHOLDER"
-    cd "${build_tmp}/frontend"
-    pnpm install --frozen-lockfile --store-dir "${build_tmp}/pnpm-store"
-    pnpm build
-    ./localizefonts.sh
+    export HOME="${build_tmp}/home" &&
+      export RUSTUP_HOME="/root/.rustup" &&
+      export CARGO_HOME="/root/.cargo" &&
+      export CI=true &&
+      { unset VITE_PIPED_INSTANCES || true; } &&
+      export VITE_PIPED_API="https://PIPPED_API_HOST_PLACEHOLDER" &&
+      export VITE_PIPED_PROXY="https://PIPPED_PROXY_HOST_PLACEHOLDER" &&
+      cd "${build_tmp}/frontend" &&
+      pnpm install --frozen-lockfile --store-dir "${build_tmp}/pnpm-store" &&
+      pnpm build &&
+      ./localizefonts.sh
   ); then
     rm -rf "$build_tmp" "$staging_dir"
     return 1
@@ -547,15 +547,15 @@ pipped_build_staging() {
     rm -rf "$build_tmp" "$staging_dir"
     return 1
   fi
-  cp -a "${build_tmp}/frontend/dist/." "${libexec_dir}/frontend/"
+  cp -a "${build_tmp}/frontend/dist/." "${libexec_dir}/frontend/" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
 
   if ! (
-    export PATH="/root/.cargo/bin:${PATH}"
-    export HOME="${build_tmp}/home"
-    export RUSTUP_HOME="/root/.rustup"
-    export CARGO_HOME="/root/.cargo"
-    cd "${build_tmp}/proxy"
-    cargo install --locked --root "${build_tmp}/proxy-root" --path .
+    export PATH="/root/.cargo/bin:${PATH}" &&
+      export HOME="${build_tmp}/home" &&
+      export RUSTUP_HOME="/root/.rustup" &&
+      export CARGO_HOME="/root/.cargo" &&
+      cd "${build_tmp}/proxy" &&
+      cargo install --locked --root "${build_tmp}/proxy-root" --path .
   ); then
     rm -rf "$build_tmp" "$staging_dir"
     return 1
@@ -564,7 +564,7 @@ pipped_build_staging() {
     rm -rf "$build_tmp" "$staging_dir"
     return 1
   fi
-  install -m 0755 "${build_tmp}/proxy-root/bin/piped-proxy" "${libexec_dir}/piped-proxy"
+  install -m 0755 "${build_tmp}/proxy-root/bin/piped-proxy" "${libexec_dir}/piped-proxy" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
 
   if ! python3 - "${build_tmp}/bg-helper" <<'PY'; then
 import pathlib
@@ -591,13 +591,13 @@ PY
   fi
 
   if ! (
-    export HOME="${build_tmp}/home"
-    export RUSTUP_HOME="/root/.rustup"
-    export CARGO_HOME="/root/.cargo"
-    export CI=true
-    cd "${build_tmp}/bg-helper"
-    bun install --ignore-scripts --frozen-lockfile --backend=copyfile
-    bun run build
+    export HOME="${build_tmp}/home" &&
+      export RUSTUP_HOME="/root/.rustup" &&
+      export CARGO_HOME="/root/.cargo" &&
+      export CI=true &&
+      cd "${build_tmp}/bg-helper" &&
+      bun install --ignore-scripts --frozen-lockfile --backend=copyfile &&
+      bun run build
   ); then
     rm -rf "$build_tmp" "$staging_dir"
     return 1
@@ -606,10 +606,10 @@ PY
     rm -rf "$build_tmp" "$staging_dir"
     return 1
   fi
-  cp -a "${build_tmp}/bg-helper/dist/index.js" "${libexec_dir}/bg-helper/index.js"
-  cp -a "${build_tmp}/bg-helper/node_modules" "${libexec_dir}/bg-helper/node_modules"
+  cp -a "${build_tmp}/bg-helper/dist/index.js" "${libexec_dir}/bg-helper/index.js" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
+  cp -a "${build_tmp}/bg-helper/node_modules" "${libexec_dir}/bg-helper/node_modules" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
 
-  cat >"${libexec_dir}/nginx-mime.types" <<'MIME'
+  cat >"${libexec_dir}/nginx-mime.types" <<'MIME' || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
 types {
     text/html html htm shtml;
     text/css css;
@@ -641,7 +641,7 @@ types {
 }
 MIME
 
-  cat >"${staging_dir}/share/pipped/config.properties" <<'PROPS'
+  cat >"${staging_dir}/share/pipped/config.properties" <<'PROPS' || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
 PORT:18259
 HTTP_WORKERS:2
 PROXY_PART:https://pipedproxy.localhost
@@ -668,8 +668,8 @@ hibernate.connection.username:pipped
 hibernate.connection.password:changeme
 PROPS
 
-  pipped_write_launcher "${libexec_dir}/pipped" "$version" "$backend_sha" "$frontend_sha" "$proxy_sha" "$bg_sha"
-  ln -s ../libexec/pipped "${staging_dir}/bin/pipped"
+  pipped_write_launcher "${libexec_dir}/pipped" "$version" "$backend_sha" "$frontend_sha" "$proxy_sha" "$bg_sha" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
+  ln -s ../libexec/pipped "${staging_dir}/bin/pipped" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
   rm -rf "$build_tmp"
   return 0
 }
@@ -756,6 +756,11 @@ function update_script() {
   local previous_target=""
   previous_target="$(readlink -f "$PIPPED_CURRENT_LINK" 2>/dev/null || true)"
   systemctl stop pipped || true
+  if [[ -n "$previous_target" && "$previous_target" == "$release_dir" ]]; then
+    previous_target="${release_dir}.previous.$$"
+    rm -rf "$previous_target"
+    mv "$release_dir" "$previous_target"
+  fi
   rm -rf "$release_dir"
   mv "$staging_dir" "$release_dir"
   ln -sfn "$release_dir" "$PIPPED_CURRENT_LINK"

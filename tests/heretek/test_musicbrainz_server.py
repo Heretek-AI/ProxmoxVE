@@ -77,6 +77,12 @@ class MusicbrainzServerInstallerTests(unittest.TestCase):
             self.assertEqual(env_file.stat().st_mode & 0o777, 0o600)
             self.assertIn("POSTGRES_PASSWORD=deadbeef", env_file.read_text(encoding="utf-8"))
 
+    def test_seed_sample_query_separates_schema_and_table_checks(self) -> None:
+        self.assertIn("SELECT 1 FROM pg_namespace WHERE nspname = 'musicbrainz'", self.installer)
+        self.assertIn("SELECT to_regclass('musicbrainz.artist') IS NOT NULL", self.installer)
+        self.assertNotIn('2>/dev/null)"; then', self.installer)
+        self.assertIn('die "failed to query musicbrainz schema state"', self.installer)
+
     def test_ct_contract_and_update_rollback(self) -> None:
         ztnet = (REPO_ROOT / "ct" / "ztnet.sh").read_text(encoding="utf-8")
         self.assertEqual(self.ct.splitlines()[:3], ztnet.splitlines()[:3])

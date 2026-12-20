@@ -74,6 +74,24 @@ class SillyTavernInstallerTests(unittest.TestCase):
             self.assertIn("ipv4: 127.0.0.1", content)
             self.assertNotIn("__SILLYTAVERN_", content)
 
+    def test_config_bind_strips_yaml_quotes(self) -> None:
+        fn = _extract_function(self.installer, "sillytavern_config_bind")
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "config.yaml"
+            for raw, expected in (
+                ('ipv4: "192.168.1.10"\n', "192.168.1.10"),
+                ("ipv4: '192.168.1.11'\n", "192.168.1.11"),
+                ("ipv4: 192.168.1.12\n", "192.168.1.12"),
+            ):
+                cfg.write_text(raw, encoding="utf-8")
+                res = self.run_bash(
+                    f'SILLYTAVERN_CONFIG_FILE="{cfg}"\nSILLYTAVERN_HOST="127.0.0.1"\n'
+                    + fn
+                    + "\nsillytavern_config_bind\n"
+                )
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(res.stdout.strip(), expected)
+
     def test_ct_contract_and_update_rollback(self) -> None:
         ztnet = (REPO_ROOT / "ct" / "ztnet.sh").read_text(encoding="utf-8")
         self.assertEqual(self.ct.splitlines()[:3], ztnet.splitlines()[:3])

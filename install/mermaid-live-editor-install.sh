@@ -129,12 +129,13 @@ mermaid_live_editor_probe_host() {
 
 mermaid_live_editor_wait_for_site() {
   local probe_host port deadline code probe_url
+  local probe_scheme="http"
   probe_host="$(mermaid_live_editor_probe_host "$(mermaid_live_editor_env_host)")"
   port="$(mermaid_live_editor_env_port)"
   if [[ "$probe_host" == "127.0.0.1" ]]; then
     probe_url="http://127.0.0.1:${port}/"
   else
-    probe_url="${probe_host}:${port}/"
+    probe_url="${probe_scheme}://${probe_host}:${port}/"
   fi
   deadline=$((SECONDS + 120))
   while ((SECONDS < deadline)); do
@@ -259,7 +260,8 @@ types {
 EOF
 chmod 0644 "${MERMAID_LIVE_EDITOR_BASE_DIR}/nginx-mime.types"
 
-cat <<'EOF' >"$MERMAID_LIVE_EDITOR_LAUNCHER"
+_launcher_tmp="$(mktemp "${MERMAID_LIVE_EDITOR_LAUNCHER}.XXXXXX")"
+cat <<'EOF' >"$_launcher_tmp"
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -304,7 +306,7 @@ fi
 run_dir="${MERMAID_LIVE_EDITOR_VAR}/run/nginx"
 mkdir -p "${run_dir}/logs" "${run_dir}/tmp/client_body" "${run_dir}/tmp/proxy" \
   "${run_dir}/tmp/fastcgi" "${run_dir}/tmp/uwsgi" "${run_dir}/tmp/scgi"
-chmod 0755 "${MERMAID_LIVE_EDITOR_BASE_DIR}/var" "$MERMAID_LIVE_EDITOR_VAR" "${MERMAID_LIVE_EDITOR_VAR}/run" "$run_dir" \
+chmod 0755 "$MERMAID_LIVE_EDITOR_VAR" "${MERMAID_LIVE_EDITOR_VAR}/run" "$run_dir" \
   "${run_dir}/logs" "${run_dir}/tmp" "${run_dir}/tmp/client_body" "${run_dir}/tmp/proxy" \
   "${run_dir}/tmp/fastcgi" "${run_dir}/tmp/uwsgi" "${run_dir}/tmp/scgi"
 run_dir="$(cd "$run_dir" && pwd -P)"
@@ -338,7 +340,8 @@ http {
 NGINXCONF
 exec "$MERMAID_LIVE_EDITOR_NGINX" -c "${run_dir}/nginx.conf" -p "$run_dir" -g 'daemon off;'
 EOF
-chmod 0755 "$MERMAID_LIVE_EDITOR_LAUNCHER"
+chmod 0755 "$_launcher_tmp"
+mv -fT "$_launcher_tmp" "$MERMAID_LIVE_EDITOR_LAUNCHER"
 msg_ok "Installed Mermaid Live Editor nginx launcher"
 
 msg_info "Preparing Mermaid Live Editor runtime directories and environment"

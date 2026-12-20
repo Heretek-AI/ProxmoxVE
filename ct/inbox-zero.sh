@@ -88,12 +88,13 @@ inbox_zero_health_once() {
 
 inbox_zero_wait_for_health() {
   local probe_host port deadline probe_url
+  local probe_scheme="http"
   probe_host="$(inbox_zero_probe_host "$(inbox_zero_config_host)")"
   port="$(inbox_zero_config_port)"
   if [[ "$probe_host" == "127.0.0.1" ]]; then
     probe_url="http://127.0.0.1:${port}/api/health"
   else
-    probe_url="${probe_host}:${port}/api/health"
+    probe_url="${probe_scheme}://${probe_host}:${port}/api/health"
   fi
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
@@ -144,6 +145,12 @@ function update_script() {
   check_container_resources
   if [[ ! -d "$INBOX_ZERO_DIR" || ! -e "$INBOX_ZERO_CURRENT_LINK" ]]; then
     msg_error "No ${APP} Installation Found!"
+    exit 1
+  fi
+  local current_target=""
+  current_target="$(readlink -f "${INBOX_ZERO_CURRENT_LINK}" 2>/dev/null || true)"
+  if [[ "$current_target" != "${INBOX_ZERO_RELEASES_DIR}/"* ]]; then
+    msg_error "${APP} uses a legacy tap layout that cannot be migrated in place; recreate the container with the native installer."
     exit 1
   fi
   if [[ ! -s "$INBOX_ZERO_ENV_FILE" ]]; then
@@ -204,7 +211,7 @@ function update_script() {
     export DOCKER_BUILD=true
     export NEXT_TELEMETRY_DISABLED=1
     inbox_zero_build_scheme="${INBOX_ZERO_BUILD_SCHEME:-http}"
-    export NEXT_PUBLIC_BASE_URL="${inbox_zero_build_scheme}://NEXT_PUBLIC_BASE_URL_PLACEHOLDER"
+    export NEXT_PUBLIC_BASE_URL="http://NEXT_PUBLIC_BASE_URL_PLACEHOLDER"
     for suffix in BYPASS_PREMIUM_CHECKS EMAIL_SEND_ENABLED SELF_HOSTED_LOGIN_FOOTER_TEXT CLEANER_ENABLED AUTO_DRAFT_DISABLED MEETING_BRIEFS_ENABLED INTEGRATIONS_ENABLED DIGEST_ENABLED WEBHOOK_ACTION_ENABLED AI_MODEL_SETTINGS_DISABLED; do
       export "NEXT_PUBLIC_${suffix}=NEXT_PUBLIC_${suffix}_PLACEHOLDER"
     done
@@ -281,6 +288,11 @@ TS
 
   previous_target="$(readlink -f "$INBOX_ZERO_CURRENT_LINK" 2>/dev/null || true)"
   systemctl stop inbox-zero 2>/dev/null || true
+  if [[ -n "$previous_target" && "$previous_target" == "$release_dir" ]]; then
+    previous_target="${release_dir}.previous.$$"
+    rm -rf "$previous_target"
+    mv "$release_dir" "$previous_target"
+  fi
   rm -rf "$release_dir"
   mv "${release_dir}.staging" "$release_dir"
   ln -sfn "$release_dir" "$INBOX_ZERO_CURRENT_LINK"

@@ -88,6 +88,9 @@ class M3uEditorInstallerTests(unittest.TestCase):
         self.assertIn('var_keyctl="${var_keyctl:-1}"', self.ct)
         self.assertIn("setup_docker", self.installer)
         self.assertIn('m3u_editor_resolve_tag "m3ue/m3u-editor"', self.installer)
+        self.assertIn(".proxy_version", self.ct)
+        self.assertIn(".proxy_version", self.installer)
+        self.assertIn("legacy tap layout", self.ct)
         self.assertIn("ExecStart=${M3U_EDITOR_LAUNCHER} up", self.installer)
 
         updater = _extract_function(self.ct, "update_script")

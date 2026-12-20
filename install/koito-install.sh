@@ -147,6 +147,7 @@ koito_health_once() {
 
 koito_wait_for_health() {
   local probe_host port deadline probe_url
+  local probe_scheme="http"
   probe_host="$(koito_probe_host "$(koito_env_host)")"
   port="$(koito_env_port)"
   case "$probe_host" in
@@ -154,7 +155,7 @@ koito_wait_for_health() {
     probe_url="http://127.0.0.1:${port}/apis/web/v1/health"
     ;;
   *)
-    probe_url="${probe_host}:${port}/apis/web/v1/health"
+    probe_url="${probe_scheme}://${probe_host}:${port}/apis/web/v1/health"
     ;;
   esac
   deadline=$((SECONDS + 180))

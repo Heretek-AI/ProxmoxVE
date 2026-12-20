@@ -105,6 +105,12 @@ function update_script() {
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi
+  local current_target=""
+  current_target="$(readlink -f "${CAL_COM_CURRENT_LINK}" 2>/dev/null || true)"
+  if [[ "$current_target" != "${CAL_COM_RELEASES_DIR}/"* ]]; then
+    msg_error "${APP} uses a legacy tap layout that cannot be migrated in place; recreate the container with the native installer."
+    exit 1
+  fi
   if [[ ! -s "$CAL_COM_ENV_FILE" ]]; then
     msg_error "Required ${CAL_COM_ENV_FILE} missing; refusing to update."
     exit 1
@@ -222,6 +228,11 @@ function update_script() {
 
   previous_target="$(readlink -f "$CAL_COM_CURRENT_LINK" 2>/dev/null || true)"
   systemctl stop cal-com 2>/dev/null || true
+  if [[ -n "$previous_target" && "$previous_target" == "$release_dir" ]]; then
+    previous_target="${release_dir}.previous.$$"
+    rm -rf "$previous_target"
+    mv "$release_dir" "$previous_target"
+  fi
   rm -rf "$release_dir"
   mv "${release_dir}.staging" "$release_dir"
   ln -sfn "$release_dir" "$CAL_COM_CURRENT_LINK"

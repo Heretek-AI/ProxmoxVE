@@ -133,13 +133,14 @@ huly_health_once() {
 
 huly_wait_for_health() {
   local host port probe_host deadline probe_url
+  local probe_scheme="http"
   host="$(huly_config_host)"
   port="$(huly_config_port)"
   probe_host="$(huly_probe_host "$host")"
   if [[ "$probe_host" == "127.0.0.1" ]]; then
     probe_url="http://127.0.0.1:${port}/"
   else
-    probe_url="${probe_host}:${port}/"
+    probe_url="${probe_scheme}://${probe_host}:${port}/"
   fi
   deadline=$((SECONDS + 600))
   while ((SECONDS < deadline)); do
@@ -178,6 +179,12 @@ function update_script() {
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi
+  local current_target=""
+  current_target="$(readlink -f "${HULY_CURRENT_LINK}" 2>/dev/null || true)"
+  if [[ "$current_target" != "${HULY_RELEASES_DIR}/"* ]]; then
+    msg_error "${APP} uses a legacy tap layout that cannot be migrated in place; recreate the container with the native installer."
+    exit 1
+  fi
   if [[ ! -s "$HULY_ENV_FILE" ]]; then
     msg_error "Existing ${HULY_ENV_FILE} not found; refusing to update without preserved secrets."
     exit 1
@@ -198,11 +205,11 @@ function update_script() {
     image_tag="v${HULY_VERSION#v}"
   else
     rel_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 30 \
-      "https://api.github.com/repos/hcengineering/huly-selfhost/releases/latest")" || {
-      msg_error "Failed to query upstream Huly release"
+      "https://api.github.com/repos/hcengineering/huly-selfhost/tags?per_page=1")" || {
+      msg_error "Failed to query upstream Huly tags"
       exit 1
     }
-    image_tag="$(printf '%s\n' "$rel_json" | jq -r '.tag_name // empty')"
+    image_tag="$(printf '%s\n' "$rel_json" | jq -r '.[0].name // empty')"
   fi
   target_version="${image_tag#v}"
   if [[ -z "$image_tag" || ! "$target_version" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$target_version" == *".."* ]]; then
@@ -251,6 +258,11 @@ function update_script() {
   rm -rf "$build_tmp"
 
   previous_target="$(readlink -f "$HULY_CURRENT_LINK" 2>/dev/null || true)"
+  if [[ -n "$previous_target" && "$previous_target" == "$release_dir" ]]; then
+    previous_target="${release_dir}.previous.$$"
+    rm -rf "$previous_target"
+    mv "$release_dir" "$previous_target"
+  fi
   rm -rf "$release_dir"
   mv "${release_dir}.staging" "$release_dir"
   ln -sfn "$release_dir" "$HULY_CURRENT_LINK"

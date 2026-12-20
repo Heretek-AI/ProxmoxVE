@@ -128,12 +128,13 @@ phanpy_probe_host() {
 
 phanpy_wait_for_site() {
   local probe_host port deadline code probe_url
+  local probe_scheme="http"
   probe_host="$(phanpy_probe_host "$(phanpy_env_host)")"
   port="$(phanpy_env_port)"
   if [[ "$probe_host" == "127.0.0.1" ]]; then
     probe_url="http://127.0.0.1:${port}/"
   else
-    probe_url="${probe_host}:${port}/"
+    probe_url="${probe_scheme}://${probe_host}:${port}/"
   fi
   deadline=$((SECONDS + 120))
   while ((SECONDS < deadline)); do
@@ -267,7 +268,8 @@ types {
 EOF
 chmod 0644 "${PHANPY_BASE_DIR}/nginx-mime.types"
 
-cat <<'EOF' >"$PHANPY_LAUNCHER"
+_launcher_tmp="$(mktemp "${PHANPY_LAUNCHER}.XXXXXX")"
+cat <<'EOF' >"$_launcher_tmp"
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -312,7 +314,7 @@ fi
 run_dir="${PHANPY_VAR}/run/nginx"
 mkdir -p "${run_dir}/logs" "${run_dir}/tmp/client_body" "${run_dir}/tmp/proxy" \
   "${run_dir}/tmp/fastcgi" "${run_dir}/tmp/uwsgi" "${run_dir}/tmp/scgi"
-chmod 0755 "${PHANPY_BASE_DIR}/var" "$PHANPY_VAR" "${PHANPY_VAR}/run" "$run_dir" \
+chmod 0755 "$PHANPY_VAR" "${PHANPY_VAR}/run" "$run_dir" \
   "${run_dir}/logs" "${run_dir}/tmp" "${run_dir}/tmp/client_body" "${run_dir}/tmp/proxy" \
   "${run_dir}/tmp/fastcgi" "${run_dir}/tmp/uwsgi" "${run_dir}/tmp/scgi"
 run_dir="$(cd "$run_dir" && pwd -P)"
@@ -349,7 +351,8 @@ http {
 NGINXCONF
 exec "$PHANPY_NGINX" -c "${run_dir}/nginx.conf" -p "$run_dir" -g 'daemon off;'
 EOF
-chmod 0755 "$PHANPY_LAUNCHER"
+chmod 0755 "$_launcher_tmp"
+mv -fT "$_launcher_tmp" "$PHANPY_LAUNCHER"
 msg_ok "Installed Phanpy nginx launcher"
 
 msg_info "Preparing Phanpy runtime directories and environment"

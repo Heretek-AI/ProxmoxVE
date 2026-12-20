@@ -87,6 +87,12 @@ function update_script() {
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi
+  local current_target=""
+  current_target="$(readlink -f "${BLUESKY_PDS_CURRENT_LINK}" 2>/dev/null || true)"
+  if [[ "$current_target" != "${BLUESKY_PDS_RELEASES_DIR}/"* ]]; then
+    msg_error "${APP} uses a legacy tap layout that cannot be migrated in place; recreate the container with the native installer."
+    exit 1
+  fi
   if [[ ! -s "$BLUESKY_PDS_ENV_FILE" ]]; then
     msg_error "Required ${BLUESKY_PDS_ENV_FILE} missing; refusing to update."
     exit 1
@@ -103,11 +109,11 @@ function update_script() {
     release_tag="v${BLUESKY_PDS_VERSION#v}"
   else
     rel_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 30 \
-      "https://api.github.com/repos/bluesky-social/pds/releases/latest")" || {
-      msg_error "Failed to query upstream bluesky-social/pds release"
+      "https://api.github.com/repos/bluesky-social/pds/tags?per_page=1")" || {
+      msg_error "Failed to query upstream bluesky-social/pds tags"
       exit 1
     }
-    release_tag="$(printf '%s\n' "$rel_json" | jq -r '.tag_name // empty')"
+    release_tag="$(printf '%s\n' "$rel_json" | jq -r '.[0].name // empty')"
   fi
   target_version="${release_tag#v}"
   if [[ -z "$release_tag" || ! "$target_version" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$target_version" == *".."* ]]; then
@@ -160,6 +166,11 @@ function update_script() {
   rm -rf "$build_tmp"
 
   previous_target="$(readlink -f "$BLUESKY_PDS_CURRENT_LINK" 2>/dev/null || true)"
+  if [[ -n "$previous_target" && "$previous_target" == "$release_dir" ]]; then
+    previous_target="${release_dir}.previous.$$"
+    rm -rf "$previous_target"
+    mv "$release_dir" "$previous_target"
+  fi
   rm -rf "$release_dir"
   mv "${release_dir}.staging" "$release_dir"
   ln -sfn "$release_dir" "$BLUESKY_PDS_CURRENT_LINK"

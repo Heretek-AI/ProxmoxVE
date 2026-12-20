@@ -353,7 +353,7 @@ EOS
 dasharr_build_staging() {
   local tag="$1" staging_dir="$2"
   local build_tmp archive_url libexec_dir
-  build_tmp="$(mktemp -d)"
+  build_tmp="$(mktemp -d)" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
   archive_url="https://github.com/Arcadia-Solutions/Dasharr/archive/refs/tags/${tag}.tar.gz"
   if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 300 \
     -o "${build_tmp}/src.tar.gz" "$archive_url"; then
@@ -376,34 +376,34 @@ dasharr_build_staging() {
     return 1
   fi
 
-  rm -rf "$staging_dir"
+  rm -rf "$staging_dir" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
   libexec_dir="${staging_dir}/libexec"
-  mkdir -p "${staging_dir}/bin" "${libexec_dir}/frontend"
+  mkdir -p "${staging_dir}/bin" "${libexec_dir}/frontend" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
 
   if ! (
-    export HOME="${build_tmp}/home"
-    export RUSTUP_HOME="/root/.rustup"
-    export CARGO_HOME="/root/.cargo"
-    export CI=true
-    cd "${build_tmp}/src/frontend"
-    npm ci --no-audit --no-fund --maxsockets 1 --fetch-retries=5 \
-      --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
-    npx vite build
+    export HOME="${build_tmp}/home" &&
+      export RUSTUP_HOME="/root/.rustup" &&
+      export CARGO_HOME="/root/.cargo" &&
+      export CI=true &&
+      cd "${build_tmp}/src/frontend" &&
+      npm ci --no-audit --no-fund --maxsockets 1 --fetch-retries=5 \
+        --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 &&
+      npx vite build
   ); then
     rm -rf "$build_tmp" "$staging_dir"
     return 1
   fi
-  cp -a "${build_tmp}/src/frontend/dist/." "${libexec_dir}/frontend/"
+  cp -a "${build_tmp}/src/frontend/dist/." "${libexec_dir}/frontend/" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
 
   if ! (
-    export PATH="/root/.cargo/bin:${PATH}"
-    export HOME="${build_tmp}/home"
-    export RUSTUP_HOME="/root/.rustup"
-    export CARGO_HOME="/root/.cargo"
-    export SQLX_OFFLINE=true
-    export SWAGGER_UI_DOWNLOAD_URL="file://${build_tmp}/swagger-ui.zip"
-    cd "${build_tmp}/src"
-    cargo install --locked --root "${build_tmp}/cargo-root" --path backend
+    export PATH="/root/.cargo/bin:${PATH}" &&
+      export HOME="${build_tmp}/home" &&
+      export RUSTUP_HOME="/root/.rustup" &&
+      export CARGO_HOME="/root/.cargo" &&
+      export SQLX_OFFLINE=true &&
+      export SWAGGER_UI_DOWNLOAD_URL="file://${build_tmp}/swagger-ui.zip" &&
+      cd "${build_tmp}/src" &&
+      cargo install --locked --root "${build_tmp}/cargo-root" --path backend
   ); then
     rm -rf "$build_tmp" "$staging_dir"
     return 1
@@ -412,9 +412,9 @@ dasharr_build_staging() {
     rm -rf "$build_tmp" "$staging_dir"
     return 1
   fi
-  install -m 0755 "${build_tmp}/cargo-root/bin/dasharr" "${libexec_dir}/dasharr-backend"
+  install -m 0755 "${build_tmp}/cargo-root/bin/dasharr" "${libexec_dir}/dasharr-backend" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
 
-  cat >"${libexec_dir}/nginx-mime.types" <<'MIME'
+  cat >"${libexec_dir}/nginx-mime.types" <<'MIME' || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
 types {
     text/html html htm shtml;
     text/css css;
@@ -444,8 +444,8 @@ types {
 }
 MIME
 
-  dasharr_write_launcher "${libexec_dir}/dasharr" "${tag#v}"
-  ln -s ../libexec/dasharr "${staging_dir}/bin/dasharr"
+  dasharr_write_launcher "${libexec_dir}/dasharr" "${tag#v}" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
+  ln -s ../libexec/dasharr "${staging_dir}/bin/dasharr" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
   rm -rf "$build_tmp"
   return 0
 }
@@ -487,6 +487,15 @@ function update_script() {
     msg_error "Rust, Node.js, and nginx are required for native updates; reinstall ${APP}."
     exit 1
   fi
+  local lock_fd=""
+  exec {lock_fd}>"${DASHARR_ROOT}/.update.lock" || {
+    msg_error "Failed to open ${DASHARR_ROOT}/.update.lock"
+    exit 1
+  }
+  if ! flock -n "$lock_fd"; then
+    msg_error "Another ${APP} update is already running; refusing concurrent run"
+    exit 1
+  fi
 
   local target_tag="${DASHARR_VERSION:-latest}"
   if [[ "$target_tag" == "latest" ]]; then
@@ -516,6 +525,11 @@ function update_script() {
 
   local previous_target=""
   previous_target="$(readlink -f "$DASHARR_CURRENT" 2>/dev/null || true)"
+  if [[ -n "$previous_target" && "$previous_target" == "$release_dir" ]]; then
+    previous_target="${release_dir}.previous.$$"
+    rm -rf "$previous_target"
+    mv "$release_dir" "$previous_target"
+  fi
   rm -rf "$release_dir"
   mv "$staging_dir" "$release_dir"
   ln -sfn "$release_dir" "$DASHARR_CURRENT"

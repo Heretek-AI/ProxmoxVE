@@ -105,6 +105,7 @@ koito_health_once() {
 
 koito_wait_for_health() {
   local probe_host port deadline probe_url
+  local probe_scheme="http"
   probe_host="$(koito_probe_host "$(koito_config_host)")"
   port="$(koito_config_port)"
   case "$probe_host" in
@@ -112,7 +113,7 @@ koito_wait_for_health() {
     probe_url="http://127.0.0.1:${port}/apis/web/v1/health"
     ;;
   *)
-    probe_url="${probe_host}:${port}/apis/web/v1/health"
+    probe_url="${probe_scheme}://${probe_host}:${port}/apis/web/v1/health"
     ;;
   esac
   deadline=$((SECONDS + 180))
@@ -275,25 +276,25 @@ EOS
 koito_build_staging() {
   local version="$1" staging_dir="$2"
   local build_tmp archive_url yarn_cli yarn_js bimg_dir bimg_local libexec_dir app_dir
-  build_tmp="$(mktemp -d)"
+  build_tmp="$(mktemp -d)" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
   archive_url="https://github.com/gabehf/Koito/archive/refs/tags/v${version}.tar.gz"
   if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 300 \
     -o "${build_tmp}/src.tar.gz" "$archive_url"; then
     rm -rf "$build_tmp"
     return 1
   fi
-  mkdir -p "${build_tmp}/src" "${build_tmp}/home" "${build_tmp}/yarn-cli"
+  mkdir -p "${build_tmp}/src" "${build_tmp}/home" "${build_tmp}/yarn-cli" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
   if ! tar --no-same-owner --strip-components=1 -xzf "${build_tmp}/src.tar.gz" -C "${build_tmp}/src"; then
     rm -rf "$build_tmp"
     return 1
   fi
 
   if ! (
-    export HOME="${build_tmp}/home"
-    export CI=true
-    cd "${build_tmp}/yarn-cli"
-    npm install --no-save --no-audit --no-fund --maxsockets 1 --fetch-retries=5 \
-      --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 @yarnpkg/cli-dist@4.14.1
+    export HOME="${build_tmp}/home" &&
+      export CI=true &&
+      cd "${build_tmp}/yarn-cli" &&
+      npm install --no-save --no-audit --no-fund --maxsockets 1 --fetch-retries=5 \
+        --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 @yarnpkg/cli-dist@4.14.1
   ); then
     rm -rf "$build_tmp"
     return 1
@@ -305,22 +306,22 @@ koito_build_staging() {
   fi
 
   if ! (
-    export HOME="${build_tmp}/home"
-    export CI=true
-    export YARN_ENABLE_TELEMETRY=0
-    export BUILD_TARGET=docker
-    export NODE_OPTIONS="--max-old-space-size=2048"
-    cd "${build_tmp}/src/client"
-    node "$yarn_js" install --immutable
-    node "$yarn_js" run build
+    export HOME="${build_tmp}/home" &&
+      export CI=true &&
+      export YARN_ENABLE_TELEMETRY=0 &&
+      export BUILD_TARGET=docker &&
+      export NODE_OPTIONS="--max-old-space-size=2048" &&
+      cd "${build_tmp}/src/client" &&
+      node "$yarn_js" install --immutable &&
+      node "$yarn_js" run build
   ); then
     rm -rf "$build_tmp"
     return 1
   fi
 
   if ! (
-    cd "${build_tmp}/src/client/build/client"
-    find . -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' \) -exec gzip -k -9 {} +
+    cd "${build_tmp}/src/client/build/client" || exit 1
+    find . -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' \) -exec gzip -k -9 {} + || exit 1
   ); then
     rm -rf "$build_tmp"
     return 1
@@ -345,22 +346,22 @@ PY
     return 1
   fi
 
-  rm -rf "$staging_dir"
+  rm -rf "$staging_dir" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
   libexec_dir="${staging_dir}/libexec"
   app_dir="${libexec_dir}/koito-app"
-  mkdir -p "${staging_dir}/bin" "${app_dir}/client"
+  mkdir -p "${staging_dir}/bin" "${app_dir}/client" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
 
   if ! (
-    export HOME="${build_tmp}/home"
-    export CGO_ENABLED=1
-    cd "${build_tmp}/src"
-    go mod download
-    bimg_dir="$(go list -m -f '{{.Dir}}' github.com/h2non/bimg)"
+    export HOME="${build_tmp}/home" || exit 1
+    export CGO_ENABLED=1 || exit 1
+    cd "${build_tmp}/src" || exit 1
+    go mod download || exit 1
+    bimg_dir="$(go list -m -f '{{.Dir}}' github.com/h2non/bimg)" || exit 1
     if [[ -n "$bimg_dir" && -d "$bimg_dir" ]]; then
       bimg_local="${build_tmp}/bimg-src"
-      cp -a "$bimg_dir" "$bimg_local"
-      chmod -R u+w "$bimg_local"
-      python3 - "$bimg_local" <<'PY'
+      cp -a "$bimg_dir" "$bimg_local" || exit 1
+      chmod -R u+w "$bimg_local" || exit 1
+      python3 - "$bimg_local" <<'PY' || exit 1
 import pathlib
 import sys
 
@@ -377,19 +378,19 @@ if vips_go.exists():
     g_text = vips_go.read_text(encoding="utf-8")
     vips_go.write_text(g_text.replace("C.im__print_all()", "C.vips_object_print_all()"), encoding="utf-8")
 PY
-      go mod edit -replace "github.com/h2non/bimg=${bimg_local}"
+      go mod edit -replace "github.com/h2non/bimg=${bimg_local}" || exit 1
     fi
-    go build -ldflags "-s -w -X main.Version=${version}" -o "${libexec_dir}/koito-server" ./cmd/api
+    go build -ldflags "-s -w -X main.Version=${version}" -o "${libexec_dir}/koito-server" ./cmd/api || exit 1
   ); then
     rm -rf "$build_tmp" "$staging_dir"
     return 1
   fi
 
-  cp -a "${build_tmp}/src/client/build" "${app_dir}/client/build"
-  cp -a "${build_tmp}/src/client/public" "${app_dir}/client/public"
-  cp -a "${build_tmp}/src/assets" "${app_dir}/assets"
-  koito_write_launcher "${libexec_dir}/koito" "$version"
-  ln -s ../libexec/koito "${staging_dir}/bin/koito"
+  cp -a "${build_tmp}/src/client/build" "${app_dir}/client/build" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
+  cp -a "${build_tmp}/src/client/public" "${app_dir}/client/public" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
+  cp -a "${build_tmp}/src/assets" "${app_dir}/assets" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
+  koito_write_launcher "${libexec_dir}/koito" "$version" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
+  ln -s ../libexec/koito "${staging_dir}/bin/koito" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
   rm -rf "$build_tmp"
   return 0
 }
@@ -440,6 +441,12 @@ function update_script() {
       msg_error "Failed to resolve latest ${APP} release from GitHub"
       exit 1
     fi
+  else
+    target_version="${target_version#v}"
+    if [[ ! "$target_version" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$target_version" == *".."* ]]; then
+      msg_error "Invalid KOITO_VERSION value: ${KOITO_VERSION}"
+      exit 1
+    fi
   fi
 
   local installed_version=""
@@ -461,6 +468,11 @@ function update_script() {
 
   local previous_target=""
   previous_target="$(readlink -f "$KOITO_CURRENT_LINK" 2>/dev/null || true)"
+  if [[ -n "$previous_target" && "$previous_target" == "$release_dir" ]]; then
+    previous_target="${release_dir}.previous.$$"
+    rm -rf "$previous_target"
+    mv "$release_dir" "$previous_target"
+  fi
   rm -rf "$release_dir"
   mv "$staging_dir" "$release_dir"
   ln -sfn "$release_dir" "$KOITO_CURRENT_LINK"

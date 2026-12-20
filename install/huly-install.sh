@@ -162,13 +162,14 @@ huly_health_once() {
 
 huly_wait_for_health() {
   local host port probe_host deadline probe_url
+  local probe_scheme="http"
   host="$(huly_config_host)"
   port="$(huly_config_port)"
   probe_host="$(huly_probe_host "$host")"
   if [[ "$probe_host" == "127.0.0.1" ]]; then
     probe_url="http://127.0.0.1:${port}/"
   else
-    probe_url="${probe_host}:${port}/"
+    probe_url="${probe_scheme}://${probe_host}:${port}/"
   fi
   deadline=$((SECONDS + 600))
   while ((SECONDS < deadline)); do
@@ -188,8 +189,8 @@ huly_resolve_tag() {
   fi
   local rel_json tag
   rel_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 5 --max-time 30 \
-    "https://api.github.com/repos/hcengineering/huly-selfhost/releases/latest")" || return 1
-  tag="$(printf '%s\n' "$rel_json" | jq -r '.tag_name // empty')"
+    "https://api.github.com/repos/hcengineering/huly-selfhost/tags?per_page=1")" || return 1
+  tag="$(printf '%s\n' "$rel_json" | jq -r '.[0].name // empty')"
   if [[ -z "$tag" ]]; then
     return 1
   fi
@@ -256,7 +257,8 @@ ln -sfn "$RELEASE_DIR" "$HULY_CURRENT_LINK"
 msg_ok "Staged Huly (${IMAGE_TAG})"
 
 msg_info "Installing native Huly launcher"
-cat <<'EOF' >"$HULY_LAUNCHER"
+_launcher_tmp="$(mktemp "${HULY_LAUNCHER}.XXXXXX")"
+cat <<'EOF' >"$_launcher_tmp"
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -384,7 +386,8 @@ compose)
   ;;
 esac
 EOF
-chmod 0755 "$HULY_LAUNCHER"
+chmod 0755 "$_launcher_tmp"
+mv -fT "$_launcher_tmp" "$HULY_LAUNCHER"
 msg_ok "Installed native Huly launcher"
 
 msg_info "Seeding Huly service environment"

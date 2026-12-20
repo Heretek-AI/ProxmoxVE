@@ -120,12 +120,13 @@ alexandrie_health_once() {
 
 alexandrie_wait_for_health() {
   local probe_host port deadline probe_url
+  local probe_scheme="http"
   probe_host="$(alexandrie_probe_host "$(alexandrie_config_host)")"
   port="$(alexandrie_config_port)"
   if [[ "$probe_host" == "127.0.0.1" ]]; then
     probe_url="http://127.0.0.1:${port}/api/auth/oidc/providers"
   else
-    probe_url="${probe_host}:${port}/api/auth/oidc/providers"
+    probe_url="${probe_scheme}://${probe_host}:${port}/api/auth/oidc/providers"
   fi
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
@@ -342,15 +343,15 @@ EOS
 alexandrie_build_staging() {
   local version="$1" staging_dir="$2"
   local build_tmp archive_url app_dir
-  build_tmp="$(mktemp -d)"
+  build_tmp="$(mktemp -d)" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
   archive_url="https://github.com/Smaug6739/Alexandrie/archive/refs/tags/v${version}.tar.gz"
   if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 300 \
     -o "${build_tmp}/src.tar.gz" "$archive_url"; then
     rm -rf "$build_tmp"
     return 1
   fi
-  mkdir -p "${build_tmp}/src" "${build_tmp}/home"
-  : >"${build_tmp}/home/.npmrc"
+  mkdir -p "${build_tmp}/src" "${build_tmp}/home" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
+  : >"${build_tmp}/home/.npmrc" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
   if ! tar --no-same-owner --strip-components=1 -xzf "${build_tmp}/src.tar.gz" -C "${build_tmp}/src"; then
     rm -rf "$build_tmp"
     return 1
@@ -389,30 +390,30 @@ PY
     return 1
   fi
 
-  rm -f "${build_tmp}/src/frontend/.env"
-  rm -rf "$staging_dir"
+  rm -f "${build_tmp}/src/frontend/.env" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
+  rm -rf "$staging_dir" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
   app_dir="${staging_dir}/libexec/alexandrie-app"
-  mkdir -p "${staging_dir}/bin" "${app_dir}/frontend"
+  mkdir -p "${staging_dir}/bin" "${app_dir}/frontend" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
 
   if ! (
-    export HOME="${build_tmp}/home"
-    export CGO_ENABLED=0
-    cd "${build_tmp}/src/backend"
-    go build -o "${app_dir}/alexandrie-backend" .
+    export HOME="${build_tmp}/home" &&
+      export CGO_ENABLED=0 &&
+      cd "${build_tmp}/src/backend" &&
+      go build -o "${app_dir}/alexandrie-backend" .
   ); then
     rm -rf "$build_tmp" "$staging_dir"
     return 1
   fi
-  cp -a "${build_tmp}/src/backend/emails" "${app_dir}/emails"
+  cp -a "${build_tmp}/src/backend/emails" "${app_dir}/emails" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
 
   if ! (
-    export HOME="${build_tmp}/home"
-    export CI=true
-    export NODE_ENV=production
-    export NUXT_TELEMETRY_DISABLED=1
-    cd "${build_tmp}/src/frontend"
-    bun install --frozen-lockfile
-    bun run build
+    export HOME="${build_tmp}/home" &&
+      export CI=true &&
+      export NODE_ENV=production &&
+      export NUXT_TELEMETRY_DISABLED=1 &&
+      cd "${build_tmp}/src/frontend" &&
+      bun install --frozen-lockfile &&
+      bun run build
   ); then
     rm -rf "$build_tmp" "$staging_dir"
     return 1
@@ -422,9 +423,9 @@ PY
     rm -rf "$build_tmp" "$staging_dir"
     return 1
   fi
-  cp -a "${build_tmp}/src/frontend/.output" "${app_dir}/frontend/.output"
-  chmod 0644 "${app_dir}/frontend/.output/server/index.mjs"
-  alexandrie_write_launcher "${staging_dir}/bin/alexandrie" "$version"
+  cp -a "${build_tmp}/src/frontend/.output" "${app_dir}/frontend/.output" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
+  chmod 0644 "${app_dir}/frontend/.output/server/index.mjs" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
+  alexandrie_write_launcher "${staging_dir}/bin/alexandrie" "$version" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
   rm -rf "$build_tmp"
   return 0
 }
@@ -503,6 +504,11 @@ function update_script() {
 
   local previous_target=""
   previous_target="$(readlink -f "$ALEXANDRIE_CURRENT_LINK" 2>/dev/null || true)"
+  if [[ -n "$previous_target" && "$previous_target" == "$release_dir" ]]; then
+    previous_target="${release_dir}.previous.$$"
+    rm -rf "$previous_target"
+    mv "$release_dir" "$previous_target"
+  fi
   rm -rf "$release_dir"
   mv "$staging_dir" "$release_dir"
   ln -sfn "$release_dir" "$ALEXANDRIE_CURRENT_LINK"

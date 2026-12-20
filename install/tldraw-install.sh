@@ -136,12 +136,13 @@ tldraw_health_once() {
 
 tldraw_wait_for_health() {
   local probe_host port deadline probe_url
+  local probe_scheme="http"
   probe_host="$(tldraw_probe_host "$(tldraw_env_host)")"
   port="$(tldraw_env_port)"
   if [[ "$probe_host" == "127.0.0.1" ]]; then
     probe_url="http://127.0.0.1:${port}/"
   else
-    probe_url="${probe_host}:${port}/"
+    probe_url="${probe_scheme}://${probe_host}:${port}/"
   fi
   deadline=$((SECONDS + 120))
   while ((SECONDS < deadline)); do
@@ -390,7 +391,8 @@ ln -sfn "$RELEASE_DIR" "$TLDRAW_CURRENT_LINK"
 msg_ok "Built tldraw (${RELEASE_TAG})"
 
 msg_info "Installing native tldraw launcher"
-cat <<'EOF' >"$TLDRAW_LAUNCHER"
+_launcher_tmp="$(mktemp "${TLDRAW_LAUNCHER}.XXXXXX")"
+cat <<'EOF' >"$_launcher_tmp"
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -439,7 +441,8 @@ mkdir -p "$TLDRAW_ROOMS_DIR" "$TLDRAW_ASSETS_DIR"
 cd "$TLDRAW_APP"
 exec "$TLDRAW_NODE" server.mjs
 EOF
-chmod 0755 "$TLDRAW_LAUNCHER"
+chmod 0755 "$_launcher_tmp"
+mv -fT "$_launcher_tmp" "$TLDRAW_LAUNCHER"
 msg_ok "Installed native tldraw launcher"
 
 msg_info "Creating tldraw state directory and service environment"

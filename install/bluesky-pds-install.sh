@@ -162,7 +162,8 @@ ln -sfn "$RELEASE_DIR" "$BLUESKY_PDS_CURRENT_LINK"
 msg_ok "Built Bluesky PDS (${RELEASE_TAG})"
 
 msg_info "Installing native Bluesky PDS launcher"
-cat <<'EOF' >"$BLUESKY_PDS_LAUNCHER"
+_launcher_tmp="$(mktemp "${BLUESKY_PDS_LAUNCHER}.XXXXXX")"
+cat <<'EOF' >"$_launcher_tmp"
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -210,7 +211,8 @@ export NODE_ENV="${NODE_ENV:-production}"
 cd "${BLUESKY_PDS_CURRENT}/service"
 exec "$BLUESKY_PDS_NODE" --enable-source-maps index.ts
 EOF
-chmod 0755 "$BLUESKY_PDS_LAUNCHER"
+chmod 0755 "$_launcher_tmp"
+mv -fT "$_launcher_tmp" "$BLUESKY_PDS_LAUNCHER"
 msg_ok "Installed native Bluesky PDS launcher"
 
 msg_info "Creating Bluesky PDS data directory"

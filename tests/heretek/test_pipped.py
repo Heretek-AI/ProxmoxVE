@@ -508,6 +508,7 @@ DISABLE_REGISTRATION:false
             )
 
     def test_ct_update_stages_natively_and_probes(self) -> None:
+        self.assertIn("PIPPED_VERSION pinning is not supported", self.installer)
         self.assertIn("pipped_build_staging", self.ct)
         self.assertIn("pipped_rollback_and_probe", self.ct)
         self.assertIn("previous_target", self.ct)

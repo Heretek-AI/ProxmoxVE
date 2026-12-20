@@ -130,12 +130,13 @@ vert_probe_host() {
 
 vert_wait_for_site() {
   local probe_host port deadline code probe_url
+  local probe_scheme="http"
   probe_host="$(vert_probe_host "$(vert_env_host)")"
   port="$(vert_env_port)"
   if [[ "$probe_host" == "127.0.0.1" ]]; then
     probe_url="http://127.0.0.1:${port}/"
   else
-    probe_url="${probe_host}:${port}/"
+    probe_url="${probe_scheme}://${probe_host}:${port}/"
   fi
   deadline=$((SECONDS + 120))
   while ((SECONDS < deadline)); do
@@ -290,7 +291,8 @@ types {
 EOF
 chmod 0644 "${VERT_BASE_DIR}/nginx-mime.types"
 
-cat <<'EOF' >"$VERT_LAUNCHER"
+_launcher_tmp="$(mktemp "${VERT_LAUNCHER}.XXXXXX")"
+cat <<'EOF' >"$_launcher_tmp"
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -335,7 +337,7 @@ fi
 run_dir="${VERT_VAR}/run/nginx"
 mkdir -p "${run_dir}/logs" "${run_dir}/tmp/client_body" "${run_dir}/tmp/proxy" \
   "${run_dir}/tmp/fastcgi" "${run_dir}/tmp/uwsgi" "${run_dir}/tmp/scgi"
-chmod 0755 "${VERT_BASE_DIR}/var" "$VERT_VAR" "${VERT_VAR}/run" "$run_dir" \
+chmod 0755 "$VERT_VAR" "${VERT_VAR}/run" "$run_dir" \
   "${run_dir}/logs" "${run_dir}/tmp" "${run_dir}/tmp/client_body" "${run_dir}/tmp/proxy" \
   "${run_dir}/tmp/fastcgi" "${run_dir}/tmp/uwsgi" "${run_dir}/tmp/scgi"
 run_dir="$(cd "$run_dir" && pwd -P)"
@@ -375,7 +377,8 @@ http {
 NGINXCONF
 exec "$VERT_NGINX" -c "${run_dir}/nginx.conf" -p "$run_dir" -g 'daemon off;'
 EOF
-chmod 0755 "$VERT_LAUNCHER"
+chmod 0755 "$_launcher_tmp"
+mv -fT "$_launcher_tmp" "$VERT_LAUNCHER"
 msg_ok "Installed Vert nginx launcher"
 
 msg_info "Preparing Vert runtime directories and environment"

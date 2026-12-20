@@ -182,7 +182,8 @@ ln -sfn "$RELEASE_DIR" "$GAMEVAULT_CURRENT_LINK"
 msg_ok "Built GameVault (${RELEASE_TAG})"
 
 msg_info "Installing native GameVault launcher"
-cat <<'EOF' >"$GAMEVAULT_LAUNCHER"
+_launcher_tmp="$(mktemp "${GAMEVAULT_LAUNCHER}.XXXXXX")"
+cat <<'EOF' >"$_launcher_tmp"
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -233,7 +234,8 @@ export VOLUMES_SAVEFILES="${VOLUMES_SAVEFILES:-${GAMEVAULT_VAR_DEFAULT}/savefile
 cd "$GAMEVAULT_CURRENT"
 exec "$GAMEVAULT_NODE" dist/src/main.js
 EOF
-chmod 0755 "$GAMEVAULT_LAUNCHER"
+chmod 0755 "$_launcher_tmp"
+mv -fT "$_launcher_tmp" "$GAMEVAULT_LAUNCHER"
 msg_ok "Installed native GameVault launcher"
 
 msg_info "Creating GameVault data directory"

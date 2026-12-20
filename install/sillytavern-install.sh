@@ -90,8 +90,11 @@ fi
 sillytavern_config_bind() {
   local bind=""
   if [[ -s "$SILLYTAVERN_CONFIG_FILE" ]]; then
-    bind="$(sed -n 's/^  ipv4:[[:space:]]*\([^[:space:]#]*\).*/\1/p' "$SILLYTAVERN_CONFIG_FILE" | head -n 1)"
+    bind="$(sed -n 's/^[[:space:]]*ipv4:[[:space:]]*\([^[:space:]#]*\).*/\1/p' "$SILLYTAVERN_CONFIG_FILE" | head -n 1)"
   fi
+  case "$bind" in
+  \"*\" | \'*\') bind="${bind:1:${#bind}-2}" ;;
+  esac
   case "$bind" in
   '' | *[!A-Za-z0-9.:-]*) bind="$SILLYTAVERN_HOST" ;;
   *) ;;
@@ -164,12 +167,13 @@ sillytavern_health_once() {
 
 sillytavern_wait_for_health() {
   local probe_host port deadline probe_url
+  local probe_scheme="http"
   probe_host="$(sillytavern_probe_host "$(sillytavern_config_bind)")"
   port="$(sillytavern_config_port)"
   if [[ "$probe_host" == "127.0.0.1" ]]; then
     probe_url="http://127.0.0.1:${port}/version"
   else
-    probe_url="${probe_host}:${port}/version"
+    probe_url="${probe_scheme}://${probe_host}:${port}/version"
   fi
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
@@ -415,7 +419,8 @@ ln -sfn "$RELEASE_DIR" "$SILLYTAVERN_CURRENT_LINK"
 msg_ok "Built SillyTavern (${RELEASE_TAG})"
 
 msg_info "Installing native SillyTavern launcher"
-cat <<'EOF' >"$SILLYTAVERN_LAUNCHER"
+_launcher_tmp="$(mktemp "${SILLYTAVERN_LAUNCHER}.XXXXXX")"
+cat <<'EOF' >"$_launcher_tmp"
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -461,7 +466,8 @@ mkdir -p "$SILLYTAVERN_VAR" "$SILLYTAVERN_DATA" "${SILLYTAVERN_VAR}/backups" "${
 cd "$SILLYTAVERN_APP"
 exec "$SILLYTAVERN_NODE" server.js --configPath "$SILLYTAVERN_CONFIG" --dataRoot "$SILLYTAVERN_DATA"
 EOF
-chmod 0755 "$SILLYTAVERN_LAUNCHER"
+chmod 0755 "$_launcher_tmp"
+mv -fT "$_launcher_tmp" "$SILLYTAVERN_LAUNCHER"
 msg_ok "Installed native SillyTavern launcher"
 
 msg_info "Preparing SillyTavern state directories and configuration"

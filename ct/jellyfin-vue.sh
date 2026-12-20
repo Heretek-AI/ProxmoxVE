@@ -97,6 +97,7 @@ jellyfin_vue_health_once() {
 
 jellyfin_vue_wait_for_health() {
   local probe_host port deadline probe_url config_url
+  local probe_scheme="http"
   probe_host="$(jellyfin_vue_probe_host "$(jellyfin_vue_config_host)")"
   port="$(jellyfin_vue_config_port)"
   case "$probe_host" in
@@ -105,8 +106,8 @@ jellyfin_vue_wait_for_health() {
     config_url="http://127.0.0.1:${port}/config.json"
     ;;
   *)
-    probe_url="${probe_host}:${port}/"
-    config_url="${probe_host}:${port}/config.json"
+    probe_url="${probe_scheme}://${probe_host}:${port}/"
+    config_url="${probe_scheme}://${probe_host}:${port}/config.json"
     ;;
   esac
   deadline=$((SECONDS + 120))
@@ -144,6 +145,12 @@ function update_script() {
   check_container_resources
   if [[ ! -d "$JELLYFIN_VUE_BASE_DIR" || ! -e "$JELLYFIN_VUE_CURRENT_LINK" ]]; then
     msg_error "No ${APP} Installation Found!"
+    exit 1
+  fi
+  local current_target=""
+  current_target="$(readlink -f "${JELLYFIN_VUE_CURRENT_LINK}" 2>/dev/null || true)"
+  if [[ "$current_target" != "${JELLYFIN_VUE_RELEASES_DIR}/"* ]]; then
+    msg_error "${APP} uses a legacy tap layout that cannot be migrated in place; recreate the container with the native installer."
     exit 1
   fi
   if [[ ! -s "$JELLYFIN_VUE_ENV_FILE" ]]; then
@@ -234,6 +241,11 @@ function update_script() {
   rm -rf "$build_tmp"
 
   previous_target="$(readlink -f "$JELLYFIN_VUE_CURRENT_LINK" 2>/dev/null || true)"
+  if [[ -n "$previous_target" && "$previous_target" == "$release_dir" ]]; then
+    previous_target="${release_dir}.previous.$$"
+    rm -rf "$previous_target"
+    mv "$release_dir" "$previous_target"
+  fi
   rm -rf "$release_dir"
   mv "${release_dir}.staging" "$release_dir"
   ln -sfn "$release_dir" "$JELLYFIN_VUE_CURRENT_LINK"

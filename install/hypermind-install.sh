@@ -136,12 +136,13 @@ hypermind_health_once() {
 
 hypermind_wait_for_health() {
   local probe_host port deadline probe_url
+  local probe_scheme="http"
   probe_host="$(hypermind_probe_host "$(hypermind_env_host)")"
   port="$(hypermind_env_port)"
   if [[ "$probe_host" == "127.0.0.1" ]]; then
     probe_url="http://127.0.0.1:${port}/api/stats"
   else
-    probe_url="${probe_host}:${port}/api/stats"
+    probe_url="${probe_scheme}://${probe_host}:${port}/api/stats"
   fi
   deadline=$((SECONDS + 120))
   while ((SECONDS < deadline)); do
@@ -248,7 +249,8 @@ ln -sfn "$RELEASE_DIR" "$HYPERMIND_CURRENT_LINK"
 msg_ok "Installed Hypermind (${RELEASE_TAG})"
 
 msg_info "Installing native Hypermind launcher"
-cat <<'EOF' >"$HYPERMIND_LAUNCHER"
+_launcher_tmp="$(mktemp "${HYPERMIND_LAUNCHER}.XXXXXX")"
+cat <<'EOF' >"$_launcher_tmp"
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -291,7 +293,8 @@ export NODE_ENV="${NODE_ENV:-production}"
 cd "$HYPERMIND_CURRENT"
 exec "$HYPERMIND_NODE" server.js
 EOF
-chmod 0755 "$HYPERMIND_LAUNCHER"
+chmod 0755 "$_launcher_tmp"
+mv -fT "$_launcher_tmp" "$HYPERMIND_LAUNCHER"
 msg_ok "Installed native Hypermind launcher"
 
 msg_info "Seeding Hypermind service environment"

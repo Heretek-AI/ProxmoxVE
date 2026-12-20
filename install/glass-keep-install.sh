@@ -152,7 +152,7 @@ glass_keep_wait_for_health() {
   if [[ "$probe_host" == "127.0.0.1" ]]; then
     probe_url="${probe_scheme}://127.0.0.1:${port}/api/health"
   else
-    probe_url="${probe_host}:${port}/api/health"
+    probe_url="${probe_scheme}://${probe_host}:${port}/api/health"
   fi
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
@@ -318,7 +318,8 @@ ln -sfn "$RELEASE_DIR" "$GLASS_KEEP_CURRENT_LINK"
 msg_ok "Built Glass Keep (${RELEASE_TAG})"
 
 msg_info "Installing native Glass Keep launcher"
-cat <<'EOF' >"$GLASS_KEEP_LAUNCHER"
+_launcher_tmp="$(mktemp "${GLASS_KEEP_LAUNCHER}.XXXXXX")"
+cat <<'EOF' >"$_launcher_tmp"
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -372,7 +373,8 @@ mkdir -p "$(dirname -- "$DB_FILE")" "$AI_CACHE_DIR"
 cd "$GLASS_KEEP_CURRENT"
 exec "$GLASS_KEEP_NODE" server/index.js
 EOF
-chmod 0755 "$GLASS_KEEP_LAUNCHER"
+chmod 0755 "$_launcher_tmp"
+mv -fT "$_launcher_tmp" "$GLASS_KEEP_LAUNCHER"
 msg_ok "Installed native Glass Keep launcher"
 
 msg_info "Seeding Glass Keep service environment and credentials"

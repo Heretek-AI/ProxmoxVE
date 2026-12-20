@@ -191,12 +191,13 @@ ente_io_health_once() {
 
 ente_io_wait_for_health() {
   local probe_host port probe deadline
+  local probe_scheme="http"
   probe_host="$(ente_io_probe_host "$(ente_io_env_host)")"
   port="$(ente_io_env_port)"
   if [[ "$probe_host" == "127.0.0.1" ]]; then
     probe="http://127.0.0.1:${port}/ping"
   else
-    probe="${probe_host}:${port}/ping"
+    probe="${probe_scheme}://${probe_host}:${port}/ping"
   fi
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do

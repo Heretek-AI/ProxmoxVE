@@ -104,12 +104,13 @@ ente_io_health_once() {
 
 ente_io_wait_for_health() {
   local probe_host port probe deadline
+  local probe_scheme="http"
   probe_host="$(ente_io_probe_host "$(ente_io_env_host)")"
   port="$(ente_io_env_port)"
   if [[ "$probe_host" == "127.0.0.1" ]]; then
     probe="http://127.0.0.1:${port}/ping"
   else
-    probe="${probe_host}:${port}/ping"
+    probe="${probe_scheme}://${probe_host}:${port}/ping"
   fi
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
@@ -384,15 +385,15 @@ EOS
 ente_io_build_staging() {
   local version="$1" staging_dir="$2"
   local build_tmp archive_url libexec_dir
-  build_tmp="$(mktemp -d)"
+  build_tmp="$(mktemp -d)" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
   archive_url="https://github.com/ente-io/ente/archive/${version}.tar.gz"
   if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 300 \
     -o "${build_tmp}/src.tar.gz" "$archive_url"; then
     rm -rf "$build_tmp"
     return 1
   fi
-  mkdir -p "${build_tmp}/src" "${build_tmp}/home"
-  : >"${build_tmp}/home/.npmrc"
+  mkdir -p "${build_tmp}/src" "${build_tmp}/home" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
+  : >"${build_tmp}/home/.npmrc" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
   if ! tar --no-same-owner --strip-components=1 -xzf "${build_tmp}/src.tar.gz" -C "${build_tmp}/src"; then
     rm -rf "$build_tmp"
     return 1
@@ -417,40 +418,40 @@ PY
     return 1
   fi
 
-  rm -rf "$staging_dir"
+  rm -rf "$staging_dir" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
   libexec_dir="${staging_dir}/libexec"
-  mkdir -p "${staging_dir}/bin" "${libexec_dir}/museum" "${libexec_dir}/web/photos" "${libexec_dir}/web/albums"
+  mkdir -p "${staging_dir}/bin" "${libexec_dir}/museum" "${libexec_dir}/web/photos" "${libexec_dir}/web/albums" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
 
   if ! (
-    export HOME="${build_tmp}/home"
-    export RUSTUP_HOME="/root/.rustup"
-    export CARGO_HOME="/root/.cargo"
-    export CGO_ENABLED=0
-    export GIT_COMMIT="${version:0:7}"
-    cd "${build_tmp}/src/server"
-    go build -ldflags "-s -w" -trimpath -o "${libexec_dir}/museum/museum" ./cmd/museum
+    export HOME="${build_tmp}/home" &&
+      export RUSTUP_HOME="/root/.rustup" &&
+      export CARGO_HOME="/root/.cargo" &&
+      export CGO_ENABLED=0 &&
+      export GIT_COMMIT="${version:0:7}" &&
+      cd "${build_tmp}/src/server" &&
+      go build -ldflags "-s -w" -trimpath -o "${libexec_dir}/museum/museum" ./cmd/museum
   ); then
     rm -rf "$build_tmp" "$staging_dir"
     return 1
   fi
-  cp -a "${build_tmp}/src/server/configurations" "${libexec_dir}/museum/configurations"
-  cp -a "${build_tmp}/src/server/migrations" "${libexec_dir}/museum/migrations"
-  cp -a "${build_tmp}/src/server/mail-templates" "${libexec_dir}/museum/mail-templates"
-  cp -a "${build_tmp}/src/server/web-templates" "${libexec_dir}/museum/web-templates"
+  cp -a "${build_tmp}/src/server/configurations" "${libexec_dir}/museum/configurations" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
+  cp -a "${build_tmp}/src/server/migrations" "${libexec_dir}/museum/migrations" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
+  cp -a "${build_tmp}/src/server/mail-templates" "${libexec_dir}/museum/mail-templates" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
+  cp -a "${build_tmp}/src/server/web-templates" "${libexec_dir}/museum/web-templates" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
 
   if ! (
-    export PATH="/root/.cargo/bin:${PATH}"
-    export HOME="${build_tmp}/home"
-    export RUSTUP_HOME="/root/.rustup"
-    export CARGO_HOME="/root/.cargo"
-    export CI=true
-    export NEXT_TELEMETRY_DISABLED=1
-    export NEXT_PUBLIC_ENTE_ENDPOINT="ENTE_API_ORIGIN_PLACEHOLDER"
-    cd "${build_tmp}/src/web"
-    npm ci --ignore-scripts --no-audit --no-fund --maxsockets 1 --fetch-retries=5 \
-      --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
-    npm run build:photos
-    npm run build:albums
+    export PATH="/root/.cargo/bin:${PATH}" &&
+      export HOME="${build_tmp}/home" &&
+      export RUSTUP_HOME="/root/.rustup" &&
+      export CARGO_HOME="/root/.cargo" &&
+      export CI=true &&
+      export NEXT_TELEMETRY_DISABLED=1 &&
+      export NEXT_PUBLIC_ENTE_ENDPOINT="ENTE_API_ORIGIN_PLACEHOLDER" &&
+      cd "${build_tmp}/src/web" &&
+      npm ci --ignore-scripts --no-audit --no-fund --maxsockets 1 --fetch-retries=5 \
+        --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 &&
+      npm run build:photos &&
+      npm run build:albums
   ); then
     rm -rf "$build_tmp" "$staging_dir"
     return 1
@@ -460,10 +461,10 @@ PY
     rm -rf "$build_tmp" "$staging_dir"
     return 1
   fi
-  cp -a "${build_tmp}/src/web/apps/photos/out/." "${libexec_dir}/web/photos/"
-  cp -a "${build_tmp}/src/web/apps/albums/out/." "${libexec_dir}/web/albums/"
+  cp -a "${build_tmp}/src/web/apps/photos/out/." "${libexec_dir}/web/photos/" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
+  cp -a "${build_tmp}/src/web/apps/albums/out/." "${libexec_dir}/web/albums/" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
 
-  cat >"${libexec_dir}/nginx-mime.types" <<'MIME'
+  cat >"${libexec_dir}/nginx-mime.types" <<'MIME' || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
 types {
     text/html html htm shtml;
     text/css css;
@@ -496,8 +497,8 @@ types {
 }
 MIME
 
-  ente_io_write_launcher "${libexec_dir}/ente-io" "$version" "${version:0:7}"
-  ln -s ../libexec/ente-io "${staging_dir}/bin/ente-io"
+  ente_io_write_launcher "${libexec_dir}/ente-io" "$version" "${version:0:7}" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
+  ln -s ../libexec/ente-io "${staging_dir}/bin/ente-io" || { rm -rf "$build_tmp" "$staging_dir"; return 1; }
   rm -rf "$build_tmp"
   return 0
 }
@@ -568,6 +569,11 @@ function update_script() {
 
   local previous_target=""
   previous_target="$(readlink -f "$ENTE_CURRENT_LINK" 2>/dev/null || true)"
+  if [[ -n "$previous_target" && "$previous_target" == "$release_dir" ]]; then
+    previous_target="${release_dir}.previous.$$"
+    rm -rf "$previous_target"
+    mv "$release_dir" "$previous_target"
+  fi
   rm -rf "$release_dir"
   mv "$staging_dir" "$release_dir"
   ln -sfn "$release_dir" "$ENTE_CURRENT_LINK"

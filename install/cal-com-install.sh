@@ -87,7 +87,7 @@ cal_com_wait_for_login() {
   port="$(cal_com_env_port)"
   deadline=$((SECONDS + 240))
   while ((SECONDS < deadline)); do
-    code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "http://127.0.0.1:${port}/auth/login" 2>/dev/null || true)"
+    code="$(curl -sL --max-redirs 5 -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "http://127.0.0.1:${port}/auth/login" 2>/dev/null || true)"
     if [[ "$code" == "200" ]]; then
       return 0
     fi
@@ -242,7 +242,8 @@ ln -sfn "$RELEASE_DIR" "$CAL_COM_CURRENT_LINK"
 msg_ok "Built Cal.com (${RELEASE_TAG})"
 
 msg_info "Installing native Cal.com launcher"
-cat <<'EOF' >"$CAL_COM_LAUNCHER"
+_launcher_tmp="$(mktemp "${CAL_COM_LAUNCHER}.XXXXXX")"
+cat <<'EOF' >"$_launcher_tmp"
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -308,7 +309,8 @@ fi
 cd "${CAL_COM_APP}/apps/web"
 exec "$CAL_COM_NODE" server.js
 EOF
-chmod 0755 "$CAL_COM_LAUNCHER"
+chmod 0755 "$_launcher_tmp"
+mv -fT "$_launcher_tmp" "$CAL_COM_LAUNCHER"
 msg_ok "Installed native Cal.com launcher"
 
 msg_info "Seeding Cal.com service environment and PostgreSQL database"

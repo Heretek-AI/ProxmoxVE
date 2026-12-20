@@ -87,12 +87,13 @@ hypermind_health_once() {
 
 hypermind_wait_for_health() {
   local probe_host port deadline probe_url
+  local probe_scheme="http"
   probe_host="$(hypermind_probe_host "$(hypermind_config_host)")"
   port="$(hypermind_config_port)"
   if [[ "$probe_host" == "127.0.0.1" ]]; then
     probe_url="http://127.0.0.1:${port}/api/stats"
   else
-    probe_url="${probe_host}:${port}/api/stats"
+    probe_url="${probe_scheme}://${probe_host}:${port}/api/stats"
   fi
   deadline=$((SECONDS + 120))
   while ((SECONDS < deadline)); do
@@ -131,8 +132,23 @@ function update_script() {
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi
+  local current_target=""
+  current_target="$(readlink -f "${HYPERMIND_CURRENT_LINK}" 2>/dev/null || true)"
+  if [[ "$current_target" != "${HYPERMIND_RELEASES_DIR}/"* ]]; then
+    msg_error "${APP} uses a legacy tap layout that cannot be migrated in place; recreate the container with the native installer."
+    exit 1
+  fi
   if [[ ! -s "$HYPERMIND_ENV_FILE" ]]; then
     msg_error "Required ${HYPERMIND_ENV_FILE} missing; refusing to update."
+    exit 1
+  fi
+  local lock_fd=""
+  exec {lock_fd}>"${HYPERMIND_DIR}/.update.lock" || {
+    msg_error "Failed to open ${HYPERMIND_DIR}/.update.lock"
+    exit 1
+  }
+  if ! flock -n "$lock_fd"; then
+    msg_error "Another ${APP} update is already running; refusing concurrent run"
     exit 1
   fi
 
@@ -180,14 +196,14 @@ function update_script() {
   tar --no-same-owner --strip-components=1 -xzf "${build_tmp}/src.tar.gz" -C "${build_tmp}/src"
 
   if ! (
-    export HOME="${build_tmp}/home"
-    mkdir -p "$HOME"
-    : >"${HOME}/.npmrc"
-    export npm_config_cache="${build_tmp}/npm-cache"
-    export NODE_ENV=production
-    cd "${build_tmp}/src"
-    $STD npm ci --omit=dev --maxsockets 1 --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000
-    node - "${build_tmp}/src/src/web/server.js" <<'NODEPATCH'
+    export HOME="${build_tmp}/home" || exit 1
+    mkdir -p "$HOME" || exit 1
+    : >"${HOME}/.npmrc" || exit 1
+    export npm_config_cache="${build_tmp}/npm-cache" || exit 1
+    export NODE_ENV=production || exit 1
+    cd "${build_tmp}/src" || exit 1
+    $STD npm ci --omit=dev --maxsockets 1 --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 || exit 1
+    node - "${build_tmp}/src/src/web/server.js" <<'NODEPATCH' || exit 1
 const fs = require("fs");
 const p = process.argv[2];
 let src = fs.readFileSync(p, "utf8");
@@ -198,7 +214,7 @@ if (!src.includes(target)) {
 src = src.replace(target, 'app.listen(PORT, process.env.HOST || "127.0.0.1", () => {');
 fs.writeFileSync(p, src, "utf8");
 NODEPATCH
-    node --check "${build_tmp}/src/src/web/server.js"
+    node --check "${build_tmp}/src/src/web/server.js" || exit 1
   ); then
     rm -rf "$build_tmp"
     msg_error "Build failed for ${APP} (${release_tag}); live service was not touched"
@@ -216,6 +232,11 @@ NODEPATCH
   rm -rf "$build_tmp"
 
   previous_target="$(readlink -f "$HYPERMIND_CURRENT_LINK" 2>/dev/null || true)"
+  if [[ -n "$previous_target" && "$previous_target" == "$release_dir" ]]; then
+    previous_target="${release_dir}.previous.$$"
+    rm -rf "$previous_target"
+    mv "$release_dir" "$previous_target"
+  fi
   rm -rf "$release_dir"
   mv "${release_dir}.staging" "$release_dir"
   ln -sfn "$release_dir" "$HYPERMIND_CURRENT_LINK"

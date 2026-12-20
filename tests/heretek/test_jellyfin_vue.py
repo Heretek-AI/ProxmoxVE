@@ -122,6 +122,21 @@ class JellyfinVueInstallerTests(unittest.TestCase):
                 parsed = dict(line.split("=", 1) for line in res.stdout.splitlines() if "=" in line)
                 self.assertEqual(parsed, {"host": "0.0.0.0", "port": "19114", "probe": "127.0.0.1"})
 
+    def test_anchor_index_preserves_readable_permissions(self) -> None:
+        fn = _extract_function(self.installer, "jellyfin_vue_anchor_index")
+        with tempfile.TemporaryDirectory() as tmp:
+            index = Path(tmp) / "index.html"
+            index.write_text("<html><head></head><body></body></html>\n", encoding="utf-8")
+            index.chmod(0o644)
+            res = self.run_bash(
+                'msg_error() { echo "$*" >&2; }\n'
+                + fn
+                + f'\njellyfin_vue_anchor_index "{index}"\n'
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(index.stat().st_mode & 0o777, 0o644)
+            self.assertIn('<base href="/">', index.read_text(encoding="utf-8"))
+
     def test_native_build_and_update_rollback(self) -> None:
         self.assertIn('NODE_VERSION="24" NODE_MODULE="pnpm" setup_nodejs', self.installer)
         self.assertIn("https://api.github.com/repos/jellyfin/jellyfin-vue/commits/", self.installer)

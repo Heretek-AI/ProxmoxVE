@@ -145,12 +145,13 @@ inbox_zero_health_once() {
 
 inbox_zero_wait_for_health() {
   local probe_host port deadline probe_url
+  local probe_scheme="http"
   probe_host="$(inbox_zero_probe_host "$(inbox_zero_env_host)")"
   port="$(inbox_zero_env_port)"
   if [[ "$probe_host" == "127.0.0.1" ]]; then
     probe_url="http://127.0.0.1:${port}/api/health"
   else
-    probe_url="${probe_host}:${port}/api/health"
+    probe_url="${probe_scheme}://${probe_host}:${port}/api/health"
   fi
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
@@ -321,7 +322,8 @@ ln -sfn "$RELEASE_DIR" "$INBOX_ZERO_CURRENT_LINK"
 msg_ok "Built Inbox Zero (${RELEASE_TAG})"
 
 msg_info "Installing native Inbox Zero launcher"
-cat <<'EOF' >"$INBOX_ZERO_LAUNCHER"
+_launcher_tmp="$(mktemp "${INBOX_ZERO_LAUNCHER}.XXXXXX")"
+cat <<'EOF' >"$_launcher_tmp"
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -378,36 +380,62 @@ if [[ -z "${QUEUE_BACKEND:-}" && -z "${QSTASH_TOKEN:-}" ]]; then
   export QUEUE_BACKEND=internal
 fi
 
-placeholder_pattern='http://NEXT_PUBLIC_[A-Z0-9_]+_PLACEHOLDER|NEXT_PUBLIC_[A-Z0-9_]+_PLACEHOLDER'
-placeholders="$(
-  grep -rhoE -- "$placeholder_pattern" \
-    "${INBOX_ZERO_APP}/apps/web/.next" \
-    "${INBOX_ZERO_APP}/apps/web/public" 2>/dev/null \
-    | sort -u \
-    | awk '{ print length($0), $0 }' | sort -rn \
-    | cut -d' ' -f2- || true
-)"
-if [[ -n "$placeholders" ]]; then
-  while IFS= read -r placeholder; do
-    [[ -n "$placeholder" ]] || continue
-    env_name="${placeholder#http://}"
-    env_name="${env_name%_PLACEHOLDER}"
-    value="${!env_name:-}"
-    sed_replacement="${value//\\/\\\\}"
-    sed_replacement="${sed_replacement//&/\\&}"
-    sed_replacement="${sed_replacement//|/\\|}"
-    while IFS= read -r -d '' file; do
-      sed -i -e "s|${placeholder}|${sed_replacement}|g" "$file"
-    done < <(grep -rlZ -F -- "$placeholder" \
+pristine_dir="${INBOX_ZERO_APP}/.pristine"
+marker_file="${INBOX_ZERO_APP}/.render_env"
+if [[ ! -d "${pristine_dir}/apps/web/.next" || ! -d "${pristine_dir}/apps/web/public" ]]; then
+  rm -rf "$pristine_dir"
+  mkdir -p "${pristine_dir}/apps/web"
+  cp -a "${INBOX_ZERO_APP}/apps/web/.next" "${pristine_dir}/apps/web/.next"
+  cp -a "${INBOX_ZERO_APP}/apps/web/public" "${pristine_dir}/apps/web/public"
+fi
+marker_tmp="$(mktemp "${INBOX_ZERO_APP}/.render_env.XXXXXX")"
+{
+  printf 'NEXT_PUBLIC_BASE_URL=%s\n' "$NEXT_PUBLIC_BASE_URL"
+  for next_public_suffix in BYPASS_PREMIUM_CHECKS EMAIL_SEND_ENABLED SELF_HOSTED_LOGIN_FOOTER_TEXT CLEANER_ENABLED AUTO_DRAFT_DISABLED MEETING_BRIEFS_ENABLED INTEGRATIONS_ENABLED DIGEST_ENABLED WEBHOOK_ACTION_ENABLED AI_MODEL_SETTINGS_DISABLED; do
+    next_public_var="NEXT_PUBLIC_${next_public_suffix}"
+    printf '%s=%s\n' "$next_public_var" "${!next_public_var:-}"
+  done
+} >"$marker_tmp"
+if ! cmp -s "$marker_tmp" "$marker_file"; then
+  rm -rf "${INBOX_ZERO_APP}/apps/web/.next" "${INBOX_ZERO_APP}/apps/web/public"
+  cp -a "${pristine_dir}/apps/web/.next" "${INBOX_ZERO_APP}/apps/web/.next"
+  cp -a "${pristine_dir}/apps/web/public" "${INBOX_ZERO_APP}/apps/web/public"
+  placeholder_pattern='(https?://)?NEXT_PUBLIC_[A-Z0-9_]+_PLACEHOLDER'
+  placeholders="$(
+    grep -rhoE -- "$placeholder_pattern" \
       "${INBOX_ZERO_APP}/apps/web/.next" \
-      "${INBOX_ZERO_APP}/apps/web/public" 2>/dev/null || true)
-  done <<<"$placeholders"
+      "${INBOX_ZERO_APP}/apps/web/public" 2>/dev/null \
+      | sort -u \
+      | awk '{ print length($0), $0 }' | sort -rn \
+      | cut -d' ' -f2- || true
+  )"
+  if [[ -n "$placeholders" ]]; then
+    while IFS= read -r placeholder; do
+      [[ -n "$placeholder" ]] || continue
+      env_name="${placeholder#http://}"
+      env_name="${env_name#https://}"
+      env_name="${env_name%_PLACEHOLDER}"
+      value="${!env_name:-}"
+      sed_replacement="${value//\\/\\\\}"
+      sed_replacement="${sed_replacement//&/\\&}"
+      sed_replacement="${sed_replacement//|/\\|}"
+      while IFS= read -r -d '' file; do
+        sed -i -e "s|${placeholder}|${sed_replacement}|g" "$file"
+      done < <(grep -rlZ -F -- "$placeholder" \
+        "${INBOX_ZERO_APP}/apps/web/.next" \
+        "${INBOX_ZERO_APP}/apps/web/public" 2>/dev/null || true)
+    done <<<"$placeholders"
+  fi
+  mv -f "$marker_tmp" "$marker_file"
+else
+  rm -f "$marker_tmp"
 fi
 
 cd "${INBOX_ZERO_APP}/apps/web"
 exec "$INBOX_ZERO_NODE" server.js
 EOF
-chmod 0755 "$INBOX_ZERO_LAUNCHER"
+chmod 0755 "$_launcher_tmp"
+mv -fT "$_launcher_tmp" "$INBOX_ZERO_LAUNCHER"
 msg_ok "Installed native Inbox Zero launcher"
 
 msg_info "Seeding Inbox Zero service environment and PostgreSQL database"

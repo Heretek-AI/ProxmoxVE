@@ -87,6 +87,14 @@ class BlueskyPdsInstallerTests(unittest.TestCase):
             "https://api.github.com/repos/bluesky-social/pds/tags?per_page=1",
             self.installer,
         )
+        self.assertIn(
+            "https://api.github.com/repos/bluesky-social/pds/tags?per_page=1",
+            self.ct,
+        )
+        self.assertNotIn(
+            "https://api.github.com/repos/bluesky-social/pds/releases/latest",
+            self.ct,
+        )
         self.assertIn("pnpm install --production --frozen-lockfile", self.installer)
 
         updater = _extract_function(self.ct, "update_script")

@@ -38,8 +38,11 @@ readonly SILLYTAVERN_DEFAULT_PORT="18134"
 sillytavern_config_bind() {
   local bind=""
   if [[ -s "$SILLYTAVERN_CONFIG_FILE" ]]; then
-    bind="$(sed -n 's/^  ipv4:[[:space:]]*\([^[:space:]#]*\).*/\1/p' "$SILLYTAVERN_CONFIG_FILE" | head -n 1)"
+    bind="$(sed -n 's/^[[:space:]]*ipv4:[[:space:]]*\([^[:space:]#]*\).*/\1/p' "$SILLYTAVERN_CONFIG_FILE" | head -n 1)"
   fi
+  case "$bind" in
+  \"*\" | \'*\') bind="${bind:1:${#bind}-2}" ;;
+  esac
   case "$bind" in
   '' | *[!A-Za-z0-9.:-]*) bind="$SILLYTAVERN_DEFAULT_HOST" ;;
   *) ;;
@@ -112,12 +115,13 @@ sillytavern_health_once() {
 
 sillytavern_wait_for_health() {
   local probe_host port deadline probe_url
+  local probe_scheme="http"
   probe_host="$(sillytavern_probe_host "$(sillytavern_config_bind)")"
   port="$(sillytavern_config_port)"
   if [[ "$probe_host" == "127.0.0.1" ]]; then
     probe_url="http://127.0.0.1:${port}/version"
   else
-    probe_url="${probe_host}:${port}/version"
+    probe_url="${probe_scheme}://${probe_host}:${port}/version"
   fi
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
@@ -154,6 +158,12 @@ function update_script() {
   check_container_resources
   if [[ ! -d "$SILLYTAVERN_ROOT" || ! -e "$SILLYTAVERN_CURRENT_LINK" ]]; then
     msg_error "No ${APP} Installation Found!"
+    exit 1
+  fi
+  local current_target=""
+  current_target="$(readlink -f "${SILLYTAVERN_CURRENT_LINK}" 2>/dev/null || true)"
+  if [[ "$current_target" != "${SILLYTAVERN_RELEASES_DIR}/"* ]]; then
+    msg_error "${APP} uses a legacy tap layout that cannot be migrated in place; recreate the container with the native installer."
     exit 1
   fi
   if [[ ! -s "$SILLYTAVERN_CONFIG_FILE" || ! -s "$SILLYTAVERN_ENV_FILE" ]]; then
@@ -254,6 +264,11 @@ NODEPATCH
   rm -rf "$build_tmp"
 
   previous_target="$(readlink -f "$SILLYTAVERN_CURRENT_LINK" 2>/dev/null || true)"
+  if [[ -n "$previous_target" && "$previous_target" == "$release_dir" ]]; then
+    previous_target="${release_dir}.previous.$$"
+    rm -rf "$previous_target"
+    mv "$release_dir" "$previous_target"
+  fi
   rm -rf "$release_dir"
   mv "${release_dir}.staging" "$release_dir"
   ln -sfn "$release_dir" "$SILLYTAVERN_CURRENT_LINK"

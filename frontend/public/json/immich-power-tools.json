@@ -13,7 +13,7 @@
     "website": "https://github.com/immich-power-tools/immich-power-tools",
     "logo": null,
     "config_path": "/opt/immich-power-tools/immich-power-tools.env",
-    "description": "Immich Power Tools (upstream immich-power-tools/immich-power-tools): an unofficial Immich web client for bulk library organization, people management, potential albums, analytics, and smart search. This LXC natively builds the latest GitHub release source with Bun and Node.js 22 (Next.js standalone), supervises the server via /usr/local/bin/immich-power-tools and systemd on loopback 127.0.0.1:18058, generates a one-time JWT_SECRET into mode-0600 /opt/immich-power-tools/immich-power-tools.env with external Immich/PostgreSQL placeholders, keeps SQLite state under /opt/immich-power-tools/var/app.db, and gates install and update on a bounded GET /api/health probe.",
+    "description": "Immich Power Tools (upstream immich-power-tools/immich-power-tools): an unofficial Immich web client for bulk library organization, people management, potential albums, analytics, and smart search. This LXC natively builds the latest GitHub release source with Bun and Node.js 22 (Next.js standalone), supervises the server via /usr/local/bin/immich-power-tools and systemd on loopback 127.0.0.1:18058, generates a one-time JWT_SECRET into mode-0600 /opt/immich-power-tools/immich-power-tools.env with external Immich/PostgreSQL placeholders, keeps SQLite state under /opt/immich-power-tools/var/immich-power-tools/app.db (override with APP_DB_PATH in /opt/immich-power-tools/immich-power-tools.env), and gates install and update on a bounded GET /api/health probe.",
     "install_methods": [
         {
             "type": "default",

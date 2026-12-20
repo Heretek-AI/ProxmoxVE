@@ -154,6 +154,12 @@ function update_script() {
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi
+  local current_target=""
+  current_target="$(readlink -f "${MUSICBRAINZ_SERVER_CURRENT_LINK}" 2>/dev/null || true)"
+  if [[ "$current_target" != "${MUSICBRAINZ_SERVER_RELEASES_DIR}/"* ]]; then
+    msg_error "${APP} uses a legacy tap layout that cannot be migrated in place; recreate the container with the native installer."
+    exit 1
+  fi
   if [[ ! -s "$MUSICBRAINZ_SERVER_ENV_FILE" ]]; then
     msg_error "Existing ${MUSICBRAINZ_SERVER_ENV_FILE} not found; refusing to update without preserved secrets."
     exit 1
@@ -239,6 +245,11 @@ YAML
   fi
 
   previous_target="$(readlink -f "$MUSICBRAINZ_SERVER_CURRENT_LINK" 2>/dev/null || true)"
+  if [[ -n "$previous_target" && "$previous_target" == "$release_dir" ]]; then
+    previous_target="${release_dir}.previous.$$"
+    rm -rf "$previous_target"
+    mv "$release_dir" "$previous_target"
+  fi
   rm -rf "$release_dir"
   mv "${release_dir}.staging" "$release_dir"
   ln -sfn "$release_dir" "$MUSICBRAINZ_SERVER_CURRENT_LINK"

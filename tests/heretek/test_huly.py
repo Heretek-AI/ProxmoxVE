@@ -99,7 +99,9 @@ class HulyInstallerTests(unittest.TestCase):
         self.assertIn('NSAPP="huly"', self.ct)
         self.assertIn('var_nesting="${var_nesting:-1}"', self.ct)
         self.assertIn('var_keyctl="${var_keyctl:-1}"', self.ct)
-        self.assertIn("https://api.github.com/repos/hcengineering/huly-selfhost/releases/latest", self.installer)
+        self.assertIn("https://api.github.com/repos/hcengineering/huly-selfhost/tags?per_page=1", self.installer)
+        self.assertIn("https://api.github.com/repos/hcengineering/huly-selfhost/tags?per_page=1", self.ct)
+        self.assertIn(".[0].name", self.ct)
         self.assertIn("setup_docker", self.installer)
         self.assertIn("ExecStart=/usr/local/bin/huly up", self.installer)
 

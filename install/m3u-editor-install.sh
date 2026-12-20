@@ -233,7 +233,7 @@ m3u_editor_wait_for_health() {
   if [[ "$probe_host" == "127.0.0.1" ]]; then
     probe_url="${probe_scheme}://127.0.0.1:${port}/up"
   else
-    probe_url="${probe_host}:${port}/up"
+    probe_url="${probe_scheme}://${probe_host}:${port}/up"
   fi
   deadline=$((SECONDS + 300))
   while ((SECONDS < deadline)); do
@@ -469,13 +469,15 @@ M3U_PROXY_TOKEN=__M3U_PROXY_TOKEN__
 ENVSAMPLE
 
 printf '%s\n' "$EDITOR_TAG" >"${RELEASE_DIR}.staging/.editor_version"
+printf '%s\n' "$PROXY_TAG" >"${RELEASE_DIR}.staging/.proxy_version"
 rm -rf "$RELEASE_DIR"
 mv "${RELEASE_DIR}.staging" "$RELEASE_DIR"
 ln -sfn "$RELEASE_DIR" "$M3U_EDITOR_CURRENT_LINK"
 msg_ok "Staged M3U Editor Docker Compose assets (${EDITOR_TAG})"
 
 msg_info "Installing native M3U Editor launcher"
-cat <<'EOF' >"$M3U_EDITOR_LAUNCHER"
+_launcher_tmp="$(mktemp "${M3U_EDITOR_LAUNCHER}.XXXXXX")"
+cat <<'EOF' >"$_launcher_tmp"
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -551,7 +553,8 @@ pull | config | ps | logs)
   ;;
 esac
 EOF
-chmod 0755 "$M3U_EDITOR_LAUNCHER"
+chmod 0755 "$_launcher_tmp"
+mv -fT "$_launcher_tmp" "$M3U_EDITOR_LAUNCHER"
 msg_ok "Installed native M3U Editor launcher"
 
 msg_info "Preparing M3U Editor state directories and service environment"

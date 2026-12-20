@@ -146,6 +146,7 @@ jellyfin_vue_health_once() {
 
 jellyfin_vue_wait_for_health() {
   local probe_host port deadline probe_url config_url
+  local probe_scheme="http"
   probe_host="$(jellyfin_vue_probe_host "$(jellyfin_vue_env_host)")"
   port="$(jellyfin_vue_env_port)"
   case "$probe_host" in
@@ -154,8 +155,8 @@ jellyfin_vue_wait_for_health() {
     config_url="http://127.0.0.1:${port}/config.json"
     ;;
   *)
-    probe_url="${probe_host}:${port}/"
-    config_url="${probe_host}:${port}/config.json"
+    probe_url="${probe_scheme}://${probe_host}:${port}/"
+    config_url="${probe_scheme}://${probe_host}:${port}/config.json"
     ;;
   esac
   deadline=$((SECONDS + 120))
@@ -199,6 +200,7 @@ jellyfin_vue_anchor_index() {
   local tmp_index
   tmp_index="$(mktemp)"
   awk 'BEGIN{done=0} {if(!done && tolower($0) ~ /<head[^>]*>/){sub(/<head[^>]*>/, "&\n    <base href=\"/\">"); done=1} print}' "$index_file" >"$tmp_index"
+  chmod 0644 "$tmp_index"
   mv -f "$tmp_index" "$index_file"
 }
 
@@ -298,7 +300,8 @@ types {
 EOF
 chmod 0644 "${JELLYFIN_VUE_BASE_DIR}/nginx-mime.types"
 
-cat <<'EOF' >"$JELLYFIN_VUE_LAUNCHER"
+_launcher_tmp="$(mktemp "${JELLYFIN_VUE_LAUNCHER}.XXXXXX")"
+cat <<'EOF' >"$_launcher_tmp"
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -343,7 +346,7 @@ fi
 run_dir="${JELLYFIN_VUE_VAR}/run/nginx"
 mkdir -p "${run_dir}/logs" "${run_dir}/tmp/client_body" "${run_dir}/tmp/proxy" \
   "${run_dir}/tmp/fastcgi" "${run_dir}/tmp/uwsgi" "${run_dir}/tmp/scgi"
-chmod 0755 "${JELLYFIN_VUE_BASE_DIR}/var" "$JELLYFIN_VUE_VAR" "${JELLYFIN_VUE_VAR}/run" "$run_dir" \
+chmod 0755 "$JELLYFIN_VUE_VAR" "${JELLYFIN_VUE_VAR}/run" "$run_dir" \
   "${run_dir}/logs" "${run_dir}/tmp" "${run_dir}/tmp/client_body" "${run_dir}/tmp/proxy" \
   "${run_dir}/tmp/fastcgi" "${run_dir}/tmp/uwsgi" "${run_dir}/tmp/scgi"
 run_dir="$(cd "$run_dir" && pwd -P)"
@@ -437,7 +440,8 @@ http {
 NGINXCONF
 exec "$JELLYFIN_VUE_NGINX" -c "${run_dir}/nginx.conf" -p "$run_dir" -g 'daemon off;'
 EOF
-chmod 0755 "$JELLYFIN_VUE_LAUNCHER"
+chmod 0755 "$_launcher_tmp"
+mv -fT "$_launcher_tmp" "$JELLYFIN_VUE_LAUNCHER"
 msg_ok "Installed Jellyfin Vue nginx launcher"
 
 msg_info "Preparing Jellyfin Vue runtime directories and environment"

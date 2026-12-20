@@ -151,12 +151,13 @@ gamehub_backlog_health_once() {
 
 gamehub_backlog_wait_for_health() {
   local probe_host port deadline probe_url
+  local probe_scheme="http"
   probe_host="$(gamehub_backlog_probe_host "$(gamehub_backlog_env_host)")"
   port="$(gamehub_backlog_env_port)"
   if [[ "$probe_host" == "127.0.0.1" ]]; then
     probe_url="http://127.0.0.1:${port}/"
   else
-    probe_url="${probe_host}:${port}/"
+    probe_url="${probe_scheme}://${probe_host}:${port}/"
   fi
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
@@ -292,7 +293,7 @@ if (authSrc.includes(imp)) {
   authSrc = authSrc.replace(
     /([ \t]*)\/\/\s*Steam provider \(authjs-steam-provider\)\r?\n([ \t]*)SteamProvider\(([^]*?\}\),)/m,
     (_m, _cInd, ind, inner) =>
-      `${ind}...(steamConfigured ? [SteamProvider(${inner.replace(/\}\),$/, "} )]})] : []),")}`
+      `${ind}...(steamConfigured ? [SteamProvider(${inner.replace(/\}\),$/, "})] : []),")}`
   );
   fs.writeFileSync(authPath, authSrc, "utf8");
 }
@@ -424,7 +425,8 @@ ln -sfn "$RELEASE_DIR" "$GAMEHUB_BACKLOG_CURRENT_LINK"
 msg_ok "Built GameHub Backlog (${TARGET_VERSION})"
 
 msg_info "Installing native GameHub Backlog launcher"
-cat <<'EOF' >"$GAMEHUB_BACKLOG_LAUNCHER"
+_launcher_tmp="$(mktemp "${GAMEHUB_BACKLOG_LAUNCHER}.XXXXXX")"
+cat <<'EOF' >"$_launcher_tmp"
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -468,7 +470,8 @@ export IGDB_API_URL="${IGDB_API_URL:-https://api.igdb.com/}"
 cd "${GAMEHUB_BACKLOG_CURRENT}/app"
 exec "$GAMEHUB_BACKLOG_NODE" server.js
 EOF
-chmod 0755 "$GAMEHUB_BACKLOG_LAUNCHER"
+chmod 0755 "$_launcher_tmp"
+mv -fT "$_launcher_tmp" "$GAMEHUB_BACKLOG_LAUNCHER"
 msg_ok "Installed native GameHub Backlog launcher"
 
 msg_info "Seeding GameHub Backlog service environment and PostgreSQL database"

@@ -138,12 +138,13 @@ immich_power_tools_health_once() {
 
 immich_power_tools_wait_for_health() {
   local probe_host port deadline probe_url
+  local probe_scheme="http"
   probe_host="$(immich_power_tools_probe_host "$(immich_power_tools_env_host)")"
   port="$(immich_power_tools_env_port)"
   if [[ "$probe_host" == "127.0.0.1" ]]; then
     probe_url="http://127.0.0.1:${port}/api/health"
   else
-    probe_url="${probe_host}:${port}/api/health"
+    probe_url="${probe_scheme}://${probe_host}:${port}/api/health"
   fi
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
@@ -335,7 +336,8 @@ ln -sfn "$RELEASE_DIR" "$IMMICH_POWER_TOOLS_CURRENT_LINK"
 msg_ok "Built Immich Power Tools (${RELEASE_TAG})"
 
 msg_info "Installing native Immich Power Tools launcher"
-cat <<'EOF' >"$IMMICH_POWER_TOOLS_LAUNCHER"
+_launcher_tmp="$(mktemp "${IMMICH_POWER_TOOLS_LAUNCHER}.XXXXXX")"
+cat <<'EOF' >"$_launcher_tmp"
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -381,7 +383,8 @@ export NEXT_TELEMETRY_DISABLED=1
 cd "$IMMICH_POWER_TOOLS_APP"
 exec "$IMMICH_POWER_TOOLS_NODE" server.js
 EOF
-chmod 0755 "$IMMICH_POWER_TOOLS_LAUNCHER"
+chmod 0755 "$_launcher_tmp"
+mv -fT "$_launcher_tmp" "$IMMICH_POWER_TOOLS_LAUNCHER"
 msg_ok "Installed native Immich Power Tools launcher"
 
 msg_info "Seeding Immich Power Tools environment"
@@ -412,7 +415,7 @@ Restart=on-failure
 RestartSec=5
 NoNewPrivileges=yes
 PrivateTmp=yes
-ProtectSystem=strict
+ProtectSystem=full
 ReadWritePaths=${IMMICH_POWER_TOOLS_STATE_DIR}
 ProtectHome=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

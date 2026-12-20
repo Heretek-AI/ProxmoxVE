@@ -9,6 +9,7 @@ in-memory fixtures shaped like the GitHub GraphQL/REST payloads.
 from __future__ import annotations
 
 import email.message
+import http.client
 import io
 import sys
 import unittest
@@ -766,6 +767,201 @@ class ActivityResolverHttpTests(unittest.TestCase):
                     with self.assertRaises(urllib.error.HTTPError) as ctx:
                         resolve("org/app")
                     self.assertEqual(ctx.exception.code, 403)
+
+    def _truncated_http_response_error(self, body_bytes: bytes, extra_len: int = 16):
+        class _FakeSock:
+            def __init__(self, payload: bytes):
+                self._buf = io.BytesIO(payload)
+
+            def makefile(self, *_args, **_kwargs):
+                return self._buf
+
+        raw_http = (
+            b"HTTP/1.1 403 Forbidden\r\n"
+            b"X-RateLimit-Remaining: 4999\r\n"
+            + f"Content-Length: {len(body_bytes) + extra_len}\r\n\r\n".encode("ascii")
+            + body_bytes
+        )
+        resp = http.client.HTTPResponse(_FakeSock(raw_http))
+        resp.begin()
+        return urllib.error.HTTPError(
+            "https://api.github.com/repos/foo/bar",
+            403,
+            "Forbidden",
+            resp.headers,
+            resp,
+        )
+
+    def test_incomplete_read_with_secondary_limit_partial_retries_and_not_cached(self):
+        sec_body = b'{"message":"You have exceeded a secondary rate limit."}'
+
+        with self._truncated_http_response_error(sec_body, extra_len=16) as exc:
+            self.assertTrue(sd._is_rate_limit_403(exc))
+            self.assertFalse(sd._is_confirmed_access_failure_403(exc))
+            self.assertEqual(sd._read_error_body(exc), sec_body.decode("utf-8"))
+            self.assertEqual(exc.read(), sec_body)
+
+        class _OkResp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return b'{"ok": true}'
+
+        attempts = 0
+
+        def fake_urlopen(_req, timeout=60):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise self._truncated_http_response_error(sec_body, extra_len=16)
+            return _OkResp()
+
+        stderr = io.StringIO()
+        with mock.patch.object(sd.urllib.request, "urlopen", side_effect=fake_urlopen), \
+                mock.patch.object(sd.time, "sleep") as sleep_mock, \
+                redirect_stderr(stderr):
+            raw = sd._read_with_retries(lambda: "req")
+        self.assertEqual(raw, b'{"ok": true}')
+        self.assertEqual(attempts, 2)
+        sleep_mock.assert_called_once()
+        self.assertIn("secondary rate limit", stderr.getvalue())
+
+        repo_calls = 0
+
+        def fake_rest(_token, _method, path, payload=None):
+            nonlocal repo_calls
+            if path == "/repos/org/incomplete-sec":
+                repo_calls += 1
+                if repo_calls == 1:
+                    raise self._truncated_http_response_error(sec_body, extra_len=16)
+                return {"full_name": "org/incomplete-sec", "archived": False, "pushed_at": "2026-12-01T00:00:00Z"}
+            if path == "/repos/org/incomplete-sec/releases?per_page=1":
+                return [{"tag_name": "v1.0.0"}]
+            raise AssertionError(f"unexpected path: {path}")
+
+        with mock.patch.object(sd, "_rest", side_effect=fake_rest):
+            resolve = sd.make_activity_resolver("tok")
+            with self.assertRaises(urllib.error.HTTPError):
+                resolve("org/incomplete-sec")
+            info = resolve("org/incomplete-sec")
+        self.assertEqual(repo_calls, 2)
+        self.assertEqual(
+            info,
+            {"archived": False, "pushed_at": "2026-12-01T00:00:00Z", "has_release": True},
+        )
+
+    def test_failed_or_incomplete_non_marker_body_reads_never_enter_access_failure_path(self):
+        class _FailingStream:
+            def __init__(self):
+                self.closed = False
+
+            def seekable(self):
+                return False
+
+            def read(self, _n=-1):
+                raise OSError("socket reset during diagnostic read")
+
+            def close(self):
+                self.closed = True
+
+        for make_err in (
+            lambda: self._truncated_http_response_error(b"", extra_len=32),
+            lambda: self._truncated_http_response_error(b'{"message":"You have', extra_len=32),
+            lambda: urllib.error.HTTPError(
+                "https://api.github.com/repos/foo/bar",
+                403,
+                "Forbidden",
+                {"X-RateLimit-Remaining": "4999"},
+                _FailingStream(),
+            ),
+        ):
+            with make_err() as exc:
+                self.assertFalse(sd._is_rate_limit_403(exc))
+                self.assertFalse(sd._is_confirmed_access_failure_403(exc))
+                self.assertEqual(sd._classify_403(exc), "unknown")
+
+            # _read_with_retries must not treat failed/incomplete body inspection
+            # as a confirmed repository-access failure.
+            class _OkResp:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def read(self):
+                    return b'{"ok": true}'
+
+            attempts = 0
+
+            def fake_urlopen(_req, timeout=60, _make_err=make_err):
+                nonlocal attempts
+                attempts += 1
+                if attempts == 1:
+                    raise _make_err()
+                return _OkResp()
+
+            with mock.patch.object(sd.urllib.request, "urlopen", side_effect=fake_urlopen), \
+                    mock.patch.object(sd.time, "sleep") as sleep_mock, \
+                    redirect_stderr(io.StringIO()):
+                raw = sd._read_with_retries(lambda: "req")
+            self.assertEqual(raw, b'{"ok": true}')
+            self.assertEqual(attempts, 2)
+            sleep_mock.assert_called_once()
+
+            # resolve() must raise and must NOT cache None.
+            repo_calls = 0
+
+            def fake_rest_repo(_token, _method, path, payload=None, _make_err=make_err):
+                nonlocal repo_calls
+                if path == "/repos/org/unstable":
+                    repo_calls += 1
+                    if repo_calls == 1:
+                        raise _make_err()
+                    return {"full_name": "org/unstable", "archived": False, "pushed_at": "2026-12-01T00:00:00Z"}
+                if path == "/repos/org/unstable/releases?per_page=1":
+                    return [{"tag_name": "v1.0.0"}]
+                raise AssertionError(f"unexpected path: {path}")
+
+            with mock.patch.object(sd, "_rest", side_effect=fake_rest_repo):
+                resolve = sd.make_activity_resolver("tok")
+                with self.assertRaises(urllib.error.HTTPError):
+                    resolve("org/unstable")
+                info = resolve("org/unstable")
+            self.assertEqual(repo_calls, 2)
+            self.assertEqual(
+                info,
+                {"archived": False, "pushed_at": "2026-12-01T00:00:00Z", "has_release": True},
+            )
+
+            # _probe_nonempty_list() must raise and must NOT return/cache False.
+            rel_calls = 0
+
+            def fake_rest_rel(_token, _method, path, payload=None, _make_err=make_err):
+                nonlocal rel_calls
+                if path == "/repos/org/unstable-rel":
+                    return {"full_name": "org/unstable-rel", "archived": False, "pushed_at": "2026-12-01T00:00:00Z"}
+                if path == "/repos/org/unstable-rel/releases?per_page=1":
+                    rel_calls += 1
+                    if rel_calls == 1:
+                        raise _make_err()
+                    return [{"tag_name": "v1.0.0"}]
+                raise AssertionError(f"unexpected path: {path}")
+
+            with mock.patch.object(sd, "_rest", side_effect=fake_rest_rel):
+                resolve = sd.make_activity_resolver("tok")
+                with self.assertRaises(urllib.error.HTTPError):
+                    resolve("org/unstable-rel")
+                info_rel = resolve("org/unstable-rel")
+            self.assertEqual(rel_calls, 2)
+            self.assertEqual(
+                info_rel,
+                {"archived": False, "pushed_at": "2026-12-01T00:00:00Z", "has_release": True},
+            )
 
 
 if __name__ == "__main__":

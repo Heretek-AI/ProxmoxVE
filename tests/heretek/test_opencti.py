@@ -195,7 +195,7 @@ class OpenCTIInstallerTests(unittest.TestCase):
                     'opencti_resolve_version() { echo "${MOCK_VER:-7.261215.0}"; }',
                     "opencti_stage_release() {",
                     '  [[ "${STAGE_FAIL:-0}" == "1" ]] && return 1',
-                    '  mkdir -p "${OPENCTI_ROOT}/app.next" "${OPENCTI_ROOT}/.venv.next/bin"',
+                    '  mkdir -p "${OPENCTI_ROOT}/app.next" "${OPENCTI_ROOT}/.venv.next/bin" "${OPENCTI_ROOT}/.venv311.next/bin"', 
                     '  touch "${OPENCTI_ROOT}/app.next/staged"',
                     '  if [[ "${LAUNCHER_FAIL:-0}" == "1" ]]; then printf "# staged launcher\n" >"${OPENCTI_ROOT}/bin.opencti.next"; fi',
                     "  return 0",
@@ -260,6 +260,9 @@ class OpenCTIInstallerTests(unittest.TestCase):
         self.assertIn("uv python install 3.11", self.ct)
         self.assertIn("python311-shim", self.installer)
         self.assertIn("python311-shim", self.ct)
+        self.assertIn("APP__PYTHON_EXECUTION_VENV", self.installer)
+        self.assertIn(".venv311", self.installer)
+        self.assertIn(".venv311", self.ct)
         self.assertNotIn("node-gyp.js rebuild", self.installer)
         self.assertNotIn("node-gyp.js rebuild", self.ct)
         # updater must regenerate the launcher or the 3.11 wiring never

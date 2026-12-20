@@ -229,6 +229,20 @@ EOF
     rm -rf "$app_next" "$venv_next"
     return 1
   fi
+  # Bridge venv (3.11) staged alongside; swapped in with the release.
+  local bridge_next="${OPENCTI_ROOT}/.venv311.next"
+  rm -rf "$bridge_next"
+  if ! uv venv --python "${opencti_py311_bin}" "$bridge_next" >/dev/null 2>&1; then
+    rm -rf "$app_next" "$venv_next" "$bridge_next"
+    return 1
+  fi
+  if [[ -f "${app_next}/opencti-platform/opencti-graphql/src/python/requirements.txt" ]]; then
+    if ! uv pip install --no-build --python "${bridge_next}/bin/python" \
+      -r "${app_next}/opencti-platform/opencti-graphql/src/python/requirements.txt" >/dev/null 2>&1; then
+      rm -rf "$app_next" "$venv_next" "$bridge_next"
+      return 1
+    fi
+  fi
   if [[ -f "${app_next}/opencti-platform/opencti-graphql/src/python/requirements.txt" ]]; then
     if ! uv pip install --no-build --python "${venv_next}/bin/python" \
       -r "${app_next}/opencti-platform/opencti-graphql/src/python/requirements.txt" \
@@ -245,9 +259,11 @@ opencti_rollback_and_probe() {
   local app_prev="${OPENCTI_ROOT}/app.previous"
   local venv_dir="${OPENCTI_ROOT}/.venv"
   local venv_prev="${OPENCTI_ROOT}/.venv.previous"
+  local bridge_dir="${OPENCTI_ROOT}/.venv311"
+  local bridge_prev="${OPENCTI_ROOT}/.venv311.previous"
 
   systemctl stop opencti opencti-worker 2>/dev/null || true
-  rm -rf "${app_dir}.failed" "${venv_dir}.failed"
+  rm -rf "${app_dir}.failed" "${venv_dir}.failed" "${bridge_dir}.failed"
   # Move a live directory aside only when its backup exists; a swap that
   # failed part-way may have left one live tree untouched at its path.
   if [[ -d "$app_prev" && -e "$app_dir" ]]; then
@@ -255,6 +271,9 @@ opencti_rollback_and_probe() {
   fi
   if [[ -d "$venv_prev" && -e "$venv_dir" ]]; then
     mv "$venv_dir" "${venv_dir}.failed" || msg_error "Could not move ${venv_dir} aside"
+  fi
+  if [[ -d "$bridge_prev" && -e "$bridge_dir" ]]; then
+    mv "$bridge_dir" "${bridge_dir}.failed" || msg_error "Could not move ${bridge_dir} aside"
   fi
   # Restore a backup only when its live path is gone (mv into an existing
   # directory would nest the backup inside the live tree); always restart
@@ -264,6 +283,9 @@ opencti_rollback_and_probe() {
   fi
   if [[ -d "$venv_prev" && ! -e "$venv_dir" ]]; then
     mv "$venv_prev" "$venv_dir" || true
+  fi
+  if [[ -d "$bridge_prev" && ! -e "$bridge_dir" ]]; then
+    mv "$bridge_prev" "$bridge_dir" || true
   fi
   if [[ -f "${OPENCTI_ROOT}/bin.opencti.previous" ]]; then
     mv -f "${OPENCTI_ROOT}/bin.opencti.previous" "${OPENCTI_ROOT}/bin/opencti"
@@ -333,15 +355,20 @@ function update_script() {
   local venv_dir="${OPENCTI_ROOT}/.venv"
   local venv_next="${OPENCTI_ROOT}/.venv.next"
   local venv_prev="${OPENCTI_ROOT}/.venv.previous"
+  local bridge_dir="${OPENCTI_ROOT}/.venv311"
+  local bridge_next="${OPENCTI_ROOT}/.venv311.next"
+  local bridge_prev="${OPENCTI_ROOT}/.venv311.previous"
 
   msg_info "Stopping ${APP} services"
   systemctl stop opencti-worker opencti 2>/dev/null || true
 
-  rm -rf "$app_prev" "$venv_prev" "${OPENCTI_ROOT}/bin.opencti.previous"
+  rm -rf "$app_prev" "$venv_prev" "$bridge_prev" "${OPENCTI_ROOT}/bin.opencti.previous"
   if ! { [[ ! -e "$app_dir" ]] || mv "$app_dir" "$app_prev"; } ||
     ! { [[ ! -e "$venv_dir" ]] || mv "$venv_dir" "$venv_prev"; } ||
+    ! { [[ ! -e "$bridge_dir" ]] || mv "$bridge_dir" "$bridge_prev"; } ||
     ! mv "$app_next" "$app_dir" ||
-    ! mv "$venv_next" "$venv_dir"; then
+    ! mv "$venv_next" "$venv_dir" ||
+    ! mv "$bridge_next" "$bridge_dir"; then
     msg_error "Failed to swap staged release into place, rolling back"
     opencti_rollback_and_probe || true
     exit 1
@@ -373,7 +400,11 @@ function update_script() {
   fi
 
   printf '%s\n' "$version" > "${OPENCTI_ROOT}/version.txt"
-  rm -rf "$app_prev" "$venv_prev" "${OPENCTI_ROOT}/bin.opencti.previous" "${OPENCTI_ROOT}/python311-home.txt.previous" "${OPENCTI_ROOT}/python311-shim/python3-config.previous"
+  if ! grep -q '^APP__PYTHON_EXECUTION_VENV=' "$OPENCTI_ENV_FILE" 2>/dev/null; then
+    printf 'APP__PYTHON_EXECUTION_VENV=%s\n' "${bridge_dir}/lib/python3.11/site-packages" >>"$OPENCTI_ENV_FILE"
+    chmod 600 "$OPENCTI_ENV_FILE"
+  fi
+  rm -rf "$app_prev" "$venv_prev" "$bridge_prev" "${OPENCTI_ROOT}/bin.opencti.previous" "${OPENCTI_ROOT}/python311-home.txt.previous" "${OPENCTI_ROOT}/python311-shim/python3-config.previous"
   msg_ok "Updated ${APP} to ${version}"
   exit
 }

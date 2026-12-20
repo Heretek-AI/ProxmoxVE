@@ -343,6 +343,21 @@ EOF
   fi
   msg_ok "Installed Python Environment"
 
+  # The native python bridge (node-calls-python) imports its runtime deps
+  # (eql, stix2, ...) from app:python_execution_venv under the 3.11
+  # interpreter, so the bridge venv must be built with 3.11 too.
+  msg_info "Installing OpenCTI Python Bridge Environment (3.11)"
+  $STD uv venv --python "${opencti_py311_bin}" "${OPENCTI_ROOT}/.venv311"
+  if [[ -f "${OPENCTI_ROOT}/app/opencti-platform/opencti-graphql/src/python/requirements.txt" ]]; then
+    $STD uv pip install --python "${OPENCTI_ROOT}/.venv311/bin/python" \
+      -r "${OPENCTI_ROOT}/app/opencti-platform/opencti-graphql/src/python/requirements.txt"
+  fi
+  if ! grep -q '^APP__PYTHON_EXECUTION_VENV=' "$OPENCTI_ENV_FILE" 2>/dev/null; then
+    printf 'APP__PYTHON_EXECUTION_VENV=%s\n' "${OPENCTI_ROOT}/.venv311/lib/python3.11/site-packages" >>"$OPENCTI_ENV_FILE"
+    chmod 600 "$OPENCTI_ENV_FILE"
+  fi
+  msg_ok "Installed Python Bridge Environment"
+
   msg_info "Installing OpenCTI Wrappers"
   cat >"${OPENCTI_ROOT}/bin/opencti" <<EOF
 #!/usr/bin/env bash

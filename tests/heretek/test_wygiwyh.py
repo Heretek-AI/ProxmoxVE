@@ -197,7 +197,7 @@ class WygiwyhInstallerTests(unittest.TestCase):
         ]
         for name, text in (("ct", self.ct), ("install", self.installer)):
             with self.subTest(source=name):
-                start = text.index("wygiwyh_build_node_options=""") if name == "install" else text.index("wygiwyh_build_opts=""")
+                start = text.index("wygiwyh_toks=()")
                 end = text.index("\n", text.index("export NODE_OPTIONS=", start)) + 1
                 snippet = text[start:end]
                 for given, expected in cases:

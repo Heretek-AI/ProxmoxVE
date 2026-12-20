@@ -202,6 +202,10 @@ class WygiwyhInstallerTests(unittest.TestCase):
                 "--require=/opt/o'neil/a.cjs --require=\"/opt/o'neil  hooks/b.cjs\" --max-old-space-size=4096",
                 "--require=/opt/o'neil/a.cjs --require=\"/opt/o'neil  hooks/b.cjs\" --max-old-space-size=768",
             ),
+            (
+                "--require=/opt/node\thooks/preload.cjs --max-old-space-size=4096",
+                "--require=/opt/node\thooks/preload.cjs --max-old-space-size=768",
+            ),
         ]
         for name, text in (("ct", self.ct), ("install", self.installer)):
             with self.subTest(source=name):
@@ -218,6 +222,23 @@ class WygiwyhInstallerTests(unittest.TestCase):
                     proc = self.run_bash(script)
                     self.assertEqual(proc.returncode, 0, proc.stderr)
                     self.assertEqual(proc.stdout.strip(), expected)
+                # A bare heap flag followed by another option must fail
+                # loudly instead of silently consuming that option.
+                for name, text in (("ct", self.ct), ("install", self.installer)):
+                    with self.subTest(source=name, case="missing-heap-value"):
+                        start = text.index("wygiwyh_toks=()")
+                        end = text.index("\n", text.index("export NODE_OPTIONS=", start)) + 1
+                        snippet = text[start:end]
+                        given = "--max-old-space-size --require=/opt/a.cjs"
+                        quoted = "'" + given.replace("'", "'\\''") + "'"
+                        script = (
+                            f'wygiwyh_operator_node_options={quoted}\n'
+                            + snippet
+                            + 'printf "%s\n" "${NODE_OPTIONS:-}"\n'
+                        )
+                        proc = self.run_bash(script)
+                        self.assertNotEqual(proc.returncode, 0)
+                        self.assertIn("requires a numeric value", proc.stderr)
 
     def test_metadata(self) -> None:
         self.assertEqual(self.meta["slug"], "wygiwyh")

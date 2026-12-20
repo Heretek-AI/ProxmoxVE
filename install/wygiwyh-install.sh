@@ -197,8 +197,8 @@ if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
       cd "${WYGIWYH_ROOT}/app/frontend"
       wygiwyh_toks=()
       wygiwyh_rest="${wygiwyh_operator_node_options} "
-      while [[ -n "${wygiwyh_rest//[[:space:]]/}" ]]; do
-        wygiwyh_rest="${wygiwyh_rest#"${wygiwyh_rest%%[![:space:]]*}"}"
+      while [[ -n "${wygiwyh_rest// /}" ]]; do
+        wygiwyh_rest="${wygiwyh_rest#"${wygiwyh_rest%%[! ]*}"}"
         [[ -n "$wygiwyh_rest" ]] || break
         wygiwyh_tok=""
         wygiwyh_i=0
@@ -224,7 +224,7 @@ if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
               fi
             done
             ;;
-          [[:space:]])
+          ' ')
             break
             ;;
           *)
@@ -240,8 +240,12 @@ if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
       wygiwyh_skip_heap_value=0
       for wygiwyh_tok in "${wygiwyh_toks[@]}"; do
         if [[ "$wygiwyh_skip_heap_value" == "1" ]]; then
-          wygiwyh_skip_heap_value=0
-          continue
+          if [[ "$wygiwyh_tok" =~ ^[0-9]+$ ]]; then
+            wygiwyh_skip_heap_value=0
+            continue
+          fi
+          echo "ERROR: --max-old-space-size in NODE_OPTIONS requires a numeric value" >&2
+          exit 1
         fi
         case "$wygiwyh_tok" in
         --max-old-space-size=*) ;;

@@ -114,14 +114,15 @@ nutify_probe_host() {
 }
 
 nutify_wait_for_health() {
-  local host port probe_host deadline code probe_url probe_scheme="http"
+  local host port probe_host deadline code probe_url
+  local probe_scheme="http"
   host="$(nutify_config_host)"
   port="$(nutify_config_port)"
   probe_host="$(nutify_probe_host "$host")"
   probe_url="${probe_scheme}://${probe_host}:${port}/"
   deadline=$((SECONDS + 120))
   while (( SECONDS < deadline )); do
-    code="$(curl -sS --proto '=http' --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "$probe_url" 2>/dev/null || true)"
+    code="$(curl -sS --proto "=${probe_scheme}" --proto-redir "=${probe_scheme}" --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "$probe_url" 2>/dev/null || true)"
     if [[ "$code" =~ ^[23][0-9]{2}$ ]]; then
       return 0
     fi

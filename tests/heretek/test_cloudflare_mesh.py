@@ -1,27 +1,26 @@
 #!/usr/bin/env python3
 """Regression tests for the Cloudflare Mesh LXC installer (issue #563).
 
-Covers the contract the installer must keep:
+Covers the contract the native installer must keep:
   * the ct script's first three lines stay fixed, NSAPP is pinned, and
     var_tun passes /dev/net/tun through for the unprivileged container,
   * installation apt-installs the proprietary upstream cloudflare-mesh
-    client from pkg.cloudflareclient.com and consumes the homebrew-tap
-    standalone wrapper through tap_pkg_install cloudflare-mesh with the
-    exact pinned version 2026.9.3927.0 (failing closed until published),
+    client from pkg.cloudflareclient.com and installs the native
+    /usr/local/bin/cloudflare-mesh launcher (no tap-pkg.func / homebrew-tap),
   * the node token is an operator secret: supplied tokens are written once
     into the mode-0600 /opt/cloudflare-mesh/cloudflare-mesh.env and never
     printed, existing env files are preserved, and a placeholder seeds an
     enabled-but-stopped service until a real token is configured,
   * the systemd unit carries only the env-file path (never the token) and
-    supervises ExecStart=cloudflare-mesh start alongside warp-svc.service,
+    supervises ExecStart=/usr/local/bin/cloudflare-mesh start alongside
+    warp-svc.service,
   * install and update gate on a bounded warp-cli status Connected probe
-    and the updater rolls back on failure,
-  * the catalog metadata carries port 18106 as a reserved-only (no local
-    listener) entry with honest token/TUN/MASQUE/cloudflared/licence notes.
+    and the updater upgrades cloudflare-mesh via APT,
+  * the catalog metadata accurately describes the socketless connector
+    with honest token/TUN/MASQUE/cloudflared/licence notes.
 
 Behavioral tests extract single functions from the scripts and run them
-under bash; the rest are structural assertions on the installer, ct
-script, and JSON metadata. Requires: bash, python3.
+under bash; the rest are structural assertions. Requires: bash, python3.
 """
 
 from __future__ import annotations
@@ -44,11 +43,7 @@ VALID_TOKEN = "eyJhIjoi_dummy_TestToken123"
 
 
 def _extract_function(text: str, name: str) -> str:
-    """Extract a ``name() { ... }`` function by brace depth.
-
-    Brace counting (not a naive first-``^}`` search) keeps functions
-    whose heredoc template contains a column-0 ``}`` intact.
-    """
+    """Extract a ``name() { ... }`` function by brace depth."""
     lines = text.splitlines()
     start = next(i for i, line in enumerate(lines) if line.startswith(f"{name}() {{"))
     depth = 0
@@ -114,7 +109,9 @@ class CloudflareMeshInstallerTests(unittest.TestCase):
         for token in invalid:
             with self.subTest(kind="invalid", token=token[:24]):
                 result = self.run_bash(script, env={"TEST_TOKEN": token})
-                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertNotEqual(
+                    result.returncode, 0, result.stdout + result.stderr
+                )
 
     def _placeholder_script(self, env_file: Path, helpers_source: str):
         helpers = "\n".join(
@@ -169,7 +166,6 @@ class CloudflareMeshInstallerTests(unittest.TestCase):
             self.assertIn(f"MESH_NODE_TOKEN={VALID_TOKEN}\n", env_file.read_text())
             self.assertNotIn(TOKEN_PLACEHOLDER, env_file.read_text())
 
-            # A second call with another token must preserve the first file.
             script2 = (
                 f'CLOUDFLARE_MESH_ENV_FILE="{env_file}"\n'
                 f'CLOUDFLARE_MESH_TOKEN_PLACEHOLDER="{TOKEN_PLACEHOLDER}"\n'
@@ -248,7 +244,9 @@ class CloudflareMeshInstallerTests(unittest.TestCase):
                     stub_bin = Path(tmp) / "bin"
                     stub_bin.mkdir()
                     stub = stub_bin / "warp-cli"
-                    stub.write_text("#!/bin/bash\necho 'Status update: Disconnected'\n")
+                    stub.write_text(
+                        "#!/bin/bash\necho 'Status update: Disconnected'\n"
+                    )
                     stub.chmod(0o755)
                     result = self.run_bash(
                         fn + "\ncloudflare_mesh_health_once\n",
@@ -275,18 +273,24 @@ class CloudflareMeshInstallerTests(unittest.TestCase):
         self.assertIn('var_install="${NSAPP}-install"', self.ct)
         self.assertIn('var_tun="${var_tun:-yes}"', self.ct)
         self.assertIn("export var_cloudflare_mesh_token=", self.ct)
-        self.assertIn("export var_cloudflare_mesh_version=", self.ct)
 
-    def test_ct_update_uses_pinned_version_and_rolls_back(self) -> None:
-        self.assertIn("cloudflare-mesh-latest", self.ct)
-        self.assertIn('local version="2026.9.3927.0"', self.ct)
-        self.assertIn('tap_pkg_update cloudflare-mesh "$version"', self.ct)
-        self.assertIn("current_before", self.ct)
-        self.assertIn("current_after", self.ct)
-        self.assertIn("Tap update failed before activation", self.ct)
-        self.assertIn("tap_pkg_rollback cloudflare-mesh", self.ct)
-        self.assertGreaterEqual(self.ct.count("cloudflare_mesh_wait_for_health"), 3)
-        self.assertGreaterEqual(self.ct.count("cloudflare_mesh_rollback_and_probe"), 3)
+    def test_ct_update_uses_native_apt_upgrade_and_probe(self) -> None:
+        self.assertIn("apt_update_safe", self.ct)
+        self.assertIn("apt-get install -y --only-upgrade cloudflare-mesh", self.ct)
+        self.assertIn("cloudflare_mesh_wait_for_health", self.ct)
+        self.assertIn("cloudflare_mesh_token_is_placeholder", self.ct)
+
+    def test_no_tap_pkg_references(self) -> None:
+        for name, text in (
+            ("ct", self.ct),
+            ("install", self.installer),
+            ("meta", META.read_text()),
+        ):
+            self.assertNotIn("tap-pkg.func", text, name)
+            self.assertNotIn("tap_pkg_install", text, name)
+            self.assertNotIn("tap_pkg_update", text, name)
+            self.assertNotIn("tap_pkg_rollback", text, name)
+            self.assertNotIn("homebrew-tap", text, name)
 
     # --- structural: installer ----------------------------------------
 
@@ -297,22 +301,7 @@ class CloudflareMeshInstallerTests(unittest.TestCase):
         self.assertIn("$STD apt install -y cloudflare-mesh", self.installer)
         self.assertIn("warp-cli", self.installer)
         self.assertIn("/dev/net/tun", self.installer)
-
-    def test_tap_install_with_pin_var_and_release_base(self) -> None:
-        self.assertIn(
-            'CLOUDFLARE_MESH_VERSION="${CLOUDFLARE_MESH_VERSION:-${var_cloudflare_mesh_version:-2026.9.3927.0}}"',
-            self.installer,
-        )
-        self.assertIn(
-            'tap_pkg_install cloudflare-mesh "$CLOUDFLARE_MESH_VERSION" "$TAP_ARCH"',
-            self.installer,
-        )
-        self.assertIn('TAP_ARCH="${TAP_ARCH:-linux-x86_64}"', self.installer)
-        self.assertIn("cloudflare-mesh-latest", self.installer)
-        self.assertIn("tap-pkg.func", self.installer)
-        self.assertIn("CURL_HTTPS_OPTS", self.installer)
-        self.assertIn("must be published first", self.installer)
-        self.assertIn("package=cloudflare-mesh", self.installer)
+        self.assertIn("cat <<'LAUNCHER' >/usr/local/bin/cloudflare-mesh", self.installer)
         self.assertIn('source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"', self.installer)
 
     def test_env_file_stable_mode600_and_preserved(self) -> None:
@@ -328,7 +317,6 @@ class CloudflareMeshInstallerTests(unittest.TestCase):
         self.assertIn("Existing ${CLOUDFLARE_MESH_ENV_FILE} preserved", self.installer)
         self.assertIn(TOKEN_PLACEHOLDER, self.installer)
         self.assertIn("cloudflare_mesh_seed_env_file", self.installer)
-        # No msg_* line may interpolate the supplied token variable.
         for line in self.installer.splitlines():
             if re.search(r"\bmsg_(info|ok|error|warn)\b", line):
                 self.assertNotIn("$CLOUDFLARE_MESH_TOKEN", line, line)
@@ -343,12 +331,6 @@ class CloudflareMeshInstallerTests(unittest.TestCase):
             self.installer,
         )
         self.assertIn("ExecStart=/usr/local/bin/cloudflare-mesh start", self.installer)
-        self.assertIn(
-            "ln -sf /opt/cloudflare-mesh/current/bin/cloudflare-mesh", self.installer
-        )
-        self.assertIn(
-            "ln -sf /opt/cloudflare-mesh/current/bin/cloudflare-mesh", self.ct
-        )
         self.assertIn("After=network-online.target warp-svc.service", self.installer)
         self.assertIn("systemctl enable -q warp-svc", self.installer)
         self.assertIn("systemctl enable -q cloudflare-mesh", self.installer)
@@ -358,16 +340,10 @@ class CloudflareMeshInstallerTests(unittest.TestCase):
         )
 
     def test_placeholder_skips_probe_and_real_token_probes(self) -> None:
-        # Placeholder path: service enabled but not started, message tells
-        # the operator how to set the token. Real-token path: starts and
-        # probes, rollback path probes again.
         self.assertIn("if cloudflare_mesh_token_is_placeholder; then", self.installer)
         self.assertIn("Created Service (enabled, not started", self.installer)
         self.assertIn("systemctl restart warp-svc cloudflare-mesh", self.installer)
-        self.assertGreaterEqual(
-            self.installer.count("cloudflare_mesh_wait_for_health"), 3
-        )
-        self.assertIn("cloudflare_mesh_rollback_and_probe", self.installer)
+        self.assertIn("cloudflare_mesh_wait_for_health", self.installer)
         self.assertIn("SECONDS + 120", self.installer)
         self.assertIn("SECONDS + 120", self.ct)
         self.assertIn("timeout 10 warp-cli --accept-tos status", self.installer)
@@ -394,7 +370,7 @@ class CloudflareMeshInstallerTests(unittest.TestCase):
         self.assertEqual(self.meta["type"], "ct")
         self.assertTrue(self.meta["updateable"])
         self.assertFalse(self.meta["privileged"])
-        self.assertEqual(self.meta["interface_port"], 18106)
+        self.assertIsNone(self.meta["interface_port"])
         self.assertEqual(
             self.meta["config_path"], "/opt/cloudflare-mesh/cloudflare-mesh.env"
         )
@@ -408,18 +384,13 @@ class CloudflareMeshInstallerTests(unittest.TestCase):
         self.assertEqual(resources["ram"], 1024)
         self.assertEqual(resources["hdd"], 4)
         notes = "\n".join(n["text"] for n in self.meta["notes"])
-        self.assertIn("18106", notes)
-        self.assertIn("reserved-only", notes)
         self.assertIn("MESH_NODE_TOKEN", notes)
         self.assertIn("MASQUE", notes)
         self.assertIn("cloudflared", notes)
         self.assertIn("var_tun", notes + self.meta["description"])
-        self.assertIn("2026.9.3927.0", notes)
         self.assertIn("proprietary", notes)
-        self.assertIn("rolling back", notes.lower())
-        self.assertIn("18106", self.meta["description"])
+        self.assertIn("apt-get install --only-upgrade", notes)
         self.assertIn("100.96.0.0/12", self.meta["description"])
-        # Socketless connector: no local host/port knobs are invented.
         self.assertNotIn("var_cloudflare_mesh_host", self.ct)
         self.assertNotIn("var_cloudflare_mesh_port", self.ct)
         self.assertNotIn("HTTP_PORT", self.installer)

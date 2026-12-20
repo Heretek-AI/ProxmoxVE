@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 
-# Author: BillyOutlast
-# License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
+# Copyright (c) 2021-2026 community-scripts ORG
+# Author: Heretek-AI
+# License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/7ritn/VaulTLS
 
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
+
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -14,372 +16,426 @@ network_check
 update_os
 
 # VaulTLS settings. All values can be preset for unattended installs.
-#   VAULTLS_VERSION    Tap package version (default: 1.4.1, the version
-#                      pinned by homebrew-tap Formula/vaultls.rb). Must
-#                      be an exact version: the per-package release
-#                      manifest is releases-shaped, so "latest"
-#                      resolution fails closed.
-#   VAULTLS_HOST       Listen address written to the env file as
-#                      VAULTLS_HOST (default: var_vaultls_host from the
-#                      ct script, else 127.0.0.1, the tap formula
-#                      service bind. Set 0.0.0.0 or a LAN IPv4 address
-#                      only behind a TLS reverse proxy: the nginx
-#                      frontend speaks plain HTTP.)
-#   VAULTLS_PORT       Listen port (default: var_vaultls_port from the
-#                      ct script, else 18063, the tap registry port;
-#                      upstream's container maps frontend 80)
-#   TAP_ARCH           Tap package arch (default: linux-x86_64, the
-#                      only arch the standalone pipeline publishes for
-#                      this Linux-only package)
-#   TAP_RELEASE_BASE   Tap release base override (default: the
-#                      per-package vaultls-latest rolling release)
-# The tap package is a self-locating launcher (nginx frontend plus the
-# Rust/Rocket backend and built Vue UI) with the backend requiring the
-# openssl@3 runtime libraries; nginx, openssl, jq, python3 and zstd are
-# provisioned in this container. State (database.db3, settings.json,
-# ca/, crl/, krl/) lives outside the versioned tap keg under
-# /opt/vaultls/var/vaultls (mode 0700) because settings.json can hold
-# OIDC/mail secrets saved in the web UI. VAULTLS_API_SECRET is
-# generated once into the mode-0600 per-service env file and never
-# regenerated over an existing env file: the backend refuses to start
-# without it, and a new secret may invalidate existing sessions. The
-# tap formula ships no editable config sample: the launcher renders
-# nginx.conf under VAULTLS_VAR/run/nginx on each start and the backend
-# creates settings.json/database.db3 on first setup, so the env file is
-# the editable operator configuration.
-VAULTLS_VERSION="${VAULTLS_VERSION:-1.4.1}"
+#   VAULTLS_HOST   Frontend/nginx bind IP/host (default: 127.0.0.1)
+#   VAULTLS_PORT   Frontend/nginx bind port (default: 18063)
 VAULTLS_HOST="${VAULTLS_HOST:-${var_vaultls_host:-127.0.0.1}}"
 VAULTLS_PORT="${VAULTLS_PORT:-${var_vaultls_port:-18063}}"
-TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
-# Stable per-service env file outside the versioned tap keg (the
-# standalone analogue of the formula's brew-services vaultls.env). It
-# holds the generated API secret, so it is mode 0600.
-VAULTLS_ENV_FILE="/opt/vaultls/vaultls.env"
-VAULTLS_STATE_DIR="/opt/vaultls/var/vaultls"
+VAULTLS_USER="${VAULTLS_USER:-vaultls}"
+readonly VAULTLS_DIR="/opt/vaultls"
+readonly VAULTLS_BIN_DIR="/opt/vaultls/bin"
+readonly VAULTLS_FRONTEND_DIR="/opt/vaultls/frontend"
+readonly VAULTLS_STATE_DIR="/opt/vaultls/var/vaultls"
+readonly VAULTLS_ENV_FILE="/opt/vaultls/vaultls.env"
+readonly VAULTLS_CREDS_FILE="/root/vaultls-credentials.txt"
+readonly VAULTLS_MIME_FILE="/opt/vaultls/nginx-mime.types"
+readonly VAULTLS_BIN="/usr/local/bin/vaultls"
+readonly VAULTLS_SERVICE="/etc/systemd/system/vaultls.service"
+readonly VAULTLS_VERSION_FILE="/opt/vaultls/VERSION"
 
-# Loopback, wildcard, localhost, or a dotted-quad IPv4 address with
-# each octet in range. Anything else (host names, paths, whitespace,
-# IPv6 literals) never reaches the env file.
 vaultls_host_valid() {
-  local host="$1" o1 o2 o3 o4 octet
-  case "$host" in
-  0.0.0.0 | localhost)
-    return 0
-    ;;
-  *)
-    # Anything else falls through to the dotted-quad IPv4 check below.
-    ;;
-  esac
-  if [[ "$host" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
-    o1="${BASH_REMATCH[1]}"
-    o2="${BASH_REMATCH[2]}"
-    o3="${BASH_REMATCH[3]}"
-    o4="${BASH_REMATCH[4]}"
-    for octet in "$o1" "$o2" "$o3" "$o4"; do
-      if ((10#$octet > 255)); then
-        return 1
-      fi
-    done
-    return 0
-  fi
-  return 1
+  local host="$1"
+  [[ -n "$host" ]] || return 1
+  [[ ! "$host" =~ [[:space:]\'\"\\] ]] || return 1
 }
 
 vaultls_port_valid() {
-  local name="$1" port="$2"
-  case "$port" in
-  '' | *[!0-9]*)
-    msg_error "Invalid ${name} value: $port"
-    return 1
-    ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
-  esac
-  if ((port < 1 || port > 65535)); then
-    msg_error "${name} out of range (1-65535): $port"
-    return 1
-  fi
-  return 0
+  local port="$1"
+  [[ "$port" =~ ^[0-9]+$ ]] || return 1
+  ((port >= 1 && port <= 65535))
 }
 
-if ! vaultls_port_valid VAULTLS_PORT "$VAULTLS_PORT"; then
-  exit 1
-fi
-if ! vaultls_host_valid "$VAULTLS_HOST"; then
-  msg_error "Invalid VAULTLS_HOST value: $VAULTLS_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
-  exit 1
-fi
-if [[ "$VAULTLS_VERSION" == "latest" || ! "$VAULTLS_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$VAULTLS_VERSION" == *".."* ]]; then
-  msg_error "Invalid VAULTLS_VERSION value: $VAULTLS_VERSION (expected an exact version such as 1.4.1)"
-  exit 1
-fi
-
-# Read one KEY from the per-service env file without printing secrets
-# to the terminal. Callers pass only the fixed key names below.
 vaultls_env_value() {
   local key="$1"
-  sed -n "s/^${key}=//p" "$VAULTLS_ENV_FILE" 2>/dev/null | tail -n 1
+  local file="${2:-$VAULTLS_ENV_FILE}"
+  [[ -f "$file" ]] || return 1
+  awk -F= -v k="$key" '
+    $1 == k {
+      val = substr($0, index($0, "=") + 1)
+      gsub(/\r$/, "", val)
+      print val
+      found = 1
+      exit
+    }
+    END { if (!found) exit 1 }
+  ' "$file"
 }
 
-# HOST/PORT from the env file (operator-editable after install),
-# falling back to the validated install-time values.
 vaultls_config_host() {
-  local host=""
-  if [[ -s "$VAULTLS_ENV_FILE" ]]; then
-    host="$(vaultls_env_value VAULTLS_HOST)"
+  local file="${1:-$VAULTLS_ENV_FILE}"
+  local val=""
+  if val="$(vaultls_env_value "VAULTLS_HOST" "$file" 2>/dev/null)" && vaultls_host_valid "$val"; then
+    printf '%s\n' "$val"
+  else
+    printf '127.0.0.1\n'
   fi
-  case "$host" in
-  '' | *[!A-Za-z0-9.:-]*)
-    host="${VAULTLS_HOST:-127.0.0.1}"
-    ;;
-  *)
-    # Validated bind characters pass through unchanged.
-    ;;
-  esac
-  printf '%s\n' "$host"
 }
 
 vaultls_config_port() {
-  local port="" default_port="${VAULTLS_PORT:-18063}"
-  if [[ -s "$VAULTLS_ENV_FILE" ]]; then
-    port="$(vaultls_env_value VAULTLS_PORT)"
+  local file="${1:-$VAULTLS_ENV_FILE}"
+  local val=""
+  if val="$(vaultls_env_value "VAULTLS_PORT" "$file" 2>/dev/null)" && vaultls_port_valid "$val"; then
+    printf '%s\n' "$val"
+  else
+    printf '18063\n'
   fi
-  case "$port" in
-  '' | *[!0-9]*)
-    port="$default_port"
-    ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
-  esac
-  if ((port < 1 || port > 65535)); then
-    port="$default_port"
-  fi
-  printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 vaultls_probe_host() {
   local host="$1"
   case "$host" in
-  0.0.0.0 | :: | 127.* | localhost)
-    printf '%s\n' "127.0.0.1"
-    ;;
-  ::1)
-    printf '%s\n' "[::1]"
-    ;;
-  *)
-    printf '%s\n' "$host"
-    ;;
+    0.0.0.0 | :: | "[::]" | "")
+      printf '127.0.0.1\n'
+      ;;
+    *:*)
+      if [[ "$host" == \[*\] ]]; then
+        printf '%s\n' "$host"
+      else
+        printf '[%s]\n' "$host"
+      fi
+      ;;
+    *)
+      printf '%s\n' "$host"
+      ;;
   esac
 }
 
-# One bounded probe of the upstream version route. GET
-# /api/server/version exercises the nginx frontend and its /api/ proxy
-# to the Rust backend and answers HTTP 200 with a non-empty body (the
-# body reports upstream's compiled-in v1.4.0 at the v1.4.1 tag).
 vaultls_health_once() {
-  local probe_url="$1" probe code body
-  probe="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
-  code="${probe##*$'\n'}"
-  body="${probe%$'\n'*}"
-  body="${body//$'\n'/}"
-  [[ "$code" == "200" && -n "$body" ]]
+  local host="${1:-127.0.0.1}"
+  local port="${2:-18063}"
+  local probe_host probe_url body=""
+  probe_host="$(vaultls_probe_host "$host")"
+  case "$probe_host" in
+    127.0.0.1)
+      probe_url="http://127.0.0.1:${port}/api/server/version"
+      ;;
+    *)
+      probe_url="${probe_host}:${port}/api/server/version"
+      ;;
+  esac
+  body="$(curl -fsS --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null)" || return 1
+  [[ -n "${body//[[:space:]]/}" ]]
 }
 
 vaultls_wait_for_health() {
-  local probe_host port deadline probe_url
-  probe_host="$(vaultls_probe_host "$(vaultls_config_host)")"
-  port="$(vaultls_config_port)"
-  case "$probe_host" in
-  127.0.0.1)
-    probe_url="http://127.0.0.1:${port}/api/server/version"
-    ;;
-  *)
-    probe_url="${probe_host}:${port}/api/server/version"
-    ;;
-  esac
-  deadline=$((SECONDS + 120))
-  while ((SECONDS < deadline)); do
-    if vaultls_health_once "$probe_url"; then
+  local host="${1:-127.0.0.1}"
+  local port="${2:-18063}"
+  local attempts="${3:-45}"
+  local i
+  for ((i = 1; i <= attempts; i++)); do
+    if vaultls_health_once "$host" "$port"; then
       return 0
     fi
-    sleep 3
+    sleep 1
   done
   return 1
 }
 
-# Print VAULTLS_NGINX from the packaged launcher (resolving the keg's
-# bin symlink first). Returns non-zero when the launcher is missing or
-# does not define it.
-vaultls_launcher_nginx() {
-  local launcher="$1" resolved=""
-  resolved="$(readlink -f -- "$launcher" 2>/dev/null || true)"
-  if [[ -z "$resolved" || ! -f "$resolved" ]]; then
-    return 1
-  fi
-  sed -n 's/^VAULTLS_NGINX="\(.*\)"$/\1/p' "$resolved" | head -n 1
+vaultls_write_env_file() {
+  local env_file="$1"
+  local host="$2"
+  local port="$3"
+  local api_secret="$4"
+  local state_dir="$5"
+  local tmp_file
+  tmp_file="$(mktemp "${env_file}.tmp.XXXXXX")"
+  chmod 0600 "$tmp_file"
+  cat >"$tmp_file" <<EOF
+VAULTLS_HOST=${host}
+VAULTLS_PORT=${port}
+VAULTLS_VAR=${state_dir}
+VAULTLS_INSECURE=true
+VAULTLS_API_SECRET=${api_secret}
+ROCKET_ADDRESS=127.0.0.1
+ROCKET_PORT=3737
+EOF
+  chmod 0600 "$tmp_file"
+  mv -f "$tmp_file" "$env_file"
 }
 
-# A standalone launcher relocated for a Linux LXC points at "nginx" on
-# PATH (or another runtime that exists on this host); an absolute
-# Homebrew opt-bin path that does not exist here would only fail after
-# the unit is enabled.
-vaultls_nginx_runtime_ok() {
-  local runtime="$1"
-  case "$runtime" in
-  '')
-    return 1
-    ;;
-  /*)
-    [[ -x "$runtime" ]]
+vaultls_prepare_mime_types() {
+  local dest="$1"
+  if [[ -f /etc/nginx/mime.types ]]; then
+    cp -f /etc/nginx/mime.types "$dest"
+  else
+    cat >"$dest" <<'EOF'
+types {
+    text/html                             html htm shtml;
+    text/css                              css;
+    text/javascript                       js mjs;
+    application/json                      json;
+    image/png                             png;
+    image/svg+xml                         svg svgz;
+    application/pkix-crl                  crl;
+    application/octet-stream              bin exe dll;
+}
+EOF
+  fi
+  if ! grep -q 'application/pkix-crl' "$dest"; then
+    python3 - "$dest" <<'PYEOF'
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+text = path.read_text(encoding="utf-8")
+idx = text.rfind("}")
+if idx != -1:
+    text = text[:idx] + "    application/pkix-crl                  crl;\n" + text[idx:]
+    path.write_text(text, encoding="utf-8")
+PYEOF
+  fi
+  chmod 0644 "$dest"
+}
+
+vaultls_build_and_stage() {
+  local src_dir="$1"
+  local bin_dir="$2"
+  local frontend_dir="$3"
+
+  if [[ -f "${src_dir}/assets/logo.png" ]]; then
+    mkdir -p "${src_dir}/frontend/public"
+    cp -f "${src_dir}/assets/logo.png" "${src_dir}/frontend/public/logo.png"
+  fi
+  if [[ -f "${src_dir}/frontend/src/views/LoginView.vue" ]]; then
+    python3 - "${src_dir}/frontend/src/views/LoginView.vue" <<'PYEOF'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+text = p.read_text(encoding="utf-8")
+p.write_text(text.replace("/app/assets/logo.png", "/logo.png"), encoding="utf-8")
+PYEOF
+  fi
+
+  (
+    cd "${src_dir}/frontend"
+    export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=2048}"
+    npm ci --no-audit --no-fund
+    npm run build
+  )
+
+  (
+    cd "${src_dir}/backend"
+    export PATH="/root/.cargo/bin:${PATH}"
+    cargo build --release --locked
+  )
+
+  mkdir -p "$bin_dir" "$frontend_dir"
+  rm -rf "${frontend_dir:?}/"*
+  cp -a "${src_dir}/frontend/dist/." "${frontend_dir}/"
+  install -m 0755 "${src_dir}/backend/target/release/backend" "${bin_dir}/vaultls-backend"
+}
+
+vaultls_install_launcher() {
+  cat >"$VAULTLS_BIN" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+VAULTLS_DIR="/opt/vaultls"
+VAULTLS_BIN_DIR="/opt/vaultls/bin"
+VAULTLS_FRONTEND_DIR="/opt/vaultls/frontend"
+VAULTLS_ENV_FILE="/opt/vaultls/vaultls.env"
+VAULTLS_MIME_FILE="/opt/vaultls/nginx-mime.types"
+
+if [[ -f "$VAULTLS_ENV_FILE" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "$VAULTLS_ENV_FILE"
+  set +a
+fi
+
+export VAULTLS_HOST="${VAULTLS_HOST:-127.0.0.1}"
+export VAULTLS_PORT="${VAULTLS_PORT:-18063}"
+export VAULTLS_VAR="${VAULTLS_VAR:-${VAULTLS_DIR}/var/vaultls}"
+export VAULTLS_INSECURE="${VAULTLS_INSECURE:-true}"
+export ROCKET_ADDRESS="${ROCKET_ADDRESS:-127.0.0.1}"
+export ROCKET_PORT="${ROCKET_PORT:-3737}"
+
+if [[ "${1:-}" == "--version" || "${1:-}" == "-v" || "${1:-}" == "version" ]]; then
+  if [[ -f "${VAULTLS_DIR}/VERSION" ]]; then
+    cat "${VAULTLS_DIR}/VERSION"
+  else
+    printf 'unknown\n'
+  fi
+  exit 0
+fi
+
+if [[ -z "${VAULTLS_API_SECRET:-}" ]]; then
+  echo "VAULTLS_API_SECRET is not set in ${VAULTLS_ENV_FILE}" >&2
+  exit 1
+fi
+
+mkdir -p \
+  "${VAULTLS_VAR}" \
+  "${VAULTLS_VAR}/ca" \
+  "${VAULTLS_VAR}/certs" \
+  "${VAULTLS_VAR}/crl" \
+  "${VAULTLS_VAR}/nginx-tmp/body" \
+  "${VAULTLS_VAR}/nginx-tmp/proxy" \
+  "${VAULTLS_VAR}/nginx-tmp/fastcgi" \
+  "${VAULTLS_VAR}/nginx-tmp/uwsgi" \
+  "${VAULTLS_VAR}/nginx-tmp/scgi"
+
+listen_addr="${VAULTLS_HOST}:${VAULTLS_PORT}"
+case "$VAULTLS_HOST" in
+  *:*)
+    if [[ "$VAULTLS_HOST" != \[*\] ]]; then
+      listen_addr="[${VAULTLS_HOST}]:${VAULTLS_PORT}"
+    fi
     ;;
   *)
-    command -v "$runtime" >/dev/null 2>&1
     ;;
-  esac
+esac
+
+nginx_conf="${VAULTLS_VAR}/nginx.conf"
+cat >"$nginx_conf" <<NGINX
+worker_processes auto;
+pid ${VAULTLS_VAR}/nginx.pid;
+error_log stderr warn;
+
+events {
+    worker_connections 1024;
 }
 
-# Write the initial service environment once. Values reaching printf
-# are validated above or generated base64, so none can be a format
-# directive problem; the caller never prints the secret.
-vaultls_write_env_file() {
-  local api_secret="$1"
-  (
-    umask 077
-    {
-      printf '# VaulTLS service environment (systemd EnvironmentFile, mode 0600).\n'
-      printf '# Apply edits with: systemctl restart vaultls\n'
-      printf '# VAULTLS_API_SECRET is generated at install time; the backend\n'
-      printf '# refuses to start without it. Keep this file private and back it\n'
-      printf '# up together with %s. Rotating it may invalidate sessions.\n' "$VAULTLS_STATE_DIR"
-      printf 'VAULTLS_API_SECRET=%s\n' "$api_secret"
-      printf '# Plain-HTTP bind; loopback by default (the tap formula service bind).\n'
-      printf '# Put a TLS reverse proxy in front for LAN or public use and set\n'
-      printf '# VAULTLS_INSECURE=false so auth cookies stay Secure.\n'
-      printf 'VAULTLS_HOST=%s\n' "$VAULTLS_HOST"
-      printf 'VAULTLS_PORT=%s\n' "$VAULTLS_PORT"
-      printf 'VAULTLS_INSECURE=true\n'
-      printf '# State (database.db3, settings.json, ca/, crl/, krl/) outside the\n'
-      printf '# versioned tap keg, mode 0700; preserves certificates across updates.\n'
-      printf 'VAULTLS_VAR=%s\n' "$VAULTLS_STATE_DIR"
-    } >"$VAULTLS_ENV_FILE"
-  )
-  chmod 600 "$VAULTLS_ENV_FILE"
+http {
+    include ${VAULTLS_MIME_FILE};
+    default_type application/octet-stream;
+    access_log off;
+    sendfile on;
+    client_body_temp_path ${VAULTLS_VAR}/nginx-tmp/body;
+    proxy_temp_path ${VAULTLS_VAR}/nginx-tmp/proxy;
+    fastcgi_temp_path ${VAULTLS_VAR}/nginx-tmp/fastcgi;
+    uwsgi_temp_path ${VAULTLS_VAR}/nginx-tmp/uwsgi;
+    scgi_temp_path ${VAULTLS_VAR}/nginx-tmp/scgi;
+
+    server {
+        listen ${listen_addr};
+        server_name _;
+
+        root ${VAULTLS_FRONTEND_DIR};
+        index index.html;
+
+        location / {
+            try_files \$uri \$uri/ /index.html;
+        }
+
+        location /api/ {
+            proxy_pass http://${ROCKET_ADDRESS}:${ROCKET_PORT};
+            proxy_set_header Host \$host;
+            proxy_set_header X-Real-IP \$remote_addr;
+            proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto \$scheme;
+        }
+
+        location /crl/ {
+            alias ${VAULTLS_VAR}/crl/;
+            autoindex off;
+            add_header Content-Type application/pkix-crl;
+        }
+    }
 }
+NGINX
 
-msg_info "Installing Dependencies"
-$STD apt install -y \
-  ca-certificates \
-  curl \
-  jq \
-  nginx \
-  openssl \
-  python3 \
-  zstd
-msg_ok "Installed Dependencies"
+backend_pid=""
+nginx_pid=""
+cleanup_children() {
+  local pid
+  for pid in "${nginx_pid:-}" "${backend_pid:-}"; do
+    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+      kill -TERM "$pid" 2>/dev/null || true
+    fi
+  done
+  wait 2>/dev/null || true
+}
+trap cleanup_children TERM INT EXIT
 
-# The packaged launcher runs nginx directly with its own generated
-# config; disable Debian's default site (all-interfaces port 80) so only
-# the loopback VaulTLS listener stays open.
-systemctl disable --now nginx >/dev/null 2>&1 || true
-
-msg_info "Fetching tap-pkg helper"
-mkdir -p /usr/local/lib/heretek
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/heretek/tap-pkg.func \
-  "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
-
-# The standalone publish job creates per-package rolling/versioned
-# releases (vaultls-latest / vaultls-<version>, never the repository-wide
-# latest), so point tap-pkg at the per-package tag unless the operator
-# preset TAP_RELEASE_BASE; tap-pkg.func keeps a preset value. Until the
-# vaultls standalone artifact is published this fails closed and
-# activates nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/vaultls-latest"
-  export TAP_RELEASE_BASE
-fi
-
-msg_info "Installing VaulTLS from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts array,
-# but the per-package tap release ships a releases-shaped manifest
-# ({"schema_version":1,"package":...,"latest":...,"releases":{"1.4.1":
-# {"linux-x86_64":{...}}}}), so resolving "latest" finds no entry and
-# fails closed. Keep the pin in step with homebrew-tap Formula/vaultls.rb
-# (and pkg/packages.json once the standalone entry is registered).
-if ! tap_pkg_install vaultls "$VAULTLS_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of vaultls failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=vaultls); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
-  exit 1
-fi
-if [[ ! -x /opt/vaultls/current/bin/vaultls ]]; then
-  msg_error "Tap package activated but /opt/vaultls/current/bin/vaultls is missing or not executable."
-  exit 1
-fi
-ln -sf /opt/vaultls/current/bin/vaultls /usr/local/bin/vaultls
-msg_ok "Installed VaulTLS from the tap ($(/opt/vaultls/current/bin/vaultls --version 2>/dev/null || printf 'version probe failed'))"
-
-# The launcher embeds its nginx path. In a standalone package relocated
-# for a Linux LXC that is "nginx" from PATH (the phanpy/mermaid pattern);
-# an absolute path that does not exist here means the package was not
-# relocated for standalone hosts. Fail closed instead of enabling a
-# service that cannot start.
-vaultls_launcher_nginx_path="$(vaultls_launcher_nginx /opt/vaultls/current/bin/vaultls || true)"
-if [[ -z "$vaultls_launcher_nginx_path" ]]; then
-  msg_error "VaulTLS launcher is missing VAULTLS_NGINX; refusing to enable a dead service."
-  exit 1
-fi
-if ! vaultls_nginx_runtime_ok "$vaultls_launcher_nginx_path"; then
-  msg_error "VaulTLS launcher points at nginx runtime '${vaultls_launcher_nginx_path}' which is not available on this host; the standalone package is not relocated for Linux LXC hosts yet. Refusing to enable a dead service."
-  exit 1
-fi
-unset vaultls_launcher_nginx_path
-
-msg_info "Creating VaulTLS state directory"
 (
-  umask 077
-  mkdir -p "$VAULTLS_STATE_DIR" "$VAULTLS_STATE_DIR/ca" "$VAULTLS_STATE_DIR/crl" "$VAULTLS_STATE_DIR/krl"
-)
-chmod 700 "$VAULTLS_STATE_DIR"
-msg_ok "Created state directory ${VAULTLS_STATE_DIR} (mode 0700)"
+  cd "$VAULTLS_VAR"
+  exec "${VAULTLS_BIN_DIR}/vaultls-backend"
+) &
+backend_pid=$!
 
-msg_info "Seeding VaulTLS service environment"
-mkdir -p "$(dirname "$VAULTLS_ENV_FILE")"
-if [[ -s "$VAULTLS_ENV_FILE" ]]; then
-  # Never regenerate the API secret over an existing env file: the
-  # backend and its state agree on the stored secret, and replacing it
-  # can invalidate existing sessions.
-  msg_info "Existing ${VAULTLS_ENV_FILE} preserved; VAULTLS_API_SECRET not regenerated"
-else
-  vaultls_api_secret="$(openssl rand -base64 32 | tr -d '\n')"
-  if [[ -z "$vaultls_api_secret" ]]; then
-    msg_error "Failed to generate VAULTLS_API_SECRET with openssl; refusing to write an unusable env file"
+nginx -c "$nginx_conf" -g "daemon off;" &
+nginx_pid=$!
+
+while kill -0 "$backend_pid" 2>/dev/null && kill -0 "$nginx_pid" 2>/dev/null; do
+  sleep 2
+done
+exit 1
+EOF
+  chmod 0755 "$VAULTLS_BIN"
+}
+
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+  if ! vaultls_host_valid "$VAULTLS_HOST"; then
+    msg_error "Invalid VAULTLS_HOST: '${VAULTLS_HOST}'."
     exit 1
   fi
-  vaultls_write_env_file "$vaultls_api_secret"
-  unset vaultls_api_secret
-  msg_ok "Generated VaulTLS API secret into ${VAULTLS_ENV_FILE} (mode 0600, never printed)"
-fi
-chmod 600 "$VAULTLS_ENV_FILE"
+  if ! vaultls_port_valid "$VAULTLS_PORT"; then
+    msg_error "Invalid VAULTLS_PORT: '${VAULTLS_PORT}' (expected 1..65535)."
+    exit 1
+  fi
 
-msg_info "Creating Service"
-cat <<EOF >/etc/systemd/system/vaultls.service
+  msg_info "Installing VaulTLS build and runtime dependencies"
+  $STD apt-get install -y --no-install-recommends \
+    build-essential \
+    ca-certificates \
+    curl \
+    jq \
+    libssl-dev \
+    nginx \
+    openssl \
+    pkgconf \
+    python3
+  systemctl disable --now nginx >/dev/null 2>&1 || true
+  msg_ok "Installed VaulTLS system dependencies"
+
+  NODE_VERSION="24" setup_nodejs
+  RUST_PROFILE="minimal" RUST_TOOLCHAIN="stable" setup_rust
+
+  msg_info "Creating VaulTLS service user and directories"
+  if ! id "$VAULTLS_USER" >/dev/null 2>&1; then
+    useradd -r -s /usr/sbin/nologin -d "$VAULTLS_DIR" -M "$VAULTLS_USER"
+  fi
+  mkdir -p "$VAULTLS_DIR" "$VAULTLS_BIN_DIR" "$VAULTLS_FRONTEND_DIR" "$VAULTLS_STATE_DIR"
+  chmod 0750 "$VAULTLS_DIR"
+  chmod 0700 "$VAULTLS_STATE_DIR"
+  msg_ok "Created VaulTLS directories"
+
+  VAULTLS_SRC_STAGE="$(mktemp -d /tmp/vaultls-src.XXXXXX)"
+  _vaultls_cleanup() {
+    rm -rf "${VAULTLS_SRC_STAGE:-}"
+  }
+  trap _vaultls_cleanup EXIT
+
+  fetch_and_deploy_gh_release "vaultls" "7ritn/VaulTLS" "tarball" "latest" "$VAULTLS_SRC_STAGE"
+
+  msg_info "Building VaulTLS frontend and Rust backend (this may take a few minutes)"
+  vaultls_build_and_stage "$VAULTLS_SRC_STAGE" "$VAULTLS_BIN_DIR" "$VAULTLS_FRONTEND_DIR"
+  vaultls_prepare_mime_types "$VAULTLS_MIME_FILE"
+  vaultls_install_launcher
+  msg_ok "Built VaulTLS frontend and backend"
+
+  existing_secret=""
+  if [[ -f "$VAULTLS_ENV_FILE" ]]; then
+    existing_secret="$(vaultls_env_value "VAULTLS_API_SECRET" "$VAULTLS_ENV_FILE" || true)"
+  fi
+  api_secret="${VAULTLS_API_SECRET:-${existing_secret:-$(openssl rand -base64 32)}}"
+  vaultls_write_env_file "$VAULTLS_ENV_FILE" "$VAULTLS_HOST" "$VAULTLS_PORT" "$api_secret" "$VAULTLS_STATE_DIR"
+
+  chown -R "${VAULTLS_USER}:${VAULTLS_USER}" "$VAULTLS_DIR"
+  chmod 0750 "$VAULTLS_DIR"
+  chmod 0700 "$VAULTLS_STATE_DIR"
+  chmod 0600 "$VAULTLS_ENV_FILE"
+
+  cat >"$VAULTLS_SERVICE" <<EOF
 [Unit]
-Description=VaulTLS mTLS certificate manager (nginx frontend + Rust backend)
+Description=VaulTLS PKI Management Service
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
+User=${VAULTLS_USER}
+Group=${VAULTLS_USER}
 EnvironmentFile=${VAULTLS_ENV_FILE}
-Environment=PATH=/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
-ExecStart=/usr/local/bin/vaultls
-WorkingDirectory=/opt/vaultls
+WorkingDirectory=${VAULTLS_STATE_DIR}
+ExecStart=${VAULTLS_BIN}
 Restart=on-failure
 RestartSec=5
 UMask=0077
@@ -387,29 +443,35 @@ UMask=0077
 [Install]
 WantedBy=multi-user.target
 EOF
-systemctl daemon-reload
-systemctl enable -q vaultls
-systemctl restart vaultls
-msg_ok "Created Service"
 
-msg_info "Waiting for VaulTLS health probe"
-if ! vaultls_wait_for_health; then
-  msg_error "VaulTLS did not pass the /api/server/version probe within 120 seconds on $(vaultls_config_host):$(vaultls_config_port). Check: journalctl -u vaultls"
-  exit 1
+  systemctl daemon-reload
+  systemctl enable -q --now vaultls
+
+  active_host="$(vaultls_config_host "$VAULTLS_ENV_FILE")"
+  active_port="$(vaultls_config_port "$VAULTLS_ENV_FILE")"
+  msg_info "Verifying VaulTLS API on $(vaultls_probe_host "$active_host"):${active_port}"
+  if ! vaultls_wait_for_health "$active_host" "$active_port" 45; then
+    systemctl status vaultls --no-pager >&2 || true
+    journalctl -u vaultls -n 40 --no-pager >&2 || true
+    msg_error "VaulTLS failed health check on $(vaultls_probe_host "$active_host"):${active_port}."
+    exit 1
+  fi
+
+  if [[ -f ~/.vaultls_version ]]; then
+    cp -f ~/.vaultls_version "$VAULTLS_VERSION_FILE"
+    chmod 0644 "$VAULTLS_VERSION_FILE"
+  fi
+  msg_ok "VaulTLS is healthy"
+
+  install -m 0600 /dev/null "$VAULTLS_CREDS_FILE"
+  cat >"$VAULTLS_CREDS_FILE" <<EOF
+VAULTLS_HOST=${active_host}
+VAULTLS_PORT=${active_port}
+VAULTLS_API_SECRET=${api_secret}
+EOF
+  chmod 0600 "$VAULTLS_CREDS_FILE"
+
+  motd_ssh
+  customize
+  cleanup_lxc
 fi
-msg_ok "VaulTLS health probe passed"
-
-case "$(vaultls_config_host)" in
-127.* | localhost)
-  msg_info "Note: VaulTLS binds loopback ($(vaultls_config_host):$(vaultls_config_port)) in plain HTTP. For LAN or public use put a TLS reverse proxy in front of the bind, set VAULTLS_INSECURE=false in ${VAULTLS_ENV_FILE} so cookies stay Secure, and restart: systemctl restart vaultls."
-  ;;
-*)
-  msg_info "Warning: VaulTLS binds $(vaultls_config_host):$(vaultls_config_port) in plain HTTP (the nginx frontend has no TLS listener configured). Do not expose it raw to the internet; set VAULTLS_INSECURE=false behind your TLS reverse proxy and/or restrict the bind to a trusted network."
-  ;;
-esac
-msg_info "Note: complete the first-run web setup at the VaulTLS UI (upstream creates the initial TLS CA and the first admin account during setup); there are no default credentials. State lives under ${VAULTLS_STATE_DIR} (mode 0700) and the generated VAULTLS_API_SECRET lives only in ${VAULTLS_ENV_FILE} (mode 0600); back both up and never print or rotate them casually."
-msg_info "Note: /api/server/version reports upstream's compiled-in v1.4.0 at the v1.4.1 tag; /opt/vaultls/current/bin/vaultls --version (and the tap package) is 1.4.1. Updates run tap_pkg_update with the exact pinned version ${VAULTLS_VERSION} because the per-package release manifest is releases-shaped; bump the pin when a newer tap build is published. Backend API port 3737 stays loopback-only behind nginx."
-
-motd_ssh
-customize
-cleanup_lxc

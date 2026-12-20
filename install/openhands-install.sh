@@ -14,69 +14,44 @@ network_check
 update_os
 
 # OpenHands settings. All values can be preset for unattended installs.
-#   OPENHANDS_VERSION    Tap package version (default: 1.54.0, the
-#                        version pinned by homebrew-tap pkg/packages.json
-#                        and its formula). Keep the pin in step with the
-#                        tap package; see the releases-shaped manifest
-#                        note at tap_pkg_install below.
+#   OPENHANDS_VERSION    npm package version or "latest" for
+#                        @openhands/agent-canvas (default: latest)
 #   OPENHANDS_HOST       Listen address written to the env file as
 #                        OH_BIND_HOST (default: var_openhands_host from
-#                        the ct script, else 127.0.0.1, the tap formula
-#                        service bind. Set 0.0.0.0 or a LAN address only
-#                        behind a TLS reverse proxy and authentication:
-#                        the Agent Canvas ingress speaks plain HTTP and
-#                        the upstream session-key policy strips the key
-#                        from HTML on non-loopback binds, showing the
-#                        API key entry screen. The agent executes shell
-#                        commands and edits files as the service user.)
+#                        the ct script, else 127.0.0.1. Set 0.0.0.0 or a
+#                        LAN address only behind a TLS reverse proxy and
+#                        authentication: the Agent Canvas ingress speaks
+#                        plain HTTP and strips the session key from HTML
+#                        on non-loopback binds, showing the API key entry
+#                        screen. The agent executes shell commands and
+#                        edits files as the service user.)
 #   OPENHANDS_PORT       Listen port (default: var_openhands_port from
-#                        the ct script, else 18148, the tap assigned
-#                        port; upstream ingress default is 8000)
-#   TAP_ARCH             Tap package arch (default: linux-x86_64, the
-#                        only arch the standalone pipeline publishes)
-#   TAP_RELEASE_BASE     Tap release base override (default: the
-#                        per-package openhands-latest rolling release)
-# The tap package is the built Agent Canvas static frontend plus a
-# self-locating launcher; it is script-only (no ELF, no Python runtime
-# or model bundled). Node.js 24 and uv/uvx are provisioned in this
-# container via the core helpers. On first service start the launcher
-# runs uvx, which downloads CPython 3.12 and the pinned Python services
-# (openhands-agent-server 1.69.0, openhands-automation 1.40.0) from
-# PyPI into the uv cache: network access and several minutes are needed
-# on a cold cache, so the install and update health probe waits up to
-# 600 seconds for /alive to answer HTTP 200. No database is bundled.
-# Secrets are generated once into the mode-0600 env file and never
-# regenerated over an existing file: a new OH_SECRET_KEY cannot decrypt
-# stored settings/secrets and a new LOCAL_BACKEND_API_KEY strands
-# existing browser/agent clients. State lives under /opt/openhands/var
-# outside the versioned tap keg; LLM provider keys are configured in
-# the web UI rather than seeded here.
-OPENHANDS_VERSION="${OPENHANDS_VERSION:-1.54.0}"
+#                        the ct script, else 18148; upstream default 8000)
+# Installs the official @openhands/agent-canvas npm package natively under
+# /opt/openhands/app with Node.js 24 and uv/uvx + CPython 3.12 provisioned
+# via the core helpers. On first service start uvx downloads CPython 3.12
+# and the pinned Python services (openhands-agent-server and
+# openhands-automation) from PyPI into the uv cache, so the /alive probe
+# waits up to 600 seconds. Secrets are generated once into the mode-0600 env
+# file and never regenerated over an existing file.
+OPENHANDS_VERSION="${OPENHANDS_VERSION:-latest}"
 OPENHANDS_HOST="${OPENHANDS_HOST:-${var_openhands_host:-127.0.0.1}}"
 OPENHANDS_PORT="${OPENHANDS_PORT:-${var_openhands_port:-18148}}"
-TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
-# Stable per-service env file outside the versioned tap keg (the
-# standalone analogue of the formula's private mode-600 env file). It
-# holds generated API/encryption secrets, so it is mode 0600.
+OPENHANDS_DIR="/opt/openhands"
+OPENHANDS_APP_DIR="/opt/openhands/app"
 OPENHANDS_ENV_FILE="/opt/openhands/openhands.env"
 OPENHANDS_CREDS_FILE="/root/openhands-credentials.txt"
 OPENHANDS_VAR_ROOT="/opt/openhands/var/openhands"
 
-# HTTPS-only curl options shared by every download below.
-CURL_HTTPS_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2)
-
 # Loopback, wildcard, localhost, or a dotted-quad IPv4 address with
-# each octet in range. Anything else (host names, paths, whitespace,
-# IPv6 literals) never reaches the env file.
+# each octet in range.
 openhands_host_valid() {
   local host="$1" o1 o2 o3 o4 octet
   case "$host" in
   0.0.0.0 | localhost)
     return 0
     ;;
-  *)
-    # Anything else falls through to the dotted-quad IPv4 check below.
-    ;;
+  *) ;;
   esac
   if [[ "$host" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
     o1="${BASH_REMATCH[1]}"
@@ -100,15 +75,19 @@ openhands_port_valid() {
     msg_error "Invalid ${name} value: $port"
     return 1
     ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
+  *) ;;
   esac
   if ((port < 1 || port > 65535)); then
     msg_error "${name} out of range (1-65535): $port"
     return 1
   fi
   return 0
+}
+
+openhands_version_valid() {
+  local version="$1"
+  [[ -n "$version" && "$version" != *".."* ]] || return 1
+  [[ "$version" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ ]]
 }
 
 if ! openhands_port_valid OPENHANDS_PORT "$OPENHANDS_PORT"; then
@@ -118,20 +97,16 @@ if ! openhands_host_valid "$OPENHANDS_HOST"; then
   msg_error "Invalid OPENHANDS_HOST value: $OPENHANDS_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
   exit 1
 fi
-if [[ "$OPENHANDS_VERSION" == "latest" || ! "$OPENHANDS_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$OPENHANDS_VERSION" == *".."* ]]; then
-  msg_error "Invalid OPENHANDS_VERSION value: $OPENHANDS_VERSION (expected an exact version such as 1.54.0)"
+if ! openhands_version_valid "$OPENHANDS_VERSION"; then
+  msg_error "Invalid OPENHANDS_VERSION value: $OPENHANDS_VERSION (expected latest or a semver such as 1.57.0)"
   exit 1
 fi
 
-# Read one KEY from the per-service env file without printing secrets
-# to the terminal. Callers pass only the fixed key names below.
 openhands_env_value() {
   local key="$1"
   sed -n "s/^${key}=//p" "$OPENHANDS_ENV_FILE" 2>/dev/null | tail -n 1
 }
 
-# OH_BIND_HOST/PORT from the env file (operator-editable after install),
-# falling back to the validated install-time values.
 openhands_env_host() {
   local host=""
   if [[ -s "$OPENHANDS_ENV_FILE" ]]; then
@@ -159,8 +134,6 @@ openhands_env_port() {
   printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 openhands_probe_host() {
   local host="$1"
   case "$host" in
@@ -173,11 +146,6 @@ openhands_probe_host() {
   esac
 }
 
-# One bounded probe of the agent-server liveness route through ingress.
-# Upstream's dev-with-automation launcher registers /alive to the
-# agent-server and the Docker entrypoint uses the same unauthenticated
-# route. The probe checks HTTP 200 only; on a cold first start uvx may
-# still be installing the pinned Python services, so the loop waits.
 openhands_probe_once() {
   local probe_url="$1" code
   code="$(curl -sS -o /dev/null -w '%{http_code}' --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
@@ -199,8 +167,6 @@ openhands_wait_for_alive() {
   return 1
 }
 
-# Generate the per-service env file once with mode 0600. Existing files
-# are preserved verbatim (never regenerate secrets over them).
 openhands_seed_env() {
   mkdir -p "$OPENHANDS_VAR_ROOT/state" "$(dirname -- "$OPENHANDS_ENV_FILE")"
   chmod 700 "$OPENHANDS_VAR_ROOT" "$OPENHANDS_VAR_ROOT/state"
@@ -234,32 +200,6 @@ openhands_seed_env() {
   msg_ok "Generated OpenHands secrets into ${OPENHANDS_ENV_FILE} (mode 0600, never printed)"
 }
 
-# Refuse a standalone launcher whose baked Node/uvx path was not
-# relocated for a Homebrew-less LXC (or no longer exists).
-openhands_verify_launcher_tool() {
-  local name="$1" value=""
-  value="$(sed -n "s/^${name}=\"\(.*\)\"$/\1/p" "$(readlink -f /opt/openhands/current/bin/openhands)" | head -n 1)"
-  case "$value" in
-  "")
-    msg_error "OpenHands launcher is missing ${name}; refusing to enable a dead service."
-    return 1
-    ;;
-  */*)
-    if [[ ! -x "$value" ]]; then
-      msg_error "OpenHands launcher points at nonexistent runtime ${value}; the standalone package is not relocated for this host. Refusing to enable a dead service."
-      return 1
-    fi
-    ;;
-  *)
-    if ! command -v "$value" >/dev/null 2>&1; then
-      msg_error "OpenHands launcher runtime '${value}' is not on PATH."
-      return 1
-    fi
-    ;;
-  esac
-  return 0
-}
-
 msg_info "Installing Dependencies"
 $STD apt install -y \
   ca-certificates \
@@ -268,15 +208,14 @@ $STD apt install -y \
   jq \
   openssl \
   ripgrep \
-  tmux \
-  zstd
+  tmux
 msg_ok "Installed Dependencies"
 
 msg_info "Installing Node.js 24"
 NODE_VERSION="24" setup_nodejs
 node_major="$(node -v 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p')"
 if [[ "$node_major" != "24" ]]; then
-  msg_error "OpenHands Agent Canvas requires Node 24.x (found: ${node_major:-none}); refusing to enable a service the packaged launcher rejects."
+  msg_error "OpenHands Agent Canvas requires Node 24.x (found: ${node_major:-none})."
   exit 1
 fi
 msg_ok "Installed Node.js 24 ($(node -v))"
@@ -284,7 +223,7 @@ msg_ok "Installed Node.js 24 ($(node -v))"
 msg_info "Installing uv and Python 3.12"
 PYTHON_VERSION="3.12" USE_UVX="YES" setup_uv
 if ! command -v uv >/dev/null 2>&1 || ! command -v uvx >/dev/null 2>&1; then
-  msg_error "uv/uvx installation did not land on PATH; the Agent Canvas launcher needs uvx for the pinned Python services."
+  msg_error "uv/uvx installation did not land on PATH; Agent Canvas needs uvx for the Python services."
   exit 1
 fi
 if ! uv python find 3.12 >/dev/null 2>&1; then
@@ -293,57 +232,149 @@ if ! uv python find 3.12 >/dev/null 2>&1; then
 fi
 msg_ok "Installed uv and Python 3.12"
 
-msg_info "Fetching tap-pkg helper"
-mkdir -p /usr/local/lib/heretek
-curl -fsSL "${CURL_HTTPS_OPTS[@]}" -o /usr/local/lib/heretek/tap-pkg.func \
-  "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
+msg_info "Installing @openhands/agent-canvas (${OPENHANDS_VERSION}) via npm"
+install -d -m 0755 "$OPENHANDS_DIR" "$OPENHANDS_APP_DIR"
+$STD npm install --prefix "$OPENHANDS_APP_DIR" --omit=dev --no-audit --no-fund \
+  "@openhands/agent-canvas@${OPENHANDS_VERSION}"
+if [[ ! -f "${OPENHANDS_APP_DIR}/node_modules/@openhands/agent-canvas/bin/agent-canvas.mjs" ]]; then
+  msg_error "@openhands/agent-canvas install completed without bin/agent-canvas.mjs."
+  exit 1
+fi
+openhands_installed_ver="$(jq -r '.version // "unknown"' "${OPENHANDS_APP_DIR}/node_modules/@openhands/agent-canvas/package.json" 2>/dev/null || printf 'unknown')"
+msg_ok "Installed @openhands/agent-canvas (${openhands_installed_ver})"
+unset openhands_installed_ver
 
-# The standalone publish job creates per-package rolling/versioned
-# releases (openhands-latest / openhands-<version>, never the
-# repository-wide latest), so point tap-pkg at the per-package tag
-# unless the operator preset TAP_RELEASE_BASE; tap-pkg.func keeps a
-# preset value. Until the openhands standalone artifact is published
-# this fails closed and activates nothing.
-if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-  TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/openhands-latest"
-  export TAP_RELEASE_BASE
+msg_info "Installing native OpenHands launcher"
+cat <<'LAUNCHER' >/usr/local/bin/openhands
+#!/usr/bin/env bash
+set -euo pipefail
+
+OPENHANDS_APP_PKG="/opt/openhands/app/node_modules/@openhands/agent-canvas"
+OPENHANDS_BIN="${OPENHANDS_APP_PKG}/bin/agent-canvas.mjs"
+OPENHANDS_PKG_JSON="${OPENHANDS_APP_PKG}/package.json"
+OPENHANDS_VAR_ROOT="${OPENHANDS_VAR:-/opt/openhands/var/openhands}"
+OPENHANDS_PORT_DEFAULT="18148"
+OPENHANDS_BACKEND_PORT_DEFAULT="18149"
+OPENHANDS_AUTOMATION_PORT_DEFAULT="18150"
+OPENHANDS_VITE_PORT_DEFAULT="18152"
+
+openhands_die() {
+  printf 'openhands: %s\n' "$*" >&2
+  exit 1
+}
+
+current_version() {
+  if [[ -f "$OPENHANDS_PKG_JSON" ]]; then
+    jq -r '.version // "unknown"' "$OPENHANDS_PKG_JSON" 2>/dev/null || printf 'unknown\n'
+  else
+    printf 'unknown\n'
+  fi
+}
+
+case "${1:-}" in
+-h | --help)
+  cat <<'USAGE'
+Usage: openhands [--public] [--port <port>] [--host <host>] [--frontend-only|--backend-only] [agent-canvas options]
+
+Runs OpenHands Agent Canvas as a local stack.
+
+Read-only:
+  openhands --help
+  openhands --version
+  openhands --info
+USAGE
+  exit 0
+  ;;
+-v | --version)
+  ver="$(current_version)"
+  printf 'openhands %s (upstream @openhands/agent-canvas %s)\n' "$ver" "$ver"
+  exit 0
+  ;;
+*) ;;
+esac
+
+command -v node >/dev/null 2>&1 || openhands_die "Node runtime is not on PATH (Node 24.x is required)"
+command -v uvx >/dev/null 2>&1 || openhands_die "uvx is not on PATH (install uv)"
+node_version="$(node -v 2>/dev/null || true)"
+case "$node_version" in
+v24.*) ;;
+*) openhands_die "OpenHands Agent Canvas requires Node 24.x (found: ${node_version:-none})" ;;
+esac
+[[ -f "$OPENHANDS_BIN" ]] || openhands_die "Agent Canvas launcher missing at $OPENHANDS_BIN"
+
+if [[ -n "${OPENHANDS_ENV_FILE:-}" ]]; then
+  [[ -f "$OPENHANDS_ENV_FILE" ]] || openhands_die "OPENHANDS_ENV_FILE is not a regular file: $OPENHANDS_ENV_FILE"
+  env_mode="$(stat -c '%a' -- "$OPENHANDS_ENV_FILE" 2>/dev/null || true)"
+  if [[ "${env_mode: -2}" != "00" ]]; then
+    openhands_die "OPENHANDS_ENV_FILE must not be group/world accessible (chmod 600 $OPENHANDS_ENV_FILE)"
+  fi
+  while IFS= read -r env_line || [[ -n "$env_line" ]]; do
+    env_line="${env_line%$'\r'}"
+    [[ -z "$env_line" || "$env_line" == \#* ]] && continue
+    if [[ "$env_line" != *=* ]]; then
+      openhands_die "invalid line in $OPENHANDS_ENV_FILE (expected KEY=value)"
+    fi
+    env_key="${env_line%%=*}"
+    env_val="${env_line#*=}"
+    if [[ ! "$env_key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+      openhands_die "invalid variable name in $OPENHANDS_ENV_FILE: $env_key"
+    fi
+    export "$env_key=$env_val"
+  done <"$OPENHANDS_ENV_FILE"
 fi
 
-msg_info "Installing OpenHands from the homebrew-tap standalone release"
-# The version is pinned deliberately. tap_pkg_install's "latest"
-# resolution reads a manifest with a top-level packages/artifacts
-# array, but the per-package tap release ships a releases-shaped
-# manifest ({"schema_version":1,"package":...,"latest":...,
-# "releases":{"1.54.0":{"linux-x86_64":{...}}}}), so resolving
-# "latest" finds no entry and fails closed. Keep the pin in step with
-# homebrew-tap pkg/packages.json.
-if ! tap_pkg_install openhands "$OPENHANDS_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of openhands failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=openhands); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE} and retry."
-  exit 1
+if [[ "${1:-}" == "--info" ]]; then
+  exec node "$OPENHANDS_BIN" "$@"
 fi
-if [[ ! -x /opt/openhands/current/bin/openhands ]]; then
-  msg_error "Tap package activated but /opt/openhands/current/bin/openhands is missing or not executable."
-  exit 1
-fi
-ln -sf /opt/openhands/current/bin/openhands /usr/local/bin/openhands
-msg_ok "Installed OpenHands from the tap ($(openhands --version 2>/dev/null || printf 'version probe failed'))"
 
-if ! openhands_verify_launcher_tool OPENHANDS_NODE; then
-  exit 1
+case "$OPENHANDS_VAR_ROOT" in
+/*) ;;
+*) openhands_die "OPENHANDS_VAR must be an absolute path: $OPENHANDS_VAR_ROOT" ;;
+esac
+case "$OPENHANDS_VAR_ROOT" in
+/ | "${HOME:-}" | /home | /root | /usr | /etc | /var | /tmp)
+  openhands_die "refusing unsafe OPENHANDS_VAR path: $OPENHANDS_VAR_ROOT"
+  ;;
+*) ;;
+esac
+umask 077
+mkdir -p "$OPENHANDS_VAR_ROOT/state"
+chmod 700 "$OPENHANDS_VAR_ROOT" "$OPENHANDS_VAR_ROOT/state" 2>/dev/null || true
+
+export OH_CANVAS_SAFE_STATE_DIR="${OH_CANVAS_SAFE_STATE_DIR:-$OPENHANDS_VAR_ROOT/state}"
+export OH_SESSION_API_KEY_PATH="${OH_SESSION_API_KEY_PATH:-$OPENHANDS_VAR_ROOT/api-key.txt}"
+export OH_SECRET_KEY_PATH="${OH_SECRET_KEY_PATH:-$OPENHANDS_VAR_ROOT/secret-key.txt}"
+
+export PORT="${PORT:-$OPENHANDS_PORT_DEFAULT}"
+export OH_BIND_HOST="${OH_BIND_HOST:-127.0.0.1}"
+export OH_CANVAS_SAFE_BACKEND_PORT="${OH_CANVAS_SAFE_BACKEND_PORT:-$OPENHANDS_BACKEND_PORT_DEFAULT}"
+export OH_CANVAS_SAFE_AUTOMATION_PORT="${OH_CANVAS_SAFE_AUTOMATION_PORT:-$OPENHANDS_AUTOMATION_PORT_DEFAULT}"
+export OH_CANVAS_SAFE_VITE_PORT="${OH_CANVAS_SAFE_VITE_PORT:-$OPENHANDS_VITE_PORT_DEFAULT}"
+
+public_args=()
+if [[ "${OPENHANDS_PUBLIC:-0}" == "1" ]]; then
+  has_public=0
+  for arg in "$@"; do
+    if [[ "$arg" == "--public" ]]; then
+      has_public=1
+    fi
+  done
+  if ((has_public == 0)); then
+    public_args+=(--public)
+  fi
 fi
-if ! openhands_verify_launcher_tool OPENHANDS_UVX; then
-  exit 1
+
+if ((${#public_args[@]} > 0)); then
+  exec node "$OPENHANDS_BIN" "${public_args[@]}" "$@"
 fi
+exec node "$OPENHANDS_BIN" "$@"
+LAUNCHER
+chmod 0755 /usr/local/bin/openhands
+msg_ok "Installed native OpenHands launcher ($(/usr/local/bin/openhands --version 2>/dev/null || printf 'version probe failed'))"
 
 msg_info "Seeding OpenHands service environment"
 openhands_seed_env
 
-# Operator copy of the generated credentials for pubkey-less root
-# access inside the container. Values are read back from the env file
-# and written without ever being printed to the terminal or journal.
 if [[ ! -s "$OPENHANDS_CREDS_FILE" ]]; then
   (
     umask 077
@@ -381,9 +412,6 @@ EnvironmentFile=${OPENHANDS_ENV_FILE}
 Environment=PATH=/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
 ExecStart=/usr/local/bin/openhands
 WorkingDirectory=/opt/openhands
-# The agent executes shell commands and edits files as the service user.
-# Keep the loopback bind and front with a TLS reverse proxy + auth for
-# any wider exposure; the service does not terminate TLS.
 Restart=on-failure
 RestartSec=5
 UMask=0077
@@ -405,13 +433,13 @@ msg_ok "OpenHands health probe passed"
 
 case "$(openhands_env_host)" in
 127.* | localhost)
-  msg_info "Note: OpenHands binds loopback ($(openhands_env_host):$(openhands_env_port)) in plain HTTP. For LAN or public use, add your TLS reverse proxy and authentication in front (the packaged ingress has no TLS listener configured); the upstream policy strips the session key from HTML on non-loopback binds so users enter the LOCAL_BACKEND_API_KEY from ${OPENHANDS_ENV_FILE} in the UI. Set OH_BIND_HOST/PORT in ${OPENHANDS_ENV_FILE} and restart: systemctl restart openhands."
+  msg_info "Note: OpenHands binds loopback ($(openhands_env_host):$(openhands_env_port)) in plain HTTP. For LAN or public use, add your TLS reverse proxy and authentication in front; the upstream policy strips the session key from HTML on non-loopback binds so users enter the LOCAL_BACKEND_API_KEY from ${OPENHANDS_ENV_FILE} in the UI. Set OH_BIND_HOST/PORT in ${OPENHANDS_ENV_FILE} and restart: systemctl restart openhands."
   ;;
 *)
-  msg_info "Warning: OpenHands binds $(openhands_env_host):$(openhands_env_port) in plain HTTP (the packaged ingress has no TLS listener configured). The upstream session-key policy strips the key from HTML on non-loopback binds and shows the API key entry screen. Do not expose it raw to the internet; front it with a TLS reverse proxy and/or restrict it to a trusted network."
+  msg_info "Warning: OpenHands binds $(openhands_env_host):$(openhands_env_port) in plain HTTP (the ingress has no TLS listener configured). The upstream session-key policy strips the key from HTML on non-loopback binds and shows the API key entry screen. Do not expose it raw to the internet; front it with a TLS reverse proxy and/or restrict it to a trusted network."
   ;;
 esac
-msg_info "Note: the OpenHands agent runs as root inside this container and can execute shell commands, read/write files and use the network. Anyone who can reach the UI/API can drive it: keep the loopback/TLS restriction and treat the container as sensitive. LLM provider keys are configured in Settings -> LLM profiles (not seeded); generated secrets live only in ${OPENHANDS_ENV_FILE} and ${OPENHANDS_CREDS_FILE} (mode 0600, never printed). State lives under ${OPENHANDS_VAR_ROOT} outside the versioned tap keg so updates preserve it."
+msg_info "Note: the OpenHands agent runs as root inside this container and can execute shell commands, read/write files and use the network. Anyone who can reach the UI/API can drive it: keep the loopback/TLS restriction and treat the container as sensitive. LLM provider keys are configured in Settings -> LLM profiles (not seeded); generated secrets live only in ${OPENHANDS_ENV_FILE} and ${OPENHANDS_CREDS_FILE} (mode 0600, never printed). State lives under ${OPENHANDS_VAR_ROOT}."
 
 motd_ssh
 customize

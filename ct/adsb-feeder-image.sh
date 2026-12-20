@@ -18,9 +18,9 @@ var_unprivileged="${var_unprivileged:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
 # Optional bind overrides, honoured the same way in the ct and install
-# scripts: empty keeps the tap formula service bind loopback
-# 127.0.0.1:18103 (plain HTTP). Set var_adsb_feeder_image_host to a LAN
-# address or 0.0.0.0 only behind a TLS reverse proxy.
+# scripts: empty keeps the service bind loopback 127.0.0.1:18103 (plain HTTP).
+# Set var_adsb_feeder_image_host to a LAN address or 0.0.0.0 only behind a TLS
+# reverse proxy.
 export var_adsb_feeder_image_host="${var_adsb_feeder_image_host:-}"
 export var_adsb_feeder_image_port="${var_adsb_feeder_image_port:-}"
 export var_adsb_feeder_image_version="${var_adsb_feeder_image_version:-}"
@@ -35,8 +35,13 @@ var_install="${NSAPP}-install"
 color
 catch_errors
 
-# Stable per-service env file outside the versioned tap keg (mode 0600).
-ADSB_FEEDER_IMAGE_ENV_FILE="/opt/adsb-feeder-image/adsb-feeder-image.env"
+# Stable per-service env file (mode 0600).
+ADSB_FEEDER_IMAGE_DIR="/opt/adsb-feeder-image"
+ADSB_FEEDER_IMAGE_ENV_FILE="${ADSB_FEEDER_IMAGE_DIR}/adsb-feeder-image.env"
+ADSB_FEEDER_IMAGE_SRC_DIR="${ADSB_FEEDER_IMAGE_DIR}/src"
+ADSB_FEEDER_IMAGE_VENV="${ADSB_FEEDER_IMAGE_DIR}/venv"
+ADSB_FEEDER_IMAGE_SAMPLE="${ADSB_FEEDER_IMAGE_DIR}/env.sample"
+ADSB_FEEDER_IMAGE_BASE="/opt/adsb"
 
 adsb_feeder_image_env_value() {
   local key="$1"
@@ -84,9 +89,9 @@ adsb_feeder_image_probe_host() {
   esac
 }
 
-# One bounded probe of the upstream liveness route. In upstream v3.0.16
-# (adsb-setup/app.py route "running") GET /running answers HTTP 200 with
-# plain body OK once the Flask setup UI is serving.
+# One bounded probe of the upstream liveness route. GET /running answers HTTP
+# 200 with plain body OK once the Flask setup UI is serving (or 302 if web auth
+# is enabled).
 adsb_feeder_image_health_once() {
   local probe_url="$1" probe code body
   probe="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
@@ -114,20 +119,27 @@ adsb_feeder_image_wait_for_health() {
   return 1
 }
 
-# Roll the tap package back, relink the launcher, restart the previous
-# version, and probe it. Used when an update fails after the current swap
-# (restart or probe failure).
 adsb_feeder_image_rollback_and_probe() {
-  if tap_pkg_rollback adsb-feeder-image; then
-    ln -sf /opt/adsb-feeder-image/current/bin/adsb-feeder-image /usr/local/bin/adsb-feeder-image
-    systemctl restart adsb-feeder-image || true
-    if adsb_feeder_image_wait_for_health; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the ADSB Feeder Image /running probe; check journalctl -u adsb-feeder-image"
-    fi
+  local backup_dir="$1"
+  if [[ -d "${backup_dir}/src" ]]; then
+    rm -rf "$ADSB_FEEDER_IMAGE_SRC_DIR"
+    cp -a "${backup_dir}/src" "$ADSB_FEEDER_IMAGE_SRC_DIR" || true
+  fi
+  if [[ -d "${backup_dir}/adsb" ]]; then
+    rm -rf "$ADSB_FEEDER_IMAGE_BASE"
+    cp -a "${backup_dir}/adsb" "$ADSB_FEEDER_IMAGE_BASE" || true
+  fi
+  if [[ -f "${backup_dir}/env.sample" ]]; then
+    cp -a "${backup_dir}/env.sample" "$ADSB_FEEDER_IMAGE_SAMPLE" || true
+  fi
+  if [[ -f "${backup_dir}/version" ]]; then
+    cp -a "${backup_dir}/version" "${HOME:-/root}/.adsb-feeder-image" || true
+  fi
+  systemctl restart adsb-feeder-image || true
+  if adsb_feeder_image_wait_for_health; then
+    msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
   else
-    msg_error "Rollback failed; check journalctl -u adsb-feeder-image"
+    msg_error "Rollback version also failed the ADSB Feeder Image /running probe; check journalctl -u adsb-feeder-image"
   fi
 }
 
@@ -136,88 +148,107 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -L /opt/adsb-feeder-image/current && ! -x /opt/adsb-feeder-image/current/bin/adsb-feeder-image ]]; then
+  if [[ ! -f "${ADSB_FEEDER_IMAGE_BASE}/adsb-setup/app.py" || ! -x /usr/local/bin/adsb-feeder-image ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit 1
-  fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
     exit 1
   fi
   if [[ ! -s "$ADSB_FEEDER_IMAGE_ENV_FILE" ]]; then
     msg_error "ADS-B Feeder Image env file ${ADSB_FEEDER_IMAGE_ENV_FILE} not found; reinstall ${APP}."
     exit 1
   fi
-
-  # The packaged wheel closure is CPython 3.12 (the launcher refuses other
-  # minors); fail before touching the tap package when the runtime no longer
-  # matches. Reinstalling the LXC re-provisions it via setup_uv.
-  local python_minor=""
-  if command -v python3.12 >/dev/null 2>&1; then
-    python_minor="$(python3.12 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")' 2>/dev/null || true)"
-  fi
-  if [[ "$python_minor" != "3.12" ]]; then
-    msg_error "${APP} requires CPython 3.12 on PATH as python3.12 (found: ${python_minor:-none}); reinstall ${APP} to provision it."
+  if [[ ! -x "${ADSB_FEEDER_IMAGE_VENV}/bin/python" ]]; then
+    msg_error "${APP} Python 3.12 virtualenv missing at ${ADSB_FEEDER_IMAGE_VENV}; reinstall ${APP}."
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (adsb-feeder-image-latest / adsb-feeder-image-<version>, never
-  # the repository-wide latest), so point tap-pkg at the rolling tag unless
-  # the operator preset TAP_RELEASE_BASE. The version is pinned (3.0.16, from
-  # homebrew-tap pkg/packages.json) rather than "latest": the published
-  # manifest uses the per-package "releases" schema, which tap-pkg latest
-  # resolution cannot read, so a "latest" update would fail closed. Bump the
-  # pin here when the tap publishes a new version.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/adsb-feeder-image-latest"
-    export TAP_RELEASE_BASE
-  fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
+  if check_for_gh_release "adsb-feeder-image" "dirkhh/adsb-feeder-image"; then
+    local stage_dir backup_dir new_version app_src port
+    stage_dir="$(mktemp -d /opt/adsb-feeder-image/.stage.XXXXXX)"
+    backup_dir="$(mktemp -d /opt/adsb-feeder-image/.backup.XXXXXX)"
 
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so a
-  # failure before the swap leaves the running version untouched. Roll back
-  # only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch or
-  # verification failure.
-  local current_before=""
-  current_before=$(readlink /opt/adsb-feeder-image/current 2>/dev/null || true)
-  if ! tap_pkg_update adsb-feeder-image 3.0.16 "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/adsb-feeder-image/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      adsb_feeder_image_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
+    msg_info "Downloading ${APP} update"
+    if ! fetch_and_deploy_gh_release "adsb-feeder-image" "dirkhh/adsb-feeder-image" "tarball" "latest" "$stage_dir"; then
+      rm -rf "$stage_dir" "$backup_dir"
+      msg_error "Failed to download ${APP} release; running installation untouched"
+      exit 1
     fi
+    app_src="${stage_dir}/src/modules/adsb-feeder/filesystem/root/opt/adsb"
+    if [[ ! -f "${app_src}/adsb-setup/app.py" || ! -s "${app_src}/docker.image.versions" ]]; then
+      rm -rf "$stage_dir" "$backup_dir"
+      msg_error "Upstream adsb-setup tree missing in downloaded release; running installation untouched"
+      exit 1
+    fi
+
+    msg_info "Creating Backup"
+    [[ -d "$ADSB_FEEDER_IMAGE_SRC_DIR" ]] && cp -a "$ADSB_FEEDER_IMAGE_SRC_DIR" "${backup_dir}/src"
+    [[ -d "$ADSB_FEEDER_IMAGE_BASE" ]] && cp -a "$ADSB_FEEDER_IMAGE_BASE" "${backup_dir}/adsb"
+    [[ -f "$ADSB_FEEDER_IMAGE_SAMPLE" ]] && cp -a "$ADSB_FEEDER_IMAGE_SAMPLE" "${backup_dir}/env.sample"
+    [[ -f "${HOME:-/root}/.adsb-feeder-image" ]] && cp -a "${HOME:-/root}/.adsb-feeder-image" "${backup_dir}/version"
+    msg_ok "Backup Created"
+
+    if ! "${ADSB_FEEDER_IMAGE_VENV}/bin/python" - "${app_src}/adsb-setup/app.py" <<'PY'; then
+import sys
+from pathlib import Path
+
+app_py = Path(sys.argv[1])
+text = app_py.read_text(encoding="utf-8")
+old_host = 'host="0.0.0.0",'
+new_host = 'host=os.environ.get("ADSBIM_HOST", "127.0.0.1"),'
+old_port = 'port=self._d.env_by_tags("webport").valueint,'
+new_port = 'port=int(os.environ.get("ADSBIM_PORT") or self._d.env_by_tags("webport").valueint),'
+if old_host not in text or old_port not in text:
+    raise RuntimeError("unexpected upstream app.py Flask bind shape")
+text = text.replace(old_host, new_host, 1).replace(old_port, new_port, 1)
+app_py.write_text(text, encoding="utf-8")
+PY
+      rm -rf "$stage_dir" "$backup_dir"
+      msg_error "Failed to patch Flask bind in updated release; running installation untouched"
+      exit 1
+    fi
+
+    new_version="$(cat "${HOME:-/root}/.adsb-feeder-image" 2>/dev/null || printf 'latest')"
+    port="$(adsb_feeder_image_env_port)"
+    {
+      cat <<'EOF'
+# ADS-B Feeder Image setup app environment seed (mode 0600 once copied).
+# Apply edits with: systemctl restart adsb-feeder-image
+EOF
+      cat "${app_src}/docker.image.versions"
+      printf '\n_ADSBIM_BASE_VERSION=%s\n' "$new_version"
+      printf '_ADSBIM_CONTAINER_VERSION=%s\n' "$new_version"
+      printf 'AF_WEBPORT=%s\n' "$port"
+      printf 'AF_APP_INIT_DONE=True\n'
+    } >"$ADSB_FEEDER_IMAGE_SAMPLE"
+
+    rm -rf "$ADSB_FEEDER_IMAGE_SRC_DIR"
+    mv "$stage_dir" "$ADSB_FEEDER_IMAGE_SRC_DIR"
+    if ! ADSB_FEEDER_IMAGE_PORT="$port" ADSB_FEEDER_IMAGE_BASE="$ADSB_FEEDER_IMAGE_BASE" /usr/local/bin/adsb-feeder-image --prepare >/dev/null; then
+      msg_error "Failed to sync updated ${APP} tree; rolling back"
+      adsb_feeder_image_rollback_and_probe "$backup_dir"
+      rm -rf "$backup_dir"
+      exit 1
+    fi
+    msg_ok "Updated ${APP} files"
+
+    msg_info "Restarting Service"
+    if ! systemctl restart adsb-feeder-image; then
+      msg_error "Failed to restart ${APP}; rolling back"
+      adsb_feeder_image_rollback_and_probe "$backup_dir"
+      rm -rf "$backup_dir"
+      exit 1
+    fi
+    msg_ok "Restarted Service"
+
+    if adsb_feeder_image_wait_for_health; then
+      rm -rf "$backup_dir"
+      msg_ok "Updated successfully!"
+      exit 0
+    fi
+    msg_error "${APP} did not pass the /running probe after update; rolling back"
+    adsb_feeder_image_rollback_and_probe "$backup_dir"
+    rm -rf "$backup_dir"
     exit 1
   fi
-  ln -sf /opt/adsb-feeder-image/current/bin/adsb-feeder-image /usr/local/bin/adsb-feeder-image
-  msg_ok "Updated ${APP} package"
-
-  msg_info "Restarting Service"
-  if ! systemctl restart adsb-feeder-image; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    adsb_feeder_image_rollback_and_probe
-    exit 1
-  fi
-  msg_ok "Restarted Service"
-
-  # A swapped-in package can pass checksum verification yet fail to serve
-  # (for example a broken wheel or app-tree sync); probe the upstream /running
-  # route before reporting success. On failure roll back, restart the previous
-  # version, and probe that too. The launcher re-syncs program files from the
-  # swapped keg on restart while preserving /opt/adsb/config and state.
-  if adsb_feeder_image_wait_for_health; then
-    msg_ok "Updated successfully!"
-    exit 0
-  fi
-  msg_error "${APP} did not pass the /running probe on the updated package; rolling back"
-  adsb_feeder_image_rollback_and_probe
-  exit 1
 }
 
 start
@@ -226,16 +257,13 @@ description
 
 # The footer is built as one printf -v string (colour vars as %s args,
 # reset hoisted into CL_RESET) and printed with a single echo, so no empty
-# string literal is repeated per line (Sonar shell:S1192). The dashboard
-# address is printed scheme-less; the preceding line tells clients it is
-# plain HTTP with no TLS listener configured.
+# string literal is repeated per line (Sonar shell:S1192).
 readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s ADS-B Feeder Image setup UI (plain HTTP on the container address; the Flask setup UI has no TLS listener configured):%s\n%s%s%s%s:18103%s\n%s%s Service environment: /opt/adsb-feeder-image/adsb-feeder-image.env (mode 0600); editable app config: /opt/adsb/config/.env (mode 0600) and /opt/adsb/config/config.json. Both are preserved across updates.%s\n%s%s Upstream setup app: the Flask UI configures upstream Docker Compose feeder containers from ghcr.io (not bundled); Docker is installed in this container, but actual ADS-B reception needs USB/network SDR hardware passed through (LXC USB passthrough is not standard in Proxmox VE; upstream recommends a VM for USB SDRs). The setup app generates its own web-auth secret and login credentials on first use; no default credentials are installed.%s\n%s%s The service binds loopback 127.0.0.1:18103 by default (the tap formula service bind; upstream app mode listens on 0.0.0.0:1099). For LAN or public use change ADSB_FEEDER_IMAGE_HOST/PORT in the env file, front it with your own TLS reverse proxy, and restart: systemctl restart adsb-feeder-image. Never expose the plain-HTTP bind raw to the internet.%s\n%s%s Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 3.0.16 (the per-package manifest is releases-shaped, so latest resolution fails closed), restart the service, and gate on the bounded /running probe, rolling back to the previous version on failure. /opt/adsb/config and run state survive package swaps.%s\n%s%s Licence: GPL-3.0-only (upstream dirkhh/adsb-feeder-image); the setup stack is provided as-is and feeder aggregator/feed services have their own terms.%s\n%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback adsb-feeder-image && systemctl restart adsb-feeder-image%s' \
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s ADS-B Feeder Image setup UI (plain HTTP on the container address; the Flask setup UI has no TLS listener configured):%s\n%s%s%s%s:18103%s\n%s%s Service environment: /opt/adsb-feeder-image/adsb-feeder-image.env (mode 0600); editable app config: /opt/adsb/config/.env (mode 0600) and /opt/adsb/config/config.json. Both are preserved across updates.%s\n%s%s Upstream setup app: the Flask UI configures upstream Docker Compose feeder containers from ghcr.io (not bundled); Docker is installed in this container, but actual ADS-B reception needs USB/network SDR hardware passed through (LXC USB passthrough is not standard in Proxmox VE; upstream recommends a VM for USB SDRs). The setup app generates its own web-auth secret and login credentials on first use; no default credentials are installed.%s\n%s%s The service binds loopback 127.0.0.1:18103 by default. For LAN or public use change ADSB_FEEDER_IMAGE_HOST/PORT in the env file, front it with your own TLS reverse proxy, and restart: systemctl restart adsb-feeder-image. Never expose the plain-HTTP bind raw to the internet.%s\n%s%s Updates via /usr/bin/update check dirkhh/adsb-feeder-image GitHub releases natively, stage and sync the updated app tree while preserving /opt/adsb/config and state, restart the service, and gate on the bounded /running probe with backup-and-restore rollback on failure.%s\n%s%s Licence: GPL-3.0-only (upstream dirkhh/adsb-feeder-image); the setup stack is provided as-is and feeder aggregator/feed services have their own terms.%s' \
   "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \

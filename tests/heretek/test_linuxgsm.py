@@ -1,28 +1,24 @@
 #!/usr/bin/env python3
 """Regression tests for the LinuxGSM LXC installer (issue #445).
 
-Covers the contract this installer keeps:
+Covers the contract this native installer keeps:
   * the ct script's first three lines stay fixed and NSAPP is pinned,
-  * installation consumes the homebrew-tap standalone package through
-    ``tap_pkg_install linuxgsm`` with an exact pinned default version
-    (26.6.0) and the per-package ``linuxgsm-latest`` release base,
-    failing closed until the artifact is published,
+  * installation fetches GameServerManagers/LinuxGSM directly via
+    ``fetch_and_deploy_gh_release`` (no tap-pkg.func / homebrew-tap),
   * LinuxGSM is a CLI tool, not a daemon: no systemd unit is created, no
-    socket is bound (tap port 18124 is reserved only), and no
-    application secrets/credentials are generated or printed; state
-    lives at the stable path /opt/linuxgsm/var/linuxgsm owned by the
-    dedicated linuxgsm user, outside the versioned tap keg,
+    socket is bound, and no application secrets/credentials are generated
+    or printed; state lives at /opt/linuxgsm/var/linuxgsm owned by the
+    dedicated linuxgsm user, outside /opt/linuxgsm/src,
   * the launcher wrapper defaults LINUXGSM_VAR to that state directory
-    and execs the active package,
+    and execs /opt/linuxgsm/bin/linuxgsm,
   * version/user validators reject malformed values, the bounded local
     launcher probe checks version + serverlist output, and the updater
-    pins the exact version, probes, and rolls back on failure,
+    uses check_for_gh_release, probes, and rolls back on failure,
   * catalog metadata matches the ct defaults and documents first-run,
-    no-service/port, secrets, pin limitation and licensing.
+    no-service/port, secrets, and licensing.
 
 Behavioral tests extract single functions from the scripts and run
-them under bash; the rest are structural assertions on the installer,
-ct script, and JSON metadata. Requires: bash, python3.
+them under bash; the rest are structural assertions. Requires: bash, python3.
 """
 
 from __future__ import annotations
@@ -71,12 +67,11 @@ class LinuxgsmInstallerTests(unittest.TestCase):
 
     # --- behavioral: version / user validators -----------------------
 
-    def test_version_validation_allows_exact_only(self) -> None:
+    def test_version_validation_allows_valid_tags_and_latest(self) -> None:
         fn = _extract_function(self.installer, "linuxgsm_version_valid")
-        valid = ["26.6.0", "v26.6.0", "26.6.0-rc1", "1.0"]
+        valid = ["latest", "26.6.0", "v26.6.0", "26.6.0-rc1", "1.0"]
         invalid = [
             "",
-            "latest",
             "26..6",
             "../26.6.0",
             "26.6.0;rm",
@@ -143,7 +138,7 @@ class LinuxgsmInstallerTests(unittest.TestCase):
             )
             return self.run_bash(script)
 
-    def test_probe_accepts_pinned_version_and_serverlist(self) -> None:
+    def test_probe_accepts_version_and_serverlist(self) -> None:
         good = (
             'if [[ "${1:-}" == "--version" ]]; then\n'
             '  echo "linuxgsm 26.6.0 (upstream GameServerManagers/LinuxGSM 26.6.0)"\n'
@@ -187,35 +182,34 @@ class LinuxgsmInstallerTests(unittest.TestCase):
 
     # --- behavioral: rollback helper ---------------------------------
 
-    def test_rollback_helper_rolls_back_then_probes(self) -> None:
+    def test_rollback_helper_restores_backup_then_probes(self) -> None:
         fn = _extract_function(self.ct, "linuxgsm_rollback_and_probe")
-        script = (
-            fn
-            + '\ntap_pkg_rollback() { echo "rollback:$1"; return 0; }\n'
-            + 'linuxgsm_probe() { echo "probe:$1"; return 0; }\n'
-            + 'msg_error() { echo "error:$*"; }\n'
-            + "linuxgsm_rollback_and_probe\n"
-        )
-        proc = self.run_bash(script)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("rollback:linuxgsm", proc.stdout)
-        self.assertIn("probe:/usr/local/bin/linuxgsm", proc.stdout)
-        self.assertIn("Rolled back to the previous", proc.stdout)
-
-    def test_rollback_helper_reports_failed_rollback(self) -> None:
-        fn = _extract_function(self.ct, "linuxgsm_rollback_and_probe")
-        script = (
-            fn
-            + '\ntap_pkg_rollback() { echo "rollback:$1"; return 1; }\n'
-            + 'linuxgsm_probe() { echo "probe"; return 0; }\n'
-            + 'msg_error() { echo "error:$*"; }\n'
-            + "linuxgsm_rollback_and_probe\n"
-        )
-        proc = self.run_bash(script)
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertIn("rollback:linuxgsm", proc.stdout)
-        self.assertNotIn("probe:", proc.stdout)
-        self.assertIn("Rollback failed", proc.stdout)
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            src_dir = tmp / "src"
+            src_dir.mkdir()
+            (src_dir / "linuxgsm.sh").write_text("new-src")
+            version_file = tmp / ".linuxgsm"
+            version_file.write_text("26.7.0\n")
+            backup = tmp / "backup"
+            (backup / "src").mkdir(parents=True)
+            (backup / "src" / "linuxgsm.sh").write_text("old-src")
+            (backup / "version").write_text("26.6.0\n")
+            script = (
+                f'LINUXGSM_SRC_DIR="{src_dir}"\n'
+                'LINUXGSM_LAUNCHER="/usr/local/bin/linuxgsm"\n'
+                'APP="LinuxGSM"\n'
+                'linuxgsm_probe() { echo "probe:$1"; return 0; }\n'
+                'msg_error() { echo "error:$*"; }\n'
+                + fn.replace("${HOME:-/root}/.linuxgsm", str(version_file))
+                + f'\nlinuxgsm_rollback_and_probe "{backup}"\n'
+            )
+            proc = self.run_bash(script)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual((src_dir / "linuxgsm.sh").read_text(), "old-src")
+            self.assertEqual(version_file.read_text(), "26.6.0\n")
+            self.assertIn("probe:/usr/local/bin/linuxgsm", proc.stdout)
+            self.assertIn("Rolled back to the previous", proc.stdout)
 
     # --- structural: ct script ---------------------------------------
 
@@ -239,6 +233,18 @@ class LinuxgsmInstallerTests(unittest.TestCase):
         self.assertIn('var_version="${var_version:-13}"', self.ct)
         self.assertIn('var_unprivileged="${var_unprivileged:-1}"', self.ct)
 
+    def test_no_tap_pkg_references(self) -> None:
+        for name, text in (
+            ("ct", self.ct),
+            ("install", self.installer),
+            ("meta", META.read_text()),
+        ):
+            self.assertNotIn("tap-pkg.func", text, name)
+            self.assertNotIn("tap_pkg_install", text, name)
+            self.assertNotIn("tap_pkg_update", text, name)
+            self.assertNotIn("tap_pkg_rollback", text, name)
+            self.assertNotIn("homebrew-tap", text, name)
+
     def test_no_agent_ready_or_banner_or_local_paths(self) -> None:
         for name, text in (
             ("ct", self.ct),
@@ -255,30 +261,25 @@ class LinuxgsmInstallerTests(unittest.TestCase):
 
     # --- structural: installer ---------------------------------------
 
-    def test_tap_install_with_pin_var_and_release_base(self) -> None:
-        self.assertIn('LINUXGSM_VERSION="${LINUXGSM_VERSION:-26.6.0}"', self.installer)
+    def test_native_gh_release_install(self) -> None:
+        self.assertIn('LINUXGSM_VERSION="${LINUXGSM_VERSION:-latest}"', self.installer)
         self.assertIn(
-            'tap_pkg_install linuxgsm "$LINUXGSM_VERSION" "$TAP_ARCH"', self.installer
+            'fetch_and_deploy_gh_release "linuxgsm" "GameServerManagers/LinuxGSM" "tarball"',
+            self.installer,
         )
-        self.assertIn('LINUXGSM_VERSION="${LINUXGSM_VERSION:-26.6.0}"', self.installer)
-        self.assertIn("linuxgsm-latest", self.installer)
-        self.assertIn("tap-pkg.func", self.installer)
-        # Fails closed with an actionable message until published.
-        self.assertIn("must be published first", self.installer)
-        self.assertIn("package=linuxgsm", self.installer)
+        self.assertIn('LINUXGSM_BIN="/opt/linuxgsm/bin/linuxgsm"', self.installer)
+        self.assertIn('LINUXGSM_SRC_DIR="/opt/linuxgsm/src"', self.installer)
 
-    def test_ct_update_uses_per_package_latest_base_and_pinned_version(self) -> None:
-        self.assertIn("linuxgsm-latest", self.ct)
-        self.assertIn('local version="26.6.0"', self.ct)
+    def test_ct_update_uses_native_gh_release_and_rollback(self) -> None:
         self.assertIn(
-            'tap_pkg_update linuxgsm "$version" "${TAP_ARCH:-linux-x86_64}"',
+            'check_for_gh_release "linuxgsm" "GameServerManagers/LinuxGSM"',
             self.ct,
         )
-        self.assertIn("current_before", self.ct)
-        self.assertIn("current_after", self.ct)
-        self.assertIn("Tap update failed before activation", self.ct)
-        self.assertIn("tap_pkg_rollback linuxgsm", self.ct)
-        # Probe gates success and both rollback paths probe again.
+        self.assertIn(
+            'fetch_and_deploy_gh_release "linuxgsm" "GameServerManagers/LinuxGSM" "tarball" "latest" "$stage_dir"',
+            self.ct,
+        )
+        self.assertIn("linuxgsm_rollback_and_probe", self.ct)
         self.assertGreaterEqual(self.ct.count("linuxgsm_probe"), 3)
 
     def test_cli_only_no_service_no_socket_no_generated_secrets(self) -> None:
@@ -289,15 +290,10 @@ class LinuxgsmInstallerTests(unittest.TestCase):
             self.assertNotIn("openssl rand", text, name)
             self.assertNotIn("setup_postgresql", text, name)
             self.assertNotIn("LINUXGSM_ENV_FILE", text, name)
-            # No loopback HTTP probe literal or URL with credentials.
             self.assertNotIn("http://", text, name)
         self.assertIn('LINUXGSM_STATE_DIR="/opt/linuxgsm/var/linuxgsm"', self.installer)
-        self.assertIn("18124 is reserved only", self.ct)
+        self.assertIn("no systemd service", self.ct)
         self.assertIn("no systemd unit", self.installer)
-        # No generated secret values interpolated into msg_* lines.
-        for line in self.installer.splitlines():
-            if re.search(r"\bmsg_(info|ok|error|warn)\b", line):
-                self.assertNotIn("openssl rand", line)
 
     def test_dedicated_user_state_dir_and_launcher_wrapper(self) -> None:
         self.assertIn('LINUXGSM_USER="${LINUXGSM_USER:-linuxgsm}"', self.installer)
@@ -314,13 +310,10 @@ class LinuxgsmInstallerTests(unittest.TestCase):
             'export LINUXGSM_VAR="\\${LINUXGSM_VAR:-${LINUXGSM_STATE_DIR}}"',
             self.installer,
         )
-        self.assertIn('exec /opt/linuxgsm/current/bin/linuxgsm "\\$@"', self.installer)
+        self.assertIn('exec ${LINUXGSM_BIN} "\\$@"', self.installer)
         self.assertIn('linuxgsm_probe "$LINUXGSM_LAUNCHER"', self.installer)
-        # State dir must stay outside the versioned /opt/linuxgsm/versions keg.
-        self.assertNotIn("/opt/linuxgsm/current/var", self.installer)
-        self.assertNotIn("/opt/linuxgsm/current/var", self.ct)
 
-    def test_installer_uses_https_bootstrap_and_helper_fetch(self) -> None:
+    def test_installer_uses_guest_functions_contract(self) -> None:
         self.assertTrue(
             re.search(
                 r"source\s+/dev/stdin\s+<<<\"\$FUNCTIONS_FILE_PATH\"", self.installer
@@ -330,11 +323,6 @@ class LinuxgsmInstallerTests(unittest.TestCase):
             'COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"',
             self.installer,
         )
-        self.assertIn(
-            "curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2",
-            self.installer,
-        )
-        self.assertIn("heretek/lib/tap-pkg.func", self.installer)
 
     # --- structural: metadata -----------------------------------------
 
@@ -344,7 +332,7 @@ class LinuxgsmInstallerTests(unittest.TestCase):
         self.assertEqual(self.meta["type"], "ct")
         self.assertTrue(self.meta["updateable"])
         self.assertFalse(self.meta["privileged"])
-        self.assertEqual(self.meta["interface_port"], 18124)
+        self.assertIsNone(self.meta["interface_port"])
         self.assertEqual(self.meta["config_path"], "/opt/linuxgsm/var/linuxgsm")
         self.assertIsNone(self.meta["default_credentials"]["username"])
         self.assertIsNone(self.meta["default_credentials"]["password"])
@@ -361,19 +349,16 @@ class LinuxgsmInstallerTests(unittest.TestCase):
         self.assertEqual(resources["version"], "13")
         notes = "\n".join(n["text"] for n in self.meta["notes"])
         self.assertIn("no systemd unit", notes)
-        self.assertIn("18124", notes)
         self.assertIn("TLS", notes)
         self.assertIn("secrets", notes.lower())
         self.assertIn("0600", notes)
-        self.assertIn("26.6.0", notes)
-        self.assertIn("releases-shaped", notes)
+        self.assertIn("check_for_gh_release", notes)
         self.assertIn("MIT", notes)
         for note in self.meta["notes"]:
             self.assertIn(note["type"], {"info", "warning"})
         description = self.meta["description"]
         self.assertIn("linuxgsm", description)
         self.assertIn("no systemd unit", description)
-        self.assertIn("18124", description)
 
 
 if __name__ == "__main__":

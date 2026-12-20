@@ -18,8 +18,7 @@ var_unprivileged="${var_unprivileged:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
 # Set var_deepdetect_host / var_deepdetect_port before creating the
-# container to change the bind; empty keeps the tap formula service bind
-# loopback 127.0.0.1:18144 (plain HTTP reverse-proxy backend).
+# container to change the bind; empty keeps loopback 127.0.0.1:18144.
 export var_deepdetect_host="${var_deepdetect_host:-}"
 export var_deepdetect_port="${var_deepdetect_port:-}"
 
@@ -32,11 +31,9 @@ var_install="${NSAPP}-install"
 color
 catch_errors
 
-# DEEPDETECT_HOST/DEEPDETECT_PORT/DEEPDETECT_VAR live in the
-# operator-editable service env file under /opt/deepdetect (outside the
-# versioned tap keg), falling back to the tap formula bind
-# 127.0.0.1:18144 when unset or malformed.
+DEEPDETECT_DIR="/opt/deepdetect"
 DEEPDETECT_ENV_FILE="/opt/deepdetect/deepdetect.env"
+DEEPDETECT_VAR_DIR="/opt/deepdetect/var/deepdetect"
 
 deepdetect_env_value() {
   local key="$1"
@@ -52,10 +49,7 @@ deepdetect_config_host() {
   '' | *[!A-Za-z0-9.-]*)
     host="127.0.0.1"
     ;;
-  *)
-    # Hostname / IPv4-literal characters pass through; the installer
-    # validates the full dotted-quad shape.
-    ;;
+  *) ;;
   esac
   printf '%s\n' "$host"
 }
@@ -69,9 +63,7 @@ deepdetect_config_port() {
   '' | *[!0-9]*)
     port="18144"
     ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
+  *) ;;
   esac
   if ((port < 1 || port > 65535)); then
     port="18144"
@@ -79,8 +71,6 @@ deepdetect_config_port() {
   printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and loopback binds are
-# probed over loopback; a specific LAN bind is probed at that address.
 deepdetect_probe_host() {
   local host="$1"
   case "$host" in
@@ -93,10 +83,6 @@ deepdetect_probe_host() {
   esac
 }
 
-# Bounded probe of the DeepDetect facade /info route. The Python
-# facade answers HTTP 200 with {"status":{"code":200,...},"head":
-# {"method":"/info",...}}; upstream dede's /info also carries
-# head.method "/info". Check the 200 status and the method/code tokens.
 deepdetect_health_once() {
   local probe_url="$1" probe code body
   probe="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
@@ -121,21 +107,17 @@ deepdetect_wait_for_health() {
   return 1
 }
 
-# Re-link the three launchers from the active tap keg after activation or
-# rollback, restart the service, and probe the restored version.
 deepdetect_rollback_and_probe() {
-  if tap_pkg_rollback deepdetect; then
-    ln -sf /opt/deepdetect/current/bin/deepdetect /usr/local/bin/deepdetect
-    ln -sf /opt/deepdetect/current/bin/deepdetect-serve /usr/local/bin/deepdetect-serve
-    ln -sf /opt/deepdetect/current/bin/deepdetect-setup /usr/local/bin/deepdetect-setup
-    systemctl restart deepdetect || true
-    if deepdetect_wait_for_health; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the /info probe; check journalctl -u deepdetect"
-    fi
+  local backup_dir="$1"
+  if [[ -d "${backup_dir}/cpu" ]]; then
+    rm -rf "${DEEPDETECT_VAR_DIR}/cpu"
+    cp -a "${backup_dir}/cpu" "${DEEPDETECT_VAR_DIR}/cpu" || true
+  fi
+  systemctl restart deepdetect || true
+  if deepdetect_wait_for_health; then
+    msg_error "Rolled back to the previous ${APP} runtime (healthy again); the update itself failed"
   else
-    msg_error "Rollback failed; check journalctl -u deepdetect"
+    msg_error "Rollback runtime also failed the /info probe; check journalctl -u deepdetect"
   fi
 }
 
@@ -144,92 +126,62 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -L /opt/deepdetect/current && ! -x /opt/deepdetect/current/bin/deepdetect-serve ]]; then
+  if [[ ! -x /usr/local/bin/deepdetect-serve || ! -x /usr/local/bin/deepdetect-setup ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit 1
-  fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
     exit 1
   fi
   if [[ ! -s "$DEEPDETECT_ENV_FILE" ]]; then
     msg_error "DeepDetect env file ${DEEPDETECT_ENV_FILE} not found; reinstall ${APP}."
     exit 1
   fi
-
-  # The relocated standalone launcher resolves bare python3.12 and uv
-  # from PATH. Fail before touching the tap package when either runtime
-  # tool is missing; reinstalling the LXC re-provisions them.
   if ! command -v python3.12 >/dev/null 2>&1; then
-    msg_error "${APP} requires python3.12 on PATH (the first-run wheel is cp312); reinstall ${APP} to provision it."
+    msg_error "${APP} requires python3.12 on PATH (the wheel is cp312); reinstall ${APP} to provision it."
     exit 1
   fi
   if ! command -v uv >/dev/null 2>&1; then
-    msg_error "${APP} requires uv on PATH (first-run Python venv bootstrap); reinstall ${APP} to provision it."
+    msg_error "${APP} requires uv on PATH (Python venv bootstrap); reinstall ${APP} to provision it."
     exit 1
   fi
 
-  # The standalone publish job creates per-package rolling/versioned
-  # releases (deepdetect-latest / deepdetect-<version>, never the
-  # repository-wide latest), so point tap-pkg at the rolling tag
-  # unless the operator preset TAP_RELEASE_BASE.
-  if [[ -z "${TAP_RELEASE_BASE:-}" ]]; then
-    TAP_RELEASE_BASE="https://github.com/Heretek-AI/homebrew-tap/releases/download/deepdetect-latest"
-    export TAP_RELEASE_BASE
+  local backup_dir
+  backup_dir="$(mktemp -d /opt/deepdetect/.backup.XXXXXX)"
+  msg_info "Creating Backup"
+  if [[ -d "${DEEPDETECT_VAR_DIR}/cpu" ]]; then
+    cp -a "${DEEPDETECT_VAR_DIR}/cpu" "${backup_dir}/cpu"
   fi
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
+  msg_ok "Backup Created"
 
-  # The version is pinned deliberately. tap_pkg_update's "latest"
-  # resolution reads a manifest with a top-level packages/artifacts
-  # array, but the per-package tap release ships a releases-shaped
-  # manifest ({"schema_version":1,"package":...,"latest":...,
-  # "releases":{"0.30.2":{"linux-x86_64":{...}}}}), so resolving
-  # "latest" finds no entry and fails closed. Keep the pin in step with
-  # homebrew-tap pkg/packages.json.
-  local version="0.30.2"
-
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch
-  # or verification failure.
-  local current_before=""
-  current_before=$(readlink /opt/deepdetect/current 2>/dev/null || true)
-  if ! tap_pkg_update deepdetect "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/deepdetect/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      deepdetect_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
+  msg_info "Updating OS packages and verifying ${APP} Python runtime"
+  if ! apt_update_safe || ! $STD apt-get upgrade -y; then
+    rm -rf "$backup_dir"
+    msg_error "OS package upgrade failed; running installation untouched"
     exit 1
   fi
-  ln -sf /opt/deepdetect/current/bin/deepdetect /usr/local/bin/deepdetect
-  ln -sf /opt/deepdetect/current/bin/deepdetect-serve /usr/local/bin/deepdetect-serve
-  ln -sf /opt/deepdetect/current/bin/deepdetect-setup /usr/local/bin/deepdetect-setup
-  msg_ok "Updated ${APP} package"
+  if ! $STD env DEEPDETECT_VAR="$DEEPDETECT_VAR_DIR" /usr/local/bin/deepdetect-setup --repair; then
+    msg_error "DeepDetect runtime repair failed; rolling back"
+    deepdetect_rollback_and_probe "$backup_dir"
+    rm -rf "$backup_dir"
+    exit 1
+  fi
+  msg_ok "Updated ${APP} runtime"
 
   msg_info "Restarting Service"
   if ! systemctl restart deepdetect; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    deepdetect_rollback_and_probe
+    msg_error "Failed to restart ${APP}; rolling back"
+    deepdetect_rollback_and_probe "$backup_dir"
+    rm -rf "$backup_dir"
     exit 1
   fi
   msg_ok "Restarted Service"
 
-  # A swapped-in package can pass checksum verification yet fail to
-  # serve (for example a launcher/runtime mismatch). Probe /info before
-  # reporting success; on failure roll back, restart and probe.
   if deepdetect_wait_for_health; then
+    rm -rf "$backup_dir"
     msg_ok "Updated successfully!"
     exit 0
   fi
-  msg_error "${APP} did not pass the /info probe on the updated package; rolling back"
-  deepdetect_rollback_and_probe
+  msg_error "${APP} did not pass the /info probe after update; rolling back"
+  deepdetect_rollback_and_probe "$backup_dir"
+  rm -rf "$backup_dir"
   exit 1
 }
 
@@ -237,14 +189,12 @@ start
 build_container
 description
 
-# Scheme-less dashboard line on purpose (the packaged service binds
-# loopback plain HTTP; the line above says so). Colour vars as %s args,
-# reset hoisted once, single printf -v (Sonar shell:S1192).
+# Scheme-less dashboard line on purpose (the service binds loopback plain HTTP).
 readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
 printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n' \
   "${CREATING}" "${GN}" "${APP}" "${CL_RESET}"
-printf -v _cs_footer '%s%s%s DeepDetect HTTP facade (plain HTTP on the container address; the packaged service has no TLS listener):%s\n' \
+printf -v _cs_footer '%s%s%s DeepDetect HTTP facade (plain HTTP on the container address; the service has no TLS listener):%s\n' \
   "${_cs_footer}" "${INFO}" "${YW}" "${CL_RESET}"
 printf -v _cs_footer '%s%s%s%s%s:%s%s\n' \
   "${_cs_footer}" "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "18144" "${CL_RESET}"
@@ -252,6 +202,6 @@ printf -v _cs_footer '%s%s%s The service binds loopback 127.0.0.1:18144 by defau
   "${_cs_footer}" "${INFO}" "${YW}" "${CL_RESET}"
 printf -v _cs_footer '%s%s%s The runtime is the official deepdetect-cpu 0.30.2 Python wheel + PyTorch CPU in a Python 3.12 venv under /opt/deepdetect/var/deepdetect (deepdetect CLI, deepdetect-setup, and a loopback HTTP facade over the embedded runtime). Upstream C++ dede remains Docker-only. Models and datasets are operator-supplied on local disk (convenience directory /opt/deepdetect/models); nothing is bundled and there is no database.%s\n' \
   "${_cs_footer}" "${INFO}" "${YW}" "${CL_RESET}"
-printf -v _cs_footer '%s%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback deepdetect && systemctl restart deepdetect%s\n' \
+printf -v _cs_footer '%s%s%s Updates via /usr/bin/update back up the Python runtime, refresh via deepdetect-setup --repair, restart the service, and gate on the /info probe with rollback on failure.%s\n' \
   "${_cs_footer}" "${INFO}" "${YW}" "${CL_RESET}"
 echo -e "${_cs_footer}"

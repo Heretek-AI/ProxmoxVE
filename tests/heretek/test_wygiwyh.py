@@ -159,6 +159,10 @@ class WygiwyhInstallerTests(unittest.TestCase):
             self.assertEqual((root / "version.txt").read_text(encoding="utf-8").strip(), "0.27.0")
             self.assertTrue((root / "app" / "orig").exists())
 
+    def test_frontend_build_caps_node_heap(self) -> None:
+        self.assertIn("--max-old-space-size=1536", self.installer)
+        self.assertIn("--max-old-space-size=1536", self.ct)
+
     def test_metadata(self) -> None:
         self.assertEqual(self.meta["slug"], "wygiwyh")
         self.assertEqual(self.meta["interface_port"], 18116)

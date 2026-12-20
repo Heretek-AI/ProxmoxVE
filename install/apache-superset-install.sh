@@ -295,7 +295,7 @@ import sys
 from superset.cli.main import superset
 
 if __name__ == "__main__":
-    sys.exit(superset())
+    raise SystemExit(superset())
 PY
 
 cat <<'PY' >"$APACHE_SUPERSET_SAMPLE_CONFIG"

@@ -268,7 +268,7 @@ class ArtworkUploaderForPlexInstallerTests(unittest.TestCase):
         )
         driver = self._build_ct_updater_driver(sb)
         result = sb.run(driver)
-        sb.assert_exit(result, 0)
+        self.assertEqual(result.returncode, 0)
         sb.assert_call_order(
             "api.github.com",
             "tar -xzf",
@@ -301,7 +301,7 @@ class ArtworkUploaderForPlexInstallerTests(unittest.TestCase):
         )
         driver = self._build_ct_updater_driver(sb)
         result = sb.run(driver, env_extra={"UV_FAIL_INSTALL": "1"})
-        sb.assert_exit(result, 1)
+        self.assertEqual(result.returncode, 1)
         sb.assert_no_calls("systemctl stop")
         sb.assert_file_content(
             sb.rootfs_path("opt/artwork-uploader-for-plex/.installed-version"),
@@ -321,7 +321,7 @@ class ArtworkUploaderForPlexInstallerTests(unittest.TestCase):
         sb.fail_first("systemctl", f"restart {SLUG}", 1)
         driver = self._build_ct_updater_driver(sb)
         result = sb.run(driver)
-        sb.assert_exit(result, 1)
+        self.assertEqual(result.returncode, 1)
         sb.assert_call_order(
             f"systemctl restart {SLUG}",
             "/api/health",

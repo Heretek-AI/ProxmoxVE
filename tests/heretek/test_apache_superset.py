@@ -422,7 +422,7 @@ class ApacheSupersetInstallerTests(unittest.TestCase):
         )
         driver = self._build_ct_updater_driver(sb)
         result = sb.run(driver)
-        sb.assert_exit(result, 0)
+        self.assertEqual(result.returncode, 0)
         sb.assert_call_order(
             "pypi.org",
             "uv venv",
@@ -453,7 +453,7 @@ class ApacheSupersetInstallerTests(unittest.TestCase):
         )
         driver = self._build_ct_updater_driver(sb)
         result = sb.run(driver, env_extra={"UV_FAIL_INSTALL": "1"})
-        sb.assert_exit(result, 1)
+        self.assertEqual(result.returncode, 1)
         sb.assert_no_calls("systemctl stop")
         sb.assert_file_content(
             sb.rootfs_path("opt/apache-superset/.installed-version"), "6.0.0\n"
@@ -470,7 +470,7 @@ class ApacheSupersetInstallerTests(unittest.TestCase):
         )
         driver = self._build_ct_updater_driver(sb)
         result = sb.run(driver, env_extra={"CLI_FAIL_MIGRATE": "1"})
-        sb.assert_exit(result, 1)
+        self.assertEqual(result.returncode, 1)
         sb.assert_call_order(
             "apache-superset db upgrade",
             "systemctl restart apache-superset",

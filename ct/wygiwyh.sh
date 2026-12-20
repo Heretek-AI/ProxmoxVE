@@ -199,7 +199,7 @@ wygiwyh_stage_release() {
   rm -f "$tmp_tar"
 
   if [[ -d "${app_next}/frontend" ]]; then
-    if ! (cd "${app_next}/frontend" && NODE_OPTIONS="${wygiwyh_operator_node_options:---max-old-space-size=768}" npm ci --no-audit --no-fund >/dev/null 2>&1 && NODE_OPTIONS="${wygiwyh_operator_node_options:---max-old-space-size=768}" npm run build >/dev/null 2>&1); then
+    if ! (cd "${app_next}/frontend" && wygiwyh_build_opts="${wygiwyh_operator_node_options}"; wygiwyh_build_opts="${wygiwyh_build_opts%%--max-old-space-size*}"; export NODE_OPTIONS="${wygiwyh_build_opts:+${wygiwyh_build_opts} }--max-old-space-size=768"; npm ci --no-audit --no-fund >/dev/null 2>&1 && npm run build >/dev/null 2>&1); then
       rm -rf "$app_next"
       return 1
     fi

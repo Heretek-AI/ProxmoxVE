@@ -195,7 +195,9 @@ if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "${0}" ]]; then
     msg_info "Building WYGIWYH Frontend"
     (
       cd "${WYGIWYH_ROOT}/app/frontend"
-      export NODE_OPTIONS="${wygiwyh_operator_node_options:---max-old-space-size=768}"
+      wygiwyh_build_node_options="${wygiwyh_operator_node_options}"
+      wygiwyh_build_node_options="${wygiwyh_build_node_options%%--max-old-space-size*}"
+      export NODE_OPTIONS="${wygiwyh_build_node_options:+${wygiwyh_build_node_options} }--max-old-space-size=768"
       $STD npm ci --no-audit --no-fund
       $STD npm run build
     )

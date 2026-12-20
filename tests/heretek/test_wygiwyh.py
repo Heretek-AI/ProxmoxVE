@@ -175,6 +175,10 @@ class WygiwyhInstallerTests(unittest.TestCase):
         self.assertIn(capture, self.ct)
         update_body = self.ct[self.ct.index("function update_script()"):]
         self.assertLess(update_body.index(capture), update_body.index("setup_nodejs"))
+        # setup_nodejs appends its own --max-old-space-size to NODE_OPTIONS;
+        # the build must strip it or Node keeps the last (larger) flag.
+        for text in (self.ct, self.installer):
+            self.assertIn("%%--max-old-space-size*", text)
 
     def test_metadata(self) -> None:
         self.assertEqual(self.meta["slug"], "wygiwyh")

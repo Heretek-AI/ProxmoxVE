@@ -159,7 +159,9 @@ opencti_health_once() {
 opencti_wait_for_health() {
   local port deadline
   port="$(opencti_env_port)"
-  deadline=$((SECONDS + 240))
+  local health_timeout="${OPENCTI_HEALTH_TIMEOUT_SECS:-240}"
+  [[ "$health_timeout" =~ ^[0-9]+$ ]] || health_timeout=240
+  deadline=$((SECONDS + health_timeout))
   while (( SECONDS < deadline )); do
     if opencti_health_once "$port"; then
       return 0

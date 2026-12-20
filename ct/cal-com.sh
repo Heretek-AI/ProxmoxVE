@@ -161,7 +161,7 @@ function update_script() {
     export HOME="${build_tmp}/home"
     mkdir -p "$HOME"
     : >"${HOME}/.npmrc"
-    export NEXT_PUBLIC_WEBAPP_URL="http://NEXT_PUBLIC_WEBAPP_URL_PLACEHOLDER"
+    export NEXT_PUBLIC_WEBAPP_URL="https://NEXT_PUBLIC_WEBAPP_URL_PLACEHOLDER"
     export DATABASE_URL="postgresql://postgres:postgres@localhost:5432/calendso"
     export DATABASE_DIRECT_URL="postgresql://postgres:postgres@localhost:5432/calendso"
     export NEXTAUTH_SECRET="secret"

@@ -239,5 +239,5 @@ description
 
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:$(mermaid_live_editor_config_port)${CL}"
+echo -e "${INFO}${YW} Access it using the following URL (plain HTTP):${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:$(mermaid_live_editor_config_port)${CL}"

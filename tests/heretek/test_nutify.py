@@ -63,7 +63,10 @@ class NutifySettingsTests(unittest.TestCase):
                             encoding="utf-8",
                         )
                     env_file = tmp / "nutify.env"
-                    env_file.write_text(f"NUTIFY_VAR={relocated}\n", encoding="utf-8")
+                    env_file.write_text(
+                        f"NUTIFY_VAR={default_var}\nNUTIFY_VAR={relocated}\n",
+                        encoding="utf-8",
+                    )
                     script = (
                         helpers
                         + f'\nNUTIFY_ENV_FILE="{env_file}"\n'

@@ -28,7 +28,7 @@ nutify_version_valid() {
 
 nutify_env_value() {
   local key="$1"
-  local line
+  local line found=""
   [[ -r "$NUTIFY_ENV_FILE" ]] || return 1
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line%%$'\r'}"
@@ -46,9 +46,12 @@ nutify_env_value() {
         val="${val:1:${#val}-2}"
       fi
     fi
-    printf '%s\n' "$val"
-    return 0
+    found="$val"
   done < "$NUTIFY_ENV_FILE"
+  if [[ -n "$found" ]]; then
+    printf '%s\n' "$found"
+    return 0
+  fi
   return 1
 }
 

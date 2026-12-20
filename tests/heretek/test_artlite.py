@@ -661,6 +661,24 @@ class InstallScriptTests(unittest.TestCase):
         )
         self.assertIn("rc=1", r_manifest_miss.stdout, r_manifest_miss.stdout + r_manifest_miss.stderr)
 
+        r_explicit_pin = run_bash(
+            script_prefix
+            + 'ARTLITE_VERSION="0.1.0" '
+            + 'MOCK_REG_BODY=\'{"packages":{"artlite":{"version":"0.2.0"}}}\' '
+            + 'MOCK_MANIFEST_BODY=\'{"package":"artlite","releases":{"0.1.0":{"linux-x86_64":{"sha256":"abc"}}}}\' '
+            + 'artlite_tap_available; echo rc=$?'
+        )
+        self.assertIn("rc=0", r_explicit_pin.stdout, r_explicit_pin.stdout + r_explicit_pin.stderr)
+
+        r_explicit_unpub = run_bash(
+            script_prefix
+            + 'ARTLITE_VERSION="0.2.0" '
+            + 'MOCK_REG_BODY=\'{"packages":{"artlite":{"version":"0.1.0"}}}\' '
+            + 'MOCK_MANIFEST_BODY=\'{"package":"artlite","releases":{"0.1.0":{"linux-x86_64":{"sha256":"abc"}}}}\' '
+            + 'artlite_tap_available; echo rc=$?'
+        )
+        self.assertIn("rc=1", r_explicit_unpub.stdout, r_explicit_unpub.stdout + r_explicit_unpub.stderr)
+
     def test_shellcheck_severity_warning(self):
         exe = SHELLCHECK if Path(SHELLCHECK).is_file() else None
         if exe is None:

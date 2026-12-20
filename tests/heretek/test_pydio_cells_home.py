@@ -341,6 +341,52 @@ class PydioCellsHomeInstallerTests(unittest.TestCase):
         self.assertIn("PYDIO_CELLS_HOME_ADMIN_PASSWORD=adminsecret", content)
         self.assertIn("PYDIO_CELLS_HOME_ADMIN_USER=admin", content)
 
+    def test_verify_binary_version_validates_latest_and_pinned(self) -> None:
+        fn = _extract_function(
+            self.installer, "pydio_cells_home_verify_binary_version"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_ok = Path(tmp) / "cells_ok"
+            fake_ok.write_text("#!/usr/bin/env bash\necho 'Pydio Cells Home 4.4.19'\n")
+            fake_ok.chmod(0o755)
+            fake_empty = Path(tmp) / "cells_empty"
+            fake_empty.write_text("#!/usr/bin/env bash\nprintf '   \\n'\n")
+            fake_empty.chmod(0o755)
+            fake_fail = Path(tmp) / "cells_fail"
+            fake_fail.write_text("#!/usr/bin/env bash\necho 'boom' >&2; exit 2\n")
+            fake_fail.chmod(0o755)
+
+            prefix = "msg_error() { printf 'ERR %s\\n' \"$*\" >&2; }\n" + fn + "\n"
+            r_latest_ok = self.run_bash(
+                prefix + f'pydio_cells_home_verify_binary_version "{fake_ok}" "latest"'
+            )
+            self.assertEqual(r_latest_ok.returncode, 0, r_latest_ok.stderr)
+
+            r_latest_empty = self.run_bash(
+                prefix
+                + f'pydio_cells_home_verify_binary_version "{fake_empty}" "latest"'
+            )
+            self.assertNotEqual(r_latest_empty.returncode, 0)
+            self.assertIn("empty output", r_latest_empty.stderr)
+
+            r_latest_fail = self.run_bash(
+                prefix
+                + f'pydio_cells_home_verify_binary_version "{fake_fail}" "latest"'
+            )
+            self.assertNotEqual(r_latest_fail.returncode, 0)
+            self.assertIn("version failed", r_latest_fail.stderr)
+
+            r_pin_ok = self.run_bash(
+                prefix + f'pydio_cells_home_verify_binary_version "{fake_ok}" "4.4.19"'
+            )
+            self.assertEqual(r_pin_ok.returncode, 0, r_pin_ok.stderr)
+
+            r_pin_mismatch = self.run_bash(
+                prefix + f'pydio_cells_home_verify_binary_version "{fake_ok}" "4.5.0"'
+            )
+            self.assertNotEqual(r_pin_mismatch.returncode, 0)
+            self.assertIn("does not match the pinned 4.5.0", r_pin_mismatch.stderr)
+
     # --- structural: ct script ---------------------------------------
 
     def test_ct_first_three_lines_fixed(self) -> None:

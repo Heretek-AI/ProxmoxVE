@@ -701,8 +701,10 @@ timeout = 5
         self.assertIn("/opt/hickory-dns/etc/hickory-dns/named.toml", notes)
         self.assertIn("no upstream binary release assets exist", notes)
         self.assertIn("systemctl restart hickory-dns", notes)
+        self.assertIn("0.26.4_1", notes)
         self.assertIn("portable x86-64-v2", notes)
         self.assertIn("no AVX-512 requirement", notes)
+        self.assertIn("may still require AVX-512", notes)
         self.assertNotIn("CPU requirement", notes)
         self.assertNotIn("releases-shaped manifest", notes)
 

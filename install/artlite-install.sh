@@ -97,10 +97,13 @@ artlite_validate_inputs() {
 artlite_tap_available() {
   local base="${TAP_RELEASE_BASE:-}"
   local arch="${TAP_ARCH:-linux-x86_64}"
+  local ver="${ARTLITE_VERSION:-latest}"
   if [[ -z "$base" ]]; then
-    local reg ver repo="${TAP_REPO:-Heretek-AI/homebrew-tap}"
-    reg="$(curl -fsSL --proto '=https' --tlsv1.2 --max-time 15 "https://raw.githubusercontent.com/${repo}/main/pkg/packages.json" 2>/dev/null)" || return 1
-    ver="$(printf '%s' "$reg" | python3 -c '
+    local repo="${TAP_REPO:-Heretek-AI/homebrew-tap}"
+    if [[ "$ver" == "latest" ]]; then
+      local reg
+      reg="$(curl -fsSL --proto '=https' --tlsv1.2 --max-time 15 "https://raw.githubusercontent.com/${repo}/main/pkg/packages.json" 2>/dev/null)" || return 1
+      ver="$(printf '%s' "$reg" | python3 -c '
 import json, sys
 try:
     data = json.load(sys.stdin)
@@ -112,7 +115,10 @@ if isinstance(entry, dict) and isinstance(entry.get("version"), str):
     if ver:
         print(ver)
 ' "artlite")" || return 1
-    [[ -n "$ver" ]] || return 1
+      [[ -n "$ver" ]] || return 1
+    elif [[ ! "$ver" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$ver" == *..* ]]; then
+      return 1
+    fi
     base="https://github.com/${repo}/releases/download/artlite-${ver}"
   fi
   local tmp found

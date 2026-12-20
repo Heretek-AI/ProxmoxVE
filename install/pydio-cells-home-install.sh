@@ -376,6 +376,25 @@ curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/h
 source /usr/local/lib/heretek/tap-pkg.func
 msg_ok "Fetched tap-pkg helper"
 
+pydio_cells_home_verify_binary_version() {
+  local cells_bin="${1:-/opt/pydio-cells-home/current/bin/cells}"
+  local expected="${2:-${PYDIO_CELLS_HOME_VERSION:-latest}}"
+  local version_out
+  if ! version_out="$("$cells_bin" version 2>&1)"; then
+    msg_error "Tap package activated but ${cells_bin} version failed: ${version_out}"
+    return 1
+  fi
+  if [[ -z "${version_out//[[:space:]]/}" ]]; then
+    msg_error "Tap package activated but ${cells_bin} version produced empty output; refusing to enable a broken service."
+    return 1
+  fi
+  if [[ "$expected" != "latest" && "$version_out" != *"$expected"* ]]; then
+    msg_error "Tap package activated but its version does not match the pinned ${expected}; refusing to enable a mismatched service."
+    return 1
+  fi
+  return 0
+}
+
 msg_info "Installing Pydio Cells Home from the homebrew-tap standalone release"
 if ! tap_pkg_install pydio-cells-home "$PYDIO_CELLS_HOME_VERSION" "$TAP_ARCH"; then
   msg_error "Tap install of pydio-cells-home failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=pydio-cells-home); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
@@ -385,12 +404,9 @@ if [[ ! -x /opt/pydio-cells-home/current/bin/cells ]]; then
   msg_error "Tap package activated but /opt/pydio-cells-home/current/bin/cells is missing or not executable."
   exit 1
 fi
-pydio_cells_home_version_out="$(/opt/pydio-cells-home/current/bin/cells version 2>&1 || true)"
-if [[ "$PYDIO_CELLS_HOME_VERSION" != "latest" && "$pydio_cells_home_version_out" != *"$PYDIO_CELLS_HOME_VERSION"* ]]; then
-  msg_error "Tap package activated but its version does not match the pinned ${PYDIO_CELLS_HOME_VERSION}; refusing to enable a mismatched service."
+if ! pydio_cells_home_verify_binary_version /opt/pydio-cells-home/current/bin/cells "$PYDIO_CELLS_HOME_VERSION"; then
   exit 1
 fi
-unset pydio_cells_home_version_out
 ln -sf /opt/pydio-cells-home/current/bin/cells /usr/local/bin/cells
 ln -sf /opt/pydio-cells-home/current/bin/cells-fuse /usr/local/bin/cells-fuse
 msg_ok "Installed Pydio Cells Home ${PYDIO_CELLS_HOME_VERSION} from the tap"

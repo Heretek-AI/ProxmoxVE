@@ -45,7 +45,7 @@
             "type": "info"
         },
         {
-            "text": "CPU compatibility: the standalone linux-x86_64 tap binary is a portable x86-64-v2 build with no AVX-512 requirement.",
+            "text": "CPU compatibility: starting with 0.26.4_1 and later portable builds, the standalone linux-x86_64 tap binary is a portable x86-64-v2 build with no AVX-512 requirement. Warning: older pinned releases (for example HICKORY_DNS_VERSION=0.26.4) may still require AVX-512 CPU features and will be rejected by the execution probe on hosts lacking them.",
             "type": "info"
         }
     ]

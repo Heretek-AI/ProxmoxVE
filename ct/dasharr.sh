@@ -382,6 +382,8 @@ dasharr_build_staging() {
 
   if ! (
     export HOME="${build_tmp}/home"
+    export RUSTUP_HOME="/root/.rustup"
+    export CARGO_HOME="/root/.cargo"
     export CI=true
     cd "${build_tmp}/src/frontend"
     npm ci --no-audit --no-fund --maxsockets 1 --fetch-retries=5 \
@@ -396,6 +398,8 @@ dasharr_build_staging() {
   if ! (
     export PATH="/root/.cargo/bin:${PATH}"
     export HOME="${build_tmp}/home"
+    export RUSTUP_HOME="/root/.rustup"
+    export CARGO_HOME="/root/.cargo"
     export SQLX_OFFLINE=true
     export SWAGGER_UI_DOWNLOAD_URL="file://${build_tmp}/swagger-ui.zip"
     cd "${build_tmp}/src"

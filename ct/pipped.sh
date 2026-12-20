@@ -511,6 +511,8 @@ pipped_build_staging() {
 
   if ! (
     export HOME="${build_tmp}/home"
+    export RUSTUP_HOME="/root/.rustup"
+    export CARGO_HOME="/root/.cargo"
     cd "${build_tmp}/backend"
     ./gradlew --no-daemon shadowJar
   ); then
@@ -527,6 +529,8 @@ pipped_build_staging() {
 
   if ! (
     export HOME="${build_tmp}/home"
+    export RUSTUP_HOME="/root/.rustup"
+    export CARGO_HOME="/root/.cargo"
     export CI=true
     unset VITE_PIPED_INSTANCES || true
     export VITE_PIPED_API="https://PIPPED_API_HOST_PLACEHOLDER"
@@ -548,6 +552,8 @@ pipped_build_staging() {
   if ! (
     export PATH="/root/.cargo/bin:${PATH}"
     export HOME="${build_tmp}/home"
+    export RUSTUP_HOME="/root/.rustup"
+    export CARGO_HOME="/root/.cargo"
     cd "${build_tmp}/proxy"
     cargo install --locked --root "${build_tmp}/proxy-root" --path .
   ); then
@@ -586,6 +592,8 @@ PY
 
   if ! (
     export HOME="${build_tmp}/home"
+    export RUSTUP_HOME="/root/.rustup"
+    export CARGO_HOME="/root/.cargo"
     export CI=true
     cd "${build_tmp}/bg-helper"
     bun install --ignore-scripts --frozen-lockfile --backend=copyfile

@@ -505,6 +505,8 @@ mkdir -p "${STAGING_DIR}/bin" "${LIBEXEC_DIR}/frontend"
 
 (
   export HOME="${BUILD_TMP}/home"
+  export RUSTUP_HOME="/root/.rustup"
+  export CARGO_HOME="/root/.cargo"
   export CI=true
   cd "${BUILD_TMP}/src/frontend"
   $STD npm ci --no-audit --no-fund --maxsockets 1 --fetch-retries=5 \
@@ -515,6 +517,8 @@ cp -a "${BUILD_TMP}/src/frontend/dist/." "${LIBEXEC_DIR}/frontend/"
 
 (
   export HOME="${BUILD_TMP}/home"
+  export RUSTUP_HOME="/root/.rustup"
+  export CARGO_HOME="/root/.cargo"
   export SQLX_OFFLINE=true
   export SWAGGER_UI_DOWNLOAD_URL="file://${BUILD_TMP}/swagger-ui.zip"
   cd "${BUILD_TMP}/src"

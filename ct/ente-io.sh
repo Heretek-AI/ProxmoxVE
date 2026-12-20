@@ -423,6 +423,8 @@ PY
 
   if ! (
     export HOME="${build_tmp}/home"
+    export RUSTUP_HOME="/root/.rustup"
+    export CARGO_HOME="/root/.cargo"
     export CGO_ENABLED=0
     export GIT_COMMIT="${version:0:7}"
     cd "${build_tmp}/src/server"
@@ -439,6 +441,8 @@ PY
   if ! (
     export PATH="/root/.cargo/bin:${PATH}"
     export HOME="${build_tmp}/home"
+    export RUSTUP_HOME="/root/.rustup"
+    export CARGO_HOME="/root/.cargo"
     export CI=true
     export NEXT_TELEMETRY_DISABLED=1
     export NEXT_PUBLIC_ENTE_ENDPOINT="ENTE_API_ORIGIN_PLACEHOLDER"

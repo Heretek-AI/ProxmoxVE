@@ -494,6 +494,19 @@ DISABLE_REGISTRATION:false
         ):
             self.assertIn(line, self.installer, line)
 
+    def test_rustup_toolchain_env_survives_isolated_build_home(self) -> None:
+        for name, text in (("ct", self.ct), ("install", self.installer)):
+            home_overrides = text.count('export HOME="${BUILD_TMP}/home"') + text.count(
+                'export HOME="${build_tmp}/home"'
+            )
+            self.assertGreater(home_overrides, 0, name)
+            self.assertEqual(
+                text.count('export RUSTUP_HOME="/root/.rustup"'), home_overrides, name
+            )
+            self.assertEqual(
+                text.count('export CARGO_HOME="/root/.cargo"'), home_overrides, name
+            )
+
     def test_ct_update_stages_natively_and_probes(self) -> None:
         self.assertIn("pipped_build_staging", self.ct)
         self.assertIn("pipped_rollback_and_probe", self.ct)
@@ -512,15 +525,26 @@ DISABLE_REGISTRATION:false
     def test_postgresql_and_runtime_dependencies(self) -> None:
         self.assertIn('PG_VERSION="17" setup_postgresql', self.installer)
         self.assertIn('JAVA_VERSION="21" setup_java', self.installer)
-        self.assertIn('NODE_VERSION="24" NODE_MODULE="pnpm" setup_nodejs', self.installer)
+        self.assertIn(
+            'NODE_VERSION="24" NODE_MODULE="pnpm" setup_nodejs', self.installer
+        )
         self.assertIn("setup_rust", self.installer)
         self.assertIn('PG_DB_NAME="pipped"', self.installer)
         self.assertIn('PG_DB_USER="pipped"', self.installer)
         self.assertIn('PG_DB_PASS="$pipped_db_password"', self.installer)
         self.assertIn('PG_DB_CREDS_FILE="$PIPPED_DB_CREDS_FILE"', self.installer)
         self.assertIn("/root/pipped-db-credentials.txt", self.installer)
-        deps = self.installer.split("apt install -y")[1].split("if ! command -v nginx")[0]
-        for pkg in ("build-essential", "cmake", "nginx", "openssl", "pkg-config", "zstd"):
+        deps = self.installer.split("apt install -y")[1].split("if ! command -v nginx")[
+            0
+        ]
+        for pkg in (
+            "build-essential",
+            "cmake",
+            "nginx",
+            "openssl",
+            "pkg-config",
+            "zstd",
+        ):
             self.assertIn(pkg, deps)
         self.assertIn('export BUN_INSTALL="/opt/bun"', self.installer)
         self.assertIn("https://bun.sh/install", self.installer)

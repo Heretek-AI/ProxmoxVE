@@ -336,6 +336,19 @@ class EnteIoInstallerTests(unittest.TestCase):
         self.assertIn("npm run build:photos", self.installer)
         self.assertIn("npm run build:albums", self.installer)
 
+    def test_rustup_toolchain_env_survives_isolated_build_home(self) -> None:
+        for name, text in (("ct", self.ct), ("install", self.installer)):
+            home_overrides = text.count('export HOME="${BUILD_TMP}/home"') + text.count(
+                'export HOME="${build_tmp}/home"'
+            )
+            self.assertGreater(home_overrides, 0, name)
+            self.assertEqual(
+                text.count('export RUSTUP_HOME="/root/.rustup"'), home_overrides, name
+            )
+            self.assertEqual(
+                text.count('export CARGO_HOME="/root/.cargo"'), home_overrides, name
+            )
+
     def test_ct_update_stages_natively_and_gates_version_marker(self) -> None:
         self.assertIn("ente_io_build_staging", self.ct)
         self.assertIn("ente_io_rollback_and_probe", self.ct)
@@ -344,8 +357,20 @@ class EnteIoInstallerTests(unittest.TestCase):
         self.assertIn("is already at ${target_version:0:12}", self.ct)
 
     def test_dependencies_and_postgresql16_core_helpers(self) -> None:
-        deps = self.installer.split("$STD apt install -y")[1].split("if ! command -v nginx")[0]
-        for pkg in ("build-essential", "ca-certificates", "curl", "jq", "nginx", "openssl", "pkg-config", "python3", "zstd"):
+        deps = self.installer.split("$STD apt install -y")[1].split(
+            "if ! command -v nginx"
+        )[0]
+        for pkg in (
+            "build-essential",
+            "ca-certificates",
+            "curl",
+            "jq",
+            "nginx",
+            "openssl",
+            "pkg-config",
+            "python3",
+            "zstd",
+        ):
             self.assertIn(pkg, deps)
         self.assertIn("setup_go", self.installer)
         self.assertIn('NODE_VERSION="24" setup_nodejs', self.installer)

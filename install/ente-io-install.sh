@@ -559,6 +559,8 @@ mkdir -p "${STAGING_DIR}/bin" "${LIBEXEC_DIR}/museum" "${LIBEXEC_DIR}/web/photos
 
 (
   export HOME="${BUILD_TMP}/home"
+  export RUSTUP_HOME="/root/.rustup"
+  export CARGO_HOME="/root/.cargo"
   export CGO_ENABLED=0
   export GIT_COMMIT="${TARGET_VERSION:0:7}"
   cd "${BUILD_TMP}/src/server"
@@ -571,6 +573,8 @@ cp -a "${BUILD_TMP}/src/server/web-templates" "${LIBEXEC_DIR}/museum/web-templat
 
 (
   export HOME="${BUILD_TMP}/home"
+  export RUSTUP_HOME="/root/.rustup"
+  export CARGO_HOME="/root/.cargo"
   export CI=true
   export NEXT_TELEMETRY_DISABLED=1
   export NEXT_PUBLIC_ENTE_ENDPOINT="ENTE_API_ORIGIN_PLACEHOLDER"

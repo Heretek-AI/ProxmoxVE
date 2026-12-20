@@ -404,9 +404,22 @@ class DasharrInstallerTests(unittest.TestCase):
         self.assertIn("SWAGGER_UI_DOWNLOAD_URL=", self.installer)
         self.assertIn("sha256sum -c -", self.installer)
         self.assertIn(
-            "curl -fsSL \"${CURL_HTTPS_OPTS[@]}\" --connect-timeout 10",
+            'curl -fsSL "${CURL_HTTPS_OPTS[@]}" --connect-timeout 10',
             self.installer,
         )
+
+    def test_rustup_toolchain_env_survives_isolated_build_home(self) -> None:
+        for name, text in (("ct", self.ct), ("install", self.installer)):
+            home_overrides = text.count('export HOME="${BUILD_TMP}/home"') + text.count(
+                'export HOME="${build_tmp}/home"'
+            )
+            self.assertGreater(home_overrides, 0, name)
+            self.assertEqual(
+                text.count('export RUSTUP_HOME="/root/.rustup"'), home_overrides, name
+            )
+            self.assertEqual(
+                text.count('export CARGO_HOME="/root/.cargo"'), home_overrides, name
+            )
 
     def test_ct_update_stages_natively_and_gates_version_marker(self) -> None:
         self.assertIn("dasharr_build_staging", self.ct)

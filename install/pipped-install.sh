@@ -727,6 +727,8 @@ mkdir -p "${STAGING_DIR}/bin" "${STAGING_DIR}/share/pipped" "${LIBEXEC_DIR}/fron
 
 (
   export HOME="${BUILD_TMP}/home"
+  export RUSTUP_HOME="/root/.rustup"
+  export CARGO_HOME="/root/.cargo"
   cd "${BUILD_TMP}/backend"
   $STD ./gradlew --no-daemon shadowJar
 )
@@ -740,6 +742,8 @@ printf '%s\n' "$TARGET_VERSION" >"${LIBEXEC_DIR}/VERSION"
 
 (
   export HOME="${BUILD_TMP}/home"
+  export RUSTUP_HOME="/root/.rustup"
+  export CARGO_HOME="/root/.cargo"
   export CI=true
   unset VITE_PIPED_INSTANCES || true
   export VITE_PIPED_API="https://PIPPED_API_HOST_PLACEHOLDER"
@@ -757,6 +761,8 @@ cp -a "${BUILD_TMP}/frontend/dist/." "${LIBEXEC_DIR}/frontend/"
 
 (
   export HOME="${BUILD_TMP}/home"
+  export RUSTUP_HOME="/root/.rustup"
+  export CARGO_HOME="/root/.cargo"
   cd "${BUILD_TMP}/proxy"
   $STD cargo install --locked --root "${build_tmp:-${BUILD_TMP}}/proxy-root" --path .
 )
@@ -789,6 +795,8 @@ PY
 
 (
   export HOME="${BUILD_TMP}/home"
+  export RUSTUP_HOME="/root/.rustup"
+  export CARGO_HOME="/root/.cargo"
   export CI=true
   cd "${BUILD_TMP}/bg-helper"
   $STD bun install --frozen-lockfile --backend=copyfile

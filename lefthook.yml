@@ -5,11 +5,9 @@
 #   * When a tool is not installed, the job prints
 #     `WARN: <tool> not installed; skipping <check>` and that check is skipped, so a
 #     workstation without the full toolchain can still commit.
-#   * Export LEFTHOOK_STRICT=1 to turn every missing required tool into a hard failure.
-#     CI must set it, so a missing tool can never silently disable a gate.
-#   * CI=true (set by GitHub Actions) also fails closed for typos specifically,
-#     so CI can never silently skip the spell check; locally (no CI env) a
-#     missing typos binary stays a fast WARN-skip.
+#   * Missing required tools FAIL CLOSED by default (LEFTHOOK_STRICT unset or !=0).
+#     Set LEFTHOOK_STRICT=0 only as an explicit local opt-out; CI still enforces every gate
+#     and the anti-bypass CI step refuses merges that skipped gates.
 #   * An installed tool that fails always fails the job, except the checks explicitly
 #     documented below as advisory (fallow/tach/skylos/cargo-machete/cargo-deny/cppcheck/qlty on pre-push).
 min_version: 2.2.4
@@ -38,7 +36,7 @@ pre-commit:
       run: |
         if ! command -v gitleaks >/dev/null 2>&1; then
           echo "WARN: gitleaks not installed; skipping secret scan."
-          if [ "${LEFTHOOK_STRICT:-0}" = "1" ]; then exit 1; fi
+          if [ "${LEFTHOOK_STRICT:-1}" != "0" ]; then echo "ERROR: required tool missing (set LEFTHOOK_STRICT=0 only to explicitly skip local gates; CI still enforces them)." >&2; exit 1; fi
           exit 0
         fi
         gitleaks protect --staged --redact --no-banner
@@ -56,7 +54,7 @@ pre-commit:
         fi
         if [ -z "$validator" ]; then
           echo "WARN: neither jq nor python3 is installed; skipping JSON validation."
-          if [ "${LEFTHOOK_STRICT:-0}" = "1" ]; then exit 1; fi
+          if [ "${LEFTHOOK_STRICT:-1}" != "0" ]; then echo "ERROR: required tool missing (set LEFTHOOK_STRICT=0 only to explicitly skip local gates; CI still enforces them)." >&2; exit 1; fi
           exit 0
         fi
         for f in {staged_files}; do
@@ -77,21 +75,15 @@ pre-commit:
           taplo fmt {staged_files}
         else
           echo "WARN: neither tombi nor taplo is installed; skipping TOML format check."
-          if [ "${LEFTHOOK_STRICT:-0}" = "1" ]; then exit 1; fi
+          if [ "${LEFTHOOK_STRICT:-1}" != "0" ]; then echo "ERROR: required tool missing (set LEFTHOOK_STRICT=0 only to explicitly skip local gates; CI still enforces them)." >&2; exit 1; fi
           exit 0
         fi
 
     - name: typos
       run: |
         if ! command -v typos >/dev/null 2>&1; then
-          # Fail closed in CI (CI=true, always set by GitHub Actions) or
-          # strict mode; locally keep the fast WARN-skip so a workstation
-          # without the toolchain can still commit.
-          if [ "${LEFTHOOK_STRICT:-0}" = "1" ] || [ "${CI:-}" = "true" ]; then
-            echo "ERROR: typos not installed; failing closed in CI/strict mode. Install the pinned typos 1.53.0 (see the typos job in .github/workflows/heretek-pr-checks.yml)."
-            exit 1
-          fi
           echo "WARN: typos not installed; skipping source spell check."
+          if [ "${LEFTHOOK_STRICT:-1}" != "0" ]; then echo "ERROR: required tool missing (set LEFTHOOK_STRICT=0 only to explicitly skip local gates; CI still enforces them)." >&2; exit 1; fi
           exit 0
         fi
         typos {staged_files}
@@ -102,7 +94,7 @@ pre-commit:
       run: |
         if ! command -v rumdl >/dev/null 2>&1; then
           echo "WARN: rumdl not installed; skipping Markdown lint."
-          if [ "${LEFTHOOK_STRICT:-0}" = "1" ]; then exit 1; fi
+          if [ "${LEFTHOOK_STRICT:-1}" != "0" ]; then echo "ERROR: required tool missing (set LEFTHOOK_STRICT=0 only to explicitly skip local gates; CI still enforces them)." >&2; exit 1; fi
           exit 0
         fi
         rumdl check --fix {staged_files}
@@ -116,14 +108,14 @@ pre-commit:
           cmd="uvx --no-build agnix@0.65.1"
         else
           echo "WARN: agnix/uvx not installed; skipping agent config lint."
-          if [ "${LEFTHOOK_STRICT:-0}" = "1" ]; then exit 1; fi
+          if [ "${LEFTHOOK_STRICT:-1}" != "0" ]; then echo "ERROR: required tool missing (set LEFTHOOK_STRICT=0 only to explicitly skip local gates; CI still enforces them)." >&2; exit 1; fi
           exit 0
         fi
-        # Advisory by default. Set AGNIX_BLOCKING=1 to ratchet to a hard gate.
-        if [ "${AGNIX_BLOCKING:-0}" = "1" ]; then
+        # Blocking by default. Set AGNIX_BLOCKING=0 only to explicitly skip the local gate; CI still enforces agnix.
+        if [ "${AGNIX_BLOCKING:-1}" = "1" ]; then
           $cmd {staged_files}
         else
-          $cmd {staged_files} || echo "WARN: agnix reported agent-config findings (advisory)."
+          $cmd {staged_files} || { echo "ERROR: agnix reported agent-config findings." >&2; exit 1; }
         fi
 
     - name: shellcheck
@@ -148,13 +140,13 @@ pre-commit:
           actionlint -ignore 'reusable workflow call.*not following the format' {staged_files} || status=1
         else
           echo "WARN: actionlint not installed; skipping workflow syntax validation."
-          if [ "${LEFTHOOK_STRICT:-0}" = "1" ]; then status=1; fi
+          if [ "${LEFTHOOK_STRICT:-1}" != "0" ]; then echo "ERROR: required tool missing (set LEFTHOOK_STRICT=0 only to explicitly skip local gates; CI still enforces them)." >&2; status=1; fi
         fi
         if command -v zizmor >/dev/null 2>&1; then
           zizmor --format=plain {staged_files} || status=1
         else
           echo "WARN: zizmor not installed; skipping workflow security audit."
-          if [ "${LEFTHOOK_STRICT:-0}" = "1" ]; then status=1; fi
+          if [ "${LEFTHOOK_STRICT:-1}" != "0" ]; then echo "ERROR: required tool missing (set LEFTHOOK_STRICT=0 only to explicitly skip local gates; CI still enforces them)." >&2; status=1; fi
         fi
         if [ "$status" -ne 0 ]; then exit 1; fi
 
@@ -165,7 +157,7 @@ pre-push:
       run: |
         if ! command -v qlty >/dev/null 2>&1; then
           echo "WARN: qlty not installed; skipping Qlty lint."
-          if [ "${LEFTHOOK_STRICT:-0}" = "1" ]; then exit 1; fi
+          if [ "${LEFTHOOK_STRICT:-1}" != "0" ]; then echo "ERROR: required tool missing (set LEFTHOOK_STRICT=0 only to explicitly skip local gates; CI still enforces them)." >&2; exit 1; fi
           exit 0
         fi
         if [ ! -f .qlty/qlty.toml ]; then

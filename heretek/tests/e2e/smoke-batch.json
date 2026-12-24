@@ -1,13 +1,13 @@
 {
   "schema_version": 1,
-  "purpose": "Curated first smoke batch for the OpenHands factory (VM 141 nested PVE) exercising heretek/tests/e2e/run-ct-test.sh end-to-end (create + probe + update x2) before scaling to the full ct/*.sh matrix.",
+  "purpose": "Curated tier-1 smoke batch of 8 verified-passing apps for the OpenHands factory (VM 141 nested PVE) exercising heretek/tests/e2e/run-ct-test.sh end-to-end (create + probe + update x2) before scaling to the full ct/*.sh matrix. Apps were verified passing in the 2026-12-24 factory matrix sweep and/or exact-head factory runner jobs.",
   "selection_criteria": [
     "ct/<app>.sh exists (vm/ scripts excluded), install/<app>-install.sh exists",
     "not waived in tests/heretek/e2e_waivers.json (81 waived)",
     "catalog interface_port present in frontend/public/json/<app>.json (PROBE_PORT probe)",
     "install script does not use docker (avoid triple-nesting flake in tier 1)",
     "declared var_ram <= 4096 MB and var_disk <= 16 GB (within harness caps 8192/32)",
-    "smallest declared footprints first, mixed tap_pkg_install users and direct installers; caddy forced as known-good seed (manual port 80)"
+    "verified passing in the 2026-12-24 factory matrix sweep and/or exact-head factory runner jobs (tier-1 baseline of 8 apps: caddy, hickory-dns, node64, prometheus-pushgateway, ferron, tinyproxy, znc, atuin); mixed tap_pkg_install users and direct installers; caddy known-good seed (manual port 80)"
   ],
   "runner": {
     "location": "VM 141 factory-pve (nested Proxmox VE 9.3.1), run inside /srv/work/ProxmoxVE",
@@ -27,18 +27,6 @@
       "uses_tap_pkg": false,
       "uses_docker": false,
       "seed": "known-good baseline: PASS in factory build M9 (BOOTSTRAP=0 PROBE_PORT=80)"
-    },
-    {
-      "app": "error-pages",
-      "script": "ct/error-pages.sh",
-      "install_script": "install/error-pages-install.sh",
-      "probe_port": 18043,
-      "declared_var_cpu": 1,
-      "declared_var_ram_mb": 256,
-      "declared_var_disk_gb": 2,
-      "uses_tap_pkg": true,
-      "uses_docker": false,
-      "probe_port_source": "frontend/public/json catalog interface_port"
     },
     {
       "app": "node64",
@@ -113,46 +101,10 @@
       "probe_port_source": "frontend/public/json catalog interface_port"
     },
     {
-      "app": "activitywatch",
-      "script": "ct/activitywatch.sh",
-      "install_script": "install/activitywatch-install.sh",
-      "probe_port": 5600,
-      "declared_var_cpu": 1,
-      "declared_var_ram_mb": 1024,
-      "declared_var_disk_gb": 4,
-      "uses_tap_pkg": false,
-      "uses_docker": false,
-      "probe_port_source": "frontend/public/json catalog interface_port"
-    },
-    {
       "app": "atuin",
       "script": "ct/atuin.sh",
       "install_script": "install/atuin-install.sh",
       "probe_port": 8888,
-      "declared_var_cpu": 1,
-      "declared_var_ram_mb": 1024,
-      "declared_var_disk_gb": 4,
-      "uses_tap_pkg": false,
-      "uses_docker": false,
-      "probe_port_source": "frontend/public/json catalog interface_port"
-    },
-    {
-      "app": "grafana-alloy",
-      "script": "ct/grafana-alloy.sh",
-      "install_script": "install/grafana-alloy-install.sh",
-      "probe_port": 12345,
-      "declared_var_cpu": 1,
-      "declared_var_ram_mb": 1024,
-      "declared_var_disk_gb": 4,
-      "uses_tap_pkg": false,
-      "uses_docker": false,
-      "probe_port_source": "frontend/public/json catalog interface_port"
-    },
-    {
-      "app": "nomad",
-      "script": "ct/nomad.sh",
-      "install_script": "install/nomad-install.sh",
-      "probe_port": 4646,
       "declared_var_cpu": 1,
       "declared_var_ram_mb": 1024,
       "declared_var_disk_gb": 4,

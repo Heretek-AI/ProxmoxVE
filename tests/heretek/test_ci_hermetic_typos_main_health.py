@@ -6,11 +6,13 @@ Covered, with the actual shipped scripts executed (not copies):
 * Static gates hermetically reruns the heretek suite under
   ``env -i`` with ``TMPDIR=/tmp`` (an i2pd harness bug passed locally,
   where TMPDIR is outside /tmp, but failed in CI for weeks).
-* The lefthook ``typos`` job fails closed when ``CI=true`` (or
-  ``LEFTHOOK_STRICT=1``) and typos is missing, keeps the fast WARN-skip
-  locally, and invokes typos when it is present. CI installs a pinned,
-  checksum-verified typos + lefthook (heretek-pr-checks.yml) so the
-  fail-closed branch cannot fire on a missing binary in CI.
+* The lefthook ``typos`` job fails closed by default when typos is
+  missing (``LEFTHOOK_STRICT`` unset or ``!=0``, which also covers
+  ``CI=true`` and ``LEFTHOOK_STRICT=1``), skips with WARN only under the
+  explicit local opt-out ``LEFTHOOK_STRICT=0``, and invokes typos when
+  it is present. CI installs a pinned, checksum-verified typos +
+  lefthook (heretek-pr-checks.yml) so the fail-closed branch cannot
+  fire on a missing binary in CI.
 * ``main-health.yml`` is an hourly + dispatch alerter on main using only
   GITHUB_TOKEN, least-privilege permissions, and a single deduped
   tracking issue (label ``main-health`` + title marker): comment on
@@ -203,31 +205,50 @@ class LefthookTyposBehaviourTests(unittest.TestCase):
             timeout=30,
         )
 
-    def test_missing_typos_skips_locally_without_ci(self):
-        env = {"PATH": str(self.empty_bin), "HOME": str(self.root)}
+    def assert_missing_typos_fails_closed(self, env):
+        result = self.run_job(env)
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 1, output)
+        self.assertIn("WARN: typos not installed", output)
+        self.assertIn("ERROR: required tool missing", output)
+        self.assertIn("LEFTHOOK_STRICT=0", output)
+
+    def test_missing_typos_fails_closed_by_default_without_ci(self):
+        # Fleet-sync (Heretek-AI/.github@d83e83a) flipped the missing-tool
+        # policy: fail closed by default, local skip only via the explicit
+        # LEFTHOOK_STRICT=0 opt-out. Regression for #1389.
+        self.assert_missing_typos_fails_closed(
+            {"PATH": str(self.empty_bin), "HOME": str(self.root)}
+        )
+
+    def test_missing_typos_fails_closed_in_ci(self):
+        self.assert_missing_typos_fails_closed(
+            {
+                "PATH": str(self.empty_bin),
+                "HOME": str(self.root),
+                "CI": "true",
+            }
+        )
+
+    def test_missing_typos_fails_closed_in_strict_mode_without_ci(self):
+        self.assert_missing_typos_fails_closed(
+            {
+                "PATH": str(self.empty_bin),
+                "HOME": str(self.root),
+                "LEFTHOOK_STRICT": "1",
+            }
+        )
+
+    def test_missing_typos_skips_locally_with_strict_opt_out(self):
+        env = {
+            "PATH": str(self.empty_bin),
+            "HOME": str(self.root),
+            "LEFTHOOK_STRICT": "0",
+        }
         result = self.run_job(env)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("WARN: typos not installed", result.stdout + result.stderr)
-
-    def test_missing_typos_fails_closed_in_ci(self):
-        env = {
-            "PATH": str(self.empty_bin),
-            "HOME": str(self.root),
-            "CI": "true",
-        }
-        result = self.run_job(env)
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("ERROR: typos not installed", result.stdout + result.stderr)
-        self.assertNotIn("WARN: typos not installed", result.stdout + result.stderr)
-
-    def test_missing_typos_fails_closed_in_strict_mode_without_ci(self):
-        env = {
-            "PATH": str(self.empty_bin),
-            "HOME": str(self.root),
-            "LEFTHOOK_STRICT": "1",
-        }
-        result = self.run_job(env)
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertNotIn("ERROR: required tool missing", result.stdout + result.stderr)
 
     def test_present_typos_runs_in_ci(self):
         env = {

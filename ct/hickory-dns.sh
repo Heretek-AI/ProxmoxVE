@@ -37,6 +37,103 @@ catch_errors
 # formula etc/hickory-dns/named.toml, but survives 'current' swaps). The
 # service args match the formula: -c config -z zone/state directory.
 HICKORY_DNS_CONFIG_FILE="/opt/hickory-dns/etc/hickory-dns/named.toml"
+HICKORY_DNS_VAR_DIR="/opt/hickory-dns/var/hickory-dns"
+HICKORY_DNS_SERVICE_FILE="/etc/systemd/system/hickory-dns.service"
+
+# The unprivileged account the service runs as, resolved from the target
+# instead of assumed: Debian ships user 'nobody' in group 'nogroup' (there
+# is no 'nobody' group), while other distros use a 'nobody' group. Fall
+# Only a group that actually resolves on the target is accepted; there
+# is no primary-group fallback, which could silently pick an unrelated
+# group sharing the user's GID. Kept in sync with
+# install/hickory-dns-install.sh so updates can heal containers installed
+# before the unit carried User=/Group=.
+hickory_dns_service_user() {
+  if getent passwd nobody >/dev/null 2>&1; then
+    printf '%s\n' "nobody"
+    return 0
+  fi
+  return 1
+}
+
+hickory_dns_service_group() {
+  if getent group nogroup >/dev/null 2>&1; then
+    printf '%s\n' "nogroup"
+    return 0
+  fi
+  if getent group nobody >/dev/null 2>&1; then
+    printf '%s\n' "nobody"
+    return 0
+  fi
+  return 1
+}
+
+# Resolve the service account once per run and report it. Prints
+# "<user> <group>" on stdout; returns nonzero when neither resolves, so
+# callers fail closed instead of writing a unit systemd cannot start.
+hickory_dns_resolve_service_account() {
+  local user="" group=""
+  user="$(hickory_dns_service_user)" || return 1
+  group="$(hickory_dns_service_group "$user")" || return 1
+  if [[ -z "$user" || -z "$group" ]]; then
+    return 1
+  fi
+  printf '%s %s\n' "$user" "$group"
+}
+
+# Give the runtime account ownership of the config, its parent directory,
+# and the var tree so it can read its config and write zone/state files
+# while modes stay restrictive (0600/0700): ownership, not widened modes.
+hickory_dns_apply_service_ownership() {
+  local user="$1" group="$2"
+  chown "$user:$group" "$HICKORY_DNS_CONFIG_FILE" "$(dirname "$HICKORY_DNS_CONFIG_FILE")" || return 1
+  chown -R "$user:$group" "$HICKORY_DNS_VAR_DIR" || return 1
+}
+
+# (Re)write the systemd unit to run as the resolved unprivileged account.
+# Running via systemd User=/Group= means the process never starts as root,
+# so the binary's own root-only privilege drop (which defaults to group
+# 'nobody' and fails on Debian) is skipped. Arguments are the resolved
+# user and group.
+hickory_dns_write_service_unit() {
+  local user="$1" group="$2"
+  cat <<EOF >"$HICKORY_DNS_SERVICE_FILE"
+[Unit]
+Description=Hickory DNS authoritative, forwarding and stub resolver
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=$user
+Group=$group
+ExecStart=/usr/local/bin/hickory-dns -c ${HICKORY_DNS_CONFIG_FILE} -z ${HICKORY_DNS_VAR_DIR}
+WorkingDirectory=${HICKORY_DNS_VAR_DIR}
+Restart=on-failure
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
+# Heal an existing install: resolve the service account, fix ownership,
+# rewrite the unit with User=/Group=, and reload systemd. The editable
+# config itself is never touched beyond ownership, so operator listeners,
+# forwarders, and zones are preserved verbatim. Returns nonzero when the
+# account cannot be resolved or ownership cannot be applied.
+hickory_dns_heal_service_account() {
+  local service_account="" service_user="" service_group=""
+  service_account="$(hickory_dns_resolve_service_account)" || return 1
+  service_user="${service_account%% *}"
+  service_group="${service_account##* }"
+  hickory_dns_apply_service_ownership "$service_user" "$service_group" || return 1
+  mkdir -p "$(dirname "$HICKORY_DNS_SERVICE_FILE")"
+  hickory_dns_write_service_unit "$service_user" "$service_group" || return 1
+  systemctl daemon-reload || return 1
+  return 0
+}
 
 # First listen_addrs_ipv4 entry from the editable config, falling back to
 # the tap formula loopback bind 127.0.0.1 when unset or malformed.
@@ -168,6 +265,14 @@ hickory_dns_rollback_and_probe() {
   fi
   if tap_pkg_rollback hickory-dns; then
     ln -sf /opt/hickory-dns/current/bin/hickory-dns /usr/local/bin/hickory-dns
+    # Re-apply the healed unit/ownership so the rolled-back version runs
+    # as the unprivileged account instead of the pre-fix root unit. A heal
+    # failure here is a hard failure: restarting the old root unit would
+    # only re-enter the crash loop.
+    if ! hickory_dns_heal_service_account; then
+      msg_error "Rollback failed to restore the unprivileged service account (user nobody / group nogroup); check journalctl -u hickory-dns"
+      return 1
+    fi
     systemctl restart hickory-dns || true
     if hickory_dns_wait_for_dns; then
       msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
@@ -202,6 +307,21 @@ function update_script() {
 
   local version="${HICKORY_DNS_VERSION:-latest}"
 
+  # Heal installs made before the unit carried User=/Group= before touching
+  # the tap package: a root-started service makes the binary look up group
+  # 'nobody', which does not exist on Debian (it is 'nogroup'), so it
+  # crash-loops. Rewriting the unit and ownership here fixes the running
+  # service without touching the config contents (operator listeners,
+  # forwarders, and zones are preserved). Healing first also means a heal
+  # failure aborts before any tap swap, so there is nothing to roll back
+  # and no same-version no-op rollback can mask it.
+  msg_info "Ensuring the service runs as an unprivileged account"
+  if ! hickory_dns_heal_service_account; then
+    msg_error "Could not resolve or apply the unprivileged service account (user nobody / group nogroup); refusing to run ${APP} as root. Update aborted before any package change; check journalctl -u hickory-dns"
+    exit 1
+  fi
+  msg_ok "Service account ensured"
+
   msg_info "Updating ${APP} from the homebrew-tap standalone release"
   # tap_pkg_update only swaps current after download + checksum pass, so
   # a failure before the swap leaves the running version untouched. Roll
@@ -230,7 +350,7 @@ function update_script() {
   msg_ok "Updated ${APP} package"
 
   msg_info "Validating configuration against the updated binary"
-  if ! /opt/hickory-dns/current/bin/hickory-dns --validate -c "$HICKORY_DNS_CONFIG_FILE" -z /opt/hickory-dns/var/hickory-dns; then
+  if ! /opt/hickory-dns/current/bin/hickory-dns --validate -c "$HICKORY_DNS_CONFIG_FILE" -z "$HICKORY_DNS_VAR_DIR"; then
     msg_error "Configuration validation failed on the updated package; rolling back"
     hickory_dns_rollback_and_probe "$current_before"
     exit 1

@@ -343,6 +343,276 @@ class HickoryDnsInstallerTests(unittest.TestCase):
                         self.assertEqual(result.returncode, 0, result.stderr)
                         self.assertEqual(calls.read_text().splitlines(), [expected])
 
+    # --- behavioral: service account resolution (issue #1409) ---------
+
+    _ACCOUNT_FNS = (
+        "hickory_dns_service_user",
+        "hickory_dns_service_group",
+        "hickory_dns_resolve_service_account",
+        "hickory_dns_apply_service_ownership",
+        "hickory_dns_write_service_unit",
+    )
+
+    def _run_account_resolver(
+        self, source: str, passwd: str, group: str
+    ) -> subprocess.CompletedProcess:
+        helpers = "\n".join(_extract_function(source, name) for name in self._ACCOUNT_FNS)
+        # passwd/group are the set of names getent should resolve (""
+        # means absent); rebuild the stub accordingly.
+        def _case(db: str, name: str) -> str:
+            present = name in (passwd if db == "passwd" else group).split()
+            body = (
+                f"printf '%s\\\\n' '{name}:x:65534:65534::/nonexistent:/usr/sbin/nologin'"
+                if db == "passwd"
+                else f"printf '%s\\\\n' '{name}:x:65534:'"
+            )
+            return (
+                f"'{db} {name}') {body} ;; "
+                if present
+                else f"'{db} {name}') return 1 ;; "
+            )
+
+        stub = (
+            "getent() { case \"$1 $2\" in "
+            + _case("passwd", "nobody")
+            + _case("group", "nogroup")
+            + _case("group", "nobody")
+            + "*) return 1 ;; esac; }\n"
+        )
+        script = stub + helpers + "\nhickory_dns_resolve_service_account\n"
+        return self.run_bash(script)
+
+    def test_service_account_resolves_nogroup_on_debian(self) -> None:
+        for name, source in (("install", self.installer), ("ct", self.ct)):
+            with self.subTest(source=name):
+                proc = self._run_account_resolver(source, "nobody", "nogroup")
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(proc.stdout.strip(), "nobody nogroup")
+
+    def test_service_account_resolves_nobody_group_when_present(self) -> None:
+        for name, source in (("install", self.installer), ("ct", self.ct)):
+            with self.subTest(source=name):
+                proc = self._run_account_resolver(source, "nobody", "nobody")
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(proc.stdout.strip(), "nobody nobody")
+
+    def test_service_account_rejects_unresolved_group(self) -> None:
+        # No nogroup/nobody group (even if some other group owns the
+        # user's GID): resolution must fail closed, never silently pick
+        # an unrelated group.
+        for name, source in (("install", self.installer), ("ct", self.ct)):
+            with self.subTest(source=name):
+                proc = self._run_account_resolver(source, "nobody", "")
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertEqual(proc.stdout.strip(), "")
+
+    def test_service_account_fails_closed_without_nobody_user(self) -> None:
+        for name, source in (("install", self.installer), ("ct", self.ct)):
+            with self.subTest(source=name):
+                proc = self._run_account_resolver(source, "", "nogroup")
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertEqual(proc.stdout.strip(), "")
+
+    def test_write_service_unit_runs_as_unprivileged_account(self) -> None:
+        for name, source in (("install", self.installer), ("ct", self.ct)):
+            with self.subTest(source=name):
+                fn = _extract_function(source, "hickory_dns_write_service_unit")
+                with tempfile.TemporaryDirectory() as tmp:
+                    unit = Path(tmp) / "hickory-dns.service"
+                    script = (
+                        fn
+                        + f'\nHICKORY_DNS_SERVICE_FILE="{unit}"\n'
+                        + 'HICKORY_DNS_CONFIG_FILE="/opt/hickory-dns/etc/hickory-dns/named.toml"\n'
+                        + 'HICKORY_DNS_VAR_DIR="/opt/hickory-dns/var/hickory-dns"\n'
+                        + "hickory_dns_write_service_unit nobody nogroup\n"
+                    )
+                    result = self.run_bash(script)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    content = unit.read_text(encoding="utf-8")
+                self.assertIn("\nUser=nobody\n", content)
+                self.assertIn("\nGroup=nogroup\n", content)
+                self.assertIn(
+                    "ExecStart=/usr/local/bin/hickory-dns -c /opt/hickory-dns/etc/hickory-dns/named.toml -z /opt/hickory-dns/var/hickory-dns",
+                    content,
+                )
+                self.assertNotIn("drop_privileges", content)
+
+    def test_apply_service_ownership_chowns_without_widening_modes(self) -> None:
+        fn = _extract_function(self.installer, "hickory_dns_apply_service_ownership")
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "etc" / "hickory-dns" / "named.toml"
+            config.parent.mkdir(parents=True)
+            config.write_text('listen_port = 18053\n')
+            config.chmod(0o600)
+            var_dir = Path(tmp) / "var" / "hickory-dns"
+            var_dir.mkdir(parents=True)
+            var_dir.chmod(0o700)
+            calls = Path(tmp) / "calls"
+            script = (
+                fn
+                + f'\nHICKORY_DNS_CONFIG_FILE="{config}"\n'
+                + f'HICKORY_DNS_VAR_DIR="{var_dir}"\n'
+                + 'chown() { printf \'CHOWN %s\\n\' "$*" >> "' + str(calls) + '"; }\n'
+                + "hickory_dns_apply_service_ownership nobody nogroup\n"
+            )
+            result = self.run_bash(script)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            lines = calls.read_text(encoding="utf-8").splitlines()
+            file_mode = config.stat().st_mode & 0o777
+            dir_mode = var_dir.stat().st_mode & 0o777
+        self.assertEqual(len(lines), 2)
+        self.assertIn("nobody:nogroup", lines[0])
+        self.assertIn(str(config), lines[0])
+        self.assertTrue(lines[1].startswith("CHOWN -R nobody:nogroup "))
+        self.assertIn(str(var_dir), lines[1])
+        self.assertEqual(file_mode, 0o600)
+        self.assertEqual(dir_mode, 0o700)
+
+    def test_installer_and_ct_resolve_account_and_never_run_as_root(self) -> None:
+        for name, text in (("install", self.installer), ("ct", self.ct)):
+            self.assertIn("getent passwd nobody", text, name)
+            self.assertIn("getent group nogroup", text, name)
+            self.assertIn("getent group nobody", text, name)
+            self.assertIn('printf \'%s\\n\' "nogroup"', text, name)
+            self.assertNotIn("drop_privileges = false", text, name)
+            self.assertNotIn("drop_privileges=false", text, name)
+            self.assertNotIn("Group=nobody", text, name)
+            self.assertNotIn("id -g", text, name)
+            self.assertNotIn("cut -d:", text, name)
+
+    def test_ct_update_heals_service_account_before_probe(self) -> None:
+        self.assertIn("hickory_dns_heal_service_account", self.ct)
+        self.assertIn("Ensuring the service runs as an unprivileged account", self.ct)
+        self.assertIn("refusing to run ${APP} as root", self.ct)
+        heal = self.ct.index(
+            "hickory_dns_heal_service_account; then",
+            self.ct.index("function update_script"),
+        )
+        update = self.ct.index("tap_pkg_update hickory-dns")
+        validate = self.ct.index("Validating configuration against the updated binary")
+        restart = self.ct.index("Restarting Service")
+        # Healing runs before the tap swap, so a heal failure aborts with
+        # nothing changed and cannot be masked by a same-version no-op
+        # rollback; the unit is also on disk before validation.
+        self.assertLess(heal, update)
+        self.assertLess(heal, validate)
+        self.assertLess(heal, restart)
+        heal_block = self.ct[heal : heal + 400]
+        self.assertIn("Update aborted before any package change", heal_block)
+        self.assertNotIn("hickory_dns_rollback_and_probe", heal_block)
+        # Rollback re-applies the healed unit before restarting, and a heal
+        # failure there is hard (never masked with || true).
+        rollback_fn = _extract_function(self.ct, "hickory_dns_rollback_and_probe")
+        self.assertIn("hickory_dns_heal_service_account", rollback_fn)
+        self.assertNotIn("hickory_dns_heal_service_account || true", rollback_fn)
+        self.assertIn("Rollback failed to restore the unprivileged service account", rollback_fn)
+        self.assertLess(
+            rollback_fn.index("hickory_dns_heal_service_account"),
+            rollback_fn.index("systemctl restart hickory-dns"),
+        )
+
+    def test_rollback_heal_failure_is_hard(self) -> None:
+        fn = _extract_function(self.ct, "hickory_dns_rollback_and_probe")
+        harness = (
+            'APP="Hickory DNS"\n'
+            "msg_error() { printf 'ERR %s\\n' \"$1\" >&2; }\n"
+            "readlink() { printf '%s\\n' \"$FAKE_CURRENT\"; }\n"
+            "tap_pkg_rollback() { return 0; }\n"
+            "ln() { :; }\n"
+            "systemctl() { printf 'SYSTEMCTL %s\\n' \"$*\"; }\n"
+            "hickory_dns_heal_service_account() { return 1; }\n"
+            "hickory_dns_wait_for_dns() { return 0; }\n"
+            + fn
+            + '\nhickory_dns_rollback_and_probe "$BEFORE"; printf "RC=%s\\n" "$?"\n'
+        )
+        proc = self.run_bash(
+            "BEFORE=versions/0.25.0-linux-x86_64\n"
+            "FAKE_CURRENT=versions/0.26.4-linux-x86_64\n" + harness
+        )
+        # The rolled-back keg is never restarted on the stale root unit.
+        self.assertIn("RC=1", proc.stdout)
+        self.assertNotIn("SYSTEMCTL restart", proc.stdout)
+        self.assertIn("Rollback failed to restore the unprivileged service account", proc.stderr)
+
+    def test_ct_heal_preserves_operator_config_contents(self) -> None:
+        helpers = "\n".join(
+            _extract_function(self.ct, name)
+            for name in (
+                "hickory_dns_service_user",
+                "hickory_dns_service_group",
+                "hickory_dns_resolve_service_account",
+                "hickory_dns_apply_service_ownership",
+                "hickory_dns_write_service_unit",
+                "hickory_dns_heal_service_account",
+            )
+        )
+        operator_config = (
+            'listen_addrs_ipv4 = ["192.168.31.10"]\n'
+            "listen_port = 5353\n"
+            "\n[[zones]]\n"
+            'zone = "example.lan"\n'
+            'zone_type = "Primary"\n'
+            "# operator forwarder edit\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "etc" / "hickory-dns" / "named.toml"
+            config.parent.mkdir(parents=True)
+            config.write_text(operator_config)
+            var_dir = Path(tmp) / "var" / "hickory-dns"
+            var_dir.mkdir(parents=True)
+            unit = Path(tmp) / "systemd" / "hickory-dns.service"
+            calls = Path(tmp) / "calls"
+            stub = (
+                "getent() { case \"$1 $2\" in "
+                "'passwd nobody') printf 'nobody:x:65534:65534::/nonexistent:/usr/sbin/nologin\\n' ;; "
+                "'group nogroup') printf 'nogroup:x:65534:\\n' ;; "
+                "*) return 1 ;; esac; }\n"
+                'chown() { printf \'CHOWN %s\\n\' "$*" >> "' + str(calls) + '"; }\n'
+                'systemctl() { printf \'SYSTEMCTL %s\\n\' "$*" >> "' + str(calls) + '"; }\n'
+            )
+            script = (
+                stub
+                + helpers
+                + f'\nHICKORY_DNS_CONFIG_FILE="{config}"\n'
+                + f'HICKORY_DNS_VAR_DIR="{var_dir}"\n'
+                + f'HICKORY_DNS_SERVICE_FILE="{unit}"\n'
+                + "hickory_dns_heal_service_account\n"
+            )
+            result = self.run_bash(script)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            preserved = config.read_text(encoding="utf-8")
+            unit_content = unit.read_text(encoding="utf-8")
+            logged = calls.read_text(encoding="utf-8")
+        self.assertEqual(preserved, operator_config)
+        self.assertIn("User=nobody", unit_content)
+        self.assertIn("Group=nogroup", unit_content)
+        self.assertIn("SYSTEMCTL daemon-reload", logged)
+        self.assertIn("nobody:nogroup", logged)
+
+    def test_installer_applies_ownership_and_unit_user_group(self) -> None:
+        self.assertIn("hickory_dns_resolve_service_account", self.installer)
+        self.assertIn("Could not resolve an unprivileged service account", self.installer)
+        self.assertIn(
+            'hickory_dns_apply_service_ownership "$service_user" "$service_group"',
+            self.installer,
+        )
+        self.assertIn(
+            'hickory_dns_write_service_unit "$service_user" "$service_group"',
+            self.installer,
+        )
+        # Ownership is applied before validation and service creation.
+        ownership = self.installer.index(
+            'hickory_dns_apply_service_ownership "$service_user" "$service_group"'
+        )
+        validate = self.installer.index("Validating Hickory DNS configuration")
+        unit = self.installer.index('hickory_dns_write_service_unit "$service_user"')
+        reload = self.installer.index("systemctl daemon-reload", unit)
+        # Unit is written and reloaded before validation, so a validation
+        # failure cannot leave the pre-fix root unit on disk.
+        self.assertLess(ownership, unit)
+        self.assertLess(unit, reload)
+        self.assertLess(reload, validate)
+
     # --- behavioral: config seeding -----------------------------------
 
     _SAMPLE = """listen_addrs_ipv4 = ["127.0.0.1"]
@@ -647,6 +917,7 @@ timeout = 5
             "tap_pkg_rollback() { printf 'ROLLBACK %s\\n' \"$1\"; return 0; }\n"
             "ln() { printf 'LN %s\\n' \"$*\"; }\n"
             "systemctl() { printf 'SYSTEMCTL %s\\n' \"$*\"; }\n"
+            "hickory_dns_heal_service_account() { return 0; }\n"
             "hickory_dns_wait_for_dns() { return 0; }\n"
             + fn
             + '\nhickory_dns_rollback_and_probe "$BEFORE"\n'

@@ -43,8 +43,12 @@ update_os
 # forwarders or zone credentials, so it is mode 0600. The seeded default
 # forwards the root zone to 8.8.8.8 over both UDP and TCP; replace the
 # forwarders and add local zones as needed, then restart the service.
-# The service runs hickory-dns -c <config> -z <var dir>, mirroring the
-# formula service block. Install and update gate on a bounded DNS probe
+# The service runs hickory-dns -c <config> -z <var dir> as the unprivileged
+# nobody account (systemd User=/Group=), mirroring the formula service
+# block. Starting as root makes the binary drop privileges itself, and its
+# default group is 'nobody', which does not exist on Debian (the group is
+# 'nogroup'), so it dies with "unable to lookup group 'nobody'". Install
+# and update gate on a bounded DNS probe
 # (a root NS query over UDP that accepts any well-formed reply for the
 # transaction, including SERVFAIL when the upstream forwarder is not
 # reachable), and updates roll back to the previous tap keg when
@@ -59,6 +63,87 @@ TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
 HICKORY_DNS_CONFIG_FILE="/opt/hickory-dns/etc/hickory-dns/named.toml"
 HICKORY_DNS_VAR_DIR="/opt/hickory-dns/var/hickory-dns"
 HICKORY_DNS_SAMPLE_CONFIGS=("/opt/hickory-dns/current/share/hickory-dns/named.toml" "/opt/hickory-dns/current/etc/hickory-dns/named.toml")
+HICKORY_DNS_SERVICE_FILE="/etc/systemd/system/hickory-dns.service"
+
+# The unprivileged account the service runs as, resolved from the target
+# instead of assumed: Debian ships user 'nobody' in group 'nogroup' (there
+# is no 'nobody' group), while other distros use a 'nobody' group. Fall
+# Only a group that actually resolves on the target is accepted; there
+# is no primary-group fallback, which could silently pick an unrelated
+# group sharing the user's GID. Resolved lazily (not at
+# source time) so update paths and tests can stub getent.
+hickory_dns_service_user() {
+  if getent passwd nobody >/dev/null 2>&1; then
+    printf '%s\n' "nobody"
+    return 0
+  fi
+  return 1
+}
+
+hickory_dns_service_group() {
+  if getent group nogroup >/dev/null 2>&1; then
+    printf '%s\n' "nogroup"
+    return 0
+  fi
+  if getent group nobody >/dev/null 2>&1; then
+    printf '%s\n' "nobody"
+    return 0
+  fi
+  return 1
+}
+
+# Resolve the service account once per run and report it. Prints
+# "<user> <group>" on stdout; returns nonzero when neither resolves, so
+# callers fail closed instead of writing a unit systemd cannot start.
+hickory_dns_resolve_service_account() {
+  local user="" group=""
+  user="$(hickory_dns_service_user)" || return 1
+  group="$(hickory_dns_service_group "$user")" || return 1
+  if [[ -z "$user" || -z "$group" ]]; then
+    return 1
+  fi
+  printf '%s %s\n' "$user" "$group"
+}
+
+# Give the runtime account ownership of the config, its parent directory,
+# and the var tree so it can read its config and write zone/state files
+# while modes stay restrictive (0600/0700): ownership, not widened modes.
+# Parent directories that are shared container paths (/opt, /opt/hickory-dns)
+# stay root-owned; only the leaf config directory needs service access.
+hickory_dns_apply_service_ownership() {
+  local user="$1" group="$2"
+  chown "$user:$group" "$HICKORY_DNS_CONFIG_FILE" "$(dirname "$HICKORY_DNS_CONFIG_FILE")" || return 1
+  chown -R "$user:$group" "$HICKORY_DNS_VAR_DIR" || return 1
+}
+
+# (Re)write the systemd unit to run as the resolved unprivileged account.
+# Running via systemd User=/Group= means the process never starts as root,
+# so the binary's own root-only privilege drop (which defaults to group
+# 'nobody' and fails on Debian) is skipped. Arguments are the resolved
+# user and group; callers pass the output of
+# hickory_dns_resolve_service_account.
+hickory_dns_write_service_unit() {
+  local user="$1" group="$2"
+  cat <<EOF >"$HICKORY_DNS_SERVICE_FILE"
+[Unit]
+Description=Hickory DNS authoritative, forwarding and stub resolver
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=$user
+Group=$group
+ExecStart=/usr/local/bin/hickory-dns -c ${HICKORY_DNS_CONFIG_FILE} -z ${HICKORY_DNS_VAR_DIR}
+WorkingDirectory=${HICKORY_DNS_VAR_DIR}
+Restart=on-failure
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
 
 # Loopback, wildcard, or a dotted-quad IPv4 address with each octet in
 # range. Anything else (host names, IPv6 literals, paths, whitespace,
@@ -357,6 +442,28 @@ else
 fi
 chmod 600 "$HICKORY_DNS_CONFIG_FILE"
 
+# Resolve the unprivileged service account on this target (Debian has no
+# 'nobody' group, only 'nogroup') and hand it ownership of the config and
+# var tree. Without this the root-started binary dies looking up group
+# 'nobody'; with User=/Group= below it never starts as root at all.
+service_account="$(hickory_dns_resolve_service_account)" || {
+  msg_error "Could not resolve an unprivileged service account (user nobody / group nogroup) on this system; refusing to run Hickory DNS as root."
+  exit 1
+}
+service_user="${service_account%% *}"
+service_group="${service_account##* }"
+if ! hickory_dns_apply_service_ownership "$service_user" "$service_group"; then
+  msg_error "Failed to give ${service_user}:${service_group} ownership of ${HICKORY_DNS_CONFIG_FILE} and ${HICKORY_DNS_VAR_DIR}."
+  exit 1
+fi
+msg_ok "Service will run as ${service_user} (${service_group})"
+
+# Write and reload the unit before validation so a validation failure
+# never leaves the pre-fix root unit on disk with flipped ownership.
+msg_info "Creating Service"
+hickory_dns_write_service_unit "$service_user" "$service_group"
+systemctl daemon-reload
+
 msg_info "Validating Hickory DNS configuration"
 if ! /opt/hickory-dns/current/bin/hickory-dns --validate -c "$HICKORY_DNS_CONFIG_FILE" -z "$HICKORY_DNS_VAR_DIR"; then
   msg_error "Hickory DNS configuration validation failed for ${HICKORY_DNS_CONFIG_FILE}; check the TOML syntax and run hickory-dns --validate -c ${HICKORY_DNS_CONFIG_FILE} -z ${HICKORY_DNS_VAR_DIR}"
@@ -364,25 +471,6 @@ if ! /opt/hickory-dns/current/bin/hickory-dns --validate -c "$HICKORY_DNS_CONFIG
 fi
 msg_ok "Configuration validated"
 
-msg_info "Creating Service"
-cat <<EOF >/etc/systemd/system/hickory-dns.service
-[Unit]
-Description=Hickory DNS authoritative, forwarding and stub resolver
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-Type=simple
-ExecStart=/usr/local/bin/hickory-dns -c ${HICKORY_DNS_CONFIG_FILE} -z ${HICKORY_DNS_VAR_DIR}
-WorkingDirectory=${HICKORY_DNS_VAR_DIR}
-Restart=on-failure
-RestartSec=5
-UMask=0077
-
-[Install]
-WantedBy=multi-user.target
-EOF
-systemctl daemon-reload
 systemctl enable -q hickory-dns
 systemctl restart hickory-dns
 msg_ok "Created Service"

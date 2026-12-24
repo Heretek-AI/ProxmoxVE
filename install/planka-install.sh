@@ -36,6 +36,13 @@ sed -i "s#http://localhost:1337#http://$LOCAL_IP:1337#g" /opt/planka/.env
 sed -i "s#postgres@localhost#planka:$PG_DB_PASS@localhost#g" /opt/planka/.env
 sed -i "s#notsecretkey#$SECRET_KEY#g" /opt/planka/.env
 mkdir -p /opt/planka/data/protected/{favicons,user-avatars,background-images} /opt/planka/data/private/attachments
+# Production Sails resolves the public path under .tmp (see
+# sails.config.paths.public); the prebuild ships public/ at the app root
+# and no .tmp, so link the runtime view before the service starts.
+if [ -d /opt/planka/public ] && [ ! -e /opt/planka/.tmp/public ]; then
+  mkdir -p /opt/planka/.tmp
+  ln -s ../public /opt/planka/.tmp/public
+fi
 $STD npm run db:init
 msg_ok "Configured PLANKA"
 

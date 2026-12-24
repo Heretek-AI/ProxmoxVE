@@ -16,6 +16,13 @@ release exists), be idempotent on a second pass, preserve untouched
 fields (.env, data, WorkingDirectory/Restart/WantedBy), and leave no
 .bak files. Static coverage asserts the invalid flag is gone from both
 scripts and the production command is present in both.
+
+Live E2E follow-up: with the npm flag fixed the app still failed to lift
+with ENOENT scandir '/opt/planka/.tmp/public/preloaded-favicons' —
+production Sails resolves sails.config.paths.public under .tmp while
+the prebuild ships public/ at the app root and no .tmp. Install, the
+pre-release heal, and the release-update path must therefore ensure
+.tmp/public -> ../public exists before (re)starting.
 """
 
 from __future__ import annotations
@@ -67,6 +74,7 @@ HEALED_UNIT = (
 )
 ENV_CONTENT = "BASE_URL=http://localhost:1337\nSECRET_KEY=test-secret\n"
 DATA_CONTENT = "user-data-sentinel\n"
+FAVICON_CONTENT = "fake-png\n"
 
 
 class PlankaHealTests(unittest.TestCase):
@@ -78,12 +86,19 @@ class PlankaHealTests(unittest.TestCase):
             CT_PLANKA.read_text(encoding="utf-8")
         )
 
-    def make_sandbox(self, *, unit: str = BROKEN_UNIT) -> UpdaterSandbox:
+    def make_sandbox(
+        self, *, unit: str = BROKEN_UNIT, with_public: bool = True
+    ) -> UpdaterSandbox:
         sb = UpdaterSandbox("planka", app_display="PLANKA")
         self.addCleanup(sb.cleanup)
         sb.write_rootfs("etc/systemd/system/planka.service", unit)
         sb.write_rootfs("opt/planka/.env", ENV_CONTENT)
         sb.write_rootfs("opt/planka/data/protected/favicons/sentinel.txt", DATA_CONTENT)
+        if with_public:
+            # Prebuild layout: public/ at the app root, no .tmp yet.
+            sb.write_rootfs(
+                "opt/planka/public/preloaded-favicons/example.png", FAVICON_CONTENT
+            )
         sb.add_stub(
             "check_for_gh_release",
             "#!/bin/sh\nexit \"${PLANKA_RELEASE_AVAILABLE:-1}\"\n",
@@ -115,6 +130,15 @@ class PlankaHealTests(unittest.TestCase):
     def unit_path(self, sb: UpdaterSandbox) -> Path:
         return sb.rootfs_path("etc/systemd/system/planka.service")
 
+    def assert_tmp_public_linked(self, sb: UpdaterSandbox) -> None:
+        link = sb.rootfs_path("opt/planka/.tmp/public")
+        self.assertTrue(link.is_symlink(), f"{link} is not a symlink")
+        self.assertEqual(link.readlink(), Path("../public"))
+        # The exact path production Sails scandirs must now resolve.
+        sb.assert_file_preserved(
+            link / "preloaded-favicons" / "example.png", FAVICON_CONTENT
+        )
+
     def test_heal_repairs_broken_unit_without_new_release(self):
         sb = self.make_sandbox()
         result = self.run_update(sb, new_release=False)
@@ -124,6 +148,7 @@ class PlankaHealTests(unittest.TestCase):
         # and the rewrite happens before the release gate is consulted.
         sb.assert_call_order("daemon-reload", "restart planka")
         self.assertIn("Repaired Service", result.stdout)
+        self.assert_tmp_public_linked(sb)
         # No release => the destructive reinstall path must not run.
         sb.assert_no_calls("stop planka")
         sb.assert_file_preserved(sb.rootfs_path("opt/planka/.env"), ENV_CONTENT)
@@ -147,13 +172,36 @@ class PlankaHealTests(unittest.TestCase):
         sb.assert_file_content(self.unit_path(sb), HEALED_UNIT)
         sb.assert_no_calls("daemon-reload")
         sb.assert_no_calls("restart planka")
+        self.assert_tmp_public_linked(sb)
         sb.assert_file_preserved(sb.rootfs_path("opt/planka/.env"), ENV_CONTENT)
 
     def test_already_healed_unit_is_untouched(self):
         sb = self.make_sandbox(unit=HEALED_UNIT)
+        # Pre-create the runtime view as a healed install would have it.
+        sb.mkdir_rootfs("opt/planka/.tmp")
+        (sb.rootfs_path("opt/planka/.tmp") / "public").symlink_to("../public")
         result = self.run_update(sb, new_release=False)
         sb.assert_exit(result, 0)
         sb.assert_file_content(self.unit_path(sb), HEALED_UNIT)
+        sb.assert_no_calls("daemon-reload")
+        sb.assert_no_calls("restart planka")
+        self.assert_tmp_public_linked(sb)
+
+    def test_missing_tmp_public_alone_triggers_repair_restart(self):
+        # Unit already correct but .tmp/public missing (fresh-install
+        # shape from the live E2E): heal must still reload + restart.
+        sb = self.make_sandbox(unit=HEALED_UNIT)
+        result = self.run_update(sb, new_release=False)
+        sb.assert_exit(result, 0)
+        sb.assert_file_content(self.unit_path(sb), HEALED_UNIT)
+        sb.assert_call_order("daemon-reload", "restart planka")
+        self.assert_tmp_public_linked(sb)
+
+    def test_no_public_dir_no_tmp_created(self):
+        sb = self.make_sandbox(unit=HEALED_UNIT, with_public=False)
+        result = self.run_update(sb, new_release=False)
+        sb.assert_exit(result, 0)
+        self.assertFalse(sb.rootfs_path("opt/planka/.tmp").exists())
         sb.assert_no_calls("daemon-reload")
         sb.assert_no_calls("restart planka")
 
@@ -209,6 +257,23 @@ class PlankaStaticTests(unittest.TestCase):
         self.assertLess(heal, gate)
         self.assertIn("systemctl daemon-reload", self.ct)
         self.assertIn("systemctl restart planka", self.ct)
+
+    def test_tmp_public_runtime_view_ensured_everywhere(self):
+        needle = "ln -s ../public /opt/planka/.tmp/public"
+        self.assertIn(needle, self.install)
+        # ct: heal block + release-update path (two occurrences).
+        self.assertGreaterEqual(self.ct.count(needle), 2)
+        for script in (self.install, self.ct):
+            self.assertIn("mkdir -p /opt/planka/.tmp", script)
+            self.assertIn("[ ! -e /opt/planka/.tmp/public ]", script)
+
+    def test_no_backtick_in_planka_shell_comments(self):
+        # S7689 guard (check_sonar_patterns.sh): a comment line containing
+        # a backtick fails Static gates; keep both scripts clean.
+        for name, text in (("install", self.install), ("ct", self.ct)):
+            for lineno, line in enumerate(text.splitlines(), 1):
+                if line.lstrip().startswith("#") and "`" in line:
+                    self.fail(f"{name} line {lineno} has S7689 backtick: {line!r}")
 
     def test_scripts_are_valid_bash(self):
         for path in (INSTALL_PLANKA, CT_PLANKA):

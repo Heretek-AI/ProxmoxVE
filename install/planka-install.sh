@@ -70,7 +70,8 @@ After=network.target
 
 [Service]
 WorkingDirectory=/opt/planka
-ExecStart=/usr/bin/npm start --prod
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node app.js --prod
 Restart=always
 
 [Install]

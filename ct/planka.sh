@@ -30,6 +30,23 @@ function update_script() {
     msg_error "No ${APP} Installation Found!"
     exit
   fi
+
+  # Heal units written by older installs: `npm start --prod` is rejected by
+  # current npm ("Invalid abbreviated flag"). Run the prebuild bundle's
+  # production entrypoint directly (upstream start:prod) instead. This must
+  # run before the release gate so crash-looping installs recover even when
+  # no new upstream release exists.
+  if grep -q '^ExecStart=.*/npm start --prod' /etc/systemd/system/planka.service; then
+    msg_info "Repairing planka service"
+    sed -i 's|^ExecStart=.*/npm start --prod.*$|ExecStart=/usr/bin/node app.js --prod|' /etc/systemd/system/planka.service
+    if ! grep -q '^Environment=NODE_ENV=production' /etc/systemd/system/planka.service; then
+      sed -i '/^ExecStart=\/usr\/bin\/node app.js --prod$/i Environment=NODE_ENV=production' /etc/systemd/system/planka.service
+    fi
+    systemctl daemon-reload
+    systemctl restart planka
+    msg_ok "Repaired Service"
+  fi
+
   if check_for_gh_release "planka" "plankanban/planka"; then
     msg_info "Stopping Service"
     systemctl stop planka

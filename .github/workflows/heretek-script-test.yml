@@ -1,21 +1,13 @@
 name: Heretek script tests
 
-# Static gates on every PR touching scripts/heretek/frontend. The real
-# dockurr/proxmox LXC E2E runs on the isolated self-hosted lab runner in
-# heretek-lab-e2e.yml. Independent fork: diffs strictly against PR base (no
-# upstream git fetch).
+# Static gates on every PR, including docs-only changes: the required
+# "Static gates" status check must always be reported or docs-only pull
+# requests can never satisfy the branch ruleset. The real dockurr/proxmox LXC
+# E2E runs on the isolated self-hosted lab runner in heretek-lab-e2e.yml.
+# Independent fork: diffs strictly against PR base (no upstream git fetch).
 
 on:
   pull_request:
-    paths:
-      - "ct/**"
-      - "install/**"
-      - "vm/**"
-      - "heretek/**"
-      - "tests/heretek/**"
-      - "frontend/**"
-      - ".github/workflows/heretek-script-test.yml"
-      - ".github/workflows/heretek-pr-checks.yml"
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:

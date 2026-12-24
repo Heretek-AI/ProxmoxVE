@@ -354,7 +354,7 @@ class HickoryDnsInstallerTests(unittest.TestCase):
     )
 
     def _run_account_resolver(
-        self, source: str, passwd: str, group: str, primary_gid: str = "65534"
+        self, source: str, passwd: str, group: str
     ) -> subprocess.CompletedProcess:
         helpers = "\n".join(_extract_function(source, name) for name in self._ACCOUNT_FNS)
         # passwd/group are the set of names getent should resolve (""
@@ -377,9 +377,7 @@ class HickoryDnsInstallerTests(unittest.TestCase):
             + _case("passwd", "nobody")
             + _case("group", "nogroup")
             + _case("group", "nobody")
-            + f"'group {primary_gid}') printf 'primarygrp:x:{primary_gid}:\\n' ;; "
             + "*) return 1 ;; esac; }\n"
-            + f"id() {{ if [[ \"$1\" == \"-g\" ]]; then printf '{primary_gid}\\n'; else return 1; fi; }}\n"
         )
         script = stub + helpers + "\nhickory_dns_resolve_service_account\n"
         return self.run_bash(script)
@@ -398,12 +396,15 @@ class HickoryDnsInstallerTests(unittest.TestCase):
                 self.assertEqual(proc.returncode, 0, proc.stderr)
                 self.assertEqual(proc.stdout.strip(), "nobody nobody")
 
-    def test_service_account_falls_back_to_primary_group(self) -> None:
+    def test_service_account_rejects_unresolved_group(self) -> None:
+        # No nogroup/nobody group (even if some other group owns the
+        # user's GID): resolution must fail closed, never silently pick
+        # an unrelated group.
         for name, source in (("install", self.installer), ("ct", self.ct)):
             with self.subTest(source=name):
                 proc = self._run_account_resolver(source, "nobody", "")
-                self.assertEqual(proc.returncode, 0, proc.stderr)
-                self.assertEqual(proc.stdout.strip(), "nobody primarygrp")
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertEqual(proc.stdout.strip(), "")
 
     def test_service_account_fails_closed_without_nobody_user(self) -> None:
         for name, source in (("install", self.installer), ("ct", self.ct)):
@@ -476,23 +477,62 @@ class HickoryDnsInstallerTests(unittest.TestCase):
             self.assertNotIn("drop_privileges = false", text, name)
             self.assertNotIn("drop_privileges=false", text, name)
             self.assertNotIn("Group=nobody", text, name)
+            self.assertNotIn("id -g", text, name)
+            self.assertNotIn("cut -d:", text, name)
 
     def test_ct_update_heals_service_account_before_probe(self) -> None:
         self.assertIn("hickory_dns_heal_service_account", self.ct)
         self.assertIn("Ensuring the service runs as an unprivileged account", self.ct)
         self.assertIn("refusing to run ${APP} as root", self.ct)
-        heal = self.ct.index("hickory_dns_heal_service_account; then")
+        heal = self.ct.index(
+            "hickory_dns_heal_service_account; then",
+            self.ct.index("function update_script"),
+        )
+        update = self.ct.index("tap_pkg_update hickory-dns")
         validate = self.ct.index("Validating configuration against the updated binary")
         restart = self.ct.index("Restarting Service")
+        # Healing runs before the tap swap, so a heal failure aborts with
+        # nothing changed and cannot be masked by a same-version no-op
+        # rollback; the unit is also on disk before validation.
+        self.assertLess(heal, update)
         self.assertLess(heal, validate)
         self.assertLess(heal, restart)
-        # Rollback re-applies the healed unit before restarting.
+        heal_block = self.ct[heal : heal + 400]
+        self.assertIn("Update aborted before any package change", heal_block)
+        self.assertNotIn("hickory_dns_rollback_and_probe", heal_block)
+        # Rollback re-applies the healed unit before restarting, and a heal
+        # failure there is hard (never masked with || true).
         rollback_fn = _extract_function(self.ct, "hickory_dns_rollback_and_probe")
         self.assertIn("hickory_dns_heal_service_account", rollback_fn)
+        self.assertNotIn("hickory_dns_heal_service_account || true", rollback_fn)
+        self.assertIn("Rollback failed to restore the unprivileged service account", rollback_fn)
         self.assertLess(
             rollback_fn.index("hickory_dns_heal_service_account"),
             rollback_fn.index("systemctl restart hickory-dns"),
         )
+
+    def test_rollback_heal_failure_is_hard(self) -> None:
+        fn = _extract_function(self.ct, "hickory_dns_rollback_and_probe")
+        harness = (
+            'APP="Hickory DNS"\n'
+            "msg_error() { printf 'ERR %s\\n' \"$1\" >&2; }\n"
+            "readlink() { printf '%s\\n' \"$FAKE_CURRENT\"; }\n"
+            "tap_pkg_rollback() { return 0; }\n"
+            "ln() { :; }\n"
+            "systemctl() { printf 'SYSTEMCTL %s\\n' \"$*\"; }\n"
+            "hickory_dns_heal_service_account() { return 1; }\n"
+            "hickory_dns_wait_for_dns() { return 0; }\n"
+            + fn
+            + '\nhickory_dns_rollback_and_probe "$BEFORE"; printf "RC=%s\\n" "$?"\n'
+        )
+        proc = self.run_bash(
+            "BEFORE=versions/0.25.0-linux-x86_64\n"
+            "FAKE_CURRENT=versions/0.26.4-linux-x86_64\n" + harness
+        )
+        # The rolled-back keg is never restarted on the stale root unit.
+        self.assertIn("RC=1", proc.stdout)
+        self.assertNotIn("SYSTEMCTL restart", proc.stdout)
+        self.assertIn("Rollback failed to restore the unprivileged service account", proc.stderr)
 
     def test_ct_heal_preserves_operator_config_contents(self) -> None:
         helpers = "\n".join(
@@ -566,8 +606,12 @@ class HickoryDnsInstallerTests(unittest.TestCase):
         )
         validate = self.installer.index("Validating Hickory DNS configuration")
         unit = self.installer.index('hickory_dns_write_service_unit "$service_user"')
-        self.assertLess(ownership, validate)
-        self.assertLess(validate, unit)
+        reload = self.installer.index("systemctl daemon-reload", unit)
+        # Unit is written and reloaded before validation, so a validation
+        # failure cannot leave the pre-fix root unit on disk.
+        self.assertLess(ownership, unit)
+        self.assertLess(unit, reload)
+        self.assertLess(reload, validate)
 
     # --- behavioral: config seeding -----------------------------------
 
@@ -873,6 +917,7 @@ timeout = 5
             "tap_pkg_rollback() { printf 'ROLLBACK %s\\n' \"$1\"; return 0; }\n"
             "ln() { printf 'LN %s\\n' \"$*\"; }\n"
             "systemctl() { printf 'SYSTEMCTL %s\\n' \"$*\"; }\n"
+            "hickory_dns_heal_service_account() { return 0; }\n"
             "hickory_dns_wait_for_dns() { return 0; }\n"
             + fn
             + '\nhickory_dns_rollback_and_probe "$BEFORE"\n'

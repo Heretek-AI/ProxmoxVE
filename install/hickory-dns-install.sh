@@ -68,8 +68,10 @@ HICKORY_DNS_SERVICE_FILE="/etc/systemd/system/hickory-dns.service"
 # The unprivileged account the service runs as, resolved from the target
 # instead of assumed: Debian ships user 'nobody' in group 'nogroup' (there
 # is no 'nobody' group), while other distros use a 'nobody' group. Fall
-# back to the primary group of the resolved user. Resolved lazily (not at
-# source time) so update paths and tests can stub getent/id.
+# Only a group that actually resolves on the target is accepted; there
+# is no primary-group fallback, which could silently pick an unrelated
+# group sharing the user's GID. Resolved lazily (not at
+# source time) so update paths and tests can stub getent.
 hickory_dns_service_user() {
   if getent passwd nobody >/dev/null 2>&1; then
     printf '%s\n' "nobody"
@@ -79,18 +81,12 @@ hickory_dns_service_user() {
 }
 
 hickory_dns_service_group() {
-  local user="${1:-nobody}" gid=""
   if getent group nogroup >/dev/null 2>&1; then
     printf '%s\n' "nogroup"
     return 0
   fi
   if getent group nobody >/dev/null 2>&1; then
     printf '%s\n' "nobody"
-    return 0
-  fi
-  gid="$(id -g "$user" 2>/dev/null || true)"
-  if [[ -n "$gid" ]]; then
-    getent group "$gid" | cut -d: -f1
     return 0
   fi
   return 1
@@ -462,6 +458,12 @@ if ! hickory_dns_apply_service_ownership "$service_user" "$service_group"; then
 fi
 msg_ok "Service will run as ${service_user} (${service_group})"
 
+# Write and reload the unit before validation so a validation failure
+# never leaves the pre-fix root unit on disk with flipped ownership.
+msg_info "Creating Service"
+hickory_dns_write_service_unit "$service_user" "$service_group"
+systemctl daemon-reload
+
 msg_info "Validating Hickory DNS configuration"
 if ! /opt/hickory-dns/current/bin/hickory-dns --validate -c "$HICKORY_DNS_CONFIG_FILE" -z "$HICKORY_DNS_VAR_DIR"; then
   msg_error "Hickory DNS configuration validation failed for ${HICKORY_DNS_CONFIG_FILE}; check the TOML syntax and run hickory-dns --validate -c ${HICKORY_DNS_CONFIG_FILE} -z ${HICKORY_DNS_VAR_DIR}"
@@ -469,9 +471,6 @@ if ! /opt/hickory-dns/current/bin/hickory-dns --validate -c "$HICKORY_DNS_CONFIG
 fi
 msg_ok "Configuration validated"
 
-msg_info "Creating Service"
-hickory_dns_write_service_unit "$service_user" "$service_group"
-systemctl daemon-reload
 systemctl enable -q hickory-dns
 systemctl restart hickory-dns
 msg_ok "Created Service"

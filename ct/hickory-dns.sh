@@ -43,7 +43,9 @@ HICKORY_DNS_SERVICE_FILE="/etc/systemd/system/hickory-dns.service"
 # The unprivileged account the service runs as, resolved from the target
 # instead of assumed: Debian ships user 'nobody' in group 'nogroup' (there
 # is no 'nobody' group), while other distros use a 'nobody' group. Fall
-# back to the primary group of the resolved user. Kept in sync with
+# Only a group that actually resolves on the target is accepted; there
+# is no primary-group fallback, which could silently pick an unrelated
+# group sharing the user's GID. Kept in sync with
 # install/hickory-dns-install.sh so updates can heal containers installed
 # before the unit carried User=/Group=.
 hickory_dns_service_user() {
@@ -55,18 +57,12 @@ hickory_dns_service_user() {
 }
 
 hickory_dns_service_group() {
-  local user="${1:-nobody}" gid=""
   if getent group nogroup >/dev/null 2>&1; then
     printf '%s\n' "nogroup"
     return 0
   fi
   if getent group nobody >/dev/null 2>&1; then
     printf '%s\n' "nobody"
-    return 0
-  fi
-  gid="$(id -g "$user" 2>/dev/null || true)"
-  if [[ -n "$gid" ]]; then
-    getent group "$gid" | cut -d: -f1
     return 0
   fi
   return 1
@@ -270,8 +266,13 @@ hickory_dns_rollback_and_probe() {
   if tap_pkg_rollback hickory-dns; then
     ln -sf /opt/hickory-dns/current/bin/hickory-dns /usr/local/bin/hickory-dns
     # Re-apply the healed unit/ownership so the rolled-back version runs
-    # as the unprivileged account instead of the pre-fix root unit.
-    hickory_dns_heal_service_account || true
+    # as the unprivileged account instead of the pre-fix root unit. A heal
+    # failure here is a hard failure: restarting the old root unit would
+    # only re-enter the crash loop.
+    if ! hickory_dns_heal_service_account; then
+      msg_error "Rollback failed to restore the unprivileged service account (user nobody / group nogroup); check journalctl -u hickory-dns"
+      return 1
+    fi
     systemctl restart hickory-dns || true
     if hickory_dns_wait_for_dns; then
       msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
@@ -306,6 +307,21 @@ function update_script() {
 
   local version="${HICKORY_DNS_VERSION:-latest}"
 
+  # Heal installs made before the unit carried User=/Group= before touching
+  # the tap package: a root-started service makes the binary look up group
+  # 'nobody', which does not exist on Debian (it is 'nogroup'), so it
+  # crash-loops. Rewriting the unit and ownership here fixes the running
+  # service without touching the config contents (operator listeners,
+  # forwarders, and zones are preserved). Healing first also means a heal
+  # failure aborts before any tap swap, so there is nothing to roll back
+  # and no same-version no-op rollback can mask it.
+  msg_info "Ensuring the service runs as an unprivileged account"
+  if ! hickory_dns_heal_service_account; then
+    msg_error "Could not resolve or apply the unprivileged service account (user nobody / group nogroup); refusing to run ${APP} as root. Update aborted before any package change; check journalctl -u hickory-dns"
+    exit 1
+  fi
+  msg_ok "Service account ensured"
+
   msg_info "Updating ${APP} from the homebrew-tap standalone release"
   # tap_pkg_update only swaps current after download + checksum pass, so
   # a failure before the swap leaves the running version untouched. Roll
@@ -332,19 +348,6 @@ function update_script() {
   fi
   ln -sf /opt/hickory-dns/current/bin/hickory-dns /usr/local/bin/hickory-dns
   msg_ok "Updated ${APP} package"
-
-  # Heal installs made before the unit carried User=/Group=: a root-started
-  # service makes the binary look up group 'nobody', which does not exist
-  # on Debian (it is 'nogroup'), so it crash-loops. Rewriting the unit and
-  # ownership here fixes the running service without touching the config
-  # contents (operator listeners, forwarders, and zones are preserved).
-  msg_info "Ensuring the service runs as an unprivileged account"
-  if ! hickory_dns_heal_service_account; then
-    msg_error "Could not resolve or apply the unprivileged service account (user nobody / group nogroup); refusing to run ${APP} as root. Rolling back"
-    hickory_dns_rollback_and_probe "$current_before"
-    exit 1
-  fi
-  msg_ok "Service account ensured"
 
   msg_info "Validating configuration against the updated binary"
   if ! /opt/hickory-dns/current/bin/hickory-dns --validate -c "$HICKORY_DNS_CONFIG_FILE" -z "$HICKORY_DNS_VAR_DIR"; then

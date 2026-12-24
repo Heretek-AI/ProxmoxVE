@@ -26,6 +26,17 @@
 #                 var_cpu/var_ram/var_disk defaults (proposal 0.6), floored
 #                 and capped below; the old fixed 2 CPU / 1024 MB / 8 GB is
 #                 only the undeclared fallback.
+#   KEEP_ON_FAIL  Set to 1 to keep the failed CT alive for debugging
+#                 instead of destroying it in the EXIT trap. On failure the
+#                 harness captures in-CT diagnostics (journal, failed
+#                 units, listening ports, df, ip) into ARTIFACT_DIR and
+#                 leaves the CT running; the caller owns teardown (e.g.
+#                 `pct destroy <CTID> --purge` or a VM snapshot rollback).
+#                 Default 0: always tear down, preserving prior behaviour.
+#   ARTIFACT_DIR  Where the run log and failure artifacts are written.
+#                 Default: <cwd>/run-ct-test-artifacts/<app_name>/. The ct
+#                 script's stdout/stderr is always tee'd to
+#                 $ARTIFACT_DIR/run-ct-test.log, pass or fail.
 #
 # Exit code: 0 only if create + probe + update all succeed. The EXIT trap
 # always stops and destroys the CT. This script is meant to run INSIDE the
@@ -57,8 +68,52 @@ fi
 
 CREATED_CTID=""
 
+ARTIFACT_DIR="${ARTIFACT_DIR:-$PWD/run-ct-test-artifacts/$APP_NAME}"
+RUN_LOG="$ARTIFACT_DIR/run-ct-test.log"
+# Fail closed before touching any CT: an unusable artifact path must not
+# turn a passing CT script into a bogus failure at the tee stage (and
+# must not leave a CT behind because the run log could not be opened).
+if ! mkdir -p -- "$ARTIFACT_DIR"; then
+  fail "cannot create artifact directory: $ARTIFACT_DIR"
+fi
+if [[ ! -d "$ARTIFACT_DIR" || ! -w "$ARTIFACT_DIR" ]]; then
+  fail "artifact directory is not writable: $ARTIFACT_DIR"
+fi
+if ! : >>"$RUN_LOG"; then
+  fail "cannot write run log: $RUN_LOG"
+fi
+
+# Capture post-mortem diagnostics from a kept failed CT. Best-effort only:
+# every probe is allowed to fail (the CT may be half-built) and must never
+# mask the original failure exit code.
+capture_artifacts() {
+  local ctid="$1"
+  mkdir -p "$ARTIFACT_DIR" || return 0
+  {
+    echo "== pct list =="
+    pct list 2>&1
+    echo "== pct status $ctid =="
+    pct status "$ctid" 2>&1
+  } >"$ARTIFACT_DIR/pct.txt" 2>&1 || true
+  timeout 30 pct exec "$ctid" -- journalctl -n 500 --no-pager \
+    >"$ARTIFACT_DIR/journal.txt" 2>&1 || true
+  timeout 30 pct exec "$ctid" -- sh -c '
+    systemctl --failed --no-pager 2>&1; echo ---ss---
+    ss -tlnp 2>&1; echo ---df---
+    df -h 2>&1; echo ---ip---
+    ip a 2>&1' >"$ARTIFACT_DIR/in-ct-status.txt" 2>&1 || true
+}
+
 cleanup() {
   local rc=$?
+  # KEEP_ON_FAIL=1: on failure, leave the CT this run created running for
+  # interactive debugging and capture its diagnostics first. The caller
+  # owns teardown. Success (rc=0) always destroys, as before.
+  if [[ -n "$CREATED_CTID" && "$rc" -ne 0 && "${KEEP_ON_FAIL:-0}" == "1" ]]; then
+    log "KEEP_ON_FAIL=1: keeping failed CT $CREATED_CTID for debugging; artifacts in $ARTIFACT_DIR"
+    capture_artifacts "$CREATED_CTID"
+    exit "$rc"
+  fi
   # Only tear down a CT this run actually created. The ct script allocates
   # its own ID (community-scripts/core picks the next free ID, usually 100),
   # so CREATED_CTID is discovered below; never destroy a pre-existing CT.
@@ -76,7 +131,7 @@ trap cleanup EXIT
 # --- Bootstrap the guest (storage.cfg, loop nodes, securityfs) ---------------
 if [[ "${BOOTSTRAP:-1}" != "0" && -f "$SCRIPT_DIR/bootstrap-dockur-pve.sh" ]]; then
   log "bootstrapping dockur/proxmox guest"
-  bash "$SCRIPT_DIR/bootstrap-dockur-pve.sh" || fail "bootstrap-dockur-pve.sh failed"
+  bash "$SCRIPT_DIR/bootstrap-dockur-pve.sh" 2>&1 | tee -a "$RUN_LOG" || fail "bootstrap-dockur-pve.sh failed"
 fi
 
 # --- Create the CT unattended -------------------------------------------------
@@ -140,7 +195,7 @@ if ! mode=default \
   var_unprivileged=1 \
   var_verbose=yes \
   var_caddy_xcaddy="${var_caddy_xcaddy:-N}" \
-  bash "$CT_SCRIPT" </dev/null; then
+  bash "$CT_SCRIPT" </dev/null 2>&1 | tee -a "$RUN_LOG"; then
   # Even on failure the script may have left a half-built CT behind; claim
   # any new ID for teardown before reporting the failure.
   AFTER_IDS="$(list_ids)"

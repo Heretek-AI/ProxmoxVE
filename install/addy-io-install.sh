@@ -55,6 +55,40 @@ $STD apt-get install -y \
   openssl
 msg_ok "Installed Dependencies"
 
+# --- Free host port 25 for the addy container -------------------------------
+# The addy container publishes 0.0.0.0:25 (Postfix SMTP). Docker cannot
+# bind that port while ANY process in this LXC already holds a listener
+# on :25 -- the binding fails with "address already in use" even when
+# the conflicting listener is loopback-only (127.0.0.1:25 / [::1]:25),
+# because a wildcard bind overlaps it. The Debian base template ships
+# a host Postfix (the `master` process) listening on loopback :25, so
+# `compose up` fails and the addy-io systemd unit fails with it.
+# The addy image's own Postfix (inside the container) is the only SMTP
+# listener this LXC needs, so stop, disable and mask the host MTAs
+# (Postfix, Exim, sendmail-compatible) BEFORE the first compose start.
+# Masking (not just stopping) keeps the host MTA from coming back on
+# boot or via an apt hook, which would break every later restart.
+# This is idempotent: units that do not exist are skipped. A listener
+# on :25 held by something else entirely is reported, not killed.
+msg_info "Freeing host port 25 for the addy container"
+for addy_host_mta in postfix exim4 sendmail; do
+  if systemctl list-unit-files --no-legend "${addy_host_mta}.service" 2>/dev/null | grep -q .; then
+    systemctl stop "${addy_host_mta}" 2>/dev/null || true
+    systemctl disable "${addy_host_mta}" 2>/dev/null || true
+    systemctl mask "${addy_host_mta}" 2>/dev/null || true
+    msg_info "Stopped, disabled and masked host mail service: ${addy_host_mta}"
+  fi
+done
+unset addy_host_mta
+# Fail closed with a clear cause if :25 is still held (e.g. by a
+# non-MTA process): starting compose now would only fail later with
+# the opaque bind error and a failed systemd unit.
+if ss -tln 2>/dev/null | grep -Eq '[:.]25[[:space:]]'; then
+  msg_error "Port 25 is still in use inside this container (see: ss -tlnp); the addy container cannot bind it. Stop the conflicting listener, then re-run the installer."
+  exit 1
+fi
+msg_ok "Host port 25 is free for the addy container"
+
 # --- addy.io hostname and domain --------------------------------------------
 # ADDY_HOSTNAME becomes ANONADDY_HOSTNAME (the FQDN of this mail
 # server, used to validate records on user-added custom domains) and

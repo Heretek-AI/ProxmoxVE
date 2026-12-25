@@ -123,6 +123,21 @@ def test_run_with_retries_async() -> None:
     assert len(report["attempts"]) == 1
 
 
+def test_run_with_retries_stops_on_hardware_failure() -> None:
+    report = fx.initial_report("alpha", "detap_rebuild", "a" * 40)
+    calls = []
+
+    async def attempt(n: int) -> dict:
+        calls.append(n)
+        return {"classification": "FAIL_HARDWARE", "error": "required hardware unavailable"}
+
+    asyncio.run(fx.run_with_retries_async(report, attempt, max_retries=2, fail_status="FAIL_DETAP"))
+    assert calls == [1]
+    assert report["status"] == "FAIL_HARDWARE"
+    assert report["classification"] == "FAIL_HARDWARE"
+    assert len(report["attempts"]) == 1
+
+
 def test_orchestrator_detap_dry_run(tmp_path: Path) -> None:
     manifest_path = tmp_path / "manifest.json"
     manifest_path.write_text(json.dumps(MANIFEST), encoding="utf-8")

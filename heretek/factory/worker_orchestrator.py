@@ -184,6 +184,34 @@ def _resolve_main_head_sha() -> str:
     return ""
 
 
+def _resolve_commit_sha(value: str) -> str:
+    """Resolve a short SHA/ref to a full 40-hex commit SHA (GitHub API, then ls-remote)."""
+    candidate = (value or "").strip()
+    if re.fullmatch(r"[0-9a-f]{40}", candidate):
+        return candidate
+    if not candidate:
+        return ""
+    token = _load_fresh_github_token()
+    if token and shutil.which("gh"):
+        env = os.environ.copy()
+        env["GH_TOKEN"] = token
+        rc, out = _run_cmd(
+            ["gh", "api", f"repos/{GITHUB_REPO}/commits/{candidate}", "--jq", ".sha"],
+            env=env,
+            timeout=30,
+        )
+        if rc == 0 and out.strip():
+            sha = out.strip().splitlines()[-1].strip()
+            if re.fullmatch(r"[0-9a-f]{40}", sha):
+                return sha
+    rc, out = _run_cmd(["git", "ls-remote", REPO_URL, candidate], timeout=30)
+    if rc == 0 and out.strip():
+        sha = out.strip().split()[0]
+        if re.fullmatch(r"[0-9a-f]{40}", sha):
+            return sha
+    return ""
+
+
 def _bot_git_env() -> dict[str, str]:
     env = os.environ.copy()
     env.update(
@@ -638,6 +666,11 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
 
     @matrix_run.task(name="matrix_run", retries=0, execution_timeout=timedelta(hours=24))
     async def matrix_run_task(input: MatrixInput, ctx: Context) -> MatrixResult:
+        if not re.fullmatch(r"[0-9a-f]{40}", input.commit_sha or ""):
+            full_sha = await asyncio.to_thread(_resolve_commit_sha, input.commit_sha or "")
+            if not full_sha:
+                raise RuntimeError(f"cannot resolve commit SHA: {input.commit_sha!r}")
+            setattr(input, "commit_sha", full_sha)
         apps = _dedupe(input.apps)
         # R2 scope guard: never queue upstream-ignored (or unknown) scripts.
         # The manifest is the source of truth when it is loadable; deployed
@@ -1324,6 +1357,13 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
                 report["error"] = None
                 break
 
+            if last_attempt.get("classification") == "FAIL_HARDWARE":
+                report["status"] = "FAIL_HARDWARE"
+                report["classification"] = "FAIL_HARDWARE"
+                report["candidate_sha"] = last_attempt.get("candidate_sha")
+                report["error"] = last_attempt.get("error")
+                break
+
             if last_attempt.get("classification") == "FAIL_TIMEOUT" and current_lane != "slow":
                 LOG.info(
                     "build_from_issue issue=#%s slug=%s timed out on fast; escalating to slow lane",
@@ -1548,6 +1588,9 @@ async def trigger_matrix(args: argparse.Namespace) -> int:
         raise SystemExit("no heretek-exclusive apps selected")
     if not args.commit:
         raise SystemExit("--commit is required unless --dry-run")
+    args.commit = _resolve_commit_sha(args.commit)
+    if not re.fullmatch(r"[0-9a-f]{40}", args.commit or ""):
+        raise SystemExit(f"--commit did not resolve to a 40-hex SHA: {args.commit!r}")
     probe_ports = json.loads(args.probe_ports) if args.probe_ports else {}
     lanes = json.loads(args.lanes) if args.lanes else {}
     if Hatchet is None:

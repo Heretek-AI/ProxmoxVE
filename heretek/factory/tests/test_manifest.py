@@ -40,12 +40,13 @@ EXPECTED_TOTAL = 408
 EXPECTED_EXCLUSIVE = 407
 EXPECTED_OVERRIDE = {"airconnect"}
 ORPHAN_REMOVED = {"coolify"}
-# Tap-dependent at R1 recovery (recomputed from sources below; kept exact so
-# a silent tap reference appearing/disappearing fails review).
+# Tap-dependent at R1 recovery, minus apps detapped+merged since (recomputed
+# from sources below; kept exact so a silent tap reference
+# appearing/disappearing fails review).  error-pages detapped in R4 pilot.
 TAP_APPS = {
     "airconnect", "artlite", "bookshelf", "brave-sync-server", "chandra-ocr",
     "crawlab", "crucible", "distributed-llama", "docusaurus", "enshrouded",
-    "error-pages", "ever-gauzy", "fider", "fog-project", "gerbera", "gufo",
+    "ever-gauzy", "fider", "fog-project", "gerbera", "gufo",
     "hickory-dns", "icecast", "isc-kea-dhcp-stork", "keila", "lemmy",
     "lightrag", "mcaptcha", "memtly", "mythtv", "notifuse", "openclaw",
     "opsi", "overleaf", "owntone", "perplexica", "pgbackweb", "prefetcharr",

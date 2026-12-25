@@ -1071,14 +1071,14 @@
       "ct_script": "ct/error-pages.sh",
       "install_script": "install/error-pages-install.sh",
       "kind": "app",
-      "needs_detap": true,
+      "needs_detap": false,
       "overlay": {
         "ct": "heretek/overlays/ct/error-pages.sh",
         "install": "heretek/overlays/install/error-pages-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
-      "uses_homebrew_tap": true
+      "status": "PASS",
+      "uses_homebrew_tap": false
     },
     "etcd": {
       "classification": "heretek-exclusive",

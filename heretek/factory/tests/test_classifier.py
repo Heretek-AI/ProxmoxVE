@@ -404,3 +404,19 @@ def test_recovery_menu_noise_is_ignored_but_host_error_is_kept() -> None:
     )
     result = cf.analyze_failure(log, exit_code=1, install_rc=1)
     assert result.category == cf.FAIL_OTHER
+
+
+def test_failure_excerpt_keeps_real_error_over_large_diagnostics_footer() -> None:
+    log = (
+        "Creating a demo LXC\n"
+        "=== FACTORY HOST BUILD LOG (create-lxc-deadbeef.log) ===\n"
+        "in line 144: exit code 22 (node-deploy exited with status 22): while executing command node-deploy\n"
+        "Error: node-deploy exited with status 22\n"
+        "=== FACTORY CT DIAGNOSTICS ===\n"
+        + ("ss filler line\n" * 1000)
+    )
+    excerpt = cf.extract_failure_excerpt(log, limit=4000)
+    assert len(excerpt) <= 4000
+    assert "Error: node-deploy exited with status 22" in excerpt
+    assert "in line 144: exit code 22" in excerpt
+    assert "ss filler line" not in excerpt

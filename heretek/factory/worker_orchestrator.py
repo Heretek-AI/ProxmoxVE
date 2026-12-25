@@ -92,6 +92,7 @@ from fix_agent import (
     run_with_retries_async,
 )
 from issue_intake import (
+
     DEFAULT_BATCH_SIZE,
     DEFAULT_MAX_OPEN_PRS,
     FACTORY_LABEL_BLOCKED,
@@ -113,6 +114,11 @@ from issue_intake import (
     validate_slug,
 )
 from prune_factory_runs import prune_core
+
+_HARNESS_DIR = Path(__file__).resolve().parent / "harness"
+if str(_HARNESS_DIR) not in sys.path:
+    sys.path.insert(0, str(_HARNESS_DIR))
+from classify_failure import extract_failure_excerpt  # noqa: E402
 from scope import load_manifest, partition_requested, select_apps
 
 LOG = logging.getLogger("heretek.factory.orchestrator")
@@ -486,11 +492,14 @@ def _finalize_passing_candidate(
 def _fetch_log_excerpt(app: str, base_sha: str, lane: str) -> str:
     host = SHARD_HOSTS.get(lane, SHARD_HOSTS["fast"])
     pattern = f"/srv/factory/results/{base_sha[:12]}/{app}-slot*.log"
+    cmd = f'f=$(ls -t {pattern} 2>/dev/null | head -n1); [ -n "$f" ] && head -c 1000000 "$f"'
     rc, out = _run_cmd(
-        ["ssh", "-o", "BatchMode=yes", host, f"cat {pattern} 2>/dev/null | tail -c 4000"],
+        ["ssh", "-o", "BatchMode=yes", host, cmd],
         timeout=120,
     )
-    return out.strip()[-4000:] if rc == 0 else ""
+    if rc != 0 or not out:
+        return ""
+    return extract_failure_excerpt(out)
 
 
 def _goal_with_feedback(

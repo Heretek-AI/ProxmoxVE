@@ -44,3 +44,4 @@ __pycache__/
 frontend/node_modules/
 frontend/.next/
 frontend/out/
+heretek/factory/.env

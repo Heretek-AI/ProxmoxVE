@@ -62,7 +62,7 @@
     },
     "addy-io": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "c23248ae08f48471d02bd936761cef7f0dcff0e4",
       "ct_script": "ct/addy-io.sh",
       "frontend_json": "frontend/public/json/addy-io.json",
       "install_script": "install/addy-io-install.sh",
@@ -71,8 +71,8 @@
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_SYSTEMD",
-      "tested_at": "2026-12-25T07:11:42Z",
+      "status": "PASS",
+      "tested_at": "2026-12-25T20:17:14Z",
       "uses_homebrew_tap": false
     },
     "adsb-feeder-image": {

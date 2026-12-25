@@ -1458,9 +1458,17 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
     return matrix_run, child_run_ct, detap_rebuild, agent_fix, build_from_issue, issue_intake_poll
 
 
+def _safe_cli_path(raw: str | Path) -> Path:
+    """Validate and canonicalize a CLI-supplied file path without '..' traversal."""
+    candidate = Path(raw)
+    if not str(raw).strip() or ".." in candidate.parts:
+        raise ValueError(f"unsafe CLI path: {raw!r}")
+    return Path(os.path.realpath(candidate))
+
+
 def _load_apps(args: argparse.Namespace) -> list[str]:
     if args.apps_file:
-        raw = Path(args.apps_file).read_text(encoding="utf-8").strip()
+        raw = _safe_cli_path(args.apps_file).read_text(encoding="utf-8").strip()
         if not raw:
             return []
         if raw.startswith("{") or raw.startswith("["):
@@ -1484,7 +1492,8 @@ async def trigger_matrix(args: argparse.Namespace) -> int:
     # --dry-run prints that selection (one slug per line) without Hatchet.
     requested = _load_apps(args) if (args.apps or args.apps_file) else None
     if args.dry_run or requested is None:
-        manifest = load_manifest(getattr(args, "manifest", None))
+        manifest_arg = getattr(args, "manifest", None)
+        manifest = load_manifest(_safe_cli_path(manifest_arg) if manifest_arg else None)
         apps = select_apps(
             manifest, requested, include_detap=not getattr(args, "exclude_detap", False)
         )
@@ -1521,13 +1530,14 @@ async def trigger_matrix(args: argparse.Namespace) -> int:
     payload = {"run_id": run_id, "result": output}
     text = json.dumps(payload, sort_keys=True)
     if args.result_file:
-        Path(args.result_file).write_text(text + "\n", encoding="utf-8")
+        _safe_cli_path(args.result_file).write_text(text + "\n", encoding="utf-8")
     print(text)
     return 0
 
 
 async def trigger_detap(args: argparse.Namespace) -> int:
-    manifest = load_manifest(getattr(args, "manifest", None))
+    manifest_arg = getattr(args, "manifest", None)
+    manifest = load_manifest(_safe_cli_path(manifest_arg) if manifest_arg else None)
     entries = manifest.get("apps", {})
     requested = _dedupe([p for p in args.apps.split(",") if p.strip()]) if args.apps else [
         slug for slug, e in sorted(entries.items()) if e.get("needs_detap")
@@ -1563,7 +1573,7 @@ async def trigger_detap(args: argparse.Namespace) -> int:
         output = result["detap_rebuild"]
     text = json.dumps({"run_id": run_id, "result": output, "skipped_not_detap": skipped}, sort_keys=True)
     if args.result_file:
-        Path(args.result_file).write_text(text + "\n", encoding="utf-8")
+        _safe_cli_path(args.result_file).write_text(text + "\n", encoding="utf-8")
     print(text)
     return 0
 
@@ -1588,13 +1598,14 @@ async def trigger_agent_fix(args: argparse.Namespace) -> int:
         output = result["agent_fix"]
     text = json.dumps({"run_id": run_id, "result": output}, sort_keys=True)
     if args.result_file:
-        Path(args.result_file).write_text(text + "\n", encoding="utf-8")
+        _safe_cli_path(args.result_file).write_text(text + "\n", encoding="utf-8")
     print(text)
     return 0
 
 
 async def trigger_intake(args: argparse.Namespace) -> int:
-    manifest = load_manifest(getattr(args, "manifest", None))
+    manifest_arg = getattr(args, "manifest", None)
+    manifest = load_manifest(_safe_cli_path(manifest_arg) if manifest_arg else None)
     existing_slugs = set(manifest.get("apps", {}).keys())
     batch_size = args.limit if args.limit is not None else DEFAULT_BATCH_SIZE
     max_open_prs = args.max_open_prs if args.max_open_prs is not None else DEFAULT_MAX_OPEN_PRS
@@ -1602,7 +1613,7 @@ async def trigger_intake(args: argparse.Namespace) -> int:
     if args.dry_run:
         note: str | None = None
         if args.fixture:
-            raw = json.loads(Path(args.fixture).read_text(encoding="utf-8"))
+            raw = json.loads(_safe_cli_path(args.fixture).read_text(encoding="utf-8"))
             if isinstance(raw, list):
                 issues = raw
                 open_prs_raw: list[Any] = []
@@ -1652,7 +1663,7 @@ async def trigger_intake(args: argparse.Namespace) -> int:
             payload["note"] = note
         text = json.dumps(payload, indent=2, sort_keys=True)
         if args.result_file:
-            Path(args.result_file).write_text(text + "\n", encoding="utf-8")
+            _safe_cli_path(args.result_file).write_text(text + "\n", encoding="utf-8")
         print(text)
         return 0
 
@@ -1693,7 +1704,7 @@ async def trigger_intake(args: argparse.Namespace) -> int:
         text = json.dumps({"run_id": run_id, "result": output}, sort_keys=True)
 
     if args.result_file:
-        Path(args.result_file).write_text(text + "\n", encoding="utf-8")
+        _safe_cli_path(args.result_file).write_text(text + "\n", encoding="utf-8")
     print(text)
     return 0
 

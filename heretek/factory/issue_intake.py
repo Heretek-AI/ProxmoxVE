@@ -28,7 +28,7 @@ LOG = logging.getLogger("heretek.factory.issue_intake")
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_GITHUB_REPO = os.environ.get("FACTORY_GITHUB_REPO", "Heretek-AI/ProxmoxVE")
 DEFAULT_GITHUB_TOKEN_FILE = "/etc/factory/github-token.env"
-DEFAULT_GH_API_CACHE_URL = os.environ.get("FACTORY_GH_API_PROXY", "http://192.168.31.150:8081")
+DEFAULT_GH_API_CACHE_URL = os.environ.get("FACTORY_GH_API_PROXY", "")
 DEFAULT_MAX_OPEN_PRS = int(os.environ.get("FACTORY_MAX_OPEN_PRS", "10"))
 DEFAULT_BATCH_SIZE = int(os.environ.get("FACTORY_ISSUE_BATCH_SIZE", "3"))
 
@@ -448,10 +448,11 @@ def _github_rest(
     }
     if data is not None:
         headers["Content-Type"] = "application/json"
-    if tok and base_url.startswith("https://api.github.com"):
+    url = f"{base_url.rstrip('/')}{path}"
+    parsed = urllib.parse.urlsplit(url)
+    if tok and parsed.scheme == "https" and parsed.netloc == "api.github.com":
         headers["Authorization"] = f"Bearer {tok}"
 
-    url = f"{base_url.rstrip('/')}{path}"
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
         raw = resp.read().decode("utf-8", errors="replace")

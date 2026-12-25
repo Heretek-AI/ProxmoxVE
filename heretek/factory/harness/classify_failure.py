@@ -102,7 +102,7 @@ _SYSTEMD_PATTERNS = (
 
 _HARDWARE_PATTERNS = (
     ("required_hardware", re.compile(r"(?i)\bRequired hardware not detected\b")),
-    ("xdna_device", re.compile(r"(?i)XDNA 2 device node|device node under //dev/accel|/dev/accel/accel[0-9]+")),
+    ("xdna_device", re.compile(r"(?i)XDNA 2 device node|device node under //dev/accel|/dev/accel/accel\d+")),
     (
         "hardware_requirement",
         re.compile(r"(?i)(?:requires? (?:an? )?(?:GPU|NPU|XDNA)|hardware (?:acceleration|passthrough) (?:is )?required)"),

@@ -123,7 +123,7 @@ cleanup() {
   if [ -n "$TMP_TAR" ] && [ -f "$TMP_TAR" ]; then
     rm -f "$TMP_TAR" 2>/dev/null || true
   fi
-  if [ -n "${HOST_LOG_MARKER:-}" ] && [ -f "$HOST_LOG_MARKER" ]; then
+  if [[ -n "${HOST_LOG_MARKER:-}" && -f "$HOST_LOG_MARKER" ]]; then
     rm -f "$HOST_LOG_MARKER" 2>/dev/null || true
   fi
   if [ -n "${VMID:-}" ]; then
@@ -364,27 +364,27 @@ capture_host_install_logs() {
   # BUILD_LOG (/tmp/create-lxc-<session>.log) and a combined failure log
   # (/tmp/<app>-<ctid>-<session>.log), not to stdout.  Append them before the
   # telemetry-noise filter and classification so real errors reach agents.
-  [ -n "${HOST_LOG_MARKER:-}" ] && [ -f "$HOST_LOG_MARKER" ] || return 0
+  [[ -n "${HOST_LOG_MARKER:-}" && -f "$HOST_LOG_MARKER" ]] || return 0
   local combined_files=() f base session
   while IFS= read -r f; do
-    [ -n "$f" ] && combined_files+=("$f")
+    [[ -n "$f" ]] && combined_files+=("$f")
   done < <(
     find /tmp -maxdepth 1 -type f -name "*-${VMID}-*.log" -newer "$HOST_LOG_MARKER" \
       -printf '%T@ %p\n' 2>/dev/null | sort -n | awk '{ $1=""; sub(/^ /, ""); print }'
   )
   {
-    if [ "${#combined_files[@]}" -gt 0 ]; then
+    if [[ "${#combined_files[@]}" -gt 0 ]]; then
       for f in "${combined_files[@]}"; do
         base="$(basename "$f")"
         session="${base#*-${VMID}-}"
         session="${session%.log}"
         printf '\n=== FACTORY HOST COMBINED LOG (%s) ===\n' "$base"
         tail -c 200000 "$f" 2>/dev/null || true
-        if [ -n "$session" ] && [ -f "/tmp/create-lxc-${session}.log" ]; then
+        if [[ -n "$session" && -f "/tmp/create-lxc-${session}.log" ]]; then
           printf '\n=== FACTORY HOST BUILD LOG (create-lxc-%s.log) ===\n' "$session"
           tail -c 200000 "/tmp/create-lxc-${session}.log" 2>/dev/null || true
         fi
-        if [ -n "$session" ] && pct status "$VMID" >/dev/null 2>&1; then
+        if [[ -n "$session" ]] && pct status "$VMID" >/dev/null 2>&1; then
           printf '\n=== FACTORY CT INSTALL LOG (/root/.install-%s.log) ===\n' "$session"
           timeout 15 pct exec "$VMID" -- cat "/root/.install-${session}.log" </dev/null 2>/dev/null |
             tail -c 200000 || true
@@ -394,19 +394,19 @@ capture_host_install_logs() {
       # Creation failures may happen before the combined failure log exists.
       local build_files=() matched=0
       while IFS= read -r f; do
-        [ -n "$f" ] && build_files+=("$f")
+        [[ -n "$f" ]] && build_files+=("$f")
       done < <(
         find /tmp -maxdepth 1 -type f -name 'create-lxc-*.log' -newer "$HOST_LOG_MARKER" \
           -printf '%T@ %p\n' 2>/dev/null | sort -n | awk '{ $1=""; sub(/^ /, ""); print }'
       )
       for f in "${build_files[@]}"; do
-        if grep -q "Container ID: ${VMID}" "$f" 2>/dev/null || [ "${#build_files[@]}" -eq 1 ]; then
+        if grep -q "Container ID: ${VMID}" "$f" 2>/dev/null || [[ "${#build_files[@]}" -eq 1 ]]; then
           printf '\n=== FACTORY HOST BUILD LOG (%s) ===\n' "$(basename "$f")"
           tail -c 200000 "$f" 2>/dev/null || true
           matched=1
         fi
       done
-      [ "$matched" -eq 1 ] || true
+      [[ "$matched" -eq 1 ]] || true
     fi
   } >>"$LOG_FILE" 2>&1
 }

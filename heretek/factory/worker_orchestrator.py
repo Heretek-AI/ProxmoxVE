@@ -670,7 +670,7 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
             full_sha = await asyncio.to_thread(_resolve_commit_sha, input.commit_sha or "")
             if not full_sha:
                 raise RuntimeError(f"cannot resolve commit SHA: {input.commit_sha!r}")
-            input = input.model_copy(update={"commit_sha": full_sha})
+            setattr(input, "commit_sha", full_sha)
         apps = _dedupe(input.apps)
         # R2 scope guard: never queue upstream-ignored (or unknown) scripts.
         # The manifest is the source of truth when it is loadable; deployed

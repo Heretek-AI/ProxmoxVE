@@ -110,6 +110,7 @@ from issue_intake import (
     parse_heretek_intake,
     plan_intake_batch,
     post_issue_comment,
+    update_behind_factory_prs,
     update_issue_labels,
     validate_slug,
 )
@@ -1499,6 +1500,13 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
         existing_slugs = set(manifest.get("apps", {}).keys())
         issues = await asyncio.to_thread(fetch_open_intake_issues)
         open_prs = await asyncio.to_thread(fetch_open_factory_prs)
+        if not input.dry_run:
+            try:
+                refreshed = await asyncio.to_thread(update_behind_factory_prs, open_prs)
+                if refreshed:
+                    LOG.info("updated behind factory PR branches: %s", refreshed)
+            except Exception as exc:  # noqa: BLE001 - maintenance must not stop intake
+                LOG.warning("behind-PR branch refresh failed: %s", exc)
         open_pr_branches = open_pr_head_branches(open_prs)
 
         batch_size = input.batch_size if input.batch_size is not None else DEFAULT_BATCH_SIZE

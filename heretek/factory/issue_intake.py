@@ -514,6 +514,37 @@ def fetch_open_factory_prs(
     return prs
 
 
+def update_behind_factory_prs(
+    prs: list[dict[str, Any]],
+    repo: str = DEFAULT_GITHUB_REPO,
+    *,
+    token: str | None = None,
+) -> list[int]:
+    """Update factory PR branches that are behind ``main`` via GitHub's API."""
+    updated: list[int] = []
+    for pr in prs:
+        if not isinstance(pr, dict):
+            continue
+        number = pr.get("number")
+        head_sha = str((pr.get("head") or {}).get("sha") or "").strip()
+        if not isinstance(number, int) or not head_sha:
+            continue
+        detail = _github_rest("GET", f"/repos/{repo}/pulls/{number}", token=token)
+        if not isinstance(detail, dict) or detail.get("mergeable_state") != "behind":
+            continue
+        try:
+            _github_rest(
+                "PUT",
+                f"/repos/{repo}/pulls/{number}/update-branch",
+                payload={"expected_head_sha": head_sha},
+                token=token,
+            )
+            updated.append(number)
+        except Exception as exc:  # noqa: BLE001 - maintenance best effort
+            LOG.warning("failed updating behind PR #%s: %s", number, exc)
+    return updated
+
+
 def open_pr_head_branches(prs: list[dict[str, Any]]) -> set[str]:
     return {
         str((pr.get("head") or {}).get("ref") or "").strip()

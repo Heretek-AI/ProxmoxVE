@@ -4662,6 +4662,21 @@
       "tested_at": "2026-12-25T10:46:24Z",
       "uses_homebrew_tap": false
     },
+    "safeline-waf": {
+      "classification": "heretek-exclusive",
+      "commit_sha": null,
+      "ct_script": "ct/safeline-waf.sh",
+      "frontend_json": "frontend/public/json/safeline-waf.json",
+      "install_script": "install/safeline-waf-install.sh",
+      "kind": "app",
+      "lane": null,
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 144,
+      "status": "UNTESTED",
+      "tested_at": null,
+      "uses_homebrew_tap": false
+    },
     "saleor": {
       "classification": "heretek-exclusive",
       "commit_sha": null,

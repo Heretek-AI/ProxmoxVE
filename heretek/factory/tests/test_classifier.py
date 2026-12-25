@@ -24,6 +24,7 @@ def test_categories_match_contract() -> None:
         "FAIL_RATE_LIMIT",
         "FAIL_TRANSIENT_5XX",
         "FAIL_SYSTEMD",
+        "FAIL_HARDWARE",
         "FAIL_404",
         "FAIL_APT",
         "FAIL_BUILD",
@@ -278,6 +279,16 @@ def test_build_signatures(line: str) -> None:
     assert cf.classify_failure(log, exit_code=1) == cf.FAIL_BUILD
 
 
+def test_node_heap_oom_is_build_failure() -> None:
+    log = (
+        "Creating a demo LXC\n"
+        "=== FACTORY HOST COMBINED LOG (meshmonitor-9001-deadbeef.log) ===\n"
+        "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\n"
+        "in line 48: exit code 134 (Process aborted (SIGABRT)): while executing command npm run build\n"
+    )
+    assert cf.classify_failure(log, exit_code=134, install_rc=134) == cf.FAIL_BUILD
+
+
 def test_update_failure_via_api_and_cli(tmp_path: Path) -> None:
     assert (
         cf.analyze_failure("update_script failed", exit_code=1, install_rc=0, update_rc=1).category
@@ -356,3 +367,66 @@ def test_diagnostics_footer_preserved_without_404_pollution() -> None:
     assert category != cf.FAIL_STDIN
     assert category != cf.FAIL_404
     assert category == cf.FAIL_SYSTEMD
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Error: Tools: Required hardware not detected",
+        "ERROR: artlite: expected exactly one XDNA 2 device node under //dev/accel (found 0)",
+        "ERROR: gufo: requires an NPU to run inference",
+    ],
+)
+def test_hardware_signatures(line: str) -> None:
+    log = (
+        "Creating a demo LXC\n"
+        "=== FACTORY HOST BUILD LOG (create-lxc-deadbeef.log) ===\n"
+        "Installation failed in container 9005 (exit code: 236)\n"
+        f"{line}\n"
+    )
+    result = cf.analyze_failure(log, exit_code=1, install_rc=1)
+    assert result.category == cf.FAIL_HARDWARE
+    assert result.reason
+
+
+def test_host_build_log_errors_reach_classifier() -> None:
+    log = (
+        "Creating a demo LXC\n"
+        "=== FACTORY HOST BUILD LOG (create-lxc-deadbeef.log) ===\n"
+        "Installation failed in container 9003 (exit code: 1)\n"
+        "npm error code ETARGET\n"
+        "Error: npm exited with status 1\n"
+        "=== FACTORY CT DIAGNOSTICS ===\n"
+        "0 loaded units listed.\n"
+    )
+    assert cf.classify_failure(log, exit_code=1, install_rc=1) == cf.FAIL_BUILD
+
+
+def test_recovery_menu_noise_is_ignored_but_host_error_is_kept() -> None:
+    log = (
+        "Creating a demo LXC\n"
+        "=== FACTORY HOST BUILD LOG (create-lxc-deadbeef.log) ===\n"
+        "Error: meshmonitor-deploy exited with status 1\n"
+        "What would you like to do?\n"
+        "Select option [1-3] (default: 1, auto-remove in 60s): \n"
+        "=== FACTORY CT DIAGNOSTICS ===\n"
+        "0 loaded units listed.\n"
+    )
+    result = cf.analyze_failure(log, exit_code=1, install_rc=1)
+    assert result.category == cf.FAIL_OTHER
+
+
+def test_failure_excerpt_keeps_real_error_over_large_diagnostics_footer() -> None:
+    log = (
+        "Creating a demo LXC\n"
+        "=== FACTORY HOST BUILD LOG (create-lxc-deadbeef.log) ===\n"
+        "in line 144: exit code 22 (node-deploy exited with status 22): while executing command node-deploy\n"
+        "Error: node-deploy exited with status 22\n"
+        "=== FACTORY CT DIAGNOSTICS ===\n"
+        + ("ss filler line\n" * 1000)
+    )
+    excerpt = cf.extract_failure_excerpt(log, limit=4000)
+    assert len(excerpt) <= 4000
+    assert "Error: node-deploy exited with status 22" in excerpt
+    assert "in line 144: exit code 22" in excerpt
+    assert "ss filler line" not in excerpt

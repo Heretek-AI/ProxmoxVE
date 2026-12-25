@@ -82,6 +82,16 @@ if [ "${FACTORY_NESTED_OK:-0}" != "1" ]; then
 fi
 
 VMID="900${SLOT}"
+# Each slot maps to a deterministic VMID; all workflows on this shard share
+# the same slot numbers. Serialize access per slot so two workers can never
+# destroy each other's in-flight container.
+LOCK_DIR="${FACTORY_LOCK_DIR:-/run/lock}"
+mkdir -p "$LOCK_DIR" 2>/dev/null || true
+SLOT_LOCK="$LOCK_DIR/factory-slot-${SLOT}.lock"
+exec 9>"$SLOT_LOCK" || die "cannot open slot lock $SLOT_LOCK"
+if ! flock -w "$TIMEOUT" 9; then
+  die "slot $SLOT is busy (lock $SLOT_LOCK)"
+fi
 CT_SCRIPT="$REPO_DIR/ct/$APP.sh"
 [ -f "$CT_SCRIPT" ] || die "ct script not found: $CT_SCRIPT"
 command -v pct >/dev/null 2>&1 || die "pct not found"
@@ -98,6 +108,7 @@ LOG_FILE="$ARTIFACT_DIR/${APP}-slot${SLOT}.log"
 [ -n "$RESULT_JSON" ] || RESULT_JSON="$ARTIFACT_DIR/${APP}-slot${SLOT}.json"
 SHIM_DIR=""
 TMP_TAR=""
+HOST_LOG_MARKER="$(mktemp "${TMPDIR:-/tmp}/factory-hostlog-marker.XXXXXX")"
 START_TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 START_SECONDS=$SECONDS
 DEADLINE=$((START_SECONDS + TIMEOUT))
@@ -121,6 +132,9 @@ cleanup() {
   fi
   if [ -n "$TMP_TAR" ] && [ -f "$TMP_TAR" ]; then
     rm -f "$TMP_TAR" 2>/dev/null || true
+  fi
+  if [[ -n "${HOST_LOG_MARKER:-}" && -f "$HOST_LOG_MARKER" ]]; then
+    rm -f "$HOST_LOG_MARKER" 2>/dev/null || true
   fi
   if [ -n "${VMID:-}" ]; then
     log "cleanup: destroying CT $VMID (exit $rc)"
@@ -200,6 +214,7 @@ if [ -n "$PROBE_PORT_RESOLVED" ] && ! [[ "$PROBE_PORT_RESOLVED" =~ ^[0-9]+$ ]]; 
 fi
 
 destroy_vmid
+touch "$HOST_LOG_MARKER"
 log "app=$APP commit=$COMMIT slot=$SLOT vmid=$VMID timeout=${TIMEOUT}s cpu=$VAR_CPU ram=${VAR_RAM}MB disk=${VAR_DISK}GB probe_port=${PROBE_PORT_RESOLVED:-auto}"
 
 install_rc=0
@@ -354,6 +369,58 @@ else
   fi
 fi
 
+capture_host_install_logs() {
+  # Modern community-scripts core writes host progress/errors to a host-side
+  # BUILD_LOG (/tmp/create-lxc-<session>.log) and a combined failure log
+  # (/tmp/<app>-<ctid>-<session>.log), not to stdout.  Append them before the
+  # telemetry-noise filter and classification so real errors reach agents.
+  [[ -n "${HOST_LOG_MARKER:-}" && -f "$HOST_LOG_MARKER" ]] || return 0
+  local combined_files=() f base session
+  while IFS= read -r f; do
+    [[ -n "$f" ]] && combined_files+=("$f")
+  done < <(
+    find /tmp -maxdepth 1 -type f -name "*-${VMID}-*.log" -newer "$HOST_LOG_MARKER" \
+      -printf '%T@ %p\n' 2>/dev/null | sort -n | awk '{ $1=""; sub(/^ /, ""); print }'
+  )
+  {
+    if [[ "${#combined_files[@]}" -gt 0 ]]; then
+      for f in "${combined_files[@]}"; do
+        base="$(basename "$f")"
+        session="${base#*-${VMID}-}"
+        session="${session%.log}"
+        printf '\n=== FACTORY HOST COMBINED LOG (%s) ===\n' "$base"
+        tail -c 200000 "$f" 2>/dev/null || true
+        if [[ -n "$session" && -f "/tmp/create-lxc-${session}.log" ]]; then
+          printf '\n=== FACTORY HOST BUILD LOG (create-lxc-%s.log) ===\n' "$session"
+          tail -c 200000 "/tmp/create-lxc-${session}.log" 2>/dev/null || true
+        fi
+        if [[ -n "$session" ]] && pct status "$VMID" >/dev/null 2>&1; then
+          printf '\n=== FACTORY CT INSTALL LOG (/root/.install-%s.log) ===\n' "$session"
+          timeout 15 pct exec "$VMID" -- cat "/root/.install-${session}.log" </dev/null 2>/dev/null |
+            tail -c 200000 || true
+        fi
+      done
+    else
+      # Creation failures may happen before the combined failure log exists.
+      local build_files=() matched=0
+      while IFS= read -r f; do
+        [[ -n "$f" ]] && build_files+=("$f")
+      done < <(
+        find /tmp -maxdepth 1 -type f -name 'create-lxc-*.log' -newer "$HOST_LOG_MARKER" \
+          -printf '%T@ %p\n' 2>/dev/null | sort -n | awk '{ $1=""; sub(/^ /, ""); print }'
+      )
+      for f in "${build_files[@]}"; do
+        if grep -q "Container ID: ${VMID}" "$f" 2>/dev/null || [[ "${#build_files[@]}" -eq 1 ]]; then
+          printf '\n=== FACTORY HOST BUILD LOG (%s) ===\n' "$(basename "$f")"
+          tail -c 200000 "$f" 2>/dev/null || true
+          matched=1
+        fi
+      done
+      [[ "$matched" -eq 1 ]] || true
+    fi
+  } >>"$LOG_FILE" 2>&1
+}
+
 strip_telemetry_noise() {
   [ -f "$LOG_FILE" ] || return 0
   python3 - "$LOG_FILE" <<'PY' || true
@@ -367,6 +434,13 @@ noise = (
     "Failure reported",
     "Finalizing telemetry report",
     "Telemetry finalized",
+    "What would you like to do?",
+    "Remove container and exit",
+    "Keep container for debugging",
+    "Retry with verbose mode",
+    "Select option [1-",
+    "auto-remove in 60s",
+    "kept for debugging",
 )
 ansi_re = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][A-Za-z0-9]|[@-Z\\-_])")
 lines = p.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
@@ -422,6 +496,7 @@ capture_ct_diagnostics() {
   } >>"$LOG_FILE" 2>&1
 }
 
+capture_host_install_logs
 strip_telemetry_noise
 capture_ct_diagnostics
 

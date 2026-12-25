@@ -121,6 +121,21 @@
       "tested_at": "2026-12-25T07:18:37Z",
       "uses_homebrew_tap": false
     },
+    "ai-playground": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "62fb69c6fbc9cafbf3d8a18a637eb4586353dbcd",
+      "ct_script": "ct/ai-playground.sh",
+      "frontend_json": "frontend/public/json/ai-playground.json",
+      "install_script": "install/ai-playground-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 155,
+      "status": "PASS",
+      "tested_at": "2026-12-25T21:14:34Z",
+      "uses_homebrew_tap": false
+    },
     "airconnect": {
       "classification": "heretek-override",
       "commit_sha": null,
@@ -4660,6 +4675,21 @@
       "source_issue": null,
       "status": "PASS",
       "tested_at": "2026-12-25T10:46:24Z",
+      "uses_homebrew_tap": false
+    },
+    "safeline-waf": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "ca23bab873e1d6d2970f90bdee08b31248af2e22",
+      "ct_script": "ct/safeline-waf.sh",
+      "frontend_json": "frontend/public/json/safeline-waf.json",
+      "install_script": "install/safeline-waf-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 144,
+      "status": "PASS",
+      "tested_at": "2026-12-25T21:04:24Z",
       "uses_homebrew_tap": false
     },
     "saleor": {

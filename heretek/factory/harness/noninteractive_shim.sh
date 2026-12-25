@@ -42,6 +42,8 @@ post_progress_to_api() { return 0; }
 post_to_api_vm() { return 0; }
 _telemetry_report_exit() { return 0; }
 telemetry_new_attempt() { return 0; }
+start_install_timer() { return 0; }
+get_install_duration() { echo 0; return 0; }
 devscripts_telemetry() {
   DIAGNOSTICS=no
   export DIAGNOSTICS
@@ -55,6 +57,8 @@ if [ -n "${BASH_VERSION:-}" ]; then
     post_to_api_vm \
     _telemetry_report_exit \
     telemetry_new_attempt \
+    start_install_timer \
+    get_install_duration \
     devscripts_telemetry
 fi
 

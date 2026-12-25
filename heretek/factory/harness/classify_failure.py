@@ -37,6 +37,7 @@ FAIL_PROBE = "FAIL_PROBE"
 FAIL_RATE_LIMIT = "FAIL_RATE_LIMIT"
 FAIL_TRANSIENT_5XX = "FAIL_TRANSIENT_5XX"
 FAIL_SYSTEMD = "FAIL_SYSTEMD"
+FAIL_HARDWARE = "FAIL_HARDWARE"
 FAIL_404 = "FAIL_404"
 FAIL_APT = "FAIL_APT"
 FAIL_BUILD = "FAIL_BUILD"
@@ -51,6 +52,7 @@ CATEGORIES = (
     FAIL_RATE_LIMIT,
     FAIL_TRANSIENT_5XX,
     FAIL_SYSTEMD,
+    FAIL_HARDWARE,
     FAIL_404,
     FAIL_APT,
     FAIL_BUILD,
@@ -98,6 +100,15 @@ _SYSTEMD_PATTERNS = (
     ("systemd_job_failed", re.compile(r"(?i)Job for [^\s]+\.service failed")),
 )
 
+_HARDWARE_PATTERNS = (
+    ("required_hardware", re.compile(r"(?i)\bRequired hardware not detected\b")),
+    ("xdna_device", re.compile(r"(?i)XDNA 2 device node|device node under //dev/accel|/dev/accel/accel\d+")),
+    (
+        "hardware_requirement",
+        re.compile(r"(?i)(?:requires? (?:an? )?(?:GPU|NPU|XDNA)|hardware (?:acceleration|passthrough) (?:is )?required)"),
+    ),
+)
+
 _NOT_FOUND_PATTERNS = (
     ("http_404", re.compile(r"(?i)\bHTTP(?:/[0-9.]+|\s+Error)?\s*404\b")),
     ("requested_url_404", re.compile(r"(?i)requested URL returned error:\s*404\b")),
@@ -121,6 +132,7 @@ _APT_PATTERNS = (
 
 _BUILD_PATTERNS = (
     ("npm_error", re.compile(r"(?i)(?:\bnpm error\b|npm/pnpm/yarn:\s*install or build step failed)")),
+    ("node_heap_oom", re.compile(r"(?i)(?:FATAL ERROR:\s*Reached heap limit|JavaScript heap out of memory|NODE_OPTIONS=.*max-old-space-size)")),
     ("pnpm_error", re.compile(r"\bERR_PNPM\w*")),
     ("cargo_error", re.compile(r"(?i)(?:\bcargo build\b|error\[E\d+\])")),
     ("go_error", re.compile(r"(?m)(?:^\s*go:\s+\S)|(?:\bgo build\b)")),
@@ -281,6 +293,14 @@ def analyze_failure(
             found_systemd[0] if found_systemd else "exit_code_150",
         )
 
+    found_hardware = _first_match(window, _HARDWARE_PATTERNS)
+    if found_hardware:
+        return Classification(
+            FAIL_HARDWARE,
+            "required hardware is unavailable on the test shard",
+            found_hardware[0],
+        )
+
     found_404 = _first_match(window, _NOT_FOUND_PATTERNS)
     if found_404:
         return Classification(FAIL_404, "upstream URL/asset returned 404", found_404[0])
@@ -342,6 +362,34 @@ def _read_log(path: str | None) -> str:
         return Path(path).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return ""
+
+
+def extract_failure_excerpt(log_text: str, limit: int = 4000) -> str:
+    """Return a bounded excerpt focused on real failure lines, not diagnostics."""
+    if not log_text or limit <= 0:
+        return ""
+    normalized = _clean_ansi(log_text)
+    diag_match = _DIAG_FOOTER_RE.search(normalized)
+    pre_diag = normalized[: diag_match.start()] if diag_match else normalized
+    menu_match = _RECOVERY_MENU_RE.search(pre_diag)
+    if menu_match:
+        pre_diag = pre_diag[: menu_match.start()]
+    pre_diag = _strip_header_info_404s(pre_diag)
+
+    collected: list[str] = []
+    for block in _FAILING_BLOCK_RE.findall(pre_diag):
+        if block.strip():
+            collected.append(block.strip())
+    collected.extend(_IN_LINE_RE.findall(pre_diag))
+    collected.extend(_ERROR_LINE_RE.findall(pre_diag))
+    head = "\n".join(dict.fromkeys(line for line in collected if line.strip()))
+    if not head:
+        return pre_diag[-limit:]
+    if len(head) >= limit:
+        return head[:limit]
+    remain = limit - len(head) - 6
+    tail = pre_diag[-remain:] if remain > 0 else ""
+    return f"{head}\n---\n{tail}" if tail else head
 
 
 def main(argv: list[str] | None = None) -> int:

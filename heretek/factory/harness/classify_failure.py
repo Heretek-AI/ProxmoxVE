@@ -132,6 +132,7 @@ _APT_PATTERNS = (
 
 _BUILD_PATTERNS = (
     ("npm_error", re.compile(r"(?i)(?:\bnpm error\b|npm/pnpm/yarn:\s*install or build step failed)")),
+    ("node_heap_oom", re.compile(r"(?i)(?:FATAL ERROR:\s*Reached heap limit|JavaScript heap out of memory|NODE_OPTIONS=.*max-old-space-size)")),
     ("pnpm_error", re.compile(r"\bERR_PNPM\w*")),
     ("cargo_error", re.compile(r"(?i)(?:\bcargo build\b|error\[E\d+\])")),
     ("go_error", re.compile(r"(?m)(?:^\s*go:\s+\S)|(?:\bgo build\b)")),
@@ -361,6 +362,34 @@ def _read_log(path: str | None) -> str:
         return Path(path).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return ""
+
+
+def extract_failure_excerpt(log_text: str, limit: int = 4000) -> str:
+    """Return a bounded excerpt focused on real failure lines, not diagnostics."""
+    if not log_text or limit <= 0:
+        return ""
+    normalized = _clean_ansi(log_text)
+    diag_match = _DIAG_FOOTER_RE.search(normalized)
+    pre_diag = normalized[: diag_match.start()] if diag_match else normalized
+    menu_match = _RECOVERY_MENU_RE.search(pre_diag)
+    if menu_match:
+        pre_diag = pre_diag[: menu_match.start()]
+    pre_diag = _strip_header_info_404s(pre_diag)
+
+    collected: list[str] = []
+    for block in _FAILING_BLOCK_RE.findall(pre_diag):
+        if block.strip():
+            collected.append(block.strip())
+    collected.extend(_IN_LINE_RE.findall(pre_diag))
+    collected.extend(_ERROR_LINE_RE.findall(pre_diag))
+    head = "\n".join(dict.fromkeys(line for line in collected if line.strip()))
+    if not head:
+        return pre_diag[-limit:]
+    if len(head) >= limit:
+        return head[:limit]
+    remain = limit - len(head) - 6
+    tail = pre_diag[-remain:] if remain > 0 else ""
+    return f"{head}\n---\n{tail}" if tail else head
 
 
 def main(argv: list[str] | None = None) -> int:

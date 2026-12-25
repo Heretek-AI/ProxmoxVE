@@ -20,27 +20,37 @@ update_os
 
 # Docusaurus settings. All values can be preset for unattended installs.
 #   DOCUSAURUS_CREATE_VERSION  Pinned create-docusaurus/scaffolder release
-#                              (default: 3.10.2, the latest non-prerelease
-#                              upstream release, verified live against
-#                              the GitHub release and npm registry; the
-#                              3.10.2 template pins the @docusaurus/* 3.10.2
-#                              package set and engines.node >=20.0).
+#                              (default: 3.10.2, verified against the npm
+#                              registry; the 3.10.2 template pins the
+#                              @docusaurus/* 3.10.2 package set and
+#                              engines.node >=20.0. The scaffold runs as
+#                              one step of the official upstream npm flow:
+#                              npx create-docusaurus, then npm install
+#                              and npm run build inside the LXC).
 #   DOCUSAURUS_NODE_VERSION    Node.js major provisioned via setup_nodejs
 #                              (default: 22, matching upstream's v3.10.2
 #                              .nvmrc; the template requires >=20).
 #   DOCUSAURUS_BASE_URL        Public origin users open, written to the
 #                              url field of docusaurus.config.js (default:
 #                              VAR_DOCUSAURUS_BASE_URL from the ct script,
-#                              else loopback http://127.0.0.1:18149). Must
-#                              be an http(s) origin without path or
-#                              trailing slash; set VAR_DOCUSAURUS_BASE_URL
-#                              before creating the container when LAN or
-#                              public access behind a TLS reverse proxy is
-#                              intended.
-#   DOCUSAURUS_HOST            Listen host (default: 127.0.0.1, loopback).
-#                              Accepts localhost, 0.0.0.0, or an IPv4
-#                              dotted quad. Nginx speaks plain HTTP; use a
-#                              TLS reverse proxy on a trusted network only.
+#                              else http://<container-ip>:<port> derived
+#                              from the LXC's own address at install time,
+#                              falling back to loopback
+#                              http://127.0.0.1:<port>). Must be an
+#                              http(s) origin without path or trailing
+#                              slash; set VAR_DOCUSAURUS_BASE_URL before
+#                              creating the container when LAN or public
+#                              access behind a TLS reverse proxy is
+#                              intended, because the derived address is
+#                              the container IP, not a public hostname.
+#   DOCUSAURUS_HOST            Listen host (default: 0.0.0.0, all
+#                              interfaces, so the LXC address:port answers
+#                              on the LAN; set 127.0.0.1 for a
+#                              loopback-only bind behind a local proxy
+#                              or tunnel). Accepts localhost, 0.0.0.0, or
+#                              an IPv4 dotted quad. Nginx speaks plain
+#                              HTTP; use a TLS reverse proxy for any
+#                              internet-facing deployment.
 #   DOCUSAURUS_PORT            Listen port (default: 18149, this script's
 #                              assigned installer port).
 #
@@ -48,16 +58,17 @@ update_os
 # generator/framework, not a packaged application: upstream's supported
 # unit of deployment is a separate operator-authored website project
 # scaffolded with create-docusaurus (or clone of the operator's repo) and
-# customized in code/content. The tap assessment (Heretek-AI/homebrew-tap
-# PR #240, docs/docusaurus-assessment.md) found no honest standalone
-# Homebrew formula and recommended this ProxmoxVE LXC path instead. This
-# installer therefore scaffolds the classic JavaScript template at
-# /opt/docusaurus/site (pinned create-docusaurus@3.10.2, non-interactive),
-# rewrites the template url to DOCUSAURUS_BASE_URL, runs npm install and
-# npm run build as upstream documents, and serves the static build/ tree
-# with nginx directly (not the build-test-only docusaurus serve command).
-# The sample docs/blog pages and the template editUrl/GitHub links are
-# placeholders for the operator to replace with their own site.
+# customized in code/content. This installer therefore scaffolds the
+# classic JavaScript template at /opt/docusaurus/site (pinned
+# create-docusaurus@3.10.2, non-interactive), rewrites the template url
+# to DOCUSAURUS_BASE_URL, runs npm install and npm run build as upstream
+# documents, and serves the static build/ tree with nginx directly (not
+# the build-test-only docusaurus serve command). Everything is fetched
+# inside the LXC from official channels only: apt for nginx/git/curl,
+# setup_nodejs (NodeSource) for Node.js 22, and the npm registry for
+# create-docusaurus and the site dependencies. The sample docs/blog
+# pages and the template editUrl/GitHub links are placeholders for the
+# operator to replace with their own site.
 # No database, login, account, or runtime secret is provisioned. The
 # runtime settings file /opt/docusaurus/docusaurus.env (mode 0600) holds
 # only host/port/base-URL settings; it is preserved verbatim when it
@@ -73,7 +84,7 @@ DOCUSAURUS_SITE_NAME="site"
 DOCUSAURUS_ROOT_DIR="/opt/docusaurus"
 DOCUSAURUS_SITE_DIR="${DOCUSAURUS_ROOT_DIR}/${DOCUSAURUS_SITE_NAME}"
 DOCUSAURUS_ENV_FILE="/opt/docusaurus/docusaurus.env"
-DOCUSAURUS_DEFAULT_HOST="127.0.0.1"
+DOCUSAURUS_DEFAULT_HOST="0.0.0.0"
 DOCUSAURUS_DEFAULT_PORT="18149"
 DOCUSAURUS_BASE_URL="${DOCUSAURUS_BASE_URL:-${VAR_DOCUSAURUS_BASE_URL:-}}"
 DOCUSAURUS_HOST="${DOCUSAURUS_HOST:-${VAR_DOCUSAURUS_HOST:-$DOCUSAURUS_DEFAULT_HOST}}"
@@ -141,6 +152,32 @@ docusaurus_node_supported() {
     return 0
   fi
   return 1
+}
+
+# Derive the container's own IPv4 address for the default base URL.
+# Prefers a non-loopback global address from `ip route get 1.1.1.1`
+# (the source address the default route would use), falls back to the
+# first global address from `hostname -I`, else empty. This is what
+# lets a freshly installed LXC answer at http://<container-ip>:18149
+# without the operator presetting VAR_DOCUSAURUS_BASE_URL.
+docusaurus_derive_base_url() {
+  local port="$1" addr="" candidate=""
+  if command -v ip >/dev/null 2>&1; then
+    addr="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.*src \([0-9.]*\).*/\1/p' | head -n 1)"
+    if docusaurus_bind_valid "$addr" && [[ "$addr" != 127.* && "$addr" != "0.0.0.0" && "$addr" != "localhost" ]]; then
+      printf 'http://%s:%s\n' "$addr" "$port"
+      return 0
+    fi
+  fi
+  if command -v hostname >/dev/null 2>&1; then
+    for candidate in $(hostname -I 2>/dev/null); do
+      if docusaurus_bind_valid "$candidate" && [[ "$candidate" != 127.* && "$candidate" != "0.0.0.0" ]]; then
+        printf 'http://%s:%s\n' "$candidate" "$port"
+        return 0
+      fi
+    done
+  fi
+  printf 'http://127.0.0.1:%s\n' "$port"
 }
 
 # Read one KEY from the per-service env file without printing values.
@@ -278,7 +315,11 @@ if [[ -n "$DOCUSAURUS_BASE_URL" ]]; then
     exit 1
   fi
 else
-  DOCUSAURUS_BASE_URL="$(printf 'http://127.0.0.1:%s' "$DOCUSAURUS_PORT")"
+  DOCUSAURUS_BASE_URL="$(docusaurus_derive_base_url "$DOCUSAURUS_PORT")"
+fi
+if [[ "${DOCUSAURUS_CREATE_VERSION}" == "latest" ]]; then
+  msg_error "Invalid DOCUSAURUS_CREATE_VERSION value: latest is not supported (expected an exact pinned release such as 3.10.2)"
+  exit 1
 fi
 if ! [[ "$DOCUSAURUS_CREATE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   msg_error "Invalid DOCUSAURUS_CREATE_VERSION value: $DOCUSAURUS_CREATE_VERSION (expected an exact pinned release such as 3.10.2; latest is not supported)"
@@ -296,6 +337,10 @@ msg_ok "Installed Dependencies"
 
 msg_info "Installing Node.js ${DOCUSAURUS_NODE_VERSION}"
 NODE_VERSION="$DOCUSAURUS_NODE_VERSION" setup_nodejs
+# Cap the V8 heap so npm install / build stay inside small LXC RAM
+# (the factory gate clamps this app to 3072 MB; real installs get the
+# declared 4096 MB). Respect an operator-provided NODE_OPTIONS.
+export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=2048}"
 if ! docusaurus_node_supported; then
   msg_error "Installed Node ($(node -v 2>/dev/null || printf 'none')) does not satisfy the Docusaurus 3.10.2 template engines (node >=20.0); refusing to scaffold a site the build would reject."
   exit 1
@@ -369,6 +414,9 @@ fi
 msg_ok "Configured Nginx"
 
 msg_info "Waiting for Docusaurus site probe"
+if ! systemctl is-active --quiet nginx 2>/dev/null; then
+  $STD systemctl start nginx || true
+fi
 if ! docusaurus_wait_for_site; then
   msg_error "Docusaurus did not answer GET / with HTTP 200 and generated Docusaurus HTML within 120 seconds on the configured bind. Check journalctl -u nginx and ${DOCUSAURUS_SITE_DIR}/build."
   exit 1
@@ -377,18 +425,18 @@ msg_ok "Docusaurus site probe passed"
 
 case "$DOCUSAURUS_BASE_URL" in
 http://127.0.0.1:*)
-  msg_info "Note: DOCUSAURUS_BASE_URL is the loopback placeholder. The browser can only use this address from inside the container or through a tunnel. For LAN or public use, preset VAR_DOCUSAURUS_BASE_URL before creating the container (or update url in ${DOCUSAURUS_SITE_DIR}/docusaurus.config.js and DOCUSAURUS_BASE_URL in ${DOCUSAURUS_ENV_FILE}), front it with a TLS reverse proxy, rebuild with /usr/bin/update and restart nginx."
+  msg_info "Note: DOCUSAURUS_BASE_URL is the loopback placeholder (no container address could be derived at install time). For LAN or public use, preset VAR_DOCUSAURUS_BASE_URL before creating the container (or update url in ${DOCUSAURUS_SITE_DIR}/docusaurus.config.js and DOCUSAURUS_BASE_URL in ${DOCUSAURUS_ENV_FILE}), front it with a TLS reverse proxy, rebuild with /usr/bin/update and restart nginx."
   ;;
 *)
-  # A non-loopback base URL was seeded; nothing to warn about here.
+  # A derived container address or an operator preset was seeded.
   ;;
 esac
 case "$(docusaurus_env_host)" in
 127.0.0.1 | localhost)
-  msg_info "Note: Docusaurus binds loopback ($(docusaurus_env_host):$(docusaurus_env_port)) by default. Front it with a TLS reverse proxy on your public hostname for LAN or public use, and keep DOCUSAURUS_BASE_URL matching how users reach it."
+  msg_info "Note: Docusaurus binds loopback ($(docusaurus_env_host):$(docusaurus_env_port)) by operator choice. Front it with a TLS reverse proxy on your public hostname for LAN or public use, and keep DOCUSAURUS_BASE_URL matching how users reach it."
   ;;
 *)
-  msg_info "Warning: Docusaurus binds $(docusaurus_env_host):$(docusaurus_env_port) in plain HTTP. Do not expose it raw to the internet; restrict it to a trusted network and/or front it with a TLS reverse proxy on your public hostname."
+  msg_info "Warning: Docusaurus binds $(docusaurus_env_host):$(docusaurus_env_port) in plain HTTP. Do not expose it raw to the internet; front it with a TLS reverse proxy on your public hostname (preset VAR_DOCUSAURUS_BASE_URL to that origin and rebuild with /usr/bin/update)."
   ;;
 esac
 msg_info "The scaffolded classic site at ${DOCUSAURUS_SITE_DIR} is operator-owned source: sample docs/blog posts and template editUrl/GitHub links are placeholders to replace with your own content and config. No database or account is provisioned. /usr/bin/update rebuilds the current source with npm install and npm run build in a staging directory, swaps the static build, reloads nginx and probes GET /, restoring the previous build on failure; it does not bump Docusaurus framework versions - upgrade package.json dependencies manually per upstream docs, then run update."

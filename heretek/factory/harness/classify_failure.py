@@ -62,8 +62,8 @@ CATEGORIES = (
 _ANSI_RE = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][A-Za-z0-9]|[@-Z\\-_])")
 _DIAG_FOOTER_RE = re.compile(r"(?m)^===\s*FACTORY CT DIAGNOSTICS\s*===\s*$")
 _RECOVERY_MENU_RE = re.compile(
-    r"(?m)^\s*What would you like to do\?\s*$"
-    r"|^\s*Select option \[[^\n]*\][^\n]*(?:\n[^\n]*){0,5}/dev/tty"
+    r"(?m)(?:^\s*What would you like to do\?\s*$)"
+    r"|(?:^\s*Select option \[[^\n]*\][^\n]*(?:\n[^\n]*){0,5}/dev/tty)"
 )
 _BUILD_BANNER_RE = re.compile(
     r"(?m)(?:Using Default Settings|Creating a [^\n]* LXC|PHASE 2: APPLICATION INSTALLATION|Installing )"
@@ -74,14 +74,14 @@ _FAILING_BLOCK_RE = re.compile(
 _IN_LINE_RE = re.compile(r"(?m)^.*?\bin line \d+:\s*exit code \d+\s*\([^)]+\).*$")
 _ERROR_LINE_RE = re.compile(r"(?m)^.*?\bError:\s+.*$")
 _CURL_404_LINE_RE = re.compile(r"^\s*curl:\s*\(22\)\s*The requested URL returned error:\s*404\s*$", re.I)
-_HEADERS_404_LINE_RE = re.compile(r"(?i)/headers/.*\b404\b|curl:.*\b404\b.*/headers/")
+_HEADERS_404_LINE_RE = re.compile(r"(?i)(?:/headers/.*\b404\b|curl:.*\b404\b.*/headers/)")
 _ASCII_BANNER_LINE_RE = re.compile(r"^\s*(?:______|/\s*____/|\\\s*____/|\|\s*/\s*\\|___/)")
 _FORK_NOTICE_LINE_RE = re.compile(
     r"Not an official community-scripts repository|Review the source code if this is not your own fork"
 )
 
 _RATE_LIMIT_PATTERNS = (
-    ("http_429", re.compile(r"(?i)\bHTTP(?:/[0-9.]+|\s+Error)?\s*429\b|\b429\s+Too Many Requests\b|\bToo Many Requests\b|\btoomanyrequests\b")),
+    ("http_429", re.compile(r"(?i)(?:\bHTTP(?:/[0-9.]+|\s+Error)?\s*429\b|\b429\s+Too Many Requests\b|\bToo Many Requests\b|\btoomanyrequests\b)")),
     ("curl_429", re.compile(r"(?i)curl:\s*\(22\).{0,120}\b429\b")),
     ("github_rate_limit", re.compile(r"(?i)(?:API rate limit exceeded|secondary rate limit|x-ratelimit-remaining:\s*0)")),
 )
@@ -89,7 +89,7 @@ _RATE_LIMIT_PATTERNS = (
 _TRANSIENT_5XX_PATTERNS = (
     ("curl_5xx", re.compile(r"(?i)curl:\s*\(22\).{0,120}\b50[234]\b")),
     ("http_5xx", re.compile(r"(?i)\bHTTP(?:/[0-9.]+|\s+Error)?\s*50[234]\b")),
-    ("gateway_5xx", re.compile(r"(?i)\b(?:502\s+)?Bad Gateway\b|\b(?:503\s+)?Service Unavailable\b|\b(?:504\s+)?Gateway Time-?out\b")),
+    ("gateway_5xx", re.compile(r"(?i)(?:\b(?:502\s+)?Bad Gateway\b|\b(?:503\s+)?Service Unavailable\b|\b(?:504\s+)?Gateway Time-?out\b)")),
 )
 
 _SYSTEMD_PATTERNS = (
@@ -114,17 +114,17 @@ _APT_PATTERNS = (
     ("apt_no_candidate", re.compile(r"(?i)has no installation candidate\b")),
     ("apt_no_release", re.compile(r"(?i)does not have a Release file\b")),
     ("apt_failed_fetch", re.compile(r"(?i)E:\s*Failed to fetch\b")),
-    ("apt_unmet_deps", re.compile(r"(?i)unmet dependencies|you have held broken packages")),
+    ("apt_unmet_deps", re.compile(r"(?i)(?:unmet dependencies|you have held broken packages)")),
     ("dpkg_error", re.compile(r"(?i)Sub-process /usr/bin/dpkg returned an error code")),
     ("apt_exit_100", re.compile(r"(?i)APT:\s*Package manager error")),
 )
 
 _BUILD_PATTERNS = (
-    ("npm_error", re.compile(r"(?i)\bnpm error\b|npm/pnpm/yarn:\s*install or build step failed")),
+    ("npm_error", re.compile(r"(?i)(?:\bnpm error\b|npm/pnpm/yarn:\s*install or build step failed)")),
     ("pnpm_error", re.compile(r"\bERR_PNPM\w*")),
-    ("cargo_error", re.compile(r"(?i)\bcargo build\b|error\[E\d+\]")),
-    ("go_error", re.compile(r"(?m)^\s*go:\s+\S|\bgo build\b")),
-    ("pip_error", re.compile(r"(?i)\buv pip\b|\bpip\b[^\n]*\berror\b")),
+    ("cargo_error", re.compile(r"(?i)(?:\bcargo build\b|error\[E\d+\])")),
+    ("go_error", re.compile(r"(?m)(?:^\s*go:\s+\S)|(?:\bgo build\b)")),
+    ("pip_error", re.compile(r"(?i)(?:\buv pip\b|\bpip\b[^\n]*\berror\b)")),
     ("composer_error", re.compile(r"(?i)\bcomposer\b[^\n]*\bfailed\b")),
     ("make_error", re.compile(r"(?m)^make:\s+\*\*\*")),
 )
@@ -136,16 +136,16 @@ _STDIN_PATTERNS = (
     ("enter_prompt", re.compile(r"(?im)^\s*(?:enter|input)\b[^\n]{0,80}:\s*$")),
     ("select_prompt", re.compile(r"(?im)^\s*select\b[^\n]{0,80}:\s*$")),
     ("read_builtin", re.compile(r"(?i)\bread\s+-(?:r|p|t|n|s|a|e|u)\b")),
-    ("eof_error", re.compile(r"(?i)\bEOFError\b|EOF when reading a line|unexpected EOF")),
-    ("not_a_tty", re.compile(r"(?i)(?:stdin: )?(?:is )?not a tty|no (?:controlling )?tty|not a terminal")),
+    ("eof_error", re.compile(r"(?i)(?:\bEOFError\b|EOF when reading a line|unexpected EOF)")),
+    ("not_a_tty", re.compile(r"(?i)(?:(?:stdin: )?(?:is )?not a tty|no (?:controlling )?tty|not a terminal)")),
     ("tty_path", re.compile(r"/dev/tty")),
-    ("whiptail", re.compile(r"(?i)\bwhiptail\b|\bdialog:\s")),
+    ("whiptail", re.compile(r"(?i)(?:\bwhiptail\b|\bdialog:\s)")),
     ("termios", re.compile(r"(?i)\btermios\b|\btcgetattr\b|\btcsetattr\b")),
     (
         "cannot_ask",
         re.compile(
-            r"(?i)cannot ask the user|cannot prompt|no terminal to confirm"
-            r"|non-interactive(?: mode)?.*(?:required|needs) input"
+            r"(?i)(?:cannot ask the user|cannot prompt|no terminal to confirm"
+            r"|non-interactive(?: mode)?.*(?:required|needs) input)"
         ),
     ),
 )

@@ -25,6 +25,7 @@ import posixpath
 import re
 import signal
 import sys
+import tempfile
 import threading
 import time
 from typing import Any, Callable
@@ -44,7 +45,13 @@ ALLOWED_PREFIXES = ("/repos/", "/users/", "/orgs/")
 ALLOWED_EXACT_PATHS = frozenset({"/rate_limit"})
 CACHEABLE_STATUSES = frozenset({200, 301, 302, 303, 307, 308})
 
-_LOG_CONTROL_RE = re.compile(r"[\r\n\x00-\x1f\x7f]")
+_LOG_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
+_CACHE_KEY_RE = re.compile(r"^[0-9a-f]{64}$")
+_SAFE_CONTENT_TYPES = frozenset({
+    "application/json",
+    "text/plain",
+    "application/octet-stream",
+})
 _SAFE_SEGMENT_CHAR_MAP: dict[str, str] = {
     c: c
     for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~@+:,-"
@@ -71,6 +78,8 @@ HOP_BY_HOP_AND_SENSITIVE_HEADERS = frozenset({
     "cookie",
     "content-length",
     "x-cache",
+    "x-content-type-options",
+    "content-security-policy",
 })
 
 logger = logging.getLogger("gh_api_cache")
@@ -84,11 +93,46 @@ def _sanitize_header_value(value: str) -> str:
     return _LOG_CONTROL_RE.sub("", value).strip()
 
 
+def _safe_content_type(raw_ct: str | None) -> str:
+    if not raw_ct:
+        return "application/octet-stream"
+    media_type = _sanitize_header_value(raw_ct).split(";", 1)[0].strip().lower()
+    if media_type in _SAFE_CONTENT_TYPES:
+        return media_type
+    if media_type.startswith("application/vnd.github") and media_type.endswith("+json"):
+        return media_type
+    return "application/octet-stream"
+
+
+def _resolve_safe_cache_dir(cache_dir: Path | str) -> Path:
+    raw = Path(cache_dir)
+    if ".." in raw.parts:
+        raise ValueError("cache_dir must not contain '..' segments")
+    resolved = Path(os.path.realpath(raw))
+    allowed_roots = (
+        Path(os.path.realpath("/var/cache")),
+        Path(os.path.realpath(tempfile.gettempdir())),
+        Path(os.path.realpath("/tmp")),
+        Path(os.path.realpath("/var/tmp")),
+    )
+    for root in allowed_roots:
+        try:
+            rel = os.path.relpath(resolved, root)
+        except ValueError:
+            continue
+        if rel != ".." and not rel.startswith(".." + os.sep):
+            return resolved
+    raise ValueError(f"cache_dir {resolved} is outside allowed cache roots")
+
+
 class TokenLoader:
     """Dynamically reloads GH_TOKEN from an env file using st_mtime_ns."""
 
     def __init__(self, token_file: Path | str) -> None:
-        self.token_file = Path(token_file)
+        raw = Path(token_file)
+        if ".." in raw.parts:
+            raise ValueError("token_file must not contain '..' segments")
+        self.token_file = Path(os.path.realpath(raw))
         self._lock = threading.Lock()
         self._mtime_ns: int | None = None
         self._token: str = ""
@@ -210,7 +254,7 @@ class CacheStore:
     """Thread-safe atomic disk cache with ETag metadata."""
 
     def __init__(self, cache_dir: Path | str, ttl: int, max_bytes: int) -> None:
-        self.cache_dir = Path(cache_dir)
+        self.cache_dir = _resolve_safe_cache_dir(cache_dir)
         self.ttl = max(0, int(ttl))
         self.max_bytes = max(0, int(max_bytes))
         self.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -230,11 +274,25 @@ class CacheStore:
         raw = f"{method.upper()} {path_and_query} {accept_header.strip()}".encode("utf-8")
         return hashlib.sha256(raw).hexdigest()
 
+    def _safe_child(self, filename: str) -> Path:
+        target = Path(os.path.realpath(self.cache_dir / filename))
+        if target.parent != self.cache_dir:
+            raise ValueError(f"Cache path escapes cache_dir: {filename}")
+        return target
+
+    @staticmethod
+    def _validate_key(key: str) -> str:
+        if not _CACHE_KEY_RE.fullmatch(key):
+            raise ValueError("Invalid cache key")
+        return key
+
     def _meta_path(self, key: str) -> Path:
-        return self.cache_dir / f"{key}.meta.json"
+        valid_key = self._validate_key(key)
+        return self._safe_child(f"{valid_key}.meta.json")
 
     def _body_path(self, key: str) -> Path:
-        return self.cache_dir / f"{key}.body"
+        valid_key = self._validate_key(key)
+        return self._safe_child(f"{valid_key}.body")
 
     def read_entry(self, key: str) -> tuple[dict[str, Any], bytes] | None:
         meta_path = self._meta_path(key)
@@ -274,10 +332,11 @@ class CacheStore:
             "size": len(body),
             "content_length": content_length,
         }
+        valid_key = self._validate_key(key)
         tid = threading.get_ident()
         pid = os.getpid()
-        body_tmp = self.cache_dir / f"{key}.body.tmp.{pid}.{tid}"
-        meta_tmp = self.cache_dir / f"{key}.meta.json.tmp.{pid}.{tid}"
+        body_tmp = self._safe_child(f"{valid_key}.body.tmp.{pid}.{tid}")
+        meta_tmp = self._safe_child(f"{valid_key}.meta.json.tmp.{pid}.{tid}")
         try:
             body_tmp.write_bytes(body)
             os.replace(body_tmp, self._body_path(key))
@@ -298,9 +357,10 @@ class CacheStore:
         updated["expires_at"] = now + self.ttl
         if new_etag:
             updated["etag"] = new_etag
+        valid_key = self._validate_key(key)
         tid = threading.get_ident()
         pid = os.getpid()
-        meta_tmp = self.cache_dir / f"{key}.meta.json.tmp.{pid}.{tid}"
+        meta_tmp = self._safe_child(f"{valid_key}.meta.json.tmp.{pid}.{tid}")
         try:
             meta_tmp.write_text(json.dumps(updated, separators=(",", ":")), encoding="utf-8")
             os.replace(meta_tmp, self._meta_path(key))
@@ -377,11 +437,19 @@ def _sanitize_headers(raw_headers: Any) -> list[list[str]]:
     if raw_headers is None:
         return cleaned
     items = raw_headers.items() if hasattr(raw_headers, "items") else list(raw_headers)
+    saw_content_type = False
     for k, v in items:
         kl = str(k).lower()
         if kl in HOP_BY_HOP_AND_SENSITIVE_HEADERS:
             continue
-        cleaned.append([str(k), str(v)])
+        if kl == "content-type":
+            if not saw_content_type:
+                cleaned.append(["Content-Type", _safe_content_type(str(v))])
+                saw_content_type = True
+            continue
+        cleaned.append([_sanitize_header_value(str(k)), _sanitize_header_value(str(v))])
+    if not saw_content_type:
+        cleaned.append(["Content-Type", "application/octet-stream"])
     return cleaned
 
 
@@ -460,6 +528,8 @@ class GitHubApiCacheHandler(BaseHTTPRequestHandler):
         body = (json.dumps(payload, separators=(",", ":")) + "\n").encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'none'")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Connection", "close")
         if extra_headers:
@@ -481,12 +551,25 @@ class GitHubApiCacheHandler(BaseHTTPRequestHandler):
         content_length_override: str | None = None,
     ) -> None:
         self.send_response(status)
+        sent_ct = False
         for k, v in headers:
-            self.send_header(k, v)
+            kl = k.lower()
+            if kl in ("x-content-type-options", "content-security-policy"):
+                continue
+            if kl == "content-type":
+                if not sent_ct:
+                    self.send_header("Content-Type", _safe_content_type(v))
+                    sent_ct = True
+                continue
+            self.send_header(_sanitize_header_value(k), _sanitize_header_value(v))
+        if not sent_ct:
+            self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'none'")
         self.send_header("X-Cache", x_cache)
         if head_only:
             if content_length_override is not None:
-                self.send_header("Content-Length", content_length_override)
+                self.send_header("Content-Length", _sanitize_header_value(content_length_override))
         else:
             self.send_header("Content-Length", str(len(body)))
         self.send_header("Connection", "close")
@@ -727,9 +810,11 @@ class GitHubApiCacheHandler(BaseHTTPRequestHandler):
             self.send_response(status)
             for k, v in safe_headers:
                 self.send_header(k, v)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", "default-src 'none'")
             self.send_header("X-Cache", "MISS")
             if upstream_content_length is not None:
-                self.send_header("Content-Length", str(upstream_content_length))
+                self.send_header("Content-Length", _sanitize_header_value(str(upstream_content_length)))
             self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(body)

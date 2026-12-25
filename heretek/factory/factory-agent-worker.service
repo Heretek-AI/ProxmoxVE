@@ -1,0 +1,25 @@
+[Unit]
+Description=Heretek factory Hatchet agent worker (LXC 151)
+After=network-online.target omniroute-local-proxy.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=factory
+Group=factory
+WorkingDirectory=/srv/factory/app
+Environment=HOME=/home/factory
+Environment=PYTHONUNBUFFERED=1
+Environment=FACTORY_AGENT_SLOTS=3
+Environment=FACTORY_WORKTREE_ROOT=/srv/factory/worktrees
+Environment=FACTORY_REPO_CACHE=/srv/factory/worktrees/repo-cache
+Environment=FACTORY_BUNDLES_DIR=/srv/factory/bundles
+Environment=FACTORY_OMNIROUTE_ENV=/etc/factory-ai/omniroute.env
+EnvironmentFile=-/etc/factory/hatchet.env
+EnvironmentFile=-/etc/factory-ai/omniroute.env
+ExecStart=/srv/factory/.venv/bin/python /srv/factory/app/worker_agent.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

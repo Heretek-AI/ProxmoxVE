@@ -133,7 +133,7 @@ def _fallback_result(
         app=task_input.app,
         commit_sha=task_input.commit_sha,
         slot=task_input.slot,
-        vmid=900 + task_input.slot,
+        vmid=9000 + task_input.slot,
         lane=LANE,
         status="FAIL_OTHER",
         classification="FAIL_OTHER",

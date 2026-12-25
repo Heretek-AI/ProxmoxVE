@@ -1,0 +1,18 @@
+[Unit]
+Description=Heretek factory Hatchet orchestrator
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/factory/src
+EnvironmentFile=-/etc/factory/hatchet.env
+EnvironmentFile=-/etc/factory/github-token.env
+Environment=FACTORY_ENABLE_INTAKE_CRON=1
+Environment="FACTORY_INTAKE_CRON=*/30 * * * *"
+ExecStart=/opt/factory/.venv/bin/python /opt/factory/src/worker_orchestrator.py worker
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

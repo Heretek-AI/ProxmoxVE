@@ -871,6 +871,21 @@
       "tested_at": "2026-12-25T07:45:07Z",
       "uses_homebrew_tap": false
     },
+    "dashy": {
+      "classification": "heretek-exclusive",
+      "commit_sha": null,
+      "ct_script": "ct/dashy.sh",
+      "frontend_json": "frontend/public/json/dashy.json",
+      "install_script": "install/dashy-install.sh",
+      "kind": "app",
+      "lane": null,
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 1431,
+      "status": "UNTESTED",
+      "tested_at": null,
+      "uses_homebrew_tap": false
+    },
     "ddev": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",

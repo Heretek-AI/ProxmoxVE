@@ -1,0 +1,56 @@
+{
+  "name": "VDO.Ninja",
+  "slug": "vdo-ninja",
+  "categories": [
+    13
+  ],
+  "date_created": "2026-12-25",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8090,
+  "documentation": "https://docs.vdo.ninja/getting-started",
+  "website": "https://vdo.ninja",
+  "logo": "https://avatars.githubusercontent.com/u/steveseguin?v=4",
+  "config_path": "/etc/vdo-ninja/server.json",
+  "description": "VDO.Ninja brings peer-to-peer WebRTC video into OBS and other studio software: remote cameras and guests join from a browser and appear as browser sources with super-low latency, with no video server in the path. This script self-hosts the official steveseguin/vdo.ninja release (v30.2) source payload from /opt/vdo.ninja via a small Python web service on port 8090, so you run your own director room and push links instead of depending on the public site. Media still flows directly between browsers; only the small app pages are served here.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/vdo-ninja.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 512,
+        "hdd": 5,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Open http://<IP>:8090 to use your self-hosted VDO.Ninja. Pick 'Add your Camera to OBS' (send) or open a director room, then add the generated view links as Browser Sources in OBS. Guests connect peer-to-peer from their browsers; no account is required and nothing is recorded on this container.",
+      "type": "info"
+    },
+    {
+      "text": "For real camera/microphone capture, browsers require a secure context: serve the container over HTTPS (reverse proxy with a certificate for your domain) or open it via https://vdo.ninja with the &domain parameter. Plain http://<IP>:8090 works as a director/view page, but push/send pages may be blocked by the browser without HTTPS.",
+      "type": "info"
+    },
+    {
+      "text": "Upstream release v30.2 ships no binary assets - the release payload is the tagged source tree. The deployer (/usr/local/bin/vdo-ninja-deploy) downloads the official GitHub release source archive (falling back to the branch archive), verifies its SHA-256 when the release publishes a digest, and normalises the index.html/main.html layout at install time.",
+      "type": "info"
+    },
+    {
+      "text": "Configuration (bind address, port, webroot) lives in /etc/vdo-ninja/server.json; the payload lives in /opt/vdo.ninja. Health and state: /healthz and /status.json on port 8090.",
+      "type": "info"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: the new release source archive is resolved from the GitHub release metadata and its SHA-256 is verified when a digest is published. The previous payload is kept and restored (with the service restarted on it) if a deploy fails part-way.",
+      "type": "info"
+    }
+  ]
+}

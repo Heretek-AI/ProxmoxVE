@@ -1,0 +1,8 @@
+[Unit]
+Description=Refresh GitHub App installation token for factory PR publication
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/factory/src/factory_app_token_refresh.py --config-file /etc/factory/release.env --key-file /etc/factory/github-app.pem --out /etc/factory/github-token.env

@@ -33,6 +33,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections import Counter, deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -488,6 +489,107 @@ def _finalize_passing_candidate(
         LOG.exception("prune_core failed after PR creation")
 
     return result
+
+
+def _dashboard_changed_paths(porcelain: str) -> list[str]:
+    """Return changed paths from ``git status --porcelain`` output."""
+    paths: list[str] = []
+    for line in porcelain.splitlines():
+        if len(line) < 4:
+            continue
+        path = line[3:].strip().split(" -> ")[-1]
+        if path:
+            paths.append(path)
+    return paths
+
+
+def _refresh_dashboard_documents(open_pr_branches: set[str] | None = None) -> str | None:
+    """Open an auto-merge PR when docs/STATUS.md or status.json drift from manifest."""
+    if any(branch.startswith("factory/dashboard-refresh") for branch in (open_pr_branches or set())):
+        return None
+    token = _load_fresh_github_token()
+    if not token or not shutil.which("git") or not shutil.which("gh"):
+        return None
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+    branch = f"factory/dashboard-refresh-{stamp}"
+    with tempfile.TemporaryDirectory(prefix="factory-dashboard-") as td:
+        clone_dir = Path(td) / "repo"
+        rc, out = _run_cmd(
+            ["git", "clone", "--depth", "1", "--branch", "main", "-q", REPO_URL, str(clone_dir)],
+            timeout=300,
+        )
+        if rc != 0:
+            LOG.warning("dashboard refresh clone failed: %s", out.strip()[-300:])
+            return None
+        rc, out = _run_cmd(
+            [sys.executable, "heretek/dashboard/generate_status.py", "--from-manifest"],
+            cwd=str(clone_dir),
+            timeout=120,
+        )
+        if rc != 0:
+            LOG.warning("dashboard refresh generator failed: %s", out.strip()[-300:])
+            return None
+        rc, out = _run_cmd(["git", "status", "--porcelain"], cwd=str(clone_dir), timeout=60)
+        if rc != 0:
+            return None
+        changed = _dashboard_changed_paths(out)
+        if not changed:
+            return None
+        allowed = {"docs/STATUS.md", "frontend/public/json/status.json"}
+        if not set(changed).issubset(allowed):
+            LOG.warning("dashboard refresh produced unexpected changes: %s", changed)
+            return None
+        _run_cmd(["git", "checkout", "-q", "-b", branch], cwd=str(clone_dir), timeout=60)
+        _run_cmd(["git", "add", "docs/STATUS.md", "frontend/public/json/status.json"], cwd=str(clone_dir), timeout=60)
+        rc, out = _run_cmd(
+            ["git", "commit", "--signoff", "-q", "-m", "chore(status): refresh dashboard from manifest"],
+            cwd=str(clone_dir),
+            env=_bot_git_env(),
+            timeout=60,
+        )
+        if rc != 0:
+            LOG.warning("dashboard refresh commit failed: %s", out.strip()[-300:])
+            return None
+        b64_auth = base64.b64encode(f"x-access-token:{token}".encode("utf-8")).decode("ascii")
+        push_env = os.environ.copy()
+        push_env["GIT_CONFIG_COUNT"] = "1"
+        push_env["GIT_CONFIG_KEY_0"] = "http.https://github.com/.extraHeader"
+        push_env["GIT_CONFIG_VALUE_0"] = f"AUTHORIZATION: basic {b64_auth}"
+        rc, out = _run_cmd(
+            ["git", "push", "-q", REPO_URL, f"HEAD:refs/heads/{branch}"],
+            cwd=str(clone_dir),
+            env=push_env,
+            timeout=300,
+        )
+        if rc != 0:
+            LOG.warning("dashboard refresh push failed: %s", out.strip()[-300:])
+            return None
+        gh_env = os.environ.copy()
+        gh_env["GH_TOKEN"] = token
+        body = (
+            "Automated status dashboard refresh from `heretek/manifest.json` via "
+            "`generate_status.py --from-manifest`.\n"
+        )
+        rc, out = _run_cmd(
+            [
+                "gh", "pr", "create", "--repo", GITHUB_REPO, "--head", branch, "--base", "main",
+                "--title", "chore(status): refresh dashboard from manifest", "--body", body,
+            ],
+            cwd=str(clone_dir),
+            env=gh_env,
+            timeout=300,
+        )
+        if rc != 0:
+            LOG.warning("dashboard refresh PR create failed: %s", out.strip()[-300:])
+            return None
+        pr_url = out.strip().splitlines()[-1] if out.strip() else branch
+        _run_cmd(
+            ["gh", "pr", "merge", "--repo", GITHUB_REPO, "--auto", "--squash", pr_url],
+            cwd=str(clone_dir),
+            env=gh_env,
+            timeout=120,
+        )
+        return pr_url
 
 
 def _fetch_log_excerpt(app: str, base_sha: str, lane: str) -> str:
@@ -1508,6 +1610,13 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
             except Exception as exc:  # noqa: BLE001 - maintenance must not stop intake
                 LOG.warning("behind-PR branch refresh failed: %s", exc)
         open_pr_branches = open_pr_head_branches(open_prs)
+        if not input.dry_run:
+            try:
+                dashboard_pr = await asyncio.to_thread(_refresh_dashboard_documents, open_pr_branches)
+                if dashboard_pr:
+                    LOG.info("opened dashboard refresh PR %s", dashboard_pr)
+            except Exception as exc:  # noqa: BLE001 - dashboard refresh is best-effort
+                LOG.warning("dashboard refresh failed: %s", exc)
 
         batch_size = input.batch_size if input.batch_size is not None else DEFAULT_BATCH_SIZE
         max_open_prs = input.max_open_prs if input.max_open_prs is not None else DEFAULT_MAX_OPEN_PRS

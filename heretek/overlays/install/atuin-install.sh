@@ -8,6 +8,12 @@ source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
 catch_errors
+# Unattended installs must never block on a prompt: debconf, needrestart
+# and apt-listchanges stay non-interactive even if the caller did not
+# export these (the factory harness runs with stdin=/dev/null).
+export DEBIAN_FRONTEND=noninteractive
+export NEEDRESTART_MODE=a
+export APT_LISTCHANGES_FRONTEND=none
 setting_up_container
 network_check
 update_os
@@ -16,11 +22,16 @@ msg_info "Installing Dependencies"
 $STD apt-get install -y \
   ca-certificates \
   curl \
-  jq
+  jq </dev/null
 msg_ok "Installed Dependencies"
 
-if [[ -z "${var_open_registration:-}" ]]; then
-  read -r -p "${TAB3}Open registration (allow anyone to create an account)? [y/N]: " var_open_registration || true
+# Optional prompt. Installer scripts run via lxc-attach with stdin
+# inherited from the caller; non-interactive runs (stdin is not a TTY,
+# e.g. </dev/null in CI) must not read from stdin at all, so only prompt
+# at a real terminal. An exported var_open_registration is always
+# honoured; otherwise the secure default ("no") applies.
+if [[ -z "${var_open_registration:-}" ]] && [ -t 0 ]; then
+  read -r -t 60 -p "${TAB3}Open registration (allow anyone to create an account)? [y/N]: " var_open_registration || true
 fi
 var_open_registration="${var_open_registration:-no}"
 case "${var_open_registration,,}" in
@@ -35,6 +46,12 @@ cat <<'EOF' >/usr/local/bin/atuin-update
 # SHA-256 checksum, and installs the binary to /opt/atuin/atuin-server.
 # Usage: atuin-update [latest | vX.Y.Z]
 set -euo pipefail
+
+# Never consume stdin: this updater runs from install/update scripts
+# whose stdin may be /dev/null or a pipe. Detach stdin so no download,
+# checksum, extraction or service command can block on (or swallow)
+# terminal input.
+exec </dev/null
 
 requested="${1:-latest}"
 if [[ "${requested}" == "latest" ]]; then
@@ -112,7 +129,7 @@ chmod +x /usr/local/bin/atuin-update
 msg_ok "Created Atuin Updater"
 
 msg_info "Installing Atuin Server"
-$STD /usr/local/bin/atuin-update "${var_atuin_version:-latest}"
+$STD /usr/local/bin/atuin-update "${var_atuin_version:-latest}" </dev/null
 msg_ok "Installed Atuin Server"
 
 msg_info "Creating Atuin User"
@@ -165,8 +182,8 @@ LockPersonality=true
 [Install]
 WantedBy=multi-user.target
 EOF
-$STD systemctl daemon-reload
-$STD systemctl enable --now atuin
+$STD systemctl daemon-reload </dev/null
+$STD systemctl enable --now atuin </dev/null
 msg_ok "Created Service"
 
 motd_ssh

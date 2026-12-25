@@ -45,11 +45,11 @@ function update_script() {
     msg_info "Updating ${APP} to ${CHECK_UPDATE_RELEASE}"
     # atuin-update downloads and verifies the release before stopping the
     # service for the binary swap, and restarts it on failure.
-    $STD /usr/local/bin/atuin-update "${CHECK_UPDATE_RELEASE}"
+    $STD /usr/local/bin/atuin-update "${CHECK_UPDATE_RELEASE}" </dev/null
     msg_ok "Updated ${APP}"
 
     msg_info "Starting Service"
-    systemctl start atuin
+    systemctl start atuin </dev/null
     msg_ok "Started Service"
     msg_ok "Updated successfully!"
   fi

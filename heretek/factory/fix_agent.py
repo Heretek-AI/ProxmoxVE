@@ -30,9 +30,9 @@ DETAP_GOAL_TEMPLATE = (
     "from official upstream releases, apt/pip/npm/cargo/go, or native Linux "
     "binaries directly inside the LXC, keeping full compatibility with "
     "`misc/build.func` and `misc/install.func`. Edit only `ct/{app}.sh`, "
-    "`install/{app}-install.sh` (and `heretek/overlays/` copies) for this "
-    "app. Do not run the installer yourself; the factory will verify it "
-    "end-to-end in Proxmox."
+    "`install/{app}-install.sh`, `frontend/public/json/{app}.json`, and "
+    "`heretek/manifest.json` for this app. Do not run the installer yourself; "
+    "the factory will verify it end-to-end in Proxmox."
 )
 
 AGENT_FIX_GOAL_TEMPLATE = (
@@ -40,10 +40,10 @@ AGENT_FIX_GOAL_TEMPLATE = (
     "`{app}` failed its exact-SHA Proxmox verification with classification "
     "`{classification}`. Diagnose the failure from the log excerpt below, "
     "fix the root cause in `ct/{app}.sh` and/or `install/{app}-install.sh` "
-    "(and `heretek/overlays/` copies), keeping full compatibility with "
-    "`misc/build.func` and `misc/install.func`. Do not introduce any "
-    "`homebrew-tap` dependency. Do not run the installer yourself; the "
-    "factory will re-verify it end-to-end in Proxmox.\n\n"
+    "(and `frontend/public/json/{app}.json` or `heretek/manifest.json` if needed), "
+    "keeping full compatibility with `misc/build.func` and `misc/install.func`. "
+    "Do not introduce any `homebrew-tap` dependency. Do not run the installer "
+    "yourself; the factory will re-verify it end-to-end in Proxmox.\n\n"
     "Failure log excerpt:\n{log_excerpt}"
 )
 

@@ -7,6 +7,7 @@ R2 contract: only ``heretek-exclusive`` apps are tracked, with fields
 
 from __future__ import annotations
 
+import inspect
 import json
 import subprocess
 import sys
@@ -179,3 +180,158 @@ def test_cli_writes_markdown_and_json(tmp_path: Path) -> None:
         check=False,
     )
     assert both.returncode == 2
+
+
+def test_expanded_failure_categories_render_in_markdown_and_json() -> None:
+    manifest = {
+        "schema_version": 3,
+        "apps": {
+            "app-systemd": {"scope": "heretek-exclusive", "needs_detap": False},
+            "app-ratelimit": {"scope": "heretek-exclusive", "needs_detap": False},
+            "app-5xx": {"scope": "heretek-exclusive", "needs_detap": False},
+            "app-apt": {"scope": "heretek-exclusive", "needs_detap": False},
+            "app-build": {"scope": "heretek-exclusive", "needs_detap": False},
+            "app-update": {"scope": "heretek-exclusive", "needs_detap": False},
+        },
+    }
+    categories = [
+        ("app-systemd", "FAIL_SYSTEMD"),
+        ("app-ratelimit", "FAIL_RATE_LIMIT"),
+        ("app-5xx", "FAIL_TRANSIENT_5XX"),
+        ("app-apt", "FAIL_APT"),
+        ("app-build", "FAIL_BUILD"),
+        ("app-update", "FAIL_UPDATE"),
+    ]
+    matrix = {
+        "commit_sha": SHA,
+        "results": [
+            {
+                "app": slug,
+                "classification": cat,
+                "lane": "pve-test-fast",
+                "duration_seconds": 15,
+                "finished_at": "2026-12-25T02:00:00Z",
+            }
+            for slug, cat in categories
+        ],
+    }
+
+    markdown, status_map, summary = gs.generate(matrix, manifest, run_id="run-expanded")
+    assert summary["total"] == 6
+    assert summary["tested"] == 6
+    assert summary["passed"] == 0
+    assert summary["failed"] == 6
+    for slug, cat in categories:
+        assert status_map[slug]["status"] == cat
+        assert status_map[slug]["classification"] == cat
+        assert set(status_map[slug]) == ENTRY_KEYS
+        assert summary["failure_breakdown"][cat] == 1
+        assert f"`{cat}` | 1" in markdown
+        assert f"| `{slug}` | {cat} | `{cat}` |" in markdown
+
+
+def test_update_manifest_from_matrix_when_supported(tmp_path: Path) -> None:
+    script = DASHBOARD_DIR / "generate_status.py"
+    help_proc = subprocess.run(
+        [sys.executable, str(script), "--help"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    has_cli_flag = "--update-manifest" in help_proc.stdout
+    helper = getattr(gs, "update_manifest_from_matrix", None)
+
+    v3_manifest = {
+        "schema_version": 3,
+        "upstream_ref": "c" * 40,
+        "apps": {
+            "alpha": {
+                "scope": "heretek-exclusive",
+                "needs_detap": False,
+                "uses_homebrew_tap": False,
+                "status": "UNTESTED",
+                "lane": None,
+                "commit_sha": None,
+                "tested_at": None,
+            },
+            "beta": {
+                "scope": "heretek-exclusive",
+                "needs_detap": False,
+                "uses_homebrew_tap": False,
+                "status": "UNTESTED",
+                "lane": None,
+                "commit_sha": None,
+                "tested_at": None,
+            },
+            "gamma": {
+                "scope": "heretek-exclusive",
+                "needs_detap": False,
+                "uses_homebrew_tap": False,
+                "status": "UNTESTED",
+                "lane": None,
+                "commit_sha": None,
+                "tested_at": None,
+            },
+        },
+    }
+    matrix = {
+        "commit_sha": SHA,
+        "results": [
+            {
+                "app": "alpha",
+                "classification": "PASS",
+                "lane": "pve-test-fast",
+                "finished_at": "2026-12-25T03:00:00Z",
+            },
+            {
+                "app": "beta",
+                "classification": "FAIL_SYSTEMD",
+                "lane": "pve-test-slow",
+                "finished_at": "2026-12-25T03:01:00Z",
+            },
+        ],
+    }
+
+    if callable(helper):
+        params = list(inspect.signature(helper).parameters)
+        if "matrix" in params and "manifest" in params:
+            updated = helper(matrix=matrix, manifest=v3_manifest)
+        else:
+            updated = helper(v3_manifest, matrix)
+        assert updated["apps"]["alpha"]["status"] == "PASS"
+        assert updated["apps"]["alpha"]["commit_sha"] == SHA
+        assert updated["apps"]["alpha"]["lane"] == "fast"
+        assert updated["apps"]["beta"]["status"] == "FAIL_SYSTEMD"
+        assert updated["apps"]["beta"]["lane"] == "slow"
+        assert updated["apps"]["gamma"]["status"] == "UNTESTED"
+
+    if has_cli_flag:
+        inp = tmp_path / "matrix.json"
+        manifest_path = tmp_path / "manifest.json"
+        md_path = tmp_path / "STATUS.md"
+        json_path = tmp_path / "status.json"
+        inp.write_text(json.dumps({"run_id": "run-upd", "result": matrix}), encoding="utf-8")
+        manifest_path.write_text(json.dumps(v3_manifest), encoding="utf-8")
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(script),
+                "--input",
+                str(inp),
+                "--manifest",
+                str(manifest_path),
+                "--status-md",
+                str(md_path),
+                "--status-json",
+                str(json_path),
+                "--update-manifest",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        persisted = json.loads(manifest_path.read_text(encoding="utf-8"))
+        assert persisted["apps"]["alpha"]["status"] == "PASS"
+        assert persisted["apps"]["beta"]["status"] == "FAIL_SYSTEMD"
+        assert persisted["apps"]["gamma"]["status"] == "UNTESTED"

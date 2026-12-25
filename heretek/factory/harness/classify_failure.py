@@ -37,6 +37,7 @@ FAIL_PROBE = "FAIL_PROBE"
 FAIL_RATE_LIMIT = "FAIL_RATE_LIMIT"
 FAIL_TRANSIENT_5XX = "FAIL_TRANSIENT_5XX"
 FAIL_SYSTEMD = "FAIL_SYSTEMD"
+FAIL_HARDWARE = "FAIL_HARDWARE"
 FAIL_404 = "FAIL_404"
 FAIL_APT = "FAIL_APT"
 FAIL_BUILD = "FAIL_BUILD"
@@ -51,6 +52,7 @@ CATEGORIES = (
     FAIL_RATE_LIMIT,
     FAIL_TRANSIENT_5XX,
     FAIL_SYSTEMD,
+    FAIL_HARDWARE,
     FAIL_404,
     FAIL_APT,
     FAIL_BUILD,
@@ -96,6 +98,15 @@ _SYSTEMD_PATTERNS = (
     ("systemd_exit_150", re.compile(r"(?i)\bexit code 150\b")),
     ("systemd_failed_msg", re.compile(r"(?i)Systemd:\s*Service failed to start")),
     ("systemd_job_failed", re.compile(r"(?i)Job for [^\s]+\.service failed")),
+)
+
+_HARDWARE_PATTERNS = (
+    ("required_hardware", re.compile(r"(?i)\bRequired hardware not detected\b")),
+    ("xdna_device", re.compile(r"(?i)XDNA 2 device node|device node under //dev/accel|/dev/accel/accel[0-9]+")),
+    (
+        "hardware_requirement",
+        re.compile(r"(?i)(?:requires? (?:an? )?(?:GPU|NPU|XDNA)|hardware (?:acceleration|passthrough) (?:is )?required)"),
+    ),
 )
 
 _NOT_FOUND_PATTERNS = (
@@ -279,6 +290,14 @@ def analyze_failure(
             FAIL_SYSTEMD,
             "systemd service failed to start",
             found_systemd[0] if found_systemd else "exit_code_150",
+        )
+
+    found_hardware = _first_match(window, _HARDWARE_PATTERNS)
+    if found_hardware:
+        return Classification(
+            FAIL_HARDWARE,
+            "required hardware is unavailable on the test shard",
+            found_hardware[0],
         )
 
     found_404 = _first_match(window, _NOT_FOUND_PATTERNS)

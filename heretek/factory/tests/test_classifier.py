@@ -24,6 +24,7 @@ def test_categories_match_contract() -> None:
         "FAIL_RATE_LIMIT",
         "FAIL_TRANSIENT_5XX",
         "FAIL_SYSTEMD",
+        "FAIL_HARDWARE",
         "FAIL_404",
         "FAIL_APT",
         "FAIL_BUILD",
@@ -356,3 +357,50 @@ def test_diagnostics_footer_preserved_without_404_pollution() -> None:
     assert category != cf.FAIL_STDIN
     assert category != cf.FAIL_404
     assert category == cf.FAIL_SYSTEMD
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Error: Tools: Required hardware not detected",
+        "ERROR: artlite: expected exactly one XDNA 2 device node under //dev/accel (found 0)",
+        "ERROR: gufo: requires an NPU to run inference",
+    ],
+)
+def test_hardware_signatures(line: str) -> None:
+    log = (
+        "Creating a demo LXC\n"
+        "=== FACTORY HOST BUILD LOG (create-lxc-deadbeef.log) ===\n"
+        "Installation failed in container 9005 (exit code: 236)\n"
+        f"{line}\n"
+    )
+    result = cf.analyze_failure(log, exit_code=1, install_rc=1)
+    assert result.category == cf.FAIL_HARDWARE
+    assert result.reason
+
+
+def test_host_build_log_errors_reach_classifier() -> None:
+    log = (
+        "Creating a demo LXC\n"
+        "=== FACTORY HOST BUILD LOG (create-lxc-deadbeef.log) ===\n"
+        "Installation failed in container 9003 (exit code: 1)\n"
+        "npm error code ETARGET\n"
+        "Error: npm exited with status 1\n"
+        "=== FACTORY CT DIAGNOSTICS ===\n"
+        "0 loaded units listed.\n"
+    )
+    assert cf.classify_failure(log, exit_code=1, install_rc=1) == cf.FAIL_BUILD
+
+
+def test_recovery_menu_noise_is_ignored_but_host_error_is_kept() -> None:
+    log = (
+        "Creating a demo LXC\n"
+        "=== FACTORY HOST BUILD LOG (create-lxc-deadbeef.log) ===\n"
+        "Error: meshmonitor-deploy exited with status 1\n"
+        "What would you like to do?\n"
+        "Select option [1-3] (default: 1, auto-remove in 60s): \n"
+        "=== FACTORY CT DIAGNOSTICS ===\n"
+        "0 loaded units listed.\n"
+    )
+    result = cf.analyze_failure(log, exit_code=1, install_rc=1)
+    assert result.category == cf.FAIL_OTHER

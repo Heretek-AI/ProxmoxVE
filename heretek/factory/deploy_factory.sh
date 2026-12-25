@@ -74,6 +74,7 @@ for required in \
   "$SOURCE_DIR/heretek/factory/worker_shard.py" \
   "$SOURCE_DIR/heretek/factory/pregate.py" \
   "$SOURCE_DIR/heretek/factory/factory-agent-worker.service" \
+  "$SOURCE_DIR/heretek/factory/factory-orchestrator.service" \
   "$SOURCE_DIR/heretek/manifest.json" \
   "$SOURCE_DIR/heretek/dashboard/generate_status.py" \
   "$SOURCE_DIR/ct/ferron.sh" \
@@ -156,10 +157,11 @@ run_on_150 '
   cp -a /opt/factory/.staging/heretek/factory/docker-compose.yml /opt/factory/docker-compose.yml
   cp -a /opt/factory/.staging/heretek/factory/zot-config.json /opt/factory/zot-config.json
   cp -a /opt/factory/.staging/heretek/factory/factory-gh-api-cache.service /etc/systemd/system/factory-gh-api-cache.service
+  cp -a /opt/factory/.staging/heretek/factory/factory-orchestrator.service /etc/systemd/system/factory-orchestrator.service
   chmod 0755 /opt/factory/src/gh_api_cache.py /opt/factory/src/pregate.py /opt/factory/src/worker_agent.py /opt/factory/src/worker_orchestrator.py /opt/factory/src/worker_shard.py
   rm -rf /opt/factory/.staging
   systemctl daemon-reload
-  systemctl enable --now factory-gh-api-cache.service
+  systemctl enable --now factory-gh-api-cache.service factory-orchestrator.service
   systemctl restart factory-gh-api-cache.service
   systemctl restart factory-orchestrator.service
 '

@@ -18,6 +18,8 @@ from typing import Any, Callable
 
 # Same detection as manifest needs_detap (R1): tap references must be zero
 # in a detapped pilot script.
+NON_RETRYABLE_CLASSIFICATIONS = frozenset({"FAIL_HARDWARE"})
+
 TAP_REFERENCE_RE = re.compile(
     r"homebrew-tap|linuxbrew|heretek-tap|\bbrew\s|Heretek-AI/homebrew-tap|tap_pkg_|tap-pkg\.func",
     re.IGNORECASE,
@@ -145,6 +147,12 @@ def run_with_retries(
             report["pr_blocker"] = last.get("pr_blocker")
             report["error"] = None
             return report
+        if last.get("classification") in NON_RETRYABLE_CLASSIFICATIONS:
+            report["status"] = str(last.get("classification"))
+            report["classification"] = str(last.get("classification"))
+            report["candidate_sha"] = last.get("candidate_sha") or report["candidate_sha"]
+            report["error"] = last.get("error")
+            return report
     report["status"] = fail_status
     report["classification"] = fail_status
     report["candidate_sha"] = last.get("candidate_sha") or report["candidate_sha"]
@@ -180,6 +188,12 @@ async def run_with_retries_async(
             report["pr"] = last.get("pr")
             report["pr_blocker"] = last.get("pr_blocker")
             report["error"] = None
+            return report
+        if last.get("classification") in NON_RETRYABLE_CLASSIFICATIONS:
+            report["status"] = str(last.get("classification"))
+            report["classification"] = str(last.get("classification"))
+            report["candidate_sha"] = last.get("candidate_sha") or report["candidate_sha"]
+            report["error"] = last.get("error")
             return report
     report["status"] = fail_status
     report["classification"] = fail_status

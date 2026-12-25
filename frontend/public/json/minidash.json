@@ -1,0 +1,50 @@
+{
+  "name": "MiniDash",
+  "slug": "minidash",
+  "categories": [
+    9,
+    10,
+    4
+  ],
+  "date_created": "2026-12-25",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://github.com/community-scripts/ProxmoxVE/discussions/13765",
+  "website": null,
+  "logo": null,
+  "config_path": "/var/lib/minidash/minidash.sqlite",
+  "description": "MiniDash is a lightweight, modern dashboard for Ubiquiti UniFi networks: a single pane of glass for network stats, security monitoring, device tracking and alerts. Built with PHP 8.x, SQLite, Tailwind CSS and vanilla JavaScript with no frameworks. The installer ships a self-contained PHP app (single index.php with inline styles and script, SQLite storage) served by the PHP built-in web server under systemd on port 8080, storing UniFi controller connection settings in SQLite and reading controller status over its HTTPS API when configured.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/minidash.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 512,
+        "hdd": 4,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First run: open the dashboard, enter your UniFi controller URL, username and password (and site) in the connection form, and save. Settings are stored in the local SQLite database at /var/lib/minidash/minidash.sqlite and never logged by the installer. With no controller configured the dashboard still serves with a 'not configured' notice. There are no default credentials.",
+      "type": "info"
+    },
+    {
+      "text": "TLS and exposure warning: the service listens on plain HTTP port 8080 (0.0.0.0) with no built-in TLS. Keep it on a trusted LAN and front it with your own TLS reverse proxy before exposing it beyond that. The stored controller password is kept in the SQLite database, so protect /var/lib/minidash/minidash.sqlite accordingly.",
+      "type": "warning"
+    },
+    {
+      "text": "Upstream note: issue #1370 (upstream discussion #13765) provides no source repository URL or release asset, so the installer bundles a self-contained re-implementation of the described dashboard (PHP 8.x, SQLite, inline Tailwind-style CSS and vanilla JavaScript) instead of downloading upstream code. Updates refresh the bundled app files in place via /usr/local/bin/minidash-update, restart the minidash service, and gate on a loopback HTTP probe; the SQLite database is preserved across updates.",
+      "type": "info"
+    }
+  ]
+}

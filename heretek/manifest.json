@@ -5022,6 +5022,21 @@
       "tested_at": "2026-12-25T10:55:54Z",
       "uses_homebrew_tap": false
     },
+    "simplex-xftp-server": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "24f266cbaad523a129635cd989e7d7b3d00599ac",
+      "ct_script": "ct/simplex-xftp-server.sh",
+      "frontend_json": "frontend/public/json/simplex-xftp-server.json",
+      "install_script": "install/simplex-xftp-server-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 588,
+      "status": "PASS",
+      "tested_at": "2026-12-25T21:33:10Z",
+      "uses_homebrew_tap": false
+    },
     "siyuan": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",

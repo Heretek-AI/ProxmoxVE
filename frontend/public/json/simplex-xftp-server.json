@@ -1,0 +1,61 @@
+{
+  "name": "SimpleX XFTP server",
+  "slug": "simplex-xftp-server",
+  "categories": [
+    18,
+    6
+  ],
+  "date_created": "2026-12-25",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 443,
+  "documentation": "https://simplex.chat/docs/xftp-server.html",
+  "website": "https://simplex.chat",
+  "logo": null,
+  "config_path": "/etc/opt/simplex-xftp",
+  "description": "Self-hosted SimpleX XFTP file-transfer server (xftp-server) from simplex-chat/simplexmq v7.2.0. Stores end-to-end encrypted file attachments exchanged through SimpleX Chat without access to their contents, listening on TCP 443 as the unprivileged xftp system user. Configuration lives in /etc/opt/simplex-xftp and uploaded files in /srv/xftp.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/simplex-xftp-server.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 4,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "You will be prompted for the server FQDN during installation; it is baked into the self-signed TLS certificate and printed in the xftp:// server address (journalctl -u xftp-server). Unattended installs can set var_simplex_fqdn and var_simplex_xftp_quota (default 2gb); unattended installs without an FQDN fall back to the container IP.",
+      "type": "info"
+    },
+    {
+      "text": "The xftp-server binds TCP 443 for its transport. Upstream also documents ports 80/443 for an optional HTTPS info page that needs a web.crt/web.key certificate; the generated configuration leaves that page disabled, so only the XFTP transport on 443 is served by default.",
+      "type": "info"
+    },
+    {
+      "text": "Upstream publishes Ubuntu 24.04 binaries only (x86-64/aarch64). They run on Debian 13 with libssl3t64, zlib1g, libgmp10, libzstd1 and the openssl CLI for key generation during init.",
+      "type": "info"
+    },
+    {
+      "text": "Upstream publishes no checksum or signature assets for this release, so downloads are TLS-only from GitHub. The included deployer (used by /usr/bin/update) verifies the download is an ELF binary that does not report a different version, swaps it atomically, and restarts the previous installation if anything fails.",
+      "type": "warning"
+    },
+    {
+      "text": "After init, back up /etc/opt/simplex-xftp/ca.key offline and delete it from the server, per upstream security guidance; it can re-sign the server identity if a TLS credential is compromised.",
+      "type": "info"
+    },
+    {
+      "text": "Uploaded files are stored end-to-end encrypted under /srv/xftp within the quota set at init (var_simplex_xftp_quota, default 2gb); edit file-server.ini and enlarge the disk for public relays.",
+      "type": "info"
+    }
+  ]
+}

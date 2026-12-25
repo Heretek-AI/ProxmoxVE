@@ -1,0 +1,60 @@
+{
+  "name": "ADS-B Multi Portal Feeder",
+  "slug": "ads-b-multi-portal-feeder",
+  "categories": [
+    4
+  ],
+  "date_created": "2026-12-25",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://github.com/Thom-x/docker-fr24feed-piaware-dump1090",
+  "website": null,
+  "logo": null,
+  "config_path": "/opt/ads-b-multi-portal-feeder/ads-b-multi-portal-feeder.env",
+  "description": "ADS-B Multi Portal Feeder (upstream Thom-x/docker-fr24feed-piaware-dump1090): feed multiple ADS-B portals from a single RTL-SDR dongle. This LXC installs Debian's native readsb decoder package (the maintained dump1090-fa fork the upstream Docker image embeds) plus the rtl-sdr tools, and runs a small stdlib-only Python launcher as a systemd service that supervises the decoder, serves its JSON aircraft output over HTTP on port 8080, exposes the raw/SBS/Beast network outputs (30002/30003/30004/30005), and can relay the Beast stream to ADS-B Exchange, adsb.fi and ADSBHub. The UI stays up with no dongle attached (empty aircraft list); reception needs an RTL-SDR passed through to the container. Proprietary FlightRadar24/FlightAware/Radarbox feed clients are account-bound vendor binaries and are not bundled; use the optional *_BIN hooks in the env file.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/ads-b-multi-portal-feeder.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 512,
+        "hdd": 4,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Access: there are no default application credentials. The web UI on http://<IP>:8080 (plain HTTP, no authentication) shows tracked aircraft from the decoder JSON at /data/aircraft.json; service status is at /status.json and the health probe at /healthz. Configure bind, receiver and feeder settings in /opt/ads-b-multi-portal-feeder/ads-b-multi-portal-feeder.env (mode 0600), then restart with: systemctl restart ads-b-multi-portal-feeder. Do not expose the plain-HTTP bind raw to the internet; front it with a TLS reverse proxy on trusted networks.",
+      "type": "info"
+    },
+    {
+      "text": "Hardware: aircraft reception needs an RTL-SDR (RTL2832U) USB dongle passed through to the LXC (Proxmox device cgroup/allow rules) or a network receiver. Without one the UI still serves but the aircraft list stays empty and the decoder keeps retrying. The service runs as the unprivileged adsbfeeder user, added to the plugdev/dialout groups when present so the passed-through device can be opened.",
+      "type": "warning"
+    },
+    {
+      "text": "Portal feeds: ADS-B Exchange, adsb.fi and ADSBHub relays are enabled per-portal in the env file (ADSB_EXCHANGE_ENABLED/_UUID, ADSBFI_ENABLED, ADSBHUB_ENABLED) using your own credentials. FlightRadar24 (fr24feed), FlightAware (piaware) and Radarbox (rbfeeder) are account-bound vendor downloads that cannot be installed from distro packages, so they are not bundled: download one yourself, set FR24_BIN/PIAWARE_BIN/RBFEEDER_BIN (and FR24_KEY/RADARBOX_KEY), and it runs alongside the decoder under this service. Each portal has its own terms and account requirements.",
+      "type": "warning"
+    },
+    {
+      "text": "Decoder outputs: raw TCP 30002, SBS/BaseStation TCP 30003, Beast input TCP 30004 and Beast output TCP 30005 (the upstream image's ports). The launcher builds the readsb command line from the binary's own --help output, so a renamed flag can never stop the service from starting, and restarts the decoder automatically if it exits.",
+      "type": "info"
+    },
+    {
+      "text": "Updates: /usr/bin/update refreshes the Debian readsb/rtl-sdr packages natively, restarts the service, and gates on the bounded /healthz probe; on failure it exits non-zero and restarts the service with the existing installation. The service env file (bind, receiver, relay and feeder keys) is preserved across reinstalls and updates.",
+      "type": "info"
+    },
+    {
+      "text": "Licence and runtime: the upstream source project Thom-x/docker-fr24feed-piaware-dump1090 is MIT-licensed; this LXC installs the same function natively (Debian readsb decoder, the dump1090-fa fork, plus rtl-sdr tools) instead of the upstream Docker image, and is provided as-is with no warranty. Aggregator and portal feed services have their own terms.",
+      "type": "info"
+    }
+  ]
+}

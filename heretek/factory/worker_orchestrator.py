@@ -270,15 +270,37 @@ def _finalize_passing_candidate(
             if sha_out.strip():
                 result["candidate_sha"] = sha_out.strip().splitlines()[-1]
             bundle2 = clone_dir.parent / f"{stamp}-final.bundle"
-            _run_cmd(["git", "bundle", "create", str(bundle2), branch], cwd=str(clone_dir), timeout=300)
+            _run_cmd(["git", "bundle", "create", str(bundle2), "HEAD"], cwd=str(clone_dir), timeout=300)
             _transport_bundle_to_shard(str(bundle2), branch, stamp, lane)
             result["bundle"] = str(bundle2)
         except Exception as exc:  # noqa: BLE001 - PR bookkeeping must not hide a PASS
             result["pr_blocker"] = f"manifest flip/bundle failed: {exc}"
     # Opening the PR needs push credentials + gh on factory-core; never fake it.
+    # Token (GitHub App installation) is minted by factory-app-token-refresh.timer
+    # into /etc/factory/github-token.env and sourced by the orchestrator unit;
+    # gh picks GH_TOKEN up from the environment automatically.
     if shutil.which("gh"):
+        # Push the candidate branch first (gh pr create needs it on the remote).
+        # Auth: GH_TOKEN from the App token refresher (orchestrator env); the
+        # token is never written into the remote URL on disk beyond this process.
+        push_rc, push_out = _run_cmd(
+            ["git", "push", "-q", "origin", f"HEAD:refs/heads/{branch}"],
+            timeout=300, cwd=str(clone_dir),
+        )
+        if push_rc != 0:
+            result["pr_blocker"] = f"git push failed rc={push_rc}: {push_out.strip()[-500:]}"
+            return result
         rc, out = _run_cmd(
-            ["gh", "pr", "create", "--head", branch, "--title", f"fix(factory): {kind} {app}", "--body", "Automated factory candidate; see .omk/runs report for exact-SHA gate proof."],
+            [
+                "gh", "pr", "create", "--head", branch,
+                "--title", f"fix(factory): {kind} {app}",
+                "--body",
+                "Automated factory candidate gated on exact-SHA PASS in Proxmox.\n\n"
+                f"- Candidate: `{result.get('candidate_sha')}`\n"
+                "- Gate: fresh LXC install + service/port probe + update_script on pve-test-fast/slow\n"
+                "- Evidence: `.omk/runs/` report + shard result JSON for this candidate SHA\n"
+                "- Tap check: zero homebrew-tap references in ct/install scripts\n",
+            ],
             timeout=300, cwd=str(clone_dir),
         )
         if rc == 0:
@@ -301,6 +323,28 @@ def _fetch_log_excerpt(app: str, base_sha: str, lane: str) -> str:
         timeout=120,
     )
     return out.strip()[-4000:] if rc == 0 else ""
+
+
+def _goal_with_feedback(
+    base_goal: str, *, attempt_result: dict[str, Any], app: str, lane: str
+) -> str:
+    """Append the previous attempt's gate failure to the retry goal.
+
+    Without this, retries re-dispatch the identical prompt and repeat the
+    same defect (observed: icecast/gerbera config-seeding bugs x3).
+    """
+    candidate = str(attempt_result.get("candidate_sha") or "")[:12]
+    classification = str(attempt_result.get("classification") or "FAIL_OTHER")
+    excerpt = ""
+    if candidate:
+        excerpt = _fetch_log_excerpt(app, str(attempt_result.get("candidate_sha")), lane)
+    if not excerpt:
+        excerpt = str(attempt_result.get("error") or "")[-2000:]
+    return (
+        f"{base_goal}\n\nPrevious attempt failed ({classification}, candidate "
+        f"{candidate or 'none'}). Fix the root cause shown below; do not repeat "
+        f"the same approach.\n\nGate log excerpt:\n{excerpt[-4000:] or '(no log excerpt)'}"
+    )
 
 
 def _write_report(report: dict[str, Any], kind: str) -> str:
@@ -671,6 +715,28 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any]:
         attempt["error"] = None
         return attempt
 
+    async def _active_run_for(app: str) -> bool:
+        """Single-flight guard: True if a detap/agent-fix run for ``app`` is
+        already queued or running in Hatchet.  Prevents duplicate triggers
+        (e.g. CLI invoked twice, or queued runs resuming after a restart)
+        from colliding on factory-agent worktrees."""
+        try:
+            runs = await asyncio.to_thread(hatchet.runs.list)
+        except Exception as exc:  # noqa: BLE001
+            LOG.warning("single-flight check failed (%s); allowing run", exc)
+            return False
+        active_states = {"PENDING", "QUEUED", "RUNNING", "ASSIGNED"}
+        for run in runs or []:
+            name = str(getattr(run, "workflow_name", ""))
+            if name not in {"detap_rebuild", "agent_fix"}:
+                continue
+            if str(getattr(run, "status", "")).upper() not in active_states:
+                continue
+            payload = str(getattr(run, "input", "") or "")
+            if app in payload:
+                return True
+        return False
+
     @detap_rebuild.task(name="detap_rebuild", retries=0, execution_timeout=timedelta(hours=12))
     async def detap_task(input: DetapRebuildInput, ctx: Context) -> DetapRebuildResult:
         manifest = load_manifest()
@@ -686,6 +752,12 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any]:
             async with semaphore:
                 entry = entries.get(app)
                 report = initial_report(app, "detap_rebuild", input.commit_sha)
+                if entry and entry.get("needs_detap") and await _active_run_for(app):
+                    report["status"] = "FAIL_DETAP"
+                    report["classification"] = "FAIL_DETAP"
+                    report["error"] = "another detap_rebuild/agent_fix run is already active for this app (single-flight)"
+                    report["report_path"] = _write_report(report, "detap_rebuild")
+                    return report
                 if not entry or not entry.get("needs_detap"):
                     report["status"] = "FAIL_DETAP"
                     report["classification"] = "FAIL_DETAP"
@@ -693,10 +765,19 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any]:
                     report["report_path"] = _write_report(report, "detap_rebuild")
                     return report
 
+                base_goal = build_detap_goal(app)
+
                 async def attempt_fn(attempt_no: int) -> dict[str, Any]:
+                    goal = base_goal
+                    if report["attempts"]:
+                        prev = report["attempts"][-1]
+                        goal = await asyncio.to_thread(
+                            _goal_with_feedback, base_goal,
+                            attempt_result=prev, app=app, lane=input.lane,
+                        )
                     return await _attempt_fix(
                         app=app, kind="detap_rebuild", base_sha=input.commit_sha,
-                        lane=input.lane, goal=build_detap_goal(app),
+                        lane=input.lane, goal=goal,
                         attempt_no=attempt_no, manifest=manifest, slot_pool=slot_pool,
                     )
 
@@ -731,6 +812,9 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any]:
         if entry.get("scope") != "heretek-exclusive":
             report["status"] = "FAIL_OTHER"
             report["error"] = "app is not heretek-exclusive in manifest; agent_fix refuses it"
+        elif await _active_run_for(input.app):
+            report["status"] = "FAIL_OTHER"
+            report["error"] = "another detap_rebuild/agent_fix run is already active for this app (single-flight)"
             report["report_path"] = _write_report(report, "agent_fix")
             return AgentFixResult(
                 app=input.app, commit_sha=input.commit_sha, status="FAIL_OTHER",
@@ -738,11 +822,18 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any]:
                 report_path=report["report_path"], error=report["error"],
             )
         excerpt = await asyncio.to_thread(_fetch_log_excerpt, input.app, input.commit_sha, input.lane)
-        goal = build_fix_goal(input.app, classification, excerpt)
+        base_goal = build_fix_goal(input.app, classification, excerpt)
         fix_slot_pool: asyncio.Queue[int] = asyncio.Queue()
         fix_slot_pool.put_nowait(1 if input.lane == "fast" else 7)
 
         async def attempt_fn(attempt_no: int) -> dict[str, Any]:
+            goal = base_goal
+            if report["attempts"]:
+                prev = report["attempts"][-1]
+                goal = await asyncio.to_thread(
+                    _goal_with_feedback, base_goal,
+                    attempt_result=prev, app=input.app, lane=input.lane,
+                )
             return await _attempt_fix(
                 app=input.app, kind="agent_fix", base_sha=input.commit_sha,
                 lane=input.lane, goal=goal, attempt_no=attempt_no, manifest=manifest,

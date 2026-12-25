@@ -2994,6 +2994,21 @@
       "tested_at": "2026-12-25T09:23:26Z",
       "uses_homebrew_tap": false
     },
+    "meshmonitor": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "9bdda60d773cc21ef2d9a10c6120b4cc0ae65e0d",
+      "ct_script": "ct/meshmonitor.sh",
+      "frontend_json": "frontend/public/json/meshmonitor.json",
+      "install_script": "install/meshmonitor-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 1369,
+      "status": "PASS",
+      "tested_at": "2026-12-25T21:40:31Z",
+      "uses_homebrew_tap": false
+    },
     "mindwtr-cloud": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",

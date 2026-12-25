@@ -158,11 +158,13 @@ Created `/root/.config/heretek-admin/greenfield-backup/` (`0700` dir, `0600` fil
   - `factory-vm141` id `0337e921-832a-4c3c-85ea-3740784c713a`: active, `model_access_mode=restricted`, `allowed_models=[]`, `allowed_combos=["factory"]`, `scopes=["self:usage"]`.
   - `factory-vm141-canvas` id `fd0f232b-da4d-408f-a8bc-565d370e8996`: active, restricted to combo `factory`, `allow_auto_combos=1`.
 
-### Open questions / next verification
+> Legacy pre-greenfield notes from `0a1fe673` are preserved verbatim in `docs/NOTES-archive-v1.md`.
 
-- Verify `omk` install/flags and OpenCode v2 availability (research spike running under `/tmp/factory-spike/research-omk/`).
-- Verify Hatchet Lite compose, ports, auth, and `hatchet-sdk` v1 API syntax (research spike running under `/tmp/factory-spike/research-hatchet/`).
-- Verify upstream vs legacy deltas and tap structure (analysis under `/tmp/factory-spike/repo-analysis.md`).
+## M0 Open Questions — Resolved by Spikes
+
+- OMK/OpenCode facts: `/tmp/factory-spike/research-omk/REPORT.md` (OMK v3.1.6, OpenCode v2.6.7; npm OMK under Node 26 required for working runtime fetch).
+- Hatchet facts: `/tmp/factory-spike/research-hatchet/REPORT.md` (Lite v0.123.4, HTTP/UI 8888, gRPC 7077, health 8733; `hatchet-sdk` 2.3.0, not 1.x).
+- Upstream vs legacy & tap structure: `/tmp/factory-spike/repo-analysis.md` (upstream `98941eed`: 751 `ct/*.sh`, 737 `install/*-install.sh`, 17 OS base templates; tap has 39 formulae, 32 assessment docs).
 
 ## M1 — Decommission Legacy Factory Nodes (2026-12-25T00:45Z)
 
@@ -202,4 +204,105 @@ local-lvm     lvmthin     active      3746553856       471316475      3275237380
 
 Memory note: because legacy nodes were already stopped before M1, their guest RAM had already been returned by the time of M0 (`104Gi` available). M1's direct reclaim is disk: thin-LVM allocation fell from `923525525 KiB` to `471316475 KiB` (~452.2 GB / 431 GiB allocated), and `local-lvm` utilization dropped `24.65% -> 12.58%`. Available RAM after M1 is `101Gi`; production LXCs all remain `running`.
 
-> Legacy pre-greenfield notes from `0a1fe673` are preserved verbatim in `docs/NOTES-archive-v1.md`.
+## M2 — Greenfield 4-Node Stack (2026-12-25T01:10Z)
+
+### Provisioned guests (explicit VMIDs)
+
+| VMID | Type | Hostname | IP / MAC | Resources | Notes |
+| --- | --- | --- | --- | --- | --- |
+| 150 | LXC | `factory-core` | `192.168.31.150`, `BC:24:11:50:00:50` (vmbr0); Tailnet `100.64.0.20` (`tag:monitoring`) | 2 vCPU / 4 GiB / 40 GiB / swap 1 GiB | Debian 13.6 unprivileged, `nesting=1,keyctl=1`, TUN passthrough, onboot 1 |
+| 151 | LXC | `factory-agent` | `10.99.0.151`, `BC:24:11:50:00:51` (vmbr2 only) | 4 vCPU / 8 GiB / 60 GiB / swap 2 GiB | Debian 13.6 unprivileged, `nesting=1,keyctl=1`, onboot 1; strict egress |
+| 152 | VM | `pve-test-fast` | `10.99.0.152`, `BC:24:11:50:00:52` (vmbr2 only) | 10 vCPU / 24 GiB / 200 GiB thin | Nested Proxmox VE 9.3.1, kernel `7.0.14-30-pve`, `cpu: host`, onboot 1 |
+| 153 | VM | `pve-test-slow` | `10.99.0.153`, `BC:24:11:50:00:53` (vmbr2 only) | 6 vCPU / 16 GiB / 200 GiB thin | Nested Proxmox VE 9.3.1, kernel `7.0.14-30-pve`, `cpu: host`, onboot 1 |
+
+- `pvesh get /cluster/nextid` returned `100`; every create used an explicit VMID.
+- `vmbr2` DHCP reservations for `10.99.0.151–153` were added to `/etc/dnsmasq.d/vmbr2-sandbox.conf` (backup in `greenfield-backup/dnsmasq-vmbr2-sandbox.conf.pre-greenfield`); stale `.141–148` reservations removed; `dnsmasq` restarted.
+- LXC 150 has no automatic route to `10.99.0.0/24`. Installed `/usr/local/sbin/vmbr2-route.sh` + `/etc/systemd/system/vmbr2-route.service` (`ip route replace 10.99.0.0/24 via 192.168.31.147 dev eth0`); verified route present after restart.
+- `/etc/update-lxcs.conf` updated to `EXCLUDE=100,102,108,123,150,151` (backup saved) so blind nightly updates do not touch the factory stack.
+
+### Tooling installed
+
+LXC 150 (`factory-core`):
+
+```text
+Docker version 29.10.2, build 57d3ebd
+Docker Compose version v5.8.1
+uv 0.14.0 (x86_64-unknown-linux-gnu)
+Python 3.13.5
+```
+
+Installed from official Docker apt repo (signed keyring); `uv` via official installer to `/usr/local/bin`. Tailscale `1.106.6` static binaries from `pkgs.tailscale.com` (tarball SHA-256 verified `c5913f5e...`) with `tailscaled.service`; joined Headscale at `https://hs.heretek.one` as `factory-core` (`100.64.0.20`, `tag:monitoring`, `accept-dns=false`). Note: `tailscale up` with both a tagged Headscale preauth key and explicit `--advertise-tags=tag:monitoring` was rejected (`requested tags ... invalid or not permitted`); re-running with `--reset` and omitting `--advertise-tags` (tags come from the key) succeeded. Preauth key was passed via a root-only temp file (`--auth-key=file:...`) then deleted; no key logged.
+
+LXC 151 (`factory-agent`) — egress locked, so artifacts were downloaded and checksum-verified on the host, then pushed:
+
+```text
+node v26.15.1        (official linux-x64 tarball, SHASUMS256 OK; npm 11.21.3)
+bun 1.5.0            (GitHub release zip SHA-256 OK)
+opencode v2.6.7      (anomalyco/opencode release tarball SHA-256 OK, /usr/local/bin/opencode)
+omk 3.1.6            (open-multi-agent-kit npm dist installed under Node v26; /usr/local/bin/omk wrapper)
+Python 3.13.5, git 2.47.3, bubblewrap 0.12.0, openssh-server
+```
+
+System user `factory` created (`/home/factory`, `/srv/factory/worktrees`). `bwrap --die-with-parent --new-session --unshare-all --ro-bind / / --proc /proc --dev /dev ...` succeeds as `factory`.
+
+Verified model endpoint and headless tools as `factory` (secrets never printed):
+
+- Scoped OmniRoute key `factory-vm141-canvas` seeded to `/etc/factory-ai/omniroute.env` (`root:factory`, `0640`) as `OMNIROUTE_API_KEY` (backed-up env value; key metadata restricted to combo `factory`).
+- OpenCode config `/home/factory/.config/opencode/opencode.json` uses native V2 `providers.omniroute` with `settings.baseURL = http://127.0.0.1:20128/v1` and `{env:OMNIROUTE_API_KEY}`.
+- OMK config `/home/factory/.omk/agent/models.json` uses `baseUrl = http://127.0.0.1:20128/v1`, `api = openai-completions`, `apiKey = $OMNIROUTE_API_KEY`, model `factory`; settings default `omniroute/factory`.
+- Loopback proxy `omniroute-local-proxy.service` (`/usr/local/lib/factory/omniroute_proxy.py`, stdlib asyncio, runs as `factory`, listens `127.0.0.1:20128` -> `192.168.31.64:20128`). Reason: OMK provider origin policy rejects `http://` non-loopback and private IPs (`url-scheme-unsupported` / `address-policy-blocked`), while sandbox_iso permits the agent only to reach OmniRoute on 104.
+- Spikes:
+  - `omk provider doctor omniroute --model factory --probe-model factory` → `ok` (HTTP 200 model probe).
+  - OMK standalone binary `3.1.6` runtime prompts failed with OpenAI SDK `Connection error.` (24ms/1ms) with no TCP connection observed even through loopback; switched to npm distribution `open-multi-agent-kit@3.1.6` executed by Node `v26.15.1`. `omk -p --no-tools --provider omniroute --model factory "Reply with exactly OK..."` → `OK`, rc `0`; `omk doctor --json` → `ok: true` (tools warn: `fd`, `rg` missing).
+  - `opencode run --standalone --auto --archived --format json --model omniroute/factory "Reply with exactly OK..."` → final text `OK`, rc `0`; `opencode --standalone models` lists `omniroute/factory`.
+  - Required minimal env for factory: `HOME=/home/factory` and cwd `/home/factory`; inherited root XDG/cwd caused standalone spawn EACCES in early test.
+
+### Sandbox networking / firewall changes (host `evileye`)
+
+- Backed up `/etc/nftables.d/sandbox-iso.nft`; replaced legacy `.141`/`.75` rules with greenfield rules and validated via `nft -c -f`:
+  - Inbound to sandbox: only `192.168.31.150 -> 10.99.0.151/152/153:22` (plus established); all other routed traffic to `10.99.0.0/24` dropped.
+  - Sandbox -> Hatchet on core: `10.99.0.0/24 -> 192.168.31.150` TCP `{7077,8888}` allowed.
+  - LXC 151 strict allowlist: OmniRoute `192.168.31.64:20128` (SNAT to host `192.168.31.147` in postrouting so LXC 104 can reply without a vmbr2 route), GitHub HTTPS (`github_egress_v4` interval set of 158 IPv4 CIDRs from live `https://api.github.com/meta` `git+api+web+hooks`, snapshot 2026-12-25), plus Hatchet/DNS; everything else from `.151` dropped before the generic sandbox rules. `152/153` retain generic internet 80/443 for template/package downloads.
+  - Verified from 151: `github.com:443` connects, `example.com:443` and `1.1.1.1:443` time out, `192.168.31.64:20128` HTTP 401 unauthenticated (reachable), `192.168.31.150:8888` connects to a temporary listener.
+- Narrow production firewall allow added to `/etc/pve/firewall/104.fw` (backup `104.fw.pre-greenfield`): `IN ACCEPT -source 192.168.31.147 -p tcp -dport 20128` for the SNATed factory-agent path. No LXC 104 service was modified or restarted.
+- Created `/etc/pve/firewall/150.fw`: `policy_in DROP`, `policy_out ACCEPT`; allows Caddy `.40 -> 8888`, LAN/Tailnet SSH, sandbox `10.99.0.0/24 -> 7077/8888`, ICMP, UDP 41641. `pve-firewall restart` applied; all production LXCs remained running.
+
+### Nested Proxmox VMs
+
+- Built answer files (`greenfield-backup/nested-pve/*-answer.toml`, `0600`) and auto-install ISOs (`/var/lib/vz/template/iso/proxmox-ve_9.3-1-pve-test-{fast,slow}-auto.iso`) with `proxmox-auto-install-assistant prepare-iso` (answer files validated; temp staging dirs must exist before running). Random nested root passwords stored only in `greenfield-backup/nested-pve-root.env` (`0600`, not logged).
+- SSH key `/root/.ssh/id_ed25519_factory` generated on 150 and embedded in both answer files; 150 `/root/.ssh/config` aliases `factory-agent`, `pve-test-fast`, `pve-test-slow`; authorized key added to 151.
+- Both nested nodes installed Proxmox VE 9.3.1 and booted; `pct list` shows `0` CTs on each; pre-downloaded templates via `pveam download local` (checksum verified) on both:
+  - `debian-12-standard_12.12-1_amd64.tar.zst`
+  - `debian-13-standard_13.6-1_amd64.tar.zst`
+  - `ubuntu-24.04-standard_24.04-2_amd64.tar.zst`
+  - `alpine-3.24-default_20261105_amd64.tar.xz`
+
+### M2 acceptance evidence
+
+```text
+$ pct exec 150 -- for h in factory-agent pve-test-fast pve-test-slow; do ssh -o BatchMode=yes $h "echo ssh-ok $(hostname) $(id -un)"; done
+ssh-ok factory-agent root
+ssh-ok pve-test-fast root
+ssh-ok pve-test-slow root
+
+$ ssh pve-test-fast 'pveversion; pct list | tail -n +2 | wc -l; pveam list local | tail -n +2 | wc -l'
+pve-manager/9.3.1/4cbab754a7da645d (running kernel: 7.0.14-30-pve)
+ct_count=0
+templates=4
+$ ssh pve-test-slow 'pveversion; pct list | tail -n +2 | wc -l; pveam list local | tail -n +2 | wc -l'
+pve-manager/9.3.1/4cbab754a7da645d (running kernel: 7.0.14-30-pve)
+ct_count=0
+templates=4
+
+$ LXC 151: omk --version / opencode --version
+3.1.6
+opencode v2.6.7
+
+$ free -h (host after all 4 nodes running)
+               total        used        free      shared  buff/cache   available
+Mem:           123Gi        29Gi        62Gi       7.0Gi        39Gi        93Gi
+```
+
+Open follow-ups for later milestones: Hatchet deployment on 150 (M5); Caddy route `factory.int.heretek.one` (M5); `fd`/`rg` absent on 151 (OMK doctor warning only); provisioning new packages on 151 requires pushed artifacts or a temporary allowlist update because egress is locked.
+
+## M3 — Clean Re-seed & Frontend Preservation (pending)

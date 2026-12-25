@@ -14,7 +14,9 @@ as do duplicate apps and per-app commit mismatches.
 from __future__ import annotations
 
 import argparse
+import copy
 import json
+import os
 import sys
 from collections import Counter
 from datetime import datetime, timezone
@@ -184,7 +186,24 @@ def generate(
 
     valid_tests = [r["tested_at"] for r in rows if r["tested_at"]]
     header_tested_at = _normalize_timestamp(tested_at) or (max(valid_tests) if valid_tests else None) or _utc_now()
+    return _render_outputs(
+        rows,
+        len(tracked_set),
+        commit_sha=commit_sha,
+        header_tested_at=header_tested_at,
+        run_id=run_id,
+    )
 
+
+def _render_outputs(
+    rows: list[dict[str, Any]],
+    tracked_count: int,
+    *,
+    commit_sha: str | None,
+    header_tested_at: str,
+    run_id: str | None = None,
+    commit_note: str | None = None,
+) -> tuple[str, dict[str, Any], dict[str, Any]]:
     status_map: dict[str, dict[str, Any]] = {
         row["app"]: {
             "status": row["status"],
@@ -204,12 +223,19 @@ def generate(
     tested_count = pass_count + fail_count
     lane_counts = Counter(row["lane"] or "unknown" for row in rows if row["lane"])
 
+    if commit_note:
+        commit_line = commit_note
+    elif commit_sha:
+        commit_line = f"- **Exact commit:** `{commit_sha}`"
+    else:
+        commit_line = "- **Exact commit:** none yet (no exact-SHA Proxmox run recorded)"
+
     lines = [
         "# E2E Matrix Status",
         "",
-        f"- **Exact commit:** `{commit_sha}`" if commit_sha else "- **Exact commit:** none yet (no exact-SHA Proxmox run recorded)",
+        commit_line,
         f"- **Tested at (UTC):** `{header_tested_at}`",
-        f"- **Tracked coverage:** {len(rows)}/{len(tracked_set)} heretek-exclusive apps",
+        f"- **Tracked coverage:** {len(rows)}/{tracked_count} heretek-exclusive apps",
         f"- **Tested:** {tested_count}/{len(rows)} ({pass_count} PASS / {fail_count} FAIL) · **Untested:** {untested_count}",
     ]
     if run_id:
@@ -262,6 +288,129 @@ def generate(
     return "\n".join(lines), status_map, summary
 
 
+def update_manifest_from_matrix(
+    matrix: dict[str, Any],
+    manifest: dict[str, Any],
+    *,
+    expected_sha: str | None = None,
+    tested_at: str | None = None,
+) -> dict[str, Any]:
+    """Return an updated copy of ``manifest`` from an exact-SHA ``matrix``."""
+    _, status_map, summary = generate(
+        matrix,
+        manifest,
+        expected_sha=expected_sha,
+        tested_at=tested_at,
+    )
+    updated = copy.deepcopy(manifest)
+    apps = updated.get("apps", {})
+    tested_slugs = {
+        item["app"]
+        for item in matrix.get("results", [])
+        if isinstance(item, dict) and isinstance(item.get("app"), str)
+    }
+    for slug in tested_slugs:
+        entry = apps.get(slug)
+        if not isinstance(entry, dict):
+            continue
+        row = status_map[slug]
+        if row["status"] == "PASS" and bool(entry.get("needs_detap", entry.get("uses_homebrew_tap", False))):
+            raise ValueError(f"needs_detap app {slug} cannot be marked PASS")
+        entry["status"] = row["status"]
+        entry["commit_sha"] = row["commit_sha"]
+        entry["tested_at"] = row["tested_at"]
+        entry["lane"] = row["lane"]
+
+    if int(updated.get("schema_version") or 0) >= 3:
+        updated["generated_at"] = summary["tested_at"]
+        if summary["commit_sha"]:
+            updated["source_commit"] = summary["commit_sha"]
+    return updated
+
+
+def generate_from_manifest(
+    manifest: dict[str, Any],
+    *,
+    tested_at: str | None = None,
+    run_id: str | None = None,
+) -> tuple[str, dict[str, Any], dict[str, Any]]:
+    """Render dashboard outputs directly from the persisted manifest state."""
+    tracked = exclusive_apps(manifest)
+    tracked_set = set(tracked)
+    rows: list[dict[str, Any]] = []
+    for slug in sorted(tracked_set):
+        entry = tracked[slug]
+        needs_detap = bool(entry.get("needs_detap", entry.get("uses_homebrew_tap", False)))
+        raw_status = str(entry.get("status") or "UNTESTED")
+        if raw_status == "PASS":
+            if needs_detap:
+                raise ValueError(f"needs_detap app {slug} cannot have status PASS")
+            status = "PASS"
+            classification = "PASS"
+        elif raw_status == "UNTESTED":
+            status = "UNTESTED"
+            classification = "UNTESTED"
+        elif raw_status.startswith("FAIL"):
+            status = raw_status
+            classification = raw_status
+        else:
+            status = "FAIL_OTHER"
+            classification = "FAIL_OTHER"
+
+        rows.append(
+            {
+                "app": slug,
+                "status": status,
+                "classification": classification,
+                "needs_detap": needs_detap,
+                "lane": _normalize_lane(entry.get("lane")),
+                "duration_seconds": 0,
+                "tested_at": _normalize_timestamp(entry.get("tested_at")),
+                "commit_sha": entry.get("commit_sha"),
+                "slot": None,
+                "probe_port": None,
+                "error": None,
+            }
+        )
+
+    valid_tests = [r["tested_at"] for r in rows if r["tested_at"]]
+    header_tested_at = (
+        _normalize_timestamp(tested_at)
+        or (max(valid_tests) if valid_tests else None)
+        or _normalize_timestamp(manifest.get("generated_at"))
+        or _utc_now()
+    )
+    distinct_shas = {str(r["commit_sha"]) for r in rows if r["commit_sha"]}
+    source_commit = manifest.get("source_commit")
+    if len(distinct_shas) == 1:
+        commit_sha: str | None = next(iter(distinct_shas))
+        commit_note = None
+    elif distinct_shas:
+        commit_sha = source_commit if isinstance(source_commit, str) else sorted(distinct_shas)[0]
+        commit_note = (
+            f"- **Exact commit:** `{commit_sha}` (plus per-app exact-SHA pilot commits in table)"
+        )
+    else:
+        commit_sha = None
+        commit_note = None
+
+    return _render_outputs(
+        rows,
+        len(tracked_set),
+        commit_sha=commit_sha,
+        header_tested_at=header_tested_at,
+        run_id=run_id,
+        commit_note=commit_note,
+    )
+
+
+def _write_atomic(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_name(f".{path.name}.tmp.{os.getpid()}")
+    tmp_path.write_text(content, encoding="utf-8")
+    os.replace(tmp_path, path)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", help="matrix-results.json from worker_orchestrator trigger")
@@ -270,6 +419,16 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Render the all-UNTESTED dashboard without a matrix result",
     )
+    parser.add_argument(
+        "--from-manifest",
+        action="store_true",
+        help="Render dashboard outputs from the per-app state stored in --manifest",
+    )
+    parser.add_argument(
+        "--update-manifest",
+        action="store_true",
+        help="Persist --input exact-SHA results into --manifest alongside rendering",
+    )
     parser.add_argument("--manifest", default=str(DEFAULT_MANIFEST))
     parser.add_argument("--status-md", default=str(DEFAULT_STATUS_MD))
     parser.add_argument("--status-json", default=str(DEFAULT_STATUS_JSON))
@@ -277,31 +436,53 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tested-at", help="Override header tested_at timestamp")
     args = parser.parse_args(argv)
 
-    if bool(args.input) == bool(args.all_untested):
-        parser.error("exactly one of --input or --all-untested is required")
+    modes = sum(1 for flag in (args.input, args.all_untested, args.from_manifest) if flag)
+    if modes != 1:
+        parser.error("exactly one of --input, --all-untested, or --from-manifest is required")
+    if args.update_manifest and not args.input:
+        parser.error("--update-manifest requires --input")
+    if args.expected_sha and args.from_manifest:
+        parser.error("--expected-sha cannot be used with --from-manifest")
+
+    manifest_path = Path(args.manifest)
     try:
-        manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         if args.all_untested:
-            matrix, run_id = None, None
+            markdown, status_map, summary = generate(
+                None,
+                manifest,
+                expected_sha=args.expected_sha,
+                tested_at=args.tested_at,
+            )
+        elif args.from_manifest:
+            markdown, status_map, summary = generate_from_manifest(
+                manifest,
+                tested_at=args.tested_at,
+            )
         else:
             matrix, run_id = load_matrix(Path(args.input))
-        markdown, status_map, summary = generate(
-            matrix,
-            manifest,
-            expected_sha=args.expected_sha,
-            tested_at=args.tested_at,
-            run_id=run_id,
-        )
+            if args.update_manifest:
+                manifest = update_manifest_from_matrix(
+                    matrix,
+                    manifest,
+                    expected_sha=args.expected_sha,
+                    tested_at=args.tested_at,
+                )
+            markdown, status_map, summary = generate(
+                matrix,
+                manifest,
+                expected_sha=args.expected_sha,
+                tested_at=args.tested_at,
+                run_id=run_id,
+            )
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"generate_status: {exc}", file=sys.stderr)
         return 2
 
-    md_path = Path(args.status_md)
-    json_path = Path(args.status_json)
-    md_path.parent.mkdir(parents=True, exist_ok=True)
-    json_path.parent.mkdir(parents=True, exist_ok=True)
-    md_path.write_text(markdown, encoding="utf-8")
-    json_path.write_text(json.dumps(status_map, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    if args.update_manifest:
+        _write_atomic(manifest_path, json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+    _write_atomic(Path(args.status_md), markdown)
+    _write_atomic(Path(args.status_json), json.dumps(status_map, indent=2, sort_keys=True) + "\n")
     print(json.dumps(summary, sort_keys=True))
     return 0
 

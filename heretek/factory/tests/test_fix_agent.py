@@ -31,12 +31,16 @@ def test_detap_goal_wording() -> None:
     assert "Assume this script is broken and untested" in goal
     assert "homebrew-tap" in goal and "ct/gufo.sh" in goal and "install/gufo-install.sh" in goal
     assert "misc/build.func" in goal
+    assert "heretek/overlays" not in fx.DETAP_GOAL_TEMPLATE
+    assert "heretek/overlays" not in goal
 
 
 def test_fix_goal_wording() -> None:
     goal = fx.build_fix_goal("beta", "FAIL_404", "curl: (22) 404")
     assert "beta" in goal and "FAIL_404" in goal and "curl: (22) 404" in goal
     assert "homebrew-tap" in goal  # must not introduce a tap dependency
+    assert "heretek/overlays" not in fx.AGENT_FIX_GOAL_TEMPLATE
+    assert "heretek/overlays" not in goal
 
 
 def test_find_tap_references(tmp_path: Path) -> None:

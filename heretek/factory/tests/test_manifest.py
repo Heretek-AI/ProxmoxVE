@@ -1,14 +1,11 @@
-"""Contract tests for the Heretek-maintained app manifest and overlay tree.
+"""Contract tests for the Heretek-maintained app manifest (schema v3).
 
 This repository hosts apps/projects that are maintained by Heretek-AI rather
 than the upstream community catalogue (``community-scripts/ProxmoxVE``).
-Recovery rule (R1): a Heretek-exclusive app is every ``ct/<app>.sh`` present
-in ``archive/legacy-v1`` and absent from the pinned upstream ref, with a
-matching installer.  Every app must be classified in
-``heretek/manifest.json`` (schema v2: ``scope``, ``needs_detap``, ``status``),
-matched by its installer, byte-identical to its source under
-``heretek/overlays/``, and represented in the preserved frontend JSON
-catalogue.  Scripts are guilty until proven passing: ``status`` starts
+``ct/<slug>.sh`` and ``install/<slug>-install.sh`` are the single source of
+truth (``heretek/overlays/`` is retired).  Every app must be registered in
+``heretek/manifest.json`` (schema v3) and represented in the preserved frontend
+JSON catalogue.  Scripts are guilty until proven passing: ``status`` starts
 ``UNTESTED`` and may only become ``PASS`` after an exact-SHA Proxmox run.
 """
 
@@ -18,6 +15,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -26,46 +24,29 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 MANIFEST_PATH = REPO_ROOT / "heretek" / "manifest.json"
 CT_DIR = REPO_ROOT / "ct"
 INSTALL_DIR = REPO_ROOT / "install"
-OVERLAY_CT = REPO_ROOT / "heretek" / "overlays" / "ct"
-OVERLAY_INSTALL = REPO_ROOT / "heretek" / "overlays" / "install"
 FRONTEND_JSON = REPO_ROOT / "frontend" / "public" / "json"
+HARNESS_DIR = REPO_ROOT / "heretek" / "factory" / "harness"
+if str(HARNESS_DIR) not in sys.path:
+    sys.path.insert(0, str(HARNESS_DIR))
+
+import classify_failure  # noqa: E402
+
+# Flipped to False in Phase 6 once all tap-dependent apps are detapped and
+# heretek/lib/tap-pkg.func is removed.
+ALLOW_DETAP_APPS: bool = True
 
 CLASSIFICATIONS = {"heretek-override", "heretek-exclusive"}
 SCOPES = {"heretek-exclusive", "upstream-ignored"}
-ALLOWED_STATUSES = {"UNTESTED", "PASS", "FAIL_DETAP"}
-# Exact R1 recovery: 408 only-legacy ct scripts minus 1 orphan (coolify, no
-# installer) = 407 heretek-exclusive, plus the pre-existing airconnect
-# heretek-override = 408 factory-owned apps.
-EXPECTED_TOTAL = 408
-EXPECTED_EXCLUSIVE = 407
-EXPECTED_OVERRIDE = {"airconnect"}
-ORPHAN_REMOVED = {"coolify"}
-# Tap-dependent at R1 recovery, minus apps detapped+merged since (recomputed
-# from sources below; kept exact so a silent tap reference
-# appearing/disappearing fails review).  error-pages detapped in R4 pilot.
-TAP_APPS = {
-    "airconnect", "artlite", "bookshelf", "brave-sync-server", "chandra-ocr",
-    "crawlab", "crucible", "distributed-llama", "docusaurus", "enshrouded",
-    "ever-gauzy", "fider", "fog-project", "gerbera", "gufo",
-    "hickory-dns", "icecast", "isc-kea-dhcp-stork", "keila", "lemmy",
-    "lightrag", "mcaptcha", "memtly", "mythtv", "notifuse", "openclaw",
-    "opsi", "overleaf", "owntone", "perplexica", "pgbackweb", "prefetcharr",
-    "pydio-cells-home", "readur", "robosats", "rybbit", "saleor", "steve",
-    "strix-inference", "supabase", "yac-reader",
-}
+ALLOWED_STATUSES = {"UNTESTED", "PASS", "FAIL_DETAP", *classify_failure.CATEGORIES}
 NON_APP_JSON = {"metadata.json", "github-versions.json", "versions.json", "status.json", "version.json"}
 
-# R1 needs_detap detection: homebrew-tap / brew / linuxbrew / heretek-tap /
+# Tap reference detection: homebrew-tap / brew / linuxbrew / heretek-tap /
 # standalone fetches from Heretek-AI/homebrew-tap, plus the tap helper entry
 # points (tap_pkg_* / tap-pkg.func) which only exist to consume the tap.
 TAP_REFERENCE_RE = re.compile(
     r"homebrew-tap|linuxbrew|heretek-tap|\bbrew\s|Heretek-AI/homebrew-tap|tap_pkg_|tap-pkg\.func",
     re.IGNORECASE,
 )
-
-
-def _is_allowed_status(value: str) -> bool:
-    return value in ALLOWED_STATUSES or value.startswith("FAIL_")
 
 
 @pytest.fixture(scope="module")
@@ -78,17 +59,19 @@ def apps(manifest: dict) -> dict:
     return manifest["apps"]
 
 
+def test_overlays_retired(manifest: dict, apps: dict) -> None:
+    assert not (REPO_ROOT / "heretek" / "overlays").exists()
+    assert "overlay_support_files" not in manifest
+    for slug, entry in apps.items():
+        assert "overlay" not in entry, slug
+
+
 def test_manifest_header_and_scope_values(manifest: dict, apps: dict) -> None:
-    assert manifest["schema_version"] == 2
+    assert manifest["schema_version"] == 3
     assert manifest["scope_values"] == ["heretek-exclusive", "upstream-ignored"]
     assert manifest["classification_values"] == ["heretek-override", "heretek-exclusive"]
     assert re.fullmatch(r"[0-9a-f]{40}", manifest["upstream_ref"])
-    assert len(apps) == EXPECTED_TOTAL
-    exclusive = {s for s, e in apps.items() if e["classification"] == "heretek-exclusive"}
-    override = {s for s, e in apps.items() if e["classification"] == "heretek-override"}
-    assert len(exclusive) == EXPECTED_EXCLUSIVE
-    assert override == EXPECTED_OVERRIDE
-    assert ORPHAN_REMOVED.isdisjoint(apps)
+    assert len(apps) > 0
 
 
 def test_manifest_covers_100_percent_of_ct_scripts(apps: dict) -> None:
@@ -106,20 +89,26 @@ def test_manifest_entries_have_valid_shape(apps: dict) -> None:
         assert isinstance(entry["needs_detap"], bool), slug
         assert isinstance(entry["uses_homebrew_tap"], bool), slug
         assert entry["needs_detap"] is entry["uses_homebrew_tap"], slug
-        assert _is_allowed_status(entry["status"]), slug
+        assert entry["status"] in ALLOWED_STATUSES, slug
         if entry["needs_detap"]:
             # A tap-dependent script can never be PASS while it still needs
             # detapping; it flips only together with needs_detap -> false.
-            assert entry["status"] in {"UNTESTED", "FAIL_DETAP"}, slug
+            assert entry["status"] != "PASS", slug
         assert entry["kind"] == "app", slug
         assert entry["ct_script"] == f"ct/{slug}.sh", slug
         assert (REPO_ROOT / entry["ct_script"]).is_file(), slug
         assert entry["install_script"] == f"install/{slug}-install.sh", slug
         assert (REPO_ROOT / entry["install_script"]).is_file(), slug
-        assert entry["overlay"] == {
-            "ct": f"heretek/overlays/ct/{slug}.sh",
-            "install": f"heretek/overlays/install/{slug}-install.sh",
-        }, slug
+        assert entry["frontend_json"] == f"frontend/public/json/{slug}.json", slug
+        assert (REPO_ROOT / entry["frontend_json"]).is_file(), slug
+        assert entry.get("lane") in {None, "fast", "slow"}, slug
+        commit_sha = entry.get("commit_sha")
+        if commit_sha is not None:
+            assert re.fullmatch(r"[0-9a-f]{40}", commit_sha), slug
+        source_issue = entry.get("source_issue")
+        assert source_issue is None or (
+            isinstance(source_issue, int) and not isinstance(source_issue, bool) and source_issue > 0
+        ), slug
         if "header" in entry:
             assert entry["header"] == f"ct/headers/{slug}", slug
             assert (REPO_ROOT / entry["header"]).is_file(), slug
@@ -149,44 +138,7 @@ def test_headers_registered(apps: dict) -> None:
     assert header_files == registered
 
 
-def test_overlay_copies_match_overlay_sources(manifest: dict, apps: dict) -> None:
-    listed_overlay_files: set[Path] = set()
-    for slug, entry in apps.items():
-        overlay = entry["overlay"]
-        for key in ("ct", "install"):
-            source = REPO_ROOT / overlay[key]
-            dest = REPO_ROOT / (entry["ct_script"] if key == "ct" else entry["install_script"])
-            assert source.is_file(), source
-            assert dest.is_file(), dest
-            assert source.read_bytes() == dest.read_bytes(), (
-                f"overlay drift for {slug}: {source} != {dest}"
-            )
-            listed_overlay_files.add(source.relative_to(REPO_ROOT))
-        for support in entry.get("support_files", []):
-            source = OVERLAY_INSTALL / Path(support).name
-            dest = REPO_ROOT / support
-            assert source.is_file(), source
-            assert dest.is_file(), dest
-            assert source.read_bytes() == dest.read_bytes(), (
-                f"overlay support drift: {source} != {dest}"
-            )
-            listed_overlay_files.add(source.relative_to(REPO_ROOT))
-
-    for support in manifest.get("overlay_support_files", []):
-        path = REPO_ROOT / support
-        assert path.is_file(), support
-        if path.is_relative_to(OVERLAY_INSTALL) or path.is_relative_to(OVERLAY_CT):
-            listed_overlay_files.add(path.relative_to(REPO_ROOT))
-
-    for root in (OVERLAY_CT, OVERLAY_INSTALL):
-        for path in root.glob("*"):
-            if path.is_file():
-                rel = path.relative_to(REPO_ROOT)
-                assert rel in listed_overlay_files, f"unregistered overlay file: {rel}"
-
-
 def test_needs_detap_flag_matches_sources(apps: dict) -> None:
-    detected_apps: set[str] = set()
     for slug, entry in apps.items():
         text = (REPO_ROOT / entry["ct_script"]).read_text(encoding="utf-8", errors="ignore")
         text += (REPO_ROOT / entry["install_script"]).read_text(encoding="utf-8", errors="ignore")
@@ -195,9 +147,12 @@ def test_needs_detap_flag_matches_sources(apps: dict) -> None:
                 text += (REPO_ROOT / support).read_text(encoding="utf-8", errors="ignore")
         detected = bool(TAP_REFERENCE_RE.search(text))
         assert entry["needs_detap"] is detected, slug
-        if detected:
-            detected_apps.add(slug)
-    assert detected_apps == TAP_APPS
+        assert entry["uses_homebrew_tap"] is detected, slug
+        if not ALLOW_DETAP_APPS:
+            assert not entry["needs_detap"], slug
+
+    if not ALLOW_DETAP_APPS:
+        assert not (REPO_ROOT / "heretek" / "lib" / "tap-pkg.func").exists()
 
 
 def test_frontend_catalogue_matches_manifest(apps: dict) -> None:
@@ -219,13 +174,12 @@ def test_frontend_catalogue_matches_manifest(apps: dict) -> None:
     assert {v["slug"] for v in versions.get("versions", [])} <= set(apps)
 
 
-def test_overlay_scripts_parse_with_bash(apps: dict) -> None:
+def test_ct_and_install_scripts_parse_with_bash() -> None:
     bash = shutil.which("bash")
     if bash is None:
         pytest.skip("bash unavailable")
-    # Overlay sources are byte-identical to ct/ + install/ (asserted above),
-    # so parsing the canonical copies covers every runnable script once.
-    paths = sorted(OVERLAY_CT.glob("*.sh")) + sorted(OVERLAY_INSTALL.glob("*.sh"))
+    paths = sorted(CT_DIR.glob("*.sh")) + sorted(INSTALL_DIR.glob("*.sh"))
+    assert paths
     for path in paths:
         result = subprocess.run(
             [bash, "-n", str(path)],

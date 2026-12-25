@@ -32,11 +32,11 @@
     "tested_at": "2026-12-25T07:11:32Z"
   },
   "addy-io": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_SYSTEMD",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_SYSTEMD",
     "tested_at": "2026-12-25T07:11:42Z"
   },
   "adsb-feeder-image": {
@@ -80,19 +80,19 @@
     "tested_at": "2026-12-25T07:13:08Z"
   },
   "akvorado": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T07:15:20Z"
   },
   "albyhub": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_TRANSIENT_5XX",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_TRANSIENT_5XX",
     "tested_at": "2026-12-25T07:14:42Z"
   },
   "apache-superset": {
@@ -104,27 +104,27 @@
     "tested_at": "2026-12-25T07:15:53Z"
   },
   "appsmith": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_UPDATE",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_UPDATE",
     "tested_at": "2026-12-25T07:16:59Z"
   },
   "appwrite": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_UPDATE",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_UPDATE",
     "tested_at": "2026-12-25T07:18:14Z"
   },
   "archisteamfarm": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_TRANSIENT_5XX",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_TRANSIENT_5XX",
     "tested_at": "2026-12-25T07:14:58Z"
   },
   "artlite": {
@@ -144,19 +144,19 @@
     "tested_at": "2026-12-25T07:16:17Z"
   },
   "atuin": {
-    "classification": "FAIL_STDIN",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "3fd0814628f522a59f9b4585fe2cb66c337e7cb7",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_STDIN",
-    "tested_at": "2026-12-25T07:18:49Z"
+    "status": "PASS",
+    "tested_at": "2026-12-25T18:34:56Z"
   },
   "auto-mcs": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_TRANSIENT_5XX",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_TRANSIENT_5XX",
     "tested_at": "2026-12-25T07:19:11Z"
   },
   "autopve": {
@@ -176,11 +176,11 @@
     "tested_at": "2026-12-25T07:24:15Z"
   },
   "backstage": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_UPDATE",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_UPDATE",
     "tested_at": "2026-12-25T07:21:44Z"
   },
   "bettershift": {
@@ -192,11 +192,11 @@
     "tested_at": "2026-12-25T07:21:14Z"
   },
   "bewcloud": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_SYSTEMD",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_SYSTEMD",
     "tested_at": "2026-12-25T07:22:50Z"
   },
   "bigbluebutton": {
@@ -208,19 +208,19 @@
     "tested_at": "2026-12-25T07:24:08Z"
   },
   "bind9": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T07:23:22Z"
   },
   "bluesky-pds": {
-    "classification": "FAIL_STDIN",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_STDIN",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T07:26:26Z"
   },
   "bookshelf": {
@@ -256,11 +256,11 @@
     "tested_at": "2026-12-25T07:25:40Z"
   },
   "cacti": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T07:27:29Z"
   },
   "cal-com": {
@@ -272,11 +272,11 @@
     "tested_at": "2026-12-25T07:53:01Z"
   },
   "canvas-lms": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T07:28:21Z"
   },
   "chandra-ocr": {
@@ -288,11 +288,11 @@
     "tested_at": null
   },
   "chibisafe": {
-    "classification": "FAIL_OTHER",
+    "classification": "FAIL_UPDATE",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_OTHER",
+    "status": "FAIL_UPDATE",
     "tested_at": "2026-12-25T07:27:29Z"
   },
   "chiefonboarding": {
@@ -376,11 +376,11 @@
     "tested_at": "2026-12-25T07:35:07Z"
   },
   "consul": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T07:35:05Z"
   },
   "corteza": {
@@ -424,11 +424,11 @@
     "tested_at": null
   },
   "ctrlpanel": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T07:39:24Z"
   },
   "cyberpanel": {
@@ -440,11 +440,11 @@
     "tested_at": "2026-12-25T07:55:22Z"
   },
   "daloradius": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T07:41:14Z"
   },
   "dasharr": {
@@ -472,19 +472,19 @@
     "tested_at": "2026-12-25T07:41:58Z"
   },
   "decluttarr": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T07:45:43Z"
   },
   "deepdetect": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T07:44:44Z"
   },
   "devolutions-gateway": {
@@ -544,11 +544,11 @@
     "tested_at": "2026-12-25T07:48:43Z"
   },
   "drop": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_BUILD",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_BUILD",
     "tested_at": "2026-12-25T07:51:55Z"
   },
   "drupal": {
@@ -568,19 +568,19 @@
     "tested_at": "2026-12-25T07:53:49Z"
   },
   "ebook2audiobook": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T07:52:49Z"
   },
   "ecowitt2mqtt": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T07:55:37Z"
   },
   "element-web": {
@@ -608,12 +608,12 @@
     "tested_at": "2026-12-25T08:51:26Z"
   },
   "error-pages": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "PASS",
+    "commit_sha": "1e2e41befcd0d3582421505a7ac715fa0af925fc",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-25T18:33:39Z"
   },
   "etcd": {
     "classification": "PASS",
@@ -640,27 +640,27 @@
     "tested_at": null
   },
   "exo": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T08:00:02Z"
   },
   "fail2ban": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_UPDATE",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_UPDATE",
     "tested_at": "2026-12-25T07:56:48Z"
   },
   "farmos": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T08:01:20Z"
   },
   "faved": {
@@ -672,11 +672,11 @@
     "tested_at": "2026-12-25T07:58:59Z"
   },
   "fenrus": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_UPDATE",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_UPDATE",
     "tested_at": "2026-12-25T07:59:08Z"
   },
   "ferron": {
@@ -704,19 +704,19 @@
     "tested_at": "2026-12-25T07:58:53Z"
   },
   "filerise": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T08:00:20Z"
   },
   "files-gallery": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T08:04:41Z"
   },
   "firefly-pico": {
@@ -752,11 +752,11 @@
     "tested_at": "2026-12-25T08:04:35Z"
   },
   "frappe-crm": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_UPDATE",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_UPDATE",
     "tested_at": "2026-12-25T08:28:48Z"
   },
   "frappe-hr": {
@@ -768,11 +768,11 @@
     "tested_at": "2026-12-25T08:30:30Z"
   },
   "fredy": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_BUILD",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_BUILD",
     "tested_at": "2026-12-25T08:07:56Z"
   },
   "free-games-claimer": {
@@ -792,11 +792,11 @@
     "tested_at": "2026-12-25T08:06:16Z"
   },
   "freqtrade": {
-    "classification": "FAIL_STDIN",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_STDIN",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T08:09:54Z"
   },
   "friendica": {
@@ -816,11 +816,11 @@
     "tested_at": "2026-12-25T08:26:24Z"
   },
   "gamehub-backlog": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T08:14:41Z"
   },
   "gamevault": {
@@ -832,11 +832,11 @@
     "tested_at": "2026-12-25T08:14:43Z"
   },
   "gaseous-server": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T08:13:02Z"
   },
   "genieacs": {
@@ -928,19 +928,19 @@
     "tested_at": "2026-12-25T08:30:11Z"
   },
   "greenbone": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T08:29:41Z"
   },
   "gsqhalo": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T08:38:53Z"
   },
   "gufo": {
@@ -960,19 +960,19 @@
     "tested_at": "2026-12-25T08:32:02Z"
   },
   "happydeliver": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_BUILD",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_BUILD",
     "tested_at": "2026-12-25T08:31:42Z"
   },
   "harbor": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_UPDATE",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_UPDATE",
     "tested_at": "2026-12-25T08:36:09Z"
   },
   "headphones": {
@@ -984,19 +984,19 @@
     "tested_at": "2026-12-25T08:34:11Z"
   },
   "hermes": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_STDIN",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_STDIN",
     "tested_at": "2026-12-25T08:35:20Z"
   },
   "hestiacp": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T08:34:17Z"
   },
   "hickory-dns": {
@@ -1008,11 +1008,11 @@
     "tested_at": null
   },
   "hievents": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T08:41:02Z"
   },
   "homechart": {
@@ -1024,27 +1024,27 @@
     "tested_at": "2026-12-25T08:37:03Z"
   },
   "huginn": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T08:50:23Z"
   },
   "huly": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T08:38:33Z"
   },
   "humhub": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T08:41:18Z"
   },
   "hydra": {
@@ -1056,11 +1056,11 @@
     "tested_at": "2026-12-25T08:40:32Z"
   },
   "hypermind": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T08:44:07Z"
   },
   "i2pd": {
@@ -1136,27 +1136,27 @@
     "tested_at": "2026-12-25T08:49:32Z"
   },
   "invokeai": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T08:49:13Z"
   },
   "iperf3": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T08:48:45Z"
   },
   "iredmail": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_STDIN",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_STDIN",
     "tested_at": "2026-12-25T08:56:45Z"
   },
   "isc-kea-dhcp-stork": {
@@ -1176,11 +1176,11 @@
     "tested_at": "2026-12-25T08:53:45Z"
   },
   "janitorr": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T08:55:37Z"
   },
   "jellyfin-vue": {
@@ -1208,19 +1208,19 @@
     "tested_at": "2026-12-25T08:53:32Z"
   },
   "jfa-go": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T08:53:15Z"
   },
   "k3s": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T08:53:32Z"
   },
   "kali": {
@@ -1248,11 +1248,11 @@
     "tested_at": null
   },
   "kener": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T09:04:38Z"
   },
   "keto": {
@@ -1264,11 +1264,11 @@
     "tested_at": "2026-12-25T08:56:50Z"
   },
   "koha": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_APT",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_APT",
     "tested_at": "2026-12-25T08:57:38Z"
   },
   "koito": {
@@ -1288,11 +1288,11 @@
     "tested_at": "2026-12-25T09:00:48Z"
   },
   "kratos": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T09:00:16Z"
   },
   "kurrier": {
@@ -1304,35 +1304,35 @@
     "tested_at": "2026-12-25T09:03:01Z"
   },
   "kyojin": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T09:06:54Z"
   },
   "labca": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T09:04:33Z"
   },
   "lampa": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T09:06:41Z"
   },
   "lasuite-docs": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T09:04:51Z"
   },
   "lemmy": {
@@ -1344,11 +1344,11 @@
     "tested_at": null
   },
   "libosmos": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T09:03:07Z"
   },
   "librebooking": {
@@ -1360,11 +1360,11 @@
     "tested_at": "2026-12-25T09:09:15Z"
   },
   "lifeforge": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_BUILD",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_BUILD",
     "tested_at": "2026-12-25T09:09:27Z"
   },
   "lightrag": {
@@ -1400,11 +1400,11 @@
     "tested_at": "2026-12-25T09:07:46Z"
   },
   "llamacpp": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T09:10:07Z"
   },
   "llmgateway": {
@@ -1416,11 +1416,11 @@
     "tested_at": "2026-12-25T09:14:20Z"
   },
   "local-deep-research": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_BUILD",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_BUILD",
     "tested_at": "2026-12-25T09:12:59Z"
   },
   "localrecall": {
@@ -1432,19 +1432,19 @@
     "tested_at": "2026-12-25T09:10:49Z"
   },
   "lookyloo": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T09:16:07Z"
   },
   "loops": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T09:18:23Z"
   },
   "lootscraper": {
@@ -1464,27 +1464,27 @@
     "tested_at": "2026-12-25T09:16:30Z"
   },
   "mailu": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T09:15:10Z"
   },
   "maloja": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T09:15:02Z"
   },
   "mantisbt": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T09:16:34Z"
   },
   "maptoposter": {
@@ -1496,19 +1496,19 @@
     "tested_at": "2026-12-25T09:18:15Z"
   },
   "mausbot": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_BUILD",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_BUILD",
     "tested_at": "2026-12-25T09:17:29Z"
   },
   "mautic": {
-    "classification": "FAIL_OTHER",
+    "classification": "FAIL_UPDATE",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_OTHER",
+    "status": "FAIL_UPDATE",
     "tested_at": "2026-12-25T09:21:46Z"
   },
   "mcaptcha": {
@@ -1520,11 +1520,11 @@
     "tested_at": null
   },
   "mcphub": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T09:19:29Z"
   },
   "mediacms": {
@@ -1560,11 +1560,11 @@
     "tested_at": "2026-12-25T09:22:01Z"
   },
   "mermaid-live-editor": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T09:23:26Z"
   },
   "mindwtr-cloud": {
@@ -1592,11 +1592,11 @@
     "tested_at": "2026-12-25T09:28:04Z"
   },
   "misp": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_APT",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_APT",
     "tested_at": "2026-12-25T09:26:25Z"
   },
   "mollysocket": {
@@ -1608,11 +1608,11 @@
     "tested_at": "2026-12-25T09:25:04Z"
   },
   "moltis": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_STDIN",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_STDIN",
     "tested_at": "2026-12-25T09:25:03Z"
   },
   "moodle": {
@@ -1648,11 +1648,11 @@
     "tested_at": "2026-12-25T09:26:51Z"
   },
   "musicbrainz-server": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_UPDATE",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_UPDATE",
     "tested_at": "2026-12-25T09:41:15Z"
   },
   "mydrive": {
@@ -1688,11 +1688,11 @@
     "tested_at": "2026-12-25T09:29:26Z"
   },
   "nautobot": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_UPDATE",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_UPDATE",
     "tested_at": "2026-12-25T09:37:14Z"
   },
   "neodesk": {
@@ -1712,11 +1712,11 @@
     "tested_at": "2026-12-25T09:33:17Z"
   },
   "netmaker": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_STDIN",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_STDIN",
     "tested_at": "2026-12-25T09:31:01Z"
   },
   "networking-toolbox": {
@@ -1736,11 +1736,11 @@
     "tested_at": "2026-12-25T09:32:58Z"
   },
   "nexus": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_UPDATE",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_UPDATE",
     "tested_at": "2026-12-25T09:34:05Z"
   },
   "node64": {
@@ -1760,11 +1760,11 @@
     "tested_at": "2026-12-25T09:35:42Z"
   },
   "notesnook": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_UPDATE",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_UPDATE",
     "tested_at": "2026-12-25T09:38:30Z"
   },
   "notifuse": {
@@ -1896,27 +1896,27 @@
     "tested_at": null
   },
   "opencti": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T09:51:45Z"
   },
   "opencut": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T09:51:49Z"
   },
   "opencve": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T09:51:11Z"
   },
   "openhands": {
@@ -1928,11 +1928,11 @@
     "tested_at": "2026-12-25T09:53:48Z"
   },
   "openlitespeed": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T09:51:39Z"
   },
   "openmanus": {
@@ -1944,11 +1944,11 @@
     "tested_at": "2026-12-25T09:54:43Z"
   },
   "openmrs": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_RATE_LIMIT",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_RATE_LIMIT",
     "tested_at": "2026-12-25T09:53:43Z"
   },
   "openregex": {
@@ -1960,11 +1960,11 @@
     "tested_at": "2026-12-25T09:55:56Z"
   },
   "openreplay": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_RATE_LIMIT",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_RATE_LIMIT",
     "tested_at": "2026-12-25T09:56:54Z"
   },
   "opensearch": {
@@ -1976,35 +1976,35 @@
     "tested_at": "2026-12-25T09:59:45Z"
   },
   "openseo": {
-    "classification": "FAIL_STDIN",
+    "classification": "FAIL_RATE_LIMIT",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_STDIN",
+    "status": "FAIL_RATE_LIMIT",
     "tested_at": "2026-12-25T09:56:35Z"
   },
   "openship": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_RATE_LIMIT",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_RATE_LIMIT",
     "tested_at": "2026-12-25T09:58:38Z"
   },
   "opensign": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_RATE_LIMIT",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_RATE_LIMIT",
     "tested_at": "2026-12-25T09:58:10Z"
   },
   "openuem": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T09:58:01Z"
   },
   "openvas": {
@@ -2024,11 +2024,11 @@
     "tested_at": "2026-12-25T10:04:10Z"
   },
   "opnform": {
-    "classification": "FAIL_OTHER",
+    "classification": "FAIL_UPDATE",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_OTHER",
+    "status": "FAIL_UPDATE",
     "tested_at": "2026-12-25T10:02:41Z"
   },
   "opsi": {
@@ -2152,43 +2152,43 @@
     "tested_at": null
   },
   "phanpy": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T10:10:31Z"
   },
   "phpipam": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_UPDATE",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_UPDATE",
     "tested_at": "2026-12-25T10:10:08Z"
   },
   "piler": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_SYSTEMD",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_SYSTEMD",
     "tested_at": "2026-12-25T10:10:03Z"
   },
   "pipped": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T10:11:41Z"
   },
   "plausible": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T10:19:26Z"
   },
   "polis": {
@@ -2208,11 +2208,11 @@
     "tested_at": "2026-12-25T10:11:38Z"
   },
   "postal": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T10:18:46Z"
   },
   "prefetcharr": {
@@ -2232,11 +2232,11 @@
     "tested_at": "2026-12-25T10:15:34Z"
   },
   "pretix": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T10:18:24Z"
   },
   "printbed": {
@@ -2272,11 +2272,11 @@
     "tested_at": "2026-12-25T10:18:04Z"
   },
   "proxmenux": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T10:20:48Z"
   },
   "ps3netsrv": {
@@ -2304,11 +2304,11 @@
     "tested_at": "2026-12-25T10:28:31Z"
   },
   "puter": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T10:37:57Z"
   },
   "pydio-cells-home": {
@@ -2344,27 +2344,27 @@
     "tested_at": "2026-12-25T10:31:26Z"
   },
   "ragflow": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T10:45:15Z"
   },
   "ralph": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_UPDATE",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_UPDATE",
     "tested_at": "2026-12-25T10:42:10Z"
   },
   "re-agent": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T10:28:12Z"
   },
   "readarr": {
@@ -2384,11 +2384,11 @@
     "tested_at": null
   },
   "request-tracker": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T10:54:46Z"
   },
   "reticulum": {
@@ -2448,11 +2448,11 @@
     "tested_at": "2026-12-25T10:44:12Z"
   },
   "rundeck": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T10:48:20Z"
   },
   "rybbit": {
@@ -2480,11 +2480,11 @@
     "tested_at": null
   },
   "saltcorn": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_BUILD",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_BUILD",
     "tested_at": "2026-12-25T10:47:29Z"
   },
   "scriberr": {
@@ -2496,11 +2496,11 @@
     "tested_at": "2026-12-25T10:50:01Z"
   },
   "scrob": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_UPDATE",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_UPDATE",
     "tested_at": "2026-12-25T10:49:04Z"
   },
   "seafile": {
@@ -2528,11 +2528,11 @@
     "tested_at": "2026-12-25T10:49:33Z"
   },
   "sentry": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_APT",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_APT",
     "tested_at": "2026-12-25T10:50:35Z"
   },
   "shadowbroker": {
@@ -2568,19 +2568,19 @@
     "tested_at": "2026-12-25T10:53:25Z"
   },
   "shuffle": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_SYSTEMD",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_SYSTEMD",
     "tested_at": "2026-12-25T10:54:03Z"
   },
   "signal-cli-rest-api": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T10:56:00Z"
   },
   "sillytavern": {
@@ -2616,11 +2616,11 @@
     "tested_at": "2026-12-25T10:55:54Z"
   },
   "siyuan": {
-    "classification": "FAIL_STDIN",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_STDIN",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T10:57:55Z"
   },
   "skillserver": {
@@ -2632,11 +2632,11 @@
     "tested_at": "2026-12-25T10:58:28Z"
   },
   "smtp4dev": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T10:57:23Z"
   },
   "snapcast": {
@@ -2680,11 +2680,11 @@
     "tested_at": "2026-12-25T11:02:03Z"
   },
   "spotisub": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_SYSTEMD",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_SYSTEMD",
     "tested_at": "2026-12-25T11:04:15Z"
   },
   "spotweb": {
@@ -2712,11 +2712,11 @@
     "tested_at": "2026-12-25T11:04:06Z"
   },
   "strata": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_STDIN",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_STDIN",
     "tested_at": "2026-12-25T11:03:40Z"
   },
   "strix-inference": {
@@ -2728,11 +2728,11 @@
     "tested_at": null
   },
   "suna": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T11:03:27Z"
   },
   "supabase": {
@@ -2744,11 +2744,11 @@
     "tested_at": null
   },
   "supoclip": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T11:15:23Z"
   },
   "surrealdb": {
@@ -2784,19 +2784,19 @@
     "tested_at": "2026-12-25T11:10:02Z"
   },
   "szurubooru": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T11:13:29Z"
   },
   "tacticalrmm": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T11:07:51Z"
   },
   "taiga": {
@@ -2880,11 +2880,11 @@
     "tested_at": "2026-12-25T11:17:03Z"
   },
   "tor-node": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T11:16:41Z"
   },
   "traefik-manager": {
@@ -2904,11 +2904,11 @@
     "tested_at": "2026-12-25T11:17:35Z"
   },
   "transmission-vpn": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T11:17:52Z"
   },
   "trivy": {
@@ -2928,19 +2928,19 @@
     "tested_at": "2026-12-25T11:20:03Z"
   },
   "ttrss": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T11:19:52Z"
   },
   "tuwunel": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_STDIN",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_STDIN",
     "tested_at": "2026-12-25T11:19:36Z"
   },
   "twitch-miner": {
@@ -2952,11 +2952,11 @@
     "tested_at": "2026-12-25T11:21:27Z"
   },
   "typo3": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_UPDATE",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_UPDATE",
     "tested_at": "2026-12-25T11:21:21Z"
   },
   "ultimatetab": {
@@ -2968,19 +2968,19 @@
     "tested_at": "2026-12-25T11:22:24Z"
   },
   "unopim": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_SYSTEMD",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_SYSTEMD",
     "tested_at": "2026-12-25T11:26:26Z"
   },
   "unpoller": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T11:21:05Z"
   },
   "unsloth-studio": {
@@ -2992,11 +2992,11 @@
     "tested_at": "2026-12-25T11:26:02Z"
   },
   "urlaubsverwaltung": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_SYSTEMD",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_SYSTEMD",
     "tested_at": "2026-12-25T11:23:19Z"
   },
   "v2raya": {
@@ -3024,11 +3024,11 @@
     "tested_at": "2026-12-25T11:29:05Z"
   },
   "video2x": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_UPDATE",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_UPDATE",
     "tested_at": "2026-12-25T11:27:24Z"
   },
   "vllm-omni": {
@@ -3040,11 +3040,11 @@
     "tested_at": "2026-12-25T11:27:04Z"
   },
   "voidauth": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_UPDATE",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_UPDATE",
     "tested_at": "2026-12-25T11:27:43Z"
   },
   "vouchervault": {
@@ -3160,11 +3160,11 @@
     "tested_at": "2026-12-25T11:35:15Z"
   },
   "wppconnect": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_UPDATE",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_UPDATE",
     "tested_at": "2026-12-25T11:44:35Z"
   },
   "wygiwyh": {
@@ -3216,11 +3216,11 @@
     "tested_at": "2026-12-25T11:39:36Z"
   },
   "zeppelin": {
-    "classification": "FAIL_404",
+    "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_404",
+    "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T11:40:52Z"
   },
   "zettelrobbe": {

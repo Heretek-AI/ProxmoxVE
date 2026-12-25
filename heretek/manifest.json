@@ -75,6 +75,21 @@
       "tested_at": "2026-12-25T20:17:14Z",
       "uses_homebrew_tap": false
     },
+    "ads-b-multi-portal-feeder": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "23398e98cfddc811a0b09139161e8e2a5ec96bd4",
+      "ct_script": "ct/ads-b-multi-portal-feeder.sh",
+      "frontend_json": "frontend/public/json/ads-b-multi-portal-feeder.json",
+      "install_script": "install/ads-b-multi-portal-feeder-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 274,
+      "status": "PASS",
+      "tested_at": "2026-12-25T23:05:49Z",
+      "uses_homebrew_tap": false
+    },
     "adsb-feeder-image": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",

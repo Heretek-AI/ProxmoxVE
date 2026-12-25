@@ -19,6 +19,12 @@ var_unprivileged="${var_unprivileged:-1}"
 # The addy container also binds the privileged SMTP port 25 inside
 # this container's own network namespace — an LXC owns its namespace,
 # so no Proxmox host port forwarding or host networking is involved.
+# The installer stops/disables/masks any host MTA (the Debian base
+# template's Postfix listens on loopback :25) before the first
+# `docker compose up`: a wildcard Docker bind on :25 fails with
+# "address already in use" while a host listener holds the port, and
+# the addy-io systemd unit then fails. The addy image's own Postfix
+# (inside the container) is the only SMTP listener this LXC needs.
 var_nesting="${var_nesting:-1}"
 var_keyctl="${var_keyctl:-1}"
 

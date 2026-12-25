@@ -133,6 +133,10 @@ def _agent_prepare_candidate(
     # 1. Prepare an isolated worktree on the agent from the shared cache clone.
     prep = (
         f"set -e; mkdir -p {worktrees}; "
+        # The cache clone may have been created by root in an earlier attempt;
+        # trust only the factory paths we own (never a blanket safe.directory *).
+        f"git config --global --add safe.directory {worktrees}/repo-cache 2>/dev/null || true; "
+        f"git config --global --add safe.directory {shlex.quote(agent_wt)} 2>/dev/null || true; "
         f"if [ ! -d {worktrees}/repo-cache/.git ]; then git clone -q {shlex.quote(REPO_URL)} {worktrees}/repo-cache; fi; "
         f"cd {worktrees}/repo-cache; git fetch -q origin '+refs/heads/*:refs/remotes/origin/*'; "
         f"git worktree prune; "

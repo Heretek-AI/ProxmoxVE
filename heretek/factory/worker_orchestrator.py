@@ -138,7 +138,9 @@ def _agent_prepare_candidate(
         f"git config --global --add safe.directory {worktrees}/repo-cache 2>/dev/null || true; "
         f"git config --global --add safe.directory {shlex.quote(agent_wt)} 2>/dev/null || true; "
         f"if [ ! -d {worktrees}/repo-cache/.git ]; then git clone -q {shlex.quote(REPO_URL)} {worktrees}/repo-cache; fi; "
-        f"cd {worktrees}/repo-cache; git fetch -q origin '+refs/heads/*:refs/remotes/origin/*'; "
+        # -f: force-update remote-tracking refs even when a prior concurrent
+        # fetch moved them (plain fetch can fail 'cannot lock ref ... expected').
+        f"cd {worktrees}/repo-cache; git fetch -q -f origin '+refs/heads/*:refs/remotes/origin/*'; "
         f"git worktree prune; "
         # Retry-safe: a previous attempt may still hold this branch/worktree.
         f"if [ -e {shlex.quote(agent_wt)} ]; then git worktree remove --force {shlex.quote(agent_wt)} 2>/dev/null || rm -rf {shlex.quote(agent_wt)}; fi; "

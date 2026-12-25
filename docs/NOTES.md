@@ -652,3 +652,63 @@ Exact counts (verified by script against both trees, not by sampling):
   retry pass/exhaustion/exceptions/async, CLI dry-runs, tools-enabled
   regression). Full suite: `pytest heretek/factory/tests/` -> `55 passed`.
   Live pilot execution follows deployment of this R4/R5 commit.
+
+### R4 pilot execution (2026-12-25, base `143087a8d`, lane fast)
+
+Pilot batch `icecast, gerbera, error-pages` (batch-size 2, max-retries 2)
+ran repeatedly while transport/session bugs were found and fixed in the
+dispatch layer (commits `044206ddd` quoted `su -c` for SSH; `1bc49408b`
+scoped `safe.directory`; `7f8b201ea` `fetch -f`; `ff883f4e5` per-attempt
+isolated clones; `6ff54cc2d` unique stamps + per-attempt OMK
+`--session-dir` + bundle-by-HEAD via `refs/candidates/…`). Early pilots
+failed cleanly as `FAIL_DETAP` with no PRs and no leaked CTs; two
+concurrently-running triggers with identical stamps collided on
+`factory-agent` (worktree exists / OMK session `EACCES`) and were killed;
+the orchestrator was stopped once to drain queued duplicate Hatchet runs
+(shards verified 0 CTs afterwards). Final verified pilot outcomes:
+
+- **`error-pages` — PASS.** Candidate `d83e8bd15af2129b1ad7e7f879ecd738d7d130b3`
+  gated on `pve-test-fast` slot 6: `PASS`, install/update/probe rc 0,
+  port 18043, 106s, finished `2026-12-25T12:54:56Z`
+  (`/srv/factory/results/d83e8bd15af2/error-pages-slot6.json`, Hatchet run
+  `5184fd04-1a2c-4862-944a-c98f9ecdf555`). Manifest flip committed on top as
+  `95f2721ea539f797ca39553881b290a3d3f81e20` (`needs_detap`/`uses_homebrew_tap`
+  false, `status` PASS). Independent grep of the candidate clone:
+  `homebrew-tap|linuxbrew|heretek-tap|\bbrew |tap_pkg_|tap-pkg.func` -> **zero**
+  hits in `ct/error-pages.sh` + `install/error-pages-install.sh`. PR not
+  opened: `gh`/push credentials are unavailable on factory-core, recorded
+  as `pr_blocker` with the final bundle path (candidate branch
+  `factory/detap-…`, bundle under `.omk/runs/…-final.bundle` on 150).
+- **`icecast` — FAIL_DETAP** (3 gated attempts, all `FAIL_404`): candidate
+  installs Debian `icecast2` but config seeding leaves placeholder
+  passwords and the installer refuses to enable a credential-broken
+  service (install rc 1). Zero tap references; no PR opened.
+- **`gerbera` — FAIL_DETAP** (3 gated attempts, all `FAIL_404`): candidate
+  builds upstream Gerbera but seeded `/opt/gerbera/config.xml` does not
+  receive `127.0.0.1:18107` (install rc 1). Zero tap references; no PR.
+- Post-pilot: `pct list` = **0 CTs on 152 and 153**; orchestrator restarted
+  `active`, Hatchet shows only terminal/cancelled runs (no queued dupes).
+  Remaining detap queue: 41 apps (`needs_detap` count goes 42 -> 41 once
+  the error-pages candidate merges; trigger for the rest:
+  `worker_orchestrator.py detap --commit <sha> --batch-size 5` on 150).
+
+### R5 — `agent_fix` smoke (2026-12-25)
+
+- `agent_fix` verified scoped to one `FAIL_*` heretek-exclusive app from
+  `docs/STATUS.md` (refuses non-exclusive apps), dispatches OMK+OpenCode on
+  151 with the shard log excerpt, gates on exact-SHA PASS in lane slot pool,
+  writes `.omk/runs/` report, opens PR only via `gh` (else explicit
+  `pr_blocker`). Smoke executed end-to-end on **`atuin`** (R3 `FAIL_STDIN`):
+  `agent-fix --commit 143087a8d… --app atuin --classification FAIL_STDIN`
+  (Hatchet run `b042b755-052a-…`, report `.omk/runs/atuin-agent_fix-20261225130618.json`).
+  Attempt 1: candidate `9f5cf029b5b89394fde178026d61a3548346b5b3` gated
+  `pve-test-fast` slot 1 -> **PASS** (install/update/probe rc 0, port 8888);
+  `pr_blocker` recorded (no `gh`/push creds on 150; bundle path in report).
+  Post-run: 0 CTs on 152/153. `agent_fix` works end-to-end.
+- Final verification for the `feat/greenfield-v2` PR: full unit suite +
+  frontend build re-run after all R4 fixes (results in the R5 commit/PR
+  body); zero upstream-maintained scripts are queueable (R2 scope guard +
+  manifest `upstream_ref`, dry-run 408/366); zero PASS without exact-SHA
+  shard logs (R3 finalizer + gate reports). Guest descriptions on
+  150/151/152/153 restyled to the house format (`####` + bold bullets)
+  during R3.

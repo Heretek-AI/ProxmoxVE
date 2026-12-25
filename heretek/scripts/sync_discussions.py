@@ -99,6 +99,10 @@ LABEL_WONTDO = "upstream-wontdo"          # legacy; no longer applied
 LABEL_REJECTED = "upstream-rejected"
 LABEL_UNANSWERED = "upstream-unanswered"
 LABEL_UNVERIFIED = "upstream-unverified"
+LABEL_FACTORY_IN_PROGRESS = "factory:in-progress"
+LABEL_FACTORY_PR_OPEN = "factory:pr-open"
+LABEL_FACTORY_BLOCKED = "factory:blocked"
+LABEL_FACTORY_SKIP = "factory:skip"
 ALL_LABELS = [
     LABEL_REQUEST,
     LABEL_ELIGIBLE,
@@ -108,7 +112,14 @@ ALL_LABELS = [
     LABEL_REJECTED,
     LABEL_UNANSWERED,
     LABEL_UNVERIFIED,
+    LABEL_FACTORY_IN_PROGRESS,
+    LABEL_FACTORY_PR_OPEN,
+    LABEL_FACTORY_BLOCKED,
+    LABEL_FACTORY_SKIP,
 ]
+
+_PRESERVED_LABEL_PREFIXES = ("factory:", "priority:")
+_PRESERVED_LABEL_EXACT = frozenset({"ready-for-dev"})
 
 # Upstream label names (lowercased) that map to local eligibility labels.
 _WONTDO_LABELS = {
@@ -412,11 +423,52 @@ def clean_title(title: str | None, sections: dict[str, str]) -> str:
     return _cap_title(f"[Upstream request] {raw}" if raw else "[Upstream request] Untitled request")
 
 
-def build_issue_body(discussion: dict, sections: dict[str, str]) -> str:
+_NOT_PROVIDED_RE = re.compile(r"^_?\s*not\s+provided\.?\s*_?$", re.IGNORECASE)
+
+
+def _clean_website(value: str | None) -> str:
+    cleaned = (value or "").strip()
+    if not cleaned or _NOT_PROVIDED_RE.match(cleaned) or cleaned.lower() in {"n/a", "na", "none", "-"}:
+        return ""
+    return cleaned
+
+
+def _intake_disposition(discussion: dict, now: datetime | None = None) -> str:
+    if is_maintainer_rejected(discussion):
+        return LABEL_REJECTED
+    if discussion_age_days(discussion, now) <= UNANSWERED_MIN_AGE_DAYS:
+        return LABEL_DEFERRED
+    return LABEL_UNANSWERED
+
+
+def build_intake_comment(
+    discussion: dict,
+    sections: dict[str, str],
+    *,
+    now: datetime | None = None,
+) -> str:
+    app_name = (sections.get("application_name") or "").strip()
+    payload = {
+        "app_name": app_name,
+        "disposition": _intake_disposition(discussion, now),
+        "slug": slugify(app_name),
+        "source_repo": extract_github_repo(discussion.get("body") or "", sections),
+        "website": _clean_website(sections.get("official_website")),
+    }
+    return f"<!-- heretek-intake: {json.dumps(payload, sort_keys=True, separators=(',', ':'))} -->"
+
+
+def build_issue_body(
+    discussion: dict,
+    sections: dict[str, str],
+    *,
+    now: datetime | None = None,
+) -> str:
     number = int(discussion.get("number"))
     author = ((discussion.get("author") or {}).get("login")) or "unknown"
     lines = [
         marker(number),
+        build_intake_comment(discussion, sections, now=now),
         "",
         f"Synced from upstream discussion "
         f"[{discussion.get('title', '')}]({discussion.get('url', '')}) "
@@ -455,6 +507,18 @@ def _issue_labels(issue: dict) -> list[str]:
         elif isinstance(item, str):
             names.append(item)
     return names
+
+
+def _is_preserved_label(label: str) -> bool:
+    return label in _PRESERVED_LABEL_EXACT or label.startswith(_PRESERVED_LABEL_PREFIXES)
+
+
+def _merge_preserved_labels(target_labels: list[str], existing_labels: list[str]) -> list[str]:
+    merged = set(target_labels)
+    for label in existing_labels:
+        if _is_preserved_label(label):
+            merged.add(label)
+    return sorted(merged)
 
 
 def _index_issues_by_marker(
@@ -525,7 +589,7 @@ def _classify_open_discussion(
     sections = parse_template_body(discussion.get("body") or "")
     slug = slugify(sections.get("application_name", ""))
     title = clean_title(discussion.get("title"), sections)
-    body = build_issue_body(discussion, sections)
+    body = build_issue_body(discussion, sections, now=now)
     landed = bool(slug) and slug in existing_slugs
 
     if landed:
@@ -578,6 +642,7 @@ def _classify_open_discussion(
 
     labels = disposition_labels(discussion, sections, now, activity_status)
     if existing is not None:
+        labels = _merge_preserved_labels(labels, _issue_labels(existing))
         if (
             existing.get("title") != title
             or (existing.get("body") or "") != body
@@ -586,6 +651,7 @@ def _classify_open_discussion(
             return "update", {"issue_number": existing["number"], **_plan_entry(number, title, body, labels, slug)}
         return "unchanged", number
     if closed_issue is not None:
+        labels = _merge_preserved_labels(labels, _issue_labels(closed_issue))
         return "update", {
             "issue_number": closed_issue["number"],
             "reopen": True,
@@ -1010,6 +1076,10 @@ def ensure_labels(token: str, owner: str, repo: str) -> None:
         LABEL_REJECTED: "5319e7",
         LABEL_UNANSWERED: "0e8a16",
         LABEL_UNVERIFIED: "fbca04",
+        LABEL_FACTORY_IN_PROGRESS: "fbca04",
+        LABEL_FACTORY_PR_OPEN: "0e8a16",
+        LABEL_FACTORY_BLOCKED: "d93f0b",
+        LABEL_FACTORY_SKIP: "cfd3d7",
     }
     for name in ALL_LABELS:
         try:

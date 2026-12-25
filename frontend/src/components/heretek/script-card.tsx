@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 
 import { CopyButton } from "./copy-button";
 import { ScriptLogo } from "./script-logo";
-import { TypeTag } from "./type-tag";
+import { TestStatusTag, TypeTag } from "./type-tag";
 
 export function ResourceLine({ script, className }: { script: CatalogScript; className?: string }) {
   const r = primaryResources(script);
@@ -74,6 +74,7 @@ export function ScriptCard({ script, className }: { script: CatalogScript; class
       <div className="mt-auto flex items-center justify-between gap-3 border-t border-dashed border-border px-4 py-2.5 pt-2.5 font-mono text-[11px] text-muted-foreground [margin-top:theme(spacing.4)]">
         <ResourceLine script={script} />
         <div className="flex items-center gap-3">
+          <TestStatusTag status={script.testStatus} className="hidden sm:inline-flex" />
           {script.version && <span className="hidden text-foreground/80 sm:inline">{script.version.version}</span>}
           {!script.available
             ? <span className="text-blood">Unavailable</span>

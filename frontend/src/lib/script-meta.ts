@@ -1,4 +1,4 @@
-import type { AppVersion, Script } from "./types";
+import type { AppTestStatus, AppVersion, Script } from "./types";
 
 // Helpers shared by server pages and client components. Keep this file free of
 // Node APIs so it can ship to the browser.
@@ -7,6 +7,7 @@ export type CatalogScript = Script & {
   categoryNames: string[];
   version: AppVersion | null;
   available: boolean;
+  testStatus: AppTestStatus | null;
 };
 
 export const REPO = "Heretek-AI/ProxmoxVE";

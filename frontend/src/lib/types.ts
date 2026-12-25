@@ -72,3 +72,10 @@ export type GitHubVersionsResponse = {
   generated: string;
   versions: AppVersion[];
 };
+
+export type AppTestStatus = {
+  status: "PASS" | "FAIL" | string;
+  commit_sha: string;
+  tested_at: string;
+  lane: string;
+};

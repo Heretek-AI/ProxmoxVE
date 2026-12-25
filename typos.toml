@@ -9,6 +9,8 @@ extend-exclude = [
   "*.sarif",
   "docs/evidence/**",
   "docs/reports/**",
+  "docs/STATUS.md",
+  "frontend/public/json/status.json",
   "CHANGELOG.md",
 ]
 

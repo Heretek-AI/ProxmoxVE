@@ -11,7 +11,7 @@ import { CopyButton } from "./copy-button";
 import { ScriptLogo } from "./script-logo";
 import { ScriptCard } from "./script-card";
 import { LastChange } from "./last-change";
-import { Tag, TypeTag } from "./type-tag";
+import { Tag, TestStatusTag, TypeTag } from "./type-tag";
 import { NoteText } from "./note-text";
 import { Releases } from "./releases";
 
@@ -81,6 +81,7 @@ export function ScriptView({ script, categories, related = [] }: { script: Catal
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <TypeTag type={script.type} long />
+                <TestStatusTag status={script.testStatus} />
                 {script.updateable && <Tag className="border-verdigris/40 text-verdigris">Updateable</Tag>}
                 <Tag>{script.privileged ? "Privileged" : "Unprivileged"}</Tag>
                 {os != null && <Tag>{os}</Tag>}

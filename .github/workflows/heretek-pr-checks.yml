@@ -106,6 +106,7 @@ jobs:
             # spell-check only Heretek-owned files and generated/status metadata.
             case "$f" in
               ct/*|install/*|misc/*|vm/*) continue ;;
+              docs/STATUS.md|frontend/public/json/status.json) continue ;;
             esac
             files+=("--file" "$f")
           done

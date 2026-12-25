@@ -1,0 +1,60 @@
+{
+  "name": "Venus OS",
+  "slug": "venus-os",
+  "categories": [
+    16
+  ],
+  "date_created": "2026-12-25",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://github.com/victronenergy/venus/wiki",
+  "website": "https://github.com/victronenergy/venus",
+  "logo": "https://raw.githubusercontent.com/victronenergy/venus/master/meta-victronenergy/meta-venus/logo/venus-logo.png",
+  "config_path": "/etc/venus/venus.conf",
+  "description": "Venus OS is the Victron Energy Unix-like distribution for GX monitoring devices (Cerbo GX, Cerbo-S GX, Ekrano GX, Raspberry Pi). This script follows the official Venus wiki route 'install Venus packages on Debian': it registers the Victron Venus APT repository and installs the Venus packages natively when published, otherwise the documented Debian service set (python3, dbus, mosquitto, nginx). The venus systemd service listens on port 80. A full Venus OS image cannot run inside an unprivileged LXC (kernel modules, /dev, CAN/VE.Bus hardware); without real GX hardware attached no live data is shown.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/venus-os.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Venus OS is officially an OpenEmbedded/Yocto image for Victron GX hardware (Cerbo/Cerbo-S/Ekrano GX, Raspberry Pi). A full image cannot run in an unprivileged LXC; this installer uses the official 'Venus packages on Debian' route from the Venus wiki instead.",
+      "type": "info"
+    },
+    {
+      "text": "Without real GX hardware connected (VE.Bus, CAN-bus, VE.Direct), no live energy data is available: the GUI placeholder explains this. Use a real Cerbo/Ekrano GX, or the Raspberry Pi Venus image, for a live system.",
+      "type": "warning"
+    },
+    {
+      "text": "The venus service listens on http://<IP>:80. Check it with: systemctl status venus. Logs: journalctl -u venus.",
+      "type": "info"
+    },
+    {
+      "text": "Configuration lives in /etc/venus/ (venus.conf, mosquitto.conf). The local MQTT broker listens on 127.0.0.1:1883 by default (container-only).",
+      "type": "info"
+    },
+    {
+      "text": "Updates run through APT: /usr/bin/update refreshes metadata and upgrades the Venus packages when the official repository provides them, then restarts the venus service. If the update fails, the running service is left untouched.",
+      "type": "info"
+    },
+    {
+      "text": "Source: https://github.com/victronenergy/venus — Venus OS wiki: https://github.com/victronenergy/venus/wiki (installing Venus packages on Debian).",
+      "type": "info"
+    }
+  ]
+}

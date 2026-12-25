@@ -1,0 +1,58 @@
+{
+  "name": "MeshMonitor",
+  "slug": "meshmonitor",
+  "categories": [
+    9,
+    16,
+    18
+  ],
+  "date_created": "2026-12-25",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://meshmonitor.org/",
+  "website": "https://meshmonitor.org/",
+  "logo": "https://raw.githubusercontent.com/Yeraze/meshmonitor/main/docs/images/main.png",
+  "config_path": "/etc/meshmonitor/meshmonitor.env",
+  "description": "MeshMonitor is a web application for monitoring Meshtastic (and MeshCore/MQTT) mesh networks over TCP/IP, with real-time updates, interactive maps and network analytics. The script installs the official v4.18.4 runtime release (meshmonitor-runtime tarball, SHA-256 verified against the published sidecar) with Node.js 24, discovers the payload entrypoint inside the tarball at install time, and runs it as the unprivileged meshmonitor user on port 8080, storing its SQLite database under /var/lib/meshmonitor/config. If the app payload cannot start, a status page is served on the same port reporting the deploy state.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/meshmonitor.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "After install, open http://<IP>:8080 and add your Meshtastic node(s) over TCP/IP in the web UI; complete first-run admin setup there. There are no default credentials and this installer seeds none.",
+      "type": "info"
+    },
+    {
+      "text": "Configuration (PORT, HOST, DATABASE_PATH) lives in /etc/meshmonitor/meshmonitor.env (mode 600). The SQLite database is /var/lib/meshmonitor/config/database.yaml and survives updates (the /opt/meshmonitor tree is replaced, /var/lib/meshmonitor is not).",
+      "type": "info"
+    },
+    {
+      "text": "x86_64/amd64 only: upstream ships the runtime tarball for amd64 only. The deployer verifies the download SHA-256 against the published sidecar / release digest before touching the installed tree, lists the tarball layout, and discovers the entrypoint (server.js/index.js/dist/build/package.json main/bundled binary) instead of assuming one fixed path.",
+      "type": "info"
+    },
+    {
+      "text": "Fallback: if the MeshMonitor payload cannot be started, the meshmonitor service serves a status page on port 8080 (/, /healthz, /status.json) reporting the installed version and discovered entrypoint. Run /usr/bin/update inside the container to retry the deploy; check journalctl -u meshmonitor either way.",
+      "type": "info"
+    },
+    {
+      "text": "The service runs as the meshmonitor user. Journal: journalctl -u meshmonitor. State (version, entrypoint, entrypoint-kind, source-archive) is in /var/lib/meshmonitor/state.",
+      "type": "info"
+    }
+  ]
+}

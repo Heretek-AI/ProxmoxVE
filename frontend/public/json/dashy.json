@@ -1,0 +1,52 @@
+{
+  "name": "Dashy",
+  "slug": "dashy",
+  "categories": [
+    10
+  ],
+  "date_created": "2026-12-25",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 4000,
+  "documentation": "https://dashy.to/docs",
+  "website": "https://dashy.to",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons/webp/dashy.webp",
+  "config_path": "/opt/dashy/user-data/conf.yml",
+  "description": "Dashy is a self-hostable personal dashboard for organizing your self-hosted services through a single, highly customizable interface with status checking, widgets, themes, and icon packs. The script installs the official prebuilt release with Node.js 24 and Yarn, and runs it as the unprivileged dashy user on port 4000.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/dashy.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 6,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Access Dashy at http://<IP>:4000 after installation completes.",
+      "type": "info"
+    },
+    {
+      "text": "Configuration is stored in /opt/dashy/user-data/conf.yml inside the container. Dashy also offers a built-in UI editor for managing pages, items, and widgets.",
+      "type": "info"
+    },
+    {
+      "text": "The service runs as the dashy user from /opt/dashy (node server.js) and restarts automatically on failure.",
+      "type": "info"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: the user-data directory is backed up, the newest prebuilt release tarball is deployed, dependencies are reinstalled with Yarn, and the previous configuration is restored.",
+      "type": "info"
+    }
+  ]
+}

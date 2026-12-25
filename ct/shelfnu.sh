@@ -58,7 +58,7 @@ function update_script() {
   # (shelf@x.y.z) also publishes the plain x.y.z image tag. Resolve the
   # newest release from the GitHub API, then that tag's digest from the
   # GHCR registry API, before touching the running service. Anything
-  # unparseable fails closed and leaves the installed version running.
+  # unparsable fails closed and leaves the installed version running.
   latest_tag="$(curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 \
     --retry 3 --connect-timeout 30 --max-time 60 \
     'https://api.github.com/repos/Shelf-nu/shelf.nu/releases/latest' |

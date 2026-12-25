@@ -116,7 +116,7 @@ function update_script() {
     schema_target="$(icingadb_schema_bump_of /usr/share/icingadb/schema/mysql/schema.sql)"
   fi
   if [[ ! "${schema_target}" =~ ^[0-9]+$ ]]; then
-    msg_error "Could not determine the IcingaDB schema version expected by the installed package (/usr/share/icingadb/schema/mysql/schema.sql missing or unparseable); refusing to start IcingaDB. Apply the outstanding migrations manually per the IcingaDB upgrade docs, then start icingadb."
+    msg_error "Could not determine the IcingaDB schema version expected by the installed package (/usr/share/icingadb/schema/mysql/schema.sql missing or unparsable); refusing to start IcingaDB. Apply the outstanding migrations manually per the IcingaDB upgrade docs, then start icingadb."
     exit 1
   fi
   local upgrades_dir="/usr/share/icingadb/schema/mysql/upgrades"

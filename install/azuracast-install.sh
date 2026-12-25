@@ -325,7 +325,7 @@ if [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ &&
 fi
 
 # Resolve both new digests before touching the running stack;
-# anything unparseable fails closed and leaves the installed pins
+# anything unparsable fails closed and leaves the installed pins
 # running.
 digest="$(resolve_ghcr_digest 'azuracast/azuracast' "${version}")" || {
   echo "ERROR: could not resolve the GHCR digest for AzuraCast ${version}; leaving the current pins unchanged" >&2

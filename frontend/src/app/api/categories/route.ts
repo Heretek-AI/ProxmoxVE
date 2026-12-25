@@ -23,7 +23,10 @@ async function getScripts() {
     .filter(fileName =>
       fileName.endsWith(".json")
       && fileName !== metadataFileName
-      && fileName !== versionFileName,
+      && fileName !== versionFileName
+      && fileName !== "versions.json"
+      && fileName !== "github-versions.json"
+      && fileName !== "status.json",
     )
     .map(fileName => path.resolve(jsonDir, fileName));
 

@@ -182,7 +182,7 @@ if [[ "${requested}" == "latest" ]]; then
   # Upstream publishes only digest-addressable cpu tags besides the
   # moving `cpu` tag; resolve the newest versioned cpu tag together
   # with the digest Docker Hub publishes for it, before touching the
-  # running service. Anything unparseable fails closed.
+  # running service. Anything unparsable fails closed.
   latest_line="$(curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
     'https://hub.docker.com/v2/repositories/athomasson2/ebook2audiobook/tags?page_size=100' |
     jq -r '.results[]? | select(.name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-cpu$")) | "\(.name) \(.digest)"' |

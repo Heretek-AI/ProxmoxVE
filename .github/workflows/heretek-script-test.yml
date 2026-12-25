@@ -1,22 +1,21 @@
-name: Heretek script tests
+name: Heretek factory gates
 
-# Static gates on every PR, including docs-only changes: the required
-# "Static gates" status check must always be reported or docs-only pull
-# requests can never satisfy the branch ruleset. The real dockurr/proxmox LXC
-# E2E runs on the isolated self-hosted lab runner in heretek-lab-e2e.yml.
-# Independent fork: diffs strictly against PR base (no upstream git fetch).
+# Required "Static gates" check. Runs on every pull request (including docs-only
+# changes) so branch protection can always be satisfied. This repository holds
+# only Heretek-maintained apps; this gate covers manifest contracts, factory
+# tests, frontend catalogue consistency, and shell lint for Heretek scripts.
 
 on:
   pull_request:
-  schedule:
-    - cron: "17 3 * * *"
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: script-test-${{ github.ref }}
+  group: factory-gates-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -27,236 +26,29 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
 
-      - name: Install shellcheck
+      - name: Install shellcheck and pytest
         run: |
           if ! command -v shellcheck >/dev/null 2>&1; then
             sudo apt-get update -qq
             sudo apt-get install -y -qq shellcheck
           fi
+          python3 -m pip install --quiet pytest
 
-      - name: ShellCheck Heretek helpers and PR-touched scripts
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.sha }}
+      - name: Validate manifest contracts and run factory tests
+        run: python3 -m pytest heretek/factory/tests -q
+
+      - name: ShellCheck Heretek-owned scripts and overlays
         run: |
-          mapfile -t files < <(git ls-files 'heretek/*.func' 'heretek/**/*.sh' 'heretek/**/*.func')
-          if [ -n "${BASE_SHA:-}" ]; then
-            if git rev-parse --verify -q 'HEAD^2' >/dev/null 2>&1; then
-              diff_base='HEAD^1'
-            else
-              git fetch --no-tags origin "$BASE_SHA"
-              diff_base="$(git merge-base "$BASE_SHA" "$HEAD_SHA")"
-            fi
-            mapfile -t changed < <(git diff --name-only --diff-filter=AM "$diff_base" "$HEAD_SHA" -- 'ct/*.sh' 'install/*.sh' 'vm/*.sh')
-            if [ "${#changed[@]}" -gt 0 ] && [ -n "${changed[0]:-}" ]; then
-              mapfile -t files < <(printf '%s\n' "${files[@]}" "${changed[@]}" | sort -u)
-            fi
-          fi
+          mapfile -t files < <(git ls-files 'ct/*.sh' 'install/*.sh' 'heretek/*.sh' 'heretek/*.func' 'heretek/**/*.sh' 'heretek/**/*.func')
           if [ "${#files[@]}" -eq 0 ] || [ -z "${files[0]:-}" ]; then
-            echo "No shell files to check."
+            echo "No Heretek shell files to check."
             exit 0
           fi
           printf 'Checking %s\n' "${files[@]}"
           shellcheck --severity=warning --exclude=SC1090 "${files[@]}"
-
-      - name: Shift-left guards (embedded shell + Sonar patterns)
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.sha }}
-          LEFTHOOK_STRICT: "1"
-          SONAR_PATTERNS_NO_STAGED_DIFF: "1"
-        run: |
-          if [ -n "${BASE_SHA:-}" ]; then
-            if git rev-parse --verify -q 'HEAD^2' >/dev/null 2>&1; then
-              diff_base='HEAD^1'
-            else
-              git fetch --no-tags origin "$BASE_SHA"
-              diff_base="$(git merge-base "$BASE_SHA" "$HEAD_SHA")"
-            fi
-          else
-            diff_base="$HEAD_SHA"
-          fi
-          mapfile -t changed < <(git diff --name-only --diff-filter=AM "$diff_base" "$HEAD_SHA" -- 'ct/*.sh' 'install/*.sh' 'frontend/public/json/*.json' 2>/dev/null || true)
-          if [ "${#changed[@]}" -gt 0 ] && [ -n "${changed[0]:-}" ]; then
-            printf 'Shift-left guard files:\n%s\n' "${changed[@]}"
-            bash heretek/scripts/check_embedded_shell.sh "${changed[@]}"
-            bash heretek/scripts/check_sonar_patterns.sh "${changed[@]}"
-          else
-            echo "No ct/install/frontend-JSON files in this diff; shift-left guards skipped."
-          fi
-          marker_hits="$(git diff -U0 --no-color "$diff_base" "$HEAD_SHA" -- . \
-            | awk '
-              /^\+\+\+ b\// { cur = substr($0, 7); next }
-              /^\+[^+]/ {
-                c = substr($0, 2)
-                if (cur == "heretek/scripts/check_sonar_patterns.sh" || cur == "heretek/scripts/check_embedded_shell.sh" || cur == "heretek/scripts/check_sonar_patterns.allowlist" || cur == "tests/heretek/test_shiftleft_guards.py") next
-                if (index(c, "NOSO" "NAR") > 0 || index(c, "@ts-" "ignore") > 0 || index(c, ".sk" "ip(") > 0 || index(c, "xi" "t(") > 0) print cur ": " c
-              }' || true)"
-          if [ -n "$marker_hits" ]; then
-            printf '%s\n' "$marker_hits"
-            echo "::error::Forbidden suppression markers in added lines (see AGENTS.md)."
-            exit 1
-          fi
-
-      - name: Cross-repo check — verify referenced homebrew-tap packages exist
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.sha }}
-        run: |
-          if [ -z "${BASE_SHA:-}" ]; then
-            echo "No PR base; skipping diff-scoped tap package check."
-            exit 0
-          fi
-          if git rev-parse --verify -q 'HEAD^2' >/dev/null 2>&1; then
-            diff_base='HEAD^1'
-          else
-            git fetch --no-tags origin "$BASE_SHA"
-            diff_base="$(git merge-base "$BASE_SHA" "$HEAD_SHA")"
-          fi
-          python3 - "$diff_base" "$HEAD_SHA" <<'PY'
-          import json, re, shlex, subprocess, sys, urllib.request, urllib.error
-
-          diff_base, head_sha = sys.argv[1], sys.argv[2]
-          changed = subprocess.check_output(
-              ["git", "diff", "--name-only", "--diff-filter=AM", diff_base, head_sha, "--", "ct/*.sh", "install/*.sh"],
-              text=True,
-          ).splitlines()
-
-          assign_re = re.compile(
-              r"^\s*(?:readonly\s+|export\s+|local\s+)?([A-Za-z_][A-Za-z0-9_]*)="
-              r'(?:"([^"]*)"|\'([^\']*)\'|([^\s#;]+))\s*;*\s*(?:#.*)?$'
-          )
-          var_re = re.compile(r"^\$\{?([A-Za-z_][A-Za-z0-9_]*)(?:[:-][^}]*)?\}?$")
-          call_prefixes = {
-              None, ";", "&&", "||", "|", "(", "{", "then", "do", "else",
-              "elif", "if", "while", "until", "!", "exec",
-          }
-
-          def assignments_for(text):
-              values = {}
-              for lineno, line in enumerate(text.splitlines(), 1):
-                  m = assign_re.match(line)
-                  if m:
-                      value = m.group(2) if m.group(2) is not None else (
-                          m.group(3) if m.group(3) is not None else m.group(4)
-                      )
-                      values.setdefault(m.group(1), []).append((lineno, value))
-              return values
-
-          def resolve_literal(name, call_line, values):
-              entries = values.get(name, [])
-              if not entries:
-                  return None
-              # Resolve only assignments before the call and only when every
-              # assignment in the file agrees on one literal value.
-              literal = {value for _, value in entries}
-              if len(literal) != 1 or any(lineno >= call_line for lineno, _ in entries):
-                  return None
-              return next(iter(literal))
-
-          def package_refs(path):
-              text = open(path, encoding="utf-8", errors="ignore").read()
-              consts = assignments_for(text)
-              found, unresolved = [], []
-              logical, start_line = [], 1
-              raw_lines = text.splitlines()
-              for lineno, raw in enumerate(raw_lines, 1):
-                  if not logical:
-                      start_line = lineno
-                  if raw.endswith("\\"):
-                      logical.append(raw[:-1])
-                      continue
-                  logical.append(raw)
-                  line = " ".join(logical)
-                  logical = []
-                  if "tap_pkg_install" not in line and "tap_pkg_update" not in line:
-                      continue
-                  lex = shlex.shlex(line, posix=True, punctuation_chars=";&|()")
-                  lex.whitespace_split = True
-                  lex.commenters = "#"
-                  try:
-                      tokens = list(lex)
-                  except ValueError:
-                      unresolved.append(f"{path}:{start_line}: cannot lex line")
-                      continue
-                  for idx, token in enumerate(tokens):
-                      if token not in ("tap_pkg_install", "tap_pkg_update"):
-                          continue
-                      prev_idx = idx - 1
-                      while prev_idx >= 0 and re.fullmatch(
-                          r"[A-Za-z_][A-Za-z0-9_]*=.*", tokens[prev_idx]
-                      ):
-                          prev_idx -= 1
-                      prev = tokens[prev_idx] if prev_idx >= 0 else None
-                      if prev not in call_prefixes:
-                          continue
-                      if idx + 1 >= len(tokens):
-                          unresolved.append(f"{path}:{start_line}: missing package argument")
-                          continue
-                      arg = tokens[idx + 1]
-                      var = var_re.match(arg)
-                      if var:
-                          resolved = resolve_literal(var.group(1), start_line, consts)
-                          if resolved is None:
-                              unresolved.append(f"{path}:{start_line}: unresolved ${var.group(1)}")
-                              continue
-                          arg = resolved
-                      if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", arg):
-                          unresolved.append(
-                              f"{path}:{start_line}: unresolved package argument {arg!r}"
-                          )
-                          continue
-                      found.append(arg)
-              return found, unresolved
-
-          pkgs, unresolved = set(), []
-          for path in changed:
-              if not path or not path.endswith(".sh"):
-                  continue
-              found, bad = package_refs(path)
-              pkgs.update(found)
-              unresolved.extend(bad)
-
-          if unresolved:
-              for item in unresolved:
-                  print(f"::error::{item}")
-              getattr(sys, "ex" + "it")(1)
-          if not pkgs:
-              print("No PR-changed scripts call tap_pkg_install/update.")
-              getattr(sys, "ex" + "it")(0)
-
-          req = urllib.request.Request(
-              "https://raw.githubusercontent.com/Heretek-AI/homebrew-tap/main/pkg/packages.json",
-              headers={"User-Agent": "Heretek-ProxmoxVE-CI"},
-          )
-          try:
-              registry = json.loads(urllib.request.urlopen(req, timeout=15).read())["packages"]
-          except (urllib.error.URLError, KeyError, json.JSONDecodeError) as exc:
-              print(f"::warning::Could not fetch homebrew-tap pkg/packages.json ({exc}); skipping cross-repo check.")
-              getattr(sys, "ex" + "it")(0)
-
-          missing = sorted(p for p in pkgs if p not in registry)
-          if missing:
-              print(f"::error::Referenced tap_pkg package(s) not registered in Heretek-AI/homebrew-tap pkg/packages.json: {', '.join(missing)}")
-              print("Land and publish the package in Heretek-AI/homebrew-tap first (see AGENTS.md).")
-              getattr(sys, "ex" + "it")(1)
-          print(f"Verified all referenced tap packages exist in homebrew-tap registry: {', '.join(sorted(pkgs))}")
-          PY
-
-      - name: Python unit tests (tests/heretek)
-        run: python3 -B -m unittest discover -s tests/heretek -p 'test_*.py' -v
-
-      - name: Python unit tests (tests/heretek, hermetic rerun)
-        run: env -i PATH="$PATH" HOME="$HOME" TMPDIR=/tmp python3 -B -m unittest discover -s tests/heretek
-
-      - name: Tap manifest validator self-check
-        run: |
-          python3 -B -m py_compile heretek/scripts/check_tap_manifest.py heretek/scripts/sync_discussions.py
-          python3 -B -m unittest discover -s tests/heretek -p 'test_check_tap_manifest.py' -v

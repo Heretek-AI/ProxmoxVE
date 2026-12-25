@@ -649,7 +649,7 @@ if [[ "$(printf '%s\n%s\n' "${current}" "${version}" | sort -V | tail -n 1)" != 
 fi
 
 # Resolve every new image digest before touching the running
-# stack; anything unparseable fails closed and leaves the
+# stack; anything unparsable fails closed and leaves the
 # installed version running.
 declare -A new_digests=()
 for service in nginx admin dovecot postfix rspamd unbound oletools webmail; do

@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import type { AppVersion, Category, GitHubVersionsResponse, Metadata, Script } from "./types";
+import type { AppTestStatus, AppVersion, Category, GitHubVersionsResponse, Metadata, Script } from "./types";
 import type { CatalogScript } from "./script-meta";
 
 // The site is a static export, so the catalog is read from disk once at build
@@ -9,7 +9,7 @@ import type { CatalogScript } from "./script-meta";
 
 const jsonDir = path.resolve("public/json");
 const repoRoot = path.resolve("..");
-const skipFiles = new Set(["metadata.json", "version.json", "versions.json", "github-versions.json"]);
+const skipFiles = new Set(["metadata.json", "version.json", "versions.json", "github-versions.json", "status.json"]);
 
 function readJson<T>(file: string): T {
   return JSON.parse(readFileSync(path.join(jsonDir, file), "utf-8")) as T;
@@ -27,7 +27,10 @@ export function loadCatalog() {
   const versionsFile = existsSync(path.join(jsonDir, "github-versions.json"))
     ? readJson<GitHubVersionsResponse>("github-versions.json")
     : { generated: "", versions: [] };
-  const versions = new Map<string, AppVersion>(versionsFile.versions.map(v => [v.slug, v]));
+  const versionMap = new Map(versionsFile.versions.map(v => [v.slug, v]));
+  const statusMap: Record<string, AppTestStatus> = existsSync(path.join(jsonDir, "status.json"))
+    ? readJson<Record<string, AppTestStatus>>("status.json")
+    : {};
 
   const categoryNames = new Map(metadata.categories.map(c => [c.id, c.name]));
 
@@ -46,8 +49,9 @@ export function loadCatalog() {
       return {
         ...s,
         categoryNames: (s.categories ?? []).map(id => categoryNames.get(id)).filter(Boolean) as string[],
-        version: versions.get(s.slug) ?? null,
+        version: versionMap.get(s.slug) ?? null,
         available: !checkFiles || !scriptPath || existsSync(path.join(repoRoot, scriptPath)),
+        testStatus: statusMap[s.slug] ?? null,
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));

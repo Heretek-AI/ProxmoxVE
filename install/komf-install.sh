@@ -153,7 +153,7 @@ rollback_update() {
 }
 
 # Resolve the release BEFORE touching the running service; anything
-# unparseable fails closed and leaves the installed version running.
+# unparsable fails closed and leaves the installed version running.
 release_json=""
 if ! release_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 \
   --connect-timeout 30 --max-time 60 "${api_url}" 2>/dev/null)"; then

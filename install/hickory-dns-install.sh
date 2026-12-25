@@ -53,7 +53,9 @@ update_os
 # transaction, including SERVFAIL when the upstream forwarder is not
 # reachable), and updates roll back to the previous tap keg when
 # validation, restart, or the probe fails after the active keg changed.
-HICKORY_DNS_VERSION="${HICKORY_DNS_VERSION:-latest}"
+HICKORY_DNS_VERSION="${HICKORY_DNS_VERSION:-0.26.4_1}"
+# Pinned immutable homebrew-tap release (formula pruned in M4; release retained for smoke baseline).
+TAP_RELEASE_BASE="${TAP_RELEASE_BASE:-https://github.com/Heretek-AI/homebrew-tap/releases/download/hickory-dns-0.26.4_1}"
 HICKORY_DNS_HOST="${HICKORY_DNS_HOST:-${var_hickory_dns_host:-127.0.0.1}}"
 HICKORY_DNS_PORT="${HICKORY_DNS_PORT:-${var_hickory_dns_port:-18053}}"
 TAP_ARCH="${TAP_ARCH:-linux-x86_64}"

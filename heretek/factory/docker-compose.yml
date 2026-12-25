@@ -1,0 +1,72 @@
+name: hatchet-lite
+
+# Hatchet Lite v0.123.4 control plane for factory-core (LXC 150).
+# Secrets come from /opt/factory/.env (0600, never committed):
+#   HATCHET_POSTGRES_PASSWORD, HATCHET_COOKIE_SECRETS,
+#   HATCHET_ADMIN_EMAIL, HATCHET_ADMIN_PASSWORD.
+# Ports 8888 (dashboard + HTTP API) and 7077 (insecure gRPC) bind only on the
+# factory-core LAN address; the dashboard is exposed to operators only through
+# Caddy/Authentik at https://factory.int.heretek.one.
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - max_connections=100
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - timezone=UTC
+    environment:
+      POSTGRES_USER: hatchet
+      POSTGRES_PASSWORD: ${HATCHET_POSTGRES_PASSWORD:?HATCHET_POSTGRES_PASSWORD is required}
+      POSTGRES_DB: hatchet
+    volumes:
+      - hatchet_lite_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hatchet -d hatchet"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    mem_limit: 1g
+
+  hatchet-lite:
+    image: ghcr.io/hatchet-dev/hatchet/hatchet-lite:v0.123.4
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "192.168.31.150:8888:8888"
+      - "192.168.31.150:7077:7077"
+    environment:
+      DATABASE_URL: postgresql://hatchet:${HATCHET_POSTGRES_PASSWORD:?HATCHET_POSTGRES_PASSWORD is required}@postgres:5432/hatchet?sslmode=disable
+      DATABASE_ENFORCE_UTC_TIMEZONE: "true"
+      DATABASE_MAX_CONNS: "20"
+      SERVER_URL: http://192.168.31.150:8888
+      SERVER_GRPC_PORT: "7077"
+      SERVER_GRPC_BIND_ADDRESS: 0.0.0.0
+      SERVER_GRPC_BROADCAST_ADDRESS: 192.168.31.150:7077
+      SERVER_GRPC_INSECURE: "t"
+      SERVER_INTERNAL_CLIENT_INTERNAL_GRPC_BROADCAST_ADDRESS: 192.168.31.150:7077
+      SERVER_AUTH_COOKIE_DOMAIN: factory.int.heretek.one
+      SERVER_AUTH_COOKIE_INSECURE: "false"
+      SERVER_AUTH_COOKIE_SECRETS: ${HATCHET_COOKIE_SECRETS:?HATCHET_COOKIE_SECRETS is required}
+      SERVER_ALLOW_SIGNUP: "false"
+      SERVER_AUTH_SET_EMAIL_VERIFIED: "false"
+      ADMIN_EMAIL: ${HATCHET_ADMIN_EMAIL:?HATCHET_ADMIN_EMAIL is required}
+      ADMIN_PASSWORD: ${HATCHET_ADMIN_PASSWORD:?HATCHET_ADMIN_PASSWORD is required}
+      ADMIN_NAME: admin
+      DEFAULT_TENANT_NAME: Default
+      DEFAULT_TENANT_SLUG: default
+    volumes:
+      - hatchet_lite_config:/config
+    mem_limit: 2560m
+
+volumes:
+  hatchet_lite_postgres_data:
+  hatchet_lite_config:

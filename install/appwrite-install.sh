@@ -515,7 +515,7 @@ if [[ "$(printf '%s\n%s\n' "${current}" "${version}" | sort -V | tail -n 1)" != 
 fi
 
 # Resolve the new installer digest before touching the running stack;
-# anything unparseable fails closed and leaves the installed version
+# anything unparsable fails closed and leaves the installed version
 # running.
 digest="$(resolve_image_digest "appwrite/appwrite:${version}")" || {
   echo "ERROR: could not resolve the Docker Hub digest for Appwrite ${version}; leaving ${current} unchanged" >&2

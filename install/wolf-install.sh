@@ -319,7 +319,7 @@ resolve_wolf_digest() {
 }
 
 # Resolve the new digest before touching the running stack; anything
-# unparseable fails closed and leaves the installed image running.
+# unparsable fails closed and leaves the installed image running.
 digest="$(resolve_wolf_digest "${tag}")" || {
   echo "ERROR: could not resolve the GHCR digest for Wolf ${tag}; leaving ${current_tag} unchanged" >&2
   exit 1

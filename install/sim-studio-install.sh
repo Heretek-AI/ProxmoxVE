@@ -423,7 +423,7 @@ services:
     command: ['bun', 'run', 'db:migrate']
     restart: 'no'
 
-  # Required: rate limiting, OTPs, pub/sub (live Chat task-status and table
+  # Required: rate limiting, OTPs, pubsub (live Chat task-status and table
   # events), realtime coordination, and the shared caches all live here, and the
   # app and realtime refuse to start without REDIS_URL. Set REDIS_URL in .env to
   # use a managed Redis instead.
@@ -578,7 +578,7 @@ env_set() {
 
 # resolve_ghcr_digest REPO TAG: manifest digest of
 # ghcr.io/REPO:TAG via the public GHCR token flow (anonymous pull
-# token -> manifest HEAD). Fails closed: any unparseable/missing
+# token -> manifest HEAD). Fails closed: any unparsable/missing
 # digest aborts.
 resolve_ghcr_digest() {
   local repo="$1" tag="$2" token=""
@@ -676,7 +676,7 @@ if [[ "$(printf '%s\n%s\n' "${previous_version}" "${version}" | sort -V | tail -
 fi
 
 # Resolve every new digest BEFORE touching the running stack;
-# anything unparseable fails closed and leaves the installed release
+# anything unparsable fails closed and leaves the installed release
 # serving. Upstream deliberately does not pin cron to the app
 # release (no cron tag exists for releases that predate the cron
 # service), so when the target release has no cron tag the cron

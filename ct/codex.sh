@@ -58,7 +58,7 @@ function update_script() {
   # Docker image and each GitHub release tag (vX.Y.Z) also publishes
   # the plain X.Y.Z image tag. Resolve the newest release from the
   # GitHub API, then that tag's index digest from the GHCR registry
-  # API, before touching the running service. Anything unparseable
+  # API, before touching the running service. Anything unparsable
   # fails closed and leaves the installed version running.
   latest_tag="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
     --retry 3 --connect-timeout 30 --max-time 60 \

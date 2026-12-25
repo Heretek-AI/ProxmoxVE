@@ -351,7 +351,7 @@ if [[ "$(printf '%s\n%s\n' "${current}" "${version}" | sort -V | tail -n 1)" != 
 fi
 
 # Resolve and record the checksum pin BEFORE touching the running
-# stack; anything unparseable fails closed and leaves the installed
+# stack; anything unparsable fails closed and leaves the installed
 # version running. The pin is written only after the tarball verifies,
 # so a failed download never poisons /root/.sentry-pin.
 expected_sha=""

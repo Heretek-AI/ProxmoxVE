@@ -51,7 +51,7 @@ function update_script() {
   # image (see the Running-in-Docker docs linked in the installer), so
   # "latest" is the newest x.y.z tag on Docker Hub together with the
   # digest published for that tag. Resolve both before touching the
-  # running service; anything unparseable fails closed and leaves the
+  # running service; anything unparsable fails closed and leaves the
   # installed version running. The resolver deliberately tracks only the
   # plain x.y.z CPU tags: the cuda*/arm64/rpi64 variant tags are separate
   # images this installer does not deploy (see the frontend notes).

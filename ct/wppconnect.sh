@@ -83,7 +83,7 @@ function update_script() {
 
   # Upstream release tags are vX.Y.Z (v2.10.110 at time of writing).
   # Resolve the newest tag before touching anything; anything
-  # unparseable fails closed and leaves the installed tree running.
+  # unparsable fails closed and leaves the installed tree running.
   local latest_tag latest_sha
   latest_tag="$(git ls-remote --tags https://github.com/wppconnect-team/wppconnect-server.git 'refs/tags/v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null | grep -v '\^{}$' | awk '{print $2}' | sed 's#refs/tags/##' | sort -V | tail -n 1)"
   if [[ ! "${latest_tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then

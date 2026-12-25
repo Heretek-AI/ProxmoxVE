@@ -8,13 +8,6 @@
       "icon": "server"
     },
     {
-      "name": "Operating Systems",
-      "id": 2,
-      "sort_order": 2.0,
-      "description": "Scripts for deploying and managing various operating systems.",
-      "icon": "monitor"
-    },
-    {
       "name": "Containers & Docker",
       "id": 3,
       "sort_order": 3.0,

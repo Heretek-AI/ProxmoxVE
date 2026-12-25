@@ -161,7 +161,7 @@ resolve_tag() {
 # resolve_digest TAG: manifest digest of
 # cortezaproject/corteza:TAG via the public Docker Hub token flow
 # (anonymous pull token -> manifest HEAD). Fails closed: any
-# unparseable/missing digest aborts the update.
+# unparsable/missing digest aborts the update.
 resolve_digest() {
   local tag="$1" token=""
   token="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 "${TOKEN_URL}" | jq -r '.token // empty')"
@@ -314,7 +314,7 @@ install -d -m 0755 "$CORTEZA_DIR" "${CORTEZA_DIR}/data/db" "${CORTEZA_DIR}/data/
 # Resolve the install pin before writing any file. Default is the
 # pinned release above; "latest" or an explicit X.Y.Z (exported by
 # ct/corteza.sh) resolves the concrete tag and its Docker Hub
-# manifest digest, failing closed on anything unparseable.
+# manifest digest, failing closed on anything unparsable.
 INSTALL_TAG="${CORTEZA_VERSION}"
 INSTALL_DIGEST="${CORTEZA_DIGEST}"
 if [[ "${CORTEZA_REQUESTED:-}" == "latest" ]]; then

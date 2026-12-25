@@ -73,7 +73,7 @@ function update_script() {
   # `openmausbot` (the GitHub release tarball is the same bytes).
   # Resolve the newest release from the GitHub API and that version's
   # npm registry integrity digest over https-only curl before
-  # touching the running service. Anything unparseable fails closed
+  # touching the running service. Anything unparsable fails closed
   # and leaves the installed version running.
   msg_info "Checking for the latest ${APP} release"
   latest_version="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \

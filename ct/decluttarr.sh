@@ -47,7 +47,7 @@ function update_script() {
   # Upstream ships Decluttarr as the ghcr.io/manimatter/decluttarr image
   # (pinned tag+digest in /opt/decluttarr/.env). "Latest" is the newest
   # vX.Y.Z tag published on GHCR. Resolve its index digest BEFORE touching
-  # the running service; anything unparseable fails closed and leaves the
+  # the running service; anything unparsable fails closed and leaves the
   # installed version running. The anonymous GHCR token is fetched over
   # HTTPS only and never stored.
   ghcr_token="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \

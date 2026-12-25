@@ -107,7 +107,7 @@ function update_script() {
   # "docker run -it -p 3000:3000 ghcr.io/huginn/huginn"). "Latest" is the
   # newest release tag (vYYYY.MM.DD dates, e.g. v2026.11.30) together with
   # the digest published for that tag. Resolve both BEFORE stopping the
-  # running service; anything unparseable fails closed and leaves the
+  # running service; anything unparsable fails closed and leaves the
   # installed version running.
   local ghcr_token
   ghcr_token="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \

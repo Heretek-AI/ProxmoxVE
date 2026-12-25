@@ -58,7 +58,7 @@ function update_script() {
   # registry.rocket.chat/rocketchat/rocket.chat), so "latest" is the
   # newest tag of the installed 8.x series on Docker Hub together
   # with its published digest. Resolve both before touching the
-  # running service; anything unparseable fails closed and leaves
+  # running service; anything unparsable fails closed and leaves
   # the installed version running. The major series is locked to
   # the installed one: a cross-major jump can change the required
   # MongoDB/Node versions (8.x requires MongoDB 8.0 - see the

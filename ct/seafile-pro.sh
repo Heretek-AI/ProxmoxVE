@@ -53,7 +53,7 @@ function update_script() {
   # Upstream ships SeaFile Pro as the seafileltd/seafile-pro-mc Docker
   # image, so "latest" is the newest tag of the installed 14.x series
   # on Docker Hub together with its published digest. Resolve both
-  # before touching the running service; anything unparseable fails
+  # before touching the running service; anything unparsable fails
   # closed and leaves the installed version running. The major series
   # is locked to the installed one: a cross-major jump needs upstream's
   # documented upgrade path, not a blind recreate.

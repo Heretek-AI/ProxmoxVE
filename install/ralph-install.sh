@@ -556,7 +556,7 @@ env_set() {
 
 # resolve_dockerhub_digest REPO TAG: manifest digest of
 # docker.io/REPO:TAG via the public Docker Hub token flow (anonymous
-# pull token -> manifest HEAD). Fails closed: any unparseable/missing
+# pull token -> manifest HEAD). Fails closed: any unparsable/missing
 # digest aborts.
 resolve_dockerhub_digest() {
   local repo="$1" tag="$2" token=""
@@ -658,7 +658,7 @@ if [[ "$(printf '%s\n%s\n' "${previous_version}" "${version}" | sort -V | tail -
 fi
 
 # Resolve every new digest BEFORE touching the running stack;
-# anything unparseable fails closed and leaves the installed release
+# anything unparsable fails closed and leaves the installed release
 # serving. All three versioned images are published per release;
 # a missing inkpy/web/nginx tag aborts loudly instead of falling
 # back to a floating tag.

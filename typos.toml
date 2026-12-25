@@ -9,6 +9,8 @@ extend-exclude = [
   "*.sarif",
   "docs/evidence/**",
   "docs/reports/**",
+  "docs/STATUS.md",
+  "frontend/public/json/status.json",
   "CHANGELOG.md",
 ]
 
@@ -27,8 +29,45 @@ opencode = "opencode"
 sarif = "sarif"
 SARIF = "SARIF"
 HSA = "HSA"
+pyload = "pyload"
+# Valid technical tokens in recovered scripts (not misspellings).
+fpr = "fpr"
+FPR = "FPR"
+mosquitto = "mosquitto"
+Mosquitto = "Mosquitto"
+scap = "scap"
+SCAP = "SCAP"
+VAS = "VAS"
+bund = "bund"
+BUND = "BUND"
+Bund = "Bund"
+Snet = "Snet"
+HASS = "HASS"
+searchd = "searchd"
+UUPDATE = "UUPDATE"
+ontent = "ontent"
+ba = "ba"
 
 [default.extend-identifiers]
 UPnP = "UPnP"
 AirUPnP = "AirUPnP"
 m3ue = "m3ue"
+ND_SUBST_RUSTDESK_DIR = "ND_SUBST_RUSTDESK_DIR"
+ND_SUBST_PUB_KEY_PATH = "ND_SUBST_PUB_KEY_PATH"
+ND_SUBST_API_KEY_PATH = "ND_SUBST_API_KEY_PATH"
+ND_SUBST_DB_TYPE = "ND_SUBST_DB_TYPE"
+ND_SUBST_DB_PATH = "ND_SUBST_DB_PATH"
+ND_SUBST_DATABASE_URL = "ND_SUBST_DATABASE_URL"
+ND_SUBST_DATA_DIR = "ND_SUBST_DATA_DIR"
+ND_SUBST_GO_API_PORT = "ND_SUBST_GO_API_PORT"
+ND_SUBST_HBBS_API_URL = "ND_SUBST_HBBS_API_URL"
+ND_SUBST_NEODESK_API_URL = "ND_SUBST_NEODESK_API_URL"
+ND_SUBST_API_PORT = "ND_SUBST_API_PORT"
+ND_SUBST_DEFAULT_ADMIN_PASSWORD = "ND_SUBST_DEFAULT_ADMIN_PASSWORD"
+ND_SUBST_GUACD_ADDRESS = "ND_SUBST_GUACD_ADDRESS"
+ND_SUBST_REMOTE_TARGET_VAULT_KEY = "ND_SUBST_REMOTE_TARGET_VAULT_KEY"
+ND_SUBST_SESSION_SECRET = "ND_SUBST_SESSION_SECRET"
+ND_SUBST_SSL_CERT_PATH = "ND_SUBST_SSL_CERT_PATH"
+ND_SUBST_SSL_KEY_PATH = "ND_SUBST_SSL_KEY_PATH"
+PNGs = "PNGs"
+OTPs = "OTPs"

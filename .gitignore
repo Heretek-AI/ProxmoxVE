@@ -36,5 +36,13 @@ json/
 json/*.bak
 json/*.tmp
 
-# Local Claude Code overrides (never synced by fleet-sync)
-.claude/settings.local.json
+# Heretek greenfield factory / Python / frontend build outputs
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+heretek/factory/.env
+*.tsbuildinfo

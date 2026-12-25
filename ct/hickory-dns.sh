@@ -23,6 +23,9 @@ var_unprivileged="${var_unprivileged:-1}"
 export var_hickory_dns_host="${var_hickory_dns_host:-}"
 export var_hickory_dns_port="${var_hickory_dns_port:-}"
 
+# Pinned immutable homebrew-tap release (formula pruned in M4; release retained for smoke baseline).
+TAP_RELEASE_BASE="${TAP_RELEASE_BASE:-https://github.com/Heretek-AI/homebrew-tap/releases/download/hickory-dns-0.26.4_1}"
+HICKORY_DNS_VERSION="${HICKORY_DNS_VERSION:-0.26.4_1}"
 header_info "$APP"
 variables
 # Guarantee the slug matches install/hickory-dns-install.sh regardless of
@@ -305,7 +308,7 @@ function update_script() {
   # shellcheck source=/dev/null
   source /usr/local/lib/heretek/tap-pkg.func
 
-  local version="${HICKORY_DNS_VERSION:-latest}"
+  local version="${HICKORY_DNS_VERSION:-0.26.4_1}"
 
   # Heal installs made before the unit carried User=/Group= before touching
   # the tap package: a root-started service makes the binary look up group

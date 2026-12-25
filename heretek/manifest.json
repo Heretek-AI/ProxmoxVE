@@ -123,17 +123,17 @@
     },
     "ai-playground": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "62fb69c6fbc9cafbf3d8a18a637eb4586353dbcd",
       "ct_script": "ct/ai-playground.sh",
       "frontend_json": "frontend/public/json/ai-playground.json",
       "install_script": "install/ai-playground-install.sh",
       "kind": "app",
-      "lane": null,
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": 155,
-      "status": "UNTESTED",
-      "tested_at": null,
+      "status": "PASS",
+      "tested_at": "2026-12-25T21:14:34Z",
       "uses_homebrew_tap": false
     },
     "airconnect": {

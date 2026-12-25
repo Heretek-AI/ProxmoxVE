@@ -1999,17 +1999,17 @@
     },
     "hrfee-jfa-go": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "157d077f975bfed95f5b745cf1fb3cdf2406cd4f",
       "ct_script": "ct/hrfee-jfa-go.sh",
       "frontend_json": "frontend/public/json/hrfee-jfa-go.json",
       "install_script": "install/hrfee-jfa-go-install.sh",
       "kind": "app",
-      "lane": null,
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": 110,
-      "status": "UNTESTED",
-      "tested_at": null,
+      "status": "PASS",
+      "tested_at": "2026-12-25T23:43:32Z",
       "uses_homebrew_tap": false
     },
     "huginn": {

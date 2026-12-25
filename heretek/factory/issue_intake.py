@@ -25,6 +25,7 @@ from typing import Any
 
 LOG = logging.getLogger("heretek.factory.issue_intake")
 
+FACTORY_DIR = Path(__file__).resolve().parent
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_GITHUB_REPO = os.environ.get("FACTORY_GITHUB_REPO", "Heretek-AI/ProxmoxVE")
 DEFAULT_GITHUB_TOKEN_FILE = "/etc/factory/github-token.env"
@@ -307,8 +308,9 @@ def plan_intake_batch(
 
 
 def load_reference_skeleton(repo_root: Path | None = None, ref_app: str = "ferron") -> dict[str, str]:
-    """Load a verified passing app skeleton (ct, install, frontend JSON) from the repo."""
+    """Load a verified passing app skeleton (ct, install, frontend JSON) from the repo or deployed reference dir."""
     root = Path(repo_root) if repo_root else REPO_ROOT
+    ref_root = FACTORY_DIR / "reference"
     rel_paths = (
         f"ct/{ref_app}.sh",
         f"install/{ref_app}-install.sh",
@@ -316,12 +318,14 @@ def load_reference_skeleton(repo_root: Path | None = None, ref_app: str = "ferro
     )
     skeleton: dict[str, str] = {}
     for rel in rel_paths:
-        path = root / rel
-        if path.is_file():
-            try:
-                skeleton[rel] = path.read_text(encoding="utf-8", errors="ignore")
-            except OSError:
-                continue
+        for base in (root, ref_root):
+            path = base / rel
+            if path.is_file():
+                try:
+                    skeleton[rel] = path.read_text(encoding="utf-8", errors="ignore")
+                    break
+                except OSError:
+                    continue
     return skeleton
 
 

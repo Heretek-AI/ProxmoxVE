@@ -328,4 +328,31 @@ Open follow-ups for later milestones: Hatchet deployment on 150 (M5); Caddy rout
   - Pinned typos `v1.53.0` on Heretek-owned files -> clean after adding app name `pyload` to `typos.toml` `extend-words`.
 - Repo cleanup / CI: removed legacy scripts/tests/tools/sync workflows and obsolete docs; added greenfield `README.md`; rewrote `.github/workflows/heretek-script-test.yml` (`Static gates`: pytest factory tests + ShellCheck Heretek-owned scripts) and `.github/workflows/heretek-pr-checks.yml` (`ShellCheck PR-changed scripts`, `typos (lefthook, pinned)`: scoped to Heretek-owned paths because upstream-synced trees stay zero-drift). Kept `.github/workflows/heretek-frontend.yml` verbatim. Updated `lefthook-local.yml` to drop removed guard scripts. Required status-check names are preserved.
 
-## M4 — Prune & Decouple homebrew-tap (pending)
+## M4 — Prune & Decouple `Heretek-AI/homebrew-tap` (2026-12-25T01:35Z)
+
+- Branch `feat/decouple-proxmoxve` created in `/root/work/greenfield/homebrew-tap` from `main` `a37f9f9e0bd907f4732d1cb33639b8114b36ac5c`.
+- Pruned all **32** stale `docs/*-assessment.md` files (none were referenced by tests/tooling).
+- Pruned all **26** standard PVE app formulae, keeping only **13 active ROCm/AI formulae**:
+  `artlite, chandra-ocr, crucible, distributed-llama, gufo, gufo-ds41, hipfire, kyojin, libosmos, lightrag, nib, project-maya, rocm-runtime`.
+  Removed: `airconnect, bookshelf, brave-sync-server, crawlab, error-pages, fider, gerbera, hickory-dns, icecast, kanidm, keila, lemmy, mcaptcha, mythtv, notifuse, owntone, pgbackweb, photo-gallery, photoview, prefetcharr, pydio-cells-home, readur, rtorrent, rybbit, stump, yac-reader-library`.
+- Metadata synchronized to the 13/9 AI set:
+  - `.github/upstream-pins.json` `packages`: 13 (`scripts/pin_sync.py --check` -> `ok: formula_sha256 in sync for 13 package(s)`).
+  - `.github/validation-specs.json` `formulas`: 13.
+  - `pkg/packages.json`: 31 -> **9** registered standalone AI/ROCm packages (`rocm-runtime, libosmos, gufo, kyojin, lightrag, artlite, crucible, distributed-llama, chandra-ocr`).
+  - `scripts/port_registry.json`: 34 -> **9** AI services (`artlite, chandra-ocr, crucible, distributed-llama, gufo, hipfire, kyojin, lightrag, project-maya`); notes for remaining services cleaned of removed-app/ProxmoxVE coupling text.
+  - `pkg/migrate_packages_json.py`: `script_only` allowlist now `{artlite, kyojin}`, removed standard package maps; `--check` -> 0 pending entries.
+- README regenerated from live metadata using the official `ghcr.io/homebrew/brew:main` container on LXC 150 (`brew info --json=v2` for the 13 formulae + generator `scripts/generate_readme.py --write --tap-path ...` inside Homebrew's Taps dir); verified `scripts/generate_readme.py --check` -> `README is up to date.` Manual README prose updated to 13 AI/ROCm formulae and optional AI-overlay consumption.
+- Tests:
+  - Deleted runtime tests for pruned apps (`test_airconnect_runtime.py, test_bookshelf_runtime.py, test_brave_sync_server_runtime.py, test_crawlab_service.py, test_keila_runtime.py, test_readur_runtime.py, test_rybbit_runtime.py`) and pruned-app assertions in `test_standalone_pkg.py` / hickory-dns-specific validator tests.
+  - Updated workflow dispatch expectations to the 9 registered AI packages, allowlist to `{artlite, kyojin}`, and shadow-build fallback `stump` -> `distributed-llama` (workflows + tests).
+  - Host baseline initially failed only `test_manifest_commit_follows_source_archive_url` because `ruby` was missing; installed `ruby 3.3.14` on the host (test requirement).
+  - `python3 -m pytest -q tests` -> `348 passed, 7 skipped in 14.22s` (exit 0).
+  - `python3 -m unittest discover -s tests` -> exit 0.
+  - `shellcheck .github/scripts/*.sh scripts/*.sh pkg/build-standalone.sh`, `jq empty` on all four JSON metadata files, YAML parse of `.github/**/*.yml` -> all clean.
+- Decoupling:
+  - Removed `.agents/skills/cross-repo-contract-check/` (and `.github/skills` copy; `.claude/skills`/`.opencode/skills` symlink to `.agents/skills`).
+  - Updated `AGENTS.md`, `README.md`, `CONTRIBUTING.md`, `docs/ARCHITECTURE_SPEC.md`, `.agents/skills/standalone-pkg-pipeline/SKILL.md` to make ProxmoxVE consumption optional for Heretek AI overlays only; standard ProxmoxVE apps never depend on the tap.
+  - No homebrew-tap workflow triggers on/dispatches to `Heretek-AI/ProxmoxVE`; removed `stump` references from `build-standalone.yml`/`lab-e2e.yml`; `build-standalone.yml` comment now describes optional AI consumption.
+  - Cross-repo acceptance confirmed by M3 manifest test: all 750 `upstream-tracked` ProxmoxVE apps have `uses_homebrew_tap=false` and contain zero tap references; only overlays `airconnect`, `chandra-ocr`, `gufo`, `strix-inference` use the tap.
+
+## M5 — Hatchet Control Plane (pending)

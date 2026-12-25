@@ -112,6 +112,25 @@ AttemptFn = Callable[[int], dict[str, Any]]
 AsyncAttemptFn = Callable[[int], Any]  # awaitable returning dict[str, Any]
 
 
+def _attempt_ends_run(report: dict[str, Any], last: dict[str, Any]) -> bool:
+    """Record terminal PASS/non-retryable attempt state; return True to stop."""
+    if last.get("classification") == "PASS":
+        report["status"] = "PASS"
+        report["classification"] = "PASS"
+        report["candidate_sha"] = last.get("candidate_sha") or report["candidate_sha"]
+        report["pr"] = last.get("pr")
+        report["pr_blocker"] = last.get("pr_blocker")
+        report["error"] = None
+        return True
+    if last.get("classification") in NON_RETRYABLE_CLASSIFICATIONS:
+        report["status"] = str(last.get("classification"))
+        report["classification"] = str(last.get("classification"))
+        report["candidate_sha"] = last.get("candidate_sha") or report["candidate_sha"]
+        report["error"] = last.get("error")
+        return True
+    return False
+
+
 def run_with_retries(
     report: dict[str, Any],
     attempt_fn: AttemptFn,
@@ -139,19 +158,7 @@ def run_with_retries(
             }
         last.setdefault("attempt", attempt_no)
         report["attempts"].append(last)
-        if last.get("classification") == "PASS":
-            report["status"] = "PASS"
-            report["classification"] = "PASS"
-            report["candidate_sha"] = last.get("candidate_sha") or report["candidate_sha"]
-            report["pr"] = last.get("pr")
-            report["pr_blocker"] = last.get("pr_blocker")
-            report["error"] = None
-            return report
-        if last.get("classification") in NON_RETRYABLE_CLASSIFICATIONS:
-            report["status"] = str(last.get("classification"))
-            report["classification"] = str(last.get("classification"))
-            report["candidate_sha"] = last.get("candidate_sha") or report["candidate_sha"]
-            report["error"] = last.get("error")
+        if _attempt_ends_run(report, last):
             return report
     report["status"] = fail_status
     report["classification"] = fail_status
@@ -181,19 +188,7 @@ async def run_with_retries_async(
             }
         last.setdefault("attempt", attempt_no)
         report["attempts"].append(last)
-        if last.get("classification") == "PASS":
-            report["status"] = "PASS"
-            report["classification"] = "PASS"
-            report["candidate_sha"] = last.get("candidate_sha") or report["candidate_sha"]
-            report["pr"] = last.get("pr")
-            report["pr_blocker"] = last.get("pr_blocker")
-            report["error"] = None
-            return report
-        if last.get("classification") in NON_RETRYABLE_CLASSIFICATIONS:
-            report["status"] = str(last.get("classification"))
-            report["classification"] = str(last.get("classification"))
-            report["candidate_sha"] = last.get("candidate_sha") or report["candidate_sha"]
-            report["error"] = last.get("error")
+        if _attempt_ends_run(report, last):
             return report
     report["status"] = fail_status
     report["classification"] = fail_status

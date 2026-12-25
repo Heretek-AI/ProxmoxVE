@@ -91,9 +91,16 @@ def _run_cmd(argv: list[str], *, timeout: int = 300, cwd: str | None = None) -> 
 
 
 def _ssh_agent(script: str, *, timeout: int = 600) -> tuple[int, str]:
-    """Run a bash script as the factory user on factory-agent (LXC 151)."""
+    """Run a bash script as the factory user on factory-agent (LXC 151).
+
+    ssh joins its arguments with spaces and the remote shell re-parses them,
+    so ``su - factory -c <script>`` would feed only the script's first word
+    to ``-c`` and leak its flags to ``su``.  Quote the script as a single
+    shell word so it reaches ``su -c`` intact (login shell also gives the
+    factory user its normal HOME/PATH).
+    """
     return _run_cmd(
-        ["ssh", "-o", "BatchMode=yes", AGENT_HOST, "su", "-", "factory", "-c", script],
+        ["ssh", "-o", "BatchMode=yes", AGENT_HOST, "su", "-", "factory", "-c", shlex.quote(script)],
         timeout=timeout,
     )
 
@@ -111,7 +118,7 @@ def _agent_prepare_candidate(
     """
     fail = "FAIL_DETAP" if kind == "detap_rebuild" else "FAIL_OTHER"
     stamp = f"{kind}-{app}-{base_sha[:12]}-a{attempt_no}"
-    branch = f"factory/{kind.split('_')[0]}-{app}-{base_sha[:12]}"
+    branch = f"factory/{kind.split('_')[0]}-{stamp}"
     worktrees = "/srv/factory/worktrees"
     agent_wt = f"{worktrees}/{stamp}"
     agent_bundle = f"/tmp/{stamp}.bundle"
@@ -128,7 +135,10 @@ def _agent_prepare_candidate(
         f"set -e; mkdir -p {worktrees}; "
         f"if [ ! -d {worktrees}/repo-cache/.git ]; then git clone -q {shlex.quote(REPO_URL)} {worktrees}/repo-cache; fi; "
         f"cd {worktrees}/repo-cache; git fetch -q origin '+refs/heads/*:refs/remotes/origin/*'; "
-        f"git worktree prune; rm -rf {shlex.quote(agent_wt)}; "
+        f"git worktree prune; "
+        # Retry-safe: a previous attempt may still hold this branch/worktree.
+        f"if [ -e {shlex.quote(agent_wt)} ]; then git worktree remove --force {shlex.quote(agent_wt)} 2>/dev/null || rm -rf {shlex.quote(agent_wt)}; fi; "
+        f"git branch -D {shlex.quote(branch)} 2>/dev/null || true; "
         f"git worktree add -q -B {shlex.quote(branch)} {shlex.quote(agent_wt)} {shlex.quote(base_sha)}"
     )
     rc, out = _ssh_agent(prep, timeout=900)

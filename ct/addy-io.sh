@@ -77,7 +77,7 @@ function update_script() {
   # image (the s6 rootfs with Postfix, Rspamd, nginx and php-fpm), so
   # "latest" is the newest plain x.y.z tag on Docker Hub together
   # with the index digest published for that tag. Resolve both
-  # BEFORE touching the running service; anything unparseable fails
+  # BEFORE touching the running service; anything unparsable fails
   # closed and leaves the installed version running.
   latest_line="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
     --retry 3 --connect-timeout 30 --max-time 60 \

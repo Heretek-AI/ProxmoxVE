@@ -181,7 +181,7 @@ resolve_tag() {
 # resolve_digest TAG: multi-arch index digest of
 # ghcr.io/chibisafe/chibisafe:TAG via the public GHCR token flow
 # (anonymous pull token -> manifest HEAD). Fails closed: any
-# unparseable/missing digest aborts the update.
+# unparsable/missing digest aborts the update.
 resolve_digest() {
   local tag="$1" token=""
   token="$(curl -fsSL --proto=https --proto-redir=https --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 "${TOKEN_URL}" | jq -r '.token // empty')"
@@ -354,7 +354,7 @@ chown 1000:1000 "${CHIBISAFE_DIR}/database" "${CHIBISAFE_DIR}/uploads"
 # Resolve the install pin before writing any file. Default is the
 # pinned release above; "latest" or an explicit vX.Y.Z (exported by
 # ct/chibisafe.sh) resolves the concrete tag and its GHCR index digest,
-# failing closed on anything unparseable.
+# failing closed on anything unparsable.
 INSTALL_TAG="${CHIBISAFE_VERSION_PINNED}"
 INSTALL_DIGEST="${CHIBISAFE_DIGEST_PINNED}"
 if [[ "${CHIBISAFE_REQUESTED_VERSION:-}" == "latest" || -n "${CHIBISAFE_REQUESTED_VERSION:-}" ]]; then

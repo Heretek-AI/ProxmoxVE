@@ -237,9 +237,9 @@ $STD a2dismod mpm_worker >/dev/null 2>&1 || true
 $STD a2enmod mpm_prefork >/dev/null 2>&1 || true
 $STD a2enmod fcgid >/dev/null 2>&1 || true
 $STD a2enmod setenvif >/dev/null 2>&1 || true
-# mod_speling and mod_cache are documented to break RT; make sure they
+# mod_spelling and mod_cache are documented to break RT; make sure they
 # are off even if a base image enabled them.
-$STD a2dismod speling >/dev/null 2>&1 || true
+$STD a2dismod spelling >/dev/null 2>&1 || true
 $STD a2dismod cache >/dev/null 2>&1 || true
 
 mkdir -p /var/log/apache2 /opt/rt6/var/log

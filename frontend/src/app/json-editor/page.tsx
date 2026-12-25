@@ -315,7 +315,7 @@ export default function JSONGenerator() {
                     <DialogHeader>
                       <DialogTitle>Import existing script</DialogTitle>
                       <DialogDescription>
-                        Select one of the puplished scripts to import its metadata.
+                        Select one of the published scripts to import its metadata.
                       </DialogDescription>
 
                     </DialogHeader>

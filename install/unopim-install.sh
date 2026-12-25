@@ -336,7 +336,7 @@ install -d -m 0755 "$UNOPIM_DIR" "${UNOPIM_DIR}/backups"
 # Resolve the install pin before writing any file. Default is the
 # pinned release above; "latest" or an explicit X.Y.Z (exported by
 # ct/unopim.sh hits the same resolution) resolves the concrete tag and
-# its Docker Hub index digests, failing closed on anything unparseable.
+# its Docker Hub index digests, failing closed on anything unparsable.
 INSTALL_TAG="${UNOPIM_PINNED_VERSION}"
 INSTALL_DIGEST="${UNOPIM_PINNED_DIGEST}"
 INSTALL_QUEUE_DIGEST="${UNOPIM_QUEUE_PINNED_DIGEST}"

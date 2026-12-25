@@ -48,7 +48,7 @@ function update_script() {
   }
 
   # Resolve the newest upstream release and both application image
-  # digests BEFORE touching the running stack. Anything unparseable
+  # digests BEFORE touching the running stack. Anything unparsable
   # fails closed and leaves the installed release serving.
   latest_version="$("${curl_https[@]}" \
     https://api.github.com/repos/OpnForm/OpnForm/releases/latest |

@@ -47,7 +47,7 @@ function update_script() {
   # (no release binaries), so "latest" is the newest tag of the installed
   # 14.x series on Docker Hub together with its published digest.
   # Resolve both before touching the running service; anything
-  # unparseable fails closed and leaves the installed version running.
+  # unparsable fails closed and leaves the installed version running.
   # The major series is locked to the installed one: a cross-major jump
   # needs upstream's documented upgrade path, not a blind recreate.
   latest_line="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \

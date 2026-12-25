@@ -85,7 +85,7 @@ fi
 
 # Resolve the install pin. The pinned default needs no network; an
 # explicit "latest"/sha-* request resolves that tag's multi-arch digest
-# from Docker Hub, failing closed on anything unparseable.
+# from Docker Hub, failing closed on anything unparsable.
 INSTALL_TAG="${MYDRIVE_TAG_DEFAULT}"
 INSTALL_DIGEST="${MYDRIVE_DIGEST_DEFAULT}"
 if [[ -n "${MYDRIVE_REQUESTED}" ]]; then

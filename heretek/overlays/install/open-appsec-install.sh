@@ -399,7 +399,7 @@ if [[ "$(printf '%s\n%s\n' "${current}" "${version}" | sort -V | tail -n 1)" != 
 fi
 
 # Resolve every new image digest before touching the running stack;
-# anything unparseable fails closed and leaves the installed version
+# anything unparsable fails closed and leaves the installed version
 # running.
 agent_digest="$(resolve_digest openappsec/agent "${version}")" || {
   echo "ERROR: could not resolve the GHCR digest for openappsec/agent ${version}; leaving ${current} unchanged" >&2

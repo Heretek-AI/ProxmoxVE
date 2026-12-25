@@ -46,7 +46,7 @@ function update_script() {
   # Docker image (no release binaries), so "latest" is the newest x.y.z
   # tag on Docker Hub together with the digest published for that tag.
   # Resolve both before touching the running service; anything
-  # unparseable fails closed and leaves the installed version running.
+  # unparsable fails closed and leaves the installed version running.
   latest_line="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
     --retry 3 --connect-timeout 30 --max-time 60 \
     'https://hub.docker.com/v2/repositories/eikowagenknecht/lootscraper/tags?page_size=100' |

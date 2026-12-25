@@ -53,7 +53,7 @@ function update_script() {
 
   # Upstream publishes no releases — only commits — so "latest" is
   # the current HEAD of the main branch. Resolve it BEFORE the
-  # updater stops any service; an unparseable answer fails closed
+  # updater stops any service; an unparsable answer fails closed
   # and leaves the installed commit running.
   local latest_commit=""
   latest_commit=$(git ls-remote "${TTRSS_REPO}" HEAD 2>/dev/null | awk 'NR==1 {print $1}')

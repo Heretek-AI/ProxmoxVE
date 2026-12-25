@@ -2624,7 +2624,7 @@ Deno.serve({ onError }, async (req: Request) => {
   const requestAbsentTimeoutMs = 60_000
   const noModuleCache = false
   // Using a common Import Map for all functions 
-  // to use a scope 'deno.json' it must be dinamically resolved base on the 'service_name'
+  // to use a scope 'deno.json' it must be dynamically resolved base on the 'service_name'
   const importMapPath = `/home/deno/functions/deno.jsonc`
   // SUPABASE_FUNCTION_SLUG is listed after the container env snapshot so
   // nothing in it can shadow the value, and it is per-request because only this

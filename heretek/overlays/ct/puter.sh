@@ -160,7 +160,7 @@ function update_script() {
   # moves between releases; the supporting services (Caddy, MariaDB,
   # Valkey, DynamoDB-local, RustFS) stay on their pinned digests.
   # Resolve the newest GitHub release tag and its GHCR digest before
-  # touching the running stack; anything unparseable fails closed
+  # touching the running stack; anything unparsable fails closed
   # and leaves the installed version running.
   local latest_version latest_digest token
   latest_version="$("${curl_https[@]}" \

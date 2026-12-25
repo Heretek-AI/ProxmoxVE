@@ -551,7 +551,7 @@ env_set() {
 # latest tag a single-arch OCI manifest only), and GHCR answers 404
 # for the shape a repository does not serve, so probe the manifest
 # form first and fall back to the index form. Fails closed: any
-# unparseable/missing digest aborts.
+# unparsable/missing digest aborts.
 resolve_ghcr_digest() {
   local repo="$1" tag="$2" token="" digest=""
   token="$(curl -fsSL "${CURL_OPTS[@]}" \
@@ -608,7 +608,7 @@ if [[ "${requested}" != "latest" ]]; then
 fi
 
 # Resolve every new digest BEFORE touching the running stack;
-# anything unparseable fails closed and leaves the installed demo
+# anything unparsable fails closed and leaves the installed demo
 # serving.
 new_api_digest="$(resolve_ghcr_digest ever-co/gauzy-api latest)" || new_api_digest=""
 new_webapp_digest="$(resolve_ghcr_digest ever-co/gauzy-webapp latest)" || new_webapp_digest=""

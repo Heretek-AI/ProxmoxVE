@@ -149,7 +149,7 @@ resolve_tag() {
 
 # resolve_digest TAG: multi-arch index digest of ghcr.io/bewcloud/bewcloud:TAG
 # via the public GHCR token flow (anonymous pull token -> manifest HEAD).
-# Fails closed: any unparseable/missing digest aborts the update.
+# Fails closed: any unparsable/missing digest aborts the update.
 resolve_digest() {
   local tag="$1" token=""
   token="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 "${TOKEN_URL}" | jq -r '.token // empty')"
@@ -349,7 +349,7 @@ chown 1993:1993 "${BEWCLOUD_DIR}/data-files"
 # Resolve the install pin before writing any file. Default is the
 # pinned release above; "latest" or an explicit vX.Y.Z (exported by
 # ct/bewcloud.sh) resolves the concrete tag and its GHCR index digest,
-# failing closed on anything unparseable.
+# failing closed on anything unparsable.
 INSTALL_TAG="${BEWCLOUD_VERSION}"
 INSTALL_DIGEST="${BEWCLOUD_DIGEST}"
 if [[ "${BEWCLOUD_REQUESTED:-}" == "latest" ]]; then
@@ -731,7 +731,7 @@ filesystem_folder = /data/collections
 [reporting]
 
 # When returning a free-busy report, limit the number of returned
-# occurences per event to prevent DOS attacks.
+# occurrences per event to prevent DOS attacks.
 #max_freebusy_occurrence = 10000
 EOF
 chmod 0644 "${BEWCLOUD_DIR}/radicale-config/config"

@@ -51,7 +51,7 @@ function update_script() {
 
   # Upstream publishes versioned tags on Docker Hub (e.g. 0.21.7) with a
   # manifest digest per tag. Resolve the newest numeric tag and its digest
-  # BEFORE touching the running service; anything unparseable fails closed
+  # BEFORE touching the running service; anything unparsable fails closed
   # and leaves the installed version serving.
   latest_line="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
     --retry 3 --connect-timeout 30 --max-time 60 \

@@ -335,7 +335,7 @@ env_set() {
 
 # resolve_ghcr_digest REPO TAG: manifest digest of
 # ghcr.io/REPO:TAG via the public GHCR token flow (anonymous pull
-# token -> manifest HEAD). Fails closed: any unparseable/missing
+# token -> manifest HEAD). Fails closed: any unparsable/missing
 # digest aborts.
 resolve_ghcr_digest() {
   local repo="$1" tag="$2" token=""
@@ -431,7 +431,7 @@ if [[ "$(printf '%s\n%s\n' "${previous_version}" "${version}" | sort -V | tail -
 fi
 
 # Resolve the new digest BEFORE touching the running stack; anything
-# unparseable fails closed and leaves the installed release serving.
+# unparsable fails closed and leaves the installed release serving.
 # wishthis/docker publishes an image for every upstream release tag
 # >= v1.2.3, so a release without a digest aborts the update here
 # (loudly) instead of deploying something unpinned.

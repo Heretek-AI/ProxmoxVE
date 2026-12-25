@@ -150,7 +150,7 @@ env_set() {
 }
 
 # resolve_digest IMAGE TAG: multi-arch index digest from Docker Hub.
-# Fails closed: any unparseable/missing digest aborts the update.
+# Fails closed: any unparsable/missing digest aborts the update.
 resolve_digest() {
   local image="$1" tag="$2"
   curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
@@ -316,7 +316,7 @@ install -d -m 0755 "$OPENMRS_DIR" "${OPENMRS_DIR}/backups"
 # Resolve the install pin before writing any file. Default is the
 # pinned release above; "latest" or an explicit X.Y.Z (exported by
 # ct/openmrs.sh) resolves the concrete tag and its three Docker Hub
-# index digests, failing closed on anything unparseable.
+# index digests, failing closed on anything unparsable.
 INSTALL_TAG="${OPENMRS_TAG}"
 INSTALL_GATEWAY_DIGEST="${OPENMRS_GATEWAY_DIGEST}"
 INSTALL_FRONTEND_DIGEST="${OPENMRS_FRONTEND_DIGEST}"

@@ -53,7 +53,7 @@ function update_script() {
   # published SHA-256 sidecar before touching the running service.
   # The GitHub release stream currently lags the download page, so a
   # newer download-page release is not seen here until it is tagged
-  # upstream; fail closed on anything unparseable instead of guessing.
+  # upstream; fail closed on anything unparsable instead of guessing.
   local latest_tag latest_version latest_url latest_sha_url
   latest_tag="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
     --retry 3 --connect-timeout 30 --max-time 60 \

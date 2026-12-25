@@ -54,7 +54,7 @@ function update_script() {
   # GitHub releases carry no binary assets), so "latest" is the newest
   # vX.Y.Z tag on Docker Hub together with the digest published for
   # that tag. Resolve both before touching the running service;
-  # anything unparseable fails closed and leaves the installed version
+  # anything unparsable fails closed and leaves the installed version
   # running.
   latest_line="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
     --retry 3 --connect-timeout 30 --max-time 60 \

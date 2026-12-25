@@ -53,7 +53,7 @@ function update_script() {
   # so "latest" is the newest X.Y[.Z] tag on GHCR together with the
   # index digest published for that tag. Resolve both (anonymous GHCR
   # token, then tags list, then the manifest digest) BEFORE touching
-  # the running service; anything unparseable fails closed and leaves
+  # the running service; anything unparsable fails closed and leaves
   # the installed version running. Tags are requested with n=1000
   # (GHCR's page-size cap covers the whole tag history today) and
   # major-only / commit-suffixed tags are filtered out, so the newest

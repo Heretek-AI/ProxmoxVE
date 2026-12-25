@@ -297,7 +297,7 @@ env_set() {
 # resolve_dockerhub_digest TAG: manifest digest of
 # docker.io/itzcrazykns1337/vane:TAG via the public registry token
 # flow (anonymous pull token -> manifest HEAD). Fails closed: any
-# unparseable/missing digest aborts.
+# unparsable/missing digest aborts.
 resolve_dockerhub_digest() {
   local tag="$1" token=""
   token="$(curl -fsSL "${CURL_OPTS[@]}" \
@@ -387,7 +387,7 @@ if [[ "$(printf '%s\n%s\n' "${previous_version}" "${version}" | sort -V | tail -
 fi
 
 # Resolve the new digest BEFORE touching the running container;
-# anything unparseable fails closed and leaves the installed release
+# anything unparsable fails closed and leaves the installed release
 # serving.
 new_digest="$(resolve_dockerhub_digest "${version}")" || new_digest=""
 [[ "${new_digest}" =~ ^sha256:[0-9a-f]{64}$ ]] || {

@@ -71,7 +71,7 @@ function update_script() {
   # "latest" is the newest vX.Y.Z tag on Docker Hub for the installed
   # architecture together with the digest published for that tag.
   # Resolve both before touching the running service; anything
-  # unparseable fails closed and leaves the installed version running.
+  # unparsable fails closed and leaves the installed version running.
   local latest_line latest_version latest_digest
   latest_line="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
     --retry 3 --connect-timeout 30 --max-time 60 \

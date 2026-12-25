@@ -73,7 +73,7 @@ fi
 # GitHub API, snapshots the web root and dumps the database, swaps the
 # web root (preserving typo3conf/ and fileadmin/), restarts PHP-FPM and
 # nginx, and keeps the snapshot for manual recovery. It refuses
-# downgrades (sort -V) and fails closed on any unparseable version or
+# downgrades (sort -V) and fails closed on any unparsable version or
 # digest. The standalone /usr/local/bin/typo3-update accepts the
 # resolved sha256 as its optional second argument (the in-container
 # update path passes it).
@@ -125,7 +125,7 @@ resolve_version() {
 # resolve_gh_digest VERSION: sha256 of typo3_src-<VERSION>.tar.gz from the
 # GitHub release asset list (the authoritative checksum cross-check --
 # get.typo3.org publishes no sidecar checksum file). Fails closed: an
-# unparseable or missing digest aborts the update.
+# unparsable or missing digest aborts the update.
 resolve_gh_digest() {
   local version="$1" digest=""
   digest="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
@@ -280,7 +280,7 @@ work_tmp="$(mktemp -d)"
 # ct/typo3.sh) resolves the concrete version and its SHA-256 from the
 # GitHub release asset digest reported by the GitHub API (get.typo3.org
 # publishes no sidecar checksum), failing closed on anything
-# unparseable. The pinned default needs no network resolution.
+# unparsable. The pinned default needs no network resolution.
 INSTALL_VERSION="${TYPO3_VERSION}"
 INSTALL_SHA256="${TYPO3_SHA256}"
 if [[ "${TYPO3_REQUESTED:-}" == "latest" ]]; then

@@ -49,8 +49,8 @@ msg_info "Installing MapToPoster ${MAPTOPOSTER_COMMIT}"
 mkdir -p "${APP_DIR}"
 chown maptoposter "${APP_DIR}"
 # Blobless + sparse clone: upstream's example poster PNGs under posters/
-# are ~300 MB and are output, not code, so check out only the root
-# files plus themes/ and fonts/ (~3 MB). The posters/ directory is
+# are about 300 MB and are output, not code, so check out only the root
+# files plus themes/ and fonts/ (about 3 MB). The posters/ directory is
 # recreated empty below; a full clone would also pass, just slower.
 runuser -u maptoposter -- env HOME=/home/maptoposter \
   git clone --depth 1 --filter=blob:none --no-checkout "${MAPTOPOSTER_REPO}" "${APP_DIR}"

@@ -103,7 +103,7 @@ setup_docker
 # IP for LAN-only first access (editable later in .env - change it to
 # your real https:// domain and restart the service before exposing
 # the workspace). Paths (subpath hosting) and IPv6 literals are
-# rejected rather than mis-written: supply a bare
+# rejected rather than miswritten: supply a bare
 # scheme://host[:port] with no trailing slash, path, query or fragment.
 ROCKETCHAT_ROOT_URL="${var_rocketchat_root_url:-}"
 if [[ -z "$ROCKETCHAT_ROOT_URL" ]]; then

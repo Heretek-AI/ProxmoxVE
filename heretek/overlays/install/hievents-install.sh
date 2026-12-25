@@ -112,7 +112,7 @@ fi
 # resolve_hievents_digest TAG: multi-arch index digest of
 # docker.io/daveearley/hi.events-all-in-one:TAG via the public Docker
 # Hub anonymous-token flow (token -> manifest HEAD). Fails closed: any
-# unparseable/missing digest returns non-zero. Used for "latest" and
+# unparsable/missing digest returns non-zero. Used for "latest" and
 # explicit-tag installs, which cannot use the recorded pin digest.
 resolve_hievents_digest() {
   local tag="$1" token="" digest=""
@@ -417,7 +417,7 @@ install -d -m 0775 \
 # Resolve the install pin before writing any file. Default is the
 # pinned release above; "latest" or an explicit vX.Y.Z (exported by
 # ct/hievents.sh) resolves the concrete tag and its Docker Hub index
-# digest, failing closed on anything unparseable.
+# digest, failing closed on anything unparsable.
 INSTALL_TAG="${HIEVENTS_VERSION}"
 INSTALL_DIGEST="${HIEVENTS_DIGEST}"
 if [[ "${HIEVENTS_REQUESTED:-}" == "latest" ]]; then

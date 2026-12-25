@@ -97,6 +97,7 @@ LOG_FILE="$ARTIFACT_DIR/${APP}-slot${SLOT}.log"
 : >"$LOG_FILE" || die "cannot write log: $LOG_FILE"
 [ -n "$RESULT_JSON" ] || RESULT_JSON="$ARTIFACT_DIR/${APP}-slot${SLOT}.json"
 SHIM_DIR=""
+TMP_TAR=""
 START_TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 START_SECONDS=$SECONDS
 DEADLINE=$((START_SECONDS + TIMEOUT))
@@ -117,6 +118,9 @@ cleanup() {
   local rc=$?
   if [ -n "$SHIM_DIR" ] && [ -d "$SHIM_DIR" ]; then
     rm -rf "$SHIM_DIR" 2>/dev/null || true
+  fi
+  if [ -n "$TMP_TAR" ] && [ -f "$TMP_TAR" ]; then
+    rm -f "$TMP_TAR" 2>/dev/null || true
   fi
   if [ -n "${VMID:-}" ]; then
     log "cleanup: destroying CT $VMID (exit $rc)"
@@ -294,34 +298,56 @@ else
       log "phase=update skipped: timeout budget exhausted"
     else
       log "phase=update start (remaining ${remaining}s)"
-      timeout 60 pct exec "$VMID" -- mkdir -p /root/factory-repo </dev/null >/dev/null 2>&1 || true
-      tar -C "$REPO_DIR" -cf - ct install heretek/lib heretek/factory/harness/noninteractive_shim.sh 2>/dev/null |
-        timeout 60 pct exec "$VMID" -- tar -xf - -C /root/factory-repo >>"$LOG_FILE" 2>&1
-      timeout --kill-after=30s "${remaining}s" pct exec "$VMID" -- \
-        env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-        HOME=/root PHS_SILENT=1 mode=default MODE=default TERM=dumb \
-        SSH_CLIENT="" DEBIAN_FRONTEND=noninteractive \
-        DIAGNOSTICS=no var_diagnostics=no \
-        TELEMETRY_URL="http://127.0.0.1:0/disabled" \
-        COMMUNITY_SCRIPTS_NO_TELEMETRY=1 \
-        _API_TELEMETRY_LOADED=1 \
-        _CS_HANGUP=1 \
-        FACTORY_GH_API_PROXY="$FACTORY_GH_API_PROXY" \
-        FACTORY_DOCKER_MIRROR="$FACTORY_DOCKER_MIRROR" \
-        var_cpu="$VAR_CPU" var_ram="$VAR_RAM" var_disk="$VAR_DISK" \
-        var_unprivileged=1 var_verbose=yes var_brg=vmbr0 var_net=dhcp var_timezone=UTC \
-        bash -c 'source /root/factory-repo/heretek/factory/harness/noninteractive_shim.sh; exec bash "/root/factory-repo/ct/$1.sh"' _ "$APP" </dev/null >>"$LOG_FILE" 2>&1
-      update_rc=$?
-      if [ "$update_rc" -eq 124 ] || [ "$update_rc" -eq 137 ]; then
-        timed_out=1
+      tar_paths=(ct install heretek/factory/harness/noninteractive_shim.sh)
+      if [ -d "$REPO_DIR/heretek/lib" ]; then
+        tar_paths+=(heretek/lib)
       fi
-      last_rc=$update_rc
-      log "phase=update rc=$update_rc"
-      if [ "$update_rc" -eq 0 ]; then
-        probe_once update
-        probe_rc=$?
-        if [ "$probe_rc" -ne 0 ]; then
-          probe_failed=1
+      tmp_tar="$(mktemp "${TMPDIR:-/tmp}/factory-repo-XXXXXX.tar")"
+      TMP_TAR="$tmp_tar"
+      tar_rc=0
+      tar -C "$REPO_DIR" -cf "$tmp_tar" "${tar_paths[@]}" >>"$LOG_FILE" 2>&1 || tar_rc=$?
+      if [ "$tar_rc" -eq 0 ]; then
+        timeout 60 pct exec "$VMID" -- mkdir -p /root/factory-repo </dev/null >>"$LOG_FILE" 2>&1 || tar_rc=$?
+      fi
+      if [ "$tar_rc" -eq 0 ]; then
+        timeout 60 pct push "$VMID" "$tmp_tar" /tmp/factory-repo.tar </dev/null >>"$LOG_FILE" 2>&1 || tar_rc=$?
+      fi
+      rm -f "$tmp_tar" 2>/dev/null || true
+      TMP_TAR=""
+      if [ "$tar_rc" -eq 0 ]; then
+        timeout 60 pct exec "$VMID" -- bash -c 'tar -xf /tmp/factory-repo.tar -C /root/factory-repo && rm -f /tmp/factory-repo.tar' </dev/null >>"$LOG_FILE" 2>&1 || tar_rc=$?
+      fi
+      if [ "$tar_rc" -ne 0 ]; then
+        update_rc=$tar_rc
+        last_rc=$update_rc
+        log "phase=update failed staging repo archive (rc=$tar_rc)"
+      else
+        timeout --kill-after=30s "${remaining}s" pct exec "$VMID" -- \
+          env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+          HOME=/root PHS_SILENT=1 mode=default MODE=default TERM=dumb \
+          SSH_CLIENT="" DEBIAN_FRONTEND=noninteractive \
+          DIAGNOSTICS=no var_diagnostics=no \
+          TELEMETRY_URL="http://127.0.0.1:0/disabled" \
+          COMMUNITY_SCRIPTS_NO_TELEMETRY=1 \
+          _API_TELEMETRY_LOADED=1 \
+          _CS_HANGUP=1 \
+          FACTORY_GH_API_PROXY="$FACTORY_GH_API_PROXY" \
+          FACTORY_DOCKER_MIRROR="$FACTORY_DOCKER_MIRROR" \
+          var_cpu="$VAR_CPU" var_ram="$VAR_RAM" var_disk="$VAR_DISK" \
+          var_unprivileged=1 var_verbose=yes var_brg=vmbr0 var_net=dhcp var_timezone=UTC \
+          bash -c 'source /root/factory-repo/heretek/factory/harness/noninteractive_shim.sh; exec bash "/root/factory-repo/ct/$1.sh"' _ "$APP" </dev/null >>"$LOG_FILE" 2>&1
+        update_rc=$?
+        if [ "$update_rc" -eq 124 ] || [ "$update_rc" -eq 137 ]; then
+          timed_out=1
+        fi
+        last_rc=$update_rc
+        log "phase=update rc=$update_rc"
+        if [ "$update_rc" -eq 0 ]; then
+          probe_once update
+          probe_rc=$?
+          if [ "$probe_rc" -ne 0 ]; then
+            probe_failed=1
+          fi
         fi
       fi
     fi

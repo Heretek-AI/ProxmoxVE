@@ -82,6 +82,16 @@ if [ "${FACTORY_NESTED_OK:-0}" != "1" ]; then
 fi
 
 VMID="900${SLOT}"
+# Each slot maps to a deterministic VMID; all workflows on this shard share
+# the same slot numbers. Serialize access per slot so two workers can never
+# destroy each other's in-flight container.
+LOCK_DIR="${FACTORY_LOCK_DIR:-/run/lock}"
+mkdir -p "$LOCK_DIR" 2>/dev/null || true
+SLOT_LOCK="$LOCK_DIR/factory-slot-${SLOT}.lock"
+exec 9>"$SLOT_LOCK" || die "cannot open slot lock $SLOT_LOCK"
+if ! flock -w "$TIMEOUT" 9; then
+  die "slot $SLOT is busy (lock $SLOT_LOCK)"
+fi
 CT_SCRIPT="$REPO_DIR/ct/$APP.sh"
 [ -f "$CT_SCRIPT" ] || die "ct script not found: $CT_SCRIPT"
 command -v pct >/dev/null 2>&1 || die "pct not found"

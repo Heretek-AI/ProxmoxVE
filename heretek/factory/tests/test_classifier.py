@@ -279,6 +279,16 @@ def test_build_signatures(line: str) -> None:
     assert cf.classify_failure(log, exit_code=1) == cf.FAIL_BUILD
 
 
+def test_node_heap_oom_is_build_failure() -> None:
+    log = (
+        "Creating a demo LXC\n"
+        "=== FACTORY HOST COMBINED LOG (meshmonitor-9001-deadbeef.log) ===\n"
+        "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\n"
+        "in line 48: exit code 134 (Process aborted (SIGABRT)): while executing command npm run build\n"
+    )
+    assert cf.classify_failure(log, exit_code=134, install_rc=134) == cf.FAIL_BUILD
+
+
 def test_update_failure_via_api_and_cli(tmp_path: Path) -> None:
     assert (
         cf.analyze_failure("update_script failed", exit_code=1, install_rc=0, update_rc=1).category

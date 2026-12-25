@@ -132,6 +132,7 @@ _APT_PATTERNS = (
 
 _BUILD_PATTERNS = (
     ("npm_error", re.compile(r"(?i)(?:\bnpm error\b|npm/pnpm/yarn:\s*install or build step failed)")),
+    ("node_heap_oom", re.compile(r"(?i)(?:FATAL ERROR:\s*Reached heap limit|JavaScript heap out of memory|NODE_OPTIONS=.*max-old-space-size)")),
     ("pnpm_error", re.compile(r"\bERR_PNPM\w*")),
     ("cargo_error", re.compile(r"(?i)(?:\bcargo build\b|error\[E\d+\])")),
     ("go_error", re.compile(r"(?m)(?:^\s*go:\s+\S)|(?:\bgo build\b)")),

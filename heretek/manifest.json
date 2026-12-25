@@ -2981,17 +2981,17 @@
     },
     "minidash": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "46e8df311b283e766cca8e578a7239863f8af0d0",
       "ct_script": "ct/minidash.sh",
       "frontend_json": "frontend/public/json/minidash.json",
       "install_script": "install/minidash-install.sh",
       "kind": "app",
-      "lane": null,
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": 1370,
-      "status": "UNTESTED",
-      "tested_at": null,
+      "status": "PASS",
+      "tested_at": "2026-12-25T20:00:55Z",
       "uses_homebrew_tap": false
     },
     "mira": {

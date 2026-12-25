@@ -130,21 +130,18 @@ def _agent_prepare_candidate(
     def _step(name: str, rc: int, out: str) -> None:
         steps.append(f"[{name}] rc={rc}\n{out[-4000:]}")
 
-    # 1. Prepare an isolated worktree on the agent from the shared cache clone.
+    # 1. Prepare an isolated worktree on the agent.  Each attempt gets its
+    #    OWN clone (no shared repo-cache): concurrent attempts racing a
+    #    shared fetch/worktree metadata caused 'cannot lock ref' failures.
+    agent_clone = f"{worktrees}/{stamp}-clone"
     prep = (
         f"set -e; mkdir -p {worktrees}; "
-        # The cache clone may have been created by root in an earlier attempt;
-        # trust only the factory paths we own (never a blanket safe.directory *).
-        f"git config --global --add safe.directory {worktrees}/repo-cache 2>/dev/null || true; "
+        # Trust only the factory paths we own (never a blanket safe.directory *).
+        f"git config --global --add safe.directory {shlex.quote(agent_clone)} 2>/dev/null || true; "
         f"git config --global --add safe.directory {shlex.quote(agent_wt)} 2>/dev/null || true; "
-        f"if [ ! -d {worktrees}/repo-cache/.git ]; then git clone -q {shlex.quote(REPO_URL)} {worktrees}/repo-cache; fi; "
-        # -f: force-update remote-tracking refs even when a prior concurrent
-        # fetch moved them (plain fetch can fail 'cannot lock ref ... expected').
-        f"cd {worktrees}/repo-cache; git fetch -q -f origin '+refs/heads/*:refs/remotes/origin/*'; "
-        f"git worktree prune; "
-        # Retry-safe: a previous attempt may still hold this branch/worktree.
-        f"if [ -e {shlex.quote(agent_wt)} ]; then git worktree remove --force {shlex.quote(agent_wt)} 2>/dev/null || rm -rf {shlex.quote(agent_wt)}; fi; "
-        f"git branch -D {shlex.quote(branch)} 2>/dev/null || true; "
+        f"rm -rf {shlex.quote(agent_clone)} {shlex.quote(agent_wt)}; "
+        f"git clone -q {shlex.quote(REPO_URL)} {shlex.quote(agent_clone)}; "
+        f"cd {shlex.quote(agent_clone)}; git fetch -q -f origin '+refs/heads/*:refs/remotes/origin/*'; "
         f"git worktree add -q -B {shlex.quote(branch)} {shlex.quote(agent_wt)} {shlex.quote(base_sha)}"
     )
     rc, out = _ssh_agent(prep, timeout=900)
@@ -192,6 +189,9 @@ def _agent_prepare_candidate(
         log_path.write_text("\n".join(steps), encoding="utf-8")
         return {"classification": fail, "error": f"bundle fetch failed: {out.strip()[-500:]}", "log_path": str(log_path)}
     clone_dir = runs_root / "clone"
+    # Idempotent: a previous attempt in this stamp dir may have left a clone.
+    if clone_dir.exists():
+        shutil.rmtree(clone_dir, ignore_errors=True)
     rc, out = _run_cmd(["git", "clone", "-q", str(local_bundle), str(clone_dir)], timeout=600)
     if rc == 0:
         # A bundle need not make the branch HEAD; check it out explicitly.

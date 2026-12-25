@@ -157,6 +157,58 @@ def test_agent_dispatch_keeps_tools_enabled() -> None:
     assert "omniroute" in wo.AGENT_CMD
 
 
+def test_goal_with_feedback_carries_failure(tmp_path: Path) -> None:
+    import worker_orchestrator as wo
+
+    # No shard reachable in tests: excerpt falls back to the attempt error.
+    goal = wo._goal_with_feedback(
+        "BASE GOAL",
+        attempt_result={
+            "classification": "FAIL_404",
+            "candidate_sha": "a" * 40,
+            "error": "gate classification FAIL_404",
+        },
+        app="icecast",
+        lane="fast",
+    )
+    assert "BASE GOAL" in goal
+    assert "FAIL_404" in goal
+    assert "Previous attempt failed" in goal
+
+
+def test_prune_keeps_pass_bundles(tmp_path: Path) -> None:
+    import prune_factory_runs as pr
+
+    runs = tmp_path / "runs"
+    (runs / "pass-stamp").mkdir(parents=True)
+    (runs / "pass-stamp" / "agent.log").write_text("ok\n", encoding="utf-8")
+    (runs / "fail-stamp").mkdir(parents=True)
+    (runs / "fail-stamp" / "agent.log").write_text("bad\n", encoding="utf-8")
+    (runs / "fail-stamp" / "clone").mkdir()
+    (runs / "fail-stamp" / "clone" / "f").write_text("x" * 100, encoding="utf-8")
+    (runs / "app-detap_rebuild-1.json").write_text(
+        json.dumps({"app": "app", "status": "PASS", "attempts": [{"bundle": "runs/pass-stamp/x.bundle"}]}),
+        encoding="utf-8",
+    )
+    (runs / "app-detap_rebuild-2.json").write_text(
+        json.dumps({"app": "app", "status": "FAIL_DETAP", "attempts": []}), encoding="utf-8"
+    )
+    stats = pr.prune_core(runs, apply=True)
+    assert (runs / "pass-stamp").is_dir()
+    assert not (runs / "fail-stamp").exists()
+    assert stats["dirs_removed"] == 1
+
+
+def test_finalize_pushes_before_pr_create() -> None:
+    import inspect
+
+    import worker_orchestrator as wo
+
+    src = inspect.getsource(wo._finalize_passing_candidate)
+    assert "git\", \"push\"" in src or "'push'" in src or '"push"' in src
+    assert "pr_blocker" in src
+
+
 def test_candidate_stamps_are_unique() -> None:
     # Two triggers/attempts must never share an agent stamp (branch,
     # worktree, bundle): colliding pilot launches corrupted each other.

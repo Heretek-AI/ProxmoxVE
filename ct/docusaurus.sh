@@ -21,9 +21,13 @@ var_unprivileged="${var_unprivileged:-1}"
 # shell:S7684; cf. ct/backstage.sh). Set VAR_DOCUSAURUS_BASE_URL to the
 # public origin users open (for example https://docs.example.com) before
 # creating the container when LAN or public access behind a TLS reverse
-# proxy is intended; empty seeds the loopback http://127.0.0.1:18149.
+# proxy is intended; empty seeds the container address
+# http://<container-ip>:18149 derived inside the LXC at install time
+# (loopback http://127.0.0.1:18149 when no address can be derived).
 # Set VAR_DOCUSAURUS_HOST / VAR_DOCUSAURUS_PORT only to change the listen
-# bind from the loopback 127.0.0.1:18149 default the installer seeds.
+# bind from the 0.0.0.0:18149 default the installer seeds (use
+# VAR_DOCUSAURUS_HOST=127.0.0.1 for a loopback-only bind behind a local
+# reverse proxy or tunnel).
 # Docusaurus is a static-site generator/framework, not a finished server
 # product: this container holds an operator-owned classic starter site
 # under /opt/docusaurus/site built with Node.js 22 and served by nginx.
@@ -42,7 +46,7 @@ catch_errors
 
 DOCUSAURUS_ENV_FILE="/opt/docusaurus/docusaurus.env"
 DOCUSAURUS_SITE_DIR="/opt/docusaurus/site"
-DOCUSAURUS_DEFAULT_HOST="127.0.0.1"
+DOCUSAURUS_DEFAULT_HOST="0.0.0.0"
 DOCUSAURUS_DEFAULT_PORT="18149"
 
 # Read one KEY from the per-service env file without printing values.
@@ -73,7 +77,7 @@ docusaurus_env_port() {
 }
 
 # DOCUSAURUS_HOST from the env file (operator-editable after install),
-# falling back to the validated install-time loopback bind.
+# falling back to the validated install-time wildcard bind.
 docusaurus_env_host() {
   local host=""
   if [[ -s "$DOCUSAURUS_ENV_FILE" ]]; then
@@ -157,6 +161,10 @@ function update_script() {
     msg_error "${APP} requires the Node.js 22 and npm runtimes provisioned at install time on PATH; reinstall ${APP} to provision them."
     exit 1
   fi
+  # Cap the V8 heap so the production build stays inside small LXC RAM
+  # (the factory gate clamps this app to 3072 MB; real installs get the
+  # declared 4096 MB). Respect an operator-provided NODE_OPTIONS.
+  export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=2048}"
 
   # This updater does NOT bump the Docusaurus framework version. Upstream
   # treats a scaffolded site as the operator's own project: framework
@@ -244,6 +252,6 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Docusaurus is a static-site generator/framework, not a finished server product: this LXC holds an operator-owned classic starter site at /opt/docusaurus/site, built with Node.js 22 and served by nginx. Edit the docs, blog posts and docusaurus.config.js there; the sample content and template editUrl/GitHub links are upstream placeholders for your own site.${CL}"
-echo -e "${INFO}${YW} The site is served plain HTTP on the address/port below; the installer binds loopback 127.0.0.1:18149 by default. For LAN or public use, preset VAR_DOCUSAURUS_BASE_URL to the public origin (and VAR_DOCUSAURUS_HOST/VAR_DOCUSAURUS_PORT if needed) before creating the container, or edit /opt/docusaurus/docusaurus.env, the url in docusaurus.config.js and /etc/nginx/sites-available/docusaurus.conf, then restart nginx. Front any non-loopback bind with your own TLS reverse proxy; never expose plain HTTP to the internet.${CL}"
+echo -e "${INFO}${YW} The site is served plain HTTP on the address below; the installer binds 0.0.0.0:18149 by default so that address is reachable on the LAN. For public use, preset VAR_DOCUSAURUS_BASE_URL to the public origin (and VAR_DOCUSAURUS_HOST/VAR_DOCUSAURUS_PORT if needed) before creating the container, or edit /opt/docusaurus/docusaurus.env, the url in docusaurus.config.js and /etc/nginx/sites-available/docusaurus.conf, then rebuild and restart nginx. Front this listener with your own TLS reverse proxy for any internet-facing deployment; never expose plain HTTP to the internet. Set VAR_DOCUSAURUS_HOST=127.0.0.1 before creating the container for a loopback-only bind behind a local proxy or tunnel.${CL}"
 echo -e "${TAB}${GATEWAY}${BGN}${IP}:${DOCUSAURUS_DEFAULT_PORT}${CL}"
 echo -e "${INFO}${YW} No database or account is provisioned: the scaffolded classic site is public static content. Updates via /usr/bin/update run npm install and npm run build into a staged output directory, swap it in, reload nginx and probe GET / for the generated Docusaurus HTML; a failed build leaves the previous site serving and a failed probe restores it. The updater does not bump framework versions - edit package.json per upstream docs first.${CL}"

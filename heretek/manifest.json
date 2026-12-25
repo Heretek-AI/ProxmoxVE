@@ -2934,6 +2934,21 @@
       "tested_at": null,
       "uses_homebrew_tap": true
     },
+    "mend-renovate": {
+      "classification": "heretek-exclusive",
+      "commit_sha": null,
+      "ct_script": "ct/mend-renovate.sh",
+      "frontend_json": "frontend/public/json/mend-renovate.json",
+      "install_script": "install/mend-renovate-install.sh",
+      "kind": "app",
+      "lane": null,
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 616,
+      "status": "UNTESTED",
+      "tested_at": null,
+      "uses_homebrew_tap": false
+    },
     "mend-renovate-ce": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",

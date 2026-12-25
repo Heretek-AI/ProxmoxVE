@@ -276,3 +276,24 @@ def test_load_reference_skeleton_falls_back_to_deployed_reference_dir(
     (empty_repo / "ct" / "ferron.sh").write_text("# repo ct\n", encoding="utf-8")
     skel_override = ii.load_reference_skeleton(repo_root=empty_repo, ref_app="ferron")
     assert skel_override["ct/ferron.sh"] == "# repo ct\n"
+
+
+def test_update_behind_factory_prs(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[str, str, dict[str, Any] | None]] = []
+
+    def fake_rest(method: str, path: str, *, payload: Any = None, token: Any = None, **kwargs: Any) -> Any:
+        calls.append((method, path, payload))
+        if method == "GET" and path.endswith("/pulls/7"):
+            return {"mergeable_state": "behind"}
+        if method == "GET" and path.endswith("/pulls/8"):
+            return {"mergeable_state": "clean"}
+        return {"ok": True}
+
+    monkeypatch.setattr(ii, "_github_rest", fake_rest)
+    prs = [
+        {"number": 7, "head": {"sha": "a" * 40}},
+        {"number": 8, "head": {"sha": "b" * 40}},
+    ]
+    assert ii.update_behind_factory_prs(prs) == [7]
+    assert ("PUT", "/repos/Heretek-AI/ProxmoxVE/pulls/7/update-branch", {"expected_head_sha": "a" * 40}) in calls
+    assert not any(path.endswith("/pulls/8/update-branch") for _, path, _ in calls)

@@ -4,7 +4,7 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: MickLesk (CanbiZ)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
-# Source: https://shlink.io/
+# Source: https://shlink.io/ | Github: https://github.com/shlinkio/shlink
 
 APP="Shlink"
 var_tags="${var_tags:-url-shortener;analytics;php}"
@@ -38,6 +38,7 @@ function update_script() {
 
     create_backup /opt/shlink/.env /opt/shlink/data
 
+    PHP_VERSION="8.5" setup_php
     CLEAN_INSTALL=1 fetch_and_deploy_gh_release "shlink" "shlinkio/shlink" "prebuild" "latest" "/opt/shlink" "shlink*_php8.5_dist.zip"
 
     restore_backup

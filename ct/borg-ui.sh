@@ -4,7 +4,7 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: MickLesk (CanbiZ)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
-# Source: https://github.com/karanhudia/borg-ui
+# Source: https://docs.borgui.com/ | Github: https://github.com/karanhudia/borg-ui
 
 APP="Borg-UI"
 var_tags="${var_tags:-backup}"
@@ -33,6 +33,8 @@ function update_script() {
 
   local changed=0
   if check_for_gh_release "borg-ui" "karanhudia/borg-ui"; then
+    NODE_VERSION="22" setup_nodejs
+
     changed=1
     msg_info "Stopping Service"
     systemctl stop borg-ui
@@ -67,9 +69,10 @@ function update_script() {
       exit 1
     fi
 
+    PYTHON_VERSION="3.12" setup_uv
     if [[ "$(cat /opt/borg1-venv/.pinned_version 2>/dev/null)" != "$BORG1_VERSION" ]]; then
       msg_info "Installing Borg ${BORG1_VERSION} (Patience)"
-      $STD uv venv --python "$BORG_PYTHON" /opt/borg1-venv
+      $STD uv venv --clear --python "$BORG_PYTHON" /opt/borg1-venv
       $STD uv pip install --python /opt/borg1-venv pyfuse3 "borgbackup==${BORG1_VERSION}"
       echo "$BORG1_VERSION" >/opt/borg1-venv/.pinned_version
       ln -sf /opt/borg1-venv/bin/borg /usr/local/bin/borg
@@ -78,7 +81,7 @@ function update_script() {
 
     if [[ "$(cat /opt/borg2-venv/.pinned_version 2>/dev/null)" != "${BORG2_VERSION}-${BORGSTORE_VERSION}" ]]; then
       msg_info "Installing Borg ${BORG2_VERSION} (Patience)"
-      $STD uv venv --python "$BORG_PYTHON" /opt/borg2-venv
+      $STD uv venv --clear --python "$BORG_PYTHON" /opt/borg2-venv
       $STD uv pip install --python /opt/borg2-venv pyfuse3 "borgbackup==${BORG2_VERSION}" "borgstore[rclone,sftp,rest,s3,blake3]==${BORGSTORE_VERSION}"
       echo "${BORG2_VERSION}-${BORGSTORE_VERSION}" >/opt/borg2-venv/.pinned_version
       ln -sf /opt/borg2-venv/bin/borg /usr/local/bin/borg2

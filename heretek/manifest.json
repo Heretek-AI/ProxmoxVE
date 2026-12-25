@@ -1,0 +1,5340 @@
+{
+  "schema_version": 1,
+  "upstream": {
+    "repository": "community-scripts/ProxmoxVE",
+    "commit": "98941eedd1b2df7574825d91a776dcb6191abb4c"
+  },
+  "classification_values": [
+    "upstream-tracked",
+    "heretek-override",
+    "heretek-exclusive"
+  ],
+  "overlay_support_files": [
+    "heretek/overlays/install/libosmos-update.sh",
+    "heretek/lib/tap-pkg.func"
+  ],
+  "apps": {
+    "2fauth": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/2fauth.sh",
+      "install_script": "install/2fauth-install.sh"
+    },
+    "8mblocal": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/8mblocal.sh",
+      "install_script": "install/8mblocal-install.sh"
+    },
+    "9router": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/9router.sh",
+      "install_script": "install/9router-install.sh"
+    },
+    "activepieces": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/activepieces.sh",
+      "install_script": "install/activepieces-install.sh"
+    },
+    "actualbudget": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/actualbudget.sh",
+      "install_script": "install/actualbudget-install.sh"
+    },
+    "adguard": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/adguard.sh",
+      "install_script": "install/adguard-install.sh"
+    },
+    "adventurelog": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/adventurelog.sh",
+      "install_script": "install/adventurelog-install.sh"
+    },
+    "affine": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/affine.sh",
+      "install_script": "install/affine-install.sh"
+    },
+    "agentdvr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/agentdvr.sh",
+      "install_script": "install/agentdvr-install.sh"
+    },
+    "agentgateway": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/agentgateway.sh",
+      "install_script": "install/agentgateway-install.sh"
+    },
+    "aiostreams": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/aiostreams.sh",
+      "install_script": "install/aiostreams-install.sh"
+    },
+    "airconnect": {
+      "classification": "heretek-override",
+      "uses_homebrew_tap": true,
+      "kind": "app",
+      "ct_script": "ct/airconnect.sh",
+      "install_script": "install/airconnect-install.sh",
+      "overlay": {
+        "ct": "heretek/overlays/ct/airconnect.sh",
+        "install": "heretek/overlays/install/airconnect-install.sh"
+      }
+    },
+    "airtrail": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/airtrail.sh",
+      "install_script": "install/airtrail-install.sh"
+    },
+    "alexandrie": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/alexandrie.sh",
+      "install_script": "install/alexandrie-install.sh"
+    },
+    "almalinux": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "os-base",
+      "ct_script": "ct/almalinux.sh",
+      "install_script": "install/almalinux-install.sh"
+    },
+    "alpine-borgbackup-server": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/alpine-borgbackup-server.sh",
+      "install_script": "install/alpine-borgbackup-server-install.sh"
+    },
+    "alpine-cinny": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/alpine-cinny.sh",
+      "install_script": "install/alpine-cinny-install.sh"
+    },
+    "alpine-it-tools": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/alpine-it-tools.sh",
+      "install_script": "install/alpine-it-tools-install.sh"
+    },
+    "alpine-komodo": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "addon-wrapper",
+      "ct_script": "ct/alpine-komodo.sh",
+      "install_script": null
+    },
+    "alpine-nextcloud": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/alpine-nextcloud.sh",
+      "install_script": "install/alpine-nextcloud-install.sh"
+    },
+    "alpine-redlib": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/alpine-redlib.sh",
+      "install_script": "install/alpine-redlib-install.sh"
+    },
+    "alpine-wakapi": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/alpine-wakapi.sh",
+      "install_script": "install/alpine-wakapi-install.sh"
+    },
+    "alpine": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "os-base",
+      "ct_script": "ct/alpine.sh",
+      "install_script": "install/alpine-install.sh"
+    },
+    "amazonlinux": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "os-base",
+      "ct_script": "ct/amazonlinux.sh",
+      "install_script": "install/amazonlinux-install.sh"
+    },
+    "ampache": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/ampache.sh",
+      "install_script": "install/ampache-install.sh"
+    },
+    "anchor": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/anchor.sh",
+      "install_script": "install/anchor-install.sh"
+    },
+    "anki-sync-server": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/anki-sync-server.sh",
+      "install_script": "install/anki-sync-server-install.sh"
+    },
+    "anubis": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/anubis.sh",
+      "install_script": "install/anubis-install.sh"
+    },
+    "anythingllm": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/anythingllm.sh",
+      "install_script": "install/anythingllm-install.sh"
+    },
+    "anytype-server": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/anytype-server.sh",
+      "install_script": "install/anytype-server-install.sh"
+    },
+    "apache-airflow": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/apache-airflow.sh",
+      "install_script": "install/apache-airflow-install.sh"
+    },
+    "apache-cassandra": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/apache-cassandra.sh",
+      "install_script": "install/apache-cassandra-install.sh"
+    },
+    "apache-couchdb": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/apache-couchdb.sh",
+      "install_script": "install/apache-couchdb-install.sh"
+    },
+    "apache-guacamole": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/apache-guacamole.sh",
+      "install_script": "install/apache-guacamole-install.sh"
+    },
+    "apache-tika": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/apache-tika.sh",
+      "install_script": "install/apache-tika-install.sh"
+    },
+    "apache-tomcat": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/apache-tomcat.sh",
+      "install_script": "install/apache-tomcat-install.sh"
+    },
+    "apprise-api": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/apprise-api.sh",
+      "install_script": "install/apprise-api-install.sh"
+    },
+    "apt-cacher-ng": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/apt-cacher-ng.sh",
+      "install_script": "install/apt-cacher-ng-install.sh"
+    },
+    "archivebox": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/archivebox.sh",
+      "install_script": "install/archivebox-install.sh"
+    },
+    "archlinux": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "os-base",
+      "ct_script": "ct/archlinux.sh",
+      "install_script": "install/archlinux-install.sh"
+    },
+    "argus": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/argus.sh",
+      "install_script": "install/argus-install.sh"
+    },
+    "aria2": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/aria2.sh",
+      "install_script": "install/aria2-install.sh"
+    },
+    "asterisk": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/asterisk.sh",
+      "install_script": "install/asterisk-install.sh"
+    },
+    "audiobookshelf": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/audiobookshelf.sh",
+      "install_script": "install/audiobookshelf-install.sh"
+    },
+    "audiomuse-ai": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/audiomuse-ai.sh",
+      "install_script": "install/audiomuse-ai-install.sh"
+    },
+    "aurral": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/aurral.sh",
+      "install_script": "install/aurral-install.sh"
+    },
+    "authelia": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/authelia.sh",
+      "install_script": "install/authelia-install.sh"
+    },
+    "authentik": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/authentik.sh",
+      "install_script": "install/authentik-install.sh"
+    },
+    "autobrr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/autobrr.sh",
+      "install_script": "install/autobrr-install.sh"
+    },
+    "autocaliweb": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/autocaliweb.sh",
+      "install_script": "install/autocaliweb-install.sh"
+    },
+    "babybuddy": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/babybuddy.sh",
+      "install_script": "install/babybuddy-install.sh"
+    },
+    "backrest": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/backrest.sh",
+      "install_script": "install/backrest-install.sh"
+    },
+    "baikal": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/baikal.sh",
+      "install_script": "install/baikal-install.sh"
+    },
+    "bambuddy": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/bambuddy.sh",
+      "install_script": "install/bambuddy-install.sh"
+    },
+    "bar-assistant": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/bar-assistant.sh",
+      "install_script": "install/bar-assistant-install.sh"
+    },
+    "baserow": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/baserow.sh",
+      "install_script": "install/baserow-install.sh"
+    },
+    "bazarr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/bazarr.sh",
+      "install_script": "install/bazarr-install.sh"
+    },
+    "beaverhabits": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/beaverhabits.sh",
+      "install_script": "install/beaverhabits-install.sh"
+    },
+    "bentopdf": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/bentopdf.sh",
+      "install_script": "install/bentopdf-install.sh"
+    },
+    "beszel": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/beszel.sh",
+      "install_script": "install/beszel-install.sh"
+    },
+    "bichon": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/bichon.sh",
+      "install_script": "install/bichon-install.sh"
+    },
+    "bifrost": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/bifrost.sh",
+      "install_script": "install/bifrost-install.sh"
+    },
+    "birdnet-go": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/birdnet-go.sh",
+      "install_script": "install/birdnet-go-install.sh"
+    },
+    "bitfocus-companion": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/bitfocus-companion.sh",
+      "install_script": "install/bitfocus-companion-install.sh"
+    },
+    "bitmagnet": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/bitmagnet.sh",
+      "install_script": "install/bitmagnet-install.sh"
+    },
+    "blinko": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/blinko.sh",
+      "install_script": "install/blinko-install.sh"
+    },
+    "blocky": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/blocky.sh",
+      "install_script": "install/blocky-install.sh"
+    },
+    "booklore": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "upstream-tombstone",
+      "ct_script": "ct/booklore.sh",
+      "install_script": null
+    },
+    "bookorbit": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/bookorbit.sh",
+      "install_script": "install/bookorbit-install.sh"
+    },
+    "bookstack": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/bookstack.sh",
+      "install_script": "install/bookstack-install.sh"
+    },
+    "borg-ui": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/borg-ui.sh",
+      "install_script": "install/borg-ui-install.sh"
+    },
+    "budget-board": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/budget-board.sh",
+      "install_script": "install/budget-board-install.sh"
+    },
+    "budibase": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/budibase.sh",
+      "install_script": "install/budibase-install.sh"
+    },
+    "bugsink": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/bugsink.sh",
+      "install_script": "install/bugsink-install.sh"
+    },
+    "bulwark": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/bulwark.sh",
+      "install_script": "install/bulwark-install.sh"
+    },
+    "bunkerweb": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/bunkerweb.sh",
+      "install_script": "install/bunkerweb-install.sh"
+    },
+    "byparr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/byparr.sh",
+      "install_script": "install/byparr-install.sh"
+    },
+    "bytechef": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/bytechef.sh",
+      "install_script": "install/bytechef-install.sh"
+    },
+    "bytestash": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/bytestash.sh",
+      "install_script": "install/bytestash-install.sh"
+    },
+    "caddy": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/caddy.sh",
+      "install_script": "install/caddy-install.sh"
+    },
+    "calagopus": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/calagopus.sh",
+      "install_script": "install/calagopus-install.sh"
+    },
+    "calibre-web": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/calibre-web.sh",
+      "install_script": "install/calibre-web-install.sh"
+    },
+    "camera-ui": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/camera-ui.sh",
+      "install_script": "install/camera-ui-install.sh"
+    },
+    "casaos": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/casaos.sh",
+      "install_script": "install/casaos-install.sh"
+    },
+    "casdoor": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/casdoor.sh",
+      "install_script": "install/casdoor-install.sh"
+    },
+    "centos": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "os-base",
+      "ct_script": "ct/centos.sh",
+      "install_script": "install/centos-install.sh"
+    },
+    "certimate": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/certimate.sh",
+      "install_script": "install/certimate-install.sh"
+    },
+    "certmate": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/certmate.sh",
+      "install_script": "install/certmate-install.sh"
+    },
+    "chandra-ocr": {
+      "classification": "heretek-exclusive",
+      "uses_homebrew_tap": true,
+      "kind": "app",
+      "ct_script": "ct/chandra-ocr.sh",
+      "install_script": "install/chandra-ocr-install.sh",
+      "overlay": {
+        "ct": "heretek/overlays/ct/chandra-ocr.sh",
+        "install": "heretek/overlays/install/chandra-ocr-install.sh"
+      }
+    },
+    "changedetection": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/changedetection.sh",
+      "install_script": "install/changedetection-install.sh"
+    },
+    "channels": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/channels.sh",
+      "install_script": "install/channels-install.sh"
+    },
+    "chartdb": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/chartdb.sh",
+      "install_script": "install/chartdb-install.sh"
+    },
+    "chatto": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/chatto.sh",
+      "install_script": "install/chatto-install.sh"
+    },
+    "chatwoot": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/chatwoot.sh",
+      "install_script": "install/chatwoot-install.sh"
+    },
+    "checkmate": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/checkmate.sh",
+      "install_script": "install/checkmate-install.sh"
+    },
+    "checkmk": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/checkmk.sh",
+      "install_script": "install/checkmk-install.sh"
+    },
+    "chevereto": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/chevereto.sh",
+      "install_script": "install/chevereto-install.sh"
+    },
+    "chirpstack": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/chirpstack.sh",
+      "install_script": "install/chirpstack-install.sh"
+    },
+    "chroma": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/chroma.sh",
+      "install_script": "install/chroma-install.sh"
+    },
+    "cinephage": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/cinephage.sh",
+      "install_script": "install/cinephage-install.sh"
+    },
+    "clamav": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/clamav.sh",
+      "install_script": "install/clamav-install.sh"
+    },
+    "cleanuparr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/cleanuparr.sh",
+      "install_script": "install/cleanuparr-install.sh"
+    },
+    "clickhouse": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/clickhouse.sh",
+      "install_script": "install/clickhouse-install.sh"
+    },
+    "cliproxyapi": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/cliproxyapi.sh",
+      "install_script": "install/cliproxyapi-install.sh"
+    },
+    "cloudflare-ddns": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/cloudflare-ddns.sh",
+      "install_script": "install/cloudflare-ddns-install.sh"
+    },
+    "cloudflared": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/cloudflared.sh",
+      "install_script": "install/cloudflared-install.sh"
+    },
+    "cloudpanel": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/cloudpanel.sh",
+      "install_script": "install/cloudpanel-install.sh"
+    },
+    "cloudreve": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/cloudreve.sh",
+      "install_script": "install/cloudreve-install.sh"
+    },
+    "cockpit": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/cockpit.sh",
+      "install_script": "install/cockpit-install.sh"
+    },
+    "coder": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/coder.sh",
+      "install_script": "install/coder-install.sh"
+    },
+    "colanode": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/colanode.sh",
+      "install_script": "install/colanode-install.sh"
+    },
+    "comfyui": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/comfyui.sh",
+      "install_script": "install/comfyui-install.sh"
+    },
+    "commafeed": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/commafeed.sh",
+      "install_script": "install/commafeed-install.sh"
+    },
+    "configarr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/configarr.sh",
+      "install_script": "install/configarr-install.sh"
+    },
+    "convertx": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/convertx.sh",
+      "install_script": "install/convertx-install.sh"
+    },
+    "convex": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/convex.sh",
+      "install_script": "install/convex-install.sh"
+    },
+    "cookcli": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/cookcli.sh",
+      "install_script": "install/cookcli-install.sh"
+    },
+    "coredns": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/coredns.sh",
+      "install_script": "install/coredns-install.sh"
+    },
+    "cosmos": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/cosmos.sh",
+      "install_script": "install/cosmos-install.sh"
+    },
+    "crafty-controller": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/crafty-controller.sh",
+      "install_script": "install/crafty-controller-install.sh"
+    },
+    "cronicle": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/cronicle.sh",
+      "install_script": "install/cronicle-install.sh"
+    },
+    "cross-seed": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/cross-seed.sh",
+      "install_script": "install/cross-seed-install.sh"
+    },
+    "cryptpad": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/cryptpad.sh",
+      "install_script": "install/cryptpad-install.sh"
+    },
+    "cyberchef": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/cyberchef.sh",
+      "install_script": "install/cyberchef-install.sh"
+    },
+    "cypht": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/cypht.sh",
+      "install_script": "install/cypht-install.sh"
+    },
+    "dagu": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/dagu.sh",
+      "install_script": "install/dagu-install.sh"
+    },
+    "dashy": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/dashy.sh",
+      "install_script": "install/dashy-install.sh"
+    },
+    "databasement": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/databasement.sh",
+      "install_script": "install/databasement-install.sh"
+    },
+    "databasus": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/databasus.sh",
+      "install_script": "install/databasus-install.sh"
+    },
+    "dawarich": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/dawarich.sh",
+      "install_script": "install/dawarich-install.sh"
+    },
+    "ddclient": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/ddclient.sh",
+      "install_script": "install/ddclient-install.sh"
+    },
+    "ddns-updater": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/ddns-updater.sh",
+      "install_script": "install/ddns-updater-install.sh"
+    },
+    "debian": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "os-base",
+      "ct_script": "ct/debian.sh",
+      "install_script": "install/debian-install.sh"
+    },
+    "deconz": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/deconz.sh",
+      "install_script": "install/deconz-install.sh"
+    },
+    "decypharr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/decypharr.sh",
+      "install_script": "install/decypharr-install.sh"
+    },
+    "deemix": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/deemix.sh",
+      "install_script": "install/deemix-install.sh"
+    },
+    "defguard": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/defguard.sh",
+      "install_script": "install/defguard-install.sh"
+    },
+    "degoog": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/degoog.sh",
+      "install_script": "install/degoog-install.sh"
+    },
+    "deluge": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/deluge.sh",
+      "install_script": "install/deluge-install.sh"
+    },
+    "devuan": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "os-base",
+      "ct_script": "ct/devuan.sh",
+      "install_script": "install/devuan-install.sh"
+    },
+    "dietpi": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "os-base",
+      "ct_script": "ct/dietpi.sh",
+      "install_script": "install/dietpi-install.sh"
+    },
+    "directus": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/directus.sh",
+      "install_script": "install/directus-install.sh"
+    },
+    "discopanel": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/discopanel.sh",
+      "install_script": "install/discopanel-install.sh"
+    },
+    "discourse": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/discourse.sh",
+      "install_script": "install/discourse-install.sh"
+    },
+    "dispatcharr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/dispatcharr.sh",
+      "install_script": "install/dispatcharr-install.sh"
+    },
+    "docker": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/docker.sh",
+      "install_script": "install/docker-install.sh"
+    },
+    "dockge": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "addon-wrapper",
+      "ct_script": "ct/dockge.sh",
+      "install_script": null
+    },
+    "docling-serve": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/docling-serve.sh",
+      "install_script": "install/docling-serve-install.sh"
+    },
+    "docmost": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/docmost.sh",
+      "install_script": "install/docmost-install.sh"
+    },
+    "docspell": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/docspell.sh",
+      "install_script": "install/docspell-install.sh"
+    },
+    "docuseal": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/docuseal.sh",
+      "install_script": "install/docuseal-install.sh"
+    },
+    "dokploy": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "addon-wrapper",
+      "ct_script": "ct/dokploy.sh",
+      "install_script": null
+    },
+    "dokuwiki": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/dokuwiki.sh",
+      "install_script": "install/dokuwiki-install.sh"
+    },
+    "dolibarr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/dolibarr.sh",
+      "install_script": "install/dolibarr-install.sh"
+    },
+    "domain-locker": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/domain-locker.sh",
+      "install_script": "install/domain-locker-install.sh"
+    },
+    "domain-monitor": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/domain-monitor.sh",
+      "install_script": "install/domain-monitor-install.sh"
+    },
+    "donetick": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/donetick.sh",
+      "install_script": "install/donetick-install.sh"
+    },
+    "dotnetaspwebapi": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/dotnetaspwebapi.sh",
+      "install_script": "install/dotnetaspwebapi-install.sh"
+    },
+    "downtify": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/downtify.sh",
+      "install_script": "install/downtify-install.sh"
+    },
+    "drawdb": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/drawdb.sh",
+      "install_script": "install/drawdb-install.sh"
+    },
+    "drawio": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/drawio.sh",
+      "install_script": "install/drawio-install.sh"
+    },
+    "dreeve": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/dreeve.sh",
+      "install_script": "install/dreeve-install.sh"
+    },
+    "droppedneedle": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/droppedneedle.sh",
+      "install_script": "install/droppedneedle-install.sh"
+    },
+    "duplicati": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/duplicati.sh",
+      "install_script": "install/duplicati-install.sh"
+    },
+    "dynacat": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/dynacat.sh",
+      "install_script": "install/dynacat-install.sh"
+    },
+    "easyappointments": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/easyappointments.sh",
+      "install_script": "install/easyappointments-install.sh"
+    },
+    "ebusd": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/ebusd.sh",
+      "install_script": "install/ebusd-install.sh"
+    },
+    "edgeever": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/edgeever.sh",
+      "install_script": "install/edgeever-install.sh"
+    },
+    "elasticsearch": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/elasticsearch.sh",
+      "install_script": "install/elasticsearch-install.sh"
+    },
+    "elementsynapse": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/elementsynapse.sh",
+      "install_script": "install/elementsynapse-install.sh"
+    },
+    "emby": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/emby.sh",
+      "install_script": "install/emby-install.sh"
+    },
+    "emdash": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/emdash.sh",
+      "install_script": "install/emdash-install.sh"
+    },
+    "emqx": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/emqx.sh",
+      "install_script": "install/emqx-install.sh"
+    },
+    "endurain": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/endurain.sh",
+      "install_script": "install/endurain-install.sh"
+    },
+    "engram": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/engram.sh",
+      "install_script": "install/engram-install.sh"
+    },
+    "erpnext": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/erpnext.sh",
+      "install_script": "install/erpnext-install.sh"
+    },
+    "ersatztv": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/ersatztv.sh",
+      "install_script": "install/ersatztv-install.sh"
+    },
+    "espconnect": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/espconnect.sh",
+      "install_script": "install/espconnect-install.sh"
+    },
+    "esphome": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/esphome.sh",
+      "install_script": "install/esphome-install.sh"
+    },
+    "espocrm": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/espocrm.sh",
+      "install_script": "install/espocrm-install.sh"
+    },
+    "etherpad": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/etherpad.sh",
+      "install_script": "install/etherpad-install.sh"
+    },
+    "euro-office": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/euro-office.sh",
+      "install_script": "install/euro-office-install.sh"
+    },
+    "evcc": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/evcc.sh",
+      "install_script": "install/evcc-install.sh"
+    },
+    "excalidash": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/excalidash.sh",
+      "install_script": "install/excalidash-install.sh"
+    },
+    "excalidraw": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/excalidraw.sh",
+      "install_script": "install/excalidraw-install.sh"
+    },
+    "ezbookkeeping": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/ezbookkeeping.sh",
+      "install_script": "install/ezbookkeeping-install.sh"
+    },
+    "factorio": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/factorio.sh",
+      "install_script": "install/factorio-install.sh"
+    },
+    "faraday": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/faraday.sh",
+      "install_script": "install/faraday-install.sh"
+    },
+    "fedora": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "os-base",
+      "ct_script": "ct/fedora.sh",
+      "install_script": "install/fedora-install.sh"
+    },
+    "feishin": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/feishin.sh",
+      "install_script": "install/feishin-install.sh"
+    },
+    "fhem": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/fhem.sh",
+      "install_script": "install/fhem-install.sh"
+    },
+    "fileflows": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/fileflows.sh",
+      "install_script": "install/fileflows-install.sh"
+    },
+    "firecrawl": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/firecrawl.sh",
+      "install_script": "install/firecrawl-install.sh"
+    },
+    "firefly": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/firefly.sh",
+      "install_script": "install/firefly-install.sh"
+    },
+    "firefox-syncserver": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/firefox-syncserver.sh",
+      "install_script": "install/firefox-syncserver-install.sh"
+    },
+    "fireshare": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/fireshare.sh",
+      "install_script": "install/fireshare-install.sh"
+    },
+    "fladder": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/fladder.sh",
+      "install_script": "install/fladder-install.sh"
+    },
+    "flame": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/flame.sh",
+      "install_script": "install/flame-install.sh"
+    },
+    "flaresolverr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/flaresolverr.sh",
+      "install_script": "install/flaresolverr-install.sh"
+    },
+    "flatnotes": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/flatnotes.sh",
+      "install_script": "install/flatnotes-install.sh"
+    },
+    "fleet": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/fleet.sh",
+      "install_script": "install/fleet-install.sh"
+    },
+    "floppy": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/floppy.sh",
+      "install_script": "install/floppy-install.sh"
+    },
+    "fluid-calendar": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/fluid-calendar.sh",
+      "install_script": "install/fluid-calendar-install.sh"
+    },
+    "fluxer": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/fluxer.sh",
+      "install_script": "install/fluxer-install.sh"
+    },
+    "fmd-server": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/fmd-server.sh",
+      "install_script": "install/fmd-server-install.sh"
+    },
+    "foldergram": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/foldergram.sh",
+      "install_script": "install/foldergram-install.sh"
+    },
+    "foldingathome": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/foldingathome.sh",
+      "install_script": "install/foldingathome-install.sh"
+    },
+    "forgejo-runner": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/forgejo-runner.sh",
+      "install_script": "install/forgejo-runner-install.sh"
+    },
+    "forgejo": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/forgejo.sh",
+      "install_script": "install/forgejo-install.sh"
+    },
+    "formbricks": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/formbricks.sh",
+      "install_script": "install/formbricks-install.sh"
+    },
+    "freepbx": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/freepbx.sh",
+      "install_script": "install/freepbx-install.sh"
+    },
+    "freescout": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/freescout.sh",
+      "install_script": "install/freescout-install.sh"
+    },
+    "freshrss": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/freshrss.sh",
+      "install_script": "install/freshrss-install.sh"
+    },
+    "frigate": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/frigate.sh",
+      "install_script": "install/frigate-install.sh"
+    },
+    "fumadocs": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/fumadocs.sh",
+      "install_script": "install/fumadocs-install.sh"
+    },
+    "garage": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/garage.sh",
+      "install_script": "install/garage-install.sh"
+    },
+    "gatus": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/gatus.sh",
+      "install_script": "install/gatus-install.sh"
+    },
+    "gentoo": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "os-base",
+      "ct_script": "ct/gentoo.sh",
+      "install_script": "install/gentoo-install.sh"
+    },
+    "geopulse": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/geopulse.sh",
+      "install_script": "install/geopulse-install.sh"
+    },
+    "ghostfolio": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/ghostfolio.sh",
+      "install_script": "install/ghostfolio-install.sh"
+    },
+    "gitea-mirror": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/gitea-mirror.sh",
+      "install_script": "install/gitea-mirror-install.sh"
+    },
+    "gitea-runner": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/gitea-runner.sh",
+      "install_script": "install/gitea-runner-install.sh"
+    },
+    "gitea": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/gitea.sh",
+      "install_script": "install/gitea-install.sh"
+    },
+    "github-runner": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/github-runner.sh",
+      "install_script": "install/github-runner-install.sh"
+    },
+    "gitlab": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/gitlab.sh",
+      "install_script": "install/gitlab-install.sh"
+    },
+    "glance": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/glance.sh",
+      "install_script": "install/glance-install.sh"
+    },
+    "globaleaks": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/globaleaks.sh",
+      "install_script": "install/globaleaks-install.sh"
+    },
+    "glpi": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/glpi.sh",
+      "install_script": "install/glpi-install.sh"
+    },
+    "gluetun": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/gluetun.sh",
+      "install_script": "install/gluetun-install.sh"
+    },
+    "gns3": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/gns3.sh",
+      "install_script": "install/gns3-install.sh"
+    },
+    "go2rtc": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/go2rtc.sh",
+      "install_script": "install/go2rtc-install.sh"
+    },
+    "goatcounter": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/goatcounter.sh",
+      "install_script": "install/goatcounter-install.sh"
+    },
+    "godoxy": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/godoxy.sh",
+      "install_script": "install/godoxy-install.sh"
+    },
+    "gogs": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/gogs.sh",
+      "install_script": "install/gogs-install.sh"
+    },
+    "gokapi": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/gokapi.sh",
+      "install_script": "install/gokapi-install.sh"
+    },
+    "gopeed": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/gopeed.sh",
+      "install_script": "install/gopeed-install.sh"
+    },
+    "gotenberg": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/gotenberg.sh",
+      "install_script": "install/gotenberg-install.sh"
+    },
+    "gotify": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/gotify.sh",
+      "install_script": "install/gotify-install.sh"
+    },
+    "gowa": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/gowa.sh",
+      "install_script": "install/gowa-install.sh"
+    },
+    "grafana": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/grafana.sh",
+      "install_script": "install/grafana-install.sh"
+    },
+    "gramps-web": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/gramps-web.sh",
+      "install_script": "install/gramps-web-install.sh"
+    },
+    "grav": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/grav.sh",
+      "install_script": "install/grav-install.sh"
+    },
+    "graylog": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/graylog.sh",
+      "install_script": "install/graylog-install.sh"
+    },
+    "grimmory": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/grimmory.sh",
+      "install_script": "install/grimmory-install.sh"
+    },
+    "grist": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/grist.sh",
+      "install_script": "install/grist-install.sh"
+    },
+    "grocy": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/grocy.sh",
+      "install_script": "install/grocy-install.sh"
+    },
+    "guardian": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/guardian.sh",
+      "install_script": "install/guardian-install.sh"
+    },
+    "gufo": {
+      "classification": "heretek-exclusive",
+      "uses_homebrew_tap": true,
+      "kind": "app",
+      "ct_script": "ct/gufo.sh",
+      "install_script": "install/gufo-install.sh",
+      "overlay": {
+        "ct": "heretek/overlays/ct/gufo.sh",
+        "install": "heretek/overlays/install/gufo-install.sh"
+      }
+    },
+    "gwn-manager": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/gwn-manager.sh",
+      "install_script": "install/gwn-manager-install.sh"
+    },
+    "hammer": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/hammer.sh",
+      "install_script": "install/hammer-install.sh"
+    },
+    "haproxy": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/haproxy.sh",
+      "install_script": "install/haproxy-install.sh"
+    },
+    "hatchet": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/hatchet.sh",
+      "install_script": "install/hatchet-install.sh"
+    },
+    "headscale": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/headscale.sh",
+      "install_script": "install/headscale-install.sh"
+    },
+    "healthchecks": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/healthchecks.sh",
+      "install_script": "install/healthchecks-install.sh"
+    },
+    "hedgedoc": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/hedgedoc.sh",
+      "install_script": "install/hedgedoc-install.sh"
+    },
+    "heimdall-dashboard": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/heimdall-dashboard.sh",
+      "install_script": "install/heimdall-dashboard-install.sh"
+    },
+    "hermesagent": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/hermesagent.sh",
+      "install_script": "install/hermesagent-install.sh"
+    },
+    "hev-socks5-server": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/hev-socks5-server.sh",
+      "install_script": "install/hev-socks5-server-install.sh"
+    },
+    "hindsight": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/hindsight.sh",
+      "install_script": "install/hindsight-install.sh"
+    },
+    "hister": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "upstream-tombstone",
+      "ct_script": "ct/hister.sh",
+      "install_script": null
+    },
+    "hivemq": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/hivemq.sh",
+      "install_script": "install/hivemq-install.sh"
+    },
+    "homarr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/homarr.sh",
+      "install_script": "install/homarr-install.sh"
+    },
+    "homeassistant": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/homeassistant.sh",
+      "install_script": "install/homeassistant-install.sh"
+    },
+    "homebox": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/homebox.sh",
+      "install_script": "install/homebox-install.sh"
+    },
+    "homebridge": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/homebridge.sh",
+      "install_script": "install/homebridge-install.sh"
+    },
+    "homelable": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/homelable.sh",
+      "install_script": "install/homelable-install.sh"
+    },
+    "homepage": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/homepage.sh",
+      "install_script": "install/homepage-install.sh"
+    },
+    "homer": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/homer.sh",
+      "install_script": "install/homer-install.sh"
+    },
+    "hometube": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/hometube.sh",
+      "install_script": "install/hometube-install.sh"
+    },
+    "honcho": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/honcho.sh",
+      "install_script": "install/honcho-install.sh"
+    },
+    "hoodik": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/hoodik.sh",
+      "install_script": "install/hoodik-install.sh"
+    },
+    "hortusfox": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/hortusfox.sh",
+      "install_script": "install/hortusfox-install.sh"
+    },
+    "hyperhdr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/hyperhdr.sh",
+      "install_script": "install/hyperhdr-install.sh"
+    },
+    "hyperion": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/hyperion.sh",
+      "install_script": "install/hyperion-install.sh"
+    },
+    "ideon": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/ideon.sh",
+      "install_script": "install/ideon-install.sh"
+    },
+    "ignis": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/ignis.sh",
+      "install_script": "install/ignis-install.sh"
+    },
+    "igotify": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/igotify.sh",
+      "install_script": "install/igotify-install.sh"
+    },
+    "immich": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/immich.sh",
+      "install_script": "install/immich-install.sh"
+    },
+    "immichframe": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/immichframe.sh",
+      "install_script": "install/immichframe-install.sh"
+    },
+    "infisical": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/infisical.sh",
+      "install_script": "install/infisical-install.sh"
+    },
+    "influxdb": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/influxdb.sh",
+      "install_script": "install/influxdb-install.sh"
+    },
+    "inngest": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/inngest.sh",
+      "install_script": "install/inngest-install.sh"
+    },
+    "inspircd": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/inspircd.sh",
+      "install_script": "install/inspircd-install.sh"
+    },
+    "inventree": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/inventree.sh",
+      "install_script": "install/inventree-install.sh"
+    },
+    "investbrain": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/investbrain.sh",
+      "install_script": "install/investbrain-install.sh"
+    },
+    "invidious": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/invidious.sh",
+      "install_script": "install/invidious-install.sh"
+    },
+    "invoiceninja": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/invoiceninja.sh",
+      "install_script": "install/invoiceninja-install.sh"
+    },
+    "invoiceshelf": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/invoiceshelf.sh",
+      "install_script": "install/invoiceshelf-install.sh"
+    },
+    "iobroker": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/iobroker.sh",
+      "install_script": "install/iobroker-install.sh"
+    },
+    "ironclaw": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/ironclaw.sh",
+      "install_script": "install/ironclaw-install.sh"
+    },
+    "isponsorblocktv": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/isponsorblocktv.sh",
+      "install_script": "install/isponsorblocktv-install.sh"
+    },
+    "itsm-ng": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/itsm-ng.sh",
+      "install_script": "install/itsm-ng-install.sh"
+    },
+    "iventoy": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/iventoy.sh",
+      "install_script": "install/iventoy-install.sh"
+    },
+    "jackett": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/jackett.sh",
+      "install_script": "install/jackett-install.sh"
+    },
+    "jdownloader": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/jdownloader.sh",
+      "install_script": "install/jdownloader-install.sh"
+    },
+    "jellyfin": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/jellyfin.sh",
+      "install_script": "install/jellyfin-install.sh"
+    },
+    "jellyseerr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "migration-stub",
+      "ct_script": "ct/jellyseerr.sh",
+      "install_script": null,
+      "migration_target": "seerr"
+    },
+    "jenkins": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/jenkins.sh",
+      "install_script": "install/jenkins-install.sh"
+    },
+    "jitsi-meet": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/jitsi-meet.sh",
+      "install_script": "install/jitsi-meet-install.sh"
+    },
+    "joomla": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/joomla.sh",
+      "install_script": "install/joomla-install.sh"
+    },
+    "joplin-server": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/joplin-server.sh",
+      "install_script": "install/joplin-server-install.sh"
+    },
+    "jotty": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/jotty.sh",
+      "install_script": "install/jotty-install.sh"
+    },
+    "journiv": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/journiv.sh",
+      "install_script": "install/journiv-install.sh"
+    },
+    "jumpserver": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/jumpserver.sh",
+      "install_script": "install/jumpserver-install.sh"
+    },
+    "jupyternotebook": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/jupyternotebook.sh",
+      "install_script": "install/jupyternotebook-install.sh"
+    },
+    "kalilinux": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "os-base",
+      "ct_script": "ct/kalilinux.sh",
+      "install_script": "install/kalilinux-install.sh"
+    },
+    "kan": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/kan.sh",
+      "install_script": "install/kan-install.sh"
+    },
+    "kaneo": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/kaneo.sh",
+      "install_script": "install/kaneo-install.sh"
+    },
+    "kapowarr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/kapowarr.sh",
+      "install_script": "install/kapowarr-install.sh"
+    },
+    "karakeep": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/karakeep.sh",
+      "install_script": "install/karakeep-install.sh"
+    },
+    "kasm": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/kasm.sh",
+      "install_script": "install/kasm-install.sh"
+    },
+    "kavita": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/kavita.sh",
+      "install_script": "install/kavita-install.sh"
+    },
+    "keeper": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/keeper.sh",
+      "install_script": "install/keeper-install.sh"
+    },
+    "keycloak": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/keycloak.sh",
+      "install_script": "install/keycloak-install.sh"
+    },
+    "kima-hub": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/kima-hub.sh",
+      "install_script": "install/kima-hub-install.sh"
+    },
+    "kimai": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/kimai.sh",
+      "install_script": "install/kimai-install.sh"
+    },
+    "kitchenowl": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/kitchenowl.sh",
+      "install_script": "install/kitchenowl-install.sh"
+    },
+    "kiwix": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/kiwix.sh",
+      "install_script": "install/kiwix-install.sh"
+    },
+    "koel": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/koel.sh",
+      "install_script": "install/koel-install.sh"
+    },
+    "koffan": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/koffan.sh",
+      "install_script": "install/koffan-install.sh"
+    },
+    "koillection": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/koillection.sh",
+      "install_script": "install/koillection-install.sh"
+    },
+    "kometa": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/kometa.sh",
+      "install_script": "install/kometa-install.sh"
+    },
+    "komga": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/komga.sh",
+      "install_script": "install/komga-install.sh"
+    },
+    "komodo": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "addon-wrapper",
+      "ct_script": "ct/komodo.sh",
+      "install_script": null
+    },
+    "kopia": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/kopia.sh",
+      "install_script": "install/kopia-install.sh"
+    },
+    "kubo": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/kubo.sh",
+      "install_script": "install/kubo-install.sh"
+    },
+    "kutt": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/kutt.sh",
+      "install_script": "install/kutt-install.sh"
+    },
+    "kyojin": {
+      "classification": "heretek-exclusive",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/kyojin.sh",
+      "install_script": "install/kyojin-install.sh",
+      "overlay": {
+        "ct": "heretek/overlays/ct/kyojin.sh",
+        "install": "heretek/overlays/install/kyojin-install.sh"
+      }
+    },
+    "kyoo": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/kyoo.sh",
+      "install_script": "install/kyoo-install.sh"
+    },
+    "langflow": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/langflow.sh",
+      "install_script": "install/langflow-install.sh"
+    },
+    "langfuse": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/langfuse.sh",
+      "install_script": "install/langfuse-install.sh"
+    },
+    "languagetool": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/languagetool.sh",
+      "install_script": "install/languagetool-install.sh"
+    },
+    "lazylibrarian": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/lazylibrarian.sh",
+      "install_script": "install/lazylibrarian-install.sh"
+    },
+    "leafwiki": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/leafwiki.sh",
+      "install_script": "install/leafwiki-install.sh"
+    },
+    "leantime": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/leantime.sh",
+      "install_script": "install/leantime-install.sh"
+    },
+    "lemonade-server": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/lemonade-server.sh",
+      "install_script": "install/lemonade-server-install.sh"
+    },
+    "libosmos": {
+      "classification": "heretek-exclusive",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/libosmos.sh",
+      "install_script": "install/libosmos-install.sh",
+      "overlay": {
+        "ct": "heretek/overlays/ct/libosmos.sh",
+        "install": "heretek/overlays/install/libosmos-install.sh"
+      },
+      "support_files": [
+        "install/libosmos-update.sh"
+      ]
+    },
+    "librechat": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/librechat.sh",
+      "install_script": "install/librechat-install.sh"
+    },
+    "libredbstudio": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/libredbstudio.sh",
+      "install_script": "install/libredbstudio-install.sh"
+    },
+    "librenms": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/librenms.sh",
+      "install_script": "install/librenms-install.sh"
+    },
+    "librespeed-rust": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/librespeed-rust.sh",
+      "install_script": "install/librespeed-rust-install.sh"
+    },
+    "libretranslate": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/libretranslate.sh",
+      "install_script": "install/libretranslate-install.sh"
+    },
+    "lidarr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/lidarr.sh",
+      "install_script": "install/lidarr-install.sh"
+    },
+    "lidify": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/lidify.sh",
+      "install_script": "install/lidify-install.sh"
+    },
+    "limesurvey": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/limesurvey.sh",
+      "install_script": "install/limesurvey-install.sh"
+    },
+    "lingarr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/lingarr.sh",
+      "install_script": "install/lingarr-install.sh"
+    },
+    "linkding": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/linkding.sh",
+      "install_script": "install/linkding-install.sh"
+    },
+    "linkstack": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/linkstack.sh",
+      "install_script": "install/linkstack-install.sh"
+    },
+    "linkwarden": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/linkwarden.sh",
+      "install_script": "install/linkwarden-install.sh"
+    },
+    "linuxmint": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "os-base",
+      "ct_script": "ct/linuxmint.sh",
+      "install_script": "install/linuxmint-install.sh"
+    },
+    "listenarr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/listenarr.sh",
+      "install_script": "install/listenarr-install.sh"
+    },
+    "listmonk": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/listmonk.sh",
+      "install_script": "install/listmonk-install.sh"
+    },
+    "litellm": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "upstream-tombstone",
+      "ct_script": "ct/litellm.sh",
+      "install_script": null
+    },
+    "livebook": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/livebook.sh",
+      "install_script": "install/livebook-install.sh"
+    },
+    "lldap": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/lldap.sh",
+      "install_script": "install/lldap-install.sh"
+    },
+    "lobehub": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/lobehub.sh",
+      "install_script": "install/lobehub-install.sh"
+    },
+    "localagi": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/localagi.sh",
+      "install_script": "install/localagi-install.sh"
+    },
+    "localai": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/localai.sh",
+      "install_script": "install/localai-install.sh"
+    },
+    "logseq": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/logseq.sh",
+      "install_script": "install/logseq-install.sh"
+    },
+    "loki": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/loki.sh",
+      "install_script": "install/loki-install.sh"
+    },
+    "lubelogger": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/lubelogger.sh",
+      "install_script": "install/lubelogger-install.sh"
+    },
+    "lychee": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/lychee.sh",
+      "install_script": "install/lychee-install.sh"
+    },
+    "lyrionmusicserver": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/lyrionmusicserver.sh",
+      "install_script": "install/lyrionmusicserver-install.sh"
+    },
+    "mafl": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/mafl.sh",
+      "install_script": "install/mafl-install.sh"
+    },
+    "magicmirror": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/magicmirror.sh",
+      "install_script": "install/magicmirror-install.sh"
+    },
+    "mail-archiver": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/mail-archiver.sh",
+      "install_script": "install/mail-archiver-install.sh"
+    },
+    "mailpit": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/mailpit.sh",
+      "install_script": "install/mailpit-install.sh"
+    },
+    "maintainerr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/maintainerr.sh",
+      "install_script": "install/maintainerr-install.sh"
+    },
+    "managemydamnlife": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/managemydamnlife.sh",
+      "install_script": "install/managemydamnlife-install.sh"
+    },
+    "manyfold": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/manyfold.sh",
+      "install_script": "install/manyfold-install.sh"
+    },
+    "mariadb": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/mariadb.sh",
+      "install_script": "install/mariadb-install.sh"
+    },
+    "marimo": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/marimo.sh",
+      "install_script": "install/marimo-install.sh"
+    },
+    "martin": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/martin.sh",
+      "install_script": "install/martin-install.sh"
+    },
+    "mastodon": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/mastodon.sh",
+      "install_script": "install/mastodon-install.sh"
+    },
+    "mathesar": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/mathesar.sh",
+      "install_script": "install/mathesar-install.sh"
+    },
+    "matomo": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/matomo.sh",
+      "install_script": "install/matomo-install.sh"
+    },
+    "matter-hub": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/matter-hub.sh",
+      "install_script": "install/matter-hub-install.sh"
+    },
+    "matter-server": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/matter-server.sh",
+      "install_script": "install/matter-server-install.sh"
+    },
+    "matterbridge": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/matterbridge.sh",
+      "install_script": "install/matterbridge-install.sh"
+    },
+    "matterjs-server": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/matterjs-server.sh",
+      "install_script": "install/matterjs-server-install.sh"
+    },
+    "mattermost": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/mattermost.sh",
+      "install_script": "install/mattermost-install.sh"
+    },
+    "mealie": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/mealie.sh",
+      "install_script": "install/mealie-install.sh"
+    },
+    "mediamanager": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/mediamanager.sh",
+      "install_script": "install/mediamanager-install.sh"
+    },
+    "mediamtx": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/mediamtx.sh",
+      "install_script": "install/mediamtx-install.sh"
+    },
+    "mediawiki": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/mediawiki.sh",
+      "install_script": "install/mediawiki-install.sh"
+    },
+    "medusa": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/medusa.sh",
+      "install_script": "install/medusa-install.sh"
+    },
+    "meilisearch": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/meilisearch.sh",
+      "install_script": "install/meilisearch-install.sh"
+    },
+    "memos": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/memos.sh",
+      "install_script": "install/memos-install.sh"
+    },
+    "meshcentral": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/meshcentral.sh",
+      "install_script": "install/meshcentral-install.sh"
+    },
+    "metabase": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/metabase.sh",
+      "install_script": "install/metabase-install.sh"
+    },
+    "metube": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/metube.sh",
+      "install_script": "install/metube-install.sh"
+    },
+    "minarca": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/minarca.sh",
+      "install_script": "install/minarca-install.sh"
+    },
+    "mini-qr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/mini-qr.sh",
+      "install_script": "install/mini-qr-install.sh"
+    },
+    "miniflux": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/miniflux.sh",
+      "install_script": "install/miniflux-install.sh"
+    },
+    "minio": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "upstream-tombstone",
+      "ct_script": "ct/minio.sh",
+      "install_script": null
+    },
+    "minthcm": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/minthcm.sh",
+      "install_script": "install/minthcm-install.sh"
+    },
+    "mongodb": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/mongodb.sh",
+      "install_script": "install/mongodb-install.sh"
+    },
+    "monica": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/monica.sh",
+      "install_script": "install/monica-install.sh"
+    },
+    "motioneye": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/motioneye.sh",
+      "install_script": "install/motioneye-install.sh"
+    },
+    "mqtt": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/mqtt.sh",
+      "install_script": "install/mqtt-install.sh"
+    },
+    "mumble": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/mumble.sh",
+      "install_script": "install/mumble-install.sh"
+    },
+    "musicgrabber": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/musicgrabber.sh",
+      "install_script": "install/musicgrabber-install.sh"
+    },
+    "musicseerr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "upstream-tombstone",
+      "ct_script": "ct/musicseerr.sh",
+      "install_script": null
+    },
+    "myip": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/myip.sh",
+      "install_script": "install/myip-install.sh"
+    },
+    "mylar3": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/mylar3.sh",
+      "install_script": "install/mylar3-install.sh"
+    },
+    "myspeed": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/myspeed.sh",
+      "install_script": "install/myspeed-install.sh"
+    },
+    "mysql": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/mysql.sh",
+      "install_script": "install/mysql-install.sh"
+    },
+    "n8n": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/n8n.sh",
+      "install_script": "install/n8n-install.sh"
+    },
+    "nagios": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/nagios.sh",
+      "install_script": "install/nagios-install.sh"
+    },
+    "nametag": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/nametag.sh",
+      "install_script": "install/nametag-install.sh"
+    },
+    "navidrome": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/navidrome.sh",
+      "install_script": "install/navidrome-install.sh"
+    },
+    "neko": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/neko.sh",
+      "install_script": "install/neko-install.sh"
+    },
+    "neo4j": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/neo4j.sh",
+      "install_script": "install/neo4j-install.sh"
+    },
+    "netalertx": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/netalertx.sh",
+      "install_script": "install/netalertx-install.sh"
+    },
+    "netbird": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/netbird.sh",
+      "install_script": "install/netbird-install.sh"
+    },
+    "netboot-xyz": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/netboot-xyz.sh",
+      "install_script": "install/netboot-xyz-install.sh"
+    },
+    "netbox": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/netbox.sh",
+      "install_script": "install/netbox-install.sh"
+    },
+    "netronome": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/netronome.sh",
+      "install_script": "install/netronome-install.sh"
+    },
+    "netvisor": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "resolved-upstream-alias",
+      "ct_script": "ct/netvisor.sh",
+      "install_script": "install/scanopy-install.sh"
+    },
+    "networkoptimizer": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/networkoptimizer.sh",
+      "install_script": "install/networkoptimizer-install.sh"
+    },
+    "new-api": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/new-api.sh",
+      "install_script": "install/new-api-install.sh"
+    },
+    "newt": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/newt.sh",
+      "install_script": "install/newt-install.sh"
+    },
+    "nextcloudpi": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/nextcloudpi.sh",
+      "install_script": "install/nextcloudpi-install.sh"
+    },
+    "nextdns": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/nextdns.sh",
+      "install_script": "install/nextdns-install.sh"
+    },
+    "nexterm": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/nexterm.sh",
+      "install_script": "install/nexterm-install.sh"
+    },
+    "nextexplorer": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/nextexplorer.sh",
+      "install_script": "install/nextexplorer-install.sh"
+    },
+    "nextpvr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/nextpvr.sh",
+      "install_script": "install/nextpvr-install.sh"
+    },
+    "nezha": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/nezha.sh",
+      "install_script": "install/nezha-install.sh"
+    },
+    "nginx-ui": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/nginx-ui.sh",
+      "install_script": "install/nginx-ui-install.sh"
+    },
+    "nginxproxymanager": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/nginxproxymanager.sh",
+      "install_script": "install/nginxproxymanager-install.sh"
+    },
+    "nightingale": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/nightingale.sh",
+      "install_script": "install/nightingale-install.sh"
+    },
+    "nightscout": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/nightscout.sh",
+      "install_script": "install/nightscout-install.sh"
+    },
+    "nocobase": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/nocobase.sh",
+      "install_script": "install/nocobase-install.sh"
+    },
+    "node-red": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/node-red.sh",
+      "install_script": "install/node-red-install.sh"
+    },
+    "nodebb": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/nodebb.sh",
+      "install_script": "install/nodebb-install.sh"
+    },
+    "nodecast-tv": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/nodecast-tv.sh",
+      "install_script": "install/nodecast-tv-install.sh"
+    },
+    "nogon": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/nogon.sh",
+      "install_script": "install/nogon-install.sh"
+    },
+    "norish": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/norish.sh",
+      "install_script": "install/norish-install.sh"
+    },
+    "notediscovery": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/notediscovery.sh",
+      "install_script": "install/notediscovery-install.sh"
+    },
+    "notemark": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/notemark.sh",
+      "install_script": "install/notemark-install.sh"
+    },
+    "notifiarr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/notifiarr.sh",
+      "install_script": "install/notifiarr-install.sh"
+    },
+    "npmplus": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/npmplus.sh",
+      "install_script": "install/npmplus-install.sh"
+    },
+    "ntfy": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/ntfy.sh",
+      "install_script": "install/ntfy-install.sh"
+    },
+    "ntopng": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/ntopng.sh",
+      "install_script": "install/ntopng-install.sh"
+    },
+    "nxwitness": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/nxwitness.sh",
+      "install_script": "install/nxwitness-install.sh"
+    },
+    "nzbget": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/nzbget.sh",
+      "install_script": "install/nzbget-install.sh"
+    },
+    "oauth2-proxy": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/oauth2-proxy.sh",
+      "install_script": "install/oauth2-proxy-install.sh"
+    },
+    "obico": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/obico.sh",
+      "install_script": "install/obico-install.sh"
+    },
+    "obsidian-livesync": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/obsidian-livesync.sh",
+      "install_script": "install/obsidian-livesync-install.sh"
+    },
+    "octoprint": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/octoprint.sh",
+      "install_script": "install/octoprint-install.sh"
+    },
+    "odoo": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/odoo.sh",
+      "install_script": "install/odoo-install.sh"
+    },
+    "ollama": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/ollama.sh",
+      "install_script": "install/ollama-install.sh"
+    },
+    "omada": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/omada.sh",
+      "install_script": "install/omada-install.sh"
+    },
+    "ombi": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/ombi.sh",
+      "install_script": "install/ombi-install.sh"
+    },
+    "omniroute": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/omniroute.sh",
+      "install_script": "install/omniroute-install.sh"
+    },
+    "omnitools": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/omnitools.sh",
+      "install_script": "install/omnitools-install.sh"
+    },
+    "omv": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/omv.sh",
+      "install_script": "install/omv-install.sh"
+    },
+    "onedev": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/onedev.sh",
+      "install_script": "install/onedev-install.sh"
+    },
+    "onetimesecret": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/onetimesecret.sh",
+      "install_script": "install/onetimesecret-install.sh"
+    },
+    "onlyoffice": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/onlyoffice.sh",
+      "install_script": "install/onlyoffice-install.sh"
+    },
+    "open-archiver": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/open-archiver.sh",
+      "install_script": "install/open-archiver-install.sh"
+    },
+    "openbao": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/openbao.sh",
+      "install_script": "install/openbao-install.sh"
+    },
+    "opencloud": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/opencloud.sh",
+      "install_script": "install/opencloud-install.sh"
+    },
+    "openeuler": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "os-base",
+      "ct_script": "ct/openeuler.sh",
+      "install_script": "install/openeuler-install.sh"
+    },
+    "opengist": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/opengist.sh",
+      "install_script": "install/opengist-install.sh"
+    },
+    "opengym": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/opengym.sh",
+      "install_script": "install/opengym-install.sh"
+    },
+    "openhab": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/openhab.sh",
+      "install_script": "install/openhab-install.sh"
+    },
+    "openlist": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/openlist.sh",
+      "install_script": "install/openlist-install.sh"
+    },
+    "openobserve": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/openobserve.sh",
+      "install_script": "install/openobserve-install.sh"
+    },
+    "openproject": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/openproject.sh",
+      "install_script": "install/openproject-install.sh"
+    },
+    "opensuse": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "os-base",
+      "ct_script": "ct/opensuse.sh",
+      "install_script": "install/opensuse-install.sh"
+    },
+    "openthread-br": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/openthread-br.sh",
+      "install_script": "install/openthread-br-install.sh"
+    },
+    "openviking": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/openviking.sh",
+      "install_script": "install/openviking-install.sh"
+    },
+    "openwa": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/openwa.sh",
+      "install_script": "install/openwa-install.sh"
+    },
+    "openwebui": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/openwebui.sh",
+      "install_script": "install/openwebui-install.sh"
+    },
+    "openziti-controller": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/openziti-controller.sh",
+      "install_script": "install/openziti-controller-install.sh"
+    },
+    "openziti-tunnel": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/openziti-tunnel.sh",
+      "install_script": "install/openziti-tunnel-install.sh"
+    },
+    "oraclelinux": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "os-base",
+      "ct_script": "ct/oraclelinux.sh",
+      "install_script": "install/oraclelinux-install.sh"
+    },
+    "orb": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/orb.sh",
+      "install_script": "install/orb-install.sh"
+    },
+    "organizr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/organizr.sh",
+      "install_script": "install/organizr-install.sh"
+    },
+    "ots": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/ots.sh",
+      "install_script": "install/ots-install.sh"
+    },
+    "outline": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/outline.sh",
+      "install_script": "install/outline-install.sh"
+    },
+    "overseerr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "migration-stub",
+      "ct_script": "ct/overseerr.sh",
+      "install_script": null,
+      "migration_target": "seerr"
+    },
+    "owncast": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/owncast.sh",
+      "install_script": "install/owncast-install.sh"
+    },
+    "ownfoil": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/ownfoil.sh",
+      "install_script": "install/ownfoil-install.sh"
+    },
+    "owntracks-recorder": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/owntracks-recorder.sh",
+      "install_script": "install/owntracks-recorder-install.sh"
+    },
+    "oxicloud": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/oxicloud.sh",
+      "install_script": "install/oxicloud-install.sh"
+    },
+    "pairdrop": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/pairdrop.sh",
+      "install_script": "install/pairdrop-install.sh"
+    },
+    "pancakeslicer": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/pancakeslicer.sh",
+      "install_script": "install/pancakeslicer-install.sh"
+    },
+    "pangolin": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/pangolin.sh",
+      "install_script": "install/pangolin-install.sh"
+    },
+    "paperclip": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/paperclip.sh",
+      "install_script": "install/paperclip-install.sh"
+    },
+    "paperless-ai": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/paperless-ai.sh",
+      "install_script": "install/paperless-ai-install.sh"
+    },
+    "paperless-gpt": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/paperless-gpt.sh",
+      "install_script": "install/paperless-gpt-install.sh"
+    },
+    "paperless-ngx": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/paperless-ngx.sh",
+      "install_script": "install/paperless-ngx-install.sh"
+    },
+    "papra": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/papra.sh",
+      "install_script": "install/papra-install.sh"
+    },
+    "part-db": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/part-db.sh",
+      "install_script": "install/part-db-install.sh"
+    },
+    "passbolt": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/passbolt.sh",
+      "install_script": "install/passbolt-install.sh"
+    },
+    "passwordpusher": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/passwordpusher.sh",
+      "install_script": "install/passwordpusher-install.sh"
+    },
+    "patchmon": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/patchmon.sh",
+      "install_script": "install/patchmon-install.sh"
+    },
+    "paymenter": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/paymenter.sh",
+      "install_script": "install/paymenter-install.sh"
+    },
+    "peanut": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/peanut.sh",
+      "install_script": "install/peanut-install.sh"
+    },
+    "peertube": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/peertube.sh",
+      "install_script": "install/peertube-install.sh"
+    },
+    "pegaprox": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/pegaprox.sh",
+      "install_script": "install/pegaprox-install.sh"
+    },
+    "pelican-panel": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/pelican-panel.sh",
+      "install_script": "install/pelican-panel-install.sh"
+    },
+    "pelican-wings": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/pelican-wings.sh",
+      "install_script": "install/pelican-wings-install.sh"
+    },
+    "photoprism": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/photoprism.sh",
+      "install_script": "install/photoprism-install.sh"
+    },
+    "pialert": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/pialert.sh",
+      "install_script": "install/pialert-install.sh"
+    },
+    "pihole": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/pihole.sh",
+      "install_script": "install/pihole-install.sh"
+    },
+    "pinchflat": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/pinchflat.sh",
+      "install_script": "install/pinchflat-install.sh"
+    },
+    "pinepods": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/pinepods.sh",
+      "install_script": "install/pinepods-install.sh"
+    },
+    "pixelfed": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/pixelfed.sh",
+      "install_script": "install/pixelfed-install.sh"
+    },
+    "plane": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/plane.sh",
+      "install_script": "install/plane-install.sh"
+    },
+    "planka": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/planka.sh",
+      "install_script": "install/planka-install.sh"
+    },
+    "plant-it": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/plant-it.sh",
+      "install_script": "install/plant-it-install.sh"
+    },
+    "plex": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/plex.sh",
+      "install_script": "install/plex-install.sh"
+    },
+    "pocketbase": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/pocketbase.sh",
+      "install_script": "install/pocketbase-install.sh"
+    },
+    "pocketid": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/pocketid.sh",
+      "install_script": "install/pocketid-install.sh"
+    },
+    "podman-homeassistant": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/podman-homeassistant.sh",
+      "install_script": "install/podman-homeassistant-install.sh"
+    },
+    "podman": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/podman.sh",
+      "install_script": "install/podman-install.sh"
+    },
+    "portabase": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/portabase.sh",
+      "install_script": "install/portabase-install.sh"
+    },
+    "postgresql": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/postgresql.sh",
+      "install_script": "install/postgresql-install.sh"
+    },
+    "postiz": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/postiz.sh",
+      "install_script": "install/postiz-install.sh"
+    },
+    "powerdns": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/powerdns.sh",
+      "install_script": "install/powerdns-install.sh"
+    },
+    "poznote": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/poznote.sh",
+      "install_script": "install/poznote-install.sh"
+    },
+    "pricebuddy": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/pricebuddy.sh",
+      "install_script": "install/pricebuddy-install.sh"
+    },
+    "privatebin": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/privatebin.sh",
+      "install_script": "install/privatebin-install.sh"
+    },
+    "profilarr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/profilarr.sh",
+      "install_script": "install/profilarr-install.sh"
+    },
+    "projectsend": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/projectsend.sh",
+      "install_script": "install/projectsend-install.sh"
+    },
+    "prometheus-alertmanager": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/prometheus-alertmanager.sh",
+      "install_script": "install/prometheus-alertmanager-install.sh"
+    },
+    "prometheus-blackbox-exporter": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/prometheus-blackbox-exporter.sh",
+      "install_script": "install/prometheus-blackbox-exporter-install.sh"
+    },
+    "prometheus-pve-exporter": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/prometheus-pve-exporter.sh",
+      "install_script": "install/prometheus-pve-exporter-install.sh"
+    },
+    "prometheus": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/prometheus.sh",
+      "install_script": "install/prometheus-install.sh"
+    },
+    "protonmail-bridge": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/protonmail-bridge.sh",
+      "install_script": "install/protonmail-bridge-install.sh"
+    },
+    "prowlarr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/prowlarr.sh",
+      "install_script": "install/prowlarr-install.sh"
+    },
+    "proxcenter": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/proxcenter.sh",
+      "install_script": "install/proxcenter-install.sh"
+    },
+    "proxmox-backup-server": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/proxmox-backup-server.sh",
+      "install_script": "install/proxmox-backup-server-install.sh"
+    },
+    "proxmox-datacenter-manager": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/proxmox-datacenter-manager.sh",
+      "install_script": "install/proxmox-datacenter-manager-install.sh"
+    },
+    "proxmox-mail-gateway": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/proxmox-mail-gateway.sh",
+      "install_script": "install/proxmox-mail-gateway-install.sh"
+    },
+    "ps5-mqtt": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/ps5-mqtt.sh",
+      "install_script": "install/ps5-mqtt-install.sh"
+    },
+    "pterodactyl-panel": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/pterodactyl-panel.sh",
+      "install_script": "install/pterodactyl-panel-install.sh"
+    },
+    "pterodactyl-wings": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/pterodactyl-wings.sh",
+      "install_script": "install/pterodactyl-wings-install.sh"
+    },
+    "pulse": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/pulse.sh",
+      "install_script": "install/pulse-install.sh"
+    },
+    "pve-scripts-local": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/pve-scripts-local.sh",
+      "install_script": "install/pve-scripts-local-install.sh"
+    },
+    "pve-ups": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/pve-ups.sh",
+      "install_script": "install/pve-ups-install.sh"
+    },
+    "pyload": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/pyload.sh",
+      "install_script": "install/pyload-install.sh"
+    },
+    "qbit-manage": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/qbit-manage.sh",
+      "install_script": "install/qbit-manage-install.sh"
+    },
+    "qbittorrent": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/qbittorrent.sh",
+      "install_script": "install/qbittorrent-install.sh"
+    },
+    "qdrant": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/qdrant.sh",
+      "install_script": "install/qdrant-install.sh"
+    },
+    "qui": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/qui.sh",
+      "install_script": "install/qui-install.sh"
+    },
+    "rabbitmq": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/rabbitmq.sh",
+      "install_script": "install/rabbitmq-install.sh"
+    },
+    "rackula": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/rackula.sh",
+      "install_script": "install/rackula-install.sh"
+    },
+    "radarr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/radarr.sh",
+      "install_script": "install/radarr-install.sh"
+    },
+    "radicale": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/radicale.sh",
+      "install_script": "install/radicale-install.sh"
+    },
+    "rauthy": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/rauthy.sh",
+      "install_script": "install/rauthy-install.sh"
+    },
+    "razzia": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/razzia.sh",
+      "install_script": "install/razzia-install.sh"
+    },
+    "rclone": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/rclone.sh",
+      "install_script": "install/rclone-install.sh"
+    },
+    "rdtclient": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/rdtclient.sh",
+      "install_script": "install/rdtclient-install.sh"
+    },
+    "reactive-resume": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/reactive-resume.sh",
+      "install_script": "install/reactive-resume-install.sh"
+    },
+    "readeck": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/readeck.sh",
+      "install_script": "install/readeck-install.sh"
+    },
+    "readmeabook": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/readmeabook.sh",
+      "install_script": "install/readmeabook-install.sh"
+    },
+    "reconya": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/reconya.sh",
+      "install_script": "install/reconya-install.sh"
+    },
+    "recyclarr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/recyclarr.sh",
+      "install_script": "install/recyclarr-install.sh"
+    },
+    "redis": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/redis.sh",
+      "install_script": "install/redis-install.sh"
+    },
+    "reitti": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/reitti.sh",
+      "install_script": "install/reitti-install.sh"
+    },
+    "resiliosync": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/resiliosync.sh",
+      "install_script": "install/resiliosync-install.sh"
+    },
+    "revealjs": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/revealjs.sh",
+      "install_script": "install/revealjs-install.sh"
+    },
+    "rockylinux": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "os-base",
+      "ct_script": "ct/rockylinux.sh",
+      "install_script": "install/rockylinux-install.sh"
+    },
+    "romm": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/romm.sh",
+      "install_script": "install/romm-install.sh"
+    },
+    "roundcube": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/roundcube.sh",
+      "install_script": "install/roundcube-install.sh"
+    },
+    "rss-bridge": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/rss-bridge.sh",
+      "install_script": "install/rss-bridge-install.sh"
+    },
+    "runtipi": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "addon-wrapper",
+      "ct_script": "ct/runtipi.sh",
+      "install_script": null
+    },
+    "rustdeskserver": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/rustdeskserver.sh",
+      "install_script": "install/rustdeskserver-install.sh"
+    },
+    "rustfs": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/rustfs.sh",
+      "install_script": "install/rustfs-install.sh"
+    },
+    "rustypaste": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/rustypaste.sh",
+      "install_script": "install/rustypaste-install.sh"
+    },
+    "rwmarkable": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "migration-stub",
+      "ct_script": "ct/rwmarkable.sh",
+      "install_script": null,
+      "migration_target": "jotty"
+    },
+    "sabnzbd": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/sabnzbd.sh",
+      "install_script": "install/sabnzbd-install.sh"
+    },
+    "safebucket": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/safebucket.sh",
+      "install_script": "install/safebucket-install.sh"
+    },
+    "salt": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/salt.sh",
+      "install_script": "install/salt-install.sh"
+    },
+    "satisfactory": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/satisfactory.sh",
+      "install_script": "install/satisfactory-install.sh"
+    },
+    "scanopy": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/scanopy.sh",
+      "install_script": "install/scanopy-install.sh"
+    },
+    "scraparr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/scraparr.sh",
+      "install_script": "install/scraparr-install.sh"
+    },
+    "scrutiny": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/scrutiny.sh",
+      "install_script": "install/scrutiny-install.sh"
+    },
+    "seanime": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/seanime.sh",
+      "install_script": "install/seanime-install.sh"
+    },
+    "searxng": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/searxng.sh",
+      "install_script": "install/searxng-install.sh"
+    },
+    "seaweedfs": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/seaweedfs.sh",
+      "install_script": "install/seaweedfs-install.sh"
+    },
+    "securo": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/securo.sh",
+      "install_script": "install/securo-install.sh"
+    },
+    "seelf": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/seelf.sh",
+      "install_script": "install/seelf-install.sh"
+    },
+    "seerr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/seerr.sh",
+      "install_script": "install/seerr-install.sh"
+    },
+    "semaphore": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/semaphore.sh",
+      "install_script": "install/semaphore-install.sh"
+    },
+    "sftpgo": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/sftpgo.sh",
+      "install_script": "install/sftpgo-install.sh"
+    },
+    "shelfmark": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/shelfmark.sh",
+      "install_script": "install/shelfmark-install.sh"
+    },
+    "shinobi": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/shinobi.sh",
+      "install_script": "install/shinobi-install.sh"
+    },
+    "shiori": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/shiori.sh",
+      "install_script": "install/shiori-install.sh"
+    },
+    "shlink": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/shlink.sh",
+      "install_script": "install/shlink-install.sh"
+    },
+    "shoko": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/shoko.sh",
+      "install_script": "install/shoko-install.sh"
+    },
+    "signoz": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/signoz.sh",
+      "install_script": "install/signoz-install.sh"
+    },
+    "silo": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/silo.sh",
+      "install_script": "install/silo-install.sh"
+    },
+    "silverbullet": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/silverbullet.sh",
+      "install_script": "install/silverbullet-install.sh"
+    },
+    "simplelogin": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/simplelogin.sh",
+      "install_script": "install/simplelogin-install.sh"
+    },
+    "slskd": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/slskd.sh",
+      "install_script": "install/slskd-install.sh"
+    },
+    "smokeping": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/smokeping.sh",
+      "install_script": "install/smokeping-install.sh"
+    },
+    "snapotter": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/snapotter.sh",
+      "install_script": "install/snapotter-install.sh"
+    },
+    "snipeit": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/snipeit.sh",
+      "install_script": "install/snipeit-install.sh"
+    },
+    "snowshare": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/snowshare.sh",
+      "install_script": "install/snowshare-install.sh"
+    },
+    "solidinvoice": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/solidinvoice.sh",
+      "install_script": "install/solidinvoice-install.sh"
+    },
+    "solidtime": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/solidtime.sh",
+      "install_script": "install/solidtime-install.sh"
+    },
+    "sonarqube": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/sonarqube.sh",
+      "install_script": "install/sonarqube-install.sh"
+    },
+    "sonarr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/sonarr.sh",
+      "install_script": "install/sonarr-install.sh"
+    },
+    "sonobarr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/sonobarr.sh",
+      "install_script": "install/sonobarr-install.sh"
+    },
+    "soulbeet": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/soulbeet.sh",
+      "install_script": "install/soulbeet-install.sh"
+    },
+    "soulsync": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/soulsync.sh",
+      "install_script": "install/soulsync-install.sh"
+    },
+    "spacebot": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/spacebot.sh",
+      "install_script": "install/spacebot-install.sh"
+    },
+    "sparkyfitness": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/sparkyfitness.sh",
+      "install_script": "install/sparkyfitness-install.sh"
+    },
+    "speedtest-tracker": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/speedtest-tracker.sh",
+      "install_script": "install/speedtest-tracker-install.sh"
+    },
+    "spliit": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/spliit.sh",
+      "install_script": "install/spliit-install.sh"
+    },
+    "split-pro": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/split-pro.sh",
+      "install_script": "install/split-pro-install.sh"
+    },
+    "splunk-enterprise": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/splunk-enterprise.sh",
+      "install_script": "install/splunk-enterprise-install.sh"
+    },
+    "spoolman": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/spoolman.sh",
+      "install_script": "install/spoolman-install.sh"
+    },
+    "sportarr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/sportarr.sh",
+      "install_script": "install/sportarr-install.sh"
+    },
+    "sqlserver2022": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/sqlserver2022.sh",
+      "install_script": "install/sqlserver2022-install.sh"
+    },
+    "sqlserver2025": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/sqlserver2025.sh",
+      "install_script": "install/sqlserver2025-install.sh"
+    },
+    "squid": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/squid.sh",
+      "install_script": "install/squid-install.sh"
+    },
+    "stalwart": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/stalwart.sh",
+      "install_script": "install/stalwart-install.sh"
+    },
+    "stash": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/stash.sh",
+      "install_script": "install/stash-install.sh"
+    },
+    "step-ca": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/step-ca.sh",
+      "install_script": "install/step-ca-install.sh"
+    },
+    "stirling-pdf": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/stirling-pdf.sh",
+      "install_script": "install/stirling-pdf-install.sh"
+    },
+    "storybook": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/storybook.sh",
+      "install_script": "install/storybook-install.sh"
+    },
+    "storyteller": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/storyteller.sh",
+      "install_script": "install/storyteller-install.sh"
+    },
+    "strapi": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/strapi.sh",
+      "install_script": "install/strapi-install.sh"
+    },
+    "streamlink-webui": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/streamlink-webui.sh",
+      "install_script": "install/streamlink-webui-install.sh"
+    },
+    "streamystats": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/streamystats.sh",
+      "install_script": "install/streamystats-install.sh"
+    },
+    "strix-inference": {
+      "classification": "heretek-exclusive",
+      "uses_homebrew_tap": true,
+      "kind": "app",
+      "ct_script": "ct/strix-inference.sh",
+      "install_script": "install/strix-inference-install.sh",
+      "overlay": {
+        "ct": "heretek/overlays/ct/strix-inference.sh",
+        "install": "heretek/overlays/install/strix-inference-install.sh"
+      }
+    },
+    "stump": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/stump.sh",
+      "install_script": "install/stump-install.sh"
+    },
+    "stylus": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/stylus.sh",
+      "install_script": "install/stylus-install.sh"
+    },
+    "subwave": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/subwave.sh",
+      "install_script": "install/subwave-install.sh"
+    },
+    "suggestarr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/suggestarr.sh",
+      "install_script": "install/suggestarr-install.sh"
+    },
+    "super-productivity": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/super-productivity.sh",
+      "install_script": "install/super-productivity-install.sh"
+    },
+    "sure": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/sure.sh",
+      "install_script": "install/sure-install.sh"
+    },
+    "surfsense": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/surfsense.sh",
+      "install_script": "install/surfsense-install.sh"
+    },
+    "sync-in": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/sync-in.sh",
+      "install_script": "install/sync-in-install.sh"
+    },
+    "syncthing": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/syncthing.sh",
+      "install_script": "install/syncthing-install.sh"
+    },
+    "t3code": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/t3code.sh",
+      "install_script": "install/t3code-install.sh"
+    },
+    "tandoor": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/tandoor.sh",
+      "install_script": "install/tandoor-install.sh"
+    },
+    "taskview": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/taskview.sh",
+      "install_script": "install/taskview-install.sh"
+    },
+    "tasmoadmin": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/tasmoadmin.sh",
+      "install_script": "install/tasmoadmin-install.sh"
+    },
+    "tasmocompiler": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/tasmocompiler.sh",
+      "install_script": "install/tasmocompiler-install.sh"
+    },
+    "tautulli": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/tautulli.sh",
+      "install_script": "install/tautulli-install.sh"
+    },
+    "tdarr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/tdarr.sh",
+      "install_script": "install/tdarr-install.sh"
+    },
+    "teable": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/teable.sh",
+      "install_script": "install/teable-install.sh"
+    },
+    "teamspeak-server": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/teamspeak-server.sh",
+      "install_script": "install/teamspeak-server-install.sh"
+    },
+    "technitiumdns": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/technitiumdns.sh",
+      "install_script": "install/technitiumdns-install.sh"
+    },
+    "teddycloud": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/teddycloud.sh",
+      "install_script": "install/teddycloud-install.sh"
+    },
+    "telegraf": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/telegraf.sh",
+      "install_script": "install/telegraf-install.sh"
+    },
+    "teleport": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/teleport.sh",
+      "install_script": "install/teleport-install.sh"
+    },
+    "temporal": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/temporal.sh",
+      "install_script": "install/temporal-install.sh"
+    },
+    "termix": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/termix.sh",
+      "install_script": "install/termix-install.sh"
+    },
+    "teslamate": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/teslamate.sh",
+      "install_script": "install/teslamate-install.sh"
+    },
+    "the-lounge": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/the-lounge.sh",
+      "install_script": "install/the-lounge-install.sh"
+    },
+    "thingsboard": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/thingsboard.sh",
+      "install_script": "install/thingsboard-install.sh"
+    },
+    "threadfin": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/threadfin.sh",
+      "install_script": "install/threadfin-install.sh"
+    },
+    "tianji": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/tianji.sh",
+      "install_script": "install/tianji-install.sh"
+    },
+    "tinyauth": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/tinyauth.sh",
+      "install_script": "install/tinyauth-install.sh"
+    },
+    "tolgee": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/tolgee.sh",
+      "install_script": "install/tolgee-install.sh"
+    },
+    "tor-snowflake": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/tor-snowflake.sh",
+      "install_script": "install/tor-snowflake-install.sh"
+    },
+    "traccar": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/traccar.sh",
+      "install_script": "install/traccar-install.sh"
+    },
+    "tracearr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/tracearr.sh",
+      "install_script": "install/tracearr-install.sh"
+    },
+    "tracktor": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/tracktor.sh",
+      "install_script": "install/tracktor-install.sh"
+    },
+    "traefik": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/traefik.sh",
+      "install_script": "install/traefik-install.sh"
+    },
+    "trailbase": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/trailbase.sh",
+      "install_script": "install/trailbase-install.sh"
+    },
+    "transmission": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/transmission.sh",
+      "install_script": "install/transmission-install.sh"
+    },
+    "transmute": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/transmute.sh",
+      "install_script": "install/transmute-install.sh"
+    },
+    "trek": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/trek.sh",
+      "install_script": "install/trek-install.sh"
+    },
+    "trilium": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/trilium.sh",
+      "install_script": "install/trilium-install.sh"
+    },
+    "trip": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/trip.sh",
+      "install_script": "install/trip-install.sh"
+    },
+    "trypost": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/trypost.sh",
+      "install_script": "install/trypost-install.sh"
+    },
+    "tubearchivist": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/tubearchivist.sh",
+      "install_script": "install/tubearchivist-install.sh"
+    },
+    "tududi": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/tududi.sh",
+      "install_script": "install/tududi-install.sh"
+    },
+    "tunarr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/tunarr.sh",
+      "install_script": "install/tunarr-install.sh"
+    },
+    "tvheadend": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/tvheadend.sh",
+      "install_script": "install/tvheadend-install.sh"
+    },
+    "twenty": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/twenty.sh",
+      "install_script": "install/twenty-install.sh"
+    },
+    "twingate-connector": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/twingate-connector.sh",
+      "install_script": "install/twingate-connector-install.sh"
+    },
+    "typecho": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/typecho.sh",
+      "install_script": "install/typecho-install.sh"
+    },
+    "ubuntu": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "os-base",
+      "ct_script": "ct/ubuntu.sh",
+      "install_script": "install/ubuntu-install.sh"
+    },
+    "uhf": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/uhf.sh",
+      "install_script": "install/uhf-install.sh"
+    },
+    "umami": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/umami.sh",
+      "install_script": "install/umami-install.sh"
+    },
+    "umbraco": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/umbraco.sh",
+      "install_script": "install/umbraco-install.sh"
+    },
+    "umlautadaptarr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/umlautadaptarr.sh",
+      "install_script": "install/umlautadaptarr-install.sh"
+    },
+    "unbound": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/unbound.sh",
+      "install_script": "install/unbound-install.sh"
+    },
+    "unifi-os-server": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/unifi-os-server.sh",
+      "install_script": "install/unifi-os-server-install.sh"
+    },
+    "unmanic": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/unmanic.sh",
+      "install_script": "install/unmanic-install.sh"
+    },
+    "unpackerr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/unpackerr.sh",
+      "install_script": "install/unpackerr-install.sh"
+    },
+    "unsloth": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/unsloth.sh",
+      "install_script": "install/unsloth-install.sh"
+    },
+    "upgopher": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/upgopher.sh",
+      "install_script": "install/upgopher-install.sh"
+    },
+    "upsnap": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/upsnap.sh",
+      "install_script": "install/upsnap-install.sh"
+    },
+    "uptimekuma": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/uptimekuma.sh",
+      "install_script": "install/uptimekuma-install.sh"
+    },
+    "urbackupserver": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/urbackupserver.sh",
+      "install_script": "install/urbackupserver-install.sh"
+    },
+    "usesend": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/usesend.sh",
+      "install_script": "install/usesend-install.sh"
+    },
+    "valhalla": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/valhalla.sh",
+      "install_script": "install/valhalla-install.sh"
+    },
+    "valkey": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/valkey.sh",
+      "install_script": "install/valkey-install.sh"
+    },
+    "vane": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/vane.sh",
+      "install_script": "install/vane-install.sh"
+    },
+    "vaultwarden": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/vaultwarden.sh",
+      "install_script": "install/vaultwarden-install.sh"
+    },
+    "versitygw": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/versitygw.sh",
+      "install_script": "install/versitygw-install.sh"
+    },
+    "vert": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/vert.sh",
+      "install_script": "install/vert-install.sh"
+    },
+    "victorialogs": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/victorialogs.sh",
+      "install_script": "install/victorialogs-install.sh"
+    },
+    "victoriametrics": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/victoriametrics.sh",
+      "install_script": "install/victoriametrics-install.sh"
+    },
+    "vikunja": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/vikunja.sh",
+      "install_script": "install/vikunja-install.sh"
+    },
+    "vllm": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/vllm.sh",
+      "install_script": "install/vllm-install.sh"
+    },
+    "wallabag": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/wallabag.sh",
+      "install_script": "install/wallabag-install.sh"
+    },
+    "wallos": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/wallos.sh",
+      "install_script": "install/wallos-install.sh"
+    },
+    "wanderer": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/wanderer.sh",
+      "install_script": "install/wanderer-install.sh"
+    },
+    "warpgate": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/warpgate.sh",
+      "install_script": "install/warpgate-install.sh"
+    },
+    "warracker": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/warracker.sh",
+      "install_script": "install/warracker-install.sh"
+    },
+    "wastebin": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/wastebin.sh",
+      "install_script": "install/wastebin-install.sh"
+    },
+    "watcharr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/watcharr.sh",
+      "install_script": "install/watcharr-install.sh"
+    },
+    "watchstate": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/watchstate.sh",
+      "install_script": "install/watchstate-install.sh"
+    },
+    "watchyourlan": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/watchyourlan.sh",
+      "install_script": "install/watchyourlan-install.sh"
+    },
+    "wavelog": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/wavelog.sh",
+      "install_script": "install/wavelog-install.sh"
+    },
+    "wazuh": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/wazuh.sh",
+      "install_script": "install/wazuh-install.sh"
+    },
+    "wealthfolio": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/wealthfolio.sh",
+      "install_script": "install/wealthfolio-install.sh"
+    },
+    "weaviate": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/weaviate.sh",
+      "install_script": "install/weaviate-install.sh"
+    },
+    "web-check": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/web-check.sh",
+      "install_script": "install/web-check-install.sh"
+    },
+    "weblate": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/weblate.sh",
+      "install_script": "install/weblate-install.sh"
+    },
+    "webtrees": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/webtrees.sh",
+      "install_script": "install/webtrees-install.sh"
+    },
+    "whisparr-eros": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/whisparr-eros.sh",
+      "install_script": "install/whisparr-eros-install.sh"
+    },
+    "whisparr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/whisparr.sh",
+      "install_script": "install/whisparr-install.sh"
+    },
+    "whodb": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/whodb.sh",
+      "install_script": "install/whodb-install.sh"
+    },
+    "wikijs": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/wikijs.sh",
+      "install_script": "install/wikijs-install.sh"
+    },
+    "windmill": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/windmill.sh",
+      "install_script": "install/windmill-install.sh"
+    },
+    "wireguard": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/wireguard.sh",
+      "install_script": "install/wireguard-install.sh"
+    },
+    "wishlist": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/wishlist.sh",
+      "install_script": "install/wishlist-install.sh"
+    },
+    "wizarr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/wizarr.sh",
+      "install_script": "install/wizarr-install.sh"
+    },
+    "woodpecker-ci": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/woodpecker-ci.sh",
+      "install_script": "install/woodpecker-ci-install.sh"
+    },
+    "wordpress": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/wordpress.sh",
+      "install_script": "install/wordpress-install.sh"
+    },
+    "writefreely": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/writefreely.sh",
+      "install_script": "install/writefreely-install.sh"
+    },
+    "xwiki": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/xwiki.sh",
+      "install_script": "install/xwiki-install.sh"
+    },
+    "xyops": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/xyops.sh",
+      "install_script": "install/xyops-install.sh"
+    },
+    "yamtrack": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/yamtrack.sh",
+      "install_script": "install/yamtrack-install.sh"
+    },
+    "yopass": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/yopass.sh",
+      "install_script": "install/yopass-install.sh"
+    },
+    "your-spotify": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/your-spotify.sh",
+      "install_script": "install/your-spotify-install.sh"
+    },
+    "yourls": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/yourls.sh",
+      "install_script": "install/yourls-install.sh"
+    },
+    "youtarr": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/youtarr.sh",
+      "install_script": "install/youtarr-install.sh"
+    },
+    "yt-dlp-webui": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/yt-dlp-webui.sh",
+      "install_script": "install/yt-dlp-webui-install.sh"
+    },
+    "ytptube": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/ytptube.sh",
+      "install_script": "install/ytptube-install.sh"
+    },
+    "yubal": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/yubal.sh",
+      "install_script": "install/yubal-install.sh"
+    },
+    "yunohost": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/yunohost.sh",
+      "install_script": "install/yunohost-install.sh"
+    },
+    "yuvomi": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/yuvomi.sh",
+      "install_script": "install/yuvomi-install.sh"
+    },
+    "zabbix": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/zabbix.sh",
+      "install_script": "install/zabbix-install.sh"
+    },
+    "zammad": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/zammad.sh",
+      "install_script": "install/zammad-install.sh"
+    },
+    "zerobyte": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/zerobyte.sh",
+      "install_script": "install/zerobyte-install.sh"
+    },
+    "zerotier-one": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/zerotier-one.sh",
+      "install_script": "install/zerotier-one-install.sh"
+    },
+    "zigbee2mqtt": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/zigbee2mqtt.sh",
+      "install_script": "install/zigbee2mqtt-install.sh"
+    },
+    "zipline": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/zipline.sh",
+      "install_script": "install/zipline-install.sh"
+    },
+    "zitadel": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/zitadel.sh",
+      "install_script": "install/zitadel-install.sh"
+    },
+    "zoraxy": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/zoraxy.sh",
+      "install_script": "install/zoraxy-install.sh"
+    },
+    "zot-registry": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/zot-registry.sh",
+      "install_script": "install/zot-registry-install.sh"
+    },
+    "zwave-js-ui": {
+      "classification": "upstream-tracked",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/zwave-js-ui.sh",
+      "install_script": "install/zwave-js-ui-install.sh"
+    }
+  }
+}

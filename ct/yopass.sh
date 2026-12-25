@@ -4,7 +4,7 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: MickLesk (CanbiZ)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
-# Source: https://github.com/jhaals/yopass
+# Source: https://yopass.se/ | Github: https://github.com/jhaals/yopass
 
 APP="Yopass"
 var_tags="${var_tags:-security;secrets}"
@@ -32,6 +32,8 @@ function update_script() {
   fi
 
   if check_for_gh_release "yopass" "jhaals/yopass"; then
+    NODE_VERSION="22" NODE_MODULE="yarn" setup_nodejs
+
     msg_info "Stopping Service"
     systemctl stop yopass
     msg_ok "Stopped Service"

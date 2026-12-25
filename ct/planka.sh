@@ -4,7 +4,7 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: Slaviša Arežina (tremor021)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
-# Source: https://github.com/plankanban/planka
+# Source: https://planka.app/ | Github: https://github.com/plankanban/planka
 
 APP="PLANKA"
 var_tags="${var_tags:-Todo;kanban}"
@@ -31,30 +31,12 @@ function update_script() {
     exit
   fi
 
-  # Heal units written by older installs: the old npm prod flag form is
-  # rejected by current npm ("Invalid abbreviated flag"). Run the prebuild
-  # bundle's production entrypoint directly (upstream start:prod) instead.
-  # This must run before the release gate so crash-looping installs recover
-  # even when no new upstream release exists. In production Sails resolves
-  # the public path under .tmp, so ensure that runtime view exists too.
-  planka_service_repaired=0
-  if grep -q '^ExecStart=.*/npm start --prod' /etc/systemd/system/planka.service; then
-    msg_info "Repairing planka service"
-    sed -i 's|^ExecStart=.*/npm start --prod.*$|ExecStart=/usr/bin/node app.js --prod|' /etc/systemd/system/planka.service
-    if ! grep -q '^Environment=NODE_ENV=production' /etc/systemd/system/planka.service; then
-      sed -i '/^ExecStart=\/usr\/bin\/node app.js --prod$/i Environment=NODE_ENV=production' /etc/systemd/system/planka.service
-    fi
-    planka_service_repaired=1
-  fi
-  if [ -d /opt/planka/public ] && [ ! -e /opt/planka/.tmp/public ]; then
-    mkdir -p /opt/planka/.tmp
-    ln -s ../public /opt/planka/.tmp/public
-    planka_service_repaired=1
-  fi
-  if [ "$planka_service_repaired" == 1 ]; then
+  if ! grep -q "^Environment=HOME=" /etc/systemd/system/planka.service; then
+    msg_info "Updating Service"
+    sed -i -e '/^Environment=NODE_ENV=/d' -e 's|^ExecStart=.*|Environment=NODE_ENV=production\nEnvironment=HOME=/root\nExecStart=/usr/bin/node app.js --prod|' /etc/systemd/system/planka.service
     systemctl daemon-reload
     systemctl restart planka
-    msg_ok "Repaired Service"
+    msg_ok "Updated Service"
   fi
 
   if check_for_gh_release "planka" "plankanban/planka"; then
@@ -105,13 +87,6 @@ function update_script() {
     $STD npm run db:upgrade
     $STD npm run db:migrate
     msg_ok "Migrated Database"
-
-    # Fresh prebuild deploys have no .tmp yet; production Sails resolves
-    # the public path under .tmp, so link it before starting the service.
-    if [ -d /opt/planka/public ] && [ ! -e /opt/planka/.tmp/public ]; then
-      mkdir -p /opt/planka/.tmp
-      ln -s ../public /opt/planka/.tmp/public
-    fi
 
     msg_info "Starting Service"
     systemctl start planka

@@ -4,7 +4,7 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: MickLesk (CanbiZ)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
-# Source: https://github.com/DuarteSantos8/openGym
+# Source: https://opengym.ch/ | Github: https://github.com/DuarteSantos8/openGym
 
 APP="openGym"
 var_tags="${var_tags:-health;fitness}"
@@ -36,7 +36,7 @@ function update_script() {
     systemctl stop nginx opengym
     msg_ok "Stopped openGym"
 
-    NODE_VERSION="22" setup_nodejs
+    NODE_VERSION="26" setup_nodejs
     CLEAN_INSTALL=1 fetch_and_deploy_gh_release "opengym" "DuarteSantos8/openGym" "tarball" "latest" "/opt/opengym" "" "v"
 
     msg_info "Building openGym"

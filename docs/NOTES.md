@@ -305,4 +305,27 @@ Mem:           123Gi        29Gi        62Gi       7.0Gi        39Gi        93Gi
 
 Open follow-ups for later milestones: Hatchet deployment on 150 (M5); Caddy route `factory.int.heretek.one` (M5); `fd`/`rg` absent on 151 (OMK doctor warning only); provisioning new packages on 151 requires pushed artifacts or a temporary allowlist update because egress is locked.
 
-## M3 — Clean Re-seed & Frontend Preservation (pending)
+## M3 — Clean Re-seed & Frontend Preservation (2026-12-25T01:25Z)
+
+- Branch `feat/greenfield-v2` created from `0a1fe673` in `/root/work/greenfield/ProxmoxVE` (M0–M3 commits on top; pushed after M3 commit).
+- Clean upstream base: copied `ct/`, `install/`, `misc/`, `vm/` verbatim from `/tmp/factory-spike/upstream-pve` (`community-scripts/ProxmoxVE` `98941eedd1b2df7574825d91a776dcb6191abb4c`).
+  - Upstream counts: 751 `ct/*.sh`, 737 `install/*-install.sh`, 1 `misc` image, 24 `vm/*.sh`. After overlay copy: 756 `ct/*.sh`, 742 `install/*-install.sh`.
+  - Zero-drift verified with `diff -qr` for `misc/` and `vm/` (identical) and for `ct/`/`install/` after excluding the 13 overlay files (overrides/exclusives/support).
+- Preserved frontend/design language restored **verbatim** from `archive/legacy-v1` `0a1fe673`:
+  - `frontend/` (Next.js 16.4.6 static export, design tokens/components untouched) and `.github/workflows/heretek-frontend.yml`; `git diff --exit-code 0a1fe673 -- frontend .github/workflows/heretek-frontend.yml` passes.
+  - Build acceptance: `cd frontend && npm ci && npm run build` exited `0` (461/461 static pages). Next build auto-rewrote `frontend/next-env.d.ts` and `frontend/tsconfig.json`; both reverted to the archive bytes after the check so the preserved tree stays exact.
+- Curated overlays (`heretek/overlays/` -> copied byte-identically into `ct/` + `install/`; sources from `0a1fe673`, `bash -n` and ShellCheck pass):
+  - `heretek-override`: `airconnect` (`ct/airconnect.sh`, `install/airconnect-install.sh`; tap-based, replaces upstream).
+  - `heretek-exclusive`: `gufo`, `chandra-ocr`, `kyojin`, `libosmos` (+ `install/libosmos-update.sh` support), `strix-inference`.
+  - Support helper kept at `heretek/lib/tap-pkg.func` (fetched at runtime by tap-based overlays; outside upstream-synced dirs).
+  - Overlay table/rules documented in `heretek/overlays/README.md`.
+- `heretek/manifest.json` generated with 756 app entries (every `ct/*.sh`): `750 upstream-tracked`, `1 heretek-override`, `5 heretek-exclusive`; 17 `os-base`; 725 normal `app`; 5 `upstream-tombstone`; 5 `addon-wrapper`; 3 `migration-stub`; 1 `resolved-upstream-alias`.
+  - Upstream special cases documented explicitly: tombstones (`booklore,hister,litellm,minio,musicseerr`), addon wrappers (`alpine-komodo,dockge,dokploy,komodo,runtipi`), migration stubs (`jellyseerr,overseerr -> seerr`; `rwmarkable -> jotty`), alias `netvisor -> install/scanopy-install.sh`.
+  - `uses_homebrew_tap=true` only for overlays `airconnect`, `chandra-ocr`, `gufo`, `strix-inference`; all 750 `upstream-tracked` entries are `false` and contain no tap references.
+- Tests: added `heretek/factory/tests/test_manifest.py` (10 tests) verifying 100% ct coverage, manifest shape, installer mapping (with documented upstream specials), no orphan installers, overlay byte-identity/support files, classification set, tap flags, zero tap dependency for upstream-tracked apps, and `bash -n` of overlays.
+  - `pytest -q heretek/factory/tests/test_manifest.py` -> `10 passed in 0.09s`.
+  - `shellcheck --severity=warning --exclude=SC1090` over all 14 Heretek `.sh`/`.func` files -> exit 0.
+  - Pinned typos `v1.53.0` on Heretek-owned files -> clean after adding app name `pyload` to `typos.toml` `extend-words`.
+- Repo cleanup / CI: removed legacy scripts/tests/tools/sync workflows and obsolete docs; added greenfield `README.md`; rewrote `.github/workflows/heretek-script-test.yml` (`Static gates`: pytest factory tests + ShellCheck Heretek-owned scripts) and `.github/workflows/heretek-pr-checks.yml` (`ShellCheck PR-changed scripts`, `typos (lefthook, pinned)`: scoped to Heretek-owned paths because upstream-synced trees stay zero-drift). Kept `.github/workflows/heretek-frontend.yml` verbatim. Updated `lefthook-local.yml` to drop removed guard scripts. Required status-check names are preserved.
+
+## M4 — Prune & Decouple homebrew-tap (pending)

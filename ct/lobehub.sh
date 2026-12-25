@@ -4,7 +4,7 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: MickLesk (CanbiZ)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
-# Source: https://github.com/lobehub/lobehub
+# Source: https://lobehub.com/ | Github: https://github.com/lobehub/lobehub
 
 APP="LobeHub"
 var_tags="${var_tags:-ai;chat}"
@@ -32,6 +32,8 @@ function update_script() {
   fi
 
   if check_for_gh_release "lobehub" "lobehub/lobehub"; then
+    NODE_VERSION="24" NODE_MODULE="pnpm" setup_nodejs
+
     msg_info "Stopping Services"
     systemctl stop lobehub
     msg_ok "Stopped Services"

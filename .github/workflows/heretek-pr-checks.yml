@@ -1,8 +1,10 @@
 name: Heretek checks
 
-# Independent-fork PR checks: ShellCheck on PR-touched scripts + pinned typos.
-# The legacy `upstream-files` lockout (which blocked editing any file shared
-# with community-scripts/ProxmoxVE) is retired now that this repo is detached.
+# Independent-fork PR checks: ShellCheck on Heretek-owned scripts + pinned typos.
+# Upstream-synced directories (ct/, install/, misc/, vm/) are maintained at zero
+# drift from community-scripts/ProxmoxVE and are verified by the E2E factory,
+# not spell-checked or re-linted here. Heretek overlays live under heretek/ and
+# are checked in full.
 
 on:
   pull_request:
@@ -22,13 +24,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Lint scripts this pull request adds or changes
+      - name: Lint Heretek-owned scripts this pull request adds or changes
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ -z "${BASE_SHA:-}" ]; then
-            echo "No pull request base (workflow_dispatch); checking heretek helpers only."
-            mapfile -t files < <(git ls-files 'heretek/**/*.sh' 'heretek/**/*.func')
+            echo "No pull request base (workflow_dispatch); checking all Heretek shell files."
+            mapfile -t files < <(git ls-files 'heretek/*.sh' 'heretek/*.func' 'heretek/**/*.sh' 'heretek/**/*.func')
           else
             if git rev-parse --verify -q 'HEAD^2' >/dev/null 2>&1; then
               diff_base='HEAD^1'
@@ -36,11 +38,11 @@ jobs:
               git fetch --no-tags origin "$BASE_SHA"
               diff_base="$(git merge-base "$BASE_SHA" HEAD)"
             fi
-            mapfile -t files < <(git diff --name-only --diff-filter=AM "$diff_base" HEAD -- 'ct/*.sh' 'install/*.sh' 'vm/*.sh' 'heretek/**/*.sh' 'heretek/**/*.func')
+            mapfile -t files < <(git diff --name-only --diff-filter=AM "$diff_base" HEAD -- 'heretek/*.sh' 'heretek/*.func' 'heretek/**/*.sh' 'heretek/**/*.func')
           fi
 
           if [ "${#files[@]}" -eq 0 ] || [ -z "${files[0]:-}" ]; then
-            echo "No shell scripts changed."
+            echo "No Heretek shell scripts changed."
             exit 0
           fi
           printf 'Checking %s\n' "${files[@]}"
@@ -97,16 +99,18 @@ jobs:
           mapfile -d '' -t changed < <(git diff --name-only -z --diff-filter=AMR "$diff_base" HEAD)
           files=()
           for f in "${changed[@]}"; do
-            if [ -n "$f" ] && [ -f "$f" ]; then
-              files+=("$f")
+            if [ -z "$f" ] || [ ! -f "$f" ]; then
+              continue
             fi
+            # Upstream-synced trees are kept at zero drift and checked by E2E;
+            # spell-check only Heretek-owned files and generated/status metadata.
+            case "$f" in
+              ct/*|install/*|misc/*|vm/*) continue ;;
+            esac
+            files+=("--file" "$f")
           done
           if [ "${#files[@]}" -eq 0 ]; then
-            echo "No changed files to spell-check."
+            echo "No Heretek-owned changed files to spell-check."
             exit 0
           fi
-          args=()
-          for f in "${files[@]}"; do
-            args+=(--file "$f")
-          done
-          lefthook run pre-commit --job typos --no-auto-install "${args[@]}"
+          lefthook run pre-commit --job typos --no-auto-install "${files[@]}"

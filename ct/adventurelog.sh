@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
 source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
-# Copyright (c) 2021-2026 tteck
+# Copyright (c) 2021-2026 tteck | community-scripts ORG
 # Author: MickLesk (Canbiz)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
-# Source: https://github.com/seanmorley15/AdventureLog
+# Source: https://adventurelog.app/ | Github: https://github.com/seanmorley15/AdventureLog
 
 APP="AdventureLog"
 var_tags="${var_tags:-traveling}"
@@ -31,15 +31,17 @@ function update_script() {
   fi
   ensure_dependencies memcached libmemcached-tools
   if check_for_gh_release "adventurelog" "seanmorley15/adventurelog"; then
+    NODE_VERSION="22" NODE_MODULE="pnpm@latest" setup_nodejs
+
     msg_info "Stopping Services"
     systemctl stop adventurelog-backend
     systemctl stop adventurelog-frontend
     msg_ok "Services Stopped"
 
     create_backup /opt/adventurelog/backend/server/.env \
-      /opt/adventurelog/backend/server/media
+      /opt/adventurelog/frontend/.env
 
-    fetch_and_deploy_gh_release "adventurelog" "seanmorley15/adventurelog" "tarball"
+    CLEAN_INSTALL=1 CLEAN_INSTALL_KEEP="backend/server/media" fetch_and_deploy_gh_release "adventurelog" "seanmorley15/adventurelog" "tarball"
     PYTHON_VERSION="3.13" setup_uv
 
     msg_info "Ensuring PostgreSQL Extensions"
@@ -56,7 +58,6 @@ function update_script() {
     fi
     $STD .venv/bin/python -m pip install --upgrade pip
     $STD .venv/bin/python -m pip install -r requirements.txt
-    $STD .venv/bin/python -m pip install 'djangorestframework<3.15'
     $STD .venv/bin/python -m manage collectstatic --noinput
     $STD .venv/bin/python -m manage migrate
 
@@ -71,6 +72,14 @@ function update_script() {
     systemctl start adventurelog-frontend
     msg_ok "Services Started"
     msg_ok "Updated successfully!"
+  fi
+
+  if grep -q "^ExecStart=/usr/bin/node build" /etc/systemd/system/adventurelog-frontend.service && [[ -f /opt/adventurelog/frontend/start.js ]]; then
+    msg_info "Switching Frontend to start.js"
+    sed -i 's|^ExecStart=/usr/bin/node build.*|ExecStart=/usr/bin/node start.js|' /etc/systemd/system/adventurelog-frontend.service
+    systemctl daemon-reload
+    systemctl restart adventurelog-frontend
+    msg_ok "Switched Frontend to start.js"
   fi
   exit
 }

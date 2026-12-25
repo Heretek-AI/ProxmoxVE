@@ -4,7 +4,7 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: MickLesk (CanbiZ)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
-# Source: https://github.com/pglombardo/PasswordPusher
+# Source: https://docs.pwpush.com/ | Github: https://github.com/pglombardo/PasswordPusher
 
 APP="PasswordPusher"
 var_tags="${var_tags:-security;sharing;password}"
@@ -32,6 +32,8 @@ function update_script() {
   fi
 
   if check_for_gh_release "passwordpusher" "pglombardo/PasswordPusher"; then
+    NODE_VERSION="22" NODE_MODULE="yarn" setup_nodejs
+
     msg_info "Stopping Service"
     systemctl stop passwordpusher
     msg_ok "Stopped Service"

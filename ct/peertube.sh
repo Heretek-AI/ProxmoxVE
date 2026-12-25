@@ -4,7 +4,7 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: MickLesk (CanbiZ)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
-# Source: https://github.com/Chocobozzz/PeerTube
+# Source: https://joinpeertube.org/ | Github: https://github.com/Chocobozzz/PeerTube
 
 APP="PeerTube"
 var_tags="${var_tags:-media;video;fediverse}"
@@ -33,6 +33,8 @@ function update_script() {
   fi
 
   if check_for_gh_release "peertube" "Chocobozzz/PeerTube"; then
+    NODE_VERSION="22" NODE_MODULE="pnpm@^10" setup_nodejs
+
     msg_info "Stopping Service"
     systemctl stop peertube
     msg_ok "Stopped Service"

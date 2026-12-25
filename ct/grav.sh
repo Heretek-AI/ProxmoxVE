@@ -4,7 +4,7 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: Raffaele (rafspiny)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
-# Source: https://getgrav.org/
+# Source: https://getgrav.org/ | Github: https://github.com/getgrav/grav
 
 APP="Grav"
 var_tags="${var_tags:-cms}"
@@ -33,6 +33,7 @@ function update_script() {
     fi
 
     if check_for_gh_release "grav" "getgrav/grav"; then
+        PHP_FPM="YES" setup_php
         msg_info "Creating Backup"
         cd /opt/grav
         bin/grav backup -nq

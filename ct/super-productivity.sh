@@ -4,7 +4,7 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: MickLesk (CanbiZ)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
-# Source: https://super-productivity.com/
+# Source: https://super-productivity.com/ | Github: https://github.com/super-productivity/super-productivity
 
 APP="Super-Productivity"
 var_tags="${var_tags:-productivity;todo}"
@@ -32,6 +32,8 @@ function update_script() {
   fi
 
   if check_for_gh_release "super-productivity" "super-productivity/super-productivity"; then
+    NODE_VERSION="22" setup_nodejs
+
     CLEAN_INSTALL=1 fetch_and_deploy_gh_release "super-productivity" "super-productivity/super-productivity" "tarball"
 
     msg_info "Building Web App"

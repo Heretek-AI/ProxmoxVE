@@ -4,7 +4,7 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: MickLesk (CanbiZ)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
-# Source: https://github.com/bookorbit/bookorbit
+# Source: https://bookorbit.app/ | Github: https://github.com/bookorbit/bookorbit
 
 APP="BookOrbit"
 var_tags="${var_tags:-books;library;reading}"
@@ -48,6 +48,7 @@ function update_script() {
 
     $STD corepack prepare "pnpm@${PNPM_VERSION}" --activate
     $STD pnpm install --frozen-lockfile
+    $STD pnpm --filter @bookorbit/types run build
     # vite's bundler (rolldown) crashes at random on some builds, rolldown#10860.
     for attempt in 1 2 3; do
       $STD pnpm --filter client run build-only && break

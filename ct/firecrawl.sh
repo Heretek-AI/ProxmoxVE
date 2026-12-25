@@ -4,7 +4,7 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: esatbayhan
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
-# Source: https://www.firecrawl.dev/
+# Source: https://www.firecrawl.dev/ | Github: https://github.com/firecrawl/firecrawl
 
 APP="Firecrawl"
 var_tags="${var_tags:-scraping;ai;crawler}"
@@ -34,6 +34,8 @@ function update_script() {
   ensure_dependencies build-essential ccache
 
   if check_for_gh_release "firecrawl" "firecrawl/firecrawl"; then
+    NODE_VERSION="22" NODE_MODULE="pnpm@11.4.0" setup_nodejs
+
     msg_info "Stopping Services"
     systemctl stop firecrawl firecrawl-playwright
     msg_ok "Stopped Services"
@@ -64,6 +66,7 @@ function update_script() {
     msg_info "Building Firecrawl API"
     source "$HOME/.cargo/env"
     cd /opt/firecrawl/apps/api
+    grep -q '^kuchikiki = "0.8.2"' native/Cargo.toml && sed -i 's|^nodesig = { git = "https://github.com/firecrawl/nodesig" }|nodesig = { git = "https://github.com/firecrawl/nodesig", rev = "b8ebc4a71081" }|' native/Cargo.toml
     $STD pnpm install --frozen-lockfile
     $STD pnpm build
     CI=true $STD pnpm prune --prod --ignore-scripts

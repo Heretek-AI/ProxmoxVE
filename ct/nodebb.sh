@@ -4,7 +4,7 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: MickLesk (Canbiz)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
-# Source: https://github.com/NodeBB/NodeBB
+# Source: https://nodebb.org/ | Github: https://github.com/NodeBB/NodeBB
 
 APP="NodeBB"
 var_tags="${var_tags:-forum}"
@@ -33,6 +33,8 @@ function update_script() {
     exit
   fi
   if check_for_gh_release "nodebb" "NodeBB/NodeBB"; then
+    NODE_VERSION="22" setup_nodejs
+
     msg_info "Stopping Service"
     systemctl stop nodebb
     msg_ok "Stopped Service"

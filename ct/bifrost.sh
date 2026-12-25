@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
-# Author: BillyOutlast
-# License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
-# Source: https://github.com/maximhq/bifrost
+source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
+# Copyright (c) 2021-2026 community-scripts ORG
+# Author: cheesejaguar
+# License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
+# Source: https://www.getmaxim.ai/bifrost | Github: https://github.com/maximhq/bifrost
 
 APP="Bifrost"
-var_tags="${var_tags:-ai;llm;gateway}"
+var_tags="${var_tags:-ai;proxy}"
 var_cpu="${var_cpu:-2}"
-var_ram="${var_ram:-2048}"
-var_disk="${var_disk:-8}"
+var_ram="${var_ram:-1024}"
+var_disk="${var_disk:-4}"
 var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_arm64="${var_arm64:-yes}"
@@ -26,27 +26,50 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -f /opt/bifrost/bifrost-http ]]; then
-    msg_error "No ${APP} Installation Found!"
-    exit 1
-  fi
-  if [[ ! -x /usr/local/bin/bifrost-update ]]; then
-    msg_error "Bifrost updater not found at /usr/local/bin/bifrost-update!"
+  if [[ ! -x /opt/bifrost/bifrost-http || ! -f /opt/bifrost_data/config.json ]]; then
+    msg_error "No Bifrost Installation Found!"
     exit 1
   fi
 
-  msg_info "Updating ${APP}"
-  # bifrost-update downloads the official Maxim release binary
-  # (bifrost/vX.Y.Z/linux/<arch>/bifrost-http from downloads.getmaxim.ai,
-  # the same source the upstream npx/Docker installers use), verifies its
-  # SHA-256 against the published .sha256 sidecar, swaps it into
-  # /opt/bifrost/bifrost-http and restarts the service. The config and
-  # provider keys in /etc/bifrost/bifrost.env plus the SQLite databases
-  # (config.db, logs.db) under /var/lib/bifrost are not touched by the swap.
-  $STD /usr/local/bin/bifrost-update latest
-  msg_ok "Updated ${APP}"
+  if check_for_gh_release "bifrost" "maximhq/bifrost" "${var_appversion:-}" "" "transports/v"; then
+    # Gateway binaries are published to the upstream CDN, not as GitHub assets.
+    BIFROST_URL="https://downloads.getmaxim.ai/bifrost/${CHECK_UPDATE_RELEASE##*/}/linux/$(arch_resolve)"
+    msg_info "Downloading Bifrost Gateway"
+    mkdir -p /opt/bifrost-update
+    chmod 700 /opt/bifrost-update
+    curl_with_retry "${BIFROST_URL}/bifrost-http" /opt/bifrost-update/bifrost-http
+    curl_with_retry "${BIFROST_URL}/bifrost-http.sha256" /opt/bifrost-update/bifrost-http.sha256
+    cd /opt/bifrost-update || exit 1
+    $STD sha256sum --check bifrost-http.sha256
+    msg_ok "Verified Bifrost Gateway"
 
-  msg_ok "Updated successfully!"
+    msg_info "Stopping Bifrost"
+    systemctl stop bifrost
+    msg_ok "Stopped Bifrost"
+
+    BACKUP_DIR="/opt/bifrost-backup-$(date +%Y%m%d-%H%M%S)" create_backup /opt/bifrost_data /opt/bifrost/bifrost-http ~/.bifrost
+
+    msg_info "Installing Bifrost Gateway"
+    install -m 755 /opt/bifrost-update/bifrost-http /opt/bifrost/bifrost-http
+    cd /opt/bifrost || exit 1
+    rm -rf /opt/bifrost-update
+    msg_ok "Installed Bifrost Gateway"
+
+    msg_info "Starting Bifrost"
+    systemctl start bifrost
+    $STD curl --fail --silent --show-error --retry 30 --retry-connrefused --retry-delay 2 --retry-max-time 120 --max-time 5 http://127.0.0.1:8080/health
+    systemctl is-active --quiet bifrost
+    cat <<EOF >~/.bifrost
+${CHECK_UPDATE_RELEASE}
+EOF
+    msg_ok "Started Bifrost"
+    msg_ok "Updated Bifrost successfully!"
+  else
+    RELEASE_CHECK_STATUS=$?
+    if [[ "$RELEASE_CHECK_STATUS" -ne 1 ]]; then
+      exit "$RELEASE_CHECK_STATUS"
+    fi
+  fi
   exit
 }
 
@@ -56,7 +79,6 @@ description
 
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8080${CL}"
-echo -e "${INFO}${YW} First run: open the dashboard, create the first admin account (you will need the BIFROST_SETUP_TOKEN generated at install time — read it from /etc/bifrost/bifrost.env inside the container), then add your provider API keys in the web UI — there are no default credentials.${CL}"
-echo -e "${INFO}${YW} Provider keys are read from environment variables named in /var/lib/bifrost/config.json (env.OPENAI_API_KEY, env.ANTHROPIC_API_KEY and friends); set them in /etc/bifrost/bifrost.env and restart with 'systemctl restart bifrost'.${CL}"
+echo -e "${INFO}${YW}Access it using the following URL:${CL}"
+echo -e "${GATEWAY}${BGN}http://${IP}:8080${CL}"
+echo -e "${INFO}${YW}Bifrost username: admin. Find BIFROST_ADMIN_PASSWORD in /opt/bifrost_data/.env inside the container.${CL}"

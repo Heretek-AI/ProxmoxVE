@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 
-# Copyright (c) 2021-2026 tteck
+# Copyright (c) 2021-2026 tteck | community-scripts ORG
 # Author: MickLesk (CanbiZ)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
-# Source: https://github.com/seanmorley15/AdventureLog
+# Source: https://adventurelog.app/ | Github: https://github.com/seanmorley15/AdventureLog
 
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
@@ -20,6 +20,9 @@ $STD apt install -y \
   git \
   memcached \
   libmemcached-tools
+# Debian's memcached also listens on ::1 and does not start when IPv6 is disabled
+sed -i '/^-l ::1$/d' /etc/memcached.conf
+systemctl restart memcached
 msg_ok "Installed Dependencies"
 
 PYTHON_VERSION="3.13" setup_uv
@@ -31,7 +34,6 @@ fetch_and_deploy_gh_release "adventurelog" "seanmorley15/adventurelog" "tarball"
 
 msg_info "Installing AdventureLog (Patience)"
 SECRET_KEY="$(random_password 32)"
-echo "AdventureLog Secret: $SECRET_KEY" >>~/adventurelog.creds
 DJANGO_ADMIN_USER="djangoadmin"
 DJANGO_ADMIN_PASS="$(random_password 13)"
 cat <<EOF >/opt/adventurelog/backend/server/.env
@@ -62,7 +64,6 @@ $STD uv venv --clear /opt/adventurelog/backend/server/.venv
 $STD /opt/adventurelog/backend/server/.venv/bin/python -m ensurepip --upgrade
 $STD /opt/adventurelog/backend/server/.venv/bin/python -m pip install --upgrade pip
 $STD /opt/adventurelog/backend/server/.venv/bin/python -m pip install -r requirements.txt
-$STD /opt/adventurelog/backend/server/.venv/bin/python -m pip install 'djangorestframework<3.15'
 $STD /opt/adventurelog/backend/server/.venv/bin/python -m manage collectstatic --noinput
 $STD /opt/adventurelog/backend/server/.venv/bin/python -m manage migrate
 $STD /opt/adventurelog/backend/server/.venv/bin/python -m manage download-countries
@@ -86,7 +87,9 @@ user.is_superuser = True
 user.is_staff = True
 user.save()
 EOF
-cat <<EOF >~/adventurelog.creds
+cat <<EOF >>~/adventurelog.creds
+AdventureLog Secret: $SECRET_KEY
+
 Django-Credentials
 Django Admin User: $DJANGO_ADMIN_USER
 Django Admin Password: $DJANGO_ADMIN_PASS
@@ -115,7 +118,7 @@ After=network.target
 
 [Service]
 WorkingDirectory=/opt/adventurelog/frontend
-ExecStart=/usr/bin/node build 127.0.0.1:3000
+ExecStart=/usr/bin/node start.js
 Restart=always
 EnvironmentFile=/opt/adventurelog/frontend/.env
 

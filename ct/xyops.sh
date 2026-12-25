@@ -4,7 +4,7 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: MickLesk (CanbiZ)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
-# Source: https://github.com/pixlcore/xyops
+# Source: https://xyops.io/ | Github: https://github.com/pixlcore/xyops
 
 APP="xyOps"
 var_tags="${var_tags:-scheduler;automation;monitoring}"
@@ -32,6 +32,8 @@ function update_script() {
   fi
 
   if check_for_gh_release "xyops" "pixlcore/xyops"; then
+    NODE_VERSION="24" setup_nodejs
+
     msg_info "Stopping Service"
     systemctl stop xyops
     msg_ok "Stopped Service"

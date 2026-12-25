@@ -4,7 +4,7 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: MickLesk (CanbiZ)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
-# Source: https://chevereto.com/
+# Source: https://chevereto.com/ | Github: https://github.com/chevereto/chevereto
 
 APP="Chevereto"
 var_tags="${var_tags:-image-hosting;gallery;media}"
@@ -40,6 +40,7 @@ function update_script() {
 
     create_backup /opt/chevereto/app/env.php /opt/chevereto/content
 
+    PHP_VERSION="8.3" PHP_FPM="YES" PHP_UPLOAD_MAX_FILESIZE="512M" PHP_POST_MAX_SIZE="512M" PHP_MAX_EXECUTION_TIME="600" setup_php
     CLEAN_INSTALL=1 CLEAN_INSTALL_KEEP="images" fetch_and_deploy_gh_release "chevereto" "chevereto/chevereto" "tarball"
 
     restore_backup

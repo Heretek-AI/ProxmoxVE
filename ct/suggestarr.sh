@@ -4,7 +4,7 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: MickLesk (CanbiZ)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
-# Source: https://github.com/giuseppe99barchetta/SuggestArr
+# Source: https://giuseppe99barchetta.github.io/SuggestArr/ | Github: https://github.com/giuseppe99barchetta/SuggestArr
 
 APP="SuggestArr"
 var_tags="${var_tags:-arr;media}"
@@ -32,6 +32,8 @@ function update_script() {
   fi
 
   if check_for_gh_release "suggestarr" "giuseppe99barchetta/SuggestArr"; then
+    NODE_VERSION="22" setup_nodejs
+
     msg_info "Stopping Service"
     systemctl stop suggestarr
     msg_ok "Stopped Service"
@@ -60,7 +62,7 @@ function update_script() {
 
     msg_info "Updating Python Environment"
     cd /opt/suggestarr
-    $STD uv venv --python 3.12 /opt/suggestarr/.venv
+    $STD uv venv --python 3.13 /opt/suggestarr/.venv
     $STD uv pip install --python /opt/suggestarr/.venv -r /opt/suggestarr/api_service/requirements.txt
     msg_ok "Updated Python Environment"
 

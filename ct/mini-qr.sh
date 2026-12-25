@@ -4,7 +4,7 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: doge0420
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
-# Source: https://github.com/lyqht/mini-qr
+# Source: https://mini-qr-code-generator.vercel.app/ | Github: https://github.com/lyqht/mini-qr
 
 APP="Mini-QR"
 var_tags="${var_tags:-QRcode;}"
@@ -32,6 +32,8 @@ function update_script() {
   fi
 
   if check_for_gh_release "mini-qr" "lyqht/mini-qr"; then
+    NODE_VERSION="20" setup_nodejs
+
     msg_info "Stopping Service"
     systemctl stop caddy
     msg_ok "Stopped Service"

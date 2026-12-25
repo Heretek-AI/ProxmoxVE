@@ -4,7 +4,7 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: MickLesk (CanbiZ)
 # License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
-# Source: https://github.com/pyload/pyload
+# Source: https://pyload.net/ | Github: https://github.com/pyload/pyload
 
 APP="pyLoad"
 var_tags="${var_tags:-downloader}"
@@ -35,6 +35,7 @@ function update_script() {
   systemctl stop pyload
   msg_ok "Stopped Service"
 
+  PYTHON_VERSION="3.13" setup_uv
   msg_info "Updating ${APP}"
   $STD uv pip install --python /opt/pyload/.venv --upgrade --prerelease allow "pyload-ng[all]"
   msg_ok "Updated ${APP}"

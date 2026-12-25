@@ -9,7 +9,7 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_
 APP="MyIP"
 var_tags="${var_tags:-network}"
 var_cpu="${var_cpu:-2}"
-var_ram="${var_ram:-1024}"
+var_ram="${var_ram:-2048}"
 var_disk="${var_disk:-4}"
 var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
@@ -30,16 +30,23 @@ function update_script() {
     exit
   fi
 
-  NODE_VERSION="24" setup_nodejs
+  NODE_VERSION="26" setup_nodejs
 
   if check_for_gh_release "myip" "jason5ng32/MyIP"; then
     msg_info "Stopping Services"
     systemctl stop myip
     msg_ok "Stopped Services"
 
-    cp /opt/myip/.env /opt
-    CLEAN_INSTALL=1 fetch_and_deploy_gh_release "myip" "jason5ng32/MyIP" "tarball"
-    mv /opt/.env /opt/myip
+    create_backup /opt/myip/.env
+    CLEAN_INSTALL=1 CLEAN_INSTALL_KEEP="common/maxmind-db common/as-org-db common/as-rel-db common/peeringdb-db common/oui-db common/source-limits-db" \
+      fetch_and_deploy_gh_release "myip" "jason5ng32/MyIP" "tarball"
+    restore_backup
+
+    msg_info "Rebuilding MyIP"
+    cd /opt/myip
+    $STD npm install
+    $STD npm run build
+    msg_ok "Rebuilt MyIP"
 
     msg_info "Starting Services"
     systemctl start myip

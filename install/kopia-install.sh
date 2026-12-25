@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 
-# Author: BillyOutlast
-# License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
+# Copyright (c) 2021-2026 community-scripts ORG
+# Author: MickLesk (CanbiZ)
+# License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
 # Source: https://kopia.io/ | Github: https://github.com/kopia/kopia
 
-COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -13,71 +13,44 @@ setting_up_container
 network_check
 update_os
 
-msg_info "Installing Dependencies"
-$STD apt-get install -y \
-  curl \
-  ca-certificates
-msg_ok "Installed Dependencies"
+fetch_and_deploy_gh_release "kopia" "kopia/kopia" "binary" "latest" "" "kopia_*_linux_$(arch_resolve "amd64" "arm64").deb"
+create_self_signed_cert "kopia"
 
-msg_info "Installing Kopia"
-fetch_and_deploy_gh_release "kopia" "kopia/kopia" "prebuild" "latest" "/opt/kopia" "kopia-*-linux-$(arch_resolve x64 arm64).tar.gz"
-chmod +x /opt/kopia/kopia
-ln -sf /opt/kopia/kopia /usr/local/bin/kopia
-msg_ok "Installed Kopia"
+msg_info "Creating Kopia Repository"
+mkdir -p /opt/kopia_data/{config,repository,cache,logs}
+cat <<EOT >/opt/kopia_data/.env
+KOPIA_CONFIG_PATH=/opt/kopia_data/config/repository.config
+KOPIA_CACHE_DIRECTORY=/opt/kopia_data/cache
+KOPIA_LOG_DIR=/opt/kopia_data/logs
+KOPIA_PASSWORD=${var_kopia_repo_password:-$(random_password)}
+KOPIA_SERVER_USERNAME=admin
+KOPIA_SERVER_PASSWORD=${var_kopia_password:-$(random_password)}
+KOPIA_SERVER_CONTROL_PASSWORD=$(random_password)
+EOT
+chmod 600 /opt/kopia_data/.env
+set -a
+source /opt/kopia_data/.env
+set +a
+$STD kopia repository create filesystem --path /opt/kopia_data/repository
+msg_ok "Created Kopia Repository"
 
-msg_info "Creating Kopia User"
-if ! id kopia >/dev/null 2>&1; then
-  $STD useradd -m -s /bin/bash kopia
-fi
-mkdir -p /home/kopia/.config/kopia /home/kopia/.cache/kopia /srv/kopia
-chown -R kopia:kopia /home/kopia /srv/kopia
-chmod 750 /home/kopia /srv/kopia
-msg_ok "Created Kopia User"
-
-msg_info "Creating Kopia Server Environment"
-mkdir -p /etc/kopia
-if [[ ! -f /etc/kopia/kopia.env ]]; then
-  cat <<'EOF' >/etc/kopia/kopia.env
-# Kopia server credentials. Fill in KOPIA_SERVER_PASSWORD before
-# enabling kopia.service. systemd reads this file as root, so it
-# stays root-owned with mode 600.
-# KOPIA_PASSWORD is only needed if Kopia did not persist the
-# repository password when the repository was created/connected.
-KOPIA_SERVER_USERNAME=kopia
-#KOPIA_SERVER_PASSWORD=
-#KOPIA_PASSWORD=
-EOF
-fi
-chmod 600 /etc/kopia/kopia.env
-msg_ok "Created Kopia Server Environment"
-
-msg_info "Creating Kopia Server Service"
-cat <<EOF >/etc/systemd/system/kopia.service
+msg_info "Creating Service"
+cat <<EOT >/etc/systemd/system/kopia.service
 [Unit]
-Description=Kopia Server (web UI and repository server)
+Description=Kopia Server
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-Type=simple
-User=kopia
-Group=kopia
-EnvironmentFile=/etc/kopia/kopia.env
-ExecStart=/opt/kopia/kopia server start --insecure --address=0.0.0.0:51515 --no-check-for-updates
+EnvironmentFile=/opt/kopia_data/.env
+ExecStart=/usr/bin/kopia server start --address=0.0.0.0:51515 --tls-cert-file=/etc/ssl/kopia/kopia.crt --tls-key-file=/etc/ssl/kopia/kopia.key
 Restart=on-failure
-RestartSec=5s
-NoNewPrivileges=true
 
 [Install]
 WantedBy=multi-user.target
-EOF
-$STD systemctl daemon-reload
-# kopia.service is intentionally not enabled here: 'kopia server start'
-# refuses to run until a repository is created/connected ('kopia
-# repository create ...' as the kopia user) and KOPIA_SERVER_PASSWORD
-# is set in /etc/kopia/kopia.env. See the notes in
-# frontend/public/json/kopia.json for the first-run steps.
-msg_ok "Created Kopia Server Service (disabled until a repository is configured)"
+EOT
+systemctl enable -q --now kopia
+msg_ok "Created Service"
 
 motd_ssh
 customize

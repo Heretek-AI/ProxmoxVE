@@ -1,27 +1,23 @@
 #!/usr/bin/env bash
-COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
-# shellcheck source=/dev/null
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
-# Author: Heretek-AI
-# License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
-# Source: https://github.com/formbricks/formbricks
+source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
+# Copyright (c) 2021-2026 community-scripts ORG
+# Author: MickLesk (CanbiZ)
+# License: MIT | https://github.com/community-scripts/ProxmoxVE/raw/main/LICENSE
+# Source: https://formbricks.com/ | Github: https://github.com/formbricks/formbricks
 
 APP="Formbricks"
 var_tags="${var_tags:-survey;feedback;forms}"
-var_cpu="${var_cpu:-2}"
-var_ram="${var_ram:-4096}"
-var_disk="${var_disk:-16}"
+var_cpu="${var_cpu:-4}"
+var_ram="${var_ram:-12288}"
+var_disk="${var_disk:-20}"
 var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
+var_arm64="${var_arm64:-yes}"
 var_unprivileged="${var_unprivileged:-1}"
 
 header_info "$APP"
 variables
-# Guarantee the slug matches install/formbricks-install.sh regardless of
-# how variables() derives NSAPP/var_install from APP.
-NSAPP="formbricks"
-var_install="${NSAPP}-install"
 color
 catch_errors
 
@@ -30,30 +26,59 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -f /opt/formbricks/docker-compose.yml ]]; then
+  if [[ ! -d /opt/formbricks ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit 1
-  fi
-  if [[ ! -x /usr/local/bin/formbricks-update ]]; then
-    msg_error "No formbricks-update helper found; refusing to update blind."
-    exit 1
+    exit
   fi
 
-  # Resolution happens before the running stack is touched: the helper
-  # resolves the newest release tag and its GHCR digest, pulls the new
-  # image, snapshots the database and configuration, and only then
-  # stops the service and swaps the pin.
-  msg_info "Checking for a newer ${APP} release"
+  if check_for_gh_release "spicedb" "authzed/spicedb"; then
+    msg_info "Stopping SpiceDB"
+    systemctl stop spicedb
+    msg_ok "Stopped SpiceDB"
+
+    fetch_and_deploy_gh_release "spicedb" "authzed/spicedb" "binary"
+
+    msg_info "Migrating SpiceDB Datastore"
+    set -a && source /opt/formbricks_data/spicedb.env && set +a
+    $STD spicedb datastore migrate head
+    msg_ok "Migrated SpiceDB Datastore"
+
+    msg_info "Starting SpiceDB"
+    systemctl start spicedb
+    msg_ok "Started SpiceDB"
+  fi
+
   if check_for_gh_release "formbricks" "formbricks/formbricks"; then
-    msg_info "Updating ${APP} to ${CHECK_UPDATE_RELEASE}"
-    if ! $STD /usr/local/bin/formbricks-update "${CHECK_UPDATE_RELEASE}"; then
-      msg_error "${APP} update failed; the helper reports the rollback state above (check: journalctl -u formbricks -n 50)"
-      exit 1
-    fi
-    msg_ok "Updated ${APP} to ${CHECK_UPDATE_RELEASE}"
+    msg_info "Stopping Formbricks"
+    systemctl stop formbricks
+    msg_ok "Stopped Formbricks"
+
+    CLEAN_INSTALL=1 fetch_and_deploy_gh_release "formbricks" "formbricks/formbricks" "tarball"
+    NODE_VERSION="26" NODE_MODULE="pnpm@$(jq -r '.packageManager | split("@")[1]' /opt/formbricks/package.json)" setup_nodejs
+
+    msg_info "Building Formbricks (Patience)"
+    cd /opt/formbricks
+    sed -i "s/\"version\": \"0.0.0\"/\"version\": \"$(cat ~/.formbricks)\"/" apps/web/package.json
+    sed -i 's/^const nextConfig = {$/&\n  typescript: { ignoreBuildErrors: true },/' apps/web/next.config.mjs
+    touch apps/web/.env
+    $STD pnpm install --ignore-scripts --frozen-lockfile
+    $STD sh apps/web/scripts/docker/read-secrets.sh pnpm build --filter=@formbricks/web...
+    cp -r apps/web/.next/static apps/web/.next/standalone/apps/web/.next/
+    cp -r apps/web/public apps/web/.next/standalone/apps/web/
+    msg_ok "Built Formbricks"
+
+    msg_info "Migrating Formbricks Database"
+    set -a && source /opt/formbricks_data/.env && set +a
+    $STD node packages/database/dist/scripts/apply-migrations.js
+    $STD node apps/web/dist/authzed-cli/index.mjs upgrade prepare
+    msg_ok "Migrated Formbricks Database"
+
+    msg_info "Starting Formbricks"
+    systemctl start formbricks
+    msg_ok "Started Formbricks"
     msg_ok "Updated successfully!"
   fi
-  exit 0
+  exit
 }
 
 start
@@ -62,7 +87,5 @@ description
 
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}${IP}:3000${CL}"
-echo -e "${INFO}${YW} Complete the first-run sign-up in your browser (no default credentials are created).${CL}"
-echo -e "${INFO}${YW} WEBAPP_URL is pinned to this address in /opt/formbricks/.env (mode 0600, holds every secret). If you reach ${APP} via another hostname or a reverse proxy, update FORMBRICKS_WEBAPP_URL there and restart the formbricks service.${CL}"
+echo -e "${INFO}${YW}Access it using the following URL:${CL}"
+echo -e "${GATEWAY}${BGN}http://${IP}:3000${CL}"

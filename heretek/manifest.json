@@ -183,17 +183,17 @@
     },
     "alby-hub": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "c69609d48ad4e557f62d0c063c851574bfa21e26",
       "ct_script": "ct/alby-hub.sh",
       "frontend_json": "frontend/public/json/alby-hub.json",
       "install_script": "install/alby-hub-install.sh",
       "kind": "app",
-      "lane": null,
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": 75,
-      "status": "UNTESTED",
-      "tested_at": null,
+      "status": "PASS",
+      "tested_at": "2026-12-25T23:03:23Z",
       "uses_homebrew_tap": false
     },
     "albyhub": {

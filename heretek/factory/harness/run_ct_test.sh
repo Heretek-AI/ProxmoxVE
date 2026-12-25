@@ -126,6 +126,18 @@ cleanup() {
 }
 trap cleanup EXIT
 
+export DIAGNOSTICS=no
+export var_diagnostics=no
+export TELEMETRY_URL="http://127.0.0.1:0/disabled"
+export COMMUNITY_SCRIPTS_NO_TELEMETRY=1
+export _API_TELEMETRY_LOADED=1
+export _CS_HANGUP=1
+export APT_CACHER="${FACTORY_APT_CACHER:-yes}"
+export APT_CACHER_IP="${FACTORY_APT_CACHER_IP:-10.99.0.1}"
+export var_apt_cacher="${var_apt_cacher:-yes}"
+export FACTORY_GH_API_PROXY="${FACTORY_GH_API_PROXY:-http://192.168.31.150:8081}"
+export FACTORY_DOCKER_MIRROR="${FACTORY_DOCKER_MIRROR:-http://192.168.31.150:5000}"
+
 # shellcheck source=noninteractive_shim.sh
 source "$SCRIPT_DIR/noninteractive_shim.sh" || die "failed to source noninteractive_shim.sh"
 SHIM_DIR="${FACTORY_SHIM_DIR:-}"
@@ -206,6 +218,15 @@ log "phase=install start"
     var_template_storage="$var_template_storage" var_container_storage="$var_container_storage" \
     var_caddy_xcaddy=N \
     FACTORY_SHIM_LOG="$FACTORY_SHIM_LOG" \
+    DIAGNOSTICS=no var_diagnostics=no \
+    TELEMETRY_URL="$TELEMETRY_URL" \
+    COMMUNITY_SCRIPTS_NO_TELEMETRY=1 \
+    _API_TELEMETRY_LOADED=1 \
+    _CS_HANGUP=1 \
+    APT_CACHER="$APT_CACHER" APT_CACHER_IP="$APT_CACHER_IP" \
+    var_apt_cacher="$var_apt_cacher" \
+    FACTORY_GH_API_PROXY="$FACTORY_GH_API_PROXY" \
+    FACTORY_DOCKER_MIRROR="$FACTORY_DOCKER_MIRROR" \
     timeout --kill-after=30s "${TIMEOUT}s" bash "$CT_SCRIPT" </dev/null
 ) >>"$LOG_FILE" 2>&1
 install_rc=$?
@@ -280,6 +301,13 @@ else
         env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
         HOME=/root PHS_SILENT=1 mode=default MODE=default TERM=dumb \
         SSH_CLIENT="" DEBIAN_FRONTEND=noninteractive \
+        DIAGNOSTICS=no var_diagnostics=no \
+        TELEMETRY_URL="http://127.0.0.1:0/disabled" \
+        COMMUNITY_SCRIPTS_NO_TELEMETRY=1 \
+        _API_TELEMETRY_LOADED=1 \
+        _CS_HANGUP=1 \
+        FACTORY_GH_API_PROXY="$FACTORY_GH_API_PROXY" \
+        FACTORY_DOCKER_MIRROR="$FACTORY_DOCKER_MIRROR" \
         var_cpu="$VAR_CPU" var_ram="$VAR_RAM" var_disk="$VAR_DISK" \
         var_unprivileged=1 var_verbose=yes var_brg=vmbr0 var_net=dhcp var_timezone=UTC \
         bash -c 'source /root/factory-repo/heretek/factory/harness/noninteractive_shim.sh; exec bash "/root/factory-repo/ct/$1.sh"' _ "$APP" </dev/null >>"$LOG_FILE" 2>&1
@@ -300,8 +328,79 @@ else
   fi
 fi
 
+strip_telemetry_noise() {
+  [ -f "$LOG_FILE" ] || return 0
+  python3 - "$LOG_FILE" <<'PY' || true
+import re
+import sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+noise = (
+    "Reporting failure to telemetry",
+    "Failure reported",
+    "Finalizing telemetry report",
+    "Telemetry finalized",
+)
+ansi_re = re.compile(r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][A-Za-z0-9]|[@-Z\\-_])")
+lines = p.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+kept = [
+    line for line in lines
+    if not any(n in ansi_re.sub("", line) for n in noise)
+]
+if len(kept) != len(lines):
+    p.write_text("".join(kept), encoding="utf-8")
+PY
+}
+
+capture_ct_diagnostics() {
+  if [ "$install_rc" -eq 0 ] && [ "$probe_failed" -eq 0 ] && [ "$update_rc" -eq 0 ]; then
+    return 0
+  fi
+  if ! pct status "$VMID" 2>/dev/null | grep -q 'status: running'; then
+    return 0
+  fi
+  log "capturing pre-destroy diagnostics from CT $VMID"
+  {
+    printf '\n=== FACTORY CT DIAGNOSTICS ===\n'
+    printf -- '--- systemctl --failed ---\n'
+    timeout 15 pct exec "$VMID" -- systemctl --failed --no-pager </dev/null 2>&1 || true
+    printf -- '--- journalctl -p err..emerg -n 60 ---\n'
+    timeout 15 pct exec "$VMID" -- journalctl -p err..emerg -n 60 --no-pager </dev/null 2>&1 || true
+
+    local units
+    units="$(
+      {
+        timeout 10 pct exec "$VMID" -- systemctl --failed --no-legend --plain --no-pager </dev/null 2>/dev/null | awk '{print $1}'
+        grep -Eo 'Job for [A-Za-z0-9_.@-]+\.service failed' "$LOG_FILE" 2>/dev/null | awk '{print $3}'
+        grep -Eo 'systemctl enable --now [A-Za-z0-9_.@-]+' "$LOG_FILE" 2>/dev/null | awk '{u=$4; if (u !~ /\.service$/) u=u".service"; print u}'
+      } | grep -E '^[A-Za-z0-9_.@-]+\.service$' | awk '!seen[$0]++' | head -n 3
+    )"
+    if [ -n "$units" ]; then
+      local unit
+      while IFS= read -r unit; do
+        [ -n "$unit" ] || continue
+        printf -- '--- systemctl status %s ---\n' "$unit"
+        timeout 10 pct exec "$VMID" -- systemctl status "$unit" --no-pager -l </dev/null 2>&1 || true
+        printf -- '--- journalctl -u %s -n 50 ---\n' "$unit"
+        timeout 15 pct exec "$VMID" -- journalctl -u "$unit" -n 50 --no-pager </dev/null 2>&1 || true
+      done <<<"$units"
+    fi
+
+    printf -- '--- ss -tlnp ---\n'
+    timeout 10 pct exec "$VMID" -- ss -tlnp </dev/null 2>&1 || true
+    printf -- '--- df -h / ---\n'
+    timeout 10 pct exec "$VMID" -- df -h / </dev/null 2>&1 || true
+    printf -- '--- free -m ---\n'
+    timeout 10 pct exec "$VMID" -- free -m </dev/null 2>&1 || true
+  } >>"$LOG_FILE" 2>&1
+}
+
+strip_telemetry_noise
+capture_ct_diagnostics
+
 # --- Classification and result JSON -------------------------------------------
-CLASS_ARGS=(--log "$LOG_FILE" --exit-code "$last_rc" --json)
+CLASS_ARGS=(--log "$LOG_FILE" --exit-code "$last_rc" --install-rc "$install_rc" --update-rc "$update_rc" --json)
 if [ "$timed_out" -eq 1 ]; then
   CLASS_ARGS+=(--timed-out)
 fi

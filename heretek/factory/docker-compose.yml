@@ -1,12 +1,16 @@
 name: hatchet-lite
 
-# Hatchet Lite v0.123.4 control plane for factory-core (LXC 150).
+# Hatchet Lite v0.123.4 control plane & Zot pull-through registry mirror for
+# factory-core (LXC 150).
 # Secrets come from /opt/factory/.env (0600, never committed):
 #   HATCHET_POSTGRES_PASSWORD, HATCHET_COOKIE_SECRETS,
 #   HATCHET_ADMIN_EMAIL, HATCHET_ADMIN_PASSWORD.
 # Ports 8888 (dashboard + HTTP API) and 7077 (insecure gRPC) bind only on the
 # factory-core LAN address; the dashboard is exposed to operators only through
 # Caddy/Authentik at https://factory.int.heretek.one.
+# Port 5000 (Zot Docker Hub pull-through mirror) binds only on 192.168.31.150
+# and is firewalled so only test shards/CTs (never factory-agent 10.99.0.151)
+# can reach it.
 
 services:
   postgres:
@@ -67,6 +71,17 @@ services:
       - hatchet_lite_config:/config
     mem_limit: 2560m
 
+  zot:
+    image: ghcr.io/project-zot/zot-linux-amd64:v2.1.24@sha256:9988964dc3f76fed99ad9097d096724d2ebce996643de27fc3915c83491b5a91
+    restart: unless-stopped
+    ports:
+      - "192.168.31.150:5000:5000"
+    volumes:
+      - ./zot-config.json:/etc/zot/config.json:ro
+      - zot_cache_data:/var/lib/registry
+    mem_limit: 512m
+
 volumes:
   hatchet_lite_postgres_data:
   hatchet_lite_config:
+  zot_cache_data:

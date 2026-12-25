@@ -75,7 +75,10 @@ for required in \
   "$SOURCE_DIR/heretek/factory/pregate.py" \
   "$SOURCE_DIR/heretek/factory/factory-agent-worker.service" \
   "$SOURCE_DIR/heretek/manifest.json" \
-  "$SOURCE_DIR/heretek/dashboard/generate_status.py"
+  "$SOURCE_DIR/heretek/dashboard/generate_status.py" \
+  "$SOURCE_DIR/ct/ferron.sh" \
+  "$SOURCE_DIR/install/ferron-install.sh" \
+  "$SOURCE_DIR/frontend/public/json/ferron.json"
 do
   if [[ ! -f "$required" ]]; then
     echo "ERROR: missing required file in source dir: $required" >&2
@@ -120,7 +123,13 @@ pack_payload_stream() {
     --exclude='.pytest_cache' \
     --exclude='.omk' \
     --exclude='*.pyc' \
-    -cf - heretek/factory heretek/manifest.json heretek/dashboard
+    -cf - \
+    heretek/factory \
+    heretek/manifest.json \
+    heretek/dashboard \
+    ct/ferron.sh \
+    install/ferron-install.sh \
+    frontend/public/json/ferron.json
 }
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
@@ -138,6 +147,10 @@ fi
 run_on_150 '
   set -euo pipefail
   cp -a /opt/factory/.staging/heretek/factory/. /opt/factory/src/
+  mkdir -p /opt/factory/src/reference/ct /opt/factory/src/reference/install /opt/factory/src/reference/frontend/public/json
+  cp -a /opt/factory/.staging/ct/ferron.sh /opt/factory/src/reference/ct/ferron.sh
+  cp -a /opt/factory/.staging/install/ferron-install.sh /opt/factory/src/reference/install/ferron-install.sh
+  cp -a /opt/factory/.staging/frontend/public/json/ferron.json /opt/factory/src/reference/frontend/public/json/ferron.json
   cp -a /opt/factory/.staging/heretek/manifest.json /opt/factory/manifest.json
   cp -a /opt/factory/.staging/heretek/dashboard/. /opt/factory/dashboard/
   cp -a /opt/factory/.staging/heretek/factory/docker-compose.yml /opt/factory/docker-compose.yml

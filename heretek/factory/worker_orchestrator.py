@@ -554,6 +554,51 @@ def _normalize_child_result(
     return normalized
 
 
+def _run_matches_app(run: Any, app: str, *, exclude_run_id: str | None = None) -> bool:
+    """Return True if ``run`` is an active detap_rebuild/agent_fix run for ``app``
+    and is not the excluded current workflow run."""
+    active_states = {"PENDING", "QUEUED", "RUNNING", "ASSIGNED"}
+    name = str(getattr(run, "workflow_name", "") or "")
+    if name not in {"detap_rebuild", "agent_fix"}:
+        return False
+
+    raw_status = getattr(run, "status", "")
+    status_val = getattr(raw_status, "value", raw_status)
+    if str(status_val or "").upper() not in active_states:
+        return False
+
+    if exclude_run_id:
+        ex = str(exclude_run_id)
+        for attr in ("workflow_run_id", "id", "parent_workflow_run_id", "parent_task_run_id"):
+            val = getattr(run, attr, None)
+            if val is not None and str(val) == ex:
+                return False
+
+    raw_input = getattr(run, "input", None)
+    if isinstance(raw_input, str):
+        stripped = raw_input.strip()
+        if stripped.startswith("{"):
+            try:
+                raw_input = json.loads(stripped)
+            except json.JSONDecodeError:
+                raw_input = stripped
+    if isinstance(raw_input, dict):
+        inner = raw_input.get("input")
+        if not isinstance(inner, dict):
+            inner = raw_input
+        if inner.get("app") == app:
+            return True
+        apps_list = inner.get("apps")
+        if isinstance(apps_list, list) and app in apps_list:
+            return True
+        return False
+    if isinstance(raw_input, str):
+        return bool(
+            re.search(rf"(?<![A-Za-z0-9_.-]){re.escape(app)}(?![A-Za-z0-9_.-])", raw_input)
+        )
+    return False
+
+
 def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
     """Build the matrix_run, run-ct-app, detap_rebuild, agent_fix, build_from_issue, and issue_intake_poll workflows."""
     if hatchet is None or DesiredWorkerLabel is None:
@@ -947,8 +992,8 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
         attempt["error"] = None
         return attempt
 
-    async def _active_run_for(app: str) -> bool:
-        """Single-flight guard: True if a detap/agent-fix run for ``app`` is
+    async def _active_run_for(app: str, *, exclude_run_id: str | None = None) -> bool:
+        """Single-flight guard: True if another detap/agent-fix run for ``app`` is
         already queued or running in Hatchet.  Prevents duplicate triggers
         (e.g. CLI invoked twice, or queued runs resuming after a restart)
         from colliding on factory-agent worktrees."""
@@ -957,17 +1002,10 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
         except Exception as exc:  # noqa: BLE001
             LOG.warning("single-flight check failed (%s); allowing run", exc)
             return False
-        active_states = {"PENDING", "QUEUED", "RUNNING", "ASSIGNED"}
-        for run in runs or []:
-            name = str(getattr(run, "workflow_name", ""))
-            if name not in {"detap_rebuild", "agent_fix"}:
-                continue
-            if str(getattr(run, "status", "")).upper() not in active_states:
-                continue
-            payload = str(getattr(run, "input", "") or "")
-            if app in payload:
-                return True
-        return False
+        return any(
+            _run_matches_app(run, app, exclude_run_id=exclude_run_id)
+            for run in (runs or [])
+        )
 
     pr_rate_limits = (
         [RateLimit(static_key=PR_RATE_LIMIT_KEY, units=1, limit=PR_RATE_LIMIT_PER_HOUR, duration="HOUR")]
@@ -995,7 +1033,9 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
             async with semaphore:
                 entry = entries.get(app)
                 report = initial_report(app, "detap_rebuild", input.commit_sha)
-                if entry and entry.get("needs_detap") and await _active_run_for(app):
+                if entry and entry.get("needs_detap") and await _active_run_for(
+                    app, exclude_run_id=getattr(ctx, "workflow_run_id", None)
+                ):
                     report["status"] = "FAIL_DETAP"
                     report["classification"] = "FAIL_DETAP"
                     report["error"] = "another detap_rebuild/agent_fix run is already active for this app (single-flight)"
@@ -1066,7 +1106,9 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
                 classification="FAIL_OTHER", attempts=report["attempts"],
                 report_path=report["report_path"], error=report["error"],
             )
-        if await _active_run_for(input.app):
+        if await _active_run_for(
+            input.app, exclude_run_id=getattr(ctx, "workflow_run_id", None)
+        ):
             report["status"] = "FAIL_OTHER"
             report["error"] = "another detap_rebuild/agent_fix run is already active for this app (single-flight)"
             report["report_path"] = _write_report(report, "agent_fix")

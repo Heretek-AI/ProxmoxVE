@@ -248,3 +248,31 @@ def test_orchestrator_intake_dry_run_cli(tmp_path: Path) -> None:
     dry_proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
     assert dry_proc.returncode == 0, dry_proc.stderr
     assert dry_proc.stdout.strip()
+
+
+def test_load_reference_skeleton_falls_back_to_deployed_reference_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    empty_repo = tmp_path / "deployed-root"
+    empty_repo.mkdir()
+    fake_factory_dir = tmp_path / "factory-src"
+    ref_dir = fake_factory_dir / "reference"
+    (ref_dir / "ct").mkdir(parents=True)
+    (ref_dir / "install").mkdir(parents=True)
+    (ref_dir / "frontend" / "public" / "json").mkdir(parents=True)
+    (ref_dir / "ct" / "ferron.sh").write_text("# ref ct\n", encoding="utf-8")
+    (ref_dir / "install" / "ferron-install.sh").write_text("# ref install\n", encoding="utf-8")
+    (ref_dir / "frontend" / "public" / "json" / "ferron.json").write_text('{"slug":"ferron"}\n', encoding="utf-8")
+
+    monkeypatch.setattr(ii, "FACTORY_DIR", fake_factory_dir)
+    skel = ii.load_reference_skeleton(repo_root=empty_repo, ref_app="ferron")
+    assert skel == {
+        "ct/ferron.sh": "# ref ct\n",
+        "install/ferron-install.sh": "# ref install\n",
+        "frontend/public/json/ferron.json": '{"slug":"ferron"}\n',
+    }
+
+    (empty_repo / "ct").mkdir()
+    (empty_repo / "ct" / "ferron.sh").write_text("# repo ct\n", encoding="utf-8")
+    skel_override = ii.load_reference_skeleton(repo_root=empty_repo, ref_app="ferron")
+    assert skel_override["ct/ferron.sh"] == "# repo ct\n"

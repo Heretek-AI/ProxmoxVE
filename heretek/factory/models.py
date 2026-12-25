@@ -57,3 +57,41 @@ class MatrixResult(BaseModel):
     counts: dict[str, int]
     results: list[dict[str, Any]]
     run_ids: dict[str, str] = Field(default_factory=dict)
+
+
+class DetapRebuildInput(BaseModel):
+    apps: list[str]
+    commit_sha: str
+    batch_size: int = 5
+    max_retries: int = 1
+    lane: str = "fast"
+
+
+class DetapRebuildResult(BaseModel):
+    commit_sha: str
+    total: int
+    passed: int
+    failed: int
+    results: list[dict[str, Any]]
+    run_ids: dict[str, str] = Field(default_factory=dict)
+
+
+class AgentFixInput(BaseModel):
+    app: str
+    commit_sha: str
+    classification: str = ""
+    max_retries: int = 1
+    lane: str = "fast"
+
+
+class AgentFixResult(BaseModel):
+    app: str
+    commit_sha: str
+    candidate_sha: str | None = None
+    status: str
+    classification: str
+    attempts: list[dict[str, Any]] = Field(default_factory=list)
+    pr: str | None = None
+    pr_blocker: str | None = None
+    report_path: str | None = None
+    error: str | None = None

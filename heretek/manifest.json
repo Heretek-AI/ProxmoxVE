@@ -11,7 +11,7 @@
         "install": "heretek/overlays/install/13-footladder-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "3proxy": {
@@ -25,7 +25,7 @@
         "install": "heretek/overlays/install/3proxy-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "4gaboards": {
@@ -39,7 +39,7 @@
         "install": "heretek/overlays/install/4gaboards-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "activitywatch": {
@@ -53,7 +53,7 @@
         "install": "heretek/overlays/install/activitywatch-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_PROBE",
       "uses_homebrew_tap": false
     },
     "addy-io": {
@@ -67,7 +67,7 @@
         "install": "heretek/overlays/install/addy-io-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "adsb-feeder-image": {
@@ -81,7 +81,7 @@
         "install": "heretek/overlays/install/adsb-feeder-image-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "agentsview": {
@@ -95,7 +95,7 @@
         "install": "heretek/overlays/install/agentsview-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "agregarr": {
@@ -110,7 +110,7 @@
         "install": "heretek/overlays/install/agregarr-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "airconnect": {
@@ -138,7 +138,7 @@
         "install": "heretek/overlays/install/airdcpp-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "akvorado": {
@@ -152,7 +152,7 @@
         "install": "heretek/overlays/install/akvorado-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "albyhub": {
@@ -166,7 +166,7 @@
         "install": "heretek/overlays/install/albyhub-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "apache-superset": {
@@ -180,7 +180,7 @@
         "install": "heretek/overlays/install/apache-superset-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "appsmith": {
@@ -194,7 +194,7 @@
         "install": "heretek/overlays/install/appsmith-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "appwrite": {
@@ -208,7 +208,7 @@
         "install": "heretek/overlays/install/appwrite-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "archisteamfarm": {
@@ -222,7 +222,7 @@
         "install": "heretek/overlays/install/archisteamfarm-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "artlite": {
@@ -250,7 +250,7 @@
         "install": "heretek/overlays/install/artwork-uploader-for-plex-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "atuin": {
@@ -264,7 +264,7 @@
         "install": "heretek/overlays/install/atuin-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_STDIN",
       "uses_homebrew_tap": false
     },
     "auto-mcs": {
@@ -278,7 +278,7 @@
         "install": "heretek/overlays/install/auto-mcs-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "autopve": {
@@ -292,7 +292,7 @@
         "install": "heretek/overlays/install/autopve-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "azuracast": {
@@ -306,7 +306,7 @@
         "install": "heretek/overlays/install/azuracast-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "backstage": {
@@ -320,7 +320,7 @@
         "install": "heretek/overlays/install/backstage-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "bettershift": {
@@ -334,7 +334,7 @@
         "install": "heretek/overlays/install/bettershift-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "bewcloud": {
@@ -348,7 +348,7 @@
         "install": "heretek/overlays/install/bewcloud-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "bigbluebutton": {
@@ -362,7 +362,7 @@
         "install": "heretek/overlays/install/bigbluebutton-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "bind9": {
@@ -376,7 +376,7 @@
         "install": "heretek/overlays/install/bind9-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "bluesky-pds": {
@@ -390,7 +390,7 @@
         "install": "heretek/overlays/install/bluesky-pds-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_STDIN",
       "uses_homebrew_tap": false
     },
     "bookshelf": {
@@ -432,7 +432,7 @@
         "install": "heretek/overlays/install/browserless-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "bulwark-mail": {
@@ -446,7 +446,7 @@
         "install": "heretek/overlays/install/bulwark-mail-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "cacti": {
@@ -460,7 +460,7 @@
         "install": "heretek/overlays/install/cacti-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "cal-com": {
@@ -474,7 +474,7 @@
         "install": "heretek/overlays/install/cal-com-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_TIMEOUT",
       "uses_homebrew_tap": false
     },
     "canvas-lms": {
@@ -488,7 +488,7 @@
         "install": "heretek/overlays/install/canvas-lms-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "chandra-ocr": {
@@ -516,7 +516,7 @@
         "install": "heretek/overlays/install/chibisafe-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_OTHER",
       "uses_homebrew_tap": false
     },
     "chiefonboarding": {
@@ -530,7 +530,7 @@
         "install": "heretek/overlays/install/chiefonboarding-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "claper": {
@@ -544,7 +544,7 @@
         "install": "heretek/overlays/install/claper-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "clipcascade": {
@@ -558,7 +558,7 @@
         "install": "heretek/overlays/install/clipcascade-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "cloudbeaver": {
@@ -572,7 +572,7 @@
         "install": "heretek/overlays/install/cloudbeaver-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "cloudflare-mesh": {
@@ -586,7 +586,7 @@
         "install": "heretek/overlays/install/cloudflare-mesh-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "cobalt": {
@@ -600,7 +600,7 @@
         "install": "heretek/overlays/install/cobalt-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "code-server": {
@@ -614,7 +614,7 @@
         "install": "heretek/overlays/install/code-server-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "codeproject-ai": {
@@ -628,7 +628,7 @@
         "install": "heretek/overlays/install/codeproject-ai-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "codex": {
@@ -642,7 +642,7 @@
         "install": "heretek/overlays/install/codex-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "colibri": {
@@ -656,7 +656,7 @@
         "install": "heretek/overlays/install/colibri-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "consul": {
@@ -670,7 +670,7 @@
         "install": "heretek/overlays/install/consul-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "corteza": {
@@ -684,7 +684,7 @@
         "install": "heretek/overlays/install/corteza-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "crawlab": {
@@ -712,7 +712,7 @@
         "install": "heretek/overlays/install/cron-job-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "crosswatch": {
@@ -726,7 +726,7 @@
         "install": "heretek/overlays/install/crosswatch-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "crucible": {
@@ -754,7 +754,7 @@
         "install": "heretek/overlays/install/ctrlpanel-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "cyberpanel": {
@@ -768,7 +768,7 @@
         "install": "heretek/overlays/install/cyberpanel-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_PROBE",
       "uses_homebrew_tap": false
     },
     "daloradius": {
@@ -782,7 +782,7 @@
         "install": "heretek/overlays/install/daloradius-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "dasharr": {
@@ -796,7 +796,7 @@
         "install": "heretek/overlays/install/dasharr-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "ddev": {
@@ -810,7 +810,7 @@
         "install": "heretek/overlays/install/ddev-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "deceptifeed": {
@@ -824,7 +824,7 @@
         "install": "heretek/overlays/install/deceptifeed-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "decluttarr": {
@@ -838,7 +838,7 @@
         "install": "heretek/overlays/install/decluttarr-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "deepdetect": {
@@ -852,7 +852,7 @@
         "install": "heretek/overlays/install/deepdetect-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "devolutions-gateway": {
@@ -866,7 +866,7 @@
         "install": "heretek/overlays/install/devolutions-gateway-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "diskover-ce": {
@@ -880,7 +880,7 @@
         "install": "heretek/overlays/install/diskover-ce-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "distributed-llama": {
@@ -908,7 +908,7 @@
         "install": "heretek/overlays/install/dmarc-report-viewer-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "docusaurus": {
@@ -936,7 +936,7 @@
         "install": "heretek/overlays/install/dograh-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "dozzle": {
@@ -950,7 +950,7 @@
         "install": "heretek/overlays/install/dozzle-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "drop": {
@@ -965,7 +965,7 @@
         "install": "heretek/overlays/install/drop-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "drupal": {
@@ -979,7 +979,7 @@
         "install": "heretek/overlays/install/drupal-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "duplistatus": {
@@ -993,7 +993,7 @@
         "install": "heretek/overlays/install/duplistatus-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "ebook2audiobook": {
@@ -1007,7 +1007,7 @@
         "install": "heretek/overlays/install/ebook2audiobook-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "ecowitt2mqtt": {
@@ -1021,7 +1021,7 @@
         "install": "heretek/overlays/install/ecowitt2mqtt-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "element-web": {
@@ -1035,7 +1035,7 @@
         "install": "heretek/overlays/install/element-web-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "enshrouded": {
@@ -1063,7 +1063,7 @@
         "install": "heretek/overlays/install/ente-io-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_TIMEOUT",
       "uses_homebrew_tap": false
     },
     "error-pages": {
@@ -1091,7 +1091,7 @@
         "install": "heretek/overlays/install/etcd-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "etesync": {
@@ -1105,7 +1105,7 @@
         "install": "heretek/overlays/install/etesync-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "ever-gauzy": {
@@ -1133,7 +1133,7 @@
         "install": "heretek/overlays/install/exo-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "fail2ban": {
@@ -1147,7 +1147,7 @@
         "install": "heretek/overlays/install/fail2ban-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "farmos": {
@@ -1161,7 +1161,7 @@
         "install": "heretek/overlays/install/farmos-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "faved": {
@@ -1175,7 +1175,7 @@
         "install": "heretek/overlays/install/faved-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "fenrus": {
@@ -1189,7 +1189,7 @@
         "install": "heretek/overlays/install/fenrus-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "ferron": {
@@ -1203,7 +1203,7 @@
         "install": "heretek/overlays/install/ferron-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "fider": {
@@ -1231,7 +1231,7 @@
         "install": "heretek/overlays/install/filegator-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "filerise": {
@@ -1245,7 +1245,7 @@
         "install": "heretek/overlays/install/filerise-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "files-gallery": {
@@ -1259,7 +1259,7 @@
         "install": "heretek/overlays/install/files-gallery-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "firefly-pico": {
@@ -1273,7 +1273,7 @@
         "install": "heretek/overlays/install/firefly-pico-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "fluidd": {
@@ -1287,7 +1287,7 @@
         "install": "heretek/overlays/install/fluidd-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "fog-project": {
@@ -1315,7 +1315,7 @@
         "install": "heretek/overlays/install/fossbilling-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "frappe-crm": {
@@ -1329,7 +1329,7 @@
         "install": "heretek/overlays/install/frappe-crm-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "frappe-hr": {
@@ -1343,7 +1343,7 @@
         "install": "heretek/overlays/install/frappe-hr-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_TIMEOUT",
       "uses_homebrew_tap": false
     },
     "fredy": {
@@ -1357,7 +1357,7 @@
         "install": "heretek/overlays/install/fredy-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "free-games-claimer": {
@@ -1371,7 +1371,7 @@
         "install": "heretek/overlays/install/free-games-claimer-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "freenet": {
@@ -1385,7 +1385,7 @@
         "install": "heretek/overlays/install/freenet-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "freqtrade": {
@@ -1399,7 +1399,7 @@
         "install": "heretek/overlays/install/freqtrade-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_STDIN",
       "uses_homebrew_tap": false
     },
     "friendica": {
@@ -1413,7 +1413,7 @@
         "install": "heretek/overlays/install/friendica-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "fusionpbx": {
@@ -1427,7 +1427,7 @@
         "install": "heretek/overlays/install/fusionpbx-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_PROBE",
       "uses_homebrew_tap": false
     },
     "gamehub-backlog": {
@@ -1441,7 +1441,7 @@
         "install": "heretek/overlays/install/gamehub-backlog-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "gamevault": {
@@ -1455,7 +1455,7 @@
         "install": "heretek/overlays/install/gamevault-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "gaseous-server": {
@@ -1469,7 +1469,7 @@
         "install": "heretek/overlays/install/gaseous-server-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "genieacs": {
@@ -1483,7 +1483,7 @@
         "install": "heretek/overlays/install/genieacs-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "gerbera": {
@@ -1511,7 +1511,7 @@
         "install": "heretek/overlays/install/get-iplayer-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "github-self-hosted-runner": {
@@ -1525,7 +1525,7 @@
         "install": "heretek/overlays/install/github-self-hosted-runner-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "gitlab-runner": {
@@ -1539,7 +1539,7 @@
         "install": "heretek/overlays/install/gitlab-runner-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "glass-keep": {
@@ -1553,7 +1553,7 @@
         "install": "heretek/overlays/install/glass-keep-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "gnu-health": {
@@ -1567,7 +1567,7 @@
         "install": "heretek/overlays/install/gnu-health-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "gonic": {
@@ -1581,7 +1581,7 @@
         "install": "heretek/overlays/install/gonic-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "gotosocial": {
@@ -1595,7 +1595,7 @@
         "install": "heretek/overlays/install/gotosocial-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "grafana-alloy": {
@@ -1609,7 +1609,7 @@
         "install": "heretek/overlays/install/grafana-alloy-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "graphite": {
@@ -1623,7 +1623,7 @@
         "install": "heretek/overlays/install/graphite-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "greenbone": {
@@ -1637,7 +1637,7 @@
         "install": "heretek/overlays/install/greenbone-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "gsqhalo": {
@@ -1651,7 +1651,7 @@
         "install": "heretek/overlays/install/gsqhalo-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "gufo": {
@@ -1679,7 +1679,7 @@
         "install": "heretek/overlays/install/hanko-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "happydeliver": {
@@ -1693,7 +1693,7 @@
         "install": "heretek/overlays/install/happydeliver-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "harbor": {
@@ -1707,7 +1707,7 @@
         "install": "heretek/overlays/install/harbor-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "headphones": {
@@ -1721,7 +1721,7 @@
         "install": "heretek/overlays/install/headphones-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "hermes": {
@@ -1735,7 +1735,7 @@
         "install": "heretek/overlays/install/hermes-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "hestiacp": {
@@ -1749,7 +1749,7 @@
         "install": "heretek/overlays/install/hestiacp-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "hickory-dns": {
@@ -1777,7 +1777,7 @@
         "install": "heretek/overlays/install/hievents-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "homechart": {
@@ -1791,7 +1791,7 @@
         "install": "heretek/overlays/install/homechart-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "huginn": {
@@ -1805,7 +1805,7 @@
         "install": "heretek/overlays/install/huginn-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "huly": {
@@ -1819,7 +1819,7 @@
         "install": "heretek/overlays/install/huly-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "humhub": {
@@ -1833,7 +1833,7 @@
         "install": "heretek/overlays/install/humhub-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "hydra": {
@@ -1847,7 +1847,7 @@
         "install": "heretek/overlays/install/hydra-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "hypermind": {
@@ -1861,7 +1861,7 @@
         "install": "heretek/overlays/install/hypermind-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "i2pd": {
@@ -1875,7 +1875,7 @@
         "install": "heretek/overlays/install/i2pd-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "icecast": {
@@ -1903,7 +1903,7 @@
         "install": "heretek/overlays/install/icinga2-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "imgproxy": {
@@ -1917,7 +1917,7 @@
         "install": "heretek/overlays/install/imgproxy-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "immich-power-tools": {
@@ -1931,7 +1931,7 @@
         "install": "heretek/overlays/install/immich-power-tools-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "inbox-zero": {
@@ -1945,7 +1945,7 @@
         "install": "heretek/overlays/install/inbox-zero-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_TIMEOUT",
       "uses_homebrew_tap": false
     },
     "initiative": {
@@ -1959,7 +1959,7 @@
         "install": "heretek/overlays/install/initiative-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "intelowl": {
@@ -1973,7 +1973,7 @@
         "install": "heretek/overlays/install/intelowl-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_PROBE",
       "uses_homebrew_tap": false
     },
     "invoiceplane": {
@@ -1987,7 +1987,7 @@
         "install": "heretek/overlays/install/invoiceplane-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "invokeai": {
@@ -2001,7 +2001,7 @@
         "install": "heretek/overlays/install/invokeai-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "iperf3": {
@@ -2015,7 +2015,7 @@
         "install": "heretek/overlays/install/iperf3-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "iredmail": {
@@ -2029,7 +2029,7 @@
         "install": "heretek/overlays/install/iredmail-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "isc-kea-dhcp-stork": {
@@ -2057,7 +2057,7 @@
         "install": "heretek/overlays/install/itop-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "janitorr": {
@@ -2071,7 +2071,7 @@
         "install": "heretek/overlays/install/janitorr-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "jellyfin-vue": {
@@ -2085,7 +2085,7 @@
         "install": "heretek/overlays/install/jellyfin-vue-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_TIMEOUT",
       "uses_homebrew_tap": false
     },
     "jellyplex-watched": {
@@ -2099,7 +2099,7 @@
         "install": "heretek/overlays/install/jellyplex-watched-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "jelu": {
@@ -2113,7 +2113,7 @@
         "install": "heretek/overlays/install/jelu-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_PROBE",
       "uses_homebrew_tap": false
     },
     "jfa-go": {
@@ -2127,7 +2127,7 @@
         "install": "heretek/overlays/install/jfa-go-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "k3s": {
@@ -2141,7 +2141,7 @@
         "install": "heretek/overlays/install/k3s-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "kali": {
@@ -2156,7 +2156,7 @@
         "install": "heretek/overlays/install/kali-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "kea-dhcp": {
@@ -2170,7 +2170,7 @@
         "install": "heretek/overlays/install/kea-dhcp-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "keila": {
@@ -2198,7 +2198,7 @@
         "install": "heretek/overlays/install/kener-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "keto": {
@@ -2212,7 +2212,7 @@
         "install": "heretek/overlays/install/keto-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "koha": {
@@ -2226,7 +2226,7 @@
         "install": "heretek/overlays/install/koha-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "koito": {
@@ -2240,7 +2240,7 @@
         "install": "heretek/overlays/install/koito-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "komf": {
@@ -2254,7 +2254,7 @@
         "install": "heretek/overlays/install/komf-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "kratos": {
@@ -2268,7 +2268,7 @@
         "install": "heretek/overlays/install/kratos-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "kurrier": {
@@ -2282,7 +2282,7 @@
         "install": "heretek/overlays/install/kurrier-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "kyojin": {
@@ -2296,7 +2296,7 @@
         "install": "heretek/overlays/install/kyojin-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "labca": {
@@ -2310,7 +2310,7 @@
         "install": "heretek/overlays/install/labca-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "lampa": {
@@ -2324,7 +2324,7 @@
         "install": "heretek/overlays/install/lampa-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "lasuite-docs": {
@@ -2338,7 +2338,7 @@
         "install": "heretek/overlays/install/lasuite-docs-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "lemmy": {
@@ -2366,7 +2366,7 @@
         "install": "heretek/overlays/install/libosmos-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "support_files": [
         "install/libosmos-update.sh"
       ],
@@ -2383,7 +2383,7 @@
         "install": "heretek/overlays/install/librebooking-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "lifeforge": {
@@ -2397,7 +2397,7 @@
         "install": "heretek/overlays/install/lifeforge-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "lightrag": {
@@ -2425,7 +2425,7 @@
         "install": "heretek/overlays/install/linux-malware-detect-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "linuxgsm": {
@@ -2439,7 +2439,7 @@
         "install": "heretek/overlays/install/linuxgsm-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "littlelink": {
@@ -2453,7 +2453,7 @@
         "install": "heretek/overlays/install/littlelink-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "llamacpp": {
@@ -2468,7 +2468,7 @@
         "install": "heretek/overlays/install/llamacpp-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "llmgateway": {
@@ -2482,7 +2482,7 @@
         "install": "heretek/overlays/install/llmgateway-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "local-deep-research": {
@@ -2496,7 +2496,7 @@
         "install": "heretek/overlays/install/local-deep-research-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "localrecall": {
@@ -2511,7 +2511,7 @@
         "install": "heretek/overlays/install/localrecall-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "lookyloo": {
@@ -2525,7 +2525,7 @@
         "install": "heretek/overlays/install/lookyloo-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "loops": {
@@ -2539,7 +2539,7 @@
         "install": "heretek/overlays/install/loops-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "lootscraper": {
@@ -2553,7 +2553,7 @@
         "install": "heretek/overlays/install/lootscraper-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "m3u-editor": {
@@ -2567,7 +2567,7 @@
         "install": "heretek/overlays/install/m3u-editor-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "mailu": {
@@ -2581,7 +2581,7 @@
         "install": "heretek/overlays/install/mailu-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "maloja": {
@@ -2595,7 +2595,7 @@
         "install": "heretek/overlays/install/maloja-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "mantisbt": {
@@ -2609,7 +2609,7 @@
         "install": "heretek/overlays/install/mantisbt-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "maptoposter": {
@@ -2623,7 +2623,7 @@
         "install": "heretek/overlays/install/maptoposter-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "mausbot": {
@@ -2637,7 +2637,7 @@
         "install": "heretek/overlays/install/mausbot-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "mautic": {
@@ -2651,7 +2651,7 @@
         "install": "heretek/overlays/install/mautic-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_OTHER",
       "uses_homebrew_tap": false
     },
     "mcaptcha": {
@@ -2680,7 +2680,7 @@
         "install": "heretek/overlays/install/mcphub-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "mediacms": {
@@ -2694,7 +2694,7 @@
         "install": "heretek/overlays/install/mediacms-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "mediathekviewweb": {
@@ -2708,7 +2708,7 @@
         "install": "heretek/overlays/install/mediathekviewweb-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "memtly": {
@@ -2736,7 +2736,7 @@
         "install": "heretek/overlays/install/mend-renovate-ce-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_PROBE",
       "uses_homebrew_tap": false
     },
     "mermaid-live-editor": {
@@ -2750,7 +2750,7 @@
         "install": "heretek/overlays/install/mermaid-live-editor-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "mindwtr-cloud": {
@@ -2764,7 +2764,7 @@
         "install": "heretek/overlays/install/mindwtr-cloud-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "minecraft-server": {
@@ -2778,7 +2778,7 @@
         "install": "heretek/overlays/install/minecraft-server-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_PROBE",
       "uses_homebrew_tap": false
     },
     "mira": {
@@ -2792,7 +2792,7 @@
         "install": "heretek/overlays/install/mira-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_PROBE",
       "uses_homebrew_tap": false
     },
     "misp": {
@@ -2806,7 +2806,7 @@
         "install": "heretek/overlays/install/misp-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "mollysocket": {
@@ -2820,7 +2820,7 @@
         "install": "heretek/overlays/install/mollysocket-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "moltis": {
@@ -2834,7 +2834,7 @@
         "install": "heretek/overlays/install/moltis-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "moodle": {
@@ -2848,7 +2848,7 @@
         "install": "heretek/overlays/install/moodle-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "mopidy": {
@@ -2862,7 +2862,7 @@
         "install": "heretek/overlays/install/mopidy-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "movary": {
@@ -2876,7 +2876,7 @@
         "install": "heretek/overlays/install/movary-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "multi-scrobbler": {
@@ -2890,7 +2890,7 @@
         "install": "heretek/overlays/install/multi-scrobbler-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "musicbrainz-server": {
@@ -2904,7 +2904,7 @@
         "install": "heretek/overlays/install/musicbrainz-server-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "mydrive": {
@@ -2918,7 +2918,7 @@
         "install": "heretek/overlays/install/mydrive-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "mysterium": {
@@ -2932,7 +2932,7 @@
         "install": "heretek/overlays/install/mysterium-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_PROBE",
       "uses_homebrew_tap": false
     },
     "mythtv": {
@@ -2960,7 +2960,7 @@
         "install": "heretek/overlays/install/nats-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "nautobot": {
@@ -2974,7 +2974,7 @@
         "install": "heretek/overlays/install/nautobot-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "neodesk": {
@@ -2988,7 +2988,7 @@
         "install": "heretek/overlays/install/neodesk-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "nestmtx": {
@@ -3002,7 +3002,7 @@
         "install": "heretek/overlays/install/nestmtx-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "netmaker": {
@@ -3016,7 +3016,7 @@
         "install": "heretek/overlays/install/netmaker-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "networking-toolbox": {
@@ -3030,7 +3030,7 @@
         "install": "heretek/overlays/install/networking-toolbox-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_TIMEOUT",
       "uses_homebrew_tap": false
     },
     "nexroll": {
@@ -3044,7 +3044,7 @@
         "install": "heretek/overlays/install/nexroll-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "nexus": {
@@ -3058,7 +3058,7 @@
         "install": "heretek/overlays/install/nexus-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "node64": {
@@ -3072,7 +3072,7 @@
         "install": "heretek/overlays/install/node64-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "nomad": {
@@ -3086,7 +3086,7 @@
         "install": "heretek/overlays/install/nomad-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "notesnook": {
@@ -3100,7 +3100,7 @@
         "install": "heretek/overlays/install/notesnook-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "notifuse": {
@@ -3128,7 +3128,7 @@
         "install": "heretek/overlays/install/nutify-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "nzbhydra2": {
@@ -3142,7 +3142,7 @@
         "install": "heretek/overlays/install/nzbhydra2-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "oathkeeper": {
@@ -3156,7 +3156,7 @@
         "install": "heretek/overlays/install/oathkeeper-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "ocis": {
@@ -3170,7 +3170,7 @@
         "install": "heretek/overlays/install/ocis-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "ocs-inventory-ng": {
@@ -3184,7 +3184,7 @@
         "install": "heretek/overlays/install/ocs-inventory-ng-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "octelium": {
@@ -3198,7 +3198,7 @@
         "install": "heretek/overlays/install/octelium-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "odysseus": {
@@ -3212,7 +3212,7 @@
         "install": "heretek/overlays/install/odysseus-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "onedrive": {
@@ -3226,7 +3226,7 @@
         "install": "heretek/overlays/install/onedrive-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "onvif-server": {
@@ -3240,7 +3240,7 @@
         "install": "heretek/overlays/install/onvif-server-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_PROBE",
       "uses_homebrew_tap": false
     },
     "onyx": {
@@ -3254,7 +3254,7 @@
         "install": "heretek/overlays/install/onyx-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_PROBE",
       "uses_homebrew_tap": false
     },
     "open-appsec": {
@@ -3268,7 +3268,7 @@
         "install": "heretek/overlays/install/open-appsec-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "open-dronelog": {
@@ -3282,7 +3282,7 @@
         "install": "heretek/overlays/install/open-dronelog-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "open-notebook": {
@@ -3296,7 +3296,7 @@
         "install": "heretek/overlays/install/open-notebook-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "openaev": {
@@ -3310,7 +3310,7 @@
         "install": "heretek/overlays/install/openaev-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_PROBE",
       "uses_homebrew_tap": false
     },
     "openclaw": {
@@ -3339,7 +3339,7 @@
         "install": "heretek/overlays/install/opencti-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "opencut": {
@@ -3353,7 +3353,7 @@
         "install": "heretek/overlays/install/opencut-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "opencve": {
@@ -3367,7 +3367,7 @@
         "install": "heretek/overlays/install/opencve-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "openhands": {
@@ -3381,7 +3381,7 @@
         "install": "heretek/overlays/install/openhands-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_PROBE",
       "uses_homebrew_tap": false
     },
     "openlitespeed": {
@@ -3395,7 +3395,7 @@
         "install": "heretek/overlays/install/openlitespeed-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "openmanus": {
@@ -3409,7 +3409,7 @@
         "install": "heretek/overlays/install/openmanus-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "openmrs": {
@@ -3423,7 +3423,7 @@
         "install": "heretek/overlays/install/openmrs-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "openregex": {
@@ -3437,7 +3437,7 @@
         "install": "heretek/overlays/install/openregex-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "openreplay": {
@@ -3451,7 +3451,7 @@
         "install": "heretek/overlays/install/openreplay-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "opensearch": {
@@ -3465,7 +3465,7 @@
         "install": "heretek/overlays/install/opensearch-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "openseo": {
@@ -3479,7 +3479,7 @@
         "install": "heretek/overlays/install/openseo-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_STDIN",
       "uses_homebrew_tap": false
     },
     "openship": {
@@ -3493,7 +3493,7 @@
         "install": "heretek/overlays/install/openship-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "opensign": {
@@ -3507,7 +3507,7 @@
         "install": "heretek/overlays/install/opensign-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "openuem": {
@@ -3521,7 +3521,7 @@
         "install": "heretek/overlays/install/openuem-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "openvas": {
@@ -3535,7 +3535,7 @@
         "install": "heretek/overlays/install/openvas-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_PROBE",
       "uses_homebrew_tap": false
     },
     "openwebrx": {
@@ -3549,7 +3549,7 @@
         "install": "heretek/overlays/install/openwebrx-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "opnform": {
@@ -3563,7 +3563,7 @@
         "install": "heretek/overlays/install/opnform-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_OTHER",
       "uses_homebrew_tap": false
     },
     "opsi": {
@@ -3591,7 +3591,7 @@
         "install": "heretek/overlays/install/orbitpage-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "ory-dockertest": {
@@ -3605,7 +3605,7 @@
         "install": "heretek/overlays/install/ory-dockertest-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "osticket": {
@@ -3619,7 +3619,7 @@
         "install": "heretek/overlays/install/osticket-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "otel-collector": {
@@ -3633,7 +3633,7 @@
         "install": "heretek/overlays/install/otel-collector-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "overleaf": {
@@ -3675,7 +3675,7 @@
         "install": "heretek/overlays/install/oxidized-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_PROBE",
       "uses_homebrew_tap": false
     },
     "papermerge": {
@@ -3689,7 +3689,7 @@
         "install": "heretek/overlays/install/papermerge-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "patchman": {
@@ -3703,7 +3703,7 @@
         "install": "heretek/overlays/install/patchman-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "peergos": {
@@ -3717,7 +3717,7 @@
         "install": "heretek/overlays/install/peergos-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "pentagi": {
@@ -3732,7 +3732,7 @@
         "install": "heretek/overlays/install/pentagi-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "perplexica": {
@@ -3760,7 +3760,7 @@
         "install": "heretek/overlays/install/pgadmin-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "pgbackweb": {
@@ -3788,7 +3788,7 @@
         "install": "heretek/overlays/install/phanpy-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "phpipam": {
@@ -3802,7 +3802,7 @@
         "install": "heretek/overlays/install/phpipam-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "piler": {
@@ -3816,7 +3816,7 @@
         "install": "heretek/overlays/install/piler-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "pipped": {
@@ -3830,7 +3830,7 @@
         "install": "heretek/overlays/install/pipped-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "plausible": {
@@ -3844,7 +3844,7 @@
         "install": "heretek/overlays/install/plausible-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "polis": {
@@ -3858,7 +3858,7 @@
         "install": "heretek/overlays/install/polis-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "pomerium": {
@@ -3872,7 +3872,7 @@
         "install": "heretek/overlays/install/pomerium-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "postal": {
@@ -3886,7 +3886,7 @@
         "install": "heretek/overlays/install/postal-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "prefetcharr": {
@@ -3914,7 +3914,7 @@
         "install": "heretek/overlays/install/prestashop-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "pretix": {
@@ -3928,7 +3928,7 @@
         "install": "heretek/overlays/install/pretix-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "printbed": {
@@ -3942,7 +3942,7 @@
         "install": "heretek/overlays/install/printbed-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "product-opener": {
@@ -3956,7 +3956,7 @@
         "install": "heretek/overlays/install/product-opener-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_TIMEOUT",
       "uses_homebrew_tap": false
     },
     "prometheus-pushgateway": {
@@ -3970,7 +3970,7 @@
         "install": "heretek/overlays/install/prometheus-pushgateway-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "prometheus-snmp-exporter": {
@@ -3984,7 +3984,7 @@
         "install": "heretek/overlays/install/prometheus-snmp-exporter-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "proxmenux": {
@@ -3998,7 +3998,7 @@
         "install": "heretek/overlays/install/proxmenux-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "ps3netsrv": {
@@ -4012,7 +4012,7 @@
         "install": "heretek/overlays/install/ps3netsrv-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "psono": {
@@ -4026,7 +4026,7 @@
         "install": "heretek/overlays/install/psono-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "pulsarr": {
@@ -4040,7 +4040,7 @@
         "install": "heretek/overlays/install/pulsarr-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_PROBE",
       "uses_homebrew_tap": false
     },
     "puter": {
@@ -4054,7 +4054,7 @@
         "install": "heretek/overlays/install/puter-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "pydio-cells-home": {
@@ -4082,7 +4082,7 @@
         "install": "heretek/overlays/install/questdb-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "r-studio-server": {
@@ -4096,7 +4096,7 @@
         "install": "heretek/overlays/install/r-studio-server-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "rackpeek": {
@@ -4110,7 +4110,7 @@
         "install": "heretek/overlays/install/rackpeek-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "ragflow": {
@@ -4125,7 +4125,7 @@
         "install": "heretek/overlays/install/ragflow-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "ralph": {
@@ -4139,7 +4139,7 @@
         "install": "heretek/overlays/install/ralph-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "re-agent": {
@@ -4153,7 +4153,7 @@
         "install": "heretek/overlays/install/re-agent-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "readarr": {
@@ -4167,7 +4167,7 @@
         "install": "heretek/overlays/install/readarr-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "readur": {
@@ -4195,7 +4195,7 @@
         "install": "heretek/overlays/install/request-tracker-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "reticulum": {
@@ -4209,7 +4209,7 @@
         "install": "heretek/overlays/install/reticulum-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "ripe-atlas": {
@@ -4223,7 +4223,7 @@
         "install": "heretek/overlays/install/ripe-atlas-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "robosats": {
@@ -4251,7 +4251,7 @@
         "install": "heretek/overlays/install/rocketchat-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "rotki": {
@@ -4265,7 +4265,7 @@
         "install": "heretek/overlays/install/rotki-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "rtl433": {
@@ -4279,7 +4279,7 @@
         "install": "heretek/overlays/install/rtl433-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "rtorrent": {
@@ -4293,7 +4293,7 @@
         "install": "heretek/overlays/install/rtorrent-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "rundeck": {
@@ -4307,7 +4307,7 @@
         "install": "heretek/overlays/install/rundeck-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "rybbit": {
@@ -4335,7 +4335,7 @@
         "install": "heretek/overlays/install/safeline-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "saleor": {
@@ -4363,7 +4363,7 @@
         "install": "heretek/overlays/install/saltcorn-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "scriberr": {
@@ -4377,7 +4377,7 @@
         "install": "heretek/overlays/install/scriberr-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "scrob": {
@@ -4391,7 +4391,7 @@
         "install": "heretek/overlays/install/scrob-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "seafile": {
@@ -4405,7 +4405,7 @@
         "install": "heretek/overlays/install/seafile-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "seafile-pro": {
@@ -4419,7 +4419,7 @@
         "install": "heretek/overlays/install/seafile-pro-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "senaite": {
@@ -4433,7 +4433,7 @@
         "install": "heretek/overlays/install/senaite-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "sentry": {
@@ -4447,7 +4447,7 @@
         "install": "heretek/overlays/install/sentry-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "shadowbroker": {
@@ -4461,7 +4461,7 @@
         "install": "heretek/overlays/install/shadowbroker-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "sharkord": {
@@ -4475,7 +4475,7 @@
         "install": "heretek/overlays/install/sharkord-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "shelfnu": {
@@ -4489,7 +4489,7 @@
         "install": "heretek/overlays/install/shelfnu-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_PROBE",
       "uses_homebrew_tap": false
     },
     "shellhub": {
@@ -4503,7 +4503,7 @@
         "install": "heretek/overlays/install/shellhub-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_PROBE",
       "uses_homebrew_tap": false
     },
     "shuffle": {
@@ -4517,7 +4517,7 @@
         "install": "heretek/overlays/install/shuffle-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "signal-cli-rest-api": {
@@ -4531,7 +4531,7 @@
         "install": "heretek/overlays/install/signal-cli-rest-api-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "sillytavern": {
@@ -4545,7 +4545,7 @@
         "install": "heretek/overlays/install/sillytavern-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "sim-studio": {
@@ -4559,7 +4559,7 @@
         "install": "heretek/overlays/install/sim-studio-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "simplex-chat": {
@@ -4573,7 +4573,7 @@
         "install": "heretek/overlays/install/simplex-chat-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "simplex-xftp": {
@@ -4587,7 +4587,7 @@
         "install": "heretek/overlays/install/simplex-xftp-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "siyuan": {
@@ -4601,7 +4601,7 @@
         "install": "heretek/overlays/install/siyuan-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_STDIN",
       "uses_homebrew_tap": false
     },
     "skillserver": {
@@ -4616,7 +4616,7 @@
         "install": "heretek/overlays/install/skillserver-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "smtp4dev": {
@@ -4630,7 +4630,7 @@
         "install": "heretek/overlays/install/smtp4dev-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "snapcast": {
@@ -4644,7 +4644,7 @@
         "install": "heretek/overlays/install/snapcast-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "sogo": {
@@ -4658,7 +4658,7 @@
         "install": "heretek/overlays/install/sogo-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "soularr": {
@@ -4672,7 +4672,7 @@
         "install": "heretek/overlays/install/soularr-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "speakr": {
@@ -4686,7 +4686,7 @@
         "install": "heretek/overlays/install/speakr-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "spotdl": {
@@ -4700,7 +4700,7 @@
         "install": "heretek/overlays/install/spotdl-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "spotisub": {
@@ -4714,7 +4714,7 @@
         "install": "heretek/overlays/install/spotisub-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "spotweb": {
@@ -4728,7 +4728,7 @@
         "install": "heretek/overlays/install/spotweb-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "steve": {
@@ -4756,7 +4756,7 @@
         "install": "heretek/overlays/install/stork-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "strata": {
@@ -4770,7 +4770,7 @@
         "install": "heretek/overlays/install/strata-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "strix-inference": {
@@ -4798,7 +4798,7 @@
         "install": "heretek/overlays/install/suna-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "supabase": {
@@ -4826,7 +4826,7 @@
         "install": "heretek/overlays/install/supoclip-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "surrealdb": {
@@ -4840,7 +4840,7 @@
         "install": "heretek/overlays/install/surrealdb-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_PROBE",
       "uses_homebrew_tap": false
     },
     "suwayomi": {
@@ -4854,7 +4854,7 @@
         "install": "heretek/overlays/install/suwayomi-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "swarmui": {
@@ -4869,7 +4869,7 @@
         "install": "heretek/overlays/install/swarmui-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "switchyard": {
@@ -4883,7 +4883,7 @@
         "install": "heretek/overlays/install/switchyard-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_PROBE",
       "uses_homebrew_tap": false
     },
     "szurubooru": {
@@ -4897,7 +4897,7 @@
         "install": "heretek/overlays/install/szurubooru-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "tacticalrmm": {
@@ -4911,7 +4911,7 @@
         "install": "heretek/overlays/install/tacticalrmm-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "taiga": {
@@ -4925,7 +4925,7 @@
         "install": "heretek/overlays/install/taiga-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "telerising": {
@@ -4939,7 +4939,7 @@
         "install": "heretek/overlays/install/telerising-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "temps": {
@@ -4953,7 +4953,7 @@
         "install": "heretek/overlays/install/temps-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "teslalogger": {
@@ -4967,7 +4967,7 @@
         "install": "heretek/overlays/install/teslalogger-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "textgen": {
@@ -4981,7 +4981,7 @@
         "install": "heretek/overlays/install/textgen-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "theengs-gateway": {
@@ -4995,7 +4995,7 @@
         "install": "heretek/overlays/install/theengs-gateway-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "timeful": {
@@ -5009,7 +5009,7 @@
         "install": "heretek/overlays/install/timeful-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "timetracker": {
@@ -5023,7 +5023,7 @@
         "install": "heretek/overlays/install/timetracker-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "tinyproxy": {
@@ -5037,7 +5037,7 @@
         "install": "heretek/overlays/install/tinyproxy-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "tldraw": {
@@ -5051,7 +5051,7 @@
         "install": "heretek/overlays/install/tldraw-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "tor-node": {
@@ -5065,7 +5065,7 @@
         "install": "heretek/overlays/install/tor-node-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "traefik-manager": {
@@ -5079,7 +5079,7 @@
         "install": "heretek/overlays/install/traefik-manager-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "trailarr": {
@@ -5093,7 +5093,7 @@
         "install": "heretek/overlays/install/trailarr-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "transmission-vpn": {
@@ -5107,7 +5107,7 @@
         "install": "heretek/overlays/install/transmission-vpn-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "trivy": {
@@ -5121,7 +5121,7 @@
         "install": "heretek/overlays/install/trivy-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "tryton": {
@@ -5135,7 +5135,7 @@
         "install": "heretek/overlays/install/tryton-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "ttrss": {
@@ -5149,7 +5149,7 @@
         "install": "heretek/overlays/install/ttrss-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "tuwunel": {
@@ -5163,7 +5163,7 @@
         "install": "heretek/overlays/install/tuwunel-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "twitch-miner": {
@@ -5177,7 +5177,7 @@
         "install": "heretek/overlays/install/twitch-miner-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "typo3": {
@@ -5191,7 +5191,7 @@
         "install": "heretek/overlays/install/typo3-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "ultimatetab": {
@@ -5205,7 +5205,7 @@
         "install": "heretek/overlays/install/ultimatetab-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "unopim": {
@@ -5219,7 +5219,7 @@
         "install": "heretek/overlays/install/unopim-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "unpoller": {
@@ -5233,7 +5233,7 @@
         "install": "heretek/overlays/install/unpoller-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "unsloth-studio": {
@@ -5248,7 +5248,7 @@
         "install": "heretek/overlays/install/unsloth-studio-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_PROBE",
       "uses_homebrew_tap": false
     },
     "urlaubsverwaltung": {
@@ -5262,7 +5262,7 @@
         "install": "heretek/overlays/install/urlaubsverwaltung-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "v2raya": {
@@ -5276,7 +5276,7 @@
         "install": "heretek/overlays/install/v2raya-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "vault": {
@@ -5290,7 +5290,7 @@
         "install": "heretek/overlays/install/vault-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "vaultls": {
@@ -5304,7 +5304,7 @@
         "install": "heretek/overlays/install/vaultls-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "video2x": {
@@ -5318,7 +5318,7 @@
         "install": "heretek/overlays/install/video2x-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "vllm-omni": {
@@ -5332,7 +5332,7 @@
         "install": "heretek/overlays/install/vllm-omni-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_TIMEOUT",
       "uses_homebrew_tap": false
     },
     "voidauth": {
@@ -5346,7 +5346,7 @@
         "install": "heretek/overlays/install/voidauth-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "vouchervault": {
@@ -5360,7 +5360,7 @@
         "install": "heretek/overlays/install/vouchervault-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "waha": {
@@ -5374,7 +5374,7 @@
         "install": "heretek/overlays/install/waha-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "web-opendronemap": {
@@ -5388,7 +5388,7 @@
         "install": "heretek/overlays/install/web-opendronemap-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "web-ui": {
@@ -5402,7 +5402,7 @@
         "install": "heretek/overlays/install/web-ui-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "webstudio": {
@@ -5416,7 +5416,7 @@
         "install": "heretek/overlays/install/webstudio-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "weewx": {
@@ -5430,7 +5430,7 @@
         "install": "heretek/overlays/install/weewx-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "whats-up-docker": {
@@ -5444,7 +5444,7 @@
         "install": "heretek/overlays/install/whats-up-docker-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "whishper": {
@@ -5458,7 +5458,7 @@
         "install": "heretek/overlays/install/whishper-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "whisper-asr-webservice": {
@@ -5472,7 +5472,7 @@
         "install": "heretek/overlays/install/whisper-asr-webservice-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "windfront": {
@@ -5486,7 +5486,7 @@
         "install": "heretek/overlays/install/windfront-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "wishthis": {
@@ -5500,7 +5500,7 @@
         "install": "heretek/overlays/install/wishthis-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "withings-sync": {
@@ -5514,7 +5514,7 @@
         "install": "heretek/overlays/install/withings-sync-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "wolf": {
@@ -5528,7 +5528,7 @@
         "install": "heretek/overlays/install/wolf-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_PROBE",
       "uses_homebrew_tap": false
     },
     "woodpecker": {
@@ -5542,7 +5542,7 @@
         "install": "heretek/overlays/install/woodpecker-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "wppconnect": {
@@ -5556,7 +5556,7 @@
         "install": "heretek/overlays/install/wppconnect-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "wygiwyh": {
@@ -5570,7 +5570,7 @@
         "install": "heretek/overlays/install/wygiwyh-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "xbackbone": {
@@ -5584,7 +5584,7 @@
         "install": "heretek/overlays/install/xbackbone-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "xmrig": {
@@ -5598,7 +5598,7 @@
         "install": "heretek/overlays/install/xmrig-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "yac-reader": {
@@ -5626,7 +5626,7 @@
         "install": "heretek/overlays/install/yacy-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "yao": {
@@ -5641,7 +5641,7 @@
         "install": "heretek/overlays/install/yao-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "zeppelin": {
@@ -5655,7 +5655,7 @@
         "install": "heretek/overlays/install/zeppelin-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "FAIL_404",
       "uses_homebrew_tap": false
     },
     "zettelrobbe": {
@@ -5669,7 +5669,7 @@
         "install": "heretek/overlays/install/zettelrobbe-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "znc": {
@@ -5683,7 +5683,7 @@
         "install": "heretek/overlays/install/znc-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "zoneminder": {
@@ -5697,7 +5697,7 @@
         "install": "heretek/overlays/install/zoneminder-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "ztnet": {
@@ -5712,7 +5712,7 @@
         "install": "heretek/overlays/install/ztnet-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     },
     "zurg": {
@@ -5726,7 +5726,7 @@
         "install": "heretek/overlays/install/zurg-install.sh"
       },
       "scope": "heretek-exclusive",
-      "status": "UNTESTED",
+      "status": "PASS",
       "uses_homebrew_tap": false
     }
   },

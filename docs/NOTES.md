@@ -589,3 +589,66 @@ Exact counts (verified by script against both trees, not by sampling):
   Built `out/scripts/ferron/index.html` contains `Untested` x1 and
   `Verified PASS` x0. Next.js auto-rewrites to `next-env.d.ts`/`tsconfig.json`
   reverted, per M3 practice.
+
+## R3 — Baseline Proxmox Verification Run (2026-12-25)
+
+- Stack brought up in place (no recreate/rebuild): Hatchet Lite on 150
+  (`docker compose up -d`, healthy on LAN `:8888`), VMs 152/153 started,
+  scoped orchestrator deployed to `/opt/factory/src/` (+ `scope.py`,
+  `models.py`, `/opt/factory/manifest.json`), shard workers restarted with
+  the same code on 152/153. Smoke first: `ferron` at R2 commit passed.
+- Full baseline triggered on LXC 150:
+  `worker_orchestrator.py trigger --commit 2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6 --exclude-detap --result-file /opt/factory/r3-results.json`
+  — Hatchet run `9c362835-20c8-4b7f-81ab-2bf0b9fed967`, started 07:09:35Z,
+  `matrix_run done` 11:45:41Z (~4h36m). A `--commit` short-SHA attempt
+  before this (harness requires full 40-hex) failed closed as designed and
+  is excluded from results.
+- **Result: 366/366 `needs_detap == false` apps have an exact-SHA result —
+  208 PASS / 158 FAIL** (`FAIL_404` 120, `FAIL_PROBE` 22, `FAIL_TIMEOUT` 8,
+  `FAIL_STDIN` 5, `FAIL_OTHER` 3). Lanes: fast 265, slow 101.
+- Post-run cleanliness: `pct list` = **0 CTs on 152 and 153**;
+  `local-lvm` used `0 KiB` on both. Zero leaked CTs.
+- `docs/STATUS.md` + `frontend/public/json/status.json` regenerated from the
+  exact-SHA matrix (tested_at `2026-12-25T11:45:36Z`); manifest statuses
+  flipped for the 366 tested apps (`PASS`/`FAIL_*`). The 42 `needs_detap`
+  apps remain `UNTESTED` in both files until R4. Full result JSON kept at
+  `/opt/factory/r3-results.json` on 150 (run `9c362835-…`).
+- Operator decision recorded: offered a mid-run parallel-slot increase
+  (~18/366 in); operator chose **let it run** on 8 slots — no harness,
+  worker, or VM changes were made during the baseline.
+
+## R4/R5 Code — `detap_rebuild` + `agent_fix` Workflows (2026-12-25)
+
+- New `heretek/factory/fix_agent.py` (pure stdlib): detap/fix goal prompts
+  (detap goal verbatim per spec), tap-reference scanner, manifest
+  detap-flip (`needs_detap`/`uses_homebrew_tap` → false, `status` → PASS),
+  retry/report engine (sync + async twins; attempt passes only on exact
+  `PASS`, exhaustion → `FAIL_DETAP` for detap / prior classification for fix).
+- `worker_orchestrator.py`: Hatchet workflows `detap_rebuild`
+  (`DetapRebuildInput`: apps, base SHA, batch_size default 5, max_retries,
+  lane) and `agent_fix` (`AgentFixInput`: one app). Each attempt: prepare an
+  isolated worktree on `factory-agent` (151) from the base commit, dispatch
+  OMK/OpenCode headlessly as user `factory` with `/etc/factory-ai/omniroute.env`
+  sourced, commit the agent's changes in the worktree, bundle the candidate
+  branch to factory-core, transport it to the lane shard's repo, gate it via
+  child `run-ct-app` on an exact slot (slot pool held only during the gate,
+  so concurrent attempts never share a VMID). Detap attempts additionally
+  fail `FAIL_DETAP` if any tap reference remains in `ct/<app>.sh` /
+  `install/<app>-install.sh`. On gate PASS: detap candidates get the manifest
+  flip + re-bundle; PR opening is attempted with `gh` when present and is
+  otherwise reported as an explicit blocker with the bundled branch (never
+  faked). Every attempt writes `.omk/runs/<kind>-<app>-<sha>-a<N>/agent.log`
+  and a JSON report; failures never open a PR. `worker` command now serves
+  all three workflows. CLIs: `detap --dry-run|--apps …`, `agent-fix --dry-run`.
+- Parallel-slot bug found and fixed in review: gate slots were hard-coded
+  to slot 1/7 (concurrent detap gates would collide on VMID 9001); replaced
+  with the lane slot pool described above. Agent dispatch must keep tools
+  enabled (regression test asserts no `--no-tools` in `AGENT_CMD`); dispatch
+  env now sources the OmniRoute key file (probe on 151 without it failed
+  `provider.auth`; with it, a scratch hello.txt task passed and was cleaned
+  up). R4 pilot batch chosen by size/tap-mechanism: `icecast`, `gerbera`,
+  `error-pages` (apt/static-native rebuilds, smallest tap-pkg.func users).
+- Tests: `test_fix_agent.py` (11 tests: goals, tap scan, manifest flip,
+  retry pass/exhaustion/exceptions/async, CLI dry-runs, tools-enabled
+  regression). Full suite: `pytest heretek/factory/tests/` -> `55 passed`.
+  Live pilot execution follows deployment of this R4/R5 commit.

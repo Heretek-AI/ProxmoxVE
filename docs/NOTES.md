@@ -544,3 +544,48 @@ Exact counts (verified by script against both trees, not by sampling):
   `pytest heretek/factory/tests/test_manifest.py` -> `9 passed`;
   `pytest heretek/factory/tests/` -> `36 passed` (pre-R2 status generator,
   re-verified at R5).
+
+## R2 — Scope Hatchet Strictly to `heretek-exclusive` (2026-12-25)
+
+- New pure-stdlib `heretek/factory/scope.py`: `load_manifest` (repo and
+  deployed layouts, `FACTORY_MANIFEST_PATH` override), `partition_requested`,
+  `select_apps` (exclusive-only, optional detap exclusion), CLI dry-run.
+  No `hatchet_sdk`/`pydantic` needed to print a selection.
+- `worker_orchestrator.py`: `matrix_run` task now filters its input through
+  the manifest scope guard (drops `upstream-ignored`/unknown, logs them;
+  respects new `MatrixInput.include_detap`, default `True`). Trigger CLI:
+  no `--apps` now defaults to all `heretek-exclusive`; `--dry-run` prints
+  the selection without Hatchet; `--exclude-detap` and `--manifest` added.
+  SDK/pydantic imports are lazy so `--dry-run` works on bare hosts.
+- Dry-run evidence (exact commands on this host):
+  `worker_orchestrator.py trigger --dry-run` -> **408** lines;
+  `--dry-run --exclude-detap` -> **366** lines; `--dry-run --apps caddy,ferron`
+  -> only `ferron` (`caddy` is not in the Heretek manifest). Zero
+  upstream-maintained scripts can be queued.
+- `heretek/dashboard/generate_status.py` rewritten for the R2 contract:
+  tracks **only** `heretek-exclusive`; per-app fields `status`
+  (`UNTESTED`|`PASS`|`FAIL_*`), `classification`, `needs_detap`,
+  `commit_sha`, `tested_at`, `lane`. Partial matrix results are allowed
+  (missing apps stay UNTESTED); extra/unknown/duplicate results and
+  per-app SHA mismatches still fail closed. `--all-untested` renders the
+  initial dashboard with no matrix.
+- Generated the initial `docs/STATUS.md` + `frontend/public/json/status.json`:
+  408 tracked, 0 tested, 0 PASS, 0 FAIL, **408 UNTESTED**, exact commit
+  `none yet`. No script is marked passing without an exact-SHA run.
+- Frontend (design preserved, badge logic only): `AppTestStatus` type gains
+  `classification`/`needs_detap` and nullable `commit_sha`/`tested_at`/`lane`;
+  `TestStatusTag` now renders `Untested` (neutral) for UNTESTED or missing
+  status, `Verified PASS` only for PASS, `Failing` otherwise.
+- Restored `.github/workflows/heretek-sync-discussions.yml` byte-identically
+  from `archive/legacy-v1` plus its `heretek/scripts/sync_discussions.py`
+  (1174 lines, `py_compile` clean), so deferred upstream `request-script`
+  discussions keep importing as Heretek issues. Left intact otherwise.
+- Tests: new `test_scope.py` (6 tests incl. orchestrator subprocess dry-run
+  without SDK) and rewritten `test_status_generator.py` (7 tests: partial
+  matrix shape, all-UNTESTED, upstream/unknown fail-closed, duplicate,
+  SHA mismatches, CLI). `pytest heretek/factory/tests/` -> `44 passed`.
+- Frontend acceptance: `cd frontend && npm run build` -> exit `0`
+  (408 `/scripts/[slug]` pages prerendered; build log tail verified).
+  Built `out/scripts/ferron/index.html` contains `Untested` x1 and
+  `Verified PASS` x0. Next.js auto-rewrites to `next-env.d.ts`/`tsconfig.json`
+  reverted, per M3 practice.

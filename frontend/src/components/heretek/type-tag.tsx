@@ -32,16 +32,28 @@ export function Tag({ children, className, title }: { children: React.ReactNode;
 }
 
 export function TestStatusTag({ status, className }: { status: AppTestStatus | null | undefined; className?: string }) {
-  if (!status?.status)
-    return null;
-  const passed = status.status.toUpperCase() === "PASS";
-  const tooltip = `${passed ? "Verified PASS" : "Failing"} · commit ${status.commit_sha ?? "unknown"} · tested ${status.tested_at ?? "unknown"}${status.lane ? ` · lane ${status.lane}` : ""}`;
+  const state = status?.status?.toUpperCase();
+  const passed = state === "PASS";
+  // Guilty until proven passing: anything without an exact-SHA PASS
+  // (including no status entry at all) is shown as Untested, never passing.
+  const untested = !state || state === "UNTESTED";
+  const classification = status?.classification ?? status?.status;
+  const tooltip = untested
+    ? "Untested · no exact-SHA Proxmox PASS yet"
+    : `${passed ? "Verified PASS" : "Failing"} (${classification ?? "FAIL"}) · commit ${status?.commit_sha ?? "unknown"} · tested ${status?.tested_at ?? "unknown"}${status?.lane ? ` · lane ${status.lane}` : ""}`;
   return (
     <Tag
       title={tooltip}
-      className={cn(passed ? "border-verdigris/40 text-verdigris" : "border-blood/50 text-blood", className)}
+      className={cn(
+        passed
+          ? "border-verdigris/40 text-verdigris"
+          : untested
+            ? "border-border text-muted-foreground"
+            : "border-blood/50 text-blood",
+        className,
+      )}
     >
-      {passed ? "Verified PASS" : "Failing"}
+      {passed ? "Verified PASS" : untested ? "Untested" : "Failing"}
     </Tag>
   );
 }

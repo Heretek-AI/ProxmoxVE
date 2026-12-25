@@ -39,6 +39,8 @@ class ShardRunResult(BaseModel):
 class MatrixInput(BaseModel):
     apps: list[str]
     commit_sha: str
+    # When False, needs_detap=true apps are never queued (R3 baseline batch).
+    include_detap: bool = True
     probe_ports: dict[str, int] = Field(default_factory=dict)
     fast_slots: int = 6
     slow_slots: int = 2

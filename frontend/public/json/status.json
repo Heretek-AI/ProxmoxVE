@@ -1,0 +1,3266 @@
+{
+  "13-footladder": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "3proxy": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "4gaboards": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "activitywatch": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "addy-io": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "adsb-feeder-image": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "agentsview": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "agregarr": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "airconnect": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "airdcpp": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "akvorado": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "albyhub": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "apache-superset": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "appsmith": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "appwrite": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "archisteamfarm": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "artlite": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "artwork-uploader-for-plex": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "atuin": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "auto-mcs": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "autopve": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "azuracast": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "backstage": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "bettershift": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "bewcloud": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "bigbluebutton": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "bind9": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "bluesky-pds": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "bookshelf": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "brave-sync-server": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "browserless": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "bulwark-mail": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "cacti": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "cal-com": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "canvas-lms": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "chandra-ocr": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "chibisafe": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "chiefonboarding": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "claper": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "clipcascade": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "cloudbeaver": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "cloudflare-mesh": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "cobalt": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "code-server": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "codeproject-ai": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "codex": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "colibri": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "consul": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "corteza": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "crawlab": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "cron-job": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "crosswatch": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "crucible": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "ctrlpanel": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "cyberpanel": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "daloradius": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "dasharr": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "ddev": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "deceptifeed": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "decluttarr": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "deepdetect": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "devolutions-gateway": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "diskover-ce": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "distributed-llama": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "dmarc-report-viewer": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "docusaurus": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "dograh": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "dozzle": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "drop": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "drupal": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "duplistatus": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "ebook2audiobook": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "ecowitt2mqtt": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "element-web": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "enshrouded": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "ente-io": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "error-pages": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "etcd": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "etesync": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "ever-gauzy": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "exo": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "fail2ban": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "farmos": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "faved": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "fenrus": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "ferron": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "fider": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "filegator": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "filerise": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "files-gallery": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "firefly-pico": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "fluidd": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "fog-project": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "fossbilling": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "frappe-crm": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "frappe-hr": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "fredy": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "free-games-claimer": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "freenet": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "freqtrade": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "friendica": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "fusionpbx": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "gamehub-backlog": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "gamevault": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "gaseous-server": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "genieacs": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "gerbera": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "get-iplayer": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "github-self-hosted-runner": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "gitlab-runner": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "glass-keep": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "gnu-health": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "gonic": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "gotosocial": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "grafana-alloy": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "graphite": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "greenbone": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "gsqhalo": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "gufo": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "hanko": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "happydeliver": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "harbor": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "headphones": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "hermes": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "hestiacp": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "hickory-dns": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "hievents": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "homechart": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "huginn": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "huly": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "humhub": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "hydra": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "hypermind": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "i2pd": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "icecast": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "icinga2": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "imgproxy": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "immich-power-tools": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "inbox-zero": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "initiative": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "intelowl": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "invoiceplane": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "invokeai": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "iperf3": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "iredmail": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "isc-kea-dhcp-stork": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "itop": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "janitorr": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "jellyfin-vue": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "jellyplex-watched": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "jelu": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "jfa-go": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "k3s": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "kali": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "kea-dhcp": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "keila": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "kener": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "keto": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "koha": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "koito": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "komf": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "kratos": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "kurrier": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "kyojin": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "labca": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "lampa": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "lasuite-docs": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "lemmy": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "libosmos": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "librebooking": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "lifeforge": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "lightrag": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "linux-malware-detect": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "linuxgsm": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "littlelink": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "llamacpp": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "llmgateway": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "local-deep-research": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "localrecall": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "lookyloo": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "loops": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "lootscraper": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "m3u-editor": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "mailu": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "maloja": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "mantisbt": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "maptoposter": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "mausbot": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "mautic": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "mcaptcha": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "mcphub": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "mediacms": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "mediathekviewweb": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "memtly": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "mend-renovate-ce": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "mermaid-live-editor": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "mindwtr-cloud": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "minecraft-server": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "mira": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "misp": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "mollysocket": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "moltis": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "moodle": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "mopidy": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "movary": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "multi-scrobbler": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "musicbrainz-server": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "mydrive": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "mysterium": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "mythtv": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "nats": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "nautobot": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "neodesk": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "nestmtx": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "netmaker": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "networking-toolbox": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "nexroll": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "nexus": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "node64": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "nomad": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "notesnook": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "notifuse": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "nutify": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "nzbhydra2": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "oathkeeper": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "ocis": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "ocs-inventory-ng": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "octelium": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "odysseus": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "onedrive": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "onvif-server": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "onyx": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "open-appsec": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "open-dronelog": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "open-notebook": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "openaev": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "openclaw": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "opencti": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "opencut": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "opencve": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "openhands": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "openlitespeed": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "openmanus": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "openmrs": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "openregex": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "openreplay": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "opensearch": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "openseo": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "openship": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "opensign": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "openuem": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "openvas": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "openwebrx": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "opnform": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "opsi": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "orbitpage": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "ory-dockertest": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "osticket": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "otel-collector": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "overleaf": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "owntone": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "oxidized": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "papermerge": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "patchman": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "peergos": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "pentagi": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "perplexica": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "pgadmin": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "pgbackweb": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "phanpy": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "phpipam": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "piler": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "pipped": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "plausible": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "polis": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "pomerium": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "postal": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "prefetcharr": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "prestashop": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "pretix": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "printbed": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "product-opener": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "prometheus-pushgateway": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "prometheus-snmp-exporter": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "proxmenux": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "ps3netsrv": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "psono": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "pulsarr": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "puter": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "pydio-cells-home": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "questdb": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "r-studio-server": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "rackpeek": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "ragflow": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "ralph": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "re-agent": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "readarr": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "readur": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "request-tracker": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "reticulum": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "ripe-atlas": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "robosats": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "rocketchat": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "rotki": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "rtl433": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "rtorrent": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "rundeck": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "rybbit": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "safeline": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "saleor": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "saltcorn": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "scriberr": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "scrob": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "seafile": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "seafile-pro": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "senaite": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "sentry": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "shadowbroker": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "sharkord": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "shelfnu": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "shellhub": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "shuffle": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "signal-cli-rest-api": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "sillytavern": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "sim-studio": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "simplex-chat": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "simplex-xftp": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "siyuan": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "skillserver": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "smtp4dev": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "snapcast": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "sogo": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "soularr": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "speakr": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "spotdl": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "spotisub": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "spotweb": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "steve": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "stork": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "strata": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "strix-inference": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "suna": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "supabase": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "supoclip": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "surrealdb": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "suwayomi": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "swarmui": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "switchyard": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "szurubooru": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "tacticalrmm": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "taiga": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "telerising": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "temps": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "teslalogger": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "textgen": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "theengs-gateway": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "timeful": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "timetracker": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "tinyproxy": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "tldraw": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "tor-node": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "traefik-manager": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "trailarr": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "transmission-vpn": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "trivy": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "tryton": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "ttrss": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "tuwunel": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "twitch-miner": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "typo3": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "ultimatetab": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "unopim": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "unpoller": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "unsloth-studio": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "urlaubsverwaltung": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "v2raya": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "vault": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "vaultls": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "video2x": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "vllm-omni": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "voidauth": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "vouchervault": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "waha": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "web-opendronemap": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "web-ui": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "webstudio": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "weewx": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "whats-up-docker": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "whishper": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "whisper-asr-webservice": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "windfront": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "wishthis": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "withings-sync": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "wolf": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "woodpecker": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "wppconnect": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "wygiwyh": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "xbackbone": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "xmrig": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "yac-reader": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": true,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "yacy": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "yao": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "zeppelin": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "zettelrobbe": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "znc": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "zoneminder": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "ztnet": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  },
+  "zurg": {
+    "classification": "UNTESTED",
+    "commit_sha": null,
+    "lane": null,
+    "needs_detap": false,
+    "status": "UNTESTED",
+    "tested_at": null
+  }
+}

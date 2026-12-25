@@ -25,9 +25,22 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
-from hatchet_sdk import Context, DesiredWorkerLabel, Hatchet, TaskDefaults
+try:
+    from hatchet_sdk import Context, DesiredWorkerLabel, Hatchet, TaskDefaults
+except ImportError:  # dry-run / tests on hosts without the SDK installed
+    Context = Any  # type: ignore[assignment,misc]
+    DesiredWorkerLabel = None  # type: ignore[assignment]
+    Hatchet = None  # type: ignore[assignment]
+    TaskDefaults = None  # type: ignore[assignment]
 
-from models import MatrixInput, MatrixResult, RunCtInput
+try:
+    from models import MatrixInput, MatrixResult, RunCtInput
+except ImportError:  # --dry-run on hosts without pydantic; models only needed live
+    MatrixInput = None  # type: ignore[assignment,misc]
+    MatrixResult = None  # type: ignore[assignment,misc]
+    RunCtInput = None  # type: ignore[assignment,misc]
+
+from scope import load_manifest, partition_requested, select_apps
 
 LOG = logging.getLogger("heretek.factory.orchestrator")
 
@@ -93,6 +106,8 @@ def _normalize_child_result(
 
 def build_workflows(hatchet: Hatchet) -> tuple[Any, Any]:
     """Build the matrix_run workflow and the child run-ct-app handle."""
+    if hatchet is None or DesiredWorkerLabel is None:
+        raise RuntimeError("hatchet_sdk is not installed; cannot build workflows")
 
     child_run_ct = hatchet.workflow(
         name="run-ct-app",
@@ -115,6 +130,23 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any]:
     @matrix_run.task(name="matrix_run", retries=0, execution_timeout=timedelta(hours=24))
     async def matrix_run_task(input: MatrixInput, ctx: Context) -> MatrixResult:
         apps = _dedupe(input.apps)
+        # R2 scope guard: never queue upstream-ignored (or unknown) scripts.
+        # The manifest is the source of truth when it is loadable; deployed
+        # orchestrators get it via FACTORY_MANIFEST_PATH (see scope.py).
+        try:
+            manifest = load_manifest()
+            apps, ignored, unknown = partition_requested(manifest, apps)
+            if not input.include_detap:
+                entries = manifest.get("apps", {})
+                apps = [a for a in apps if not entries.get(a, {}).get("needs_detap")]
+            if ignored or unknown:
+                LOG.warning(
+                    "matrix_run scope filter dropped ignored=%s unknown=%s",
+                    ignored,
+                    unknown,
+                )
+        except Exception as exc:  # noqa: BLE001 - fall back to requested list
+            LOG.warning("manifest scope filter unavailable (%s); using requested apps", exc)
         if not apps:
             return MatrixResult(
                 commit_sha=input.commit_sha,
@@ -297,16 +329,33 @@ def _load_apps(args: argparse.Namespace) -> list[str]:
 
 
 async def trigger_matrix(args: argparse.Namespace) -> int:
-    apps = _load_apps(args)
+    # R2: by default select only heretek-exclusive apps from the manifest.
+    # --dry-run prints that selection (one slug per line) without Hatchet.
+    requested = _load_apps(args) if (args.apps or args.apps_file) else None
+    if args.dry_run or requested is None:
+        manifest = load_manifest(getattr(args, "manifest", None))
+        apps = select_apps(
+            manifest, requested, include_detap=not getattr(args, "exclude_detap", False)
+        )
+        if args.dry_run:
+            print("\n".join(apps))
+            return 0
+    else:
+        apps = requested
     if not apps:
-        raise SystemExit("no apps specified (use --apps or --apps-file)")
+        raise SystemExit("no heretek-exclusive apps selected")
+    if not args.commit:
+        raise SystemExit("--commit is required unless --dry-run")
     probe_ports = json.loads(args.probe_ports) if args.probe_ports else {}
     lanes = json.loads(args.lanes) if args.lanes else {}
+    if Hatchet is None:
+        raise SystemExit("hatchet_sdk is not installed on this host; use --dry-run or run on factory-core (150)")
     hatchet = Hatchet()
     matrix_run, _child = build_workflows(hatchet)
     request = MatrixInput(
         apps=apps,
         commit_sha=args.commit,
+        include_detap=not getattr(args, "exclude_detap", False),
         probe_ports=probe_ports,
         fast_slots=args.fast_slots,
         slow_slots=args.slow_slots,
@@ -334,7 +383,10 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("worker", help="Run the Hatchet orchestrator worker")
 
     trig = sub.add_parser("trigger", help="Trigger matrix_run and wait for the summary")
-    trig.add_argument("--commit", required=True)
+    trig.add_argument("--commit", required=False, help="Exact 40-hex commit SHA (not required for --dry-run)")
+    trig.add_argument("--dry-run", action="store_true", help="Print the heretek-exclusive selection and exit")
+    trig.add_argument("--exclude-detap", action="store_true", help="Exclude needs_detap=true apps")
+    trig.add_argument("--manifest", help="Path to heretek/manifest.json")
     trig.add_argument("--apps", help="Comma-separated app slugs")
     trig.add_argument("--apps-file", help="File with comma/newline list, JSON list, or manifest JSON")
     trig.add_argument("--probe-ports", help="JSON object {app: port}")

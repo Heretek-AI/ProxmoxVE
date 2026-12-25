@@ -1,0 +1,36 @@
+name: Sync upstream request discussions
+
+# Polls community-scripts/ProxmoxVE `request-script` discussions every 6
+# hours and mirrors open requests into this repository's Issues (see
+# docs/ARCHITECTURE_SPEC.md and heretek/scripts/sync_discussions.py).
+# Uses only GITHUB_TOKEN (issues: write, contents: read); no extra secrets.
+# Untrusted discussion text flows through Python/JSON only — never shell.
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: sync-discussions
+  cancel-in-progress: false
+
+jobs:
+  sync-discussions:
+    if: github.repository == 'Heretek-AI/ProxmoxVE'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Sync discussions to issues
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 heretek/scripts/sync_discussions.py

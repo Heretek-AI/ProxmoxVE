@@ -2,9 +2,13 @@
 """Render matrix results into docs/STATUS.md and frontend/public/json/status.json.
 
 Input is the JSON returned by ``worker_orchestrator.py trigger`` (either
-``{"run_id": ..., "result": {...}}`` or the bare MatrixResult dict).  The
-results must cover 100% of the apps in ``heretek/manifest.json`` at one exact
-40-hex commit SHA; missing or extra apps fail closed.
+``{"run_id": ..., "result": {...}}`` or the bare MatrixResult dict).
+
+R2 contract: only ``heretek-exclusive`` manifest apps are tracked.  Apps
+with an exact-SHA result are ``PASS`` or ``FAIL_*``; every other exclusive
+app (not yet run, or ``needs_detap`` awaiting R4) is ``UNTESTED`` — never a
+passing claim.  Results for upstream-ignored or unknown apps fail closed,
+as do duplicate apps and per-app commit mismatches.
 """
 
 from __future__ import annotations
@@ -27,13 +31,13 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _normalize_lane(value: Any) -> str:
+def _normalize_lane(value: Any) -> str | None:
     text = str(value or "").strip()
     if text.endswith("-fast") or text == "fast":
         return "fast"
     if text.endswith("-slow") or text == "slow":
         return "slow"
-    return text or "unknown"
+    return text or None
 
 
 def _normalize_timestamp(value: Any) -> str | None:
@@ -51,6 +55,29 @@ def _normalize_timestamp(value: Any) -> str | None:
         return text
 
 
+def exclusive_apps(manifest: dict[str, Any]) -> dict[str, Any]:
+    """Manifest entries with scope == heretek-exclusive (the tracked set)."""
+    apps = manifest.get("apps", {})
+    if not isinstance(apps, dict) or not apps:
+        raise ValueError("manifest has no apps")
+    tracked = {
+        slug: entry
+        for slug, entry in apps.items()
+        if isinstance(entry, dict) and entry.get("scope") == "heretek-exclusive"
+    }
+    if not tracked:
+        # Pre-v2 manifests have no scope field: classification is the scope.
+        tracked = {
+            slug: entry
+            for slug, entry in apps.items()
+            if isinstance(entry, dict)
+            and entry.get("classification") in {"heretek-exclusive", "heretek-override"}
+        }
+    if not tracked:
+        raise ValueError("manifest has no heretek-exclusive apps")
+    return tracked
+
+
 def load_matrix(path: Path) -> tuple[dict[str, Any], str | None]:
     data = json.loads(path.read_text(encoding="utf-8"))
     run_id: str | None = None
@@ -63,96 +90,137 @@ def load_matrix(path: Path) -> tuple[dict[str, Any], str | None]:
 
 
 def generate(
-    matrix: dict[str, Any],
+    matrix: dict[str, Any] | None,
     manifest: dict[str, Any],
     *,
     expected_sha: str | None = None,
     tested_at: str | None = None,
     run_id: str | None = None,
 ) -> tuple[str, dict[str, Any], dict[str, Any]]:
-    """Return (status_markdown, status_json, summary)."""
+    """Return (status_markdown, status_json, summary).
 
-    commit_sha = matrix.get("commit_sha")
-    if not isinstance(commit_sha, str) or len(commit_sha) != 40 or any(c not in "0123456789abcdef" for c in commit_sha):
-        raise ValueError(f"matrix result commit_sha must be a 40-char lowercase SHA, got {commit_sha!r}")
-    if expected_sha and commit_sha != expected_sha:
-        raise ValueError(f"matrix commit {commit_sha} does not match expected SHA {expected_sha}")
+    ``matrix=None`` renders the all-UNTESTED dashboard (no exact-SHA run
+    yet).  With a matrix, only apps present in ``results`` are tested; the
+    rest stay UNTESTED.  Extra/unknown/duplicate results fail closed.
+    """
 
-    manifest_apps = list(manifest.get("apps", {}).keys())
-    manifest_set = set(manifest_apps)
-    if not manifest_set:
-        raise ValueError("manifest has no apps")
+    tracked = exclusive_apps(manifest)
+    tracked_set = set(tracked)
 
-    results = matrix.get("results", [])
+    commit_sha: str | None = None
     by_app: dict[str, dict[str, Any]] = {}
-    for item in results:
-        if not isinstance(item, dict):
-            raise ValueError("matrix result entries must be objects")
-        slug = item.get("app")
-        if not isinstance(slug, str) or not slug:
-            raise ValueError(f"matrix result missing app slug: {item!r}")
-        if slug in by_app:
-            raise ValueError(f"duplicate result for app: {slug}")
-        item_sha = item.get("commit_sha")
-        if item_sha and item_sha != commit_sha:
-            raise ValueError(f"app {slug} result commit {item_sha} != matrix commit {commit_sha}")
-        by_app[slug] = item
+    if matrix is not None:
+        commit_sha = matrix.get("commit_sha")
+        if not isinstance(commit_sha, str) or len(commit_sha) != 40 or any(c not in "0123456789abcdef" for c in commit_sha):
+            raise ValueError(f"matrix result commit_sha must be a 40-char lowercase SHA, got {commit_sha!r}")
+        if expected_sha and commit_sha != expected_sha:
+            raise ValueError(f"matrix commit {commit_sha} does not match expected SHA {expected_sha}")
+        for item in matrix.get("results", []):
+            if not isinstance(item, dict):
+                raise ValueError("matrix result entries must be objects")
+            slug = item.get("app")
+            if not isinstance(slug, str) or not slug:
+                raise ValueError(f"matrix result missing app slug: {item!r}")
+            if slug in by_app:
+                raise ValueError(f"duplicate result for app: {slug}")
+            item_sha = item.get("commit_sha")
+            if item_sha and item_sha != commit_sha:
+                raise ValueError(f"app {slug} result commit {item_sha} != matrix commit {commit_sha}")
+            by_app[slug] = item
+        extra = sorted(set(by_app) - tracked_set)
+        if extra:
+            raise ValueError(
+                f"results must cover only heretek-exclusive apps: extra={len(extra)} {extra[:5]}"
+            )
+    elif expected_sha:
+        raise ValueError("--expected-sha requires a matrix result; with --all-untested there is no commit SHA")
 
-    missing = sorted(manifest_set - set(by_app))
-    extra = sorted(set(by_app) - manifest_set)
-    if missing or extra:
-        raise ValueError(f"results must cover 100% of manifest apps: missing={len(missing)} {missing[:5]} extra={len(extra)} {extra[:5]}")
-
-    status_map: dict[str, dict[str, str]] = {}
     rows: list[dict[str, Any]] = []
-    for slug in sorted(manifest_set):
-        item = by_app[slug]
+    for slug in sorted(tracked_set):
+        entry = tracked[slug]
+        needs_detap = bool(entry.get("needs_detap", entry.get("uses_homebrew_tap", False)))
+        item = by_app.get(slug)
+        if item is None:
+            rows.append(
+                {
+                    "app": slug,
+                    "status": "UNTESTED",
+                    "classification": "UNTESTED",
+                    "needs_detap": needs_detap,
+                    "lane": None,
+                    "duration_seconds": 0,
+                    "tested_at": None,
+                    "commit_sha": None,
+                    "slot": None,
+                    "probe_port": None,
+                    "error": None,
+                }
+            )
+            continue
         classification = str(item.get("classification") or item.get("status") or "FAIL_OTHER")
-        status = "PASS" if classification == "PASS" else "FAIL"
+        if classification == "PASS":
+            status = "PASS"
+        elif classification.startswith("FAIL"):
+            status = classification
+        else:
+            status = "FAIL_OTHER"
+            classification = "FAIL_OTHER"
         tested = _normalize_timestamp(item.get("finished_at")) or _normalize_timestamp(item.get("started_at"))
         rows.append(
             {
                 "app": slug,
                 "status": status,
                 "classification": classification,
+                "needs_detap": needs_detap,
                 "lane": _normalize_lane(item.get("lane")),
                 "duration_seconds": int(item.get("duration_seconds") or 0),
                 "tested_at": tested,
+                "commit_sha": commit_sha,
                 "slot": item.get("slot"),
                 "probe_port": item.get("probe_port"),
                 "error": item.get("error"),
             }
         )
+
     valid_tests = [r["tested_at"] for r in rows if r["tested_at"]]
     header_tested_at = _normalize_timestamp(tested_at) or (max(valid_tests) if valid_tests else None) or _utc_now()
-    for slug, row in zip(sorted(manifest_set), rows):
-        entry_tested = row["tested_at"] or header_tested_at
-        status_map[slug] = {
+
+    status_map: dict[str, dict[str, Any]] = {
+        row["app"]: {
             "status": row["status"],
-            "commit_sha": commit_sha,
-            "tested_at": entry_tested,
+            "classification": row["classification"],
+            "needs_detap": row["needs_detap"],
+            "commit_sha": row["commit_sha"],
+            "tested_at": row["tested_at"],
             "lane": row["lane"],
         }
-        row["tested_at"] = entry_tested
+        for row in rows
+    }
 
     counts = Counter(row["classification"] for row in rows)
     pass_count = counts.get("PASS", 0)
-    fail_count = len(rows) - pass_count
-    lane_counts = Counter(row["lane"] for row in rows)
+    fail_count = sum(v for k, v in counts.items() if k.startswith("FAIL"))
+    untested_count = counts.get("UNTESTED", 0)
+    tested_count = pass_count + fail_count
+    lane_counts = Counter(row["lane"] or "unknown" for row in rows if row["lane"])
 
     lines = [
         "# E2E Matrix Status",
         "",
-        f"- **Exact commit:** `{commit_sha}`",
+        f"- **Exact commit:** `{commit_sha}`" if commit_sha else "- **Exact commit:** none yet (no exact-SHA Proxmox run recorded)",
         f"- **Tested at (UTC):** `{header_tested_at}`",
-        f"- **Manifest coverage:** {len(rows)}/{len(manifest_set)} apps (100%)",
-        f"- **Totals:** {pass_count} PASS / {fail_count} FAIL",
+        f"- **Tracked coverage:** {len(rows)}/{len(tracked_set)} heretek-exclusive apps",
+        f"- **Tested:** {tested_count}/{len(rows)} ({pass_count} PASS / {fail_count} FAIL) · **Untested:** {untested_count}",
     ]
     if run_id:
         lines.append(f"- **Hatchet run:** `{run_id}`")
+    if lane_counts:
+        lines.append(f"- **Lanes:** " + ", ".join(f"{lane}={count}" for lane, count in sorted(lane_counts.items())))
     lines.extend(
         [
-            f"- **Lanes:** " + ", ".join(f"{lane}={count}" for lane, count in sorted(lane_counts.items())),
+            "",
+            "Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or",
+            "`pve-test-slow` (153) passes; static checks never count as PASS.",
             "",
             "## Failure breakdown",
             "",
@@ -167,13 +235,17 @@ def generate(
             "",
             "## App results",
             "",
-            "| App | Status | Classification | Lane | Duration (s) | Tested at (UTC) |",
-            "| :--- | :--- | :--- | :--- | ---: | :--- |",
+            "| App | Status | Classification | Needs detap | Commit | Lane | Tested at (UTC) |",
+            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
         ]
     )
     for row in rows:
+        commit_cell = f"`{row['commit_sha']}`" if row["commit_sha"] else "—"
+        lane_cell = row["lane"] or "—"
+        tested_cell = row["tested_at"] or "—"
+        detap_cell = "yes" if row["needs_detap"] else "no"
         lines.append(
-            f"| `{row['app']}` | {row['status']} | `{row['classification']}` | {row['lane']} | {row['duration_seconds']} | {row['tested_at']} |"
+            f"| `{row['app']}` | {row['status']} | `{row['classification']}` | {detap_cell} | {commit_cell} | {lane_cell} | {tested_cell} |"
         )
     lines.append("")
 
@@ -181,8 +253,10 @@ def generate(
         "commit_sha": commit_sha,
         "tested_at": header_tested_at,
         "total": len(rows),
+        "tested": tested_count,
         "passed": pass_count,
         "failed": fail_count,
+        "untested": untested_count,
         "failure_breakdown": dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))),
     }
     return "\n".join(lines), status_map, summary
@@ -190,7 +264,12 @@ def generate(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", required=True, help="matrix-results.json from worker_orchestrator trigger")
+    parser.add_argument("--input", help="matrix-results.json from worker_orchestrator trigger")
+    parser.add_argument(
+        "--all-untested",
+        action="store_true",
+        help="Render the all-UNTESTED dashboard without a matrix result",
+    )
     parser.add_argument("--manifest", default=str(DEFAULT_MANIFEST))
     parser.add_argument("--status-md", default=str(DEFAULT_STATUS_MD))
     parser.add_argument("--status-json", default=str(DEFAULT_STATUS_JSON))
@@ -198,9 +277,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tested-at", help="Override header tested_at timestamp")
     args = parser.parse_args(argv)
 
+    if bool(args.input) == bool(args.all_untested):
+        parser.error("exactly one of --input or --all-untested is required")
     try:
-        matrix, run_id = load_matrix(Path(args.input))
         manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+        if args.all_untested:
+            matrix, run_id = None, None
+        else:
+            matrix, run_id = load_matrix(Path(args.input))
         markdown, status_map, summary = generate(
             matrix,
             manifest,

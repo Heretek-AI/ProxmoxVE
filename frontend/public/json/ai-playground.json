@@ -1,0 +1,56 @@
+{
+  "name": "AI-Playground",
+  "slug": "ai-playground",
+  "categories": [
+    20
+  ],
+  "date_created": "2026-12-25",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://github.com/intel/AI-Playground",
+  "website": "https://github.com/intel/AI-Playground",
+  "logo": null,
+  "config_path": "/etc/ai-playground/web.json",
+  "description": "Intel AI Playground is an open-source AI PC starter app for LLM chat, image creation and image stylizing on PCs powered by an Intel Arc GPU (automatic cloud alternatives aside, it runs offline with local models including Stable Diffusion 1.5, SDXL and Flux.1-Schnell, plus GGUF and safetensors LLMs such as Llama 3.1/3.2, DeepSeek R1, Phi3, Qwen2 and Mistral). Upstream ships a desktop Electron app (AI-Playground-installer.deb per GitHub release), so this LXC installs the pinned official release payload under /opt/ai-playground - its location inside the .deb is discovered at deploy time rather than assumed, after SHA-256 verification when the release publishes a digest - and serves a small status web service on port 8080 (/, /healthz, /status.json reporting the installed version, payload presence and GPU visibility). The desktop binary stays available inside the container for operators who attach a display; real inference additionally requires an Intel GPU passed through to the container (/dev/dri).",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/ai-playground.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Access the status page at http://<IP>:8080 (machine-readable state at /status.json, health check at /healthz). The service is a stdlib-only Python program (/usr/local/lib/ai-playground/server.py, unit ai-playground.service, config /etc/ai-playground/web.json) that runs unprivileged as the aiplayground user and needs no display. It reports the installed AI Playground version, whether the /opt/ai-playground payload is present, and whether /dev/dri is visible inside the container.",
+      "type": "info"
+    },
+    {
+      "text": "GPU requirement: AI Playground inference targets Intel Arc GPUs (Core Ultra integrated Arc, Arc A/B-series dGPU with 8GB+ VRAM). This script does not configure passthrough - add the Intel GPU render node to the container (e.g. in the LXC config: lxc.cgroup2.devices.allow and a /dev/dri mount, as for other GPU scripts) before expecting inference. Without /dev/dri the installer warns and the web service still starts; inference stays unavailable until a GPU is passed through.",
+      "type": "warning"
+    },
+    {
+      "text": "What gets installed: the pinned upstream release v3.3.1-beta-hf1 AI-Playground-installer.deb, SHA-256 verified when the GitHub release publishes a digest. The deployer (/usr/local/bin/ai-playground-deploy) discovers the Electron payload root inside the .deb at install time (resources/app.asar or resources/app), so upstream layout changes do not break the install the way a hard-coded opt/ path did previously. The payload lives under /opt/ai-playground with deploy state in /var/lib/ai-playground (version, source-deb, deb-sha256, app-root, binary, installed-at).",
+      "type": "info"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: the newest intel/AI-Playground release is resolved (or var_ai_playground_version pins one), downloaded and verified before the running payload is touched, then swapped in - the previous payload and state files are kept and restored, with the service restarted on the old payload, if anything after the swap fails. Configuration in /etc/ai-playground/web.json and static files in /var/www/ai-playground are preserved.",
+      "type": "info"
+    },
+    {
+      "text": "Headless note: this is the web surface for container use. The upstream desktop GUI itself needs a display (attach one via VNC/X inside the container) plus the passed-through Intel GPU; the binary from the payload under /opt/ai-playground is there for that. On an AI PC without Proxmox, install upstream's .deb/.exe directly.",
+      "type": "info"
+    }
+  ]
+}

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import json
 import logging
 import os
@@ -29,17 +30,25 @@ import shutil
 import subprocess
 import sys
 from collections import Counter, deque
-from datetime import datetime, timezone
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 try:
-    from hatchet_sdk import Context, DesiredWorkerLabel, Hatchet, TaskDefaults
+    from hatchet_sdk import (
+        ConcurrencyStrategy,
+        Context,
+        DesiredWorkerLabel,
+        Hatchet,
+        RateLimit,
+        TaskDefaults,
+    )
 except ImportError:  # dry-run / tests on hosts without the SDK installed
+    ConcurrencyStrategy = None  # type: ignore[assignment,misc]
     Context = Any  # type: ignore[assignment,misc]
     DesiredWorkerLabel = None  # type: ignore[assignment]
     Hatchet = None  # type: ignore[assignment]
+    RateLimit = None  # type: ignore[assignment]
     TaskDefaults = None  # type: ignore[assignment]
 
 try:
@@ -50,6 +59,7 @@ try:
         DetapRebuildResult,
         MatrixInput,
         MatrixResult,
+        PrepareCandidateInput,
         RunCtInput,
     )
 except ImportError:  # --dry-run on hosts without pydantic; models only needed live
@@ -59,16 +69,17 @@ except ImportError:  # --dry-run on hosts without pydantic; models only needed l
     DetapRebuildResult = None  # type: ignore[assignment,misc]
     MatrixInput = None  # type: ignore[assignment,misc]
     MatrixResult = None  # type: ignore[assignment,misc]
+    PrepareCandidateInput = None  # type: ignore[assignment,misc]
     RunCtInput = None  # type: ignore[assignment,misc]
 
 from fix_agent import (
     build_detap_goal,
     build_fix_goal,
     find_tap_references,
-    flip_manifest_detapped,
     initial_report,
     run_with_retries_async,
 )
+from prune_factory_runs import prune_core
 from scope import load_manifest, partition_requested, select_apps
 
 LOG = logging.getLogger("heretek.factory.orchestrator")
@@ -79,135 +90,103 @@ AGENT_TIMEOUT = int(os.environ.get("FACTORY_AGENT_TIMEOUT", "1800"))
 # NOTE: tools must stay ENABLED (no --no-tools) or the agent cannot edit files.
 AGENT_CMD = os.environ.get("FACTORY_AGENT_CMD", "omk -p --provider omniroute --model factory")
 REPO_URL = os.environ.get("FACTORY_REPO_URL", "https://github.com/Heretek-AI/ProxmoxVE.git")
+GITHUB_REPO = os.environ.get("FACTORY_GITHUB_REPO", "Heretek-AI/ProxmoxVE")
+DEFAULT_GITHUB_TOKEN_FILE = "/etc/factory/github-token.env"
+BOT_NAME = "heretek-factory[bot]"
+BOT_EMAIL = "373018029+heretek-factory[bot]@users.noreply.github.com"
+PR_RATE_LIMIT_KEY = "github-pr-create"
+PR_RATE_LIMIT_PER_HOUR = int(os.environ.get("FACTORY_PR_RATE_LIMIT_PER_HOUR", "15"))
 SHARD_HOSTS = {"fast": "pve-test-fast", "slow": "pve-test-slow"}
 RUNS_DIR = Path(os.environ.get("FACTORY_RUNS_DIR", ".omk/runs"))
 
 
-def _run_cmd(argv: list[str], *, timeout: int = 300, cwd: str | None = None) -> tuple[int, str]:
+def _run_cmd(
+    argv: list[str],
+    *,
+    timeout: int = 300,
+    cwd: str | None = None,
+    env: dict[str, str] | None = None,
+) -> tuple[int, str]:
     proc = subprocess.run(
-        argv, capture_output=True, text=True, timeout=timeout, cwd=cwd, check=False
+        argv, capture_output=True, text=True, timeout=timeout, cwd=cwd, env=env, check=False
     )
     return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
 
 
-def _ssh_agent(script: str, *, timeout: int = 600) -> tuple[int, str]:
-    """Run a bash script as the factory user on factory-agent (LXC 151).
+def _load_fresh_github_token() -> str:
+    """Read GH_TOKEN fresh from FACTORY_GITHUB_TOKEN_FILE before every push/PR."""
+    token_file = Path(os.environ.get("FACTORY_GITHUB_TOKEN_FILE", DEFAULT_GITHUB_TOKEN_FILE))
+    if token_file.is_file():
+        try:
+            for raw_line in token_file.read_text(encoding="utf-8").splitlines():
+                line = raw_line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if line.startswith("export "):
+                    line = line[7:].strip()
+                if "=" not in line:
+                    continue
+                key, val = line.split("=", 1)
+                if key.strip() == "GH_TOKEN":
+                    cleaned = val.strip().strip('"').strip("'")
+                    if cleaned:
+                        return cleaned
+        except OSError as exc:
+            LOG.warning("failed reading %s: %s", token_file, exc)
+    return os.environ.get("GH_TOKEN", "").strip()
 
-    ssh joins its arguments with spaces and the remote shell re-parses them,
-    so ``su - factory -c <script>`` would feed only the script's first word
-    to ``-c`` and leak its flags to ``su``.  Quote the script as a single
-    shell word so it reaches ``su -c`` intact (login shell also gives the
-    factory user its normal HOME/PATH).
-    """
-    return _run_cmd(
-        ["ssh", "-o", "BatchMode=yes", AGENT_HOST, "su", "-", "factory", "-c", shlex.quote(script)],
-        timeout=timeout,
+
+def _bot_git_env() -> dict[str, str]:
+    env = os.environ.copy()
+    env.update(
+        {
+            "GIT_AUTHOR_NAME": BOT_NAME,
+            "GIT_AUTHOR_EMAIL": BOT_EMAIL,
+            "GIT_COMMITTER_NAME": BOT_NAME,
+            "GIT_COMMITTER_EMAIL": BOT_EMAIL,
+        }
     )
+    return env
 
 
-def _agent_prepare_candidate(
-    *, app: str, kind: str, base_sha: str, goal: str, attempt_no: int
+def _fetch_and_clone_candidate_bundle(
+    *,
+    remote_bundle_path: str,
+    candidate_sha: str,
+    stamp: str,
+    branch: str,
+    fail: str,
+    log_tail: str = "",
 ) -> dict[str, Any]:
-    """Dispatch OMK/OpenCode on factory-agent; return the candidate bundle.
-
-    Sync and blocking (call via ``asyncio.to_thread``).  On success the
-    result carries ``candidate_sha``, ``branch``, ``bundle`` (local path)
-    and ``clone_dir`` (local checkout of the candidate).  On any failure
-    ``classification`` is ``FAIL_DETAP`` (detap) or ``FAIL_OTHER`` (fix)
-    with an ``error`` — no broken candidate is ever gated as PASS.
-    """
-    fail = "FAIL_DETAP" if kind == "detap_rebuild" else "FAIL_OTHER"
-    # Unique per invocation: two triggers (or a restarted pilot) must never
-    # collide on agent worktrees/branches/bundles with identical stamps.
-    uniq = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S") + "-" + os.urandom(3).hex()
-    stamp = f"{kind}-{app}-{base_sha[:12]}-a{attempt_no}-{uniq}"
-    branch = f"factory/{kind.split('_')[0]}-{stamp}"
-    worktrees = "/srv/factory/worktrees"
-    agent_wt = f"{worktrees}/{stamp}"
-    agent_bundle = f"/tmp/{stamp}.bundle"
+    """Fetch a candidate bundle created via ``git bundle create <path> HEAD``
+    from ``factory-agent`` and materialize an isolated local clone."""
     runs_root = RUNS_DIR / stamp
     runs_root.mkdir(parents=True, exist_ok=True)
     log_path = runs_root / "agent.log"
-    steps: list[str] = []
+    if log_tail:
+        log_path.write_text(log_tail, encoding="utf-8")
 
-    def _step(name: str, rc: int, out: str) -> None:
-        steps.append(f"[{name}] rc={rc}\n{out[-4000:]}")
-
-    # 1. Prepare an isolated worktree on the agent.  Each attempt gets its
-    #    OWN clone (no shared repo-cache): concurrent attempts racing a
-    #    shared fetch/worktree metadata caused 'cannot lock ref' failures.
-    agent_clone = f"{worktrees}/{stamp}-clone"
-    prep = (
-        f"set -e; mkdir -p {worktrees}; "
-        # Trust only the factory paths we own (never a blanket safe.directory *).
-        f"git config --global --add safe.directory {shlex.quote(agent_clone)} 2>/dev/null || true; "
-        f"git config --global --add safe.directory {shlex.quote(agent_wt)} 2>/dev/null || true; "
-        f"rm -rf {shlex.quote(agent_clone)} {shlex.quote(agent_wt)}; "
-        f"git clone -q {shlex.quote(REPO_URL)} {shlex.quote(agent_clone)}; "
-        f"cd {shlex.quote(agent_clone)}; git fetch -q -f origin '+refs/heads/*:refs/remotes/origin/*'; "
-        f"git worktree add -q -B {shlex.quote(branch)} {shlex.quote(agent_wt)} {shlex.quote(base_sha)}"
-    )
-    rc, out = _ssh_agent(prep, timeout=900)
-    _step("prepare", rc, out)
-    if rc != 0:
-        log_path.write_text("\n".join(steps), encoding="utf-8")
-        return {"classification": fail, "error": f"agent prepare failed: {out.strip()[-500:]}", "log_path": str(log_path)}
-
-    # 2. Dispatch the agent headlessly in the worktree (OMK completion gate is
-    #    the shard matrix_run PASS applied by the caller, not the agent).
-    #    --session-dir per attempt: concurrent OMK runs sharing
-    #    ~/.omk/agent session files collide with EACCES/corruption.
-    dispatch = (
-        "set -a; . /etc/factory-ai/omniroute.env 2>/dev/null; set +a; "
-        f"mkdir -p {shlex.quote(agent_wt)}/.omk-session; "
-        f"cd {shlex.quote(agent_wt)} && HOME=/home/factory timeout {AGENT_TIMEOUT} "
-        f"{AGENT_CMD} --session-dir {shlex.quote(agent_wt)}/.omk-session {shlex.quote(goal)}"
-    )
-    rc, out = _ssh_agent(dispatch, timeout=AGENT_TIMEOUT + 300)
-    _step("dispatch", rc, out)
-    log_path.write_text("\n".join(steps), encoding="utf-8")
-    if rc != 0:
-        return {"classification": fail, "error": f"agent dispatch failed rc={rc}: {out.strip()[-500:]}", "log_path": str(log_path)}
-
-    # 3. Commit whatever the agent changed and bundle the candidate branch.
-    collect = (
-        f"cd {shlex.quote(agent_wt)}; "
-        "git add -A -- ct install heretek frontend/public/json; "
-        "if git diff --cached --quiet; then echo NO_CHANGES; exit 3; fi; "
-        f"git -c user.name=factory -c user.email=factory@heretek.one commit -q -m {shlex.quote(f'fix(factory): {kind} {app} (automated)')}; "
-        # Bundle by checked-out HEAD SHA, not the branch name: inside a
-        # linked worktree the branch ref may not resolve as expected.
-        f"git rev-parse HEAD; git bundle create {shlex.quote(agent_bundle)} HEAD"
-    )
-    rc, out = _ssh_agent(collect, timeout=600)
-    _step("collect", rc, out)
-    log_path.write_text("\n".join(steps), encoding="utf-8")
-    if rc != 0:
-        return {"classification": fail, "error": f"agent produced no usable commit rc={rc}: {out.strip()[-500:]}", "log_path": str(log_path)}
-    candidate_sha = ""
-    bundle_sha_lines = [ln.strip() for ln in out.splitlines() if re.fullmatch(r"[0-9a-f]{40}", ln.strip())]
-    if bundle_sha_lines:
-        candidate_sha = bundle_sha_lines[-1]
-
-    # 4. Fetch the bundle locally and materialise a clone of the candidate.
     local_bundle = runs_root / f"{stamp}.bundle"
-    rc, out = _run_cmd(["scp", "-q", f"{AGENT_HOST}:{agent_bundle}", str(local_bundle)], timeout=600)
-    _step("scp-bundle", rc, out)
+    rc, out = _run_cmd(["scp", "-q", f"{AGENT_HOST}:{remote_bundle_path}", str(local_bundle)], timeout=600)
     if rc != 0 or not local_bundle.is_file():
-        log_path.write_text("\n".join(steps), encoding="utf-8")
-        return {"classification": fail, "error": f"bundle fetch failed: {out.strip()[-500:]}", "log_path": str(log_path)}
+        return {
+            "classification": fail,
+            "error": f"bundle fetch failed: {out.strip()[-500:]}",
+            "log_path": str(log_path),
+        }
+
     clone_dir = runs_root / "clone"
-    # Idempotent: a previous attempt in this stamp dir may have left a clone.
     if clone_dir.exists():
         shutil.rmtree(clone_dir, ignore_errors=True)
     rc, out = _run_cmd(["git", "clone", "-q", str(local_bundle), str(clone_dir)], timeout=600)
     if rc == 0 and candidate_sha:
-        # Bundle-by-HEAD: check out the exact candidate commit.
         rc, out = _run_cmd(["git", "checkout", "-q", candidate_sha], cwd=str(clone_dir), timeout=120)
-    _step("clone", rc, out)
     if rc != 0:
-        log_path.write_text("\n".join(steps), encoding="utf-8")
-        return {"classification": fail, "error": f"bundle clone failed: {out.strip()[-500:]}", "log_path": str(log_path)}
+        return {
+            "classification": fail,
+            "error": f"bundle clone failed: {out.strip()[-500:]}",
+            "log_path": str(log_path),
+        }
     if not candidate_sha:
         _rc, sha_out = _run_cmd(["git", "rev-parse", "HEAD"], cwd=str(clone_dir), timeout=60)
         candidate_sha = sha_out.strip().splitlines()[-1] if sha_out.strip() else ""
@@ -216,6 +195,7 @@ def _agent_prepare_candidate(
         "candidate_sha": candidate_sha,
         "branch": branch,
         "bundle": str(local_bundle),
+        "bundle_path": str(local_bundle),
         "clone_dir": str(clone_dir),
         "log_path": str(log_path),
         "stamp": stamp,
@@ -245,73 +225,185 @@ def _transport_bundle_to_shard(bundle: str, branch: str, stamp: str, lane: str) 
 
 
 def _finalize_passing_candidate(
-    *, app: str, kind: str, prepared: dict[str, Any], lane: str, manifest: dict[str, Any]
+    *,
+    app: str,
+    kind: str,
+    prepared: dict[str, Any],
+    lane: str,
+    manifest: dict[str, Any],
+    issue_number: int | None = None,
+    source_issue: int | None = None,
 ) -> dict[str, Any]:
-    """On gate PASS: flip manifest (detap), re-bundle, try to open a PR."""
+    """On gate PASS: update manifest, re-bundle, push directly to GitHub, open PR + enable auto-merge."""
     clone_dir = Path(prepared["clone_dir"])
     branch = str(prepared["branch"])
     stamp = str(prepared["stamp"])
-    result: dict[str, Any] = {"candidate_sha": prepared.get("candidate_sha"), "pr": None, "pr_blocker": None}
-    if kind == "detap_rebuild":
-        manifest_path = clone_dir / "heretek" / "manifest.json"
-        try:
+    gated_sha = str(prepared.get("candidate_sha") or "")
+    effective_issue = issue_number if issue_number is not None else source_issue
+    if effective_issue is None:
+        raw_issue = prepared.get("issue_number") if prepared.get("issue_number") is not None else prepared.get("source_issue")
+        if isinstance(raw_issue, int) and not isinstance(raw_issue, bool):
+            effective_issue = raw_issue
+
+    result: dict[str, Any] = {"candidate_sha": gated_sha or None, "pr": None, "pr_blocker": None}
+
+    manifest_path = clone_dir / "heretek" / "manifest.json"
+    try:
+        if manifest_path.is_file():
             current = json.loads(manifest_path.read_text(encoding="utf-8"))
-            manifest_path.write_text(
-                json.dumps(flip_manifest_detapped(current, app), indent=2, sort_keys=True) + "\n",
-                encoding="utf-8",
-            )
-            _run_cmd(["git", "add", "heretek/manifest.json"], cwd=str(clone_dir), timeout=60)
-            _run_cmd(
-                ["git", "-c", "user.name=factory", "-c", "user.email=factory@heretek.one",
-                 "commit", "-q", "-m", f"chore(manifest): mark {app} detapped after exact-SHA PASS"],
-                cwd=str(clone_dir), timeout=60,
-            )
-            _rc, sha_out = _run_cmd(["git", "rev-parse", "HEAD"], cwd=str(clone_dir), timeout=60)
-            if sha_out.strip():
-                result["candidate_sha"] = sha_out.strip().splitlines()[-1]
-            bundle2 = clone_dir.parent / f"{stamp}-final.bundle"
-            _run_cmd(["git", "bundle", "create", str(bundle2), "HEAD"], cwd=str(clone_dir), timeout=300)
-            _transport_bundle_to_shard(str(bundle2), branch, stamp, lane)
-            result["bundle"] = str(bundle2)
-        except Exception as exc:  # noqa: BLE001 - PR bookkeeping must not hide a PASS
-            result["pr_blocker"] = f"manifest flip/bundle failed: {exc}"
-    # Opening the PR needs push credentials + gh on factory-core; never fake it.
-    # Token (GitHub App installation) is minted by factory-app-token-refresh.timer
-    # into /etc/factory/github-token.env and sourced by the orchestrator unit;
-    # gh picks GH_TOKEN up from the environment automatically.
-    if shutil.which("gh"):
-        # Push the candidate branch first (gh pr create needs it on the remote).
-        # Auth: GH_TOKEN from the App token refresher (orchestrator env); the
-        # token is never written into the remote URL on disk beyond this process.
-        push_rc, push_out = _run_cmd(
-            ["git", "push", "-q", "origin", f"HEAD:refs/heads/{branch}"],
-            timeout=300, cwd=str(clone_dir),
-        )
-        if push_rc != 0:
-            result["pr_blocker"] = f"git push failed rc={push_rc}: {push_out.strip()[-500:]}"
-            return result
-        rc, out = _run_cmd(
-            [
-                "gh", "pr", "create", "--head", branch,
-                "--title", f"fix(factory): {kind} {app}",
-                "--body",
-                "Automated factory candidate gated on exact-SHA PASS in Proxmox.\n\n"
-                f"- Candidate: `{result.get('candidate_sha')}`\n"
-                "- Gate: fresh LXC install + service/port probe + update_script on pve-test-fast/slow\n"
-                "- Evidence: `.omk/runs/` report + shard result JSON for this candidate SHA\n"
-                "- Tap check: zero homebrew-tap references in ct/install scripts\n",
-            ],
-            timeout=300, cwd=str(clone_dir),
-        )
-        if rc == 0:
-            result["pr"] = out.strip().splitlines()[-1] if out.strip() else branch
         else:
-            result["pr_blocker"] = f"gh pr create failed rc={rc}: {out.strip()[-500:]}"
-    else:
+            current = json.loads(json.dumps(manifest))
+        apps_map = current.setdefault("apps", {})
+        entry = apps_map.get(app)
+        if not isinstance(entry, dict):
+            entry = {
+                "classification": "heretek-exclusive",
+                "scope": "heretek-exclusive",
+                "kind": "app",
+                "ct_script": f"ct/{app}.sh",
+                "install_script": f"install/{app}-install.sh",
+                "frontend_json": f"frontend/public/json/{app}.json",
+                "needs_detap": False,
+                "uses_homebrew_tap": False,
+                "status": "UNTESTED",
+                "lane": None,
+                "commit_sha": None,
+                "tested_at": None,
+                "source_issue": None,
+            }
+            apps_map[app] = entry
+
+        if not re.fullmatch(r"[0-9a-f]{40}", gated_sha):
+            _rc, head_out = _run_cmd(["git", "rev-parse", "HEAD"], cwd=str(clone_dir), timeout=60)
+            if head_out.strip():
+                gated_sha = head_out.strip().splitlines()[-1]
+
+        entry["status"] = "PASS"
+        entry["needs_detap"] = False
+        entry["uses_homebrew_tap"] = False
+        entry["lane"] = lane
+        entry["tested_at"] = datetime.now(timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
+        if gated_sha:
+            entry["commit_sha"] = gated_sha
+        if effective_issue is not None:
+            entry["source_issue"] = effective_issue
+
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        manifest_path.write_text(json.dumps(current, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        add_rc, add_out = _run_cmd(["git", "add", "heretek/manifest.json"], cwd=str(clone_dir), timeout=60)
+        if add_rc != 0:
+            raise RuntimeError(f"git add manifest failed: {add_out.strip()[-300:]}")
+        commit_rc, commit_out = _run_cmd(
+            [
+                "git",
+                "commit",
+                "--signoff",
+                "-q",
+                "-m",
+                f"chore(manifest): record {app} PASS after exact-SHA gate",
+            ],
+            cwd=str(clone_dir),
+            env=_bot_git_env(),
+            timeout=60,
+        )
+        if commit_rc != 0:
+            raise RuntimeError(f"git commit manifest failed: {commit_out.strip()[-300:]}")
+        _rc, sha_out = _run_cmd(["git", "rev-parse", "HEAD"], cwd=str(clone_dir), timeout=60)
+        if sha_out.strip():
+            result["candidate_sha"] = sha_out.strip().splitlines()[-1]
+
+        bundle2 = clone_dir.parent / f"{stamp}-final.bundle"
+        _run_cmd(["git", "bundle", "create", str(bundle2), "HEAD"], cwd=str(clone_dir), timeout=300)
+        _transport_bundle_to_shard(str(bundle2), branch, stamp, lane)
+        result["bundle"] = str(bundle2)
+    except Exception as exc:  # noqa: BLE001 - PR bookkeeping must not hide a PASS
+        result["pr_blocker"] = f"manifest update/bundle failed: {exc}"
+        return result
+
+    token = _load_fresh_github_token()
+    if not shutil.which("gh") or not token:
         result["pr_blocker"] = (
             "gh/push credentials unavailable on factory-core; candidate branch "
-            f"{branch} @ {result['candidate_sha']} is bundled at {result.get('bundle', prepared.get('bundle'))} — push it and open the PR with the gate log as proof."
+            f"{branch} @ {result['candidate_sha']} is bundled at {result.get('bundle', prepared.get('bundle'))}"
         )
+        return result
+
+    # Push directly to GitHub HTTPS using GIT_CONFIG_COUNT=1 env (never -c on argv,
+    # never pushing to a local .bundle origin, never writing tokens to .git/config).
+    b64_auth = base64.b64encode(f"x-access-token:{token}".encode("utf-8")).decode("ascii")
+    push_env = os.environ.copy()
+    push_env["GIT_CONFIG_COUNT"] = "1"
+    push_env["GIT_CONFIG_KEY_0"] = "http.https://github.com/.extraHeader"
+    push_env["GIT_CONFIG_VALUE_0"] = f"AUTHORIZATION: basic {b64_auth}"
+    push_rc, push_out = _run_cmd(
+        ["git", "push", "-q", REPO_URL, f"HEAD:refs/heads/{branch}"],
+        timeout=300,
+        cwd=str(clone_dir),
+        env=push_env,
+    )
+    if push_rc != 0:
+        result["pr_blocker"] = f"git push failed rc={push_rc}: {push_out.strip()[-500:]}"
+        return result
+
+    gh_env = os.environ.copy()
+    gh_env["GH_TOKEN"] = token
+    closes_line = f"Closes #{effective_issue}\n\n" if effective_issue is not None else ""
+    pr_title = (
+        f"feat(ct): add {app} (#{effective_issue})"
+        if kind == "build_from_issue" and effective_issue is not None
+        else f"fix(factory): {kind} {app}"
+    )
+    pr_body = (
+        f"{closes_line}"
+        "Automated factory candidate gated on exact-SHA PASS in Proxmox.\n\n"
+        f"- Gated candidate SHA: `{gated_sha or result.get('candidate_sha')}`\n"
+        f"- Final head SHA: `{result.get('candidate_sha')}`\n"
+        f"- Lane: `{lane}`\n"
+        "- Gate: fresh LXC install + service/port probe + update_script on nested PVE shard\n"
+        "- Pre-gate: `bash -n` + `shellcheck` + `test_manifest.py` + zero homebrew-tap references\n"
+    )
+    rc, out = _run_cmd(
+        [
+            "gh",
+            "pr",
+            "create",
+            "--repo",
+            GITHUB_REPO,
+            "--head",
+            branch,
+            "--base",
+            "main",
+            "--title",
+            pr_title,
+            "--body",
+            pr_body,
+        ],
+        timeout=300,
+        cwd=str(clone_dir),
+        env=gh_env,
+    )
+    if rc != 0:
+        result["pr_blocker"] = f"gh pr create failed rc={rc}: {out.strip()[-500:]}"
+        return result
+
+    pr_url = out.strip().splitlines()[-1] if out.strip() else branch
+    result["pr"] = pr_url
+
+    merge_rc, merge_out = _run_cmd(
+        ["gh", "pr", "merge", "--repo", GITHUB_REPO, "--auto", "--squash", pr_url],
+        timeout=120,
+        cwd=str(clone_dir),
+        env=gh_env,
+    )
+    if merge_rc != 0:
+        LOG.warning("gh pr merge --auto --squash failed for %s rc=%s: %s", pr_url, merge_rc, merge_out.strip()[-300:])
+        result["pr_auto_merge_error"] = merge_out.strip()[-500:]
+
+    try:
+        prune_core(RUNS_DIR, apply=True)
+    except Exception:  # noqa: BLE001 - cleanup must not mask PASS
+        LOG.exception("prune_core failed after PR creation")
+
     return result
 
 
@@ -391,7 +483,7 @@ def _normalize_child_result(
         "app": out.get("app", app),
         "commit_sha": out.get("commit_sha", commit_sha),
         "slot": out.get("slot", slot),
-        "vmid": out.get("vmid", 900 + slot),
+        "vmid": out.get("vmid", 9000 + slot),
         "lane": out.get("lane", lane),
         "status": status,
         "classification": classification,
@@ -415,15 +507,29 @@ def _normalize_child_result(
 
 
 def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any]:
-    """Build the matrix_run workflow and the child run-ct-app handle."""
+    """Build the matrix_run, detap_rebuild, and agent_fix workflows."""
     if hatchet is None or DesiredWorkerLabel is None:
         raise RuntimeError("hatchet_sdk is not installed; cannot build workflows")
+
+    if hasattr(hatchet, "rate_limits"):
+        try:
+            hatchet.rate_limits.put(PR_RATE_LIMIT_KEY, PR_RATE_LIMIT_PER_HOUR, duration="HOUR")
+        except Exception as exc:  # noqa: BLE001
+            LOG.warning("unable to configure Hatchet rate limit %s: %s", PR_RATE_LIMIT_KEY, exc)
 
     child_run_ct = hatchet.workflow(
         name="run-ct-app",
         input_validator=RunCtInput,
         task_defaults=TaskDefaults(
             execution_timeout=timedelta(hours=2),
+            schedule_timeout=timedelta(hours=1),
+        ),
+    )
+    child_prepare_candidate = hatchet.workflow(
+        name="prepare-candidate",
+        input_validator=PrepareCandidateInput,
+        task_defaults=TaskDefaults(
+            execution_timeout=timedelta(hours=1),
             schedule_timeout=timedelta(hours=1),
         ),
     )
@@ -502,7 +608,7 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any]:
                     "app": app,
                     "commit_sha": input.commit_sha,
                     "slot": slot,
-                    "vmid": 900 + slot,
+                    "vmid": 9000 + slot,
                     "lane": lane,
                     "status": "FAIL_OTHER",
                     "classification": "FAIL_OTHER",
@@ -557,7 +663,7 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any]:
                         "app": app,
                         "commit_sha": input.commit_sha,
                         "slot": slot,
-                        "vmid": 900 + slot,
+                        "vmid": 9000 + slot,
                         "lane": lane,
                         "status": "FAIL_OTHER",
                         "classification": "FAIL_OTHER",
@@ -615,24 +721,33 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any]:
         return summary
 
     # --- R4 detap_rebuild + R5 agent_fix (shared gated attempt loop) ---
-    detap_rebuild = hatchet.workflow(
-        name="detap_rebuild",
-        description="Remove homebrew-tap deps via factory-agent, gate on exact-SHA shard PASS",
-        input_validator=DetapRebuildInput,
-        task_defaults=TaskDefaults(
+    detap_kwargs: dict[str, Any] = {
+        "name": "detap_rebuild",
+        "description": "Remove homebrew-tap deps via factory-agent, gate on exact-SHA shard PASS",
+        "input_validator": DetapRebuildInput,
+        "task_defaults": TaskDefaults(
             execution_timeout=timedelta(hours=12),
             schedule_timeout=timedelta(hours=1),
         ),
-    )
-    agent_fix = hatchet.workflow(
-        name="agent_fix",
-        description="Evidence-gated AI fix for one FAIL_* heretek-exclusive app",
-        input_validator=AgentFixInput,
-        task_defaults=TaskDefaults(
+    }
+    detap_rebuild = hatchet.workflow(**detap_kwargs)
+
+    agent_fix_kwargs: dict[str, Any] = {
+        "name": "agent_fix",
+        "description": "Evidence-gated AI fix for one FAIL_* heretek-exclusive app",
+        "input_validator": AgentFixInput,
+        "task_defaults": TaskDefaults(
             execution_timeout=timedelta(hours=12),
             schedule_timeout=timedelta(hours=1),
         ),
-    )
+    }
+    if ConcurrencyStrategy is not None:
+        agent_fix_kwargs["concurrency"] = ConcurrencyStrategy(
+            expression="input.app",
+            max_runs=1,
+            strategy="GROUP_ROUND_ROBIN",
+        )
+    agent_fix = hatchet.workflow(**agent_fix_kwargs)
 
     async def _gate_candidate(app: str, candidate_sha: str, lane: str, slot: int) -> dict[str, Any]:
         request = RunCtInput(app=app, commit_sha=candidate_sha, slot=slot)
@@ -646,6 +761,18 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any]:
             raw, app=app, lane=lane, slot=slot, commit_sha=candidate_sha, run_id=ref.workflow_run_id
         )
 
+    def _unwrap_prepare_result(raw: Any) -> dict[str, Any]:
+        if isinstance(raw, dict):
+            if "classification" in raw and ("pregate_ok" in raw or "candidate_sha" in raw):
+                return raw
+            if "prepare_candidate" in raw and isinstance(raw["prepare_candidate"], dict):
+                return raw["prepare_candidate"]
+            if len(raw) == 1:
+                inner = next(iter(raw.values()))
+                if isinstance(inner, dict):
+                    return inner
+        return {}
+
     async def _attempt_fix(
         *,
         app: str,
@@ -656,20 +783,67 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any]:
         attempt_no: int,
         manifest: dict[str, Any],
         slot_pool: asyncio.Queue[int],
+        issue_number: int | None = None,
     ) -> dict[str, Any]:
-        # The slot is acquired only for the gate run below; agent dispatch
-        # (the long pole) must not hog a shard slot.  Concurrent attempts can
-        # therefore never collide on the same VMID=900N.
-        prepared = await asyncio.to_thread(
-            _agent_prepare_candidate,
-            app=app, kind=kind, base_sha=base_sha, goal=goal, attempt_no=attempt_no,
+        fail = "FAIL_DETAP" if kind == "detap_rebuild" else "FAIL_OTHER"
+        uniq = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S") + "-" + os.urandom(3).hex()
+        stamp = f"{kind}-{app}-{base_sha[:12]}-a{attempt_no}-{uniq}"
+
+        # Dispatch prepare_candidate via Hatchet to factory-agent (LXC 151);
+        # slot is acquired only for the shard gate run below.
+        prep_req = PrepareCandidateInput(
+            app=app,
+            kind=kind,
+            base_sha=base_sha,
+            goal=goal,
+            attempt_no=attempt_no,
+            issue_number=issue_number,
+            require_no_tap=True,
         )
+        try:
+            raw_prep = await child_prepare_candidate.aio_run(
+                prep_req,
+                desired_worker_labels=[DesiredWorkerLabel(key="role", value="agent", required=True)],
+            )
+            prep_out = _unwrap_prepare_result(raw_prep)
+        except Exception as exc:  # noqa: BLE001
+            return {
+                "attempt": attempt_no,
+                "candidate_sha": None,
+                "log_path": None,
+                "error": f"prepare_candidate dispatch failed: {type(exc).__name__}: {exc}",
+                "classification": fail,
+            }
+
+        if prep_out.get("classification") != "CANDIDATE" or not prep_out.get("candidate_sha") or not prep_out.get("bundle_path"):
+            return {
+                "attempt": attempt_no,
+                "candidate_sha": prep_out.get("candidate_sha"),
+                "log_path": None,
+                "pregate_errors": prep_out.get("pregate_errors", []),
+                "error": prep_out.get("error") or "prepare_candidate returned no valid candidate",
+                "classification": prep_out.get("classification") or fail,
+            }
+
+        branch = str(prep_out.get("branch") or f"factory/{kind.split('_')[0]}-{stamp}")
+        prepared = await asyncio.to_thread(
+            _fetch_and_clone_candidate_bundle,
+            remote_bundle_path=str(prep_out["bundle_path"]),
+            candidate_sha=str(prep_out["candidate_sha"]),
+            stamp=stamp,
+            branch=branch,
+            fail=fail,
+            log_tail=str(prep_out.get("agent_log_tail") or ""),
+        )
+        if issue_number is not None:
+            prepared["issue_number"] = issue_number
+
         attempt: dict[str, Any] = {
             "attempt": attempt_no,
             "candidate_sha": prepared.get("candidate_sha"),
             "log_path": prepared.get("log_path"),
             "error": prepared.get("error"),
-            "classification": prepared.get("classification", "FAIL_OTHER"),
+            "classification": prepared.get("classification", fail),
         }
         if prepared.get("classification") != "CANDIDATE" or not prepared.get("candidate_sha"):
             return attempt
@@ -707,7 +881,12 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any]:
             return attempt
         finalized = await asyncio.to_thread(
             _finalize_passing_candidate,
-            app=app, kind=kind, prepared=prepared, lane=lane, manifest=manifest,
+            app=app,
+            kind=kind,
+            prepared=prepared,
+            lane=lane,
+            manifest=manifest,
+            issue_number=issue_number,
         )
         slot_pool.put_nowait(slot)
         attempt.update(finalized)
@@ -737,7 +916,18 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any]:
                 return True
         return False
 
-    @detap_rebuild.task(name="detap_rebuild", retries=0, execution_timeout=timedelta(hours=12))
+    pr_rate_limits = (
+        [RateLimit(static_key=PR_RATE_LIMIT_KEY, units=1, limit=PR_RATE_LIMIT_PER_HOUR, duration="HOUR")]
+        if RateLimit is not None
+        else None
+    )
+
+    @detap_rebuild.task(
+        name="detap_rebuild",
+        retries=0,
+        execution_timeout=timedelta(hours=12),
+        rate_limits=pr_rate_limits,
+    )
     async def detap_task(input: DetapRebuildInput, ctx: Context) -> DetapRebuildResult:
         manifest = load_manifest()
         entries = manifest.get("apps", {})
@@ -802,7 +992,12 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any]:
             run_ids=run_ids,
         )
 
-    @agent_fix.task(name="agent_fix", retries=0, execution_timeout=timedelta(hours=12))
+    @agent_fix.task(
+        name="agent_fix",
+        retries=0,
+        execution_timeout=timedelta(hours=12),
+        rate_limits=pr_rate_limits,
+    )
     async def agent_fix_task(input: AgentFixInput, ctx: Context) -> AgentFixResult:
         manifest = load_manifest()
         entry = manifest.get("apps", {}).get(input.app, {})
@@ -812,7 +1007,13 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any]:
         if entry.get("scope") != "heretek-exclusive":
             report["status"] = "FAIL_OTHER"
             report["error"] = "app is not heretek-exclusive in manifest; agent_fix refuses it"
-        elif await _active_run_for(input.app):
+            report["report_path"] = _write_report(report, "agent_fix")
+            return AgentFixResult(
+                app=input.app, commit_sha=input.commit_sha, status="FAIL_OTHER",
+                classification="FAIL_OTHER", attempts=report["attempts"],
+                report_path=report["report_path"], error=report["error"],
+            )
+        if await _active_run_for(input.app):
             report["status"] = "FAIL_OTHER"
             report["error"] = "another detap_rebuild/agent_fix run is already active for this app (single-flight)"
             report["report_path"] = _write_report(report, "agent_fix")

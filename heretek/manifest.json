@@ -5835,6 +5835,21 @@
       "tested_at": "2026-12-25T11:29:05Z",
       "uses_homebrew_tap": false
     },
+    "vdo-ninja": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "af23b618796c329fd554383ea1d06c20a785c341",
+      "ct_script": "ct/vdo-ninja.sh",
+      "frontend_json": "frontend/public/json/vdo-ninja.json",
+      "install_script": "install/vdo-ninja-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 90,
+      "status": "PASS",
+      "tested_at": "2026-12-25T23:36:50Z",
+      "uses_homebrew_tap": false
+    },
     "venus-os": {
       "classification": "heretek-exclusive",
       "commit_sha": "13401ffd5298f5088febce6f47dcc6a791a4066b",
@@ -5848,21 +5863,6 @@
       "source_issue": 60,
       "status": "PASS",
       "tested_at": "2026-12-25T21:07:14Z",
-      "uses_homebrew_tap": false
-    },
-    "vdo-ninja": {
-      "classification": "heretek-exclusive",
-      "commit_sha": null,
-      "ct_script": "ct/vdo-ninja.sh",
-      "frontend_json": "frontend/public/json/vdo-ninja.json",
-      "install_script": "install/vdo-ninja-install.sh",
-      "kind": "app",
-      "lane": null,
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": 90,
-      "status": "UNTESTED",
-      "tested_at": null,
       "uses_homebrew_tap": false
     },
     "video2x": {

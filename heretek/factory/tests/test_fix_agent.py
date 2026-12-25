@@ -157,6 +157,18 @@ def test_agent_dispatch_keeps_tools_enabled() -> None:
     assert "omniroute" in wo.AGENT_CMD
 
 
+def test_candidate_stamps_are_unique() -> None:
+    # Two triggers/attempts must never share an agent stamp (branch,
+    # worktree, bundle): colliding pilot launches corrupted each other.
+    import inspect
+
+    src = inspect.getsource(__import__("worker_orchestrator"))
+    assert "os.urandom" in src and "uniq" in src
+    # Bundle/transport must be by HEAD/candidate, never by branch name.
+    assert "git bundle create" in src and " HEAD\"" in src or "HEAD\"" in src
+    assert "refs/candidates/" in src
+
+
 def test_orchestrator_agent_fix_dry_run() -> None:
     result = subprocess.run(
         [

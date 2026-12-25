@@ -117,7 +117,10 @@ def _agent_prepare_candidate(
     with an ``error`` — no broken candidate is ever gated as PASS.
     """
     fail = "FAIL_DETAP" if kind == "detap_rebuild" else "FAIL_OTHER"
-    stamp = f"{kind}-{app}-{base_sha[:12]}-a{attempt_no}"
+    # Unique per invocation: two triggers (or a restarted pilot) must never
+    # collide on agent worktrees/branches/bundles with identical stamps.
+    uniq = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S") + "-" + os.urandom(3).hex()
+    stamp = f"{kind}-{app}-{base_sha[:12]}-a{attempt_no}-{uniq}"
     branch = f"factory/{kind.split('_')[0]}-{stamp}"
     worktrees = "/srv/factory/worktrees"
     agent_wt = f"{worktrees}/{stamp}"
@@ -152,10 +155,13 @@ def _agent_prepare_candidate(
 
     # 2. Dispatch the agent headlessly in the worktree (OMK completion gate is
     #    the shard matrix_run PASS applied by the caller, not the agent).
+    #    --session-dir per attempt: concurrent OMK runs sharing
+    #    ~/.omk/agent session files collide with EACCES/corruption.
     dispatch = (
         "set -a; . /etc/factory-ai/omniroute.env 2>/dev/null; set +a; "
+        f"mkdir -p {shlex.quote(agent_wt)}/.omk-session; "
         f"cd {shlex.quote(agent_wt)} && HOME=/home/factory timeout {AGENT_TIMEOUT} "
-        f"{AGENT_CMD} {shlex.quote(goal)}"
+        f"{AGENT_CMD} --session-dir {shlex.quote(agent_wt)}/.omk-session {shlex.quote(goal)}"
     )
     rc, out = _ssh_agent(dispatch, timeout=AGENT_TIMEOUT + 300)
     _step("dispatch", rc, out)
@@ -169,7 +175,9 @@ def _agent_prepare_candidate(
         "git add -A -- ct install heretek frontend/public/json; "
         "if git diff --cached --quiet; then echo NO_CHANGES; exit 3; fi; "
         f"git -c user.name=factory -c user.email=factory@heretek.one commit -q -m {shlex.quote(f'fix(factory): {kind} {app} (automated)')}; "
-        f"git rev-parse HEAD; git bundle create {shlex.quote(agent_bundle)} {shlex.quote(branch)}"
+        # Bundle by checked-out HEAD SHA, not the branch name: inside a
+        # linked worktree the branch ref may not resolve as expected.
+        f"git rev-parse HEAD; git bundle create {shlex.quote(agent_bundle)} HEAD"
     )
     rc, out = _ssh_agent(collect, timeout=600)
     _step("collect", rc, out)
@@ -193,9 +201,9 @@ def _agent_prepare_candidate(
     if clone_dir.exists():
         shutil.rmtree(clone_dir, ignore_errors=True)
     rc, out = _run_cmd(["git", "clone", "-q", str(local_bundle), str(clone_dir)], timeout=600)
-    if rc == 0:
-        # A bundle need not make the branch HEAD; check it out explicitly.
-        rc, out = _run_cmd(["git", "checkout", "-q", branch], cwd=str(clone_dir), timeout=120)
+    if rc == 0 and candidate_sha:
+        # Bundle-by-HEAD: check out the exact candidate commit.
+        rc, out = _run_cmd(["git", "checkout", "-q", candidate_sha], cwd=str(clone_dir), timeout=120)
     _step("clone", rc, out)
     if rc != 0:
         log_path.write_text("\n".join(steps), encoding="utf-8")
@@ -215,7 +223,12 @@ def _agent_prepare_candidate(
 
 
 def _transport_bundle_to_shard(bundle: str, branch: str, stamp: str, lane: str) -> tuple[int, str]:
-    """Copy a candidate bundle to the lane shard and fetch it into its repo."""
+    """Copy a candidate bundle to the lane shard and fetch it into its repo.
+
+    The bundle contains HEAD (the candidate commit), so fetch it by refspec
+    ``HEAD:refs/candidates/<stamp>`` — never by a branch name that only
+    exists in the agent worktree.  ``branch`` is kept for signature compat.
+    """
     host = SHARD_HOSTS.get(lane, SHARD_HOSTS["fast"])
     remote_bundle = f"/tmp/{stamp}.bundle"
     rc, out = _run_cmd(["scp", "-q", bundle, f"{host}:{remote_bundle}"], timeout=600)
@@ -225,7 +238,7 @@ def _transport_bundle_to_shard(bundle: str, branch: str, stamp: str, lane: str) 
         [
             "ssh", "-o", "BatchMode=yes", host,
             f"git -C /srv/factory/repo fetch -q {shlex.quote(remote_bundle)} "
-            f"{shlex.quote(branch)}:refs/remotes/factory/{shlex.quote(stamp)}",
+            f"HEAD:refs/candidates/{shlex.quote(stamp)}",
         ],
         timeout=600,
     )

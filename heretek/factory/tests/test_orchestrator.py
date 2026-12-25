@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import importlib
 import inspect
@@ -344,3 +345,179 @@ def test_orchestrator_cli_dry_runs_without_hatchet(tmp_path: Path) -> None:
     payload = json.loads(detap.stdout)
     assert payload["apps"] == ["beta"]
     assert payload["skipped_not_detap"] == ["alpha"]
+
+
+def test_single_flight_run_matches_app_excludes_self_and_substrings() -> None:
+    self_run = types.SimpleNamespace(
+        workflow_name="detap_rebuild",
+        status="RUNNING",
+        workflow_run_id="run-self-1",
+        id="task-self-1",
+        parent_workflow_run_id=None,
+        input={"apps": ["airconnect", "fider"]},
+    )
+    assert not wo._run_matches_app(self_run, "airconnect", exclude_run_id="run-self-1")
+
+    other_detap = types.SimpleNamespace(
+        workflow_name="detap_rebuild",
+        status="RUNNING",
+        workflow_run_id="run-other-2",
+        id="task-other-2",
+        parent_workflow_run_id=None,
+        input={"input": {"apps": ["airconnect"]}},
+    )
+    assert wo._run_matches_app(other_detap, "airconnect", exclude_run_id="run-self-1")
+
+    substring_run = types.SimpleNamespace(
+        workflow_name="agent_fix",
+        status="RUNNING",
+        workflow_run_id="run-caddy-3",
+        id="task-caddy-3",
+        parent_workflow_run_id=None,
+        input={"app": "caddy"},
+    )
+    assert not wo._run_matches_app(substring_run, "cad", exclude_run_id="run-self-1")
+    assert wo._run_matches_app(substring_run, "caddy", exclude_run_id="run-self-1")
+
+    completed_run = types.SimpleNamespace(
+        workflow_name="agent_fix",
+        status="COMPLETED",
+        workflow_run_id="run-done-4",
+        id="task-done-4",
+        parent_workflow_run_id=None,
+        input={"app": "caddy"},
+    )
+    assert not wo._run_matches_app(completed_run, "caddy", exclude_run_id="run-self-1")
+
+
+@pytest.mark.parametrize(
+    ("wf_name", "app"),
+    [
+        ("detap_rebuild", "airconnect"),
+        ("agent_fix", "beta"),
+    ],
+)
+def test_single_flight_does_not_self_block_and_blocks_other_active_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    wf_name: str,
+    app: str,
+) -> None:
+    prepare_calls: list[Any] = []
+    runs_state: list[Any] = []
+
+    class _FakeWorkflow:
+        def __init__(self, name: str) -> None:
+            self.name = name
+            self.task_fn: Any = None
+
+        def task(self, *args: Any, **kwargs: Any) -> Any:
+            def _decorator(fn: Any) -> Any:
+                self.task_fn = fn
+                return fn
+
+            return _decorator
+
+        async def aio_run(self, req: Any, **kwargs: Any) -> dict[str, Any]:
+            if self.name == "prepare-candidate":
+                prepare_calls.append(req)
+                return {"classification": "FAIL_OTHER", "error": "sentinel-dispatched"}
+            return {}
+
+    class _FakeHatchet:
+        def __init__(self) -> None:
+            self.workflows: dict[str, _FakeWorkflow] = {}
+            self.rate_limits = types.SimpleNamespace(put=lambda *a, **kw: None)
+            self.runs = types.SimpleNamespace(list=lambda *a, **kw: list(runs_state))
+
+        def workflow(self, name: str, **kwargs: Any) -> _FakeWorkflow:
+            wf = _FakeWorkflow(name)
+            self.workflows[name] = wf
+            return wf
+
+    monkeypatch.setattr(wo, "DesiredWorkerLabel", lambda **kw: types.SimpleNamespace(**kw))
+    monkeypatch.setattr(wo, "TaskDefaults", lambda **kw: types.SimpleNamespace(**kw))
+    monkeypatch.setattr(wo, "ConcurrencyStrategy", None)
+    monkeypatch.setattr(wo, "RateLimit", None)
+    if getattr(wo, "PrepareCandidateInput", None) is None:
+        monkeypatch.setattr(wo, "PrepareCandidateInput", lambda **kw: types.SimpleNamespace(**kw))
+    if getattr(wo, "DetapRebuildResult", None) is None:
+        monkeypatch.setattr(wo, "DetapRebuildResult", lambda **kw: types.SimpleNamespace(**kw))
+    if getattr(wo, "AgentFixResult", None) is None:
+        monkeypatch.setattr(wo, "AgentFixResult", lambda **kw: types.SimpleNamespace(**kw))
+
+    manifest = {
+        "schema_version": 3,
+        "apps": {
+            "airconnect": {
+                "scope": "heretek-exclusive",
+                "needs_detap": True,
+                "status": "UNTESTED",
+            },
+            "beta": {
+                "scope": "heretek-exclusive",
+                "needs_detap": False,
+                "status": "FAIL_404",
+            },
+        },
+    }
+    monkeypatch.setattr(wo, "load_manifest", lambda *a, **kw: manifest)
+    monkeypatch.setattr(wo, "_write_report", lambda *a, **kw: str(tmp_path / "report.json"))
+
+    hatchet = _FakeHatchet()
+    wo.build_workflows(hatchet)
+    task_fn = hatchet.workflows[wf_name].task_fn
+    assert task_fn is not None
+
+    ctx = types.SimpleNamespace(workflow_run_id="run-current")
+    if wf_name == "detap_rebuild":
+        req = types.SimpleNamespace(
+            apps=[app], commit_sha=SHA, batch_size=1, max_retries=0, lane="fast"
+        )
+        other_app_payload = {"apps": [f"{app}-extra"]}
+        same_app_payload = {"apps": [app]}
+    else:
+        req = types.SimpleNamespace(
+            app=app, commit_sha=SHA, classification="FAIL_404", max_retries=0, lane="fast"
+        )
+        other_app_payload = {"app": f"{app}-extra"}
+        same_app_payload = {"app": app}
+
+    def _run_obj(run_id: str, payload: dict[str, Any]) -> Any:
+        return types.SimpleNamespace(
+            workflow_run_id=run_id,
+            id=run_id,
+            metadata=types.SimpleNamespace(id=run_id),
+            workflow_name=wf_name,
+            status="RUNNING",
+            input=json.dumps(payload),
+        )
+
+    def _extract_error(res: Any) -> str:
+        if isinstance(res, dict):
+            return str((res.get("results") or [{}])[0].get("error") or res.get("error") or "")
+        results = getattr(res, "results", None)
+        if isinstance(results, list) and results:
+            return str(results[0].get("error") or "")
+        return str(getattr(res, "error", "") or "")
+
+    # 1. Self-run only -> must NOT self-block.
+    prepare_calls.clear()
+    runs_state[:] = [_run_obj("run-current", same_app_payload)]
+    res_self = asyncio.run(task_fn(req, ctx))
+    assert "single-flight" not in _extract_error(res_self)
+    assert len(prepare_calls) == 1
+
+    # 2. Different active run for a superstring app -> must NOT block.
+    prepare_calls.clear()
+    runs_state[:] = [_run_obj("run-other", other_app_payload)]
+    res_super = asyncio.run(task_fn(req, ctx))
+    assert "single-flight" not in _extract_error(res_super)
+    assert len(prepare_calls) == 1
+
+    # 3. Different active run for the exact app -> MUST block.
+    prepare_calls.clear()
+    runs_state[:] = [_run_obj("run-other", same_app_payload)]
+    res_other = asyncio.run(task_fn(req, ctx))
+    assert "single-flight" in _extract_error(res_other)
+    assert len(prepare_calls) == 0

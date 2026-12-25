@@ -278,6 +278,17 @@ def test_load_reference_skeleton_falls_back_to_deployed_reference_dir(
     assert skel_override["ct/ferron.sh"] == "# repo ct\n"
 
 
+def test_dashboard_changed_paths_parses_porcelain() -> None:
+    import worker_orchestrator as wo
+
+    status = " M docs/STATUS.md\n M frontend/public/json/status.json\n?? extra.tmp\n"
+    assert wo._dashboard_changed_paths(status) == [
+        "docs/STATUS.md",
+        "frontend/public/json/status.json",
+        "extra.tmp",
+    ]
+
+
 def test_update_behind_factory_prs(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[str, str, dict[str, Any] | None]] = []
 

@@ -1,0 +1,53 @@
+{
+  "name": "CyberChef",
+  "slug": "cyberchef",
+  "categories": [
+    6,
+    20
+  ],
+  "date_created": "2026-12-25",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8070,
+  "documentation": "https://gchq.github.io/CyberChef/",
+  "website": "https://gchq.github.io/CyberChef",
+  "logo": "https://raw.githubusercontent.com/gchq/CyberChef/master/src/web/static/images/cyberchef-128x128.png",
+  "config_path": "/etc/cyberchef/server.json",
+  "description": "CyberChef is GCHQ's client-side web app for encryption, encoding, compression and data analysis (the 'Cyber Swiss Army Knife'): Base64, hex, XOR, AES/DES/Blowfish, hashes, compression, parsing and hundreds more operations, all computed in the browser. The script installs the official v11.7.0 release ZIP (CyberChef_2380912b8dc8bff57db7bee5826f03ce1ea9cbba.zip) and serves the static payload from /opt/cyberchef via a small Python web service on port 8070. Nothing you enter leaves the browser.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/cyberchef.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 4,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Open http://<IP>:8070 to use CyberChef. All operations run locally in your browser (Web Workers); pasted data is never sent to the container or the internet, so the container can even be offline after installation.",
+      "type": "info"
+    },
+    {
+      "text": "The upstream v11.7.0 ZIP ships index.html.gz/index.html.br without a plain index.html, plus a single-file CyberChef_v11.7.0.html. The deployer (/usr/local/bin/cyberchef-deploy) discovers the layout at install time and materialises a plain index.html, so serving works regardless of which layout a release uses.",
+      "type": "info"
+    },
+    {
+      "text": "Configuration (bind address, port, webroot) lives in /etc/cyberchef/server.json; the payload lives in /opt/cyberchef. Health and state: /healthz and /status.json on port 8070.",
+      "type": "info"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: the new release ZIP is resolved from the GitHub release metadata and its SHA-256 is verified when the release publishes a digest. The previous payload is kept and restored (with the service restarted on it) if a deploy fails part-way.",
+      "type": "info"
+    }
+  ]
+}

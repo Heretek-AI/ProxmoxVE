@@ -1,0 +1,48 @@
+{
+  "name": "Nutify",
+  "slug": "nutify",
+  "categories": [
+    9
+  ],
+  "date_created": "2026-12-16",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 18039,
+  "documentation": "https://github.com/DartSteven/Nutify",
+  "website": "https://github.com/DartSteven/Nutify",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/nut.webp",
+  "config_path": "/opt/nutify/nutify.env",
+  "description": "Nutify is a web UI for Network UPS Tools (NUT) monitoring, reporting, and notifications. Installed natively from upstream DartSteven/Nutify with a Node.js 22 frontend build, uv-managed Python 3.13 virtual environment, nut-client, and msmtp.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/nutify.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Create your admin account on first run in the Nutify web UI. Environment settings and SECRET_KEY are stored in /opt/nutify/nutify.env (mode 0600, preserved across updates).",
+      "type": "info"
+    },
+    {
+      "text": "Binds to 127.0.0.1:18039 by default. Expose Nutify externally only behind an authenticated TLS reverse proxy.",
+      "type": "info"
+    },
+    {
+      "text": "Persistent runtime state (instance, logs, and config/settings.txt) lives under /opt/nutify/var/nutify and is preserved across code updates and automatic rollbacks.",
+      "type": "info"
+    }
+  ]
+}

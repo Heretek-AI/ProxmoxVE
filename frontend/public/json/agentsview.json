@@ -1,0 +1,53 @@
+{
+  "name": "AgentsView",
+  "slug": "agentsview",
+  "categories": [
+    20,
+    9
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": null,
+  "documentation": "https://agentsview.io/docs/",
+  "website": "https://agentsview.io",
+  "logo": null,
+  "config_path": "/opt/agentsview/data/config.toml",
+  "description": "Local-first session search, analytics, insights and token-usage statistics for coding agents (Claude Code, Codex, OpenCode and 50+ more). The script installs the official kenn-io/agentsview linux release binary (SHA-256 checked against the release SHA256SUMS) and serves its headless web UI on port 8080 behind bearer-token auth.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/agentsview.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "type": "warning",
+      "text": "Sessions live on the host where the coding agents run, not inside this container. AgentsView discovers them relative to the service user's HOME (/opt/agentsview/home): mount or copy the host agent dirs there (e.g. ~/.claude/projects, ~/.codex/sessions, ~/.local/share/opencode) and restart the service, or use AgentsView's remote_hosts / session_sources / push features to collect from other machines. An empty container shows an empty archive until sources are provided."
+    },
+    {
+      "type": "info",
+      "text": "Login: the API requires the bearer token AgentsView auto-generates into /opt/agentsview/data/config.toml (auth_token). Read it with: grep auth_token /opt/agentsview/data/config.toml — enter it in the web UI login prompt."
+    },
+    {
+      "type": "info",
+      "text": "The service binds 127.0.0.1:8080 with require_auth=true, so the bearer token is never sent over plaintext on the LAN. Reach it with an encrypted SSH tunnel: ssh -L 8080:127.0.0.1:8080 root@<container-ip>, then open http://127.0.0.1:8080 and enter the token there. The tunnel needs container SSH set up at creation time: SSH=yes with an authorized key supplied for root — default installs (SSH=no, no key installed) cannot be reached this way, so recreate the container with SSH=yes and a supplied key. For browser/LAN access put an HTTPS (TLS) reverse proxy in front of 127.0.0.1:8080; agentsview serve only adds trusted origins (public_url), it does not terminate TLS. Never bind 0.0.0.0 or expose the port without TLS — a network observer on the LAN or the internet can capture and replay the Bearer token."
+    },
+    {
+      "type": "info",
+      "text": "Data and config live in /opt/agentsview/data (sessions.db, config.toml). Back up that directory; never copy sessions.db while the service is running."
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "name": "Prometheus SNMP Exporter",
+  "slug": "prometheus-snmp-exporter",
+  "categories": [
+    9
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": null,
+  "documentation": "https://prometheus.io/docs/instrumenting/exporters/#snmp-exporter",
+  "website": "https://github.com/prometheus/snmp_exporter",
+  "logo": null,
+  "config_path": "/etc/prometheus-snmp-exporter/snmp.yml",
+  "description": "The Prometheus SNMP Exporter exposes SNMP device data in a format Prometheus can scrape. It translates SNMP polls of switches, routers and other network devices into metrics on port 9116. The script installs the official Prometheus SNMP Exporter release binary (v0.31.0) under a dedicated prometheus system user at /opt/prometheus-snmp-exporter, with its generated module config written to /etc/prometheus-snmp-exporter/snmp.yml and validated with --dry-run before the service starts.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/prometheus-snmp-exporter.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 512,
+        "hdd": 2,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Port 9116 is a Prometheus metrics endpoint, not a web UI, so interface_port is null. The landing page at <IP>:9116/ only identifies the exporter; there is no management interface to open in a browser. Prometheus scrapes <IP>:9116/snmp?module=<module>&target=<device-ip> (target device metrics are served under /snmp; the exporter's own process metrics are at /metrics).",
+      "type": "info"
+    },
+    {
+      "text": "Config: the installer seeds /etc/prometheus-snmp-exporter/snmp.yml (mode 0640, owned by the prometheus user) from the upstream default generated config shipped in the release tarball. For your devices, generate modules with the snmp_generator tool from the prometheus/snmp_exporter repository (write a generator.yml describing your MIBs, run the generator, replace snmp.yml with its output), then run: systemctl restart prometheus-snmp-exporter. Generated configs can embed SNMP community strings or auth credentials - keep the file group-readable only and do not commit it with real credentials.",
+      "type": "info"
+    },
+    {
+      "text": "Example Prometheus scrape config: job_name: snmp; metrics_path: /snmp; params: module: [if_mib]; static_configs: targets: [<device-ip>]; relabel_configs (order matters): 1) {source_labels: [__address__], target_label: __param_target} copies the device address into the target parameter; 2) {source_labels: [__param_target], target_label: instance} labels the instance with the device; 3) {source_labels: [__address__], regex: '.*', replacement: '<IP>:9116', target_label: __address__} points the scrape itself at the exporter. Replacing __address__ first would erase the device address and make the exporter poll itself.",
+      "type": "info"
+    },
+    {
+      "text": "The SNMP Exporter has authentication disabled by default (enable TLS/basic authentication with --web.config.file in the systemd unit if needed). Anyone who can reach port 9116 can query it with arbitrary module and target parameters, so only expose it to your Prometheus server and trusted networks.",
+      "type": "warning"
+    }
+  ]
+}

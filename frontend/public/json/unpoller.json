@@ -1,0 +1,46 @@
+{
+    "name": "Unpoller",
+    "slug": "unpoller",
+    "categories": [9, 4],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 9130,
+    "documentation": "https://unpoller.com/docs/",
+    "website": "https://unpoller.com",
+    "logo": "https://unpoller.com/img/logo.png",
+    "config_path": "/etc/unpoller/up.conf",
+    "description": "Unpoller (formerly UniFi Poller) collects UniFi controller, site, device and client metrics and exports them as Prometheus metrics on port 9130 (/metrics) for Grafana dashboards.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/unpoller.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 1024,
+                "hdd": 4,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Edit /etc/unpoller/up.conf (mode 0600) and set your UniFi controller URL, username and password under [unifi.defaults], then run: systemctl restart unpoller. A read-only UniFi admin user is recommended.",
+            "type": "info"
+        },
+        {
+            "text": "Prometheus scrape target: <container-ip>:9130/metrics",
+            "type": "info"
+        },
+        {
+            "text": "InfluxDB output is disabled by default; Prometheus mode is enabled.",
+            "type": "info"
+        }
+    ]
+}

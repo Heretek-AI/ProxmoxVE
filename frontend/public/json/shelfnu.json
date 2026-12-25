@@ -1,0 +1,57 @@
+{
+  "name": "Shelf.nu",
+  "slug": "shelfnu",
+  "categories": [
+    25,
+    10
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3000,
+  "documentation": "https://docs.shelf.nu/docker",
+  "website": "https://www.shelf.nu",
+  "logo": "https://avatars.githubusercontent.com/u/127729183?v=4",
+  "config_path": "/opt/shelfnu/.env",
+  "description": "Shelf.nu is an open-source asset management system (track, book and check out equipment, with QR tags, locations, custody and bookings). Upstream publishes it only as the ghcr.io/shelf-nu/shelf.nu Docker image (listens on 8080 in-container, entrypoint applies Prisma migrations on start), so this LXC installs Docker inside the container (no host socket passthrough) and runs the pinned image (2.6.1, digest-pinned from GHCR) under Docker Compose with a systemd wrapper (shelfnu.service), publishing port 3000. Important: upstream's community Docker setup requires an external Supabase instance (Postgres + Auth + Storage) and does not bundle Supabase self-hosting, so the installer writes a configuration template with generated session secrets and clearly marked Supabase placeholders, pulls the image, and leaves the service enabled but unstarted until you supply your Supabase values in /opt/shelfnu/.env.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/shelfnu.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 12,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "A Supabase instance is required and is NOT created for you. Create a free Supabase project (https://docs.shelf.nu/supabase-setup), then edit /opt/shelfnu/.env (mode 600): DATABASE_URL (pooler, port 6543, pgbouncer=true), DIRECT_URL (session connection, port 5432 - used for migrations and toast notifications), SUPABASE_URL, SUPABASE_ANON_PUBLIC (sb_publishable_ key) and SUPABASE_SECRET_KEY (sb_secret_ key), plus SERVER_URL and the SMTP_ lines. Then run: systemctl start shelfnu. The installer generates SESSION_SECRET and INVITE_TOKEN_SECRET locally with openssl (nothing secret is committed to this repository); do not rotate INVITE_TOKEN_SECRET afterwards or already-sent invite links break, and rotating SESSION_SECRET signs everyone out.",
+      "type": "warning"
+    },
+    {
+      "text": "There is no bundled database in this LXC and a plain local Postgres would not be a working Shelf: the app is built on Supabase Auth and Storage APIs, and upstream's Docker guide states the setup requires an external Supabase instance and does not support self-hosting Supabase. All Shelf state (database rows, auth users, uploaded files) lives in your Supabase project, not in this container - back up your Supabase database, because /opt/shelfnu/.env is only configuration. Set the Supabase Auth Site URL / redirect URLs to your Shelf URL as the setup guide describes.",
+      "type": "warning"
+    },
+    {
+      "text": "Docker runs inside this LXC (installed by the installer); there is no Docker socket passthrough from the Proxmox host. The Compose stack lives in /opt/shelfnu (docker-compose.yml plus the secrets-bearing .env) and is managed by the shelfnu systemd service. The image is pinned in .env as ghcr.io/shelf-nu/shelf.nu:2.6.1@sha256:ed570195a9fb0c85d6f8292fc33a38341c49c672dc45959f4cc799bce2b56c59. Accounts are created in the app via Supabase Auth (sign-up is enabled by default; set DISABLE_SIGNUP=true in .env to close it) - the installer creates no user or default credential.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run through /usr/bin/update inside the container: the newest GitHub release (shelf@x.y.z) and that image tag's GHCR digest are resolved over https-only curl before anything is touched, downgrades are refused (the entrypoint migrates the schema forward on every start, so rolling the pin back cannot undo migrations - take a Supabase backup first), the live .env is backed up to .env.pre-update (mode 600), only the two pin lines are rewritten, and the new image must answer on port 3000 within 180s or the previous pin is restored and restarted. On an instance that never got its Supabase values, an update is pin + image pull only and the service stays unstarted, honestly reported as still unconfigured.",
+      "type": "info"
+    },
+    {
+      "text": "Shelf serves plain HTTP on port 3000; SERVER_URL defaults to this container's LAN address and should be changed to the real URL when you front it with a domain. Put it behind a TLS reverse proxy before any wider exposure, and if a proxy sits in front set TRUSTED_PROXY_HOPS in .env (see the Supabase setup guide) rather than exposing port 3000 directly. ENABLE_PREMIUM_FEATURES is set to false by the installer, so no Stripe keys are needed for a self-hosted instance; set it to true only if you configure Stripe billing yourself.",
+      "type": "warning"
+    }
+  ]
+}

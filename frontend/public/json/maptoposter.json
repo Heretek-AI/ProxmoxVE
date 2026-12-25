@@ -1,0 +1,60 @@
+{
+  "name": "MapToPoster",
+  "slug": "maptoposter",
+  "categories": [
+    0
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": null,
+  "documentation": "https://github.com/originalankur/maptoposter/blob/main/README.md",
+  "website": "https://github.com/originalankur/maptoposter",
+  "logo": null,
+  "config_path": "/opt/maptoposter",
+  "description": "MapToPoster (upstream: originalankur/maptoposter) is a Python CLI that generates minimalist city map posters as PNG/SVG/PDF from OpenStreetMap data: give it a city and country (plus an optional theme such as noir, blueprint or terracotta) and it geocodes the place, fetches the road/water/parks graph with OSMnx, and renders a poster-ready image. This LXC installs the pinned upstream main commit 6d03069 in a venv under /opt/maptoposter (blobless sparse checkout of code, themes/ and fonts/ only) with a `maptoposter` command that runs it headlessly as the dedicated maptoposter user. There is no web interface, service or port: upstream is CLI-only by design.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/maptoposter.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "CLI only - no web interface, service or port. Connect over SSH (or pct enter) and run e.g.: maptoposter -c \"Paris\" -C \"France\" -t terracotta -d 12000. City (--city/-c) and country (--country/-C) are required for a render; --list-themes lists the 17 bundled themes, --all-themes renders every theme, and --format/-f selects png (default), svg or pdf. The wrapper (installed as /usr/local/bin/maptoposter) cd's to /opt/maptoposter as upstream's relative themes/fonts/posters paths require, forces headless MPLBACKEND=Agg, and drops root invocations to the maptoposter system user; or use `su - maptoposter` and run the same command.",
+      "type": "info"
+    },
+    {
+      "text": "Output and data: posters are written to /opt/maptoposter/posters/ as {city}_{theme}_{timestamp}.png (or .svg/.pdf). Custom themes are JSON files dropped into /opt/maptoposter/themes/ (see the upstream README for the schema). Back up posters/ if you want to keep renders; updates preserve posters/, cache/ and fonts/cache/.",
+      "type": "info"
+    },
+    {
+      "text": "Network use per generation: Nominatim for geocoding (skippable with --latitude/-lat plus --longitude/-long) and OpenStreetMap Overpass via OSMnx for the map graph; an optional --font-family downloads that Google Font into fonts/cache/. Rendering therefore needs outbound internet and respects Nominatim/OSMnx rate limits - large radii (the default is 18000 m) fetch and render slowly and use more RAM; start with a small distance (4000-6000 m for dense centres) and note --all-themes renders 17 posters in one run.",
+      "type": "warning"
+    },
+    {
+      "text": "Upstream caches fetched map features in /opt/maptoposter/cache/ as Python pickle files and loads them back on later runs. Treat that directory as trusted local state: back it up or delete it freely, but never copy a cache/ directory from an untrusted source into the container (pickle loading is code execution). Deleting cache/ only loses the download cache; regeneration re-fetches from OpenStreetMap.",
+      "type": "warning"
+    },
+    {
+      "text": "Installs are pinned to upstream main commit 6d03069f34558494ccc7fc2a7de87df7a7543fd5 (2026-03-01) and verified with git rev-parse HEAD after a blobless sparse checkout (root files plus themes/ and fonts/ only - upstream's ~300 MB of example poster PNGs in posters/ are excluded and the directory is recreated empty). The older v0.2 tag (2026-01-17) is deliberately not used: it predates the lat-lon-parser dependency and other fixes on main, and upstream publishes no release assets. Dependencies install from the pinned requirements.txt into the venv (no pip upgrade is fetched).",
+      "type": "info"
+    },
+    {
+      "text": "Updates run via /usr/bin/update inside the container: it fetches the pinned commit from ct/maptoposter.sh, re-verifies HEAD against the pin, reinstalls the pinned requirements into the existing venv, and fails its --list-themes run check before reporting success. Bump MAPTOPOSTER_COMMIT in both ct/maptoposter.sh and install/maptoposter-install.sh together to move existing containers.",
+      "type": "info"
+    }
+  ]
+}

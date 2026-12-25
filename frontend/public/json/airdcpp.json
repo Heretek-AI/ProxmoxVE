@@ -1,0 +1,60 @@
+{
+  "name": "AirDC++",
+  "slug": "airdcpp",
+  "categories": [
+    11
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 5600,
+  "documentation": "https://airdcpp-web.github.io/docs/installation/linux-binaries.html",
+  "website": "https://github.com/airdcpp-web/airdcpp-webclient",
+  "logo": "https://avatars.githubusercontent.com/u/16732281?v=4",
+  "config_path": "/var/lib/airdcpp/config/DCPlusPlus.xml",
+  "description": "AirDC++ Web Client is a Direct Connect (ADC) file-sharing client for hubs and communities, running headlessly as the airdcppd daemon with a responsive web UI on port 5600 (HTTPS on 5601). This script follows upstream's documented native Linux install (portable binaries: unpack the archive and run airdcppd): it downloads the pinned 2.14.0 64-bit portable tarball from web-builds.airdcpp.net, verifies its SHA256 against the digest pinned in the installer (upstream publishes no checksum file), installs it under /opt/airdcpp, and runs it as a hardened airdcpp systemd service. State is separate from code: DCPlusPlus.xml, web-server.json, web-users.json, certificates, queue and logs live in /var/lib/airdcpp/config, with default Downloads and Share folders under /var/lib/airdcpp. Incoming ADC ports 21248 (TCP/UDP) and 21249 (TCP/TLS) are seeded in DCPlusPlus.xml. The installer deliberately does not use Docker-in-LXC (impractical inside a container, and the third-party Docker image wraps this same tarball) and does not install the separate Windows desktop application. x86_64 only: the pinned 64-bit build is used, upstream 32-bit and armhf builds are not pinned here.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/airdcpp.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Login: open <IP>:5600 and sign in as admin - the password is generated at install time (the installer runs upstream airdcppd --configure with ports 5600/5601 and feeds username admin plus the generated password on stdin), stored as a Tiger password hash in /var/lib/airdcpp/config/web-users.json (chmod 0600 by the installer), with the plaintext operator copy only in /root/airdcpp-credentials (mode 600 inside the container). Nothing secret is committed to this repository, and the third-party Docker image default admin/password credential is deliberately NOT used here. Rotate it by stopping the service, running runuser -u airdcpp -- /opt/airdcpp/airdcppd -c=/var/lib/airdcpp/config --add-user, then starting the service again (running --add-user while the service is up loses the change when the service rewrites its config on shutdown), or manage users in the web UI.",
+      "type": "info"
+    },
+    {
+      "text": "Web and hub exposure: the UI listens on 5600 over plain HTTP and on 5601 over HTTPS with a self-signed certificate the app generates in config/Certificates on first start (browsers will warn; upstream notes HTTPS is generally not needed inside a LAN, but plain HTTP also carries the login on the wire). Keep this container on a trusted LAN, front it with a TLS reverse proxy before any wider exposure, and never port-forward 5600/5601 to the internet. For active-mode hub connectivity, forward incoming ADC ports 21248 TCP+UDP and 21249 TCP at your router/host to this container - the installer seeds AutoDetectIncomingConnection=0 so these fixed ports stay as configured; without forwarding the client still works in passive mode. Remember this is a peer-to-peer sharing client: everything in a shared folder is readable by other hub users, so share deliberately and only join hubs you trust.",
+      "type": "warning"
+    },
+    {
+      "text": "Downloads and shares: the installer seeds an empty /var/lib/airdcpp/Downloads download directory and an empty /var/lib/airdcpp/Share share folder, both with sharing initially marked NoShare in DCPlusPlus.xml. Add your real share folders in the web UI (Settings) - bind-mounted host storage is the usual case - and set the download directory there if you want it elsewhere. The service is hardened with ProtectSystem=strict and may only write under /var/lib/airdcpp, so for every download path outside it you must also grant access: run systemctl edit airdcpp, add a [Service] section with ReadWritePaths=<your-path> (one line, space-separated for several), then systemctl daemon-reload and systemctl restart airdcpp, and make sure those paths are traversable/writable by the airdcpp service user. Reading shared folders anywhere works; writing downloads outside the sandbox does not until you grant it.",
+      "type": "warning"
+    },
+    {
+      "text": "Why native, not Docker or Windows: upstream Linux documentation provides portable tarball binaries (this installer), while the Windows download is the separate AirDC++ desktop GUI application with web functionality built in - neither the desktop app nor a nested Docker daemon belongs in this LXC. The popular third-party Docker image (gangefors/airdcpp-webclient) is itself just this same portable tarball in a Debian image with a seeded config, which is why this installer seeds DCPlusPlus.xml the same way (download dir, share dir, ports 21248/21249) but pointed at /var/lib/airdcpp and with a generated admin password instead of the image default. That Docker image also installs Node.js from a remote setup script to enable extensions; this installer instead installs Debian's nodejs package from apt (no curl-piped installers) for Node.js extensions, and Python 3 extensions need an apt-get install python3 you run yourself.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run through /usr/bin/update inside the container: the newest upstream GitHub release tarball is downloaded from web-builds.airdcpp.net and SHA256-verified against the pin in /root/.airdcpp-pin BEFORE anything stops, the verified tree is staged, its binary version-checked as the airdcpp user, then /opt/airdcpp is swapped (all state in /var/lib/airdcpp untouched), the service started and a bounded web-UI probe required - otherwise the previous tree is restored. If the service was stopped, the update leaves it stopped. A release newer than the recorded pin is refused until the pin is bumped in install/airdcpp-install.sh in this repository and the new digest propagated to the container (printf the sha256 into /root/.airdcpp-pin); the update also assumes the Web UI version equals the core version in the tarball filename (true for 2.14.0) and aborts untouched if that pattern breaks. The app's own updater cannot replace the root-owned code tree, so do not rely on it. Back up /var/lib/airdcpp/config before updating: DCPlusPlus.xml settings, web-users.json, web-server.json, Certificates/client.key and the queue state live there. Logs: journalctl -u airdcpp -f.",
+      "type": "info"
+    },
+    {
+      "text": "First start behaviour: airdcppd generates a TLS certificate, determines connectivity settings and updates its country IP database over the internet, so outbound access is expected on first start. The installer creates no hub favourites for you - add hubs in the web UI. If the application crashes it writes exceptioninfo.txt into the config directory; check /var/lib/airdcpp/config after unexpected exits.",
+      "type": "info"
+    }
+  ]
+}

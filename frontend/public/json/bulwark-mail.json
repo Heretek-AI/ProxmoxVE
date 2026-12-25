@@ -1,0 +1,57 @@
+{
+    "name": "Bulwark Mail",
+    "slug": "bulwark-mail",
+    "categories": [
+        18,
+        25
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 80,
+    "documentation": "https://bulwarkmail.org/docs/deployment/static",
+    "website": "https://bulwarkmail.org",
+    "logo": null,
+    "config_path": "/opt/bulwark-mail/config.json",
+    "description": "Bulwark Mail (Bulwark Lite) is a self-hosted JMAP webmail client for Stalwart Mail Server: mail, calendar, contacts and files share one login. This LXC serves the upstream prebuilt static release zip (bulwark-lite-X.Y.Z.zip, SHA-256 verified against the GitHub release digest) from /opt/bulwark-mail via nginx on port 80, with no Node.js process and no build step. The browser talks JMAP directly to your Stalwart server.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/bulwark-mail.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 512,
+                "hdd": 5,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Bulwark is only a web client: it does not include a mail server. Run Stalwart Mail Server with JMAP enabled separately (Stalwart 0.16.6 or newer; Stalwart 1.0 needs Bulwark 1.18.0 or newer), then set jmapServerUrl in /opt/bulwark-mail/config.json to your Stalwart URL, e.g. https://mail.example.com. Or create the container with var_bulwark_mail_jmap_server_url=https://mail.example.com to pin it at install time. Left empty, the login page shows a server field where users enter their server (demo mode also works with no server).",
+            "type": "info"
+        },
+        {
+            "text": "Stalwart must allow the browser to talk to it from this origin: turn on the Permissive CORS policy in Stalwart under Settings > Network > HTTP > Security (or stalwart-cli update Http --field usePermissiveCors=true, then reload settings / restart Stalwart). Without it every login fails with a CORS error, which Bulwark names on the login screen.",
+            "type": "warning"
+        },
+        {
+            "text": "This installs Bulwark Lite, the static edition: no setup wizard, admin console, plugins, OAuth/SSO, settings sync, or web push (those need the full Node.js edition). Password + TOTP login, multiple accounts, themes, and deep links all work. Configuration is the runtime /opt/bulwark-mail/config.json (appName, jmapServerUrl, rememberMeEnabled, demoMode, branding keys); edits apply on the next page load.",
+            "type": "info"
+        },
+        {
+            "text": "Serve Bulwark over HTTPS in production: logins carry credentials/tokens to your mail server, and a remembered sign-in keeps a Stalwart refresh token in browser localStorage. Put the container behind your usual HTTPS reverse proxy on its own hostname (the static build is rooted at /). The installer sets connect-src 'self' * because the release zip has no JMAP server baked in; tighten the CSP in /etc/nginx/conf.d/bulwark-mail.conf to your mail server origin once one is pinned.",
+            "type": "warning"
+        },
+        {
+            "text": "Updates go through /usr/bin/update: the new release zip's SHA-256 is verified against the digest published in the GitHub release metadata before anything is installed, and /opt/bulwark-mail/config.json (and policy.json, if present) is preserved across the update. Pin a version at install/update time with var_bulwark_mail_version (bare release tag, e.g. 1.22.2).",
+            "type": "info"
+        }
+    ]
+}

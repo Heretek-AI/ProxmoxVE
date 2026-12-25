@@ -1,4 +1,40 @@
 {
   "generated": "2026-03-20T18:29:43Z",
-  "versions": []
+  "versions": [
+    {
+      "slug": "agregarr",
+      "repo": "agregarr/agregarr",
+      "version": "v2.4.2",
+      "pinned": false,
+      "date": "2026-03-17T08:57:42Z"
+    },
+    {
+      "slug": "llamacpp",
+      "repo": "ggml-org/llama.cpp",
+      "version": "b8457",
+      "pinned": false,
+      "date": "2026-03-20T18:22:21Z"
+    },
+    {
+      "slug": "localrecall",
+      "repo": "mudler/LocalRecall",
+      "version": "v0.5.8",
+      "pinned": false,
+      "date": "2026-03-14T22:09:26Z"
+    },
+    {
+      "slug": "ragflow",
+      "repo": "infiniflow/ragflow",
+      "version": "v0.24.0",
+      "pinned": false,
+      "date": "2026-02-10T09:27:14Z"
+    },
+    {
+      "slug": "skillserver",
+      "repo": "mudler/skillserver",
+      "version": "v0.0.4",
+      "pinned": false,
+      "date": "2026-01-28T10:30:17Z"
+    }
+  ]
 }

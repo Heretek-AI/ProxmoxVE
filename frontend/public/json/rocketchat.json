@@ -1,0 +1,56 @@
+{
+  "name": "Rocket.Chat",
+  "slug": "rocketchat",
+  "categories": [
+    18
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3000,
+  "documentation": "https://docs.rocket.chat/docs/deploy-with-docker-docker-compose",
+  "website": "https://rocket.chat/",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/rocket-chat.webp",
+  "config_path": "/opt/rocketchat/docker-compose.yml",
+  "description": "Rocket.Chat (open-source team chat / collaboration server) deployed following upstream's documented Docker Compose stack: the Docker Official Image rocket.chat (pinned 8.9.2, the LTS series at verification time), a single-node MongoDB replica set (mongodb-community-server 8.0-ubi8, replica set rs0 formed by an init container) and NATS for the monolith transporter, under Docker Compose with a systemd wrapper (rocketchat.service). Upstream's rocketchat-compose repository (re-verified 2026-12-15) additionally puts Traefik with Let's Encrypt TLS, Prometheus/Grafana monitoring and exporters around the same core services; this LXC omits those (see notes), publishes Rocket.Chat directly on port 3000, and pins every image by digest. All state: MongoDB data in /opt/rocketchat/mongodb_data, uploads in /opt/rocketchat/uploads, image pins and ROOT_URL in a mode-600 /opt/rocketchat/.env.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/rocketchat.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 8192,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "There is no seeded or factory-default administrator: on first load the Rocket.Chat setup wizard asks you to create the first user, and that user becomes the initial administrator. No credential is generated or stored by this installer (default_credentials are deliberately null) - create the admin in the browser, then complete the workspace setup. An optional Rocket.Chat Cloud REG_TOKEN can be added to /opt/rocketchat/.env later if your workspace is registered through Rocket.Chat Cloud.",
+      "type": "info"
+    },
+    {
+      "text": "ROOT_URL defaults to http://<container-ip>:3000 for LAN first access (supply var_rocketchat_root_url, a bare https://domain with no path, for a real hostname). ROOT_URL is baked into invite links, notifications and OAuth callbacks, so set it in /opt/rocketchat/.env to the exact https:// URL users will open, then restart the rocketchat service, before exposing the workspace beyond a trusted LAN. Subpath hosting is not accepted by the installer's ROOT_URL validation. Upstream's full deployment terminates TLS with Traefik; this LXC deliberately publishes Rocket.Chat on plain HTTP port 3000 - put it behind a TLS reverse proxy (see upstream's Traefik/Nginx docs) before any non-LAN use.",
+      "type": "warning"
+    },
+    {
+      "text": "MongoDB runs as a single-node replica set (rs0) because Rocket.Chat requires one even for a single instance: MONGO_OPLOG_URL was removed in Rocket.Chat 8.0 in favour of change streams, and change streams need a replica set primary. No explicit --oplogSize is set, so MongoDB\\u0027s default capped oplog applies (5% of the data volume, minimum about 990 MiB - roughly 1 GiB on the default 20 GiB disk); if change-stream lag ever appears, grow the disk rather than shrinking the oplog. MongoDB and NATS ports are not published outside the container (MongoDB runs unauthenticated on the private compose network only, upstream\\u0027s ALLOW_EMPTY_PASSWORD default) - never publish port 27017 without adding authentication first. MongoDB 8.0 is pinned because Rocket.Chat 8.9.2 declares 8.0 its compatible MongoDB version (releases.rocket.chat/8.9.2/info); upstream\\u0027s compose.database.yml defaults to 8.2 for newer Rocket.Chat releases.",
+      "type": "info"
+    },
+    {
+      "text": "Included: rocket.chat 8.9.2 (LTS), MongoDB 8.0-ubi8 plus its replica-init container, and NATS 2.11-alpine (upstream\\u0027s compose.nats.yml default; the app\\u0027s TRANSPORTER points at it). Deliberately NOT installed, unlike upstream\\u0027s full rocketchat-compose example: Traefik/TLS termination, the Prometheus/Grafana monitoring stack, and the MongoDB/NATS Prometheus exporters - add a TLS reverse proxy in front yourself for production. File uploads use Rocket.Chat\\u0027s default GridFS store inside MongoDB (upstream recommends S3-compatible object storage for production; none is bundled). Sizing follows upstream\\u0027s starter scenario (Rocket.Chat plus a MongoDB replica combined in one LXC: 4 cores / 8 GiB / 20 GiB).",
+      "type": "info"
+    },
+    {
+      "text": "Updates resolve the newest x.y.z tag of the installed 8.x series and its published digest from Docker Hub (library/rocket.chat), refuse downgrades and cross-major jumps (a major jump can change the required MongoDB version - follow upstream\\u0027s Rocket.Chat update guidelines for those), rewrite only ROCKETCHAT_VERSION/ROCKETCHAT_DIGEST in .env, pull and recreate, and restore the previous pin if the pull or the port-3000 readiness poll (600s, covers first-boot replica-set formation and in-place migrations) fails. Rollback restarts the previous image but cannot undo an in-place schema migration - snapshot /opt/rocketchat/mongodb_data, /opt/rocketchat/uploads and the .env (or take a mongodump) before updating, exactly as upstream\\u0027s update docs require.",
+      "type": "warning"
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "name": "JellyPlex-Watched",
+  "slug": "jellyplex-watched",
+  "categories": [
+    13
+  ],
+  "date_created": "2026-12-16",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": null,
+  "documentation": "https://github.com/luigi311/JellyPlex-Watched",
+  "website": "https://github.com/luigi311/JellyPlex-Watched",
+  "logo": null,
+  "config_path": "/opt/jellyplex-watched/var/jellyplex-watched/config.yaml",
+  "description": "JellyPlex-Watched (luigi311/JellyPlex-Watched) is a Python 3.13 sync daemon that synchronizes watched and in-progress media history across Plex, Jellyfin, and Emby servers. Installed natively using uv and systemd with an owner-only YAML config seeded at /opt/jellyplex-watched/var/jellyplex-watched/config.yaml (mode 0600). The daemon binds no local socket, so install and update gate on an active systemd process probe rather than a fake HTTP check.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/jellyplex-watched.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 512,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First run: there are no default credentials and no account is seeded. The installer copies upstream sample.config.yaml to /opt/jellyplex-watched/var/jellyplex-watched/config.yaml (mode 0600, dir 0700) when absent. Replace PLEX_TOKEN_HERE / JELLYFIN_API_KEY_HERE / EMBY_API_KEY_HERE and server URLs, then run systemctl restart jellyplex-watched.",
+      "type": "info"
+    },
+    {
+      "text": "Dry-run default: upstream defaults dryrun to true so the daemon logs planned updates without modifying watched history. Set dryrun: false (or JPW_DRYRUN=false) once server mappings are verified.",
+      "type": "warning"
+    },
+    {
+      "text": "No listening port: JellyPlex-Watched is an outbound-only periodic sync client and binds no local listening socket (manage via systemctl / journalctl -u jellyplex-watched).",
+      "type": "warning"
+    },
+    {
+      "text": "Installs upstream 9.1.0 (or latest GitHub tag) natively into /opt/jellyplex-watched/app and /opt/jellyplex-watched/.venv via uv with Python 3.13; updates stage before stopping the service and roll back on restart or process-probe failure while preserving config.yaml. Licensed under GPL-3.0-only.",
+      "type": "info"
+    }
+  ]
+}

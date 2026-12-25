@@ -1,0 +1,52 @@
+{
+    "name": "Mermaid Live Editor",
+    "slug": "mermaid-live-editor",
+    "categories": [
+        12
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18029,
+    "documentation": "https://github.com/mermaid-js/mermaid-live-editor",
+    "website": "https://mermaid.live",
+    "logo": null,
+    "config_path": "/opt/mermaid-live-editor/mermaid-live-editor.env",
+    "description": "Mermaid Live Editor (mermaid-js/mermaid-live-editor): a purely static SvelteKit diagram editor with no database, account system, or server-side state. This LXC natively builds the upstream source directly with Node.js 26 and pnpm and serves the built docs/ tree via host nginx (apt) through /usr/local/bin/mermaid-live-editor on loopback port 18029 by default. The editable env file is seeded once at /opt/mermaid-live-editor/mermaid-live-editor.env (mode 0600, stable across updates) and a bounded GET / probe (2xx/3xx) gates install and update. Editing and preview render entirely in the browser and share links encode the diagram in the URL itself, so nothing is stored on this host.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/mermaid-live-editor.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials and no server-side account system at all. Open the site and start diagramming; editing and preview run entirely in the browser, diagrams are kept in the browser, and share links encode the diagram in the URL itself (no server-side state, nothing stored on this host beyond the static site files).",
+            "type": "info"
+        },
+        {
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18029 in plain HTTP. For LAN or public use, set MERMAID_LIVE_EDITOR_HOST/MERMAID_LIVE_EDITOR_PORT in /opt/mermaid-live-editor/mermaid-live-editor.env (preset var_mermaid_live_editor_host / var_mermaid_live_editor_port before creating the container), put your own TLS reverse proxy on your public hostname in front of the bind, and restart (systemctl restart mermaid-live-editor). Do not expose the plain-HTTP port raw to the internet; the service worker and install prompts only appear once the site is served over HTTPS.",
+            "type": "warning"
+        },
+        {
+            "text": "Baked build-time configuration: the Actions PNG/SVG export links call the renderer at https://mermaid.ink and the Kroki export calls https://kroki.io (upstream .env defaults, contacted only when a user picks those actions; core editing and preview work without them), Mermaid Chart promo links are enabled, analytics stays disabled, and policy/docs links point at https://mermaid.js.org.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: MERMAID_LIVE_EDITOR_HOST, MERMAID_LIVE_EDITOR_PORT, and MERMAID_LIVE_EDITOR_VAR live in /opt/mermaid-live-editor/mermaid-live-editor.env (mode 0600); apply edits with systemctl restart mermaid-live-editor. Updates via /usr/bin/update fetch and build the latest master commit in /opt/mermaid-live-editor/releases/<sha> before touching the running service, restart nginx, gate on the bounded GET / probe, and roll back automatically on failure.",
+            "type": "info"
+        }
+    ]
+}

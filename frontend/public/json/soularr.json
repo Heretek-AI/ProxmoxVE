@@ -1,0 +1,53 @@
+{
+  "name": "Soularr",
+  "slug": "soularr",
+  "categories": [
+    13,
+    14
+  ],
+  "date_created": "2026-12-16",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": null,
+  "documentation": "https://github.com/mrusse/soularr",
+  "website": "https://soularr.net",
+  "logo": null,
+  "config_path": "/opt/soularr/var/soularr/config.ini",
+  "description": "Soularr (mrusse/soularr) connects Lidarr wanted albums and artists to Soulseek downloads through Slskd, running the periodic Python 3.12 worker plus an unauthenticated Flask/Waitress WebUI bound to loopback 127.0.0.1:18047. Installed natively into /opt/soularr/app and a uv-managed Python 3.12 virtual environment with owner-only env and config files.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/soularr.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First run: edit /opt/soularr/var/soularr/config.ini (mode 0600, seeded once from upstream sample) with your Lidarr and Slskd URLs, API keys, and shared download directory, then run systemctl restart soularr.",
+      "type": "info"
+    },
+    {
+      "text": "Secrets warning: config.ini holds both Lidarr and Slskd API keys (mode 0600). /opt/soularr/soularr.env (mode 0600) stores non-secret daemon settings only and both files are preserved across updates.",
+      "type": "warning"
+    },
+    {
+      "text": "TLS and exposure warning: the WebUI has no authentication and can edit config.ini. It binds loopback 127.0.0.1:18047 by default; access it only via SSH tunnel or an authenticated TLS reverse proxy.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates download upstream mrusse/soularr release archives and stage the uv Python 3.12 environment before stopping soularr.service, probe the WebUI, and automatically roll back on failure. Licensed under GPL-3.0-only.",
+      "type": "info"
+    }
+  ]
+}

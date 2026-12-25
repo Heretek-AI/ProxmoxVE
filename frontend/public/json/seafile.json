@@ -1,0 +1,56 @@
+{
+  "name": "SeaFile",
+  "slug": "seafile",
+  "categories": [
+    11
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://manual.seafile.com/latest/setup/setup_ce_by_docker/",
+  "website": "https://www.seafile.com/",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/seafile.webp",
+  "config_path": "/opt/seafile/docker-compose.yml",
+  "description": "SeaFile Community Edition (open-source file sync and share / document collaboration platform) deployed following upstream's documented Docker stack: seafileltd/seafile-mc (SeaFile server with Seahub web UI), MariaDB and Redis under Docker Compose with a systemd wrapper (seafile.service). Upstream's CE Docker template (re-verified 2026-12-15) is seafile-mc:14.0-latest + mariadb + integrated redis + the optional SeaDoc service behind a label-driven Caddy; this LXC publishes the Seafile container directly on port 80 with SeaDoc disabled (see notes), pins seafileltd/seafile-mc:14.0.12, mariadb:10.11 and redis:7.4 by digest, and persists data at /opt/seafile-data and the database at /opt/seafile-mysql/db. All secrets (JWT key, database/Redis passwords, initial admin password) are generated per install into a mode-600 .env; the bootstrap-only INIT_* values are scrubbed from .env after the first successful start.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/seafile.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Initial administrator (generated per install, never a factory default): email admin@<hostname> (or var_seafile_admin_email if supplied) with a random password stored in /opt/seafile/.admin-credentials (mode 600) inside the container - the installer prints the email, and the file holds the password. Change it after first sign-in. The installer scrubs the bootstrap INIT_* secrets from /opt/seafile/.env after the first successful start and restarts the stack, re-proving HTTP readiness before claiming success.",
+      "type": "info"
+    },
+    {
+      "text": "SEAFILE_SERVER_HOSTNAME defaults to this container's IP for LAN first access (supply var_seafile_hostname for a real DNS name). It is baked into the server config on first boot (SERVER_IP) and into CSRF_TRUSTED_ORIGINS in /opt/seafile/.env: set your real hostname/protocol there and behind your proxy before exposing the service, and keep the CSRF origin list tight. Upstream's full deployment puts a Caddy (caddy-docker-proxy, needs the Docker socket) in front for TLS; this LXC deliberately publishes the Seafile container on plain HTTP port 80 instead - put it behind a TLS reverse proxy (see upstream caddy.yml / HTTPS docs) on a trusted network before any non-LAN use.",
+      "type": "warning"
+    },
+    {
+      "text": "SeaDoc (upstream's optional collaborative-document service, seafileltd/sdoc-server) is NOT installed: upstream ships it as a separate service with its own database and ENABLE_SEADOC wiring; this installer sets ENABLE_SEADOC=false and omits the service (core sync/share and the web UI work without it). Likewise the optional notification/metadata servers stay disabled. Redis is the integrated cache (upstream default since 13.0; memcached is no longer integrated by default) and gets its own generated password - it is reachable only on the private seafile-net network.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this LXC (installed by the installer, no host Docker socket passthrough; the only socket use is compose managing its own containers). The Compose stack lives in /opt/seafile (docker-compose.yml plus a mode-600 .env holding the image pins and generated secrets) and is managed by the seafile systemd service. All state: /opt/seafile-data (server data, logs, upload dir) and /opt/seafile-mysql/db (MariaDB data) - back both up (plus the .env) before updating.",
+      "type": "info"
+    },
+    {
+      "text": "Updates resolve the newest x.y.z tag of the installed 14.x series and its published digest from Docker Hub, refuse downgrades and cross-major jumps (follow upstream's Seafile Docker upgrade notes for those), rewrite only SEAFILE_VERSION/SEAFILE_DIGEST in .env, pull and recreate, and restore the previous pin if the pull or the port-80 readiness poll (600s, covers in-place database migration) fails. Rollback restarts the previous image but cannot undo an in-place schema migration - snapshot the database and data volume first, exactly as upstream's upgrade docs require.",
+      "type": "warning"
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+    "name": "GenieACS",
+    "slug": "genieacs",
+    "categories": [
+        4
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 3000,
+    "documentation": "https://docs.genieacs.com/en/latest/installation-guide.html",
+    "website": "https://genieacs.com",
+    "logo": null,
+    "config_path": "/opt/genieacs/genieacs.env",
+    "description": "GenieACS is an open-source TR-069 Auto Configuration Server (ACS) for remote management and provisioning of CPE devices (routers, ONTs, gateways). This LXC bundles MongoDB and Node.js via the community-scripts/core helpers and runs the four upstream services: CWMP on 7547 (the TR-069 endpoint devices talk to), UI on 3000, NBI REST API on 7557, and FS file server on 7567.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/genieacs.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 10,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Ports: 7547 CWMP (TR-069, configure this ACS URL in your CPE devices), 7567 FS (firmware/file download), 3000 web UI, 7557 NBI (REST API, only needed for external integrations). MongoDB listens on loopback only and stores the genieacs database at mongodb://127.0.0.1/genieacs.",
+            "type": "info"
+        },
+        {
+            "text": "First run: open http://<IP>:3000 — the UI greets you with a database initialization wizard where you create the admin user (no default credentials). The installer generates a per-install UI JWT secret into /opt/genieacs/genieacs.env (mode 600, owned by the genieacs user). The UI is plain HTTP by default: keep port 3000 on a trusted LAN/VPN and configure TLS (see upstream HTTPS docs) before exposing it further.",
+            "type": "warning"
+        },
+        {
+            "text": "Services: genieacs-cwmp, genieacs-ui, genieacs-fs, genieacs-nbi (systemctl status <unit>). All four share /opt/genieacs/genieacs.env (GENIEACS_* variables); extension scripts live in /opt/genieacs/ext; access logs are under /var/log/genieacs with logrotate configured. Worker processes are pinned to 1 per service in the env file — the upstream default spawns one worker per host CPU, which inside an LXC oversubscribes and can exhaust MongoDB connections; raise GENIEACS_*_WORKER_PROCESSES deliberately if you scale up.",
+            "type": "info"
+        },
+        {
+            "text": "The installer downloads the official genieacs/genieacs release tarball (genieacs-<version>.tgz), verifies its SHA-256 against the GitHub release asset digest before deploying, installs MongoDB 8.0 and Node.js 22 via setup_mongodb/setup_nodejs, runs npm install in a staging tree, and enables the four systemd units as the dedicated genieacs system user. Updates via /usr/bin/update repeat the verified download/swap and preserve genieacs.env, ext/ and config/; MongoDB/Node.js themselves are updated with apt, not by the GenieACS updater.",
+            "type": "info"
+        }
+    ]
+}

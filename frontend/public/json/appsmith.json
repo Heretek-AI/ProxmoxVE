@@ -1,0 +1,65 @@
+{
+  "name": "Appsmith",
+  "slug": "appsmith",
+  "categories": [
+    25,
+    3
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://docs.appsmith.com/getting-started/setup",
+  "website": "https://www.appsmith.com",
+  "logo": null,
+  "config_path": "/opt/appsmith/.env",
+  "description": "Appsmith (appsmithorg/appsmith v2.8.1): an open-source low-code platform for building custom internal applications, dashboards and workflows against your datasources. Upstream ships it only as a single-container supervisord appliance (appsmith/appsmith-ce) with embedded MongoDB (replica set), embedded PostgreSQL and embedded Redis, fronted by its own Caddy — there is no tap-package variant because the one image is the whole application. This LXC therefore runs upstream's own deploy/docker/docker-compose.yml service under Docker Compose inside the container (image digest-pinned, published 8080:80 exactly as upstream's compose, stacks bind-mounted at /opt/appsmith/stacks -> /appsmith-stacks) with per-install generated APPSMITH_ENCRYPTION_PASSWORD/SALT seeded into /opt/appsmith/.env (mode 0600) per upstream's environment contract. The entrypoint generates the remaining credentials into stacks/configuration/docker.env on first boot and initializes the embedded databases. Appsmith's in-container healthcheck (/opt/appsmith/healthcheck.sh) gates both install and update.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/appsmith.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First run: there are no default credentials. Open the web UI on port 8080 and create the first account through signup — the first user becomes the workspace administrator. Create a workspace, connect your datasources, and build your first app from there. Restrict or disable signup (APPSMITH_SIGNUP_DISABLED in /opt/appsmith/stacks/configuration/docker.env, the file the entrypoint generates and maintains) once your team accounts exist.",
+      "type": "info"
+    },
+    {
+      "text": "Secrets warning: the installer generates APPSMITH_ENCRYPTION_PASSWORD and APPSMITH_ENCRYPTION_SALT once (openssl rand -hex 32, or your VAR_APPSMITH_ENCRYPTION_PASSWORD/VAR_APPSMITH_ENCRYPTION_SALT presets) into /opt/appsmith/.env (mode 0600, root only); values are never printed. These encrypt every credential Appsmith stores for your datasources — changing or losing them makes those stored credentials unreadable, and the stacks/configuration/docker.env the entrypoint generates holds the embedded MongoDB/Redis credentials besides. Back up /opt/appsmith/.env together with the whole /opt/appsmith/stacks tree (embedded MongoDB, PostgreSQL and Redis data included), keep both private, and never edit the two secret lines after first boot.",
+      "type": "warning"
+    },
+    {
+      "text": "Ports and TLS: the container publishes 8080:80 exactly like upstream's compose file, and speaks plain HTTP. Inside the image Caddy also listens on 443 (EXPOSE 80/443), but this installer does not publish it: reach Appsmith through your own TLS reverse proxy (80/443) in front of http://<container>:8080, or edit the ports in /opt/appsmith/docker-compose.yml to publish 443:443 as upstream's README documents instead. Do not expose the plain-HTTP 8080 publish beyond a trusted network.",
+      "type": "warning"
+    },
+    {
+      "text": "AVX requirement, honestly: the embedded MongoDB 7.0 in the Appsmith image requires an AVX-capable CPU (upstream's entrypoint warns the embedded MongoDB may not start otherwise and points at an external MongoDB). This installer deploys upstream's embedded stack only — external MongoDB/PostgreSQL/Redis modes are not bundled — and warns at install time when /proc/cpuinfo has no AVX flag. If the container never becomes healthy on such a host, move the instance to an AVX-capable host or VM with the /opt/appsmith tree.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates and rollback: updates go through /usr/bin/update (appsmith-update resolves the newest Appsmith release and its Docker Hub digest, refuses downgrades, pulls the new image before stopping or recreating the running stack and restores the old pin if the pull fails, moves only the version/digest lines in /opt/appsmith/.env, restarts and gates on the in-container healthcheck). The stacks volume is never deleted or rewritten by the updater. Once a new release has booted on your stacks data, its migrations — and the embedded MongoDB 7.0 featureCompatibilityVersion floor — may make the data unreadable by the previous release: on a post-start failure the updater restores the old pin and stops the stack, but your rollback is restoring /opt/appsmith/stacks and /opt/appsmith/.env from the pre-update backup (take one before every update).",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this unprivileged LXC (installed by the installer; nesting and keyctl are enabled by this script — the same requirement every Docker-in-LXC script here has). First boot is slow: the entrypoint initializes the embedded MongoDB replica set and PostgreSQL before the Java backend comes up, and the image itself is about 1.1 GB compressed. The installer waits up to 15 minutes for Appsmith's own healthcheck before declaring success; a plain HTTP 200 on port 8080 is not readiness, because the entrypoint's Caddy serves a loading page long before the backend is ready.",
+      "type": "warning"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this installer's 4 GB RAM / 20 GB disk for a Java backend plus three embedded databases in one appliance image, and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body.",
+      "type": "info"
+    }
+  ]
+}

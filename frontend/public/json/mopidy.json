@@ -1,0 +1,56 @@
+{
+  "name": "Mopidy",
+  "slug": "mopidy",
+  "categories": [
+    13
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 6680,
+  "documentation": "https://docs.mopidy.com/stable/installation/packages/",
+  "website": "https://mopidy.com",
+  "logo": "https://avatars.githubusercontent.com/u/451998?v=4",
+  "config_path": "/etc/mopidy/mopidy.conf",
+  "description": "Mopidy is an extensible music server written in Python: it plays local files and internet radio, and is controlled from any MPD or web client. This LXC installs upstream's Debian package (currently mopidy 4.0.5-1 plus mopidy-mpd 4.1.0-1) from the official apt.mopidy.com repository for Debian 13 (trixie) — a deb822 source signed-by /etc/apt/keyrings/mopidy-archive-keyring.gpg, with the published archive key fetched over HTTPS and its fingerprint (9E36464A7C030945EEB7632878FD980E271D2943, Mopidy Archive Automatic Signing Key) verified before use — and seeds /etc/mopidy/mopidy.conf so the bundled HTTP server answers on 6680 and MPD on 6600 across the LAN. The package postinst creates the mopidy service user (audio group), /var/cache/mopidy and /var/lib/mopidy, and ships mopidy.service reading /usr/share/mopidy/conf.d plus /etc/mopidy/mopidy.conf; the installer seeds the debconf answer mopidy/daemon=true so the service enables and starts unattended.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/mopidy.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "No authentication, honestly: neither the HTTP server (6680) nor MPD (6600) has users or passwords in Mopidy itself (the [mpd] password is seeded empty, the upstream default). Anyone who can reach either port gets the full core API — play, queue, and volume included. Both listeners are seeded to hostname = :: (all interfaces) because the upstream defaults (127.0.0.1) are unreachable from the container's LAN address; keep this container on a trusted LAN only, never port-forward 6680/6600 to the internet, and front it with an authenticating reverse proxy if it must be wider. Zeroconf publication is disabled in the seed (actually helps nothing to announce an unauthenticated server). interface_port is 6680, the web UI.",
+      "type": "warning"
+    },
+    {
+      "text": "Audio output is the operator's hardware, not the installer's: [audio] output is left at the upstream default (autoaudiosink). An unprivileged LXC has no sound card, so local playback is silent unless you supply one — pass a USB sound device through (add the device to the container and the mopidy user to its group), or point [audio] output at a network sink (shout2send/Icecast, PulseAudio/PipeWire — see upstream's audio-sink guides). The service unit orders itself after sound.target/pulseaudio but cannot invent hardware. For most self-hosters Mopidy here is the controller (web/MPD clients, Snapcast-style sinks, Spotify Connect-style extensions) rather than the speaker.",
+      "type": "warning"
+    },
+    {
+      "text": "Music and extensions are deliberately minimal: [file] media_dirs is seeded to /srv/music|Music (an empty, mopidy-owned directory — put your files there or bind-mount a library and adjust), so starts are clean and nothing private is exposed beyond that tree. The bundled extensions are file, m3u, stream, http and softwaremixer. mopidy-mpd is installed from apt.mopidy.com. mopidy-local (scannable/searchable local library, media_dir under $XDG_MUSIC_DIR), mopidy-spotify and every other extension are NOT installed and no credentials are seeded: install with 'apt-get install mopidy-local' (or mopidy-spotify etc. from the same repository), then add the stanza — e.g. [spotify] client_id/client_secret, [local] media_dir — to /etc/mopidy/mopidy.conf and restart (systemctl restart mopidy). Spotify in particular needs your own developer credentials; nothing secret is committed by this installer.",
+      "type": "info"
+    },
+    {
+      "text": "Config is /etc/mopidy/mopidy.conf (mode 0640, mopidy:root — it will hold extension credentials once you add them); state lives in /var/lib/mopidy (local library index, m3u playlists) and cache in /var/cache/mopidy. The shipped file is comments-only, and the installer refuses to overwrite it if that expected header is absent. 'sudo mopidyctl config' prints the effective config with passwords masked; logs via journalctl -u mopidy. The installer verifies the seeded 6680/6600 ports, that mopidyctl config accepts the file, and — with bounded probes — that the web UI (127.0.0.1:6680, <title>Mopidy</title>) and the MPD listener (6600) answer before finishing.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run through /usr/bin/update inside the container: apt-get upgrade of the mopidy and mopidy-mpd packages only (with --force-confold, so your mopidy.conf is kept), then a restart with a bounded web-UI probe if the service was running; a service you stopped stays stopped. Back up /etc/mopidy/mopidy.conf and /var/lib/mopidy before updating. Note the Python floor: Mopidy 4.x requires Python >= 3.13, which Debian 13 ships.",
+      "type": "info"
+    }
+  ]
+}

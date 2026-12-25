@@ -1,0 +1,61 @@
+{
+  "name": "Kurrier",
+  "slug": "kurrier",
+  "categories": [
+    18,
+    25
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3000,
+  "documentation": "https://www.kurrier.org/docs/installation",
+  "website": "https://www.kurrier.org",
+  "logo": "https://www.kurrier.org/kurrier-logo.png",
+  "config_path": "/opt/kurrier/.env",
+  "description": "Kurrier is a modern, self-hosted workspace for email, calendars, contacts and storage: a unified web interface over IMAP/SMTP, Amazon SES, SendGrid, Mailgun and Postmark, with CalDAV/CardDAV sync and WebDAV/S3-backed drive storage. This LXC runs upstream's official Docker Compose stack (web + Nitro worker + PostgreSQL + Redis + Typesense + Garage S3 + Baikal DAV) from /opt/kurrier; Docker is installed inside the container. Kurrier connects providers you already use — it is not itself a mail server.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/kurrier.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "No default account is created. Open https://<IP>/auth/signup after install and register the first user, then connect a provider under Settings -> Providers and add a verified domain/identity before sending mail.",
+      "type": "info"
+    },
+    {
+      "text": "All secrets (PostgreSQL, Redis, Typesense, JWT, app encryption key, Garage S3 keys, Baikal DAV database password) are generated per-install in upstream's own secret shapes and stored in /opt/kurrier/.env (mode 600); Baikal's separate web-admin password is stored in /opt/kurrier/baikal-admin-password (mode 600) for signing in at <IP>:5232/admin/. Upstream's shipped example secrets, shared placeholder passwords and shipped Baikal admin hash are never kept. Back up .env together with the database before major upgrades.",
+      "type": "warning"
+    },
+    {
+      "text": "WEB_URL is set to https://<container-ip> at install: nginx terminates TLS on 443 with a self-signed certificate generated at install (/etc/nginx/ssl/kurrier.crt — replace it with a CA-issued cert for production) and proxies to the plain-HTTP app on port 3000, which stays container-local for LAN/proxy setups. For a public deployment, set WEB_URL (and DAV_URL, the CalDAV/CardDAV URL shown to external clients) to a public domain in /opt/kurrier/.env and restart with systemctl restart kurrier. Provider webhooks (SES SNS, Mailgun, Postmark, SendGrid) also need a publicly reachable URL — see upstream's LOCAL_TUNNEL_URL docs for private deployments.",
+      "type": "warning"
+    },
+    {
+      "text": "Upstream's compose publishes several infrastructure ports on the container (web 3000, worker 3001, Baikal DAV 5232, PostgreSQL 5432/5433, Redis 6379, Typesense 8108, Garage 3900-3903). Only 3000 (ideally behind HTTPS) needs LAN exposure; firewall the rest at your network edge.",
+      "type": "warning"
+    },
+    {
+      "text": "Kurrier is a client/workspace over your existing providers, not an SMTP/IMAP server: you still need a receiving provider (or your own mail stack) for inbound mail and DNS records (SPF/DKIM/DMARC/MX) for outbound delivery.",
+      "type": "info"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: the updater resolves the latest upstream release, syncs the db/ deployment files (preserving .env, dav_config and all data directories), restarts the stack and rolls the files back if it fails to start. Upstream's v4.4.1 tag compose pins v4.4.0 images, so image tags are aligned to the release being installed (GHCR publishes kurrier-web/kurrier-worker per release).",
+      "type": "info"
+    }
+  ]
+}

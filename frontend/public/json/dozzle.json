@@ -1,0 +1,52 @@
+{
+  "name": "Dozzle",
+  "slug": "dozzle",
+  "categories": [
+    9
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://dozzle.dev/guide/getting-started",
+  "website": "https://dozzle.dev/",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/dozzle.webp",
+  "config_path": "/opt/dozzle/docker-compose.yml",
+  "description": "Dozzle is a lightweight web-based viewer for Docker container logs in real time, with live stats and regex/SQL log search. Upstream publishes it only as the official amir20/dozzle Docker image (the GitHub releases carry no binary assets), so this LXC installs Docker inside the container and runs the pinned image (v11.6.3, digest-pinned from Docker Hub) under Docker Compose with a systemd wrapper (dozzle.service), publishing port 8080. The image is handed this LXC's own /var/run/docker.sock -- never the Proxmox host socket -- so it can show logs of containers running inside this LXC only, and persists its data (users/settings) on the /opt/dozzle/data bind mount.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/dozzle.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 6,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "No login is configured by default: Dozzle's built-in authentication needs a users.yml generated into /opt/dozzle/data, which this installer deliberately does not create. Anyone who can reach port 8080 can view this LXC's container logs. Put Dozzle behind an authenticated reverse proxy (or generate a user per the upstream authentication guide) and keep it on a trusted network; never expose it directly to the internet.",
+      "type": "warning"
+    },
+    {
+      "text": "Docker runs inside this LXC (installed by the installer). The Dozzle container mounts only this LXC's own /var/run/docker.sock -- the Proxmox host's socket is never passed through -- but a Docker socket is root-equivalent inside the LXC (upstream notes that a read-only mount does not restrict the Docker API), so treat access to this Dozzle UI as administrative access to containers in this LXC.",
+      "type": "info"
+    },
+    {
+      "text": "The image is pinned in /opt/dozzle/.env as amir20/dozzle:v11.6.3@sha256:c72706ef053551396484a067536a9784a1815e80f061c7e57aecdb366932a712, together with this container's docker group id (handed to the container via group_add so it can read the group-restricted socket). Updates resolve the newest vX.Y.Z tag and its published digest from Docker Hub, refuse downgrades, pull the new image, and restore the previous pin if the pull or the port-8080 readiness check fails. The /opt/dozzle/data bind mount (users/settings) is never touched by an update; back it up before manual pin changes.",
+      "type": "info"
+    },
+    {
+      "text": "Dozzle serves plain HTTP on port 8080 and by default grants every reachable user full log access. Front it with a TLS reverse proxy that authenticates users (upstream supports forward-proxy auth) before exposing it beyond your LAN.",
+      "type": "warning"
+    }
+  ]
+}

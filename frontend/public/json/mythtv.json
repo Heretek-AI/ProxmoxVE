@@ -1,0 +1,56 @@
+{
+    "name": "MythTV",
+    "slug": "mythtv",
+    "categories": [
+        13
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18146,
+    "documentation": "https://www.mythtv.org/wiki/",
+    "website": "https://www.mythtv.org/",
+    "logo": null,
+    "config_path": "/opt/mythtv/etc/config.xml",
+    "description": "MythTV (MythTV/mythtv 36.0): open-source GPL digital video recorder (DVR) backend suite. This LXC consumes the Heretek-AI/homebrew-tap standalone mythtv package (tap-pkg.func, checksum-verified, no Linuxbrew; headless CMake build of mythbackend, mythtv-setup, mythfilldatabase, mythmetadatalookup, mythexternrecorder, mythfilerecorder and the embedded-FFmpeg mythffmpeg/mythffprobe tools only) and runs MariaDB in the same container via the core setup_mariadb helpers with a generated database password. The editable config is seeded once at /opt/mythtv/etc/config.xml (mode 0600, stable across tap updates) and the mode-0600 /opt/mythtv/mythtv.env holds the generated password and the loopback bind/ports; the backend initializes the mythconverg schema on first start and a bounded GET /Status/GetStatus probe gates install and update. The Qt desktop frontend (mythfrontend), mythplugins/MythWeb, tuner hardware and XMLTV grabbers are not bundled.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/mythtv.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: no default web login is seeded. Finish MythTV setup in the backend web app on http://127.0.0.1:18146 (or run mythtv-setup on a display) to configure capture cards/network tuners, video sources and storage group paths; the installer already created the mythconverg schema, storage directories, time-zone tables and loopback bind/ports. Tuner hardware and XMLTV grabbers are not bundled.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: the installer generates the MariaDB mythtv password once (openssl rand -hex 32) into /opt/mythtv/mythtv.env (mode 0600), /opt/mythtv/etc/config.xml (mode 0600) and /root/mythtv-db-credentials.txt (mode 0600, root only); values are never printed by the installer. It preserves an existing env file and config.xml and never regenerates the password over them. Back up both files together with the MariaDB data and keep them private.",
+            "type": "warning"
+        },
+        {
+            "text": "Bind and TLS warning: the installer defaults to loopback 127.0.0.1:18146 for the HTTP status/services API and loopback 127.0.0.1:18147 for the internal Myth protocol (not tap-facing). Setting MYTHTV_HOST=0.0.0.0 or a LAN address (or preset var_mythtv_host before creating the container) exposes plain HTTP on that interface: do not expose it raw to the internet; front it with your own TLS reverse proxy on your public hostname and/or restrict it to a trusted network. The backend has no TLS listener.",
+            "type": "warning"
+        },
+        {
+            "text": "Headless backend only: the standalone tap package is built with ENABLE_FRONTEND=OFF and MYTH_BUILD_PLUGINS=OFF, so the Qt desktop mythfrontend, mythplugins (including MythWeb), Python/Perl/PHP bindings, BD-J/Java, QtWebEngine and GPU video decode/encode paths are not included. License: GPL-2.0-only.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: database credentials live in /opt/mythtv/etc/config.xml and the bind/port values and generated password in /opt/mythtv/mythtv.env; apply edits with systemctl restart mythtv. Updates via /usr/bin/update run tap_pkg_update (checksum-verified swap of /opt/mythtv/current from the per-package mythtv-latest release), restart the service, and gate on the /Status/GetStatus probe, rolling back to the previous version when the probe fails. The pin is exact version 36.0 (the per-package release manifest is releases-shaped, so latest resolution fails closed until the ct pin is bumped); the editable config, env file, MariaDB data and recording directories live outside the versioned tap keg so updates never orphan them. Until the standalone mythtv artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated.",
+            "type": "info"
+        }
+    ]
+}

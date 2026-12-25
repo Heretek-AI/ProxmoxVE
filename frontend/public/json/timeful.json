@@ -1,0 +1,65 @@
+{
+  "name": "Timeful",
+  "slug": "timeful",
+  "categories": [
+    19,
+    25
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3002,
+  "documentation": "https://github.com/schej-it/timeful/blob/main/DEPLOYMENT.md",
+  "website": "https://timeful.app",
+  "logo": "https://avatars.githubusercontent.com/u/108904829?v=4",
+  "config_path": "/opt/timeful/server/.env",
+  "description": "Timeful (formerly Schej) is an open-source availability-poll scheduling platform: create an event, share the link, and see everyone's availability overlap across time zones, optionally synced with Google/Microsoft calendar and with email reminders. The script follows upstream's documented production path (DEPLOYMENT.md) honestly: upstream publishes no releases, tags or images, so the source is pinned to an exact commit, fetched with git and verified by rev-parse, then built with Docker Compose inside the container (MongoDB 7, a Vue 2 frontend build copied into a shared volume, and the Go server on port 3002 serving both the API and the poll pages). Persistent data lives in the Docker volume timeful_mongo_data; the stack is managed by the timeful systemd unit wrapping docker compose.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/timeful.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Open <IP>:3002 in your browser to create your first poll. There is no admin account: polls are created anonymously and calendar sign-in is optional.",
+      "type": "info"
+    },
+    {
+      "text": "Google/Microsoft calendar integration needs OAuth credentials: in Google Cloud Console create a 'web application' OAuth client (enable Google Calendar API, People API and Admin SDK API) with the redirect URI <host>:3002/api/auth/callback, then set CLIENT_ID / CLIENT_SECRET (and optionally MICROSOFT_CLIENT_ID / MICROSOFT_CLIENT_SECRET) in /opt/timeful/server/.env (mode 600) and restart with: systemctl restart timeful. Without credentials the server still runs and poll pages work, but calendar sign-in does not.",
+      "type": "warning"
+    },
+    {
+      "text": "Deployment secrets are generated during install into /opt/timeful/server/.env (mode 600, guest-local, never committed): ENCRYPTION_KEY (AES-256, protects stored credentials) and SESSION_SECRET (the server refuses to start without one of at least 32 characters). Back up that file together with the MongoDB volume: losing ENCRYPTION_KEY makes stored calendar tokens unrecoverable.",
+      "type": "info"
+    },
+    {
+      "text": "Upstream binds the server to 127.0.0.1:3002 behind a host Caddy for TLS; inside this container there is no host proxy, so port 3002 is published on all interfaces over plain HTTP. Front the container with a TLS reverse proxy before exposing it beyond a trusted LAN, and set your public origin in CORS_ORIGINS in server/.env if browsers call it cross-origin.",
+      "type": "warning"
+    },
+    {
+      "text": "Docker-in-LXC needs nesting, which an unprivileged container receives from the core container builder by default; if image pulls, builds or overlay mounts fail, check nesting/keyctl are enabled on the container. Minimum sizing follows the stack's needs (MongoDB + Go server + a one-off Vue/npm build): 2 vCPU, 2 GB RAM, 10 GB disk by default.",
+      "type": "warning"
+    },
+    {
+      "text": "Manage the stack inside the container with: systemctl status|restart timeful, or docker compose -f /opt/timeful/compose.yaml logs -f server. Upstream has no /api/health route (its compose healthcheck only passes via the SPA catch-all), so the installer verifies a bounded HTTP probe of / before writing the /opt/timeful/.timeful-commit completion marker.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run through /usr/bin/update, which delegates to /usr/local/bin/timeful-update: it resolves upstream's current main commit, fetches and verifies the new source BEFORE stopping anything, backs up server/.env and a MongoDB archive (mongodump --db=schej-it), then swaps the source (env file and Docker volumes preserved), rebuilds and probes -- rolling back to the previous source on failure and restarting the service. Back up the timeful_mongo_data volume and server/.env before updating.",
+      "type": "info"
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "name": "Papermerge",
+  "slug": "papermerge",
+  "categories": [
+    12,
+    3
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8000,
+  "documentation": "https://docs.papermerge.io/latest/setup/docker-compose/",
+  "website": "https://papermerge.dev",
+  "logo": null,
+  "config_path": "/opt/papermerge",
+  "description": "Papermerge 3.x is an open-source document management system for scanned documents: OCR text extraction, full-text search, tags, folders, document types and a desktop-like web UI (PDF, TIFF, JPEG, PNG). There is no supported bare-metal pip install for 3.x (the papermerge-core project on PyPI is stale at 2.1.5 from 2023, and the upstream source-tree setup is a uv + Vite development setup), so this script follows upstream's documented production path for 3.5.3 — Docker Compose inside an unprivileged, nesting-enabled LXC: the papermerge/papermerge:3.5.3 web app (published on port 8000, in-container port 80), PostgreSQL 16.1, Redis 7.2 (Celery broker for the workers), the papermerge/ocrworker:0.3.1 OCR worker, the papermerge/path-tmpl-worker:0.4.1 path-template worker, and Solr 9.7 with the papermerge/i3worker:0.3 search indexer (upstream's I3+OCR Compose example), under a systemd unit (papermerge.service).",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/papermerge.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 6144,
+        "hdd": 24,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Credentials are generated per install (database password, Papermerge secret key and the initial admin password are random hex values created during installation) and are written only to the root-only env file inside the container — retrieve it with 'pct exec <CTID> -- cat /opt/papermerge/.env' and sign in as 'admin'. There is no well-known default password. Back up that env file with the data volumes: recreating the stack with a different database password or secret key breaks access to the existing database and encrypted/session data. Rotate the admin password in the UI after signing in, and update the env file to match.",
+      "type": "warning"
+    },
+    {
+      "text": "OCR is CPU-bound: the ocrworker image bundles OCRmyPDF/Tesseract, so no host OCR packages and no GPU are needed, but OCR of large scans consumes significant CPU (the worker runs 2 concurrent tasks) and RAM bursts. Plan CPU and disk accordingly — uploaded documents accumulate in the media_root volume, which is usually the largest growth item. OCR languages are configured as eng,deu (default eng) via PAPERMERGE__OCR__LANG_CODES / PAPERMERGE__OCR__DEFAULT_LANG_CODE in the env file; only languages present in the ocrworker image can be used.",
+      "type": "info"
+    },
+    {
+      "text": "Pinned stack: papermerge/papermerge:3.5.3, papermerge/ocrworker:0.3.1, papermerge/path-tmpl-worker:0.4.1, papermerge/i3worker:0.3, postgres:16.1, redis:7.2 and solr:9.7 (upstream's 3.5.3 image matrix). Only the web app port is published (8000 to in-container 80); PostgreSQL, Redis and Solr stay on the internal Compose network and are not reachable from the LAN. A systemd unit (papermerge.service) wraps the Compose stack — enabled at install, and /usr/bin/update re-pulls then restarts that unit. To move to a newer Papermerge release, edit the image tags in /opt/papermerge/compose.yaml first. Papermerge's own images (webapp, ocrworker, path-tmpl-worker, i3worker) are published for amd64 only, so this script needs an amd64 Proxmox host.",
+      "type": "info"
+    },
+    {
+      "text": "Data lives in named Docker volumes: pgdata (PostgreSQL), media_root (uploaded document files — the archive itself), solr_data (the Solr search index, core 'pmg') and redis_data. Include all four volumes and /opt/papermerge/.env in backups. Search uses Solr via the I3 indexer worker: in the 3.5.3 webapp image the search URL defaults to unset and the Xapian salinic backend is not installed (a xapian:// URL makes the entrypoint's index-schema apply fail), so the Xapian backend described in newer docs is not usable with 3.5.3. The optional S3 sync worker is not deployed — add it per upstream docs if you need S3 object storage.",
+      "type": "info"
+    },
+    {
+      "text": "Docker-in-LXC: Docker Engine runs inside this unprivileged, nesting-enabled container (via core's setup_docker), so container control stays inside the guest; treat the LXC as trusted-only and do not expose the Docker daemon beyond it. This comes with the usual nested-Docker caveats (image pulls and overlay storage need the disk shown; very small containers will not fit the stack).",
+      "type": "warning"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this app's minimums (6 GB RAM, 24 GB disk, 4 CPU for OCR), and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM) with multi-hundred-MB image pulls for seven services. The CI E2E for this script is therefore expected to fail or time out on resources alone; the installer logic was instead verified by a full Compose bring-up of the rendered stack on a Docker host (all services up, web UI answering HTTP 200) plus static checks — see the PR body for exactly what was and was not run.",
+      "type": "info"
+    }
+  ]
+}

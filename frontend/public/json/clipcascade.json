@@ -1,0 +1,57 @@
+{
+    "name": "ClipCascade",
+    "slug": "clipcascade",
+    "categories": [
+        11,
+        6
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 8080,
+    "documentation": "https://github.com/Sathvik-Rao/ClipCascade#advanced-details",
+    "website": "https://github.com/Sathvik-Rao/ClipCascade",
+    "logo": null,
+    "config_path": "/etc/clipcascade/clipcascade.env",
+    "description": "Self-hosted ClipCascade clipboard synchronisation server (Sathvik-Rao/ClipCascade v3.5.1): a Java 21 / Spring Boot server (ClipCascade-Server-JRE_21.jar) that syncs clipboard text, images and files across devices in real time, with a web dashboard, per-user accounts, optional peer-to-peer mode and end-to-end encryption on clients. Installed as a systemd service (clipcascade) running under a dedicated system user on port 8080; the pinned server JAR is SHA-256 verified at install and update time.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/clipcascade.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 1024,
+                "hdd": 10,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "admin",
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "The installer rotates upstream's published default admin password (admin / admin123) to a unique per-install password before reporting success and saves it to /root/clipcascade.creds (mode 600) inside the container; the service is stopped and the install fails if rotation cannot complete, so the published credential is never left active. Change the generated password in the web UI after the first login.",
+            "type": "warning"
+        },
+        {
+            "text": "Server settings are environment variables (CC_PORT, CC_MAX_MESSAGE_SIZE_IN_MiB, CC_P2P_ENABLED, CC_SIGNUP_ENABLED, CC_ALLOWED_ORIGINS, ...). This installer writes CC_PORT=8080, CC_MAX_MESSAGE_SIZE_IN_MiB=1, CC_P2P_ENABLED=false and CC_SIGNUP_ENABLED=false to /etc/clipcascade/clipcascade.env; defaults for everything else come from upstream. Edit that file and restart the clipcascade service to change them.",
+            "type": "info"
+        },
+        {
+            "text": "CC_ALLOWED_ORIGINS defaults to * upstream (all WebSocket origins). Set it to your public origin in /etc/clipcascade/clipcascade.env before exposing the server publicly.",
+            "type": "warning"
+        },
+        {
+            "text": "Requires Java 21 or later (temurin-21-jdk from the Adoptium APT repository, installed via core setup_java). Data (H2 database under /opt/clipcascade/database) and logs (/opt/clipcascade/logs) live next to the JAR and are preserved across updates; only those directories are owned by the service account — the JAR, updater and /opt/clipcascade itself stay root-owned.",
+            "type": "info"
+        },
+        {
+            "text": "Health check: GET /health returns 200 OK once the server is up. Upstream publishes no checksum or signature assets for the v3.5.1 JAR, so downloads are pinned to SHA-256 9281b487ff0af218e59674a1d81def9794232000e16de12c3b050fc8abecf8a5 and verified at install/update time. Re-verify before bumping the version.",
+            "type": "info"
+        }
+    ]
+}

@@ -1,0 +1,57 @@
+{
+    "name": "M3U Editor",
+    "slug": "m3u-editor",
+    "categories": [
+        13,
+        3
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18154,
+    "documentation": "https://github.com/m3ue/m3u-editor",
+    "website": "https://m3ue.sparkison.dev",
+    "logo": null,
+    "config_path": "/opt/m3u-editor/m3u-editor.env",
+    "description": "M3U Editor (m3ue/m3u-editor): a self-hosted IPTV playlist, channel, and EPG manager with an integrated stream proxy (m3u-proxy). Upstream ships only as a Docker stack running nginx, PHP-FPM, Redis, Horizon, Reverb, cron, PostgreSQL, and m3u-proxy. This LXC natively provisions Docker Engine with Compose v2 via setup_docker, resolves the latest upstream m3ue/m3u-editor and m3ue/m3u-proxy release tags from GitHub, stages native compose files and /usr/local/bin/m3u-editor under /opt/m3u-editor, generates secrets once into mode-0600 /opt/m3u-editor/m3u-editor.env, pulls the images, runs the stack under systemd on loopback 127.0.0.1:18154, and gates install and update on a bounded GET /up probe.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/m3u-editor.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "admin",
+        "password": "admin"
+    },
+    "notes": [
+        {
+            "text": "First run: sign in with admin / admin and change that default password immediately before exposing the editor beyond loopback. The installer generates M3U_PROXY_TOKEN, PG_PASSWORD, and REDIS_PASSWORD once with openssl rand -hex 32 into /opt/m3u-editor/m3u-editor.env (mode 0600) and never prints or overwrites an existing env file; losing or regenerating those passwords breaks the PostgreSQL data volume or m3u-proxy authentication.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS and bind warning: the installer publishes 127.0.0.1:18154 in plain HTTP by default (upstream publishes 0.0.0.0:36400 for LAN players). For LAN or public use, set M3U_EDITOR_BIND_HOST and APP_PORT in /opt/m3u-editor/m3u-editor.env, put your own TLS reverse proxy in front, set APP_URL to your HTTPS origin, and restart (systemctl restart m3u-editor). Do not expose plain HTTP raw to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Compose architecture and licensing: M3U_EDITOR_MODE=proxy (default) runs sparkison/m3u-editor, sparkison/m3u-proxy, and redis:alpine3.22 on a bridge network; M3U_EDITOR_MODE=aio runs the single-container stack (no hardware acceleration). Persistent data lives in /opt/m3u-editor/var/m3u-editor/data, ./storage, and Docker named volumes (pgdata, redis-data). Upstream LICENSE/README declare CC BY-NC-SA 4.0 (non-commercial) while the image/Laravel skeleton carry MIT labels; review terms before use.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: /usr/bin/update queries the latest m3ue/m3u-editor and m3ue/m3u-proxy GitHub releases, stages updated compose files and pulls images before restarting m3u-editor, gates on the bounded GET /up probe, and rolls back automatically if restart or probe fails.",
+            "type": "info"
+        },
+        {
+            "text": "E2E waiver: Docker-in-LXC in the dockur/proxmox harness is triple-nested (Docker in LXC in the dockur VM), and the compose stack also pulls multi-GB pinned images (sparkison/m3u-editor:0.14.9, sparkison/m3u-proxy:0.5.3, redis:alpine3.22), so the CI E2E for this script is expected to fail or time out on nesting and image pull time rather than on guest sizing: the harness derives guest sizing from this script's declared defaults (4096 MB RAM and 16 GB disk, within its 8192 MB RAM / 32 GB disk caps). This registry (tests/heretek/e2e_waivers.json) is the source of truth for this waiver. The wrapper's compose files were instead rendered and validated locally (docker compose config) against the pinned upstream tags, and the installer/updater/launcher were ShellChecked including the extracted launcher.",
+            "type": "info"
+        }
+    ]
+}

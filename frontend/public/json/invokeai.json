@@ -1,0 +1,53 @@
+{
+  "name": "InvokeAI",
+  "slug": "invokeai",
+  "categories": [
+    12,
+    20
+  ],
+  "date_created": "2026-12-16",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 18122,
+  "documentation": "https://github.com/invoke-ai/InvokeAI",
+  "website": "https://www.invoke.com/",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/invokeai.webp",
+  "config_path": "/opt/invokeai/invokeai.env",
+  "description": "InvokeAI is a creative AI studio for image generation with Stable Diffusion and Flux models, installed natively into a uv-managed Python 3.12 virtual environment with selectable cpu, cu130, xpu, or rocm7.2 PyTorch backends.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/invokeai.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 8192,
+        "hdd": 40,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Create your admin account on first run in the browser via \"Set up Invoke\"; no default passwords are generated or stored in invokeai.env. Authentication state is stored in SQLite under /opt/invokeai/var/invokeai/data.",
+      "type": "info"
+    },
+    {
+      "text": "Binds to 127.0.0.1:18122 by default. Expose InvokeAI externally only behind an authenticated TLS reverse proxy.",
+      "type": "info"
+    },
+    {
+      "text": "Installs InvokeAI 7.0.0 natively with uv and Python 3.12 into /opt/invokeai/var/invokeai/<backend>/venv (supports cpu, cu130, xpu, and rocm7.2; ROCm 10 is not supported by upstream wheels). Requires at least 20 GiB free disk space.",
+      "type": "info"
+    },
+    {
+      "text": "Updates stage the new virtual environment before stopping invokeai.service, re-run invokeai-setup --quiet, probe /api/v1/app/version, and automatically roll back on failure. Licensed under Apache-2.0.",
+      "type": "info"
+    }
+  ]
+}

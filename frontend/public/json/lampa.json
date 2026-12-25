@@ -1,0 +1,56 @@
+{
+    "name": "Lampa",
+    "slug": "lampa",
+    "categories": [
+        13
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18064,
+    "documentation": "https://github.com/yumata/lampa",
+    "website": "https://github.com/yumata/lampa",
+    "logo": null,
+    "config_path": "/opt/lampa/lampa.env",
+    "description": "Lampa (upstream yumata/lampa): a pure static movie and TV catalog web client (index.html + app.min.js, no server process, database, or server-side state). This LXC natively stages the upstream static site directly from GitHub into /opt/lampa/releases/<sha> and serves it via host nginx (apt) through /usr/local/bin/lampa on loopback port 18064 by default. The editable env file is seeded once at /opt/lampa/lampa.env (mode 0600, stable across updates) and a bounded GET / probe checking HTTP 200 plus the Lampa title gates install and update. Honest scope: there is no Lampa backend or media library here; catalog data and playback happen in the browser against third-party sources (default public CUB API), and settings/profile/bookmarks live in browser localStorage.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/lampa.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 512,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials and no server-side account system or admin setup. Open http://127.0.0.1:18064/ inside the container (or through your reverse proxy) and configure Lampa in the browser: settings, profile, bookmarks, plugins, and any optional Lampac backend URL live in the browser's localStorage on each device, not on this host. Only nginx access/error logs are written on this host under /opt/lampa/var/lampa/run/nginx/logs.",
+            "type": "info"
+        },
+        {
+            "text": "Honest scope and upstream limits: Lampa is a pure static frontend with no backend, database, or server-side state. Catalog data and playback run in the browser against third-party sources -- by default the public CUB API -- and any plugins or optional Lampac backend URL you configure in the app (Lampac is a separate .NET application not packaged here). Licence: GPL-2.0-only.",
+            "type": "info"
+        },
+        {
+            "text": "TLS and bind warning: the installer binds loopback 127.0.0.1:18064 in plain HTTP by default. For LAN or public use, set LAMPA_HOST/LAMPA_PORT in /opt/lampa/lampa.env (preset var_lampa_host / var_lampa_port before creating the container only if you must bind beyond loopback), put your own TLS reverse proxy on your public hostname in front of the bind, and restart with systemctl restart lampa. Do not expose the plain-HTTP bind raw to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and persistence: LAMPA_HOST, LAMPA_PORT, and LAMPA_VAR live in /opt/lampa/lampa.env (mode 0600); apply edits with systemctl restart lampa. The env file holds no secrets and the installer preserves it across reinstalls; state files under /opt/lampa/var/lampa remain stable across updates.",
+            "type": "info"
+        },
+        {
+            "text": "Updates: /usr/bin/update fetches the latest commit on yumata/lampa main (or uses an explicit LAMPA_VERSION override), stages /opt/lampa/releases/<sha> before touching the running nginx service, swaps /opt/lampa/current, restarts lampa, and gates on the bounded GET / probe, rolling back to the previous release automatically if restart or probe fails.",
+            "type": "info"
+        }
+    ]
+}

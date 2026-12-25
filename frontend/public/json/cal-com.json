@@ -1,0 +1,52 @@
+{
+    "name": "Cal.com",
+    "slug": "cal-com",
+    "categories": [
+        19
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18020,
+    "documentation": "https://cal.com/docs/self-hosting",
+    "website": "https://cal.com/",
+    "logo": null,
+    "config_path": "/opt/cal-com/cal-com.env",
+    "description": "Cal.com (upstream calcom/cal.com): the open-source scheduling and booking platform (Calendly alternative) with booking pages, calendar integrations, and team scheduling. This LXC natively builds the latest GitHub release source with Yarn 4 and Node.js 24 (Next.js standalone), provisions PostgreSQL 16 locally, generates PostgreSQL/NEXTAUTH_SECRET/CALENDSO_ENCRYPTION_KEY secrets once into mode-0600 /opt/cal-com/cal-com.env, runs Prisma migrations, supervises the server via /usr/local/bin/cal-com and systemd on loopback 127.0.0.1:18020, and gates install and update on a bounded /auth/login probe.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/cal-com.sh",
+            "resources": {
+                "cpu": 4,
+                "ram": 6144,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials and no admin account is seeded. On first launch the app redirects to /auth/setup; create the first admin account there promptly, then configure calendars, SMTP (EMAIL_SERVER_*), and OAuth clients in /opt/cal-com/cal-com.env as needed (restart systemctl restart cal-com).",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: the installer generates the PostgreSQL password once (openssl rand -hex 32), NEXTAUTH_SECRET (openssl rand -base64 32), and CALENDSO_ENCRYPTION_KEY (openssl rand -base64 24, 32 Latin-1 bytes) into /opt/cal-com/cal-com.env (mode 0600) and /root/cal-com-credentials.txt (mode 0600); values are never printed and existing env files are never overwritten.",
+            "type": "warning"
+        },
+        {
+            "text": "Public URL and TLS: NEXT_PUBLIC_WEBAPP_URL is baked into the staged static chunks on first start (preset var_cal_com_hostname before creating the container). Front loopback 127.0.0.1:18020 with your own TLS reverse proxy on the public hostname.",
+            "type": "warning"
+        },
+        {
+            "text": "Database and updates: PostgreSQL 16 runs in this container. /usr/bin/update builds the latest calcom/cal.com release into /opt/cal-com/releases/<ver> before stopping the running service, applies Prisma migrations, restarts, gates on /auth/login, and rolls back automatically on failure.",
+            "type": "info"
+        }
+    ]
+}

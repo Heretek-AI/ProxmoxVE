@@ -1,0 +1,69 @@
+{
+    "name": "ISC Stork",
+    "slug": "stork",
+    "categories": [
+        9,
+        4
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 8080,
+    "documentation": "https://stork.readthedocs.io/en/latest/install.html",
+    "website": "https://stork.isc.org",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/stork.webp",
+    "config_path": "/etc/stork/server.env",
+    "description": "ISC Stork is an open-source monitoring application and dashboard for ISC Kea DHCP servers (and ISC BIND 9), with limited configuration management for Kea. This installer sets up a Debian 13 LXC with the official ISC Stork server (isc-stork-server) from the ISC Cloudsmith apt repository and a local PostgreSQL database (generated password, pgcrypto extension, server.env wired at install time), so the web UI at http://<container-ip>:8080 is ready to sign in to right away. Stork agents (isc-stork-agent) run on the separate Kea/BIND 9 hosts and register with this server; they are installed on those hosts, not in this container.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/stork.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 12,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "admin",
+        "password": "admin"
+    },
+    "app_vars": [
+        {
+            "name": "var_stork_version",
+            "label": "Stork server version (blank = latest from the ISC repository)",
+            "type": "text"
+        },
+        {
+            "name": "var_stork_hostname",
+            "label": "Hostname/IP agents will use to reach this server (blank = container IP)",
+            "type": "text"
+        }
+    ],
+    "notes": [
+        {
+            "text": "First sign-in: open http://<container-ip>:8080 and sign in with the upstream default administrator account admin / admin, then change the password immediately (Stork requires a password change on first login for new users; the default admin account is created by upstream at first install). No generated web password is created for you. Put the UI behind TLS (for example a reverse proxy with a certificate; upstream ships an nginx example: /usr/share/stork/examples/nginx-stork.conf) before exposing it beyond a trusted LAN/VPN.",
+            "type": "warning"
+        },
+        {
+            "text": "The installer adds the official ISC apt repository (dl.cloudsmith.io, isc/stork) via the Cloudsmith signing key (gpg.77F64EC28053D1FB) and a signed-by deb822 source (/etc/apt/sources.list.d/isc-stork.sources), then installs isc-stork-server and postgresql/postgresql-contrib from Debian. The Stork database (stork, user stork) is created with a generated password stored only in /root/.stork-credentials (mode 600, root only) and wired into /etc/stork/server.env (STORK_DATABASE_PASSWORD, mode 600). The server runs its own database migrations at startup and creates its TLS keys there; config lives in /etc/stork/server.env (STORK_REST_* settings; default REST port 8080). Optional Prometheus /metrics endpoint (STORK_SERVER_ENABLE_METRICS) is unauthenticated - leave it off or restrict it, per upstream docs.",
+            "type": "info"
+        },
+        {
+            "text": "Agents: install isc-stork-agent on each Kea/BIND 9 host (same ISC apt repository, or the script the server offers from Services -> Machines) and register it with this server (STORK_AGENT_SERVER_URL, STORK_AGENT_HOST/port in /etc/stork/agent.env on the agent host). Registration is approved in the UI (Services -> Machines) unless you use the server-token method. Stork needs the Kea host_cmds/subnet_cmds hook libraries loaded on the Kea instances to manage host reservations/subnets; monitoring works without them. This container installs the server only - do not put an agent here unless you also run Kea/BIND 9 in this container.",
+            "type": "info"
+        },
+        {
+            "text": "Updates (/usr/bin/update) run apt-get install isc-stork-server against the ISC repository (or the pinned var_stork_version X.Y.Z.<build> when set) and restart isc-stork-server; the server applies its database migrations on startup. Existing /etc/stork/server.env and /root/.stork-credentials are preserved. Back up the PostgreSQL stork database and both config files (the database password is in server.env mode 600 and in /root/.stork-credentials) together.",
+            "type": "info"
+        },
+        {
+            "text": "Offline/E2E waiver: this installer needs outbound HTTPS to dl.cloudsmith.io (ISC repository + signing key) and to Debian apt archives for PostgreSQL. There is no offline mode; E2E runs use the networked path. The unattended install creates the database and wires server.env with no prompts (var_stork_hostname empty falls back to the container IP).",
+            "type": "warning"
+        }
+    ]
+}

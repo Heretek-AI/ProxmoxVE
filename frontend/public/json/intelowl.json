@@ -1,0 +1,60 @@
+{
+    "name": "IntelOwl",
+    "slug": "intelowl",
+    "categories": [
+        6
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 80,
+    "documentation": "https://intelowlproject.github.io/docs/IntelOwl/installation/",
+    "website": "https://intelowlproject.github.io",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/intelowl.webp",
+    "config_path": "/opt/intelowl/docker/env_file_app",
+    "description": "IntelOwl is an open-source threat intelligence platform for managing threat intel at scale: enrich files and observables (IP, domain, URL, hash) through dozens of analyzers, connectors, pivots and visualizers via a single API request, with a built-in GUI. This script installs the pinned upstream release v6.8.0 via its canonical Docker Compose stack (Django/uWSGI, Daphne, Celery, PostgreSQL, Redis, nginx) inside the LXC.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/intelowl.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Runs the upstream Docker Compose stack (pinned to release v6.8.0, checksum-verified tarball) inside the LXC via Docker. The web UI and API are served by nginx on container port 80 (http://<container-ip>:80).",
+            "type": "info"
+        },
+        {
+            "text": "Secrets (DJANGO_SECRET, DB_PASSWORD, POSTGRES_PASSWORD, FLOWER_PWD) are generated on first install from the upstream env templates and stored in /opt/intelowl/docker/env_file_app and env_file_postgres (mode 0600). They are never overwritten on update; back them up with the container.",
+            "type": "warning"
+        },
+        {
+            "text": "There is no default login. After first start (migrations can take a few minutes - tolerate 500s meanwhile), create the first user inside the container: docker exec -it intelowl_uwsgi python3 manage.py createsuperuser, then sign in at http://<container-ip>:80/login.",
+            "type": "info"
+        },
+        {
+            "text": "IntelOwl images are published for linux/amd64 only; this installer refuses other architectures. Default resources match the upstream minimum (2 CPU, 4 GB RAM, 20 GB disk); intensive usage needs more (upstream suggests 8 CPU / 16 GB / 80 GB).",
+            "type": "warning"
+        },
+        {
+            "text": "The default deployment is HTTP-only on port 80. Run it on a trusted network or behind an HTTPS reverse proxy with access restrictions of your own, and set INTELOWL_WEB_CLIENT_DOMAIN in /opt/intelowl/docker/env_file_app to your hostname so generated links point at the right place.",
+            "type": "warning"
+        },
+        {
+            "text": "Update with /usr/bin/update inside the container (re-fetches the pinned v6.8.0 release, restores local secrets, restarts the stack). Logs: journalctl -u intelowl -f; containers: docker compose -p intelowl -f docker/default.yml -f docker/postgres.override.yml -f docker/redis.override.yml -f docker/nginx.override.yml ps (from /opt/intelowl). Analyzer API keys (VirusTotal, Shodan, ...) are configured in the GUI/admin, not in env files.",
+            "type": "info"
+        }
+    ]
+}

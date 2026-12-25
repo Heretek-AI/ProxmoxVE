@@ -1,0 +1,65 @@
+{
+  "name": "AzuraCast",
+  "slug": "azuracast",
+  "categories": [
+    13,
+    3
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://www.azuracast.com/docs/administration/docker/",
+  "website": "https://www.azuracast.com/",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/azuracast.webp",
+  "config_path": "/opt/azuracast/docker-compose.yml",
+  "description": "AzuraCast is a self-hosted, all-in-one web radio management suite (github.com/AzuraCast/AzuraCast): web administration UI, MariaDB, Redis, Icecast/Shoutcast broadcast servers and per-station Liquidsoap streaming logic, all inside upstream's single ghcr.io/azuracast/azuracast image. This LXC runs that image under Docker Compose inside the container with no host Docker socket passthrough (digest-pinned latest channel, verified 2026-12-15), following upstream's docker-compose.sample.yml shape: the web service publishing 80/443/2022 plus the full 8000-8499 per-station broadcast range (upstream enumerates its auto-assigned ports; AUTO_ASSIGN_PORT_MIN/MAX in azuracast.env are 8000/8499), upstream's ten named volumes (db_data, station_data, backups, www_uploads, shoutcast2_install, stereo_tool_install, rsas_install, geolite_install, sftpgo_data, acme), and the pinned ghcr.io/azuracast/updater Watchtower service with its docker.sock mount. Defaults are 2 vCPU / 4 GB RAM / 32 GB disk; station media grows the station_data volume.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/azuracast.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 32,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First run: open the container address on port 80 and complete the AzuraCast setup wizard to create the first administrator, then create a station. There are no default credentials and none are shipped: the installer generates only the internal MariaDB password (below). AzuraCast also serves HTTPS on 443; configure your domain (with DNS pointed at this container) in the admin UI and AzuraCast provisions certificates into its acme volume — on a bare IP address expect browser certificate warnings.",
+      "type": "info"
+    },
+    {
+      "text": "Ports and firewall, honestly: Compose publishes 80 (HTTP), 443 (HTTPS), 2022 (SFTP for station media uploads) and the TCP range 8000-8499 in this LXC's own network namespace, so they are reachable at the container's IP address. That alone is not enough behind a firewall or NAT: the Proxmox firewall rules for this CT (and the host's, if enabled) must pass these ports, and if the container sits behind router/host NAT you must DNAT/forward 80/443/2022 plus every station port a listener should reach. Each station is auto-assigned a broadcast/listen port from 8000-8499 (and related mount ports), so a station whose port is not forwarded still looks healthy in the UI while listeners cannot connect. No host networking or host Docker socket is involved.",
+      "type": "warning"
+    },
+    {
+      "text": "Secrets generated at install (both files mode 0600 under /opt/azuracast): MYSQL_PASSWORD in azuracast.env (the internal MariaDB password, generated with openssl rand — upstream's known sample default is never used; the database volume is initialized with it on first boot, so never rotate it on an existing install or the database will refuse the new password) and the image pins/ports in .env. MYSQL_RANDOM_ROOT_PASSWORD=yes (upstream's sample default) makes the entrypoint generate the MariaDB root password on first init and print it in the web container logs. Back up /opt/azuracast (both env files) together with the azuracast_* Docker volumes before every update; anyone with them owns the installation.",
+      "type": "warning"
+    },
+    {
+      "text": "The updater service is upstream's own: ghcr.io/azuracast/updater is a Watchtower image (docker.sock mount, watchtower scope label on the web service, pinned here by digest exactly like the web image). Verified against the pinned image: its periodic polling is disabled ('HTTP API enabled and periodic updates disabled' at startup), so it does not move the web image on its own — updates happen only when triggered through its HTTP API, which is how the AzuraCast admin UI drives updates. Two honest consequences: (1) a UI/API-triggered update pulls the current latest tag rather than the digest in .env, so afterwards run /usr/bin/update once (azuracast-update re-resolves and re-pins both digests) to reconcile the pin with what is actually running before the next compose recreate from the systemd unit; (2) the updater image bakes in upstream's known Watchtower HTTP API token and debug logging — its API port is not published (Compose network only, reachable by containers in this stack), but treat anyone/anything with access to this stack's Docker network as able to trigger an update pull.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: azuracast-update resolves the newest digest for the requested channel (default: the rolling latest channel; set var_azuracast_version=stable or a release tag such as 0.24.1 in the update environment to track a different one), refuses release-tag downgrades, moves only the AZURACAST_VERSION/AZURACAST_DIGEST/UPDATER_DIGEST pins in /opt/azuracast/.env, pulls BEFORE recreating anything (a failed pull restores the old pins with the old stack still running), then recreates and waits for the web interface on port 80. Rollback honesty: once the new web container has started, its entrypoint database migrations are one-way — on failure from that point the new pins are left live with recovery instructions instead of a silent downgrade, and restoring the pre-update volume backup (especially azuracast_db_data) is the rollback. Never just edit the pins back after a migrated start.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this unprivileged LXC (installed by the installer; nesting and keyctl are enabled by this script — the same requirement every Docker-in-LXC script here has). The all-in-one image runs many long-lived processes (web, database, cache, broadcast servers, one streaming engine per station), so 2 vCPU / 4 GB is a small-station default: raise CPU/RAM as stations and concurrent Liquidsoap encoders grow, and watch disk usage in the station_data volume. If a future Proxmox update breaks nested Docker, move the instance to a VM with the /opt/azuracast tree and its Docker volumes.",
+      "type": "warning"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this script's 4 GB RAM / 32 GB disk for a multi-GB all-in-one image (web + MariaDB + Redis + broadcast stack in one container) publishing a 500-port range, and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body.",
+      "type": "info"
+    }
+  ]
+}

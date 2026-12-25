@@ -1,0 +1,60 @@
+{
+    "name": "Claper",
+    "slug": "claper",
+    "categories": [
+        0
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18041,
+    "documentation": "https://github.com/ClaperCo/Claper",
+    "website": "https://claper.co/",
+    "logo": null,
+    "config_path": "/opt/claper/claper.env",
+    "description": "Claper (ClaperCo/Claper): a self-hosted interactive live presentation platform where attendees join from their phones by event code and answer live polls, with PDF/PPT slide conversion to images. This LXC compiles the upstream Elixir/Phoenix release natively with Erlang/OTP 28.0.1, Elixir 1.18.4, and Node.js 22, runs PostgreSQL 16 in the container (database and user claper), and serves on loopback 127.0.0.1:18041. The mode-0600 env file /opt/claper/claper.env holds the generated database password, SECRET_KEY_BASE, and LISTEN_IP/PORT/BASE_URL; the installer runs claper migrate and claper seed once before enabling the service (seed creates the default admin admin@claper.co / claper, change it immediately), installs Ghostscript/ImageMagick/LibreOffice Impress for slide conversion, and gates install and update on a bounded HTTP probe of the root route.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/claper.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "admin@claper.co",
+        "password": "claper"
+    },
+    "notes": [
+        {
+            "text": "First run: claper seed creates the default admin admin@claper.co / claper when no users exist. Log in and change that password immediately. The seed is idempotent and runs once at install; re-running the installer against an existing database does not reset an already changed password.",
+            "type": "warning"
+        },
+        {
+            "text": "Secrets warning: the installer generates the PostgreSQL password (openssl rand -hex 32) and SECRET_KEY_BASE (openssl rand -base64 48) once into /opt/claper/claper.env (mode 0600) and writes an operator copy to /root/claper-credentials.txt (mode 0600, root only); values are never printed by the installer. It preserves an existing env file and never regenerates its secrets. Back up /opt/claper/claper.env, /root/claper-credentials.txt, and the PostgreSQL data together.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS, bind, and BASE_URL warning: the installer binds loopback 127.0.0.1:18041 in plain HTTP by default (Claper has no TLS listener). Set LISTEN_IP/PORT in /opt/claper/claper.env (or preset var_claper_host / var_claper_port before creating the container) for LAN/public use, put your own TLS reverse proxy on your public hostname in front, and restart with systemctl restart claper. BASE_URL defaults to http://127.0.0.1:18041; set it to your public origin such as https://claper.example.com before first use (or preset var_claper_base_url) because it is baked into generated URLs and cookies at boot.",
+            "type": "warning"
+        },
+        {
+            "text": "PostgreSQL, migrations, and seed: PostgreSQL 16 runs in this container (database and user claper). The installer runs claper migrate (Claper.Release.migrate/0) and claper seed (Claper.Release.seeds/0) once before enabling the service; the updater re-runs claper migrate after each release swap. Both tasks are idempotent and read DATABASE_URL/SECRET_KEY_BASE through CLAPER_ENV_FILE without shell evaluation.",
+            "type": "info"
+        },
+        {
+            "text": "Slide conversion host tools: Ghostscript (gs), ImageMagick (magick/convert), and LibreOffice Impress (libreoffice/soffice) convert uploaded PDF and PPT/PPTX slides into images. Uploaded slides live under /opt/claper/var/claper/uploads; PRESENTATION_STORAGE_DIR points at /opt/claper/var/claper (the parent directory).",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: settings live in /opt/claper/claper.env (mode 0600); edits apply with systemctl restart claper. Updates via /usr/bin/update fetch and compile the latest ClaperCo/Claper GitHub release in staging before stopping the service, swap with backup, run claper migrate, restart, and gate on the bounded HTTP probe of / with automatic rollback on failure. Licence: AGPL-3.0-only.",
+            "type": "info"
+        }
+    ]
+}

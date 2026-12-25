@@ -1,0 +1,60 @@
+{
+    "name": "Distributed Llama",
+    "slug": "distributed-llama",
+    "categories": [
+        20
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18135,
+    "documentation": "https://github.com/b4rtaz/distributed-llama",
+    "website": "https://github.com/b4rtaz/distributed-llama",
+    "logo": null,
+    "config_path": "/opt/distributed-llama/distributed-llama.env",
+    "description": "Distributed Llama / dllama (upstream b4rtaz/distributed-llama 0.17.1, MIT): a C++11 tensor-parallel LLM inference engine and OpenAI-compatible API server (dllama-api, GET /v1/models and POST /v1/chat/completions) that distributes a model across 1, 2, 4... 2^n networked machines over Ethernet. This LXC consumes the Heretek-AI/homebrew-tap standalone distributed-llama package (tap-pkg.func, checksum-verified, no Linuxbrew; native AVX2 x86_64 dllama/dllama-api ELFs plus a self-locating launcher) and runs it as a supervised systemd service on the tap registry port 18135, loopback by default. The installer downloads upstream's small default qwen3_0.6b_q40 Q40 model and tokenizer from a pinned Hugging Face commit into /opt/distributed-llama/var/distributed-llama/models (weights are not bundled), seeds the mode-0600 /opt/distributed-llama/distributed-llama.env from the packaged sample without overwriting operator edits, and gates install and update on a bounded GET /v1/models probe with rollback. The API has no built-in authentication or TLS listener; multi-node clusters configure DLLAMA_WORKERS on the root and DLLAMA_MODE=worker on workers on 2^n nodes.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/distributed-llama.sh",
+            "resources": {
+                "cpu": 4,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run and model weights: the tap package does not bundle model weights or a tokenizer, and upstream publishes no checksums for them. The installer downloads the small default qwen3_0.6b_q40 Q40 model and tokenizer (about 0.9 GB) from the pinned b4rtaz/Qwen3-0.6B-Q40-Distributed-Llama Hugging Face commit bb0720ff3930f04b06f825c3361800a940493bc3 into /opt/distributed-llama/var/distributed-llama/models/qwen3_0.6b_q40/. To run a larger model or a tokenizer you verified yourself, place the files and set DLLAMA_MODEL/DLLAMA_TOKENIZER in /opt/distributed-llama/distributed-llama.env, then run systemctl restart distributed-llama. The service will fail its /v1/models probe while either file is missing. There are no default application credentials and no accounts: the API is unauthenticated.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets and configuration: /opt/distributed-llama/distributed-llama.env is mode 0600 even though this app needs no generated secrets. The installer copies the packaged sample there only when absent, preserves an existing file and never overwrites operator edits on reinstall or update (host/port preset at install time apply only to a newly seeded file). It sits outside the versioned tap keg, as does the model tree, so updates and rollbacks preserve both. Keep backups of the env file and the model directory if you customized them. DLLAMA_HOST, DLLAMA_PORT, DLLAMA_MODE, DLLAMA_NTHREADS, DLLAMA_MODEL, DLLAMA_TOKENIZER, DLLAMA_BUFFER_FLOAT_TYPE, DLLAMA_MAX_SEQ_LEN, DLLAMA_CHAT_TEMPLATE, DLLAMA_WORKERS and DLLAMA_EXTRA_ARGS live in that file; apply edits with systemctl restart distributed-llama.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS and authentication warning: the installer binds loopback 127.0.0.1:18135 in plain HTTP by default (the tap formula service bind; upstream dllama-api defaults to 0.0.0.0:9990) and dllama-api has no built-in authentication or TLS listener. For LAN or public use preset var_distributed_llama_host / var_distributed_llama_port before creating the container or edit DLLAMA_HOST/DLLAMA_PORT in /opt/distributed-llama/distributed-llama.env, put your own TLS reverse proxy and access control in front of the bind, and restart. Do not expose the plain-HTTP bind raw to the internet: anyone who can reach it can call the model.",
+            "type": "warning"
+        },
+        {
+            "text": "Multi-node cluster use: upstream supports 1, 2, 4, 8... 2^n nodes (at most the model's KV head count) and only Q40 weights with the q80 sync type, or f32 weights with f32 sync. To use several containers, run the API on the root node with DLLAMA_WORKERS set to a space-separated list of worker ip:port addresses (for example 10.0.0.2:18135 10.0.0.3:18135), and on each worker set DLLAMA_MODE=worker with a deliberately reachable DLLAMA_HOST/DLLAMA_PORT on a trusted private network (worker nodes need no model files, but the installer's health probe on a worker will not answer /v1/models; configure workers after install as needed or use distributed-llama worker manually). The cluster sockets are neither encrypted nor authenticated, so isolate them on a private network/firewall.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: updates via /usr/bin/update run tap_pkg_update with the exact pinned version 0.17.1 because the per-package distributed-llama-latest release ships a releases-shaped manifest that tap_pkg_update latest resolution cannot read; keep the pin in step with homebrew-tap pkg/packages.json (or bump it when a newer tap build is published). The updater relinks the launcher and both binaries, restarts the service, and gates on a bounded GET /v1/models probe (HTTP 200 with the list JSON shape), rolling back to the previous version when the probe fails. The env file, model tree and state directory under /opt/distributed-llama/var/distributed-llama live outside the versioned keg and are never orphaned by updates or rollbacks. Until the standalone distributed-llama artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with nothing activated.",
+            "type": "info"
+        },
+        {
+            "text": "Platform and licence honesty: the packaged binaries are built from the pinned b4rtaz/distributed-llama v0.17.1 source tarball (upstream publishes no release binary assets) with the Makefile's -march=native patched to an explicit x86-64 AVX2 baseline (-mavx2 -mfma -mf16c -mtune=generic), so the container host CPU must support AVX2/FMA/F16C. Upstream's experimental Vulkan GPU build (DLLAMA_VULKAN=1) is not packaged; this is CPU-only inference. Upstream licence is MIT. The small default model fits the default 4 vCPU / 4 GiB RAM / 20 GiB disk only for small contexts; larger models need more RAM/disk and longer load times, and the API is single-process and unauthenticated.",
+            "type": "info"
+        }
+    ]
+}

@@ -1,0 +1,41 @@
+{
+  "name": "Readarr",
+  "slug": "readarr",
+  "categories": [
+    13,
+    14
+  ],
+  "date_created": "2026-12-25",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8787,
+  "documentation": null,
+  "website": "https://readarr.com/",
+  "logo": null,
+  "config_path": "/var/lib/readarr",
+  "description": "Readarr is a book and comic manager for Usenet and torrent downloads, with library organisation and quality profiles. (Frontend catalogue entry created in R1 recovery: this app had an installer in archive/legacy-v1 but no frontend JSON.)",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/readarr.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 1024,
+        "hdd": 4,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Catalogue entry recovered in R1; the script was present in archive/legacy-v1 without a frontend JSON file. Status is UNTESTED until an exact-SHA Proxmox run passes.",
+      "type": "info"
+    }
+  ]
+}

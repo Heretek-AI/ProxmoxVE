@@ -1,0 +1,64 @@
+{
+  "name": "OpnForm",
+  "slug": "opnform",
+  "categories": [
+    19
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://docs.opnform.com/deployment",
+  "website": "https://opnform.com/",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/opnform.webp",
+  "config_path": "/opt/opnform/docker-compose.yml",
+  "description": "OpnForm is an open-source no-code form builder (Laravel API + Nuxt client) with a visual editor, form logic, file uploads, email notifications and webhook/Slack/Discord integrations. Upstream publishes it as a Docker Compose stack (API + three queue/scheduler workers + client + PostgreSQL + Redis + nginx ingress), so this LXC installs Docker inside the container (no host socket passthrough) and runs the pinned stack under Compose with a systemd wrapper (opnform.service), publishing port 80 as upstream does. The installer pins OpnForm 2.8.9 by tag and Docker Hub digest for both application images (jhumanj/opnform-api:2.8.9 and jhumanj/opnform-client:2.8.9), postgres:16 and redis:7 by digest, and the ingress to upstream's own pinned nginx:1.30.7 digest; its compose file and nginx template mirror upstream v2.8.9 (identical on main when verified). All secrets (database password, Laravel APP_KEY, JWT secret and the shared API/front secret) are generated fresh at install time into mode-600 files under /opt/opnform (.env, api/.env, client/.env) and are never committed. Issue #403 asked for 'OpnForm or OhMyForm or Formbricks': Formbricks already ships in this catalogue (#927), so this implements OpnForm, the first-named/linked option.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/opnform.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "No administrator account is created. Open http://<IP> (port 80) and complete the first-run setup in the browser to create the admin account; public registration is disabled by upstream once setup completes. The free self-hosted tier is limited to 2 users by upstream; a self-hosted Enterprise licence (optional) raises that and unlocks Enterprise features.",
+      "type": "info"
+    },
+    {
+      "text": "The public URL (http://<container-IP>) is pinned at install time into /opt/opnform/.env (OPNFORM_PUBLIC_URL), api/.env (APP_URL, FRONT_URL) and client/.env (NUXT_PUBLIC_APP_URL, NUXT_PUBLIC_API_BASE), mirroring upstream's --public-url setup. If you later reach OpnForm via another hostname or a reverse proxy, update all of them to the exact public origin (no trailing slash), recreate the stack with docker compose up -d in /opt/opnform (a plain restart does not reload env values), and set TRUSTED_PROXIES in api/.env to your proxy's IP/CIDR so OpnForm trusts its forwarded headers.",
+      "type": "warning"
+    },
+    {
+      "text": "Docker runs inside this LXC (installed by the installer); there is no Docker socket passthrough from the Proxmox host. The Compose stack lives in /opt/opnform (docker-compose.yml, the upstream nginx template in docker/nginx.conf, and mode-600 .env files holding every secret) and is managed by the opnform systemd service. Only port 80 is published; the API, Nuxt client, PostgreSQL and Redis stay on the internal Compose network.",
+      "type": "info"
+    },
+    {
+      "text": "Back up /opt/opnform/.env, /opt/opnform/api/.env and /opt/opnform/client/.env together with the database volumes: APP_KEY encrypts stored data, JWT_SECRET signs session tokens, and losing them locks operators out of their data after a restore. The updater keeps a pg_dump snapshot per update in /opt/opnform/backups (mode 600 files), but that is a recovery aid, not a backup strategy.",
+      "type": "warning"
+    },
+    {
+      "text": "Mail is seeded log-only (MAIL_MAILER=log in api/.env), so notification/password-reset mail is written to the API container log, not delivered. Add your SMTP settings to /opt/opnform/api/.env (MAIL_HOST, MAIL_PORT, MAIL_USERNAME, MAIL_PASSWORD, MAIL_FROM_ADDRESS) and recreate the stack before relying on email delivery.",
+      "type": "warning"
+    },
+    {
+      "text": "Both application images are pinned in /opt/opnform/.env as OpnForm 2.8.9 by tag + digest. Updates via /usr/bin/update resolve the newest GitHub release and both Docker Hub digests before touching the running stack, refuse downgrades, pull the new images, snapshot the database, swap only the pin, and restore the previous pin if the new release never answers on /login. Do not bump the application pins independently of each other: API and client ship as version-matched pairs.",
+      "type": "info"
+    },
+    {
+      "text": "OpnForm serves plain HTTP on port 80. Put it behind a TLS reverse proxy before exposing it beyond a trusted LAN, and set the public URL values above to the public HTTPS origin in that case.",
+      "type": "warning"
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "name": "Whishper",
+  "slug": "whishper",
+  "categories": [
+    13,
+    20
+  ],
+  "date_created": "2026-12-16",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 18016,
+  "documentation": "https://github.com/pluja/anysub",
+  "website": "https://github.com/pluja/anysub",
+  "logo": null,
+  "config_path": "/opt/whishper/whishper.env",
+  "description": "Whishper (pluja/anysub) turns audio and video into subtitles with a SvelteKit web UI and local Python 3.12 WhisperX CPU worker. Installed natively with Node.js 24, pnpm, uv-managed Python 3.12, ffmpeg, and non-root whishper service isolation bound to 127.0.0.1:18016.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/whishper.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 4096,
+        "hdd": 32,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First run: open the web UI and read the one-time setup code from journalctl -u whishper to create the owner account on /setup. CPU transcription only (ANYSUB_DEVICE=cuda is rejected).",
+      "type": "info"
+    },
+    {
+      "text": "Runtime state, SQLite database, media, and models live under /opt/whishper/var/whishper (owned by user whishper) and /opt/whishper/whishper.env (mode 0600, preserved across updates).",
+      "type": "warning"
+    },
+    {
+      "text": "TLS and bind warning: binds loopback 127.0.0.1:18016 over plain HTTP by default. Expose remotely only behind an authenticated TLS reverse proxy.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates download upstream pluja/anysub releases and build the SvelteKit UI and Python 3.12 uv worker environment before stopping whishper.service, verify GET /api/health, and automatically roll back on failure. Licensed under AGPL-3.0-only.",
+      "type": "info"
+    }
+  ]
+}

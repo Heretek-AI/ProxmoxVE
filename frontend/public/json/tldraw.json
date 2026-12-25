@@ -1,0 +1,52 @@
+{
+    "name": "tldraw",
+    "slug": "tldraw",
+    "categories": [
+        12
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18113,
+    "documentation": "https://github.com/tldraw/tldraw",
+    "website": "https://tldraw.dev",
+    "logo": null,
+    "config_path": "/opt/tldraw/tldraw.env",
+    "description": "tldraw (upstream tldraw/tldraw templates/simple-server-example): a self-hosted collaborative infinite-canvas whiteboard combining the Vite React client with upstream's Fastify/WebSocket sync server, SQLite room storage (node:sqlite), filesystem asset uploads, and bookmark unfurl. This LXC natively builds the latest GitHub release source with Node.js 24, supervises the app via /usr/local/bin/tldraw and systemd on loopback 127.0.0.1:18113, preserves SQLite room/asset state under /opt/tldraw/var/tldraw, and gates install and update on a bounded GET / probe.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/tldraw.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials, no account system, and no authentication at all. Open the web UI behind an authenticating TLS reverse proxy; all visitors share the test-room collaborative canvas.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18113 in plain HTTP by default. For LAN or public use, set TLDRAW_HOST/TLDRAW_PORT in /opt/tldraw/tldraw.env (mode 0600), put your own authenticating TLS reverse proxy in front, and restart systemctl restart tldraw.",
+            "type": "warning"
+        },
+        {
+            "text": "Licence warning: the template is MIT, while the bundled tldraw SDK carries the non-SPDX tldraw license (free for development/testing, production use requires a purchased key). Do not disable SDK licence notices.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and updates: /usr/bin/update builds the latest tldraw/tldraw release into /opt/tldraw/releases/<ver> before restarting, gates on GET /, and rolls back automatically on failure.",
+            "type": "info"
+        }
+    ]
+}

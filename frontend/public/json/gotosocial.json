@@ -1,0 +1,52 @@
+{
+  "name": "GoToSocial",
+  "slug": "gotosocial",
+  "categories": [
+    18
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://docs.gotosocial.org/en/latest/",
+  "website": "https://docs.gotosocial.org",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/gotosocial.webp",
+  "config_path": "/opt/gotosocial/config.yaml",
+  "description": "GoToSocial is a lightweight, privacy-focused ActivityPub fediverse server written in Go: Mastodon-API compatible, chronological timelines with no algorithm or tracking, flexible blocklist/allowlist federation, and optional OIDC + 2FA. The script installs the pinned official upstream release tarball (v0.22.6 from Codeberg, superseriousbusiness/gotosocial, SHA-256 verified for amd64/arm64) as an unprivileged LXC, running as the dedicated gotosocial system user under a hardened systemd unit on port 8080. SQLite is the default database (PostgreSQL can be selected in config.yaml); media is stored in /opt/gotosocial/storage.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/gotosocial.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "WARNING: config.yaml is seeded with host = the container LAN address and protocol = http for local testing. Before federating for real, set host to your public domain and protocol to https in /opt/gotosocial/config.yaml (ideally before the first start: upstream warns that changing host/protocol after the server has run breaks account URIs), put the container behind a TLS reverse proxy (letsencrypt-enabled stays false by default), adjust trusted-proxies for your proxy, then restart with `systemctl restart gotosocial`. To seed the public domain at creation time instead, set var_gotosocial_host before creating the container.",
+      "type": "warning"
+    },
+    {
+      "text": "There is no default account. Create the first admin from the container console: `runuser -u gotosocial -- /opt/gotosocial/gotosocial --config-path /opt/gotosocial/config.yaml admin account create --username admin --email admin@example.org --password '<choose-one>'`, then `runuser -u gotosocial -- /opt/gotosocial/gotosocial --config-path /opt/gotosocial/config.yaml admin account promote --username admin`. Registrations are closed by default (accounts-registration-open is false), so other users join by invite or when you open registration.",
+      "type": "warning"
+    },
+    {
+      "text": "All instance state lives under /opt/gotosocial: config.yaml (mode 0600; may later hold db-password/smtp-password — never commit it), sqlite.db, and storage/ (uploaded media). Back these up together. No secrets are seeded by the installer: db-password and smtp-password stay empty until you set them. Updates (`/usr/bin/update`) replace only the pinned binary and web/ assets after checksum verification and never touch config.yaml, the database, or storage; the server applies database migrations on startup.",
+      "type": "info"
+    },
+    {
+      "text": "Database: SQLite by default (/opt/gotosocial/sqlite.db). For PostgreSQL, install/reach a PostgreSQL server yourself, set db-type to \"postgres\" plus db-address, db-port, db-user, db-password (or db-postgres-connection-string) and db-database in /opt/gotosocial/config.yaml, then restart the service. Logs: `journalctl -u gotosocial -f`. To bump the pinned release, update GOTOSOCIAL_VERSION and both SHA-256 checksums in ct/gotosocial.sh and install/gotosocial-install.sh from the new release's checksums.txt on Codeberg (v0.22.6 is the latest stable; v0.23.0 release candidates are intentionally not pinned).",
+      "type": "info"
+    }
+  ]
+}

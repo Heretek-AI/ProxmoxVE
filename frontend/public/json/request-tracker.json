@@ -1,0 +1,57 @@
+{
+    "name": "Request Tracker",
+    "slug": "request-tracker",
+    "categories": [
+        25,
+        6
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 80,
+    "documentation": "https://docs.requesttracker.com/rt/6.0.4/",
+    "website": "https://requesttracker.com/",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/request-tracker.webp",
+    "config_path": "/opt/rt6/etc/RT_SiteConfig.pm",
+    "description": "Request Tracker (RT) 6.0.4, Best Practical's enterprise ticketing system: Perl/Mason web UI served by Apache mod_fcgid (prefork MPM) at /opt/rt6, backed by a local MariaDB (rt6/rt_user) database initialized unattended with a generated superuser password.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/request-tracker.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "root",
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "The RT superuser is 'root' with a generated one-time password stored in /root/.rt-root-password (mode 0600) inside the container; the database password is also saved by setup_mariadb_db to ~/request-tracker.creds. Change the root password immediately after first login — the upstream default is never used.",
+            "type": "warning"
+        },
+        {
+            "text": "Debian 13 (trixie) ships only RT 5.0.7 (request-tracker5); request-tracker6 6.0.3 is an ITP (bug 1146013, 2026-08) and is not in stable. This installer therefore builds RT 6.0.4 from the official bestpractical.com tarball (SHA-256 pinned), installs Perl deps via `make fixdeps`, and serves it with Apache mod_fcgid (prefork MPM required).",
+            "type": "info"
+        },
+        {
+            "text": "Serves plain HTTP on port 80 with WebSecureCookies disabled so login works out of the box. Put TLS in front of Apache for production and set WebSecureCookies back to 1 in /opt/rt6/etc/RT_SiteConfig.pm.",
+            "type": "warning"
+        },
+        {
+            "text": "Email ingestion (rt-mailgate) and outbound mail are not configured by this installer; set up your MTA/aliases and RT scrips after first login. Optional features (graphviz, GPG, MFA) are not enabled.",
+            "type": "info"
+        },
+        {
+            "text": "Unattended installs can set var_rt_web_domain to pin WebDomain/WebBaseURL in RT_SiteConfig.pm; it defaults to the container IP.",
+            "type": "info"
+        }
+    ]
+}

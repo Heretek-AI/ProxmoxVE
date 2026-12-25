@@ -1,0 +1,65 @@
+{
+  "name": "Freqtrade",
+  "slug": "freqtrade",
+  "categories": [
+    23,
+    22
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://www.freqtrade.io/en/stable/",
+  "website": "https://www.freqtrade.io",
+  "logo": "https://avatars.githubusercontent.com/u/37536846?v=4",
+  "config_path": "/opt/freqtrade/user_data/config.json",
+  "description": "Freqtrade is a free and open-source Python crypto trading bot (ccxt-based, GPL-3.0) with backtesting, plotting and money-management tools, controlled via the REST API, FreqUI web interface or Telegram. This script follows upstream's documented native install path honestly (docs/installation: Python >= 3.12 venv, pip install freqtrade, freqtrade trade): it pins freqtrade 2026.11 from PyPI into an isolated venv at /opt/freqtrade/venv (uv-managed Python 3.13 under /opt/freqtrade/uv-python), installs FreqUI with upstream's own freqtrade install-ui command, seeds user_data with upstream's create-userdir (including the SampleStrategy sample strategy), and runs the bot as a hardened freqtrade systemd service serving the REST API and FreqUI on port 8080. The generated config is dry-run only: dry_run=true with a 1000 USDT simulated wallet and empty exchange keys, so no real orders are ever placed by default.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/freqtrade.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Dry-run by default - no real-money trading: the seeded /opt/freqtrade/user_data/config.json sets dry_run=true (1000 USDT fake wallet), stake 30 USDT, Binance spot, and leaves exchange key/secret empty, so the bot only ever simulates trades. To trade live you must do that yourself, deliberately: backtest a strategy you trust, disable dry-run, and paste your own exchange API key/secret (trade-only, withdrawals disabled, IP-allowlisted to this container) into the config, then restart with systemctl restart freqtrade. The installer never enables live trading and never asks for exchange credentials.",
+      "type": "warning"
+    },
+    {
+      "text": "Login: open <IP>:8080 (FreqUI) and sign in with the generated REST API credentials - username freqtrader, password in /root/freqtrade-credentials (mode 600 inside the container) and in config.json (mode 600). The jwt_secret_key (>= 32 chars) and the websocket ws_token are likewise generated at install time into config.json only; nothing secret is committed to this repository. Rotate by editing config.json and running systemctl restart freqtrade. The unauthenticated /api/v1/ping endpoint answers {\"status\":\"pong\"} once the bot is up.",
+      "type": "info"
+    },
+    {
+      "text": "Plain HTTP on the LAN: the API server binds 0.0.0.0:8080 inside the container and is authenticated with the generated username/password, but credentials and control commands still travel in cleartext HTTP. Keep this container on a trusted LAN only, front it with an HTTPS (TLS) reverse proxy before any wider exposure, and never port-forward 8080 to the internet - anyone who reaches the API with the password can start/stop the bot and force trades.",
+      "type": "warning"
+    },
+    {
+      "text": "Exchange reachability decides whether the bot starts: before the API comes up, Freqtrade must load markets from the configured exchange and it exits (systemd then restarts it every 10s) if it cannot. The default is Binance (upstream's example config), which answers HTTP 451 'restricted location' from some countries/IPs - if journalctl -u freqtrade shows that, edit exchange.name, exchange.pair_whitelist (and stake_currency if your pairs differ) in config.json to an exchange legally reachable from your location, then systemctl restart freqtrade. The installer verifies the package, config schema and SampleStrategy offline (freqtrade list-strategies) because this failure is environmental, not an install failure.",
+      "type": "warning"
+    },
+    {
+      "text": "SampleStrategy is upstream's teaching sample (RSI/MACD/ADX/TA-Lib indicators over a StaticPairList of BTC/ETH/SOL/XRP/ADA USDT pairs), seeded by freqtrade create-userdir - it is a starting point to learn on in dry-run, not a profitable strategy. Replace it with your own file in /opt/freqtrade/user_data/strategies/ and change --strategy in the systemd unit accordingly. FreqAI, hyperopt and plotting extras are not installed; add them to the venv yourself (uv pip install -p /opt/freqtrade/venv/bin/python 'freqtrade[hyperopt]') only if you need them.",
+      "type": "info"
+    },
+    {
+      "text": "All state lives in /opt/freqtrade/user_data (config.json mode 600, strategies/, the SQLite trades database tradesv3.sqlite, logs/, backtest_results/ and per-exchange candle data/) - back up that directory before updates or edits; it contains your API/JWT secrets and your full trade history. Logs: journalctl -u freqtrade -f.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run through /usr/bin/update inside the container: the newest upstream GitHub release is built in a staging venv (including FreqUI via install-ui) and your existing config is validated offline against it BEFORE anything is swapped; only then is the service stopped, the venv swapped (config and database preserved), and a bounded /api/v1/ping probe must pass or the previous venv is restored. If the service was stopped, the update leaves it stopped.",
+      "type": "info"
+    }
+  ]
+}

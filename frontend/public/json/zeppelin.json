@@ -1,0 +1,53 @@
+{
+  "name": "Apache Zeppelin",
+  "slug": "zeppelin",
+  "categories": [
+    9,
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://zeppelin.apache.org/docs/0.12.1/",
+  "website": "https://zeppelin.apache.org",
+  "logo": null,
+  "config_path": "/opt/zeppelin/current/conf/zeppelin-site.xml",
+  "description": "Apache Zeppelin is a web-based notebook for data-driven, interactive analytics with SQL, Scala, Python, R and more, including visualizations and dashboards. The script downloads the official Apache binary package (zeppelin-<version>-bin-all.tgz, SHA-512 verified against the checksum published on the Apache CDN) and runs the notebook server under systemd on port 8080 as a dedicated zeppelin system user, with notebooks persisted in /var/lib/zeppelin/notebook.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/zeppelin.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 12,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Open http://<container-ip>:8080 in your browser. There is no application login by default: the installer does not seed a shiro.ini, so Zeppelin runs with anonymous access (upstream default). Anyone who can reach port 8080 can read every notebook and run interpreters (including shell/Scala code execution as the zeppelin user). Only expose this container to a trusted LAN, and put it behind a TLS reverse proxy with authentication before reaching it from anywhere else.",
+      "type": "warning"
+    },
+    {
+      "text": "Config: /opt/zeppelin/current/conf/zeppelin-site.xml (server bind address, seeded to 0.0.0.0 so the UI is reachable from the LAN; upstream default is loopback 127.0.0.1) and /opt/zeppelin/current/conf/zeppelin-env.sh (JAVA_HOME and JVM memory; default heap 512m-1024m, raise ZEPPELIN_MEM in zeppelin-env.sh for heavy notebooks, then systemctl restart zeppelin). The service runs bin/zeppelin.sh in the foreground (Type=exec), not zeppelin-daemon.sh, so crashes surface in journalctl -u zeppelin.",
+      "type": "info"
+    },
+    {
+      "text": "Data and layout: notebooks live in /var/lib/zeppelin/notebook (the version tree's notebook/ is a symlink there, seeded with the shipped tutorial notebooks on first install), logs in /var/log/zeppelin, and each release is installed side-by-side under /opt/zeppelin/<version> with /opt/zeppelin/current pointing at the active one. Updates download and SHA-512-verify the new release before stopping the service, carry over your conf/ files (zeppelin-site.xml, zeppelin-env.sh, interpreter.json, credentials.json, shiro.ini when present), swap the current symlink, and keep the previous version tree for rollback.",
+      "type": "info"
+    },
+    {
+      "text": "Runtime: OpenJDK 21 JRE (Debian 13's current LTS; Zeppelin 0.12.x requires Java 11 or newer and was verified live on OpenJDK 21, Jetty binds 0.0.0.0:8080 and the web root answers HTTP 200). Port 8080 is plaintext HTTP with no TLS in the container. Interpreters beyond the bundled set are installed from the Zeppelin interpreter UI (which pulls jars from Maven Central) or with bin/install-interpreter.sh; Spark/Flink interpreters use Zeppelin's embedded distributions unless you set SPARK_HOME/FLINK_HOME in zeppelin-env.sh.",
+      "type": "info"
+    }
+  ]
+}

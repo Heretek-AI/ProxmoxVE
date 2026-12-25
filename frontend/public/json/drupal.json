@@ -1,0 +1,73 @@
+{
+  "name": "Drupal CMS",
+  "slug": "drupal",
+  "categories": [
+    25,
+    21
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://www.drupal.org/docs/user_guide/en/index.html",
+  "website": "https://www.drupal.org/project/drupal",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/drupal.webp",
+  "config_path": "/opt/drupal/sites/default/settings.php",
+  "description": "Drupal is the open-source modular CMS/CMF for building websites and web applications (blogs, portals, intranets, e-commerce, knowledge bases): user management, content creation/editing/publishing, customizable layouts and themes, and API-first headless support. This LXC serves the pinned official Drupal 11.5.0 release tarball (SHA-256 verified from ftp.drupal.org) from /opt/drupal via nginx + PHP 8.4-FPM on port 80, backed by MariaDB, with Drush 13.8.1 (pinned via Composer) running the unattended `site:install standard`. All state lives under /opt/drupal (settings.php, sites/default/files/, config sync directory) plus the MariaDB database; the admin password is generated at install time and recorded only in /root/drupal-credentials (mode 600).",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/drupal.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin",
+    "password": null
+  },
+  "app_vars": [
+    {
+      "name": "var_drupal_site_name",
+      "label": "Site name",
+      "type": "text",
+      "default": ""
+    },
+    {
+      "name": "var_drupal_site_email",
+      "label": "Site email (From:)",
+      "type": "text",
+      "default": ""
+    },
+    {
+      "name": "var_drupal_admin_email",
+      "label": "Admin email",
+      "type": "text",
+      "default": ""
+    }
+  ],
+  "notes": [
+    {
+      "text": "Admin login: username `admin`, password generated at install time and stored ONLY in /root/drupal-credentials inside the container (mode 600) — read it with `pct exec <id> -- cat /root/drupal-credentials` (or an SSH/console login), then change the password in Drupal (Admin > People). MariaDB credentials are in ~/drupal.creds (mode 600). Never commit either file. There is no default password shipped by the installer. Optional install-time overrides (exported before creating the container): var_drupal_site_name, var_drupal_site_email, var_drupal_admin_email (defaults: site name \"Drupal\", emails admin@example.com — Drupal's mail validator requires a dotted domain, so admin@localhost is rejected).",
+      "type": "warning"
+    },
+    {
+      "text": "Why Drupal 11.5.0 and not 12.0.0: Drupal 12.0.0 (Dec 2026) pins Symfony 8.2, and the latest stable Drush release (13.8.1) requires Symfony ^6 || ^7 — `composer require drush/drush` refuses to resolve against 12.0.0 today (verified). 11.5.0 is the latest stable Drupal 11 release, ships Symfony 7.4, satisfies Drush 13.8.1, and stays on security support until August 2027. Sites must update to 11.5 or higher before upgrading to Drupal 12 — this pin is the correct first step, not a dead end. The tarball is the legacy-project layout: the extracted tree root is the docroot served by nginx (index.php at /opt/drupal/index.php).",
+      "type": "warning"
+    },
+    {
+      "text": "Serve it properly: the container serves plain HTTP on port 80 for LAN testing. Put a TLS reverse proxy on your public hostname in front of http://<IP> for real use, and keep the container on a trusted LAN until then. Drupal records trusted hosts from the request Host header; behind a proxy, confirm the site still loads and set $settings['trusted_host_patterns'] in /opt/drupal/sites/default/settings.php if you serve multiple hostnames. Back up /opt/drupal (settings.php + sites/default/files/ + config sync) AND the MariaDB database together — either alone cannot restore the site. Drush lives at /opt/drupal/vendor/bin/drush (run as www-data: `runuser -u www-data -- /opt/drupal/vendor/bin/drush -r /opt/drupal status`).",
+      "type": "info"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: drupal-update re-downloads the pinned tarball from ftp.drupal.org, verifies its SHA-256 before touching the live tree, preserves settings.php, files/ and the config sync directory across the swap, then runs `drush updb -y` + cache rebuild against MariaDB. The ~/.drupal version marker advances only after a verified start. Outgoing mail uses PHP mail() with no relay configured — set up an SMTP relay (contributed module or system MTA) before relying on password-reset or contact-form mail. Cron: run Drupal cron via `drush cron` on a schedule (e.g. a systemd timer or host cron calling pct exec) — the installer does not schedule it for you.",
+      "type": "info"
+    }
+  ]
+}

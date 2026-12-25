@@ -1,0 +1,56 @@
+{
+  "name": "Trivy",
+  "slug": "trivy",
+  "categories": [
+    6
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": null,
+  "documentation": "https://trivy.dev/docs/latest/",
+  "website": "https://github.com/aquasecurity/trivy",
+  "logo": null,
+  "config_path": "/etc/trivy",
+  "description": "Trivy is an open-source security scanner that finds vulnerabilities, misconfigurations, secrets and SBOMs in containers, Kubernetes, code repositories and clouds. This LXC installs the official v0.77.0 release binary to /usr/local/bin/trivy, verified against the upstream SHA-256 checksums. It is a CLI tool by default and plain CLI scans use the per-user vulnerability database cache in ~/.cache/trivy; the optional client/server unit (trivy-server, loopback on port 4954, installed but not enabled) keeps its own cache in /var/cache/trivy (the filesystem cache backend permits only one process at a time, so CLI scans must not share it while the server runs).",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/trivy.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Trivy is a CLI tool: run it inside the container, for example 'trivy image --severity HIGH,CRITICAL <image>' or 'trivy fs .'. There is no web UI, by design.",
+      "type": "info"
+    },
+    {
+      "text": "The first CLI scan downloads the vulnerability database (several hundred MB) into the per-user cache (~/.cache/trivy); later scans reuse it. Run 'trivy image --download-db-only' to refresh it on demand. Do not point a CLI scan at the server unit's /var/cache/trivy while trivy-server is running: the filesystem cache backend (BoltDB) allows only one process at a time, so the CLI scan blocks on the server's lock. Keep the CLI on its own per-user cache, or use '--cache-backend memory' for image scans that must run concurrently with the server.",
+      "type": "info"
+    },
+    {
+      "text": "Optional client/server mode: 'systemctl enable --now trivy-server' serves loopback http://localhost:4954 with its own /var/cache/trivy cache, and clients on this host scan with 'trivy image --server http://localhost:4954 <image>'. The unit listens on loopback only, so remote clients need a widened --listen. The server serves plain HTTP, so before widening --listen beyond loopback set --token and put it behind a TLS-terminating proxy.",
+      "type": "warning"
+    },
+    {
+      "text": "The installer is pinned to Trivy v0.77.0 and verifies the tarball against the upstream trivy_0.77.0_checksums.txt SHA-256 before installing. Updates via /usr/bin/update re-verify against the new release's checksums file.",
+      "type": "info"
+    },
+    {
+      "text": "Scanning container images or a mounted host rootfs needs the relevant paths mounted into the container; the default unprivileged LXC has no Docker socket passthrough.",
+      "type": "warning"
+    }
+  ]
+}

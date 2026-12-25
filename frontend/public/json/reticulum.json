@@ -1,0 +1,56 @@
+{
+    "name": "Reticulum",
+    "slug": "reticulum",
+    "categories": [
+        4
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": null,
+    "documentation": "https://reticulum.network/manual/using.html",
+    "website": "https://reticulum.network/",
+    "logo": null,
+    "config_path": "/etc/reticulum/config",
+    "description": "Reticulum Network Stack transport node: a cryptography-based mesh networking stack that can carry traffic over almost any medium. This LXC installs the pinned PyPI package rns 1.6.2 into an isolated venv at /opt/reticulum/venv, seeds /etc/reticulum/config with transport enabled (enable_transport = Yes) plus a TCPServerInterface in gateway mode on port 4242 and the AutoInterface for LAN discovery, and runs rnsd as a hardened system service (system user reticulum, rnsd --config /etc/reticulum --service). There is no web interface.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/reticulum.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 1024,
+                "hdd": 6,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "No web interface. Other Reticulum hosts connect over IP with a TCPClientInterface pointing at this container: [[TCP Server Interface]] type = TCPClientInterface, enabled = yes, target_host = <container-ip>, target_port = 4242 (add it to the client's ~/.reticulum/config [interfaces] section). Nodes on the same LAN segment are also found automatically via AutoInterface (UDP multicast ports 29716 and 42671).",
+            "type": "info"
+        },
+        {
+            "text": "Transport is enabled (enable_transport = Yes): this node routes traffic for other peers, passes announces and serves path requests, so it should be stationary and always-on. Edit /etc/reticulum/config to add interfaces (UDP, serial, RNode, I2P, more TCP peers) or change settings, then run: systemctl restart reticulum. The TCP listen port is configurable at install time with var_reticulum_port (default 4242), e.g. var_reticulum_port=4243 bash ct/reticulum.sh.",
+            "type": "info"
+        },
+        {
+            "text": "Open listener: the TCPServerInterface accepts connections from any host that can reach port 4242 - there is no interface passphrase by default and the node spends CPU/bandwidth forwarding other peers' traffic. Keep it on a trusted LAN/VPN, or see the manual chapter \"Protecting Open Networks\" (network_name/passphrase IFAC) before exposing it beyond your LAN.",
+            "type": "warning"
+        },
+        {
+            "text": "Service: reticulum (systemctl status reticulum), running as the system user reticulum. Status and path tables: rnstatus and rnpath (they find /etc/reticulum automatically). Logs: rnsd --service writes to /etc/reticulum/logfile (tail -f /etc/reticulum/logfile) - journalctl -u reticulum does not contain the Reticulum log. Transport identity and storage live in /etc/reticulum/storage.",
+            "type": "info"
+        },
+        {
+            "text": "Updates run via /usr/bin/update inside the container: the new upstream release is built in a staging venv and run-checked (rnsd --version) before the service is stopped and swapped, your /etc/reticulum/config is preserved, and the previous venv stays in place until the new service proves it starts. If the service was stopped, the update leaves it stopped.",
+            "type": "info"
+        }
+    ]
+}

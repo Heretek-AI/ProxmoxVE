@@ -1,0 +1,56 @@
+{
+  "name": "Fenrus",
+  "slug": "fenrus",
+  "categories": [
+    10
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3000,
+  "documentation": "https://github.com/revenz/Fenrus/blob/master/README.md",
+  "website": "https://github.com/revenz/Fenrus",
+  "logo": "https://raw.githubusercontent.com/revenz/Fenrus/master/wwwroot/fenrus.svg",
+  "config_path": "/opt/fenrus/appsettings.json",
+  "description": "Fenrus is a personal homepage/new-tab dashboard for quick access to your apps and links, with smart app widgets, groups, search engines and themes. It is an ASP.NET Core (Blazor, .NET 10) application. Upstream publishes no binary releases (Docker images only), so this script builds the pinned upstream commit ec75b75d26d80f2dac6ad636ba0ce8f5356a1656 from source with the .NET SDK 10.0 (the same dotnet publish step as upstream's DockerfileBuild, plus the Apps tree copy its Dockerfile makes) and runs it as the unprivileged fenrus user under systemd on port 3000. All user configuration lives in the LiteDB database in /opt/fenrus/data.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/fenrus.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First run has no default user: open http://<IP>:3000 and complete the initial configuration (the /init-config page redirects there automatically). Choose a local admin username and password, or configure OAuth. The first user created becomes the administrator. Afterwards, turn off open registrations in System settings so nobody else can register on your instance.",
+      "type": "warning"
+    },
+    {
+      "text": "Health check: `curl http://<IP>:3000/` (before initial setup Fenrus answers with a redirect to /init-config; after setup it serves the dashboard/login).",
+      "type": "info"
+    },
+    {
+      "text": "All configuration and user data live in /opt/fenrus/data (LiteDB file Fenrus.db, the encryption key file encryptionkey.txt, Data Protection keys and logs; owned by the fenrus user, mode 0750). Back up this whole directory together: the database stores encrypted secrets that can only be decrypted with the matching encryption key, so losing the key makes them unrecoverable. Most settings are made in the web UI (System page); /opt/fenrus/appsettings.json only holds logging and reverse-proxy settings — edit it and run `systemctl restart fenrus` to apply.",
+      "type": "info"
+    },
+    {
+      "text": "Fenrus serves plain HTTP on port 3000 and has no built-in TLS. Keep it on a trusted network, and put it behind a TLS reverse proxy before exposing it to the internet. If you use a reverse proxy with OAuth, enable forwarded headers in /opt/fenrus/appsettings.json (ReverseProxySettings) per the upstream README.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates (`/usr/bin/update`, or `/usr/local/bin/fenrus-build <commit>`) rebuild Fenrus from the newest upstream master commit — upstream has no versioned releases or tags, only Docker images — and swap it into /opt/fenrus without touching /opt/fenrus/data. The installed commit is recorded in /opt/fenrus/.fenrus-commit. The .NET SDK stays installed for rebuilds.",
+      "type": "info"
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "name": "NestMTX",
+  "slug": "nestmtx",
+  "categories": [
+    13,
+    15
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 2000,
+  "documentation": "https://nestmtx.com/installation/docker-compose.html",
+  "website": "https://nestmtx.com/",
+  "logo": null,
+  "config_path": "/opt/nestmtx/docker-compose.yml",
+  "description": "NestMTX is an all-in-one Nest camera media gateway: it authenticates to Google Nest devices and re-streams them as RTSP, RTMP, HLS, WebRTC and SRT (bundled MediaMTX, FFmpeg and GStreamer), e.g. so Nest doorbells can feed Frigate. Upstream documents Docker as the recommended deployment and publishes only per-architecture Docker Hub images (nestmtx/amd64, nestmtx/arm64; no GitHub release binaries), so this LXC installs Docker inside the container (no host socket passthrough) and runs the pinned v1.1.1 image by digest under Docker Compose with a systemd wrapper (nestmtx.service), mirroring upstream's documented Compose example: web UI/API on port 2000 (HTTPS 2001), streaming ports 1935, 8000-8001/udp, 8189, 8554, 8888, 8889, 8890 and WebRTC RTP 10000-10100/udp, with persistent state (SQLite database and certificates) in /opt/nestmtx/data.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/nestmtx.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 12,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "nestmtx",
+    "password": "nestmtx"
+  },
+  "notes": [
+    {
+      "text": "WARNING: upstream ships a default login `nestmtx` / `nestmtx` (docs/setup/authentication). Log in at <IP>:2000 and change the password immediately, before exposing the container to any untrusted network.",
+      "type": "warning"
+    },
+    {
+      "text": "Nest integration needs your own Google credentials: upstream requires Google Cloud OAuth credentials and a Device Access Console Project ID (Smart Device Management API) before cameras can be added; the installer creates none of this for you. See the NestMTX prerequisites and credentials docs.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this LXC (installed by the installer); there is no Docker socket passthrough from the Proxmox host. The Compose stack lives in /opt/nestmtx (docker-compose.yml plus a .env holding the image pin and a generated APP_KEY, mode 0600) and is managed by the nestmtx systemd service. The image is the per-architecture upstream repo pinned as nestmtx/<arch>:v1.1.1@<digest> (amd64 sha256:663f00d16b65d78169734e0eb5d5f33bfafbb9ffb46412bc1a56536b68dc6530, arm64 sha256:60c88fad24ede90123e1d5e48282eee126f4c4306c4923e1d8823b83178f73f4); updates resolve the newest vX.Y.Z tag and its published digest from Docker Hub for the installed architecture, pull before stopping anything, refuse downgrades, and restore the previous pin and data snapshot if the new release never answers on port 2000.",
+      "type": "info"
+    },
+    {
+      "text": "All state is the bind-mounted data directory /opt/nestmtx/data (container /home/node/app/tmp: SQLite database db.sqlite3 plus the generated HTTPS certificate), owned by uid/gid 1000 as upstream requires. Back up the whole data directory together with /opt/nestmtx/.env while the service is stopped (systemctl stop nestmtx) before updating: APP_KEY in .env encrypts stored credentials, so losing it makes them unreadable, and a new version may migrate the database in place.",
+      "type": "warning"
+    },
+    {
+      "text": "Streaming endpoints (all enabled by the shipped Compose environment): RTSP 8554 (UDP RTP/RTCP 8000/8001), RTMP 1935, HLS 8888, WebRTC 8889 + 8189, SRT 8890, and WebRTC camera RTP 10000-10100/udp. Point Frigate (or another NVR) at the RTSP URL shown in the NestMTX UI. The web UI serves plain HTTP on 2000 (HTTPS on 2001 uses a self-signed certificate generated at first boot): keep it on a trusted network or behind a TLS reverse proxy, and only forward the streaming ports your NVR actually needs.",
+      "type": "warning"
+    }
+  ]
+}

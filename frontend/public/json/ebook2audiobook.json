@@ -1,0 +1,65 @@
+{
+  "name": "ebook2audiobook",
+  "slug": "ebook2audiobook",
+  "categories": [
+    13,
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 7860,
+  "documentation": "https://github.com/DrewThomasson/ebook2audiobook#docker",
+  "website": "https://github.com/DrewThomasson/ebook2audiobook",
+  "logo": null,
+  "config_path": "/opt/ebook2audiobook/docker-compose.yml",
+  "description": "ebook2audiobook (E2A) converts ebooks (epub, mobi, pdf, txt and more) to audiobooks with chapters and metadata using 50+ TTS engines, voice cloning and 1696 languages, served through a Gradio web UI on port 7860. Upstream's canonical deployment is Docker, so this LXC runs the published CPU image athomasson2/ebook2audiobook:v26.12.1-cpu (pinned by digest sha256:9e7818033369115de72ead019181e92e72ca07d59121254a6f2c1e4a4339cf15, multi-arch amd64/arm64, ~3.8 GB compressed) under Docker Compose in an unprivileged container with nesting/keyctl, with ebooks/, audiobooks/, models/, voices/ and tmp/ bind-mounted under /opt/ebook2audiobook and per-engine venvs in the e2a_venvs volume. Upstream minimums: 2 GB RAM (8 GB recommended), 1 GB VRAM with a GPU (4 GB recommended); this installer defaults to 4 vCPU / 8 GB RAM / 32 GB disk, CPU-only.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/ebook2audiobook.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 8192,
+        "hdd": 32,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "type": "info",
+      "text": "Access the Gradio Web UI at http://<IP>:7860 (no account or password is created). Upload a non-DRM, legally acquired ebook (epub/mobi give the best automatic chapter detection), pick language/TTS engine/voice and convert; finished audiobooks land in /opt/ebook2audiobook/audiobooks. Upstream: this tool is for non-DRM ebooks only — setting ebook DRM aside is your responsibility."
+    },
+    {
+      "type": "warning",
+      "text": "WARNING: the Gradio UI listens on the LAN (0.0.0.0:7860) without authentication by default. Anyone who can reach port 7860 can upload ebooks, start conversions (burning CPU for hours) and download results. Keep port 7860 on a trusted LAN/VPN or behind an authenticated reverse proxy with TLS, and never enable upstream's --share public tunnel on this service."
+    },
+    {
+      "type": "warning",
+      "text": "CPU-only by design: this LXC installs the upstream cpu image and wires no GPU. Upstream warns modern TTS engines are very slow on CPU (near-real-time conversion needs a GPU, 1 GB VRAM minimum / 4 GB recommended) and suggests lower-quality engines (YourTTS, Tacotron2, Piper) on CPU. For CUDA/ROCm/XPU/Jetson builds, run ebook2audiobook in a VM with GPU passthrough using the matching upstream image tag and device wiring — do not expect this container to see a GPU."
+    },
+    {
+      "type": "warning",
+      "text": "Heavy downloads: the ~3.8 GB (compressed) image is pulled at install in addition to the container disk, and TTS models/voices are NOT fully bundled — the engine and language models you select download on first conversion (several GB per engine/language, internet required, stored in /opt/ebook2audiobook/models; per-engine venvs persist in the e2a_venvs Docker volume). First conversions can therefore take a long time and fail or stall on metered/offline links; budget disk accordingly (32 GB default) and see upstream's tools/preload_models.py for offline pre-staging."
+    },
+    {
+      "type": "info",
+      "text": "Data and config: /opt/ebook2audiobook/docker-compose.yml and .env (the image tag+digest pin, no secrets), ebooks/, audiobooks/, models/, voices/ and tmp/ beside it, plus the e2a_venvs volume for TTS-engine venvs. Back up the /opt/ebook2audiobook directory (models are the big, slow-to-refetch part); `docker volume rm e2a_venvs` resets engine venvs, upstream-style. Docker in this unprivileged LXC relies on nesting+keyctl; if a future Proxmox update breaks Docker-in-LXC, move to a VM with Docker."
+    },
+    {
+      "type": "info",
+      "text": "Updates go through /usr/bin/update: one helper resolves the newest v<version>-cpu tag on Docker Hub, re-pins .env to that tag+digest, pulls and restarts, health-checking port 7860 and restoring the previous pin on failure (a deliberately stopped service stays stopped). An explicit older tag can be requested with var_ebook2audiobook_version=vX.Y.Z-cpu. Note the GitHub release v26.12.12 has no published cpu Docker image yet, so the pin tracks published cpu images (starting at v26.12.1-cpu), not source-release numbers."
+    },
+    {
+      "type": "warning",
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below upstream's 2 GB RAM minimum (8 GB recommended) and far below the ~3.8 GB image pull plus on-first-use model downloads, and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body."
+    }
+  ]
+}

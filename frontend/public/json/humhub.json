@@ -1,0 +1,56 @@
+{
+  "name": "HumHub",
+  "slug": "humhub",
+  "categories": [
+    25
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://docs.humhub.org/docs/admin/installation",
+  "website": "https://www.humhub.com",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/humhub.webp",
+  "config_path": "/var/www/humhub/protected/config/dynamic.php",
+  "description": "HumHub is an open-source enterprise social network and collaboration platform (spaces, posts, files, events, wikis and 80+ modules) built on PHP/Yii2. The script installs the official HumHub 1.19.5 packaged release (SHA-256 verified against the official release API) on Apache + PHP 8.4 + MariaDB inside the container and sets up the required cron jobs (cron/run and queue/run every minute).",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/humhub.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Finish setup in the browser installer at <IP>/ : run the environment checks, enter the database settings from /root/humhub-db-credentials inside the container (mode 0600: db_name=humhub, db_user=humhub, db_password=<generated>, host 127.0.0.1, port 3306), then create the administrator account.",
+      "type": "warning"
+    },
+    {
+      "text": "Never commit or share /root/humhub-db-credentials or protected/config/dynamic.php - they contain the database password. HTTPS is not configured by the installer; put the container behind a reverse proxy with TLS (e.g. Caddy/nginx) before exposing it beyond a trusted LAN, and set the site URL accordingly in HumHub administration settings.",
+      "type": "warning"
+    },
+    {
+      "text": "HumHub needs the cron jobs in /etc/cron.d/humhub (queue/run and cron/run every minute as www-data). They only do useful work once the wizard has written the database config. Configure a mail transport (SMTP) in Administration > Settings > Advanced > E-Mail; HumHub sends registration, password-recovery and notification mail through it.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run via /usr/bin/update inside the container, which follows the upstream manual-upgrade procedure: download + SHA-256 verify, overlay the new release preserving protected/config, protected/modules, uploads/ and .htaccess, then run the database and module migrations (migrate/up, module/update-all). Take a full backup of /var/www/humhub and the database before updating, and do not skip major versions.",
+      "type": "info"
+    },
+    {
+      "text": "Logs: Apache error log at /var/log/apache2/humhub_error.log, HumHub logging under Administration > Information > Logging. HumHub 1.19 requires PHP 8.2-8.5 and MariaDB 10.11+ (or MySQL 8.0+); the script installs PHP 8.4 with the required extensions (gd, exif, fileinfo, imagick) and MariaDB.",
+      "type": "info"
+    }
+  ]
+}

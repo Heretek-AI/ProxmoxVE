@@ -1,0 +1,56 @@
+{
+  "name": "OpenSearch",
+  "slug": "opensearch",
+  "categories": [
+    8
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 9200,
+  "documentation": "https://docs.opensearch.org/latest/",
+  "website": "https://opensearch.org/",
+  "logo": null,
+  "config_path": "/etc/opensearch/opensearch.yml",
+  "description": "OpenSearch is a distributed search and analytics engine (the Apache-2.0 fork of Elasticsearch) for full-text search, log analytics and observability. This script installs the official OpenSearch 3.10.1 Debian package (SHA-512 verified, bundled JDK, systemd-managed) as an unprivileged LXC with single-node discovery, a 2g JVM heap, the REST API on port 9200, and data persisted under /var/lib/opensearch. The security plugin is disabled by default and the API binds to loopback only.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/opensearch.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "WARNING: the security plugin is DISABLED by this installer (no authentication, no TLS) and anyone who can reach port 9200 can read and write data. The API binds to loopback by default, so it is reachable only from inside the container. Before setting network.host to the container IP, enable the security plugin: remove the plugins.security.disabled line from /etc/opensearch/opensearch.yml, then either run the packaged demo-configuration script with a strong OPENSEARCH_INITIAL_ADMIN_PASSWORD (demo certificates, development only) or configure your own TLS certificates and security users per the OpenSearch security documentation, then restart with `systemctl restart opensearch`. Updates preserve whichever posture the config currently declares.",
+      "type": "warning"
+    },
+    {
+      "text": "Loopback bind by default: network.host is left unset, so port 9200 answers only on 127.0.0.1. Health check from inside the container: curl plain HTTP to 127.0.0.1:9200 (switch to authenticated HTTPS after enabling the security plugin). Once network.host is set to the container IP, other hosts reach the API at <IP>:9200 (scheme depends on the security posture above).",
+      "type": "info"
+    },
+    {
+      "text": "Single-node discovery (discovery.type: single-node, cluster.name: opensearch) is appended to /etc/opensearch/opensearch.yml exactly once; duplicate settings make OpenSearch fail to start with a Duplicate Object property error, so never add the same key twice. The JVM heap is fixed at -Xms2g/-Xmx2g (half of the default 4096 MB container); adjust both lines together in /etc/opensearch/jvm.options to match a resized container, then restart the service.",
+      "type": "info"
+    },
+    {
+      "text": "OpenSearch needs vm.max_map_count >= 262144 rather than the container default. The installer writes /etc/sysctl.d/99-opensearch.conf and applies it best-effort; on an unprivileged LXC the host value may still win, in which case set vm.max_map_count=262144 on the Proxmox host (or use a privileged container). Data lives in /var/lib/opensearch, logs in /var/log/opensearch, configuration in /etc/opensearch.",
+      "type": "info"
+    },
+    {
+      "text": "OpenSearch Dashboards (port 5601) is not installed by this script; this installs the OpenSearch node only. Point an existing Dashboards instance, or other clients, at the container IP on port 9200 once network.host and the security plugin are configured.",
+      "type": "info"
+    }
+  ]
+}

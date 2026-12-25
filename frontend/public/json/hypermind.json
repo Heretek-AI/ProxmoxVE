@@ -1,0 +1,52 @@
+{
+    "name": "Hypermind",
+    "slug": "hypermind",
+    "categories": [
+        10
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18137,
+    "documentation": "https://github.com/lklynet/hypermind",
+    "website": "https://hypermind.lkly.net",
+    "logo": null,
+    "config_path": "/opt/hypermind/hypermind.env",
+    "description": "Hypermind (lklynet/hypermind): a decentralized P2P deployment counter and ephemeral chat dashboard. This LXC natively installs the latest GitHub release source with Node.js 24 (npm ci --omit=dev), patches the Express listener to honour HOST (loopback 127.0.0.1:18137 default), supervises the server via /usr/local/bin/hypermind and systemd, and gates install and update on a bounded GET /api/stats probe. Hypermind is stateless: no database, no accounts, and no secrets.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/hypermind.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 512,
+                "hdd": 4,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials and no login or account system. Open the dashboard on 127.0.0.1:18137 (proxied over HTTPS for LAN/public use); GET /api/stats returns live JSON count and totalUnique fields.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets and state: Hypermind is stateless (no database, no persistent storage). Mode-0600 /opt/hypermind/hypermind.env holds non-secret HOST/PORT/NODE_ENV and optional feature flags (ENABLE_CHAT, ENABLE_MAP, TOPIC_NAME), preserved across reinstalls.",
+            "type": "info"
+        },
+        {
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18137 in plain HTTP. For LAN or public use, set HOST/PORT in /opt/hypermind/hypermind.env, put your own TLS reverse proxy in front, and restart (systemctl restart hypermind).",
+            "type": "warning"
+        },
+        {
+            "text": "Networking and updates: the node joins Hyperswarm DHT over outbound UDP/TCP. /usr/bin/update installs the latest lklynet/hypermind release into /opt/hypermind/releases/<ver> before restarting, gates on /api/stats, and rolls back automatically on failure. Licence: MIT.",
+            "type": "info"
+        }
+    ]
+}

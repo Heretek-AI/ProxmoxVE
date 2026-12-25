@@ -1,0 +1,56 @@
+{
+    "name": "Error Pages",
+    "slug": "error-pages",
+    "categories": [
+        18
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18043,
+    "documentation": "https://github.com/tarampampam/error-pages",
+    "website": "https://github.com/tarampampam/error-pages",
+    "logo": null,
+    "config_path": "/opt/error-pages/error-pages.env",
+    "description": "Error Pages (tarampampam/error-pages 4.2.8): a tiny zero-dependency Go HTTP server that renders pretty, themeable, localized error pages (HTML/JSON/XML/plain text), plus the upstream static-page generator. This LXC consumes the Heretek-AI/homebrew-tap standalone error-pages package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs the server as a systemd service on the tap registry port 18043, bound to loopback by default. Every built-in template is embedded in the binary, so there is no database, config file, or server-side state. A bounded GET /healthz probe (HTTP 200 with body OK, the check the tap formula's own test asserts) gates both install and update, and / deliberately renders the 404 page by design.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/error-pages.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 256,
+                "hdd": 2,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials and no login of any kind. The service is a plain-HTTP backend that renders error pages on request; verify it inside the container with a GET to /healthz on 127.0.0.1:18043 (expects 200 and the body OK), or a GET to /404 for a rendered page. GET / intentionally renders the 404 page, so it is not a health check.",
+            "type": "info"
+        },
+        {
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18043 in plain HTTP (the tap formula service bind, overridable with HTTP_ADDR/HTTP_PORT in /opt/error-pages/error-pages.env). It is meant to sit behind your own TLS reverse proxy: point the proxy's catch-all route or error_page target at 127.0.0.1:18043. Do not expose the plain-HTTP bind raw to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Response-mode warning: upstream's default mode answers HTTP 200 with the rendered error body, so an intercepting reverse proxy sends the real status code itself. When error-pages is the direct backend (standalone testing, a catch-all route, a Kubernetes default backend), set SEND_SAME_HTTP_CODE=true in /opt/error-pages/error-pages.env so it returns the rendered status code, then: systemctl restart error-pages.",
+            "type": "info"
+        },
+        {
+            "text": "Customisation: every built-in template is embedded in the binary (app-down is the default HTML template; cats/connection/ghost/hacker-terminal/l7/lost-in-space/noise/orient/shuffle/win98 are also available via TEMPLATE_NAME). Drop a custom template in /opt/error-pages/templates, which lives outside the versioned tap keg so updates never clobber it, and select it with HTML_TEMPLATE / JSON_TEMPLATE / XML_TEMPLATE / PLAINTEXT_TEMPLATE in the env file (a file path, URL, or inline text, read at startup). The static generator ships as error-pages-builder: run `error-pages-builder --out /opt/error-pages/static --index` to pre-render every template.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: HTTP_ADDR, HTTP_PORT and the behaviour knobs (DEFAULT_ERROR_PAGE, TEMPLATE_NAME, ROTATION_MODE, SEND_SAME_HTTP_CODE, the *_TEMPLATE paths) live in /opt/error-pages/error-pages.env (mode 0600); apply edits with systemctl restart error-pages. Updates via /usr/bin/update run tap_pkg_update with the version pinned to the tap package (4.2.8), restart the service, and gate on the /healthz probe, rolling back to the previous version when the probe fails. The pin is deliberate: the per-package tap release ships a releases-shaped manifest that tap-pkg's latest resolution does not read, so it fails closed rather than guessing. The env file and the templates/static directories live outside the versioned keg, so updates never orphan them.",
+            "type": "info"
+        }
+    ]
+}

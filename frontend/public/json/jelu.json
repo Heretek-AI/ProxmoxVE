@@ -1,0 +1,56 @@
+{
+    "name": "Jelu",
+    "slug": "jelu",
+    "categories": [
+        13
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 11111,
+    "documentation": "https://bayang.github.io/jelu-web/",
+    "website": "https://github.com/bayang/jelu",
+    "logo": null,
+    "config_path": "/opt/jelu/jelu.env",
+    "description": "Jelu is a self-hosted book and comics tracker (a personal Goodreads): track read, currently-reading and to-read books and comics, reading events and purchases, with tags for advanced search and custom shelves, author pages, reviews, statistics and CSV/Goodreads import and export. This LXC runs the official upstream fat jar (jelu-<version>.jar from bayang/jelu releases) on Java 17 as the dedicated jelu system user, with its SQLite database, cover images and imports under /var/lib/jelu and the web UI/API on port 11111.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/jelu.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 2048,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: open http://<IP>:11111 — Jelu opens a setup wizard where you create the first user (that user becomes the admin). There are no default credentials, and the setup login stops working once the first user exists.",
+            "type": "info"
+        },
+        {
+            "text": "Data layout: SQLite database (jelu.db and jelu.log) in /var/lib/jelu/database, book/author cover images in /var/lib/jelu/files/images, CSV/import files in /var/lib/jelu/files/imports. These are set by JELU_DATABASE_PATH / JELU_FILES_IMAGES / JELU_FILES_IMPORTS in /opt/jelu/jelu.env (upstream defaults to ${user.home}/.jelu/...). Back up /var/lib/jelu while the service is stopped (or together with any journal files).",
+            "type": "info"
+        },
+        {
+            "text": "The automatic metadata search backed by calibre's fetch-ebook-metadata is NOT bundled in this installer (upstream's Docker image carries a full calibre/Qt stack for it). Manual book entry/import and the other upstream metadata providers work without it; if you install calibre yourself, set JELU_METADATA_CALIBRE_PATH in /opt/jelu/jelu.env (a commented example is included) and restart the service.",
+            "type": "warning"
+        },
+        {
+            "text": "The installer downloads the official bayang/jelu release jar over HTTPS, verifies its SHA-256 against the GitHub release asset digest before deploying, and installs Java 17 (Temurin) via the community-scripts/core setup_java helper. The service (jelu.service, systemctl status jelu) runs as the dedicated jelu system user with ProtectSystem=strict and only /var/lib/jelu writable. Updates via /usr/bin/update repeat the verified download/swap of /opt/jelu/jelu.jar; the env file and /var/lib/jelu data are preserved, and Java itself is updated with apt, not by the Jelu updater.",
+            "type": "info"
+        },
+        {
+            "text": "Upstream's default CORS setting accepts all origins (jelu.cors.allowed-origins defaults to \"*\"); if you serve Jelu behind a domain, restrict it in /opt/jelu/jelu.env (JELU_CORS_ALLOWED-ORIGINS) per the upstream configuration docs. Keep port 11111 on a trusted LAN/VPN; Jelu serves plain HTTP by default.",
+            "type": "warning"
+        }
+    ]
+}

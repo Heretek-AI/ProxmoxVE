@@ -1,25 +1,494 @@
 {
   "apps": {
+    "13-footladder": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/13-footladder.sh",
+      "install_script": "install/13-footladder-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/13-footladder.sh",
+        "install": "heretek/overlays/install/13-footladder-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "3proxy": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/3proxy.sh",
+      "install_script": "install/3proxy-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/3proxy.sh",
+        "install": "heretek/overlays/install/3proxy-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "4gaboards": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/4gaboards.sh",
+      "install_script": "install/4gaboards-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/4gaboards.sh",
+        "install": "heretek/overlays/install/4gaboards-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "activitywatch": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/activitywatch.sh",
+      "install_script": "install/activitywatch-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/activitywatch.sh",
+        "install": "heretek/overlays/install/activitywatch-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "addy-io": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/addy-io.sh",
+      "install_script": "install/addy-io-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/addy-io.sh",
+        "install": "heretek/overlays/install/addy-io-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "adsb-feeder-image": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/adsb-feeder-image.sh",
+      "install_script": "install/adsb-feeder-image-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/adsb-feeder-image.sh",
+        "install": "heretek/overlays/install/adsb-feeder-image-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "agentsview": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/agentsview.sh",
+      "install_script": "install/agentsview-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/agentsview.sh",
+        "install": "heretek/overlays/install/agentsview-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "agregarr": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/agregarr.sh",
+      "header": "ct/headers/agregarr",
+      "install_script": "install/agregarr-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/agregarr.sh",
+        "install": "heretek/overlays/install/agregarr-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
     "airconnect": {
       "classification": "heretek-override",
       "ct_script": "ct/airconnect.sh",
       "install_script": "install/airconnect-install.sh",
       "kind": "app",
+      "needs_detap": true,
       "overlay": {
         "ct": "heretek/overlays/ct/airconnect.sh",
         "install": "heretek/overlays/install/airconnect-install.sh"
       },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
       "uses_homebrew_tap": true
+    },
+    "airdcpp": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/airdcpp.sh",
+      "install_script": "install/airdcpp-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/airdcpp.sh",
+        "install": "heretek/overlays/install/airdcpp-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "akvorado": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/akvorado.sh",
+      "install_script": "install/akvorado-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/akvorado.sh",
+        "install": "heretek/overlays/install/akvorado-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "albyhub": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/albyhub.sh",
+      "install_script": "install/albyhub-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/albyhub.sh",
+        "install": "heretek/overlays/install/albyhub-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "apache-superset": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/apache-superset.sh",
+      "install_script": "install/apache-superset-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/apache-superset.sh",
+        "install": "heretek/overlays/install/apache-superset-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "appsmith": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/appsmith.sh",
+      "install_script": "install/appsmith-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/appsmith.sh",
+        "install": "heretek/overlays/install/appsmith-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "appwrite": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/appwrite.sh",
+      "install_script": "install/appwrite-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/appwrite.sh",
+        "install": "heretek/overlays/install/appwrite-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "archisteamfarm": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/archisteamfarm.sh",
+      "install_script": "install/archisteamfarm-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/archisteamfarm.sh",
+        "install": "heretek/overlays/install/archisteamfarm-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "artlite": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/artlite.sh",
+      "install_script": "install/artlite-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/artlite.sh",
+        "install": "heretek/overlays/install/artlite-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "artwork-uploader-for-plex": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/artwork-uploader-for-plex.sh",
+      "install_script": "install/artwork-uploader-for-plex-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/artwork-uploader-for-plex.sh",
+        "install": "heretek/overlays/install/artwork-uploader-for-plex-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
     },
     "atuin": {
       "classification": "heretek-exclusive",
       "ct_script": "ct/atuin.sh",
       "install_script": "install/atuin-install.sh",
       "kind": "app",
+      "needs_detap": false,
       "overlay": {
         "ct": "heretek/overlays/ct/atuin.sh",
         "install": "heretek/overlays/install/atuin-install.sh"
       },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "auto-mcs": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/auto-mcs.sh",
+      "install_script": "install/auto-mcs-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/auto-mcs.sh",
+        "install": "heretek/overlays/install/auto-mcs-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "autopve": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/autopve.sh",
+      "install_script": "install/autopve-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/autopve.sh",
+        "install": "heretek/overlays/install/autopve-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "azuracast": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/azuracast.sh",
+      "install_script": "install/azuracast-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/azuracast.sh",
+        "install": "heretek/overlays/install/azuracast-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "backstage": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/backstage.sh",
+      "install_script": "install/backstage-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/backstage.sh",
+        "install": "heretek/overlays/install/backstage-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "bettershift": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/bettershift.sh",
+      "install_script": "install/bettershift-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/bettershift.sh",
+        "install": "heretek/overlays/install/bettershift-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "bewcloud": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/bewcloud.sh",
+      "install_script": "install/bewcloud-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/bewcloud.sh",
+        "install": "heretek/overlays/install/bewcloud-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "bigbluebutton": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/bigbluebutton.sh",
+      "install_script": "install/bigbluebutton-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/bigbluebutton.sh",
+        "install": "heretek/overlays/install/bigbluebutton-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "bind9": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/bind9.sh",
+      "install_script": "install/bind9-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/bind9.sh",
+        "install": "heretek/overlays/install/bind9-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "bluesky-pds": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/bluesky-pds.sh",
+      "install_script": "install/bluesky-pds-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/bluesky-pds.sh",
+        "install": "heretek/overlays/install/bluesky-pds-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "bookshelf": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/bookshelf.sh",
+      "install_script": "install/bookshelf-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/bookshelf.sh",
+        "install": "heretek/overlays/install/bookshelf-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "brave-sync-server": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/brave-sync-server.sh",
+      "install_script": "install/brave-sync-server-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/brave-sync-server.sh",
+        "install": "heretek/overlays/install/brave-sync-server-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "browserless": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/browserless.sh",
+      "install_script": "install/browserless-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/browserless.sh",
+        "install": "heretek/overlays/install/browserless-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "bulwark-mail": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/bulwark-mail.sh",
+      "install_script": "install/bulwark-mail-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/bulwark-mail.sh",
+        "install": "heretek/overlays/install/bulwark-mail-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "cacti": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/cacti.sh",
+      "install_script": "install/cacti-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/cacti.sh",
+        "install": "heretek/overlays/install/cacti-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "cal-com": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/cal-com.sh",
+      "install_script": "install/cal-com-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/cal-com.sh",
+        "install": "heretek/overlays/install/cal-com-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "canvas-lms": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/canvas-lms.sh",
+      "install_script": "install/canvas-lms-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/canvas-lms.sh",
+        "install": "heretek/overlays/install/canvas-lms-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
       "uses_homebrew_tap": false
     },
     "chandra-ocr": {
@@ -27,21 +496,1162 @@
       "ct_script": "ct/chandra-ocr.sh",
       "install_script": "install/chandra-ocr-install.sh",
       "kind": "app",
+      "needs_detap": true,
       "overlay": {
         "ct": "heretek/overlays/ct/chandra-ocr.sh",
         "install": "heretek/overlays/install/chandra-ocr-install.sh"
       },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
       "uses_homebrew_tap": true
+    },
+    "chibisafe": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/chibisafe.sh",
+      "install_script": "install/chibisafe-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/chibisafe.sh",
+        "install": "heretek/overlays/install/chibisafe-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "chiefonboarding": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/chiefonboarding.sh",
+      "install_script": "install/chiefonboarding-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/chiefonboarding.sh",
+        "install": "heretek/overlays/install/chiefonboarding-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "claper": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/claper.sh",
+      "install_script": "install/claper-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/claper.sh",
+        "install": "heretek/overlays/install/claper-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "clipcascade": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/clipcascade.sh",
+      "install_script": "install/clipcascade-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/clipcascade.sh",
+        "install": "heretek/overlays/install/clipcascade-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "cloudbeaver": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/cloudbeaver.sh",
+      "install_script": "install/cloudbeaver-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/cloudbeaver.sh",
+        "install": "heretek/overlays/install/cloudbeaver-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "cloudflare-mesh": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/cloudflare-mesh.sh",
+      "install_script": "install/cloudflare-mesh-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/cloudflare-mesh.sh",
+        "install": "heretek/overlays/install/cloudflare-mesh-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "cobalt": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/cobalt.sh",
+      "install_script": "install/cobalt-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/cobalt.sh",
+        "install": "heretek/overlays/install/cobalt-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "code-server": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/code-server.sh",
+      "install_script": "install/code-server-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/code-server.sh",
+        "install": "heretek/overlays/install/code-server-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "codeproject-ai": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/codeproject-ai.sh",
+      "install_script": "install/codeproject-ai-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/codeproject-ai.sh",
+        "install": "heretek/overlays/install/codeproject-ai-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "codex": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/codex.sh",
+      "install_script": "install/codex-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/codex.sh",
+        "install": "heretek/overlays/install/codex-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "colibri": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/colibri.sh",
+      "install_script": "install/colibri-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/colibri.sh",
+        "install": "heretek/overlays/install/colibri-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "consul": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/consul.sh",
+      "install_script": "install/consul-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/consul.sh",
+        "install": "heretek/overlays/install/consul-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "corteza": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/corteza.sh",
+      "install_script": "install/corteza-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/corteza.sh",
+        "install": "heretek/overlays/install/corteza-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "crawlab": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/crawlab.sh",
+      "install_script": "install/crawlab-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/crawlab.sh",
+        "install": "heretek/overlays/install/crawlab-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "cron-job": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/cron-job.sh",
+      "install_script": "install/cron-job-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/cron-job.sh",
+        "install": "heretek/overlays/install/cron-job-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "crosswatch": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/crosswatch.sh",
+      "install_script": "install/crosswatch-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/crosswatch.sh",
+        "install": "heretek/overlays/install/crosswatch-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "crucible": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/crucible.sh",
+      "install_script": "install/crucible-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/crucible.sh",
+        "install": "heretek/overlays/install/crucible-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "ctrlpanel": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/ctrlpanel.sh",
+      "install_script": "install/ctrlpanel-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/ctrlpanel.sh",
+        "install": "heretek/overlays/install/ctrlpanel-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "cyberpanel": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/cyberpanel.sh",
+      "install_script": "install/cyberpanel-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/cyberpanel.sh",
+        "install": "heretek/overlays/install/cyberpanel-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "daloradius": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/daloradius.sh",
+      "install_script": "install/daloradius-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/daloradius.sh",
+        "install": "heretek/overlays/install/daloradius-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "dasharr": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/dasharr.sh",
+      "install_script": "install/dasharr-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/dasharr.sh",
+        "install": "heretek/overlays/install/dasharr-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "ddev": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/ddev.sh",
+      "install_script": "install/ddev-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/ddev.sh",
+        "install": "heretek/overlays/install/ddev-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "deceptifeed": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/deceptifeed.sh",
+      "install_script": "install/deceptifeed-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/deceptifeed.sh",
+        "install": "heretek/overlays/install/deceptifeed-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "decluttarr": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/decluttarr.sh",
+      "install_script": "install/decluttarr-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/decluttarr.sh",
+        "install": "heretek/overlays/install/decluttarr-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "deepdetect": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/deepdetect.sh",
+      "install_script": "install/deepdetect-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/deepdetect.sh",
+        "install": "heretek/overlays/install/deepdetect-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "devolutions-gateway": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/devolutions-gateway.sh",
+      "install_script": "install/devolutions-gateway-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/devolutions-gateway.sh",
+        "install": "heretek/overlays/install/devolutions-gateway-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "diskover-ce": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/diskover-ce.sh",
+      "install_script": "install/diskover-ce-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/diskover-ce.sh",
+        "install": "heretek/overlays/install/diskover-ce-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "distributed-llama": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/distributed-llama.sh",
+      "install_script": "install/distributed-llama-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/distributed-llama.sh",
+        "install": "heretek/overlays/install/distributed-llama-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "dmarc-report-viewer": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/dmarc-report-viewer.sh",
+      "install_script": "install/dmarc-report-viewer-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/dmarc-report-viewer.sh",
+        "install": "heretek/overlays/install/dmarc-report-viewer-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "docusaurus": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/docusaurus.sh",
+      "install_script": "install/docusaurus-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/docusaurus.sh",
+        "install": "heretek/overlays/install/docusaurus-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "dograh": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/dograh.sh",
+      "install_script": "install/dograh-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/dograh.sh",
+        "install": "heretek/overlays/install/dograh-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "dozzle": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/dozzle.sh",
+      "install_script": "install/dozzle-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/dozzle.sh",
+        "install": "heretek/overlays/install/dozzle-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "drop": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/drop.sh",
+      "header": "ct/headers/drop",
+      "install_script": "install/drop-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/drop.sh",
+        "install": "heretek/overlays/install/drop-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "drupal": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/drupal.sh",
+      "install_script": "install/drupal-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/drupal.sh",
+        "install": "heretek/overlays/install/drupal-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "duplistatus": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/duplistatus.sh",
+      "install_script": "install/duplistatus-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/duplistatus.sh",
+        "install": "heretek/overlays/install/duplistatus-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "ebook2audiobook": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/ebook2audiobook.sh",
+      "install_script": "install/ebook2audiobook-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/ebook2audiobook.sh",
+        "install": "heretek/overlays/install/ebook2audiobook-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "ecowitt2mqtt": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/ecowitt2mqtt.sh",
+      "install_script": "install/ecowitt2mqtt-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/ecowitt2mqtt.sh",
+        "install": "heretek/overlays/install/ecowitt2mqtt-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "element-web": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/element-web.sh",
+      "install_script": "install/element-web-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/element-web.sh",
+        "install": "heretek/overlays/install/element-web-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "enshrouded": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/enshrouded.sh",
+      "install_script": "install/enshrouded-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/enshrouded.sh",
+        "install": "heretek/overlays/install/enshrouded-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "ente-io": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/ente-io.sh",
+      "install_script": "install/ente-io-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/ente-io.sh",
+        "install": "heretek/overlays/install/ente-io-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "error-pages": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/error-pages.sh",
+      "install_script": "install/error-pages-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/error-pages.sh",
+        "install": "heretek/overlays/install/error-pages-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "etcd": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/etcd.sh",
+      "install_script": "install/etcd-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/etcd.sh",
+        "install": "heretek/overlays/install/etcd-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "etesync": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/etesync.sh",
+      "install_script": "install/etesync-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/etesync.sh",
+        "install": "heretek/overlays/install/etesync-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "ever-gauzy": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/ever-gauzy.sh",
+      "install_script": "install/ever-gauzy-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/ever-gauzy.sh",
+        "install": "heretek/overlays/install/ever-gauzy-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "exo": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/exo.sh",
+      "install_script": "install/exo-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/exo.sh",
+        "install": "heretek/overlays/install/exo-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "fail2ban": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/fail2ban.sh",
+      "install_script": "install/fail2ban-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/fail2ban.sh",
+        "install": "heretek/overlays/install/fail2ban-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "farmos": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/farmos.sh",
+      "install_script": "install/farmos-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/farmos.sh",
+        "install": "heretek/overlays/install/farmos-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "faved": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/faved.sh",
+      "install_script": "install/faved-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/faved.sh",
+        "install": "heretek/overlays/install/faved-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "fenrus": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/fenrus.sh",
+      "install_script": "install/fenrus-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/fenrus.sh",
+        "install": "heretek/overlays/install/fenrus-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
     },
     "ferron": {
       "classification": "heretek-exclusive",
       "ct_script": "ct/ferron.sh",
       "install_script": "install/ferron-install.sh",
       "kind": "app",
+      "needs_detap": false,
       "overlay": {
         "ct": "heretek/overlays/ct/ferron.sh",
         "install": "heretek/overlays/install/ferron-install.sh"
       },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "fider": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/fider.sh",
+      "install_script": "install/fider-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/fider.sh",
+        "install": "heretek/overlays/install/fider-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "filegator": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/filegator.sh",
+      "install_script": "install/filegator-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/filegator.sh",
+        "install": "heretek/overlays/install/filegator-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "filerise": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/filerise.sh",
+      "install_script": "install/filerise-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/filerise.sh",
+        "install": "heretek/overlays/install/filerise-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "files-gallery": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/files-gallery.sh",
+      "install_script": "install/files-gallery-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/files-gallery.sh",
+        "install": "heretek/overlays/install/files-gallery-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "firefly-pico": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/firefly-pico.sh",
+      "install_script": "install/firefly-pico-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/firefly-pico.sh",
+        "install": "heretek/overlays/install/firefly-pico-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "fluidd": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/fluidd.sh",
+      "install_script": "install/fluidd-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/fluidd.sh",
+        "install": "heretek/overlays/install/fluidd-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "fog-project": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/fog-project.sh",
+      "install_script": "install/fog-project-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/fog-project.sh",
+        "install": "heretek/overlays/install/fog-project-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "fossbilling": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/fossbilling.sh",
+      "install_script": "install/fossbilling-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/fossbilling.sh",
+        "install": "heretek/overlays/install/fossbilling-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "frappe-crm": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/frappe-crm.sh",
+      "install_script": "install/frappe-crm-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/frappe-crm.sh",
+        "install": "heretek/overlays/install/frappe-crm-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "frappe-hr": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/frappe-hr.sh",
+      "install_script": "install/frappe-hr-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/frappe-hr.sh",
+        "install": "heretek/overlays/install/frappe-hr-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "fredy": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/fredy.sh",
+      "install_script": "install/fredy-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/fredy.sh",
+        "install": "heretek/overlays/install/fredy-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "free-games-claimer": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/free-games-claimer.sh",
+      "install_script": "install/free-games-claimer-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/free-games-claimer.sh",
+        "install": "heretek/overlays/install/free-games-claimer-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "freenet": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/freenet.sh",
+      "install_script": "install/freenet-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/freenet.sh",
+        "install": "heretek/overlays/install/freenet-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "freqtrade": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/freqtrade.sh",
+      "install_script": "install/freqtrade-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/freqtrade.sh",
+        "install": "heretek/overlays/install/freqtrade-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "friendica": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/friendica.sh",
+      "install_script": "install/friendica-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/friendica.sh",
+        "install": "heretek/overlays/install/friendica-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "fusionpbx": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/fusionpbx.sh",
+      "install_script": "install/fusionpbx-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/fusionpbx.sh",
+        "install": "heretek/overlays/install/fusionpbx-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "gamehub-backlog": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/gamehub-backlog.sh",
+      "install_script": "install/gamehub-backlog-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/gamehub-backlog.sh",
+        "install": "heretek/overlays/install/gamehub-backlog-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "gamevault": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/gamevault.sh",
+      "install_script": "install/gamevault-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/gamevault.sh",
+        "install": "heretek/overlays/install/gamevault-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "gaseous-server": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/gaseous-server.sh",
+      "install_script": "install/gaseous-server-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/gaseous-server.sh",
+        "install": "heretek/overlays/install/gaseous-server-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "genieacs": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/genieacs.sh",
+      "install_script": "install/genieacs-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/genieacs.sh",
+        "install": "heretek/overlays/install/genieacs-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "gerbera": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/gerbera.sh",
+      "install_script": "install/gerbera-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/gerbera.sh",
+        "install": "heretek/overlays/install/gerbera-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "get-iplayer": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/get-iplayer.sh",
+      "install_script": "install/get-iplayer-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/get-iplayer.sh",
+        "install": "heretek/overlays/install/get-iplayer-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "github-self-hosted-runner": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/github-self-hosted-runner.sh",
+      "install_script": "install/github-self-hosted-runner-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/github-self-hosted-runner.sh",
+        "install": "heretek/overlays/install/github-self-hosted-runner-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "gitlab-runner": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/gitlab-runner.sh",
+      "install_script": "install/gitlab-runner-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/gitlab-runner.sh",
+        "install": "heretek/overlays/install/gitlab-runner-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "glass-keep": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/glass-keep.sh",
+      "install_script": "install/glass-keep-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/glass-keep.sh",
+        "install": "heretek/overlays/install/glass-keep-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "gnu-health": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/gnu-health.sh",
+      "install_script": "install/gnu-health-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/gnu-health.sh",
+        "install": "heretek/overlays/install/gnu-health-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "gonic": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/gonic.sh",
+      "install_script": "install/gonic-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/gonic.sh",
+        "install": "heretek/overlays/install/gonic-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "gotosocial": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/gotosocial.sh",
+      "install_script": "install/gotosocial-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/gotosocial.sh",
+        "install": "heretek/overlays/install/gotosocial-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "grafana-alloy": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/grafana-alloy.sh",
+      "install_script": "install/grafana-alloy-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/grafana-alloy.sh",
+        "install": "heretek/overlays/install/grafana-alloy-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "graphite": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/graphite.sh",
+      "install_script": "install/graphite-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/graphite.sh",
+        "install": "heretek/overlays/install/graphite-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "greenbone": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/greenbone.sh",
+      "install_script": "install/greenbone-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/greenbone.sh",
+        "install": "heretek/overlays/install/greenbone-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "gsqhalo": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/gsqhalo.sh",
+      "install_script": "install/gsqhalo-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/gsqhalo.sh",
+        "install": "heretek/overlays/install/gsqhalo-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
       "uses_homebrew_tap": false
     },
     "gufo": {
@@ -49,46 +1659,1406 @@
       "ct_script": "ct/gufo.sh",
       "install_script": "install/gufo-install.sh",
       "kind": "app",
+      "needs_detap": true,
       "overlay": {
         "ct": "heretek/overlays/ct/gufo.sh",
         "install": "heretek/overlays/install/gufo-install.sh"
       },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
       "uses_homebrew_tap": true
+    },
+    "hanko": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/hanko.sh",
+      "install_script": "install/hanko-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/hanko.sh",
+        "install": "heretek/overlays/install/hanko-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "happydeliver": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/happydeliver.sh",
+      "install_script": "install/happydeliver-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/happydeliver.sh",
+        "install": "heretek/overlays/install/happydeliver-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "harbor": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/harbor.sh",
+      "install_script": "install/harbor-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/harbor.sh",
+        "install": "heretek/overlays/install/harbor-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "headphones": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/headphones.sh",
+      "install_script": "install/headphones-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/headphones.sh",
+        "install": "heretek/overlays/install/headphones-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "hermes": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/hermes.sh",
+      "install_script": "install/hermes-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/hermes.sh",
+        "install": "heretek/overlays/install/hermes-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "hestiacp": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/hestiacp.sh",
+      "install_script": "install/hestiacp-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/hestiacp.sh",
+        "install": "heretek/overlays/install/hestiacp-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
     },
     "hickory-dns": {
       "classification": "heretek-exclusive",
       "ct_script": "ct/hickory-dns.sh",
       "install_script": "install/hickory-dns-install.sh",
       "kind": "app",
+      "needs_detap": true,
       "overlay": {
         "ct": "heretek/overlays/ct/hickory-dns.sh",
         "install": "heretek/overlays/install/hickory-dns-install.sh"
       },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
       "uses_homebrew_tap": true
+    },
+    "hievents": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/hievents.sh",
+      "install_script": "install/hievents-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/hievents.sh",
+        "install": "heretek/overlays/install/hievents-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "homechart": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/homechart.sh",
+      "install_script": "install/homechart-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/homechart.sh",
+        "install": "heretek/overlays/install/homechart-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "huginn": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/huginn.sh",
+      "install_script": "install/huginn-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/huginn.sh",
+        "install": "heretek/overlays/install/huginn-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "huly": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/huly.sh",
+      "install_script": "install/huly-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/huly.sh",
+        "install": "heretek/overlays/install/huly-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "humhub": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/humhub.sh",
+      "install_script": "install/humhub-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/humhub.sh",
+        "install": "heretek/overlays/install/humhub-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "hydra": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/hydra.sh",
+      "install_script": "install/hydra-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/hydra.sh",
+        "install": "heretek/overlays/install/hydra-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "hypermind": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/hypermind.sh",
+      "install_script": "install/hypermind-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/hypermind.sh",
+        "install": "heretek/overlays/install/hypermind-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "i2pd": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/i2pd.sh",
+      "install_script": "install/i2pd-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/i2pd.sh",
+        "install": "heretek/overlays/install/i2pd-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "icecast": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/icecast.sh",
+      "install_script": "install/icecast-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/icecast.sh",
+        "install": "heretek/overlays/install/icecast-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "icinga2": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/icinga2.sh",
+      "install_script": "install/icinga2-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/icinga2.sh",
+        "install": "heretek/overlays/install/icinga2-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "imgproxy": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/imgproxy.sh",
+      "install_script": "install/imgproxy-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/imgproxy.sh",
+        "install": "heretek/overlays/install/imgproxy-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "immich-power-tools": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/immich-power-tools.sh",
+      "install_script": "install/immich-power-tools-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/immich-power-tools.sh",
+        "install": "heretek/overlays/install/immich-power-tools-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "inbox-zero": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/inbox-zero.sh",
+      "install_script": "install/inbox-zero-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/inbox-zero.sh",
+        "install": "heretek/overlays/install/inbox-zero-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "initiative": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/initiative.sh",
+      "install_script": "install/initiative-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/initiative.sh",
+        "install": "heretek/overlays/install/initiative-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "intelowl": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/intelowl.sh",
+      "install_script": "install/intelowl-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/intelowl.sh",
+        "install": "heretek/overlays/install/intelowl-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "invoiceplane": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/invoiceplane.sh",
+      "install_script": "install/invoiceplane-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/invoiceplane.sh",
+        "install": "heretek/overlays/install/invoiceplane-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "invokeai": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/invokeai.sh",
+      "install_script": "install/invokeai-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/invokeai.sh",
+        "install": "heretek/overlays/install/invokeai-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "iperf3": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/iperf3.sh",
+      "install_script": "install/iperf3-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/iperf3.sh",
+        "install": "heretek/overlays/install/iperf3-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "iredmail": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/iredmail.sh",
+      "install_script": "install/iredmail-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/iredmail.sh",
+        "install": "heretek/overlays/install/iredmail-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "isc-kea-dhcp-stork": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/isc-kea-dhcp-stork.sh",
+      "install_script": "install/isc-kea-dhcp-stork-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/isc-kea-dhcp-stork.sh",
+        "install": "heretek/overlays/install/isc-kea-dhcp-stork-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "itop": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/itop.sh",
+      "install_script": "install/itop-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/itop.sh",
+        "install": "heretek/overlays/install/itop-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "janitorr": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/janitorr.sh",
+      "install_script": "install/janitorr-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/janitorr.sh",
+        "install": "heretek/overlays/install/janitorr-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "jellyfin-vue": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/jellyfin-vue.sh",
+      "install_script": "install/jellyfin-vue-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/jellyfin-vue.sh",
+        "install": "heretek/overlays/install/jellyfin-vue-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "jellyplex-watched": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/jellyplex-watched.sh",
+      "install_script": "install/jellyplex-watched-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/jellyplex-watched.sh",
+        "install": "heretek/overlays/install/jellyplex-watched-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "jelu": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/jelu.sh",
+      "install_script": "install/jelu-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/jelu.sh",
+        "install": "heretek/overlays/install/jelu-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "jfa-go": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/jfa-go.sh",
+      "install_script": "install/jfa-go-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/jfa-go.sh",
+        "install": "heretek/overlays/install/jfa-go-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "k3s": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/k3s.sh",
+      "install_script": "install/k3s-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/k3s.sh",
+        "install": "heretek/overlays/install/k3s-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "kali": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/kali.sh",
+      "header": "ct/headers/kali",
+      "install_script": "install/kali-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/kali.sh",
+        "install": "heretek/overlays/install/kali-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "kea-dhcp": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/kea-dhcp.sh",
+      "install_script": "install/kea-dhcp-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/kea-dhcp.sh",
+        "install": "heretek/overlays/install/kea-dhcp-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "keila": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/keila.sh",
+      "install_script": "install/keila-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/keila.sh",
+        "install": "heretek/overlays/install/keila-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "kener": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/kener.sh",
+      "install_script": "install/kener-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/kener.sh",
+        "install": "heretek/overlays/install/kener-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "keto": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/keto.sh",
+      "install_script": "install/keto-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/keto.sh",
+        "install": "heretek/overlays/install/keto-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "koha": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/koha.sh",
+      "install_script": "install/koha-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/koha.sh",
+        "install": "heretek/overlays/install/koha-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "koito": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/koito.sh",
+      "install_script": "install/koito-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/koito.sh",
+        "install": "heretek/overlays/install/koito-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "komf": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/komf.sh",
+      "install_script": "install/komf-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/komf.sh",
+        "install": "heretek/overlays/install/komf-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "kratos": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/kratos.sh",
+      "install_script": "install/kratos-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/kratos.sh",
+        "install": "heretek/overlays/install/kratos-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "kurrier": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/kurrier.sh",
+      "install_script": "install/kurrier-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/kurrier.sh",
+        "install": "heretek/overlays/install/kurrier-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
     },
     "kyojin": {
       "classification": "heretek-exclusive",
       "ct_script": "ct/kyojin.sh",
       "install_script": "install/kyojin-install.sh",
       "kind": "app",
+      "needs_detap": false,
       "overlay": {
         "ct": "heretek/overlays/ct/kyojin.sh",
         "install": "heretek/overlays/install/kyojin-install.sh"
       },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
       "uses_homebrew_tap": false
+    },
+    "labca": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/labca.sh",
+      "install_script": "install/labca-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/labca.sh",
+        "install": "heretek/overlays/install/labca-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "lampa": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/lampa.sh",
+      "install_script": "install/lampa-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/lampa.sh",
+        "install": "heretek/overlays/install/lampa-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "lasuite-docs": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/lasuite-docs.sh",
+      "install_script": "install/lasuite-docs-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/lasuite-docs.sh",
+        "install": "heretek/overlays/install/lasuite-docs-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "lemmy": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/lemmy.sh",
+      "install_script": "install/lemmy-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/lemmy.sh",
+        "install": "heretek/overlays/install/lemmy-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
     },
     "libosmos": {
       "classification": "heretek-exclusive",
       "ct_script": "ct/libosmos.sh",
       "install_script": "install/libosmos-install.sh",
       "kind": "app",
+      "needs_detap": false,
       "overlay": {
         "ct": "heretek/overlays/ct/libosmos.sh",
         "install": "heretek/overlays/install/libosmos-install.sh"
       },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
       "support_files": [
         "install/libosmos-update.sh"
       ],
+      "uses_homebrew_tap": false
+    },
+    "librebooking": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/librebooking.sh",
+      "install_script": "install/librebooking-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/librebooking.sh",
+        "install": "heretek/overlays/install/librebooking-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "lifeforge": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/lifeforge.sh",
+      "install_script": "install/lifeforge-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/lifeforge.sh",
+        "install": "heretek/overlays/install/lifeforge-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "lightrag": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/lightrag.sh",
+      "install_script": "install/lightrag-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/lightrag.sh",
+        "install": "heretek/overlays/install/lightrag-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "linux-malware-detect": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/linux-malware-detect.sh",
+      "install_script": "install/linux-malware-detect-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/linux-malware-detect.sh",
+        "install": "heretek/overlays/install/linux-malware-detect-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "linuxgsm": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/linuxgsm.sh",
+      "install_script": "install/linuxgsm-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/linuxgsm.sh",
+        "install": "heretek/overlays/install/linuxgsm-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "littlelink": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/littlelink.sh",
+      "install_script": "install/littlelink-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/littlelink.sh",
+        "install": "heretek/overlays/install/littlelink-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "llamacpp": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/llamacpp.sh",
+      "header": "ct/headers/llamacpp",
+      "install_script": "install/llamacpp-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/llamacpp.sh",
+        "install": "heretek/overlays/install/llamacpp-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "llmgateway": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/llmgateway.sh",
+      "install_script": "install/llmgateway-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/llmgateway.sh",
+        "install": "heretek/overlays/install/llmgateway-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "local-deep-research": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/local-deep-research.sh",
+      "install_script": "install/local-deep-research-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/local-deep-research.sh",
+        "install": "heretek/overlays/install/local-deep-research-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "localrecall": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/localrecall.sh",
+      "header": "ct/headers/localrecall",
+      "install_script": "install/localrecall-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/localrecall.sh",
+        "install": "heretek/overlays/install/localrecall-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "lookyloo": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/lookyloo.sh",
+      "install_script": "install/lookyloo-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/lookyloo.sh",
+        "install": "heretek/overlays/install/lookyloo-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "loops": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/loops.sh",
+      "install_script": "install/loops-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/loops.sh",
+        "install": "heretek/overlays/install/loops-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "lootscraper": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/lootscraper.sh",
+      "install_script": "install/lootscraper-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/lootscraper.sh",
+        "install": "heretek/overlays/install/lootscraper-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "m3u-editor": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/m3u-editor.sh",
+      "install_script": "install/m3u-editor-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/m3u-editor.sh",
+        "install": "heretek/overlays/install/m3u-editor-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "mailu": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/mailu.sh",
+      "install_script": "install/mailu-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/mailu.sh",
+        "install": "heretek/overlays/install/mailu-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "maloja": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/maloja.sh",
+      "install_script": "install/maloja-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/maloja.sh",
+        "install": "heretek/overlays/install/maloja-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "mantisbt": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/mantisbt.sh",
+      "install_script": "install/mantisbt-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/mantisbt.sh",
+        "install": "heretek/overlays/install/mantisbt-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "maptoposter": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/maptoposter.sh",
+      "install_script": "install/maptoposter-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/maptoposter.sh",
+        "install": "heretek/overlays/install/maptoposter-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "mausbot": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/mausbot.sh",
+      "install_script": "install/mausbot-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/mausbot.sh",
+        "install": "heretek/overlays/install/mausbot-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "mautic": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/mautic.sh",
+      "install_script": "install/mautic-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/mautic.sh",
+        "install": "heretek/overlays/install/mautic-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "mcaptcha": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/mcaptcha.sh",
+      "install_script": "install/mcaptcha-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/mcaptcha.sh",
+        "install": "heretek/overlays/install/mcaptcha-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "mcphub": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/mcphub.sh",
+      "header": "ct/headers/mcphub",
+      "install_script": "install/mcphub-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/mcphub.sh",
+        "install": "heretek/overlays/install/mcphub-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "mediacms": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/mediacms.sh",
+      "install_script": "install/mediacms-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/mediacms.sh",
+        "install": "heretek/overlays/install/mediacms-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "mediathekviewweb": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/mediathekviewweb.sh",
+      "install_script": "install/mediathekviewweb-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/mediathekviewweb.sh",
+        "install": "heretek/overlays/install/mediathekviewweb-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "memtly": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/memtly.sh",
+      "install_script": "install/memtly-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/memtly.sh",
+        "install": "heretek/overlays/install/memtly-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "mend-renovate-ce": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/mend-renovate-ce.sh",
+      "install_script": "install/mend-renovate-ce-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/mend-renovate-ce.sh",
+        "install": "heretek/overlays/install/mend-renovate-ce-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "mermaid-live-editor": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/mermaid-live-editor.sh",
+      "install_script": "install/mermaid-live-editor-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/mermaid-live-editor.sh",
+        "install": "heretek/overlays/install/mermaid-live-editor-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "mindwtr-cloud": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/mindwtr-cloud.sh",
+      "install_script": "install/mindwtr-cloud-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/mindwtr-cloud.sh",
+        "install": "heretek/overlays/install/mindwtr-cloud-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "minecraft-server": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/minecraft-server.sh",
+      "install_script": "install/minecraft-server-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/minecraft-server.sh",
+        "install": "heretek/overlays/install/minecraft-server-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "mira": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/mira.sh",
+      "install_script": "install/mira-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/mira.sh",
+        "install": "heretek/overlays/install/mira-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "misp": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/misp.sh",
+      "install_script": "install/misp-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/misp.sh",
+        "install": "heretek/overlays/install/misp-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "mollysocket": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/mollysocket.sh",
+      "install_script": "install/mollysocket-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/mollysocket.sh",
+        "install": "heretek/overlays/install/mollysocket-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "moltis": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/moltis.sh",
+      "install_script": "install/moltis-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/moltis.sh",
+        "install": "heretek/overlays/install/moltis-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "moodle": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/moodle.sh",
+      "install_script": "install/moodle-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/moodle.sh",
+        "install": "heretek/overlays/install/moodle-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "mopidy": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/mopidy.sh",
+      "install_script": "install/mopidy-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/mopidy.sh",
+        "install": "heretek/overlays/install/mopidy-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "movary": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/movary.sh",
+      "install_script": "install/movary-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/movary.sh",
+        "install": "heretek/overlays/install/movary-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "multi-scrobbler": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/multi-scrobbler.sh",
+      "install_script": "install/multi-scrobbler-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/multi-scrobbler.sh",
+        "install": "heretek/overlays/install/multi-scrobbler-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "musicbrainz-server": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/musicbrainz-server.sh",
+      "install_script": "install/musicbrainz-server-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/musicbrainz-server.sh",
+        "install": "heretek/overlays/install/musicbrainz-server-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "mydrive": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/mydrive.sh",
+      "install_script": "install/mydrive-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/mydrive.sh",
+        "install": "heretek/overlays/install/mydrive-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "mysterium": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/mysterium.sh",
+      "install_script": "install/mysterium-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/mysterium.sh",
+        "install": "heretek/overlays/install/mysterium-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "mythtv": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/mythtv.sh",
+      "install_script": "install/mythtv-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/mythtv.sh",
+        "install": "heretek/overlays/install/mythtv-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "nats": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/nats.sh",
+      "install_script": "install/nats-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/nats.sh",
+        "install": "heretek/overlays/install/nats-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "nautobot": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/nautobot.sh",
+      "install_script": "install/nautobot-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/nautobot.sh",
+        "install": "heretek/overlays/install/nautobot-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "neodesk": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/neodesk.sh",
+      "install_script": "install/neodesk-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/neodesk.sh",
+        "install": "heretek/overlays/install/neodesk-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "nestmtx": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/nestmtx.sh",
+      "install_script": "install/nestmtx-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/nestmtx.sh",
+        "install": "heretek/overlays/install/nestmtx-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "netmaker": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/netmaker.sh",
+      "install_script": "install/netmaker-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/netmaker.sh",
+        "install": "heretek/overlays/install/netmaker-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "networking-toolbox": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/networking-toolbox.sh",
+      "install_script": "install/networking-toolbox-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/networking-toolbox.sh",
+        "install": "heretek/overlays/install/networking-toolbox-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "nexroll": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/nexroll.sh",
+      "install_script": "install/nexroll-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/nexroll.sh",
+        "install": "heretek/overlays/install/nexroll-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "nexus": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/nexus.sh",
+      "install_script": "install/nexus-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/nexus.sh",
+        "install": "heretek/overlays/install/nexus-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
       "uses_homebrew_tap": false
     },
     "node64": {
@@ -96,10 +3066,897 @@
       "ct_script": "ct/node64.sh",
       "install_script": "install/node64-install.sh",
       "kind": "app",
+      "needs_detap": false,
       "overlay": {
         "ct": "heretek/overlays/ct/node64.sh",
         "install": "heretek/overlays/install/node64-install.sh"
       },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "nomad": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/nomad.sh",
+      "install_script": "install/nomad-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/nomad.sh",
+        "install": "heretek/overlays/install/nomad-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "notesnook": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/notesnook.sh",
+      "install_script": "install/notesnook-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/notesnook.sh",
+        "install": "heretek/overlays/install/notesnook-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "notifuse": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/notifuse.sh",
+      "install_script": "install/notifuse-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/notifuse.sh",
+        "install": "heretek/overlays/install/notifuse-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "nutify": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/nutify.sh",
+      "install_script": "install/nutify-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/nutify.sh",
+        "install": "heretek/overlays/install/nutify-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "nzbhydra2": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/nzbhydra2.sh",
+      "install_script": "install/nzbhydra2-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/nzbhydra2.sh",
+        "install": "heretek/overlays/install/nzbhydra2-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "oathkeeper": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/oathkeeper.sh",
+      "install_script": "install/oathkeeper-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/oathkeeper.sh",
+        "install": "heretek/overlays/install/oathkeeper-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "ocis": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/ocis.sh",
+      "install_script": "install/ocis-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/ocis.sh",
+        "install": "heretek/overlays/install/ocis-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "ocs-inventory-ng": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/ocs-inventory-ng.sh",
+      "install_script": "install/ocs-inventory-ng-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/ocs-inventory-ng.sh",
+        "install": "heretek/overlays/install/ocs-inventory-ng-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "octelium": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/octelium.sh",
+      "install_script": "install/octelium-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/octelium.sh",
+        "install": "heretek/overlays/install/octelium-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "odysseus": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/odysseus.sh",
+      "install_script": "install/odysseus-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/odysseus.sh",
+        "install": "heretek/overlays/install/odysseus-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "onedrive": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/onedrive.sh",
+      "install_script": "install/onedrive-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/onedrive.sh",
+        "install": "heretek/overlays/install/onedrive-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "onvif-server": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/onvif-server.sh",
+      "install_script": "install/onvif-server-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/onvif-server.sh",
+        "install": "heretek/overlays/install/onvif-server-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "onyx": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/onyx.sh",
+      "install_script": "install/onyx-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/onyx.sh",
+        "install": "heretek/overlays/install/onyx-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "open-appsec": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/open-appsec.sh",
+      "install_script": "install/open-appsec-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/open-appsec.sh",
+        "install": "heretek/overlays/install/open-appsec-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "open-dronelog": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/open-dronelog.sh",
+      "install_script": "install/open-dronelog-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/open-dronelog.sh",
+        "install": "heretek/overlays/install/open-dronelog-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "open-notebook": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/open-notebook.sh",
+      "install_script": "install/open-notebook-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/open-notebook.sh",
+        "install": "heretek/overlays/install/open-notebook-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "openaev": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/openaev.sh",
+      "install_script": "install/openaev-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/openaev.sh",
+        "install": "heretek/overlays/install/openaev-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "openclaw": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/openclaw.sh",
+      "header": "ct/headers/openclaw",
+      "install_script": "install/openclaw-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/openclaw.sh",
+        "install": "heretek/overlays/install/openclaw-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "opencti": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/opencti.sh",
+      "install_script": "install/opencti-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/opencti.sh",
+        "install": "heretek/overlays/install/opencti-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "opencut": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/opencut.sh",
+      "install_script": "install/opencut-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/opencut.sh",
+        "install": "heretek/overlays/install/opencut-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "opencve": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/opencve.sh",
+      "install_script": "install/opencve-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/opencve.sh",
+        "install": "heretek/overlays/install/opencve-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "openhands": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/openhands.sh",
+      "install_script": "install/openhands-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/openhands.sh",
+        "install": "heretek/overlays/install/openhands-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "openlitespeed": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/openlitespeed.sh",
+      "install_script": "install/openlitespeed-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/openlitespeed.sh",
+        "install": "heretek/overlays/install/openlitespeed-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "openmanus": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/openmanus.sh",
+      "install_script": "install/openmanus-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/openmanus.sh",
+        "install": "heretek/overlays/install/openmanus-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "openmrs": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/openmrs.sh",
+      "install_script": "install/openmrs-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/openmrs.sh",
+        "install": "heretek/overlays/install/openmrs-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "openregex": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/openregex.sh",
+      "install_script": "install/openregex-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/openregex.sh",
+        "install": "heretek/overlays/install/openregex-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "openreplay": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/openreplay.sh",
+      "install_script": "install/openreplay-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/openreplay.sh",
+        "install": "heretek/overlays/install/openreplay-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "opensearch": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/opensearch.sh",
+      "install_script": "install/opensearch-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/opensearch.sh",
+        "install": "heretek/overlays/install/opensearch-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "openseo": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/openseo.sh",
+      "install_script": "install/openseo-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/openseo.sh",
+        "install": "heretek/overlays/install/openseo-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "openship": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/openship.sh",
+      "install_script": "install/openship-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/openship.sh",
+        "install": "heretek/overlays/install/openship-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "opensign": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/opensign.sh",
+      "install_script": "install/opensign-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/opensign.sh",
+        "install": "heretek/overlays/install/opensign-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "openuem": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/openuem.sh",
+      "install_script": "install/openuem-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/openuem.sh",
+        "install": "heretek/overlays/install/openuem-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "openvas": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/openvas.sh",
+      "install_script": "install/openvas-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/openvas.sh",
+        "install": "heretek/overlays/install/openvas-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "openwebrx": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/openwebrx.sh",
+      "install_script": "install/openwebrx-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/openwebrx.sh",
+        "install": "heretek/overlays/install/openwebrx-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "opnform": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/opnform.sh",
+      "install_script": "install/opnform-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/opnform.sh",
+        "install": "heretek/overlays/install/opnform-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "opsi": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/opsi.sh",
+      "install_script": "install/opsi-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/opsi.sh",
+        "install": "heretek/overlays/install/opsi-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "orbitpage": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/orbitpage.sh",
+      "install_script": "install/orbitpage-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/orbitpage.sh",
+        "install": "heretek/overlays/install/orbitpage-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "ory-dockertest": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/ory-dockertest.sh",
+      "install_script": "install/ory-dockertest-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/ory-dockertest.sh",
+        "install": "heretek/overlays/install/ory-dockertest-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "osticket": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/osticket.sh",
+      "install_script": "install/osticket-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/osticket.sh",
+        "install": "heretek/overlays/install/osticket-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "otel-collector": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/otel-collector.sh",
+      "install_script": "install/otel-collector-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/otel-collector.sh",
+        "install": "heretek/overlays/install/otel-collector-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "overleaf": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/overleaf.sh",
+      "install_script": "install/overleaf-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/overleaf.sh",
+        "install": "heretek/overlays/install/overleaf-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "owntone": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/owntone.sh",
+      "install_script": "install/owntone-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/owntone.sh",
+        "install": "heretek/overlays/install/owntone-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "oxidized": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/oxidized.sh",
+      "install_script": "install/oxidized-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/oxidized.sh",
+        "install": "heretek/overlays/install/oxidized-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "papermerge": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/papermerge.sh",
+      "install_script": "install/papermerge-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/papermerge.sh",
+        "install": "heretek/overlays/install/papermerge-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "patchman": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/patchman.sh",
+      "install_script": "install/patchman-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/patchman.sh",
+        "install": "heretek/overlays/install/patchman-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "peergos": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/peergos.sh",
+      "install_script": "install/peergos-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/peergos.sh",
+        "install": "heretek/overlays/install/peergos-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "pentagi": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/pentagi.sh",
+      "header": "ct/headers/pentagi",
+      "install_script": "install/pentagi-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/pentagi.sh",
+        "install": "heretek/overlays/install/pentagi-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "perplexica": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/perplexica.sh",
+      "install_script": "install/perplexica-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/perplexica.sh",
+        "install": "heretek/overlays/install/perplexica-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "pgadmin": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/pgadmin.sh",
+      "install_script": "install/pgadmin-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/pgadmin.sh",
+        "install": "heretek/overlays/install/pgadmin-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "pgbackweb": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/pgbackweb.sh",
+      "install_script": "install/pgbackweb-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/pgbackweb.sh",
+        "install": "heretek/overlays/install/pgbackweb-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "phanpy": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/phanpy.sh",
+      "install_script": "install/phanpy-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/phanpy.sh",
+        "install": "heretek/overlays/install/phanpy-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "phpipam": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/phpipam.sh",
+      "install_script": "install/phpipam-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/phpipam.sh",
+        "install": "heretek/overlays/install/phpipam-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "piler": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/piler.sh",
+      "install_script": "install/piler-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/piler.sh",
+        "install": "heretek/overlays/install/piler-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "pipped": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/pipped.sh",
+      "install_script": "install/pipped-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/pipped.sh",
+        "install": "heretek/overlays/install/pipped-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "plausible": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/plausible.sh",
+      "install_script": "install/plausible-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/plausible.sh",
+        "install": "heretek/overlays/install/plausible-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "polis": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/polis.sh",
+      "install_script": "install/polis-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/polis.sh",
+        "install": "heretek/overlays/install/polis-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "pomerium": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/pomerium.sh",
+      "install_script": "install/pomerium-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/pomerium.sh",
+        "install": "heretek/overlays/install/pomerium-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "postal": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/postal.sh",
+      "install_script": "install/postal-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/postal.sh",
+        "install": "heretek/overlays/install/postal-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "prefetcharr": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/prefetcharr.sh",
+      "install_script": "install/prefetcharr-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/prefetcharr.sh",
+        "install": "heretek/overlays/install/prefetcharr-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "prestashop": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/prestashop.sh",
+      "install_script": "install/prestashop-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/prestashop.sh",
+        "install": "heretek/overlays/install/prestashop-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "pretix": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/pretix.sh",
+      "install_script": "install/pretix-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/pretix.sh",
+        "install": "heretek/overlays/install/pretix-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "printbed": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/printbed.sh",
+      "install_script": "install/printbed-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/printbed.sh",
+        "install": "heretek/overlays/install/printbed-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "product-opener": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/product-opener.sh",
+      "install_script": "install/product-opener-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/product-opener.sh",
+        "install": "heretek/overlays/install/product-opener-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
       "uses_homebrew_tap": false
     },
     "prometheus-pushgateway": {
@@ -107,10 +3964,813 @@
       "ct_script": "ct/prometheus-pushgateway.sh",
       "install_script": "install/prometheus-pushgateway-install.sh",
       "kind": "app",
+      "needs_detap": false,
       "overlay": {
         "ct": "heretek/overlays/ct/prometheus-pushgateway.sh",
         "install": "heretek/overlays/install/prometheus-pushgateway-install.sh"
       },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "prometheus-snmp-exporter": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/prometheus-snmp-exporter.sh",
+      "install_script": "install/prometheus-snmp-exporter-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/prometheus-snmp-exporter.sh",
+        "install": "heretek/overlays/install/prometheus-snmp-exporter-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "proxmenux": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/proxmenux.sh",
+      "install_script": "install/proxmenux-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/proxmenux.sh",
+        "install": "heretek/overlays/install/proxmenux-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "ps3netsrv": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/ps3netsrv.sh",
+      "install_script": "install/ps3netsrv-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/ps3netsrv.sh",
+        "install": "heretek/overlays/install/ps3netsrv-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "psono": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/psono.sh",
+      "install_script": "install/psono-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/psono.sh",
+        "install": "heretek/overlays/install/psono-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "pulsarr": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/pulsarr.sh",
+      "install_script": "install/pulsarr-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/pulsarr.sh",
+        "install": "heretek/overlays/install/pulsarr-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "puter": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/puter.sh",
+      "install_script": "install/puter-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/puter.sh",
+        "install": "heretek/overlays/install/puter-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "pydio-cells-home": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/pydio-cells-home.sh",
+      "install_script": "install/pydio-cells-home-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/pydio-cells-home.sh",
+        "install": "heretek/overlays/install/pydio-cells-home-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "questdb": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/questdb.sh",
+      "install_script": "install/questdb-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/questdb.sh",
+        "install": "heretek/overlays/install/questdb-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "r-studio-server": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/r-studio-server.sh",
+      "install_script": "install/r-studio-server-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/r-studio-server.sh",
+        "install": "heretek/overlays/install/r-studio-server-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "rackpeek": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/rackpeek.sh",
+      "install_script": "install/rackpeek-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/rackpeek.sh",
+        "install": "heretek/overlays/install/rackpeek-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "ragflow": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/ragflow.sh",
+      "header": "ct/headers/ragflow",
+      "install_script": "install/ragflow-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/ragflow.sh",
+        "install": "heretek/overlays/install/ragflow-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "ralph": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/ralph.sh",
+      "install_script": "install/ralph-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/ralph.sh",
+        "install": "heretek/overlays/install/ralph-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "re-agent": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/re-agent.sh",
+      "install_script": "install/re-agent-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/re-agent.sh",
+        "install": "heretek/overlays/install/re-agent-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "readarr": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/readarr.sh",
+      "install_script": "install/readarr-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/readarr.sh",
+        "install": "heretek/overlays/install/readarr-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "readur": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/readur.sh",
+      "install_script": "install/readur-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/readur.sh",
+        "install": "heretek/overlays/install/readur-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "request-tracker": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/request-tracker.sh",
+      "install_script": "install/request-tracker-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/request-tracker.sh",
+        "install": "heretek/overlays/install/request-tracker-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "reticulum": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/reticulum.sh",
+      "install_script": "install/reticulum-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/reticulum.sh",
+        "install": "heretek/overlays/install/reticulum-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "ripe-atlas": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/ripe-atlas.sh",
+      "install_script": "install/ripe-atlas-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/ripe-atlas.sh",
+        "install": "heretek/overlays/install/ripe-atlas-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "robosats": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/robosats.sh",
+      "install_script": "install/robosats-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/robosats.sh",
+        "install": "heretek/overlays/install/robosats-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "rocketchat": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/rocketchat.sh",
+      "install_script": "install/rocketchat-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/rocketchat.sh",
+        "install": "heretek/overlays/install/rocketchat-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "rotki": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/rotki.sh",
+      "install_script": "install/rotki-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/rotki.sh",
+        "install": "heretek/overlays/install/rotki-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "rtl433": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/rtl433.sh",
+      "install_script": "install/rtl433-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/rtl433.sh",
+        "install": "heretek/overlays/install/rtl433-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "rtorrent": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/rtorrent.sh",
+      "install_script": "install/rtorrent-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/rtorrent.sh",
+        "install": "heretek/overlays/install/rtorrent-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "rundeck": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/rundeck.sh",
+      "install_script": "install/rundeck-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/rundeck.sh",
+        "install": "heretek/overlays/install/rundeck-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "rybbit": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/rybbit.sh",
+      "install_script": "install/rybbit-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/rybbit.sh",
+        "install": "heretek/overlays/install/rybbit-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "safeline": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/safeline.sh",
+      "install_script": "install/safeline-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/safeline.sh",
+        "install": "heretek/overlays/install/safeline-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "saleor": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/saleor.sh",
+      "install_script": "install/saleor-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/saleor.sh",
+        "install": "heretek/overlays/install/saleor-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "saltcorn": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/saltcorn.sh",
+      "install_script": "install/saltcorn-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/saltcorn.sh",
+        "install": "heretek/overlays/install/saltcorn-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "scriberr": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/scriberr.sh",
+      "install_script": "install/scriberr-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/scriberr.sh",
+        "install": "heretek/overlays/install/scriberr-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "scrob": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/scrob.sh",
+      "install_script": "install/scrob-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/scrob.sh",
+        "install": "heretek/overlays/install/scrob-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "seafile": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/seafile.sh",
+      "install_script": "install/seafile-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/seafile.sh",
+        "install": "heretek/overlays/install/seafile-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "seafile-pro": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/seafile-pro.sh",
+      "install_script": "install/seafile-pro-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/seafile-pro.sh",
+        "install": "heretek/overlays/install/seafile-pro-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "senaite": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/senaite.sh",
+      "install_script": "install/senaite-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/senaite.sh",
+        "install": "heretek/overlays/install/senaite-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "sentry": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/sentry.sh",
+      "install_script": "install/sentry-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/sentry.sh",
+        "install": "heretek/overlays/install/sentry-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "shadowbroker": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/shadowbroker.sh",
+      "install_script": "install/shadowbroker-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/shadowbroker.sh",
+        "install": "heretek/overlays/install/shadowbroker-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "sharkord": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/sharkord.sh",
+      "install_script": "install/sharkord-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/sharkord.sh",
+        "install": "heretek/overlays/install/sharkord-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "shelfnu": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/shelfnu.sh",
+      "install_script": "install/shelfnu-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/shelfnu.sh",
+        "install": "heretek/overlays/install/shelfnu-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "shellhub": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/shellhub.sh",
+      "install_script": "install/shellhub-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/shellhub.sh",
+        "install": "heretek/overlays/install/shellhub-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "shuffle": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/shuffle.sh",
+      "install_script": "install/shuffle-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/shuffle.sh",
+        "install": "heretek/overlays/install/shuffle-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "signal-cli-rest-api": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/signal-cli-rest-api.sh",
+      "install_script": "install/signal-cli-rest-api-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/signal-cli-rest-api.sh",
+        "install": "heretek/overlays/install/signal-cli-rest-api-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "sillytavern": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/sillytavern.sh",
+      "install_script": "install/sillytavern-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/sillytavern.sh",
+        "install": "heretek/overlays/install/sillytavern-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "sim-studio": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/sim-studio.sh",
+      "install_script": "install/sim-studio-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/sim-studio.sh",
+        "install": "heretek/overlays/install/sim-studio-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "simplex-chat": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/simplex-chat.sh",
+      "install_script": "install/simplex-chat-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/simplex-chat.sh",
+        "install": "heretek/overlays/install/simplex-chat-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "simplex-xftp": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/simplex-xftp.sh",
+      "install_script": "install/simplex-xftp-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/simplex-xftp.sh",
+        "install": "heretek/overlays/install/simplex-xftp-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "siyuan": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/siyuan.sh",
+      "install_script": "install/siyuan-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/siyuan.sh",
+        "install": "heretek/overlays/install/siyuan-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "skillserver": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/skillserver.sh",
+      "header": "ct/headers/skillserver",
+      "install_script": "install/skillserver-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/skillserver.sh",
+        "install": "heretek/overlays/install/skillserver-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "smtp4dev": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/smtp4dev.sh",
+      "install_script": "install/smtp4dev-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/smtp4dev.sh",
+        "install": "heretek/overlays/install/smtp4dev-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "snapcast": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/snapcast.sh",
+      "install_script": "install/snapcast-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/snapcast.sh",
+        "install": "heretek/overlays/install/snapcast-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "sogo": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/sogo.sh",
+      "install_script": "install/sogo-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/sogo.sh",
+        "install": "heretek/overlays/install/sogo-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "soularr": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/soularr.sh",
+      "install_script": "install/soularr-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/soularr.sh",
+        "install": "heretek/overlays/install/soularr-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "speakr": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/speakr.sh",
+      "install_script": "install/speakr-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/speakr.sh",
+        "install": "heretek/overlays/install/speakr-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "spotdl": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/spotdl.sh",
+      "install_script": "install/spotdl-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/spotdl.sh",
+        "install": "heretek/overlays/install/spotdl-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "spotisub": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/spotisub.sh",
+      "install_script": "install/spotisub-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/spotisub.sh",
+        "install": "heretek/overlays/install/spotisub-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "spotweb": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/spotweb.sh",
+      "install_script": "install/spotweb-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/spotweb.sh",
+        "install": "heretek/overlays/install/spotweb-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "steve": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/steve.sh",
+      "install_script": "install/steve-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/steve.sh",
+        "install": "heretek/overlays/install/steve-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "stork": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/stork.sh",
+      "install_script": "install/stork-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/stork.sh",
+        "install": "heretek/overlays/install/stork-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "strata": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/strata.sh",
+      "install_script": "install/strata-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/strata.sh",
+        "install": "heretek/overlays/install/strata-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
       "uses_homebrew_tap": false
     },
     "strix-inference": {
@@ -118,21 +4778,898 @@
       "ct_script": "ct/strix-inference.sh",
       "install_script": "install/strix-inference-install.sh",
       "kind": "app",
+      "needs_detap": true,
       "overlay": {
         "ct": "heretek/overlays/ct/strix-inference.sh",
         "install": "heretek/overlays/install/strix-inference-install.sh"
       },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
       "uses_homebrew_tap": true
+    },
+    "suna": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/suna.sh",
+      "install_script": "install/suna-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/suna.sh",
+        "install": "heretek/overlays/install/suna-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "supabase": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/supabase.sh",
+      "install_script": "install/supabase-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/supabase.sh",
+        "install": "heretek/overlays/install/supabase-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "supoclip": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/supoclip.sh",
+      "install_script": "install/supoclip-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/supoclip.sh",
+        "install": "heretek/overlays/install/supoclip-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "surrealdb": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/surrealdb.sh",
+      "install_script": "install/surrealdb-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/surrealdb.sh",
+        "install": "heretek/overlays/install/surrealdb-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "suwayomi": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/suwayomi.sh",
+      "install_script": "install/suwayomi-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/suwayomi.sh",
+        "install": "heretek/overlays/install/suwayomi-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "swarmui": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/swarmui.sh",
+      "header": "ct/headers/swarmui",
+      "install_script": "install/swarmui-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/swarmui.sh",
+        "install": "heretek/overlays/install/swarmui-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "switchyard": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/switchyard.sh",
+      "install_script": "install/switchyard-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/switchyard.sh",
+        "install": "heretek/overlays/install/switchyard-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "szurubooru": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/szurubooru.sh",
+      "install_script": "install/szurubooru-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/szurubooru.sh",
+        "install": "heretek/overlays/install/szurubooru-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "tacticalrmm": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/tacticalrmm.sh",
+      "install_script": "install/tacticalrmm-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/tacticalrmm.sh",
+        "install": "heretek/overlays/install/tacticalrmm-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "taiga": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/taiga.sh",
+      "install_script": "install/taiga-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/taiga.sh",
+        "install": "heretek/overlays/install/taiga-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "telerising": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/telerising.sh",
+      "install_script": "install/telerising-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/telerising.sh",
+        "install": "heretek/overlays/install/telerising-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "temps": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/temps.sh",
+      "install_script": "install/temps-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/temps.sh",
+        "install": "heretek/overlays/install/temps-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "teslalogger": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/teslalogger.sh",
+      "install_script": "install/teslalogger-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/teslalogger.sh",
+        "install": "heretek/overlays/install/teslalogger-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "textgen": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/textgen.sh",
+      "install_script": "install/textgen-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/textgen.sh",
+        "install": "heretek/overlays/install/textgen-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "theengs-gateway": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/theengs-gateway.sh",
+      "install_script": "install/theengs-gateway-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/theengs-gateway.sh",
+        "install": "heretek/overlays/install/theengs-gateway-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "timeful": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/timeful.sh",
+      "install_script": "install/timeful-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/timeful.sh",
+        "install": "heretek/overlays/install/timeful-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "timetracker": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/timetracker.sh",
+      "install_script": "install/timetracker-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/timetracker.sh",
+        "install": "heretek/overlays/install/timetracker-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
     },
     "tinyproxy": {
       "classification": "heretek-exclusive",
       "ct_script": "ct/tinyproxy.sh",
       "install_script": "install/tinyproxy-install.sh",
       "kind": "app",
+      "needs_detap": false,
       "overlay": {
         "ct": "heretek/overlays/ct/tinyproxy.sh",
         "install": "heretek/overlays/install/tinyproxy-install.sh"
       },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "tldraw": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/tldraw.sh",
+      "install_script": "install/tldraw-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/tldraw.sh",
+        "install": "heretek/overlays/install/tldraw-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "tor-node": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/tor-node.sh",
+      "install_script": "install/tor-node-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/tor-node.sh",
+        "install": "heretek/overlays/install/tor-node-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "traefik-manager": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/traefik-manager.sh",
+      "install_script": "install/traefik-manager-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/traefik-manager.sh",
+        "install": "heretek/overlays/install/traefik-manager-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "trailarr": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/trailarr.sh",
+      "install_script": "install/trailarr-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/trailarr.sh",
+        "install": "heretek/overlays/install/trailarr-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "transmission-vpn": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/transmission-vpn.sh",
+      "install_script": "install/transmission-vpn-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/transmission-vpn.sh",
+        "install": "heretek/overlays/install/transmission-vpn-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "trivy": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/trivy.sh",
+      "install_script": "install/trivy-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/trivy.sh",
+        "install": "heretek/overlays/install/trivy-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "tryton": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/tryton.sh",
+      "install_script": "install/tryton-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/tryton.sh",
+        "install": "heretek/overlays/install/tryton-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "ttrss": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/ttrss.sh",
+      "install_script": "install/ttrss-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/ttrss.sh",
+        "install": "heretek/overlays/install/ttrss-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "tuwunel": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/tuwunel.sh",
+      "install_script": "install/tuwunel-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/tuwunel.sh",
+        "install": "heretek/overlays/install/tuwunel-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "twitch-miner": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/twitch-miner.sh",
+      "install_script": "install/twitch-miner-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/twitch-miner.sh",
+        "install": "heretek/overlays/install/twitch-miner-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "typo3": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/typo3.sh",
+      "install_script": "install/typo3-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/typo3.sh",
+        "install": "heretek/overlays/install/typo3-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "ultimatetab": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/ultimatetab.sh",
+      "install_script": "install/ultimatetab-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/ultimatetab.sh",
+        "install": "heretek/overlays/install/ultimatetab-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "unopim": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/unopim.sh",
+      "install_script": "install/unopim-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/unopim.sh",
+        "install": "heretek/overlays/install/unopim-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "unpoller": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/unpoller.sh",
+      "install_script": "install/unpoller-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/unpoller.sh",
+        "install": "heretek/overlays/install/unpoller-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "unsloth-studio": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/unsloth-studio.sh",
+      "header": "ct/headers/unsloth-studio",
+      "install_script": "install/unsloth-studio-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/unsloth-studio.sh",
+        "install": "heretek/overlays/install/unsloth-studio-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "urlaubsverwaltung": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/urlaubsverwaltung.sh",
+      "install_script": "install/urlaubsverwaltung-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/urlaubsverwaltung.sh",
+        "install": "heretek/overlays/install/urlaubsverwaltung-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "v2raya": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/v2raya.sh",
+      "install_script": "install/v2raya-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/v2raya.sh",
+        "install": "heretek/overlays/install/v2raya-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "vault": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/vault.sh",
+      "install_script": "install/vault-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/vault.sh",
+        "install": "heretek/overlays/install/vault-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "vaultls": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/vaultls.sh",
+      "install_script": "install/vaultls-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/vaultls.sh",
+        "install": "heretek/overlays/install/vaultls-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "video2x": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/video2x.sh",
+      "install_script": "install/video2x-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/video2x.sh",
+        "install": "heretek/overlays/install/video2x-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "vllm-omni": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/vllm-omni.sh",
+      "install_script": "install/vllm-omni-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/vllm-omni.sh",
+        "install": "heretek/overlays/install/vllm-omni-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "voidauth": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/voidauth.sh",
+      "install_script": "install/voidauth-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/voidauth.sh",
+        "install": "heretek/overlays/install/voidauth-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "vouchervault": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/vouchervault.sh",
+      "install_script": "install/vouchervault-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/vouchervault.sh",
+        "install": "heretek/overlays/install/vouchervault-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "waha": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/waha.sh",
+      "install_script": "install/waha-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/waha.sh",
+        "install": "heretek/overlays/install/waha-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "web-opendronemap": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/web-opendronemap.sh",
+      "install_script": "install/web-opendronemap-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/web-opendronemap.sh",
+        "install": "heretek/overlays/install/web-opendronemap-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "web-ui": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/web-ui.sh",
+      "install_script": "install/web-ui-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/web-ui.sh",
+        "install": "heretek/overlays/install/web-ui-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "webstudio": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/webstudio.sh",
+      "install_script": "install/webstudio-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/webstudio.sh",
+        "install": "heretek/overlays/install/webstudio-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "weewx": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/weewx.sh",
+      "install_script": "install/weewx-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/weewx.sh",
+        "install": "heretek/overlays/install/weewx-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "whats-up-docker": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/whats-up-docker.sh",
+      "install_script": "install/whats-up-docker-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/whats-up-docker.sh",
+        "install": "heretek/overlays/install/whats-up-docker-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "whishper": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/whishper.sh",
+      "install_script": "install/whishper-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/whishper.sh",
+        "install": "heretek/overlays/install/whishper-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "whisper-asr-webservice": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/whisper-asr-webservice.sh",
+      "install_script": "install/whisper-asr-webservice-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/whisper-asr-webservice.sh",
+        "install": "heretek/overlays/install/whisper-asr-webservice-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "windfront": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/windfront.sh",
+      "install_script": "install/windfront-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/windfront.sh",
+        "install": "heretek/overlays/install/windfront-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "wishthis": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/wishthis.sh",
+      "install_script": "install/wishthis-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/wishthis.sh",
+        "install": "heretek/overlays/install/wishthis-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "withings-sync": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/withings-sync.sh",
+      "install_script": "install/withings-sync-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/withings-sync.sh",
+        "install": "heretek/overlays/install/withings-sync-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "wolf": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/wolf.sh",
+      "install_script": "install/wolf-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/wolf.sh",
+        "install": "heretek/overlays/install/wolf-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "woodpecker": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/woodpecker.sh",
+      "install_script": "install/woodpecker-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/woodpecker.sh",
+        "install": "heretek/overlays/install/woodpecker-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "wppconnect": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/wppconnect.sh",
+      "install_script": "install/wppconnect-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/wppconnect.sh",
+        "install": "heretek/overlays/install/wppconnect-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "wygiwyh": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/wygiwyh.sh",
+      "install_script": "install/wygiwyh-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/wygiwyh.sh",
+        "install": "heretek/overlays/install/wygiwyh-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "xbackbone": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/xbackbone.sh",
+      "install_script": "install/xbackbone-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/xbackbone.sh",
+        "install": "heretek/overlays/install/xbackbone-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "xmrig": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/xmrig.sh",
+      "install_script": "install/xmrig-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/xmrig.sh",
+        "install": "heretek/overlays/install/xmrig-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "yac-reader": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/yac-reader.sh",
+      "install_script": "install/yac-reader-install.sh",
+      "kind": "app",
+      "needs_detap": true,
+      "overlay": {
+        "ct": "heretek/overlays/ct/yac-reader.sh",
+        "install": "heretek/overlays/install/yac-reader-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": true
+    },
+    "yacy": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/yacy.sh",
+      "install_script": "install/yacy-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/yacy.sh",
+        "install": "heretek/overlays/install/yacy-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "yao": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/yao.sh",
+      "header": "ct/headers/yao",
+      "install_script": "install/yao-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/yao.sh",
+        "install": "heretek/overlays/install/yao-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "zeppelin": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/zeppelin.sh",
+      "install_script": "install/zeppelin-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/zeppelin.sh",
+        "install": "heretek/overlays/install/zeppelin-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "zettelrobbe": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/zettelrobbe.sh",
+      "install_script": "install/zettelrobbe-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/zettelrobbe.sh",
+        "install": "heretek/overlays/install/zettelrobbe-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
       "uses_homebrew_tap": false
     },
     "znc": {
@@ -140,10 +5677,56 @@
       "ct_script": "ct/znc.sh",
       "install_script": "install/znc-install.sh",
       "kind": "app",
+      "needs_detap": false,
       "overlay": {
         "ct": "heretek/overlays/ct/znc.sh",
         "install": "heretek/overlays/install/znc-install.sh"
       },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "zoneminder": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/zoneminder.sh",
+      "install_script": "install/zoneminder-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/zoneminder.sh",
+        "install": "heretek/overlays/install/zoneminder-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "ztnet": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/ztnet.sh",
+      "header": "ct/headers/ztnet",
+      "install_script": "install/ztnet-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/ztnet.sh",
+        "install": "heretek/overlays/install/ztnet-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
+      "uses_homebrew_tap": false
+    },
+    "zurg": {
+      "classification": "heretek-exclusive",
+      "ct_script": "ct/zurg.sh",
+      "install_script": "install/zurg-install.sh",
+      "kind": "app",
+      "needs_detap": false,
+      "overlay": {
+        "ct": "heretek/overlays/ct/zurg.sh",
+        "install": "heretek/overlays/install/zurg-install.sh"
+      },
+      "scope": "heretek-exclusive",
+      "status": "UNTESTED",
       "uses_homebrew_tap": false
     }
   },
@@ -155,5 +5738,10 @@
     "heretek/overlays/install/libosmos-update.sh",
     "heretek/lib/tap-pkg.func"
   ],
-  "schema_version": 1
+  "schema_version": 2,
+  "scope_values": [
+    "heretek-exclusive",
+    "upstream-ignored"
+  ],
+  "upstream_ref": "98941eedd1b2df7574825d91a776dcb6191abb4c"
 }

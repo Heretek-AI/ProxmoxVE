@@ -1,0 +1,65 @@
+{
+  "name": "OpenSign",
+  "slug": "opensign",
+  "categories": [
+    12,
+    3
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3001,
+  "documentation": "https://docs.opensignlabs.com/docs/category/docker",
+  "website": "https://www.opensignlabs.com",
+  "logo": null,
+  "config_path": "/opt/opensign",
+  "description": "OpenSign is the free and open-source DocuSign alternative: secure PDF e-signing with hand-drawn, typed or uploaded signatures, multi-signer workflows, templates, audit trails with completion certificates, and an API. Upstream publishes it only as Docker images deployed by docker-compose (client UI, Parse-backed server, MongoDB and a Caddy reverse proxy), so this script follows upstream's documented production path — Docker Compose inside an unprivileged, nesting-enabled LXC with digest-pinned images (opensign/opensign and opensign/opensignserver `main` manifests, mongo:8, caddy:2), published only through the Caddy entry port 3001, under a systemd unit (opensign.service).",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/opensign.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "No default administrator is created. Open http://<container-ip>:3001 and register the first account in the browser; it becomes the administrator. Secrets are generated per install (Parse MASTER_KEY, the document-signing certificate passphrase and a fresh self-signed PKCS#12 signing certificate — upstream's example env ships a baked-in certificate whose passphrase is public) and are written only to the root-only env file inside the container: retrieve it with 'pct exec <CTID> -- cat /opt/opensign/.env'. Back up that env file with the data volumes: recreating the stack with a different MASTER_KEY or signing certificate breaks access to existing data and the validity chain of signed documents.",
+      "type": "warning"
+    },
+    {
+      "text": "SMTP must be configured before invitations and guest-signer OTP codes can be delivered: the installer writes upstream's placeholder SMTP settings (smtp.yourhost.com) into /opt/opensign/.env, which are not reachable. Edit SMTP_HOST, SMTP_PORT, SMTP_USER_EMAIL and SMTP_PASS there (or disable SMTP_ENABLE and set MAILGUN_API_KEY/MAILGUN_DOMAIN/MAILGUN_SENDER), then restart with 'systemctl restart opensign'.",
+      "type": "warning"
+    },
+    {
+      "text": "HOST_URL defaults to http://<container-ip>:3001 (plain HTTP on the LAN, entry port 3001 through Caddy). OpenSign builds absolute signing/invitation links from HOST_URL, so to serve it by hostname with Caddy-issued TLS, set HOST_URL=https://<your-domain> in /opt/opensign/.env and restart the service; ports 80/443 are already published for that. Put plain-HTTP LAN installs behind a TLS reverse proxy before exposing them beyond a trusted network — signed documents and credentials traverse the connection.",
+      "type": "info"
+    },
+    {
+      "text": "Pinned stack: opensign/opensign:main@sha256:383082af21be6462a76710a24296cf0955c42a5d9a3e06da4aab24ee210471fe, opensign/opensignserver:main@sha256:d6d79c624891ef1cb9ecafac95c107eaab2a49d83172bd938c99a6989f9b975b, mongo:8@sha256:cfdf8c0faa29e1c50bc05925ce0851a5f358c43fe0ae352f605e6c17b1969b7b, caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7 (upstream publishes the OpenSign images only under the mutable `main` tag, so digests pin the builds). Only the Caddy ports are published (3001, 80, 443, 443/udp); unlike upstream's compose file, the client (3000), server (8080) and MongoDB (27017) ports stay on the internal Compose network — upstream publishes MongoDB on host port 27018 with no authentication. A systemd unit (opensign.service) wraps the Compose stack; /usr/bin/update re-pulls the pinned images and restarts it. To move to a newer OpenSign build, replace the two opensign digests in /opt/opensign/docker-compose.yml with the current `main` manifests from Docker Hub first.",
+      "type": "info"
+    },
+    {
+      "text": "Data lives in named Docker volumes: data-volume (MongoDB — all users, documents metadata and audit trails), opensign-files (locally stored document files, USE_LOCAL=true) and the Caddy data/config volumes. Include all volumes and /opt/opensign/.env in backups. File storage is pin-accessible local disk only; the optional DigitalOcean Spaces/S3 settings in the env file are upstream placeholders and inactive while USE_LOCAL=true.",
+      "type": "info"
+    },
+    {
+      "text": "Docker-in-LXC: Docker Engine runs inside this unprivileged, nesting-enabled container (via core's setup_docker), so container control stays inside the guest; treat the LXC as trusted-only and do not expose the Docker daemon beyond it. Both opensign images are multi-hundred-MB pulls (about 0.8 GB and 1.4 GB compressed), so plan disk and first-start time accordingly (20 GB default).",
+      "type": "warning"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this app's minimums (4 GB RAM, 20 GB disk), and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM) with multi-GB image pulls. The CI E2E for this script is therefore expected to fail or time out on resources alone; the installer logic was instead verified by a full Compose bring-up of the rendered stack on a Docker host (all services up, web UI answering HTTP 200 through Caddy) plus static checks — see the PR body for exactly what was and was not run.",
+      "type": "info"
+    }
+  ]
+}

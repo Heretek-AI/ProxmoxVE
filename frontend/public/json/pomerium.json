@@ -1,0 +1,57 @@
+{
+    "name": "Pomerium",
+    "slug": "pomerium",
+    "categories": [
+        4,
+        6
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 8443,
+    "documentation": "https://www.pomerium.com/docs/",
+    "website": "https://www.pomerium.com",
+    "logo": null,
+    "config_path": "/etc/pomerium/config.yaml",
+    "description": "Pomerium is an identity-aware proxy that adds authentication and access control in front of internal applications, so users reach them over HTTPS with their identity provider account instead of a VPN. Routes, per-route policies, and the IdP connection are configured in /etc/pomerium/config.yaml.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/pomerium.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "OPERATOR REQUIRED — configure an identity provider before use: this installer does not create an IdP app and ships no credentials for one. In /etc/pomerium/config.yaml, create an OAuth2/OIDC application at your provider (for example Google or GitHub) with redirect URI <authenticate_service_url>/oauth2/callback, then set idp_provider, idp_client_id and idp_client_secret (plus idp_provider_url for a generic OIDC provider), set authenticate_service_url to a public HTTPS DNS name that resolves to this instance, add routes with allow policies, and run: systemctl restart pomerium. Until then the proxy serves port 8443 but no sign-in is possible.",
+            "type": "warning"
+        },
+        {
+            "text": "Secrets are generated at install time: shared_secret and cookie_secret are random values written only to /etc/pomerium/config.yaml (mode 0600, owned by the pomerium user). Back up that file privately, never commit it, and do not share it — anyone with it can forge Pomerium sessions for this instance.",
+            "type": "warning"
+        },
+        {
+            "text": "No routes are configured by default (routes: [] with a commented example in the config). Replace the routes: [] line with a route per application (from: its public HTTPS URL, to: its internal address, policy: allow only the intended users/groups) -- do not merely uncomment the example, leaving two top-level routes keys makes Pomerium reject the config -- then restart the pomerium service.",
+            "type": "info"
+        },
+        {
+            "text": "Port 8443 is the default (upstream .deb address). To serve on 443 instead, change address in /etc/pomerium/config.yaml and add a systemd override with AmbientCapabilities=CAP_NET_BIND_SERVICE (see the upstream config reference), then restart the service. TLS is not automatic for public hostnames: AUTOCERT_DIR only sets where autocert certificates are stored and does not enable autocert, so without a certificates block Pomerium serves a self-signed fallback certificate. Before real use either supply cert.pem/key.pem with a certificates: block, terminate TLS in front of this instance, or enable autocert by setting autocert: true plus http_redirect_addr: \":80\" with a public DNS name and port 80 reachable from the internet for the HTTP-01 challenge (the :8443 listener alone cannot satisfy it). For LAN/IP-only use, terminate TLS in front or supply cert.pem/key.pem.",
+            "type": "info"
+        },
+        {
+            "text": "Updates run through /usr/local/bin/pomerium-update (also used by /usr/bin/update): it downloads the upstream .deb, verifies its SHA-256 against pomerium_checksums.txt, and installs with --force-confold so config.yaml and its secrets are preserved.",
+            "type": "info"
+        }
+    ]
+}

@@ -1,0 +1,64 @@
+{
+  "name": "OpenCVE",
+  "slug": "opencve",
+  "categories": [
+    6
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://docs.opencve.io/deployment/",
+  "website": "https://www.opencve.io/",
+  "logo": null,
+  "config_path": "/opt/opencve/docker/.env",
+  "description": "OpenCVE is a vulnerability intelligence platform that aggregates CVEs from MITRE, NVD, RedHat, Vulnrichment and others, letting you filter by vendor/product/CVSS/KEV/EPSS/CWE, subscribe to products, track changes and get notified by email or webhook. This LXC installs Docker inside the container (no host socket passthrough) and runs upstream's canonical Docker Compose stack at the pinned v3.1.0 release tarball (SHA-256-verified before extraction): Django webserver behind nginx on port 80, Airflow (apiserver/scheduler/worker) on port 8080, Redis and PostgreSQL 15, with all state in Docker volumes (postgres-db, repositories, staticfiles) and generated configuration (mode 600, template placeholders replaced) under /opt/opencve. Upstream's own install.sh drives first start (build, migrate, collectstatic, clone KB repositories, import CVEs, unpause DAGs); the image build pulls application code from GitHub at OPENCVE_VERSION, so the container needs internet on first start and on update.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/opencve.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 4096,
+        "hdd": 30,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First login: username admin with a per-install generated password (there is no upstream default - upstream's start creates the superuser interactively). Read it inside the container: cat /root/opencve.creds (mode 600; it also holds the generated Airflow web password). Sign in at http://<container-ip>:80, change the password, and set a real email address - the created account uses admin@localhost until you replace it, and allauth requires a verified email. The Airflow scheduler UI is at http://<container-ip>:8080 (user airflow, password in the same file).",
+      "type": "warning"
+    },
+    {
+      "text": "Secrets: every public placeholder in upstream's examples is replaced at install with a generated value - POSTGRES_PASSWORD (docker/.env + web OPENCVE_DATABASE_URL, always matching), AIRFLOW__CORE__FERNET_KEY (docker/.env + scheduler/airflow.cfg), the Django OPENCVE_SECRET_KEY (web .env) and _AIRFLOW_WWW_USER_PASSWORD (docker/.env). All three env/config files are mode 600; airflow.cfg's fernet_key must change together with docker/.env's AIRFLOW__CORE__FERNET_KEY or Airflow connection passwords become undecryptable. Never commit these files; back them up with the container. Rotating the Django secret invalidates sessions (expected).",
+      "type": "warning"
+    },
+    {
+      "text": "Resource honesty: upstream's minimums are 4 cores, 4 GB RAM and ~25-30 GB disk (docs.opencve.io Deployment Requirements), and first start takes ~30-60 minutes - building the webserver and Airflow images from source, cloning five KB repositories (opencve-kb, cvelistV5, opencve-nvd, opencve-redhat, vulnrichment) and importing them (upstream notes 10-30 min for the KB import alone). The defaults here (4 CPU / 4096 MB / 30 GB) are exactly that minimum; the CVE database grows continuously, so grow the disk rather than clear data blindly. The stack is a 4 GB RAM tight fit with 2 Django workers + Airflow + PostgreSQL + Redis - raise RAM for heavier use.",
+      "type": "warning"
+    },
+    {
+      "text": "Ports and TLS: OpenCVE serves plain HTTP on container port 80 (upstream OPENCVE_PORT=80) and Airflow on 8080. Put it behind a TLS-terminating reverse proxy before exposing it beyond a trusted LAN (the login and CVE-assignment data are not encrypted on the wire). OPENCVE_WEB_BASE_URL in web/opencve/conf/.env and web_base_url in scheduler/airflow.cfg are set to http://<container-ip>; change both to your real hostname when you move it behind a proxy/DNS name, or password-reset and notification links will point at the container IP. Email alerts need SMTP configured afterwards (docs.opencve.io SMTP Configuration guide) - nothing is wired at install.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run through /usr/bin/update: one helper resolves the newest release tag (or VAR_OPENCVE_VERSION), SHA-256-verifies the release tarball BEFORE stopping anything, stages it beside the running tree, stops the stack, snapshots the database (pg_dump) plus the four config files and the whole tree, swaps trees, restores config verbatim, and rebuilds via upstream's own install.sh upgrade (pause DAGs, rebuild, migrate, unpause). Downgrades are refused (a newer release may already have migrated the schema). Back up the PostgreSQL database (docker compose exec -T postgres pg_dump -U opencve opencve | gzip) before updating - the updater's snapshot is a rollback point, not a substitute for off-host backups. Logs: journalctl -u opencve, and docker compose logs from /opt/opencve/docker.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this unprivileged LXC (nesting + keyctl are enabled; there is no host socket passthrough). Proxmox still recommends Docker in a VM - if a future Proxmox update breaks Docker-in-LXC, move the instance (container backup/restore keeps /opt/opencve, the Docker volumes and /root/opencve.creds together) to a VM and run the same installer. License note: OpenCVE Community is Business Source License 1.1 (Additional Use Grant excludes offering it as a commercial Security Monitoring and Alerting Service; converts to Apache-2.0 on 2030-08-14).",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), far below OpenCVE's minimums (4 CPU / 4 GB / 25-30 GB) and the 30-60 minute first build + KB import, and Docker-in-LXC there is triple-nested. The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body. There is no per-script E2E ignore list in this repo to update - the waiver lives in the PR body and here.",
+      "type": "warning"
+    }
+  ]
+}

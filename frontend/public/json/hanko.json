@@ -1,0 +1,46 @@
+{
+    "name": "Hanko",
+    "slug": "hanko",
+    "categories": [6],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 8000,
+    "documentation": "https://docs.hanko.io/",
+    "website": "https://github.com/teamhanko/hanko",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/hanko.webp",
+    "config_path": "/opt/hanko/config",
+    "description": "Hanko is an open source authentication and user management backend (API only) for passkeys, passwords, passcodes and SSO. This script installs the Hanko backend binary with a local PostgreSQL database; it does not bundle the Hanko Elements web components or the quickstart frontend, so integrate it with your own application's login page.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/hanko.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Backend API only (no bundled web UI). The public API listens on port 8000; the Admin API listens on 127.0.0.1:8001 inside the container only. Protect it through your reverse proxy or API gateway and never expose it directly.",
+            "type": "warning"
+        },
+        {
+            "text": "WebAuthn relying party and CORS origins default to http://127.0.0.1:8000. Before production use, edit /opt/hanko/config/config.yaml and set webauthn.relying_party.id, webauthn.relying_party.origins and cors.allow_origins to your real domain, and set session.cookie.secure to true when serving over HTTPS.",
+            "type": "info"
+        },
+        {
+            "text": "Database password and the Hanko secrets.keys value are generated randomly at install time and stored only in /opt/hanko/config/config.yaml (mode 0600). Email delivery (passcodes) is not configured by default; configure email_delivery.smtp in the same file to send passcode emails.",
+            "type": "info"
+        }
+    ]
+}

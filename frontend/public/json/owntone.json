@@ -1,0 +1,60 @@
+{
+    "name": "OwnTone",
+    "slug": "owntone",
+    "categories": [
+        13
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18104,
+    "documentation": "https://owntone.github.io/owntone-server/",
+    "website": "https://github.com/owntone/owntone-server",
+    "logo": null,
+    "config_path": "/opt/owntone/var/owntone/owntone.conf",
+    "description": "OwnTone (upstream owntone/owntone-server 29.4, formerly forked-daapd): a C music/media server that indexes a local library and internet radio, plays to AirPlay 1/2 receivers and web browsers, and serves DAAP, RSP, MPD and JSON API clients, with optional Spotify (Premium account required) and LastFM support. This LXC consumes the Heretek-AI/homebrew-tap standalone owntone package (tap-pkg.func, checksum-verified, no Linuxbrew) on the tap registry port 18104, loopback by default. The formula builds the pinned 29.4 upstream source tarball against Homebrew ffmpeg@7 and the C dependency closure; the container installs the matching Debian 13 runtime libraries. State (songs3.db, cache/), logs, the indexed music library and the editable config live under /opt/owntone/var/owntone, and a generated admin password is preserved in mode-0600 files outside the versioned keg. A bounded GET /api/config probe gates install and update.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/owntone.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 1024,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default accounts or seeded credentials. The installer generates a random admin password once with openssl and writes it into /opt/owntone/owntone.env (mode 0600, root) and as admin_password in /opt/owntone/var/owntone/owntone.conf (mode 0600, owned by the owntone service user); values are never printed. Open the OwnTone web UI and JSON API on the container's loopback 127.0.0.1:18104 (http://127.0.0.1:18104/ locally). Add your music under /opt/owntone/var/owntone/music (or edit library directories in the config) and restart the service; the first scan indexes the library. No external database is required: OwnTone uses SQLite under /opt/owntone/var/owntone/songs3.db.",
+            "type": "info"
+        },
+        {
+            "text": "Admin password and trusted networks: the generated admin_password gates requests from untrusted clients only. The shipped config leaves upstream's trusted_networks default { \"lan\" }, which treats loopback and private LAN origins as trusted (the loopback health probe works unauthenticated). Before exposing OwnTone beyond loopback, set trusted_networks to restrict who can administer the web UI, keep the generated admin_password strong, and restart the service. The env file holds an operator copy of the same generated password: if you change it in the config, update or remove the env copy so they stay consistent.",
+            "type": "warning"
+        },
+        {
+            "text": "Secrets and config preservation: existing /opt/owntone/owntone.env and /opt/owntone/var/owntone/owntone.conf files are preserved across reinstalls and updates; secrets are never regenerated over them. Back up both files together with /opt/owntone/var/owntone (library database, cache and music). Do not commit the env or config files anywhere; both are mode 0600.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18104 in plain HTTP by default (the tap formula service bind; upstream defaults to all interfaces on port 3689) and OwnTone has no TLS listener configured. For LAN or public use change bind_address/port in /opt/owntone/var/owntone/owntone.conf (or preset var_owntone_host / var_owntone_port before creating the container), restrict trusted_networks, set a strong admin_password, and front the port with your own TLS reverse proxy; never expose the plain-HTTP bind raw to the internet. The shipped config also enables upstream's loopback-only live web UI websocket (websocket_port 3688) and MPD listener (mpd port 6600); set either to 0 in the config to disable it. The installer probes GET /api/config from loopback.",
+            "type": "warning"
+        },
+        {
+            "text": "Updates and version pin: the installer and updater pin the tap package to exact version 29.4. The homebrew-tap per-package release (owntone-latest / owntone-29.4) ships a releases-shaped manifest, so tap_pkg_update's latest resolution fails closed; a newer tap build is picked up only when this installer's pin is bumped. The updater swaps the checksum-verified artifact, restarts the service and gates on the bounded /api/config probe, rolling back to the previous version and probing it when restart or the probe fails. OwnTone upgrades the SQLite schema on start, so a rollback after a newer binary migrated the database is best-effort; back up /opt/owntone/var/owntone before updating. The tap standalone artifact must be published first (workflow_dispatch Build Standalone Packages with package=owntone); until then install fails closed without activating anything.",
+            "type": "info"
+        },
+        {
+            "text": "Media features, host libraries and limits: Spotify playback requires a Premium account and interactive login through the web UI; internet radio and local files work without it. The build enables Spotify, LastFM, MPD, AirPlay and the player web UI, disables local ALSA/PulseAudio/PipeWire outputs and leaves Chromecast at upstream's default off. LAN mDNS/AirPlay discovery needs the avahi-daemon service (installed and enabled when the container supports it; OwnTone's HTTP/API server still runs without it). The standalone binary links the Homebrew-built dependency closure; the installer installs the matching Debian 13 runtime packages, and a future tap rebuild whose brewed sonames (notably libwebsockets) diverge from Debian's requires matching runtime libraries. Upstream is licensed GPL-2.0-or-later; review upstream terms before redistribution.",
+            "type": "info"
+        }
+    ]
+}

@@ -5,6 +5,15 @@ Every file here is copied byte-for-byte into the matching `ct/` or `install/`
 path and backed by an entry in `heretek/manifest.json`
 (`heretek-override` or `heretek-exclusive`).
 
+R1 recovery (2026-12-25): all 407 scripts that exist in `archive/legacy-v1`
+but not in upstream `community-scripts/ProxmoxVE@98941eedd1b2df7574825d91a776dcb6191abb4c`
+(with a matching installer) were restored here and into `ct/`/`install/`, for
+408 factory-owned apps together with the pre-existing `airconnect` override.
+The table below retains the original 13-app provenance; the full per-app
+classification, `scope`, `needs_detap` and `status` (`UNTESTED` until an
+exact-SHA Proxmox PASS) live in `heretek/manifest.json`. Counts and the one
+orphan removed (`coolify`, no installer) are logged in `docs/NOTES.md`.
+
 | App | Classification | Uses homebrew-tap | Source |
 | --- | --- | --- | --- |
 | `airconnect` | `heretek-override` | yes | legacy `0a1fe673` tap-based installer |

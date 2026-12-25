@@ -1,0 +1,50 @@
+{
+    "name": "RIPE Atlas",
+    "slug": "ripe-atlas",
+    "categories": [4],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": null,
+    "documentation": "https://atlas.ripe.net/docs/howtos/software-probes.html",
+    "website": "https://atlas.ripe.net",
+    "logo": null,
+    "config_path": "/etc/ripe-atlas/probe_key.pub",
+    "description": "RIPE Atlas software probe: runs RIPE-named Internet measurements (ping, traceroute, DNS, TLS, HTTP, NTP and more) from this container and reports the results to RIPE Atlas. The probe has no web interface and opens no inbound port; it connects outbound to RIPE Atlas. Install path: RIPE NCC's signed apt repository for Debian 13 (amd64/arm64) — the ripe-atlas-repo_1.5-5 bootstrap .deb is SHA-256-verified against the digest published in RIPE's Debian 13 manual before anything is installed, then the ripe-atlas-probe package (systemd service: ripe-atlas) comes from that repository.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/ripe-atlas.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 512,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "One manual step after install: register the probe at https://atlas.ripe.net/register/swprobe (login required; pick the probe location on the map and paste the contents of /etc/ripe-atlas/probe_key.pub). There is no install-time registration key or secret — the package generates the probe keypair during installation (ed25519, private key /etc/ripe-atlas/probe_key, never printed) and RIPE Atlas accepts the probe once its public key is registered. The printed registration link from the package postinst includes the key. Until registration completes the service runs but only retries connecting; it contributes no measurements. If the container is reinstalled and gets a new key, update the key under Manage -> SSH Key on the probe's atlas.ripe.net page instead of registering again.",
+            "type": "info"
+        },
+        {
+            "text": "Protect /etc/ripe-atlas/probe_key like any private key and do not copy it between probes: it is the probe identity RIPE Atlas credits measurements to. /usr/bin/update only upgrades the ripe-atlas-probe package from RIPE's repository and restarts the service; it never touches probe_key or probe_key.pub.",
+            "type": "warning"
+        },
+        {
+            "text": "Outbound only: the probe SSHes out to RIPE Atlas registration servers and runs the measurements RIPE assigns (including user-defined measurements anyone can request). No inbound port needs opening (interface_port is null), but the probe uses TCP 2023 and 8080 internally, so do not run another service on those ports inside this container. Hosting a probe means RIPE Atlas traffic originates from this container's IP — only run it on a network whose operator accepts that, and keep the container on a trusted LAN.",
+            "type": "warning"
+        },
+        {
+            "text": "Manage from inside the container: 'systemctl status ripe-atlas', 'journalctl -u ripe-atlas -f', 'cat /etc/ripe-atlas/probe_key.pub'. Probe firmware version is recorded in /usr/share/ripe-atlas/FIRMWARE_APPS_VERSION. RIPE Atlas deprecates probes on old software versions, so keep the container updated (the package does not auto-update itself).",
+            "type": "info"
+        }
+    ]
+}

@@ -1,0 +1,48 @@
+{
+  "name": "13 Foot Ladder (13ft)",
+  "slug": "13-footladder",
+  "categories": [
+    5
+  ],
+  "date_created": "2026-12-16",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 18156,
+  "documentation": "https://github.com/wasi-master/13ft",
+  "website": "https://github.com/wasi-master/13ft",
+  "logo": null,
+  "config_path": "/opt/thirteen-footladder/thirteen-footladder.env",
+  "description": "13 Foot Ladder (wasi-master/13ft) is a self-hosted Flask and gunicorn article-fetch proxy that retrieves pages with a Googlebot User-Agent and strips anti-embedding scripts. Installed natively from upstream source releases into /opt/thirteen-footladder/app and a uv-managed Python 3.13 virtual environment, bound to loopback 127.0.0.1:18156 by default.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/13-footladder.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 512,
+        "hdd": 4,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First run: the service has no authentication; any client reaching its listening port can trigger server-side URL fetches. Keep the loopback default 127.0.0.1:18156 and front remote access with an authenticated TLS reverse proxy.",
+      "type": "warning"
+    },
+    {
+      "text": "Settings live in /opt/thirteen-footladder/thirteen-footladder.env (mode 0600, preserved across updates), supporting THIRTEEN_FOOTLADDER_HOST, THIRTEEN_FOOTLADDER_PORT, and LOCALE.",
+      "type": "info"
+    },
+    {
+      "text": "Updates download upstream wasi-master/13ft releases and stage the Python 3.13 uv environment before stopping thirteen-footladder.service, verify GET /, and automatically roll back on failure. Licensed under MIT.",
+      "type": "info"
+    }
+  ]
+}

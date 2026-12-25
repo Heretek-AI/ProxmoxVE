@@ -1,0 +1,53 @@
+{
+  "name": "Cobalt",
+  "slug": "cobalt",
+  "categories": [
+    11,
+    13
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 9000,
+  "documentation": "https://github.com/imputnet/cobalt/blob/main/docs/run-an-instance.md",
+  "website": "https://cobalt.tools",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/cobalt.webp",
+  "config_path": "/opt/cobalt/.env",
+  "description": "Cobalt is a self-hostable media downloader API: paste a link (YouTube, Instagram, TikTok, X, Vimeo and 20+ more services), get the file. This LXC installs Docker inside the container and runs Cobalt's official GHCR image (ghcr.io/imputnet/cobalt:11.7.1, digest-pinned) under Docker Compose with a systemd wrapper (cobalt.service), publishing Cobalt's API on port 9000. Upstream recommends exactly this Docker deployment (docs/run-an-instance.md); the image is the node API (src/cobalt) built from the monorepo at the pinned commit, running read-only as the unprivileged node user. Cobalt is API-only: there is no bundled web UI in this container - point the cobalt.tools web frontend (or any API client, see upstream docs/api.md) at this instance's API_URL.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/cobalt.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "API_URL matters: Cobalt requires it (tunnel/download URLs are built from it, so a wrong value silently breaks downloads). The installer sets it to http://<container-ip>:9000/ using this container's first IPv4 address at install time. If you reach the instance by hostname or through a reverse proxy/TLS terminator, edit API_URL in /opt/cobalt/.env to the URL clients actually use and restart with: systemctl restart cobalt. The same file is where optional upstream variables go (CORS_URL, TURNSTILE_SITEKEY/TURNSTILE_SECRET, JWT_SECRET, RATELIMIT_MAX, DISABLED_SERVICES, cookies via COOKIE_PATH) - add your lines, keep the COBALT_VERSION/COBALT_DIGEST pin lines intact for updates, and chmod 0600 the file once it holds secrets.",
+      "type": "warning"
+    },
+    {
+      "text": "No login exists by default and anyone who can reach port 9000 can use this instance to fetch public media (upstream's built-in rate limits apply: 20 API requests per 60 s window by default). That is fine on a trusted LAN; never expose it directly to the internet as-is. For public exposure, protect it per upstream docs/protect-an-instance.md: Cloudflare Turnstile (TURNSTILE_SITEKEY + TURNSTILE_SECRET + a generated JWT_SECRET) and/or API_KEY_URL with API_AUTH_REQUIRED=1, behind a TLS reverse proxy. CORS_WILDCARD defaults to 1 upstream (any website's frontend may call your instance); set CORS_WILDCARD=0 and CORS_URL to your frontend's origin if you only serve your own users.",
+      "type": "warning"
+    },
+    {
+      "text": "Docker runs inside this LXC (installed by the installer); no Proxmox host socket or device is passed through. The image is pinned in /opt/cobalt/.env as ghcr.io/imputnet/cobalt:11.7.1@sha256:28540f81d2cffbd9d089c08438e39a7689a7cee7e9a5b0f60de93a22d19f5dbe and runs read-only (init: true) per upstream's example compose. Updates via /usr/bin/update resolve the newest X.Y[.Z] tag and its index digest from GHCR, refuse downgrades, rewrite only the two pin lines in /opt/cobalt/.env (API_URL and any operator-added variables survive), pull, restart, and roll the pin back if GET / does not report the new version within 180 s. Upstream's example also adds a watchtower sidecar for automatic updates; this installer deliberately omits it in favour of the explicit /usr/bin/update path.",
+      "type": "info"
+    },
+    {
+      "text": "No media is stored on this container: Cobalt proxies/remuxes streams on the fly (ffmpeg-static ships in the image) and keeps no download cache, so there is no data directory to back up - only /opt/cobalt/.env and docker-compose.yml are configuration. Optional service cookies: create /opt/cobalt/cookies.json (see upstream docs/examples/cookies.example.json), add a volumes entry mapping it to /cookies.json:ro in docker-compose.yml, set COOKIE_PATH=/cookies.json in .env, then recreate with: docker compose -f /opt/cobalt/docker-compose.yml up -d (from /opt/cobalt). Logs: journalctl -u cobalt. Cobalt is AGPL-3.0 licensed upstream.",
+      "type": "info"
+    }
+  ]
+}

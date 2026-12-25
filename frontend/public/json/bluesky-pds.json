@@ -1,0 +1,56 @@
+{
+    "name": "Bluesky PDS",
+    "slug": "bluesky-pds",
+    "categories": [
+        18
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18017,
+    "documentation": "https://github.com/bluesky-social/pds",
+    "website": "https://github.com/bluesky-social/pds",
+    "logo": null,
+    "config_path": "/opt/bluesky-pds/bluesky-pds.env",
+    "description": "Bluesky Personal Data Server (upstream bluesky-social/pds @atproto/pds): a self-hosted AT Protocol server for one Bluesky domain, with SQLite account/sequencer state and a disk blobstore under /opt/bluesky-pds/var/bluesky-pds (mode 0700). This LXC natively installs the latest GitHub release source with Node.js 24 and pnpm (--production --frozen-lockfile), supervises the service via /usr/local/bin/bluesky-pds and systemd on port 18017, seeds mode-0600 secrets once, and gates install and update on a bounded GET /xrpc/_health probe.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/bluesky-pds.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 2048,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials. The installer generates PDS_JWT_SECRET, PDS_ADMIN_PASSWORD, and PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX once (openssl rand -hex 32) into /opt/bluesky-pds/bluesky-pds.env (mode 0600) and writes an operator copy to /root/bluesky-pds-credentials.txt (mode 0600, root only); values are never printed by the installer.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: reuse exactly the same PDS_JWT_SECRET and PLC rotation key for an existing data directory. The installer and updater preserve an existing env file and never regenerate its secrets. Back up /opt/bluesky-pds/bluesky-pds.env and /root/bluesky-pds-credentials.txt together with /opt/bluesky-pds/var/bluesky-pds.",
+            "type": "warning"
+        },
+        {
+            "text": "Public hostname and TLS are mandatory for real federation: set PDS_HOSTNAME in /opt/bluesky-pds/bluesky-pds.env to your public domain, point DNS A/wildcard records at this host, restart systemctl restart bluesky-pds, and front port 18017 with your own TLS reverse proxy.",
+            "type": "warning"
+        },
+        {
+            "text": "Bind warning: upstream passes only the port to listen(), so port 18017 binds all interfaces. Do not expose it raw to the internet; reach it through your TLS reverse proxy or trusted firewall rules.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and updates: /usr/bin/update builds the latest bluesky-social/pds GitHub release in /opt/bluesky-pds/releases/<ver> before restarting, gates on /xrpc/_health, and rolls back automatically on failure.",
+            "type": "info"
+        }
+    ]
+}

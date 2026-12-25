@@ -1,0 +1,56 @@
+{
+  "name": "Maloja",
+  "slug": "maloja",
+  "categories": [
+    13
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 42010,
+  "documentation": "https://github.com/krateng/maloja/blob/master/settings.md",
+  "website": "https://github.com/krateng/maloja",
+  "logo": null,
+  "config_path": "/var/lib/maloja/settings.ini",
+  "description": "Maloja is a self-hosted music scrobble database (GPL-3.0, Python) for personal listening statistics and charts, with multi-artist tracks, associated-artist charts, proxy scrobbling to Last.fm/ListenBrainz and a standard-compliant scrobble API. Upstream recommends Docker/Podman and offers bare-metal installs only via venv, so this script follows that path honestly: it installs the pinned malojaserver 3.2.12 release from PyPI (verified against the published sdist SHA-256; the PyPI project named maloja is an unrelated VMware toolkit) into /opt/maloja/venv with Python 3.12 (upstream requires ==3.12.*, Debian 13 ships 3.13, so core uv provides the interpreter), and runs it as a hardened maloja systemd service. All state lives in the generated data directory /var/lib/maloja (MALOJA_DATA_DIRECTORY): settings.ini (root of the data dir), malojadb.sqlite, auth/, apikeys.yml, images/, import/, logs/ and cache/. The web UI serves plain HTTP on port 42010.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/maloja.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Login: open <IP>:42010 and sign in as admin - the password is generated at install time and lives only in /root/maloja-credentials (mode 600 inside the container). Upstream reapplies MALOJA_FORCE_PASSWORD on every startup from the root-only /opt/maloja/maloja.env, so rotate the password by editing that file (mode 600) and running systemctl restart maloja; deleting the entry falls back to a freshly generated random password printed to the journal on next start. Nothing secret is committed to this repository.",
+      "type": "info"
+    },
+    {
+      "text": "Scrobbling setup is yours to finish: create a scrobbler API key in the web UI (or in /var/lib/maloja/apikeys.yml) and point your clients at this server's native API or a custom ListenBrainz/GNUFM endpoint (see upstream API.md; a key per client is recommended). Importing an old library: copy a Last.fm export, Spotify export, ListenBrainz export or another Maloja export into /var/lib/maloja/import and import it from the web UI. Optional image metadata needs upstream API keys (Last.fm, Spotify, TheAudioDB) in settings.ini - edit it while the service is stopped, then restart; upstream warns settings may be overwritten if edited while running.",
+      "type": "info"
+    },
+    {
+      "text": "Plain HTTP on the LAN: the web server binds dual-stack port 42010 (upstream default host *) inside the container and serves plain HTTP (no TLS listener in this config). The admin password and scrobble API keys travel in cleartext, and settings.ini may hold third-party API secrets in plaintext (mode 600, owned by the maloja user). Keep this container on a trusted LAN only and put it behind an HTTPS (TLS) reverse proxy before any wider exposure; never port-forward 42010 to the internet.",
+      "type": "warning"
+    },
+    {
+      "text": "Upstream maintenance note, honestly: the Python Maloja is in security-only maintenance upstream (the author works on a Rust successor, maloja-rs). The bare-metal venv path is unsupported upstream beyond that suggestion, which is why this installer pins the exact PyPI sdist and verifies its SHA-256, and why updates go through /usr/bin/update (checksum-verified staged venv, smoke-tested on a scratch port, swapped only on success, previous venv restored on failure) instead of the Docker image upstream recommends. Updates refuse downgrades. Back up /var/lib/maloja before updating: malojadb.sqlite is the scrobble history, auth/ holds the admin password hash, apikeys.yml the scrobbler keys, settings.ini any third-party secrets.",
+      "type": "warning"
+    },
+    {
+      "text": "Logs: journalctl -u maloja -f (service log), plus /var/lib/maloja/logs/ if upstream logging is enabled. The systemd service is hardened with ProtectSystem=strict and may write only under /var/lib/maloja; if you need custom images or imports from elsewhere on disk, grant read access with systemctl edit maloja (add ReadWritePaths for writable paths), then daemon-reload and restart. Proxy-scrobbling to Last.fm and metadata providers are off by default - enable them in settings.ini/services in the UI when you have keys.",
+      "type": "info"
+    }
+  ]
+}

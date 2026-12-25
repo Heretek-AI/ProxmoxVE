@@ -1,0 +1,56 @@
+{
+    "name": "Artwork Uploader for Plex",
+    "slug": "artwork-uploader-for-plex",
+    "categories": [
+        20
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18151,
+    "documentation": "https://github.com/mscodemonkey/artwork-uploader-plex",
+    "website": "https://github.com/mscodemonkey/artwork-uploader-plex",
+    "logo": null,
+    "config_path": "/opt/artwork-uploader-for-plex/artwork-uploader-for-plex.env",
+    "description": "Artwork Uploader for Plex (upstream mscodemonkey/artwork-uploader-plex): a Flask web UI and scheduler that applies custom Plex posters, show/season covers, collection posters, backgrounds, square art and episode title cards from ThePosterDB and MediUX. This LXC installs directly from the upstream GitHub release into a uv-managed CPython 3.14 virtualenv (/opt/artwork-uploader-for-plex/.venv) and runs as a systemd service on port 18151, loopback by default. State lives under /opt/artwork-uploader-for-plex/var/artwork-uploader-for-plex; the mode-0600 env file pins the loopback bind and the mode-0600 config/config.json is seeded once from upstream's sample with a generated webhook_token. Plex is external and configured in the web UI; a bounded GET /api/health probe gates install and update with staging and automatic rollback.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/artwork-uploader-for-plex.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default application credentials and no account is seeded. The installer creates /opt/artwork-uploader-for-plex/artwork-uploader-for-plex.env (mode 0600) with ARTWORK_UPLOADER_HOST=127.0.0.1, ARTWORK_UPLOADER_PORT=18151 and ARTWORK_UPLOADER_VAR, and seeds /opt/artwork-uploader-for-plex/var/artwork-uploader-for-plex/config/config.json (mode 0600) once from upstream's config.json.example sample with a generated webhook_token. The web UI starts and /api/health answers healthy before Plex is configured: open the interface, go to Settings, enter your external Plex server base URL and token plus TV/movie library names, choose artwork filters and schedules, and save. No Plex server is bundled.",
+            "type": "info"
+        },
+        {
+            "text": "Authentication and TLS warning: upstream authentication is OFF by default (auth_enabled=false, oidc_enabled=false). The service binds loopback 127.0.0.1:18151 in plain HTTP (upstream hardcodes 0.0.0.0:4567 with no host knob; the installer patches artwork_uploader.py to honor ARTWORK_UPLOADER_HOST defaulting to 127.0.0.1). Enable Basic Auth or OIDC in Settings before any non-loopback use, set ARTWORK_UPLOADER_HOST/ARTWORK_UPLOADER_PORT in /opt/artwork-uploader-for-plex/artwork-uploader-for-plex.env only behind a TLS reverse proxy (or preset var_artwork_uploader_host / var_artwork_uploader_port before creating the container), and restart with systemctl restart artwork-uploader-for-plex. The Flask service has no TLS listener; do not expose the plain-HTTP bind raw to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Secrets and persistence: keep /opt/artwork-uploader-for-plex/var/artwork-uploader-for-plex/config/config.json (mode 0600) private. It holds the Plex token, the generated webhook_token, any OIDC client secret, the basic-auth password hash and your schedules; the installer never prints secret values and never regenerates over an existing env file or config.json on reinstall or update. State also includes config/.plex_client_id, config/asset_index.db, config/run_history.json, bulk_imports/, logs/ and uploads/downloads under the same var tree. Back up that tree and the env file together.",
+            "type": "warning"
+        },
+        {
+            "text": "Honest scope: Plex is external and required for uploading artwork, but the web UI and /api/health run without it. The app has no database server (JSON/SQLite files only). Kometa asset-directory mode works with an operator-set writable kometa_base path; 'Run Kometa on new or updated assets' requires the Docker CLI and a reachable Docker daemon/socket running a Kometa container, which this LXC does not bundle - use the asset-directory path with your own Kometa schedule instead.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: the systemd unit loads /opt/artwork-uploader-for-plex/artwork-uploader-for-plex.env (mode 0600) and ExecStart=/usr/local/bin/artwork-uploader-for-plex with WorkingDirectory=/opt/artwork-uploader-for-plex/var/artwork-uploader-for-plex; apply env/config edits with systemctl restart artwork-uploader-for-plex. Updates via /usr/bin/update query GitHub for the latest release, download and stage the new app tree and uv CPython 3.14 virtualenv before stopping the service, back up env/config, restart the service and gate on the bounded /api/health probe, rolling back to the previous tree/venv and restoring backups on failure.",
+            "type": "info"
+        }
+    ]
+}

@@ -1,0 +1,70 @@
+{
+  "name": "Files Gallery",
+  "slug": "files-gallery",
+  "categories": [
+    11,
+    13
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://www.files.gallery/docs/install/",
+  "website": "https://www.files.gallery",
+  "logo": "https://www.files.gallery/img/files-logo.svg",
+  "config_path": "/opt/files-gallery/_files/config/config.php",
+  "description": "Files Gallery (mjau-mjau/files.photo.gallery) is a single-file PHP file browser, photo gallery and file manager with no database: drop index.php into a folder and it instantly becomes a browsable gallery with previews for images, video, audio, documents and text. This script installs it natively in an unprivileged LXC (PHP 8.4-FPM + nginx on port 80, no Docker): the pinned 0.15.3 commit tarball is SHA256-verified, JS/CSS assets are self-hosted from the app's own _files/assets instead of the jsDelivr CDN, and the browsed content root is the dedicated /opt/files-gallery/files directory. Optional upstream features are backed by the gd/exif/zip/imagick PHP modules plus the ffmpeg, ImageMagick and Ghostscript CLI tools (video thumbnails, PDF previews).",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/files-gallery.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "app_vars": [
+    {
+      "name": "var_files_gallery_version",
+      "label": "Files Gallery Version (empty, latest or 0.15.3 at install; updater target afterwards)",
+      "type": "text",
+      "default": "latest",
+      "env": "var_files_gallery_version"
+    }
+  ],
+  "notes": [
+    {
+      "text": "First run: open http://<container-ip>/ (port 80, no login by default — that is upstream's default). Files are browsed from /opt/files-gallery/files inside the container; copy or upload your photos/files there (owned by www-data). Diagnostics and the effective config are at http://<container-ip>/index.php?action=tests. Before exposing this beyond a trusted LAN, set a username/password in /opt/files-gallery/_files/config/config.php to require login and put the container behind a TLS reverse proxy; no default credential is created for you.",
+      "type": "warning"
+    },
+    {
+      "text": "File-manager actions are OFF by default, exactly as upstream ships them (allow_upload/allow_delete/allow_rename/... are false; only browsing and downloading are on). The files/ directory is already www-data-writable, so enabling uploads later is a config-only change in _files/config/config.php. nginx executes PHP only for the exact /index.php — any .php file inside the browsed files/ content is refused (upstream's security guidance) — and _files/config, _files/cache, _files/users and _files/plugins are never served directly. The generated _files/config/config.php is chmod 0640 because it may later hold a login password or licence key; if you set either, avoid further loosening its permissions.",
+      "type": "warning"
+    },
+    {
+      "text": "Two structural settings are locked in /opt/files-gallery/_filesconfig.php (upstream's highest-precedence local config, never rewritten by the app or the installer): root=/opt/files-gallery/files and assets=_files/assets (self-hosted, so the UI works without reaching the jsDelivr CDN). Everything else — users, licence key ($39 upstream licence is optional; without it a licence popup appears), upload limits, layout — lives in the app-managed /opt/files-gallery/_files/config/config.php, which Files Gallery regenerates on upgrade while preserving your non-default values. Edit _filesconfig.php directly to browse a different folder.",
+      "type": "info"
+    },
+    {
+      "text": "All state: /opt/files-gallery/files (your content), /opt/files-gallery/_files/config/config.php (settings/users), /opt/files-gallery/_files/cache (regenerable previews/menu cache), and /opt/files-gallery/_files/users if you create per-user configs. There is no database. Back up files/ plus _files/config (and _filesconfig.php) together; the updater snapshots index.php, _files/assets and both config files to /opt/files-gallery/backups/pre-update-*/ before every upgrade and restores them if the new version fails its HTTP health check.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates (/usr/bin/update) run /usr/local/bin/files-gallery-update: upstream publishes no GitHub releases, so the newest version is resolved from the jsDelivr data API (fallback: npm registry) and the npm tarball is verified against the registry's sha512 integrity before deployment. Downgrades are refused; pass an explicit version with var_files_gallery_version. At install time only the pinned release (0.15.3, commit 82fb6c5878f3, SHA256-verified codeload tarball) is deployed — any other explicit install version is refused up front.",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: this installer was not run end-to-end locally (not verified). The dockur/proxmox CI job exercises create -> probe -> /usr/bin/update on ubuntu-latest; the app is a lightweight native PHP service (no database, no Docker-in-LXC) that fits the harness limits (1 GB RAM / 8 GB disk). See the PR body for the static verification that was run.",
+      "type": "warning"
+    }
+  ]
+}

@@ -1,0 +1,64 @@
+{
+  "name": "smtp4dev",
+  "slug": "smtp4dev",
+  "categories": [
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 5000,
+  "documentation": "https://github.com/rnwood/smtp4dev/blob/master/docs/Configuration.md",
+  "website": "https://github.com/rnwood/smtp4dev",
+  "logo": null,
+  "config_path": "/var/lib/smtp4dev/appsettings.json",
+  "description": "smtp4dev is a fake SMTP email server for development and testing: applications send mail to it instead of a real server, and every message can be inspected in a web interface (with an OpenAPI/Swagger API, MIME-part inspector, HTML compatibility reports and SMTP session logs). It also serves captured mail over IMAP and POP3. This installer runs the official self-contained Linux release build under systemd as a dedicated system user; captured mail and settings persist in /var/lib/smtp4dev across updates.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/smtp4dev.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "DEVELOPMENT/TESTING ONLY — smtp4dev accepts and stores all mail addressed to it, with no authentication and no TLS by default (upstream defaults). The web interface on port 5000 is likewise unauthenticated plain HTTP. Keep this container on a trusted LAN/VLAN only and never expose ports 25, 110, 143 or 5000 to the internet.",
+      "type": "warning"
+    },
+    {
+      "text": "Ports (upstream defaults, set explicitly by the systemd unit): web interface http://<IP>:5000, SMTP <IP>:25, IMAP <IP>:143, POP3 <IP>:110. Point your application's mail settings at this host and port 25 (no TLS unless you enable it in Settings). The service user holds only CAP_NET_BIND_SERVICE (ambient) so it can bind the privileged ports.",
+      "type": "info"
+    },
+    {
+      "text": "Mail relay is disabled by default (RelayOptions is empty upstream). Enabling relay in Settings turns this container into a mail relay — only ever do so towards a server you control, for a specific test, and remove it afterwards; an internet-facing relay will be abused within hours.",
+      "type": "warning"
+    },
+    {
+      "text": "Configuration: most settings can be changed in the web UI (gear icon); they persist in /var/lib/smtp4dev/appsettings.json (the config_path shown here). The appsettings.json inside the install tree /opt/smtp4dev is upstream's default file and is overwritten on every update — put customisations in the data directory file or in a systemd drop-in (systemctl edit smtp4dev) instead.",
+      "type": "info"
+    },
+    {
+      "text": "All mutable state lives in /var/lib/smtp4dev (SQLite database.db, user settings, TLS certificates, ASP.NET keys). Back up that directory to keep captured mail; /usr/bin/update preserves it untouched and only swaps the program tree in /opt/smtp4dev.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run via /usr/bin/update inside the container: the new release is downloaded over HTTPS from GitHub Releases (upstream publishes no checksums for these builds, so the binary is ELF-checked and smoke-tested before install), staged and swapped with the service stopped only for the final swap. If the new version fails to start, the previous tree is restored.",
+      "type": "info"
+    },
+    {
+      "text": "Logs: journalctl -u smtp4dev -f",
+      "type": "info"
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+{
+    "name": "Transmission OpenVPN",
+    "slug": "transmission-vpn",
+    "categories": [
+        11
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": true,
+    "interface_port": 9091,
+    "documentation": "https://haugene.github.io/docker-transmission-openvpn/",
+    "website": "https://github.com/haugene/docker-transmission-openvpn",
+    "logo": null,
+    "config_path": "/opt/transmission-vpn/transmission-vpn.env",
+    "description": "Transmission with an OpenVPN kill-switch (haugene/transmission-openvpn 5.5.2, digest-pinned from Docker Hub): OpenVPN owns the container network namespace and Transmission starts only after the tunnel is up, so torrent traffic cannot egress outside the VPN. A tap/loopback or host-native packaging cannot provide that property (assessed in Heretek-AI/homebrew-tap#214), so this is a privileged Proxmox LXC with /dev/net/tun passthrough running Docker inside the guest and upstream's own compose shape: NET_ADMIN plus the tun device inside the nested container only, named volumes transmission-data (/data downloads) and transmission-config (/config), json-file logging capped at 10m, and only the Transmission RPC/web port 9091 published on the LAN (Privoxy 8118 stays disabled and unpublished). Provider and RPC credentials are operator-supplied in a mode-0600 env file, never generated or committed; the installer fails closed while any required value is empty. Install and update gate on a bounded kill-switch probe (container running, tunnel-up log line, in-container DNS, RPC answering on 9091).",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/transmission-vpn.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Privileged LXC warning: this installer defaults to a privileged container with tun passthrough (var_tun) because Docker-in-LXC plus a NET_ADMIN/tun container cannot be promised unprivileged. Upstream's appliance needs NET_ADMIN and /dev/net/tun so OpenVPN can own routes, DNS and firewall inside its own namespace, with Transmission started only by the tunnel-up hook. A privileged container is host-root-equivalent if compromised, so only create it where that trust level is acceptable. Inside the LXC the nested container receives only NET_ADMIN and /dev/net/tun (upstream's requirement), never a privileged container or the Proxmox host Docker socket.",
+            "type": "warning"
+        },
+        {
+            "text": "First run needs your own credentials, which are never generated: set OPENVPN_PROVIDER, OPENVPN_USERNAME and OPENVPN_PASSWORD, plus the TRANSMISSION_RPC_USERNAME/TRANSMISSION_RPC_PASSWORD pair, in /opt/transmission-vpn/transmission-vpn.env (mode 0600; presettable via var_transmission_vpn_* before creation), optionally set LOCAL_NETWORK to your LAN CIDR and PUID/PGID/TZ, then restart with systemctl restart transmission-vpn. The installer refuses empty required values and fails closed: with no tunnel, Transmission never starts. The bounded probe proves container-running, the upstream tunnel-up log line, in-container DNS and RPC on 9091 - it does not prove the exit IP is your provider's. Verify that leak check yourself with your live VPN account before trusting downloads.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS warning: port 9091 is plain HTTP (Transmission RPC has no TLS listener here) and is published on the LAN. RPC authentication is required by this installer, but credentials still travel in cleartext on your LAN: front it with a TLS reverse proxy that authenticates users, restrict it to a trusted network, and never expose it raw to the internet. The web UI is upstream's stock UI by default (path /transmission/); TRANSMISSION_WEB_UI in the env file selects a bundled alternative (combustion, kettu, transmission-web-control, flood-for-transmission, shift, transmissionic) and overrides TRANSMISSION_WEB_HOME upstream.",
+            "type": "warning"
+        },
+        {
+            "text": "E2E waiver: the dockur/proxmox E2E harness cannot exercise this installer offline. It needs /dev/net/tun passthrough plus NET_ADMIN in the guest and a live operator VPN account with valid provider credentials to bring the tunnel up; without them the install correctly fails closed at its credential check or kill-switch probe instead of faking success. Static gates (ShellCheck, Sonar pattern guards, JSON/compose rendering) cover this change; a real tunnel proof is an operator/host step.",
+            "type": "info"
+        },
+        {
+            "text": "Updates and data: the image is pinned in /opt/transmission-vpn/.env as haugene/transmission-openvpn:5.5.2@sha256:845fe4f75bb723919dd72363fae3bb7a2a89b6cb6f807c3b0c4073ebfdd42293 (Docker Hub tags carry no leading v; the transmission-base pin inside upstream's Dockerfile is build-time only and already baked into this image). /usr/bin/update re-resolves the newest x.y.z tag and digest, refuses downgrades and empty credentials, pulls the new image before stopping the running service, and restores the previous pin if pull, start or the kill-switch probe fails. The mode-0600 env file and the named transmission-data/transmission-config volumes are never touched by an update (never use docker compose down -v); back them up before manual pin changes.",
+            "type": "info"
+        }
+    ]
+}

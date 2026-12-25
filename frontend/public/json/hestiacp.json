@@ -1,0 +1,57 @@
+{
+    "name": "HestiaCP",
+    "slug": "hestiacp",
+    "categories": [
+        21,
+        25
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": true,
+    "interface_port": 8083,
+    "documentation": "https://hestiacp.com/docs/",
+    "website": "https://www.hestiacp.com",
+    "logo": null,
+    "config_path": "/usr/local/hestia/conf/hestia.conf",
+    "description": "Hestia Control Panel: a free, open-source web hosting control panel (NGINX + Apache/PHP-FPM, BIND, Exim/Dovecot mail, MariaDB, vsftpd, fail2ban) with a web and CLI interface to manage domains, mail accounts, DNS zones and databases from one dashboard.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/hestiacp.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "admin",
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Privileged container by design: Hestia installs iptables/fail2ban firewall rules and binds privileged ports (80/443/25/993/465...). An unprivileged LXC gets EPERM programming the firewall and capability-restricted binds. Hestia targets a dedicated, root-owned host — run this container privileged and on a trusted LAN/network segment only.",
+            "type": "warning"
+        },
+        {
+            "text": "Built by running the upstream Debian installer (hst-install-debian.sh) unattended (--interactive no --force) with admin user 'admin' pre-supplied. The admin password is generated at install time and stored only in /root/hestiacp.creds inside the container (mode 600) — read it with: pct exec <id> -- cat /root/hestiacp.creds. The panel is at https://<container-ip>:8083. Nothing is printed to the build log.",
+            "type": "info"
+        },
+        {
+            "text": "The installer is pinned by SHA-256 (965b993474b94657f1b979c2c4d6e35ddccf10ff17069e53a8a52ec0ff2a1245 for Hestia 1.10.10): the wrapper refuses to execute a changed or truncated download. Upstream also aborts when the installer's embedded version no longer matches the release-branch package version, so a future upstream release requires a deliberate pin bump after re-review.",
+            "type": "info"
+        },
+        {
+            "text": "The default server name is hestia.example.com (change it in the panel under Server settings, and set a real hostname/DNS for your domains). Hestia also creates a default web domain for that name, enables automatic updates via its own apt repository (apt.hestiacp.com), and tells you a restart is required after install — reboot the container once after first creation if the panel/services do not come up cleanly.",
+            "type": "info"
+        },
+        {
+            "text": "Updates via /usr/bin/update run apt-get update/upgrade; the hestia package itself is updated through Hestia's own apt repository, as upstream intends.",
+            "type": "info"
+        }
+    ]
+}

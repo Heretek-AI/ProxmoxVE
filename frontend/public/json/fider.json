@@ -1,0 +1,60 @@
+{
+    "name": "Fider",
+    "slug": "fider",
+    "categories": [
+        18
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18026,
+    "documentation": "https://fider.io",
+    "website": "https://fider.io",
+    "logo": null,
+    "config_path": "/opt/fider/fider.env",
+    "description": "Fider (getfider/fider 0.42.0): an open-source platform for one community to collect and prioritize user feedback (posts, comments, votes and roadmaps). This LXC consumes the Heretek-AI/homebrew-tap standalone fider package (tap-pkg.func, checksum-verified, no Linuxbrew; the self-locating launcher runs the packaged libexec/fider-app tree from any directory) and runs PostgreSQL 16 in the same container via the core helpers, with a generated fider database/user password. All required settings (DATABASE_URL to the in-container PostgreSQL, a generated JWT_SECRET, BASE_URL, EMAIL_NOREPLY and EMAIL_SMTP_HOST/PORT) live in /opt/fider/fider.env (mode 0600, stable across tap updates) pointing the service at HOST 127.0.0.1 PORT 18026. Schema migrations are explicit: the installer runs fider migrate once before enabling the service, the server itself never migrates, and a bounded GET /_health probe gates install and update.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/fider.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials. The installer generates the PostgreSQL password (openssl rand -hex 32) and JWT_SECRET (openssl rand -hex 64) once into /opt/fider/fider.env (mode 0600) and writes operator copies to /root/fider-credentials.txt and /root/fider-db-credentials.txt (both mode 0600, root only); values are never printed by the installer. Create the first account through the web UI promptly after first start and keep both credentials files private.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: reuse exactly the same JWT_SECRET and database password for an existing database. The installer and the updater preserve an existing env file and never regenerate its secrets; never rotate JWT_SECRET casually, because every existing session token is signed with it, so a new secret logs all users out. Back up /opt/fider/fider.env, /root/fider-credentials.txt and /root/fider-db-credentials.txt together with the PostgreSQL data.",
+            "type": "warning"
+        },
+        {
+            "text": "Public URL and TLS are not bundled: set BASE_URL in /opt/fider/fider.env to the URL users open (for example your public https address; preset var_fider_base_url or FIDER_BASE_URL before creating the container), then restart the service (systemctl restart fider). Front the bind with your own TLS reverse proxy (the server speaks plain HTTP on its HOST/PORT; TLS termination is not bundled) so the public URL serves the app. The installer default BASE_URL is the loopback placeholder http://127.0.0.1:18026, which only serves the local health probe.",
+            "type": "warning"
+        },
+        {
+            "text": "Bind warning: the installer defaults to the tap formula loopback bind 127.0.0.1:18026, reachable only inside the container and through your reverse proxy. Setting HOST to 0.0.0.0 or a LAN address (preset FIDER_HOST) exposes plain HTTP on that interface: do not expose it raw to the internet; reach it through your TLS reverse proxy and/or a host firewall on a trusted network only.",
+            "type": "warning"
+        },
+        {
+            "text": "Mail is required but not delivered by the seeded defaults: EMAIL_NOREPLY, EMAIL_SMTP_HOST and EMAIL_SMTP_PORT are mandatory settings, and the installer seeds a local SMTP placeholder (127.0.0.1) that accepts no delivery. Point EMAIL_SMTP_HOST/EMAIL_SMTP_PORT and EMAIL_NOREPLY at a real SMTP server in /opt/fider/fider.env (or set the upstream Mailgun/SES variables instead), then restart the service. Application data lives in PostgreSQL by default (BLOB_STORAGE=sql); the fs and s3 blob-storage backends are opt-in via BLOB_STORAGE and their variables.",
+            "type": "info"
+        },
+        {
+            "text": "Migrations and updates: fider migrate is explicit and idempotent (pending migrations only) - the installer runs it once before first start, and updates via /usr/bin/update run tap_pkg_update (checksum-verified swap of /opt/fider/current from the per-package fider-latest release), stop the service, run fider migrate, restart, and gate on the /_health probe, rolling back to the previous version when the probe fails. DATABASE_URL/JWT_SECRET/BASE_URL/EMAIL_*/HOST/PORT all live in /opt/fider/fider.env; apply edits with systemctl restart fider. Until the standalone fider artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated.",
+            "type": "info"
+        }
+    ]
+}

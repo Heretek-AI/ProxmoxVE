@@ -1,0 +1,69 @@
+{
+    "name": "FOG Project",
+    "slug": "fog-project",
+    "categories": [
+        19,
+        4
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": true,
+    "interface_port": 80,
+    "documentation": "https://docs.fogproject.org/",
+    "website": "https://fogproject.org",
+    "logo": null,
+    "config_path": "/opt/fog/.fogsettings",
+    "description": "FOG Project 1.7.2 (GPL-3.0): a free open-source network computer cloning and management appliance - PXE-boot clients, register them in the web GUI, and capture/deploy Windows, macOS and Linux images over TFTP/HTTP, FTP and NFS, with multicast deployment via udpcast and thirteen PHP worker services behind an Apache/PHP-FPM web tier on MariaDB. This script is a tap-formula rejection turned into its supported shape (Heretek-AI/homebrew-tap PR 192, docs/fog-project-assessment.md: FOG is a root-installed, LAN-facing appliance, not a loopback service, so no formula exists): a PRIVILEGED Debian 13 LXC on the client VLAN that downloads the pinned upstream 1.7.2 source tarball (SHA-256 9e7ca5fd6bcd87ddda96c67146f096c9457adb4976499eb79c01c18d6bed7ca2, verified live and re-verified at install time before anything executes) and runs upstream's own bin/installfog.sh unattended via its documented -y/--autoaccept mode with --install-mode http-only and the documented response variables (Normal server, no language packs, external DHCP). Upstream then provisions the fogproject system account, distro packages, MariaDB database and generated passwords, the web tree, /opt/fog, /tftpboot and /images, boot kernels/iPXE, PKI material and its worker units. A bounded probe requires the web tier to answer HTTP 200 on port 80 before install reports success; updates snapshot configuration and the database, then re-run the pinned installer in upgrade mode from a freshly verified tarball.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/fog-project.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 64,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "fog",
+        "password": "password"
+    },
+    "notes": [
+        {
+            "text": "Scope and shape decision, honestly: this is upstream's full-server install (web tier, database, thirteen workers, TFTP, FTP, NFS) run by upstream's root installer inside a privileged LXC, deliberately NOT a Homebrew formula or standalone package. Heretek-AI/homebrew-tap PR 192 (docs/fog-project-assessment.md) assessed and rejected the formula: FOG creates system accounts, installs distro packages, rewrites Apache/PHP/DHCP/NFS/SSH configuration, drops system systemd units, downloads boot kernels at install time and opens a LAN-wide port set - none of which a per-user loopback formula can or should do. Two deliberate deviations from an interactive upstream run are baked in and documented, not hidden: (1) web mode is http-only (--install-mode http-only) instead of upstream's standard HTTPS default, so the unattended install and probe have one plain surface on port 80; credentials cross the client VLAN in cleartext in this mode, so keep the portal on a trusted VLAN only. To switch modes, re-run the kept tree by hand (cd /root/fog-src/fogproject-1.7.2/bin && ./installfog.sh --install-mode standard) - note /usr/bin/update always reapplies http-only. (2) No DHCP server is installed (upstream unattended default); see the DHCP note below. Sizing is honest appliance sizing: 2 CPU / 4 GB RAM / 64 GB disk, and /images grows with every captured image - raise the disk before production captures.",
+            "type": "info"
+        },
+        {
+            "text": "Privileged LXC, stated plainly: var_unprivileged=0 because upstream installfog.sh must run as root creating the fogproject system account and system units, runs its TFTP server as root, and sets up the NFS kernel server for image capture/deploy - an unprivileged user namespace is very likely to refuse some of that (kernel NFS in particular), and this script does not claim otherwise. Treat a privileged container as host-root-equivalent if compromised: keep it on the client VLAN it serves, on a bridged vmbr (no NAT) with a static IP, and do not expose it beyond that VLAN. If var_fog_hostname is set before creation, the installer passes it to upstream --hostname (the certificate/vhost name; make it resolve to the container IP); empty uses the container hostname or upstream's fogserver fallback.",
+            "type": "warning"
+        },
+        {
+            "text": "DHCP worked guidance (host step this script deliberately does not automate): this install runs NO DHCP server (upstream -y default, preset DHCP_enabled=no, so ISC/Kea/dnsmasq packages are not selected). Point your existing DHCP server on the client VLAN at this host instead: option 66 / next-server is this container's IP, and option 67 / filename is the bootfile for the client firmware - BIOS/legacy clients use undionly.kkpxe, 64-bit UEFI clients use the signed shim secureboot/snponly-shimx64.efi (32-bit UEFI: i386-efi/snponly.efi; ARM64 UEFI: secureboot/arm64-efi/snponly-shimaa64.efi). Those are the rows upstream prints for an http-only install; confirm the exact staged filenames under /tftpboot on the server before handing them out, because a failed secure-boot staging fetch changes the 64-bit UEFI row. On a Windows DHCP server those are options 066 and 067. Only run FOG's own DHCP (re-run the upstream installer by hand with DHCP enabled, ISC/Kea or fog-dnsmasq proxyDHCP) if this host is the designated DHCP server for the VLAN - two DHCP servers on one VLAN will fight, and the E2E harness cannot adjudicate that for you.",
+            "type": "warning"
+        },
+        {
+            "text": "Firewall ports (allow to this container in the Proxmox host firewall, and upstream's installer also configures a detected in-guest firewall for the same set): 80/tcp HTTP web UI, client check-in and iPXE boot scripts; 443/tcp HTTPS (upstream's vhost listens on 443 even in http-only mode, and its internal schema deploy uses it); 69/udp TFTP PXE boot; 21/tcp plus passive FTP 65000-65100/tcp for replication; 2049/tcp, 111/tcp+udp and 20048/tcp+udp for NFS image capture/deploy; 63100-63228/udp udpcast multicast deployment sessions. 67/udp (plus 4011/udp proxyDHCP, 547/udp DHCPv6, 53/tcp+udp fog-dnsmasq DNS) only apply if you later run FOG-provided DHCP/DNS by hand as above.",
+            "type": "warning"
+        },
+        {
+            "text": "Secrets: upstream generates the MariaDB user password and the fogproject service-account password itself (generatePassword in configureMySql/configureUsers) and persists them in /opt/fog/.fogsettings, which the web tier and workers read as their service users, so that file stays at upstream permissions - treat it as secret-bearing. The installer copies those generated values plus the database name/host into /root/fog-project.creds (mode 0600, root only) and never prints them; the captured installer log is likewise mode 0600, deleted on success and kept only on failure with a pointer. No MariaDB root password is set: under --autoaccept upstream keeps MariaDB root on unix-socket auth for the OS root user, so administer the database as OS root. First web login is upstream's published default fog / password (shown by upstream itself at the end of its installer) - change it immediately in User Management; it is public knowledge, not a generated secret. There is no other default FOG web password.",
+            "type": "warning"
+        },
+        {
+            "text": "Unattended install, verified not assumed: the pinned tree's bin/installfog.sh usage documents -y/--autoaccept (auto accept defaults and install), its input files skip every prompt under that flag (install type, interface, DHCP, language, hostname, reports, external CA), the install-mode prompt is bypassed by --install-mode, and the schema deploy runs automatically under -y. This script additionally presets the documented response variables FOG_install_type=N, FOG_install_lang=no and DHCP_enabled=no, feeds stdin from /dev/null, greps the tree for --autoaccept before running it, and fails closed with log pointers if the upstream installer exits nonzero or leaves no .fogsettings/web tree. If a future upstream tree removes unattended mode, the installer script refuses rather than faking success.",
+            "type": "info"
+        },
+        {
+            "text": "Updates run through /usr/bin/update (fog-project-update), following upstream's upgrade path for a tarball install honestly: snapshot first (.fogsettings, /etc/fog, the web tier commons/config.class.php copy, the recorded version and a MariaDB dump using the password from .fogsettings via MYSQL_PWD, never printed) into /var/backups/fog-project/<timestamp> mode 0700, then download a freshly SHA-256-verified tarball and re-run bin/installfog.sh -y --install-mode http-only in upgrade mode against the existing .fogsettings, gating on HTTP 200. The git-based bin/updatefog.sh is intentionally not used: a tarball install has no .git working copy for it to move. To move to a newer FOG release run fog-project-update <version> <sha256> directly inside the container with the digest you verified for that upstream tag yourself (no args re-runs the pinned 1.7.2). There is no automatic rollback: a schema migration may already have run when a failure appears, so the snapshot dump plus config copies are the restore point (restore the dump into MariaDB by hand). Snapshots exclude /images and snapins by design - back the container or the image store up separately before major upgrades - and they contain the database password, so protect and prune them by hand.",
+            "type": "info"
+        },
+        {
+            "text": "Readiness scope and E2E waiver: the install/update probe proves only that the web tier answers HTTP 200 on port 80 (the unauthenticated schema page upstream itself uses as its liveness check). It does not prove DHCP option delivery, PXE boot, TFTP transfer, FTP replication, NFS capture/deploy or multicast - verify those with a real client on the client VLAN (boot one machine, register it, capture and deploy a test image). The dockur/proxmox E2E harness cannot do any of this: it forces unprivileged containers at 1 GB RAM / 8 GB disk (this appliance provisions a privileged 64 GB LXC whose whole purpose is storing captured images), has no client VLAN, DHCP/PXE peer or endpoint to image, and no route for iPXE to reach the server. CI E2E for this script is therefore expected to fail or time out on resources and containment alone. Verified instead against live upstream evidence on 2026-12-15: the 1.7.2 tarball itself (SHA-256 re-computed locally and matching the PR 192 assessment pin), installfog.sh --help/option parsing and the -y prompt guards in lib/common/input.sh and newinput.sh, configureMySql credential generation, the http-only install-mode definition, the external-DHCP bootfile rows, and the firewall port list in lib/common/functions.sh.",
+            "type": "info"
+        }
+    ]
+}

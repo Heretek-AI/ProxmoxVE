@@ -1,0 +1,68 @@
+{
+    "name": "Tor Node",
+    "slug": "tor-node",
+    "categories": [
+        4
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": null,
+    "documentation": "https://community.torproject.org/relay/",
+    "website": "https://www.torproject.org/",
+    "logo": null,
+    "config_path": "/etc/tor/torrc",
+    "description": "Tor relay/bridge (non-exit node) on Debian 13, installed as the native apt package from the Tor Project repository (deb.torproject.org, trixie suite, amd64/arm64 only) inside an unprivileged LXC: the package tor (currently 0.4.9.18-1~d13.trixie+1) plus deb.torproject.org-keyring, and obfs4proxy (Debian 0.0.14) when a bridge is chosen. The archive signing key is fetched over HTTPS, its primary fingerprint A3C4F0F979CAA22CDBA8F512EE8CBC9E886DDD89 is verified against the served key (dearmored, no apt-key), referenced with Signed-By in a deb822 tor.sources file, and the Tor Project origin is pinned at priority 900. The generated /etc/tor/torrc is non-exit only: ExitRelay 0, SocksPort 0, no DirPort and no ExitPolicy directive, so the node originates no connections to destinations. It runs as the shipped tor@default.service (DataDirectory /var/lib/tor, CAP_NET_BIND_SERVICE for privileged ORPorts, verify-config gate). Readiness requires tor --verify-config to pass and tor@default to be active; the outside-reachability self-test is probed and honestly warned about when absent. This script provisions the daemon and its config only: a publicly reachable IPv4 address and host firewall/NAT port-forwarding for the ORPort (plus the obfs4 port on bridges) remain host steps, without which the relay publishes nothing usable.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/tor-node.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 1024,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Non-exit only, strictly: the generated torrc pins ExitRelay 0 and SocksPort 0, has no DirPort line, and sets no ExitPolicy, so tor rejects egress under its default policy and starts no SOCKS listener. There is no exit-relay option in this installer: an exit node originates connections to destinations and needs abuse/legal handling (the Tor Project warns against running one from home). Do not add an ExitPolicy line to /etc/tor/torrc unless you have deliberately accepted that role on this host.",
+            "type": "warning"
+        },
+        {
+            "text": "Public reachability is the product and a host step: a relay needs a public IPv4 address (directly on the container, or via Proxmox host port-forwarding/firewall) reachable from the internet and stable for at least 3 hours, at most eight relays per public IPv4, with the ORPort (default 443, set var_tor_orport) open inbound tcp in the Proxmox host firewall and any router NAT. Tor logs \"Self-testing indicates your ORPort is reachable from the outside. Excellent. Publishing server descriptor.\" only when that path exists (watch journalctl -u tor@default); a fresh relay appears in Relay Search only after that self-test. This installer gates success on verify-config plus is-active and warns when the self-test line is missing, because NAT/firewall state cannot be proven or created from inside the container. Minimums per the Tor Project: 10 Mbit/s up/down (16 recommended) and 100 GByte/month outbound for a guard/middle relay, 512 MB-1 GB RAM, 24/7 uptime preferred, and a working published ContactInfo.",
+            "type": "warning"
+        },
+        {
+            "text": "Bridge mode (var_tor_type=bridge): additionally installs obfs4proxy and writes BridgeRelay 1, ServerTransportPlugin obfs4 exec /usr/bin/obfs4proxy, ServerTransportListenAddr obfs4 0.0.0.0:<port> (var_tor_obfs4port, default 8443) and ExtORPort auto. The obfs4 port must differ from the ORPort and both ports must be externally reachable; a bridge line handed to a censored user contains the bridge public address plus its obfs4 address and certificate. A privileged obfs4 port (<1024) is honoured only together with setcap cap_net_bind_service=+ep on /usr/bin/obfs4proxy (the Tor Project guide step). Bridges need 24/7 connectivity and at least 1 Mbit/s. Converting an existing relay into a bridge calls for a fresh IP, name and fingerprint per Tor guidance.",
+            "type": "warning"
+        },
+        {
+            "text": "Identity persistence: tor generates its long-lived identity keys under /var/lib/tor/keys on first start. Back them up privately and out of git (with the container backup): losing them restarts the multi-week reputation ramp and changes the relay fingerprint. The private identity key is never printed by this installer, the updater or any log capture here. Nickname (var_tor_nickname, 1-19 alphanumeric; generated deterministically from hostname/address when unset) and ContactInfo (var_tor_contact) are published and archived in descriptors, so use an operator/abuse address you actually monitor and consider an obscured form. Bandwidth caps are operator decisions: var_tor_bandwidth_rate / var_tor_bandwidth_burst (RelayBandwidthRate/Burst, tor requires at least 20 KB) and var_tor_accountingmax (AccountingMax, e.g. 500 GB) are empty by default (no cap); set them on metered links instead of running an unlimited relay.",
+            "type": "info"
+        },
+        {
+            "text": "Repository and key honesty: tor comes from deb.torproject.org (trixie, amd64/arm64 only), not Debian's tor package, following the Tor Project recommendation that its own repository carries timely security fixes. The archive signing key is downloaded from its fingerprint-named URL, dearmored to /usr/share/keyrings/deb.torproject.org-keyring.gpg, its primary fingerprint re-checked in-installer (mismatch refuses), and referenced via Signed-By (deb822 tor.sources); apt-key is never used. deb.torproject.org-keyring is installed so apt keeps that key current, and an apt pin prefers the TorProject origin. Unsupported architectures are refused rather than silently falling back.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration ownership: the generated torrc carries the Heretek-AI installer marker. A pre-existing operator /etc/tor/torrc without that marker is never overwritten: the generated file is validated and left at /etc/tor/torrc.heretek-new for manual merge, and the installer refuses to start tor against it. After manual edits always validate (tor --defaults-torrc /usr/share/tor/tor-service-defaults-torrc -f /etc/tor/torrc --verify-config, or plain tor -f /etc/tor/torrc --verify-config when the defaults file is absent) and restart tor@default. Upstream's stock torrc remains the reference in the installed package documentation.",
+            "type": "info"
+        },
+        {
+            "text": "Updates run through /usr/bin/update (tor-node-update): it takes a timestamped torrc backup under /root/tor-node-backups, runs apt-get upgrade (tor, plus obfs4proxy when present) with operator conffiles preserved, restarts tor@default only when it was running, and gates on verify-config + is-active, restoring the torrc backup and re-probing on failure. The DataDirectory identity keys are never touched by updates. Enable unattended security updates for tor: relays running a downgraded or insecure tor are rejected from the network.",
+            "type": "info"
+        },
+        {
+            "text": "E2E waiver: public reachability cannot be exercised E2E offline. The dockur/proxmox harness runs a nested private-LAN guest with no public IPv4, no host port-forward and no internet-reachable ORPort, so tor's outside self-test can never pass there and a Relay Search listing can never be observed; the installer's config+active gate plus warned self-test is the honest maximum in that environment (the CT is still created, tor@default activated and /usr/bin/update exercised). The live Tor Project repository metadata (trixie InRelease architectures, tor/obfs4proxy/keyring candidates), the served signing key fingerprint, and the shipped tor@default unit/defaults were verified against the public packages at authoring time instead (2026-12-15). There is no per-script E2E ignore list in this repo to update; a red/timeout E2E for this script on public-reachability grounds is expected infra state, not a code regression.",
+            "type": "info"
+        }
+    ]
+}

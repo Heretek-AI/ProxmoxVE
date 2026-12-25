@@ -1,0 +1,53 @@
+{
+  "name": "MausBot",
+  "slug": "mausbot",
+  "categories": [
+    20,
+    22
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": null,
+  "documentation": "https://github.com/milind-soni/OpenMausBot/blob/main/docs/self-hosting.md",
+  "website": "https://www.mausbot.com/",
+  "logo": null,
+  "config_path": "/opt/mausbot/.env",
+  "description": "MausBot (OpenMausBot) is a local-first AI agent team workspace styled like a messaging app: each bot in the sidebar is a real agent (powered by the Claude Code, Codex or Grok Build CLIs installed on this machine) with its own personality, conversation history, model and connected apps. This script runs upstream's headless harness server natively on Debian 13 — no Docker, no Electron desktop app: the pinned openmausbot 0.1.206 npm package (Node 24, tarball SHA-512 verified against the npm registry integrity digest) under a mausbot.service systemd unit as the dedicated mausbot user. The server serves the chat web UI itself, but upstream's auth model is loopback trust (127.0.0.1:8799, webhooks 127.0.0.1:8800; any local program counts as the owner), so this container deliberately exposes NO LAN port (interface_port is null) and configures NO way-in: reach it over an encrypted SSH tunnel to loopback, or configure one of upstream's ways in (HTTPS reverse proxy with --public-url/--domain, --tunnel, --tailscale, or --lan on a private network only) and pair each device.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/mausbot.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 4096,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "type": "warning",
+      "text": "Loopback trust is the whole security model — read this before exposing anything. The server listens on 127.0.0.1:8799 (webhooks 127.0.0.1:8800) and treats any program on this container as its owner: no password stands between a local process and full bot/settings control. Never bind 0.0.0.0, never port-forward 8799/8800, and never follow generic Docker advice to publish the port: upstream warns plain HTTP on the open internet is refused by its clients for a reason, and --lan is private-network-only, unencrypted HTTP. This installer runs `serve --no-pair` with no way-in, so nothing is reachable off-container until you deliberately add one: an SSH tunnel to loopback (ssh -L 8799:127.0.0.1:8799 root@<container-ip>, needs the container created with SSH=yes and a supplied root key), an HTTPS reverse proxy in front of 127.0.0.1:8799 (--public-url/--domain), --tunnel (needs `openmausbot account login` once), --tailscale, or the phone relay. Every device that comes in still has to pair with a one-time code."
+    },
+    {
+      "type": "info",
+      "text": "First pairing (there is no default credential): run `sudo -iu mausbot` in the container, then `openmausbot pair`. It prints a one-time pairing code, the link to paste into the MausBot desktop app (+ → Connect to another computer) and a QR for a phone. The service journal never shows a code (by upstream design), so mint one this way whenever you need it. A session lasts 30 days and renews with use (up to 180 days). Sign in bots' engines the same way: install the CLI you use as the mausbot user (e.g. `npm install --global --prefix ~/.local @anthropic-ai/claude-code`, or @openai/codex with `codex login --device-auth` headless) — the server does not bundle engine CLIs, and a server with no engine signed in is an empty chat app."
+    },
+    {
+      "type": "info",
+      "text": "Where things live: the pinned package under /opt/mausbot/home/.local, operator settings in /opt/mausbot/.env (mode 0600; MAUSBOT_VERSION pin, OMB_PORT/OMB_WEBHOOK_PORT, optional OMB_PUBLIC_URL/OMB_LICENSE_KEY — edit then `systemctl restart mausbot`), and all state in /opt/mausbot/home/.openmausbot (bots, transcripts, engine sign-ins, paired devices; upstream's ~/.openmausbot under the service user's HOME=/opt/mausbot/home). Back up /opt/mausbot/home/.openmausbot (and .env if you put secrets in it) while the service is stopped. Logs: journalctl -u mausbot. Health: curl http://127.0.0.1:8799/api/health inside the container."
+    },
+    {
+      "type": "info",
+      "text": "Updates run through /usr/bin/update inside the container: the newest GitHub release and its npm registry SHA-512 integrity digest are resolved over https-only curl before anything stops, downgrades are refused, and the pin + current install are snapshotted (data dir untouched) before the verified tarball is installed and the service restarted. Success requires /api/health answering on loopback, otherwise the previous pin and install are restored and proven ready; a failed rollback keeps the snapshots and refuses further updates until you recover manually. Sizing follows upstream's VPS minimums (2 CPUs / 4 GB RAM / 20 GB disk; a team of ~20 bots wants 8 CPUs / 16 GB) — the defaults here (4 / 4096 / 20) are that floor scaled up, not a production team size."
+    }
+  ]
+}

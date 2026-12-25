@@ -1,0 +1,65 @@
+{
+  "name": "Postal",
+  "slug": "postal",
+  "categories": [
+    18,
+    3
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 443,
+  "documentation": "https://docs.postalserver.io/getting-started/installation/",
+  "website": "https://docs.postalserver.io",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/postal.webp",
+  "config_path": "/opt/postal/config/postal.yml",
+  "description": "Postal is a complete, fully featured open-source mail delivery platform (think SendGrid/Mailgun/Postmark, self-hosted) for incoming and outgoing e-mail. This LXC runs the full upstream v3 stack under Docker Compose inside the container with no host Docker socket: Postal web, SMTP server and worker (ghcr.io/postalserver/postal 3.5.0, digest-pinned, network_mode host exactly as upstream's compose template), MariaDB 11.8.10 (digest-pinned, published on 127.0.0.1:3306 only) and Caddy 2.11.9 (digest-pinned, host networking, TLS in front of the loopback-only web service on 127.0.0.1:5000). Upstream minimums: 2 vCPU, 4 GB RAM, 25 GB disk. This is a mail platform for websites and applications, not an IMAP mailbox store: there is no IMAPS/POP3 listener.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/postal.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 25,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Hostname: set var_postal_hostname=<fqdn-you-own> when creating the container. It becomes web_hostname and smtp_hostname in /opt/postal/config/postal.yml and the Caddy site name, so its DNS A record must point at this container's address before first start or Caddy cannot obtain a Let's Encrypt certificate. Without the variable the container's IP is used, Caddy serves a certificate from its own internal authority (browsers warn), and the generated DNS records sit under the placeholder base postal.local — edit the hostnames and DNS section of postal.yml and the Caddyfile site, then restart postal (systemctl restart postal) once real DNS exists.",
+      "type": "info"
+    },
+    {
+      "text": "Ports: 25/tcp is the single Postal SMTP listener (incoming mail, authenticated submission and STARTTLS all share it; its bind address is :: in postal.yml, so IPv6 must stay enabled in the container). 80/443 are Caddy (the only published web entry point; it reverse-proxies to Postal's loopback-only 127.0.0.1:5000). MariaDB (3306) and the worker/smtp health servers (9090/9091) are loopback-only. network_mode: host in the upstream compose binds these ports in this LXC's own network namespace — no Proxmox host networking is involved. Your network must not block outbound port 25 or every delivery to other servers fails.",
+      "type": "warning"
+    },
+    {
+      "text": "First administrator: the installer initializes the database schema but creates no user. Inside the container run: docker compose -p postal --project-directory /opt/postal --profile tools run --rm runner postal make-user — then create an organization and mail server in the web interface, verify your sending domain (SPF/DKIM/return-path records are derived in postal.yml), and create SMTP credentials. Postal's own system mail (password resets, notices) uses the smtp section of postal.yml pointing at 127.0.0.1:25; fill in username/password there once credentials exist, then restart the stack with systemctl restart postal (see upstream docs).",
+      "type": "info"
+    },
+    {
+      "text": "Secrets generated at install: MariaDB root password (in /opt/postal/.env mode 600 and in postal.yml), Rails secret_key (postal.yml) and the RSA signing key (/opt/postal/config/signing.key). signing.key signs Postal links/tokens — losing or regenerating it invalidates outstanding signed URLs. Back up /opt/postal/config and /opt/postal/mariadb-data together (0600/0640 files; anyone with them owns the installation) before every update.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: postal-update resolves the newest Postal release and its GHCR digest, refuses downgrades, moves only the pin in /opt/postal/.env, pulls, runs the upstream database upgrade (postal upgrade via the runner service) and restarts the stack. Once the database step has run, an older release cannot read the migrated database — on failure the new pin is left live with recovery instructions instead of a silent downgrade, so the backup above is your rollback. MariaDB and Caddy pins are static on purpose; bump them in /opt/postal/docker-compose.yml manually.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this unprivileged LXC (installed by the installer; nesting and keyctl are enabled by this script — the same requirement every Docker-in-LXC script here has). Postal's smtp service binds port 25 with NET_BIND_SERVICE inside the container, and MariaDB starts with innodb_log_file_size=256M as upstream's prerequisites require (at least 10x the largest accepted message; the default maximum is 14 MB). If a future Proxmox update breaks nested Docker, move the instance to a VM with the /opt/postal tree.",
+      "type": "warning"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below Postal's upstream minimums (4 GB RAM, 25 GB disk) for a five-image stack, and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body.",
+      "type": "info"
+    }
+  ]
+}

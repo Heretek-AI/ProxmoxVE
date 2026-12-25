@@ -1,0 +1,52 @@
+{
+  "name": "Huginn",
+  "slug": "huginn",
+  "categories": [
+    19
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3000,
+  "documentation": "https://github.com/huginn/huginn/blob/master/doc/manual/README.md",
+  "website": "https://huginn.io",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/huginn.webp",
+  "config_path": "/opt/huginn/docker-compose.yml",
+  "description": "Huginn is a system for building agents that perform automated tasks online: it can read the web, watch RSS/IMAP/MQTT/webhooks, and act on events along a directed agent graph (a hackable, self-hosted IFTTT/Zapier). It is a Ruby on Rails app requiring Ruby >= 3.4; upstream's manual install compiles Ruby 4.0.10 from source and Debian 13 ships only Ruby 3.3, so upstream's documented Docker deployment is used instead: this LXC installs Docker inside the container and runs upstream's single-process stack (ghcr.io/huginn/huginn web + threaded worker, digest-pinned) with a PostgreSQL 18 database (SQLite is not supported by current Huginn; only mysql2/postgresql adapters exist) under Docker Compose with a systemd wrapper (huginn.service), publishing port 3000. The image is pinned in /opt/huginn/.env as ghcr.io/huginn/huginn:v2026.11.30@sha256:1fe9274ebf5f3d6e20ece08d9ce4dabb8e4e4b4ac39ca2f6ddc3d7bd68614035.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/huginn.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "The admin password is generated at install time and printed once by the installer; it is also stored in /opt/huginn/.env (SEED_PASSWORD, mode 0600, root-only). Log in as user 'admin' and change the password after the first login. The PostgreSQL password and APP_SECRET_TOKEN are likewise generated at install time into the same root-only env file; never share that file.",
+      "type": "warning"
+    },
+    {
+      "text": "Huginn agents can fetch arbitrary URLs and, if ENABLE_INSECURE_AGENTS is enabled, run shell commands. By default this installer serves plain HTTP on port 3000 and leaves ENABLE_INSECURE_AGENTS and the bundled Smokescreen egress proxy off, matching upstream's single-process defaults for a trusted LAN instance. Front it with a TLS reverse proxy before exposing it beyond your LAN, and consider ENABLE_SMOKESCREEN=true (see /opt/huginn/.env) on instances where untrusted users can create agents, so agents cannot reach private/internal addresses.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates resolve the newest vYYYY.MM.DD release tag and its GHCR index digest, refuse downgrades, rewrite only the HUGINN_VERSION/HUGINN_DIGEST pin lines in /opt/huginn/.env (secrets, database credentials, and the seeded admin password are preserved), pull the new image, and restore the previous pin if the pull or the port-3000 readiness check fails. The PostgreSQL data volume is never touched by an update; back up the huginn_postgres_data volume before manual pin changes.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this LXC (installed by the installer). Huginn's containers need no host Docker socket and none is passed through.",
+      "type": "info"
+    }
+  ]
+}

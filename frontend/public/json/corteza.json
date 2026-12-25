@@ -1,0 +1,57 @@
+{
+    "name": "Corteza",
+    "slug": "corteza",
+    "categories": [
+        18,
+        25
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 9000,
+    "documentation": "https://docs.cortezaproject.org/corteza-docs/2026.9/devops-guide/examples/deploy-online/multi-pgsql.html",
+    "website": "https://github.com/cortezaproject/corteza",
+    "logo": null,
+    "config_path": "/opt/corteza/.env",
+    "description": "Corteza is a 100% open-source low-code platform (Go monolith + bundled web frontend) for building CRM, business process and other structured-data apps with workflow automation. Upstream deploys it as the official cortezaproject/corteza Docker image with a PostgreSQL sidecar (Multi-Image PostgreSQL example), so this script installs Docker inside an unprivileged LXC (no host socket passthrough) and runs upstream's compose stack publishing the server on 9000:80 (container port 80) instead of behind an external nginx proxy, interpolating the pinned image tags/digests from .env, and generating the PostgreSQL password and AUTH_JWT_SECRET per install (mode 0600 in /opt/corteza/.env). The stack is wrapped in corteza.service (Type=oneshot docker compose up/down) with data in /opt/corteza/data/db and /opt/corteza/data/server.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/corteza.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: open http://<container-ip>:9000 and complete the initial Corteza setup, then create the first administrator from the Admin app. No default credential is created for you (the optional AUTH_PROVISION_SUPER_USER bootstrap is deliberately not set by this installer). Afterwards set DOMAIN in /opt/corteza/.env to the URL you actually use to reach Corteza (the installer seeds it with the container LAN address; behind a reverse proxy set the public host/scheme there) and restart with systemctl restart corteza.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets are generated per install and live only in /opt/corteza/.env (mode 0600): CORTEZA_DB_PASSWORD (also embedded in DB_DSN) and AUTH_JWT_SECRET (openssl rand -hex 32 each). Never commit or share this file, and never reuse the sample values from upstream's examples. Rotating AUTH_JWT_SECRET logs out everyone; rotating the database password requires changing it inside PostgreSQL too. Back .env up with your database backups.",
+            "type": "warning"
+        },
+        {
+            "text": "All state: bind-mounted /opt/corteza/data/db (PostgreSQL data directory), /opt/corteza/data/server (Corteza /data file storage), the compose file and .env. Back up a stopped stack (systemctl stop corteza). The in-container updater snapshots data/db and .env to /opt/corteza/backups/pre-update-<tag>-<timestamp>/ before every upgrade and keeps it for manual recovery.",
+            "type": "warning"
+        },
+        {
+            "text": "Images are pinned in /opt/corteza/.env (CORTEZA_IMAGE/CORTEZA_VERSION/CORTEZA_DIGEST for cortezaproject/corteza 2026.9.1, POSTGRES_IMAGE/POSTGRES_DIGEST for postgres:15). Updates resolve the newest GitHub release tag, pull its Docker Hub manifest digest, refuse downgrades, snapshot, recreate the stack (Corteza provisioning/schema migrations run on server startup), and roll the pin back if the pull or the /healthcheck readiness probe fails. Upgrades away from a migrated schema can need the retained snapshot restored by hand rather than an automatic downgrade.",
+            "type": "info"
+        },
+        {
+            "text": "Docker runs inside this LXC (installed by the installer); there is no Docker socket passthrough from the Proxmox host. corteza.service is Type=oneshot wrapping docker compose up/down (After/Requires docker.service). PostgreSQL (5432) stays container-internal on the internal compose network; only the server port 9000 is published, on all interfaces of the container network. The cortezaproject/corteza image is single-arch linux/amd64 only (upstream publishes no arm64 build), so this LXC needs an x86_64 host. Manage the stack with systemctl start/stop corteza or docker compose in /opt/corteza; logs via journalctl -u corteza and docker compose logs.",
+            "type": "info"
+        }
+    ]
+}

@@ -1,0 +1,64 @@
+{
+    "name": "Mira",
+    "slug": "mira",
+    "categories": [
+        20
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 8000,
+    "documentation": "https://docs.miracode.ai/deployment",
+    "website": "https://miracode.ai/",
+    "logo": null,
+    "config_path": "/etc/mira/mira.env",
+    "description": "Mira is a self-hosted AI code reviewer (BYOM: bring your own model via OpenRouter or any OpenAI-compatible endpoint) that auto-reviews pull/merge requests on GitHub (GitHub App), GitLab, Forgejo/Codeberg and Bitbucket Cloud, with a dashboard for review history, cost telemetry, indexing and CVE scanning. This LXC installs the pinned upstream v0.11.1 source release (SHA-256 verified; upstream publishes no release assets or PyPI package) into a Python venv (mira serve, [serve] extras), builds the React dashboard with npm, and runs SQLite-backed storage under /opt/mira/data/indexes on port 8000 with a hardened mira systemd unit (binds 0.0.0.0, plain HTTP).",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/mira.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 10,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Mira serves the dashboard and webhook routes over plain HTTP on port 8000 (upstream posture: the Docker image publishes 8000 the same way). Put the container behind your HTTPS reverse proxy before exposing it beyond your LAN, and point your git platform's webhook at the proxy URL (GitHub App: /github/webhook, GitLab: /gitlab/webhook, Forgejo: /forgejo/webhook, Bitbucket: /bitbucket/webhook).",
+            "type": "warning"
+        },
+        {
+            "text": "No LLM key or platform credentials are needed to install: with none set, the mira service is installed but deliberately not enabled (mira serve refuses to start without one platform configured). Fill in /etc/mira/mira.env (mode 0600, root:mira - never commit it) with OPENROUTER_API_KEY plus one platform (to use an OpenAI key instead, set llm.base_url to https://api.openai.com/v1, llm.api_key_env to OPENAI_API_KEY and llm.model to an OpenAI model in /etc/mira/mira.yaml - setting only OPENAI_API_KEY does not work with the OpenRouter defaults) (MIRA_GITHUB_APP_ID + MIRA_GITHUB_PRIVATE_KEY + MIRA_WEBHOOK_SECRET, or the commented GitLab/Forgejo/Bitbucket variables), then run: systemctl enable --now mira. Model defaults live in /etc/mira/mira.yaml (default model anthropic/claude-sonnet-4-6; change var_mira_model at creation to override).",
+            "type": "info"
+        },
+        {
+            "text": "Optionally supply credentials at creation time via exported environment variables, which the installer bakes into the 0600 env file: var_mira_openrouter_api_key, var_mira_github_app_id, var_mira_github_private_key (a PEM literal, multiline or with literal backslash-n escapes, or an @path/to/key.pem reference to a key file that already exists in the container), var_mira_webhook_secret, var_mira_admin_password, var_mira_model, var_mira_version (default 0.11.1). When the GitHub App trio is complete the service is enabled and started automatically and /health is probed.",
+            "type": "info"
+        },
+        {
+            "text": "Dashboard login is user 'admin'. If var_mira_admin_password was set it becomes the initial password; otherwise Mira generates a random one on first start and writes it to /opt/mira/data/indexes/initial_admin_password (mode 0600) - log in, change it, then delete that file.",
+            "type": "info"
+        },
+        {
+            "text": "Storage is SQLite by default: the app DB and indexes live under /opt/mira/data/indexes (MIRA_INDEX_DIR, _app.db inside it), owned by the mira system user. To use PostgreSQL instead, set DATABASE_URL in /etc/mira/mira.env before first start (the bundled psycopg driver supports it) and restart the service.",
+            "type": "info"
+        },
+        {
+            "text": "Updates go through /usr/bin/update: the new release tarball is downloaded HTTPS-only and, for the pinned v0.11.1, SHA-256-verified before the service is stopped; /opt/mira/src is swapped, the venv is upgraded (mira-reviewer[serve]) and the dashboard UI is rebuilt, restarting the previous release on any failure. /etc/mira/mira.env and /etc/mira/mira.yaml are preserved across updates. Upstream publishes no source-tarball digest for other tags, so those fetches rely on HTTPS-only transport.",
+            "type": "info"
+        },
+        {
+            "text": "The optional Codex CLI LLM provider (provider: codex-cli, bundled pinned in the official Docker image) is not installed by this native LXC script; HTTP providers (OpenRouter/OpenAI-compatible, or Bedrock with the bedrock extra) are used instead. The official container image is ghcr.io/miracodeai/mira (tag 0.11.1 exists) if you prefer running it under Docker elsewhere.",
+            "type": "info"
+        }
+    ]
+}

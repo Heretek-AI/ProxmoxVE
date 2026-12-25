@@ -1,0 +1,56 @@
+{
+  "name": "Browser Use Web UI",
+  "slug": "web-ui",
+  "categories": [
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 7788,
+  "documentation": "https://github.com/browser-use/web-ui/blob/main/README.md",
+  "website": "https://github.com/browser-use/web-ui",
+  "logo": null,
+  "config_path": "/opt/web-ui/.env",
+  "description": "Browser Use Web UI (browser-use/web-ui) is the Gradio web interface for the browser-use agent: you describe a task in chat and an LLM drives a real Chromium browser to do it (the self-hosted take on ChatGPT Operator). Providers include OpenAI, Anthropic, Google, Azure OpenAI, DeepSeek, Mistral, Alibaba, Moonshot, Grok, IBM and local Ollama, configured by endpoint/API key in /opt/web-ui/.env, so it pairs with a homelab Ollama container or any cloud LLM. Upstream's documented native install is a Python 3.11 venv (uv) plus Playwright Chromium, so this LXC installs that natively - no Docker: pinned release tarball v3.0.0 (SHA-256 verified), uv-managed Python 3.11 venv at /opt/web-ui/.venv, Playwright Chromium under /opt/web-ui/ms-playwright, and a hardened systemd unit (web-ui.service, dedicated webui user) serving the Gradio UI on port 7788 under a virtual X display (Xvfb).",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/web-ui.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 12,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "No authentication: the Gradio UI serves on port 7788 without any login (upstream's webui.py launches with no auth), and anyone who can reach it can run browser-agent tasks spending your LLM keys and browse as this container. Keep it on a trusted LAN or behind an HTTPS reverse proxy with authentication. The UI is plain HTTP; do not expose it to the internet as-is.",
+      "type": "warning"
+    },
+    {
+      "text": "LLM keys live in /opt/web-ui/.env (mode 0600, owned by the webui user, never committed to this repository). The installer seeds it once from upstream's .env.example with every provider key empty; add at least one provider's endpoint/key (OpenAI, Anthropic, Google, DeepSeek, Mistral, etc.), then restart with: systemctl restart web-ui. The file is never rewritten by updates. To point the UI at an existing Ollama container, set var_webui_ollama_endpoint at container creation (e.g. http://<ollama-ip>:11434) or edit OLLAMA_ENDPOINT in .env - note the template default http://localhost:11434 only reaches an Ollama running inside this same container, and pick a vision-capable model for screenshot-driven tasks.",
+      "type": "info"
+    },
+    {
+      "text": "Browser/display: upstream's Docker image adds Xvfb plus an x11vnc/noVNC viewer (port 6080, default VNC password in .env.example); this native install provides the virtual X display (xvfb-run, :99) so headed Chromium works, but deliberately installs no VNC viewer - watch the agent through the Gradio UI's live screenshots and the recordings/history under /opt/web-ui/src/tmp (record_videos, agent_history, downloads). In the UI's Browser Settings you can tick Headless Mode to run without the display. Upstream's 'Use Own Browser' option needs your desktop Chrome profile and is not available inside the container. Browser-use is run with IN_DOCKER=true (its own env switch) so Chromium starts with --no-sandbox/--disable-dev-shm-usage, which an unprivileged LXC requires. A task's browser session (cookies/logins) persists only while the service process keeps it open (KEEP_BROWSER_OPEN in .env); restarting web-ui.service starts a fresh profile under /var/lib/webui.",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this script's 4 GB RAM / 12 GB disk defaults and far below the Python 3.11 venv build plus the ~700 MB Playwright Chromium download, and the org self-hosted runner is currently offline (see AGENTS.md). The CI E2E for this script is therefore expected to fail or time out on resources alone; the installer logic was instead verified by a full native bring-up of upstream v3.0.0 (uv venv, requirements install, Playwright Chromium, WebUI HTTP 200 on 7788, headed launch under Xvfb) - see the PR body for the executed evidence.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: /usr/local/bin/web-ui-update resolves the newest upstream release, downloads its tarball (the pinned v3.0.0 tarball is verified against its recorded SHA-256; other tags are HTTPS-only because upstream publishes no checksums), builds a fresh Python 3.11 venv and Chromium, then stops the service, swaps source and venv, and health-checks port 7788, rolling back to the previous release on any failure. Downgrades are refused. Back up /opt/web-ui/.env before manual edits; recordings and agent history live in /opt/web-ui/src/tmp.",
+      "type": "info"
+    }
+  ]
+}

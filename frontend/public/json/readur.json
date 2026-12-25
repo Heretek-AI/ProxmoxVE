@@ -1,0 +1,56 @@
+{
+    "name": "Readur",
+    "slug": "readur",
+    "categories": [
+        12
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18133,
+    "documentation": "https://github.com/readur/readur",
+    "website": "https://readur.app",
+    "logo": null,
+    "config_path": "/opt/readur/readur.env",
+    "description": "Readur (readur/readur 3.1.6): a document management and OCR platform with a Rust/Axum backend, React frontend, PostgreSQL full-text search and automatic Tesseract/ocrmypdf processing. This LXC consumes the Heretek-AI/homebrew-tap standalone readur package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs PostgreSQL 16 in the same container via the core helpers, with embedded SQLx migrations applied automatically on startup. The mode-0600 env file holds the generated database password, JWT_SECRET and initial admin password plus operator-editable bind, storage and optional OCR/OIDC/S3 settings; a bounded GET /api/health probe gates install and update. Tesseract, Poppler and ocrmypdf (plus optional antiword/catdoc for legacy DOC) are installed from Debian packages. The service defaults to loopback 127.0.0.1:18133 (SERVER_ADDRESS, or SERVER_HOST/SERVER_PORT, overridable in the env file).",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/readur.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no fixed default credentials. The installer generates a PostgreSQL password, JWT_SECRET and initial ADMIN_PASSWORD once (mode 0600) into /opt/readur/readur.env and writes an operator copy to /root/readur-credentials.txt (mode 0600, root only); values are never printed by the installer. Sign in as ADMIN_USERNAME=admin with the generated ADMIN_PASSWORD, change the password in the UI, and keep the credentials file private. PostgreSQL 16 runs in this container (database and user readur); SQLx migrations are embedded in the server binary and run automatically at startup, so no separate migrate step is needed.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: reuse exactly the same DATABASE_URL password and JWT_SECRET for an existing data directory. The installer and updater preserve an existing /opt/readur/readur.env and never regenerate its secrets: a new database password breaks the matching PostgreSQL role, and a new JWT_SECRET signs every user out. Back up /opt/readur/readur.env, /root/readur-credentials.txt, /opt/readur/var/readur and the PostgreSQL data together.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18133 in plain HTTP by default (the tap formula service bind; upstream's Docker default is 0.0.0.0:8000). For LAN or public use, set SERVER_ADDRESS in /opt/readur/readur.env (or preset var_readur_host / var_readur_port before creating the container only if you must bind beyond loopback), put your own TLS reverse proxy on your public hostname in front of the bind, and restart with systemctl restart readur. The packaged server has no TLS listener; do not expose the plain-HTTP bind raw to the internet. Set PUBLIC_URL to your public origin in readur.env for shared links and OIDC callbacks.",
+            "type": "warning"
+        },
+        {
+            "text": "OCR and storage: Tesseract (English pack), Poppler (pdftotext/pdftoppm), ocrmypdf, ghostscript, unpaper and pngquant are installed in the container via apt; install additional tesseract-ocr-<lang> packages and set OCR_LANGUAGE (for example eng+deu) in /opt/readur/readur.env, then restart the service. Legacy binary .doc extraction additionally uses antiword/catdoc (installed); PDF, image, TXT and DOCX/XLSX inputs work out of the box. Uploaded documents, watch folders and temp files live under /opt/readur/var/readur (mode 0700, outside the versioned tap keg) and are not deleted on uninstall.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: SERVER_ADDRESS, UPLOAD_PATH, WATCH_FOLDER, USER_WATCH_BASE_DIR, TEMP_DIR, generated secrets, ADMIN_* and optional OIDC_*/S3_*/OCR settings live in /opt/readur/readur.env (reference: /opt/readur/current/share/readur/.env.example); apply edits with systemctl restart readur. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 3.1.6 (the per-package readur-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink the launcher, restart the service and gate on the bounded /api/health probe, rolling back to the previous version when restart or probe fails. The env file and PostgreSQL data live outside the versioned keg so updates never orphan them. Until the standalone readur artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed without activating a version. Licence: MIT.",
+            "type": "info"
+        }
+    ]
+}

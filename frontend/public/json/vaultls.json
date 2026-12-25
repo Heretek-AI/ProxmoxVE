@@ -1,0 +1,48 @@
+{
+  "name": "VaulTLS",
+  "slug": "vaultls",
+  "categories": [
+    6
+  ],
+  "date_created": "2026-04-12",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 18063,
+  "documentation": "https://docs.vaultls.org/",
+  "website": "https://github.com/7ritn/VaulTLS",
+  "logo": "https://cdn.jsdelivr.net/gh/7ritn/VaulTLS@main/assets/logo.png",
+  "config_path": "/opt/vaultls/vaultls.env",
+  "description": "VaulTLS private PKI and TLS certificate management dashboard built natively on Debian from upstream source with Rust/Rocket backend, Vue/Vite frontend, and nginx front proxy bound to loopback port 18063.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/vaultls.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "The `vaultls` systemd service launches `vaultls-backend` (127.0.0.1:3737) behind nginx listening on `127.0.0.1:18063` by default.",
+      "type": "info"
+    },
+    {
+      "text": "Configuration and the generated `VAULTLS_API_SECRET` live in `/opt/vaultls/vaultls.env` (mode 0600); initial setup details are saved to `/root/vaultls-credentials.txt`.",
+      "type": "info"
+    },
+    {
+      "text": "Because nginx serves plain HTTP inside the container on loopback (`VAULTLS_INSECURE=true`), expose VaulTLS externally only behind a TLS-terminating reverse proxy.",
+      "type": "info"
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+{
+    "name": "Gerbera",
+    "slug": "gerbera",
+    "categories": [
+        13
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18107,
+    "documentation": "https://docs.gerbera.io/",
+    "website": "https://gerbera.io/",
+    "logo": null,
+    "config_path": "/opt/gerbera/config.xml",
+    "description": "Gerbera (upstream gerbera/gerbera 3.3.0): a C++ UPnP/DLNA media server with a web UI that indexes and streams audio, video and photo libraries to UPnP renderers using SQLite storage. This LXC consumes the Heretek-AI/homebrew-tap standalone gerbera package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs it through its self-locating launcher on the tap registry port 18107, loopback by default. The installer seeds an editable config at /opt/gerbera/config.xml (mode 0600) with UI accounts enabled, admin user and a generated 64-hex password, preserving host/port/accounts across reinstalls; a bounded GET / web UI probe gates install and update. The tap package is built with pupnp/libupnp, SQLite, TagLib, libexif, libmagic, libmatroska/libebml, duktape scripting, curl and ICU; MySQL/PostgreSQL storage, libexiv2, ffmpeg/avcodec, wavpack, ZIP download and systemd notification are not compiled.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/gerbera.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: the web UI account is admin with a generated 64-hex password; no default fixed credentials exist. The installer generates the admin password once (openssl rand -hex 32) into /opt/gerbera/config.xml (mode 0600) and writes a root-only operator copy at /root/gerbera-credentials.txt (mode 0600); values are never printed by the installer. Read the password inside the container with: grep 'account user=' /opt/gerbera/config.xml. Change it (or disable the UI) before exposing the server because the Gerbera web UI can browse and download files visible to the service user.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets and config persistence: /opt/gerbera/config.xml lives outside the versioned tap keg and holds the admin password plus host, port, accounts and media settings; the installer and updater preserve an existing config and never regenerate the password over it. /opt/gerbera/gerbera.env (mode 0600) holds only the GERBERA_CONFIG path, and /root/gerbera-credentials.txt is the root-only operator copy. Back up the config together with /opt/gerbera/data (SQLite gerbera.db and generated UDN) before resizing or migrating the container.",
+            "type": "warning"
+        },
+        {
+            "text": "Bind and TLS warning: the installer binds loopback 127.0.0.1:18107 in plain HTTP by default (set var_gerbera_host / var_gerbera_port before creating the container only if you must bind elsewhere). Gerbera cannot bind 0.0.0.0: for LAN UPnP clients set <ip> in /opt/gerbera/config.xml to a specific LAN interface address, allow UDP 1900 (SSDP discovery) and TCP 18107 on the firewall, and restart with systemctl restart gerbera. The UI and media HTTP have no TLS listener and the login uses a weak MD5 token encoding; front public UI access with your own TLS reverse proxy and never expose the plain-HTTP bind raw to the internet. Upstream's docs state ports >=49152 but libupnp 22.4.1 removed that restriction and this pinned build binds 18107 (verified); upstream defaults to an auto-selected port on a network interface.",
+            "type": "warning"
+        },
+        {
+            "text": "Runtime scope and upstream limits: this tap build uses SQLite storage only (database under /opt/gerbera/data); MySQL/PostgreSQL storage, libexiv2, ffmpeg/avcodec, wavpack, ffmpegthumbnailer, LastFM, libzippp/ZIP package download and libsystemd integration are not compiled. Transcoding profiles in the sample config are disabled upstream defaults whose ffmpeg/vlc commands are not installed; install them yourself and enable profiles if needed. UPnP/DLNA discovery uses UDP 1900 and the loopback default advertises only locally; add media folders through the web UI Filesystem view and keep them on a mounted volume if the library is large.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: host (<ip>), port (<port>), admin accounts, media library/autoscan settings and database paths live in /opt/gerbera/config.xml; apply edits with systemctl restart gerbera. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 3.3.0 from the per-package gerbera-latest release (the release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink the launcher, restart, and gate on the bounded GET / web UI probe, rolling back to the previous version when restart or probe fails. Until the standalone gerbera artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated. Licence: GPL-2.0-only.",
+            "type": "info"
+        }
+    ]
+}

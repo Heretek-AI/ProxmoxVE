@@ -1,0 +1,61 @@
+{
+  "name": "TYPO3",
+  "slug": "typo3",
+  "categories": [
+    7,
+    18
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://docs.typo3.org/permalink/h2document:typo3coreapi:security:installtool",
+  "website": "https://typo3.org",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/typo3.webp",
+  "config_path": "/var/www/html/typo3conf",
+  "description": "TYPO3 CMS is a professional, open-source PHP content management system with an enterprise-grade backend. This script installs it natively (no Docker): the official release tarball from get.typo3.org (typo3_src, checksum-verified) unpacked under /var/www/html, served by nginx + PHP-FPM on Debian 13, with a MariaDB database (utf8mb4). PHP ^8.2 is required by TYPO3 13.4; Debian 13's PHP 8.4 satisfies it, with the required extensions (PDO, dom, intl, json, libxml, mbstring, pcre, session, tokenizer, xml, plus pdo_mysql) installed by the script. The Install Tool is enabled per upstream's documented security model (/var/www/html/typo3conf/ENABLE_INSTALL_TOOL, mode 0600, owned by www-data) with a per-install generated admin password and MariaDB passwords (mode 0600 in /root/typo3-credentials.txt).",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/typo3.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First-run: open http://<container-ip>/ and complete the TYPO3 Install Tool setup (environment check, then database credentials: host localhost, database typo3, user typo3, password from /root/typo3-credentials.txt in the container). The generated admin account is `admin` with the per-install password in that same mode-0600 file; change it after first login. No default credential is created for you. Afterwards remove /var/www/html/typo3conf/ENABLE_INSTALL_TOOL to disable the Install Tool, as upstream recommends.",
+      "type": "warning"
+    },
+    {
+      "text": "Secrets are generated per install and live only in /root/typo3-credentials.txt (mode 0600): TYPO3_ADMIN_PASSWORD and the MariaDB typo3/root passwords (openssl-generated). Never commit or share this file. Rotating the MariaDB passwords invalidates the existing installation's database access; rotating the admin password is done in the TYPO3 backend after first login. Back this file up with your database backups.",
+      "type": "warning"
+    },
+    {
+      "text": "All state: the web root /var/www/html (typo3conf/, fileadmin/, typo3temp/ writable by www-data), the MariaDB `typo3` database, nginx site /etc/nginx/sites-available/typo3, and /var/lib/typo3/installed-version (the updater's pin). Back up with the stack stopped or a mariadb-dump; the in-container updater snapshots the web root and the database to /var/backups/typo3/pre-update-<version>-<timestamp>/ before every upgrade and keeps it for manual recovery.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: typo3-update resolves the newest TYPO3 release, downloads the official tarball from get.typo3.org, verifies its SHA-256 against the GitHub release asset digest (get.typo3.org publishes no sidecar checksum file), snapshots the web root and database, preserves typo3conf/ and fileadmin/ across the swap, restarts nginx/PHP-FPM/MariaDB and refuses downgrades. Once an upgrade's database step has run, an older release cannot read the migrated database — on failure the snapshot above is your rollback (restore webroot.tar.gz and typo3-db.sql by hand).",
+      "type": "info"
+    },
+    {
+      "text": "The web stack runs natively inside this unprivileged LXC: nginx (port 80, the only published port) fronts PHP-FPM over its unix socket; MariaDB listens on localhost inside the container only. PHP runs with TYPO3-oriented limits (64M upload/post, 512M memory, 300s execution) from /etc/php/<version>/fpm/conf.d/99-typo3.ini. No Docker, no host socket passthrough. Put a TLS reverse proxy in front before exposing TYPO3 beyond a trusted LAN.",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this CMS's real-world needs (2 GB RAM min recommended, 10 GB disk including the 25 MB release tarball, MariaDB data and PHP/nginx). The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body.",
+      "type": "info"
+    }
+  ]
+}

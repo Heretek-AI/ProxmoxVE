@@ -1,0 +1,57 @@
+{
+  "name": "daloRADIUS",
+  "slug": "daloradius",
+  "categories": [
+    4,
+    6
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8000,
+  "documentation": "https://github.com/lirantal/daloradius/tree/2.4/doc/setup",
+  "website": "https://github.com/lirantal/daloradius",
+  "logo": null,
+  "config_path": "/var/www/daloradius/app/common/includes/daloradius.conf.php",
+  "description": "daloRADIUS is an advanced RADIUS web management application for hotspots and general-purpose ISP deployments (user/group/hotspot/NAS management, accounting, graphing, billing, GIS maps). The web UI alone manages nothing, so this script installs the full native stack upstream supports on Debian: daloRADIUS 2.4 (checksum-verified pinned release) under Apache/mod_php with the user portal on port 80 and the operator (management) interface on port 8000, FreeRADIUS 3.0 with its SQL module pointed at the local database (UDP 1812 authentication, UDP 1813 accounting; NAS clients are read from the nas table), and a local MariaDB holding the radius schema with a random per-install database name, user and password. The first operator login is administrator with a random password printed once into /root/daloradius-credentials (mode 0600) inside the container.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/daloradius.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "administrator",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First login: open http://<container-ip>:8000 and sign in as administrator with the random password from /root/daloradius-credentials inside the container (mode 0600), then change it immediately (Operators). The seeded upstream 'radius' password is replaced at install time with a password_hash() digest - the format the 2.4 login path stores after first sign-in - and the install fails rather than keeping a known default credential. The database name/user/password are likewise random per install and recorded in the same credentials file.",
+      "type": "warning"
+    },
+    {
+      "text": "Endpoints: operator management http://<container-ip>:8000, user portal http://<container-ip>:80, RADIUS authentication UDP <container-ip>:1812 and accounting UDP <container-ip>:1813. A NAS (your access point / VPN gateway / hotspot controller) must be added in the web UI (Management > NAS) with its shared secret; until then FreeRADIUS has no clients to authenticate for. FreeRADIUS reads clients and users from the local MariaDB (read_clients), so all of it lives in this one container - put the container on the network your NAS devices can route to, and keep 1812/1813 behind a firewall/VPN (RADIUS shared secrets are only as strong as their transport).",
+      "type": "info"
+    },
+    {
+      "text": "Security hardening vs upstream's installer: both Apache vhosts are plain HTTP (upstream defaults) - before exposing 80/8000 beyond a trusted network, put daloRADIUS behind HTTPS (upstream doc/setup/ssl-config.md). The sample config's well-known secrets are replaced with random per-instance values (dashboard heartbeat secret, maintenance test-user secret), the DB credentials file is mode 0660 www-data (upstream uses 0664), the FreeRADIUS SQL module config is mode 0640 freerad, and MariaDB root stays on Debian socket auth instead of upstream's empty root password. Nesting is enabled on the container (var_nesting=1): FreeRADIUS's ProtectKernelTunables unit needs it, and the installer probes for it up front.",
+      "type": "warning"
+    },
+    {
+      "text": "Configuration: daloRADIUS app config at /var/www/daloradius/app/common/includes/daloradius.conf.php (DB connection, table names), FreeRADIUS SQL module at /etc/freeradius/3.0/mods-available/sql, Apache vhosts at /etc/apache2/sites-available/{operators,users}.conf, logs under /var/log/apache2/daloradius/. Apply changes with systemctl restart apache2 / systemctl restart freeradius. Back up the MariaDB radius database before upgrading (mariadb-dump <schema>); updates via /usr/bin/update re-pin daloRADIUS 2.4 with checksum verification, swap only the app tree, and never touch the database/config - new upstream SQL migrations under contrib/db/migrations/ are reviewed and applied manually.",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below the 2 GB RAM this stack (MariaDB + FreeRADIUS + Apache/PHP) is sized for, and FreeRADIUS's hardened unit additionally needs working service namespaces in the nested guest. The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body.",
+      "type": "warning"
+    }
+  ]
+}

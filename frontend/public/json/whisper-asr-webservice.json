@@ -1,0 +1,53 @@
+{
+  "name": "Whisper ASR Webservice",
+  "slug": "whisper-asr-webservice",
+  "categories": [
+    13,
+    20
+  ],
+  "date_created": "2026-12-16",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 18046,
+  "documentation": "https://github.com/ahmetoner/whisper-asr-webservice",
+  "website": "https://github.com/ahmetoner/whisper-asr-webservice",
+  "logo": null,
+  "config_path": "/opt/whisper-asr-webservice/whisper-asr-webservice.env",
+  "description": "Whisper ASR Webservice (ahmetoner/whisper-asr-webservice) provides an OpenAI-compatible speech-to-text FastAPI server (/asr and /v1) with faster-whisper, openai-whisper, and whisperx engines. Installed natively from upstream releases into a uv-managed Python 3.12 CPU environment bound to 127.0.0.1:18046.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/whisper-asr-webservice.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Generated API key: one API key is generated into /opt/whisper-asr-webservice/var/api_key (mode 0600) and copied to /root/whisper-asr-webservice-credentials.txt (mode 0600). Send X-API-Key or Bearer authorization on /asr and /v1 requests (/health is unauthenticated).",
+      "type": "warning"
+    },
+    {
+      "text": "First run and models: ASR_MODEL (default base) downloads into /opt/whisper-asr-webservice/var/cache on first start. CPU transcription only (ASR_DEVICE=cuda is rejected).",
+      "type": "info"
+    },
+    {
+      "text": "TLS and bind warning: binds loopback 127.0.0.1:18046 over plain HTTP by default. Expose remotely only behind an authenticated TLS reverse proxy.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates download upstream ahmetoner/whisper-asr-webservice releases and stage the uv Python 3.12 CPU environment before stopping whisper-asr-webservice.service, verify GET /health, and automatically roll back on failure. Licensed under MIT.",
+      "type": "info"
+    }
+  ]
+}

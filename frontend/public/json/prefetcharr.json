@@ -1,0 +1,52 @@
+{
+    "name": "prefetcharr",
+    "slug": "prefetcharr",
+    "categories": [
+        13
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": null,
+    "documentation": "https://github.com/p-hueber/prefetcharr",
+    "website": "https://github.com/p-hueber/prefetcharr",
+    "logo": null,
+    "config_path": "/opt/prefetcharr/var/prefetcharr/config.toml",
+    "description": "prefetcharr (p-hueber/prefetcharr 1.7.1): a Rust polling daemon that watches a Jellyfin, Emby, Plex, or Tautulli media server for active TV playback and asks Sonarr to monitor and search upcoming episodes or seasons (or to monitor for new seasons when none remain). This LXC consumes the Heretek-AI/homebrew-tap standalone prefetcharr package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs it as a systemd service with an editable TOML config seeded once (mode 0600) under the stable var tree at /opt/prefetcharr/var/prefetcharr/config.toml. The daemon binds no listening socket (tap port 18045 is reserved in the registry only), so install and update gate on an honest process probe (service active with --config plus the config file present), never a fake HTTP check. Sonarr, the media server, and their download clients are external components and are not bundled.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/prefetcharr.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 512,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials. Both API keys are operator-supplied at container creation (preset var_prefetcharr_media_server_api_key and var_prefetcharr_sonarr_api_key, or PREFETCHARR_MEDIA_SERVER_API_KEY / PREFETCHARR_SONARR_API_KEY; media type, media URL, and Sonarr URL have loopback defaults via var_prefetcharr_media_server_type / var_prefetcharr_media_server_url / var_prefetcharr_sonarr_url). The installer writes them only into /opt/prefetcharr/var/prefetcharr/config.toml (mode 0600, directory mode 0700) and never prints them; with a key missing it fails closed naming the missing variable(s) rather than seeding placeholder keys. A reinstall preserves an existing non-placeholder config untouched.",
+            "type": "info"
+        },
+        {
+            "text": "No listening port: prefetcharr is an outbound-only poller toward the configured Sonarr and media-server hosts. Tap port 18045 is reserved in scripts/port_registry.json only (configurable: false) and nothing binds locally, so there is no web interface or endpoint to open; manage it with systemctl and journalctl -u prefetcharr. The daemon probes Sonarr at startup and exits when Sonarr is unreachable or the keys are rejected, which the bounded process probe surfaces honestly at install and update time.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration: the editable config mirrors the formula etc layout but lives under var at /opt/prefetcharr/var/prefetcharr/config.toml (seeded from the packaged sample at current/share/prefetcharr/config.toml, which stays pristine). Set [media_server] type/url/api_key (Jellyfin API key, Emby API key, Plex server token, or Tautulli API respectively) and [sonarr] url/api_key, plus the polling policy (interval, prefetch_num as a count or percentage, request_seasons, connection_retries, optional users/libraries filters and Sonarr exclude_tag/apply_tag). Keep the file owner-only (0600): it holds your API keys. Back it up with that restriction intact; updates and rollbacks never overwrite it.",
+            "type": "info"
+        },
+        {
+            "text": "Updates via /usr/bin/update run tap_pkg_update against the per-package prefetcharr-latest release, restart the service, and gate on the process probe, rolling back to the previous version when the probe fails (rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback prefetcharr && systemctl restart prefetcharr). Known shared limitation: the published tap manifest uses the per-package releases schema, which tap-pkg latest resolution cannot resolve, so the updater pins version 1.7.1 from homebrew-tap pkg/packages.json instead of latest; bump the pin in ct/prefetcharr.sh when the tap publishes a new version. The host needs only the system libc/libm/libdl loader path and CA certificates (rustls uses the host trust store); no other runtime is required.",
+            "type": "info"
+        }
+    ]
+}

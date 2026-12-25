@@ -1,0 +1,52 @@
+{
+  "name": "Movary",
+  "slug": "movary",
+  "categories": [
+    13
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://docs.movary.org/install/manual/",
+  "website": "https://movary.org",
+  "logo": "https://raw.githubusercontent.com/leepeuker/movary/0.84.1/public/images/movary-logo-192x192.png",
+  "config_path": "/opt/movary/.env",
+  "description": "Movary is a free, open-source web application to track, rate and explore your movie watch history, with statistics, Trakt/Letterboxd/Netflix import-export, automated play tracking for Plex, Jellyfin, Emby and Kodi, and Mastodon cross-posting. Self-hosted PHP app with a bundled SQLite database.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/movary.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Installs upstream 0.84.1 from a pinned git tag (no release assets are published). Updates re-resolve the newest release tag with /usr/bin/update.",
+      "type": "info"
+    },
+    {
+      "text": "When no users exist, Movary opens the initial setup page automatically — the first account becomes the administrator.",
+      "type": "info"
+    },
+    {
+      "text": "Add your TMDB API key under Settings after first sign-in; it is deliberately not pre-filled. Configuration lives in /opt/movary/.env — never change APPLICATION_SECRET after setup.",
+      "type": "info"
+    },
+    {
+      "text": "Bundles a local SQLite database (storage/movary.sqlite). Served by nginx + PHP 8.6-FPM on port 80; background jobs run as the movary systemd service (php bin/console.php jobs:process).",
+      "type": "info"
+    }
+  ]
+}

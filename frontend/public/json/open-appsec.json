@@ -1,0 +1,65 @@
+{
+  "name": "open-appsec + NGINX Proxy Manager",
+  "slug": "open-appsec",
+  "categories": [
+    21,
+    6
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 81,
+  "documentation": "https://docs.openappsec.io/integrations/nginx-proxy-manager/install-nginx-proxy-manager-with-open-appsec-managed-from-central-webui-saas",
+  "website": "https://openappsec.io",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/nginx-proxy-manager.webp",
+  "config_path": "/opt/open-appsec/docker-compose.yml",
+  "description": "open-appsec Web Application Firewall integrated with NGINX Proxy Manager, running under Docker Compose inside the container: the open-appsec agent and a custom NGINX Proxy Manager image with the open-appsec NGINX attachment baked in (both ghcr.io/openappsec images at release 1.1.38, digest-pinned, ipc: host exactly as upstream's nginx-proxy-manager-centrally-managed compose file), publishing ports 80/443 for proxied traffic and 81 for the NPM admin interface. By default the standalone profile also runs the local SmartSync learning services (smartsync, smartsync-shared-files, smartsync-tuning) and their PostgreSQL 18 database (digest-pinned); supplying a central WebUI profile token instead switches the agent to SaaS management and leaves those services off. Upstream's optional deliberately vulnerable juiceshop demo backend is not deployed.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/open-appsec.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First administrator: the installer starts the stack and waits for the admin interface on port 81, but creates no account. Open the NGINX Proxy Manager setup wizard at port 81, create the first administrator, then create a proxy host for each backend (forwarding the public 80/443 listeners to your application). Restrict reachability of the admin port 81 to trusted networks — anyone who can reach it can administer every proxy host, and first-run setup is unauthenticated until the first account exists.",
+      "type": "warning"
+    },
+    {
+      "text": "Management mode, set at create time: with no token the standalone profile runs (COMPOSE_PROFILES=standalone in /opt/open-appsec/.env) and learning/tuning stay local in this container, including the PostgreSQL tuning database. Set var_openappsec_agent_token=<profile-token> together with var_openappsec_user_email=<account-email> to manage the agent from a profile you created in the central open-appsec WebUI instead; the standalone services then stay off. Switching modes later means editing those two values (and COMPOSE_PROFILES) in /opt/open-appsec/.env and restarting open-appsec (systemctl restart open-appsec). Prefer editing .env after installation over passing the token at create time: a token passed as a create-time variable appears in the creating shell's history and process list.",
+      "type": "info"
+    },
+    {
+      "text": "Secrets generated at install: the PostgreSQL password for the standalone tuning database (and the agent token, if one was supplied), stored in /opt/open-appsec/.env with mode 600 and never committed anywhere. Back up the whole /opt/open-appsec tree together — NGINX Proxy Manager configuration and certificates (data, letsencrypt), learned models (appsec-smartsync-storage, appsec-data), agent configuration (appsec-config) and the tuning database (appsec-postgres-data) live side by side there, and anyone with .env plus letsencrypt owns the installation.",
+      "type": "warning"
+    },
+    {
+      "text": "Ports and IPC: 80/443 are the public proxy listeners, 81 is the NPM admin interface. The agent, the NGINX attachment and the shared-storage service use ipc: host as upstream requires — the agent and the NGINX worker in the NPM container exchange data through shared memory — which inside this container means this LXC's own IPC namespace, not the Proxmox host's. Do not try to isolate the containers from each other; the attachment does not work without it.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: openappsec-update resolves the newest release and the GHCR digests of all five openappsec images, refuses downgrades, moves only the pins in /opt/open-appsec/.env, pulls every image while the running stack is still up, and only then restarts it and probes the admin port. A failed pull leaves the running stack untouched; a failed restart or probe restores the previous pin and restarts on the previous images (still in the local Docker image store). APPSEC_AUTO_POLICY_LOAD=false follows upstream's centrally-managed file; set it to true in .env for local declarative policy loading. The PostgreSQL 18 pin is static on purpose; bump it in /opt/open-appsec/docker-compose.yml manually.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this unprivileged LXC (installed by the installer; nesting and keyctl are enabled by this script — the same requirement every Docker-in-LXC script here has). If a future Proxmox update breaks nested Docker, move the instance to a VM with the /opt/open-appsec tree.",
+      "type": "warning"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this stack's minimums (4 GB RAM, 20 GB disk) for a six-image standalone deployment, and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM). The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body.",
+      "type": "info"
+    }
+  ]
+}

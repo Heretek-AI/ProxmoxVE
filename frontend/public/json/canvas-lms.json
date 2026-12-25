@@ -1,0 +1,69 @@
+{
+  "name": "Canvas LMS",
+  "slug": "canvas-lms",
+  "categories": [
+    25,
+    3
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://github.com/instructure/canvas-lms/blob/master/doc/docker/developing_with_docker.md",
+  "website": "https://www.instructure.com/canvas",
+  "logo": null,
+  "config_path": "/opt/canvas-lms/source/config/domain.yml",
+  "description": "Canvas LMS is Instructure's open-source learning management system (courses, assignments, grades, files, conferences and LTI integrations) for schools and universities. This LXC runs upstream's docker-compose stack inside the container with no host Docker socket: a web service and a delayed_job worker built from the pinned v5.14.2 source tarball on the ruby-passenger image, PostgreSQL 14 built from upstream's docker-compose/postgres image (pgvector plus Canvas's tuning), Redis (alpine, digest-pinned), and the named volumes upstream's compose override defines for gems, node_modules, compiled assets, logs, tmp and uploaded files. Upstream publishes no current images (the Docker Hub instructure/canvas-lms tags date from 2019), so the installer downloads the SHA-256-verified v5.14.2 tarball and builds every image inside this container at install time — expect a long first install. This script defaults to 4 CPU / 8192 MB / 40 GB and runs the stack in upstream's development configuration (passenger on port 80, RAILS_ENV=development) adapted for a single-host LXC; it is not a replacement for an institution-scale production Canvas deployment.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/canvas-lms.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 8192,
+        "hdd": 40,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Domain: Canvas wants a real FQDN. Set var_canvas_domain=<fqdn-you-own> when creating the container and point its A record at this container before first start: the host becomes the development (and production) domain in /opt/canvas-lms/source/config/domain.yml, from which Canvas builds absolute links, mail URLs and LTI endpoints. Without the variable the container's IP is used and hostname-dependent features carry the IP until domain.yml (and outgoing_mail.yml) are edited and the stack is restarted (systemctl restart canvas-lms). Canvas's example admin address likewise follows the name (admin@<domain>); with an IP fallback it is admin@canvas.local.",
+      "type": "info"
+    },
+    {
+      "text": "Ports and TLS: the web service publishes 80/tcp on this LXC's own network namespace (plain HTTP, scheme-less banner on purpose) — no Proxmox host networking is involved, and PostgreSQL (5432) and Redis (6379) are not published outside the Compose network at all. Terminate TLS in front of port 80 (reverse proxy on your network) before exposing Canvas beyond a trusted LAN, and if you ever switch the stack to RAILS_ENV=production, domain.yml's production section already declares ssl: true. Keep port 80 on a trusted network until then: Canvas login sessions travel unencrypted.",
+      "type": "warning"
+    },
+    {
+      "text": "First install is a source build, not an image pull: upstream's canvas-lms image tags on Docker Hub are from 2019, so this installer downloads the pinned v5.14.2 tarball (SHA-256 verified before extraction), builds the web/postgres images, runs bundle/yarn install and the asset compile, then creates and migrates the database and loads Canvas's initial data — all inside this container. On the default 4 CPU / 8192 MB that takes a long time (plan a maintenance window, not minutes); the 40 GB disk also carries the build cache, the gem/node volumes and the source tree, so size up for real course-file traffic.",
+      "type": "warning"
+    },
+    {
+      "text": "Secrets generated at install (all in /opt/canvas-lms/.env, mode 0600, root:root — never commit or share that file): the Canvas ENCRYPTION_KEY (128 hex chars, upstream's own generator size; losing it makes encrypted Canvas data unrecoverable and changing it requires upstream's db:reset_encryption_key_hash procedure), the PostgreSQL password, and the first administrator's password (CANVAS_LMS_ADMIN_PASSWORD; sign in as CANVAS_LMS_ADMIN_EMAIL and change it immediately). Back up .env together with the pg_data Docker volume (or a pg_dump taken while the stack is stopped), the tmp volume holding locally stored course files, and the source tree's config directory before every update: anyone with .env owns the installation.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: canvas-update re-downloads the SHA-256-verified pinned tarball into a staging tree, takes a pg_dump of canvas_development into /opt/canvas-lms/backups (mode 0600, timestamped, alongside a .env backup), swaps the source tree (previous release kept at /opt/canvas-lms/source.prev), rebuilds the images, reinstalls gems/assets, runs rake db:migrate and restarts the stack. CANVAS_LMS_VERSION in .env advances only after the web service answers on port 80; an already-current install is verified ready instead of rebuilt. Canvas migrations are one-way — if an update fails after the migration step, roll back by restoring the pg_dump and source.prev, not by flipping a tag. Newer Canvas releases become available only when a maintainer bumps the recorded pins (CANVAS_PINNED_VERSION / CANVAS_PINNED_SHA256) in install/canvas-lms-install.sh after verifying the new tarball; the updater refuses any other tag rather than building an unverified snapshot.",
+      "type": "info"
+    },
+    {
+      "text": "What this stack is and is not: upstream's docker-compose configuration is its development setup (passenger serving the mounted source tree in RAILS_ENV=development, compiled dev assets in named volumes). This installer documents its adaptations (published port 80, PostgreSQL/Redis healthchecks with depends_on conditions, digest-pinned Redis with its own volume, generated secrets in place of upstream's example literals, localhost SMTP placeholder in config/outgoing_mail.yml) and changes nothing else silently. External Canvas integrations are not configured: there is no SMTP server in the container (edit config/outgoing_mail.yml to a real server, then restart), and live-events/RCE/MathMan/LTI-tool services from Canvas's full ecosystem are absent — their example placeholders in the copied upstream configs are inert until you wire real services up.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this unprivileged LXC (installed by the installer; nesting and keyctl are enabled by this script — the same requirement every Docker-in-LXC script here has). If a future Proxmox update breaks nested Docker, move the instance to a VM with the /opt/canvas-lms tree and the canvas-lms_* Docker volumes.",
+      "type": "warning"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), far below this script's 8192 MB / 40 GB defaults for a by-source-built four-service Rails stack, and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM) while this installer additionally compiles Canvas's gems and assets from source. The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body.",
+      "type": "info"
+    }
+  ]
+}

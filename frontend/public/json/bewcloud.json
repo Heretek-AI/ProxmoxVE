@@ -1,0 +1,57 @@
+{
+  "name": "bewCloud",
+  "slug": "bewcloud",
+  "categories": [
+    11,
+    12
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8000,
+  "documentation": "https://github.com/bewcloud/bewcloud#self-host-it",
+  "website": "https://bewcloud.com",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/bewcloud.webp",
+  "config_path": "/opt/bewcloud/docker-compose.yml",
+  "description": "bewCloud is a self-hosted cloud suite (files, notes, photos, calendar, contacts, news and expenses) built with TypeScript and Deno, positioned as a simple, low-resource alternative to Nextcloud/ownCloud. Upstream deploys it as a Docker Compose stack (ghcr.io/bewcloud/bewcloud + PostgreSQL 18 + Radicale for CalDAV/CardDAV), so this script installs Docker inside an unprivileged LXC (no host socket passthrough) and runs upstream's compose file verbatim except publishing the website on 8000:8000 instead of loopback, interpolating the pinned image tags/digests from .env, and generating the PostgreSQL password/JWT/MFA secrets per install (mode 0600 in /opt/bewcloud/.env). The stack is wrapped in bewcloud.service (Type=oneshot, docker compose up/down) with data in /opt/bewcloud/data-files, /opt/bewcloud/data-radicale and the bewcloud-db PostgreSQL volume.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/bewcloud.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 16,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First-run: open http://<container-ip>:8000 and register. Upstream makes the first account an administrator even with signups disabled (auth.allowSignups=false in bewcloud.config.ts); no default credential is created for you. Afterwards set auth.baseUrl in /opt/bewcloud/bewcloud.config.ts to the URL you actually use to reach bewCloud (the installer seeds it with the container LAN address); authentication only works without HTTPS on localhost, so put the container behind a TLS reverse proxy before exposing it beyond a trusted LAN.",
+      "type": "warning"
+    },
+    {
+      "text": "Secrets are generated per install and live only in /opt/bewcloud/.env (mode 0600): POSTGRESQL_PASSWORD, JWT_SECRET, PASSWORD_SALT, MFA_KEY and MFA_SALT (openssl rand -hex 32 each). Never commit or share this file, and never reuse the \"fake\" values from upstream's .env.sample. Rotating JWT_SECRET/MFA_* logs out everyone; rotating PASSWORD_SALT or the PostgreSQL password invalidates existing credentials/data access. Back .env up with your database backups.",
+      "type": "info"
+    },
+    {
+      "text": "All state: bind-mounted /opt/bewcloud/data-files (user files; owned by uid/gid 1993, the Deno image user), /opt/bewcloud/data-radicale (CalDAV/CardDAV collections), radicale-config/config, bewcloud.config.ts, and the bewcloud-db PostgreSQL volume. Back up a stopped stack (systemctl stop bewcloud) or a pg_dumpall taken while stopped; the in-container updater snapshots the volume, .env and bewcloud.config.ts to /opt/bewcloud/backups/pre-update-<tag>-<timestamp>/ before every upgrade and keeps it for manual recovery.",
+      "type": "warning"
+    },
+    {
+      "text": "Images are pinned in /opt/bewcloud/.env (BEWCLOUD_IMAGE/BEWCLOUD_VERSION/BEWCLOUD_DIGEST for ghcr.io/bewcloud/bewcloud, POSTGRES_IMAGE/POSTGRES_DIGEST, RADICALE_IMAGE/RADICALE_DIGEST). Updates resolve the newest GitHub release tag, pull its GHCR index digest, refuse downgrades, snapshot, recreate the stack, re-run upstream's database migration (make migrate-db inside the website container), and roll the pin back if the pull, migration or HTTP readiness check fails. Upgrades away from a migrated schema can need the retained snapshot restored by hand (pg_restore) rather than an automatic downgrade.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this LXC (installed by the installer); there is no Docker socket passthrough from the Proxmox host. bewcloud.service is Type=oneshot wrapping docker compose up/down (After/Requires docker.service). PostgreSQL (5432) and Radicale (5232) stay container-internal; only the website port 8000 is published, on all interfaces of the container network. Manage the stack with systemctl start/stop bewcloud or docker compose in /opt/bewcloud; logs via journalctl -u bewcloud and docker compose logs.",
+      "type": "info"
+    }
+  ]
+}

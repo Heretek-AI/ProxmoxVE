@@ -1,0 +1,68 @@
+{
+  "name": "Moltis",
+  "slug": "moltis",
+  "categories": [
+    20
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 13131,
+  "documentation": "https://docs.moltis.org",
+  "website": "https://moltis.org",
+  "logo": null,
+  "config_path": "/var/lib/moltis/.config/moltis/moltis.toml",
+  "description": "Moltis is a secure, persistent personal AI agent server shipped as a single Rust binary. It serves a web UI (chat, onboarding, settings, channels, skills and MCP) backed by SQLite memory and sessions, with sandboxed tool execution and optional Telegram, Discord, Signal, Slack, Matrix and WhatsApp channels. This script installs the official moltis-org/moltis Linux binary release on Debian 13, checksum-verified against the published SHA-256.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/moltis.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "app_vars": [
+    {
+      "name": "var_moltis_version",
+      "label": "Moltis Version (latest or YYYYMMDD.NN)",
+      "type": "text",
+      "default": "latest"
+    }
+  ],
+  "notes": [
+    {
+      "text": "Open the web UI at <container-ip>:13131 (onboarding path: <container-ip>:13131/onboarding). It is served over HTTPS with a Moltis-generated self-signed certificate, so the browser will warn until you trust the CA. Download the CA at <container-ip>:13132/certs/ca.pem and install it in your browser/OS trust store.",
+      "type": "warning"
+    },
+    {
+      "text": "On first start, Moltis prints a one-time setup code in the container journal. Read it with: pct exec <ctid> -- journalctl -u moltis --no-pager | grep 'setup code:' — or from inside the container: journalctl -u moltis --no-pager. Enter it in the web UI to set your password or passkey and configure an LLM provider (API key, OAuth, or a local model).",
+      "type": "info"
+    },
+    {
+      "text": "Configuration lives in /var/lib/moltis/.config/moltis/moltis.toml (plus provider_keys.json); runtime data, sessions and memory live in /var/lib/moltis/.moltis. Back up /var/lib/moltis together with /root/.moltis (install version marker).",
+      "type": "info"
+    },
+    {
+      "text": "The service runs as the unprivileged moltis system user (home /var/lib/moltis) and binds 0.0.0.0:13131 (the upstream binary otherwise picks a random port on first run). Tool sandboxing falls back to Moltis' restricted-host sandbox inside an unprivileged LXC unless a container runtime (Podman/Docker) is available inside the container.",
+      "type": "info"
+    },
+    {
+      "text": "Update with /usr/bin/update inside the container. To pin a release: var_moltis_version=20261023.01 /usr/bin/update",
+      "type": "info"
+    },
+    {
+      "text": "Service management: systemctl start/stop/restart/status moltis. Logs: journalctl -u moltis -f.",
+      "type": "info"
+    }
+  ]
+}

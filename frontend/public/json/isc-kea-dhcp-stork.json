@@ -1,0 +1,77 @@
+{
+    "name": "ISC Kea DHCP + Stork",
+    "slug": "isc-kea-dhcp-stork",
+    "categories": [
+        4,
+        9
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18155,
+    "documentation": "https://stork.readthedocs.io/en/latest/install.html",
+    "website": "https://www.isc.org/kea/",
+    "logo": null,
+    "config_path": "/etc/stork/server.env",
+    "description": "ISC Kea DHCP + Stork combined appliance: a Debian 13 LXC installing ISC's official Cloudsmith apt packages for Kea DHCPv4 (isc-kea-dhcp4), Kea DHCPv6 (isc-kea-dhcp6), the Kea hooks Stork uses for host/subnet management (isc-kea-hooks), and Stork server plus co-located agent (isc-stork-server, isc-stork-agent) with a local PostgreSQL database (generated password, pgcrypto extension). The two Kea daemons run as unprivileged LXC services under the packaged _kea user with ambient CAP_NET_BIND_SERVICE/CAP_NET_RAW, expose loopback-only direct HTTP control APIs on 127.0.0.1:8004 and 127.0.0.1:8006 (Kea 3.x removed kea-ctrl-agent), and start with configurations that define no subnet so they lease nothing until you add subnet4/subnet6 blocks. The Stork server UI/REST listens on loopback 127.0.0.1:18155 by default (assigned port; upstream default is all interfaces on 8080), and the co-located Stork agent listens on loopback 127.0.0.1:8080 with Prometheus exporters bound to loopback. This installer consumes ISC's native apt repositories, not a homebrew-tap standalone package: the tap assessment (homebrew-tap PR #236) concluded Kea and Stork must not ship as a loopback single-port tap package.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/isc-kea-dhcp-stork.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 12,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": "admin",
+        "password": "admin"
+    },
+    "app_vars": [
+        {
+            "name": "var_isc_kea_dhcp_stork_host",
+            "label": "Stork server bind address (blank = loopback 127.0.0.1; set 0.0.0.0 only behind a TLS reverse proxy)",
+            "type": "text"
+        },
+        {
+            "name": "var_isc_kea_dhcp_stork_port",
+            "label": "Stork server UI/REST port (blank = 18155; upstream default is 8080)",
+            "type": "text"
+        }
+    ],
+    "notes": [
+        {
+            "text": "First sign-in: open the Stork UI at http://127.0.0.1:18155 by default (or at your configured host/port; use an SSH tunnel or reverse proxy when bound to loopback) and sign in with the upstream default administrator account admin / admin, then change the password immediately. Stork requires a password change on first login for new users; no generated web password is created for you. Put the UI behind TLS (for example a reverse proxy with a certificate; upstream ships an nginx example at /usr/share/stork/examples/nginx-stork.conf) before exposing it beyond a trusted LAN/VPN. The default bind is loopback plain HTTP with no TLS listener configured.",
+            "type": "warning"
+        },
+        {
+            "text": "Layer-2 DHCP requirement: DHCPv4 clients discover the server by broadcast (UDP 67/68), and DHCPv6 uses multicast (UDP 547), with no IP address yet, so Kea must share a broadcast/multicast segment with the clients it serves. Attach this container to a vmbr bridge on the target LAN (not a NAT/routed network) and run exactly one DHCP server per segment: disable DHCP on your router or any other server on that VLAN first, or the two will race and clients will get inconsistent leases. The Debian units run Kea as _kea with ambient CAP_NET_BIND_SERVICE/CAP_NET_RAW; if clients are on other VLANs, put a DHCP relay (helper address) on those VLANs pointing at this container instead.",
+            "type": "warning"
+        },
+        {
+            "text": "Fresh installs lease nothing on purpose: the seeded /etc/kea/kea-dhcp4.conf and /etc/kea/kea-dhcp6.conf have no subnet4/subnet6 block (they listen on all interfaces, memfile lease storage with persist=true, and load the isc-kea-hooks host_cmds/subnet_cmds libraries Stork uses for reservation/subnet management). Uncomment/adapt the example subnet blocks, set your LAN subnets, pools, routers and DNS values, then validate with `kea-dhcp4 -t /etc/kea/kea-dhcp4.conf` and `kea-dhcp6 -t /etc/kea/kea-dhcp6.conf` and apply with `systemctl restart isc-kea-dhcp4-server isc-kea-dhcp6-server`. Leases persist in /var/lib/kea/kea-leases4.csv and kea-leases6.csv; logs: `journalctl -u isc-kea-dhcp4-server -u isc-kea-dhcp6-server`.",
+            "type": "info"
+        },
+        {
+            "text": "Management APIs and Stork agent: Kea 3.x removed kea-ctrl-agent, so no control agent is installed. Each Kea daemon serves its own direct API instead: a Unix socket under /var/run/kea and an HTTP socket bound to loopback only (127.0.0.1:8004 for DHCPv4, 127.0.0.1:8006 for DHCPv6), e.g. `curl -X POST -H 'Content-Type: application/json' -d '{\"command\":\"version-get\"}' http://127.0.0.1:8004/`. The co-located Stork agent runs as isc-stork-agent with STORK_AGENT_SERVER_URL pointing at the local server and listens only on loopback 127.0.0.1:8080 (Prometheus exporters also loopback) in /etc/stork/agent.env; approve the local machine in the Stork UI (Services -> Machines) or use a server/agent token. Optional unauthenticated Prometheus /metrics on the Stork server is disabled by default (STORK_SERVER_ENABLE_METRICS); leave it off or restrict it. Keep Kea's HTTP control sockets on loopback (or secure them) if you edit the configs: anyone who can reach them can reconfigure the servers.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets and persistence: PostgreSQL (database stork, user stork) runs in this container with the pgcrypto extension. Its generated password is stored only in /root/.isc-kea-dhcp-stork-credentials (mode 0600, root only) and wired into /etc/stork/server.env (mode 0600); the installer never prints it. Reinstalls preserve the credentials file and server.env active values, and never regenerate the database password. Back up /etc/kea, /etc/stork, /root/.isc-kea-dhcp-stork-credentials and the PostgreSQL stork database together; a new database password breaks the matching PostgreSQL role. The Stork server runs its schema migrations and creates its TLS keys at startup.",
+            "type": "warning"
+        },
+        {
+            "text": "Updates and pinning: /usr/bin/update refreshes both ISC Cloudsmith apt sources (kea-3-2 and stork) after verifying the fingerprint-installed keyrings exist, downloads the upgrades with --download-only before stopping anything, validates both Kea configurations, stops only previously active services, upgrades the Kea and Stork packages with --force-confold so /etc/kea and /etc/stork edits are preserved, restarts previously active services, and re-probes the loopback Kea APIs and Stork HTTP endpoint. Packages are installed from the current ISC repository candidates at install time; there is no homebrew-tap standalone release to pin because tap PR #236 documented Kea/Stork as BLOCKER, and native apt upgrades have no automatic package rollback (restore from backup or install a previous ISC repository version if needed). Upstream packages are currently Kea 3.2.x and Stork 2.6.x series (MPL-2.0).",
+            "type": "info"
+        },
+        {
+            "text": "E2E waiver: the dockur/proxmox harness runs this script in a nested guest whose vmbr0 has no external LAN peer, so broadcast DHCPDISCOVER/OFFER and DHCPv6 multicast traffic to real clients cannot be exercised there; the CI E2E can therefore only prove container creation, not DHCP serving. The installer instead verifies both daemons with loopback direct-API probes (version-get on 127.0.0.1:8004 and 127.0.0.1:8006) and verifies the Stork server HTTP endpoint on its configured port. The seed configuration shape matches the verified Kea 3.0.5 pattern and was checked as valid JSON, and the Kea 3.2.1 / Stork 2.6.2 package layout was inspected; live LXC installation and DHCP serving were not run in this PR. Test serving on a real LAN bridge with a client: renew a lease on a test machine and confirm it receives an address from your subnet pool.",
+            "type": "info"
+        }
+    ]
+}

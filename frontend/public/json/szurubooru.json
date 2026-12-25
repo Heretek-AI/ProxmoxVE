@@ -1,0 +1,57 @@
+{
+  "name": "szurubooru",
+  "slug": "szurubooru",
+  "categories": [
+    13,
+    24
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://github.com/rr-/szurubooru/blob/master/doc/INSTALL.md",
+  "website": "https://github.com/rr-/szurubooru",
+  "logo": null,
+  "config_path": "/opt/szurubooru/server/config.yaml",
+  "description": "szurubooru is a free, open-source imageboard engine (Danbooru/Gelbooru-style) for small and medium communities: posts, tags, pools, comments, notes, search and a rich privilege system behind a polished web UI and JSON REST API. This LXC runs the upstream Python server (waitress, loopback port 6666) and the built JavaScript client behind nginx on port 8080, with PostgreSQL 17 for post/tag/user data.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/szurubooru.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First run: open <IP>:8080 and register the first account in the browser — szurubooru makes the first user the administrator. There are no default credentials; anyone who can reach the registration page before you do becomes admin, so register immediately.",
+      "type": "info"
+    },
+    {
+      "text": "Installs upstream from a pinned master commit (no release assets are published; the newest git tag 2.5 is from 2021 and is deliberately not used). Updates re-install the same pinned commit with /usr/bin/update; bump SZURUBOORU_COMMIT in both scripts together to move existing containers.",
+      "type": "info"
+    },
+    {
+      "text": "The server must run on Python 3.12: upstream imports the stdlib cgi module, removed in Python 3.13. Configuration lives in /opt/szurubooru/server/config.yaml (secret, database URL, data_dir) — never change secret after setup, it salts password hashes and static filenames.",
+      "type": "warning"
+    },
+    {
+      "text": "Uploaded images, thumbnails and avatars live in /var/lib/szurubooru/data; the PostgreSQL database holds tags, posts and users. Back up both plus config.yaml and /etc/szurubooru.env (mode 0600, holds the database password).",
+      "type": "info"
+    },
+    {
+      "text": "nginx serves the client and proxies /api to the loopback-only waitress server (127.0.0.1:6666). Put a TLS reverse proxy in front for anything beyond a trusted LAN, and set domain (and the smtp section) in config.yaml if you need password-reset mail.",
+      "type": "warning"
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "name": "Virtual ONVIF Server",
+  "slug": "onvif-server",
+  "categories": [
+    15,
+    13
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8081,
+  "documentation": "https://github.com/daniela-hase/onvif-server/blob/main/README.md",
+  "website": "https://github.com/daniela-hase/onvif-server",
+  "logo": "https://avatars.githubusercontent.com/u/116915287?v=4",
+  "config_path": "/etc/onvif-server/config.yaml",
+  "description": "Virtual ONVIF Server (daniela-hase/onvif-server, MIT) is a small Node.js bridge that presents an existing camera's RTSP/snapshot streams as a virtual ONVIF Profile S device (\"Onvif Cardinal\"), mainly so third-party cameras work with UniFi Protect 5.x, which only accepts single high/low-quality-stream ONVIF cameras and identifies devices by MAC. This LXC installs the pinned upstream commit 7aa2c54 (Node 22, sha256-verified tarball; upstream publishes no releases/tags and its GHCR image is stale) and runs one virtual device presenting this container's own MAC/IP: ONVIF SOAP on 8081 with WS-Discovery on UDP 3702, plus raw TCP proxies for RTSP (8554) and snapshots (8580) to the real camera configured in /etc/onvif-server/config.yaml. There is no web UI: port 8081 is the ONVIF endpoint UniFi Protect adopts. The seeded config is upstream's README example and must be pointed at your real camera before adoption.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/onvif-server.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 512,
+        "hdd": 4,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Required next step: the installer seeds upstream's README example configuration (target 192.168.1.152, Dahua-style paths, 2592x1944 main stream) — it is NOT your camera. Edit /etc/onvif-server/config.yaml: replace target.hostname/ports, the RTSP/snapshot paths and the stream geometry (width/height/framerate/bitrate, e.g. from VLC codec details) with your real camera's values, then systemctl restart onvif-server. Alternatively generate a config from a real ONVIF camera with: cd /opt/onvif-server && node main.js --create-config (interactive; replace its <ONVIF PROXY MAC ADDRESS HERE> placeholders with this container's MAC). No passwords are stored in config.yaml: during UniFi Protect adoption you enter the REAL camera's ONVIF username/password, and upstream instructs never to embed credentials in the RTSP URLs in this file.",
+      "type": "warning"
+    },
+    {
+      "text": "One LXC = one virtual camera. Upstream binds each device to the IPv4 of the interface matching its configured MAC, and UniFi Protect identifies cameras by MAC — the seeded device therefore presents this container's eth0 MAC/IP. For multiple cameras, repeat this installer (one LXC per camera, the upstream author's own model) rather than adding entries that share a MAC. Advanced upstream multi-device setups use extra macvlan interfaces with unique MACs inside a privileged container on the host bridge; this installer deliberately does not automate macvlan creation. To present a different address than the MAC-resolved one, set hostname: explicitly in the device entry (upstream behaviour).",
+      "type": "info"
+    },
+    {
+      "text": "Placement: keep the container on the same LAN/VLAN (broadcast domain) as your UniFi Protect console so WS-Discovery probes (UDP 3702 multicast 239.255.255.250) reach it and the virtual device appears for adoption; reserve a fixed DHCP address for the container. Endpoints: ONVIF SOAP/HTTP 8081 (Profile S live streaming only — upstream states functionality is limited, e.g. no PTZ/events), RTSP TCP proxy 8554 -> target RTSP port, snapshot HTTP proxy 8580 -> target snapshot port. UniFi Protect currently needs H.264 streams from the real camera.",
+      "type": "info"
+    },
+    {
+      "text": "Trust boundary: the ONVIF endpoint is plain HTTP (upstream design) and the RTSP/snapshot proxies forward raw TCP to your configured camera. Keep 8081/8554/8580 on a trusted camera LAN/VLAN and never expose them to the internet. The service runs as the unprivileged onvif system user; config.yaml is root:onvif mode 0640 and contains no secrets unless you put them there (do not).",
+      "type": "warning"
+    },
+    {
+      "text": "Updates (/usr/bin/update): re-downloads the pinned commit tarball, verifies its sha256 and runs npm install in staging BEFORE stopping anything, snapshots the current /opt/onvif-server tree, swaps it in, and restarts + probes (unauthenticated GET /snapshot.png on 8081) only if the service was running — rolling back to the previous tree on failure. /etc/onvif-server/config.yaml (operator edits) is never touched by an update. There is no upstream release version to track: bump ONVIF_SERVER_COMMIT/ONVIF_SERVER_TARBALL_SHA256 in ct/onvif-server.sh and install/onvif-server-install.sh together after reading upstream commits. Journal: journalctl -u onvif-server.",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox CI harness cannot meaningfully test this app end-to-end — the nested guest has no real ONVIF camera or UniFi Protect console, the seeded target is an example placeholder the operator must replace, and WS-Discovery/Protect adoption need same-L2 multicast to real hardware; a container-create-only run would prove none of that. Instead the pinned upstream code was run locally under Node 22 (upstream's Dockerfile runtime) with an installer-seed-shaped config (container MAC, no explicit hostname): the server bound 8081 on the container IP, answered GET /snapshot.png with HTTP 200, replied to a SOAP GetCapabilities with its device_service XAddr, and listened on the RTSP proxy port — see the PR body for the executed evidence.",
+      "type": "warning"
+    }
+  ]
+}

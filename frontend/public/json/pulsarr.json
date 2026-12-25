@@ -1,0 +1,46 @@
+{
+    "name": "Pulsarr",
+    "slug": "pulsarr",
+    "categories": [13, 14],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 3003,
+    "documentation": "https://jamcalli.github.io/Pulsarr/installation/",
+    "website": "https://github.com/jamcalli/Pulsarr",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/pulsarr.webp",
+    "config_path": "/opt/pulsarr/.env",
+    "description": "Pulsarr bridges Plex watchlists with Sonarr and Radarr, monitoring watchlists in real time and routing requests to the right *Arr instance with intelligent rules, multi-instance support, and Discord and Apprise notifications.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/pulsarr.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Configuration is created on first run. Access the web UI to create the admin account and complete setup.",
+            "type": "info"
+        },
+        {
+            "text": "Requires connection to Plex and at least one of Sonarr or Radarr for full functionality.",
+            "type": "info"
+        },
+        {
+            "text": "Sonarr and Radarr webhooks must be able to reach Pulsarr at http://<host>:3003.",
+            "type": "info"
+        }
+    ]
+}

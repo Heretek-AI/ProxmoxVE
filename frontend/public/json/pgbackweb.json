@@ -1,0 +1,68 @@
+{
+    "name": "PG Back Web",
+    "slug": "pgbackweb",
+    "categories": [
+        7
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18015,
+    "documentation": "https://github.com/eduardolat/pgbackweb",
+    "website": "https://github.com/eduardolat/pgbackweb",
+    "logo": null,
+    "config_path": "/opt/pgbackweb/pgbackweb.env",
+    "description": "PG Back Web (upstream eduardolat/pgbackweb 0.6.2): a PostgreSQL backup web interface with scheduled pg_dump backups, local and S3 destinations, restore and download, webhooks, and PGP encryption. This LXC consumes the Heretek-AI/homebrew-tap standalone pgbackweb package (tap-pkg.func, checksum-verified, no Linuxbrew; bin/pgbackweb and libexec/change-password) and runs the Go server on the tap registry port 18015, loopback by default. PostgreSQL 18 runs in the container via the core helpers (database and user pgbackweb, matching upstream's compose postgres:18), a pinned checksum-verified goose CLI applies the keg migrations under share/pgbackweb/migrations before first enable and on updates, the fixed /backups directory is linked to a writable stable directory, and a bounded GET /api/v1/health probe (server_healthy true) gates install and update. The mode-0600 env file holds generated PBW_ENCRYPTION_KEY and PBW_POSTGRES_CONN_STRING secrets and the loopback bind.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/pgbackweb.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 2048,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials and no admin account is seeded. On first start the app redirects to /auth/create-first-user; create the first admin user there promptly, then configure databases, backup destinations, schedules, and webhooks in the UI. A forgotten password can be reset with /opt/pgbackweb/current/libexec/change-password after exporting PBW_ENCRYPTION_KEY and PBW_POSTGRES_CONN_STRING from the env file in your shell (set the same single-quoted values; do not source the unquoted env file, per the formula caveats).",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: the installer generates the PostgreSQL password and PBW_ENCRYPTION_KEY once (openssl rand -hex 32) into /opt/pgbackweb/pgbackweb.env (mode 0600) and writes the generated database password to /root/pgbackweb-db-credentials.txt (mode 0600, root only); values are never printed by the installer. It preserves an existing env file and never regenerates its secrets over it. A new PBW_ENCRYPTION_KEY cannot decrypt destination/database credentials or related secrets already stored in the database, and a new database password breaks the matching PostgreSQL role. Back up both files together with the PostgreSQL data, and keep them private.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS and bind warning: the installer defaults to the tap formula service bind PBW_LISTEN_HOST=127.0.0.1 and PBW_LISTEN_PORT=18015 in plain HTTP; upstream's default is 0.0.0.0:8085 and the server has no TLS listener. Upstream accepts only an IPv4 literal for PBW_LISTEN_HOST (host names and IPv6 are rejected). For LAN or public use, set PBW_LISTEN_HOST/PBW_LISTEN_PORT in /opt/pgbackweb/pgbackweb.env (preset var_pgbackweb_host / var_pgbackweb_port before creating the container only if you must bind beyond loopback), front the bind with your own TLS reverse proxy on your public hostname, list only proxies you control in PBW_TRUSTED_PROXIES so forwarded client addresses are honoured for login rate limiting, and restart with systemctl restart pgbackweb. Do not expose the plain-HTTP bind raw to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Web UI address: the Access panel shows the catalog port 18015 at the container address, but the service binds loopback only by default at http://127.0.0.1:18015 (plain HTTP), so a browser on another machine using the container IP is refused unless you reconfigure the bind. Set var_pgbackweb_host (and optionally var_pgbackweb_port) before creating the container, or edit PBW_LISTEN_HOST/PBW_LISTEN_PORT in /opt/pgbackweb/pgbackweb.env, or reach the loopback bind through a reverse proxy. The Access panel displays the catalog default port and does not track a non-default var_pgbackweb_port or PBW_LISTEN_PORT.",
+            "type": "info"
+        },
+        {
+            "text": "Webhooks and reverse proxies in v0.6.2: private webhook destinations (for example 192.168.1.10) are rejected by default; to deliver to a service on your own trusted network, add its IP or CIDR to PBW_WEBHOOK_ALLOWED_CIDRS (comma-separated, for example 10.50.0.25,172.20.0.0/24) in /opt/pgbackweb/pgbackweb.env and restart. Forwarded client addresses are ignored by default, so clients behind a reverse proxy share the proxy's login rate limit until you list that proxy in PBW_TRUSTED_PROXIES and restart.",
+            "type": "warning"
+        },
+        {
+            "text": "PostgreSQL, clients, and migrations: PostgreSQL 18 and the pgbackweb database/user run in this container via the core helpers (external to the tap package, matching upstream's compose postgres:18), with uuid-ossp, pgcrypto, and hstore available for the schema migrations. The service never migrates on its own: the installer runs goose once before enabling the service and the updater re-runs goose against the new keg's pinned SQL migrations at /opt/pgbackweb/current/share/pgbackweb/migrations after each package swap. PG Back Web shells out to psql and pg_dump at hardcoded Debian paths /usr/lib/postgresql/<major>/bin/ (PostgreSQL 13-19, no PATH or environment lookup): postgresql-client-18 is installed for this server, and to back up a server running another major version install the matching postgresql-client-<major> package inside this container.",
+            "type": "info"
+        },
+        {
+            "text": "Local backups and runtime tools: local destinations write to the fixed /backups directory with no relocation environment variable. The installer links /backups to /opt/pgbackweb/var/pgbackweb/backups (mode 0700) and preserves an existing /backups directory or symlink rather than overwriting it. Remote restores shell out to wget and unzip by name, both installed in this container; S3 destinations are supported through the UI.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: PBW_ENCRYPTION_KEY, PBW_POSTGRES_CONN_STRING, PBW_LISTEN_HOST, PBW_LISTEN_PORT, and optional TZ, PBW_PATH_PREFIX, PBW_TRUSTED_PROXIES, and PBW_WEBHOOK_ALLOWED_CIDRS live in /opt/pgbackweb/pgbackweb.env; apply edits with systemctl restart pgbackweb. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 0.6.2 from the per-package pgbackweb-latest release (the per-package release ships a releases-shaped manifest, so tap_pkg_update latest resolution fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink /usr/local/bin/pgbackweb, stop the service, re-run goose migrations with the new keg, restart, and gate on the bounded /api/v1/health probe, rolling back to the previous version when migration, restart, or probe fails. The env file, /backups target, and PostgreSQL data live outside the versioned tap keg so updates never orphan them. Licence: AGPL-3.0-only per the tap formula; review upstream terms before use.",
+            "type": "info"
+        }
+    ]
+}

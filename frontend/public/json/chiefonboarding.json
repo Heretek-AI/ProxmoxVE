@@ -1,0 +1,73 @@
+{
+  "name": "ChiefOnboarding",
+  "slug": "chiefonboarding",
+  "categories": [
+    25
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8000,
+  "documentation": "https://github.com/chiefonboarding/ChiefOnboarding/blob/master/docs/deployment/docker.md",
+  "website": "https://chiefonboarding.com",
+  "logo": "https://avatars.githubusercontent.com/u/29075722?v=4",
+  "config_path": "/opt/chiefonboarding/.env",
+  "description": "ChiefOnboarding is a free and open-source (AGPL-3.0) employee onboarding platform (Django, Python 3.13): provision user accounts and trigger webhooks, drip-feed sequences of to-do items, resources/courses, introductions, badges and admin tasks over time, and guide new hires through the web portal or the Slack bot. This script follows upstream's documented production deployment (docs/deployment/docker.md) honestly: the official chiefonboarding/chiefonboarding Docker image (supervisord entrypoint running collectstatic, migrations and gunicorn on port 8000, plus the Django-Q worker) with a PostgreSQL database via Docker Compose inside the container, put under a chiefonboarding systemd unit. Upstream's floating latest tags are pinned here: web image v2.5.3 by default and postgres:17-alpine; the database is only exposed on the compose network, never published on the host.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/chiefonboarding.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "app_vars": [
+    {
+      "name": "var_chiefonboarding_version",
+      "label": "ChiefOnboarding Version (latest or vX.Y.Z)",
+      "type": "text",
+      "default": "v2.5.3",
+      "env": "var_chiefonboarding_version"
+    }
+  ],
+  "notes": [
+    {
+      "text": "First run creates the account: no default username or password exists. Open http://<container-ip>:8000 after install and complete the /setup/ screen (organisation name/timezone/language plus the first admin account, which also loads the default templates and sample data). Do the setup before exposing the container to anyone else; until then the app redirects every page to /setup/.",
+      "type": "info"
+    },
+    {
+      "text": "Plain HTTP on a trusted LAN by default: the installer generates SECRET_KEY and the PostgreSQL password into /opt/chiefonboarding/.env (mode 600, never committed) and sets BASE_URL, ALLOWED_HOSTS and CSRF_TRUSTED_ORIGINS to the container IP on port 8000 with HTTP_INSECURE=True (so Django does not require secure cookies over HTTP) and DEBUG=False. Employee/HR records are highly sensitive: keep this container on a trusted LAN or VPN only, and before any wider exposure put it behind an HTTPS reverse proxy, then set BASE_URL to the public https URL, ALLOWED_HOSTS/CSRF_TRUSTED_ORIGINS to that host, HTTP_INSECURE=False in /opt/chiefonboarding/.env and restart the chiefonboarding service. Rotating SECRET_KEY logs out every user and invalidates sessions.",
+      "type": "warning"
+    },
+    {
+      "text": "Docker inside the LXC (nested; no host socket passthrough), linux/amd64 only: upstream publishes the chiefonboarding/chiefonboarding image for amd64 only (verified on the v2.5.3 manifest), so this script refuses ARM hosts instead of failing at pull time. The web entrypoint runs collectstatic and Django migrations on every start, so both a slow first boot (~1-3 minutes) and post-update restarts are normal; the health endpoint is GET /health (answers 'ok' for any Host).",
+      "type": "info"
+    },
+    {
+      "text": "Mail is not configured by default: with no provider env the app uses Django's console email backend, so outgoing mail is only written to the web container log (docker logs chiefonboarding-web). To send real mail, add EMAIL_HOST/EMAIL_PORT/EMAIL_HOST_USER/EMAIL_HOST_PASSWORD with EMAIL_USE_TLS or EMAIL_USE_SSL, or an anymail provider key (Mailgun/Mailjet/SendGrid/Postmark/Mandrill), plus a real DEFAULT_FROM_EMAIL, to /opt/chiefonboarding/.env and restart. No mail catcher is deployed (upstream's production compose has none).",
+      "type": "info"
+    },
+    {
+      "text": "File uploads need object storage: without AWS_S3_ENDPOINT_URL/AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY/AWS_STORAGE_BUCKET_NAME (any S3-compatible store) in /opt/chiefonboarding/.env, presigned uploads in to-do/resource items will fail. The localstack/ministack service in upstream's development compose is dev tooling and is intentionally not deployed. Slack/Twilio/Google SSO/OIDC are likewise configured later via env vars and the in-app settings, not by this installer.",
+      "type": "info"
+    },
+    {
+      "text": "Data and backups: PostgreSQL data lives in the pgdata Docker volume (chiefonboarding_pgdata) and all secrets/config in /opt/chiefonboarding/.env (mode 600, includes SECRET_KEY and DATABASE_URL) - back up both; losing SECRET_KEY invalidates sessions. A manual dump is: docker compose -f /opt/chiefonboarding/docker-compose.yml exec db pg_dump -U chiefonboarding chiefonboarding. Logs: journalctl -u chiefonboarding -f. Selecting a version: the catalogue's app_vars are not consumed by its install-command builders, so set it explicitly before installing, e.g. var_chiefonboarding_version=v2.5.3 bash -c \"$(curl -fsSL https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/main/ct/chiefonboarding.sh)\"; update inside the container with /usr/bin/update (or chiefonboarding-update vX.Y.Z), which pulls the new image first, takes a pg_dump to /opt/chiefonboarding/backups/pre-update-<oldtag>-<timestamp>.sql (kept for manual recovery, never auto-restored), re-pins the tag and rolls it back if /health never passes. PostgreSQL stays pinned at 17-alpine; a future major-version DB upgrade is a manual migration, not part of the updater.",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this app's 2 GB RAM / 10 GB disk defaults, and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM) while pulling the ~550 MB web image plus PostgreSQL. The CI E2E for this script is therefore expected to fail or time out on resources alone (the org self-hosted runner is also offline, see AGENTS.md); instead the compose stack from this installer (pinned images, generated-style env, /health probe and /setup/ redirect) was verified by a full Docker Compose bring-up on a Docker host - see the PR body for the executed evidence.",
+      "type": "info"
+    }
+  ]
+}

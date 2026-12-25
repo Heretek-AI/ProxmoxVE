@@ -1,0 +1,57 @@
+{
+  "name": "Homechart",
+  "slug": "homechart",
+  "categories": [
+    19,
+    23
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3000,
+  "documentation": "https://homechart.app/docs/guides/get-homechart/self-hosted/",
+  "website": "https://homechart.app",
+  "logo": null,
+  "config_path": "/opt/homechart/homechart.env",
+  "description": "Homechart is a household organisation platform (\"your family's mission control\") from Candid Development LLC: one calendar for events, meals and chores, budgets and shopping lists, notes, health logs and reminders for the whole household. This script installs the official self-hosted Go binary (homechart_linux_<arch> from homechart.app/releases, verified against its published .sha256) with a local PostgreSQL 16 database on Debian 13, served on port 3000 by a dedicated homechart system user.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/homechart.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First run: open http://<IP>:3000 and create your account and household in the web UI — there are no default credentials. Signup is enabled by default (upstream default); after creating the first account, set homechart_app_disableSignup=true in /opt/homechart/homechart.env and run: systemctl restart homechart (upstream-recommended hardening).",
+      "type": "info"
+    },
+    {
+      "text": "Upstream is proprietary software under the Candid Development EULA (the GitHub repository candiddev/homechart contains only documentation and translations, no source): the free license has limited functionality, and households/full functionality require a paid license key/subscription — see https://homechart.app/pricing/. Self-hosted instances can optionally link to Homechart Cloud only to carry the subscription; household data stays in the local PostgreSQL database.",
+      "type": "warning"
+    },
+    {
+      "text": "Homechart serves plain HTTP on port 3000 and app_baseURL must be an https:// URL: verified live against v2026.11.15, an http:// baseURL is fatal at startup (\"Server issuer must start with https://\"), so this installer leaves baseURL unset (upstream default https://example.com — notification links will point there until you set it). Put Homechart behind a TLS reverse proxy, then uncomment homechart_app_baseURL in /opt/homechart/homechart.env, set your public https:// URL, and restart the service. Upstream notes some functionality only works over HTTPS.",
+      "type": "warning"
+    },
+    {
+      "text": "All persistent data lives in PostgreSQL 16 (database and role \"homechart\", loopback only); the binary stores nothing locally. Back up with pg_dump of the homechart database. The generated database password lives in /opt/homechart/homechart.env (mode 600, owned by the homechart user) and in /root/homechart.creds — if you rotate it, update both PostgreSQL and the env file, then restart homechart.",
+      "type": "info"
+    },
+    {
+      "text": "Updates via /usr/bin/update re-download the current binary from https://homechart.app/releases/homechart_linux_<arch>.gz, verify it against the published .sha256 (digest of the decompressed binary), and swap it in only after verification succeeds; the env file and database are preserved. Upstream publishes unversioned URLs only (v2026.11.15 at the time of writing), so no version pinning is possible — the resolved build is recorded in /opt/homechart/version.",
+      "type": "info"
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "name": "CtrlPanel",
+  "slug": "ctrlpanel",
+  "categories": [
+    21,
+    25
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://ctrlpanel.gg/docs/getting-started/install",
+  "website": "https://ctrlpanel.gg/",
+  "logo": "https://avatars.githubusercontent.com/u/101272623?v=4",
+  "config_path": "/var/www/ctrlpanel/.env",
+  "description": "CtrlPanel.gg (upstream Ctrlpanel-gg/panel, MPL-2.0, Laravel 11 / PHP 8.3) is a free billing and client panel for hosting providers that seamlessly integrates with Pterodactyl: credit-based store, server ordering, recurring/hourly-to-yearly billing, vouchers, tickets, referrals, invoices and multiple payment gateways (PayPal, Stripe, Mollie, MercadoPago). This LXC installs the pinned upstream release tag 1.2.0 natively (following upstream's Installation docs): MariaDB + Redis (generated password, loopback only) + PHP 8.3 FPM (upstream's required extensions) + nginx on port 80 serving /var/www/ctrlpanel, the ctrlpanel queue-worker systemd unit and the per-minute artisan schedule:run cron job. The .env is seeded with loopback endpoints, a generated APP_KEY and this container's IP as APP_URL; everything else is filled in by upstream's web installer afterwards.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/ctrlpanel.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Requires an external Pterodactyl Panel - CtrlPanel does not include one. Upstream README: 'CtrlPanel is only compatible with Pterodactyl. It does not support Pelican or any other hosting panels.' The web installer (http://<container-ip>:80/installer/) asks for the Pterodactyl URL plus application and client API keys, and creates the admin account through the Pterodactyl API, so your login credentials are your Pterodactyl credentials - there is no default CtrlPanel admin to seed. Run Pterodactyl on a separate host/VM (its panel + Wings daemon nodes), then complete the installer here with its URL and keys, and configure mail/SMTP, reCAPTCHA/Turnstile and payment gateways in the CtrlPanel Settings page afterwards. Nothing in this LXC fakes or bundles a Pterodactyl backend.",
+      "type": "warning"
+    },
+    {
+      "text": "No fixed credentials are committed anywhere: the installer generates the MariaDB password (openssl rand -hex 24), the Redis requirepass and the Laravel APP_KEY guest-locally, and records the database/Redis passwords in /root/ctrlpanel-credentials (mode 0600, alongside the .env in /var/www/ctrlpanel mode 0640). The .env keeps upstream's placeholder reCAPTCHA test keys from .env.example - replace them with real site/secret keys (or switch to Turnstile) in Settings before going public, and set real SMTP values for verification mail.",
+      "type": "info"
+    },
+    {
+      "text": "Plain HTTP on the LAN: nginx serves the panel over http:// on port 80 with upstream's security headers. Put the container behind a TLS-terminating reverse proxy before exposing it beyond a trusted LAN, then update APP_URL in /var/www/ctrlpanel/.env to the public https URL - payment-gateway webhooks (PayPal/Stripe/Mollie/MercadoPago) require a reachable HTTPS callback URL and will not work against a LAN IP.",
+      "type": "warning"
+    },
+    {
+      "text": "The default 4096 MB container runs the full stack (MariaDB + Redis + PHP-FPM pool + nginx + queue worker) for a small hosting panel. PHP limits follow upstream's example (100M upload/post). Raise RAM/disk for larger catalogues, many products/nodes, or heavy invoicing; the queue worker and the per-minute schedule:run cron (billing cycles, suspensions) are the parts that feel load first.",
+      "type": "info"
+    },
+    {
+      "text": "Keep the installer out of reach once configured: upstream's InstallerLock middleware redirects the app to /installer until setup completes, and the installer itself writes .env keys and can re-run setup. After finishing the web installer, restrict or remove web access to /var/www/ctrlpanel/public/installer (for example deny it in the nginx vhost) so the setup flow cannot be replayed by visitors.",
+      "type": "warning"
+    },
+    {
+      "text": "Service layout: app in /var/www/ctrlpanel (mode 0755 trees, .env 0640), queue worker as the ctrlpanel systemd unit (www-data, artisan queue:work --sleep=3 --tries=3, Restart=always), scheduler via /etc/cron.d/ctrlpanel (every minute, www-data). Manage with: systemctl status|restart ctrlpanel; logs via journalctl -u ctrlpanel and /var/log/nginx/ctrlpanel_error.log; updater at /usr/local/bin/ctrlpanel-update (also driven by /usr/bin/update). Back up the database, .env and storage/ before updating - upstream warns that a migration cannot be rolled back without a backup.",
+      "type": "info"
+    }
+  ]
+}

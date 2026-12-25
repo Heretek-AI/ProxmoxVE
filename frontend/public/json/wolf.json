@@ -1,0 +1,69 @@
+{
+  "name": "Wolf",
+  "slug": "wolf",
+  "categories": [
+    13,
+    3
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": true,
+  "interface_port": 47989,
+  "documentation": "https://games-on-whales.github.io/wolf/stable/user/quickstart.html",
+  "website": "https://games-on-whales.github.io/wolf/stable/",
+  "logo": null,
+  "config_path": "/etc/wolf/cfg/config.toml",
+  "description": "Wolf is an open-source streaming server for Moonlight clients: it creates virtual desktops and game/app containers on demand inside Docker and streams them with hardware encoding, sharing one host between multiple remote clients. This privileged LXC runs the single upstream service under Docker Compose inside the container (ghcr.io/games-on-whales/wolf, stable channel, digest-pinned, network_mode host so it binds the Moonlight ports in the LXC's own network namespace: 47984/tcp HTTPS, 47989/tcp HTTP pairing/web, 47999/udp control, 48010/tcp RTSP, 48100/udp video, 48200/udp audio). Upstream states Wolf in an LXC is only possible privileged: the container binds /dev and /run/udev rw, passes /dev/dri, /dev/uinput and /dev/uhid, and mounts the Docker socket of the daemon running inside this LXC (never the Proxmox host socket) to create app containers. State lives in /etc/wolf; the Compose project and its mode-0600 .env pin live in /opt/wolf. Provisioned 4 CPU / 8 GB RAM / 32 GB disk because first app launches pull multi-gigabyte app images on top of Wolf itself.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/wolf.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 8192,
+        "hdd": 32,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Privileged LXC by default: upstream states Wolf inside an LXC is only possible in a privileged container, because it needs GPU capture/encode devices, /dev/uinput and /dev/uhid for virtual gamepads, the /dev and /run/udev bind mounts, and the Docker socket to create app containers on demand. The nested Docker daemon runs inside this LXC (nesting and keyctl are enabled by the script). Treat this container as root-equivalent infrastructure: the socket mount grants full control of the in-LXC Docker daemon, and /dev is mounted rw as upstream requires. Only run it where that trust level is acceptable, and only pair Moonlight clients you trust.",
+      "type": "danger"
+    },
+    {
+      "text": "GPU/input passthrough is a manual Proxmox host step — this script does not apply it (it runs inside the just-created container). On the host, install upstream's host udev rules (a verbatim copy is saved in the container at /opt/wolf/85-wolf.rules; copy it to the host /etc/udev/rules.d/85-wolf.rules, then udevadm control --reload-rules && udevadm trigger), then add the device mappings to /etc/pve/lxc/<ctid>.conf and pct reboot <ctid>. For Intel/AMD: dev0: /dev/uinput, dev1: /dev/uhid, lxc.cgroup2.devices.allow: a, lxc.cap.drop: (empty), lxc.mount.entry: /dev/dri dev/dri none bind,optional,create=dir, lxc.mount.entry: /run/udev mnt/udev none bind,optional,create=dir, lxc.mount.entry: /dev mnt/dev none bind,optional,create=dir. If you use the /mnt/dev and /mnt/udev mounts, also set WOLF_DEV_DIR=/mnt/dev and WOLF_UDEV_DIR=/mnt/udev in /opt/wolf/.env (defaults are /dev and /run/udev). Until passthrough exists the wolf service is enabled but cannot start; the installer says so explicitly instead of reporting a silent success, and a container with devices present that still fails readiness is a hard error. Make sure the GPU drivers are installed and loaded on the Proxmox host first (including nvidia_drm modeset=1 for NVIDIA).",
+      "type": "warning"
+    },
+    {
+      "text": "NVIDIA: follow upstream's manual NVIDIA variant, not the container-toolkit tab. Add dev2: /dev/nvidia0, dev3: /dev/nvidiactl, dev4: /dev/nvidia-modeset, dev5: /dev/nvidia-uvm, dev6: /dev/nvidia-uvm-tools, dev7: /dev/nvidia-caps/nvidia-cap1, dev8: /dev/nvidia-caps/nvidia-cap2 to the LXC config alongside the shared lines above, build the gow/nvidia-driver image for the host driver version and populate the nvidia-driver-vol volume, then uncomment/add the NVIDIA devices, the nvidia-driver-vol:/usr/nvidia volume (external) and NVIDIA_DRIVER_VOLUME_NAME=nvidia-driver-vol in /opt/wolf/docker-compose.yml (a commented example is written into the generated file) and restart the wolf service. The generated Compose file has that example commented in place so the edit is obvious.",
+      "type": "warning"
+    },
+    {
+      "text": "Pairing: point a Moonlight client at this container's IP. Moonlight shows a PIN; enter it at http://<container-ip>:47989/pin/ (replace the placeholder with the real address; Wolf also logs the PIN link). The first launch of an app downloads that app's Docker image and can take minutes — watch docker compose -p wolf logs. The default apps are the Wolf UI and a test stream. On multi-GPU hosts set var_wolf_render_node=/dev/dri/renderD<n> at create time when the encoding GPU is not renderD128 (Wolf's default).",
+      "type": "info"
+    },
+    {
+      "text": "Ports: with network_mode host the service binds the LXC's own address directly — 47984/tcp (HTTPS pairing/API), 47989/tcp (HTTP, pairing PIN page and web UI readiness), 47999/udp (control), 48010/tcp (RTSP), 48100/udp (video) and 48200/udp (audio), exactly the ports the pinned image exposes. There is no Proxmox host networking and no port publishing to configure. Keep these ports on a trusted LAN/VLAN: anyone who can reach the pairing port and completes pairing owns a streaming session.",
+      "type": "warning"
+    },
+    {
+      "text": "Secrets and state: /opt/wolf/.env (image pin, optional render node) is written mode 0600. Wolf generates its TLS key/cert on first start at /etc/wolf/cfg/key.pem and cert.pem; the installer tightens key.pem to 0600 after first start. config.toml holds pairing state and profile/app definitions, and profile_data holds per-app data — back up /etc/wolf together with /opt/wolf/.env (anyone with key.pem and config.toml can impersonate paired clients) before major changes. Losing key.pem means re-pairing every Moonlight client. There is no default password: pairing is PIN-based per client.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: wolf-update resolves the newest stable digest from GHCR (or beta when var_wolf_version=beta was set at create time; monthly vYYYY.MM release tags publish no assets and have no GHCR manifest, so stable/beta are the only channels), pulls the new image before stopping anything, moves only the WOLF_TAG/WOLF_DIGEST pin in /opt/wolf/.env, restarts the stack and verifies port 47989 answers. A failed pull leaves pin and running image untouched; a failed restart/readiness restores the previous pin and starts the old image again. /etc/wolf state, pairing and app data are never rewritten by updates.",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness has no GPU or /dev/uinput//dev/uhid to pass through, runs Docker triple-nested (Docker in LXC in the dockur VM), and caps test containers at 1 GB RAM / 8 GB disk, below this script's 8 GB / 32 GB provisioning for Wolf plus on-demand app images. The CI E2E for this script is therefore expected to fail or time out on hardware/resources alone; see the PR body. The pinned image's exposed ports and the generated Compose rendering were verified against the live registry image instead.",
+      "type": "info"
+    }
+  ]
+}

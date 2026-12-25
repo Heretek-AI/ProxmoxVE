@@ -1,0 +1,69 @@
+{
+  "name": "Suna",
+  "slug": "suna",
+  "categories": [
+    20,
+    3
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 443,
+  "documentation": "https://kortix.com/docs/host",
+  "website": "https://kortix.com",
+  "logo": null,
+  "config_path": "/root/.config/kortix/self-host/default/.env",
+  "description": "Suna (now Kortix CompanyOS) is an open-source generalist AI agent platform — an alternative to Manus/OpenManus — for orchestrating agents, skills, memory and connectors in workspaces you own. This LXC runs the full upstream self-host stack under Docker Compose inside the container: the Kortix app services (frontend, kortix-api, migration job, llm-gateway, capture-store, kortix-updater, cloudflared for tunnel mode, and Caddy in domain mode) alongside the official Supabase distribution (studio, kong, auth, rest, realtime, storage, imgproxy, meta, functions, db, supavisor, analytics, vector) — 20 services in the generated domain-mode stack, rendered by the pinned kortix CLI (v0.18.15 by default) into /root/.config/kortix/self-host/default/. Docker is installed by the installer (nesting and keyctl enabled) and the upstream bootstrap script is downloaded at a pinned commit and SHA-256-verified before it runs — never a floating download. Agent execution sandboxes are NOT part of this container: they run on Platinum, Kortix's cloud sandbox provider, so a platform without an operator-supplied PLATINUM_API_KEY serves the UI but cannot start agent sessions. Upstream minimums: 2 vCPU / 4 GB RAM / a domain you control; this LXC defaults to 4 CPU / 16 GB RAM / 40 GB disk.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/suna.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 16384,
+        "hdd": 40,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "A public domain is REQUIRED — var_suna_domain=<fqdn-you-own>, plus var_suna_email=<acme-contact-email> if you don't want the admin@<domain> default. Point the domain's A/AAAA record and api.<domain>'s record at this container's public IP before creating the container, with ports 80/443 reachable from the internet: the bundled Caddy reverse proxy obtains its certificate by ACME HTTP-01 and agent sandboxes call back over the public URL. Without var_suna_domain the installer exits immediately with instructions instead of silently installing upstream's loopback-only evaluation mode, which is unreachable inside an LXC.",
+      "type": "warning"
+    },
+    {
+      "text": "Platinum sandbox key (required for agent sessions, never committed): after install, inside the container run: kortix self-host env set --instance default PLATINUM_API_KEY=<your-key> — then connect model keys (BYOK) in the dashboard under Settings → Model. The key is deliberately NOT accepted as a create-time variable (exported variables travel to the container through lxc-attach) and is not passed as a bootstrap CLI argument, where it would show in the process list. It lands in the generated .env (mode 0600), which must stay out of version control and backups must treat as secret.",
+      "type": "warning"
+    },
+    {
+      "text": "First administrator: the installer creates no account. Open https://<your-domain> and sign up FIRST — that account becomes platform admin. Until e-mail is configured, sign-up is open and unconfirmed, so anyone reaching the URL can register any address; sign up immediately, then close registration: kortix self-host env set --instance default EMAIL_URL=smtp://... once SMTP exists, and DISABLE_SIGNUP=true when account creation should stop. `kortix self-host doctor` fails its open-sign-up check until one of these is set (upstream behaviour).",
+      "type": "warning"
+    },
+    {
+      "text": "Back up the whole instance directory /root/.config/kortix/self-host/default/ (generated .env with all secrets — database passwords, JWT/session secrets, the Platinum key — docker-compose.yml, Caddyfile, plus the Supabase tree) together with the Docker volumes (Postgres data, Supabase storage, Caddy certificates, capture-store data). The .env is written mode 0600 by the CLI and the installer re-enforces 0600; anyone with it owns the installation. Losing the Supabase/Postgres volume loses the platform's data.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates: the in-compose kortix-updater service checks the configured image channel (stable by default, var_suna_channel=latest to track newest) nightly, pulls new images, runs migrations and rolls the stack forward — that is upstream's supported update path and it is left in charge. /usr/bin/update simply triggers the same upstream update on demand (kortix self-host update) and verifies the frontend answers afterwards; it never invents its own version management. The CLI binary is the other version axis: pinned at install by var_suna_cli_version. /usr/bin/update does not float it; move it explicitly with kortix update or by reinstalling a pinned release.",
+      "type": "info"
+    },
+    {
+      "text": "Licence — Elastic License 2.0: you may use this LXC for your own organisation, but you may not offer Kortix (or a substantial part of it) to third parties as a hosted or managed service. Own-use only; see upstream LICENSE.",
+      "type": "warning"
+    },
+    {
+      "text": "Docker runs inside this unprivileged LXC (installed by the installer; nesting and keyctl are enabled by this script — the same requirement every Docker-in-LXC script here has). By upstream design the kortix-updater and migration services mount the container's own Docker socket, so anything that can run code inside those containers controls this LXC's Docker — another reason to keep signup closed and the .env secret. If a future Proxmox update breaks nested Docker, move the instance (directory + Docker volumes) to a VM.",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: this script cannot pass the dockur/proxmox unattended harness. It needs a public domain with DNS pointed at the container (ACME HTTP-01), 16 GB RAM / 40 GB disk for a 20-service stack (the harness caps test containers far below upstream minimums), triple-nested Docker, and a paid Platinum SaaS sandbox key for any agent session. The CI E2E for this script is therefore expected to fail fast on the missing-domain check; see the PR body.",
+      "type": "info"
+    }
+  ]
+}

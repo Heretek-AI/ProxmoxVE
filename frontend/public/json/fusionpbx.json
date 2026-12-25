@@ -1,0 +1,64 @@
+{
+    "name": "FusionPBX",
+    "slug": "fusionpbx",
+    "categories": [
+        4
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 443,
+    "documentation": "https://fusionpbx.com/",
+    "website": "https://www.fusionpbx.com/",
+    "logo": null,
+    "config_path": "/etc/fusionpbx/config.conf",
+    "description": "FusionPBX 5.6.5 (fusionpbx/fusionpbx, MPL-1.1 source headers, no LICENSE file shipped upstream) on FreeSWITCH: a complete web-managed PBX. This unprivileged LXC executes upstream's own debian installer (fusionpbx/fusionpbx-install.sh, SHA-256-pinned snapshot) inside the container with the app web root substituted from the pinned, SHA-256-verified 5.6.5 source tarball (the upstream release publishes zero assets, and the installer would otherwise clone the moving 5.6 branch). The stack is PostgreSQL 18 (official PGDG repo), nginx + PHP 8.4-FPM, fail2ban and FreeSWITCH compiled from source, with system paths /var/www/fusionpbx, /etc/fusionpbx and /etc/freeswitch. Generated admin and database passwords are preset into the upstream config and captured only into /root/fusionpbx.creds (mode 0600); a bounded probe requires the HTTPS login page to answer and fs_cli status to succeed before install or update reports success.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/fusionpbx.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Scope, honestly: this is the core FusionPBX 5.6.5 web root plus FreeSWITCH, built the upstream way. Upstream's optional add-on applications (transcribe, speech, language_model, device_logs, dialplan_tools, edit, sip_trunks) are disabled at install time because upstream clones them from unpinned moving branches; clone any of them into /var/www/fusionpbx/app yourself afterwards if you want them, then re-run the upgrade defaults. The installer tarball pin (fusionpbx-install.sh master snapshot, SHA-256 recorded in the installer and in /opt/fusionpbx/.installer-sha256) and the app pin (5.6.5 tarball, /opt/fusionpbx/.version) are the recorded provenance; upstream's own git-pull upgrade path does not apply to this tarball-based web root.",
+            "type": "info"
+        },
+        {
+            "text": "FreeSWITCH mode decision: source build, deliberately. Upstream's package mode downloads from the SignalWire repository using a personal SignalWire auth token (Profile -> Personal Auth Token) and writes that token in plaintext to /etc/apt/auth.conf. This installer forces switch_source=true, empties switch_token and embeds no token anywhere; the source build clones libks, sofia-sip, spandsp and FreeSWITCH from public git and needs no account. Expect the first install to take tens of minutes on 2 vCPU while FreeSWITCH compiles. If you later switch the machine to package mode by hand, that token requirement is yours to satisfy with your own token.",
+            "type": "warning"
+        },
+        {
+            "text": "Secrets and the install log: the admin password and the PostgreSQL password are generated during install (available only as hex), preset into upstream's config, and written to /root/fusionpbx.creds (mode 0600, root only) -- both values are also live inside /etc/fusionpbx/config.conf (tightened to mode 0640 group www-data after install, upstream ships 0664). Upstream's finish step echoes the admin password in its welcome message; this installer captures all upstream output to /root/fusionpbx-install.log (mode 0600) instead of printing it, so copy the credentials out and delete that log. Anyone who can read either file owns the PBX and its database.",
+            "type": "warning"
+        },
+        {
+            "text": "Telephony networking is a host step this script cannot do for you: SIP listens on 5060-5091 tcp/udp and RTP media on 16384-32768/udp on the container address, and the web UI on 443/tcp (plus 7443/tcp). Upstream's iptables rules are applied inside the container where the kernel permits in an unprivileged LXC, which is best-effort at best. Allow 443/tcp, 5060-5091 tcp/udp and 16384-32768/udp to this container in the Proxmox host firewall, keep the container on a trusted LAN/VLAN, and handle NAT, port-forwarding and any external SIP trunk registration on the host/router. Phones registering from outside your LAN will not work until that host-side forwarding exists and the related FusionPBX/FreeSWITCH NAT settings match it.",
+            "type": "warning"
+        },
+        {
+            "text": "Web TLS: upstream nginx serves the login over HTTPS with a self-signed snakeoil certificate (and redirects plain HTTP to HTTPS). Browsers will warn until you install a real certificate for your domain (FusionPBX has built-in Let's Encrypt support once a public hostname resolves to this container; set var_fusionpbx_domain before creating the container to seed that domain name at install). Log in as the admin user from /root/fusionpbx.creds and change the password immediately; there is no default password.",
+            "type": "info"
+        },
+        {
+            "text": "Updates run through /usr/bin/update (fusionpbx-update): it downloads the target release tarball first and stops nothing on failure (SHA-256 verified for the pinned 5.6.5; an explicitly requested newer x.y.z is fetched without a recorded checksum and says so), snapshots the PostgreSQL database and /etc/fusionpbx/config.conf, then stops the stack, swaps /var/www/fusionpbx, runs upstream's upgrade.php sequence (--schema, --defaults, --permissions), restarts, and gates on the HTTPS login + fs_cli status probe. A failed upgrade restores the previous web root and re-probes. /etc/freeswitch is never rewritten by updates. Back up /etc/fusionpbx, /etc/freeswitch and a database dump before major changes, and bump the recorded pin in the installer/updater together when moving past 5.6.5.",
+            "type": "info"
+        },
+        {
+            "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk, below this stack's 4 GB / 16 GB provisioning, and cannot exercise telephony at all (no SIP/RTP peer, no external trunk, no SignalWire account, and a nested guest with no reachable LAN for phones). The CI E2E for this script is therefore expected to fail or time out on resources alone and could not prove call audio even with more room; see the PR body. The pinned tarballs, the upstream installer configuration surface (config.sh keys, finish.sh password flow, upgrade.php flags) and the generated installer's patch points were verified against the live upstream sources instead.",
+            "type": "info"
+        }
+    ]
+}

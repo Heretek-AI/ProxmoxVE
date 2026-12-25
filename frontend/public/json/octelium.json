@@ -1,0 +1,49 @@
+{
+  "name": "Octelium",
+  "slug": "octelium",
+  "categories": [
+    6,
+    4
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": null,
+  "documentation": "https://octelium.com/docs/octelium/latest/overview/intro",
+  "website": "https://github.com/octelium/octelium",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/octelium.webp",
+  "config_path": "/etc/octelium/installer",
+  "description": "Octelium is a free and open-source, self-hosted unified zero trust secure access platform: identity-based, application-layer (L7) aware secretless access to private resources behind NAT via WireGuard/QUIC tunnels or clientless public access (ZTNA/BeyondCorp, API/AI gateway, ngrok/Cloudflare Tunnel alternative).",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/octelium.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Installs the octelium, octeliumctl and octops CLIs from the upstream .deb packages (binaries only, no systemd unit or config shipped).",
+      "type": "info"
+    },
+    {
+      "text": "Post-install: run the upstream cluster installer inside the container with your real domain (install-cluster.sh --domain <your-domain>); it needs DNS A and wildcard A records pointing at the host plus a TLS certificate, and opens ports 80/443/6443 (WireGuard on 53820).",
+      "type": "info"
+    },
+    {
+      "text": "Upstream publishes no signatures for the .deb assets; downloads are HTTPS-only. The cluster installer state lives in /etc/octelium/installer (initial auth token in /etc/octelium/installer/init-token).",
+      "type": "warning"
+    }
+  ]
+}

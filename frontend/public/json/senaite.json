@@ -1,0 +1,61 @@
+{
+  "name": "Senaite LIMS",
+  "slug": "senaite",
+  "categories": [
+    25,
+    3
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://www.senaite.com/docs/docker/",
+  "website": "https://www.senaite.com",
+  "logo": null,
+  "config_path": "/opt/senaite/docker-compose.yml",
+  "description": "Senaite LIMS is an open-source laboratory information management system (sample tracking, results, quality control) built on Plone/Zope. Upstream publishes it only as the senaite/senaite Docker image (no native packages; the tap/plain-install route is not viable for this Python 2.7 buildout stack), so this LXC installs Docker inside the container (no host Docker socket) and runs upstream's shipped ZEO-cluster Compose set from senaite.docker 2.6.0-docker2 under Docker Compose with a systemd wrapper (senaite.service): a zeo storage server plus two Senaite instances (ZEO clients), all sharing one bind mount at /opt/senaite/data for filestorage/blobstorage. The image is pinned as senaite/senaite:v2.6.0-docker2 (digest-pinned in /opt/senaite/.env). instance1 publishes port 8080, instance2 port 8081; the ZEO port stays on the Compose-internal network only.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/senaite.sh",
+      "resources": {
+        "cpu": 4,
+        "ram": 8192,
+        "hdd": 15,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin",
+    "password": "admin"
+  },
+  "notes": [
+    {
+      "text": "WARNING — end-of-life stack: the pinned v2.6.0-docker2 image is SENAITE core 2.6.0 on Plone 5.2.15 running Python 2.7 on Debian buster (archived apt repositories; upstream rebuilt the -docker2 tag with the archive fix). Upstream has no Python 3 release of this line and no security fixes are expected for it. Treat this container as unpatchable legacy software: keep it on a trusted LAN/VPN only, behind a TLS reverse proxy, and plan a migration before putting regulated laboratory data on it. The pinned tag is also linux/amd64-only — the installer refuses non-x86_64 hosts.",
+      "type": "warning"
+    },
+    {
+      "text": "First login and site creation (the installer seeds NEITHER): open http://<container-ip>:8080 (instance1; instance2 is the same site on http://<container-ip>:8081), log in with the upstream default admin/admin and CHANGE THE PASSWORD immediately, then click 'Create a new SENAITE site', use path identifier 'senaite', set a title and the laboratory timezone, and click 'Create SENAITE Site' — the LIMS then lives at http://<container-ip>:8080/senaite. The installer deliberately does not set upstream's SITE/PASSWORD env vars: those trigger a full Buildout rebuild inside every instance container on first start and would race site creation on the shared ZEO storage. Until you change it, admin/admin is live for anyone who can reach port 8080.",
+      "type": "warning"
+    },
+    {
+      "text": "Upstream's own caution: the senaite.docker README states 'It is inadvisable to use following configurations for production' for these Docker setups (no TLS, no load balancer in front of the instances, one Zope process per instance). This script follows upstream's ZEO-cluster layout anyway because it is the production-shaped topology upstream ships in Compose; back up /opt/senaite/data (ZEO filestorage + blobstorage) yourself, pack the ZODB as needed, and terminate TLS in front of 8080/8081 before real use.",
+      "type": "warning"
+    },
+    {
+      "text": "Layout: /opt/senaite/docker-compose.yml (zeo + instance1 + instance2, upstream per-instance limits of 1 CPU / 2048MB kept), /opt/senaite/.env (image version/digest pin, no secrets), and /opt/senaite/data bind-mounted as /data in all three containers (filestorage/ and blobstorage/ live there; ZEO_SHARED_BLOB_DIR=on because the blob directory is shared). Unlike upstream's shipped file — which mounts ./data only on zeo and leaves instance blobstorage in anonymous volumes — all services share the one data directory here so nothing is lost on container recreation. Docker runs inside this unprivileged LXC (nesting/keyctl enabled by the script); if a future Proxmox update breaks nested Docker, move the instance to a VM with the /opt/senaite tree.",
+      "type": "info"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: senaite-update resolves the newest v<major>.<minor>.<patch>-docker<n> tag and its Docker Hub digest, refuses downgrades, pulls the new image BEFORE stopping anything (a failed pull leaves the running stack untouched), then moves only the pin in /opt/senaite/.env and recreates the stack, restoring the previous pin and deployment if the start or the port-8080 readiness check fails. Rollback never touches /opt/senaite/data — but a Plone profile upgrade run manually inside Senaite on the new version may make the ZODB unreadable by the old release, so back up /opt/senaite/data while the service is stopped before every update. Override the target with var_senaite_version=<tag> at update time.",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), far below this stack's needs (two Plone instances with upstream 2048MB limits each, plus ZEO, triple-nested Docker-in-LXC-in-VM). The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body.",
+      "type": "info"
+    }
+  ]
+}

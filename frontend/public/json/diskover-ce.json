@@ -1,0 +1,57 @@
+{
+  "name": "Diskover CE",
+  "slug": "diskover-ce",
+  "categories": [
+    12,
+    9
+  ],
+  "date_created": "2026-12-16",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 18140,
+  "documentation": "https://docs.diskoverdata.com/",
+  "website": "https://diskoverdata.com/",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/diskover.webp",
+  "config_path": "/opt/diskover-ce/diskover-ce.env",
+  "description": "Diskover Community Edition is an open-source file system indexer and storage analytics portal backed by Elasticsearch 8.x and SQLite, installed natively with PHP 8 and a uv-managed Python 3.12 virtual environment.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/diskover-ce.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "diskover",
+    "password": "darkdata"
+  },
+  "notes": [
+    {
+      "text": "Upstream Diskover CE ships a fixed default login (username: diskover, password: darkdata). Change it after first sign-in under Settings -> Profile -> Change Password.",
+      "type": "warning"
+    },
+    {
+      "text": "Runs Elasticsearch 8.x locally on 127.0.0.1:9200 alongside the PHP built-in web UI bound to 127.0.0.1:18140 by default. Expose remotely only behind a TLS reverse proxy.",
+      "type": "info"
+    },
+    {
+      "text": "Runtime state, SQLite database, and environment settings live under /opt/diskover-ce/var/diskover-ce and /opt/diskover-ce/diskover-ce.env (mode 0600, preserved across updates).",
+      "type": "info"
+    },
+    {
+      "text": "Installs upstream release 2.3.5 (or latest GitHub tag) directly into /opt/diskover-ce/app and /opt/diskover-ce/.venv; updates stage before stopping the service and roll back automatically if startup or health checks fail.",
+      "type": "info"
+    },
+    {
+      "text": "The PHP built-in server is verified fail-closed during setup; licensed Diskover editions require upstream commercial packages beyond Apache-2.0 Community Edition.",
+      "type": "info"
+    }
+  ]
+}

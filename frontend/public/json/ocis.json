@@ -1,0 +1,64 @@
+{
+  "name": "ownCloud Infinite Scale",
+  "slug": "ocis",
+  "categories": [
+    11
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 9200,
+  "documentation": "https://doc.owncloud.com/ocis/8.2/admin/deployment/general/general-info.html",
+  "website": "https://github.com/owncloud/ocis",
+  "logo": "https://doc.owncloud.com/assets/img/logo.svg",
+  "config_path": "/etc/ocis/ocis.yaml",
+  "description": "ownCloud Infinite Scale (oCIS) is the Go rewrite of ownCloud: a fast, single-binary file-sync, share and collaboration platform with a built-in web UI, embedded identity management (IDM/IDP) and spaces. The script installs the official v8.2.4 linux binary (SHA-256 verified against the pinned release digests), initialises a per-install config with generated secrets, and runs the fullstack `ocis server` runtime under systemd on loopback 127.0.0.1:9200 with the embedded self-signed certificate; widen the bind in /etc/ocis/ocis.env to serve the LAN, or terminate TLS at a reverse proxy.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/ocis.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Single-node scope: this installs one fullstack oCIS runtime (`ocis server`) with POSIX storage under /var/lib/ocis. Scaling out, federation, S3 blob storage and external identity providers are upstream deployment options this LXC does not configure.",
+      "type": "info"
+    },
+    {
+      "text": "Loopback-first: by default PROXY_HTTP_ADDR=127.0.0.1:9200 and OCIS_URL=https://localhost:9200 with the embedded self-signed certificate, so the fresh container is not LAN-exposed. To serve the LAN directly, edit /etc/ocis/ocis.env (PROXY_HTTP_ADDR=0.0.0.0:9200 and OCIS_URL=https://<ip>:9200) and restart ocis; for a public domain, keep the loopback bind and put a TLS-terminating reverse proxy in front with OCIS_URL set to that domain.",
+      "type": "info"
+    },
+    {
+      "text": "OCIS_URL is the OIDC issuer. Changing it after first start invalidates existing sessions and tokens; clients must re-authenticate. There is no OCIS_DOMAIN variable in current oCIS releases - use OCIS_URL.",
+      "type": "warning"
+    },
+    {
+      "text": "The initial admin password is generated per install at install time (never committed) and passed to `ocis init` via the ADMIN_PASSWORD environment variable. It is kept only in /etc/ocis/admin-password.txt (mode 0600) and in the generated /etc/ocis/ocis.yaml (mode 0600, owned by the ocis user), which also holds every generated service secret (JWT, machine-auth and LDAP bind passwords). Back up both files and change the admin password in the web UI after first login.",
+      "type": "info"
+    },
+    {
+      "text": "OCIS_INSECURE=true (embedded self-signed certificates) is set by default and written into the generated config by `ocis init`. For production with a public domain, terminate TLS at a reverse proxy or provide certificates via PROXY_TRANSPORT_TLS_CERT/PROXY_TRANSPORT_TLS_KEY and set OCIS_INSECURE=false.",
+      "type": "warning"
+    },
+    {
+      "text": "Data and metadata live under /var/lib/ocis (OCIS_BASE_DATA_PATH) and the config under /etc/ocis (OCIS_CONFIG_DIR); both must stay writable by the ocis user. Keep the LXC disk sized for your files - blobs are stored on this POSIX filesystem by default.",
+      "type": "info"
+    },
+    {
+      "text": "Updates (`/usr/bin/update`) download the newest ownCloud Infinite Scale release binary, verify its SHA-256 against the published digest before stopping the service, swap the binary atomically and restart ocis; download/verification failures leave the running binary untouched, and a startup failure restores the previous binary and restarts it. Config and data are never touched by updates.",
+      "type": "info"
+    }
+  ]
+}

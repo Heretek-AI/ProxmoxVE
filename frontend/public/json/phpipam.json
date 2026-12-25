@@ -1,0 +1,60 @@
+{
+  "name": "phpIPAM",
+  "slug": "phpipam",
+  "categories": [
+    4
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://phpipam.net/documents/installation/",
+  "website": "https://phpipam.net/",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/phpipam.webp",
+  "config_path": "/opt/phpipam/config.php",
+  "description": "phpIPAM is an open-source web IP address manager (subnets, addresses, VLANs, VRFs, customers) in PHP with a MariaDB backend and REST API. This installer sets up a Debian 13 LXC with nginx + PHP-FPM 8.4 (default pool, www-data) + MariaDB, downloads the pinned official release tarball phpipam-v1.9.4-1.tgz from the phpipam/phpipam GitHub release (SHA-256 c4ce35eaf788712fd625b481faaf1742442d327968ad12f64afd5adbe060a5fb, verified against upstream's SHA256.txt sidecar before extraction), runs upstream's Composer install (--no-dev --no-scripts; the tarball ships no vendor/), imports db/SCHEMA.sql, and serves the public/ web root on port 80 at http://<container-ip>/. The database and Admin passwords are generated per install; config.php (mode 0640, root:www-data) carries the database credential and $disable_installer=true locked on.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/phpipam.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "Admin",
+    "password": "generated — see /root/phpipam.creds"
+  },
+  "notes": [
+    {
+      "text": "First login: open http://<container-ip>/ and sign in as Admin with the per-install generated password in /root/phpipam.creds (mode 600, root only). Upstream's SCHEMA.sql seeds Admin/ipamadmin; this installer replaces that hash with the generated password (via upstream's own crypt_user_pass(), passChange kept on) before nginx serves the UI, so the well-known default never works. Change the password and the admin email on first login. The MariaDB password (user phpipam, database phpipam) is also generated per install and recorded in /root/phpipam_db.creds and in /opt/phpipam/config.php.",
+      "type": "warning"
+    },
+    {
+      "text": "Why PHP is pinned at 8.4: phpIPAM 1.9.x supports PHP 8.2-8.5 (upstream README and functions/checks/check_php_build.php refuse anything older, and 8.6+ is treated as untested). The community-scripts phpIPAM script was removed in Jan 2026 precisely because 1.7.x (PHP <= 8.3) clashed with PHP 8.4 images. This installer therefore pins PHP 8.4 explicitly (Debian 13's packaged series, installed via setup_php) and installs php-pear when missing, because check_php_build.php fails every page without the PEAR class. If a future Debian ships PHP 8.6 as default, this 1.9.x line will refuse to boot until upstream supports it — the pin is deliberate, not an oversight.",
+      "type": "warning"
+    },
+    {
+      "text": "Plain HTTP on port 80 — no TLS is configured. Keep this LXC on a trusted LAN/VPN or behind a TLS-terminating reverse proxy before exposing it beyond the LAN; never expose port 80 to the internet as-is. Two secure defaults are kept from config.dist.php: $api_allow_unsafe=false (the REST API refuses plain-HTTP 'security none' calls; use token/app authentication) and $trust_x_forwarded_headers=false (only set it true behind a proxy that strips/overwrites X-Forwarded-* headers, or clients can spoof them). MariaDB (3306) stays container-local: user phpipam@localhost only.",
+      "type": "warning"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: one helper (/usr/local/bin/phpipam-update) resolves the newest v1.9.x GitHub release (an explicit x.y.z argument is also accepted), verifies the tarball against upstream's published SHA256.txt (pinned hash for 1.9.4), composer-installs the new tree, snapshots the database and config.php while the services are stopped, swaps /opt/phpipam, applies upstream's upgrade_queries SQL selected by the database's settings version/dbversion pair (the decimal form the web upgrader uses), health-checks the login page on loopback, and rolls tree + database back if the new release never becomes healthy. Downgrades via 'latest' are refused, and only 1.9.x installs created by this installer are handled (pre-1.9 or manual installs: upgrade by hand per upstream UPDATE.md — 1.9 relocated the web root to public/). Back up the database and /opt/phpipam/config.php before updating regardless; phpIPAM keeps all state in MariaDB + config.php.",
+      "type": "info"
+    },
+    {
+      "text": "Layout: application at /opt/phpipam (web root /opt/phpipam/public, matching upstream's 1.9 relocation), database credentials in /opt/phpipam/config.php (mode 0640, root:www-data; the rest of the tree is www-data-owned), installed-version marker at /etc/phpipam/version, credentials at /root/phpipam.creds and /root/phpipam_db.creds, services nginx + php8.4-fpm + mariadb (logs: journalctl -u nginx -u php8.4-fpm). The /install and /upgrade web screens return 404 at nginx and the installer is locked in config.php; schema imports/upgrades are CLI-only by design. Background scanning is not cron-scheduled by this installer — add your own cron entries as www-data for /opt/phpipam/functions/scripts/pingCheck.php and discoveryCheck.php if you want subnet discovery/pinging (upstream's manual-installation guidance covers the methods; the scripts need the ping/fping or pear method configured in config.php).",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this installer's 2 GB RAM / 10 GB disk defaults for PHP-FPM + nginx + MariaDB + a Composer install that downloads and extracts the full dependency tree in-container. The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body.",
+      "type": "warning"
+    }
+  ]
+}

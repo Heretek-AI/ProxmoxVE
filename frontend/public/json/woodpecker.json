@@ -1,0 +1,56 @@
+{
+    "name": "Woodpecker CI",
+    "slug": "woodpecker",
+    "categories": [
+        18
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 8000,
+    "documentation": "https://woodpecker-ci.org/docs/administration/",
+    "website": "https://github.com/woodpecker-ci/woodpecker",
+    "logo": null,
+    "config_path": "/etc/woodpecker",
+    "description": "Woodpecker CI v3.21.0 server and agent co-located in one unprivileged LXC (nesting + keyctl for the Docker backend). Binaries are checksum-verified against pinned SHA-256 values, the server/agent shared secret is generated at install time into mode-600 env files under /etc/woodpecker, and both run as systemd services (server on :8000, gRPC on :9000). The Forgejo forge driver is enabled by default; set real OAuth values in woodpecker-server.env before running pipelines.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/woodpecker.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 4096,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Server listens on HTTP :8000 and agent gRPC on :9000. Set VAR_WOODPECKER_HOST to the public URL (e.g. https://ci.example.com, or with a path prefix such as https://ci.example.com/ci) so OAuth callbacks and webhooks resolve; with no host set it defaults to the plain-HTTP LAN address (VAR_WOODPECKER_SCHEME=http|https selects the default scheme; the server itself serves no TLS, so use https only behind a TLS reverse proxy). Set VAR_WOODPECKER_FORGE_URL, VAR_WOODPECKER_FORGE_CLIENT and VAR_WOODPECKER_FORGE_SECRET to your Forgejo/Gitea instance. Registration is closed by default (WOODPECKER_OPEN=false): set VAR_WOODPECKER_ADMIN (or WOODPECKER_ADMIN in /etc/woodpecker/woodpecker-server.env) to your forge login and restart woodpecker-server before first login, otherwise the first login is rejected with registration_closed. The server refuses to start without a forge driver (verified on v3.21.0), so the installer always enables the Forgejo driver, defaulting to https://codeberg.org with empty OAuth credentials for unattended installs — replace them in /etc/woodpecker/woodpecker-server.env and restart woodpecker-server before running pipelines.",
+            "type": "info"
+        },
+        {
+            "text": "The shared WOODPECKER_AGENT_SECRET is generated with openssl rand -hex 32 at install time (or taken from VAR_WOODPECKER_AGENT_SECRET) and written only to /etc/woodpecker/woodpecker-server.env and woodpecker-agent.env (mode 600, owned by the woodpecker system user). Never commit these files or paste their contents into issues.",
+            "type": "info"
+        },
+        {
+            "text": "The agent runs pipelines with the Docker backend, so this container needs nesting (unprivileged + nesting + keyctl). Build pipelines execute arbitrary code as containers on this host: only enroll trusted repositories and keep the agent count low.",
+            "type": "warning"
+        },
+        {
+            "text": "Binaries are pinned to v3.21.0 and verified against pinned SHA-256 values before install (server amd64/arm64, agent amd64/arm64). Bump the version and hashes together in install/woodpecker-install.sh after re-verifying against upstream checksums.txt.",
+            "type": "info"
+        },
+        {
+            "text": "Updates re-download the pinned v3.21.0 binaries with the same checksum verification (/usr/local/bin/woodpecker-update). To move to a newer upstream release, update the pin in the install script and reinstall or edit the updater.",
+            "type": "info"
+        }
+    ]
+}

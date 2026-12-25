@@ -1,0 +1,56 @@
+{
+  "name": "Kener",
+  "slug": "kener",
+  "categories": [
+    9
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3000,
+  "documentation": "https://kener.ing/docs/v4/getting-started/quick-start",
+  "website": "https://kener.ing",
+  "logo": null,
+  "config_path": "/opt/kener/.env",
+  "description": "Kener is a self-hosted status page system (SvelteKit + Node.js) from rajnandan1/kener for public status pages: API, ping, TCP, DNS, SSL, SQL, heartbeat and GameDig monitors, incident management, maintenance windows, and email/webhook/Slack/Discord notifications. Installs pinned v4.2.3 from source with Node.js 24, a local Redis, and SQLite storage, served on port 3000.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/kener.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Installs upstream v4.2.3 from a pinned git tag (no release assets are published; the commit is verified after clone). Updates re-resolve the newest release tag with /usr/bin/update.",
+      "type": "info"
+    },
+    {
+      "text": "Requires Node.js >= 24.14 (package.json engines) and a reachable Redis for BullMQ queues, caching and the scheduler (upstream README 'Run without Docker'). This installer bundles a local redis-server on 127.0.0.1:6379; configuration lives in /opt/kener/.env (mode 600).",
+      "type": "info"
+    },
+    {
+      "text": "The default database is SQLite (database/kener.sqlite.db, via knex). PostgreSQL/MySQL are supported by upstream via DATABASE_URL; set it in /opt/kener/.env and restart kener to use them instead.",
+      "type": "info"
+    },
+    {
+      "text": "Set a strong KENER_SECRET_KEY and ORIGIN (public URL) in /opt/kener/.env before first use (upstream requirement for CSRF/session signing). A random secret and ORIGIN=http://<container-ip>:3000 are generated at install; change ORIGIN to your public URL behind a reverse proxy.",
+      "type": "warning"
+    },
+    {
+      "text": "Create monitors, incidents and the first admin account in the web UI after install. Restart with: systemctl restart kener redis-server.",
+      "type": "info"
+    }
+  ]
+}

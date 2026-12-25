@@ -1,0 +1,61 @@
+{
+  "name": "myDrive",
+  "slug": "mydrive",
+  "categories": [
+    11,
+    3
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3000,
+  "documentation": "https://github.com/subnub/myDrive#running",
+  "website": "https://mydrive-storage.com/",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/mydrive.webp",
+  "config_path": "/opt/mydrive/.env",
+  "description": "myDrive is an open-source Google Drive clone (Node.js/Express + React frontend, MongoDB metadata, filesystem chunk storage with AES encryption, photo/video galleries with generated thumbnails, file sharing, PWA). Upstream deploys it as a Docker Compose stack (kylehoell/mydrive + MongoDB 8), so this script installs Docker inside an unprivileged, nesting-enabled LXC and runs that stack via a mydrive systemd unit, publishing port 3000. Images are digest-pinned (kylehoell/mydrive `latest` == sha-bae5dbb, master commit 2025-03-09, newer than the last GitHub release v4.0.2; mongo:8), MongoDB stays on the internal Compose network, file payloads use bind mounts under /opt/mydrive/data and /opt/mydrive/temp, and the encryption/token/MongoDB secrets are generated per install into a mode-0600 /opt/mydrive/.env.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/mydrive.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First-run: open http://<container-ip>:3000 and register your account. Upstream allows open account creation by default and the installer creates no default credential. Afterwards set BLOCK_CREATE_ACCOUNT=true in /opt/mydrive/.env and restart with 'systemctl restart mydrive' to close registration. The web UI is served over plain HTTP on the LAN; put the container behind a TLS reverse proxy before exposing it beyond a trusted network (and set SECURE_COOKIES=true in /opt/mydrive/.env when you do).",
+      "type": "warning"
+    },
+    {
+      "text": "Secrets are generated per install and live only in /opt/mydrive/.env (mode 0600): KEY (file encryption key), PASSWORD_ACCESS, PASSWORD_REFRESH, PASSWORD_COOKIE and MONGO_PASS (openssl rand -hex 32 each). Never commit or share this file, and never reuse the placeholder values from upstream's .env.example. Losing KEY makes every stored file unrecoverable (upstream encrypts file chunks with it); rotating PASSWORD_* logs everyone out, and rotating MONGO_PASS without also updating the existing database password breaks MongoDB access. Back .env up together with the data directory and the MongoDB volume.",
+      "type": "warning"
+    },
+    {
+      "text": "All state: bind-mounted /opt/mydrive/data (encrypted file chunks) and /opt/mydrive/temp (video-thumbnail extraction), /opt/mydrive/.env, and the Compose db-data volume (MongoDB users/files metadata). Back up a stopped stack (systemctl stop mydrive) or a mongodump taken while stopped; the in-container updater does exactly that before every upgrade.",
+      "type": "info"
+    },
+    {
+      "text": "Images are pinned in /opt/mydrive/.env (MYDRIVE_IMAGE/MYDRIVE_TAG/MYDRIVE_DIGEST for kylehoell/mydrive, MONGO_DIGEST for mongo:8). Upstream publishes the app image only under the mutable `latest` tag (and per-commit sha-* tags), and its last GitHub release (v4.0.2, 2025-03-01) predates the current `latest` build (commit bae5dbb, 2025-03-09), so updates compare the pinned digest against the digest Docker Hub currently publishes for `latest`, pull first, snapshot the previous .env and a mongodump, then swap the pin, restart and health-check port 3000 — rolling the pin back if the new image never becomes ready. Snapshots are retained under /opt/mydrive/backups/ for manual recovery and are never auto-restored. var_mydrive_version (empty, latest or sha-<commit>) pins a specific Hub tag at install.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this LXC (installed by the installer, nesting enabled); there is no Docker socket passthrough from the Proxmox host. mydrive.service is Type=oneshot wrapping docker compose up/down (After/Requires docker.service). MongoDB (27017) stays container-internal; only the app port 3000 is published. Manage the stack with systemctl start/stop mydrive or docker compose in /opt/mydrive; logs via journalctl -u mydrive and docker compose logs.",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this script's defaults (4 GB RAM, 16 GB disk), and Docker-in-LXC there is triple-nested (Docker in LXC in the dockur VM) with multi-GB image pulls. The CI E2E for this script is therefore expected to fail or time out on resources alone; the installer logic was instead verified by a full Compose bring-up of the rendered stack on a Docker host (MongoDB healthy, app answering HTTP 200 on port 3000) plus static checks — see the PR body for exactly what was and was not run.",
+      "type": "info"
+    }
+  ]
+}

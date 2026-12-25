@@ -1,0 +1,56 @@
+{
+    "name": "Keila",
+    "slug": "keila",
+    "categories": [
+        25
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18040,
+    "documentation": "https://github.com/pentacent/keila",
+    "website": "https://keila.io",
+    "logo": null,
+    "config_path": "/opt/keila/keila.env",
+    "description": "Keila (pentacent/keila 0.40.2): an open-source newsletter tool for email marketing campaigns, sign-up forms, and subscriber management, built as an Elixir/Phoenix LiveView application with Oban background jobs. This LXC consumes the Heretek-AI/homebrew-tap standalone keila package (tap-pkg.func, checksum-verified, no Linuxbrew; the full mix release tree including the Erlang runtime and bundled openssl@4/ncurses/zlib-ng-compat shared libraries) and runs PostgreSQL 16 in the same container via the core helpers with a generated keila database/user password. The mode-0600 env file at /opt/keila/keila.env holds DB_URL, SECRET_KEY_BASE, the seeded root account credentials, and clearly marked SMTP placeholders; uploads and the Erlang distribution cookie live under KEILA_VAR=/opt/keila/var/keila outside the versioned keg. The packaged production config sets :skip_migrations, so the installer runs Keila.ReleaseTasks.init() once (migrate plus seed root account), updates run Keila.ReleaseTasks.migrate(), and a bounded GET /auth/login probe gates install and update. Upstream has no host knob, so PORT=18040 binds all interfaces behind your own TLS reverse proxy and firewall.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/keila.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: the installer generates the root account password and seeds the activated root user root@localhost via Keila.ReleaseTasks.init(). The login is at /auth/login on port 18040; the generated password lives only in /opt/keila/keila.env and /root/keila-credentials.txt (both mode 0600, root only) and is never printed by the installer. Change the root account credentials promptly after first login. MAILER_SMTP_HOST, MAILER_SMTP_FROM_EMAIL, and MAILER_SMTP_PASSWORD are seeded as placeholders so the service boots and answers its login probe; replace them with a real SMTP relay and sender and restart the service (systemctl restart keila) before sending campaigns or password resets. No mail server is bundled.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: the PostgreSQL password, SECRET_KEY_BASE, and root account password are generated once (openssl rand) into /opt/keila/keila.env (mode 0600) and /root/keila-credentials.txt (mode 0600, root only), and never printed. The installer and updater preserve an existing env file and never regenerate its secrets: a new database password breaks the matching PostgreSQL role, a new SECRET_KEY_BASE invalidates signed sessions and LiveView tokens, and a new root password no longer matches the seeded account. Back up both files together with the PostgreSQL data.",
+            "type": "warning"
+        },
+        {
+            "text": "Bind and TLS warning: Keila upstream has no host knob (Phoenix HTTP port only), so the service binds ALL interfaces on PORT=18040 rather than loopback. Do not expose it raw to the internet: front it with your own TLS reverse proxy on the public hostname and restrict port 18040 with a host firewall, as the tap formula caveats require. Set URL_HOST in /opt/keila/keila.env (preset var_keila_url_host or KEILA_URL_HOST before creating the container; default localhost) plus URL_SCHEMA/URL_PORT as needed so unsubscribe and form links use the public URL, then restart with systemctl restart keila.",
+            "type": "warning"
+        },
+        {
+            "text": "Database and migrations: PostgreSQL 16 runs in this container (database and user keila) via the core setup_postgresql helpers. The tap package's production config sets :skip_migrations so the server never migrates or seeds on start; the installer runs Keila.ReleaseTasks.init() once (idempotent migrations plus root account seed) before enabling the service, and the updater runs Keila.ReleaseTasks.migrate() with the new keg before restarting. Uploads and the per-install Erlang distribution cookie live under KEILA_VAR=/opt/keila/var/keila (USER_CONTENT_DIR=/opt/keila/var/keila/uploads), outside the versioned tap keg, so updates preserve them.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: PORT, URL_HOST/URL_SCHEMA/URL_PORT, MAILER_SMTP_* relay settings, and other Keila variables live in /opt/keila/keila.env; apply edits with systemctl restart keila. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 0.40.2 (the per-package keila-latest release ships a releases-shaped manifest, so resolving latest fails closed; keep the pin in step with homebrew-tap pkg/packages.json), relink the launcher, stop the service, run Keila.ReleaseTasks.migrate(), restart, and gate on the bounded /auth/login probe, rolling back to the previous version when migration, restart, or probe fails. Until the standalone keila artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated. Licence: AGPL-3.0-only; review upstream terms before business or organisational use.",
+            "type": "info"
+        }
+    ]
+}

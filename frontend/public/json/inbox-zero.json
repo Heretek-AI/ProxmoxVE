@@ -1,0 +1,52 @@
+{
+    "name": "Inbox Zero",
+    "slug": "inbox-zero",
+    "categories": [
+        20
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18057,
+    "documentation": "https://github.com/elie222/inbox-zero",
+    "website": "https://www.getinboxzero.com",
+    "logo": null,
+    "config_path": "/opt/inbox-zero/inbox-zero.env",
+    "description": "Inbox Zero (upstream elie222/inbox-zero): an open-source AI email assistant that triages Gmail and Outlook, drafts replies, and runs AI rules. This LXC natively builds the latest GitHub release source with pnpm and Node.js 24 (Next.js standalone), provisions PostgreSQL 16 locally, generates database/auth/email-encryption secrets once into mode-0600 /opt/inbox-zero/inbox-zero.env, runs Prisma migrations, supervises the server via /usr/local/bin/inbox-zero and systemd on loopback 127.0.0.1:18057, and gates install and update on a bounded GET /api/health probe.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/inbox-zero.sh",
+            "resources": {
+                "cpu": 4,
+                "ram": 6144,
+                "hdd": 20,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default application credentials and no account is seeded. Replace GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and GOOGLE_PUBSUB_TOPIC_NAME in /opt/inbox-zero/inbox-zero.env (mode 0600), add your LLM API key (for example ANTHROPIC_API_KEY, OPENAI_API_KEY, or LLM_API_KEY), and restart systemctl restart inbox-zero.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: reuse exactly the same AUTH_SECRET, EMAIL_ENCRYPT_SECRET, EMAIL_ENCRYPT_SALT, INTERNAL_API_KEY, and database password for an existing data directory. Existing env files are never overwritten across reinstalls or updates.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS and public URL warning: the installer binds loopback 127.0.0.1:18057 in plain HTTP and seeds NEXT_PUBLIC_BASE_URL=http://127.0.0.1:18057 by default (preset var_inbox_zero_base_url before creating the container). Front with a TLS reverse proxy before exposing beyond localhost.",
+            "type": "warning"
+        },
+        {
+            "text": "Database and updates: PostgreSQL 16 runs in this container. /usr/bin/update builds the latest elie222/inbox-zero release into /opt/inbox-zero/releases/<ver> before stopping the running service, applies Prisma migrations, restarts, gates on /api/health, and rolls back automatically on failure. Licence: AGPLv3 + Commercial Licence for ee directories.",
+            "type": "info"
+        }
+    ]
+}

@@ -1,0 +1,40 @@
+{
+  "name": "yao",
+  "slug": "yao",
+  "categories": [
+    20
+  ],
+  "date_created": "2026-12-25",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 5099,
+  "documentation": null,
+  "website": "https://github.com/YaoApp/yao",
+  "logo": null,
+  "config_path": "/opt/yao",
+  "description": "Yao is a low-code application engine for building AI-generated internal tools, APIs and automations. (Frontend catalogue entry created in R1 recovery: this app had an installer in archive/legacy-v1 but no frontend JSON.)",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/yao.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Catalogue entry recovered in R1; the script was present in archive/legacy-v1 without a frontend JSON file. Status is UNTESTED until an exact-SHA Proxmox run passes.",
+      "type": "info"
+    }
+  ]
+}

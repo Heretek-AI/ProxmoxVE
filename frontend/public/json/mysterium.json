@@ -1,0 +1,58 @@
+{
+    "name": "Mysterium Network Node",
+    "slug": "mysterium",
+    "categories": [4],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 4449,
+    "documentation": "https://docs.mysterium.network/",
+    "website": "https://mysterium.network/",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/mysterium.webp",
+    "config_path": "/etc/mysterium-node",
+    "description": "Mysterium Network Node is the official implementation of the Mysterium distributed VPN (dVPN) protocol. Run it as an exit node to share your connection with the network and earn MYST for the traffic you route.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/mysterium.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 1024,
+                "hdd": 4,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Access the Web UI at <IP>:4449",
+            "type": "info"
+        },
+        {
+            "text": "Installing accepts the Mysterium Network exit-node terms (preseeded in the installer); read them at https://github.com/mysteriumnetwork/terms/blob/master/documents/TERMS_EXIT_NODE.md before running.",
+            "type": "warning"
+        },
+        {
+            "text": "As an exit node, client traffic leaves through this container's IP address. Only route traffic you are prepared to be responsible for.",
+            "type": "warning"
+        },
+        {
+            "text": "TUN device passthrough is enabled by the script; the node needs it for WireGuard/OpenVPN tunnels.",
+            "type": "info"
+        },
+        {
+            "text": "A node identity (wallet) is created on first run. Set your payout address and provider settings in the Web UI.",
+            "type": "info"
+        },
+        {
+            "text": "Service: mysterium-node (systemctl status mysterium-node); configuration in /etc/mysterium-node, data in /var/lib/mysterium-node.",
+            "type": "info"
+        }
+    ]
+}

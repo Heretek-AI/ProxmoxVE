@@ -1,0 +1,56 @@
+{
+  "name": "Cacti",
+  "slug": "cacti",
+  "categories": [
+    9
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://docs.cacti.net/manual:core:1.2.x:intro",
+  "website": "https://www.cacti.net",
+  "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/cacti.webp",
+  "config_path": "/opt/cacti/include/config.php",
+  "description": "Cacti is an open-source, RRDTool-based network monitoring and graphing system (SNMP polling, graphs, trees, alerting) written in PHP with a MariaDB backend. This installer sets up a Debian 13 LXC with nginx + PHP-FPM 8.3 (dedicated cacti pool, socket /run/php-fpm-cacti.sock), MariaDB, rrdtool/snmp poller tooling and snmpd, and installs the pinned official tarball cacti-1.2.31.tar.gz from files.cacti.net (SHA-256 d17dc538a69471032984b7b1f8b5e7906e061d09cf91bc80e1d75b2e736b22f7, verified before extraction; Cacti publishes no GitHub release assets). The schema is imported from the tarball's cacti.sql, MariaDB is tuned per the upstream 1.2.31 README (utf8mb4, Barracuda/dynamic InnoDB, sql_mode=NO_ENGINE_SUBSTITUTION), and the poller runs every 5 minutes via /etc/cron.d/cacti as the cacti system user. The web UI is at http://<container-ip>/cacti/ on port 80.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/cacti.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin",
+    "password": "generated — see /root/cacti.creds"
+  },
+  "notes": [
+    {
+      "text": "First login: open http://<container-ip>/cacti/ and sign in as admin with the per-install generated password in /root/cacti.creds (mode 600, root only). Upstream's cacti.sql seeds admin/admin with must_change_password='on'; this installer replaces that hash with a generated password before the UI is reachable, so the well-known default never works. Change it on first login. The MariaDB database password is generated per install and recorded in the same file and in /opt/cacti/include/config.php (mode 0640, cacti:www-data).",
+      "type": "info"
+    },
+    {
+      "text": "Plain HTTP on port 80 — no TLS is configured. Keep this LXC on a trusted LAN/VPN or behind a TLS reverse proxy before exposing it beyond the LAN; never expose port 80 to the internet as-is. MariaDB (3306) stays container-local (bind-address default, user cactiuser@localhost).",
+      "type": "warning"
+    },
+    {
+      "text": "Data and config: /opt/cacti/include/config.php (database credentials, mode 0640), /opt/cacti/rra/ (RRD archives — the bulk of your monitoring history, owned by the cacti user), /opt/cacti/log/cacti.log, /etc/cron.d/cacti (poller), /etc/mysql/mariadb.conf.d/99-cacti.cnf (utf8mb4/Barracuda tuning) and /root/cacti.creds. Back up a stopped stack or a mariadb-dump plus rra/ taken while the poller is idle; the in-container updater snapshots the database, config.php, rra/ and log/ to a temp dir before every upgrade.",
+      "type": "info"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: one helper (/usr/local/bin/cacti-update) downloads the pinned 1.2.31 tarball (or an explicit x.y.z you pass), verifies the pinned SHA-256, snapshots the database and rra/, swaps /opt/cacti, preserves config.php, runs upstream's cli/upgrade_database.php as the cacti user, health-checks http://127.0.0.1/cacti/, and rolls the tree and database back if the new release never becomes healthy. Downgrades via latest are refused.",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this installer's 2 GB RAM / 10 GB disk defaults for PHP-FPM + nginx + MariaDB + rrdtool with the 45 MB tarball extracted in-container. The CI E2E for this script is therefore expected to fail or time out on resources alone; see the PR body. PHP is pinned at 8.3 (Debian 13's packaged PHP-FPM; 1.2.31 supports PHP 8.x) with the snmp and gmp modules that install_cacti.php checks require.",
+      "type": "warning"
+    }
+  ]
+}

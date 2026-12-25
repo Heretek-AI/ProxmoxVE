@@ -1,0 +1,56 @@
+{
+  "name": "VoidAuth",
+  "slug": "voidauth",
+  "categories": [
+    6
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3000,
+  "documentation": "https://voidauth.app/#/Getting-Started",
+  "website": "https://voidauth.app",
+  "logo": "https://raw.githubusercontent.com/voidauth/voidauth/v1.19.4/frontend/public/logo.svg",
+  "config_path": "/etc/voidauth/voidauth.env",
+  "description": "VoidAuth is a self-hosted single sign-on provider: an OpenID Connect (OIDC) provider with proxy ForwardAuth support, passkeys/MFA, user invitation and self-registration, and an optional LDAP directory server, for homelab and self-hosted apps. This installer builds the pinned upstream release natively (Node 24, SQLite database, no Docker) and serves it on port 3000 as the unprivileged voidauth user.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/voidauth.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "auth_admin",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Installs upstream v1.19.4 from a pinned git tag (no release assets are published; upstream documents Docker-only setup, so this mirrors its multi-stage Dockerfile build natively: npm ci, backend esbuild and Angular frontend build). Updates re-resolve the newest release tag with /usr/bin/update and rebuild.",
+      "type": "info"
+    },
+    {
+      "text": "APP_URL defaults to http://<LXC-IP>:3000 in /etc/voidauth/voidauth.env. VoidAuth does no TLS termination of its own: put it behind a reverse proxy and set APP_URL to the full external https URL (e.g. https://auth.example.com), then run: systemctl restart voidauth. OIDC clients will fail until APP_URL matches the URL browsers and apps actually use.",
+      "type": "warning"
+    },
+    {
+      "text": "On first start, upstream creates the initial admin (auth_admin) and prints a one-time password-reset link in the service log, valid for a day. Retrieve it inside the LXC with: journalctl -u voidauth | grep -A4 'Password reset link'. After signing in, change the default username or create your own admin user.",
+      "type": "info"
+    },
+    {
+      "text": "Uses the documented SQLite storage (DB_ADAPTER=sqlite): the database is /opt/voidauth/db/db.sqlite, and configuration/secrets live in /etc/voidauth/voidauth.env (mode 600). Back up both together — STORAGE_KEY encrypts data at rest, so losing or rotating it without migrating makes encrypted data unreadable.",
+      "type": "warning"
+    },
+    {
+      "text": "The optional LDAP directory server is disabled by default (LDAP_ENABLED is unset/false upstream). To enable it, set LDAP_ENABLED=true (and a strong LDAP_BIND_PASSWORD) in /etc/voidauth/voidauth.env; it then also listens on port 3890.",
+      "type": "info"
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+    "name": "GameVault",
+    "slug": "gamevault",
+    "categories": [
+        24,
+        13
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18024,
+    "documentation": "https://github.com/Phalcode/gamevault-backend",
+    "website": "https://github.com/Phalcode/gamevault-backend",
+    "logo": null,
+    "config_path": "/opt/gamevault/gamevault.env",
+    "description": "GameVault (Phalcode/gamevault-backend): a self-hosted gaming platform for DRM-free games, served by its NestJS backend with built-in Web UI and desktop client support. This LXC natively builds the latest GitHub release source with Node.js 24, pnpm, and p7zip-full, provisions PostgreSQL 16 locally, seeds mode-0600 secrets and VOLUMES_* roots under /opt/gamevault/var/gamevault, supervises the server via /usr/local/bin/gamevault and systemd on port 18024, and gates install and update on a bounded /api/status probe.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/gamevault.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 16,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default credentials. AUTH_SEED and PostgreSQL credentials are generated once into /opt/gamevault/gamevault.env (mode 0600) and /root/gamevault-db-credentials.txt (mode 0600, never printed). Existing env files are never overwritten across reinstalls or updates.",
+            "type": "info"
+        },
+        {
+            "text": "Database: PostgreSQL 16 runs in this container (database and user gamevault) with DB_SYSTEM=POSTGRESQL on 127.0.0.1:5432, or switch to SQLite via DB_SYSTEM=SQLITE in /opt/gamevault/gamevault.env.",
+            "type": "info"
+        },
+        {
+            "text": "Bind warning: upstream passes only the port to listen(), so port 18024 binds all interfaces. Front it with your own TLS reverse proxy or firewall rules; do not expose raw HTTP to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and updates: /usr/bin/update builds the latest Phalcode/gamevault-backend GitHub release in /opt/gamevault/releases/<ver> before restarting, gates on /api/status, and rolls back automatically on failure.",
+            "type": "info"
+        }
+    ]
+}

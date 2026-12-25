@@ -1,0 +1,64 @@
+{
+  "name": "Alby Hub",
+  "slug": "albyhub",
+  "categories": [
+    23
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://github.com/getAlby/hub/blob/master/scripts/linux-x86_64/README.md",
+  "website": "https://albyhub.com",
+  "logo": null,
+  "config_path": "/etc/albyhub/albyhub.env",
+  "description": "Alby Hub is a self-custodial Bitcoin Lightning wallet and NWC (Nostr Wallet Connect) hub with an embedded LDK node. This script installs the official Alby Hub server binary (x86_64 or aarch64) on Debian 13, verified against the release SHA-256 manifest before unpacking, and runs it as a dedicated system user under systemd with its data in /var/lib/albyhub.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/albyhub.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "app_vars": [
+    {
+      "name": "var_albyhub_version",
+      "label": "Alby Hub Version (latest or vX.Y.Z)",
+      "type": "text",
+      "default": "latest"
+    }
+  ],
+  "notes": [
+    {
+      "text": "First setup: open <container-ip>:8080?c=<SETUP_CODE>, where SETUP_CODE is the one-time code in /etc/albyhub/albyhub.env (mode 0600). The setup wizard walks you through creating the wallet and an unlock password; back up your seed phrase securely - it is the only way to recover the wallet.",
+      "type": "info"
+    },
+    {
+      "text": "Alby Hub is intended for secure, private networks. Never expose port 8080 directly to the public internet; reach it over your LAN or a VPN (WireGuard/Tailscale), or put it behind an HTTPS reverse proxy with access restrictions of your own. The Lightning port 9735 must be reachable for channel peers if you want inbound payments.",
+      "type": "warning"
+    },
+    {
+      "text": "The wallet holds real funds and hot keys. The data directory /var/lib/albyhub (seed, channels, nwc.db) must be backed up and never shared; treat it like cash. AUTO_UNLOCK_PASSWORD is not set, so unlock the hub with its password after every (re)start or update.",
+      "type": "warning"
+    },
+    {
+      "text": "Update with /usr/bin/update inside the container. To pin a release: var_albyhub_version=v1.24.10 /usr/bin/update. The update verifies the new release against its SHA-256 manifest before stopping the service, and rolls back to the previous binary if the swap fails.",
+      "type": "info"
+    },
+    {
+      "text": "Logs: journalctl -u albyhub -f. Configuration (port, WORK_DIR, DATABASE_URI): /etc/albyhub/albyhub.env - edit it there, never in the systemd unit, so the setup code stays private.",
+      "type": "info"
+    }
+  ]
+}

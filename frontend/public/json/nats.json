@@ -1,0 +1,56 @@
+{
+  "name": "NATS",
+  "slug": "nats",
+  "categories": [
+    18
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": null,
+  "documentation": "https://docs.nats.io/",
+  "website": "https://nats.io/",
+  "logo": null,
+  "config_path": "/etc/nats/nats.conf",
+  "description": "NATS is a high-performance, cloud-native messaging system (core pub/sub, request/reply, JetStream persistence, KV and object stores) in a single Go binary. This script installs the official nats-server 2.15.3 .deb package (checksum-verified) as an unprivileged LXC with a dedicated nats system user, a hardened systemd unit, JetStream enabled (512MB memory / 2GB file store caps), the client endpoint on port 4222 and the HTTP monitoring endpoint on port 8222. NATS has no web UI, so there is no interface port.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/nats.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "No authentication or TLS is enabled by default: anyone who can reach port 4222 can publish and subscribe, and the monitoring endpoint on 8222 is unauthenticated too. Keep NATS on a trusted network only, and enable authorization and TLS (see the NATS security docs) before exposing it any further.",
+      "type": "warning"
+    },
+    {
+      "text": "Health check: `curl http://<IP>:8222/healthz` (replace <IP> with the container IP; also /varz, /connz, /routez on the same monitoring port 8222). NATS has no web UI; clients connect to `nats://<IP>:4222`.",
+      "type": "info"
+    },
+    {
+      "text": "Configuration lives in /etc/nats/nats.conf (root:nats, 0640). Edit it, validate with `nats-server -t -c /etc/nats/nats.conf`, then apply with `systemctl restart nats-server`. The upstream .deb ships only the binary, so this installer creates the config and the systemd unit (nats-server.service) itself.",
+      "type": "info"
+    },
+    {
+      "text": "JetStream is enabled with store_dir /var/lib/nats/jetstream (data under /var/lib/nats, owned by the nats system user), max_memory_store 512MB and max_file_store 2GB. Adjust the caps in /etc/nats/nats.conf to match your workload and disk.",
+      "type": "info"
+    },
+    {
+      "text": "To secure the server, add an authorization block (user/password or token) and/or a tls { cert_file/key_file/ca_file } block to /etc/nats/nats.conf per the NATS security documentation at https://docs.nats.io/learn/security/, then restart the service. Optional companions from the upstream discussion (nats CLI, nsc, NATS Surveyor, Prometheus exporter) are not installed by this script.",
+      "type": "info"
+    }
+  ]
+}

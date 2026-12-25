@@ -1,0 +1,61 @@
+{
+  "name": "Patchman",
+  "slug": "patchman",
+  "categories": [
+    9,
+    6
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://github.com/furlongm/patchman/blob/main/INSTALL.md",
+  "website": "https://github.com/furlongm/patchman",
+  "logo": null,
+  "config_path": "/etc/patchman/local_settings.py",
+  "description": "Patchman is a Django-based patch status monitoring system for Linux hosts: it collects installed-package and repository reports from clients (apt/yum/dnf/zypper/arch) and shows, per host, which updates are available and which are security updates, with errata and CVE data. It reports only — it never installs updates on the hosts it monitors.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/patchman.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Create the admin account after install (no default user is created): patchman-manage createsuperuser — then log in at http://<IP>/patchman/. The web UI is served by Apache/mod_wsgi under the /patchman/ path prefix on port 80.",
+      "type": "info"
+    },
+    {
+      "text": "Point clients at this server from each monitored host: patchman-client -s http://<IP>/patchman/ (install the patchman-client package or set server=https://... in /etc/patchman/patchman-client.conf). Reports are unauthenticated by default — put the server behind TLS and/or create an API key (patchman-manage create_api_key) and set REQUIRE_API_KEY=True in /etc/patchman/local_settings.py before exposing it beyond a trusted LAN.",
+      "type": "warning"
+    },
+    {
+      "text": "Apache ships restricting report uploads (/patchman/reports/upload) to localhost (127.0.0.0/8, ::1). To let client hosts on your LAN report, replace that Require ip block in /etc/apache2/conf-available/patchman.conf with your client network (e.g. Require ip 192.168.31.0/24), then run: systemctl restart apache2",
+      "type": "info"
+    },
+    {
+      "text": "Installed via upstream's native Debian 13 path: the signed openbytes apt repository (https://repo.openbytes.ie/patchman/debian) provides python3-patchman + patchman-client; its postinst seeds the SQLite database (/var/lib/patchman/db/patchman.db, WAL mode), generates SECRET_KEY in /etc/patchman/local_settings.py, and enables the celery worker/beat units backed by redis. Updates run apt-get install --only-upgrade python3-patchman from the same repo (conffiles preserved).",
+      "type": "info"
+    },
+    {
+      "text": "SQLite is the upstream default and is not recommended for production at scale; upstream documents MySQL/PostgreSQL alternatives in INSTALL.md (switch DATABASES in /etc/patchman/local_settings.py).",
+      "type": "info"
+    },
+    {
+      "text": "Background processing (report processing, repo refresh, errata/CVE updates) runs via patchman-celery-worker@1 and patchman-celery-beat; check them with: systemctl status patchman-celery-worker@1 patchman-celery-beat",
+      "type": "info"
+    }
+  ]
+}

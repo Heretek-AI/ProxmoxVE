@@ -1,0 +1,56 @@
+{
+  "name": "Freenet",
+  "slug": "freenet",
+  "categories": [
+    4
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 7509,
+  "documentation": "https://freenet.org/",
+  "website": "https://freenet.org/",
+  "logo": "https://raw.githubusercontent.com/freenet/freenet-core/main/crates/core/src/bin/commands/assets/freenet_logo.svg",
+  "config_path": "/var/lib/freenet/.config/freenet/config.toml",
+  "description": "Freenet is a decentralized peer-to-peer web network: every node joins the shared network, hosts contract state, and serves Freenet apps through its local dashboard. This script installs the official v0.2.177 static musl release binary (SHA-256 verified) and runs it as the unprivileged freenet user, serving the dashboard on port 7509.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/freenet.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Open http://<IP>:7509 in a browser for the node dashboard. The client API on that port is fully privileged (anyone who can reach it can read and modify node state and keys), so keep this container on a trusted network.",
+      "type": "info"
+    },
+    {
+      "text": "Node data, configuration and logs live under /var/lib/freenet (.config/freenet/config.toml, .local/state/freenet, .local/share/freenet). The service runs as the unprivileged freenet user.",
+      "type": "info"
+    },
+    {
+      "text": "The node joins the Freenet network as a regular peer (UDP network port 31337). It is not a gateway: it does not accept inbound connections from arbitrary new peers.",
+      "type": "info"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: the new release tarball's SHA-256 is verified against the digest published in the GitHub release metadata before anything is installed. The node's own auto-update is disabled (--disable-auto-update), so this verified path is the only update route. Existing node data is preserved.",
+      "type": "info"
+    },
+    {
+      "text": "x86_64 and aarch64 only (the musl Linux release assets). MemoryMax on the service is sized from host RAM (3/4 of RAM, between 2G and 4G) like the upstream service installer.",
+      "type": "info"
+    }
+  ]
+}

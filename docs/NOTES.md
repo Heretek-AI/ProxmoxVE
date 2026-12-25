@@ -463,3 +463,84 @@ The prompt's 8-app baseline (`caddy, hickory-dns, node64, prometheus-pushgateway
     sync. On-demand `agent_fix` (old M9) remains for Heretek apps.
 - Next: commit/push this scope pivot, run the exact-HEAD 13-app matrix, then
   generate `docs/STATUS.md` + `frontend/public/json/status.json`.
+
+## R1 — Recover 100% of Heretek-Exclusive Scripts (2026-12-25, recovery pivot)
+
+Resume point: operator pivoted scope back — the 13-app prune above was
+over-pruned. Definition applied exactly as instructed: a Heretek-exclusive
+script is every `ct/<app>.sh` present in `archive/legacy-v1`
+(`0a1fe67328bddad223b8a80440a1a4728b6e195b`) and absent from
+`community-scripts/ProxmoxVE` at the pinned spike clone
+`/tmp/factory-spike/upstream-pve@98941eedd1b2df7574825d91a776dcb6191abb4c`
+(751 upstream `ct/*.sh`). M0–M6 infrastructure (`factory-core` 150,
+`factory-agent` 151, `pve-test-fast` 152, `pve-test-slow` 153) was not
+touched, recreated or reconfigured in R1.
+
+Exact counts (verified by script against both trees, not by sampling):
+
+- Legacy-only `ct/*.sh`: **408**. Of those, **407** have a matching
+  `install/<app>-install.sh` and were restored; **1 orphan removed: `coolify`**
+  (no `install/coolify-install.sh` in legacy — its ct only references an
+  upstream addon script — so it was not restored, per R1 orphan rule).
+- Restored byte-identically into `ct/`, `install/`, `heretek/overlays/ct/`
+  and `heretek/overlays/install/`: **395 new apps** (the other 12 of the
+  prior 13 already matched legacy byte-for-byte except `hickory-dns`, below).
+- Factory-owned total in `heretek/manifest.json`: **408 apps** = 407
+  `heretek-exclusive` + 1 `heretek-override` (`airconnect`, present upstream
+  but the Heretek legacy version differs from upstream and is the version
+  already carried here). Assumption recorded: `airconnect` keeps
+  `classification: heretek-override` for provenance but `scope:
+  heretek-exclusive` (factory-owned, never `upstream-ignored`) because it is
+  a Heretek-maintained script slated for detapping, not an upstream script
+  kept for catalogue reference. No upstream-maintained scripts are kept.
+- `ct/headers/<app>` restored for 14 apps: `agregarr, drop, kali, llamacpp,
+  localrecall, mcphub, openclaw, pentagi, ragflow, skillserver, swarmui,
+  unsloth-studio, yao, ztnet` (legacy `ct/headers/shoko` excluded: `shoko`
+  is upstream-tracked, not in the recovered set).
+- Frontend catalogue: legacy JSON restored for 404 of the 407; the 3 without
+  one in legacy (`readarr`, `yao`, `ztnet`) got new catalogue entries derived
+  from their ct vars (ports 8787/5099/3000) explicitly flagged as R1-created.
+  `metadata.json` rebuilt from the legacy category list filtered to the
+  25 categories actually used (legacy-only category 2 dropped);
+  `github-versions.json` filtered to manifest slugs (5 kept). Frontend
+  components/styles/design untouched.
+- Legacy VM-only scripts were **not** restored (ct scope only): `vm/`
+  legacy-only `archiveteam-warrior, gns3-server, openvoiceos,
+  packetfence-vm, raspberrymatic-vm, re-agent-vm` and their installers.
+- `hickory-dns` exception: the current overlay (M6 pinned immutable tap
+  release `0.26.4_1`) differs from legacy by those pin lines only and was
+  kept as-is rather than regressing to the legacy `latest` bytes.
+- `heretek/manifest.json` rebuilt at `schema_version: 2` with
+  `upstream_ref`, `scope_values`, `classification_values`, and per app:
+  `classification`, `scope: heretek-exclusive`, `needs_detap` (mirrored to
+  legacy `uses_homebrew_tap`), `status`, `kind`, `ct_script`,
+  `install_script`, `overlay{ct,install}`, optional `header`/`support_files`.
+- **Guilty-until-proven-passing:** all **408** entries start
+  `status: UNTESTED` (verified: `Counter({'UNTESTED': 408})`). The prior
+  M6 8-app smoke PASS was at an older tree and does not carry over.
+- `needs_detap: true`: **42** apps — `airconnect, artlite, bookshelf,
+  brave-sync-server, chandra-ocr, crawlab, crucible, distributed-llama,
+  docusaurus, enshrouded, error-pages, ever-gauzy, fider, fog-project,
+  gerbera, gufo, hickory-dns, icecast, isc-kea-dhcp-stork, keila, lemmy,
+  lightrag, mcaptcha, memtly, mythtv, notifuse, openclaw, opsi, overleaf,
+  owntone, perplexica, pgbackweb, prefetcharr, pydio-cells-home,
+  readur, robosats, rybbit, saleor, steve, strix-inference, supabase,
+  yac-reader` (detection: `homebrew-tap|linuxbrew|heretek-tap|\bbrew\s|
+  Heretek-AI/homebrew-tap|tap_pkg_|tap-pkg.func`, case-insensitive, over
+  `ct/<app>.sh` + `install/<app>-install.sh` + support files; the
+  `tap_pkg_`/`tap-pkg.func` terms changed nothing — prompt-only regex gives
+  the identical 42).
+- `needs_detap: false`: **366** apps (408 − 42).
+- ShellCheck pre-check on the restored set (repo `.shellcheckrc` disables
+  applied): exactly **1** warning — `install/opencve-install.sh` SC2120
+  (`fetch_opencve` references `$1` with a default, never passed). Left
+  byte-identical in R1; it is a known static-gates finding for R3/agent_fix,
+  not a PASS claim.
+- Tests: `test_manifest.py` rewritten for the v2 contract (9 tests:
+  header/counts, 100% ct coverage, entry shape incl. scope/status/needs_detap
+  invariants, installer pairing + support registration, header registration,
+  overlay byte-identity, tap-flag recomputation against the exact 42,
+  frontend catalogue consistency, per-file `bash -n`).
+  `pytest heretek/factory/tests/test_manifest.py` -> `9 passed`;
+  `pytest heretek/factory/tests/` -> `36 passed` (pre-R2 status generator,
+  re-verified at R5).

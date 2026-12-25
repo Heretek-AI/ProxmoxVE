@@ -1,0 +1,57 @@
+{
+    "name": "Fail2Ban",
+    "slug": "fail2ban",
+    "categories": [
+        4,
+        6
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": null,
+    "documentation": "https://github.com/fail2ban/fail2ban/wiki",
+    "website": "https://www.fail2ban.org",
+    "logo": null,
+    "config_path": "/etc/fail2ban/jail.local",
+    "description": "Fail2Ban is a daemon that bans hosts causing multiple authentication errors by updating firewall rules to reject new connections from them. This LXC installs the Debian-packaged Fail2Ban (pinned by the distro: 1.1.0-8 on Debian 13 at the time of writing) with a seeded /etc/fail2ban/jail.local enabling the sshd jail against the systemd journal, and bans via nftables inside this container's network namespace. It protects services running inside this container only — it does not protect the Proxmox host (including port 8006) or other containers and VMs.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/fail2ban.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 1024,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "CLI-only daemon, no web interface. Manage it from inside the container: 'fail2ban-client status' lists jails, 'fail2ban-client status sshd' shows bans in the seeded sshd jail, and 'systemctl restart fail2ban' reloads configuration.",
+            "type": "info"
+        },
+        {
+            "text": "Container scope, honestly: the seeded sshd jail watches this container's own SSH service (openssh-server is installed alongside Fail2Ban) via the systemd journal, and bans are enforced with nftables inside this container's network namespace. Fail2Ban here protects services in this CT only — to protect the Proxmox host's web interface (8006) or other containers/VMs, run Fail2Ban on the host or use the Proxmox firewall instead.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration lives in /etc/fail2ban/jail.local (seeded once by the installer; package updates never overwrite it and /usr/bin/update only upgrades the distro packages and restarts the service). Seeded defaults are upstream's: bantime 10m, findtime 10m, maxretry 5, ignoreip loopback only. Add your trusted LAN/VPN ranges to ignoreip before enabling stricter jails so you cannot lock yourself out. Enable additional jails (apache, postfix, nginx-*, ...) in jail.local; a jail reading a log file instead of the journal must override 'backend' (for example 'backend = polling') and set its logpath.",
+            "type": "info"
+        },
+        {
+            "text": "Install path: Debian apt only — no upstream tarball or script is downloaded. The package version is pinned by the distro (1.1.0-8 on Debian 13 at the time of writing) and moves only with Debian security/point updates, which /usr/bin/update applies.",
+            "type": "info"
+        },
+        {
+            "text": "Banning needs nftables inside the container. If the host or kernel denies netfilter access in an unprivileged container, the sshd jail will fail to start — the installer checks 'fail2ban-client status sshd' and refuses to report success in that case; diagnose with 'journalctl -u fail2ban' inside the container. Fail2Ban also does not replace strong authentication: it cannot eliminate the risk of weak passwords, so prefer key-based SSH login (upstream's own guidance).",
+            "type": "warning"
+        }
+    ]
+}

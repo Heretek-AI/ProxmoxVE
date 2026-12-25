@@ -1,0 +1,52 @@
+{
+  "name": "Suwayomi-Server",
+  "slug": "suwayomi",
+  "categories": [
+    13
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 4567,
+  "documentation": "https://github.com/Suwayomi/Suwayomi-Server/wiki/Configuring-Tachidesk-Server",
+  "website": "https://github.com/Suwayomi/Suwayomi-Server",
+  "logo": null,
+  "config_path": "/var/lib/suwayomi/server.conf",
+  "description": "Suwayomi-Server is a free and open source manga reader server that runs extensions built for Mihon (Tachiyomi). It serves a bundled WebUI on port 4567, manages a library with categories and automated chapter downloads, and can sync with Mihon/Neko clients and trackers such as MyAnimeList and AniList.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/suwayomi.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "The bundled WebUI is available at <IP>:4567 (plain HTTP) and has no default login. Anyone on the network who can reach port 4567 can use the server, so do not expose it to the internet without putting an authenticating reverse proxy in front of it.",
+      "type": "warning"
+    },
+    {
+      "text": "Config and data (library, downloads, extensions) live under /var/lib/suwayomi; the server config is /var/lib/suwayomi/server.conf (upstream default port 4567, seeded from the jar's server-reference.conf on first install). Back up that directory before major updates.",
+      "type": "info"
+    },
+    {
+      "text": "Updates download the official Suwayomi-Server jar release from GitHub, verify it against the release's published Checksums.sha256, and only then swap the jar (the running service is stopped only for the swap). WebView/JCEF extension support needs a graphical session and is not enabled in this headless LXC service.",
+      "type": "info"
+    },
+    {
+      "text": "The service runs as the dedicated suwayomi system user from /var/lib/suwayomi with a hardened systemd unit (ProtectSystem=strict, only /var/lib/suwayomi writable).",
+      "type": "info"
+    }
+  ]
+}

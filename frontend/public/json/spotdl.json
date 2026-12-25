@@ -1,0 +1,60 @@
+{
+  "name": "spotDL",
+  "slug": "spotdl",
+  "categories": [
+    11
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8800,
+  "documentation": "https://spotdl.readthedocs.io/",
+  "website": "https://github.com/spotDL/spotify-downloader",
+  "logo": null,
+  "config_path": "/opt/spotdl/.config/spotdl/config.json",
+  "description": "spotDL finds songs from Spotify playlists on YouTube and downloads them with album art, lyrics and metadata. The script installs the pinned upstream Linux binary (v4.6.0, SHA-256 verified) with ffmpeg and Deno, and serves spotDL's built-in web interface over HTTPS on port 8800 (self-signed certificate, generated at install) as a dedicated spotdl user; the full CLI (download, sync, save, meta, url) is available inside the container.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/spotdl.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 2048,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Web interface: https://<IP>:8800 (single-song downloads) with a self-signed certificate generated at install time for the container IP — expect a browser warning on first visit. It has no authentication, so only expose it on a trusted network.",
+      "type": "warning"
+    },
+    {
+      "text": "CLI usage inside the container: pct exec <CTID> -- runuser -u spotdl -- spotdl download --output '/opt/spotdl/downloads/{artists} - {title}.{output-ext}' '<Spotify URL>'. Downloads land in /opt/spotdl/downloads.",
+      "type": "info"
+    },
+    {
+      "text": "spotDL downloads only the URLs or queries you pass it. No Spotify or YouTube credentials are stored by the installer; optional extras such as a YouTube Music cookies file are configured by you afterwards (see the upstream docs).",
+      "type": "info"
+    },
+    {
+      "text": "ffmpeg is installed from Debian packages. Deno is fetched by spotDL itself (spotdl --download-deno) because some YouTube downloads need it; if that fetch fails the install warns and spotDL runs without it.",
+      "type": "info"
+    },
+    {
+      "text": "Updates download the newest upstream Linux binary, verify its SHA-256 from the release metadata, and restart the service.",
+      "type": "info"
+    },
+    {
+      "text": "You are responsible for how you use downloaded media; upstream does not support unauthorized downloading of copyrighted material.",
+      "type": "warning"
+    }
+  ]
+}

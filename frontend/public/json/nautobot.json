@@ -1,0 +1,57 @@
+{
+  "name": "Nautobot",
+  "slug": "nautobot",
+  "categories": [
+    4,
+    9
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8000,
+  "documentation": "https://docs.nautobot.com/projects/core/en/stable/user-guide/administration/installation/",
+  "website": "https://nautobot.com/",
+  "logo": null,
+  "config_path": "/opt/nautobot/nautobot_config.py",
+  "description": "Nautobot is the open-source Network Source of Truth and network automation platform (Django, PostgreSQL, Redis) from Network to Code, descended from NetBox: locations, racks, devices, interfaces, IPAM, circuits, cables, plus Jobs, Git-backed repositories, webhooks and REST/GraphQL APIs. This script follows upstream's documented native (non-Docker) production path: a nautobot system user owns /opt/nautobot as both its home directory and its Python virtual environment, the pinned nautobot package (3.3.0) is pip-installed into that venv, PostgreSQL 17 and Redis run locally, nautobot-server init seeds nautobot_config.py, migrations and collectstatic run as the nautobot user, and gunicorn serves the app on port 8000 alongside the documented Celery worker and beat scheduler systemd units.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/nautobot.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 12,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Login: open http://<IP>:8000/ and sign in as admin - the password is generated at install time and lives only in /root/nautobot.creds inside the container (mode 600). Change it immediately after your first login. Nautobot ships without any predefined account, so this superuser is the only account the installer creates; add users through the UI or SSO configuration in nautobot_config.py.",
+      "type": "info"
+    },
+    {
+      "text": "Secrets on disk: the database password and Django SECRET_KEY live only in /etc/nautobot/nautobot.env (mode 600), which the three systemd units load via EnvironmentFile; nautobot/core/settings.py reads NAUTOBOT_DB_*, NAUTOBOT_SECRET_KEY, NAUTOBOT_ALLOWED_HOSTS and NAUTOBOT_REDIS_* natively, so no secret is written into the operator-edited nautobot_config.py. If you rotate the database password, update /etc/nautobot/nautobot.env to match (PostgreSQL side: ALTER USER nautobot PASSWORD ...). The seeded config keeps upstream defaults otherwise (metrics prompt disabled at init).",
+      "type": "warning"
+    },
+    {
+      "text": "Plain HTTP on the LAN: gunicorn serves http://<IP>:8000 directly (no TLS, no reverse proxy - deliberately like the sibling NetBox script) and ALLOWED_HOSTS defaults to * in the env file. Tighten NAUTOBOT_ALLOWED_HOSTS in /etc/nautobot/nautobot.env to your hostname/IP, and put a TLS reverse proxy in front before exposing Nautobot beyond a trusted network. Upstream's uWSGI+nginx stack is not installed; the pip install still pulls pyuwsgi as an upstream dependency but no uwsgi service is created.",
+      "type": "warning"
+    },
+    {
+      "text": "Back up before updating: pg_dump the nautobot database AND keep /opt/nautobot (nautobot_config.py, media/, git/ checkouts, jobs/). Updates run through /usr/bin/update inside the container and track patch releases only within the installed minor series (3.3.x): the newest patch on PyPI is resolved, services stop, a pre-update pg_dump is written to /root/nautobot-pre-update-<version>.sql, pip upgrades the venv, migrate + collectstatic run, and the UI must answer on port 8000 before success is reported - otherwise the previous pinned version is reinstalled and its migrations re-applied, with the pending marker in /etc/nautobot/.update-pending kept for retry. Crossing minor series (3.4+) follows upstream's multi-step upgrade guide manually.",
+      "type": "warning"
+    },
+    {
+      "text": "Layout (upstream native path): everything application-owned lives under /opt/nautobot (the venv itself, nautobot_config.py, static/, media/, git/, jobs/), owned by the nautobot system user; the services are nautobot (gunicorn, port 8000), nautobot-worker (Celery worker - required for Jobs, webhooks and Git sync) and nautobot-scheduler (Celery beat - job scheduling). PostgreSQL 17 and Redis run locally in the same container. Logs: journalctl -u nautobot -u nautobot-worker -u nautobot-scheduler. Optional Nautobot Apps (Golden Config, Device Onboarding, SSoT, ...) are not installed; add them to /opt/nautobot/local_requirements.txt and reinstall the venv to enable them.",
+      "type": "info"
+    }
+  ]
+}

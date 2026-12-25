@@ -1,0 +1,52 @@
+{
+  "name": "3proxy",
+  "slug": "3proxy",
+  "categories": [
+    4
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": null,
+  "documentation": "https://github.com/3proxy/3proxy",
+  "website": "https://3proxy.org/",
+  "logo": null,
+  "config_path": "/etc/3proxy/3proxy.cfg",
+  "description": "3proxy is a tiny free proxy server (HTTP/HTTPS proxy with FTP support, SOCKS4/4.5/5, TCP/UDP port mappers, caching DNS proxy and ACL-based access control in a single ~350KB binary). This script installs the official upstream 3proxy 1.0.5 .deb package (checksum-verified, amd64/arm64) as an unprivileged LXC, running as the dedicated proxy system user under a hardened systemd unit (ProtectSystem=strict). It listens on TCP 3128 (HTTP proxy) and TCP 1080 (SOCKS), with configuration in /etc/3proxy/3proxy.cfg.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/3proxy.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 512,
+        "hdd": 4,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "WARNING: the default configuration uses `auth none`, so anyone who can reach ports 3128/1080 can use this proxy as an open relay. Keep it on a trusted network only. Before exposing it any further, add users (`users \"alice:CR:$3$<salt>$<hash>\"`, generated with `3proxy_crypt <salt> <password>`), switch to `auth strong` and restrict with `allow` ACLs; a commented example is at the bottom of /etc/3proxy/3proxy.cfg (see also man 3proxy.cfg(5)).",
+      "type": "warning"
+    },
+    {
+      "text": "Endpoints: HTTP/HTTPS proxy `http://<container-ip>:3128`, SOCKS5 proxy `<container-ip>:1080` (SOCKS4/4.5 also accepted). There is no web UI. Test from another host, e.g. `curl -x http://<container-ip>:3128 https://example.com/` or `curl --socks5-hostname <container-ip>:1080 https://example.com/`.",
+      "type": "info"
+    },
+    {
+      "text": "Upstream layout note: the official .deb seeds a chroot-style stock config (`/etc/3proxy/3proxy.cfg` includes `/usr/local/3proxy/conf/3proxy.cfg`, which also starts an unauthenticated admin service on port 8080). This installer instead writes a single flat config to /etc/3proxy/3proxy.cfg (proxy user, mode 0600, so password hashes are not world-readable) and replaces the package systemd unit with a hardened one running `/bin/3proxy /etc/3proxy/3proxy.cfg`. The stock files under /usr/local/3proxy remain on disk untouched; the admin service on 8080 is not started by the config this installer writes.",
+      "type": "info"
+    },
+    {
+      "text": "Configuration lives in /etc/3proxy/3proxy.cfg. Edit it, then apply with `systemctl restart 3proxy` (or reload in place with `systemctl reload 3proxy`, which sends SIGUSR1). Logs: `journalctl -u 3proxy -f`. Upstream is 3proxy/3proxy on GitHub (current release 1.0.5, published 2026-12-05); the .deb checksums are pinned in ct/3proxy.sh and install/3proxy-install.sh and verified before install/update, and updates never overwrite the operator config (`dpkg --force-confold`).",
+      "type": "info"
+    }
+  ]
+}

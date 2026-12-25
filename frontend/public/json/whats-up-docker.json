@@ -1,0 +1,57 @@
+{
+  "name": "What's Up Docker",
+  "slug": "whats-up-docker",
+  "categories": [
+    3,
+    9
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3000,
+  "documentation": "https://getwud.app/docs/configuration/",
+  "website": "https://getwud.app/",
+  "logo": "https://raw.githubusercontent.com/getwud/wud/main/website/docs/assets/wud-logo.svg",
+  "config_path": "/opt/whats-up-docker",
+  "description": "What's Up Docker (WUD) is an open-source, self-hosted container update monitoring and automation platform: it watches Docker containers, detects available image updates across registries, tracks image versions, and supports notifications and automated update triggers through a web UI on port 3000. This script follows upstream's canonical Docker deployment inside an unprivileged, nesting-enabled LXC: Docker Engine in the guest (via core's setup_docker) runs the getwud/wud image pinned to release 9.10.1 by version tag and digest, with state in /opt/whats-up-docker/store.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/whats-up-docker.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 12,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Admin credentials are generated per install: sign in as 'admin' with the password stored in /opt/whats-up-docker/.env (mode 600) inside the container — retrieve it with 'pct exec <CTID> -- cat /opt/whats-up-docker/.env', sign in at <IP>:3000. Before rotating the password, remove the bootstrap credentials from the env file and recreate the Compose service (systemctl restart whats-up-docker); only after that recreation, rotate the password (My Profile). Editing .env alone does not change the running container — a later Docker restart would reapply the bootstrap password and invalidate your sessions. WUD refuses to start without an initial admin account, and there is no well-known default password.",
+      "type": "warning"
+    },
+    {
+      "text": "Docker socket mount: by design (upstream's canonical deployment) the WUD container mounts /var/run/docker.sock, which grants root-equivalent control of this LXC's Docker daemon — inherent to watching and optionally recreating containers. The LXC is unprivileged with nesting enabled, so that control stays inside this container; treat it as trusted-only and do not expose the Docker daemon or this panel beyond a trusted network.",
+      "type": "warning"
+    },
+    {
+      "text": "Monitoring scope: with the default local socket watcher, WUD only sees containers running inside this LXC's Docker daemon. To monitor Docker hosts elsewhere (another VM, host, or remote engine), configure an upstream remote watcher over TCP/TLS through environment configuration on the WUD service as described in https://getwud.app/docs/configuration/watchers/ (WUD 9.10.1 provides no UI action to add or edit a watcher) — do not mount the Proxmox host's socket into the LXC.",
+      "type": "info"
+    },
+    {
+      "text": "Pinned release: the Compose service uses getwud/wud:9.10.1 pinned by its multi-arch manifest digest (sha256:423d51dc...). A systemd unit (whats-up-docker.service) wraps the Compose stack — enabled at install, and /usr/bin/update re-pulls then restarts that unit. To move to a newer WUD release, edit the image tag/digest in /opt/whats-up-docker/compose.yaml first. WUD state (discovered tags, trigger history) persists in /opt/whats-up-docker/store — back up that directory (and the .env file) before changes.",
+      "type": "info"
+    },
+    {
+      "text": "Per-container behaviour is configured with wud.* Docker labels on the monitored containers (tag filters, digest watching, notification/auto-update triggers); global notifications and registry credentials are WUD_* environment variables on the WUD service itself. See https://getwud.app/docs/configuration/ for triggers and registries.",
+      "type": "info"
+    }
+  ]
+}

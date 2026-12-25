@@ -1,0 +1,60 @@
+{
+    "name": "Brave Sync Server",
+    "slug": "brave-sync-server",
+    "categories": [
+        0
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18110,
+    "documentation": "https://github.com/brave/go-sync",
+    "website": "https://github.com/brave/go-sync",
+    "logo": null,
+    "config_path": "/opt/brave-sync-server/brave-sync-server.env",
+    "description": "Brave Sync Server v2 (upstream brave/go-sync, pinned master commit 76745a639255 / version 0.1.21.20261106223504-git76745a6): a self-hosted sync endpoint for Brave browsers serving POST /v2/command/ Commit and GetUpdates protobuf requests, GET /health-check and GET /metrics. This LXC consumes the Heretek-AI/homebrew-tap standalone brave-sync-server package (tap-pkg.func, checksum-verified, no Linuxbrew; a statically linked Go binary plus a self-locating launcher) and runs it as a systemd service on the tap registry port 18110, loopback by default. Redis (loopback, no AUTH because upstream's client parses REDIS_URL as a plain address list and sends no AUTH) and DynamoDB Local (Java 21, pinned checksum-verified AWS tarball, table created from the packaged upstream table.json schema with ClientIDDataTypeMtimeIndex GSI and ExpirationTime TTL) run in the same container via dedicated systemd units. A bounded GET /health-check probe gates install and update. The mode-0600 env file holds the bind settings and generated DynamoDB Local credentials; there are no default app credentials.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/brave-sync-server.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default application credentials and no admin account or web UI. Brave Sync authentication is client-side: each browser generates an ed25519 key pair and signs short-lived access tokens (one-day expiry) that the server verifies; optional BLOCKED_CLIENT_IDS can be added to the env file. Configure a Brave client's sync server to https://<your-hostname>/v2 through a TLS reverse proxy; the server itself exposes POST /v2/command/, GET /health-check and GET /metrics. Keep /metrics and the optional PPROF_ENABLED :6061 listener off public exposure.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets and env persistence: the installer seeds /opt/brave-sync-server/brave-sync-server.env (mode 0600) once from the tap package sample, generates DynamoDB Local access/secret keys with openssl only when that file is absent, writes an operator copy to /root/brave-sync-server-credentials.txt (mode 0600, root only), and never prints the values. Existing env files are preserved byte-for-byte and secrets are never regenerated over them on reinstalls or updates. Back up the env file and /opt/brave-sync-server/dynamodb/data together.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS and bind warning: the installer binds loopback 127.0.0.1:18110 in plain HTTP by default (the tap formula launcher bind; the upstream binary hardcodes all interfaces on :8295 and the formula patches that line to honor GOSYNC_LISTEN_ADDR). For LAN or public use, set BRAVE_SYNC_SERVER_HOST and BRAVE_SYNC_SERVER_PORT in /opt/brave-sync-server/brave-sync-server.env (preset var_brave_sync_server_host / var_brave_sync_server_port before creating the container), put your own TLS reverse proxy on your hostname in front of the bind, and restart with systemctl restart brave-sync-server. Do not expose the plain-HTTP bind raw to the internet.",
+            "type": "warning"
+        },
+        {
+            "text": "Bundled datastores and exposure warning: Redis runs loopback-only on 127.0.0.1:6379 with protected-mode on and no AUTH password because upstream go-sync parses REDIS_URL as a comma-separated host:port list and its client sends no AUTH. DynamoDB Local runs on port 8000 with table client-entity-dev created from the packaged upstream schema (schema/dynamodb/table.json, including the ClientIDDataTypeMtimeIndex GSI and ExpirationTime TTL enabled via aws dynamodb update-time-to-live) and data under /opt/brave-sync-server/dynamodb/data. Upstream DynamoDB Local has no bind-address flag and listens on all container interfaces on port 8000, unlike the app's loopback bind: firewall port 8000 at the container/host edge, or replace AWS_ENDPOINT and AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY in the env file with a real AWS DynamoDB table. Both datastore units are required by brave-sync-server.service.",
+            "type": "warning"
+        },
+        {
+            "text": "Configuration and updates: BRAVE_SYNC_SERVER_HOST/PORT, ENV=local, REDIS_URL, AWS_REGION, AWS_ENDPOINT, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, TABLE_NAME and optional BLOCKED_CLIENT_IDS live in /opt/brave-sync-server/brave-sync-server.env; apply edits with systemctl restart brave-sync-server. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 0.1.21.20261106223504-git76745a6 (the per-package brave-sync-server-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; bump the pin together with the installer and homebrew-tap pkg/packages.json), relink the launcher, restart the service, and gate on the bounded GET /health-check probe, rolling back to the previous version when restart or probe fails. The env file, DynamoDB data and Redis data live outside the versioned tap keg so updates never orphan them. Until the standalone brave-sync-server artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated.",
+            "type": "info"
+        },
+        {
+            "text": "Licence and upstream limits: MPL-2.0 (upstream brave/go-sync LICENSE). Upstream publishes no binary release assets and its latest tag v0.1.21 is from 2023, so the package is built from pinned master commit 76745a639255; DynamoDB Local is AWS's local development/test implementation of DynamoDB, not a production-grade replacement for managed DynamoDB, and the upstream server has no bundled TLS listener or administration UI.",
+            "type": "info"
+        }
+    ]
+}

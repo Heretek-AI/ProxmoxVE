@@ -1,0 +1,65 @@
+{
+  "name": "cron-job.org",
+  "slug": "cron-job",
+  "categories": [
+    19,
+    9
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://docs.cron-job.org/",
+  "website": "https://cron-job.org",
+  "logo": "https://avatars.githubusercontent.com/u/3417888?v=4",
+  "config_path": "/var/www/cron-job.org/api/config/config.inc.php",
+  "description": "Self-hosted cron-job.org (upstream pschlan/cron-job.org, GPL-2.0): schedule HTTP cron jobs from minute-by-minute to yearly, with execution history, notifications and an optional REST API. Upstream has no releases or tags, so the installer pins the exact upstream commit 2444756 and builds the full stack natively in the container, following upstream's README and Dockerfiles: the React console frontend (Node 22 build, served by nginx on port 80), the PHP 8.1 API behind php-fpm (nginx /api routing as in upstream's docker/www vhost), the C++ chronos executor daemon (systemd service running as user chronos, built with the Debian 13 thrift/curl/libev/SQLite/MariaDB-client libraries; job results land in per-user per-day SQLite databases under /var/lib/cron-job.org-data), two MariaDB databases (master: users/groups/node registry; node: job definitions and schedules) matching upstream's mysql-master/mysql-node pair, and Redis on loopback for API rate limiting and test runs. The thrift node/master services (9090/9091) and chronos metrics (9098) bind to 127.0.0.1 only.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/cron-job.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Seeded admin login: open <IP> and sign in as admin@cron-job.local with the generated password in /root/cron-job-credentials inside the container (mode 0600, alongside the two MariaDB passwords). The account is inserted already email-verified (mirroring UserManager::createAccount at the pinned commit) so the instance is usable before any mail relay exists. Change the password after first login, and once you have configured SMTP and created your own verified account, delete the seeded admin.",
+      "type": "info"
+    },
+    {
+      "text": "No SMTP relay is configured by default: /etc/msmtprc and chronos.cfg point at smtp://localhost, mail() from the PHP API goes through msmtp, and no MTA listens there. Registration confirmation links, password-reset mail and chronos job failure notifications cannot be delivered until you point all three at a real relay: the host= line in /etc/msmtprc (plus auth/TLS as your relay requires), smtp_server= in /etc/cron-job.org/chronos.cfg (then: systemctl restart chronos), and the emailSender/emailReturnPath values in /var/www/cron-job.org/api/config/config.inc.php. Until then, verification-dependent flows for newly registered users will fail; the seeded admin above is unaffected.",
+      "type": "warning"
+    },
+    {
+      "text": "Plain HTTP on the LAN: nginx serves the console and the authenticated API over http:// on port 80. Sessions travel as bearer tokens and the 'remember me' refresh cookie is set Secure by upstream, so browsers only keep it over HTTPS (or on localhost) — over plain HTTP to the container IP, refresh-token persistence will not survive a browser restart. Put the container behind a TLS reverse proxy before exposing it beyond a trusted LAN, and update projectURL/frontendURL/allowCredentialsOrigins in config.inc.php plus the frontend baseURL build value to match.",
+      "type": "warning"
+    },
+    {
+      "text": "Jobs to private/loopback addresses never run: upstream chronos.cfg ships blocked_subnets covering 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10 and 127.0.0.0/8 as an SSRF guard for the hosted service, and this installer keeps that list verbatim. Expect jobs targeting LAN hosts (e.g. http://192.168.1.10/...) to be refused or fail. Only edit blocked_subnets in /etc/cron-job.org/chronos.cfg if you understand that any account holder can then make chronos fetch internal URLs, and restart chronos afterwards.",
+      "type": "warning"
+    },
+    {
+      "text": "Public status pages are not served by this single-host installer: upstream builds a second React app (statuspage/) routed on a status.<domain> vhost by the compose www service. Here the console is built with enableStatusPages=false and no status vhost is configured, so status-page creation is hidden in the UI. Cron execution, history, badges and the REST API are unaffected. Serving status pages requires building statuspage/ yourself and adding a status.<your-domain> server block proxying / to it and /api to the same php-fpm API.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run through /usr/bin/update inside the container (/usr/local/bin/cron-job-update): the new upstream master commit is fetched and chronos plus the frontend are built in staging BEFORE chronos/php-fpm/nginx are stopped; the live trees are then swapped (your API config.inc.php is preserved), previously running services are restarted, and a bounded probe (frontend index + the API executor-nodes.json endpoint, which reads the master DB) must pass or the previous chronos binary, frontend and API trees are restored. The ~/.cron-job version marker is written only after that verified start. Database schema upgrades are NOT applied automatically — upstream ships them as one-off files under database/upgrade_*.sql, so review that directory after an update that crosses a schema change and apply any new files to cronjob_master/cronjob_node yourself.",
+      "type": "info"
+    },
+    {
+      "text": "Back up: both MariaDB databases (cronjob_master, cronjob_node), /var/lib/cron-job.org-data (per-user SQLite job-log/timeseries databases written by chronos), /var/www/cron-job.org/api/config/config.inc.php and /etc/cron-job.org/chronos.cfg (both hold generated secrets) and /root/cron-job-credentials. Build dependencies and Node stay installed in the container because updates rebuild chronos and the frontend in place — that is part of the 16 GB disk allocation. Logs: journalctl -u chronos -f, /var/log/nginx/cron-job_error.log, php8.1-fpm journal.",
+      "type": "info"
+    }
+  ]
+}

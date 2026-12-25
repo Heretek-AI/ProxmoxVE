@@ -1,0 +1,57 @@
+{
+  "name": "Theengs Gateway",
+  "slug": "theengs-gateway",
+  "categories": [
+    16,
+    18
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": null,
+  "documentation": "https://github.com/theengs/gateway/blob/main/README.md",
+  "website": "https://github.com/theengs/gateway",
+  "logo": null,
+  "config_path": "/opt/theengs-gateway/theengsgw.conf",
+  "description": "Theengs Gateway is a multi-platform Bluetooth Low Energy (BLE) to MQTT gateway: it scans for BLE sensors (Xiaomi, RuuviTag, Govee, Qingping and many more), decodes their advertisements with the Theengs Decoder library and publishes readable JSON to an MQTT broker, using the same topic structure as OpenMQTTGateway. The script installs the pinned TheengsGateway 1.8.0 package from PyPI into an isolated venv at /opt/theengs-gateway/venv (its C++ decoder extension is compiled at install time), seeds /opt/theengs-gateway/theengsgw.conf with the MQTT broker given at install time, and adds a hardened systemd unit. On Linux the gateway talks to a local Bluetooth adapter through BlueZ/D-Bus (via bleak), so a Bluetooth adapter must be available to the container (USB passthrough to an LXC does not work - see the notes below). There is no web interface.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/theengs-gateway.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 6,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Bluetooth hardware required: Theengs Gateway needs a local Bluetooth adapter (BlueZ/D-Bus via bleak). USB Bluetooth passthrough to an LXC does not work: the container runs in its own network namespace and the kernel rejects Bluetooth socket creation outside the initial namespace, so binding /dev/bus/usb or /dev/rfkill (privileged or not) cannot make bluetoothctl list an adapter. Supported approach: run the gateway in a VM with the USB dongle passed through (find it with lsusb on the host, then attach the USB device to the VM), or run bluetoothd on the Proxmox host and expose it to the LXC. This catalog entry installs an LXC only - there is no VM installer, and the LXC installer creates the theengs-gateway systemd unit only inside its container. On a VM, first install TheengsGateway on the VM itself (pip install TheengsGateway, see the upstream README linked in Documentation) and create and enable a theengs-gateway systemd unit there before any restart; on a fresh VM the unit does not exist yet. Once installed in the VM, confirm with 'bluetoothctl list', then restart the service with: systemctl restart theengs-gateway",
+      "type": "warning"
+    },
+    {
+      "text": "No web interface. Theengs Gateway is a headless daemon publishing to MQTT. Edit /opt/theengs-gateway/theengsgw.conf (MQTT host/port/user/pass, topics, scan settings; upstream's full option list is in its -h output), then run: systemctl restart theengs-gateway. Logs: journalctl -u theengs-gateway -f",
+      "type": "info"
+    },
+    {
+      "text": "The MQTT broker is configurable at install time with var_mqtt_host (default 127.0.0.1), var_mqtt_port (default 1883), var_mqtt_user and var_mqtt_pass, e.g. var_mqtt_host='192.168.1.10' var_mqtt_user='theengs' var_mqtt_pass='secret'. The seeded config file is mode 0600 because it can contain the broker password. Change the broker later by editing the 'host'/'port'/'user'/'pass' fields in /opt/theengs-gateway/theengsgw.conf. Tip: point it at a dedicated Mosquitto LXC on the same host network.",
+      "type": "info"
+    },
+    {
+      "text": "The service is enabled but not started by the installer; it starts on the next container reboot even without a Bluetooth adapter (the MQTT loop keeps it active but no BLE scanning happens until an adapter is present, so use restart, not enable --now, to resume scanning). Once an adapter is available, restart it with: systemctl restart theengs-gateway (BlueZ's bluetooth service is already enabled by the installer).",
+      "type": "info"
+    },
+    {
+      "text": "Updates run via /usr/bin/update inside the container: the new upstream release is built in a staging venv and run-checked before anything is swapped, your theengsgw.conf is preserved, and the previous venv stays in place until the new one passes its run check. If the service was stopped, the update leaves it stopped.",
+      "type": "info"
+    }
+  ]
+}

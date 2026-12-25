@@ -1,0 +1,54 @@
+{
+    "name": "i2pd",
+    "slug": "i2pd",
+    "categories": [4],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 7070,
+    "documentation": "https://i2pd.readthedocs.io/en/latest/user-guide/configuration/",
+    "website": "https://i2pd.website",
+    "logo": null,
+    "config_path": "/etc/i2pd/i2pd.conf",
+    "description": "i2pd is a full-featured C++ implementation of an I2P router: a privacy-preserving overlay network layer (like a slow, anonymous Tor) with end-to-end encryption. This installer runs the official upstream Debian package with the bundled systemd service and web console.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/i2pd.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 1024,
+                "hdd": 8,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "Web console at http://<IP>:7070 (bound to 0.0.0.0 by the installer, port 7070). It has no authentication by default — keep it on a trusted LAN/VLAN, or enable [http] auth in /etc/i2pd/i2pd.conf.",
+            "type": "warning"
+        },
+        {
+            "text": "Local proxies default to loopback inside the container: HTTP proxy 127.0.0.1:4444, SOCKS proxy 127.0.0.1:4447. From other LAN hosts, reach them only after binding those sections to a LAN address in /etc/i2pd/i2pd.conf — a LAN-exposed HTTP proxy is an open proxy for anyone who can reach it.",
+            "type": "warning"
+        },
+        {
+            "text": "The installer uses PurpleI2P's official Debian release .deb for this container's codename/arch (verified against the release SHA512SUMS), not Debian's older packaged i2pd (2.56.0 on trixie). The .deb ships the i2pd systemd service, /etc/i2pd/i2pd.conf and tunnels.conf, and the i2pd system user with data in /var/lib/i2pd.",
+            "type": "info"
+        },
+        {
+            "text": "First start reseeds from the I2P network and joins as a router; the web console shows router status, tunnel counts and bandwidth. Configure inbound tunnels in /etc/i2pd/tunnels.conf (defaults are commented examples).",
+            "type": "info"
+        },
+        {
+            "text": "Update with /usr/bin/update inside the container, or rerun the ct script; updates preserve /etc/i2pd/i2pd.conf and tunnels.conf.",
+            "type": "info"
+        }
+    ]
+}

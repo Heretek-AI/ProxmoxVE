@@ -1,0 +1,56 @@
+{
+    "name": "Icecast",
+    "slug": "icecast",
+    "categories": [
+        13
+    ],
+    "date_created": "2026-12-16",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 18034,
+    "documentation": "https://icecast.org/docs/",
+    "website": "https://icecast.org/",
+    "logo": null,
+    "config_path": "/opt/icecast/etc/icecast.xml",
+    "description": "Icecast (upstream 2.5.0): a streaming media server supporting Ogg (Vorbis/Theora), Opus, WebM and MP3 streams for internet radio stations or private jukeboxes. This LXC consumes the Heretek-AI/homebrew-tap standalone icecast package (tap-pkg.func, checksum-verified, no Linuxbrew; the self-locating launcher and upstream binary plus bundled libigloo/librhash/libtheora/libspeex/libcrypt/openssl@4 closure, with host libxml2/libxslt/libvorbis/libogg/libtheora/libcurl from apt) on the tap registry port 18034, loopback by default. Upstream icecast2 refuses to run as root, so the systemd unit runs as the unprivileged icecast user. The installer seeds the editable config once at /opt/icecast/etc/icecast.xml (mode 0600, stable across tap updates) with freshly generated source/relay/admin passwords and a password-free sample; a bounded GET /status-json.xsl probe gates install and update.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/icecast.sh",
+            "resources": {
+                "cpu": 1,
+                "ram": 512,
+                "hdd": 4,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "First run: there are no default application credentials and no admin account is seeded. The installer generates source, relay, and admin passwords once (openssl rand -hex 32) into /opt/icecast/etc/icecast.xml (mode 0600, owned by the unprivileged icecast service user); values are never printed by the installer. Read them there before connecting a source encoder (user 'source'); the admin interface (/admin/) uses user 'admin'. The launcher refuses to start while any placeholder password or generate marker remains.",
+            "type": "info"
+        },
+        {
+            "text": "Secrets warning: reuse exactly the same /opt/icecast/etc/icecast.xml for an existing data directory. The installer and updater preserve an existing config and never regenerate its source/relay/admin passwords or overwrite operator edits. Back up the file together with any recorded streams, and keep it private (mode 0600); anyone with the source or admin password can publish or administer streams.",
+            "type": "warning"
+        },
+        {
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18034 in plain HTTP by default (the tap formula service bind; upstream defaults to all interfaces on 8000 and Icecast has no TLS listener). For LAN or public streaming, edit <bind-address>/<port> in /opt/icecast/etc/icecast.xml (or preset var_icecast_host / var_icecast_port before creating the container only if you must bind beyond loopback), put your own TLS reverse proxy or host port-forward in front, and restart with systemctl restart icecast. Listener and source traffic (including the passwords) is plain HTTP until you add TLS.",
+            "type": "warning"
+        },
+        {
+            "text": "Service user: upstream icecast2 refuses to run as root (unless PID 1), so the systemd unit runs as the unprivileged icecast system user owning /opt/icecast/etc, /opt/icecast/var/icecast, and /opt/icecast/var/log/icecast. Logs are at /opt/icecast/var/log/icecast/ (access.log and error.log); the web status pages are at /status.xsl and /status-json.xsl on the configured bind.",
+            "type": "info"
+        },
+        {
+            "text": "Configuration and updates: <bind-address>, <port>, passwords, limits, and paths live in /opt/icecast/etc/icecast.xml (outside the versioned tap keg); apply edits with systemctl restart icecast. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 2.5.0 (the per-package icecast-latest release ships a releases-shaped manifest, so resolving 'latest' fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink the launcher, restart the service, and gate on the bounded /status-json.xsl probe, rolling back to the previous version and re-probing when the probe fails. Until the standalone icecast artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated. Icecast is distributed under the GNU GPL version 2; review upstream licensing before redistribution.",
+            "type": "info"
+        }
+    ]
+}

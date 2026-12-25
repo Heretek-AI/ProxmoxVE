@@ -1,0 +1,61 @@
+{
+  "name": "OpenUEM",
+  "slug": "openuem",
+  "categories": [
+    9,
+    25
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 1323,
+  "documentation": "https://openuem.eu/docs/Installation/Server/linux",
+  "website": "https://openuem.eu",
+  "logo": null,
+  "config_path": "/etc/openuem-server/openuem.ini",
+  "description": "OpenUEM is a self-hosted unified endpoint manager (UEM/RMM): a web console plus agent workers, NATS messaging and an OCSP responder that inventory managed endpoints, deploy software and settings, and provide remote assistance. All server components install single-host on Debian from upstream's signed apt repository (openuem-server package) with a local PostgreSQL database; managed endpoints run the separate openuem-agent package.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/openuem.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 16,
+        "os": "Debian",
+        "version": "12"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin (client certificate)",
+    "password": "changeit"
+  },
+  "notes": [
+    {
+      "text": "BLOCKING — DNS name required: OpenUEM issues the console, NATS and OCSP certificates for a DNS name, and console access by IP address fails TLS verification. Install the CT with a hostname (var_hostname) that resolves to the container (DNS or /etc/hosts entry), then open https://<hostname>:1323. The installer refuses a bare, non-resolving LXC hostname instead of minting unusable certificates.",
+      "type": "warning"
+    },
+    {
+      "text": "BLOCKING — client-certificate login: the console authenticates browsers with an X.509 client certificate, not a password. Import /etc/openuem-server/certificates/users/admin.pfx (default password: changeit) into your browser before first login. There is no username/password fallback.",
+      "type": "warning"
+    },
+    {
+      "text": "The installer provisions a local PostgreSQL instance (database and user 'openuem') and generates a random database password and a 32-character JWT key, both persisted root-only (0600) in /root/.openuem-secrets for re-runs. Certificate generation during install can take several minutes; do not interrupt it.",
+      "type": "info"
+    },
+    {
+      "text": "This CT installs the OpenUEM server only (console on port 1323, console auth on 1324, NATS on 4433, OCSP on 8000). Managed endpoints need the separate openuem-agent package from the same apt repository (or the Windows/macOS installers), enrolled with the agent certificate in /etc/openuem-server/certificates/agents/.",
+      "type": "info"
+    },
+    {
+      "text": "Back up /etc/openuem-server/certificates/ (the generated CA and all component certificates) together with the PostgreSQL database and /root/.openuem-secrets. Losing the CA means re-issuing every certificate and re-enrolling every agent.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run through apt (openuem-server from apt.openuem.eu, upstream's signed repository); /usr/bin/update stops all OpenUEM services only after the new version is confirmed available, upgrades the package (the postinst preserves openuem.ini, credentials and certificates on upgrade), then restarts each service.",
+      "type": "info"
+    }
+  ]
+}

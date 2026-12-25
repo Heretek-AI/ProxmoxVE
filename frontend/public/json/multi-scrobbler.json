@@ -1,0 +1,56 @@
+{
+    "name": "Multi-Scrobbler",
+    "slug": "multi-scrobbler",
+    "categories": [
+        13
+    ],
+    "date_created": "2026-12-15",
+    "type": "ct",
+    "updateable": true,
+    "privileged": false,
+    "interface_port": 9078,
+    "documentation": "https://docs.multi-scrobbler.app/installation/",
+    "website": "https://multi-scrobbler.app",
+    "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/multi-scrobbler.webp",
+    "config_path": "/opt/multi-scrobbler/config/config.json",
+    "description": "Multi-Scrobbler is a self-hosted bridge that watches plays from many music sources (Spotify, Jellyfin, Plex, Navidrome/Subsonic, Last.fm, ListenBrainz and more) and scrobbles them to many clients (Last.fm, ListenBrainz, Maloja, Koito and more). Upstream documents Docker as the canonical deployment, so this LXC installs Docker inside the container and runs the pinned foxxmd/multi-scrobbler image (0.21.7, digest-pinned from Docker Hub) under Docker Compose with a systemd wrapper, publishing port 9078 and persisting all configuration, credentials and data in the bind-mounted /opt/multi-scrobbler/config directory.",
+    "install_methods": [
+        {
+            "type": "default",
+            "script": "ct/multi-scrobbler.sh",
+            "resources": {
+                "cpu": 2,
+                "ram": 2048,
+                "hdd": 12,
+                "os": "Debian",
+                "version": "13"
+            }
+        }
+    ],
+    "default_credentials": {
+        "username": null,
+        "password": null
+    },
+    "notes": [
+        {
+            "text": "No sources or clients are configured by the installer and no secrets are committed. Open <IP>:9078 and add Sources and Clients in the web UI (or edit config.json and the per-source files under /opt/multi-scrobbler/config), then authorize OAuth sources such as Spotify/Last.fm via the callback links the dashboard provides. Everything in that directory (tokens, API keys, database, logs) is sensitive: back it up privately and never commit it.",
+            "type": "warning"
+        },
+        {
+            "text": "OAuth callback URLs depend on how you reach the UI. If the dashboard is not on the same machine you browse from, set BASE_URL to the address you use (for example http://<host-or-ip>:9078) in /opt/multi-scrobbler/docker-compose.yml or the service environment and recreate the stack; upstream registers the redirect URI you configure per source. A reverse proxy is recommended by upstream for connection pooling and live events.",
+            "type": "info"
+        },
+        {
+            "text": "Docker runs inside this LXC (installed by the installer, unprivileged with nesting); there is no Docker socket passthrough from the Proxmox host. The Compose stack lives in /opt/multi-scrobbler (docker-compose.yml plus a .env holding the image version/digest pin, no secrets) and is managed by the multi-scrobbler systemd service. The app container runs as its image's nonroot user (65532:65532), which owns the config bind mount.",
+            "type": "info"
+        },
+        {
+            "text": "The image is pinned in /opt/multi-scrobbler/.env as foxxmd/multi-scrobbler:0.21.7@sha256:7c4925fd2ea9e50e2ce1926a8e91e45e87a10af5806f53c60ff90018e1d54ad6 (multi-arch amd64/arm64). Updates via /usr/bin/update resolve the newest numeric tag and its published digest from Docker Hub, refuse downgrades, pull the new image before stopping anything, snapshot the config while stopped, and restore the previous pin and config if the pull, start, or /api/version readiness check fails.",
+            "type": "info"
+        },
+        {
+            "text": "Multi-Scrobbler serves plain HTTP on port 9078 and holds powerful third-party credentials (streaming and scrobble-service tokens). Keep it on a trusted LAN and put a TLS reverse proxy in front before exposing it beyond that.",
+            "type": "warning"
+        }
+    ]
+}

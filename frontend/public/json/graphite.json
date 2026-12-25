@@ -1,0 +1,60 @@
+{
+  "name": "Graphite",
+  "slug": "graphite",
+  "categories": [
+    9
+  ],
+  "date_created": "2026-12-15",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://graphite.readthedocs.io/en/latest/",
+  "website": "https://graphiteapp.org/",
+  "logo": null,
+  "config_path": "/etc/graphite/local_settings.py",
+  "description": "Graphite is the enterprise scalable realtime graphing stack: carbon-cache receives time-series over plaintext TCP line (port 2003) and pickle (port 2004) receivers and writes Whisper fixed-size database files, while graphite-web (Django) renders graphs/dashboards and serves the render API through Apache mod_wsgi as the _graphite service user on port 80. This script installs the full stack from Debian 13 trixie apt packages (graphite-carbon and graphite-web, with the exact apt candidate versions pinned at install time; trixie ships 1.1.10-2 / 1.1.10-8 against Django 4.2) instead of upstream's legacy pip/master-tarball /opt/graphite layout (PyPI graphite-web/carbon/whisper 1.1.10 dates from 2022) or the graphiteapp/graphite-statsd Docker image, which additionally bundles StatsD and is not installed here: the Debian packages ship the carbon-cache systemd unit, aligned /etc/carbon and /etc/graphite configuration (Whisper storage at /var/lib/graphite/whisper, carbon cache-query port 7002 for the webapp) and an Apache WSGI site definition. A random Django SECRET_KEY is seeded into /etc/graphite/local_settings.py when none is set, the SQLite web database is migrated as _graphite, and readiness is probed at the carbon TCP receiver and the web UI before success is reported. Grafana and Proxmox/TrueNAS can consume this instance as a Graphite datasource.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/graphite.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 12,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Security: the carbon line receiver (TCP 2003) and pickle receiver (TCP 2004) are plaintext and unauthenticated, and the web UI creates no account and has no authentication by default (the Django default ALLOWED_HOSTS is '*'). Anyone who can reach ports 2003/2004 can write metrics, including forged pickle payloads — Debian's carbon.conf keeps USE_INSECURE_UNPICKLER=False, so keep it that way and treat 2004 as trusted-senders-only. Keep this container on a trusted LAN, never expose 2003/2004 or the web UI to the internet, restrict ALLOWED_HOSTS in /etc/graphite/local_settings.py if needed, and create Django users (graphite-manage createsuperuser as _graphite) only if you enable authentication.",
+      "type": "warning"
+    },
+    {
+      "text": "Endpoints: web UI and render API at http://<container-ip>/ (port 80); metrics in at TCP 2003 (newline-delimited 'name value timestamp') and TCP 2004 (pickle). Test ingestion from another host with e.g. `printf 'servers.web01.load 0.42 %s\\n' $(date +%s) | nc <container-ip> 2003`, then query http://<container-ip>/render/?target=servers.web01.load&from=-5min&format=json (fresh points are served immediately from the carbon cache-query port 7002; flushed Whisper data follows on carbon's normal write cycle). The installer itself leaves a heretek.graphite.install_probe metric, verifies TCP 2003 accepts connections and that the web UI answers HTTP before finishing.",
+      "type": "info"
+    },
+    {
+      "text": "Debian layout is kept: /etc/carbon/carbon.conf (carbon-cache receivers, cache-query 7002, USER=_graphite) and /etc/carbon/storage-schemas.conf (default retentions: carbon.* at 60s:90d, everything else 60s:1d,5m:30d,1h:3y — changing retentions does not resize already-created .wsp files; use whisper-resize for those), /etc/graphite/local_settings.py (Django settings; the installer seeds a random SECRET_KEY only when no active key is set, the file is owned by _graphite mode 0400 via dpkg-statoverride), Apache site /etc/apache2/sites-available/graphite-web.conf (copied from the package example on fresh installs only; the stock 000-default site is disabled). Whisper data lives in /var/lib/graphite/whisper, the web database at /var/lib/graphite/graphite.db; logs via journalctl -u carbon-cache / -u apache2 and /var/log/carbon, /var/log/graphite.",
+      "type": "info"
+    },
+    {
+      "text": "Render caching is off by default (MEMCACHE_HOSTS is empty and no memcached is installed): renders hit Whisper/carbonlink directly. Install memcached + python3-memcache and set MEMCACHE_HOSTS in /etc/graphite/local_settings.py if render latency matters at scale. Fonts for Cairo graph rendering are provided by the fonts-dejavu-core package the installer adds; without any font package graphs render as broken images.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run through /usr/bin/update: apt upgrade of graphite-web, graphite-carbon, apache2 and libapache2-mod-wsgi-py3 (--only-upgrade, --force-confold so /etc/graphite and /etc/carbon operator edits are kept), the Django migration re-run as _graphite with the web tier stopped, then carbon-cache/apache2 restarted and re-probed only if they were running before. Back up /etc/graphite, /etc/carbon and /var/lib/graphite (Whisper data + graphite.db) before updating.",
+      "type": "info"
+    },
+    {
+      "text": "E2E waiver: the dockur/proxmox harness caps test containers at 1 GB RAM / 8 GB disk (VAR_RAM/VAR_DISK defaults in run-ct-test.sh), below this script's defaults (2 GB RAM / 12 GB disk, sized for Whisper retention growth on the default storage schemas), so provision the E2E container with overrides or expect resource pressure. This installer was verified statically (ShellCheck at warning severity; the Debian trixie package contents, systemd units, ports and default configuration were inspected before writing it) and was not exercised end-to-end in the harness locally — see the PR body for exactly what was and was not run.",
+      "type": "warning"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+[Unit]
+Description=Heretek factory read-only GitHub API caching proxy
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/factory/src
+Environment=FACTORY_GH_CACHE_HOST=192.168.31.150
+Environment=FACTORY_GH_CACHE_PORT=8081
+Environment=FACTORY_GH_CACHE_DIR=/var/cache/factory-gh-api
+Environment=FACTORY_GH_CACHE_TTL=600
+Environment=FACTORY_GH_CACHE_MAX_BYTES=10485760
+Environment=FACTORY_GH_TOKEN_FILE=/etc/factory/github-token.env
+ExecStartPre=/usr/bin/install -d -m 0750 /var/cache/factory-gh-api
+ExecStart=/usr/bin/python3 /opt/factory/src/gh_api_cache.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

@@ -164,6 +164,42 @@ Created `/root/.config/heretek-admin/greenfield-backup/` (`0700` dir, `0600` fil
 - Verify Hatchet Lite compose, ports, auth, and `hatchet-sdk` v1 API syntax (research spike running under `/tmp/factory-spike/research-hatchet/`).
 - Verify upstream vs legacy deltas and tap structure (analysis under `/tmp/factory-spike/repo-analysis.md`).
 
-## M1 — Decommission Legacy Factory Nodes (pending)
+## M1 — Decommission Legacy Factory Nodes (2026-12-25T00:45Z)
+
+All legacy factory guests were stopped before M1 (PVE task history `2026-12-25T00:24:39Z`); M1 destroyed them with `--purge` after saving configs to `greenfield-backup/legacy-configs/`.
+
+Executed:
+
+- `pct destroy 124 --purge` (removed `vm-124-disk-0`), `pct destroy 126 --purge` (removed `vm-126-disk-0`).
+- `qm destroy 141 --purge` through `qm destroy 148 --purge` (removed `vm-141-disk-0` + snapshot `snap_vm-141-disk-0_clean`, and `vm-142`..`vm-148` disks).
+- Deleted legacy OpenCode automation `aut_2a9e173b6001jj4FPrhFaBkQr2` (`Factory Soak Monitor`, was active); `automation.list` now returns `[]`.
+- Removed `/etc/cron.d/factory-control-backup`; archived `/usr/local/bin/backup-factory-control.sh*` under `greenfield-backup/`. No references remain in `/etc/cron*`, `/etc/systemd/system`, or `/usr/local/bin`.
+- Removed stale per-guest firewall files `124.fw`, `126.fw` and their backups.
+- Did **not** touch VM 110 (`k3s-obot`, stopped, non-factory) or any production LXC.
+
+Post-M1 verification:
+
+```text
+$ pct list
+102 identity running; 104 ai-gateway running; 106 ops-soc running; 115 vintagestory running;
+116 vpn-egress running; 120 dns running; 121 caddy running; 122 gitea running; 123 patchmon running;
+125 mcphub running; 136 headscale running
+
+$ qm list
+      VMID NAME                 STATUS     MEM(MiB)   BOOTDISK(GiB) PID
+       110 k3s-obot             stopped    16384             64.00 0
+
+$ free -h
+               total        used        free      shared  buff/cache   available
+Mem:           123Gi        22Gi        78Gi       6.0Gi        29Gi       101Gi
+Swap:          8.0Gi       1.7Gi       6.3Gi
+
+$ pvesm status
+Name             Type     Status     Total (KiB)      Used (KiB) Available (KiB)        %
+local             dir     active        98497780        29587756        63860476   30.04%
+local-lvm     lvmthin     active      3746553856       471316475      3275237380   12.58%
+```
+
+Memory note: because legacy nodes were already stopped before M1, their guest RAM had already been returned by the time of M0 (`104Gi` available). M1's direct reclaim is disk: thin-LVM allocation fell from `923525525 KiB` to `471316475 KiB` (~452.2 GB / 431 GiB allocated), and `local-lvm` utilization dropped `24.65% -> 12.58%`. Available RAM after M1 is `101Gi`; production LXCs all remain `running`.
 
 > Legacy pre-greenfield notes from `0a1fe673` are preserved verbatim in `docs/NOTES-archive-v1.md`.

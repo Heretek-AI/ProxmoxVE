@@ -1,195 +1,169 @@
-# Implementation Notes — feat/request-sync-tap-ci
+# Greenfield Software Factory — Ground Truth & Milestone Log
 
-Log of discoveries and verification results per milestone. See
-`docs/IMPLEMENTATION_PROMPT.md` for the brief and `docs/ARCHITECTURE_SPEC.md`
-for the contract. Branch: `feat/request-sync-tap-ci`.
+> Running log of verified host facts, live discrepancies, spikes, and milestone evidence.
+> Never records secret values. All timestamps UTC unless noted.
 
-## Environment (verified 2026-12-14)
+## M0 — Ground-Truth Spike & Sacred Asset Backup (2026-12-25)
 
-- Python 3.13.5, bash 5.2.37, jq 1.7, zstd 1.5.7, gh 2.46.0.
-- `shellcheck` was not installed; installed via `apt-get install -y shellcheck`
-  (0.10.0) for local verification. CI uses the runner image's shellcheck.
-- PyYAML 6.0.2 available locally for YAML parse checks.
-- Existing Heretek workflows: `heretek-close-discussion.yml`,
-  `heretek-frontend.yml`, `heretek-pr-checks.yml`,
-  `heretek-sync-standalone.yml`, `heretek-upstream-sync.yml`,
-  `heretek-upstream-workflows.yml`.
-- `tests/libosmos/` already exists (Heretek-owned test suite). `heretek/` and
-  `tests/heretek/` do not exist yet and are created by Milestones 2/7.
-- No upstream remote configured (only `origin` Heretek-AI/ProxmoxVE); the
-  Milestone 1 guard check therefore uses a local filename proxy (see below).
-- `ct/caddy.sh`, `install/caddy-install.sh`, `vm/re-agent-vm.sh` all present
-  (used as E2E smoke fallback references in Milestone 6).
+### Host ground truth (captured `2026-12-25T00:38Z`, rechecked `00:41Z`)
 
-## Milestone 1 — Fix heretek-upstream-sync.yml SHA pin
+```text
+$ hostname
+evileye
+$ pveversion
+pve-manager/9.3.1/4cbab754a7da645d (running kernel: 7.0.14-36-pve)
+$ free -h
+               total        used        free      shared  buff/cache   available
+Mem:           123Gi        19Gi        82Gi       3.1Gi        25Gi       104Gi
+Swap:          8.0Gi       1.7Gi       6.3Gi
+$ pvesm status
+Name             Type     Status     Total (KiB)      Used (KiB) Available (KiB)        %
+local             dir     active        98497780        29213500        64234732   29.66%
+local-lvm     lvmthin     active      3746553856       923525525      2823028330   24.65%
+$ pvesh get /cluster/nextid
+100
+```
 
-- Changed `.github/workflows/heretek-upstream-sync.yml:42` from
-  `actions/checkout@v5` to
-  `actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5`
-  (same pin already used in `heretek-pr-checks.yml:22,47`).
-- Acceptance: `grep -n 'actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09' .github/workflows/heretek-upstream-sync.yml`
-  → `42: - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5` (exit 0).
-- YAML parse of both `heretek-upstream-sync.yml` and `heretek-pr-checks.yml`: OK.
-- Upstream-file guard: `heretek-pr-checks.yml` compares against merge-base with
-  `community-scripts/ProxmoxVE` `main`, which requires network fetch of the
-  upstream remote (not configured locally). Verified locally that the only
-  modified file is the Heretek-owned `.github/workflows/heretek-upstream-sync.yml`
-  (`heretek-*.yml` is Heretek-owned per `docs/FORK.md`); no `ct/`, `install/`,
-  `vm/`, or non-prefixed workflow files touched. Full guard runs in CI.
+Storage pools verified live:
 
-## Milestone 2 — heretek/scripts/sync_discussions.py
+| Pool | Type | Content | Notes |
+| --- | --- | --- | --- |
+| `local` | dir | ISO, vztmpl, backups, snippets | `/var/lib/vz` |
+| `local-lvm` | lvmthin | rootdir, images | thin LVM for LXC rootfs and VM disks |
 
-- Stdlib-only engine (`urllib.request`, no pip installs, no shell): GraphQL
-  pagination over `discussions(first: 50, categoryId: DIC_kwDONJEens4Cj7x1,
-  states: [OPEN]/[CLOSED])`, template-section parsing for all 8 headings in
-  `.github/DISCUSSION_TEMPLATE/request-script.yml`, star parsing
-  (`15,000`→15000, `1.2k`→1200, `900`→900, `N/A`→None).
-- Labels: always `upstream-request` plus exactly one eligibility label —
-  `upstream-wontdo` (wontfix/not planned/out of scope/duplicate),
-  `upstream-deferred` (deferred/on hold/needs info or unknown stars),
-  `upstream-eligible` (stars ≥ 1000), else `upstream-ineligible`.
-- Matching is by `<!-- upstream-discussion:<number> -->` marker only, never
-  title. Auto-close when `ct/<slug>.sh`/`vm/<slug>-vm.sh` exists locally or
-  the upstream discussion is closed/answered.
+```text
+$ ls -la /var/lib/vz/template/cache/
+total 1999320
+drwxr-xr-x 2 root root      4096 Dec 23 17:54 .
+drwxr-xr-x 4 root root      4096 Oct 23 07:36 ..
+-rw-r--r-- 1 root root  83319024 Sep 30  2025 almalinux-10-default_20250930_amd64.tar.xz
+-rw-r--r-- 1 root root   3460064 Nov  5 05:03 alpine-3.24-default_20261105_amd64.tar.xz
+-rw-r--r-- 1 root root 145902106 Apr 20  2026 archlinux-base_20260420-1_amd64.tar.zst
+-rw-r--r-- 1 root root  86540368 Jul 12 23:11 centos-10-stream-default_20260713_amd64.tar.xz
+-rw-r--r-- 1 root root 343736320 Dec 12 16:32 debian-13-genericcloud-amd64.qcow2
+-rw-r--r-- 1 root root 407306240 Oct 24 16:27 debian-13-nocloud-amd64.qcow2
+-rw-r--r-- 1 root root 129954319 Jul 14 10:37 debian-13-standard_13.6-1_amd64.tar.zst
+-rw-r--r-- 1 root root 115968289 Sep 11  2024 devuan-5.0-standard_5.0_amd64.tar.gz
+-rw-r--r-- 1 root root  96761508 Jan 15  2026 fedora-43-default_20260115_amd64.tar.xz
+-rw-r--r-- 1 root root 246514916 May  8  2025 gentoo-current-openrc_20250508_amd64.tar.xz
+-rw-r--r-- 1 root root 120295052 May  7  2025 openeuler-25.03-default_20250507_amd64.tar.xz
+-rw-r--r-- 1 root root  41811636 Jan 15  2026 opensuse-16.0-default_20260116_amd64.tar.xz
+-rw-r--r-- 1 root root  84067256 Sep 30  2025 rockylinux-10-default_20251001_amd64.tar.xz
+-rw-r--r-- 1 root root 141589318 May  7  2024 ubuntu-24.04-standard_24.04-2_amd64.tar.zst
 
-## Milestone 3 — .github/workflows/heretek-sync-discussions.yml
+$ ls -la /var/lib/vz/template/iso/
+total 3532500
+drwxr-xr-x 2 root root       4096 Dec 23 09:04 .
+drwxr-xr-x 4 root root       4096 Oct 23 07:36 ..
+-rw-r--r-- 1 root root 1809186816 Dec 23 09:04 proxmox-ve_9.3-1-auto.iso
+-rw-r--r-- 1 root root 1808074752 Dec 23 09:00 proxmox-ve_9.3-1.iso
 
-- `schedule: cron "0 */6 * * *"` + `workflow_dispatch`; permissions
-  `contents: read`, `issues: write` (only `GITHUB_TOKEN`); repo guard
-  `github.repository == 'Heretek-AI/ProxmoxVE'`; `concurrency` group prevents
-  overlapping runs. Steps: SHA-pinned `actions/checkout`, SHA-pinned
-  `actions/setup-python`, then `python3 heretek/scripts/sync_discussions.py`.
-- Acceptance: `yaml.safe_load` parses (permissions `{'contents': 'read',
-  'issues': 'write'}`, cron `0 */6 * * *`); checkout pin present (1 match).
+$ ls -la /srv/pve-cache/vztmpl
+# 13 system templates, including the only Debian 12 template on the host:
+#   debian-12-standard_12.12-1_amd64.tar.zst (123731847 bytes)
+#   debian-13-standard_13.6-1_amd64.tar.zst (129954319 bytes)
+#   ubuntu-24.04-standard_24.04-2_amd64.tar.zst (141589318 bytes)
+#   alpine-3.24-default_20261105_amd64.tar.xz (3460064 bytes) + 9 others
 
-## Milestone 4 — heretek/lib/tap-pkg.func & check_tap_manifest.py
+$ pct list
+VMID       Status     Lock         Name
+102        running                 identity
+104        running                 ai-gateway
+106        running                 ops-soc
+115        running                 vintagestory
+116        running                 vpn-egress
+120        running                 dns
+121        running                 caddy
+122        running                 gitea
+123        running                 patchmon
+124        stopped                 factory-control
+125        running                 mcphub
+126        stopped                 factory
+136        running                 headscale
 
-- `tap-pkg.func`: `tap_pkg_install` / `tap_pkg_update` / `tap_pkg_rollback`.
-  Strict allowlist (`^[a-z0-9][a-z0-9._-]{0,63}$`, no `..`/leading dot) on
-  pkg/version/arch; `flock -n` on `/opt/<pkg>/.update.lock`; downloads
-  `manifest.json` + `.tar.zst` + `SHA256SUMS` from
-  the immutable `<pkg>-<version>` release resolved from the registry
-  version in `pkg/packages.json` (legacy latest bases and `TAP_RELEASE_BASE`
-  overrides translated); refuses install when SHA256SUMS and manifest disagree
-  or when no checksum is recorded; verifies sha256 before extraction;
-  extracts to staging then renames; atomic `current` symlink swap via
-  `.current.new` + `mv -Tf`; outgoing version preserved in `.previous`.
-- `check_tap_manifest.py`: contract v1 validator (`schema == 1`, non-empty
-  `packages`/`artifacts`, name/version/arch allowlist, 64-hex sha256,
-  `file == <name>-<version>-<arch>.tar.zst`); duplicates are warnings unless
-  `--strict-duplicates`; exit 0/1/2.
-- Acceptance: `bash -n` + `shellcheck --severity=warning` exit 0;
-  `py_compile` exit 0.
-- Local smoke (scratch `/tmp/opencode/taprel`, `file://` base): install
-  1.0.0 → update 2.0.0 (`.previous=1.0.0-x86_64`) → rollback → 1.0.0;
-  `../evil` refused; corrupted SHA256SUMS refused (`manifest/SHA256SUMS
-  mismatch`); held `flock` refuses concurrent install, succeeds after release.
+$ qm list
+      VMID NAME                 STATUS     MEM(MiB)   BOOTDISK(GiB) PID
+       110 k3s-obot             stopped    16384             64.00 0
+       141 factory-pve          stopped    16384            100.00 0
+       142 factory-pve-2        stopped    16384            100.00 0
+       143 factory-pve-3        stopped    16384            100.00 0
+       144 factory-pve-4        stopped    16384            100.00 0
+       145 factory-pve-5        stopped    16384            100.00 0
+       146 factory-pve-6        stopped    16384            100.00 0
+       147 factory-pve-7        stopped    16384            100.00 0
+       148 factory-pve-8        stopped    16384            100.00 0
+```
 
-## Milestone 5 — heretek/tests/e2e/ dockur/proxmox harness
+### Live discrepancies vs prompt / stale notes
 
-- `bootstrap-dockur-pve.sh`: idempotent `/etc/pve/storage.cfg` (`dir: local`
-  → `/var/lib/vz`, content `images,rootdir,vztmpl,iso,backup`), `/dev/loop0..7`
-  creation, `securityfs` mount with `lxc.apparmor.profile = unconfined`
-  fallback appended once to the LXC common config.
-- `run-ct-test.sh <ct_script> [probe_cmd]`: runs the script with the full
-  unattended contract (`mode=default`, `PHS_SILENT=1`,
-  `TERM=xterm-256color`, `SSH_CLIENT=""`, `var_timezone=UTC`, `var_brg=vmbr0`,
-  `var_net=dhcp`, `var_unprivileged=1`, `var_verbose=yes`, `</dev/null`),
-  discovers the created CTID via `pct list` delta (upstream core allocates
-  its own next-free ID — do not assume a fixed ID), verifies `running`,
-  probes via `pct exec`, runs in-CT `/usr/bin/update`, and always tears down
-  only the CT that run created (EXIT trap; never destroys pre-existing CTs).
-- Acceptance: `bash -n` + `shellcheck --severity=warning heretek/tests/e2e/*.sh`
-  exit 0. No-arg invocation exits 1 with usage.
-- Live observation (host evileye, *not* dockur — local sandbox has real PVE):
-  `ct/caddy.sh` under the unattended env created CT 100, deployed Caddy, then
-  failed on its interactive xCaddy prompt (`read` on `</dev/null`) — that
-  script needs a non-interactive default or a probe-tolerant path; harness
-  teardown correctly refused to destroy the pre-existing-ID CT in that first
-  (buggy) version. The delta-discovery fix above is verified by code
-  inspection + lint; a full live re-run was not repeated to avoid churning
-  host containers. Dockur-on-`ubuntu-latest` remains `not verified` live
-  (see Milestone 6 fail-fast checks).
+- Legacy factory guests (`124`, `126`, `141–148`) were **already stopped** when this run began. PVE task history timestamps the stops to `2026-12-25T00:24:39Z` (before M1 started). They still exist and must be destroyed in M1.
+- `/root/.config/heretek-factory/` does not exist on the host. GitHub App material lives at `/root/.config/heretek-admin/factory-github-app.env` and `/root/.config/heretek-admin/factory-github-app.pem`; LXC 124 had a second copy under `/root/.config/heretek-factory/` and `/etc/factory-control/`.
+- GitHub App `heretek-factory` is still installed on the org (`app_id=6373613`, installation `196833900`, `repository_selection=selected`).
+- LXC 124 is `factory-control` (`192.168.31.75`), LXC 126 is `factory` (`192.168.31.74`) — existing PVE IDs. Greenfield uses `150–153`, currently unallocated; `pvesh get /cluster/nextid` returns 100, so all create commands must pass explicit VMIDs.
+- `/var/lib/vz/template/cache/` lacks Debian 12; `/srv/pve-cache/vztmpl/` holds `debian-12-standard_12.12-1_amd64.tar.zst` plus 12 other templates. Existing PVE directory mappings: `vztmpl-cache` -> `/srv/pve-cache/vztmpl`, `tap-pkg-cache` -> `/srv/pve-cache/tap-pkg`.
+- A prebuilt `proxmox-ve_9.3-1-auto.iso` already exists, but its embedded answer file is hard-coded for legacy VM 141 (`fqdn=factory-pve`, `10.99.0.141/24`, MAC `bc241153fccc`, host key `root@evileye-factory`). New answer files/ISOs are required for 152 and 153.
+- `npm` was not installed on the host. `corepack` 0.24.0 exists; `corepack enable npm` exposed `/usr/bin/npm` (12.2.3; warns it does not officially support Node v20.19.2 but works). Host Node is `v20.19.2`, Python `3.13.5`, `uv` absent.
+- Current `sandbox_iso` nftables (`/etc/nftables.d/sandbox-iso.nft`) allows only Caddy `.40` and legacy control `.75` inbound to `.141` and blocks all LAN/Tailnet from `10.99.0.0/24`. M2 must add narrow host-firewall rules for `150 -> 151/152/153:22`, `151 -> 150` Hatchet, `151 -> 104:20128`, workers on `152/153 -> 150` Hatchet, and per-host egress lockdown for `151`; otherwise the M2 acceptance checks cannot pass.
+- Auto-install ISO inspection (password hash redacted) confirmed `proxmox-auto-install-assistant` works and ISO fetch mode is embedded `iso`.
 
-## Milestone 6 — .github/workflows/heretek-script-test.yml
+### Preserved frontend
 
-- Triggers: `pull_request` (paths `ct/**`, `install/**`, `vm/**`,
-  `heretek/**`, `tests/heretek/**`, self), nightly `schedule`
-  (`17 3 * * *`), `workflow_dispatch` with `runner`
-  (`ubuntu-latest`|`self-hosted`) and optional `ct_script` inputs.
-- `static-gates`: SHA-pinned checkout/setup-python, shellcheck
-  (`--severity=warning --exclude=SC1090`) over Heretek shell files,
-  `python3 -B -m unittest discover -s tests/heretek`, py_compile of both
-  Python helpers.
-- `dockur-e2e`: fails fast with an explicit diagnostic if `/dev/kvm` or
-  `/dev/fuse` is missing (REQUIRE_KVM=N hint, re-dispatch `self-hosted`);
-  chooses the changed `ct/*.sh` or falls back to `ct/caddy.sh`; starts
-  `dockurr/proxmox` privileged with KVM/FUSE + checkout bind-mounted at
-  `/work`, waits for guest `pct`, runs bootstrap + `run-ct-test.sh`, always
-  removes the container. Permissions: `contents: read` only; no
-  `pull_request_target`, no secrets.
-- Acceptance: YAML parses; permissions `{'contents': 'read'}`; all `uses:`
-  are 40-char SHA pins (`fbc6f39…`, `a26af69…`). Live dockur execution on
-  `ubuntu-latest` remains `not verified` (Phase 3 caveat); the preflight
-  diagnostic covers the expected failure mode.
+Copied from `0a1fe67328bddad223b8a80440a1a4728b6e195b` into `/tmp/factory-spike/preserved-frontend/`:
 
-## Milestone 7 — Unit tests (tests/heretek/) & final verification
+- `frontend/` (Next.js `16.4.6`, App Router static export, `output: "export"`, `basePath: "/ProxmoxVE"`, `trailingSlash: true`, React `19.2.3`, Tailwind `3.4.17`)
+- `.github/workflows/heretek-frontend.yml` (JSON validation, Bun install `--frozen-lockfile`, `bun run build`, Pages deploy of `frontend/out`)
 
-- `tests/heretek/test_sync_discussions.py` (24 tests): template parsing
-  (all 8 sections, missing/unknown headings), star parsing, slugify,
-  marker extraction, label mapping (eligible/ineligible/wontdo/deferred/
-  unknown-stars), plan create/update/unchanged, auto-close on
-  script-exists/upstream-closed/upstream-answered, title-only non-match,
-  PR filtering, deterministic ordering, real-repo slug scan.
-- `tests/heretek/test_check_tap_manifest.py` (13 tests): valid manifest,
-  artifacts alias, schema errors, empty packages, sha256 format (incl.
-  uppercase rejection), filename contract, traversal names, `latest`
-  rejection, duplicate warn-vs-strict, non-object entries.
-- `tests/heretek/test_tap_pkg.py` (9 tests): drives the real `tap-pkg.func`
-  against a fake `file://` release — install, latest-resolution, checksum
-  mismatch refusal, atomic upgrade + rollback (`.previous` preserved),
-  rollback-without-previous failure, traversal/invalid-version refusal,
-  `flock` contention refusal then success after release.
-- Bugs found by the new tests and fixed in Milestones 2/4 code:
-  1. `tap-pkg.func` `_tap_pkg_resolve_version` jq program indexed the
-     filtered array with `.version` (jq error on `latest` installs);
-     fixed with `map(.version // empty) | .[] | tostring`.
-  2. `sync_discussions.py` `parse_template_body` absorbed unknown `###`
-     headings into the previous section; fixed so any `###` heading ends
-     the current section.
-- Acceptance (verbatim):
-  - `python3 -B -m unittest discover -s tests/heretek -p 'test_*.py' -v`
-    → `Ran 46 tests in 0.898s` / `OK`.
-  - `python3 -B -m unittest discover -s tests/libosmos -p 'test_*.py'`
-    → `Ran 76 tests in 12.037s` / `OK`. (Initially failed with 187 errors
-    because Bubblewrap containment was unavailable in the sandbox; after
-    `apt-get install -y bubblewrap` the suite passes unchanged — the
-    suite itself was not modified.)
-  - `git diff --check` → exit 0.
-  - `shellcheck --severity=warning --exclude=SC1090` over all Heretek
-    shell files → exit 0; all 8 `heretek-*.yml` workflows parse as YAML.
-  - `git diff --name-only main..HEAD` lists only Heretek-owned paths
-    (`.github/workflows/heretek-*.yml`, `docs/**`, `heretek/**`,
-    `tests/heretek/**`, including the brief commit's
-    `docs/ARCHITECTURE_SPEC.md` / `docs/IMPLEMENTATION_PROMPT.md`) — no
-    upstream-owned file modified, per `docs/FORK.md`.
+Exact verified build command and result in `/tmp/factory-spike/preserved-frontend/frontend`:
 
-## Definition of Done
+```text
+$ npm --version
+12.2.3
+$ npm ci && npm run build
+... exit=0
+✓ Generating static pages using 20 workers (461/461) in 2.5s
+```
 
-- [x] `heretek-upstream-sync.yml` `actions/checkout` SHA-pinned
-- [x] `heretek/scripts/sync_discussions.py` + `heretek-sync-discussions.yml`
-      implemented and tested
-- [x] `heretek/lib/tap-pkg.func` + `heretek/scripts/check_tap_manifest.py`
-      implemented and tested
-- [x] `heretek/tests/e2e/` + `heretek-script-test.yml` implemented and linted
-      (live dockur-on-ubuntu run: not verified — preflight fails fast)
-- [x] `tests/heretek/` (46) and `tests/libosmos/` (76) suites pass
-- [x] `shellcheck` and `git diff --check` pass
-- [x] `docs/NOTES.md` updated with verification evidence
-- CLI: `--dry-run`, `--max-pages N`, `--fixture <path>` (offline planning),
-  `--repo-root`. Live mode uses `GITHUB_TOKEN` and ensures the 5 labels.
-- Acceptance: `python3 -B -m py_compile heretek/scripts/sync_discussions.py`
-  exits 0. Fixture dry-run (scratch `/tmp/opencode/syncfixture/fixture.json`):
-  `create=1 (101 MyApp, eligible), update=1 (102 TinyTool→#5001),
-  close=2 (103 Caddy script-exists via ct/caddy.sh, 104 upstream-answered)`,
-  and a second run is byte-identical (deterministic). No `shell=True` in file.
+(Initial run used `corepack npm ci` / `corepack npm run build`; after `corepack enable npm`, the exact `npm ci && npm run build` sequence was rerun and exited `0`.)
+
+Verified data loading paths:
+
+- `frontend/src/lib/catalog.ts`: `const jsonDir = path.resolve("public/json")`; loads `metadata.json`, `github-versions.json`, and every other `public/json/*.json` as a `Script` at **build time**; skip set is `metadata.json`, `version.json`, `versions.json`, `github-versions.json` (so `status.json` must be added to `skipFiles` or it will be parsed as an app).
+- `frontend/src/lib/script-meta.ts`: metadata links point to `frontend/public/json/<slug>.json`.
+- Static copy / API routes read `public/json` at build (`src/app/api/{categories,versions,github-versions}/route.ts`).
+- New `frontend/public/json/status.json` therefore has to be read explicitly by UI code and excluded from the generic catalog scan.
+
+### Upstream + working repos
+
+- `community-scripts/ProxmoxVE` cloned to `/tmp/factory-spike/upstream-pve`; live `main` at clone time: `98941eedd1b2df7574825d91a776dcb6191abb4c`.
+- Working repo: `/root/work/greenfield/ProxmoxVE` (branch `feat/greenfield-v2` from `0a1fe673`).
+- Local + remote archive branch `archive/legacy-v1`:
+
+```text
+$ git rev-parse archive/legacy-v1
+0a1fe67328bddad223b8a80440a1a4728b6e195b
+$ git rev-parse HEAD
+0a1fe67328bddad223b8a80440a1a4728b6e195b
+```
+
+- Working repo for tap: `/root/work/greenfield/homebrew-tap` (main `a37f9f9e0bd907f4732d1cb33639b8114b36ac5c`; `feat/decouple-proxmoxve` created in M4).
+
+### Sacred asset backups
+
+Created `/root/.config/heretek-admin/greenfield-backup/` (`0700` dir, `0600` files; contents not logged):
+
+- `factory-github-app.env`, `factory-github-app.pem` (host GitHub App credentials)
+- `factory-vm141-canvas.env`, `factory-vm141-omniroute.env` (scoped OmniRoute key env; values never printed)
+- `lxc124/root-config/heretek-factory/{app.env,app.pem}` and `lxc124/etc-factory-control/{automation.env,runner.env,server.env}` — copied from mounted LXC 124 rootfs before destroy, then unmounted.
+- `omniroute-factory-key-metadata.json` — non-secret metadata read-only from LXC 104 `/opt/ai-gateway/data/storage.sqlite` (`api_keys` table, secret columns excluded):
+  - `factory-vm141` id `0337e921-832a-4c3c-85ea-3740784c713a`: active, `model_access_mode=restricted`, `allowed_models=[]`, `allowed_combos=["factory"]`, `scopes=["self:usage"]`.
+  - `factory-vm141-canvas` id `fd0f232b-da4d-408f-a8bc-565d370e8996`: active, restricted to combo `factory`, `allow_auto_combos=1`.
+
+### Open questions / next verification
+
+- Verify `omk` install/flags and OpenCode v2 availability (research spike running under `/tmp/factory-spike/research-omk/`).
+- Verify Hatchet Lite compose, ports, auth, and `hatchet-sdk` v1 API syntax (research spike running under `/tmp/factory-spike/research-hatchet/`).
+- Verify upstream vs legacy deltas and tap structure (analysis under `/tmp/factory-spike/repo-analysis.md`).
+
+## M1 — Decommission Legacy Factory Nodes (pending)
+
+> Legacy pre-greenfield notes from `0a1fe673` are preserved verbatim in `docs/NOTES-archive-v1.md`.

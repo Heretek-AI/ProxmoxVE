@@ -11,6 +11,10 @@ Runs on factory-core (LXC 150) as ``factory-orchestrator.service`` and exposes:
   gating the candidate commit on an exact-SHA shard PASS, and flipping the
   manifest only on PASS.  Exhaustion records ``FAIL_DETAP`` (no PR).
 * ``agent_fix`` (R5): the same evidence-gated loop for one ``FAIL_*`` app.
+* ``build_from_issue`` / ``issue_intake_poll`` (Phase 5): autonomously pick up
+  mirrored ``upstream-rejected`` and ``upstream-unanswered`` GitHub issues,
+  gate candidates on exact-SHA Proxmox shards, open PRs with ``--auto --squash``,
+  or mark ``factory:blocked`` on exhaustion.
 
 (The former upstream_sync workflow was dropped when the repository was
 scoped to Heretek-only apps.)
@@ -55,8 +59,12 @@ try:
     from models import (
         AgentFixInput,
         AgentFixResult,
+        BuildFromIssueInput,
+        BuildFromIssueResult,
         DetapRebuildInput,
         DetapRebuildResult,
+        IssueIntakePollInput,
+        IssueIntakePollResult,
         MatrixInput,
         MatrixResult,
         PrepareCandidateInput,
@@ -65,8 +73,12 @@ try:
 except ImportError:  # --dry-run on hosts without pydantic; models only needed live
     AgentFixInput = None  # type: ignore[assignment,misc]
     AgentFixResult = None  # type: ignore[assignment,misc]
+    BuildFromIssueInput = None  # type: ignore[assignment,misc]
+    BuildFromIssueResult = None  # type: ignore[assignment,misc]
     DetapRebuildInput = None  # type: ignore[assignment,misc]
     DetapRebuildResult = None  # type: ignore[assignment,misc]
+    IssueIntakePollInput = None  # type: ignore[assignment,misc]
+    IssueIntakePollResult = None  # type: ignore[assignment,misc]
     MatrixInput = None  # type: ignore[assignment,misc]
     MatrixResult = None  # type: ignore[assignment,misc]
     PrepareCandidateInput = None  # type: ignore[assignment,misc]
@@ -78,6 +90,27 @@ from fix_agent import (
     find_tap_references,
     initial_report,
     run_with_retries_async,
+)
+from issue_intake import (
+    DEFAULT_BATCH_SIZE,
+    DEFAULT_MAX_OPEN_PRS,
+    FACTORY_LABEL_BLOCKED,
+    FACTORY_LABEL_IN_PROGRESS,
+    FACTORY_LABEL_PR_OPEN,
+    build_new_app_goal,
+    fetch_issue,
+    fetch_open_factory_prs,
+    fetch_open_intake_issues,
+    fetch_source_repo_context,
+    github_file_exists_ct,
+    is_issue_eligible,
+    load_reference_skeleton,
+    open_pr_head_branches,
+    parse_heretek_intake,
+    plan_intake_batch,
+    post_issue_comment,
+    update_issue_labels,
+    validate_slug,
 )
 from prune_factory_runs import prune_core
 from scope import load_manifest, partition_requested, select_apps
@@ -134,6 +167,21 @@ def _load_fresh_github_token() -> str:
         except OSError as exc:
             LOG.warning("failed reading %s: %s", token_file, exc)
     return os.environ.get("GH_TOKEN", "").strip()
+
+
+def _resolve_main_head_sha() -> str:
+    """Resolve the current HEAD commit SHA of ``main`` via git ls-remote or local HEAD."""
+    rc, out = _run_cmd(["git", "ls-remote", REPO_URL, "refs/heads/main"], timeout=30)
+    if rc == 0 and out.strip():
+        sha = out.strip().split()[0]
+        if re.fullmatch(r"[0-9a-f]{40}", sha):
+            return sha
+    rc, out = _run_cmd(["git", "rev-parse", "HEAD"], timeout=30)
+    if rc == 0 and out.strip():
+        sha = out.strip().splitlines()[-1]
+        if re.fullmatch(r"[0-9a-f]{40}", sha):
+            return sha
+    return ""
 
 
 def _bot_git_env() -> dict[str, str]:
@@ -506,8 +554,8 @@ def _normalize_child_result(
     return normalized
 
 
-def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any]:
-    """Build the matrix_run, detap_rebuild, and agent_fix workflows."""
+def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
+    """Build the matrix_run, run-ct-app, detap_rebuild, agent_fix, build_from_issue, and issue_intake_poll workflows."""
     if hatchet is None or DesiredWorkerLabel is None:
         raise RuntimeError("hatchet_sdk is not installed; cannot build workflows")
 
@@ -825,7 +873,12 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any]:
                 "classification": prep_out.get("classification") or fail,
             }
 
-        branch = str(prep_out.get("branch") or f"factory/{kind.split('_')[0]}-{stamp}")
+        default_branch = (
+            f"factory/issue-{issue_number}-{app}"
+            if kind == "build_from_issue" and issue_number is not None
+            else f"factory/{kind.split('_')[0]}-{stamp}"
+        )
+        branch = str(prep_out.get("branch") or default_branch)
         prepared = await asyncio.to_thread(
             _fetch_and_clone_candidate_bundle,
             remote_bundle_path=str(prep_out["bundle_path"]),
@@ -1058,12 +1111,364 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any]:
             error=report.get("error"),
         )
 
-    return matrix_run, child_run_ct, detap_rebuild, agent_fix
+    # --- Phase 5: build_from_issue + issue_intake_poll ---
+    intake_slot_pools: dict[str, asyncio.Queue[int]] = {}
+
+    def _get_intake_slot_pool(lane: str) -> asyncio.Queue[int]:
+        key = "slow" if lane == "slow" else "fast"
+        if key not in intake_slot_pools:
+            q: asyncio.Queue[int] = asyncio.Queue()
+            for slot_no in (range(1, 7) if key == "fast" else (7, 8)):
+                q.put_nowait(slot_no)
+            intake_slot_pools[key] = q
+        return intake_slot_pools[key]
+
+    build_issue_kwargs: dict[str, Any] = {
+        "name": "build_from_issue",
+        "description": "Build, pre-gate, E2E-verify, and open PR for a mirrored GitHub issue",
+        "input_validator": BuildFromIssueInput,
+        "task_defaults": TaskDefaults(
+            execution_timeout=timedelta(hours=12),
+            schedule_timeout=timedelta(hours=1),
+        ),
+    }
+    if ConcurrencyStrategy is not None:
+        build_issue_kwargs["concurrency"] = ConcurrencyStrategy(
+            expression="string(input.issue_number)",
+            max_runs=1,
+            strategy="GROUP_ROUND_ROBIN",
+        )
+    build_from_issue = hatchet.workflow(**build_issue_kwargs)
+
+    @build_from_issue.task(
+        name="build_from_issue",
+        retries=0,
+        execution_timeout=timedelta(hours=12),
+        rate_limits=pr_rate_limits,
+    )
+    async def build_from_issue_task(input: BuildFromIssueInput, ctx: Context) -> BuildFromIssueResult:
+        try:
+            slug = validate_slug(input.slug)
+        except ValueError as exc:
+            return BuildFromIssueResult(
+                issue_number=input.issue_number,
+                slug=input.slug,
+                base_commit_sha=input.base_sha,
+                status="FAIL_OTHER",
+                classification="FAIL_OTHER",
+                blocked=False,
+                error=f"invalid slug: {exc}",
+            )
+
+        manifest = load_manifest()
+        apps_map = manifest.get("apps", {})
+        if slug in apps_map:
+            return BuildFromIssueResult(
+                issue_number=input.issue_number,
+                slug=slug,
+                base_commit_sha=input.base_sha,
+                status="SKIPPED",
+                classification="SKIPPED",
+                blocked=False,
+                error=f"slug {slug} already exists in manifest",
+            )
+        if await asyncio.to_thread(github_file_exists_ct, slug):
+            return BuildFromIssueResult(
+                issue_number=input.issue_number,
+                slug=slug,
+                base_commit_sha=input.base_sha,
+                status="SKIPPED",
+                classification="SKIPPED",
+                blocked=False,
+                error=f"ct/{slug}.sh already exists on GitHub",
+            )
+
+        issue = await asyncio.to_thread(fetch_issue, input.issue_number)
+        open_prs = await asyncio.to_thread(fetch_open_factory_prs)
+        open_pr_branches = open_pr_head_branches(open_prs)
+        eligible, reason = is_issue_eligible(issue, set(apps_map.keys()), open_pr_branches)
+        if not eligible:
+            return BuildFromIssueResult(
+                issue_number=input.issue_number,
+                slug=slug,
+                base_commit_sha=input.base_sha,
+                status="SKIPPED",
+                classification="SKIPPED",
+                blocked=False,
+                error=f"issue #{input.issue_number} not eligible: {reason}",
+            )
+
+        base_sha = input.base_sha.strip() or await asyncio.to_thread(_resolve_main_head_sha)
+        if not base_sha:
+            return BuildFromIssueResult(
+                issue_number=input.issue_number,
+                slug=slug,
+                base_commit_sha="",
+                status="FAIL_OTHER",
+                classification="FAIL_OTHER",
+                blocked=False,
+                error="unable to resolve base commit SHA for main",
+            )
+
+        try:
+            await asyncio.to_thread(
+                update_issue_labels,
+                input.issue_number,
+                add=[FACTORY_LABEL_IN_PROGRESS],
+            )
+        except Exception as exc:  # noqa: BLE001
+            LOG.warning("failed adding %s to issue #%s: %s", FACTORY_LABEL_IN_PROGRESS, input.issue_number, exc)
+
+        parsed_meta = parse_heretek_intake(issue.get("body") or "") or {}
+        meta = {
+            "slug": slug,
+            "app_name": input.app_name or parsed_meta.get("app_name") or slug,
+            "source_repo": input.source_repo or parsed_meta.get("source_repo") or "",
+            "website": input.website or parsed_meta.get("website") or "",
+            "disposition": input.disposition or parsed_meta.get("disposition") or "upstream-rejected",
+        }
+        ref_files = load_reference_skeleton(ref_app="ferron")
+        repo_info = await asyncio.to_thread(fetch_source_repo_context, meta["source_repo"])
+        base_goal = build_new_app_goal(meta, issue, ref_files, repo_info)
+
+        report = initial_report(slug, "build_from_issue", base_sha)
+        report["issue_number"] = input.issue_number
+
+        attempts_allowed = max(1, int(input.max_retries) + 1)
+        current_lane = input.lane if input.lane in ("fast", "slow") else "fast"
+        prev_lane = current_lane
+        last_attempt: dict[str, Any] = {}
+
+        for attempt_no in range(1, attempts_allowed + 1):
+            goal = base_goal
+            if report["attempts"]:
+                prev = report["attempts"][-1]
+                goal = await asyncio.to_thread(
+                    _goal_with_feedback,
+                    base_goal,
+                    attempt_result=prev,
+                    app=slug,
+                    lane=prev_lane,
+                )
+            try:
+                last_attempt = await _attempt_fix(
+                    app=slug,
+                    kind="build_from_issue",
+                    base_sha=base_sha,
+                    lane=current_lane,
+                    goal=goal,
+                    attempt_no=attempt_no,
+                    manifest=manifest,
+                    slot_pool=_get_intake_slot_pool(current_lane),
+                    issue_number=input.issue_number,
+                )
+            except Exception as exc:  # noqa: BLE001
+                last_attempt = {
+                    "attempt": attempt_no,
+                    "classification": "FAIL_OTHER",
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
+            last_attempt.setdefault("attempt", attempt_no)
+            last_attempt.setdefault("lane", current_lane)
+            report["attempts"].append(last_attempt)
+            prev_lane = current_lane
+
+            if last_attempt.get("classification") == "PASS":
+                report["status"] = "PASS"
+                report["classification"] = "PASS"
+                report["candidate_sha"] = last_attempt.get("candidate_sha")
+                report["pr"] = last_attempt.get("pr")
+                report["pr_blocker"] = last_attempt.get("pr_blocker")
+                report["error"] = None
+                break
+
+            if last_attempt.get("classification") == "FAIL_TIMEOUT" and current_lane != "slow":
+                LOG.info(
+                    "build_from_issue issue=#%s slug=%s timed out on fast; escalating to slow lane",
+                    input.issue_number,
+                    slug,
+                )
+                current_lane = "slow"
+        else:
+            last_cls = str(last_attempt.get("classification") or "FAIL_OTHER")
+            report["status"] = last_cls
+            report["classification"] = last_cls
+            report["candidate_sha"] = last_attempt.get("candidate_sha")
+            report["error"] = last_attempt.get("error")
+
+        report["report_path"] = _write_report(report, "build_from_issue")
+
+        if report["status"] == "PASS":
+            try:
+                await asyncio.to_thread(
+                    update_issue_labels,
+                    input.issue_number,
+                    add=[FACTORY_LABEL_PR_OPEN],
+                    remove=[FACTORY_LABEL_IN_PROGRESS],
+                )
+            except Exception as exc:  # noqa: BLE001
+                LOG.warning("failed swapping labels on issue #%s: %s", input.issue_number, exc)
+            pr_url = report.get("pr")
+            if pr_url:
+                try:
+                    await asyncio.to_thread(
+                        post_issue_comment,
+                        input.issue_number,
+                        (
+                            f"Automated factory build for `{slug}` passed exact-SHA Proxmox E2E "
+                            f"verification (`{report.get('candidate_sha') or 'unknown'}`) and opened PR: {pr_url}"
+                        ),
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    LOG.warning("failed posting PR comment on issue #%s: %s", input.issue_number, exc)
+            return BuildFromIssueResult(
+                issue_number=input.issue_number,
+                slug=slug,
+                base_commit_sha=base_sha,
+                candidate_sha=report.get("candidate_sha"),
+                status="PASS",
+                classification="PASS",
+                attempts=report["attempts"],
+                pr=pr_url,
+                pr_blocker=report.get("pr_blocker"),
+                blocked=False,
+                error=None,
+            )
+
+        try:
+            await asyncio.to_thread(
+                update_issue_labels,
+                input.issue_number,
+                add=[FACTORY_LABEL_BLOCKED],
+                remove=[FACTORY_LABEL_IN_PROGRESS],
+            )
+        except Exception as exc:  # noqa: BLE001
+            LOG.warning("failed marking issue #%s blocked: %s", input.issue_number, exc)
+
+        summary_lines = [
+            f"Automated factory build for `{slug}` failed after {len(report['attempts'])} attempt(s) "
+            f"and has been labeled `{FACTORY_LABEL_BLOCKED}`.",
+            "",
+            f"- Base commit: `{base_sha[:12]}`",
+            f"- Final classification: `{report['classification']}`",
+        ]
+        for att in report["attempts"]:
+            att_no = att.get("attempt")
+            att_lane = att.get("lane", "fast")
+            att_cls = att.get("classification", "FAIL_OTHER")
+            att_sha = str(att.get("candidate_sha") or "none")[:12]
+            att_err = str(att.get("error") or "").strip().replace("\n", " ")[:240]
+            summary_lines.append(
+                f"  - Attempt {att_no} (`{att_lane}`): `{att_cls}` (candidate `{att_sha}`) — {att_err or 'no details'}"
+            )
+        try:
+            await asyncio.to_thread(post_issue_comment, input.issue_number, "\n".join(summary_lines))
+        except Exception as exc:  # noqa: BLE001
+            LOG.warning("failed posting blocked comment on issue #%s: %s", input.issue_number, exc)
+
+        return BuildFromIssueResult(
+            issue_number=input.issue_number,
+            slug=slug,
+            base_commit_sha=base_sha,
+            candidate_sha=report.get("candidate_sha"),
+            status=str(report["status"]),
+            classification=str(report["classification"]),
+            attempts=report["attempts"],
+            pr=None,
+            pr_blocker=None,
+            blocked=True,
+            error=report.get("error"),
+        )
+
+    intake_crons = (
+        [os.environ.get("FACTORY_INTAKE_CRON", "*/30 * * * *")]
+        if os.environ.get("FACTORY_ENABLE_INTAKE_CRON") == "1"
+        else []
+    )
+    poll_kwargs: dict[str, Any] = {
+        "name": "issue_intake_poll",
+        "description": "Poll eligible upstream-rejected/unanswered issues and dispatch build_from_issue",
+        "input_validator": IssueIntakePollInput,
+        "task_defaults": TaskDefaults(
+            execution_timeout=timedelta(minutes=30),
+            schedule_timeout=timedelta(minutes=15),
+        ),
+    }
+    if intake_crons:
+        poll_kwargs["on_crons"] = intake_crons
+    issue_intake_poll = hatchet.workflow(**poll_kwargs)
+
+    @issue_intake_poll.task(
+        name="issue_intake_poll",
+        retries=0,
+        execution_timeout=timedelta(minutes=30),
+    )
+    async def issue_intake_poll_task(input: IssueIntakePollInput, ctx: Context) -> IssueIntakePollResult:
+        manifest = load_manifest()
+        existing_slugs = set(manifest.get("apps", {}).keys())
+        issues = await asyncio.to_thread(fetch_open_intake_issues)
+        open_prs = await asyncio.to_thread(fetch_open_factory_prs)
+        open_pr_branches = open_pr_head_branches(open_prs)
+
+        batch_size = input.batch_size if input.batch_size is not None else DEFAULT_BATCH_SIZE
+        max_open_prs = input.max_open_prs if input.max_open_prs is not None else DEFAULT_MAX_OPEN_PRS
+        queued, skipped = plan_intake_batch(
+            issues,
+            existing_slugs=existing_slugs,
+            open_pr_branches=open_pr_branches,
+            batch_size=batch_size,
+            max_open_prs=max_open_prs,
+        )
+
+        final_queued: list[dict[str, Any]] = []
+        for item in queued:
+            exists_on_gh = await asyncio.to_thread(github_file_exists_ct, item["slug"])
+            if exists_on_gh:
+                skipped.append({
+                    "issue_number": item["issue_number"],
+                    "slug": item["slug"],
+                    "reason": "ct-exists-on-github",
+                })
+                continue
+            final_queued.append(item)
+
+        run_ids: dict[str, str] = {}
+        if not input.dry_run and final_queued:
+            base_sha = await asyncio.to_thread(_resolve_main_head_sha)
+            for item in final_queued:
+                req = BuildFromIssueInput(
+                    issue_number=item["issue_number"],
+                    slug=item["slug"],
+                    app_name=item.get("app_name", ""),
+                    source_repo=item.get("source_repo", ""),
+                    website=item.get("website", ""),
+                    disposition=item.get("disposition", ""),
+                    base_sha=base_sha,
+                )
+                ref = await build_from_issue.aio_run(req, wait_for_result=False)
+                run_ids[str(item["issue_number"])] = ref.workflow_run_id
+
+        return IssueIntakePollResult(
+            queued=final_queued,
+            skipped=skipped,
+            open_factory_prs=len(open_pr_branches),
+            run_ids=run_ids,
+        )
+
+    return matrix_run, child_run_ct, detap_rebuild, agent_fix, build_from_issue, issue_intake_poll
+
+
+def _safe_cli_path(raw: str | Path) -> Path:
+    """Validate and canonicalize a CLI-supplied file path without '..' traversal."""
+    candidate = Path(raw)
+    if not str(raw).strip() or ".." in candidate.parts:
+        raise ValueError(f"unsafe CLI path: {raw!r}")
+    return Path(os.path.realpath(candidate))
 
 
 def _load_apps(args: argparse.Namespace) -> list[str]:
     if args.apps_file:
-        raw = Path(args.apps_file).read_text(encoding="utf-8").strip()
+        raw = _safe_cli_path(args.apps_file).read_text(encoding="utf-8").strip()
         if not raw:
             return []
         if raw.startswith("{") or raw.startswith("["):
@@ -1087,7 +1492,8 @@ async def trigger_matrix(args: argparse.Namespace) -> int:
     # --dry-run prints that selection (one slug per line) without Hatchet.
     requested = _load_apps(args) if (args.apps or args.apps_file) else None
     if args.dry_run or requested is None:
-        manifest = load_manifest(getattr(args, "manifest", None))
+        manifest_arg = getattr(args, "manifest", None)
+        manifest = load_manifest(_safe_cli_path(manifest_arg) if manifest_arg else None)
         apps = select_apps(
             manifest, requested, include_detap=not getattr(args, "exclude_detap", False)
         )
@@ -1105,7 +1511,7 @@ async def trigger_matrix(args: argparse.Namespace) -> int:
     if Hatchet is None:
         raise SystemExit("hatchet_sdk is not installed on this host; use --dry-run or run on factory-core (150)")
     hatchet = Hatchet()
-    matrix_run, _child, _detap, _fix = build_workflows(hatchet)
+    matrix_run, _child, _detap, _fix, _issue_wf, _poll_wf = build_workflows(hatchet)
     request = MatrixInput(
         apps=apps,
         commit_sha=args.commit,
@@ -1124,13 +1530,14 @@ async def trigger_matrix(args: argparse.Namespace) -> int:
     payload = {"run_id": run_id, "result": output}
     text = json.dumps(payload, sort_keys=True)
     if args.result_file:
-        Path(args.result_file).write_text(text + "\n", encoding="utf-8")
+        _safe_cli_path(args.result_file).write_text(text + "\n", encoding="utf-8")
     print(text)
     return 0
 
 
 async def trigger_detap(args: argparse.Namespace) -> int:
-    manifest = load_manifest(getattr(args, "manifest", None))
+    manifest_arg = getattr(args, "manifest", None)
+    manifest = load_manifest(_safe_cli_path(manifest_arg) if manifest_arg else None)
     entries = manifest.get("apps", {})
     requested = _dedupe([p for p in args.apps.split(",") if p.strip()]) if args.apps else [
         slug for slug, e in sorted(entries.items()) if e.get("needs_detap")
@@ -1155,7 +1562,7 @@ async def trigger_detap(args: argparse.Namespace) -> int:
     if Hatchet is None:
         raise SystemExit("hatchet_sdk is not installed on this host; use --dry-run or run on factory-core (150)")
     hatchet = Hatchet()
-    _matrix, _child, detap_rebuild, _fix = build_workflows(hatchet)
+    _matrix, _child, detap_rebuild, _fix, _issue_wf, _poll_wf = build_workflows(hatchet)
     request = DetapRebuildInput(
         apps=apps, commit_sha=args.commit, batch_size=args.batch_size,
         max_retries=args.max_retries, lane=args.lane,
@@ -1166,7 +1573,7 @@ async def trigger_detap(args: argparse.Namespace) -> int:
         output = result["detap_rebuild"]
     text = json.dumps({"run_id": run_id, "result": output, "skipped_not_detap": skipped}, sort_keys=True)
     if args.result_file:
-        Path(args.result_file).write_text(text + "\n", encoding="utf-8")
+        _safe_cli_path(args.result_file).write_text(text + "\n", encoding="utf-8")
     print(text)
     return 0
 
@@ -1180,7 +1587,7 @@ async def trigger_agent_fix(args: argparse.Namespace) -> int:
     if Hatchet is None:
         raise SystemExit("hatchet_sdk is not installed on this host; use --dry-run or run on factory-core (150)")
     hatchet = Hatchet()
-    _matrix, _child, _detap, agent_fix = build_workflows(hatchet)
+    _matrix, _child, _detap, agent_fix, _issue_wf, _poll_wf = build_workflows(hatchet)
     request = AgentFixInput(
         app=args.app, commit_sha=args.commit, classification=args.classification,
         max_retries=args.max_retries, lane=args.lane,
@@ -1191,7 +1598,113 @@ async def trigger_agent_fix(args: argparse.Namespace) -> int:
         output = result["agent_fix"]
     text = json.dumps({"run_id": run_id, "result": output}, sort_keys=True)
     if args.result_file:
-        Path(args.result_file).write_text(text + "\n", encoding="utf-8")
+        _safe_cli_path(args.result_file).write_text(text + "\n", encoding="utf-8")
+    print(text)
+    return 0
+
+
+async def trigger_intake(args: argparse.Namespace) -> int:
+    manifest_arg = getattr(args, "manifest", None)
+    manifest = load_manifest(_safe_cli_path(manifest_arg) if manifest_arg else None)
+    existing_slugs = set(manifest.get("apps", {}).keys())
+    batch_size = args.limit if args.limit is not None else DEFAULT_BATCH_SIZE
+    max_open_prs = args.max_open_prs if args.max_open_prs is not None else DEFAULT_MAX_OPEN_PRS
+
+    if args.dry_run:
+        note: str | None = None
+        if args.fixture:
+            raw = json.loads(_safe_cli_path(args.fixture).read_text(encoding="utf-8"))
+            if isinstance(raw, list):
+                issues = raw
+                open_prs_raw: list[Any] = []
+            else:
+                issues = list(raw.get("issues") or [])
+                open_prs_raw = list(raw.get("open_prs") or [])
+            if args.issue is not None:
+                issues = [i for i in issues if i.get("number") == args.issue]
+            open_pr_branches: set[str] = set()
+            for pr in open_prs_raw:
+                if isinstance(pr, dict):
+                    ref = str((pr.get("head") or {}).get("ref") or "").strip()
+                    if ref:
+                        open_pr_branches.add(ref)
+                elif isinstance(pr, str) and pr.strip():
+                    open_pr_branches.add(pr.strip())
+        else:
+            token = _load_fresh_github_token()
+            if token:
+                issues = (
+                    [fetch_issue(args.issue, token=token)]
+                    if args.issue is not None
+                    else fetch_open_intake_issues(token=token)
+                )
+                open_pr_branches = open_pr_head_branches(fetch_open_factory_prs(token=token))
+            else:
+                issues = []
+                open_pr_branches = set()
+                note = "GH_TOKEN not set; dry-run evaluated with empty issue list"
+
+        queued, skipped = plan_intake_batch(
+            issues,
+            existing_slugs=existing_slugs,
+            open_pr_branches=open_pr_branches,
+            batch_size=batch_size,
+            max_open_prs=max_open_prs,
+        )
+        payload: dict[str, Any] = {
+            "dry_run": True,
+            "open_factory_prs": len(open_pr_branches),
+            "batch_size": batch_size,
+            "max_open_prs": max_open_prs,
+            "queued": queued,
+            "skipped": skipped,
+        }
+        if note:
+            payload["note"] = note
+        text = json.dumps(payload, indent=2, sort_keys=True)
+        if args.result_file:
+            _safe_cli_path(args.result_file).write_text(text + "\n", encoding="utf-8")
+        print(text)
+        return 0
+
+    if Hatchet is None:
+        raise SystemExit("hatchet_sdk is not installed on this host; use --dry-run or run on factory-core (150)")
+    hatchet = Hatchet()
+    _matrix, _child, _detap, _fix, build_from_issue, issue_intake_poll = build_workflows(hatchet)
+
+    if args.issue is not None:
+        issue = fetch_issue(args.issue)
+        meta = parse_heretek_intake(issue.get("body") or "") or {}
+        slug = validate_slug(meta.get("slug") or "")
+        base_sha = args.commit or _resolve_main_head_sha()
+        req = BuildFromIssueInput(
+            issue_number=args.issue,
+            slug=slug,
+            app_name=meta.get("app_name", ""),
+            source_repo=meta.get("source_repo", ""),
+            website=meta.get("website", ""),
+            disposition=meta.get("disposition", ""),
+            base_sha=base_sha,
+        )
+        result, run_id = await build_from_issue.aio_run(req, return_workflow_run_id=True)
+        output: Any = result
+        if isinstance(result, dict) and "build_from_issue" in result:
+            output = result["build_from_issue"]
+        text = json.dumps({"run_id": run_id, "result": output}, sort_keys=True)
+    else:
+        poll_req = IssueIntakePollInput(
+            batch_size=args.limit,
+            max_open_prs=args.max_open_prs,
+            dry_run=False,
+        )
+        result, run_id = await issue_intake_poll.aio_run(poll_req, return_workflow_run_id=True)
+        output = result
+        if isinstance(result, dict) and "issue_intake_poll" in result:
+            output = result["issue_intake_poll"]
+        text = json.dumps({"run_id": run_id, "result": output}, sort_keys=True)
+
+    if args.result_file:
+        _safe_cli_path(args.result_file).write_text(text + "\n", encoding="utf-8")
     print(text)
     return 0
 
@@ -1237,16 +1750,27 @@ def main(argv: list[str] | None = None) -> int:
     fix.add_argument("--dry-run", action="store_true", help="Print the dispatch goal and exit")
     fix.add_argument("--result-file", help="Write full JSON result to this path")
 
+    intake = sub.add_parser("intake", help="Poll or trigger build_from_issue intake (Phase 5)")
+    intake.add_argument("--dry-run", action="store_true", help="Plan intake batch without dispatching Hatchet runs")
+    intake.add_argument("--limit", type=int, default=None, help="Max issues to queue in this batch")
+    intake.add_argument("--max-open-prs", type=int, default=None, help="Open factory PR cap")
+    intake.add_argument("--issue", type=int, default=None, help="Target a specific GitHub issue number")
+    intake.add_argument("--commit", default="", help="Base commit SHA for live --issue trigger")
+    intake.add_argument("--manifest", help="Path to heretek/manifest.json")
+    intake.add_argument("--fixture", help="JSON fixture {issues, open_prs} for offline --dry-run")
+    intake.add_argument("--json", action="store_true", help="Emit JSON output")
+    intake.add_argument("--result-file", help="Write full JSON result to this path")
+
     args = parser.parse_args(argv)
     if args.command == "worker":
         if Hatchet is None:
             raise SystemExit("hatchet_sdk is not installed on this host")
         hatchet = Hatchet()
-        matrix_run, _child, detap_rebuild, agent_fix = build_workflows(hatchet)
+        matrix_run, _child, detap_rebuild, agent_fix, build_from_issue, issue_intake_poll = build_workflows(hatchet)
         worker = hatchet.worker(
             "factory-orchestrator",
             slots=50,
-            workflows=[matrix_run, detap_rebuild, agent_fix],
+            workflows=[matrix_run, detap_rebuild, agent_fix, build_from_issue, issue_intake_poll],
         )
         LOG.info("orchestrator worker starting (hatchet host=%s)", os.environ.get("HATCHET_CLIENT_HOST_PORT", "from token"))
         worker.start()
@@ -1257,6 +1781,8 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(trigger_detap(args))
     if args.command == "agent-fix":
         return asyncio.run(trigger_agent_fix(args))
+    if args.command == "intake":
+        return asyncio.run(trigger_intake(args))
     parser.error(f"unknown command: {args.command}")
     return 2
 

@@ -9,6 +9,7 @@ import os
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -101,6 +102,13 @@ def cache_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     orig_open = urllib.request.OpenerDirector.open
     _unset = object()
 
+    def _rewrite_github_url(url: str) -> str | None:
+        parsed = urllib.parse.urlsplit(url)
+        if parsed.scheme == "https" and parsed.netloc == "api.github.com":
+            suffix = urllib.parse.urlunsplit(("", "", parsed.path, parsed.query, parsed.fragment))
+            return f"{upstream_base}{suffix}"
+        return None
+
     def patched_open(
         self_opener: Any, fullurl: Any, data: Any = _unset, timeout: Any = _unset
     ) -> Any:
@@ -108,9 +116,8 @@ def cache_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         if timeout is not _unset:
             kwargs["timeout"] = timeout
         if isinstance(fullurl, urllib.request.Request):
-            url = fullurl.full_url
-            if url.startswith("https://api.github.com"):
-                rewritten = upstream_base + url[len("https://api.github.com") :]
+            rewritten = _rewrite_github_url(fullurl.full_url)
+            if rewritten is not None:
                 req_data = fullurl.data if data is _unset else data
                 new_req = urllib.request.Request(
                     rewritten,
@@ -119,13 +126,30 @@ def cache_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
                     method=fullurl.get_method(),
                 )
                 return orig_open(self_opener, new_req, **kwargs)
-        elif isinstance(fullurl, str) and fullurl.startswith("https://api.github.com"):
-            fullurl = upstream_base + fullurl[len("https://api.github.com") :]
+        elif isinstance(fullurl, str):
+            rewritten = _rewrite_github_url(fullurl)
+            if rewritten is not None:
+                fullurl = rewritten
         if data is not _unset:
             return orig_open(self_opener, fullurl, data=data, **kwargs)
         return orig_open(self_opener, fullurl, **kwargs)
 
     monkeypatch.setattr(urllib.request.OpenerDirector, "open", patched_open)
+
+    orig_https_conn = http.client.HTTPSConnection
+
+    class _PatchedHTTPSConnection(http.client.HTTPConnection):
+        def __new__(
+            cls, host: str, port: int | None = None, *args: Any, **kwargs: Any
+        ) -> Any:
+            if host == "api.github.com":
+                conn_kwargs: dict[str, Any] = {}
+                if "timeout" in kwargs:
+                    conn_kwargs["timeout"] = kwargs["timeout"]
+                return http.client.HTTPConnection("127.0.0.1", upstream.server_port, **conn_kwargs)
+            return orig_https_conn(host, port, *args, **kwargs)
+
+    monkeypatch.setattr(http.client, "HTTPSConnection", _PatchedHTTPSConnection)
 
     def start_proxy(
         *,

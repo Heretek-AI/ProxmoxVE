@@ -3,11 +3,12 @@
 
 Serves GET and HEAD requests only for allowlisted GitHub REST API prefixes
 (/repos/, /users/, /orgs/, /rate_limit) plus /healthz and /metrics.
-Rejects write methods (405), SSRF/path-traversal attempts (400/403), does not
-follow 301/302/303/307/308 redirects (returning Location verbatim so release
-tarballs on codeload.github.com are never buffered), dynamically reloads
-GH_TOKEN via st_mtime_ns, and caches responses <= MAX_BYTES atomically on disk
-with ETag (If-None-Match) revalidation.
+Rejects write methods (405), SSRF/path-traversal attempts (400/403), uses
+http.client.HTTPSConnection against the fixed api.github.com host (never
+following 301/302/303/307/308 redirects so release tarballs on
+codeload.github.com are never buffered), dynamically reloads GH_TOKEN via
+st_mtime_ns, and caches responses <= MAX_BYTES atomically on disk with ETag
+(If-None-Match) revalidation.
 """
 
 from __future__ import annotations
@@ -27,9 +28,7 @@ import sys
 import threading
 import time
 from typing import Any, Callable
-import urllib.error
 import urllib.parse
-import urllib.request
 
 DEFAULT_HOST = "192.168.31.150"
 DEFAULT_PORT = 8081
@@ -38,12 +37,25 @@ DEFAULT_TTL = 600
 DEFAULT_MAX_BYTES = 10 * 1024 * 1024  # 10 MiB
 DEFAULT_TOKEN_FILE = "/etc/factory/github-token.env"
 DEFAULT_UPSTREAM_TIMEOUT = 30
-UPSTREAM_BASE = "https://api.github.com"
+UPSTREAM_HOST = "api.github.com"
 
 ALLOWED_METHODS = frozenset({"GET", "HEAD"})
 ALLOWED_PREFIXES = ("/repos/", "/users/", "/orgs/")
 ALLOWED_EXACT_PATHS = frozenset({"/rate_limit"})
 CACHEABLE_STATUSES = frozenset({200, 301, 302, 303, 307, 308})
+
+_LOG_CONTROL_RE = re.compile(r"[\r\n\x00-\x1f\x7f]")
+_SAFE_SEGMENT_CHAR_MAP: dict[str, str] = {
+    c: c
+    for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~@+:,-"
+}
+_SAFE_QUERY_KEY_MAP: dict[str, str] = {
+    c: c for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-"
+}
+_SAFE_QUERY_VAL_MAP: dict[str, str] = {
+    c: c
+    for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~@+:/* ,=-"
+}
 
 HOP_BY_HOP_AND_SENSITIVE_HEADERS = frozenset({
     "connection",
@@ -64,15 +76,12 @@ HOP_BY_HOP_AND_SENSITIVE_HEADERS = frozenset({
 logger = logging.getLogger("gh_api_cache")
 
 
-class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Never follow 301/302/303/307/308 redirects; return them as HTTPError."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
-        return None
+def _sanitize_log(value: Any) -> str:
+    return _LOG_CONTROL_RE.sub(" ", str(value))
 
 
-def build_no_redirect_opener() -> urllib.request.OpenerDirector:
-    return urllib.request.build_opener(_NoRedirectHandler())
+def _sanitize_header_value(value: str) -> str:
+    return _LOG_CONTROL_RE.sub("", value).strip()
 
 
 class TokenLoader:
@@ -132,10 +141,11 @@ class PathValidationError(Exception):
 
 
 def validate_and_build_upstream_path(raw_target: str) -> tuple[str, str]:
-    """Validate request target against SSRF/traversal and return (norm_path, query).
+    """Validate request target against SSRF/traversal and return (safe_path, safe_query).
 
-    Returns normalized path (e.g. '/repos/owner/repo') and query string (without '?').
-    Raises PathValidationError(400/403, ...) on invalid or disallowed targets.
+    Reconstructs both path segments and query pairs from strict allowlisted
+    character maps and percent-encoding so no raw untrusted string reaches the
+    upstream HTTP client.
     """
     if not raw_target:
         raise PathValidationError(400, "Empty request target")
@@ -163,10 +173,37 @@ def validate_and_build_upstream_path(raw_target: str) -> tuple[str, str]:
     if norm_path.startswith("//"):
         norm_path = "/" + norm_path.lstrip("/")
 
-    if norm_path in ALLOWED_EXACT_PATHS or any(norm_path.startswith(p) for p in ALLOWED_PREFIXES):
-        return norm_path, parsed.query
+    if not (norm_path in ALLOWED_EXACT_PATHS or any(norm_path.startswith(p) for p in ALLOWED_PREFIXES)):
+        raise PathValidationError(403, f"Path not in allowlist: {norm_path}")
 
-    raise PathValidationError(403, f"Path not in allowlist: {norm_path}")
+    raw_segments = [s for s in norm_path.split("/") if s]
+    clean_segments: list[str] = []
+    for seg in raw_segments:
+        unquoted_seg = urllib.parse.unquote(seg)
+        if not unquoted_seg or unquoted_seg in (".", ".."):
+            raise PathValidationError(403, "Invalid path segment")
+        try:
+            rebuilt_seg = "".join(_SAFE_SEGMENT_CHAR_MAP[ch] for ch in unquoted_seg)
+        except KeyError as exc:
+            raise PathValidationError(400, "Disallowed character in path segment") from exc
+        clean_segments.append(urllib.parse.quote(rebuilt_seg, safe=""))
+
+    safe_path = "/" + "/".join(clean_segments)
+    if not (safe_path in ALLOWED_EXACT_PATHS or any(safe_path.startswith(p) for p in ALLOWED_PREFIXES)):
+        raise PathValidationError(403, f"Path not in allowlist: {safe_path}")
+
+    clean_pairs: list[tuple[str, str]] = []
+    if parsed.query:
+        for qk, qv in urllib.parse.parse_qsl(parsed.query, keep_blank_values=True):
+            try:
+                rebuilt_k = "".join(_SAFE_QUERY_KEY_MAP[ch] for ch in qk)
+                rebuilt_v = "".join(_SAFE_QUERY_VAL_MAP[ch] for ch in qv)
+            except KeyError as exc:
+                raise PathValidationError(400, "Disallowed character in query parameter") from exc
+            clean_pairs.append((rebuilt_k, rebuilt_v))
+    safe_query = urllib.parse.urlencode(clean_pairs)
+
+    return safe_path, safe_query
 
 
 class CacheStore:
@@ -385,23 +422,19 @@ class ProxyApp:
         ttl: int = DEFAULT_TTL,
         max_bytes: int = DEFAULT_MAX_BYTES,
         token_file: Path | str = DEFAULT_TOKEN_FILE,
-        upstream_base: str = UPSTREAM_BASE,
         upstream_timeout: float = DEFAULT_UPSTREAM_TIMEOUT,
-        opener: urllib.request.OpenerDirector | None = None,
-        opener_open: Callable[[urllib.request.Request, float], Any] | None = None,
+        connection_factory: Callable[[float], http.client.HTTPConnection] | None = None,
     ) -> None:
         self.store = CacheStore(cache_dir=cache_dir, ttl=ttl, max_bytes=max_bytes)
         self.tokens = TokenLoader(token_file=token_file)
         self.metrics = CacheMetrics()
-        self.upstream_base = upstream_base.rstrip("/")
         self.upstream_timeout = float(upstream_timeout)
-        self._opener = opener if opener is not None else build_no_redirect_opener()
-        self._opener_open = opener_open
+        self._connection_factory = connection_factory
 
-    def open_upstream(self, req: urllib.request.Request) -> Any:
-        if self._opener_open is not None:
-            return self._opener_open(req, self.upstream_timeout)
-        return self._opener.open(req, timeout=self.upstream_timeout)
+    def open_connection(self) -> http.client.HTTPConnection:
+        if self._connection_factory is not None:
+            return self._connection_factory(self.upstream_timeout)
+        return http.client.HTTPSConnection(UPSTREAM_HOST, timeout=self.upstream_timeout)
 
 
 class GitHubApiCacheHandler(BaseHTTPRequestHandler):
@@ -413,10 +446,17 @@ class GitHubApiCacheHandler(BaseHTTPRequestHandler):
         return self.server.app  # type: ignore[attr-defined]
 
     def log_message(self, format: str, *args: Any) -> None:
-        # Never log incoming/outgoing headers (such as Authorization).
-        logger.info("%s - %s", self.client_address[0], format % args)
+        # Never log incoming/outgoing headers (such as Authorization) or raw control chars.
+        logger.info("%s - %s", _sanitize_log(self.client_address[0]), _sanitize_log(format % args))
 
-    def _send_json(self, status: int, payload: dict[str, Any], *, extra_headers: dict[str, str] | None = None, head_only: bool = False) -> None:
+    def _send_json(
+        self,
+        status: int,
+        payload: dict[str, Any],
+        *,
+        extra_headers: dict[str, str] | None = None,
+        head_only: bool = False,
+    ) -> None:
         body = (json.dumps(payload, separators=(",", ":")) + "\n").encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -511,14 +551,16 @@ class GitHubApiCacheHandler(BaseHTTPRequestHandler):
                 return
 
         try:
-            norm_path, query = validate_and_build_upstream_path(self.path)
+            safe_path, safe_query = validate_and_build_upstream_path(self.path)
         except PathValidationError as exc:
             self._send_json(exc.status, {"error": exc.message}, head_only=head_only)
             return
 
         method = "HEAD" if head_only else "GET"
-        path_and_query = norm_path + (f"?{query}" if query else "")
-        accept_header = self.headers.get("Accept", "application/vnd.github+json")
+        path_and_query = safe_path + (f"?{safe_query}" if safe_query else "")
+        accept_header = _sanitize_header_value(self.headers.get("Accept", "application/vnd.github+json"))
+        if not accept_header:
+            accept_header = "application/vnd.github+json"
         cache_key = self.app.store.make_key(method, path_and_query, accept_header)
 
         with self.app.store.lock_for(cache_key):
@@ -542,81 +584,83 @@ class GitHubApiCacheHandler(BaseHTTPRequestHandler):
                 etag = meta.get("etag")
                 if etag:
                     revalidated_result = self._fetch_and_handle(
-                        method=method,
+                        head_only=head_only,
                         path_and_query=path_and_query,
                         accept_header=accept_header,
                         cache_key=cache_key,
-                        if_none_match=str(etag),
+                        if_none_match=_sanitize_header_value(str(etag)),
                         stale_cached=(meta, body),
-                        head_only=head_only,
                     )
                     if revalidated_result:
                         return
 
             self._fetch_and_handle(
-                method=method,
+                head_only=head_only,
                 path_and_query=path_and_query,
                 accept_header=accept_header,
                 cache_key=cache_key,
                 if_none_match=None,
                 stale_cached=None,
-                head_only=head_only,
             )
 
-    def _build_upstream_request(
+    def _build_upstream_headers(
         self,
         *,
-        method: str,
-        path_and_query: str,
         accept_header: str,
         if_none_match: str | None = None,
-    ) -> urllib.request.Request:
-        url = f"{self.app.upstream_base}{path_and_query}"
+    ) -> dict[str, str]:
         headers: dict[str, str] = {
             "Accept": accept_header or "application/vnd.github+json",
             "Accept-Encoding": "identity",
             "User-Agent": "heretek-factory-gh-api-cache/1.0",
         }
-        api_ver = self.headers.get("X-GitHub-Api-Version")
-        if api_ver:
-            headers["X-GitHub-Api-Version"] = api_ver
+        raw_api_ver = self.headers.get("X-GitHub-Api-Version")
+        if raw_api_ver:
+            api_ver = _sanitize_header_value(raw_api_ver)
+            if api_ver:
+                headers["X-GitHub-Api-Version"] = api_ver
         token, _ = self.app.tokens.get_token_and_mtime()
         if token:
-            headers["Authorization"] = f"Bearer {token}"
+            headers["Authorization"] = f"Bearer {_sanitize_header_value(token)}"
         if if_none_match:
-            headers["If-None-Match"] = if_none_match
-        return urllib.request.Request(url, method=method, headers=headers)
+            headers["If-None-Match"] = _sanitize_header_value(if_none_match)
+        return headers
 
     def _fetch_and_handle(
         self,
         *,
-        method: str,
+        head_only: bool,
         path_and_query: str,
         accept_header: str,
         cache_key: str,
         if_none_match: str | None,
         stale_cached: tuple[dict[str, Any], bytes] | None,
-        head_only: bool,
     ) -> bool:
-        req = self._build_upstream_request(
-            method=method,
-            path_and_query=path_and_query,
+        req_method = "HEAD" if head_only else "GET"
+        headers = self._build_upstream_headers(
             accept_header=accept_header,
             if_none_match=if_none_match,
         )
 
-        resp = None
+        conn: http.client.HTTPConnection | None = None
         try:
-            resp = self.app.open_upstream(req)
-            status = getattr(resp, "status", None) or resp.getcode()
+            conn = self.app.open_connection()
+            conn.request(req_method, path_and_query, headers=headers)
+            resp = conn.getresponse()
+            status = resp.status
             raw_headers = resp.headers
-        except urllib.error.HTTPError as exc:
-            status = exc.code
-            raw_headers = exc.headers
-            resp = exc
-        except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
+        except (http.client.HTTPException, OSError, TimeoutError) as exc:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:  # noqa: BLE001
+                    pass
             self.app.metrics.inc_error()
-            logger.warning("Upstream request failed for %s: %s", path_and_query, type(exc).__name__)
+            logger.warning(
+                "Upstream request failed for %s: %s",
+                _sanitize_log(path_and_query),
+                type(exc).__name__,
+            )
             self._send_json(
                 502,
                 {"error": "Upstream request failed", "detail": type(exc).__name__},
@@ -665,7 +709,7 @@ class GitHubApiCacheHandler(BaseHTTPRequestHandler):
                         headers=safe_headers,
                         etag=etag,
                         body=body,
-                        method=method,
+                        method=req_method,
                         path_and_query=path_and_query,
                         content_length=upstream_content_length,
                     )
@@ -697,9 +741,9 @@ class GitHubApiCacheHandler(BaseHTTPRequestHandler):
             self.close_connection = True
             return True
         finally:
-            if resp is not None and hasattr(resp, "close"):
+            if conn is not None:
                 try:
-                    resp.close()
+                    conn.close()
                 except Exception:  # noqa: BLE001
                     pass
 

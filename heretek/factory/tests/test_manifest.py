@@ -232,11 +232,18 @@ def test_overlay_classifications_are_consistent(apps: dict) -> None:
     }
     assert classified_overlays == {
         "airconnect": "heretek-override",
-        "gufo": "heretek-exclusive",
+        "atuin": "heretek-exclusive",
         "chandra-ocr": "heretek-exclusive",
+        "ferron": "heretek-exclusive",
+        "gufo": "heretek-exclusive",
+        "hickory-dns": "heretek-exclusive",
         "kyojin": "heretek-exclusive",
         "libosmos": "heretek-exclusive",
+        "node64": "heretek-exclusive",
+        "prometheus-pushgateway": "heretek-exclusive",
         "strix-inference": "heretek-exclusive",
+        "tinyproxy": "heretek-exclusive",
+        "znc": "heretek-exclusive",
     }
     # An override must have existed upstream; exclusives must not have.
     for slug, classification in classified_overlays.items():

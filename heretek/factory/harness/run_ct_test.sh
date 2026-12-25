@@ -1,0 +1,386 @@
+#!/usr/bin/env bash
+# run_ct_test.sh — run one community-scripts ProxmoxVE ct/*.sh inside a nested
+# PVE test VM (pve-test-fast / pve-test-slow), verify service/port health,
+# run the candidate commit's update_script inside the CT, and always destroy
+# the deterministic test CT in an EXIT trap.
+#
+# Usage:
+#   run_ct_test.sh --commit <40-hex-sha> --app <slug> --slot <1..8> --timeout <sec>
+#
+# Slot N maps deterministically to VMID=900N (no nextid races). Fast lane uses
+# slots 1..6 on pve-test-fast; slow lane uses slots 7..8 on pve-test-slow.
+#
+# Environment (optional):
+#   FACTORY_REPO_DIR       checked-out ProxmoxVE worktree (default: $PWD)
+#   FACTORY_CORE_DIR       local community-scripts/core checkout (default /srv/factory/core if present)
+#   FACTORY_ARTIFACT_DIR   log/result directory (default /var/log/factory)
+#   FACTORY_RESULT_JSON    override result JSON path
+#   FACTORY_PROBE_PORT     probe port override (also --probe-port)
+#   FACTORY_PROBE_CMD      explicit probe command inside the CT (also --probe-cmd)
+#   FACTORY_MAX_CPU/RAM_MB/DISK_GB  per-run caps (defaults 4 / 3072 / 16)
+#   FACTORY_TEMPLATE_STORAGE / FACTORY_CONTAINER_STORAGE (defaults local / local-lvm)
+#   FACTORY_NESTED_OK=1    allow running outside pve-test-* (tests only)
+
+set -uo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+COMMIT=""
+APP=""
+SLOT=""
+TIMEOUT=""
+PROBE_PORT="${FACTORY_PROBE_PORT:-}"
+PROBE_CMD="${FACTORY_PROBE_CMD:-}"
+RESULT_JSON="${FACTORY_RESULT_JSON:-}"
+REPO_DIR="${FACTORY_REPO_DIR:-$PWD}"
+ARTIFACT_DIR="${FACTORY_ARTIFACT_DIR:-/var/log/factory}"
+CORE_DIR="${FACTORY_CORE_DIR:-/srv/factory/core}"
+MAX_CPU="${FACTORY_MAX_CPU:-4}"
+MAX_RAM="${FACTORY_MAX_RAM_MB:-3072}"
+MAX_DISK="${FACTORY_MAX_DISK_GB:-16}"
+var_template_storage="${FACTORY_TEMPLATE_STORAGE:-local}"
+var_container_storage="${FACTORY_CONTAINER_STORAGE:-local-lvm}"
+
+log() { printf '[run-ct-test] %s\n' "$*"; }
+die() { printf '[run-ct-test] ERROR: %s\n' "$*" >&2; exit 1; }
+
+usage() {
+  cat <<'USAGE'
+Usage: run_ct_test.sh --commit <sha> --app <name> --slot <1..8> --timeout <sec> [--probe-port N] [--probe-cmd CMD] [--result-json PATH] [--repo-dir DIR]
+USAGE
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+  --commit) COMMIT="${2:-}"; shift 2 ;;
+  --app) APP="${2:-}"; shift 2 ;;
+  --slot) SLOT="${2:-}"; shift 2 ;;
+  --timeout) TIMEOUT="${2:-}"; shift 2 ;;
+  --probe-port) PROBE_PORT="${2:-}"; shift 2 ;;
+  --probe-cmd) PROBE_CMD="${2:-}"; shift 2 ;;
+  --result-json) RESULT_JSON="${2:-}"; shift 2 ;;
+  --repo-dir) REPO_DIR="${2:-}"; shift 2 ;;
+  -h | --help) usage; exit 0 ;;
+  *) usage >&2; die "unknown argument: $1" ;;
+  esac
+done
+
+[ -n "$COMMIT" ] || die "--commit is required"
+[ -n "$APP" ] || die "--app is required"
+[ -n "$SLOT" ] || die "--slot is required"
+[ -n "$TIMEOUT" ] || die "--timeout is required"
+[[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || die "--commit must be a full 40-char lowercase hex SHA"
+[[ "$APP" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || die "invalid --app slug: $APP"
+[[ "$SLOT" =~ ^[1-8]$ ]] || die "--slot must be 1..8"
+[[ "$TIMEOUT" =~ ^[1-9][0-9]*$ ]] || die "--timeout must be positive seconds"
+
+if [ "${FACTORY_NESTED_OK:-0}" != "1" ]; then
+  case "$(hostname)" in
+  pve-test-*) ;;
+  *) die "refusing to run outside nested pve-test-fast/pve-test-slow (host=$(hostname))" ;;
+  esac
+fi
+
+VMID="900${SLOT}"
+CT_SCRIPT="$REPO_DIR/ct/$APP.sh"
+[ -f "$CT_SCRIPT" ] || die "ct script not found: $CT_SCRIPT"
+command -v pct >/dev/null 2>&1 || die "pct not found"
+command -v git >/dev/null 2>&1 || die "git not found"
+command -v python3 >/dev/null 2>&1 || die "python3 not found"
+command -v timeout >/dev/null 2>&1 || die "timeout not found"
+
+head_sha="$(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null || true)"
+[ "$head_sha" = "$COMMIT" ] || die "repo HEAD ($head_sha) does not match --commit ($COMMIT)"
+
+mkdir -p "$ARTIFACT_DIR" || die "cannot create artifact dir: $ARTIFACT_DIR"
+LOG_FILE="$ARTIFACT_DIR/${APP}-slot${SLOT}.log"
+: >"$LOG_FILE" || die "cannot write log: $LOG_FILE"
+[ -n "$RESULT_JSON" ] || RESULT_JSON="$ARTIFACT_DIR/${APP}-slot${SLOT}.json"
+SHIM_DIR=""
+START_TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+START_SECONDS=$SECONDS
+DEADLINE=$((START_SECONDS + TIMEOUT))
+
+destroy_vmid() {
+  if pct status "$VMID" >/dev/null 2>&1; then
+    timeout 30 pct stop "$VMID" >/dev/null 2>&1 || true
+    timeout 60 pct destroy "$VMID" --purge >/dev/null 2>&1 || true
+  fi
+  # Prune dump artifacts and any orphaned disk volume left by a failed create.
+  rm -f /var/lib/vz/dump/vzdump-lxc-"${VMID}"-* 2>/dev/null || true
+  if command -v pvesm >/dev/null 2>&1; then
+    pvesm free "local-lvm:vm-${VMID}-disk-0" >/dev/null 2>&1 || true
+  fi
+}
+
+cleanup() {
+  local rc=$?
+  if [ -n "$SHIM_DIR" ] && [ -d "$SHIM_DIR" ]; then
+    rm -rf "$SHIM_DIR" 2>/dev/null || true
+  fi
+  if [ -n "${VMID:-}" ]; then
+    log "cleanup: destroying CT $VMID (exit $rc)"
+    destroy_vmid
+  fi
+  exit "$rc"
+}
+trap cleanup EXIT
+
+# shellcheck source=noninteractive_shim.sh
+source "$SCRIPT_DIR/noninteractive_shim.sh" || die "failed to source noninteractive_shim.sh"
+SHIM_DIR="${FACTORY_SHIM_DIR:-}"
+export FACTORY_SHIM_LOG="$ARTIFACT_DIR/whiptail-shim.log"
+
+if [ -f "$CORE_DIR/core/build.func" ]; then
+  export COMMUNITY_SCRIPTS_CORE_DIR="$CORE_DIR"
+fi
+export COMMUNITY_SCRIPTS_ROOT="$REPO_DIR"
+
+declared_max() {
+  local name="$1"
+  grep -Eo "${name}=\"\\\$\{${name}:-[0-9]+\}\"" "$CT_SCRIPT" 2>/dev/null |
+    grep -Eo -- '-[0-9]+' | tr -d '-' | sort -n | tail -n 1 || true
+}
+clamp_num() {
+  local value="$1" floor="$2" cap="$3" fallback="$4"
+  case "$value" in '' | *[!0-9]*) value="$fallback" ;; esac
+  [ "$value" -lt "$floor" ] && value="$floor"
+  [ "$value" -gt "$cap" ] && value="$cap"
+  printf '%s\n' "$value"
+}
+VAR_CPU="$(clamp_num "$(declared_max var_cpu)" 1 "$MAX_CPU" 1)"
+VAR_RAM="$(clamp_num "$(declared_max var_ram)" 512 "$MAX_RAM" 1024)"
+VAR_DISK="$(clamp_num "$(declared_max var_disk)" 4 "$MAX_DISK" 8)"
+
+resolve_probe_port() {
+  if [ -n "$PROBE_PORT" ]; then
+    printf '%s\n' "$PROBE_PORT"
+    return 0
+  fi
+  local catalog="$REPO_DIR/frontend/public/json/$APP.json"
+  if [ -f "$catalog" ]; then
+    python3 - "$catalog" <<'PY'
+import json
+import sys
+try:
+    data = json.load(open(sys.argv[1], encoding="utf-8"))
+    port = data.get("interface_port")
+    if isinstance(port, int):
+        print(port)
+    elif isinstance(port, str) and port.strip().isdigit():
+        print(port.strip())
+except Exception:
+    pass
+PY
+  fi
+  case "$APP" in
+  caddy) printf '80\n' ;;
+  esac
+}
+PROBE_PORT_RESOLVED="$(resolve_probe_port)"
+
+if [ -n "$PROBE_PORT_RESOLVED" ] && ! [[ "$PROBE_PORT_RESOLVED" =~ ^[0-9]+$ ]]; then
+  die "probe port is not numeric: $PROBE_PORT_RESOLVED"
+fi
+
+destroy_vmid
+log "app=$APP commit=$COMMIT slot=$SLOT vmid=$VMID timeout=${TIMEOUT}s cpu=$VAR_CPU ram=${VAR_RAM}MB disk=${VAR_DISK}GB probe_port=${PROBE_PORT_RESOLVED:-auto}"
+
+install_rc=0
+update_rc=0
+probe_rc=0
+last_rc=0
+timed_out=0
+probe_failed=0
+
+# --- Phase 1: fresh install ---------------------------------------------------
+log "phase=install start"
+(
+  cd "$REPO_DIR" || exit 1
+  env \
+    PATH="$PATH" HOME="${HOME:-/root}" TMPDIR="${TMPDIR:-/tmp}" \
+    PHS_SILENT=1 mode=default MODE=default TERM=dumb \
+    SSH_CLIENT="" DEBIAN_FRONTEND=noninteractive \
+    var_timezone=UTC var_brg=vmbr0 var_net=dhcp var_unprivileged=1 var_verbose=yes \
+    var_ctid="$VMID" var_cpu="$VAR_CPU" var_ram="$VAR_RAM" var_disk="$VAR_DISK" \
+    var_template_storage="$var_template_storage" var_container_storage="$var_container_storage" \
+    var_caddy_xcaddy=N \
+    FACTORY_SHIM_LOG="$FACTORY_SHIM_LOG" \
+    timeout --kill-after=30s "${TIMEOUT}s" bash "$CT_SCRIPT" </dev/null
+) >>"$LOG_FILE" 2>&1
+install_rc=$?
+last_rc=$install_rc
+log "phase=install rc=$install_rc"
+if [ "$install_rc" -eq 124 ] || [ "$install_rc" -eq 137 ]; then
+  timed_out=1
+  log "phase=install timed out"
+fi
+
+if [ "$install_rc" -ne 0 ]; then
+  log "phase=install failed; skipping probe/update"
+else
+  # --- Phase 2: service / port health ----------------------------------------
+  if ! pct status "$VMID" 2>/dev/null | grep -q 'status: running'; then
+    log "phase=probe failed: CT $VMID is not running"
+    probe_rc=1
+    probe_failed=1
+  else
+    probe_once() {
+      local phase="$1"
+      if [ -n "$PROBE_CMD" ]; then
+        timeout 30 pct exec "$VMID" -- bash -c "$PROBE_CMD" </dev/null
+        return $?
+      fi
+      if [ -n "$PROBE_PORT_RESOLVED" ]; then
+        local attempt failed
+        for attempt in 1 2 3 4 5 6 7 8 9 10; do
+          if timeout 10 pct exec "$VMID" -- bash -c "exec 3<>/dev/tcp/127.0.0.1/${PROBE_PORT_RESOLVED}" </dev/null >/dev/null 2>&1; then
+            failed="$(timeout 15 pct exec "$VMID" -- bash -c 'systemctl --failed --no-legend 2>/dev/null | wc -l' </dev/null 2>/dev/null | tr -d '[:space:]')"
+            if [ "${failed:-1}" = "0" ]; then
+              log "phase=probe ($phase) port $PROBE_PORT_RESOLVED listening (0 failed units)"
+              return 0
+            fi
+          fi
+          sleep 1
+        done
+        log "phase=probe ($phase) port $PROBE_PORT_RESOLVED not healthy after 10 attempts"
+        return 1
+      fi
+      # Generic fallback for apps with no catalog interface_port: require a
+      # non-SSH TCP listener or an active non-base systemd service.
+      timeout 20 pct exec "$VMID" -- bash -c '
+        if command -v ss >/dev/null 2>&1 && ss -H -tln 2>/dev/null | awk "{print \$4}" | grep -vE "(:22)$" | grep -q .; then
+          exit 0
+        fi
+        systemctl list-units --type=service --state=running --no-legend --no-pager 2>/dev/null |
+          awk "{print \$1}" | grep -vE "^(ssh|systemd-|cron|dbus|getty|networking|rsyslog|qemu-guest-agent|chrony|unattended-upgrades|ifupdown)" | grep -q .
+      ' </dev/null
+      return $?
+    }
+    probe_once install
+    probe_rc=$?
+    if [ "$probe_rc" -ne 0 ]; then
+      probe_failed=1
+    fi
+  fi
+
+  if [ "$probe_failed" -eq 0 ]; then
+    # --- Phase 3: update_script from the candidate commit -------------------
+    remaining=$((DEADLINE - SECONDS))
+    if [ "$remaining" -le 5 ]; then
+      timed_out=1
+      last_rc=124
+      log "phase=update skipped: timeout budget exhausted"
+    else
+      log "phase=update start (remaining ${remaining}s)"
+      timeout 60 pct exec "$VMID" -- mkdir -p /root/factory-repo </dev/null >/dev/null 2>&1 || true
+      tar -C "$REPO_DIR" -cf - ct install heretek/lib heretek/factory/harness/noninteractive_shim.sh 2>/dev/null |
+        timeout 60 pct exec "$VMID" -- tar -xf - -C /root/factory-repo >>"$LOG_FILE" 2>&1
+      timeout --kill-after=30s "${remaining}s" pct exec "$VMID" -- \
+        env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+        HOME=/root PHS_SILENT=1 mode=default MODE=default TERM=dumb \
+        SSH_CLIENT="" DEBIAN_FRONTEND=noninteractive \
+        var_cpu="$VAR_CPU" var_ram="$VAR_RAM" var_disk="$VAR_DISK" \
+        var_unprivileged=1 var_verbose=yes var_brg=vmbr0 var_net=dhcp var_timezone=UTC \
+        bash -c 'source /root/factory-repo/heretek/factory/harness/noninteractive_shim.sh; exec bash "/root/factory-repo/ct/$1.sh"' _ "$APP" </dev/null >>"$LOG_FILE" 2>&1
+      update_rc=$?
+      if [ "$update_rc" -eq 124 ] || [ "$update_rc" -eq 137 ]; then
+        timed_out=1
+      fi
+      last_rc=$update_rc
+      log "phase=update rc=$update_rc"
+      if [ "$update_rc" -eq 0 ]; then
+        probe_once update
+        probe_rc=$?
+        if [ "$probe_rc" -ne 0 ]; then
+          probe_failed=1
+        fi
+      fi
+    fi
+  fi
+fi
+
+# --- Classification and result JSON -------------------------------------------
+CLASS_ARGS=(--log "$LOG_FILE" --exit-code "$last_rc" --json)
+if [ "$timed_out" -eq 1 ]; then
+  CLASS_ARGS+=(--timed-out)
+fi
+if [ "$probe_failed" -eq 1 ]; then
+  CLASS_ARGS+=(--probe-failed)
+fi
+CLASS_JSON="$(python3 "$SCRIPT_DIR/classify_failure.py" "${CLASS_ARGS[@]}" 2>/dev/null || true)"
+CLASSIFICATION="$(python3 -c 'import json,sys
+try:
+    print(json.load(sys.stdin).get("category","FAIL_OTHER"))
+except Exception:
+    print("FAIL_OTHER")' <<<"$CLASS_JSON")"
+[ -n "$CLASSIFICATION" ] || CLASSIFICATION="FAIL_OTHER"
+
+# Cleanup runs before final result? Keep result file outside CT; write now and
+# let the EXIT trap destroy the CT. Overall pass requires cleanup too, so mark
+# PASS here only when all phases and probes passed.
+if [ "$CLASSIFICATION" = "PASS" ]; then
+  overall_rc=0
+else
+  overall_rc=1
+fi
+if [ "$last_rc" -eq 0 ] && [ "$probe_failed" -eq 0 ] && [ "$timed_out" -eq 0 ]; then
+  overall_rc=0
+else
+  overall_rc=1
+fi
+
+FINISH_TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+DURATION=$((SECONDS - START_SECONDS))
+python3 - "$RESULT_JSON" "$APP" "$COMMIT" "$SLOT" "$VMID" "$(hostname)" "$CLASSIFICATION" \
+  "$install_rc" "$update_rc" "$probe_rc" "$PROBE_PORT_RESOLVED" "$DURATION" "$timed_out" \
+  "$probe_failed" "$LOG_FILE" "$START_TS" "$FINISH_TS" <<'PY'
+import json
+import sys
+
+(
+    path,
+    app,
+    commit,
+    slot,
+    vmid,
+    lane,
+    classification,
+    install_rc,
+    update_rc,
+    probe_rc,
+    probe_port,
+    duration,
+    timed_out,
+    probe_failed,
+    log_file,
+    started_at,
+    finished_at,
+) = sys.argv[1:18]
+payload = {
+    "app": app,
+    "commit_sha": commit,
+    "slot": int(slot),
+    "vmid": int(vmid),
+    "lane": lane,
+    "status": classification,
+    "classification": classification,
+    "install_rc": int(install_rc),
+    "update_rc": int(update_rc),
+    "probe_rc": int(probe_rc),
+    "probe_port": int(probe_port) if probe_port.isdigit() else None,
+    "duration_seconds": int(duration),
+    "timed_out": bool(int(timed_out)),
+    "probe_failed": bool(int(probe_failed)),
+    "log_path": log_file,
+    "started_at": started_at,
+    "finished_at": finished_at,
+}
+with open(path, "w", encoding="utf-8") as handle:
+    json.dump(payload, handle, sort_keys=True)
+    handle.write("\n")
+print(json.dumps(payload, sort_keys=True))
+PY
+
+log "result classification=$CLASSIFICATION install_rc=$install_rc update_rc=$update_rc probe_rc=$probe_rc duration=${DURATION}s"
+exit "$overall_rc"

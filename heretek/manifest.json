@@ -319,6 +319,17 @@
       "ct_script": "ct/asterisk.sh",
       "install_script": "install/asterisk-install.sh"
     },
+    "atuin": {
+      "classification": "heretek-exclusive",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/atuin.sh",
+      "install_script": "install/atuin-install.sh",
+      "overlay": {
+        "ct": "heretek/overlays/ct/atuin.sh",
+        "install": "heretek/overlays/install/atuin-install.sh"
+      }
+    },
     "audiobookshelf": {
       "classification": "upstream-tracked",
       "uses_homebrew_tap": false,
@@ -1352,6 +1363,17 @@
       "ct_script": "ct/feishin.sh",
       "install_script": "install/feishin-install.sh"
     },
+    "ferron": {
+      "classification": "heretek-exclusive",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/ferron.sh",
+      "install_script": "install/ferron-install.sh",
+      "overlay": {
+        "ct": "heretek/overlays/ct/ferron.sh",
+        "install": "heretek/overlays/install/ferron-install.sh"
+      }
+    },
     "fhem": {
       "classification": "upstream-tracked",
       "uses_homebrew_tap": false,
@@ -1831,6 +1853,17 @@
       "kind": "app",
       "ct_script": "ct/hev-socks5-server.sh",
       "install_script": "install/hev-socks5-server-install.sh"
+    },
+    "hickory-dns": {
+      "classification": "heretek-exclusive",
+      "uses_homebrew_tap": true,
+      "kind": "app",
+      "ct_script": "ct/hickory-dns.sh",
+      "install_script": "install/hickory-dns-install.sh",
+      "overlay": {
+        "ct": "heretek/overlays/ct/hickory-dns.sh",
+        "install": "heretek/overlays/install/hickory-dns-install.sh"
+      }
     },
     "hindsight": {
       "classification": "upstream-tracked",
@@ -3076,6 +3109,17 @@
       "ct_script": "ct/node-red.sh",
       "install_script": "install/node-red-install.sh"
     },
+    "node64": {
+      "classification": "heretek-exclusive",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/node64.sh",
+      "install_script": "install/node64-install.sh",
+      "overlay": {
+        "ct": "heretek/overlays/ct/node64.sh",
+        "install": "heretek/overlays/install/node64-install.sh"
+      }
+    },
     "nodebb": {
       "classification": "upstream-tracked",
       "uses_homebrew_tap": false,
@@ -3748,6 +3792,17 @@
       "kind": "app",
       "ct_script": "ct/prometheus-blackbox-exporter.sh",
       "install_script": "install/prometheus-blackbox-exporter-install.sh"
+    },
+    "prometheus-pushgateway": {
+      "classification": "heretek-exclusive",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/prometheus-pushgateway.sh",
+      "install_script": "install/prometheus-pushgateway-install.sh",
+      "overlay": {
+        "ct": "heretek/overlays/ct/prometheus-pushgateway.sh",
+        "install": "heretek/overlays/install/prometheus-pushgateway-install.sh"
+      }
     },
     "prometheus-pve-exporter": {
       "classification": "upstream-tracked",
@@ -4678,6 +4733,17 @@
       "ct_script": "ct/tinyauth.sh",
       "install_script": "install/tinyauth-install.sh"
     },
+    "tinyproxy": {
+      "classification": "heretek-exclusive",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/tinyproxy.sh",
+      "install_script": "install/tinyproxy-install.sh",
+      "overlay": {
+        "ct": "heretek/overlays/ct/tinyproxy.sh",
+        "install": "heretek/overlays/install/tinyproxy-install.sh"
+      }
+    },
     "tolgee": {
       "classification": "upstream-tracked",
       "uses_homebrew_tap": false,
@@ -5314,6 +5380,17 @@
       "kind": "app",
       "ct_script": "ct/zitadel.sh",
       "install_script": "install/zitadel-install.sh"
+    },
+    "znc": {
+      "classification": "heretek-exclusive",
+      "uses_homebrew_tap": false,
+      "kind": "app",
+      "ct_script": "ct/znc.sh",
+      "install_script": "install/znc-install.sh",
+      "overlay": {
+        "ct": "heretek/overlays/ct/znc.sh",
+        "install": "heretek/overlays/install/znc-install.sh"
+      }
     },
     "zoraxy": {
       "classification": "upstream-tracked",

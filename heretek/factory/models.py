@@ -1,0 +1,57 @@
+"""Shared Pydantic contracts for the Heretek factory Hatchet workflows."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class RunCtInput(BaseModel):
+    app: str
+    commit_sha: str
+    slot: int
+    timeout_seconds: int | None = None
+    probe_port: int | None = None
+
+
+class ShardRunResult(BaseModel):
+    app: str
+    commit_sha: str
+    slot: int
+    vmid: int
+    lane: str
+    status: str
+    classification: str
+    install_rc: int = 0
+    update_rc: int = 0
+    probe_rc: int = 0
+    probe_port: int | None = None
+    duration_seconds: int = 0
+    timed_out: bool = False
+    probe_failed: bool = False
+    log_path: str | None = None
+    result_path: str | None = None
+    worker: str | None = None
+    error: str | None = None
+
+
+class MatrixInput(BaseModel):
+    apps: list[str]
+    commit_sha: str
+    probe_ports: dict[str, int] = Field(default_factory=dict)
+    fast_slots: int = 6
+    slow_slots: int = 2
+    fast_timeout_seconds: int = 1800
+    slow_timeout_seconds: int = 3600
+    lanes: dict[str, str] = Field(default_factory=dict)
+
+
+class MatrixResult(BaseModel):
+    commit_sha: str
+    total: int
+    passed: int
+    failed: int
+    counts: dict[str, int]
+    results: list[dict[str, Any]]
+    run_ids: dict[str, str] = Field(default_factory=dict)

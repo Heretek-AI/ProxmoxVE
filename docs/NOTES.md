@@ -378,4 +378,52 @@ Open follow-ups for later milestones: Hatchet deployment on 150 (M5); Caddy rout
   - Validated as `caddy` user with `/etc/caddy/cloudflare.env` loaded (`caddy validate` -> `Valid configuration`; direct root validate fails only because CF token env is absent, not a config error); `systemctl reload caddy` -> `active`; Tailscale still `active`; Caddy source IP reaches Hatchet (`curl` from LXC 121 to `http://192.168.31.150:8888/` -> 200).
   - Tailnet probe via `100.64.0.1`: `https://factory.int.heretek.one/` -> **302** to `https://id.heretek.one/application/o/authorize/...` (existing Authentik proxy provider `Factory`, app bound `ops-admins`), and `/api/v1/tenant` also 302 to Authentik. Dashboard is therefore Tailnet-only and gated by Authentik; Lite ports are bound to the LAN address and `150.fw` allows only Caddy `.40` plus sandbox `10.99.0.0/24` for worker/API traffic.
 
-## M6 — Non-Interactive E2E Harness & Shard Workers (pending)
+## M6 — Non-Interactive E2E Harness & Shard Workers (2026-12-25T02:10Z)
+
+### Harness implementation
+
+- `heretek/factory/harness/noninteractive_shim.sh`: exports `DEBIAN_FRONTEND=noninteractive`, `NEEDRESTART_MODE=a`, `APT_LISTCHANGES_FRONTEND=none`, `PHS_SILENT=1`, `mode/default`/`MODE=default`, standard `var_*` defaults (`var_unprivileged=1`, `var_verbose=yes`, `var_brg=vmbr0`, `var_net=dhcp`, `var_timezone=UTC`, `var_caddy_xcaddy=N`, storage values), creates a non-blocking `whiptail`/`dialog` shim in `$FACTORY_SHIM_DIR` and prepends it to `PATH`, and seeds `/usr/local/community-scripts/{default.vars,diagnostics}` (`DIAGNOSTICS=no`) so storage/telemetry dialogs never open (#1404 prevention).
+  - Shim behavior: `--yesno` -> exit 1 (No), `--msgbox`/`--infobox` -> 0, `--menu`/`--radiolist` -> `--default-item` or first tag on stderr, `--inputbox`/`--passwordbox` -> supplied default on stderr; every call logged to `FACTORY_SHIM_LOG`.
+- `heretek/factory/harness/classify_failure.py`: pure stdlib classifier (`classify_failure(log_text="", exit_code=0, timed_out=False, probe_failed=False) -> str`; `analyze_failure` metadata dataclass; CLI `--log/--exit-code/--timed-out/--probe-failed/--json`). Categories exactly `PASS | FAIL_STDIN | FAIL_404 | FAIL_TIMEOUT | FAIL_PROBE | FAIL_OTHER`; precedence timeout -> probe -> pass -> 404 -> stdin -> other.
+- `heretek/factory/tests/test_classifier.py`: 22 tests covering every category, precedence, 404/stdin signatures, metadata, CLI plain/JSON (`22 passed`).
+- `heretek/factory/harness/run_ct_test.sh`:
+  - CLI `--commit <40-hex> --app <slug> --slot <1..8> --timeout <sec>` (+ optional `--probe-port/--probe-cmd/--result-json/--repo-dir`); refuses to run outside nested `pve-test-*` hosts unless `FACTORY_NESTED_OK=1`; verifies repo `HEAD` equals `--commit`.
+  - Deterministic `VMID=900N` from `--slot N` (fast 1..6 -> 9001..9006 on `pve-test-fast`; slow 7..8 -> 9007..9008 on `pve-test-slow`); calls core with `var_ctid=$VMID`; never uses `pvesh nextid`.
+  - `trap cleanup EXIT` destroys `VMID=900N` with `--purge`, frees orphan `local-lvm:vm-${VMID}-disk-0`, and prunes `/var/lib/vz/dump/vzdump-lxc-${VMID}-*` on every exit.
+  - Resource sizing parsed from ct script `var_cpu/var_ram/var_disk` defaults and clamped by lane caps (`fast 4 vCPU / 3072 MB / 16 GB`, `slow 6 / 7168 / 32`).
+  - Phase 1: fresh install using the candidate checkout (`COMMUNITY_SCRIPTS_ROOT=$REPO_DIR`), local core `/srv/factory/core` (`079776e8192b01544181d2673f008746c26c68bb`) when present, shim env, stdin `/dev/null`, `timeout`.
+  - Phase 2: probe resolves port from `--probe-port`, else `frontend/public/json/<app>.json` `interface_port`, else `caddy=80`; checks `127.0.0.1:<port>` via `/dev/tcp` up to 10 attempts AND `systemctl --failed` count == 0; generic fallback finds non-SSH TCP listener or custom running service.
+  - Phase 3: copies candidate `ct/`, `install/`, `heretek/lib`, `noninteractive_shim.sh` into CT `/root/factory-repo`, sources shim inside CT with the CT's `var_cpu/var_ram/var_disk`, runs candidate `ct/<app>.sh` update path with `PHS_SILENT=1` under the remaining time budget, then re-probes port/units.
+  - Writes structured result JSON (`app, commit_sha, slot, vmid, lane, status/classification, install_rc, update_rc, probe_rc, probe_port, duration_seconds, timed_out, probe_failed, log_path, started_at, finished_at`) and exits 0 only on PASS.
+  - Live debugging fixes during first caddy runs: (1) tar-to-CT pipe had `</dev/null` overriding stdin -> removed (update rc 127); (2) CT update inherited shim's default `var_ram=1024` while CT was sized 512 -> pass actual `var_cpu/var_ram/var_disk` into CT update command (update rc 113 -> 0).
+- Shared contracts in `heretek/factory/models.py` (`RunCtInput`, `ShardRunResult`, `MatrixInput`, `MatrixResult`).
+- `heretek/factory/worker_shard.py`: Hatchet shard worker (workflow `run-ct-app`, task `run_ct_app`) using `WorkerLabel(key="lane", value=<fast|slow>)`; prepares a per-slot git worktree at the requested commit (serialized git fetch/worktree add, shared repo `/srv/factory/repo`, HTTPS origin, auto-fetch origin branches if commit absent), invokes `harness/run_ct_test.sh`, writes logs/results to `/srv/factory/results/<sha12>/`, removes worktree in `finally`.
+- `heretek/factory/worker_orchestrator.py`: Hatchet orchestrator worker + CLI. Workflow `matrix_run` accepts `MatrixInput`; maintains fast slots 1..6 and slow slots 7..8, triggers child `run-ct-app` runs with `DesiredWorkerLabel(key="lane", value=..., required=True)` via `aio_run(..., wait_for_result=False)` and `WorkflowRunRef.aio_result()`, frees slots on completion, records run ids, counts classifications, returns `MatrixResult`. Trigger CLI: `worker_orchestrator.py trigger --commit <sha> --apps ... [--apps-file] [--probe-ports JSON] [--lanes JSON]`.
+- Live SDK API confirmed: `Hatchet().workflow(name=..., input_validator=..., task_defaults=TaskDefaults(execution_timeout=..., schedule_timeout=...))`, `@wf.task(name=..., retries=0, execution_timeout=...)`, `hatchet.worker(name, slots=N, labels=[WorkerLabel(...)], workflows=[wf]).start()`, `DesiredWorkerLabel`, `child.aio_run(input, wait_for_result=False, desired_worker_labels=[...])` -> `WorkflowRunRef.aio_result()`.
+
+### Smoke baseline discrepancy + overlay restoration
+
+The prompt's 8-app baseline (`caddy, hickory-dns, node64, prometheus-pushgateway, ferron, tinyproxy, znc, atuin`) was verified on legacy `main`; after the clean M3 re-seed from `community-scripts/ProxmoxVE@98941eed`, **only `caddy` exists upstream** — the other 7 slugs are absent there. To satisfy M6's named baseline without reverting the clean re-seed, those 7 verified legacy scripts were restored from `0a1fe673` as `heretek-exclusive` overlays (`heretek/overlays/{ct,install}/` and copied into `ct/` + `install/`), and `heretek/manifest.json` regenerated: **763 apps** = 750 `upstream-tracked`, 1 `heretek-override` (`airconnect`), 12 `heretek-exclusive` (6 prior AI/override + 7 baseline). `hickory-dns` uses the last immutable historical tap release, pinned in its overlay (`HICKORY_DNS_VERSION=0.26.4_1`, `TAP_RELEASE_BASE=https://github.com/Heretek-AI/homebrew-tap/releases/download/hickory-dns-0.26.4_1`); all other 6 are self-contained legacy installers. No `upstream-tracked` app depends on homebrew-tap (`uses_homebrew_tap=true` now: `airconnect, chandra-ocr, gufo, hickory-dns, strix-inference`). `test_manifest.py` updated and still passes 10/10; overlay table updated.
+
+### Node deployment
+
+- Nested PVE apt cleanup: `enterprise.proxmox.com` repos return 401 without subscription; disabled `ceph.sources` and `pve-enterprise.sources` on 152/153 (`*.disabled`), installed `git 2.47.3` + `jq 1.7`.
+- Copied `/opt/factory/.venv` (hatchet-sdk 2.3.0, pydantic 2.14.4, httpx 0.29.0) from 150 to 152/153; cloned `community-scripts/core` at `079776e8192b01544181d2673f008746c26c68bb` to `/srv/factory/core` on both; app code deployed to `/srv/factory/app/` (workers) and `/opt/factory/src/` (orchestrator).
+- Secrets: worker token written to `/etc/factory/hatchet.env` (`0600`) on 152/153 from `greenfield-backup/hatchet-worker.env` (never printed); orchestrator uses `/etc/factory/hatchet.env` on 150.
+- Systemd units enabled/active:
+  - 152: `factory-worker.service` (`FACTORY_LANE=fast`, `FACTORY_SLOTS=6`, `FACTORY_SLOT_IDS=1..6`, `FACTORY_TIMEOUT=1800`, caps 4/3072/16, repo `/srv/factory/repo`, core `/srv/factory/core`, results `/srv/factory/results`).
+  - 153: `factory-worker.service` (`FACTORY_LANE=slow`, `FACTORY_SLOTS=2`, `FACTORY_SLOT_IDS=7,8`, `FACTORY_TIMEOUT=3600`, caps 6/7168/32).
+  - 150: `factory-orchestrator.service` (`/opt/factory/.venv/bin/python /opt/factory/src/worker_orchestrator.py worker`).
+  - Journals show `'factory-shard-fast' started, waiting for tasks...`, `'factory-shard-slow' started...`, `'factory-orchestrator' started...`.
+
+### M6 acceptance evidence
+
+- Local tests: `pytest heretek/factory/tests/test_manifest.py heretek/factory/tests/test_classifier.py` -> `32 passed`; harness ShellCheck + `bash -n` clean; py_compile clean.
+- Triggered `matrix_run` in Hatchet for the exact 8-app baseline at code tree commit `22d2d3907ea28b41970c3da13a43cc3878d1348f` (identical working tree to the milestone commit; orchestrator run id `4504c802-5261-4c8d-a4cd-746c0c1c3f2e`):
+  - `total 8 passed 8 failed 0 counts {'PASS': 8}`.
+  - fast lane: `caddy` slot1, `hickory-dns` slot2, `node64` slot3, `prometheus-pushgateway` slot4, `ferron` slot5, `tinyproxy` slot6 — all PASS (89-119s each).
+  - slow lane: `znc` slot7, `atuin` slot8 — both PASS (108s/89s).
+  - All 8 were queued concurrently (fast 6 + slow 2); wall time ~117s vs sum ~903s; Hatchet logs show `vzstart` 9001..9006 and 9007/9008 overlapping at 16:01Z and cleanup at 16:03Z.
+  - Post-run: `pct list` count `0` on both 152 and 153, `local-lvm` used `0 KiB` on both, `/var/lib/vz/dump` empty, worker services still `active`.
+
+## M7 — Full Baseline Matrix & Frontend Status (pending)

@@ -76,6 +76,7 @@ case "${MESHMONITOR_PORT}" in
   msg_error "Invalid MeshMonitor port: ${MESHMONITOR_PORT}"
   exit 1
   ;;
+*) ;;
 esac
 if ((MESHMONITOR_PORT < 1 || MESHMONITOR_PORT > 65535)); then
   msg_error "MeshMonitor port out of range (1-65535): ${MESHMONITOR_PORT}"

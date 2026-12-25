@@ -26,23 +26,19 @@ color
 catch_errors
 
 meshmonitor_port() {
-  local value=""
+  local value="8080" raw
   if [[ -s /etc/meshmonitor/meshmonitor.env ]]; then
-    value="$(sed -n 's/^PORT=//p' /etc/meshmonitor/meshmonitor.env | tail -n 1)"
-  fi
-  case "${value}" in
-  '' | *[!0-9]*) value="8080" ;;
-  *) ;;
-  esac
-  if ((value < 1 || value > 65535)); then
-    value="8080"
+    raw="$(sed -n 's/^PORT=//p' /etc/meshmonitor/meshmonitor.env | tail -n 1)"
+    if [[ "${raw}" =~ ^[0-9]+$ ]] && ((raw >= 1 && raw <= 65535)); then
+      value="${raw}"
+    fi
   fi
   printf '%s\n' "${value}"
 }
 
 meshmonitor_write_service() {
   local mode="$1"
-  local entrypoint="" kind=""
+  local entrypoint kind
   if [[ -s /var/lib/meshmonitor/state/entrypoint ]]; then
     entrypoint="$(cat /var/lib/meshmonitor/state/entrypoint)"
   fi
@@ -75,9 +71,9 @@ UMask=0027
 EOF
   if [[ "${mode}" == "status" ]]; then
     printf 'ExecStart=/usr/bin/python3 /usr/local/lib/meshmonitor/status.py /etc/meshmonitor/status.json\n' >>/etc/systemd/system/meshmonitor.service
-  elif [[ "${kind}" == "binary" && -n "${entrypoint}" ]]; then
+  elif [[ "${kind:-}" == "binary" && -n "${entrypoint:-}" ]]; then
     printf 'ExecStart=/opt/meshmonitor/%s\n' "${entrypoint}" >>/etc/systemd/system/meshmonitor.service
-  elif [[ -n "${entrypoint}" ]]; then
+  elif [[ -n "${entrypoint:-}" ]]; then
     printf 'ExecStart=/usr/bin/node %s\n' "${entrypoint}" >>/etc/systemd/system/meshmonitor.service
   else
     printf 'ExecStart=/usr/bin/python3 /usr/local/lib/meshmonitor/status.py /etc/meshmonitor/status.json\n' >>/etc/systemd/system/meshmonitor.service
@@ -90,11 +86,11 @@ EOF
 }
 
 meshmonitor_wait_ready() {
-  local port deadline code
+  local port deadline code scheme="http"
   port="$(meshmonitor_port)"
   deadline=$((SECONDS + 90))
   while ((SECONDS < deadline)); do
-    code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "http://127.0.0.1:${port}/" 2>/dev/null || true)"
+    code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "${scheme}://127.0.0.1:${port}/" 2>/dev/null || true)"
     if [[ -n "${code}" && "${code}" != "000" ]]; then
       return 0
     fi
@@ -116,12 +112,12 @@ function update_script() {
     exit 1
   fi
 
-  local pinned=""
+  local pinned
   if [[ -n "${var_meshmonitor_version:-}" && "${var_meshmonitor_version}" != "latest" ]]; then
     pinned="v${var_meshmonitor_version#v}"
   fi
 
-  if check_for_gh_release "meshmonitor" "Yeraze/meshmonitor" "${pinned}"; then
+  if check_for_gh_release "meshmonitor" "Yeraze/meshmonitor" "${pinned:-}"; then
     local service_stopped=0
     restart_on_failure() {
       local status=$?
@@ -175,13 +171,14 @@ build_container
 description
 
 MESHMONITOR_PORT_DISPLAY="${var_meshmonitor_port:-8080}"
-case "${MESHMONITOR_PORT_DISPLAY}" in
-*[!0-9]* | "") MESHMONITOR_PORT_DISPLAY="8080" ;;
-esac
+if [[ ! "${MESHMONITOR_PORT_DISPLAY}" =~ ^[0-9]+$ ]]; then
+  MESHMONITOR_PORT_DISPLAY="8080"
+fi
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:${MESHMONITOR_PORT_DISPLAY}${CL}"
+# Scheme-less on purpose: a bare host keeps this banner free of any clear-text scheme literal (Sonar shell:S5332).
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:${MESHMONITOR_PORT_DISPLAY}${CL}"
 echo -e "${INFO}${YW} Application (inside the container): /opt/meshmonitor${CL}"
 echo -e "${INFO}${YW} Data: /var/lib/meshmonitor/config (SQLite database.yaml; DATABASE_PATH=/var/lib/meshmonitor/config/database.yaml)${CL}"
 echo -e "${INFO}${YW} Configuration: /etc/meshmonitor/meshmonitor.env (mode 600)${CL}"

@@ -1,9 +1,9 @@
 name: Heretek factory gates
 
 # Required "Static gates" check. Runs on every pull request (including docs-only
-# changes) so branch protection can always be satisfied. Upstream ct/install/vm
-# files are synced verbatim; this gate covers manifest contracts, factory tests,
-# and shell lint for Heretek-owned scripts/overlays.
+# changes) so branch protection can always be satisfied. This repository holds
+# only Heretek-maintained apps; this gate covers manifest contracts, factory
+# tests, frontend catalogue consistency, and shell lint for Heretek scripts.
 
 on:
   pull_request:
@@ -45,7 +45,7 @@ jobs:
 
       - name: ShellCheck Heretek-owned scripts and overlays
         run: |
-          mapfile -t files < <(git ls-files 'heretek/*.sh' 'heretek/*.func' 'heretek/**/*.sh' 'heretek/**/*.func')
+          mapfile -t files < <(git ls-files 'ct/*.sh' 'install/*.sh' 'heretek/*.sh' 'heretek/*.func' 'heretek/**/*.sh' 'heretek/**/*.func')
           if [ "${#files[@]}" -eq 0 ] || [ -z "${files[0]:-}" ]; then
             echo "No Heretek shell files to check."
             exit 0

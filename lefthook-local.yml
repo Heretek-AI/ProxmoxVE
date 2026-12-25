@@ -5,8 +5,8 @@
 # `shellcheck --severity=warning --exclude=SC1090` on Heretek-owned shell.
 # SC1090 ("Can't follow non-constant source") fires on the mandated
 # ct/*.sh boot line that loads community-scripts/core dynamically
-# (`source "$_cs_boot" 2>/dev/null || source <(curl ...)`). That line is
-# byte-identical across upstream-synced ct scripts, so it is excluded.
+# (`source "$_cs_boot" 2>/dev/null || source <(curl ...)`). That shared
+# boot line is excluded from ShellCheck across the Heretek ct scripts.
 pre-commit:
   jobs:
     - name: shellcheck

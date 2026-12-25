@@ -426,4 +426,40 @@ The prompt's 8-app baseline (`caddy, hickory-dns, node64, prometheus-pushgateway
   - All 8 were queued concurrently (fast 6 + slow 2); wall time ~117s vs sum ~903s; Hatchet logs show `vzstart` 9001..9006 and 9007/9008 overlapping at 16:01Z and cleanup at 16:03Z.
   - Post-run: `pct list` count `0` on both 152 and 153, `local-lvm` used `0 KiB` on both, `/var/lib/vz/dump` empty, worker services still `active`.
 
-## M7 — Full Baseline Matrix & Frontend Status (pending)
+## M7 — Heretek-Only Scope Pivot & Baseline Matrix (in progress)
+
+- Operator direction (2026-12-25): this repository is for projects upstream
+  (`community-scripts/ProxmoxVE`) opted not to take on; do **not** mirror or
+  maintain the upstream catalogue. Keep the 13 Heretek-maintained overlays:
+  `airconnect, atuin, chandra-ocr, ferron, gufo, hickory-dns, kyojin, libosmos,
+  node64, prometheus-pushgateway, strix-inference, tinyproxy, znc`.
+- The initial 763-app full-catalogue matrix at `0b364f16154f42afbdf9b14df735223d0e9b1fc2`
+  was stopped mid-run by operator request after 322/763 completed (268 PASS /
+  54 FAIL: 27 FAIL_STDIN, 11 FAIL_OTHER, 9 FAIL_TIMEOUT, 6 FAIL_PROBE, 1 FAIL_404).
+  Partial results stayed in shard `/srv/factory/results/0b364f16154f/` and were
+  not published; `factory-orchestrator.service` stopped, shard workers restarted
+  clean with 0 CTs and 0 `local-lvm` volumes.
+- Scope prune for the Heretek-only repo:
+  - `ct/` now holds only the 13 overlay scripts; `install/` holds the 13
+    installers + `libosmos-update.sh`; removed 751 `ct/` files (750 upstream
+    scripts + `ct/headers/shoko`), 736 `install/` files, upstream `vm/` (24
+    scripts), `misc/`, and 430 non-Heretek frontend catalogue JSON files.
+  - `heretek/manifest.json` regenerated with `schema_version: 1` and only the 13
+    apps (`1 heretek-override` + `12 heretek-exclusive`, no `upstream` block).
+  - `frontend/public/json/` pruned to the 13 app JSON files plus
+    `metadata.json` (only the 8 categories used), `github-versions.json` and
+    `versions.json`; preserved frontend components/styles untouched.
+  - `heretek/factory/tests/test_manifest.py` rewritten for the Heretek-only
+    contract (coverage, installer pairing, overlay byte-identity, tap flags,
+    frontend catalogue consistency, `bash -n`); `pytest heretek/factory/tests/`
+    -> `36 passed`.
+  - CI workflows now lint/spell-check `ct/` + `install/` alongside `heretek/`
+    (previously skipped as upstream-synced); `shellcheck --severity=warning
+    --exclude=SC1090` on all 57 Heretek `.sh`/`.func` files clean;
+    pinned typos `v1.53.0` clean.
+  - `cd frontend && npm ci && npm run build` -> exit `0`, 13 app pages
+    prerendered; Next auto-rewrites reverted to archive bytes.
+  - `upstream_sync` (old M8) is dropped: there is no upstream catalogue to
+    sync. On-demand `agent_fix` (old M9) remains for Heretek apps.
+- Next: commit/push this scope pivot, run the exact-HEAD 13-app matrix, then
+  generate `docs/STATUS.md` + `frontend/public/json/status.json`.

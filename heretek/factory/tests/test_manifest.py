@@ -1,14 +1,10 @@
-"""Contract tests for ``heretek/manifest.json`` and the Heretek overlay tree.
+"""Contract tests for the Heretek-maintained app manifest and overlay tree.
 
-The manifest classifies every ``ct/*.sh`` script as one of:
-
-* ``upstream-tracked``  - synced from community-scripts/ProxmoxVE
-* ``heretek-override``  - upstream slug replaced by a local overlay
-* ``heretek-exclusive`` - local-only Heretek app with no upstream counterpart
-
-Each entry also records whether the app uses Heretek's homebrew-tap standalone
-packages.  This test fails closed on unclassified scripts, missing installers,
-stale manifest entries, or overlay copies that drift from their source.
+This repository hosts apps/projects that are maintained by Heretek-AI rather
+than the upstream community catalogue.  Every ``ct/*.sh`` must be classified as
+either ``heretek-exclusive`` or ``heretek-override`` in ``heretek/manifest.json``,
+matched by its installer, byte-identical to its source under
+``heretek/overlays/``, and represented in the preserved frontend JSON catalogue.
 """
 
 from __future__ import annotations
@@ -27,40 +23,41 @@ CT_DIR = REPO_ROOT / "ct"
 INSTALL_DIR = REPO_ROOT / "install"
 OVERLAY_CT = REPO_ROOT / "heretek" / "overlays" / "ct"
 OVERLAY_INSTALL = REPO_ROOT / "heretek" / "overlays" / "install"
+FRONTEND_JSON = REPO_ROOT / "frontend" / "public" / "json"
 
-UPSTREAM_REPOSITORY = "community-scripts/ProxmoxVE"
-UPSTREAM_COMMIT = "98941eedd1b2df7574825d91a776dcb6191abb4c"
-
-CLASSIFICATIONS = {"upstream-tracked", "heretek-override", "heretek-exclusive"}
-
-OS_BASE_TEMPLATES = {
-    "almalinux",
-    "alpine",
-    "amazonlinux",
-    "archlinux",
-    "centos",
-    "debian",
-    "devuan",
-    "dietpi",
-    "fedora",
-    "gentoo",
-    "kalilinux",
-    "linuxmint",
-    "openeuler",
-    "opensuse",
-    "oraclelinux",
-    "rockylinux",
-    "ubuntu",
+CLASSIFICATIONS = {"heretek-override", "heretek-exclusive"}
+EXPECTED_APPS = {
+    "airconnect",
+    "atuin",
+    "chandra-ocr",
+    "ferron",
+    "gufo",
+    "hickory-dns",
+    "kyojin",
+    "libosmos",
+    "node64",
+    "prometheus-pushgateway",
+    "strix-inference",
+    "tinyproxy",
+    "znc",
 }
-
-UPSTREAM_TOMBSTONES = {"booklore", "hister", "litellm", "minio", "musicseerr"}
-UPSTREAM_ADDON_WRAPPERS = {"alpine-komodo", "dockge", "dokploy", "komodo", "runtipi"}
-UPSTREAM_MIGRATION_STUBS = {
-    "jellyseerr": "seerr",
-    "overseerr": "seerr",
-    "rwmarkable": "jotty",
+EXPECTED_CLASSIFICATIONS = {
+    "airconnect": "heretek-override",
+    "atuin": "heretek-exclusive",
+    "chandra-ocr": "heretek-exclusive",
+    "ferron": "heretek-exclusive",
+    "gufo": "heretek-exclusive",
+    "hickory-dns": "heretek-exclusive",
+    "kyojin": "heretek-exclusive",
+    "libosmos": "heretek-exclusive",
+    "node64": "heretek-exclusive",
+    "prometheus-pushgateway": "heretek-exclusive",
+    "strix-inference": "heretek-exclusive",
+    "tinyproxy": "heretek-exclusive",
+    "znc": "heretek-exclusive",
 }
-UPSTREAM_ALIASES = {"netvisor": "install/scanopy-install.sh"}
+TAP_APPS = {"airconnect", "chandra-ocr", "gufo", "hickory-dns", "strix-inference"}
+NON_APP_JSON = {"metadata.json", "github-versions.json", "versions.json", "status.json", "version.json"}
 
 TAP_REFERENCE_RE = re.compile(
     r"tap_pkg_|tap-pkg\.func|Heretek-AI/homebrew-tap|homebrew-tap|brew "
@@ -79,11 +76,9 @@ def apps(manifest: dict) -> dict:
 
 def test_manifest_header_and_classification_values(manifest: dict) -> None:
     assert manifest["schema_version"] == 1
-    assert manifest["upstream"] == {
-        "repository": UPSTREAM_REPOSITORY,
-        "commit": UPSTREAM_COMMIT,
-    }
-    assert set(manifest["classification_values"]) == CLASSIFICATIONS
+    assert manifest["classification_values"] == ["heretek-override", "heretek-exclusive"]
+    assert "upstream" not in manifest
+    assert set(manifest["apps"]) == EXPECTED_APPS
 
 
 def test_manifest_covers_100_percent_of_ct_scripts(apps: dict) -> None:
@@ -92,114 +87,42 @@ def test_manifest_covers_100_percent_of_ct_scripts(apps: dict) -> None:
 
     assert ct_slugs - manifest_slugs == set(), "unclassified ct/*.sh scripts"
     assert manifest_slugs - ct_slugs == set(), "stale manifest entries"
-    assert len(apps) == len(ct_slugs)
+    assert len(apps) == len(ct_slugs) == len(EXPECTED_APPS)
 
 
 def test_manifest_entries_have_valid_shape(apps: dict) -> None:
     for slug, entry in apps.items():
         assert entry["classification"] in CLASSIFICATIONS, slug
         assert isinstance(entry["uses_homebrew_tap"], bool), slug
+        assert entry["kind"] == "app", slug
         assert entry["ct_script"] == f"ct/{slug}.sh", slug
         assert (REPO_ROOT / entry["ct_script"]).is_file(), slug
-        install_script = entry["install_script"]
-        assert install_script is None or (
-            install_script.startswith("install/") and install_script.endswith(".sh")
-        ), slug
-        if entry["classification"] == "upstream-tracked":
-            assert entry.get("overlay") is None, slug
-        else:
-            overlay = entry.get("overlay")
-            assert overlay is not None, slug
-            assert overlay["ct"] == f"heretek/overlays/ct/{slug}.sh"
-            assert overlay["install"] == f"heretek/overlays/install/{slug}-install.sh"
+        assert entry["install_script"] == f"install/{slug}-install.sh", slug
+        assert (REPO_ROOT / entry["install_script"]).is_file(), slug
+        overlay = entry.get("overlay")
+        assert overlay == {
+            "ct": f"heretek/overlays/ct/{slug}.sh",
+            "install": f"heretek/overlays/install/{slug}-install.sh",
+        }, slug
+        assert "heretek-overlay" not in entry, slug
 
 
 def test_ct_scripts_have_matching_install_scripts(apps: dict) -> None:
-    """Every non-OS-base app has an installer, except documented upstream specials.
-
-    Upstream intentionally ships 14 ct scripts without a same-named installer:
-    one APP-normalization alias (netvisor -> scanopy), five removal tombstones,
-    five addon migration wrappers, and three rename migration stubs.  Each is
-    checked explicitly below so a new unexplained gap fails this test.
-    """
-
-    missing_exact: set[str] = set()
-    for slug, entry in apps.items():
-        if slug in OS_BASE_TEMPLATES:
-            assert entry["kind"] == "os-base", slug
-            continue
-        exact = INSTALL_DIR / f"{slug}-install.sh"
-        if exact.is_file():
-            assert entry["install_script"] == f"install/{slug}-install.sh", slug
-        else:
-            missing_exact.add(slug)
-
-    documented_specials = (
-        set(UPSTREAM_ALIASES)
-        | UPSTREAM_TOMBSTONES
-        | UPSTREAM_ADDON_WRAPPERS
-        | set(UPSTREAM_MIGRATION_STUBS)
-    )
-    assert missing_exact == documented_specials
-
-    for slug, target in UPSTREAM_ALIASES.items():
-        assert apps[slug]["kind"] == "resolved-upstream-alias"
-        assert apps[slug]["install_script"] == target
-        assert (REPO_ROOT / target).is_file()
-        assert f'APP="{target.removeprefix("install/").removesuffix("-install.sh").capitalize()}"' in (
-            CT_DIR / f"{slug}.sh"
-        ).read_text(encoding="utf-8") or 'APP="Scanopy"' in (
-            CT_DIR / f"{slug}.sh"
-        ).read_text(encoding="utf-8")
-
-    for slug in UPSTREAM_TOMBSTONES:
-        entry = apps[slug]
-        assert entry["kind"] == "upstream-tombstone"
-        assert entry["install_script"] is None
-        text = (CT_DIR / f"{slug}.sh").read_text(encoding="utf-8")
-        assert re.search(r"(?m)^\s*exit 1\s*$", text), slug
-
-    for slug in UPSTREAM_ADDON_WRAPPERS:
-        entry = apps[slug]
-        assert entry["kind"] == "addon-wrapper"
-        assert entry["install_script"] is None
-        text = (CT_DIR / f"{slug}.sh").read_text(encoding="utf-8")
-        assert "ADDON_SCRIPT=" in text, slug
-        assert "/tools/addon/" in text, slug
-
-    for slug, target in UPSTREAM_MIGRATION_STUBS.items():
-        entry = apps[slug]
-        assert entry["kind"] == "migration-stub"
-        assert entry["install_script"] is None
-        assert entry["migration_target"] == target
-        assert (CT_DIR / f"{target}.sh").is_file(), (slug, target)
-        assert (INSTALL_DIR / f"{target}-install.sh").is_file(), (slug, target)
-        text = (CT_DIR / f"{slug}.sh").read_text(encoding="utf-8")
-        assert target in text, slug
+    expected_installers = {f"{slug}-install.sh" for slug in apps}
+    assert {p.name for p in INSTALL_DIR.glob("*-install.sh")} == expected_installers
+    support = INSTALL_DIR / "libosmos-update.sh"
+    assert support.is_file()
+    assert apps["libosmos"].get("support_files") == ["install/libosmos-update.sh"]
+    assert (OVERLAY_INSTALL / "libosmos-update.sh").is_file()
 
 
-def test_no_orphan_install_scripts(apps: dict) -> None:
-    referenced = {
-        Path(entry["install_script"]).name
-        for entry in apps.values()
-        if entry["install_script"] is not None
-    }
-    on_disk = {path.name for path in INSTALL_DIR.glob("*-install.sh")}
-    assert on_disk - referenced == set(), "install scripts with no ct app"
-
-
-def test_overlay_copies_match_overlay_sources(apps: dict) -> None:
+def test_overlay_copies_match_overlay_sources(manifest: dict, apps: dict) -> None:
     listed_overlay_files: set[Path] = set()
     for slug, entry in apps.items():
-        overlay = entry.get("overlay")
-        if overlay is None:
-            continue
+        overlay = entry["overlay"]
         for key in ("ct", "install"):
             source = REPO_ROOT / overlay[key]
-            if key == "install":
-                dest = REPO_ROOT / entry["install_script"]
-            else:
-                dest = REPO_ROOT / entry["ct_script"]
+            dest = REPO_ROOT / (entry["ct_script"] if key == "ct" else entry["install_script"])
             assert source.is_file(), source
             assert dest.is_file(), dest
             assert source.read_bytes() == dest.read_bytes(), (
@@ -207,15 +130,23 @@ def test_overlay_copies_match_overlay_sources(apps: dict) -> None:
             )
             listed_overlay_files.add(source.relative_to(REPO_ROOT))
 
-    for support in apps.get("libosmos", {}).get("support_files", []):
-        source = OVERLAY_INSTALL / Path(support).name
-        dest = REPO_ROOT / support
-        assert source.is_file(), source
-        assert dest.is_file(), dest
-        assert source.read_bytes() == dest.read_bytes(), (
-            f"overlay support drift: {source} != {dest}"
-        )
-        listed_overlay_files.add(source.relative_to(REPO_ROOT))
+        for support in entry.get("support_files", []):
+            source = OVERLAY_INSTALL / Path(support).name
+            dest = REPO_ROOT / support
+            assert source.is_file(), source
+            assert dest.is_file(), dest
+            assert source.read_bytes() == dest.read_bytes(), (
+                f"overlay support drift: {source} != {dest}"
+            )
+            listed_overlay_files.add(source.relative_to(REPO_ROOT))
+
+    # Header-declared support files outside the overlay dirs must exist and,
+    # when they mirror an overlay file, match byte-for-byte.
+    for support in manifest.get("overlay_support_files", []):
+        path = REPO_ROOT / support
+        assert path.is_file(), support
+        if path.is_relative_to(OVERLAY_INSTALL) or path.is_relative_to(OVERLAY_CT):
+            listed_overlay_files.add(path.relative_to(REPO_ROOT))
 
     for root in (OVERLAY_CT, OVERLAY_INSTALL):
         for path in root.glob("*"):
@@ -225,70 +156,53 @@ def test_overlay_copies_match_overlay_sources(apps: dict) -> None:
 
 
 def test_overlay_classifications_are_consistent(apps: dict) -> None:
-    classified_overlays = {
-        slug: entry["classification"]
-        for slug, entry in apps.items()
-        if entry["classification"] != "upstream-tracked"
-    }
-    assert classified_overlays == {
-        "airconnect": "heretek-override",
-        "atuin": "heretek-exclusive",
-        "chandra-ocr": "heretek-exclusive",
-        "ferron": "heretek-exclusive",
-        "gufo": "heretek-exclusive",
-        "hickory-dns": "heretek-exclusive",
-        "kyojin": "heretek-exclusive",
-        "libosmos": "heretek-exclusive",
-        "node64": "heretek-exclusive",
-        "prometheus-pushgateway": "heretek-exclusive",
-        "strix-inference": "heretek-exclusive",
-        "tinyproxy": "heretek-exclusive",
-        "znc": "heretek-exclusive",
-    }
-    # An override must have existed upstream; exclusives must not have.
-    for slug, classification in classified_overlays.items():
-        if classification == "heretek-override":
-            assert slug == "airconnect"
-        else:
-            assert slug != "airconnect"
+    classified = {slug: entry["classification"] for slug, entry in apps.items()}
+    assert classified == EXPECTED_CLASSIFICATIONS
+    assert all(value != "upstream-tracked" for value in classified.values())
 
 
 def test_uses_homebrew_tap_flag_matches_sources(apps: dict) -> None:
+    detected_apps: set[str] = set()
     for slug, entry in apps.items():
         text = (REPO_ROOT / entry["ct_script"]).read_text(encoding="utf-8", errors="ignore")
-        install_script = entry["install_script"]
-        if install_script is not None and (REPO_ROOT / install_script).is_file():
-            text += (REPO_ROOT / install_script).read_text(encoding="utf-8", errors="ignore")
+        text += (REPO_ROOT / entry["install_script"]).read_text(encoding="utf-8", errors="ignore")
+        for support in entry.get("support_files", []):
+            if (REPO_ROOT / support).is_file():
+                text += (REPO_ROOT / support).read_text(encoding="utf-8", errors="ignore")
         detected = bool(TAP_REFERENCE_RE.search(text))
         assert entry["uses_homebrew_tap"] is detected, slug
+        if detected:
+            detected_apps.add(slug)
+    assert detected_apps == TAP_APPS
 
 
-def test_upstream_tracked_apps_do_not_depend_on_homebrew_tap(apps: dict) -> None:
-    upstream = {
-        slug: entry
-        for slug, entry in apps.items()
-        if entry["classification"] == "upstream-tracked"
-    }
-    assert len(upstream) == 750
+def test_frontend_catalogue_matches_manifest(apps: dict) -> None:
+    json_files = {p.name for p in FRONTEND_JSON.glob("*.json")}
+    app_json = {name.removesuffix(".json") for name in json_files - NON_APP_JSON}
+    assert app_json == set(apps)
 
-    offenders = []
-    for slug, entry in upstream.items():
-        assert entry["uses_homebrew_tap"] is False, slug
-        paths = [REPO_ROOT / entry["ct_script"]]
-        if entry["install_script"] is not None:
-            paths.append(REPO_ROOT / entry["install_script"])
-        for path in paths:
-            text = path.read_text(encoding="utf-8", errors="ignore")
-            if TAP_REFERENCE_RE.search(text):
-                offenders.append(f"{slug}:{path.relative_to(REPO_ROOT)}")
-    assert offenders == []
+    metadata = json.loads((FRONTEND_JSON / "metadata.json").read_text(encoding="utf-8"))
+    category_ids = {int(c["id"]) for c in metadata["categories"]}
+    used_categories: set[int] = set()
+    for slug in apps:
+        data = json.loads((FRONTEND_JSON / f"{slug}.json").read_text(encoding="utf-8"))
+        assert data["slug"] == slug
+        for category in data.get("categories", []):
+            used_categories.add(int(category))
+    assert used_categories <= category_ids
+    assert category_ids == used_categories
+
+    versions = json.loads((FRONTEND_JSON / "github-versions.json").read_text(encoding="utf-8"))
+    assert {v["slug"] for v in versions.get("versions", [])} <= set(apps)
 
 
-def test_overlay_scripts_parse_with_bash() -> None:
+def test_overlay_scripts_parse_with_bash(apps: dict) -> None:
     bash = shutil.which("bash")
     if bash is None:
         pytest.skip("bash unavailable")
-    for path in sorted(OVERLAY_CT.glob("*.sh")) + sorted(OVERLAY_INSTALL.glob("*.sh")):
+    paths = sorted(OVERLAY_CT.glob("*.sh")) + sorted(OVERLAY_INSTALL.glob("*.sh"))
+    paths += sorted(CT_DIR.glob("*.sh")) + sorted(INSTALL_DIR.glob("*.sh"))
+    for path in paths:
         result = subprocess.run(
             [bash, "-n", str(path)],
             capture_output=True,

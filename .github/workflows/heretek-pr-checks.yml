@@ -1,10 +1,9 @@
 name: Heretek checks
 
 # Independent-fork PR checks: ShellCheck on Heretek-owned scripts + pinned typos.
-# Upstream-synced directories (ct/, install/, misc/, vm/) are maintained at zero
-# drift from community-scripts/ProxmoxVE and are verified by the E2E factory,
-# not spell-checked or re-linted here. Heretek overlays live under heretek/ and
-# are checked in full.
+# This repository holds only Heretek-maintained apps (ct/, install/, heretek/),
+# so every script in those paths is linted and spell-checked like any other
+# Heretek-owned code.
 
 on:
   pull_request:
@@ -30,7 +29,7 @@ jobs:
         run: |
           if [ -z "${BASE_SHA:-}" ]; then
             echo "No pull request base (workflow_dispatch); checking all Heretek shell files."
-            mapfile -t files < <(git ls-files 'heretek/*.sh' 'heretek/*.func' 'heretek/**/*.sh' 'heretek/**/*.func')
+            mapfile -t files < <(git ls-files 'ct/*.sh' 'install/*.sh' 'heretek/*.sh' 'heretek/*.func' 'heretek/**/*.sh' 'heretek/**/*.func')
           else
             if git rev-parse --verify -q 'HEAD^2' >/dev/null 2>&1; then
               diff_base='HEAD^1'
@@ -38,7 +37,7 @@ jobs:
               git fetch --no-tags origin "$BASE_SHA"
               diff_base="$(git merge-base "$BASE_SHA" HEAD)"
             fi
-            mapfile -t files < <(git diff --name-only --diff-filter=AM "$diff_base" HEAD -- 'heretek/*.sh' 'heretek/*.func' 'heretek/**/*.sh' 'heretek/**/*.func')
+            mapfile -t files < <(git diff --name-only --diff-filter=AM "$diff_base" HEAD -- 'ct/*.sh' 'install/*.sh' 'heretek/*.sh' 'heretek/*.func' 'heretek/**/*.sh' 'heretek/**/*.func')
           fi
 
           if [ "${#files[@]}" -eq 0 ] || [ -z "${files[0]:-}" ]; then
@@ -102,10 +101,8 @@ jobs:
             if [ -z "$f" ] || [ ! -f "$f" ]; then
               continue
             fi
-            # Upstream-synced trees are kept at zero drift and checked by E2E;
-            # spell-check only Heretek-owned files and generated/status metadata.
+            # Generated status metadata is rendered from matrix results.
             case "$f" in
-              ct/*|install/*|misc/*|vm/*) continue ;;
               docs/STATUS.md|frontend/public/json/status.json) continue ;;
             esac
             files+=("--file" "$f")

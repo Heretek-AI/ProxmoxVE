@@ -7,8 +7,9 @@ Runs on factory-core (LXC 150) as ``factory-orchestrator.service`` and exposes:
   slow (2 slots) shard workers on pve-test-fast / pve-test-slow, collect
   per-app classifications, and return the exact-commit matrix summary.
 
-M8/M9 add the scheduled ``upstream_sync`` and on-demand evidence-gated
-``agent_fix`` workflows in this module.
+The follow-up ``agent_fix`` workflow adds on-demand, evidence-gated AI fixes
+for Heretek-maintained apps.  (The former upstream_sync workflow was dropped
+when the repository was scoped to Heretek-only apps.)
 """
 
 from __future__ import annotations

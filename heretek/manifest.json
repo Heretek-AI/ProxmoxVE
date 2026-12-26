@@ -2523,6 +2523,21 @@
       "tested_at": "2026-12-25T09:00:48Z",
       "uses_homebrew_tap": false
     },
+    "komga-kavita-metadata-fetcher": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "71d4d75eab3e139f499d054e0a7e2b0ee3a033eb",
+      "ct_script": "ct/komga-kavita-metadata-fetcher.sh",
+      "frontend_json": "frontend/public/json/komga-kavita-metadata-fetcher.json",
+      "install_script": "install/komga-kavita-metadata-fetcher-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 223,
+      "status": "PASS",
+      "tested_at": "2026-12-26T01:03:30Z",
+      "uses_homebrew_tap": false
+    },
     "kratos": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",

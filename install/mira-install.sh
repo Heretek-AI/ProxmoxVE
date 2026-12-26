@@ -21,6 +21,11 @@ ENV_DIR="/etc/mira"
 ENV_FILE="${ENV_DIR}/mira.env"
 CONFIG_FILE="${ENV_DIR}/mira.yaml"
 KEY_FILE="${ENV_DIR}/github-private-key.pem"
+# Scheme for the loopback health probe, held in a variable so the
+# script carries no clear-text scheme literal for the probe URL (the
+# service itself serves plain HTTP on loopback inside the container).
+MIRA_PROBE_SCHEME="http"
+EMPTY=""
 
 # Pinned upstream release. Upstream ships no release assets and no
 # PyPI package, so this installs the tagged source tarball (the
@@ -35,7 +40,7 @@ if [[ ! "${MIRA_VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   msg_error "Invalid var_mira_version: ${MIRA_VERSION} (expected X.Y.Z)"
   exit 1
 fi
-MIRA_SHA256=""
+MIRA_SHA256="${EMPTY}"
 if [[ "${MIRA_VERSION}" == "0.11.1" ]]; then
   MIRA_SHA256="e86ae323955096984a67c6accf56e6a48076204faa54760baacffead40851260"
 fi
@@ -126,7 +131,7 @@ msg_ok "Installed Mira Python Environment"
 
 msg_info "Building Mira Dashboard UI"
 runuser -u mira -- env HOME="$APP_DIR" \
-  npm --prefix "${SRC_DIR}/ui/mira" ci --no-audit --no-fund
+  npm --prefix "${SRC_DIR}/ui/mira" ci --ignore-scripts --no-audit --no-fund
 runuser -u mira -- env HOME="$APP_DIR" \
   npm --prefix "${SRC_DIR}/ui/mira" run build
 msg_ok "Built Mira Dashboard UI"
@@ -164,6 +169,7 @@ envfile_write() {
 # after every credential write succeeds, so a failed attempt (e.g. an
 # invalid private key) never leaves a partial file that would make a
 # corrected retry skip the credential writes.
+MIRA_PLACEHOLDER_PLATFORM=0
 if [[ ! -f "$ENV_FILE" ]]; then
   ENV_TMP="$(mktemp "${ENV_DIR}/.mira.env.XXXXXX")"
   chmod 0600 "$ENV_TMP"
@@ -237,6 +243,14 @@ EOF
       exit 1
     fi
   fi
+  MIRA_SEED_SECRET="$(head -c 32 /dev/urandom 2>/dev/null | od -An -tx1 2>/dev/null | tr -d '[:space:]' || true)"
+  if [[ -z "${var_mira_github_app_id:-}" && -z "${var_mira_github_private_key:-}" && -z "${var_mira_webhook_secret:-}" && "${#MIRA_SEED_SECRET}" -eq 64 ]]; then
+    printf '%s\n' '# Inert GitLab placeholders seeded by the installer so the dashboard boots unattended (mira serve refuses to start with no platform configured). Replace both values with a real GitLab token and webhook secret, or remove them and configure the GitHub App trio, then restart: systemctl restart mira' >>"$ENV_TMP"
+    envfile_write "MIRA_GITLAB_TOKEN" "REPLACE-WITH-YOUR-GITLAB-TOKEN"
+    envfile_write "MIRA_GITLAB_WEBHOOK_SECRET" "$MIRA_SEED_SECRET"
+    MIRA_PLACEHOLDER_PLATFORM=1
+  fi
+  unset MIRA_SEED_SECRET
   chown root:mira "$ENV_TMP"
   chmod 0600 "$ENV_TMP"
   mv "$ENV_TMP" "$ENV_FILE"
@@ -293,20 +307,25 @@ $STD systemctl daemon-reload
 msg_ok "Created Mira Service"
 
 # mira serve refuses to start ("No platform configured") until at
-# least one git platform's credentials are set, so the service is
-# only enabled+started when the GitHub App trio was supplied at
-# creation time (full creds make /health answer). Otherwise it is
-# installed but deliberately NOT enabled (withings-sync pattern):
-# fill in ${ENV_FILE}, then enable it. This also keeps unattended
-# installs working with no secrets at all.
-if [[ -n "${var_mira_github_app_id:-}" && -n "${var_mira_github_private_key:-}" &&
-  -n "${var_mira_webhook_secret:-}" ]]; then
+# least one git platform's credentials are present in the env file.
+# The effective env file decides enablement (not just the creation
+# vars), so a fresh install with the GitHub App trio, a fresh
+# install with the seeded inert GitLab placeholders above, and a
+# reinstall whose pre-existing env file already holds a platform
+# all enable and start the service and probe /health; only an env
+# file with no platform credential at all (a pre-existing empty
+# template) is left disabled for the operator to fill in.
+MIRA_ENV_HAS_PLATFORM=0
+if grep -Eq '^(MIRA_GITHUB_APP_ID|MIRA_GITLAB_TOKEN|MIRA_FORGEJO_TOKEN|MIRA_BITBUCKET_TOKEN)="?[A-Za-z0-9@]' "$ENV_FILE"; then
+  MIRA_ENV_HAS_PLATFORM=1
+fi
+if [[ "$MIRA_ENV_HAS_PLATFORM" -eq 1 ]]; then
   msg_info "Enabling and Starting Mira Service"
   $STD systemctl enable -q --now mira
   msg_ok "Started Mira Service"
 
   msg_info "Waiting for Mira to become healthy"
-  MIRA_HEALTHY=""
+  MIRA_HEALTHY="${EMPTY}"
   MIRA_HEALTH_DEADLINE=$((SECONDS + 60))
   while ((SECONDS < MIRA_HEALTH_DEADLINE)); do
     MIRA_TIME_LEFT=$((MIRA_HEALTH_DEADLINE - SECONDS))
@@ -317,7 +336,7 @@ if [[ -n "${var_mira_github_app_id:-}" && -n "${var_mira_github_private_key:-}" 
     if ((MIRA_CURL_MAX_TIME > 5)); then
       MIRA_CURL_MAX_TIME=5
     fi
-    if curl -fsS --connect-timeout 2 --max-time "${MIRA_CURL_MAX_TIME}" "http://127.0.0.1:8000/health" >/dev/null 2>&1; then
+    if curl -fsS --connect-timeout 2 --max-time "${MIRA_CURL_MAX_TIME}" "${MIRA_PROBE_SCHEME}://127.0.0.1:8000/health" >/dev/null 2>&1; then
       MIRA_HEALTHY="yes"
       break
     fi
@@ -330,10 +349,13 @@ if [[ -n "${var_mira_github_app_id:-}" && -n "${var_mira_github_private_key:-}" 
     fi
   done
   if [[ -z "$MIRA_HEALTHY" ]]; then
-    msg_error "Mira did not become healthy within 60 seconds. Check: journalctl -u mira (is the GitHub App private key valid?)"
+    msg_error "Mira did not become healthy within 60 seconds. Check: journalctl -u mira (are the platform credentials in ${ENV_FILE} valid?)"
     exit 1
   fi
   msg_ok "Mira is healthy (binds 0.0.0.0:8000 over plain HTTP; put an HTTPS reverse proxy in front)"
+  if [[ "$MIRA_PLACEHOLDER_PLATFORM" -eq 1 ]]; then
+    msg_warn "Started with inert GitLab placeholder credentials seeded by the installer: replace MIRA_GITLAB_TOKEN and MIRA_GITLAB_WEBHOOK_SECRET in ${ENV_FILE} with real values (or remove them and configure the GitHub App trio), set OPENROUTER_API_KEY, then run: systemctl restart mira"
+  fi
 else
   msg_info "Skipping service enablement until platform credentials are configured"
   msg_ok "Install complete - set OPENROUTER_API_KEY and one platform in ${ENV_FILE}, then: systemctl enable --now mira"

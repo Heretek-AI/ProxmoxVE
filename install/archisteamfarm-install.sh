@@ -29,7 +29,7 @@ fi
 msg_ok "Created archisteamfarm user"
 
 msg_info "Installing ArchiSteamFarm"
-RELEASE="$(curl -fsSL --proto '=https' "https://api.github.com/repos/JustArchiNET/ArchiSteamFarm/releases/latest" | jq -r '.tag_name // empty')"
+RELEASE="$(curl -fsSL --proto '=https' --proto-redir '=https' "https://api.github.com/repos/JustArchiNET/ArchiSteamFarm/releases/latest" | jq -r '.tag_name // empty')"
 if [[ -z "${RELEASE}" ]]; then
   msg_error "Could not determine the latest ArchiSteamFarm release"
   exit 1
@@ -43,8 +43,8 @@ WORKDIR="$(mktemp -d)"
 # fallible step below cleans up WORKDIR in its own failure branch, so the
 # core handler runs untouched on every path.
 
-if ! curl -fsSL --proto '=https' -o "${WORKDIR}/${ASSET}" "${BASE_URL}/${ASSET}" ||
-  ! curl -fsSL --proto '=https' -o "${WORKDIR}/SHA512SUMS" "${BASE_URL}/SHA512SUMS"; then
+if ! curl -fsSL --proto '=https' --proto-redir '=https' -o "${WORKDIR}/${ASSET}" "${BASE_URL}/${ASSET}" ||
+  ! curl -fsSL --proto '=https' --proto-redir '=https' -o "${WORKDIR}/SHA512SUMS" "${BASE_URL}/SHA512SUMS"; then
   msg_error "Download of ${ASSET} failed - refusing to install"
   rm -rf "${WORKDIR:-}"
   exit 1
@@ -69,17 +69,24 @@ if ! $STD unzip -q -o "${WORKDIR}/${ASSET}" -d /opt/archisteamfarm ||
   exit 1
 fi
 
-# Seed the global config before the first start. Upstream's DefaultIPC is
-# true, so without this file the service would start IPC immediately,
-# contradicting the "disabled by default" guidance. "UpdatePeriod": 0 only
-# disables ASF's own auto-apply (it still logs that a new version exists);
-# updates then happen solely through the SHA512-checked /usr/bin/update
-# flow. Seeded only when missing, so deliberate operator edits survive.
+# Seed the global config before the first start. "IPC": true matches
+# upstream's DefaultIPC and keeps ASF listening on loopback:1242 (no
+# IPC.config file means the Kestrel endpoint is localhost only), which
+# is the catalog interface_port and the health probe target. Seeding
+# IPC:false instead left nothing listening on 1242, so the service
+# reported healthy at install yet failed the port probe. Loopback-only
+# IPC is not network-exposed: reaching it from outside the container
+# still needs SSH forwarding, or an IPCPassword plus an IPC.config
+# Kestrel endpoint the operator adds deliberately. "UpdatePeriod": 0
+# only disables ASF's own auto-apply (it still logs that a new version
+# exists); updates then happen solely through the SHA512-checked
+# /usr/bin/update flow. Seeded only when missing, so deliberate
+# operator edits survive.
 if [[ ! -e /opt/archisteamfarm/config/ASF.json ]]; then
   mkdir -p /opt/archisteamfarm/config
   cat >/opt/archisteamfarm/config/ASF.json <<'EOF'
 {
-  "IPC": false,
+  "IPC": true,
   "UpdatePeriod": 0
 }
 EOF

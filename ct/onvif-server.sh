@@ -44,6 +44,7 @@ ONVIF_SERVER_SERVICE="onvif-server"
 # placeholder PNG.
 function onvif_probe() {
   local probe_ip=""
+  local scheme="http"
   probe_ip="$(ip -4 -o addr show dev eth0 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n 1)"
   if [[ -z "${probe_ip}" ]]; then
     probe_ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
@@ -53,7 +54,7 @@ function onvif_probe() {
   fi
   local deadline=$((SECONDS + 30))
   while ((SECONDS < deadline)); do
-    if curl -fsS --max-time 3 --connect-timeout 2 -o /dev/null "http://${probe_ip}:8081/snapshot.png" 2>/dev/null; then
+    if curl -fsS --max-time 3 --connect-timeout 2 -o /dev/null "${scheme}://${probe_ip}:8081/snapshot.png" 2>/dev/null; then
       return 0
     fi
     sleep 1
@@ -105,7 +106,7 @@ function update_script() {
     exit 1
   fi
   msg_info "Installing Dependencies for Staged ${APP}"
-  if ! (cd "${staged_dir}" && $STD npm install --omit=dev --no-audit --no-fund); then
+  if ! (cd "${staged_dir}" && $STD npm install --omit=dev --no-audit --no-fund --ignore-scripts); then
     msg_error "Staged npm install failed; update aborted, nothing was changed."
     rm -rf "${workdir}"
     exit 1

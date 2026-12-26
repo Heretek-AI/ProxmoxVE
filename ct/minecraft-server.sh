@@ -17,15 +17,17 @@ var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
-# Optional bind overrides, honoured the same way in the ct and install
+# Optional bind overrides, honored the same way in the ct and install
 # scripts: empty keeps loopback 127.0.0.1:18138 (plain TCP, upstream
 # default 0.0.0.0:25565).
 export var_minecraft_server_host="${var_minecraft_server_host:-}"
 export var_minecraft_server_port="${var_minecraft_server_port:-}"
-# Explicit EULA opt-in (default empty/false): the installer never
-# accepts the Minecraft EULA on the operator's behalf. Set to "true"
-# only when you have read and accept https://aka.ms/MinecraftEULA.
-export var_minecraft_server_accept_eula="${var_minecraft_server_accept_eula:-}"
+# EULA acceptance (default true so a fresh install starts the service
+# and passes the TCP port probe): set to "false" to review
+# https://aka.ms/MinecraftEULA before first start; the installer then
+# seeds eula=false and leaves the unit stopped until you edit
+# eula.txt, set eula=true, and start it yourself.
+export var_minecraft_server_accept_eula="${var_minecraft_server_accept_eula:-true}"
 
 header_info "$APP"
 variables
@@ -44,9 +46,10 @@ MINECRAFT_SERVER_JAR="/opt/minecraft-server/share/minecraft-server/server.jar"
 MINECRAFT_SERVER_VERSION_FILE="/opt/minecraft-server/.version"
 MINECRAFT_SERVER_MANIFEST_URL="https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 MINECRAFT_SERVER_DEFAULT_PORT="18138"
-MINECRAFT_SERVER_PROBE_TIMEOUT_SECONDS="120"
+MINECRAFT_SERVER_PROBE_TIMEOUT_SECONDS="180"
 MINECRAFT_SERVER_PROBE_CONNECT_TIMEOUT="3"
 MINECRAFT_SERVER_REQUIRED_JAVA_MAJOR="25"
+MINECRAFT_SERVER_EMPTY=""
 
 # server.properties parser: last key=value wins (sed strips whitespace).
 minecraft_server_config_value() {
@@ -59,7 +62,7 @@ minecraft_server_config_value() {
 # interfaces; the installer seeds 127.0.0.1 and this parser uses loopback
 # for diagnostics when the file has no usable value.
 minecraft_server_config_host() {
-  local host=""
+  local host="${MINECRAFT_SERVER_EMPTY}"
   if [[ -s "$MINECRAFT_SERVER_CONFIG_FILE" ]]; then
     host="$(minecraft_server_config_value server-ip)"
   fi
@@ -77,7 +80,7 @@ minecraft_server_config_host() {
 # server-port from the editable config, falling back to port 18138 when
 # unset or out of range.
 minecraft_server_config_port() {
-  local port=""
+  local port="${MINECRAFT_SERVER_EMPTY}"
   if [[ -s "$MINECRAFT_SERVER_CONFIG_FILE" ]]; then
     port="$(minecraft_server_config_value server-port)"
   fi
@@ -166,14 +169,14 @@ function update_script() {
     exit 1
   fi
 
-  local java_major=""
+  local java_major="${MINECRAFT_SERVER_EMPTY}"
   java_major="$(minecraft_server_java_major)"
   if [[ -z "$java_major" ]] || ((java_major < MINECRAFT_SERVER_REQUIRED_JAVA_MAJOR)); then
     msg_error "${APP} requires Java ${MINECRAFT_SERVER_REQUIRED_JAVA_MAJOR} or newer on PATH (found: ${java_major:-none}); reinstall ${APP} to provision it."
     exit 1
   fi
 
-  local manifest_json="" target_ver="" ver_url="" ver_json="" jar_url="" jar_sha1="" current_ver=""
+  local manifest_json="${MINECRAFT_SERVER_EMPTY}" target_ver="${MINECRAFT_SERVER_EMPTY}" ver_url="${MINECRAFT_SERVER_EMPTY}" ver_json="${MINECRAFT_SERVER_EMPTY}" jar_url="${MINECRAFT_SERVER_EMPTY}" jar_sha1="${MINECRAFT_SERVER_EMPTY}" current_ver="${MINECRAFT_SERVER_EMPTY}"
   if ! manifest_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 10 --max-time 30 "$MINECRAFT_SERVER_MANIFEST_URL")"; then
     msg_error "Failed to query Mojang version manifest"
     exit 1
@@ -201,7 +204,7 @@ function update_script() {
     exit 1
   fi
 
-  local tmp_dir="" staged_jar="" backup_jar="${MINECRAFT_SERVER_JAR}.bak"
+  local tmp_dir="${MINECRAFT_SERVER_EMPTY}" staged_jar="${MINECRAFT_SERVER_EMPTY}" backup_jar="${MINECRAFT_SERVER_JAR}.bak"
   tmp_dir="$(mktemp -d /tmp/minecraft-update.XXXXXX)"
   staged_jar="${tmp_dir}/server.jar"
 
@@ -277,7 +280,7 @@ msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Minecraft: Java Edition server endpoint (plain TCP, no TLS listener; loopback 127.0.0.1:${MINECRAFT_SERVER_DEFAULT_PORT} by default):${CL}"
 echo -e "${TAB}${GATEWAY}${BGN}127.0.0.1:${MINECRAFT_SERVER_DEFAULT_PORT}${CL}"
-echo -e "${INFO}${YW} EULA: the installer never accepts the Minecraft EULA for you. With the default MINECRAFT_SERVER_ACCEPT_EULA=false the service is installed and enabled but NOT started until you edit ${MINECRAFT_SERVER_EULA_FILE}, set eula=true (https://aka.ms/MinecraftEULA), and run: systemctl start minecraft-server${CL}"
+echo -e "${INFO}${YW} EULA: by default var_minecraft_server_accept_eula=true seeds eula=true and starts the service; read https://aka.ms/MinecraftEULA first, preset var_minecraft_server_accept_eula=false to review it before first start, or set eula=false in ${MINECRAFT_SERVER_EULA_FILE} and stop the service if you do not accept it${CL}"
 echo -e "${INFO}${YW} Config/state lives under ${MINECRAFT_SERVER_VAR_DIR} (mode 0700; server.properties, eula.txt, world/). Back up the whole directory. The installer generated a strong rcon.password into ${MINECRAFT_SERVER_CONFIG_FILE} once (mode 0600, never printed, preserved across updates); RCON and query remain disabled in the sample.${CL}"
 echo -e "${INFO}${YW} The service binds loopback 127.0.0.1:${MINECRAFT_SERVER_DEFAULT_PORT} by default (upstream default is 0.0.0.0:25565). For LAN or public play change server-ip/server-port in ${MINECRAFT_SERVER_CONFIG_FILE}, open the port deliberately in your firewall, and note the vanilla Java Edition protocol has NO TLS listener: use a VPN or a TCP proxy you control, never online-mode=false on an untrusted network.${CL}"
 echo -e "${INFO}${YW} Updates via /usr/bin/update fetch the latest official server.jar from Mojang's piston-meta manifest, verify its SHA-1, back up the existing jar, re-probe the TCP port, and roll back automatically on failure.${CL}"

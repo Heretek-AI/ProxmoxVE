@@ -9,12 +9,12 @@
   "type": "ct",
   "updateable": true,
   "privileged": false,
-  "interface_port": 8081,
+  "interface_port": null,
   "documentation": "https://github.com/daniela-hase/onvif-server/blob/main/README.md",
   "website": "https://github.com/daniela-hase/onvif-server",
   "logo": "https://avatars.githubusercontent.com/u/116915287?v=4",
   "config_path": "/etc/onvif-server/config.yaml",
-  "description": "Virtual ONVIF Server (daniela-hase/onvif-server, MIT) is a small Node.js bridge that presents an existing camera's RTSP/snapshot streams as a virtual ONVIF Profile S device (\"Onvif Cardinal\"), mainly so third-party cameras work with UniFi Protect 5.x, which only accepts single high/low-quality-stream ONVIF cameras and identifies devices by MAC. This LXC installs the pinned upstream commit 7aa2c54 (Node 22, sha256-verified tarball; upstream publishes no releases/tags and its GHCR image is stale) and runs one virtual device presenting this container's own MAC/IP: ONVIF SOAP on 8081 with WS-Discovery on UDP 3702, plus raw TCP proxies for RTSP (8554) and snapshots (8580) to the real camera configured in /etc/onvif-server/config.yaml. There is no web UI: port 8081 is the ONVIF endpoint UniFi Protect adopts. The seeded config is upstream's README example and must be pointed at your real camera before adoption.",
+  "description": "Virtual ONVIF Server (daniela-hase/onvif-server, MIT) is a small Node.js bridge that presents an existing camera's RTSP/snapshot streams as a virtual ONVIF Profile S device (\"Onvif Cardinal\"), mainly so third-party cameras work with UniFi Protect 5.x, which only accepts single high/low-quality-stream ONVIF cameras and identifies devices by MAC. This LXC installs the pinned upstream commit 7aa2c54 (Node 22, sha256-verified tarball; upstream publishes no releases/tags and its GHCR image is stale) and runs one virtual device presenting this container's own MAC/IP: ONVIF SOAP on 8081 with WS-Discovery on UDP 3702, plus raw TCP proxies for RTSP (8554) and snapshots (8580) to the real camera configured in /etc/onvif-server/config.yaml. There is no web UI (interface_port is null): port 8081 is the ONVIF endpoint UniFi Protect adopts, bound only to the container IP resolved from the configured MAC (never loopback), so it must not be used as a loopback probe port. The seeded config is upstream's README example and must be pointed at your real camera before adoption.",
   "install_methods": [
     {
       "type": "default",
@@ -42,7 +42,7 @@
       "type": "info"
     },
     {
-      "text": "Placement: keep the container on the same LAN/VLAN (broadcast domain) as your UniFi Protect console so WS-Discovery probes (UDP 3702 multicast 239.255.255.250) reach it and the virtual device appears for adoption; reserve a fixed DHCP address for the container. Endpoints: ONVIF SOAP/HTTP 8081 (Profile S live streaming only — upstream states functionality is limited, e.g. no PTZ/events), RTSP TCP proxy 8554 -> target RTSP port, snapshot HTTP proxy 8580 -> target snapshot port. UniFi Protect currently needs H.264 streams from the real camera.",
+      "text": "Placement: keep the container on the same LAN/VLAN (broadcast domain) as your UniFi Protect console so WS-Discovery probes (UDP 3702 multicast 239.255.255.250) reach it and the virtual device appears for adoption; reserve a fixed DHCP address for the container. Endpoints: ONVIF SOAP/HTTP 8081 (interface_port is null because the port binds only the container IP and is not a web UI; Profile S live streaming only — upstream states functionality is limited, e.g. no PTZ/events), RTSP TCP proxy 8554 -> target RTSP port, snapshot HTTP proxy 8580 -> target snapshot port. UniFi Protect currently needs H.264 streams from the real camera.",
       "type": "info"
     },
     {

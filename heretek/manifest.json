@@ -273,17 +273,17 @@
     },
     "archisteamfarm": {
       "classification": "heretek-exclusive",
-      "commit_sha": "8310b12dc674a05ae18e690c08ce5b1ebe679f76",
+      "commit_sha": "7521536b565fdd8fd2cdb7d494b9c0fc4a7c8100",
       "ct_script": "ct/archisteamfarm.sh",
       "frontend_json": "frontend/public/json/archisteamfarm.json",
       "install_script": "install/archisteamfarm-install.sh",
       "kind": "app",
-      "lane": "slow",
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_PROBE",
-      "tested_at": "2026-12-26T07:16:30Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T13:35:14Z",
       "uses_homebrew_tap": false
     },
     "artlite": {
@@ -2284,7 +2284,7 @@
     },
     "intelowl": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "21f27c649e8eac359263e52b0a44e790f465b888",
       "ct_script": "ct/intelowl.sh",
       "frontend_json": "frontend/public/json/intelowl.json",
       "install_script": "install/intelowl-install.sh",
@@ -2293,8 +2293,8 @@
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_PROBE",
-      "tested_at": "2026-12-25T08:48:41Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T13:35:14Z",
       "uses_homebrew_tap": false
     },
     "invoiceplane": {
@@ -2434,7 +2434,7 @@
     },
     "jelu": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "c161e1362aeb01ebeaca44d3aea344b361b2178d",
       "ct_script": "ct/jelu.sh",
       "frontend_json": "frontend/public/json/jelu.json",
       "install_script": "install/jelu-install.sh",
@@ -2443,8 +2443,8 @@
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_PROBE",
-      "tested_at": "2026-12-25T08:53:32Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T13:35:14Z",
       "uses_homebrew_tap": false
     },
     "jfa-go": {
@@ -3131,17 +3131,17 @@
     },
     "mend-renovate-ce": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "79e401624bd0fd344e7d3d0bfddc60d57106ceee",
       "ct_script": "ct/mend-renovate-ce.sh",
       "frontend_json": "frontend/public/json/mend-renovate-ce.json",
       "install_script": "install/mend-renovate-ce-install.sh",
       "kind": "app",
-      "lane": "slow",
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_PROBE",
-      "tested_at": "2026-12-25T09:22:01Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T13:35:14Z",
       "uses_homebrew_tap": false
     },
     "mermaid-live-editor": {
@@ -3191,7 +3191,7 @@
     },
     "minecraft-server": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "abec0d51deb7b8bdb521140347bfcd33da4097f7",
       "ct_script": "ct/minecraft-server.sh",
       "frontend_json": "frontend/public/json/minecraft-server.json",
       "install_script": "install/minecraft-server-install.sh",
@@ -3200,8 +3200,8 @@
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_PROBE",
-      "tested_at": "2026-12-25T09:22:08Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T13:35:14Z",
       "uses_homebrew_tap": false
     },
     "minidash": {
@@ -3221,7 +3221,7 @@
     },
     "mira": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "6fb76eb520d5fc8723ba2b0a2d6fb513acfc8e3c",
       "ct_script": "ct/mira.sh",
       "frontend_json": "frontend/public/json/mira.json",
       "install_script": "install/mira-install.sh",
@@ -3230,8 +3230,8 @@
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_PROBE",
-      "tested_at": "2026-12-25T09:28:04Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T13:35:14Z",
       "uses_homebrew_tap": false
     },
     "misp": {
@@ -3371,7 +3371,7 @@
     },
     "mysterium": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "c21fa8e17b81de31a97c6d297112c01b58b8ec33",
       "ct_script": "ct/mysterium.sh",
       "frontend_json": "frontend/public/json/mysterium.json",
       "install_script": "install/mysterium-install.sh",
@@ -3380,8 +3380,8 @@
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_PROBE",
-      "tested_at": "2026-12-25T09:33:32Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T13:35:14Z",
       "uses_homebrew_tap": false
     },
     "mythtv": {
@@ -3701,17 +3701,17 @@
     },
     "onvif-server": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "0eeae84f83575327769e0fc88e0388ebe26c1365",
       "ct_script": "ct/onvif-server.sh",
       "frontend_json": "frontend/public/json/onvif-server.json",
       "install_script": "install/onvif-server-install.sh",
       "kind": "app",
-      "lane": "slow",
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_PROBE",
-      "tested_at": "2026-12-25T09:42:08Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T13:35:14Z",
       "uses_homebrew_tap": false
     },
     "onyx": {
@@ -4167,17 +4167,17 @@
     },
     "oxidized": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "571cf55b986799a06a5204c4302a9d43b1b9f882",
       "ct_script": "ct/oxidized.sh",
       "frontend_json": "frontend/public/json/oxidized.json",
       "install_script": "install/oxidized-install.sh",
       "kind": "app",
-      "lane": "slow",
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_PROBE",
-      "tested_at": "2026-12-25T10:04:37Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T13:35:14Z",
       "uses_homebrew_tap": false
     },
     "papermerge": {
@@ -4573,7 +4573,7 @@
     },
     "pulsarr": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "82808a9e8a206adcd008e064c5449c51c8fe63e5",
       "ct_script": "ct/pulsarr.sh",
       "frontend_json": "frontend/public/json/pulsarr.json",
       "install_script": "install/pulsarr-install.sh",
@@ -4582,8 +4582,8 @@
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_PROBE",
-      "tested_at": "2026-12-25T10:28:31Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T13:35:14Z",
       "uses_homebrew_tap": false
     },
     "puter": {
@@ -5084,7 +5084,7 @@
     },
     "shelfnu": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "9a32f8b904de81001332038092259503542dbbf5",
       "ct_script": "ct/shelfnu.sh",
       "frontend_json": "frontend/public/json/shelfnu.json",
       "install_script": "install/shelfnu-install.sh",
@@ -5093,8 +5093,8 @@
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_PROBE",
-      "tested_at": "2026-12-25T10:53:24Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T13:35:14Z",
       "uses_homebrew_tap": false
     },
     "shellhub": {

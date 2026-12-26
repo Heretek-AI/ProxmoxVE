@@ -9,12 +9,12 @@
   "type": "ct",
   "updateable": true,
   "privileged": false,
-  "interface_port": 3000,
+  "interface_port": null,
   "documentation": "https://docs.shelf.nu/docker",
   "website": "https://www.shelf.nu",
   "logo": "https://avatars.githubusercontent.com/u/127729183?v=4",
   "config_path": "/opt/shelfnu/.env",
-  "description": "Shelf.nu is an open-source asset management system (track, book and check out equipment, with QR tags, locations, custody and bookings). Upstream publishes it only as the ghcr.io/shelf-nu/shelf.nu Docker image (listens on 8080 in-container, entrypoint applies Prisma migrations on start), so this LXC installs Docker inside the container (no host socket passthrough) and runs the pinned image (2.6.1, digest-pinned from GHCR) under Docker Compose with a systemd wrapper (shelfnu.service), publishing port 3000. Important: upstream's community Docker setup requires an external Supabase instance (Postgres + Auth + Storage) and does not bundle Supabase self-hosting, so the installer writes a configuration template with generated session secrets and clearly marked Supabase placeholders, pulls the image, and leaves the service enabled but unstarted until you supply your Supabase values in /opt/shelfnu/.env.",
+  "description": "Shelf.nu is an open-source asset management system (track, book and check out equipment, with QR tags, locations, custody and bookings). Upstream publishes it only as the ghcr.io/shelf-nu/shelf.nu Docker image (listens on 8080 in-container, entrypoint applies Prisma migrations on start), so this LXC installs Docker inside the container (no host socket passthrough) and runs the pinned image (2.6.1, digest-pinned from GHCR) under Docker Compose with a systemd wrapper (shelfnu.service), publishing port 3000. Important: upstream's community Docker setup requires an external Supabase instance (Postgres + Auth + Storage) and does not bundle Supabase self-hosting, so the installer writes a configuration template with generated session secrets and clearly marked Supabase placeholders, pulls the image, verifies the unit is enabled and stopped with the image present locally, and leaves the service enabled but unstarted (nothing listening, so no interface_port is listed) until you supply your Supabase values in /opt/shelfnu/.env and run systemctl start shelfnu.",
   "install_methods": [
     {
       "type": "default",
@@ -34,7 +34,7 @@
   },
   "notes": [
     {
-      "text": "A Supabase instance is required and is NOT created for you. Create a free Supabase project (https://docs.shelf.nu/supabase-setup), then edit /opt/shelfnu/.env (mode 600): DATABASE_URL (pooler, port 6543, pgbouncer=true), DIRECT_URL (session connection, port 5432 - used for migrations and toast notifications), SUPABASE_URL, SUPABASE_ANON_PUBLIC (sb_publishable_ key) and SUPABASE_SECRET_KEY (sb_secret_ key), plus SERVER_URL and the SMTP_ lines. Then run: systemctl start shelfnu. The installer generates SESSION_SECRET and INVITE_TOKEN_SECRET locally with openssl (nothing secret is committed to this repository); do not rotate INVITE_TOKEN_SECRET afterwards or already-sent invite links break, and rotating SESSION_SECRET signs everyone out.",
+      "text": "A Supabase instance is required and is NOT created for you. Create a free Supabase project (https://docs.shelf.nu/supabase-setup), then edit /opt/shelfnu/.env (mode 600): DATABASE_URL (pooler, port 6543, pgbouncer=true), DIRECT_URL (session connection, port 5432 - used for migrations and toast notifications), SUPABASE_URL, SUPABASE_ANON_PUBLIC (sb_publishable_ key) and SUPABASE_SECRET_KEY (sb_secret_ key), plus SERVER_URL and the SMTP_ lines. Then run: systemctl start shelfnu, after which Shelf listens on port 3000. Until those values are supplied the service is enabled but deliberately stopped with nothing listening, which is why this catalogue entry lists no interface_port: the port only exists on a configured instance. The installer generates SESSION_SECRET and INVITE_TOKEN_SECRET locally with openssl (nothing secret is committed to this repository); do not rotate INVITE_TOKEN_SECRET afterwards or already-sent invite links break, and rotating SESSION_SECRET signs everyone out.",
       "type": "warning"
     },
     {

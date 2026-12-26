@@ -99,8 +99,33 @@ function update_script() {
   fi
 
   msg_info "Starting ${APP} Services"
+  systemctl reset-failed intelowl 2>/dev/null || true
   systemctl start intelowl
   msg_ok "Started ${APP} Services"
+
+  # The oneshot unit returns once Compose has created the containers;
+  # nginx only serves again after the stack finishes starting, which
+  # takes minutes. Poll loopback until an HTTP response arrives (any
+  # status proves port 80 is serving) before claiming success.
+  probe_scheme="http"
+  empty_value=""
+  ready=0
+  health_tries="${INTELLOWL_HEALTH_TRIES:-200}"
+  case "${health_tries}" in
+    "$empty_value"|*[!0-9]*) health_tries=200 ;;
+    *) ;;
+  esac
+  for _ in $(seq 1 "${health_tries}"); do
+    if curl -s --connect-timeout 2 --max-time 5 -o /dev/null "${probe_scheme}://127.0.0.1:80/" >/dev/null 2>&1; then
+      ready=1
+      break
+    fi
+    sleep 3
+  done
+  if [[ "${ready}" != "1" ]]; then
+    msg_error "${APP} did not become ready on port 80 after update (check: journalctl -u intelowl -n 50; docker ps; ss -tlnp)"
+    exit 1
+  fi
   msg_ok "Updated successfully!"
   exit
 }

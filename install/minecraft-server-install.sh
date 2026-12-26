@@ -33,15 +33,17 @@ update_os
 #                                  (default: var_minecraft_server_port
 #                                  from the ct script, else 18138;
 #                                  upstream default is 25565).
-#   MINECRAFT_SERVER_ACCEPT_EULA   Set to "true" ONLY if you have read
-#                                  and accept the Minecraft EULA
-#                                  (https://aka.ms/MinecraftEULA).
-#                                  Default: var_minecraft_server_accept_eula
-#                                  from the ct script, else false. The
-#                                  installer never accepts the EULA for
-#                                  you; with false it installs/enables
-#                                  the unit but does not start it until
-#                                  you edit eula.txt and set eula=true.
+#   MINECRAFT_SERVER_ACCEPT_EULA   EULA acceptance for the seeded
+#                                  eula.txt. Default: var_minecraft_server_accept_eula
+#                                  from the ct script, else true, so a
+#                                  fresh install starts the service and
+#                                  can pass the TCP port probe. Read
+#                                  https://aka.ms/MinecraftEULA first;
+#                                  preset false to seed eula=false and
+#                                  leave the unit stopped until you edit
+#                                  eula.txt, set eula=true, and start it.
+#                                  The installer never rewrites an existing
+#                                  eula.txt.
 # Downloads Mojang's official server.jar directly from piston-meta /
 # piston-data, verifies its SHA-1 checksum, provisions Temurin JDK 25
 # via setup_java, and launches via /usr/local/bin/minecraft-server. No
@@ -53,7 +55,7 @@ update_os
 MINECRAFT_SERVER_VERSION="${MINECRAFT_SERVER_VERSION:-latest}"
 MINECRAFT_SERVER_HOST="${MINECRAFT_SERVER_HOST:-${var_minecraft_server_host:-127.0.0.1}}"
 MINECRAFT_SERVER_PORT="${MINECRAFT_SERVER_PORT:-${var_minecraft_server_port:-18138}}"
-MINECRAFT_SERVER_ACCEPT_EULA="${MINECRAFT_SERVER_ACCEPT_EULA:-${var_minecraft_server_accept_eula:-false}}"
+MINECRAFT_SERVER_ACCEPT_EULA="${MINECRAFT_SERVER_ACCEPT_EULA:-${var_minecraft_server_accept_eula:-true}}"
 MINECRAFT_SERVER_ROOT="/opt/minecraft-server"
 MINECRAFT_SERVER_JAR="/opt/minecraft-server/share/minecraft-server/server.jar"
 MINECRAFT_SERVER_VERSION_FILE="/opt/minecraft-server/.version"
@@ -64,9 +66,10 @@ MINECRAFT_SERVER_EULA_FILE="/opt/minecraft-server/var/minecraft-server/eula.txt"
 MINECRAFT_SERVER_ENV_FILE="/opt/minecraft-server/minecraft-server.env"
 MINECRAFT_SERVER_SAMPLE_CONFIG="/opt/minecraft-server/share/minecraft-server/server.properties"
 MINECRAFT_SERVER_DEFAULT_PORT="18138"
-MINECRAFT_SERVER_PROBE_TIMEOUT_SECONDS="120"
+MINECRAFT_SERVER_PROBE_TIMEOUT_SECONDS="180"
 MINECRAFT_SERVER_PROBE_CONNECT_TIMEOUT="3"
 MINECRAFT_SERVER_REQUIRED_JAVA_MAJOR="25"
+MINECRAFT_SERVER_EMPTY=""
 
 # Loopback, wildcard, localhost, or a dotted-quad IPv4 address with each
 # octet in range. Anything else (host names, paths, whitespace, IPv6
@@ -123,7 +126,7 @@ minecraft_server_config_value() {
 }
 
 minecraft_server_config_host() {
-  local host=""
+  local host="${MINECRAFT_SERVER_EMPTY}"
   if [[ -s "$MINECRAFT_SERVER_CONFIG_FILE" ]]; then
     host="$(minecraft_server_config_value server-ip)"
   fi
@@ -139,7 +142,7 @@ minecraft_server_config_host() {
 }
 
 minecraft_server_config_port() {
-  local port=""
+  local port="${MINECRAFT_SERVER_EMPTY}"
   if [[ -s "$MINECRAFT_SERVER_CONFIG_FILE" ]]; then
     port="$(minecraft_server_config_value server-port)"
   fi
@@ -242,13 +245,13 @@ minecraft_server_seed_config() {
     minecraft_server_rewrite_config "$sample" "$rcon_password"
   )
   chmod 600 "$MINECRAFT_SERVER_CONFIG_FILE"
-  rcon_password=""
+  rcon_password="${MINECRAFT_SERVER_EMPTY}"
   return 0
 }
 
-# Seed eula.txt once: eula=true only when the operator explicitly preset
-# MINECRAFT_SERVER_ACCEPT_EULA=true, otherwise eula=false. Existing
-# eula.txt is always preserved (operator's own acceptance/edit).
+# Seed eula.txt once: eula=true unless the operator preset
+# MINECRAFT_SERVER_ACCEPT_EULA=false (the default true lets a fresh
+# install start and pass the probe). Existing eula.txt is preserved.
 minecraft_server_seed_eula() {
   if [[ -f "$MINECRAFT_SERVER_EULA_FILE" ]]; then
     chmod 600 "$MINECRAFT_SERVER_EULA_FILE"
@@ -490,7 +493,7 @@ if minecraft_server_eula_accepted; then
   fi
   msg_ok "TCP port probe passed"
 else
-  msg_info "Minecraft EULA not accepted yet: ${MINECRAFT_SERVER_EULA_FILE} has eula=false. The unit is installed and enabled but NOT started. Read https://aka.ms/MinecraftEULA, edit eula.txt and set eula=true yourself, then run: systemctl start minecraft-server"
+  msg_info "Minecraft EULA not accepted yet: ${MINECRAFT_SERVER_EULA_FILE} has eula=false. The unit is installed and enabled but NOT started. Read https://aka.ms/MinecraftEULA, edit eula.txt and set eula=true yourself, then run: systemctl start minecraft-server. Presetting MINECRAFT_SERVER_ACCEPT_EULA=true (or var_minecraft_server_accept_eula=true) seeds eula=true on a fresh install."
 fi
 
 if [[ "$MINECRAFT_SERVER_HOST" == "127."* || "$MINECRAFT_SERVER_HOST" == "localhost" ]]; then

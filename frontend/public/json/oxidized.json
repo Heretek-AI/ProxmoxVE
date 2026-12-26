@@ -34,7 +34,7 @@
   },
   "notes": [
     {
-      "text": "Add your devices to /home/oxidized/.config/oxidized/router.db (one per line: name:model:username:password:enable_password), then restart the service: systemctl restart oxidized. Configurations are committed to the git repository at /home/oxidized/.config/oxidized/oxidized.git on every change; Oxidized polls every 3600 seconds by default.",
+      "text": "Fresh installs seed one placeholder device (127.0.0.1:ios:oxidized:password) in /home/oxidized/.config/oxidized/router.db so the daemon starts and the Web UI listens on port 8888 (Oxidized exits during startup when the CSV source has no nodes). Replace that line with your real devices (one per line: name:model:username:password:enable_password), then restart the service: systemctl restart oxidized. Configurations are committed to the git repository at /home/oxidized/.config/oxidized/oxidized.git on every change; Oxidized polls every 3600 seconds by default.",
       "type": "info"
     },
     {

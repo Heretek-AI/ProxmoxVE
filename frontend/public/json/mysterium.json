@@ -51,7 +51,7 @@
             "type": "info"
         },
         {
-            "text": "Service: mysterium-node (systemctl status mysterium-node); configuration in /etc/mysterium-node, data in /var/lib/mysterium-node.",
+            "text": "Service: mysterium-node (systemctl status mysterium-node); configuration in /etc/mysterium-node, data in /var/lib/mysterium-node. The installer disables the systemd-networkd units the upstream package enables, because they conflict with the container's ifupdown networking and would leave the container in a failed state.",
             "type": "info"
         }
     ]

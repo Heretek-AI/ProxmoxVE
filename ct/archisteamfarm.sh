@@ -48,8 +48,8 @@ function update_script() {
     # downtime is just the tree swap). catch_errors enables set -E, so a
     # bare curl failure here aborts via the ERR trap without ever stopping.
     msg_info "Downloading ${APP} ${release}"
-    if ! curl -fsSL --proto '=https' -o "${tmpdir}/${asset}" "${base_url}/${asset}" ||
-      ! curl -fsSL --proto '=https' -o "${tmpdir}/SHA512SUMS" "${base_url}/SHA512SUMS"; then
+    if ! curl -fsSL --proto '=https' --proto-redir '=https' -o "${tmpdir}/${asset}" "${base_url}/${asset}" ||
+      ! curl -fsSL --proto '=https' --proto-redir '=https' -o "${tmpdir}/SHA512SUMS" "${base_url}/SHA512SUMS"; then
       msg_error "Download of ${APP} ${release} failed - aborting update, existing installation untouched"
       rm -rf "${tmpdir}" "${stage}" "${prevdir}"
       exit 1
@@ -151,5 +151,5 @@ msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW}Configuration directory: /opt/archisteamfarm/config${CL}"
 echo -e "${INFO}${YW}Edit config/ASF.json and add bot configs there. They contain your Steam credentials - keep them private.${CL}"
-echo -e "${INFO}${YW}IPC/GUI is disabled by default (installer seeds \"IPC\": false). Set \"IPC\": true in config/ASF.json and restart to enable; without config/IPC.config it listens on localhost:1242 only.${CL}"
-echo -e "${INFO}${YW}For network access, set IPCPassword and add config/IPC.config with a Kestrel endpoint; otherwise use SSH port forwarding.${CL}"
+echo -e "${INFO}${YW}IPC/GUI is enabled by default (installer seeds \"IPC\": true) on localhost:1242 only, so reach it inside the container or over SSH port forwarding (ssh -L 1242:127.0.0.1:1242).${CL}"
+echo -e "${INFO}${YW}For network access, set IPCPassword and add config/IPC.config with a Kestrel endpoint; otherwise keep using SSH port forwarding.${CL}"

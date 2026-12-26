@@ -4,8 +4,34 @@
     "rootDirectory": "/var/lib/registry",
     "dedupe": true,
     "gc": true,
-    "gcDelay": "336h",
-    "gcInterval": "6h"
+    "gcDelay": "1h",
+    "gcInterval": "1h",
+    "retention": {
+      "dryRun": false,
+      "delay": "1h",
+      "policies": [
+        {
+          "repositories": [
+            "**"
+          ],
+          "deleteReferrers": true,
+          "deleteUntagged": true,
+          "keepTags": [
+            {
+              "patterns": [
+                ".*"
+              ],
+              "pulledWithin": "6h",
+              "pushedWithin": "6h"
+            }
+          ],
+          "keepUntagged": {
+            "pulledWithin": "6h",
+            "pushedWithin": "6h"
+          }
+        }
+      ]
+    }
   },
   "http": {
     "address": "0.0.0.0",

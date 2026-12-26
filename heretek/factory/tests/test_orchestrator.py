@@ -738,3 +738,18 @@ def test_finalize_agent_fix_batch_combines_candidates_into_one_pr(
     assert updated["apps"]["beta"]["status"] == "PASS"
     assert "fixed-alpha" in (batch_dirs[0] / "ct" / "alpha.sh").read_text(encoding="utf-8")
     assert "fixed-beta" in (batch_dirs[0] / "ct" / "beta.sh").read_text(encoding="utf-8")
+
+
+def test_zot_config_bounds_pull_cache_growth() -> None:
+    cfg = json.loads((FACTORY_DIR / "zot-config.json").read_text(encoding="utf-8"))
+    storage = cfg["storage"]
+    assert storage["gc"] is True
+    assert storage["gcDelay"] == "1h"
+    assert storage["gcInterval"] == "1h"
+    retention = storage["retention"]
+    assert retention["dryRun"] is False
+    policy = retention["policies"][0]
+    assert "**" in policy["repositories"]
+    keep = policy["keepTags"][0]
+    assert keep["pulledWithin"] == "6h"
+    assert keep["pushedWithin"] == "6h"

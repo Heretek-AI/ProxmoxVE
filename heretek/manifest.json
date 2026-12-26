@@ -3146,17 +3146,17 @@
     },
     "mermaid": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "3a6183bec1ec392079a0ddb44cb1ce5f8d03e1bb",
       "ct_script": "ct/mermaid.sh",
       "frontend_json": "frontend/public/json/mermaid.json",
       "install_script": "install/mermaid-install.sh",
       "kind": "app",
-      "lane": null,
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": 189,
-      "status": "UNTESTED",
-      "tested_at": null,
+      "status": "PASS",
+      "tested_at": "2026-12-26T16:08:26Z",
       "uses_homebrew_tap": false
     },
     "mermaid-live-editor": {

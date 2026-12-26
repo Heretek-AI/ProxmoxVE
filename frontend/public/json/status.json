@@ -119,6 +119,14 @@
     "status": "PASS",
     "tested_at": "2026-12-26T07:16:46Z"
   },
+  "alexandrie": {
+    "classification": "PASS",
+    "commit_sha": "fac79a94a38f0f5e0036cc48d68476f396d46f88",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T20:14:10Z"
+  },
   "apache-superset": {
     "classification": "PASS",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",

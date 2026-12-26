@@ -1,10 +1,10 @@
 # E2E Matrix Status
 
 - **Exact commit:** `8310b12dc674a05ae18e690c08ce5b1ebe679f76` (plus per-app exact-SHA pilot commits in table)
-- **Tested at (UTC):** `2026-12-26T20:04:26Z`
-- **Tracked coverage:** 446/446 heretek-exclusive apps
-- **Tested:** 446/446 (309 PASS / 137 FAIL) · **Untested:** 0
-- **Lanes:** fast=350, slow=96
+- **Tested at (UTC):** `2026-12-26T20:14:10Z`
+- **Tracked coverage:** 447/447 heretek-exclusive apps
+- **Tested:** 447/447 (310 PASS / 137 FAIL) · **Untested:** 0
+- **Lanes:** fast=351, slow=96
 
 Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 `pve-test-slow` (153) passes; static checks never count as PASS.
@@ -13,7 +13,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 
 | Category | Count |
 | :--- | ---: |
-| `PASS` | 309 |
+| `PASS` | 310 |
 | `FAIL_OTHER` | 84 |
 | `FAIL_TIMEOUT` | 10 |
 | `FAIL_UPDATE` | 10 |
@@ -44,6 +44,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `akvorado` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:15:20Z |
 | `alby-hub` | PASS | `PASS` | no | `c69609d48ad4e557f62d0c063c851574bfa21e26` | fast | 2026-12-25T23:03:23Z |
 | `albyhub` | PASS | `PASS` | no | `8310b12dc674a05ae18e690c08ce5b1ebe679f76` | fast | 2026-12-26T07:16:46Z |
+| `alexandrie` | PASS | `PASS` | no | `fac79a94a38f0f5e0036cc48d68476f396d46f88` | fast | 2026-12-26T20:14:10Z |
 | `apache-superset` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:15:53Z |
 | `appsmith` | PASS | `PASS` | no | `844578e37fd4439e9518f4fbe73c487762db8347` | fast | 2026-12-26T12:49:04Z |
 | `appwrite` | FAIL_UPDATE | `FAIL_UPDATE` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:18:14Z |

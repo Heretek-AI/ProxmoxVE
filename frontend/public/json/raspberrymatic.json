@@ -1,0 +1,60 @@
+{
+  "name": "Raspberrymatic",
+  "slug": "raspberrymatic",
+  "categories": [
+    16
+  ],
+  "date_created": "2026-12-26",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 80,
+  "documentation": "https://github.com/OpenCCU/OpenCCU",
+  "website": "https://openccu.de",
+  "logo": "https://raw.githubusercontent.com/OpenCCU/OpenCCU/master/release/logo.png",
+  "config_path": "/etc/raspberrymatic/raspberrymatic.conf",
+  "description": "Raspberrymatic, today OpenCCU (formerly jens-maus/RaspberryMatic), is a free, cloud-free smart-home platform: a Homematic IP / HomeMatic CCU (CCU3 / ELV-Charly compatible) hub for eQ-3 Homematic IP devices. This script follows upstream's official LXC route inside a Debian container: it downloads the official OpenCCU LXC release tarball (OpenCCU-<version>-lxc_amd64/arm64.tar.xz, SHA-256 verified against the published companion), extracts its rootfs to /opt/openccu/rootfs, and runs a raspberrymatic systemd service listening on port 80 (the CCU WebUI port). No nested container runtime is required inside the guest.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/raspberrymatic.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 8,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "OpenCCU is a complete Buildroot OS image: upstream ships it as a VM image, an OCI image, an LXC tarball for the Proxmox host, and for Raspberry Pi / CCU3 hardware. This installer runs inside a Debian LXC (no nested systemd-nspawn available in the guest), downloads the official OpenCCU LXC tarball with SHA-256 verification, and keeps its rootfs at /opt/openccu/rootfs.",
+      "type": "info"
+    },
+    {
+      "text": "Hardware limitation: the CCU radio stack (HMIP/Homematic radio module, eq3_char_loop kernel driver, ReGaHss, HMIP server) needs real radio hardware and kernel access and cannot run inside an unprivileged LXC. The web UI in this container is the Raspberrymatic status page explaining this. For a full live CCU appliance use the official OpenCCU VM or LXC image on the Proxmox host, or OpenCCU on a Raspberry Pi / CCU3 with the radio module attached (see https://openccu.de).",
+      "type": "warning"
+    },
+    {
+      "text": "The raspberrymatic service listens on http://<IP>:80. Check it with: systemctl status raspberrymatic. Logs: journalctl -u raspberrymatic.",
+      "type": "info"
+    },
+    {
+      "text": "Configuration lives in /etc/raspberrymatic/raspberrymatic.conf. The official OpenCCU rootfs (when downloaded) is at /opt/openccu/rootfs, with its version recorded in /opt/openccu/rootfs/.openccu-version and /root/.raspberrymatic.",
+      "type": "info"
+    },
+    {
+      "text": "Updates run through /usr/bin/update: when a newer OpenCCU release exists, /usr/local/bin/raspberrymatic-deploy downloads its LXC tarball, verifies the SHA-256 against the published companion, and swaps the rootfs in only after verification. A failed deploy keeps the existing installation and restarts the service; configuration is preserved.",
+      "type": "info"
+    },
+    {
+      "text": "Source: https://github.com/OpenCCU/OpenCCU (formerly jens-maus/RaspberryMatic) — project site: https://openccu.de.",
+      "type": "info"
+    }
+  ]
+}

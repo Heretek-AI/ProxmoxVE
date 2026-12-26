@@ -4632,6 +4632,21 @@
       "tested_at": "2026-12-25T10:42:10Z",
       "uses_homebrew_tap": false
     },
+    "raspberrymatic": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "cb5096c7d9fc7e69a1e80ca35a53387438b7d529",
+      "ct_script": "ct/raspberrymatic.sh",
+      "frontend_json": "frontend/public/json/raspberrymatic.json",
+      "install_script": "install/raspberrymatic-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 170,
+      "status": "PASS",
+      "tested_at": "2026-12-26T00:38:29Z",
+      "uses_homebrew_tap": false
+    },
     "re-agent": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",

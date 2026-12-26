@@ -783,17 +783,17 @@
     },
     "corteza-crm": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "4c9453999c0d037e07a01cb28fcaeb714cece755",
       "ct_script": "ct/corteza-crm.sh",
       "frontend_json": "frontend/public/json/corteza-crm.json",
       "install_script": "install/corteza-crm-install.sh",
       "kind": "app",
-      "lane": null,
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": 172,
-      "status": "UNTESTED",
-      "tested_at": null,
+      "status": "PASS",
+      "tested_at": "2026-12-26T00:33:54Z",
       "uses_homebrew_tap": false
     },
     "crawlab": {

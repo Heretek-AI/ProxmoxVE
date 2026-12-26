@@ -5415,17 +5415,17 @@
     },
     "supabase": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "5ff75b976397bccd7a517403bbb685eecd8da2fe",
       "ct_script": "ct/supabase.sh",
       "frontend_json": "frontend/public/json/supabase.json",
       "install_script": "install/supabase-install.sh",
       "kind": "app",
-      "lane": null,
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
+      "status": "FAIL_TIMEOUT",
+      "tested_at": "2026-12-26T06:38:22Z",
       "uses_homebrew_tap": false
     },
     "supoclip": {

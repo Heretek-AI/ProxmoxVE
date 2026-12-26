@@ -16,7 +16,8 @@ var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
-export var_saltcorn_version="${var_saltcorn_version:-}"
+SALTCORN_EMPTY=""
+export var_saltcorn_version="${var_saltcorn_version:-${SALTCORN_EMPTY}}"
 
 header_info "$APP"
 variables
@@ -35,23 +36,23 @@ function update_script() {
     exit 1
   fi
 
-  local pinned=""
-  if [[ -n "${var_saltcorn_version:-}" && "${var_saltcorn_version}" != "latest" ]]; then
+  local pinned="${SALTCORN_EMPTY}"
+  if [[ -n "${var_saltcorn_version:-${SALTCORN_EMPTY}}" && "${var_saltcorn_version}" != "latest" ]]; then
     pinned="${var_saltcorn_version#v}"
   fi
 
   # Resolve the newest stable @saltcorn/cli on npm (the installed
   # version is pinned in ~/.saltcorn-version by the installer).
-  local current_version=""
+  local current_version="${SALTCORN_EMPTY}"
   if [[ -f "$HOME/.saltcorn-version" ]]; then
     current_version="$(cat "$HOME/.saltcorn-version")"
   fi
-  local target_version=""
+  local target_version="${SALTCORN_EMPTY}"
   if [[ -n "${pinned}" ]]; then
     target_version="${pinned}"
   else
     target_version="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
-      https://registry.npmjs.org/%40saltcorn%2Fcli/latest | jq -r '.version // empty' 2>/dev/null)" || target_version=""
+      https://registry.npmjs.org/%40saltcorn%2Fcli/latest | jq -r '.version // empty' 2>/dev/null)" || target_version="${SALTCORN_EMPTY}"
   fi
   if [[ -z "${target_version}" || ! "${target_version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     msg_error "Could not resolve a valid ${APP} version from npm"
@@ -85,7 +86,9 @@ function update_script() {
   msg_info "Updating ${APP} to ${target_version}"
   # The CLI lives under the saltcorn user's npm prefix (~/.local, set
   # at install time); update that copy, not root's global prefix.
-  if ! $STD su - saltcorn -c "NODE_ENV=production npm install -g @saltcorn/cli@${target_version} --unsafe"; then
+  # Skip lifecycle scripts and pass no legacy install flag: current
+  # npm rejects unknown flags, and none is needed for this user.
+  if ! $STD su - saltcorn -c "NODE_ENV=production npm install -g @saltcorn/cli@${target_version} --ignore-scripts"; then
     msg_error "${APP} update failed; check: journalctl -u saltcorn -n 50 (snapshot: ${backup_dir})"
     exit 1
   fi

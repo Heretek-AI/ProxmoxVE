@@ -1,10 +1,10 @@
 # E2E Matrix Status
 
 - **Exact commit:** `8310b12dc674a05ae18e690c08ce5b1ebe679f76` (plus per-app exact-SHA pilot commits in table)
-- **Tested at (UTC):** `2026-12-26T21:10:35Z`
-- **Tracked coverage:** 450/450 heretek-exclusive apps
-- **Tested:** 450/450 (313 PASS / 137 FAIL) · **Untested:** 0
-- **Lanes:** fast=354, slow=96
+- **Tested at (UTC):** `2026-12-26T21:51:35Z`
+- **Tracked coverage:** 452/452 heretek-exclusive apps
+- **Tested:** 452/452 (315 PASS / 137 FAIL) · **Untested:** 0
+- **Lanes:** fast=356, slow=96
 
 Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 `pve-test-slow` (153) passes; static checks never count as PASS.
@@ -13,7 +13,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 
 | Category | Count |
 | :--- | ---: |
-| `PASS` | 313 |
+| `PASS` | 315 |
 | `FAIL_OTHER` | 84 |
 | `FAIL_TIMEOUT` | 10 |
 | `FAIL_UPDATE` | 10 |
@@ -199,6 +199,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `jellyplex-watched` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T08:53:03Z |
 | `jelu` | PASS | `PASS` | no | `c161e1362aeb01ebeaca44d3aea344b361b2178d` | fast | 2026-12-26T13:35:14Z |
 | `jfa-go` | PASS | `PASS` | no | `f7650a2d554ef028ea99d772518f989e08f3b840` | fast | 2026-12-26T19:16:41Z |
+| `jumpserver` | PASS | `PASS` | no | `388d49bd9f27275ba84ec493febb488aad265821` | fast | 2026-12-26T21:46:03Z |
 | `k3s` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T08:53:32Z |
 | `kali` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T09:04:16Z |
 | `kea-dhcp` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T08:56:46Z |
@@ -305,6 +306,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `opensign` | PASS | `PASS` | no | `8310b12dc674a05ae18e690c08ce5b1ebe679f76` | fast | 2026-12-26T07:20:14Z |
 | `openuem` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T09:58:01Z |
 | `openvas` | FAIL_PROBE | `FAIL_PROBE` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T10:16:19Z |
+| `openviking` | PASS | `PASS` | no | `a8439fa997219e645ba9cacfaf6b0eb5ce9e3880` | fast | 2026-12-26T21:51:35Z |
 | `openwebrx` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T10:04:10Z |
 | `opnform` | PASS | `PASS` | no | `4627d7be4e2a43d20411303b90c4fb0841f99ab2` | fast | 2026-12-26T12:49:04Z |
 | `opsi` | FAIL_OTHER | `FAIL_OTHER` | no | `abf27d5a0a53977843e4c87c1fd0aaf065a8294d` | fast | 2026-12-26T05:48:46Z |

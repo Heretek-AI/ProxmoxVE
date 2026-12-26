@@ -191,6 +191,14 @@
     "status": "PASS",
     "tested_at": "2026-12-25T07:20:03Z"
   },
+  "autosubs": {
+    "classification": "PASS",
+    "commit_sha": "7aacf7e709596e78edd4f1da9ead72ba9acb787c",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T19:33:55Z"
+  },
   "azuracast": {
     "classification": "PASS",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -2247,6 +2255,22 @@
     "status": "PASS",
     "tested_at": "2026-12-26T18:04:07Z"
   },
+  "ory-oathkeeper": {
+    "classification": "PASS",
+    "commit_sha": "0f5dfce129f33ae5dd689855f8721c7ba0395761",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T19:33:06Z"
+  },
+  "ory-polis": {
+    "classification": "PASS",
+    "commit_sha": "110d57cf266d6bfbae5ea64b6850ab778e56b38b",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T19:34:12Z"
+  },
   "osticket": {
     "classification": "PASS",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -2750,6 +2774,14 @@
     "needs_detap": false,
     "status": "PASS",
     "tested_at": "2026-12-25T10:50:02Z"
+  },
+  "security-onion": {
+    "classification": "PASS",
+    "commit_sha": "7baaf2f1aa6443bb49bd86379cd078cf4a77f43d",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T20:04:26Z"
   },
   "senaite": {
     "classification": "PASS",

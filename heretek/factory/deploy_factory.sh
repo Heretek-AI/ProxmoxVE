@@ -75,6 +75,9 @@ for required in \
   "$SOURCE_DIR/heretek/factory/pregate.py" \
   "$SOURCE_DIR/heretek/factory/factory-agent-worker.service" \
   "$SOURCE_DIR/heretek/factory/factory-orchestrator.service" \
+  "$SOURCE_DIR/heretek/factory/pr_reconciler.py" \
+  "$SOURCE_DIR/heretek/factory/factory-pr-reconciler.service" \
+  "$SOURCE_DIR/heretek/factory/factory-pr-reconciler.timer" \
   "$SOURCE_DIR/heretek/manifest.json" \
   "$SOURCE_DIR/heretek/dashboard/generate_status.py" \
   "$SOURCE_DIR/ct/ferron.sh" \
@@ -158,10 +161,15 @@ run_on_150 '
   cp -a /opt/factory/.staging/heretek/factory/zot-config.json /opt/factory/zot-config.json
   cp -a /opt/factory/.staging/heretek/factory/factory-gh-api-cache.service /etc/systemd/system/factory-gh-api-cache.service
   cp -a /opt/factory/.staging/heretek/factory/factory-orchestrator.service /etc/systemd/system/factory-orchestrator.service
-  chmod 0755 /opt/factory/src/gh_api_cache.py /opt/factory/src/pregate.py /opt/factory/src/worker_agent.py /opt/factory/src/worker_orchestrator.py /opt/factory/src/worker_shard.py
+  cp -a /opt/factory/.staging/heretek/factory/factory-pr-reconciler.service /etc/systemd/system/factory-pr-reconciler.service
+  cp -a /opt/factory/.staging/heretek/factory/factory-pr-reconciler.timer /etc/systemd/system/factory-pr-reconciler.timer
+  chmod 0755 /opt/factory/src/gh_api_cache.py /opt/factory/src/pregate.py /opt/factory/src/pr_reconciler.py /opt/factory/src/worker_agent.py /opt/factory/src/worker_orchestrator.py /opt/factory/src/worker_shard.py
   rm -rf /opt/factory/.staging
+  mkdir -p /opt/factory/reconciler
   systemctl daemon-reload
   systemctl enable --now factory-gh-api-cache.service factory-orchestrator.service
+  systemctl enable --now factory-pr-reconciler.timer
+  systemctl reset-failed factory-pr-reconciler.service >/dev/null 2>&1 || true
   systemctl restart factory-gh-api-cache.service
   systemctl restart factory-orchestrator.service
 '

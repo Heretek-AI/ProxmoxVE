@@ -4122,18 +4122,18 @@
     },
     "owntone": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "9c8ef04920eb87cb7345cd83098ff659f5271f99",
       "ct_script": "ct/owntone.sh",
       "frontend_json": "frontend/public/json/owntone.json",
       "install_script": "install/owntone-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "FAIL_404",
+      "tested_at": "2026-12-26T05:41:28Z",
+      "uses_homebrew_tap": false
     },
     "oxidized": {
       "classification": "heretek-exclusive",

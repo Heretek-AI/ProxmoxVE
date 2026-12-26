@@ -13,7 +13,7 @@
     "website": "https://fider.io",
     "logo": null,
     "config_path": "/opt/fider/fider.env",
-    "description": "Fider (getfider/fider 0.42.0): an open-source platform for one community to collect and prioritize user feedback (posts, comments, votes and roadmaps). This LXC consumes the Heretek-AI/homebrew-tap standalone fider package (tap-pkg.func, checksum-verified, no Linuxbrew; the self-locating launcher runs the packaged libexec/fider-app tree from any directory) and runs PostgreSQL 16 in the same container via the core helpers, with a generated fider database/user password. All required settings (DATABASE_URL to the in-container PostgreSQL, a generated JWT_SECRET, BASE_URL, EMAIL_NOREPLY and EMAIL_SMTP_HOST/PORT) live in /opt/fider/fider.env (mode 0600, stable across tap updates) pointing the service at HOST 127.0.0.1 PORT 18026. Schema migrations are explicit: the installer runs fider migrate once before enabling the service, the server itself never migrates, and a bounded GET /_health probe gates install and update.",
+    "description": "Fider (getfider/fider): an open-source platform for one community to collect and prioritize user feedback (posts, comments, votes and roadmaps). This LXC installs Fider natively inside the container from official upstream releases only - a checksum-verified Linux release asset when upstream publishes one for this architecture, otherwise the official source tarball built with the Go and Node.js toolchains (core setup_go / setup_nodejs; frontend bundle first, then the Go server binary) - staged under /opt/fider/releases/<version> behind the /opt/fider/current symlink via the generated /usr/local/bin/fider-update helper, and runs PostgreSQL 16 in the same container via the core helpers, with a generated fider database/user password. All required settings (DATABASE_URL to the in-container PostgreSQL, a generated JWT_SECRET, BASE_URL, EMAIL_NOREPLY and EMAIL_SMTP_HOST/PORT) live in /opt/fider/fider.env (mode 0600, stable across updates) pointing the service at HOST 127.0.0.1 PORT 18026. Schema migrations are explicit: the installer runs fider migrate once before enabling the service, the server itself never migrates, and a bounded GET /_health probe gates install and update.",
     "install_methods": [
         {
             "type": "default",
@@ -41,11 +41,11 @@
             "type": "warning"
         },
         {
-            "text": "Public URL and TLS are not bundled: set BASE_URL in /opt/fider/fider.env to the URL users open (for example your public https address; preset var_fider_base_url or FIDER_BASE_URL before creating the container), then restart the service (systemctl restart fider). Front the bind with your own TLS reverse proxy (the server speaks plain HTTP on its HOST/PORT; TLS termination is not bundled) so the public URL serves the app. The installer default BASE_URL is the loopback placeholder http://127.0.0.1:18026, which only serves the local health probe.",
+            "text": "Public URL and TLS are not bundled: set BASE_URL in /opt/fider/fider.env to the URL users open (for example your public https address; preset var_fider_base_url or FIDER_BASE_URL before creating the container), then restart the service (systemctl restart fider). Front the bind with your own TLS reverse proxy (the server speaks plain HTTP on its HOST/PORT; TLS termination is not bundled) so the public URL serves the app. The installer default BASE_URL is the loopback placeholder (127.0.0.1:18026), which only serves the local health probe.",
             "type": "warning"
         },
         {
-            "text": "Bind warning: the installer defaults to the tap formula loopback bind 127.0.0.1:18026, reachable only inside the container and through your reverse proxy. Setting HOST to 0.0.0.0 or a LAN address (preset FIDER_HOST) exposes plain HTTP on that interface: do not expose it raw to the internet; reach it through your TLS reverse proxy and/or a host firewall on a trusted network only.",
+            "text": "Bind warning: the installer defaults to the default loopback bind 127.0.0.1:18026, reachable only inside the container and through your reverse proxy. Setting HOST to 0.0.0.0 or a LAN address (preset FIDER_HOST) exposes plain HTTP on that interface: do not expose it raw to the internet; reach it through your TLS reverse proxy and/or a host firewall on a trusted network only.",
             "type": "warning"
         },
         {
@@ -53,7 +53,7 @@
             "type": "info"
         },
         {
-            "text": "Migrations and updates: fider migrate is explicit and idempotent (pending migrations only) - the installer runs it once before first start, and updates via /usr/bin/update run tap_pkg_update (checksum-verified swap of /opt/fider/current from the per-package fider-latest release), stop the service, run fider migrate, restart, and gate on the /_health probe, rolling back to the previous version when the probe fails. DATABASE_URL/JWT_SECRET/BASE_URL/EMAIL_*/HOST/PORT all live in /opt/fider/fider.env; apply edits with systemctl restart fider. Until the standalone fider artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated.",
+            "text": "Migrations and updates: fider migrate is explicit and idempotent (pending migrations only) - the installer runs it once before first start, and updates via /usr/bin/update run /usr/local/bin/fider-update, which builds or downloads the new upstream release natively, stops the service, swaps /opt/fider/current, runs fider migrate, restarts, and gates on the /_health probe, rolling back to the previous release when the probe fails. DATABASE_URL/JWT_SECRET/BASE_URL/EMAIL_*/HOST/PORT all live in /opt/fider/fider.env; apply edits with systemctl restart fider.",
             "type": "info"
         }
     ]

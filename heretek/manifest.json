@@ -1519,17 +1519,17 @@
     },
     "fog-project": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "32bb9523cfabd7ecf6affb24dea9db69e6868e8a",
       "ct_script": "ct/fog-project.sh",
       "frontend_json": "frontend/public/json/fog-project.json",
       "install_script": "install/fog-project-install.sh",
       "kind": "app",
-      "lane": "slow",
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
+      "status": "FAIL_OTHER",
+      "tested_at": "2026-12-26T04:56:06Z",
       "uses_homebrew_tap": false
     },
     "fossbilling": {

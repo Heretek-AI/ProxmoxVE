@@ -6480,6 +6480,21 @@
       "tested_at": "2026-12-25T11:31:30Z",
       "uses_homebrew_tap": false
     },
+    "what-s-up-docker-wud": {
+      "classification": "heretek-exclusive",
+      "commit_sha": null,
+      "ct_script": "ct/what-s-up-docker-wud.sh",
+      "frontend_json": "frontend/public/json/what-s-up-docker-wud.json",
+      "install_script": "install/what-s-up-docker-wud-install.sh",
+      "kind": "app",
+      "lane": null,
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 621,
+      "status": "UNTESTED",
+      "tested_at": null,
+      "uses_homebrew_tap": false
+    },
     "whats-up-docker": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",

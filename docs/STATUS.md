@@ -1,10 +1,10 @@
 # E2E Matrix Status
 
 - **Exact commit:** `8310b12dc674a05ae18e690c08ce5b1ebe679f76` (plus per-app exact-SHA pilot commits in table)
-- **Tested at (UTC):** `2026-12-26T19:34:12Z`
-- **Tracked coverage:** 445/445 heretek-exclusive apps
-- **Tested:** 445/445 (308 PASS / 137 FAIL) · **Untested:** 0
-- **Lanes:** fast=349, slow=96
+- **Tested at (UTC):** `2026-12-26T20:04:26Z`
+- **Tracked coverage:** 446/446 heretek-exclusive apps
+- **Tested:** 446/446 (309 PASS / 137 FAIL) · **Untested:** 0
+- **Lanes:** fast=350, slow=96
 
 Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 `pve-test-slow` (153) passes; static checks never count as PASS.
@@ -13,7 +13,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 
 | Category | Count |
 | :--- | ---: |
-| `PASS` | 308 |
+| `PASS` | 309 |
 | `FAIL_OTHER` | 84 |
 | `FAIL_TIMEOUT` | 10 |
 | `FAIL_UPDATE` | 10 |
@@ -376,6 +376,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `scrob` | PASS | `PASS` | no | `5dd06e257426822911c60017ed793e5453aaa730` | fast | 2026-12-26T12:49:04Z |
 | `seafile` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T10:48:42Z |
 | `seafile-pro` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T10:50:02Z |
+| `security-onion` | PASS | `PASS` | no | `7baaf2f1aa6443bb49bd86379cd078cf4a77f43d` | fast | 2026-12-26T20:04:26Z |
 | `senaite` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T10:49:33Z |
 | `sentry` | FAIL_APT | `FAIL_APT` | no | `8310b12dc674a05ae18e690c08ce5b1ebe679f76` | fast | 2026-12-26T07:25:01Z |
 | `shadowbroker` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T10:53:28Z |

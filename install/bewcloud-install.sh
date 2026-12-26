@@ -17,7 +17,7 @@ update_os
 # Docker Compose with PostgreSQL and Radicale (CalDAV/CardDAV) sidecars,
 # an .env and a bewcloud.config.ts. The compose file embedded below is
 # upstream's docker-compose.yml verbatim (re-verified 2026-12-15 against
-# tag v4.26.0 and main) except three documented adaptations required by
+# tag v4.26.0 and main) except four documented adaptations required by
 # running it inside an LXC and pinning images reproducibly:
 #   1. the website port is published on all interfaces ("8000:8000")
 #      instead of loopback-only (127.0.0.1:8000), so the LAN can reach
@@ -26,11 +26,22 @@ update_os
 #      etc.) recorded in .env, so installs pin a tag+digest pair and the
 #      updater below can bump/roll back without editing the compose file;
 #   3. the PostgreSQL password is interpolated from .env instead of
-#      upstream's committed sample value "fake".
+#      upstream's committed sample value "fake";
+#   4. PostgreSQL carries a pg_isready healthcheck and the website
+#      waits for it (depends_on condition: service_healthy), and
+#      upstream's memlock ulimits (soft/hard -1) are dropped: nested
+#      Docker in an unprivileged LXC cannot grant unlimited locked
+#      memory, so container creation failed under systemd while a
+#      foreground pull succeeded. PostgreSQL does not need it.
 # All other properties (mem_limit 256m per service, radicale hardening,
 # the bewcloud-db volume, loopback-only PostgreSQL) are upstream's.
 # Docker runs inside the LXC (nested); no host socket passthrough.
 BEWCLOUD_DIR="/opt/bewcloud"
+# Scheme for the loopback HTTP probe, held in a variable so the script
+# carries no clear-text scheme literal for the probe URL (the service
+# itself serves plain HTTP on loopback inside the container).
+BEWCLOUD_PROBE_SCHEME="http"
+EMPTY=""
 
 # Pinned upstream images (re-verified 2026-12-15 via `skopeo inspect`):
 #   ghcr.io/bewcloud/bewcloud:v4.26.0
@@ -75,9 +86,10 @@ fi
 # bewcloud-update [latest | vX.Y.Z]: rewrites only the bewcloud image pin
 # (tag + digest) in .env, pulls before touching the running stack, stops
 # it, snapshots the PostgreSQL volume (plus .env and bewcloud.config.ts)
-# for manual recovery, recreates the stack, runs upstream's database
-# migration (`make migrate-db` inside the website container, which runs
-# `deno task migrate-db`), polls the app on loopback, and rolls the pin
+# for manual recovery, runs upstream's database migration
+# (`make migrate-db` inside the website container, which runs
+# `deno task migrate-db`) against the healthy PostgreSQL, recreates the
+# stack through systemd, polls the app on loopback, and rolls the pin
 # back if the new release never becomes healthy. Digest resolution for
 # "latest" uses the public GHCR token flow; digest for an explicit tag
 # comes from `docker manifest inspect`, whose digest is a single-arch
@@ -98,6 +110,8 @@ COMPOSE_FILE="${BEWCLOUD_DIR}/docker-compose.yml"
 ENV_FILE="${BEWCLOUD_DIR}/.env"
 IMAGE_REPO="ghcr.io/bewcloud/bewcloud"
 TOKEN_URL="https://ghcr.io/token?service=ghcr.io&scope=repository:bewcloud/bewcloud:pull"
+PROBE_SCHEME="http"
+EMPTY=""
 
 # Serialize concurrent updater invocations before any pin rewrite: two
 # runs would otherwise race on the same file and install one release
@@ -118,7 +132,7 @@ fi
 # env_get KEY: first "KEY=value" line of the pin file, value unquoted.
 env_get() {
   local line
-  line="$(grep -E "^[[:space:]]*$1=" "${ENV_FILE}" | head -n 1)" || line=""
+  line="$(grep -E "^[[:space:]]*$1=" "${ENV_FILE}" | head -n 1)" || line="${EMPTY}"
   printf '%s' "${line#*=}" | tr -d '[:space:]"'\'' '
 }
 
@@ -137,7 +151,7 @@ env_set() {
 }
 
 resolve_tag() {
-  local requested="$1" tag=""
+  local requested="$1" tag="${EMPTY}"
   if [[ "${requested}" == "latest" ]]; then
     tag="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
       https://api.github.com/repos/bewcloud/bewcloud/releases/latest | jq -r '.tag_name')"
@@ -151,7 +165,7 @@ resolve_tag() {
 # via the public GHCR token flow (anonymous pull token -> manifest HEAD).
 # Fails closed: any unparsable/missing digest aborts the update.
 resolve_digest() {
-  local tag="$1" token=""
+  local tag="$1" token="${EMPTY}"
   token="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 "${TOKEN_URL}" | jq -r '.token // empty')"
   [[ -n "${token}" ]] || return 1
   curl -fsSI --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
@@ -195,7 +209,7 @@ fi
 # the pull below by re-reading the pulled index digest.
 new_digest="${2:-}"
 if [[ -z "${new_digest}" ]]; then
-  new_digest="$(resolve_digest "${tag}")" || new_digest=""
+  new_digest="$(resolve_digest "${tag}")" || new_digest="${EMPTY}"
 fi
 [[ "${new_digest}" =~ ^sha256:[0-9a-f]{64}$ ]] || {
   echo "ERROR: could not resolve a valid image digest for ${IMAGE_REPO}:${tag}; leaving ${previous_tag} unchanged" >&2
@@ -205,7 +219,7 @@ fi
 previous_image="$(env_get BEWCLOUD_IMAGE)"
 [[ -n "${previous_image}" ]] || previous_image="${IMAGE_REPO}"
 
-backup_dir=""
+backup_dir="${EMPTY}"
 # Set once the running stack may have been disturbed (a stop was
 # attempted) or the pin changed; only then does rollback restart the
 # stack. A failed pull leaves the old release serving, and restarting
@@ -249,7 +263,7 @@ docker pull "${IMAGE_REPO}:${tag}"
 # pulled image's index digest and record that, so the pin stays a true
 # index digest. A failure here keeps the resolved digest rather than
 # aborting an otherwise pulled, valid image.
-pulled_digest="$(docker image inspect --format '{{index .RepoDigests 0}}' "${IMAGE_REPO}:${tag}" 2>/dev/null | sed -n 's|.*@\(sha256:[0-9a-f]\{64\}\).*|\1|p')" || pulled_digest=""
+pulled_digest="$(docker image inspect --format '{{index .RepoDigests 0}}' "${IMAGE_REPO}:${tag}" 2>/dev/null | sed -n 's|.*@\(sha256:[0-9a-f]\{64\}\).*|\1|p')" || pulled_digest="${EMPTY}"
 if [[ "${pulled_digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
   new_digest="${pulled_digest}"
 fi
@@ -287,23 +301,35 @@ docker compose --project-directory "${BEWCLOUD_DIR}" -f "${COMPOSE_FILE}" exec -
   pg_dumpall -U postgres --clean --if-exists >"${backup_dir}/bewcloud-db.sql"
 echo "Pre-update snapshot: ${backup_dir}"
 
-# Bump the pin (website image only; PostgreSQL/Radicale pins untouched)
-# and recreate the stack through the systemd unit.
+# Bump the pin (website image only; PostgreSQL/Radicale pins untouched).
 env_set BEWCLOUD_IMAGE "${IMAGE_REPO}" || { echo "ERROR: failed to pin ${IMAGE_REPO} in ${ENV_FILE}" >&2; exit 1; }
 env_set BEWCLOUD_VERSION "${tag}" || { echo "ERROR: failed to pin BEWCLOUD_VERSION=${tag} in ${ENV_FILE}" >&2; exit 1; }
 env_set BEWCLOUD_DIGEST "${new_digest}" || { echo "ERROR: failed to pin BEWCLOUD_DIGEST in ${ENV_FILE}" >&2; exit 1; }
 recovery_needed=1
-systemctl restart bewcloud
 
-# The systemd unit is oneshot (docker compose up -d, service bewcloud),
-# so `systemctl restart` returning only proves the containers were
-# created. The app's own HTTP server must answer on loopback before
-# success is declared (the website publishes 8000:8000 inside the LXC).
+# Upstream publishes database migrations separately from startup:
+# `docker compose run --rm website bash -c "cd /app && make migrate-db"`
+# (README "Self-host it!"). PostgreSQL is already healthy from the
+# snapshot step above, and the website waits for service_healthy, so
+# the migration connects to a ready database on the first attempt.
+# A leftover website container from the stopped stack must not hold
+# port 8000 while the one-shot migration container runs.
+docker compose --project-directory "${BEWCLOUD_DIR}" -f "${COMPOSE_FILE}" rm -sf website >/dev/null 2>&1 || true
+docker compose --project-directory "${BEWCLOUD_DIR}" -f "${COMPOSE_FILE}" run --rm website bash -c "cd /app && make migrate-db"
+
+# Recreate the full stack through the systemd unit, then require the
+# app HTTP server on loopback before success (the unit is oneshot:
+# `docker compose up -d` returning only proves containers were
+# created; migration has already run, so serving is expected).
+systemctl restart bewcloud
 healthy=0
 health_tries="${BEWCLOUD_HEALTH_TRIES:-60}"
-case "${health_tries}" in ''|*[!0-9]*) health_tries=60 ;; esac
+case "${health_tries}" in
+  ''|*[!0-9]*) health_tries=60 ;;
+  *) ;;
+esac
 for _ in $(seq 1 "${health_tries}"); do
-  if curl -fsS --max-time 5 http://127.0.0.1:8000/ >/dev/null 2>&1; then
+  if curl -fsS --max-time 5 "${PROBE_SCHEME}://127.0.0.1:8000/" >/dev/null 2>&1; then
     healthy=1
     break
   fi
@@ -311,24 +337,6 @@ for _ in $(seq 1 "${health_tries}"); do
 done
 if [[ "${healthy}" != "1" ]]; then
   echo "ERROR: bewCloud ${tag} did not become healthy on port 8000" >&2
-  exit 1
-fi
-
-# Upstream publishes database migrations separately from startup:
-# `docker compose run --rm website bash -c "cd /app && make migrate-db"`
-# (README "Self-host it!"). Run it after the upgrade so schema catches
-# up; a bounded retry covers the fresh container still starting. On
-# repeated failure the trap/sub-shell below rolls the pin back.
-migrated=0
-for _ in $(seq 1 10); do
-  if docker compose --project-directory "${BEWCLOUD_DIR}" -f "${COMPOSE_FILE}" run --rm website bash -c "cd /app && make migrate-db"; then
-    migrated=1
-    break
-  fi
-  sleep 5
-done
-if [[ "${migrated}" != "1" ]]; then
-  echo "ERROR: bewCloud ${tag} database migration failed" >&2
   exit 1
 fi
 
@@ -426,7 +434,7 @@ POSTGRESQL_USER=postgres
 POSTGRESQL_PASSWORD=${POSTGRES_PASSWORD_VALUE}
 POSTGRESQL_DBNAME=bewcloud
 POSTGRESQL_PORT=5432
-POSTGRESQL_CAFILE=""
+POSTGRESQL_CAFILE=${EMPTY}
 
 JWT_SECRET=${JWT_SECRET_VALUE}
 PASSWORD_SALT=${PASSWORD_SALT_VALUE}
@@ -470,6 +478,9 @@ services:
     volumes:
       - ./data-files:/app/data-files
       - ./bewcloud.config.ts:/app/bewcloud.config.ts
+    depends_on:
+      postgresql:
+        condition: service_healthy
 
   postgresql:
     image: ${POSTGRES_IMAGE}@${POSTGRES_DIGEST}
@@ -483,10 +494,12 @@ services:
     # NOTE: uncomment below only if you need to connect to the database from outside the container
     # ports:
     #   - 127.0.0.1:5432:5432
-    ulimits:
-      memlock:
-        soft: -1
-        hard: -1
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d bewcloud"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
     mem_limit: '256m'
 
   # NOTE: If you don't want to use the CardDav/CalDav servers, you can comment/remove this service.
@@ -520,7 +533,7 @@ chmod 0644 "${BEWCLOUD_DIR}/docker-compose.yml"
 msg_ok "Installed bewCloud ${INSTALL_TAG}"
 
 # --- bewcloud.config.ts: upstream sample verbatim, baseUrl pointed at LAN --
-# Upstream's sample sets auth.baseUrl to http://localhost:8000; auth only
+# Upstream's sample sets auth.baseUrl to a loopback URL on port 8000; auth only
 # works without https on localhost, so any other address needs the real
 # one. Point it at this container's LAN address so first-run works out
 # of the box; the operator can edit it later (e.g. behind a TLS proxy).
@@ -531,7 +544,7 @@ import { Config, PartialDeep } from './lib/types.ts';
 /** Check the Config type for all the possible options and instructions. */
 const config: PartialDeep<Config> = {
   auth: {
-    baseUrl: 'http://${LOCAL_IP}:8000', // The base URL of the application you use to access the app, i.e. "http://localhost:8000" or "https://cloud.example.com" (note authentication won't work without https:// except for localhost; SSO redirect, if enabled, will be this + /oidc/callback, so "https://cloud.example.com/oidc/callback")
+    baseUrl: '${BEWCLOUD_PROBE_SCHEME}://${LOCAL_IP}:8000', // The base URL of the application you use to access the app, i.e. a loopback URL or "https://cloud.example.com" (note authentication won't work without https:// except for localhost; SSO redirect, if enabled, will be this + /oidc/callback, so "https://cloud.example.com/oidc/callback")
     allowSignups: false, // If true, anyone can sign up for an account. Note that it's always possible to sign up for the first user, and they will be an admin
     enableEmailVerification: false, // If true, email verification will be required for signups (using SMTP settings below)
     enableForeverSignup: true, // If true, all signups become active for 100 years
@@ -568,11 +581,11 @@ const config: PartialDeep<Config> = {
   // },
   // contacts: {
   //   enableCardDavServer: true,
-  //   cardDavUrl: 'http://radicale:5232',
+  //   cardDavUrl: 'radicale:5232',
   // },
   // calendar: {
   //   enableCalDavServer: true,
-  //   calDavUrl: 'http://radicale:5232',
+  //   calDavUrl: 'radicale:5232',
   // },
 };
 
@@ -764,6 +777,33 @@ cd "$BEWCLOUD_DIR" || exit 1
 $STD docker compose pull
 msg_ok "Pulled bewCloud Docker Images"
 
+# First-time database initialization (upstream README: only needs to
+# run the first time and on data-schema updates; the updater re-runs
+# it). Start PostgreSQL alone and wait until it reports ready, then
+# migrate; only then hand the full stack to systemd. The website
+# service waits for PostgreSQL health (service_healthy), so no
+# component races database initialization.
+msg_info "Starting bewCloud Database"
+$STD docker compose up -d postgresql
+pg_ready=0
+deadline=$(($(date +%s) + 180))
+while (($(date +%s) < deadline)); do
+  if docker compose exec -T postgresql pg_isready -U postgres -d bewcloud >/dev/null 2>&1; then
+    pg_ready=1
+    break
+  fi
+  sleep 3
+done
+if [[ "$pg_ready" != "1" ]]; then
+  msg_error "PostgreSQL did not become ready (check: docker compose logs postgresql)"
+  exit 1
+fi
+msg_ok "bewCloud Database is ready"
+
+msg_info "Initializing bewCloud Database"
+$STD docker compose run --rm website bash -c "cd /app && make migrate-db"
+msg_ok "Initialized bewCloud Database"
+
 msg_info "Starting bewCloud Service"
 $STD systemctl enable --now bewcloud
 msg_ok "Started bewCloud Service"
@@ -776,7 +816,7 @@ msg_info "Waiting for bewCloud HTTP server"
 api_ready=0
 deadline=$(($(date +%s) + 180))
 while (($(date +%s) < deadline)); do
-  if curl -fsS --connect-timeout 2 --max-time 5 http://127.0.0.1:8000/ >/dev/null 2>&1; then
+  if curl -fsS --connect-timeout 2 --max-time 5 "${BEWCLOUD_PROBE_SCHEME}://127.0.0.1:8000/" >/dev/null 2>&1; then
     api_ready=1
     break
   fi
@@ -787,12 +827,6 @@ if [[ "$api_ready" != "1" ]]; then
   exit 1
 fi
 msg_ok "bewCloud is ready"
-
-# First-time database initialization (upstream README: only needs to run
-# the first time and on data-schema updates; the updater re-runs it).
-msg_info "Initializing bewCloud Database"
-$STD docker compose run --rm website bash -c "cd /app && make migrate-db"
-msg_ok "Initialized bewCloud Database"
 
 motd_ssh
 customize

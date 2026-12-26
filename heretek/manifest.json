@@ -1429,18 +1429,18 @@
     },
     "fider": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "fb199789c39675f58234673f2974262f5b7fda7f",
       "ct_script": "ct/fider.sh",
       "frontend_json": "frontend/public/json/fider.json",
       "install_script": "install/fider-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "FAIL_OTHER",
+      "tested_at": "2026-12-26T04:55:20Z",
+      "uses_homebrew_tap": false
     },
     "filegator": {
       "classification": "heretek-exclusive",
@@ -1729,18 +1729,18 @@
     },
     "gerbera": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "7951299aec90776222b5fe7896d59fedeebc194a",
       "ct_script": "ct/gerbera.sh",
       "frontend_json": "frontend/public/json/gerbera.json",
       "install_script": "install/gerbera-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "FAIL_OTHER",
+      "tested_at": "2026-12-26T05:04:46Z",
+      "uses_homebrew_tap": false
     },
     "get-iplayer": {
       "classification": "heretek-exclusive",
@@ -2329,18 +2329,18 @@
     },
     "isc-kea-dhcp-stork": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "f98f9b43ea95b285caa5a4d3e505d447b054b1f4",
       "ct_script": "ct/isc-kea-dhcp-stork.sh",
       "frontend_json": "frontend/public/json/isc-kea-dhcp-stork.json",
       "install_script": "install/isc-kea-dhcp-stork-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "FAIL_OTHER",
+      "tested_at": "2026-12-26T05:08:57Z",
+      "uses_homebrew_tap": false
     },
     "itop": {
       "classification": "heretek-exclusive",
@@ -2675,18 +2675,18 @@
     },
     "lemmy": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "aaebfecc95537f1c542fb5248b5074d041a6ca3c",
       "ct_script": "ct/lemmy.sh",
       "frontend_json": "frontend/public/json/lemmy.json",
       "install_script": "install/lemmy-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "FAIL_404",
+      "tested_at": "2026-12-26T05:16:41Z",
+      "uses_homebrew_tap": false
     },
     "libosmos": {
       "classification": "heretek-exclusive",

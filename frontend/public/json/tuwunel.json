@@ -47,7 +47,7 @@
       "type": "warning"
     },
     {
-      "text": "Set var_server_name (for example var_server_name=matrix.example.com) before running the script, or answer the prompt during install. The first account to register becomes the server admin.",
+      "text": "Set var_server_name (for example var_server_name=matrix.example.com) before running the script for real federation; when it is unset the install seeds the placeholder tuwunel.local so a local first install still works. The first account to register becomes the server admin.",
       "type": "info"
     },
     {

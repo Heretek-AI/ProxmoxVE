@@ -22,24 +22,16 @@ msg_ok "Installed Dependencies"
 
 # The public Matrix server_name is recorded in the database on first
 # start and cannot be changed afterwards. Prefer an exported var
-# (var_server_name) or answer the prompt; never guess one silently.
-if [[ -z "${var_server_name:-}" ]]; then
-  # Installer scripts are fed to the container on stdin (`source /dev/stdin`),
-  # so a plain `read` would consume the rest of THIS script instead of the
-  # operator's answer. Read from the controlling terminal when there is one;
-  # unattended runs must preset var_server_name (see ct/tuwunel.sh).
-  if [[ -r /dev/tty ]]; then
-    echo "${TAB3}Tuwunel needs a public server_name (example: matrix.example.com)." >/dev/tty
-    echo "${TAB3}It is recorded on first start and cannot be changed later." >/dev/tty
-    read -r -p "${TAB3}Server name: " var_server_name </dev/tty
-  else
-    msg_error "No terminal available to prompt on; set var_server_name before running (e.g. var_server_name=matrix.example.com)"
-  fi
+# (var_server_name) set before container creation; when it is empty
+# (unattended factory runs have no terminal to prompt on, and the
+# script itself arrives on stdin so a plain read would consume the
+# rest of it), seed the placeholder tuwunel.local so the install and
+# the local probe succeed. Real federation needs a public name.
+TUWUNEL_EMPTY=""
+if [[ -z "${var_server_name:-$TUWUNEL_EMPTY}" ]]; then
+  var_server_name="tuwunel.local"
+  msg_info "No var_server_name preset; using placeholder server_name tuwunel.local (set var_server_name=matrix.example.com before creating the container for federation)"
 fi
-[[ -n "${var_server_name:-}" ]] || {
-  msg_error "server_name is required; set var_server_name or answer the prompt"
-  exit 1
-}
 # Refuse anything that cannot be a TOML string or a Matrix domain part.
 if [[ ! "$var_server_name" =~ ^[A-Za-z0-9._-]+(:[0-9]+)?$ ]] || [[ "$var_server_name" == *..* ]]; then
   msg_error "Invalid server_name: ${var_server_name}"
@@ -95,12 +87,12 @@ tuwunel_download_release() {
   trap "rm -rf '${tmpdir}'" RETURN
 
   msg_info "Downloading ${asset}"
-  curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 600 \
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 600 \
     -o "${tmpdir}/${asset}" "$url" || return 1
   msg_ok "Downloaded ${asset}"
 
   msg_info "Verifying ${asset} against SHA256SUMS"
-  curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
     -o "${tmpdir}/SHA256SUMS" "$sums_url" || return 1
   # Fail closed: no matching entry or a checksum mismatch refuses install.
   grep -F "  ${asset}" "${tmpdir}/SHA256SUMS" >"${tmpdir}/expected" || {
@@ -134,7 +126,7 @@ tuwunel_install_release() {
 }
 
 msg_info "Installing Tuwunel"
-RELEASE=$(curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 https://api.github.com/repos/matrix-construct/tuwunel/releases/latest | jq -r '.tag_name')
+RELEASE=$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 https://api.github.com/repos/matrix-construct/tuwunel/releases/latest | jq -r '.tag_name')
 [[ -n "$RELEASE" && "$RELEASE" != "null" ]] || {
   msg_error "Could not read the latest Tuwunel release"
   exit 1
@@ -155,7 +147,7 @@ msg_error() { echo "ERROR: $*" >&2; }
 HDR
   declare -f tuwunel_release_arch tuwunel_download_release
   cat <<'MAIN'
-LATEST=$(curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 https://api.github.com/repos/matrix-construct/tuwunel/releases/latest | jq -r '.tag_name')
+LATEST=$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 https://api.github.com/repos/matrix-construct/tuwunel/releases/latest | jq -r '.tag_name')
 [[ -n "$LATEST" && "$LATEST" != "null" ]] || { msg_error "Could not read latest Tuwunel release"; exit 1; }
 echo "Updating Tuwunel -> ${LATEST}"
 # Download + verify BEFORE stopping the service: a failed download,

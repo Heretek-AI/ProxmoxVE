@@ -21,6 +21,11 @@ var_nesting="${var_nesting:-1}"
 var_keyctl="${var_keyctl:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
+# var_memtly_publish optionally overrides /opt/memtly/.env's
+# MEMTLY_PUBLISH host bind (default 127.0.0.1:5000 loopback; set to
+# 5000 for deliberate direct LAN access over plain HTTP). Empty keeps
+# the loopback default.
+export var_memtly_publish="${var_memtly_publish:-}"
 # It defaults empty on purpose: the install script falls back to the
 # pinned Memtly 1.0.7.7 image, and an empty var_memtly_version inside
 # the container means "latest" to update_script - a pinned default
@@ -56,12 +61,16 @@ function update_script() {
   # before touching the running container, stops it, snapshots
   # .env, the compose file and the SQLite database (memtly.db from
   # the memtly_config volume, copied from the stopped container),
-  # moves only the version/digest pins in /opt/memtly/.env, and
-  # restarts the container. On failure the previous pin is
-  # restored best-effort. The named volumes (memtly_config,
-  # memtly_uploads, memtly_thumbnails, memtly_custom_resources)
-  # are preserved across the update and are never removed; the
-  # snapshot is retained for manual recovery, never auto-restored.
+  # moves only the version/digest pins in /opt/memtly/.env, restarts
+  # the container on the MEMTLY_PUBLISH host port, and - only after
+  # the new release answers ready - prunes the superseded image by
+  # digest (never a blanket prune). A same-version update whose
+  # recorded digest drifted from the registry is repaired in place.
+  # On failure the previous pin is restored best-effort. The named
+  # volumes (memtly_config, memtly_uploads, memtly_thumbnails,
+  # memtly_custom_resources) are preserved across the update and are
+  # never removed; the snapshot is retained for manual recovery,
+  # never auto-restored.
   msg_info "Updating ${APP}"
   if ! $STD /usr/local/bin/memtly-update "${var_memtly_version:-latest}"; then
     msg_error "Updating ${APP} failed; check journalctl -u memtly and docker compose -p memtly --project-directory /opt/memtly logs. The memtly_config, memtly_uploads, memtly_thumbnails and memtly_custom_resources volumes were preserved (never deleted); restore the SQLite database from the retained pre-update snapshot in /opt/memtly/backups if the new release migrated it before rolling the pin back manually."
@@ -79,7 +88,7 @@ readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
 printf -v _cs_done '%s%s%s setup has been successfully initialized!%s' "${CREATING}" "${GN}" "${APP}" "${CL_RESET}"
 echo -e "${_cs_done}"
-printf -v _cs_first '%s%s First run: the seeded admin password was generated into /opt/memtly/.env (mode 0600, never printed by this installer) - read it there as root to sign in, then change it in the app. The app listens on port 5000 inside its container (hardcoded upstream; see below).%s' "${INFO}" "${YW}" "${CL_RESET}"
+printf -v _cs_first '%s%s First run: the seeded admin password was generated into /opt/memtly/.env (mode 0600, never printed by this installer) - read it there as root to sign in, then change it in the app. Memtly listens on port 5000 inside its container (hardcoded upstream; the host publish follows MEMTLY_PUBLISH in /opt/memtly/.env, loopback 127.0.0.1:5000 by default).%s' "${INFO}" "${YW}" "${CL_RESET}"
 echo -e "${_cs_first}"
 printf -v _cs_conf '%s%s Exposure: the Docker publish binds loopback only by default (127.0.0.1:5000 in /opt/memtly/.env), so reach Memtly through a TLS reverse proxy on this container or an SSH tunnel. For direct LAN access set MEMTLY_PUBLISH=5000 in /opt/memtly/.env and restart the memtly service (%s:5000, plain HTTP - put a TLS terminator in front for untrusted networks).%s' "${INFO}" "${YW}" "${IP}" "${CL_RESET}"
 echo -e "${_cs_conf}"

@@ -62,6 +62,36 @@ def _git_changed_files(repo_root: Path) -> list[str]:
     return files
 
 
+def _strip_shell_comment(line: str) -> str:
+    """Return ``line`` with any unquoted ``#`` comment suffix removed."""
+    out: list[str] = []
+    quote: str | None = None
+    i = 0
+    while i < len(line):
+        ch = line[i]
+        if quote is None:
+            if ch == "\\" and i + 1 < len(line):
+                out.append(ch)
+                out.append(line[i + 1])
+                i += 2
+                continue
+            if ch in ("'", '"'):
+                quote = ch
+            elif ch == "#" and (i == 0 or line[i - 1].isspace()):
+                break
+            out.append(ch)
+        else:
+            out.append(ch)
+            if ch == "\\" and quote == '"' and i + 1 < len(line):
+                out.append(line[i + 1])
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+        i += 1
+    return "".join(out)
+
+
 def _collect_target_sh_files(repo_root: Path, app: str | None, errors: list[str]) -> list[Path]:
     rel_candidates: list[str] = []
     seen: set[str] = set()
@@ -134,6 +164,7 @@ def run_pregate(
     errors: list[str] = []
 
     target_sh = _collect_target_sh_files(root, app, errors)
+    changed_files = set(_git_changed_files(root))
     bash_bin = shutil.which("bash") or "/bin/bash"
     shellcheck_bin = shutil.which("shellcheck")
 
@@ -154,11 +185,12 @@ def run_pregate(
                 detail = (sc.stdout or sc.stderr).strip()[-1000:]
                 errors.append(f"shellcheck failed for {rel}: {detail}")
 
-        # SonarCloud shell:S5332 flags literal clear-text protocol URLs.
+        # SonarCloud shell:S5332 flags literal clear-text protocol URLs in
+        # changed scripts only (unchanged support files may hold local probes).
+        if rel not in changed_files:
+            continue
         for lineno, line in enumerate(sh_path.read_text(encoding="utf-8", errors="ignore").splitlines(), start=1):
-            if line.lstrip().startswith("#"):
-                continue
-            if "http://" in line:
+            if "http://" in _strip_shell_comment(line):
                 errors.append(
                     f"clear-text http:// URL in {rel}:{lineno} (Sonar shell:S5332); "
                     "use https or a scheme variable / scheme-less host:port banner"

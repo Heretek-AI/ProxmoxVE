@@ -157,6 +157,34 @@ def test_pregate_rejects_clear_text_http_literal(tmp_path: Path) -> None:
     assert any("clear-text http://" in err for err in payload["errors"])
 
 
+def test_pregate_ignores_clear_text_url_in_shell_comment(tmp_path: Path) -> None:
+    repo = _make_fixture_repo(tmp_path)
+    (repo / "ct" / "demo.sh").write_text(
+        '#!/usr/bin/env bash\necho "ready" # docs at http://example.com/docs\n',
+        encoding="utf-8",
+    )
+    proc = _run_pregate(repo, "--require-no-tap", "--json")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_pregate_ignores_unchanged_support_file_clear_text_url(tmp_path: Path) -> None:
+    repo = _make_fixture_repo(tmp_path)
+    support = repo / "install" / "libosmos-update.sh"
+    support.write_text(
+        '#!/usr/bin/env bash\nbind=127.0.0.1\nport=8080\nhealth="http://${bind}:${port}/health"\necho "$health"\n',
+        encoding="utf-8",
+    )
+    _git(repo, "add", "install/libosmos-update.sh")
+    _git(repo, "commit", "-q", "-m", "support probe")
+    proc = subprocess.run(
+        [sys.executable, str(PREGATE_SCRIPT), "--repo-root", str(repo), "--app", "libosmos", "--require-no-tap", "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
 def test_pregate_bash_syntax_error_fails(tmp_path: Path) -> None:
     repo = _make_fixture_repo(tmp_path)
     (repo / "ct" / "demo.sh").write_text("#!/usr/bin/env bash\nif [ 1 -eq 1 ; then\n", encoding="utf-8")

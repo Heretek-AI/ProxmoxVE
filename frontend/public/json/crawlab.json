@@ -13,7 +13,7 @@
     "website": "https://github.com/crawlab-team/crawlab",
     "logo": null,
     "config_path": "/opt/crawlab/var/conf/config.yml",
-    "description": "Crawlab (crawlab-team/crawlab 0.6.4): a distributed web crawler management platform node (Go binary: API server, gRPC node service, task scheduler/runner). This LXC consumes the Heretek-AI/homebrew-tap standalone crawlab package (tap-pkg.func, checksum-verified, no Linuxbrew) and runs MongoDB 8.0 in the same container via the core helpers, loopback-only with authorization enabled and a generated crawlab database user. Secrets (MongoDB password and generated grpc and fs.filer auth keys) are seeded once into /opt/crawlab/var/conf/config.yml (mode 0600, stable across tap updates, and the node's working directory); a bounded plain-HTTP probe of the loopback API port 18019 gates both install and update. The upstream web UI (nginx) and the SeaweedFS filer from the upstream container image are not bundled.",
+    "description": "Crawlab (crawlab-team/crawlab 0.6.4): a distributed web crawler management platform node (Go binary: API server, gRPC node service, task scheduler/runner). This LXC builds the node binary natively inside the container from the official upstream GitHub release tarball (latest release resolved over HTTPS, or an exact pinned version; fallback pin 0.6.4), verified against the expected source layout and built with the Go toolchain matching its go.mod, and runs MongoDB 8.0 in the same container via the core helpers, loopback-only with authorization enforced and a generated crawlab database user. Secrets (MongoDB password and generated grpc and fs.filer auth keys) are seeded once into /opt/crawlab/var/conf/config.yml (mode 0600, stable across updates, and the node's working directory); a bounded plain-HTTP probe of the loopback API port 18019 gates both install and update. The upstream web UI (nginx) and the SeaweedFS filer from the upstream container image are not bundled.",
     "install_methods": [
         {
             "type": "default",
@@ -31,6 +31,14 @@
         "username": null,
         "password": null
     },
+    "app_vars": [
+        {
+            "name": "var_crawlab_version",
+            "label": "Crawlab Version (latest or X.Y.Z)",
+            "type": "text",
+            "default": "latest"
+        }
+    ],
     "notes": [
         {
             "text": "First run: there are no default credentials. The installer generates the MongoDB password and strong, distinct grpc.authKey and fs.filer.authKey values once (openssl rand -hex 32) into /opt/crawlab/var/conf/config.yml (mode 0600) and writes an operator copy to /root/crawlab-credentials.txt (mode 0600, root only); values are never printed by the installer and never use the upstream well-known default auth key. The installer does not seed a Crawlab application login. Read the operator file inside the container and keep both files private.",
@@ -45,15 +53,15 @@
             "type": "info"
         },
         {
-            "text": "Web UI warning: the tap package is the Crawlab Go node binary only (crawlab server: API server, gRPC node service, task scheduler/runner). Upstream's web UI (nginx serving the frontend from the upstream container image) is not bundled, so port 18019 exposes the API only, not a web interface. Likewise the embedded SeaweedFS filer from the upstream image is not bundled: spider file sync needs a reachable external SeaweedFS filer at fs.filer.proxy in /opt/crawlab/var/conf/config.yml (default http://127.0.0.1:8888). The master's own filer client URL is CRAWLAB_FS_FILER_URL=http://127.0.0.1:18019/filer in the non-secret env file; keep it aligned with the API host/port if you change them.",
+            "text": "Web UI warning: the installed build is the Crawlab Go node binary only, built from the upstream release sources (crawlab server: API server, gRPC node service, task scheduler/runner). Upstream's web UI (nginx serving the frontend from the upstream container image) is not bundled, so port 18019 exposes the API only, not a web interface. Likewise the embedded SeaweedFS filer from the upstream image is not bundled: spider file sync needs a reachable external SeaweedFS filer at fs.filer.proxy in /opt/crawlab/var/conf/config.yml (default 127.0.0.1:8888). The master's own filer client URL (CRAWLAB_FS_FILER_URL in the non-secret env file, loopback API host/port plus the /filer path) must stay aligned with the API host/port if you change them.",
             "type": "warning"
         },
         {
-            "text": "Bind warning: the installer defaults to the tap formula loopback binds (API 127.0.0.1:18019, gRPC 127.0.0.1:9666), reachable only inside the container. Workers on other hosts cannot reach loopback listeners: override CRAWLAB_SERVER_HOST, CRAWLAB_SERVER_PORT and CRAWLAB_GRPC_SERVER_ADDRESS in /opt/crawlab/crawlab.env, keep CRAWLAB_FS_FILER_URL aligned, and set each worker's CRAWLAB_GRPC_ADDRESS and CRAWLAB_FS_FILER_URL with matching auth keys. The API and gRPC listeners speak plain protocols with no TLS; do not expose them raw to the internet, front the API with a TLS reverse proxy on a trusted network.",
+            "text": "Bind warning: the installer defaults to loopback binds (API 127.0.0.1:18019, gRPC 127.0.0.1:9666), reachable only inside the container. Workers on other hosts cannot reach loopback listeners: override CRAWLAB_SERVER_HOST, CRAWLAB_SERVER_PORT and CRAWLAB_GRPC_SERVER_ADDRESS in /opt/crawlab/crawlab.env, keep CRAWLAB_FS_FILER_URL aligned, and set each worker's CRAWLAB_GRPC_ADDRESS and CRAWLAB_FS_FILER_URL with matching auth keys. The API and gRPC listeners speak plain protocols with no TLS; do not expose them raw to the internet, front the API with a TLS reverse proxy on a trusted network.",
             "type": "warning"
         },
         {
-            "text": "Configuration and updates: non-secret settings only (node master flag, API/gRPC binds, filer URL, workspace/repo paths, CRAWLAB_LOG_DIR for per-task logs, and the non-secret MongoDB host/port/db/user/authSource) live in /opt/crawlab/crawlab.env; secrets (MongoDB password, grpc.authKey, fs.filer.proxy and fs.filer.authKey) live only in /opt/crawlab/var/conf/config.yml, which the node reads as ./conf/config.yml from its working directory /opt/crawlab/var. Never put secrets in the env file. Apply edits with systemctl restart crawlab; daemon logs go to the journal (journalctl -u crawlab). Updates via /usr/bin/update run tap_pkg_update (checksum-verified swap of /opt/crawlab/current from the per-package crawlab-latest release), restart the service, and gate on the API probe, rolling back to the previous version when the probe fails. Config, MongoDB data and workspace/repo/logs live outside the versioned tap keg so updates never orphan them. Until the standalone crawlab artifact is published to Heretek-AI/homebrew-tap, both install and update fail closed with no version activated.",
+            "text": "Configuration and updates: non-secret settings only (node master flag, API/gRPC binds, filer URL, workspace/repo paths, CRAWLAB_LOG_DIR for per-task logs, and the non-secret MongoDB host/port/db/user/authSource) live in /opt/crawlab/crawlab.env; secrets (MongoDB password, grpc.authKey, fs.filer.proxy and fs.filer.authKey) live only in /opt/crawlab/var/conf/config.yml, which the node reads as ./conf/config.yml from its working directory /opt/crawlab/var. Never put secrets in the env file. Apply edits with systemctl restart crawlab; daemon logs go to the journal (journalctl -u crawlab). Updates via /usr/bin/update resolve the target version with check_for_gh_release, download and build the official upstream release tarball in a staging directory before stopping anything, swap the binary at /opt/crawlab/crawlab, restart the service, and gate on the API probe, rolling back to the previous binary when the restart or probe fails. Config, MongoDB data and workspace/repo/logs live outside the binary so updates never orphan them. To pin a release: CRAWLAB_VERSION=0.6.4 /usr/bin/update (or var_crawlab_version=0.6.4 at create time).",
             "type": "info"
         }
     ]

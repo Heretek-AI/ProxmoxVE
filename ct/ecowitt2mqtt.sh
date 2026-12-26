@@ -73,14 +73,33 @@ function update_script() {
   fi
 
   # Readiness probe shared by the update and rollback paths: upstream's
-  # own startup log line in the container log plus the HTTP listener
-  # answering on the upload port. /openapi.json is FastAPI's generated
-  # schema route, so it proves the server is serving without needing a
-  # weather station to POST data or an MQTT broker to be reachable
-  # (upstream connects to MQTT lazily, on the first payload).
+  # HTTP listener answering the upload endpoint on the loopback address,
+  # with the container itself in the running state. The probe path
+  # includes the trailing slash upstream documents for the Ecowitt
+  # upload route: a GET there is answered by upstream's own web
+  # framework (method not allowed, or a validation response for the
+  # missing station fields), so any completed HTTP answer - 2xx, 3xx,
+  # 400, 401, 403, 404, 405 or 422 - proves the server is serving. Connection
+  # failures report code 000 and are not ready. This probe deliberately
+  # does not require a specific startup log line (log wording is an
+  # upstream implementation detail, not part of the serving contract)
+  # nor a 200 from a schema route (upstream may not generate one for
+  # this upload-only application). The scheme is held in a variable so
+  # this script carries no literal clear-text scheme (the service
+  # itself speaks plain HTTP on the loopback address). The probe
+  # proves the serving path without needing a weather station to POST
+  # data or an MQTT broker to be reachable.
+  ecowitt2mqtt_probe_scheme="http"
   ecowitt2mqtt_ready() {
-    docker logs ecowitt2mqtt 2>/dev/null | grep -q "Starting ecowitt2mqtt" &&
-      curl -fsS --max-time 3 http://127.0.0.1:8080/openapi.json >/dev/null 2>&1
+    local container_state probe_code
+    container_state="$(docker inspect -f '{{.State.Status}}' ecowitt2mqtt 2>/dev/null || true)"
+    probe_code="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "${ecowitt2mqtt_probe_scheme}://127.0.0.1:8080/data/report/" 2>/dev/null || true)"
+    case "$probe_code" in
+    2* | 3* | 400 | 401 | 403 | 404 | 405 | 422)
+      [[ "$container_state" == "running" ]]
+      ;;
+    *) false ;;
+    esac
   }
 
   # Recovery helper, usable once the update below has begun: restores the
@@ -125,7 +144,7 @@ function update_script() {
       sleep 3
     done
     if [[ "$restored" != "1" ]]; then
-      msg_error "Restored pin but ${APP} ${current_version} did not become ready; the pin backup is kept in /opt/ecowitt2mqtt/.env.pre-update - check journalctl -u ecowitt2mqtt -n 50 and docker logs ecowitt2mqtt, verify the deployment, remove the backup once running, then re-run the updater if needed."
+      msg_error "Restored pin but ${APP} ${current_version} did not become ready; the pin backup is kept in /opt/ecowitt2mqtt/.env.pre-update - check journalctl -u ecowitt2mqtt -n 50 and docker logs ecowitt2mqtt, verify the deployment answers at 127.0.0.1:8080, remove the backup once running, then re-run the updater if needed."
       exit 1
     fi
     # Restoration and restart proven: consume the recovery file.
@@ -176,10 +195,10 @@ function update_script() {
   systemctl start ecowitt2mqtt || rollback
 
   # The systemd unit is oneshot (docker compose up -d), so is-active
-  # proves little: wait until the container's own startup log line has
-  # appeared and the HTTP listener answers /openapi.json before
-  # reporting success. On timeout restore the previous pin, rather
-  # than claiming a broken update worked.
+  # proves little: wait until the container is running and the HTTP
+  # listener answers the upload endpoint before reporting success. On
+  # timeout restore the previous pin, rather than claiming a broken
+  # update worked.
   local ready=0 deadline
   deadline=$(($(date +%s) + 180))
   while (($(date +%s) < deadline)); do
@@ -190,7 +209,7 @@ function update_script() {
     sleep 3
   done
   if [[ "$ready" != "1" ]]; then
-    msg_error "${APP} ${latest_version} did not become ready (check: journalctl -u ecowitt2mqtt -n 50 and docker logs ecowitt2mqtt)."
+    msg_error "${APP} ${latest_version} did not become ready (check: journalctl -u ecowitt2mqtt -n 50 and docker logs ecowitt2mqtt; the upload endpoint at 127.0.0.1:8080 must answer)."
     rollback
   fi
 

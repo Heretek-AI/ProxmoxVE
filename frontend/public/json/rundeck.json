@@ -43,7 +43,7 @@
             "type": "info"
         },
         {
-            "text": "The service is rundeckd: the .deb ships a SysV init script (/etc/init.d/rundeckd) that systemd exposes as rundeckd.service via sysv-generator — manage it with systemctl and journalctl -u rundeckd. The HTTP port (RDECK_HTTP_PORT, default 4440) and JVM heap (RDECK_JVM_SETTINGS, upstream default -Xmx1024m -Xms256m) can be overridden by creating /etc/default/rundeckd (the package does not ship one; /etc/rundeck/profile sources it first); restart rundeckd after changing either. Do not edit /etc/rundeck/profile — package upgrades replace it.",
+            "text": "The service is rundeckd: the .deb ships a SysV init script (/etc/init.d/rundeckd) and the installer writes a native systemd unit (/etc/systemd/system/rundeckd.service, Type=forking around the init script, Restart=on-failure, 600s start timeout) that takes precedence over the systemd sysv-generator wrapper — manage it with systemctl and journalctl -u rundeckd. The HTTP port (RDECK_HTTP_PORT, default 4440) and JVM heap (RDECK_JVM_SETTINGS, upstream default -Xmx1024m -Xms256m) can be overridden by creating /etc/default/rundeckd (the package does not ship one; /etc/rundeck/profile sources it first); restart rundeckd after changing either. The installer pins openjdk-21-jre-headless (Debian 13 LTS JRE; Rundeck 6.x requires Java 17, 21 or 25) before installing the package so the Java runtime choice is deterministic. First boot (embedded H2 database creation plus Grails startup) can take several minutes; the installer probes port 4440 for up to 600 seconds before reporting failure. Do not edit /etc/rundeck/profile — package upgrades replace it.",
             "type": "info"
         },
         {

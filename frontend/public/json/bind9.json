@@ -38,7 +38,7 @@
       "type": "warning"
     },
     {
-      "text": "Endpoints: DNS on UDP 53 and TCP 53 at the container IP — there is no web UI, so interface_port is null. Point clients' resolver settings at this container, then test from another host with e.g. `dig @<container-ip> localhost` (answers locally) or `dig @<container-ip> example.com` (needs egress: the seed forwards to 1.1.1.1/8.8.8.8; remove the forwarders block in named.conf.options to recurse via the root hints instead). The installer itself verifies readiness with `dig @127.0.0.1 localhost` before finishing.",
+      "text": "Endpoints: DNS on UDP 53 and TCP 53 at the container IP — there is no web UI, so interface_port is null. Point clients' resolver settings at this container, then test from another host with e.g. `dig @<container-ip> localhost` (answers locally) or `dig @<container-ip> example.com` (needs egress: the seed forwards to 1.1.1.1/8.8.8.8; remove the forwarders block in named.conf.options to recurse via the root hints instead). The installer itself verifies readiness by querying the daemon on loopback (`dig @127.0.0.1 localhost.`) and requiring a DNS response before finishing.",
       "type": "info"
     },
     {

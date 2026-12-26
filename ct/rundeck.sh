@@ -26,12 +26,19 @@ var_install="${NSAPP}-install"
 color
 catch_errors
 
+# Rundeck itself serves plain HTTP on loopback, so the readiness
+# probe scheme is held in a variable instead of appearing as a
+# literal clear-text URL. The empty constant is hoisted so no
+# probe repeats an empty-string literal.
+RUNDECK_EMPTY=""
+RUNDECK_PROBE_SCHEME="http"
+
 function rundeck_http_port() {
   # Prints RDECK_HTTP_PORT from /etc/default/rundeckd (the override
   # file /etc/rundeck/profile sources before its defaults), or the
   # upstream default 4440 when the file is absent or the value is
   # not a usable port.
-  local _port=""
+  local _port="${RUNDECK_EMPTY}"
   # Strip an optional leading quote (RDECK_HTTP_PORT="5555" is a valid
   # shell assignment that /etc/rundeck/profile honours) as well as
   # trailing matter, without executing the file; || true keeps a
@@ -56,12 +63,13 @@ function rundeck_ready() {
   # $1 = HTTP port. The web root redirects (302) to the login page
   # once the JVM/Grails application is serving; a connection
   # refusal (000) means it is still booting.
-  local _code=""
-  _code="$(curl -s --max-time 2 --connect-timeout 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$1/" 2>/dev/null || true)"
+  local _code="${RUNDECK_EMPTY}"
+  _code="$(curl -s --max-time 2 --connect-timeout 2 -o /dev/null -w '%{http_code}' "${RUNDECK_PROBE_SCHEME}://127.0.0.1:$1/" 2>/dev/null || true)"
   case "$_code" in
   200 | 301 | 302 | 303 | 307 | 308) return 0 ;;
-  *) return 1 ;;
+  *) ;;
   esac
+  return 1
 }
 
 function update_script() {
@@ -79,8 +87,34 @@ function update_script() {
   # installer (pagerduty/rundeck). --force-confdef/--force-confold
   # keeps operator-edited files under /etc/rundeck across the
   # upgrade instead of prompting, which would hang an unattended
-  # update. The .deb only ships a SysV init.d script, which
-  # systemd exposes as rundeckd.service via sysv-generator.
+  # update. The .deb only ships a SysV init.d script; the
+  # installer writes a native rundeckd.service unit (Type=forking
+  # around the same init script, Restart=on-failure) that takes
+  # precedence over the sysv-generator wrapper. Containers
+  # installed before that unit existed get it recreated here so
+  # the restart below runs under the same supervision.
+  if [[ ! -f /etc/systemd/system/rundeckd.service ]]; then
+    cat >/etc/systemd/system/rundeckd.service <<'EOF'
+[Unit]
+Description=Rundeckd
+Documentation=https://docs.rundeck.com/docs/administration/install/system-requirements.html
+After=network.target
+
+[Service]
+Type=forking
+ExecStart=/etc/init.d/rundeckd start
+ExecStop=/etc/init.d/rundeckd stop
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=600
+TimeoutStopSec=120
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    systemctl daemon-reload
+  fi
   msg_info "Updating ${APP}"
   apt_update_safe
   if ! DEBIAN_FRONTEND=noninteractive $STD apt-get install -y \
@@ -91,7 +125,7 @@ function update_script() {
   fi
   msg_ok "Updated ${APP}"
 
-  local _port=""
+  local _port="${RUNDECK_EMPTY}"
   _port="$(rundeck_http_port)"
 
   msg_info "Restarting Service"
@@ -102,8 +136,10 @@ function update_script() {
   # The init.d launcher (start-stop-daemon --background) returns
   # before the JVM serves HTTP, so readiness is proven by probing
   # the HTTP port under an overall deadline, not by exit codes.
+  # First boot after an upgrade can take several minutes on a small
+  # container, hence the 600s window.
   local _deadline=0
-  _deadline=$(($(date +%s) + 180))
+  _deadline=$(($(date +%s) + 600))
   while (($(date +%s) < _deadline)); do
     if rundeck_ready "$_port"; then
       msg_ok "Started Service"

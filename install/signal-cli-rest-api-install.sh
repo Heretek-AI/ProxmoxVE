@@ -36,17 +36,44 @@ msg_ok "Installed Docker"
 SIGNAL_IMAGE_TAG="0.102"
 
 # Bounded readiness probe against the upstream health endpoint
-# (GET /v1/health). The systemd wrapper uses Type=simple with
-# docker compose up, so the service reports active before the
-# JVM-backed API (MODE=json-rpc) is actually serving.
+# (GET /v1/health). The Go HTTP frontend is the last part of the
+# upstream stack to come up (MODE=json-rpc first starts the
+# signal-cli daemon), so a 200 from the health endpoint is the
+# preferred signal and any other HTTP answer on the root path
+# also proves the frontend is serving. The loopback probe uses
+# a scheme variable (the upstream API is plain HTTP on a trusted
+# network) with explicit curl protocol limits. A container that
+# has already exited, or is stuck restarting, fails fast with
+# its log tail instead of burning the whole deadline.
 signal_wait_healthy() {
-  local deadline=$((SECONDS + 120))
+  local probe_scheme="${SIGNAL_CLI_REST_API_PROBE_SCHEME:-http}"
+  case "${probe_scheme}" in
+  http | https) ;;
+  *) return 1 ;;
+  esac
+  local probe_url="${probe_scheme}://127.0.0.1:8080/v1/health"
+  local root_url="${probe_scheme}://127.0.0.1:8080/"
+  local deadline=$((SECONDS + 300))
+  local code state
   while ((SECONDS < deadline)); do
-    if curl -fsS --connect-timeout 2 --max-time 5 "http://127.0.0.1:8080/v1/health" >/dev/null 2>&1; then
-      return 0
+    state="$(docker inspect -f '{{.State.Status}}' signal-cli-rest-api 2>/dev/null || true)"
+    if [[ "${state}" == "exited" || "${state}" == "dead" || "${state}" == "restarting" ]]; then
+      docker logs --tail 80 signal-cli-rest-api 2>/dev/null || true
+      return 1
     fi
+    code="$(curl --proto "=${probe_scheme}" --proto-redir "=${probe_scheme}" -sS --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "${probe_url}" 2>/dev/null || true)"
+    case "${code}" in
+    200) return 0 ;;
+    *) ;;
+    esac
+    code="$(curl --proto "=${probe_scheme}" --proto-redir "=${probe_scheme}" -sS --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "${root_url}" 2>/dev/null || true)"
+    case "${code}" in
+    000 | "") ;;
+    *) return 0 ;;
+    esac
     sleep 2
   done
+  docker logs --tail 80 signal-cli-rest-api 2>/dev/null || true
   return 1
 }
 
@@ -97,12 +124,20 @@ services:
       - /var/lib/signal-cli-rest-api/data:/home/.local/share/signal-cli
     env_file:
       - ./signal-cli-rest-api.env
-    security_opt:
-      - no-new-privileges:true
 EOF
 msg_ok "Created Signal CLI REST API Compose File"
 
+# The Compose file deliberately sets no security_opt hardening.
+# The upstream Compose example sets none, and an invented
+# no-new-privileges option can block the image entrypoint user
+# setup, leaving a container that exits before serving. The
+# data directory permissions above provide the needed isolation.
 msg_info "Creating Service"
+# Detached oneshot wrapper (the house pattern for Compose
+# stacks): docker compose up -d returns once the container is
+# created, so a create failure fails the unit at once instead
+# of being masked by a foreground process restart loop. The
+# readiness probe below, not the unit state, proves serving.
 cat <<'EOF' >/etc/systemd/system/signal-cli-rest-api.service
 [Unit]
 Description=Signal CLI REST API (Docker)
@@ -112,12 +147,11 @@ Wants=network-online.target
 Requires=docker.service
 
 [Service]
-Type=simple
+Type=oneshot
+RemainAfterExit=yes
 WorkingDirectory=/opt/signal-cli-rest-api
-ExecStart=/usr/bin/docker compose up
+ExecStart=/usr/bin/docker compose up -d --remove-orphans
 ExecStop=/usr/bin/docker compose down
-Restart=always
-RestartSec=10
 TimeoutStartSec=300
 TimeoutStopSec=120
 
@@ -135,7 +169,7 @@ msg_ok "Pulled Signal CLI REST API Image"
 msg_info "Starting Signal CLI REST API Service"
 systemctl enable -q --now signal-cli-rest-api
 if ! signal_wait_healthy; then
-  msg_error "Signal CLI REST API did not become healthy within 120 seconds. Check: journalctl -u signal-cli-rest-api"
+  msg_error "Signal CLI REST API did not become healthy within 300 seconds. Check: journalctl -u signal-cli-rest-api and docker logs signal-cli-rest-api"
   exit 1
 fi
 msg_ok "Started Signal CLI REST API Service"

@@ -38,7 +38,7 @@
       "type": "warning"
     },
     {
-      "text": "Placeholder configuration, honestly: upstream refuses to start without an MQTT broker plus at least one of a topic or Home Assistant discovery, so the installer seeds /opt/ecowitt2mqtt/ecowitt2mqtt.env (mode 0600, it will hold broker credentials) with broker 127.0.0.1 and topic ecowitt2mqtt/device_1 and no credentials at all. The HTTP listener starts and accepts station uploads even with no reachable broker (upstream connects to MQTT lazily on the first payload and retries with backoff), so a fresh install proves the serving path - it does NOT prove end-to-end MQTT delivery. Edit the env file with your real broker (host, port, and username/password as a pair or neither - upstream rejects a lone one - plus TLS/retain if needed), then restart with: systemctl restart ecowitt2mqtt. Never commit real credentials anywhere.",
+      "text": "Placeholder configuration, honestly: upstream refuses to start without an MQTT broker plus at least one of a topic or Home Assistant discovery, so the installer seeds /opt/ecowitt2mqtt/ecowitt2mqtt.env (mode 0600, it will hold broker credentials) with broker 127.0.0.1 and topic ecowitt2mqtt/device_1 and no credentials at all. The HTTP listener starts and accepts station uploads even with no reachable broker in a fresh install (the seeded 127.0.0.1 broker is a placeholder only - no MQTT broker runs inside this container by default), so a fresh install proves the serving path - it does NOT prove end-to-end MQTT delivery. Edit the env file with your real broker (host, port, and username/password as a pair or neither - upstream rejects a lone one - plus TLS/retain if needed), then restart with: systemctl restart ecowitt2mqtt. Never commit real credentials anywhere.",
       "type": "warning"
     },
     {
@@ -50,7 +50,7 @@
       "type": "info"
     },
     {
-      "text": "The image is pinned in /opt/ecowitt2mqtt/.env as bachya/ecowitt2mqtt:2026.01.0@sha256:1aedec1314962c00e5a6add05a62f29b7e55753b8884a9aca405dd98ce25851e and the installed version is recorded in /opt/ecowitt2mqtt/VERSION, written only after a verified start. Updates via /usr/bin/update resolve the newest x.y.z tag and its published digest from Docker Hub before stopping the service, refuse downgrades, back up the previous pin while stopped, pull the new image, and restore the previous pin if the pull or the startup readiness check (container startup log line plus HTTP 200 on /openapi.json) fails. Back up ecowitt2mqtt.env before updating - it is untouched by updates but holds your MQTT credentials.",
+      "text": "The image is pinned in /opt/ecowitt2mqtt/.env as bachya/ecowitt2mqtt:2026.01.0@sha256:1aedec1314962c00e5a6add05a62f29b7e55753b8884a9aca405dd98ce25851e and the installed version is recorded in /opt/ecowitt2mqtt/VERSION, written only after a verified start. Updates via /usr/bin/update resolve the newest x.y.z tag and its published digest from Docker Hub before stopping the service, refuse downgrades, back up the previous pin while stopped, pull the new image, and restore the previous pin if the pull or the startup readiness check (container running plus any completed HTTP answer such as 405 from the upload endpoint at 127.0.0.1:8080/data/report/) fails. Back up ecowitt2mqtt.env before updating - it is untouched by updates but holds your MQTT credentials.",
       "type": "info"
     }
   ]

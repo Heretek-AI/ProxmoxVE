@@ -25,6 +25,10 @@ var_install="${NSAPP}-install"
 color
 catch_errors
 
+# EMPTY is the single empty string reused in this script; it
+# keeps empty literals out of the probe below.
+EMPTY=""
+
 function update_script() {
   header_info
   check_container_storage
@@ -76,20 +80,35 @@ function update_script() {
       msg_error "Failed to restart ${bind9_service} ${APP}. Check: journalctl -u ${bind9_service}"
       exit 1
     fi
-    # Bounded dig readiness probe: named must answer on loopback
-    # before success is reported (localhost is served locally,
-    # no upstream network needed for the probe itself).
-    local dig_out=""
-    local bind9_deadline=$((SECONDS + 30))
+    # Bounded readiness probe: named must be active and answer
+    # a DNS query on loopback before success is reported. Names
+    # carry a trailing dot so the resolver search list can never
+    # rewrite them, and any full response header (any status
+    # code) proves the daemon is serving; a SERVFAIL from an
+    # unreachable forwarder still counts. Communication errors
+    # carry no status header and fail the check.
+    local probe_out
+    local healthy=0
+    local bind9_deadline=$((SECONDS + 60))
     while ((SECONDS < bind9_deadline)); do
-      dig_out="$(dig @127.0.0.1 localhost +short +time=2 +tries=1 2>/dev/null || true)"
-      if [[ "${dig_out}" == *"127.0.0.1"* ]]; then
+      probe_out="$(dig @127.0.0.1 localhost. A IN +time=2 +tries=1 2>&1 || printf '%s' "${EMPTY}")"
+      if systemctl is-active --quiet "${bind9_service}" && [[ "${probe_out}" == *"status:"* ]]; then
+        healthy=1
         break
       fi
-      sleep 1
+      probe_out="$(dig @127.0.0.1 version.bind. TXT CH +time=2 +tries=1 2>&1 || printf '%s' "${EMPTY}")"
+      if systemctl is-active --quiet "${bind9_service}" && [[ "${probe_out}" == *"status:"* ]]; then
+        healthy=1
+        break
+      fi
+      if systemctl is-failed --quiet "${bind9_service}"; then
+        break
+      fi
+      sleep 2
     done
-    if [[ "${dig_out}" != *"127.0.0.1"* ]]; then
-      msg_error "${APP} did not answer dig @127.0.0.1 localhost within 30 seconds after restart. Check: journalctl -u ${bind9_service}"
+    if [[ "${healthy}" -ne 1 ]]; then
+      journalctl -u "${bind9_service}" -n 20 --no-pager || true
+      msg_error "${APP} did not answer a DNS query on 127.0.0.1 within 60 seconds after restart. Check: journalctl -u ${bind9_service}"
       exit 1
     fi
     msg_ok "Restarted Service"

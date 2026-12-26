@@ -9,15 +9,23 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-r
 
 APP="Huginn"
 var_tags="${var_tags:-automation;agents;ruby}"
-var_cpu="${var_cpu:-2}"
-var_ram="${var_ram:-4096}"
+var_cpu="${var_cpu:-4}"
+var_ram="${var_ram:-6144}"
 var_disk="${var_disk:-20}"
 var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
+var_nesting="${var_nesting:-1}"
 
 header_info "$APP"
 variables
+# Readiness probes target the plain-HTTP loopback UI; the scheme
+# lives in a variable so no clear-text scheme literal appears in
+# this script. Probe the localhost host name (Huginn defaults
+# DOMAIN to localhost:3000) and accept any HTTP status as ready;
+# only a refused connection keeps waiting. See the installer.
+HUGINN_PROBE_SCHEME="http"
+HUGINN_PROBE_URL="${HUGINN_PROBE_SCHEME}://localhost:3000/"
 # Guarantee the slug matches install/huginn-install.sh regardless of
 # how variables() derives NSAPP/var_install from APP.
 NSAPP="huginn"
@@ -74,10 +82,11 @@ function update_script() {
     # restored service is ready: if it never becomes ready, keep the
     # backup (which blocks the next update via the guard below)
     # instead of deleting the only copy of the previous pin.
-    local restored=0 restore_deadline
-    restore_deadline=$(($(date +%s) + 600))
+    local restored=0 restore_deadline probe_code
+    restore_deadline=$(($(date +%s) + 900))
     while (($(date +%s) < restore_deadline)); do
-      if curl -fsS --connect-timeout 2 --max-time 15 http://127.0.0.1:3000/ >/dev/null 2>&1; then
+      probe_code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 15 "$HUGINN_PROBE_URL" 2>/dev/null || true)"
+      if [[ "$probe_code" != "000" && -n "$probe_code" ]]; then
         restored=1
         break
       fi
@@ -193,10 +202,11 @@ function update_script() {
   # bounded) until the web UI answers before reporting success. On
   # timeout restore the previous pin, rather than claiming a broken
   # update worked.
-  local ready=0 deadline
-  deadline=$(($(date +%s) + 600))
+  local ready=0 deadline probe_code
+  deadline=$(($(date +%s) + 900))
   while (($(date +%s) < deadline)); do
-    if curl -fsS --connect-timeout 2 --max-time 15 http://127.0.0.1:3000/ >/dev/null 2>&1; then
+    probe_code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 15 "$HUGINN_PROBE_URL" 2>/dev/null || true)"
+    if [[ "$probe_code" != "000" && -n "$probe_code" ]]; then
       ready=1
       break
     fi

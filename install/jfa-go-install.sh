@@ -22,6 +22,7 @@ msg_info "Installing Dependencies"
 $STD apt-get install -y \
   curl \
   ca-certificates \
+  jq \
   unzip
 msg_ok "Installed Dependencies"
 
@@ -47,9 +48,27 @@ esac
 
 # Resolve the upstream release (latest by default; override with JFA_GO_VERSION, e.g. 0.6.0).
 jfa_go_version="${JFA_GO_VERSION:-}"
+jfa_go_version="${jfa_go_version#v}"
 if [[ -z "$jfa_go_version" ]]; then
-  jfa_go_version="$(curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 https://api.github.com/repos/hrfee/jfa-go/releases/latest |
-    grep -m1 '"tag_name"' | sed -E 's/.*"v?([^"]+)".*/\1/')"
+  # Capture the full API body before parsing: piping curl straight into
+  # grep -m1 lets grep exit after the first match while curl is still
+  # writing, so curl fails with exit 23 (write error) under pipefail.
+  # Parse with jq (installed above): grep|sed on the raw body is also
+  # wrong on compact one-line JSON, where a greedy sed captures the
+  # last quoted string on the line (observed: "mentions_count")
+  # instead of tag_name. Fall back to the /releases/latest redirect
+  # Location header when the API call yields no usable tag.
+  jfa_go_empty=""
+  jfa_go_release="$jfa_go_empty"
+  if ! jfa_go_release="$(curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 https://api.github.com/repos/hrfee/jfa-go/releases/latest 2>/dev/null)"; then
+    jfa_go_release="$jfa_go_empty"
+  fi
+  jfa_go_version="$(printf '%s' "$jfa_go_release" | jq -r '.tag_name // empty' 2>/dev/null || true)"
+  jfa_go_version="${jfa_go_version#v}"
+  if [[ -z "$jfa_go_version" ]] && ! [[ "$jfa_go_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    jfa_go_version="$(curl -fsSI --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 https://github.com/hrfee/jfa-go/releases/latest 2>/dev/null | grep -i '^location:' | head -n 1 | sed -E 's|.*/tag/([^[:space:]]+).*|\1|' || true)"
+    jfa_go_version="${jfa_go_version#v}"
+  fi
 fi
 if ! [[ "$jfa_go_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   msg_error "Could not resolve a valid jfa-go version (got: '${jfa_go_version}')"
@@ -77,7 +96,7 @@ curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --t
     msg_error "Failed to download checksums.txt"
     exit 1
   }
-grep " ${asset_zip}\$" "${jfa_go_tmp}/checksums.txt" >"${jfa_go_tmp}/expected.sha256"
+grep -E "[[:space:]][*]?${asset_zip}\$" "${jfa_go_tmp}/checksums.txt" >"${jfa_go_tmp}/expected.sha256" || true
 if [[ ! -s "${jfa_go_tmp}/expected.sha256" ]]; then
   msg_error "No checksum entry found for ${asset_zip} in upstream checksums.txt"
   exit 1

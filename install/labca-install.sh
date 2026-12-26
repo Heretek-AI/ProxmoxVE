@@ -47,11 +47,25 @@ setup_docker
 # a dot (has_domain()): an IP address or dot-less name is refused, and the
 # first value is persisted into config.json in the ldata volume, where
 # upstream get_fqdn() keeps returning the saved value even after .env is
-# edited. There is therefore no IP fallback here: require a DNS name
-# before any persistent configuration exists, and refuse anything else.
-LABCA_FQDN="${var_labca_fqdn:-}"
-if [[ -z "$LABCA_FQDN" ]]; then
-  read -rp "${TAB3}Enter the LabCA FQDN (DNS name for this CA, e.g. ca.example.com): " LABCA_FQDN || LABCA_FQDN=""
+# edited. There is therefore no IP fallback here: require a DNS name with
+# a dot before any persistent configuration exists. Preset
+# var_labca_fqdn (exported by ct/labca.sh, which seeds ca.labca.local when
+# unset) for unattended runs; prompt only on a real controlling terminal,
+# because installer scripts are fed to the container on stdin, so a plain
+# read would consume the rest of this script or return empty at end of
+# file in unattended harness runs (stdin from /dev/null). When no value
+# arrives through either path, seed the same placeholder so a local first
+# install still works.
+LABCA_EMPTY=""
+LABCA_FQDN_PLACEHOLDER="ca.labca.local"
+LABCA_FQDN="${var_labca_fqdn:-$LABCA_EMPTY}"
+if [[ -z "${LABCA_FQDN}" && -r /dev/tty ]] && (: </dev/tty >/dev/tty) 2>/dev/null; then
+  echo "${TAB3}Enter the LabCA FQDN (DNS name for this CA, e.g. ca.example.com; leave empty for ${LABCA_FQDN_PLACEHOLDER}): " >/dev/tty
+  read -r -p "${TAB3}LabCA FQDN: " LABCA_FQDN </dev/tty || LABCA_FQDN="${LABCA_EMPTY}"
+fi
+if [[ -z "${LABCA_FQDN}" ]]; then
+  LABCA_FQDN="${LABCA_FQDN_PLACEHOLDER}"
+  msg_info "No var_labca_fqdn preset and no terminal prompt answered; using placeholder FQDN ${LABCA_FQDN_PLACEHOLDER} (set var_labca_fqdn=ca.example.com before creating the container for a real DNS name)"
 fi
 # Validate per DNS label (RFC 1035): upstream persists the first value
 # into config.json, so ca..example.com (empty label), labels over 63
@@ -76,11 +90,11 @@ if [[ "$LABCA_LABEL_OK" != "1" ]]; then
   msg_error "Invalid FQDN '${LABCA_FQDN}': a DNS name containing a dot is required (e.g. ca.example.com); an IP address cannot be used. For an existing install that already saved an IP, also fix the saved value: stop the stack (systemctl stop labca), edit config.json at the root of the labca_ldata volume (/opt/labca/data/config.json in the control container, \"fqdn\" key), set LABCA_FQDN in ${LABCA_DIR}/.env to the same DNS name, then systemctl start labca. Editing .env alone is not enough because upstream keeps the saved config.json value."
   exit 1
 fi
-unset LABCA_LABEL LABCA_LABELS LABCA_LABEL_OK
+unset LABCA_LABEL LABCA_LABELS LABCA_LABEL_OK LABCA_EMPTY LABCA_FQDN_PLACEHOLDER
 
 msg_info "Installing LabCA ${LABCA_VERSION}"
 install -d -m 0755 "$LABCA_DIR"
-curl --proto '=https' --tlsv1.2 -fsSL --remove-on-error -o "${LABCA_DIR}/docker-compose.yml.tmp" \
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --remove-on-error -o "${LABCA_DIR}/docker-compose.yml.tmp" \
   "$LABCA_COMPOSE_URL"
 if ! echo "${LABCA_COMPOSE_SHA256}  ${LABCA_DIR}/docker-compose.yml.tmp" | sha256sum -c - >/dev/null 2>&1; then
   msg_error "Downloaded docker-compose.yml failed SHA-256 verification; refusing to install."

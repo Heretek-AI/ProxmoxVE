@@ -58,7 +58,7 @@ openclaw_run_as_user() {
 
 # Print the installed OpenClaw version (exact semver only). The binary
 # stays under the openclaw account's npm prefix, linked from
-# /usr/local/bin; print nothing when it is missing or unparseable.
+# /usr/local/bin; print nothing when it is missing or unparsable.
 openclaw_installed_version() {
   local version
   version="$OPENCLAW_EMPTY"

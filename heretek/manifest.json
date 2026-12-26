@@ -3071,18 +3071,18 @@
     },
     "memtly": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "ca05fd36794e28be9b0b0529d46b54f92f5051da",
       "ct_script": "ct/memtly.sh",
       "frontend_json": "frontend/public/json/memtly.json",
       "install_script": "install/memtly-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "PASS",
+      "tested_at": "2026-12-26T03:48:37Z",
+      "uses_homebrew_tap": false
     },
     "mend-renovate": {
       "classification": "heretek-exclusive",

@@ -28,15 +28,18 @@ update_os
 # ASP.NET Core photo/video sharing site for events: guests open a
 # gallery link or QR code, view uploads, and upload their own pictures
 # and videos, with an admin review panel and audit logs. Upstream's
-# supported production distribution is the memtly/memtly Docker image
-# (the GitHub source tarball excludes the Memtly.Core submodule that
-# holds the application code and cannot build; see the tap assessment
-# in Heretek-AI/homebrew-tap PR 233, whose verdict was that no
-# standalone formula is viable and this Docker LXC installer is the
-# correct vehicle). Upstream documents a single-container SQLite
-# Compose variant, and this installer deploys exactly that form with
-# Docker Compose inside the LXC. The compose file embedded below is
-# upstream's SQLite variant with only these adaptations:
+# supported production distribution is the official memtly/memtly
+# Docker image on Docker Hub: upstream ships no native Linux binary,
+# apt/pip/npm/cargo/go package, or buildable standalone source tarball
+# (the published GitHub source excludes the private Memtly.Core
+# submodule that holds the application code and cannot build on its
+# own), so this installer runs the official image natively inside the
+# LXC - Docker Engine is installed from Docker's official apt
+# repository (setup_docker) inside the container and upstream's
+# single-container SQLite Compose variant is deployed from /opt/memtly.
+# No third-party package tap or host Docker socket is involved. The
+# compose file embedded below is upstream's SQLite variant with only
+# these adaptations:
 #   1. the image is pinned by tag AND digest (upstream leaves
 #      memtly/memtly:latest floating); the tag/digest take their
 #      values from .env so the updater can bump and roll back the
@@ -84,13 +87,33 @@ MEMTLY_DIR="/opt/memtly"
 MEMTLY_VERSION="1.0.7.7"
 MEMTLY_PINNED_DIGEST="sha256:e63d5ee89e3a4574a738011ed4fdb3cceae7a7518a6aa8e3b723d41dd4e8d0e8"
 
-# Bounded probe: GET / on the loopback-published port must answer
-# HTTP 2xx, 3xx or 401 (Memtly may redirect to https or challenge
-# for auth depending on configuration) before success is claimed.
+# Bounded probe: GET / on the published host port must answer HTTP
+# 2xx, 3xx or 401 (Memtly may redirect to https or challenge for auth
+# depending on configuration) before success is claimed. The probe
+# target is derived from MEMTLY_PUBLISH in /opt/memtly/.env (set by
+# the operator or defaulted to loopback) so a deliberate LAN publish
+# is probed on the interface it actually bound.
+memtly_probe_url() {
+  local publish="${MEMTLY_PUBLISH:-}" hostport host port
+  if [[ -z "${publish}" && -f "${MEMTLY_DIR}/.env" ]]; then
+    publish="$(grep -E '^[[:space:]]*MEMTLY_PUBLISH=' "${MEMTLY_DIR}/.env" | head -n 1 | cut -d= -f2- | tr -d '[:space:]"' || true)"
+  fi
+  hostport="${publish:-127.0.0.1:5000}"
+  host="${hostport%:*}"
+  port="${hostport##*:}"
+  [[ "${hostport}" == *":"* ]] || { host="127.0.0.1"; port="${hostport}"; }
+  [[ "${port}" =~ ^[0-9]+$ ]] || port="5000"
+  case "${host}" in
+  0.0.0.0 | "::" | "") host="127.0.0.1" ;;
+  *) ;;
+  esac
+  printf '%s://%s:%s/' "http" "${host}" "${port}"
+}
 memtly_wait_for_ready() {
-  local deadline=$((SECONDS + 600)) code
+  local deadline=$((SECONDS + 600)) code probe_url
+  probe_url="$(memtly_probe_url)"
   while ((SECONDS < deadline)); do
-    code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 http://127.0.0.1:5000/ 2>/dev/null || true)"
+    code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "${probe_url}" 2>/dev/null || true)"
     case "${code}" in
     2* | 3* | 401) return 0 ;;
     *) ;;
@@ -128,8 +151,18 @@ fi
 # published in Docker's official apt repository, which a fresh Debian 13
 # container does not have. setup_docker (from community-scripts/core,
 # loaded via update_os) adds that repository, refreshes apt, installs
-# the packages itself, and enables and starts docker.
-setup_docker
+# the packages itself, and enables and starts docker. Fail closed if
+# Engine or the Compose plugin is still unavailable afterwards.
+msg_info "Installing Docker"
+if ! setup_docker; then
+  msg_error "Docker installation failed; Memtly needs Docker Engine with the Compose plugin"
+  exit 1
+fi
+if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>&1; then
+  msg_error "Docker Engine or the Compose v2 plugin is unavailable after setup"
+  exit 1
+fi
+msg_ok "Installed Docker"
 
 msg_info "Installing Memtly ${MEMTLY_VERSION}"
 install -d -m 0755 "${MEMTLY_DIR}" "${MEMTLY_DIR}/backups"
@@ -163,6 +196,17 @@ if [[ ! -e "${MEMTLY_DIR}/.env" ]]; then
     msg_error "Failed to generate the Memtly admin password"
     exit 1
   }
+  # MEMTLY_PUBLISH host bind: var_memtly_publish (exported by
+  # ct/memtly.sh) overrides the loopback default on first install;
+  # an existing .env is preserved verbatim on reinstall, so a later
+  # publish change is made by editing MEMTLY_PUBLISH in .env directly.
+  MEMTLY_PUBLISH_VALUE="${var_memtly_publish:-127.0.0.1:5000}"
+  if [[ ! "${MEMTLY_PUBLISH_VALUE}" =~ ^([0-9a-fA-F.:]+:)?[0-9]+$ ]]; then
+    msg_error "Invalid var_memtly_publish: ${MEMTLY_PUBLISH_VALUE} (expected [host:]port, e.g. 5000 or 127.0.0.1:5000)"
+    exit 1
+  fi
+  MEMTLY_PUBLISH="${MEMTLY_PUBLISH_VALUE}"
+  export MEMTLY_PUBLISH
   (
     umask 077
     cat <<EOF >"${MEMTLY_DIR}/.env"
@@ -172,7 +216,7 @@ if [[ ! -e "${MEMTLY_DIR}/.env" ]]; then
 # (it holds the SQLite database). Never commit this file.
 MEMTLY_VERSION=${MEMTLY_VERSION}
 MEMTLY_DIGEST=${MEMTLY_PINNED_DIGEST}
-MEMTLY_PUBLISH=127.0.0.1:5000
+MEMTLY_PUBLISH=${MEMTLY_PUBLISH_VALUE}
 DATABASE_TYPE=sqlite
 ACCOUNT_ADMIN_PASSWORD=${admin_password}
 ENCRYPTION_KEY=${encryption_key}
@@ -202,7 +246,7 @@ services:
     # the host side; it defaults to loopback only (127.0.0.1:5000 in
     # .env). Set MEMTLY_PUBLISH=5000 in .env for direct LAN access
     # over plain HTTP, behind a TLS terminator. Keep container
-    # port 5000; memtly-setup probes the loopback publish.
+    # port 5000; memtly_wait_for_ready probes the published port.
     ports:
       - '${MEMTLY_PUBLISH:-127.0.0.1:5000}:5000'
     environment:
@@ -266,7 +310,7 @@ set -euo pipefail
 MEMTLY_DIR="/opt/memtly"
 COMPOSE_FILE="${MEMTLY_DIR}/docker-compose.yml"
 ENV_FILE="${MEMTLY_DIR}/.env"
-CURL_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60)
+CURL_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --max-time 60)
 
 # Serialize concurrent updater invocations before any pin rewrite: two
 # runs would otherwise race on the same file and install one release
@@ -326,12 +370,29 @@ resolve_dockerhub_digest() {
     tr -d '\r' | grep -i '^docker-content-digest:' | head -n 1 | awk '{print $2}'
 }
 
-# Bounded probe: GET / must answer HTTP 2xx, 3xx or 401 (Memtly may
-# redirect or challenge for auth depending on configuration).
+# Bounded probe: GET / on the published host port must answer HTTP
+# 2xx, 3xx or 401 (Memtly may redirect or challenge for auth depending
+# on configuration). The target follows MEMTLY_PUBLISH in .env so a
+# deliberate LAN publish is probed as bound; 0.0.0.0 probes loopback.
+probe_url() {
+  local publish hostport host port
+  publish="$(env_get MEMTLY_PUBLISH)"
+  hostport="${publish:-127.0.0.1:5000}"
+  host="${hostport%:*}"
+  port="${hostport##*:}"
+  [[ "${hostport}" == *":"* ]] || { host="127.0.0.1"; port="${hostport}"; }
+  [[ "${port}" =~ ^[0-9]+$ ]] || port="5000"
+  case "${host}" in
+  0.0.0.0 | "::" | "") host="127.0.0.1" ;;
+  *) ;;
+  esac
+  printf '%s://%s:%s/' "http" "${host}" "${port}"
+}
 wait_for_ready() {
-  local deadline=$((SECONDS + 600)) code
+  local deadline=$((SECONDS + 600)) code target
+  target="$(probe_url)"
   while ((SECONDS < deadline)); do
-    code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 http://127.0.0.1:5000/ 2>/dev/null || true)"
+    code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "${target}" 2>/dev/null || true)"
     case "${code}" in
     2* | 3* | 401) return 0 ;;
     *) ;;
@@ -373,27 +434,63 @@ fi
 }
 
 if [[ "${version}" == "${previous_version}" ]]; then
-  # The pin can already match after an update that failed its final
-  # check (that path leaves the new pin live after rollback fails, or
-  # the previous pin restored). A deliberately stopped service must
-  # stay stopped, so only an active-but-unhealthy service is restarted
-  # once here.
-  if systemctl is-active --quiet memtly 2>/dev/null; then
-    if ! wait_for_ready; then
-      echo "Memtly ${version} is installed but GET / is not answering; restarting once"
-      systemctl restart memtly || {
-        echo "ERROR: restarting the memtly service failed; see journalctl -u memtly" >&2
-        exit 1
-      }
-      wait_for_ready || {
-        echo "ERROR: Memtly ${version} did not become ready after restart; see journalctl -u memtly" >&2
-        exit 1
-      }
+  # Same version tag, but the recorded digest may have drifted (manual
+  # pin edit, or an update that died after moving one pin). Re-resolve
+  # the tag's digest before declaring "already up to date"; a mismatch
+  # is repaired by pulling the live image and correcting the pin below
+  # rather than trusting a stale digest forever.
+  live_digest="$(resolve_dockerhub_digest "${version}")" || live_digest=""
+  [[ "${live_digest}" =~ ^sha256:[0-9a-f]{64}$ ]] || {
+    echo "ERROR: could not resolve a valid image digest for Memtly ${version}; refusing to trust the recorded pin blind" >&2
+    exit 1
+  }
+  if [[ "${live_digest}" == "${previous_digest}" ]]; then
+    # The pin can already match after an update that failed its final
+    # check (that path leaves the new pin live after rollback fails, or
+    # the previous pin restored). A deliberately stopped service must
+    # stay stopped, so only an active-but-unhealthy service is restarted
+    # once here.
+    if systemctl is-active --quiet memtly 2>/dev/null; then
+      if ! wait_for_ready; then
+        echo "Memtly ${version} is installed but GET / is not answering; restarting once"
+        systemctl restart memtly || {
+          echo "ERROR: restarting the memtly service failed; see journalctl -u memtly" >&2
+          exit 1
+        }
+        wait_for_ready || {
+          echo "ERROR: Memtly ${version} did not become ready after restart; see journalctl -u memtly" >&2
+          exit 1
+        }
+      fi
+      echo "Memtly ${version} is already installed and ready"
+    else
+      echo "Memtly ${version} is already installed (service intentionally stopped; not started)"
     fi
-    echo "Memtly ${version} is already installed and ready"
-  else
-    echo "Memtly ${version} is already installed (service intentionally stopped; not started)"
+    exit 0
   fi
+  echo "Recorded digest for Memtly ${version} (${previous_digest}) does not match the registry (${live_digest}); repairing the pin"
+  new_digest="${live_digest}"
+  if ! docker pull "memtly/memtly:${version}@${new_digest}"; then
+    echo "ERROR: pulling memtly/memtly:${version}@${new_digest} failed; leaving ${previous_version} unchanged" >&2
+    exit 1
+  fi
+  # Correct only the digest pin, then restart (or leave stopped) so the
+  # running container matches the repaired pin. No database snapshot is
+  # needed: the version (and therefore the schema) does not change.
+  env_set MEMTLY_DIGEST "${new_digest}" || { echo "ERROR: failed to pin MEMTLY_DIGEST in ${ENV_FILE}" >&2; exit 1; }
+  if systemctl is-active --quiet memtly 2>/dev/null; then
+    systemctl restart memtly || {
+      echo "ERROR: restarting the memtly service on repaired pin ${version} failed; see journalctl -u memtly" >&2
+      env_set MEMTLY_DIGEST "${previous_digest}" || true
+      exit 1
+    }
+    wait_for_ready || {
+      echo "ERROR: Memtly ${version} did not become ready after digest repair; see journalctl -u memtly and docker compose -p memtly --project-directory ${MEMTLY_DIR} logs" >&2
+      env_set MEMTLY_DIGEST "${previous_digest}" || true
+      exit 1
+    }
+  fi
+  echo "Repaired Memtly ${version} digest pin to ${new_digest}"
   exit 0
 fi
 
@@ -421,6 +518,12 @@ if ! docker pull "memtly/memtly:${version}@${new_digest}"; then
   echo "ERROR: pulling memtly/memtly:${version}@${new_digest} failed; leaving ${previous_version} unchanged" >&2
   exit 1
 fi
+# Prune only the superseded image (by digest) after the new pin is
+# verified ready at the end of a successful update (see below), so a
+# rolled-back update never needs the old layers re-pulled. Never a
+# blanket prune: other images stay untouched. (Declared here so the
+# post-success cleanup below has a named value to rm.)
+superseded_image="memtly/memtly@${previous_digest}"
 
 backup_dir=""
 sqlite_copied=0
@@ -496,11 +599,16 @@ systemctl restart memtly || {
   exit 1
 }
 wait_for_ready || {
-  echo "ERROR: Memtly ${version} did not become ready on port 5000; see journalctl -u memtly and docker compose -p memtly --project-directory ${MEMTLY_DIR} logs" >&2
+  echo "ERROR: Memtly ${version} did not become ready on $(probe_url); see journalctl -u memtly and docker compose -p memtly --project-directory ${MEMTLY_DIR} logs" >&2
   exit 1
 }
 
 trap - EXIT
+# Update verified ready: now prune only the superseded image by digest.
+# The old container was recreated by compose during the restart above,
+# so nothing references the old digest any more; removal is best-effort
+# and never fails an otherwise successful update.
+docker image rm "${superseded_image}" >/dev/null 2>&1 || true
 echo "Updated Memtly to ${version}"
 SUPDATE
 chmod +x /usr/local/bin/memtly-update
@@ -538,11 +646,11 @@ msg_ok "Started Memtly Service"
 
 # The systemd unit is oneshot (docker compose up -d), so enable --now
 # succeeding only proves the container was created. Wait (bounded)
-# until GET / on the loopback publish answers 2xx/3xx/401 before
+# until GET / on the published port answers 2xx/3xx/401 before
 # claiming success; first boot seeds the database inside this window.
-msg_info "Waiting for Memtly on loopback port 5000"
+msg_info "Waiting for Memtly on $(memtly_probe_url)"
 if ! memtly_wait_for_ready; then
-  msg_error "Memtly did not become ready on loopback port 5000 (check: journalctl -u memtly -n 50; docker compose -p memtly --project-directory ${MEMTLY_DIR} logs)"
+  msg_error "Memtly did not become ready on $(memtly_probe_url) (check: journalctl -u memtly -n 50; docker compose -p memtly --project-directory ${MEMTLY_DIR} logs)"
   exit 1
 fi
 msg_ok "Memtly is ready"

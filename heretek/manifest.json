@@ -3356,18 +3356,18 @@
     },
     "mythtv": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "25f7fe1b2b32fb9027acb10ee3af7e059bf48eec",
       "ct_script": "ct/mythtv.sh",
       "frontend_json": "frontend/public/json/mythtv.json",
       "install_script": "install/mythtv-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "FAIL_404",
+      "tested_at": "2026-12-26T05:19:55Z",
+      "uses_homebrew_tap": false
     },
     "nats": {
       "classification": "heretek-exclusive",

@@ -2738,18 +2738,18 @@
     },
     "lightrag": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "86112efafc256752c45e4a17f4e471da064af2fb",
       "ct_script": "ct/lightrag.sh",
       "frontend_json": "frontend/public/json/lightrag.json",
       "install_script": "install/lightrag-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "PASS",
+      "tested_at": "2026-12-26T05:14:50Z",
+      "uses_homebrew_tap": false
     },
     "linux-malware-detect": {
       "classification": "heretek-exclusive",

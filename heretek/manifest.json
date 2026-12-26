@@ -4165,6 +4165,21 @@
       "tested_at": "2026-12-25T10:02:35Z",
       "uses_homebrew_tap": false
     },
+    "ory-kratos": {
+      "classification": "heretek-exclusive",
+      "commit_sha": null,
+      "ct_script": "ct/ory-kratos.sh",
+      "frontend_json": "frontend/public/json/ory-kratos.json",
+      "install_script": "install/ory-kratos-install.sh",
+      "kind": "app",
+      "lane": null,
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 419,
+      "status": "UNTESTED",
+      "tested_at": null,
+      "uses_homebrew_tap": false
+    },
     "osticket": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",

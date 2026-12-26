@@ -100,10 +100,12 @@ from issue_intake import (
     FACTORY_LABEL_IN_PROGRESS,
     FACTORY_LABEL_PR_OPEN,
     build_new_app_goal,
+    close_issue,
     fetch_issue,
     fetch_open_factory_prs,
     fetch_open_intake_issues,
     fetch_source_repo_context,
+    find_duplicate_app,
     github_file_exists_ct,
     is_issue_eligible,
     load_reference_skeleton,
@@ -111,7 +113,6 @@ from issue_intake import (
     parse_heretek_intake,
     plan_intake_batch,
     post_issue_comment,
-    update_behind_factory_prs,
     update_issue_labels,
     validate_slug,
 )
@@ -1774,6 +1775,43 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
             )
 
         issue = await asyncio.to_thread(fetch_issue, input.issue_number)
+        parsed_meta = parse_heretek_intake(issue.get("body") or "") or {}
+        duplicate_meta = {
+            "slug": slug,
+            "app_name": input.app_name or parsed_meta.get("app_name") or slug,
+            "source_repo": input.source_repo or parsed_meta.get("source_repo") or "",
+        }
+        duplicate = await asyncio.to_thread(
+            find_duplicate_app,
+            duplicate_meta,
+            set(apps_map.keys()),
+            repo=GITHUB_REPO,
+            token=_load_fresh_github_token() or None,
+        )
+        if duplicate:
+            comment = (
+                f"Closing as duplicate: `{duplicate}` already ships this application in "
+                f"`heretek/manifest.json` (`{slug}` is not added)."
+            )
+            try:
+                await asyncio.to_thread(
+                    close_issue,
+                    input.issue_number,
+                    repo=GITHUB_REPO,
+                    token=_load_fresh_github_token() or None,
+                    comment=comment,
+                )
+            except Exception as exc:  # noqa: BLE001
+                LOG.warning("failed closing duplicate issue #%s: %s", input.issue_number, exc)
+            return BuildFromIssueResult(
+                issue_number=input.issue_number,
+                slug=slug,
+                base_commit_sha=input.base_sha,
+                status="SKIPPED",
+                classification="SKIPPED",
+                blocked=False,
+                error=f"duplicate of existing app: {duplicate}",
+            )
         open_prs = await asyncio.to_thread(fetch_open_factory_prs)
         open_pr_branches = open_pr_head_branches(open_prs)
         eligible, reason = is_issue_eligible(issue, set(apps_map.keys()), open_pr_branches)
@@ -1809,7 +1847,6 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
         except Exception as exc:  # noqa: BLE001
             LOG.warning("failed adding %s to issue #%s: %s", FACTORY_LABEL_IN_PROGRESS, input.issue_number, exc)
 
-        parsed_meta = parse_heretek_intake(issue.get("body") or "") or {}
         meta = {
             "slug": slug,
             "app_name": input.app_name or parsed_meta.get("app_name") or slug,
@@ -2008,21 +2045,7 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
         existing_slugs = set(manifest.get("apps", {}).keys())
         issues = await asyncio.to_thread(fetch_open_intake_issues)
         open_prs = await asyncio.to_thread(fetch_open_factory_prs)
-        if not input.dry_run:
-            try:
-                refreshed = await asyncio.to_thread(update_behind_factory_prs, open_prs)
-                if refreshed:
-                    LOG.info("updated behind factory PR branches: %s", refreshed)
-            except Exception as exc:  # noqa: BLE001 - maintenance must not stop intake
-                LOG.warning("behind-PR branch refresh failed: %s", exc)
         open_pr_branches = open_pr_head_branches(open_prs)
-        if not input.dry_run:
-            try:
-                dashboard_pr = await asyncio.to_thread(_refresh_dashboard_documents, open_pr_branches)
-                if dashboard_pr:
-                    LOG.info("opened dashboard refresh PR %s", dashboard_pr)
-            except Exception as exc:  # noqa: BLE001 - dashboard refresh is best-effort
-                LOG.warning("dashboard refresh failed: %s", exc)
 
         batch_size = input.batch_size if input.batch_size is not None else DEFAULT_BATCH_SIZE
         max_open_prs = input.max_open_prs if input.max_open_prs is not None else DEFAULT_MAX_OPEN_PRS
@@ -2035,14 +2058,47 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
         )
 
         final_queued: list[dict[str, Any]] = []
+        token = _load_fresh_github_token() or None
         for item in queued:
-            exists_on_gh = await asyncio.to_thread(github_file_exists_ct, item["slug"])
+            exists_on_gh = await asyncio.to_thread(github_file_exists_ct, item["slug"], token=token)
             if exists_on_gh:
                 skipped.append({
                     "issue_number": item["issue_number"],
                     "slug": item["slug"],
                     "reason": "ct-exists-on-github",
                 })
+                continue
+            duplicate = await asyncio.to_thread(
+                find_duplicate_app,
+                {
+                    "slug": item["slug"],
+                    "app_name": item.get("app_name") or item["slug"],
+                    "source_repo": item.get("source_repo") or "",
+                },
+                existing_slugs,
+                repo=GITHUB_REPO,
+                token=token,
+            )
+            if duplicate:
+                skipped.append({
+                    "issue_number": item["issue_number"],
+                    "slug": item["slug"],
+                    "reason": f"duplicate-of:{duplicate}",
+                })
+                if not input.dry_run:
+                    try:
+                        await asyncio.to_thread(
+                            close_issue,
+                            int(item["issue_number"]),
+                            repo=GITHUB_REPO,
+                            token=token,
+                            comment=(
+                                f"Closing as duplicate: `{duplicate}` already ships this application "
+                                f"in `heretek/manifest.json` (`{item['slug']}` is not added)."
+                            ),
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        LOG.warning("failed closing duplicate issue #%s: %s", item["issue_number"], exc)
                 continue
             final_queued.append(item)
 

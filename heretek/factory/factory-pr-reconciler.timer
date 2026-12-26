@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the factory PR merge train every minute
+
+[Timer]
+OnActiveSec=30s
+OnUnitActiveSec=60s
+AccuracySec=15s
+Unit=factory-pr-reconciler.service
+
+[Install]
+WantedBy=timers.target

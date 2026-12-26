@@ -289,6 +289,64 @@ def test_dashboard_changed_paths_parses_porcelain() -> None:
     ]
 
 
+def test_find_duplicate_app_matches_name_and_repo_variants() -> None:
+    meta = {
+        "slug": "wppconnect-server",
+        "app_name": "WPPConnect Server",
+        "source_repo": "wppconnect-team/wppconnect-server",
+    }
+    existing = {"wppconnect", "otherapp"}
+    docs = {
+        "wppconnect": {
+            "name": "WPPConnect Server",
+            "slug": "wppconnect",
+            "documentation": "https://github.com/wppconnect-team/wppconnect-server#readme",
+        },
+        "otherapp": {"name": "Other App", "slug": "otherapp", "documentation": "https://example/other"},
+    }
+    assert ii.find_duplicate_app(meta, existing, fetch_frontend=lambda slug: docs.get(slug)) == "wppconnect"
+    assert ii.find_duplicate_app(
+        {"slug": "wppconnect-server", "app_name": "Different App", "source_repo": "x/y"},
+        existing,
+        fetch_frontend=lambda slug: docs.get(slug),
+    ) is None
+    assert ii.find_duplicate_app(
+        {"slug": "new-slug", "app_name": "WPPConnect Server", "source_repo": "x/y"},
+        existing,
+        fetch_frontend=lambda slug: docs.get(slug),
+    ) == "wppconnect"
+
+
+def test_find_duplicate_app_source_repo_url_match() -> None:
+    meta = {
+        "slug": "some-tool",
+        "app_name": "Some Tool",
+        "source_repo": "acme/some-tool",
+    }
+    existing = {"some-tool-server", "otherapp"}
+    docs = {
+        "some-tool-server": {
+            "name": "Unrelated Display Name",
+            "slug": "some-tool-server",
+            "documentation": "https://github.com/acme/some-tool",
+        }
+    }
+    assert ii.find_duplicate_app(meta, existing, fetch_frontend=lambda slug: docs.get(slug)) == "some-tool-server"
+
+
+def test_close_issue_comments_then_patches(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[str, str, dict[str, Any]]] = []
+
+    def fake_rest(method: str, path: str, *, payload: Any = None, token: Any = None, **kwargs: Any) -> Any:
+        calls.append((method, path, payload or {}))
+        return {"number": 9, "state": "closed"}
+
+    monkeypatch.setattr(ii, "_github_rest", fake_rest)
+    ii.close_issue(9, token="tok", comment="duplicate")
+    assert calls[0][0] == "POST" and calls[0][1].endswith("/issues/9/comments")
+    assert calls[1][0] == "PATCH" and calls[1][2]["state"] == "closed"
+
+
 def test_update_behind_factory_prs(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[str, str, dict[str, Any] | None]] = []
 

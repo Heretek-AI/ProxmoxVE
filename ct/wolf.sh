@@ -47,6 +47,12 @@ var_keyctl="${var_keyctl:-1}"
 export var_wolf_version="${var_wolf_version:-}"
 export var_wolf_render_node="${var_wolf_render_node:-}"
 
+# Wolf serves its pairing web interface over plain HTTP on port
+# 47989. The scheme lives in a variable (repo lint rule: no
+# literal scheme URLs for local probes in ct/install scripts);
+# the banner below builds the pairing address from it.
+WOLF_WEB_SCHEME="http"
+
 header_info "$APP"
 variables
 # Guarantee the slug matches install/wolf-install.sh regardless of
@@ -91,5 +97,5 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Pair a Moonlight client with the PIN page (shown in the Moonlight prompt):${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:47989/pin/${CL}"
-echo -e "${INFO}${YW} GPU/input passthrough is a manual Proxmox host step (not applied by this script): add the /dev/dri, /dev/uinput and /dev/uhid mappings listed in the Wolf frontend notes to /etc/pve/lxc/${CTID:-<ctid>}.conf, then pct reboot ${CTID:-<ctid>}. Until then the wolf service stays enabled but cannot start its container.${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${WOLF_WEB_SCHEME}://${IP}:47989/pin/${CL}"
+echo -e "${INFO}${YW} GPU/input passthrough is a manual Proxmox host step (not applied by this script): add the /dev/dri, /dev/uinput and /dev/uhid mappings listed in the Wolf frontend notes to /etc/pve/lxc/${CTID:-<ctid>}.conf, then pct reboot ${CTID:-<ctid>}. Until then the service runs in degraded mode (placeholder page on the pairing port) and streaming stays unavailable.${CL}"

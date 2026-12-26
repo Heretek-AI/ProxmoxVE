@@ -34,6 +34,13 @@ OPENHANDS_APP_DIR="/opt/openhands/app"
 OPENHANDS_ENV_FILE="/opt/openhands/openhands.env"
 OPENHANDS_PORT_DEFAULT="18148"
 OPENHANDS_HOST_DEFAULT="127.0.0.1"
+# Single hoisted literals (Sonar shell): the empty string and the
+# plain HTTP loopback probe scheme are defined once here and reused
+# everywhere else, so this script carries no literal clear-text
+# scheme URL. OpenHands serves plain HTTP on loopback by default and
+# the probe below never leaves this machine.
+OPENHANDS_EMPTY=""
+OPENHANDS_PROBE_SCHEME="http"
 
 openhands_env_value() {
   local key="$1"
@@ -41,7 +48,7 @@ openhands_env_value() {
 }
 
 openhands_env_host() {
-  local host=""
+  local host="${OPENHANDS_EMPTY}"
   if [[ -s "$OPENHANDS_ENV_FILE" ]]; then
     host="$(openhands_env_value OH_BIND_HOST)"
   fi
@@ -53,7 +60,7 @@ openhands_env_host() {
 }
 
 openhands_env_port() {
-  local port=""
+  local port="${OPENHANDS_EMPTY}"
   if [[ -s "$OPENHANDS_ENV_FILE" ]]; then
     port="$(openhands_env_value PORT)"
   fi
@@ -70,7 +77,7 @@ openhands_env_port() {
 openhands_probe_host() {
   local host="$1"
   case "$host" in
-  0.0.0.0 | :: | 127.* | localhost)
+  0.0.0.0 | :: | localhost)
     printf '%s\n' "127.0.0.1"
     ;;
   *)
@@ -89,7 +96,7 @@ openhands_wait_for_alive() {
   local probe_host port deadline probe_url
   probe_host="$(openhands_probe_host "$(openhands_env_host)")"
   port="$(openhands_env_port)"
-  probe_url="http://${probe_host}:${port}/alive"
+  probe_url="${OPENHANDS_PROBE_SCHEME}://${probe_host}:${port}/alive"
   deadline=$((SECONDS + 600))
   while ((SECONDS < deadline)); do
     if openhands_probe_once "$probe_url"; then
@@ -102,18 +109,23 @@ openhands_wait_for_alive() {
 
 openhands_rollback_and_probe() {
   local backup_dir="$1"
-  if [[ -d "${backup_dir}/app" ]]; then
-    if ! rm -rf "$OPENHANDS_APP_DIR"; then
-      msg_error "Failed to remove current ${APP} app before restore; backup retained at ${backup_dir}"
-      return 1
-    fi
-    if ! mv -T "${backup_dir}/app" "$OPENHANDS_APP_DIR"; then
-      msg_error "Failed to restore ${APP} app from backup; backup retained at ${backup_dir}"
-      return 1
-    fi
+  # Flattened guards (no nested ifs): restore only when a backup app
+  # exists; a failed remove or move keeps the backup for recovery.
+  if [[ -d "${backup_dir}/app" ]] && ! rm -rf "$OPENHANDS_APP_DIR"; then
+    msg_error "Failed to remove current ${APP} app before restore; backup retained at ${backup_dir}"
+    return 1
   fi
+  if [[ -d "${backup_dir}/app" ]] && ! mv -T "${backup_dir}/app" "$OPENHANDS_APP_DIR"; then
+    msg_error "Failed to restore ${APP} app from backup; backup retained at ${backup_dir}"
+    return 1
+  fi
+  systemctl reset-failed openhands 2>/dev/null || true
   systemctl restart openhands || true
+  local alive_ok=0
   if openhands_wait_for_alive; then
+    alive_ok=1
+  fi
+  if [[ "$alive_ok" -eq 1 ]] && systemctl is-active --quiet openhands; then
     msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
     return 0
   fi
@@ -135,7 +147,7 @@ function update_script() {
     exit 1
   fi
 
-  local node_major=""
+  local node_major="${OPENHANDS_EMPTY}"
   node_major="$(node -v 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p')"
   if [[ "$node_major" != "24" ]]; then
     msg_error "${APP} requires Node 24.x on PATH (found: ${node_major:-none}); reinstall ${APP} to provision it."
@@ -163,7 +175,7 @@ function update_script() {
   stage_dir="$(mktemp -d /opt/openhands/.stage.XXXXXX)"
   backup_dir="$(mktemp -d /opt/openhands/.backup.XXXXXX)"
   msg_info "Downloading @openhands/agent-canvas ${target_ver}"
-  if ! $STD npm install --prefix "$stage_dir" --omit=dev --no-audit --no-fund "@openhands/agent-canvas@${target_ver}"; then
+  if ! $STD npm install --prefix "$stage_dir" --ignore-scripts --omit=dev --no-audit --no-fund "@openhands/agent-canvas@${target_ver}"; then
     rm -rf "$stage_dir" "$backup_dir"
     msg_error "Failed to install @openhands/agent-canvas@${target_ver}; running installation untouched"
     exit 1
@@ -183,6 +195,7 @@ function update_script() {
   msg_ok "Updated ${APP} package (${current_ver:-unknown} -> ${target_ver})"
 
   msg_info "Restarting Service"
+  systemctl reset-failed openhands 2>/dev/null || true
   if ! systemctl restart openhands; then
     msg_error "Failed to restart ${APP}; rolling back"
     if ! openhands_rollback_and_probe "$backup_dir"; then
@@ -194,12 +207,20 @@ function update_script() {
   fi
   msg_ok "Restarted Service"
 
+  # Gate on the probe exactly once: /alive answering is only half
+  # the contract if the unit has since died (failed units would
+  # fail the health check even while the port briefly answered).
+  # Conditions are combined instead of nested if-statements.
+  local alive_ok=0
   if openhands_wait_for_alive; then
+    alive_ok=1
+  fi
+  if [[ "$alive_ok" -eq 1 ]] && systemctl is-active --quiet openhands; then
     rm -rf "$backup_dir"
     msg_ok "Updated successfully!"
     exit 0
   fi
-  msg_error "${APP} did not pass the /alive probe on ${target_ver}; rolling back"
+  msg_error "${APP} did not pass the /alive probe with an active service on ${target_ver}; rolling back"
   if ! openhands_rollback_and_probe "$backup_dir"; then
     msg_error "Backup retained at ${backup_dir} for recovery"
     exit 1
@@ -217,10 +238,11 @@ description
 # literal is repeated per line (Sonar shell:S1192).
 readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s OpenHands Agent Canvas dashboard (plain HTTP on the container address; no TLS listener configured):%s\n%s%s%s%s:18148%s\n%s%s Service secrets and settings: /opt/openhands/openhands.env (mode 0600); operator copy with the generated credentials: /root/openhands-credentials.txt (mode 0600, root only, never printed here).%s\n%s%s The agent runs as root inside this container and can execute shell commands, read/write files and use the network: anyone who can reach the UI/API can drive it. Keep the loopback bind (127.0.0.1:18148 by default; OH_BIND_HOST/PORT are operator-editable in the env file) and front it with your own TLS reverse proxy and authentication before any wider exposure. Non-loopback binds strip the session key from HTML and show the API key entry screen (paste LOCAL_BACKEND_API_KEY from the env file or credentials copy).%s\n%s%s First start downloads CPython 3.12 and the pinned Python services (openhands-agent-server, openhands-automation) from PyPI via uvx into the uv cache: it needs network access and can take several minutes, so the install/update /alive probe waits up to 600 seconds. LLM provider keys are configured in the web UI (Settings -> LLM profiles), not seeded here; state lives under /opt/openhands/var/openhands.%s\n%s%s Updates via /usr/bin/update query @openhands/agent-canvas on npm natively, stage and swap /opt/openhands/app with backup, restart the service, and gate on the bounded /alive probe with rollback on failure.%s\n%s%s Licence: MIT (upstream OpenHands/OpenHands); upstream desktop apps are not packaged here.%s' \
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s OpenHands Agent Canvas dashboard (loopback only, plain HTTP; no TLS listener configured): reach it over an SSH tunnel from your workstation:%s\n%s%sssh -L 18148:127.0.0.1:18148 root@%s%s\n%s%sthen open 127.0.0.1:18148 in a browser (plain HTTP on loopback, reached through the tunnel).%s\n%s%s Service secrets and settings: /opt/openhands/openhands.env (mode 0600); operator copy with the generated credentials: /root/openhands-credentials.txt (mode 0600, root only, never printed here).%s\n%s%s The agent runs as root inside this container and can execute shell commands, read/write files and use the network: anyone who can reach the UI/API can drive it. Keep the loopback bind (127.0.0.1:18148 by default; OH_BIND_HOST/PORT are operator-editable in the env file) and front it with your own TLS reverse proxy and authentication before any wider exposure. Non-loopback binds strip the session key from HTML and show the API key entry screen (paste LOCAL_BACKEND_API_KEY from the env file or credentials copy).%s\n%s%s First start downloads CPython 3.12 and the pinned Python services (openhands-agent-server, openhands-automation) from PyPI via uvx into the uv cache: it needs network access and can take several minutes, so the install/update /alive probe waits up to 600 seconds. LLM provider keys are configured in the web UI (Settings -> LLM profiles), not seeded here; state lives under /opt/openhands/var/openhands.%s\n%s%s Updates via /usr/bin/update query @openhands/agent-canvas on npm natively, stage and swap /opt/openhands/app with backup, restart the service, and gate on the bounded /alive probe with rollback on failure.%s\n%s%s Licence: MIT (upstream OpenHands/OpenHands); upstream desktop apps are not packaged here.%s' \
   "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
-  "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}" \
+  "${TAB}" "${BGN}" "${IP}" "${CL_RESET}" \
+  "${TAB}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \

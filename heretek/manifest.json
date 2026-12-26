@@ -2329,18 +2329,18 @@
     },
     "isc-kea-dhcp-stork": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "f98f9b43ea95b285caa5a4d3e505d447b054b1f4",
       "ct_script": "ct/isc-kea-dhcp-stork.sh",
       "frontend_json": "frontend/public/json/isc-kea-dhcp-stork.json",
       "install_script": "install/isc-kea-dhcp-stork-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "FAIL_OTHER",
+      "tested_at": "2026-12-26T05:08:57Z",
+      "uses_homebrew_tap": false
     },
     "itop": {
       "classification": "heretek-exclusive",

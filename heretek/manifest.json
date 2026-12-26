@@ -226,6 +226,21 @@
       "tested_at": "2026-12-26T07:16:46Z",
       "uses_homebrew_tap": false
     },
+    "alexandrie": {
+      "classification": "heretek-exclusive",
+      "commit_sha": null,
+      "ct_script": "ct/alexandrie.sh",
+      "frontend_json": "frontend/public/json/alexandrie.json",
+      "install_script": "install/alexandrie-install.sh",
+      "kind": "app",
+      "lane": null,
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 448,
+      "status": "UNTESTED",
+      "tested_at": null,
+      "uses_homebrew_tap": false
+    },
     "apache-superset": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",

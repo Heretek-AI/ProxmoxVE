@@ -2372,6 +2372,21 @@
       "tested_at": "2026-12-26T08:22:20Z",
       "uses_homebrew_tap": false
     },
+    "ironmount": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "56cab638d800a68cecbd640dd65b8438a27603d1",
+      "ct_script": "ct/ironmount.sh",
+      "frontend_json": "frontend/public/json/ironmount.json",
+      "install_script": "install/ironmount-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 379,
+      "status": "PASS",
+      "tested_at": "2026-12-26T17:06:01Z",
+      "uses_homebrew_tap": false
+    },
     "isc-kea-dhcp-stork": {
       "classification": "heretek-exclusive",
       "commit_sha": "f98f9b43ea95b285caa5a4d3e505d447b054b1f4",
@@ -6540,21 +6555,6 @@
       "source_issue": null,
       "status": "PASS",
       "tested_at": "2026-12-25T11:43:00Z",
-      "uses_homebrew_tap": false
-    },
-    "ironmount": {
-      "classification": "heretek-exclusive",
-      "commit_sha": null,
-      "ct_script": "ct/ironmount.sh",
-      "frontend_json": "frontend/public/json/ironmount.json",
-      "install_script": "install/ironmount-install.sh",
-      "kind": "app",
-      "lane": null,
-      "needs_detap": false,
-      "scope": "heretek-exclusive",
-      "source_issue": 379,
-      "status": "UNTESTED",
-      "tested_at": null,
       "uses_homebrew_tap": false
     }
   },

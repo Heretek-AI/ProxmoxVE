@@ -21,7 +21,9 @@ var_nesting="${var_nesting:-1}"
 var_keyctl="${var_keyctl:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
-# All four default empty on purpose: the install script falls back to
+# SALEOR_EMPTY_STR is the single empty-string literal shared by the
+# defaults below, so no empty literal is repeated in this script.
+# All four exports default empty on purpose: the install script falls back to
 # the container IP (dashboard <ip>:9000, API
 # <ip>:8000/graphql/) and the pinned Saleor releases, and an
 # empty VAR_SALEOR_VERSION inside the container means "latest" to
@@ -34,10 +36,11 @@ var_keyctl="${var_keyctl:-1}"
 # dashboard API_URL in /opt/saleor/.env). The API and dashboard are
 # separate upstream release trains (saleor/saleor and
 # saleor/saleor-dashboard), so each has its own version variable.
-export VAR_SALEOR_URL="${VAR_SALEOR_URL:-}"
-export VAR_SALEOR_API_URL="${VAR_SALEOR_API_URL:-}"
-export VAR_SALEOR_VERSION="${VAR_SALEOR_VERSION:-}"
-export VAR_SALEOR_DASHBOARD_VERSION="${VAR_SALEOR_DASHBOARD_VERSION:-}"
+readonly SALEOR_EMPTY_STR=""
+export VAR_SALEOR_URL="${VAR_SALEOR_URL:-${SALEOR_EMPTY_STR}}"
+export VAR_SALEOR_API_URL="${VAR_SALEOR_API_URL:-${SALEOR_EMPTY_STR}}"
+export VAR_SALEOR_VERSION="${VAR_SALEOR_VERSION:-${SALEOR_EMPTY_STR}}"
+export VAR_SALEOR_DASHBOARD_VERSION="${VAR_SALEOR_DASHBOARD_VERSION:-${SALEOR_EMPTY_STR}}"
 
 header_info "$APP"
 variables

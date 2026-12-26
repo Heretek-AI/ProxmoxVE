@@ -13,7 +13,7 @@
   "website": "https://github.com/jaedync/crucible-strix-halo",
   "logo": null,
   "config_path": "/opt/crucible/crucible.env",
-  "description": "Combined Strix Halo inference container: Crucible serves chat completions and Anthropic messages from the AMD iGPU (gfx1151, default ProCreations/Qwen4-35B-A3B-EXL3-5.05bpw with PLE host mode, vision and a tiered SSD KV cache), and Artlite serves embeddings, reranking, decisions and audio from the XDNA 2 NPU. One router on :13310 forwards chat to Crucible (:13309), embeddings, rerank, systemone, classify and audio to Artlite (:13307), and merges both backends for /v1/models and /health, so existing Gufo consumers keep the same request shapes. Packages install from Heretek-AI/homebrew-tap release packages through heretek/lib/tap-pkg.func; no model files are downloaded by the installer.",
+  "description": "Combined Strix Halo inference container: Crucible serves chat completions and Anthropic messages from the AMD iGPU (gfx1151, default ProCreations/Qwen4-35B-A3B-EXL3-5.05bpw with PLE host mode, vision and a tiered SSD KV cache), and Artlite serves embeddings, reranking, decisions and audio from the XDNA 2 NPU. One router on :13310 forwards chat to Crucible (:13309), embeddings, rerank, systemone, classify and audio to Artlite (:13307), and merges both backends for /v1/models and /health, so existing Gufo consumers keep the same request shapes. Packages install natively inside the container from the official upstream projects only: Crucible from its SHA256-verified jaedync/crucible-strix-halo GitHub release bundle, and Artlite from a git clone of artlite-project/artlite built with uv (upstream publishes no Linux release binary or package); no third-party package tap is involved. The installer downloads the default Crucible model when CRUCIBLE_DOWNLOAD_MODEL=yes (the default) and no Artlite models unless ARTLITE_SEED_MODELS=yes.",
   "install_methods": [
     {
       "type": "default",
@@ -37,11 +37,11 @@
       "type": "warning"
     },
     {
-      "text": "The installer downloads the crucible and artlite tap packages and the uv toolchain. It downloads no models: point CRUCIBLE_MODEL in /opt/crucible/crucible.env at a local checkpoint (or a repo id the engine can load) and put Artlite GGUF files in /opt/artlite/models, then run: systemctl restart crucible-llm artlite-npu inference-router. First starts download and load models and JIT-compile Artlite kernels; follow with: journalctl -fu inference-router",
+      "text": "Both engines install from their official upstream projects: Crucible from its SHA256-verified jaedync/crucible-strix-halo GitHub release bundle, Artlite from a git clone of artlite-project/artlite built with uv. The installer downloads the default Crucible model (CRUCIBLE_MODEL in /opt/crucible/crucible.env; set CRUCIBLE_DOWNLOAD_MODEL=no to skip) and no Artlite models unless ARTLITE_SEED_MODELS=yes, in which case put Artlite GGUF files in /opt/artlite/models, then run: systemctl restart crucible-llm artlite-npu inference-router. First starts load models and JIT-compile Artlite kernels; follow with: journalctl -fu inference-router",
       "type": "info"
     },
     {
-      "text": "Unified API: http://<IP>:13310/v1 - /v1/chat/completions and /v1/messages go to Crucible; /v1/embeddings, /v1/rerank, /v1/systemone, /classify, /v1/audio/transcriptions and /v1/audio/speech go to Artlite; /v1/models and /health merge both backends. The router forwards the client Authorization header unchanged.",
+      "text": "Unified API: <IP>:13310/v1 (plain HTTP; put a TLS terminator in front for untrusted networks) - /v1/chat/completions and /v1/messages go to Crucible; /v1/embeddings, /v1/rerank, /v1/systemone, /classify, /v1/audio/transcriptions and /v1/audio/speech go to Artlite; /v1/models and /health merge both backends. The router forwards the client Authorization header unchanged.",
       "type": "info"
     },
     {

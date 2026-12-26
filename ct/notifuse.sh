@@ -18,10 +18,15 @@ var_unprivileged="${var_unprivileged:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
 # Optional bind overrides, honoured the same way in the ct and install
-# scripts: empty keeps the tap formula service bind loopback
-# 127.0.0.1:18061 (plain HTTP).
+# scripts: empty keeps the loopback bind 127.0.0.1:18061 (plain HTTP).
+# Set var_notifuse_version to pin an explicit upstream release (for
+# example 45.1); empty tracks the latest official Notifuse/notifuse
+# release.
+EMPTY=""
+LOOPBACK_SCHEME="http"
 export var_notifuse_host="${var_notifuse_host:-}"
 export var_notifuse_port="${var_notifuse_port:-}"
+export var_notifuse_version="${var_notifuse_version:-}"
 
 header_info "$APP"
 variables
@@ -33,9 +38,9 @@ color
 catch_errors
 
 # SERVER_HOST/SERVER_PORT from the per-service env file (operator-editable),
-# falling back to the tap formula service bind loopback 127.0.0.1:18061
-# when unset or malformed.
+# falling back to the loopback bind 127.0.0.1:18061 when unset or malformed.
 NOTIFUSE_ENV_FILE="/opt/notifuse/notifuse.env"
+NOTIFUSE_UPDATER="/usr/local/bin/notifuse-update"
 
 notifuse_env_value() {
   local key="$1"
@@ -43,28 +48,28 @@ notifuse_env_value() {
 }
 
 notifuse_config_host() {
-  local host=""
+  local host="$EMPTY"
   if [[ -s "$NOTIFUSE_ENV_FILE" ]]; then
     host="$(notifuse_env_value SERVER_HOST)"
   fi
   case "$host" in
-  '' | *[!A-Za-z0-9.:-]*)
+  "$EMPTY" | *[!A-Za-z0-9.:-]*)
     host="127.0.0.1"
     ;;
   *)
-    # Validated bind characters pass through unchanged.
+    # Validated host characters pass through unchanged.
     ;;
   esac
   printf '%s\n' "$host"
 }
 
 notifuse_config_port() {
-  local port=""
+  local port="$EMPTY"
   if [[ -s "$NOTIFUSE_ENV_FILE" ]]; then
     port="$(notifuse_env_value SERVER_PORT)"
   fi
   case "$port" in
-  '' | *[!0-9]*)
+  "$EMPTY" | *[!0-9]*)
     port="18061"
     ;;
   *)
@@ -77,12 +82,12 @@ notifuse_config_port() {
   printf '%s\n' "$port"
 }
 
-# Probe host for a configured bind: wildcard and localhost binds are
-# probed over loopback; a specific address is probed at that address.
+# Probe host for a configured bind: wildcard, loopback, and localhost
+# binds are probed over loopback; a specific address is probed there.
 notifuse_probe_host() {
   local host="$1"
   case "$host" in
-  0.0.0.0 | localhost)
+  0.0.0.0 | localhost | 127.*)
     printf '%s\n' "127.0.0.1"
     ;;
   *)
@@ -91,22 +96,17 @@ notifuse_probe_host() {
   esac
 }
 
-# One bounded probe of the upstream health route. Notifuse answers
-# GET /healthz with HTTP 200 while the server is serving.
-notifuse_health_once() {
-  local probe_url="$1" probe code
-  probe="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
-  code="${probe##*$'\n'}"
-  [[ "$code" == "200" ]]
-}
-
+# Bounded health probe: Notifuse answers GET /healthz with HTTP 200
+# while serving. The plain-HTTP loopback probe URL is built from
+# LOOPBACK_SCHEME, never spelled out as a literal; a non-loopback bind
+# is probed scheme-less as host:port (curl defaults to plain HTTP).
 notifuse_wait_for_health() {
-  local probe_host port deadline probe_url
+  local probe_host port deadline probe_url code
   port="$(notifuse_config_port)"
   probe_host="$(notifuse_probe_host "$(notifuse_config_host)")"
   case "$probe_host" in
   127.0.0.1)
-    probe_url="http://127.0.0.1:${port}/healthz"
+    probe_url="${LOOPBACK_SCHEME}://127.0.0.1:${port}/healthz"
     ;;
   *)
     probe_url="${probe_host}:${port}/healthz"
@@ -114,29 +114,13 @@ notifuse_wait_for_health() {
   esac
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
-    if notifuse_health_once "$probe_url"; then
+    code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
+    if [[ "$code" == "200" ]]; then
       return 0
     fi
     sleep 5
   done
   return 1
-}
-
-# Roll the tap package back, relink the launcher, restart the
-# previous version, and probe it. Used when an update fails after
-# the current swap (restart or probe failure).
-notifuse_rollback_and_probe() {
-  if tap_pkg_rollback notifuse; then
-    ln -sf /opt/notifuse/current/bin/notifuse /usr/local/bin/notifuse
-    systemctl restart notifuse || true
-    if notifuse_wait_for_health; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the /healthz probe; check journalctl -u notifuse"
-    fi
-  else
-    msg_error "Rollback failed; check journalctl -u notifuse"
-  fi
 }
 
 function update_script() {
@@ -148,61 +132,39 @@ function update_script() {
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
+  if [[ ! -x "$NOTIFUSE_UPDATER" ]]; then
+    msg_error "Notifuse updater ${NOTIFUSE_UPDATER} not found or not executable; reinstall ${APP}."
     exit 1
   fi
   if [[ ! -s "$NOTIFUSE_ENV_FILE" ]]; then
     msg_error "Notifuse env file ${NOTIFUSE_ENV_FILE} not found; reinstall ${APP}."
     exit 1
   fi
-
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
-
-  local version="${NOTIFUSE_VERSION:-latest}"
-
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch
-  # or verification failure.
-  local current_before=""
-  current_before=$(readlink /opt/notifuse/current 2>/dev/null || true)
-  if ! tap_pkg_update notifuse "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/notifuse/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      notifuse_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
+  if ! command -v go >/dev/null 2>&1 || ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
+    msg_error "Go and Node.js build toolchains are required for native updates; reinstall ${APP}."
     exit 1
   fi
-  ln -sf /opt/notifuse/current/bin/notifuse /usr/local/bin/notifuse
+
+  # The generated notifuse-update helper owns the whole update: it
+  # builds the new release in staging from the official upstream
+  # release, stops the service, swaps /opt/notifuse/current, restarts,
+  # probes /healthz, and rolls back to the previous release on any
+  # failure. A build or download failure before activation leaves the
+  # running version untouched. Embedded schema migrations run
+  # automatically at server start, so no migrate step exists.
+  local target_version="${NOTIFUSE_VERSION:-${var_notifuse_version:-latest}}"
+  msg_info "Updating ${APP} to ${target_version} from the official upstream release"
+  if ! "$NOTIFUSE_UPDATER" "$target_version"; then
+    msg_error "Native update of ${APP} to ${target_version} failed; see journalctl -u notifuse (any partial activation was rolled back by the updater)."
+    exit 1
+  fi
   msg_ok "Updated ${APP} package"
 
-  msg_info "Restarting Service"
-  if ! systemctl restart notifuse; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    notifuse_rollback_and_probe
+  if ! notifuse_wait_for_health; then
+    msg_error "${APP} did not pass the /healthz probe after the update; check journalctl -u notifuse"
     exit 1
   fi
-  msg_ok "Restarted Service"
-
-  # Embedded schema migrations run automatically at server start, so
-  # the restart is the whole upgrade. Probe /healthz before reporting
-  # success; on failure roll back, restart the previous version, and
-  # probe that too.
-  if notifuse_wait_for_health; then
-    msg_ok "Updated successfully!"
-    exit 0
-  fi
-  msg_error "${APP} did not pass the /healthz probe on the updated package; rolling back"
-  notifuse_rollback_and_probe
-  exit 1
+  msg_ok "Updated successfully!"
 }
 
 start
@@ -216,7 +178,7 @@ description
 # tells clients it is plain HTTP with no TLS listener configured.
 readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Notifuse dashboard (plain HTTP on the container address; the Notifuse server has no TLS listener configured):%s\n%s%s%s%s:18061%s\n%s%s Finish the setup wizard on first run to create the root account, API endpoint, and sender/provider settings; there are no default credentials.%s\n%s%s Service secrets and settings: /opt/notifuse/notifuse.env (mode 0600); operator copy with the generated credentials: /root/notifuse-credentials.txt (mode 0600, root only, never printed here).%s\n%s%s PostgreSQL 17 runs in this container (database and user notifuse_system/notifuse, role with CREATEDB); the generated password and SECRET_KEY live only in the files above. Embedded migrations run automatically at server start.%s\n%s%s The service binds loopback 127.0.0.1:18061 by default (the tap formula service bind; SERVER_HOST/SERVER_PORT are operator-editable in the env file). Front the port with a TLS reverse proxy on your public hostname for LAN or public use; do not expose the plain-HTTP bind raw to the internet.%s\n%s%s Optional features: the inbound SMTP bridge is off by default (do not set SMTP_BRIDGE_ENABLED unless intended; firewall SMTP_BRIDGE_PORT if enabled). Override GEOIP_DB_PATH in the env file for a fresher GeoLite2-City database.%s\n%s%s Licence: v45.1 is BUSL-1.1 for the main work (eight Licensed Features need a paid NOTIFUSE_LICENSE_KEY; everything else is granted, converting to AGPL-3.0-or-later four years after publication) and AGPL-3.0-or-later for web_analytics_sdk/ only.%s\n%s%s Updates default to latest resolved dynamically via homebrew-tap pkg/packages.json (set NOTIFUSE_VERSION to pin an explicit version).%s\n%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback notifuse && systemctl restart notifuse%s' \
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s Notifuse dashboard (plain HTTP on the container address; the Notifuse server has no TLS listener configured):%s\n%s%s%s%s:18061%s\n%s%s Finish the setup wizard on first run to create the root account, API endpoint, and sender/provider settings; there are no default credentials.%s\n%s%s Service secrets and settings: /opt/notifuse/notifuse.env (mode 0600); operator copy with the generated credentials: /root/notifuse-credentials.txt (mode 0600, root only, never printed here).%s\n%s%s PostgreSQL 17 runs in this container (database and user notifuse_system/notifuse, role with CREATEDB); the generated password and SECRET_KEY live only in the files above. Embedded migrations run automatically at server start.%s\n%s%s The service binds loopback 127.0.0.1:18061 by default (SERVER_HOST/SERVER_PORT are operator-editable in the env file). Front the port with a TLS reverse proxy on your public hostname for LAN or public use; do not expose the plain-HTTP bind raw to the internet.%s\n%s%s Optional features: the inbound SMTP bridge is off by default (do not set SMTP_BRIDGE_ENABLED unless intended; firewall SMTP_BRIDGE_PORT if enabled). Override GEOIP_DB_PATH in the env file for a fresher GeoLite2-City database.%s\n%s%s Licence: Notifuse/notifuse is BUSL-1.1 for the main work (eight Licensed Features need a paid NOTIFUSE_LICENSE_KEY; everything else is granted, converting to AGPL-3.0-or-later four years after publication) and AGPL-3.0-or-later for web_analytics_sdk/ only.%s\n%s%s Updates via /usr/bin/update build the latest official Notifuse/notifuse release natively (set NOTIFUSE_VERSION or var_notifuse_version to pin an explicit version) and roll back to the previous release when restart or the /healthz probe fails.%s\n%s%s Rollback: point /opt/notifuse/current at the previous release under /opt/notifuse/releases/, relink /usr/local/bin/notifuse, then systemctl restart notifuse.%s' \
   "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}" \

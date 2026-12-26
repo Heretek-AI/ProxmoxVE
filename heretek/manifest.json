@@ -4769,18 +4769,18 @@
     },
     "robosats": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "b5ac0b1f0ee249f1236f2c55b01aad61ff7f4017",
       "ct_script": "ct/robosats.sh",
       "frontend_json": "frontend/public/json/robosats.json",
       "install_script": "install/robosats-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "PASS",
+      "tested_at": "2026-12-26T06:01:19Z",
+      "uses_homebrew_tap": false
     },
     "rocketchat": {
       "classification": "heretek-exclusive",

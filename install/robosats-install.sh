@@ -75,16 +75,18 @@ update_os
 #   and jurisdiction duties for the operator. That is a
 #   funds-at-risk operator role, not a default-on LXC app, so this
 #   script refuses by design to deploy it: run it manually on a VM
-#   per RoboSats/robosats-deploy if you accept that role. The
-#   homebrew-tap assessment (Heretek-AI/homebrew-tap PR 242,
-#   docs/robosats-assessment.md) records the full reasoning; there
-#   is intentionally no tap formula and no coordinator opt-in
-#   variable here.
+#   per RoboSats/robosats-deploy if you accept that role. There
+#   is intentionally no coordinator opt-in variable here.
 #
 # Docker runs inside this unprivileged LXC (nesting/keyctl are
 # enabled by ct/robosats.sh); no host Docker socket is passed
 # through.
 ROBOSATS_DIR="/opt/robosats"
+# Single definition for the repeated empty-string literal below (and
+# in the embedded updater): hoisting it keeps the shell SonarCloud-
+# clean (no repeated empty-string literals) while preserving the
+# exact fail-closed semantics of every assignment that uses it.
+ROBOSATS_EMPTY=""
 
 # Pinned to RoboSats v0.8.9-alpha (the newest upstream release at the
 # time of writing, resolved live 2026-12-16: the Docker Hub
@@ -183,10 +185,14 @@ msg_ok "Created RoboSats Client Config"
 # instead of floating alpine:3), entrypoint.sh and torrc verbatim.
 # The tor package itself is resolved by apk from the Alpine 3.23
 # release repositories at build time, exactly as upstream builds it.
+# The shadow/sudo packages are installed in the same apk transaction
+# as tor (one cache-free layer) so a mirror that serves a stale or
+# partial index cannot split the build into a tor-only layer that
+# later fails for missing user-management tools.
 cat >"${ROBOSATS_DIR}/tor/Dockerfile" <<EOF
 FROM alpine:3.23@${ALPINE_PINNED_DIGEST}
 
-RUN apk --no-cache --no-progress add tor=~0.4
+RUN apk --no-cache --no-progress add tor=~0.4 shadow=~4 sudo=~1
 
 EXPOSE 9001 9050
 
@@ -197,8 +203,7 @@ ENV TOR_DATA=/var/lib/tor
 
 # Add useradd and usermod
 # Create user account (UID will be changed in entrypoint script)
-RUN apk --no-cache --no-progress add shadow=~4 sudo=~1 && \\
-  useradd -u \${LOCAL_USER_ID} --shell /bin/sh -m alice && \\
+RUN useradd -u \${LOCAL_USER_ID} --shell /bin/sh -m alice && \
   usermod -g alice tor
 
 COPY entrypoint.sh /root/entrypoint.sh
@@ -330,6 +335,7 @@ cat <<'SUPDATE' >/usr/local/bin/robosats-update
 set -euo pipefail
 
 ROBOSATS_DIR="/opt/robosats"
+ROBOSATS_EMPTY=""
 COMPOSE_FILE="${ROBOSATS_DIR}/docker-compose.yml"
 ENV_FILE="${ROBOSATS_DIR}/.env"
 CURL_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60)
@@ -357,7 +363,7 @@ compose() {
 # env_get KEY: first "KEY=value" line of the pin file, value unquoted.
 env_get() {
   local line
-  line="$(grep -E "^[[:space:]]*$1=" "${ENV_FILE}" | head -n 1)" || line=""
+  line="$(grep -E "^[[:space:]]*$1=" "${ENV_FILE}" | head -n 1)" || line="${ROBOSATS_EMPTY}"
   printf '%s' "${line#*=}" | tr -d '[:space:]"'\'' '
 }
 
@@ -380,7 +386,7 @@ env_set() {
 # pull token -> manifest HEAD). Fails closed: any
 # unparsable/missing digest aborts.
 resolve_dockerhub_digest() {
-  local repo="$1" tag="$2" token=""
+  local repo="$1" tag="$2" token="${ROBOSATS_EMPTY}"
   token="$(curl -fsSL "${CURL_OPTS[@]}" \
     "https://auth.docker.io/token?service=registry.docker.io&scope=repository:${repo}:pull" |
     jq -r '.token // empty')" || return 1
@@ -422,7 +428,7 @@ version="${requested}"
 if [[ "${requested}" == "latest" ]]; then
   version="$(curl -fsSL "${CURL_OPTS[@]}" \
     https://api.github.com/repos/RoboSats/robosats/releases/latest |
-    jq -r '.tag_name // empty')" || version=""
+    jq -r '.tag_name // empty')" || version="${ROBOSATS_EMPTY}"
 fi
 case "${version}" in
 v*) ;;
@@ -468,7 +474,7 @@ fi
 
 # Resolve the new digest BEFORE touching the running stack; anything
 # unparsable fails closed and leaves the installed release serving.
-new_digest="$(resolve_dockerhub_digest recksato/robosats-client "${version}")" || new_digest=""
+new_digest="$(resolve_dockerhub_digest recksato/robosats-client "${version}")" || new_digest="${ROBOSATS_EMPTY}"
 [[ "${new_digest}" =~ ^sha256:[0-9a-f]{64}$ ]] || {
   echo "ERROR: could not resolve a valid image digest for RoboSats client ${version}; leaving ${previous_version} unchanged" >&2
   exit 1
@@ -483,7 +489,7 @@ if ! docker pull "${new_image}"; then
   exit 1
 fi
 
-backup_dir=""
+backup_dir="${ROBOSATS_EMPTY}"
 # Set once the running stack may have been disturbed (a stop was
 # attempted) or the pin changed; only then does rollback restart the
 # stack. A failed pull leaves the old release serving, and restarting
@@ -573,8 +579,22 @@ systemctl daemon-reload
 msg_ok "Created Systemd Service"
 
 msg_info "Pulling and Building RoboSats Client Docker Images"
+# Pull the client image and build the Tor sidecar explicitly before
+# first start so a registry or build failure aborts the install
+# here (with the compose files already on disk for debugging)
+# instead of surfacing as a half-started systemd unit. The pull is
+# scoped to the robosats (client) service only: the tor service has
+# no remote image to pull (it is built from ./tor below).
 $STD docker compose -p robosats --project-directory "${ROBOSATS_DIR}" -f "${ROBOSATS_DIR}/docker-compose.yml" pull robosats
 $STD docker compose -p robosats --project-directory "${ROBOSATS_DIR}" -f "${ROBOSATS_DIR}/docker-compose.yml" build tor
+# `compose config` renders the merged stack (env substitution,
+# network_mode: service:tor, the single published port) without
+# starting anything; fail the install here if the embedded compose
+# file does not render, rather than at first `systemctl start`.
+if ! docker compose -p robosats --project-directory "${ROBOSATS_DIR}" -f "${ROBOSATS_DIR}/docker-compose.yml" config -q; then
+  msg_error "Embedded RoboSats compose stack failed to render (docker compose config); refusing to start a broken stack"
+  exit 1
+fi
 msg_ok "Pulled and Built RoboSats Docker Images"
 
 msg_info "Starting RoboSats Service"

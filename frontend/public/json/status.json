@@ -112,12 +112,12 @@
     "tested_at": "2026-12-25T23:03:23Z"
   },
   "albyhub": {
-    "classification": "FAIL_TRANSIENT_5XX",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "8310b12dc674a05ae18e690c08ce5b1ebe679f76",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_TRANSIENT_5XX",
-    "tested_at": "2026-12-25T07:14:42Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T07:16:46Z"
   },
   "apache-superset": {
     "classification": "PASS",
@@ -144,12 +144,12 @@
     "tested_at": "2026-12-25T07:18:14Z"
   },
   "archisteamfarm": {
-    "classification": "FAIL_TRANSIENT_5XX",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "fast",
+    "classification": "FAIL_PROBE",
+    "commit_sha": "8310b12dc674a05ae18e690c08ce5b1ebe679f76",
+    "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_TRANSIENT_5XX",
-    "tested_at": "2026-12-25T07:14:58Z"
+    "status": "FAIL_PROBE",
+    "tested_at": "2026-12-26T07:16:30Z"
   },
   "artlite": {
     "classification": "FAIL_HARDWARE",
@@ -176,12 +176,12 @@
     "tested_at": "2026-12-25T18:34:56Z"
   },
   "auto-mcs": {
-    "classification": "FAIL_TRANSIENT_5XX",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "fast",
+    "classification": "FAIL_OTHER",
+    "commit_sha": "8310b12dc674a05ae18e690c08ce5b1ebe679f76",
+    "lane": "slow",
     "needs_detap": false,
-    "status": "FAIL_TRANSIENT_5XX",
-    "tested_at": "2026-12-25T07:19:11Z"
+    "status": "FAIL_OTHER",
+    "tested_at": "2026-12-26T07:16:10Z"
   },
   "autopve": {
     "classification": "PASS",
@@ -1345,11 +1345,11 @@
   },
   "koha": {
     "classification": "FAIL_APT",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "commit_sha": "8310b12dc674a05ae18e690c08ce5b1ebe679f76",
     "lane": "fast",
     "needs_detap": false,
     "status": "FAIL_APT",
-    "tested_at": "2026-12-25T08:57:38Z"
+    "tested_at": "2026-12-26T07:24:30Z"
   },
   "koito": {
     "classification": "PASS",
@@ -1425,11 +1425,11 @@
   },
   "lemmy": {
     "classification": "FAIL_404",
-    "commit_sha": "aaebfecc95537f1c542fb5248b5074d041a6ca3c",
-    "lane": "fast",
+    "commit_sha": "8310b12dc674a05ae18e690c08ce5b1ebe679f76",
+    "lane": "slow",
     "needs_detap": false,
     "status": "FAIL_404",
-    "tested_at": "2026-12-26T05:16:41Z"
+    "tested_at": "2026-12-26T07:20:20Z"
   },
   "libosmos": {
     "classification": "FAIL_OTHER",
@@ -1705,11 +1705,11 @@
   },
   "misp": {
     "classification": "FAIL_APT",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "fast",
+    "commit_sha": "8310b12dc674a05ae18e690c08ce5b1ebe679f76",
+    "lane": "slow",
     "needs_detap": false,
     "status": "FAIL_APT",
-    "tested_at": "2026-12-25T09:26:25Z"
+    "tested_at": "2026-12-26T07:25:00Z"
   },
   "mollysocket": {
     "classification": "PASS",
@@ -1785,11 +1785,11 @@
   },
   "mythtv": {
     "classification": "FAIL_404",
-    "commit_sha": "25f7fe1b2b32fb9027acb10ee3af7e059bf48eec",
-    "lane": "fast",
+    "commit_sha": "8310b12dc674a05ae18e690c08ce5b1ebe679f76",
+    "lane": "slow",
     "needs_detap": false,
     "status": "FAIL_404",
-    "tested_at": "2026-12-26T05:19:55Z"
+    "tested_at": "2026-12-26T07:21:54Z"
   },
   "nats": {
     "classification": "PASS",
@@ -2056,12 +2056,12 @@
     "tested_at": "2026-12-25T09:54:43Z"
   },
   "openmrs": {
-    "classification": "FAIL_RATE_LIMIT",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "FAIL_OTHER",
+    "commit_sha": "8310b12dc674a05ae18e690c08ce5b1ebe679f76",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_RATE_LIMIT",
-    "tested_at": "2026-12-25T09:53:43Z"
+    "status": "FAIL_OTHER",
+    "tested_at": "2026-12-26T07:28:34Z"
   },
   "openregex": {
     "classification": "PASS",
@@ -2072,12 +2072,12 @@
     "tested_at": "2026-12-25T09:55:56Z"
   },
   "openreplay": {
-    "classification": "FAIL_RATE_LIMIT",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "FAIL_UPDATE",
+    "commit_sha": "8310b12dc674a05ae18e690c08ce5b1ebe679f76",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_RATE_LIMIT",
-    "tested_at": "2026-12-25T09:56:54Z"
+    "status": "FAIL_UPDATE",
+    "tested_at": "2026-12-26T07:27:28Z"
   },
   "opensearch": {
     "classification": "PASS",
@@ -2088,28 +2088,28 @@
     "tested_at": "2026-12-25T09:59:45Z"
   },
   "openseo": {
-    "classification": "FAIL_RATE_LIMIT",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "8310b12dc674a05ae18e690c08ce5b1ebe679f76",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_RATE_LIMIT",
-    "tested_at": "2026-12-25T09:56:35Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T07:20:23Z"
   },
   "openship": {
-    "classification": "FAIL_RATE_LIMIT",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "8310b12dc674a05ae18e690c08ce5b1ebe679f76",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_RATE_LIMIT",
-    "tested_at": "2026-12-25T09:58:38Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T07:22:55Z"
   },
   "opensign": {
-    "classification": "FAIL_RATE_LIMIT",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "8310b12dc674a05ae18e690c08ce5b1ebe679f76",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_RATE_LIMIT",
-    "tested_at": "2026-12-25T09:58:10Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T07:20:14Z"
   },
   "openuem": {
     "classification": "FAIL_OTHER",
@@ -2193,11 +2193,11 @@
   },
   "owntone": {
     "classification": "FAIL_404",
-    "commit_sha": "9c8ef04920eb87cb7345cd83098ff659f5271f99",
+    "commit_sha": "8310b12dc674a05ae18e690c08ce5b1ebe679f76",
     "lane": "fast",
     "needs_detap": false,
     "status": "FAIL_404",
-    "tested_at": "2026-12-26T05:41:28Z"
+    "tested_at": "2026-12-26T07:24:12Z"
   },
   "oxidized": {
     "classification": "FAIL_PROBE",
@@ -2329,11 +2329,11 @@
   },
   "prefetcharr": {
     "classification": "FAIL_404",
-    "commit_sha": "744f17d027183a9592dc8c384ae28e25a5378c62",
+    "commit_sha": "8310b12dc674a05ae18e690c08ce5b1ebe679f76",
     "lane": "fast",
     "needs_detap": false,
     "status": "FAIL_404",
-    "tested_at": "2026-12-26T05:59:09Z"
+    "tested_at": "2026-12-26T07:26:44Z"
   },
   "prestashop": {
     "classification": "PASS",
@@ -2433,11 +2433,11 @@
   },
   "pydio-cells-home": {
     "classification": "FAIL_404",
-    "commit_sha": "faa284376157068e47618ab2d79d061fb1d115a9",
-    "lane": "fast",
+    "commit_sha": "8310b12dc674a05ae18e690c08ce5b1ebe679f76",
+    "lane": "slow",
     "needs_detap": false,
     "status": "FAIL_404",
-    "tested_at": "2026-12-26T05:54:53Z"
+    "tested_at": "2026-12-26T07:23:13Z"
   },
   "questdb": {
     "classification": "PASS",
@@ -2665,11 +2665,11 @@
   },
   "sentry": {
     "classification": "FAIL_APT",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "commit_sha": "8310b12dc674a05ae18e690c08ce5b1ebe679f76",
     "lane": "fast",
     "needs_detap": false,
     "status": "FAIL_APT",
-    "tested_at": "2026-12-25T10:50:35Z"
+    "tested_at": "2026-12-26T07:25:01Z"
   },
   "shadowbroker": {
     "classification": "PASS",

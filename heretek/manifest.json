@@ -2314,7 +2314,7 @@
     },
     "iredmail": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "927944b2b15f73b4aa3c0ef81036e4b11ff7cd1a",
       "ct_script": "ct/iredmail.sh",
       "frontend_json": "frontend/public/json/iredmail.json",
       "install_script": "install/iredmail-install.sh",
@@ -2323,8 +2323,8 @@
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_STDIN",
-      "tested_at": "2026-12-25T08:56:45Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T08:22:20Z",
       "uses_homebrew_tap": false
     },
     "isc-kea-dhcp-stork": {

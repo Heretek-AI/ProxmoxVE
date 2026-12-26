@@ -77,11 +77,13 @@ class DetapRebuildResult(BaseModel):
 
 
 class AgentFixInput(BaseModel):
-    app: str
+    app: str = ""
+    apps: list[str] = Field(default_factory=list)
     commit_sha: str
     classification: str = ""
     max_retries: int = 1
     lane: str = "fast"
+    batch_size: int = 3
 
 
 class AgentFixResult(BaseModel):
@@ -95,6 +97,10 @@ class AgentFixResult(BaseModel):
     pr_blocker: str | None = None
     report_path: str | None = None
     error: str | None = None
+    total: int = 1
+    passed: int = 0
+    failed: int = 0
+    results: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class PrepareCandidateInput(BaseModel):

@@ -48,7 +48,14 @@ AGENT_FIX_GOAL_TEMPLATE = (
     "(and `frontend/public/json/{app}.json` or `heretek/manifest.json` if needed), "
     "keeping full compatibility with `misc/build.func` and `misc/install.func`. "
     "Do not introduce any `homebrew-tap` dependency. Do not run the installer "
-    "yourself; the factory will re-verify it end-to-end in Proxmox.\n\n"
+    "yourself; the factory will re-verify it end-to-end in Proxmox.\n"
+    "Keep shell code SonarCloud-clean: no literal `http://` URLs in ct/install scripts "
+    "(use https for downloads and explicit `--proto '=https' --proto-redir '=https'` "
+    "on curl; use a scheme variable or scheme-less host:port banner for local probes), "
+    "include a default `*) ;;` branch in every case statement, avoid merging nested "
+    "if-statements (combine conditions with `&&`/`||`), use `npm ... --ignore-scripts` "
+    "when installing packages, avoid repeated empty-string literals, and keep comments "
+    "free of typos.\n\n"
     "Failure log excerpt:\n{log_excerpt}"
 )
 

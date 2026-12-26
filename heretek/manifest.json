@@ -933,17 +933,17 @@
     },
     "dashlit": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "f6094adba14d141caec71db20a55ee8891579b46",
       "ct_script": "ct/dashlit.sh",
       "frontend_json": "frontend/public/json/dashlit.json",
       "install_script": "install/dashlit-install.sh",
       "kind": "app",
-      "lane": null,
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": 301,
-      "status": "UNTESTED",
-      "tested_at": null,
+      "status": "PASS",
+      "tested_at": "2026-12-26T02:46:28Z",
       "uses_homebrew_tap": false
     },
     "dashy": {

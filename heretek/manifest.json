@@ -4240,6 +4240,21 @@
       "tested_at": "2026-12-26T18:04:07Z",
       "uses_homebrew_tap": false
     },
+    "ory-oathkeeper": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "0f5dfce129f33ae5dd689855f8721c7ba0395761",
+      "ct_script": "ct/ory-oathkeeper.sh",
+      "frontend_json": "frontend/public/json/ory-oathkeeper.json",
+      "install_script": "install/ory-oathkeeper-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 423,
+      "status": "PASS",
+      "tested_at": "2026-12-26T19:33:06Z",
+      "uses_homebrew_tap": false
+    },
     "osticket": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",

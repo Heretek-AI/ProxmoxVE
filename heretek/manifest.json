@@ -5549,6 +5549,21 @@
       "tested_at": "2026-12-25T11:12:26Z",
       "uses_homebrew_tap": false
     },
+    "theengs-bluetooth-proxy": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "af7549390d6454c5602684d3b8d48d44f18e7984",
+      "ct_script": "ct/theengs-bluetooth-proxy.sh",
+      "frontend_json": "frontend/public/json/theengs-bluetooth-proxy.json",
+      "install_script": "install/theengs-bluetooth-proxy-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 278,
+      "status": "PASS",
+      "tested_at": "2026-12-26T02:06:15Z",
+      "uses_homebrew_tap": false
+    },
     "theengs-gateway": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",

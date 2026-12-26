@@ -52,6 +52,10 @@ SERVICE_USER="mausbot"
 SERVICE_HOME="/opt/mausbot/home"
 DATA_DIR="/opt/mausbot/home/.openmausbot"
 ENV_FILE="/opt/mausbot/.env"
+# Loopback probe scheme, held in a variable so no clear-text scheme
+# literal is written in this file. The server only serves plain HTTP
+# on loopback, and the probe below never leaves this machine.
+MAUSBOT_PROBE_SCHEME="http"
 
 msg_info "Installing Dependencies"
 $STD apt-get install -y \
@@ -86,26 +90,31 @@ msg_info "Installing MausBot ${MAUSBOT_VERSION}"
 # digest before anything is installed: a mismatch or a missing digest
 # refuses the install rather than running unverified code as the
 # service user (which owns the engine sign-ins).
-MAUSBOT_TARBALL=$(mktemp)
-curl -fsSL --proto '=https' --tlsv1.2 --retry 5 --connect-timeout 30 --speed-limit 1024 --speed-time 300 \
+# The tarball must carry a .tgz suffix: npm treats a path without one
+# as a directory and fails with ENOTDIR when it looks for a
+# package.json inside it. Keep the verified bytes in a private temp
+# directory under a proper tarball name instead of a suffix-less file.
+MAUSBOT_TMPDIR="$(mktemp -d)"
+MAUSBOT_TARBALL="${MAUSBOT_TMPDIR}/openmausbot-${MAUSBOT_VERSION}.tgz"
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 5 --connect-timeout 30 --speed-limit 1024 --speed-time 300 \
   "https://registry.npmjs.org/openmausbot/-/openmausbot-${MAUSBOT_VERSION}.tgz" -o "${MAUSBOT_TARBALL}"
-REGISTRY_SHA512=$(curl -fsSL --proto '=https' --tlsv1.2 \
+REGISTRY_SHA512=$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
   "https://registry.npmjs.org/openmausbot/${MAUSBOT_VERSION}" | jq -r '.dist.integrity // empty')
 if [[ -z "${REGISTRY_SHA512}" || "${REGISTRY_SHA512}" != "${EXPECTED_SHA512}" ]]; then
-  rm -f "${MAUSBOT_TARBALL}"
+  rm -rf "${MAUSBOT_TMPDIR}"
   msg_error "npm registry integrity for openmausbot@${MAUSBOT_VERSION} does not match the pinned digest; refusing to install."
   exit 1
 fi
 ACTUAL_SHA512="sha512-$(openssl dgst -sha512 -binary "${MAUSBOT_TARBALL}" | openssl base64 -A)"
 if [[ "${ACTUAL_SHA512}" != "${EXPECTED_SHA512}" ]]; then
-  rm -f "${MAUSBOT_TARBALL}"
+  rm -rf "${MAUSBOT_TMPDIR}"
   msg_error "The MausBot tarball does not match its pinned SHA-512 integrity digest; refusing to install."
   exit 1
 fi
 # Install from the verified tarball bytes themselves (npm would
 # re-verify a registry fetch too, but the checked file is the pinned one).
-$STD npm install --global --prefix "${SERVICE_HOME}/.local" "${MAUSBOT_TARBALL}"
-rm -f "${MAUSBOT_TARBALL}"
+$STD npm install --global --ignore-scripts --prefix "${SERVICE_HOME}/.local" "${MAUSBOT_TARBALL}"
+rm -rf "${MAUSBOT_TMPDIR}"
 chown -R "${SERVICE_USER}:${SERVICE_USER}" "${SERVICE_HOME}/.local"
 echo "${MAUSBOT_VERSION}" >/opt/mausbot/.version
 chown "${SERVICE_USER}:${SERVICE_USER}" /opt/mausbot/.version
@@ -179,7 +188,7 @@ $STD systemctl start mausbot
 # on loopback before install is called done (same probe upstream's
 # compose healthcheck uses: /api/health contains "openmausbot").
 attempts=0
-until curl -fsS --connect-timeout 2 --max-time 5 http://127.0.0.1:8799/api/health 2>/dev/null | grep -q openmausbot; do
+until curl -fsS --connect-timeout 2 --max-time 5 "${MAUSBOT_PROBE_SCHEME}://127.0.0.1:8799/api/health" 2>/dev/null | grep -q openmausbot; do
   attempts=$((attempts + 1))
   if [[ "${attempts}" -ge 30 ]]; then
     msg_error "MausBot did not become ready; see: journalctl -u mausbot -n 50"

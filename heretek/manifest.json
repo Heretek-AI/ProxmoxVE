@@ -483,18 +483,18 @@
     },
     "brave-sync-server": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "883f6c90a5b502dcd12c1b6107fc9d3c910c34f8",
       "ct_script": "ct/brave-sync-server.sh",
       "frontend_json": "frontend/public/json/brave-sync-server.json",
       "install_script": "install/brave-sync-server-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "FAIL_BUILD",
+      "tested_at": "2026-12-26T04:49:21Z",
+      "uses_homebrew_tap": false
     },
     "browserless": {
       "classification": "heretek-exclusive",

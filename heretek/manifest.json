@@ -3444,6 +3444,21 @@
       "tested_at": "2026-12-26T13:35:14Z",
       "uses_homebrew_tap": false
     },
+    "mysterium-network-node": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "115865208fe88536e55145dbbea773c14b9abf4a",
+      "ct_script": "ct/mysterium-network-node.sh",
+      "frontend_json": "frontend/public/json/mysterium-network-node.json",
+      "install_script": "install/mysterium-network-node-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 335,
+      "status": "PASS",
+      "tested_at": "2026-12-26T16:36:17Z",
+      "uses_homebrew_tap": false
+    },
     "mythtv": {
       "classification": "heretek-exclusive",
       "commit_sha": "8310b12dc674a05ae18e690c08ce5b1ebe679f76",
@@ -4178,6 +4193,21 @@
       "source_issue": 421,
       "status": "PASS",
       "tested_at": "2026-12-26T18:04:49Z",
+      "uses_homebrew_tap": false
+    },
+    "ory-kratos": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "cee147abf968753fe04eb662df793f9c4d57bc0a",
+      "ct_script": "ct/ory-kratos.sh",
+      "frontend_json": "frontend/public/json/ory-kratos.json",
+      "install_script": "install/ory-kratos-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 419,
+      "status": "PASS",
+      "tested_at": "2026-12-26T18:04:07Z",
       "uses_homebrew_tap": false
     },
     "osticket": {
@@ -4930,6 +4960,21 @@
       "source_issue": null,
       "status": "PASS",
       "tested_at": "2026-12-25T10:43:11Z",
+      "uses_homebrew_tap": false
+    },
+    "rtl-433": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "d56fd5df7950e5fca168782c22b68dd91c73acb8",
+      "ct_script": "ct/rtl-433.sh",
+      "frontend_json": "frontend/public/json/rtl-433.json",
+      "install_script": "install/rtl-433-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 391,
+      "status": "PASS",
+      "tested_at": "2026-12-26T17:17:40Z",
       "uses_homebrew_tap": false
     },
     "rtl433": {

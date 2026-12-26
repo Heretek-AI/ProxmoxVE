@@ -216,12 +216,12 @@
     "tested_at": "2026-12-25T07:21:14Z"
   },
   "bewcloud": {
-    "classification": "FAIL_SYSTEMD",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "590f1d8145096ca5a258e57726a81171ad37306e",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_SYSTEMD",
-    "tested_at": "2026-12-25T07:22:50Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T07:43:14Z"
   },
   "bigbluebutton": {
     "classification": "PASS",
@@ -238,6 +238,14 @@
     "needs_detap": false,
     "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T07:23:22Z"
+  },
+  "blinko": {
+    "classification": "PASS",
+    "commit_sha": "3028a0954de7ba305faefcbcccd0dee8c65bc435",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T09:17:12Z"
   },
   "bluesky-pds": {
     "classification": "FAIL_OTHER",
@@ -711,6 +719,14 @@
     "status": "PASS",
     "tested_at": "2026-12-26T01:42:20Z"
   },
+  "excalidash": {
+    "classification": "PASS",
+    "commit_sha": "41ac7ae27d8820129e8d93fce68d5e942f69854c",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T09:10:25Z"
+  },
   "exo": {
     "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -1016,12 +1032,12 @@
     "tested_at": "2026-12-25T08:38:53Z"
   },
   "gufo": {
-    "classification": "FAIL_STDIN",
-    "commit_sha": "e68e34e149cea413aeb1424df910ef64043de62d",
+    "classification": "PASS",
+    "commit_sha": "c894b983c52fd90df6b735d565c208c178743c83",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_STDIN",
-    "tested_at": "2026-12-26T05:02:32Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T08:09:49Z"
   },
   "hanko": {
     "classification": "PASS",
@@ -1056,12 +1072,12 @@
     "tested_at": "2026-12-25T08:34:11Z"
   },
   "hermes": {
-    "classification": "FAIL_STDIN",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "4571af69996d0c5083ca526b5f5309ebfc37f97c",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_STDIN",
-    "tested_at": "2026-12-25T08:35:20Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T08:11:38Z"
   },
   "hestiacp": {
     "classification": "FAIL_OTHER",
@@ -1232,12 +1248,12 @@
     "tested_at": "2026-12-25T08:48:45Z"
   },
   "iredmail": {
-    "classification": "FAIL_STDIN",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "927944b2b15f73b4aa3c0ef81036e4b11ff7cd1a",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_STDIN",
-    "tested_at": "2026-12-25T08:56:45Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T08:22:20Z"
   },
   "isc-kea-dhcp-stork": {
     "classification": "FAIL_OTHER",
@@ -1720,12 +1736,12 @@
     "tested_at": "2026-12-25T09:25:04Z"
   },
   "moltis": {
-    "classification": "FAIL_STDIN",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "8807c81d11512bfc4b9f44c6fc529a42ef81b315",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_STDIN",
-    "tested_at": "2026-12-25T09:25:03Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T08:17:51Z"
   },
   "moodle": {
     "classification": "PASS",
@@ -1824,12 +1840,12 @@
     "tested_at": "2026-12-25T09:33:17Z"
   },
   "netmaker": {
-    "classification": "FAIL_STDIN",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "slow",
+    "classification": "PASS",
+    "commit_sha": "a8740b6bf89de08f0933650056217f90dc14c0ee",
+    "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_STDIN",
-    "tested_at": "2026-12-25T09:31:01Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T08:12:29Z"
   },
   "networking-toolbox": {
     "classification": "FAIL_TIMEOUT",
@@ -3096,12 +3112,12 @@
     "tested_at": "2026-12-25T11:19:52Z"
   },
   "tuwunel": {
-    "classification": "FAIL_STDIN",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "c5e350e83d4298376e8438d5ec76d69f87841af2",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_STDIN",
-    "tested_at": "2026-12-25T11:19:36Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T08:14:29Z"
   },
   "twitch-miner": {
     "classification": "PASS",

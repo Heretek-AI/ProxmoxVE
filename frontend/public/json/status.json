@@ -896,12 +896,12 @@
     "tested_at": "2026-12-25T08:09:34Z"
   },
   "fusionpbx": {
-    "classification": "FAIL_PROBE",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "68b34ab4ca3aa29c70f9ab67e9bcbbe8e7b44a9d",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_PROBE",
-    "tested_at": "2026-12-25T08:26:24Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T14:54:04Z"
   },
   "gamehub-backlog": {
     "classification": "FAIL_OTHER",
@@ -1080,12 +1080,12 @@
     "tested_at": "2026-12-26T08:11:38Z"
   },
   "hestiacp": {
-    "classification": "FAIL_OTHER",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "e49b9f1ed5f3e38df2cb0120868d91764fc405bf",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_OTHER",
-    "tested_at": "2026-12-25T08:34:17Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T15:32:10Z"
   },
   "hickory-dns": {
     "classification": "PASS",
@@ -1776,12 +1776,12 @@
     "tested_at": "2026-12-25T09:26:51Z"
   },
   "musicbrainz-server": {
-    "classification": "FAIL_UPDATE",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "86bec0fb0385f2080d0fba4581c113910fa38d8d",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_UPDATE",
-    "tested_at": "2026-12-25T09:41:15Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T15:32:10Z"
   },
   "mydrive": {
     "classification": "PASS",
@@ -1816,12 +1816,12 @@
     "tested_at": "2026-12-25T09:29:26Z"
   },
   "nautobot": {
-    "classification": "FAIL_UPDATE",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "54e477c4bdb8f2b32a6a3ac7d4c2ae0a469d17ec",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_UPDATE",
-    "tested_at": "2026-12-25T09:37:14Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T15:32:10Z"
   },
   "neodesk": {
     "classification": "PASS",
@@ -1864,12 +1864,12 @@
     "tested_at": "2026-12-25T09:32:58Z"
   },
   "nexus": {
-    "classification": "FAIL_UPDATE",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "slow",
+    "classification": "PASS",
+    "commit_sha": "9035ecdd48287808bc449d735f603201d6a1fdcc",
+    "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_UPDATE",
-    "tested_at": "2026-12-25T09:34:05Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T15:32:10Z"
   },
   "node64": {
     "classification": "PASS",
@@ -2048,20 +2048,20 @@
     "tested_at": "2026-12-25T09:51:11Z"
   },
   "openhands": {
-    "classification": "FAIL_PROBE",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "f6601feefc9849042bd11cdc6038fdc0e14b93e2",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_PROBE",
-    "tested_at": "2026-12-25T09:53:48Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T14:54:04Z"
   },
   "openlitespeed": {
-    "classification": "FAIL_OTHER",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "901261b04daa6daf03efcd9d5072a5c2b4ad0850",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_OTHER",
-    "tested_at": "2026-12-25T09:51:39Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T15:32:10Z"
   },
   "openmanus": {
     "classification": "PASS",
@@ -2302,6 +2302,14 @@
     "needs_detap": false,
     "status": "FAIL_SYSTEMD",
     "tested_at": "2026-12-25T10:10:03Z"
+  },
+  "pingvin-share-x": {
+    "classification": "PASS",
+    "commit_sha": "f4fca116c87e632501519314fc3eb964a817c32e",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T14:13:16Z"
   },
   "pipped": {
     "classification": "FAIL_OTHER",
@@ -2912,12 +2920,12 @@
     "tested_at": "2026-12-25T11:15:23Z"
   },
   "surrealdb": {
-    "classification": "FAIL_PROBE",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "slow",
+    "classification": "PASS",
+    "commit_sha": "ed16ddf8358fae3dc588b25172741ce829fc1ede",
+    "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_PROBE",
-    "tested_at": "2026-12-25T11:02:09Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T14:54:04Z"
   },
   "suwayomi": {
     "classification": "PASS",
@@ -3152,12 +3160,12 @@
     "tested_at": "2026-12-25T11:26:26Z"
   },
   "unpoller": {
-    "classification": "FAIL_OTHER",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "7d0e1f9c2cac00205ba43a73843b7948c295c060",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_OTHER",
-    "tested_at": "2026-12-25T11:21:05Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T15:32:10Z"
   },
   "unsloth-studio": {
     "classification": "FAIL_PROBE",
@@ -3336,12 +3344,12 @@
     "tested_at": "2026-12-25T11:35:03Z"
   },
   "wolf": {
-    "classification": "FAIL_PROBE",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "0516232c15b86a77b925e347b046f875da420c9a",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_PROBE",
-    "tested_at": "2026-12-25T11:37:11Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T14:54:04Z"
   },
   "woodpecker": {
     "classification": "PASS",

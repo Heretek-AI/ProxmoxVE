@@ -18,8 +18,8 @@ var_tags="${var_tags:-deployment;pxe;imaging}"
 var_cpu="${var_cpu:-2}"
 var_ram="${var_ram:-4096}"
 var_disk="${var_disk:-64}"
-# Upstream supported hosts per the tap assessment (homebrew-tap PR
-# 192): Debian 12/13 or Ubuntu 22.04. This script provisions Debian 13.
+# Upstream supported hosts: Debian 12/13 or Ubuntu 22.04. This
+# script provisions Debian 13.
 var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 # Privileged, deliberately: upstream installfog.sh must run as root,

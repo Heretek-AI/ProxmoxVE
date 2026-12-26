@@ -567,6 +567,14 @@
     "status": "PASS",
     "tested_at": "2026-12-25T07:44:28Z"
   },
+  "devolutions-gateway-standalone": {
+    "classification": "PASS",
+    "commit_sha": "0ced1e162b5b6e5caed5b119c1c2745f08ab120d",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T16:35:13Z"
+  },
   "diskover-ce": {
     "classification": "PASS",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -1063,6 +1071,14 @@
     "status": "FAIL_UPDATE",
     "tested_at": "2026-12-25T08:36:09Z"
   },
+  "hashicorp-vault": {
+    "classification": "PASS",
+    "commit_sha": "0889fa49dafb037694aab78a30916930655c297b",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T16:03:54Z"
+  },
   "headphones": {
     "classification": "PASS",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -1254,6 +1270,14 @@
     "needs_detap": false,
     "status": "PASS",
     "tested_at": "2026-12-26T08:22:20Z"
+  },
+  "ironmount": {
+    "classification": "PASS",
+    "commit_sha": "56cab638d800a68cecbd640dd65b8438a27603d1",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T17:06:01Z"
   },
   "isc-kea-dhcp-stork": {
     "classification": "FAIL_OTHER",
@@ -1671,6 +1695,14 @@
     "status": "PASS",
     "tested_at": "2026-12-26T13:35:14Z"
   },
+  "mermaid": {
+    "classification": "PASS",
+    "commit_sha": "3a6183bec1ec392079a0ddb44cb1ce5f8d03e1bb",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T16:08:26Z"
+  },
   "mermaid-live-editor": {
     "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -1798,6 +1830,14 @@
     "needs_detap": false,
     "status": "PASS",
     "tested_at": "2026-12-26T13:35:14Z"
+  },
+  "mysterium-network-node": {
+    "classification": "PASS",
+    "commit_sha": "115865208fe88536e55145dbbea773c14b9abf4a",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T16:36:17Z"
   },
   "mythtv": {
     "classification": "FAIL_404",
@@ -2182,6 +2222,30 @@
     "needs_detap": false,
     "status": "PASS",
     "tested_at": "2026-12-25T10:02:35Z"
+  },
+  "ory-hydra": {
+    "classification": "PASS",
+    "commit_sha": "f7388293a836a4b5c3d7b7d81cc4f423ce8b530d",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T18:04:42Z"
+  },
+  "ory-keto": {
+    "classification": "PASS",
+    "commit_sha": "535444f0b3755b827b75ef7fa5cecb9707b35cfb",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T18:04:49Z"
+  },
+  "ory-kratos": {
+    "classification": "PASS",
+    "commit_sha": "cee147abf968753fe04eb662df793f9c4d57bc0a",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T18:04:07Z"
   },
   "osticket": {
     "classification": "PASS",
@@ -2582,6 +2646,14 @@
     "needs_detap": false,
     "status": "PASS",
     "tested_at": "2026-12-25T10:43:11Z"
+  },
+  "rtl-433": {
+    "classification": "PASS",
+    "commit_sha": "d56fd5df7950e5fca168782c22b68dd91c73acb8",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T17:17:40Z"
   },
   "rtl433": {
     "classification": "PASS",

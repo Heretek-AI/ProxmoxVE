@@ -5385,18 +5385,18 @@
     },
     "strix-inference": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "76dedc7912d9cd4838a037a0e790b792dfce3867",
       "ct_script": "ct/strix-inference.sh",
       "frontend_json": "frontend/public/json/strix-inference.json",
       "install_script": "install/strix-inference-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "FAIL_OTHER",
+      "tested_at": "2026-12-26T06:09:26Z",
+      "uses_homebrew_tap": false
     },
     "suna": {
       "classification": "heretek-exclusive",

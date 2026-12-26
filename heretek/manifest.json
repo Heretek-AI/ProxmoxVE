@@ -3016,12 +3016,12 @@
       "install_script": "install/mcaptcha-install.sh",
       "kind": "app",
       "lane": null,
-      "needs_detap": true,
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
       "status": "UNTESTED",
       "tested_at": null,
-      "uses_homebrew_tap": true
+      "uses_homebrew_tap": false
     },
     "mcphub": {
       "classification": "heretek-exclusive",

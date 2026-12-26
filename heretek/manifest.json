@@ -4573,18 +4573,18 @@
     },
     "pydio-cells-home": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "faa284376157068e47618ab2d79d061fb1d115a9",
       "ct_script": "ct/pydio-cells-home.sh",
       "frontend_json": "frontend/public/json/pydio-cells-home.json",
       "install_script": "install/pydio-cells-home-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "FAIL_404",
+      "tested_at": "2026-12-26T05:54:53Z",
+      "uses_homebrew_tap": false
     },
     "questdb": {
       "classification": "heretek-exclusive",

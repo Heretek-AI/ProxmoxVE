@@ -37,12 +37,14 @@ FACTORY_LABEL_IN_PROGRESS = "factory:in-progress"
 FACTORY_LABEL_PR_OPEN = "factory:pr-open"
 FACTORY_LABEL_BLOCKED = "factory:blocked"
 FACTORY_LABEL_SKIP = "factory:skip"
+FACTORY_LABEL_NEEDS_HUMAN = "factory:needs-human"
 
 ELIGIBLE_DISPOSITION_LABELS = frozenset({"upstream-rejected", "upstream-unanswered"})
 BLOCKING_LABELS = frozenset({
     "upstream-deferred",
     FACTORY_LABEL_SKIP,
     FACTORY_LABEL_BLOCKED,
+    FACTORY_LABEL_NEEDS_HUMAN,
     FACTORY_LABEL_IN_PROGRESS,
     FACTORY_LABEL_PR_OPEN,
 })
@@ -629,6 +631,135 @@ def post_issue_comment(
         token=token,
     )
     return data if isinstance(data, dict) else {}
+
+
+def close_issue(
+    issue_number: int,
+    *,
+    repo: str = DEFAULT_GITHUB_REPO,
+    token: str | None = None,
+    comment: str | None = None,
+    state_reason: str = "completed",
+) -> dict[str, Any]:
+    """Optionally comment on an issue and close it via the REST API."""
+    if comment:
+        post_issue_comment(issue_number, comment, repo=repo, token=token)
+    data = _github_rest(
+        "PATCH",
+        f"/repos/{repo}/issues/{int(issue_number)}",
+        payload={"state": "closed", "state_reason": state_reason},
+        token=token,
+    )
+    return data if isinstance(data, dict) else {}
+
+
+_GENERIC_APP_SUFFIXES = frozenset({"server", "standalone", "web", "app", "ui", "dashboard", "service"})
+
+
+def _identity_slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")
+
+
+def _strip_generic_suffixes(slug: str) -> str:
+    parts = [part for part in slug.split("-") if part]
+    while len(parts) > 1 and parts[-1] in _GENERIC_APP_SUFFIXES:
+        parts.pop()
+    return "-".join(parts)
+
+
+def duplicate_candidate_slugs(meta: dict[str, str], existing_slugs: set[str]) -> list[str]:
+    """Return existing app slugs whose normalized identity could match ``meta``."""
+    raw_slug = _identity_slug(str(meta.get("slug") or ""))
+    name_slug = _identity_slug(str(meta.get("app_name") or ""))
+    forms = {
+        raw_slug,
+        _strip_generic_suffixes(raw_slug),
+        name_slug,
+        _strip_generic_suffixes(name_slug),
+    }
+    forms.discard("")
+    candidates: list[str] = []
+    for existing in sorted(existing_slugs):
+        ident = _identity_slug(str(existing))
+        if not ident:
+            continue
+        if ident in forms or _strip_generic_suffixes(ident) in forms:
+            candidates.append(existing)
+        if len(candidates) >= 10:
+            break
+    return candidates
+
+
+def fetch_frontend_app_json(
+    slug: str,
+    *,
+    repo: str = DEFAULT_GITHUB_REPO,
+    ref: str = "main",
+    token: str | None = None,
+) -> dict[str, Any] | None:
+    """Fetch one existing app's frontend catalog JSON; return None on any failure."""
+    try:
+        validated = validate_slug(slug)
+        payload = _github_rest(
+            "GET",
+            f"/repos/{repo}/contents/frontend/public/json/{validated}.json?ref={ref}",
+            token=token,
+        )
+        if not isinstance(payload, dict) or payload.get("encoding") != "base64":
+            return None
+        decoded = base64.b64decode(str(payload.get("content") or "")).decode("utf-8", errors="replace")
+        data = json.loads(decoded)
+        return data if isinstance(data, dict) else None
+    except Exception:  # noqa: BLE001 - duplicate check is best-effort
+        return None
+
+
+def find_duplicate_app(
+    meta: dict[str, str],
+    existing_slugs: set[str],
+    *,
+    repo: str = DEFAULT_GITHUB_REPO,
+    token: str | None = None,
+    fetch_frontend: Any | None = None,
+) -> str | None:
+    """Return an existing slug when an intake request duplicates a shipped app.
+
+    Exact slug matches short-circuit.  Name/slug variants (for example
+    ``wppconnect-server`` vs ``wppconnect``) are confirmed against the existing
+    app's frontend JSON (name, documentation/website GitHub repo URL) so
+    similarly named but distinct apps are not rejected.
+    """
+    candidate_slug = str(meta.get("slug") or "").strip()
+    if candidate_slug and candidate_slug in existing_slugs:
+        return candidate_slug
+    fetch = fetch_frontend or (
+        lambda slug: fetch_frontend_app_json(slug, repo=repo, token=token)
+    )
+    cand_name = _identity_slug(str(meta.get("app_name") or ""))
+    cand_slug = _identity_slug(candidate_slug)
+    source_repo = str(meta.get("source_repo") or "").strip().strip("/").lower()
+    for existing in duplicate_candidate_slugs(meta, existing_slugs):
+        doc = fetch(existing)
+        if not isinstance(doc, dict):
+            continue
+        existing_name = _identity_slug(str(doc.get("name") or ""))
+        existing_slug = _identity_slug(str(doc.get("slug") or existing))
+        urls = " ".join(
+            str(doc.get(key) or "")
+            for key in ("documentation", "website", "repository", "source_repo")
+        ).lower()
+        if cand_name and existing_name and cand_name == existing_name:
+            return existing
+        if source_repo and source_repo in urls:
+            return existing
+        if _strip_generic_suffixes(cand_slug) == _strip_generic_suffixes(existing_slug):
+            if existing_name and cand_name and (
+                cand_name == existing_name
+                or cand_name in existing_name
+                or existing_name in cand_name
+            ):
+                return existing
+    return None
 
 
 def fetch_source_repo_context(

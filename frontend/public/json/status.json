@@ -1063,6 +1063,14 @@
     "status": "FAIL_UPDATE",
     "tested_at": "2026-12-25T08:36:09Z"
   },
+  "hashicorp-vault": {
+    "classification": "PASS",
+    "commit_sha": "0889fa49dafb037694aab78a30916930655c297b",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T16:03:54Z"
+  },
   "headphones": {
     "classification": "PASS",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",

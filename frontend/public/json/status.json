@@ -128,12 +128,12 @@
     "tested_at": "2026-12-25T07:15:53Z"
   },
   "appsmith": {
-    "classification": "FAIL_UPDATE",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "844578e37fd4439e9518f4fbe73c487762db8347",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_UPDATE",
-    "tested_at": "2026-12-25T07:16:59Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T12:49:04Z"
   },
   "appwrite": {
     "classification": "FAIL_UPDATE",
@@ -320,12 +320,12 @@
     "tested_at": "2026-12-26T04:33:39Z"
   },
   "chibisafe": {
-    "classification": "FAIL_UPDATE",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "slow",
+    "classification": "PASS",
+    "commit_sha": "f5f8e08654e8dda6f179368af2fc31b6413f8346",
+    "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_UPDATE",
-    "tested_at": "2026-12-25T07:27:29Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T12:49:04Z"
   },
   "chiefonboarding": {
     "classification": "PASS",
@@ -736,12 +736,12 @@
     "tested_at": "2026-12-25T08:00:02Z"
   },
   "fail2ban": {
-    "classification": "FAIL_UPDATE",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "abc247c2588fcfb194e71e4031687a2dbef53c29",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_UPDATE",
-    "tested_at": "2026-12-25T07:56:48Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T12:49:04Z"
   },
   "farmos": {
     "classification": "FAIL_OTHER",
@@ -760,12 +760,12 @@
     "tested_at": "2026-12-25T07:58:59Z"
   },
   "fenrus": {
-    "classification": "FAIL_UPDATE",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "2475bb335f38ab9cebc0673742596f2845e55ee9",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_UPDATE",
-    "tested_at": "2026-12-25T07:59:08Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T12:49:04Z"
   },
   "ferron": {
     "classification": "PASS",
@@ -1600,12 +1600,12 @@
     "tested_at": "2026-12-25T09:18:15Z"
   },
   "mausbot": {
-    "classification": "FAIL_BUILD",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "slow",
+    "classification": "PASS",
+    "commit_sha": "cad0145fe964e4e0a1d39cbbc7858fb428f44f5e",
+    "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_BUILD",
-    "tested_at": "2026-12-25T09:17:29Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T12:01:50Z"
   },
   "mautic": {
     "classification": "FAIL_UPDATE",
@@ -1888,12 +1888,12 @@
     "tested_at": "2026-12-25T09:35:42Z"
   },
   "notesnook": {
-    "classification": "FAIL_UPDATE",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "74d10a27ccbdd564f54847f0d888e859de8f5ed9",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_UPDATE",
-    "tested_at": "2026-12-25T09:38:30Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T12:49:04Z"
   },
   "notifuse": {
     "classification": "FAIL_TIMEOUT",
@@ -2152,12 +2152,12 @@
     "tested_at": "2026-12-25T10:04:10Z"
   },
   "opnform": {
-    "classification": "FAIL_UPDATE",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "4627d7be4e2a43d20411303b90c4fb0841f99ab2",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_UPDATE",
-    "tested_at": "2026-12-25T10:02:41Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T12:49:04Z"
   },
   "opsi": {
     "classification": "FAIL_OTHER",
@@ -2632,12 +2632,12 @@
     "tested_at": "2026-12-26T06:08:10Z"
   },
   "saltcorn": {
-    "classification": "FAIL_BUILD",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "27a5b213a62bf09ae6ef8208ea4f533e2f204157",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_BUILD",
-    "tested_at": "2026-12-25T10:47:29Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T12:15:02Z"
   },
   "scriberr": {
     "classification": "PASS",
@@ -2648,12 +2648,12 @@
     "tested_at": "2026-12-25T10:50:01Z"
   },
   "scrob": {
-    "classification": "FAIL_UPDATE",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "5dd06e257426822911c60017ed793e5453aaa730",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_UPDATE",
-    "tested_at": "2026-12-25T10:49:04Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T12:49:04Z"
   },
   "seafile": {
     "classification": "PASS",
@@ -3216,12 +3216,12 @@
     "tested_at": "2026-12-25T21:07:14Z"
   },
   "video2x": {
-    "classification": "FAIL_UPDATE",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "4d62830b243b0e0986970104a1989cb6b0194233",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_UPDATE",
-    "tested_at": "2026-12-25T11:27:24Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T12:49:04Z"
   },
   "vllm-omni": {
     "classification": "FAIL_TIMEOUT",
@@ -3232,12 +3232,12 @@
     "tested_at": "2026-12-25T11:27:04Z"
   },
   "voidauth": {
-    "classification": "FAIL_UPDATE",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "slow",
+    "classification": "PASS",
+    "commit_sha": "5ca1f6fcc273da54f99d9a89bce5d09b11d71808",
+    "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_UPDATE",
-    "tested_at": "2026-12-25T11:27:43Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T12:49:04Z"
   },
   "vouchervault": {
     "classification": "PASS",
@@ -3352,12 +3352,12 @@
     "tested_at": "2026-12-25T11:35:15Z"
   },
   "wppconnect": {
-    "classification": "FAIL_UPDATE",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "e7e35b1995c6e36fd22206a651fab35b2e0f8e00",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_UPDATE",
-    "tested_at": "2026-12-25T11:44:35Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T12:49:04Z"
   },
   "wygiwyh": {
     "classification": "PASS",

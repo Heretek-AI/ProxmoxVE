@@ -28,7 +28,12 @@ export var_prefetcharr_media_server_url="${var_prefetcharr_media_server_url:-}"
 export var_prefetcharr_media_server_api_key="${var_prefetcharr_media_server_api_key:-}"
 export var_prefetcharr_sonarr_url="${var_prefetcharr_sonarr_url:-}"
 export var_prefetcharr_sonarr_api_key="${var_prefetcharr_sonarr_api_key:-}"
+# Optional pinned upstream release for the native build/update (empty
+# keeps the installer's pinned default; "latest" resolves the newest
+# official GitHub release tag).
+export var_prefetcharr_version="${var_prefetcharr_version:-}"
 
+PREFETCHARR_VERSION="${PREFETCHARR_VERSION:-1.7.1}"
 header_info "$APP"
 variables
 # Guarantee the slug matches install/prefetcharr-install.sh regardless of
@@ -38,11 +43,16 @@ var_install="${NSAPP}-install"
 color
 catch_errors
 
-# prefetcharr binds no listening socket (outbound poller only; tap
-# port 18045 is reserved in the registry only), so there is no HTTP
+# Single empty-string value (Sonar shell:S1192): reuse instead of
+# repeating the literal.
+PREFETCHARR_EMPTY=""
+# prefetcharr binds no listening socket (outbound poller only; port
+# 18045 is reserved in the registry only), so there is no HTTP
 # endpoint to probe. The editable config seeded under the stable var
 # tree is the process contract instead.
 PREFETCHARR_CONFIG_FILE="/opt/prefetcharr/var/prefetcharr/config.toml"
+PREFETCHARR_BIN="/usr/local/bin/prefetcharr"
+PREFETCHARR_UPDATER="/usr/local/bin/prefetcharr-update"
 
 # Bounded process probe: the config file exists, the service is
 # active, and the same MainPID stays alive with a prefetcharr
@@ -51,14 +61,15 @@ PREFETCHARR_CONFIG_FILE="/opt/prefetcharr/var/prefetcharr/config.toml"
 # Sonarr is unreachable or the keys are rejected changes PID or
 # state between polls and keeps the loop going until the deadline.
 prefetcharr_wait_for_running() {
-  local deadline pid seen_pid=""
+  local deadline pid seen_pid
+  seen_pid="$PREFETCHARR_EMPTY"
   deadline=$((SECONDS + 120))
   while ((SECONDS < deadline)); do
     if [[ -s "$PREFETCHARR_CONFIG_FILE" ]] && systemctl is-active --quiet prefetcharr 2>/dev/null; then
       pid="$(systemctl show -p MainPID --value prefetcharr 2>/dev/null || true)"
       case "$pid" in
-      '' | *[!0-9]*)
-        pid=""
+      "$PREFETCHARR_EMPTY" | *[!0-9]*)
+        pid="$PREFETCHARR_EMPTY"
         ;;
       *)
         # All-digit PID passes through; the range check below applies.
@@ -75,10 +86,10 @@ prefetcharr_wait_for_running() {
           return 0
         fi
       else
-        seen_pid=""
+        seen_pid="$PREFETCHARR_EMPTY"
       fi
     else
-      seen_pid=""
+      seen_pid="$PREFETCHARR_EMPTY"
     fi
     sleep 3
   done
@@ -90,76 +101,59 @@ function update_script() {
   check_container_storage
   check_container_resources
 
-  if [[ ! -L /opt/prefetcharr/current && ! -x /opt/prefetcharr/current/bin/prefetcharr ]]; then
+  if [[ ! -x "$PREFETCHARR_BIN" ]]; then
     msg_error "No ${APP} Installation Found!"
     exit 1
   fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
+  if [[ ! -s "$PREFETCHARR_CONFIG_FILE" ]]; then
+    msg_error "prefetcharr config ${PREFETCHARR_CONFIG_FILE} not found; reinstall ${APP}."
+    exit 1
+  fi
+  if [[ ! -x "$PREFETCHARR_UPDATER" ]]; then
+    msg_error "prefetcharr updater ${PREFETCHARR_UPDATER} not found; reinstall ${APP}."
     exit 1
   fi
 
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
+  local requested="${var_prefetcharr_version:-latest}"
+  if [[ -z "${requested}" ]]; then
+    requested="latest"
+  fi
 
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch
-  # or verification failure.
-  local current_before=""
-  current_before=$(readlink /opt/prefetcharr/current 2>/dev/null || true)
-  if ! tap_pkg_update prefetcharr "${PREFETCHARR_VERSION:-latest}" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/prefetcharr/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      tap_pkg_rollback prefetcharr || msg_error "Rollback failed"
-      ln -sf /opt/prefetcharr/current/bin/prefetcharr /usr/local/bin/prefetcharr 2>/dev/null || true
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
+  local version="${PREFETCHARR_VERSION:-1.7.1}"
+  case "$requested" in
+  latest)
+    version="latest"
+    ;;
+  *)
+    version="${requested#v}"
+    ;;
+  esac
+
+  # The updater rebuilds the requested official upstream release
+  # off to the side (tagged source tarball over HTTPS, crates.io
+  # fallback), proves the staged binary runs and the process probe
+  # passes after the swap, and on restart/probe failure restores
+  # the previous binary and re-probes it. The operator config is
+  # never touched.
+  msg_info "Updating ${APP} from the official upstream release"
+  if ! $STD "$PREFETCHARR_UPDATER" "$version" </dev/null; then
+    msg_error "${APP} update to ${version} failed; the previous version was left running (see above) or restored by the updater rollback. Check journalctl -u prefetcharr"
     exit 1
   fi
-  ln -sf /opt/prefetcharr/current/bin/prefetcharr /usr/local/bin/prefetcharr
   msg_ok "Updated ${APP} package"
 
   msg_info "Restarting Service"
   if ! systemctl restart prefetcharr; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    if tap_pkg_rollback prefetcharr; then
-      ln -sf /opt/prefetcharr/current/bin/prefetcharr /usr/local/bin/prefetcharr
-      systemctl restart prefetcharr || true
-    else
-      msg_error "Rollback failed; check journalctl -u prefetcharr"
-    fi
+    msg_error "Failed to restart ${APP} after the update; check journalctl -u prefetcharr"
     exit 1
   fi
   msg_ok "Restarted Service"
 
-  # A swapped-in package can pass checksum verification yet exit at
-  # startup (for example when Sonarr becomes unreachable). prefetcharr
-  # binds no socket, so probe the process (service active with the
-  # config file present) before reporting success; on failure roll
-  # back, restart the previous version, and probe that too. The seeded
-  # config under var is never touched by an update or a rollback.
   if prefetcharr_wait_for_running; then
     msg_ok "Updated successfully!"
     exit 0
   fi
-  msg_error "${APP} did not pass the process probe on the updated package; rolling back"
-  if tap_pkg_rollback prefetcharr; then
-    ln -sf /opt/prefetcharr/current/bin/prefetcharr /usr/local/bin/prefetcharr
-    systemctl restart prefetcharr || true
-    if prefetcharr_wait_for_running; then
-      msg_error "Rolled back to the previous ${APP} version (running again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the process probe; check journalctl -u prefetcharr"
-    fi
-  else
-    msg_error "Rollback failed; check journalctl -u prefetcharr"
-  fi
+  msg_error "${APP} did not pass the process probe after the update; check journalctl -u prefetcharr"
   exit 1
 }
 
@@ -169,8 +163,8 @@ description
 
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} There is no web interface and no listening port: prefetcharr is an outbound-only poller (tap port 18045 is reserved in the registry only and binds nothing), so do not expect a local endpoint to open.${CL}"
+echo -e "${INFO}${YW} There is no web interface and no listening port: prefetcharr is an outbound-only poller (port 18045 is reserved in the registry only and binds nothing), so do not expect a local endpoint to open.${CL}"
 echo -e "${INFO}${YW} Configuration: ${PREFETCHARR_CONFIG_FILE} (mode 0600, seeded once under var and preserved across updates). It holds the media-server type/URL/API key and the Sonarr URL/API key; the service runs prefetcharr --config on that file. Edit keys there only, keep the file owner-only, and restart with: systemctl restart prefetcharr. Check the daemon in: journalctl -u prefetcharr${CL}"
 echo -e "${INFO}${YW} Both API keys are operator-supplied at creation time (preset var_prefetcharr_media_server_api_key / var_prefetcharr_sonarr_api_key, or PREFETCHARR_MEDIA_SERVER_API_KEY / PREFETCHARR_SONARR_API_KEY); the installer never prints them and fails closed naming any missing variable. The daemon probes Sonarr at startup and exits when Sonarr is unreachable or the keys are rejected.${CL}"
 echo -e "${INFO}${YW} What it does: prefetcharr polls your media server (Jellyfin, Emby, Plex, or Tautulli) for active TV playback and asks Sonarr to monitor and search upcoming episodes or seasons. Sonarr, the media server, and their download clients are external components and are not bundled here.${CL}"
-echo -e "${INFO}${YW} Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback prefetcharr && systemctl restart prefetcharr${CL}"
+echo -e "${INFO}${YW} Updates rebuild the requested upstream release natively off to the side and roll back to the previous binary if the run probe, restart, or process probe fails (manual rollback: install the previous binary back to ${PREFETCHARR_BIN} and run systemctl restart prefetcharr).${CL}"

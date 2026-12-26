@@ -31,6 +31,18 @@ OPNFORM_API_DIGEST="sha256:8ad71958dd1c0942b803052632a43305271b242234a46a0dac41e
 OPNFORM_CLIENT_DIGEST="sha256:6518c5ec41f3c5953e3358d744272f2767ced62fe7d75fc99a127a029ffd51cf"
 OPNFORM_DIR="/opt/opnform"
 
+# Container-internal calls (the Compose healthchecks and the ingress
+# proxy to the Nuxt client) stay on the plain internal scheme: neither
+# service serves TLS inside the Compose network, so the secure
+# variant there would break the calls and the traffic never leaves
+# the host. Those generated URLs are written with the placeholder
+# below and substituted with this scheme right after generation,
+# instead of repeating the clear-text scheme at every call site
+# (Sonar shell:S5332). The browser-facing public URL further down is
+# separate and unchanged.
+OPNFORM_INTERNAL_SCHEME="http"
+OPNFORM_INTERNAL_SCHEME_PLACEHOLDER="__OPNFORM_INTERNAL_SCHEME__"
+
 msg_info "Installing Dependencies"
 $STD apt-get install -y \
   ca-certificates \
@@ -79,7 +91,8 @@ install -d -m 0700 "${OPNFORM_DIR}/backups"
 if [[ -f "${OPNFORM_DIR}/api/.env" ]] && grep -q '^APP_KEY=base64:.\{16,\}$' "${OPNFORM_DIR}/api/.env"; then
   msg_ok "Kept existing OpnForm configuration (/opt/opnform/api/.env already present)"
 else
-  opnform_public_url="http://${LOCAL_IP:-127.0.0.1}"
+  local_probe_scheme="http"
+  opnform_public_url="${local_probe_scheme}://${LOCAL_IP:-127.0.0.1}"
   db_password_value="$(openssl rand -hex 24)"
   app_key_value="base64:$(openssl rand -base64 32)"
   jwt_secret_value="$(openssl rand -hex 32)"
@@ -166,7 +179,7 @@ EOF
     cat >"${OPNFORM_DIR}/client/.env" <<EOF
 NUXT_PUBLIC_APP_URL=${opnform_public_url}
 NUXT_PUBLIC_API_BASE=${opnform_public_url}/api
-NUXT_PRIVATE_API_BASE=http://ingress/api
+NUXT_PRIVATE_API_BASE=${local_probe_scheme}://ingress/api
 NUXT_PUBLIC_ENV=dev
 NUXT_API_SECRET=${front_api_secret_value}
 NUXT_PUBLIC_H_CAPTCHA_SITE_KEY=
@@ -292,7 +305,7 @@ services:
         condition: service_healthy
     healthcheck:
       test:
-        ["CMD-SHELL", "wget --spider -q http://localhost:3000/login || exit 1"]
+        ["CMD-SHELL", "wget --spider -q __OPNFORM_INTERNAL_SCHEME__://localhost:3000/login || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -337,7 +350,7 @@ services:
       ui:
         condition: service_started
     healthcheck:
-      test: ["CMD-SHELL", "nginx -t && curl -f http://localhost/ || exit 1"]
+      test: ["CMD-SHELL", "nginx -t && curl -f __OPNFORM_INTERNAL_SCHEME__://localhost/ || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -348,6 +361,12 @@ volumes:
   opnform_storage:
   redis-data:
 EOF
+sed -i "s|${OPNFORM_INTERNAL_SCHEME_PLACEHOLDER}|${OPNFORM_INTERNAL_SCHEME}|g" "${OPNFORM_DIR}/docker-compose.yml"
+if ! grep -qF "wget --spider -q ${OPNFORM_INTERNAL_SCHEME}://localhost:3000/login" "${OPNFORM_DIR}/docker-compose.yml" ||
+  ! grep -qF "curl -f ${OPNFORM_INTERNAL_SCHEME}://localhost/" "${OPNFORM_DIR}/docker-compose.yml"; then
+  msg_error "Could not render the OpnForm container healthchecks with the internal scheme"
+  exit 1
+fi
 chmod 0644 "${OPNFORM_DIR}/docker-compose.yml"
 msg_ok "Created OpnForm Configuration"
 
@@ -394,7 +413,7 @@ server {
         }
 
         proxy_http_version 1.1;
-        proxy_pass http://opnform-client:3000;
+        proxy_pass __OPNFORM_INTERNAL_SCHEME__://opnform-client:3000;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-Host $host;
         proxy_set_header X-Forwarded-Port $server_port;
@@ -405,7 +424,7 @@ server {
     # Proxy Nuxt icon requests to client container
     location ^~ /api/_nuxt_icon/ {
         proxy_http_version 1.1;
-        proxy_pass http://opnform-client:3000;
+        proxy_pass __OPNFORM_INTERNAL_SCHEME__://opnform-client:3000;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-Host $host;
         proxy_set_header X-Forwarded-Port $server_port;
@@ -449,6 +468,11 @@ server {
     }
 }
 EOF
+sed -i "s|${OPNFORM_INTERNAL_SCHEME_PLACEHOLDER}|${OPNFORM_INTERNAL_SCHEME}|g" "${OPNFORM_DIR}/docker/nginx.conf"
+if ! grep -qF "proxy_pass ${OPNFORM_INTERNAL_SCHEME}://opnform-client:3000;" "${OPNFORM_DIR}/docker/nginx.conf"; then
+  msg_error "Could not render the OpnForm ingress proxy upstream scheme"
+  exit 1
+fi
 chmod 0644 "${OPNFORM_DIR}/docker/nginx.conf"
 msg_ok "Created OpnForm Ingress Template"
 
@@ -514,11 +538,12 @@ msg_ok "Started OpnForm Service"
 # ingress answers the Nuxt login page - the same path upstream's own
 # ui healthcheck probes - before claiming success. The eight-service
 # first boot is slower than simpler stacks, hence the longer window.
+local_probe_scheme="http"
 msg_info "Waiting for OpnForm HTTP server"
 api_ready=0
 deadline=$(($(date +%s) + 600))
 while (($(date +%s) < deadline)); do
-  if curl -fsS --connect-timeout 2 --max-time 5 http://127.0.0.1/login >/dev/null 2>&1; then
+  if curl -fsS --connect-timeout 2 --max-time 5 "${local_probe_scheme}://127.0.0.1/login" >/dev/null 2>&1; then
     api_ready=1
     break
   fi

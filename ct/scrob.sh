@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
+# shellcheck disable=SC1090
 source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
@@ -63,6 +64,16 @@ function update_script() {
 
   msg_info "Checking for Updates"
   cd /opt/scrob || exit
+  # This updater runs as root but the checkout is owned by the scrob
+  # user; without safe.directory Git refuses the repo as dubious
+  # ownership before the services are ever stopped. Set it here too so
+  # installs made before the installer registered it self-heal.
+  # --add only when absent: the replacing form alone destroys any other
+  # safe.directory entries (and fails outright with two or more),
+  # silently leaving the checkout unregistered.
+  if ! git config --system --get-all safe.directory 2>/dev/null | grep -Fxq /opt/scrob; then
+    git config --system --add safe.directory /opt/scrob 2>/dev/null || true
+  fi
   CURRENT_COMMIT=$(git rev-parse HEAD)
   $STD git fetch --tags --quiet origin
   LATEST_TAG=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
@@ -119,21 +130,23 @@ function update_script() {
 
   msg_info "Building Frontend"
   cd /opt/scrob/frontend || exit
-  $STD npm ci || exit 1
+  $STD npm ci --ignore-scripts --no-audit --no-fund || exit 1
   $STD npm run build || exit 1
   $STD npm prune --omit=dev || exit 1
   msg_ok "Built Frontend"
 
   msg_info "Restoring Configuration"
-  if [[ "${backup_valid}" -eq 1 ]]; then
-    if ! cp /opt/scrob_env_backup /opt/scrob/.env; then
-      # Retain the backup and skip the completion marker: the EXIT handler
-      # restarts the services, and a retry must re-run the update rather
-      # than report "No update required" with configuration unrestored.
-      backup_valid=0
-      msg_error "Failed to restore configuration; backup retained at /opt/scrob_env_backup"
-      exit 1
-    fi
+  # Combined backup-valid and copy-success checks into one condition so
+  # the nested if does not need a second level. On copy failure the
+  # backup is retained and no completion marker is written: the EXIT
+  # handler restarts the services, and a retry must re-run the update
+  # rather than report "No update required" with configuration
+  # unrestored.
+  if [[ "${backup_valid}" -eq 1 ]] && ! cp /opt/scrob_env_backup /opt/scrob/.env; then
+    backup_valid=0
+    msg_error "Failed to restore configuration; backup retained at /opt/scrob_env_backup"
+    exit 1
+  elif [[ "${backup_valid}" -eq 1 ]]; then
     rm -f /opt/scrob_env_backup
     backup_valid=0
   fi

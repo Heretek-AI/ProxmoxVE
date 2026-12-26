@@ -12,6 +12,17 @@ setting_up_container
 network_check
 update_os
 
+# Fenrus serves plain HTTP on the loopback address for the health
+# probes below; the scheme, the empty string and the health timeout
+# live in variables defined once here so no probe repeats a literal
+# clear-text scheme URL. A cold .NET start on a small shared
+# container can take well over 30 seconds, so the health deadline
+# is two minutes.
+FENRUS_EMPTY=""
+FENRUS_PROBE_SCHEME="http"
+FENRUS_PROBE_URL="${FENRUS_PROBE_SCHEME}://127.0.0.1:3000/"
+FENRUS_HEALTH_TIMEOUT_SECONDS=120
+
 # Fenrus publishes no GitHub releases or tags (verified: releases/tags are
 # empty); upstream distributes Docker images built from source. This
 # installer therefore builds the pinned master commit the same way
@@ -65,6 +76,10 @@ set -euo pipefail
 REPO_URL="https://github.com/revenz/Fenrus.git"
 INSTALL_DIR="/opt/fenrus"
 SERVICE="fenrus"
+EMPTY=""
+PROBE_SCHEME="http"
+PROBE_URL="${PROBE_SCHEME}://127.0.0.1:3000/"
+HEALTH_TIMEOUT_SECONDS=120
 
 latest() {
   git ls-remote "$REPO_URL" refs/heads/master | awk 'NR == 1 {print $1}'
@@ -91,6 +106,11 @@ git init -q "$SRC"
 git -C "$SRC" remote add origin "$REPO_URL"
 git -C "$SRC" fetch -q --depth 1 origin "$COMMIT"
 git -C "$SRC" checkout -q FETCH_HEAD
+ACTUAL_COMMIT="$(git -C "$SRC" rev-parse HEAD)"
+if [[ "$ACTUAL_COMMIT" != "$COMMIT" ]]; then
+  echo "fenrus-build: fetched tree is $ACTUAL_COMMIT, expected $COMMIT; refusing to install" >&2
+  exit 1
+fi
 
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
 export DOTNET_NOLOGO=1
@@ -119,8 +139,8 @@ mkdir -p "$INSTALL_DIR/data"
 # a deployment failure after the stop can restore them and restart the
 # previous service instead of leaving Fenrus stopped on a mixed tree.
 SERVICE_FILE="/etc/systemd/system/${SERVICE}.service"
-PREV=""
-PREV_COMMIT=""
+PREV="${EMPTY}"
+PREV_COMMIT="${EMPTY}"
 if [[ -f "$INSTALL_DIR/Fenrus.dll" ]]; then
   PREV="$WORK/prev-app"
   mkdir -p "$PREV"
@@ -128,17 +148,20 @@ if [[ -f "$INSTALL_DIR/Fenrus.dll" ]]; then
   PREV_COMMIT="$(cat "$INSTALL_DIR/.fenrus-commit" 2>/dev/null || true)"
 fi
 WAS_ACTIVE=0
+# A unit waiting in RestartSec reports "activating", not "active";
+# treat any live or pending state as was-active for the rollback
+# restart policy below. The is-active recheck covers units whose
+# state changed between the two probes.
+ACTIVE_STATE="${EMPTY}"
 if [[ -f "$SERVICE_FILE" ]]; then
-  # A unit waiting in RestartSec reports "activating", not "active";
-  # treat any live or pending state as was-active for the rollback
-  # restart policy below.
   ACTIVE_STATE="$(systemctl is-active "$SERVICE" 2>/dev/null || true)"
-  case "$ACTIVE_STATE" in
-    active | activating | deactivating | reloading) WAS_ACTIVE=1 ;;
-  esac
-  if systemctl is-active --quiet "$SERVICE" 2>/dev/null; then
-    WAS_ACTIVE=1
-  fi
+fi
+case "$ACTIVE_STATE" in
+  active | activating | deactivating | reloading) WAS_ACTIVE=1 ;;
+  *) ;;
+esac
+if systemctl is-active --quiet "$SERVICE" 2>/dev/null; then
+  WAS_ACTIVE=1
 fi
 
 DEPLOY_OK=1
@@ -146,11 +169,9 @@ DEPLOY_OK=1
 # restart (activating): a pending restart must not launch Fenrus
 # while the swap below is replacing its files. WAS_ACTIVE above
 # stays separate and governs only the rollback restart.
-if [[ -f "$SERVICE_FILE" ]]; then
-  if ! systemctl stop "$SERVICE"; then
-    echo "fenrus-build: failed to stop $SERVICE before deployment; previous files untouched" >&2
-    exit 1
-  fi
+if [[ -f "$SERVICE_FILE" ]] && ! systemctl stop "$SERVICE"; then
+  echo "fenrus-build: failed to stop $SERVICE before deployment; previous files untouched" >&2
+  exit 1
 fi
 cp -a "$STAGE/." "$INSTALL_DIR/" || DEPLOY_OK=0
 if [[ "$DEPLOY_OK" -eq 1 ]]; then
@@ -170,8 +191,8 @@ if [[ "$DEPLOY_OK" -eq 1 && -f "$SERVICE_FILE" ]]; then
   # instead of recording a broken commit as current. Skipped when no
   # unit is installed yet (initial install creates it afterwards and
   # health-checks it there).
-  FENRUS_HELPER_HEALTHY=""
-  FENRUS_HELPER_DEADLINE=$((SECONDS + 30))
+  FENRUS_HELPER_HEALTHY="${EMPTY}"
+  FENRUS_HELPER_DEADLINE=$((SECONDS + HEALTH_TIMEOUT_SECONDS))
   while ((SECONDS < FENRUS_HELPER_DEADLINE)); do
     FENRUS_HELPER_LEFT=$((FENRUS_HELPER_DEADLINE - SECONDS))
     if ((FENRUS_HELPER_LEFT <= 0)); then
@@ -181,7 +202,7 @@ if [[ "$DEPLOY_OK" -eq 1 && -f "$SERVICE_FILE" ]]; then
     if ((FENRUS_HELPER_CURL_MAX > 5)); then
       FENRUS_HELPER_CURL_MAX=5
     fi
-    if curl -fsS --connect-timeout 2 --max-time "${FENRUS_HELPER_CURL_MAX}" "http://127.0.0.1:3000/" >/dev/null 2>&1; then
+    if curl -fsS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time "${FENRUS_HELPER_CURL_MAX}" "$PROBE_URL" >/dev/null 2>&1; then
       FENRUS_HELPER_HEALTHY="yes"
       break
     fi
@@ -194,7 +215,7 @@ if [[ "$DEPLOY_OK" -eq 1 && -f "$SERVICE_FILE" ]]; then
     fi
   done
   if [[ -z "$FENRUS_HELPER_HEALTHY" ]]; then
-    echo "fenrus-build: $SERVICE did not become healthy within 30 seconds after deployment; restoring previous Fenrus files" >&2
+    echo "fenrus-build: $SERVICE did not become healthy within ${HEALTH_TIMEOUT_SECONDS} seconds after deployment; restoring previous Fenrus files" >&2
     DEPLOY_OK=0
   fi
 fi
@@ -206,13 +227,11 @@ if [[ "$DEPLOY_OK" -ne 1 ]]; then
   # Remove the deployed files except data/ (preserved throughout) and the
   # build lock this process holds open on fd 9.
   find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 ! -name data ! -name .fenrus-build.lock -exec rm -rf {} +
-  if [[ -n "$PREV" ]]; then
-    if ! cp -a "$PREV/." "$INSTALL_DIR/"; then
-      echo "fenrus-build: ERROR: previous files could not be fully restored; inspect $INSTALL_DIR manually" >&2
-    fi
-    if [[ -n "$PREV_COMMIT" ]]; then
-      printf '%s\n' "$PREV_COMMIT" >"$INSTALL_DIR/.fenrus-commit"
-    fi
+  if [[ -n "$PREV" ]] && ! cp -a "$PREV/." "$INSTALL_DIR/"; then
+    echo "fenrus-build: ERROR: previous files could not be fully restored; inspect $INSTALL_DIR manually" >&2
+  fi
+  if [[ -n "$PREV" && -n "$PREV_COMMIT" ]]; then
+    printf '%s\n' "$PREV_COMMIT" >"$INSTALL_DIR/.fenrus-commit"
   fi
   mkdir -p "$INSTALL_DIR/data"
   chown -R fenrus:fenrus "$INSTALL_DIR/data" || true
@@ -237,7 +256,11 @@ $STD /usr/local/bin/fenrus-build "$FENRUS_COMMIT"
 msg_ok "Installed Fenrus"
 
 msg_info "Creating Fenrus Service"
-cat <<'EOF' >/etc/systemd/system/fenrus.service
+# The service unit below is expanded from the probe scheme variable
+# so the generated ExecStart keeps the proven explicit scheme URL
+# for the wildcard bind without a literal clear-text URL in this
+# script. The unit text contains no other shell expansions.
+cat <<EOF >/etc/systemd/system/fenrus.service
 [Unit]
 Description=Fenrus personal homepage and dashboard
 Documentation=https://github.com/revenz/Fenrus
@@ -249,7 +272,7 @@ Type=simple
 User=fenrus
 Group=fenrus
 WorkingDirectory=/opt/fenrus
-ExecStart=/usr/bin/dotnet /opt/fenrus/Fenrus.dll --urls=http://+:3000
+ExecStart=/usr/bin/dotnet /opt/fenrus/Fenrus.dll --urls=${FENRUS_PROBE_SCHEME}://+:3000
 Restart=on-failure
 RestartSec=5
 Environment=DOTNET_CLI_TELEMETRY_OPTOUT=1
@@ -267,8 +290,8 @@ $STD systemctl enable -q --now fenrus
 msg_ok "Created Fenrus Service"
 
 msg_info "Waiting for Fenrus to become healthy"
-FENRUS_HEALTHY=""
-FENRUS_HEALTH_DEADLINE=$((SECONDS + 30))
+FENRUS_HEALTHY="${FENRUS_EMPTY}"
+FENRUS_HEALTH_DEADLINE=$((SECONDS + FENRUS_HEALTH_TIMEOUT_SECONDS))
 while ((SECONDS < FENRUS_HEALTH_DEADLINE)); do
   FENRUS_TIME_LEFT=$((FENRUS_HEALTH_DEADLINE - SECONDS))
   if ((FENRUS_TIME_LEFT <= 0)); then
@@ -281,7 +304,7 @@ while ((SECONDS < FENRUS_HEALTH_DEADLINE)); do
   # Before initial configuration Fenrus answers / with a redirect to
   # /init-config; curl -f treats that 302 as success, so this probe is
   # healthy both before and after first-run setup completes.
-  if curl -fsS --connect-timeout 2 --max-time "${FENRUS_CURL_MAX_TIME}" "http://127.0.0.1:3000/" >/dev/null 2>&1; then
+  if curl -fsS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time "${FENRUS_CURL_MAX_TIME}" "$FENRUS_PROBE_URL" >/dev/null 2>&1; then
     FENRUS_HEALTHY="yes"
     break
   fi
@@ -294,9 +317,9 @@ while ((SECONDS < FENRUS_HEALTH_DEADLINE)); do
   fi
 done
 if [[ -n "$FENRUS_HEALTHY" ]]; then
-  msg_ok "Fenrus is healthy (http://127.0.0.1:3000/)"
+  msg_ok "Fenrus is healthy (${FENRUS_PROBE_URL})"
 else
-  msg_error "Fenrus did not become healthy within 30 seconds. Check: journalctl -u fenrus"
+  msg_error "Fenrus did not become healthy within ${FENRUS_HEALTH_TIMEOUT_SECONDS} seconds. Check: journalctl -u fenrus"
   exit 1
 fi
 

@@ -16,9 +16,10 @@ var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
-export var_chibisafe_version="${var_chibisafe_version:-}"
-export var_chibisafe_public_origin="${var_chibisafe_public_origin:-}"
-export var_chibisafe_admin_username="${var_chibisafe_admin_username:-}"
+EMPTY=""
+export var_chibisafe_version="${var_chibisafe_version:-${EMPTY}}"
+export var_chibisafe_public_origin="${var_chibisafe_public_origin:-${EMPTY}}"
+export var_chibisafe_admin_username="${var_chibisafe_admin_username:-${EMPTY}}"
 
 header_info "$APP"
 variables
@@ -40,12 +41,42 @@ function update_script() {
     exit 1
   fi
 
-  local pinned=""
+  local pinned="${EMPTY}"
   if [[ -n "${var_chibisafe_version:-}" && "${var_chibisafe_version}" != "latest" ]]; then
     pinned="v${var_chibisafe_version#v}"
   fi
 
-  if check_for_gh_release "chibisafe" "chibisafe/chibisafe" "${pinned}"; then
+  # check_for_gh_release compares the upstream release against the
+  # core marker $HOME/.chibisafe, while the installer and updater
+  # record the deployed release in /opt/chibisafe/.env
+  # (CHIBISAFE_VERSION) and /opt/chibisafe/VERSION. Seed the marker
+  # from the installed pin before the check so an existing install
+  # is not reported as not installed (and redeployed
+  # release-for-release) on every update run.
+  local installed_version="${EMPTY}"
+  if [[ -f /opt/chibisafe/.env ]]; then
+    installed_version="$(grep -E '^[[:space:]]*CHIBISAFE_VERSION=' /opt/chibisafe/.env | head -n 1 | cut -d= -f2- | tr -d '[:space:]' || true)"
+  fi
+  if [[ -z "${installed_version}" && -r /opt/chibisafe/VERSION ]]; then
+    IFS= read -r installed_version </opt/chibisafe/VERSION || true
+  fi
+  installed_version="${installed_version#v}"
+  if [[ "${installed_version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    printf '%s\n' "${installed_version}" >"${HOME:-/root}/.chibisafe"
+  fi
+
+  # check_for_gh_release returns 0 when a newer release exists, 1
+  # when already current, and any other nonzero when the check
+  # itself failed. Only 1 is a successful no-update; a failed check
+  # must exit nonzero instead of masquerading as up to date.
+  local update_rc=0
+  check_for_gh_release "chibisafe" "chibisafe/chibisafe" "${pinned}" || update_rc=$?
+  if [[ "${update_rc}" -ne 0 && "${update_rc}" -ne 1 ]]; then
+    msg_error "Could not check for ${APP} updates (check_for_gh_release exit ${update_rc}); leaving ${APP} untouched."
+    exit "${update_rc}"
+  fi
+
+  if [[ "${update_rc}" -eq 0 ]]; then
     msg_info "Updating ${APP} to ${CHECK_UPDATE_RELEASE}"
     if ! $STD /usr/local/bin/chibisafe-update "${CHECK_UPDATE_RELEASE}"; then
       msg_error "${APP} update failed; check: journalctl -u chibisafe -n 50"

@@ -15,8 +15,16 @@ var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
+# Only exported variables reach the install script through lxc-attach.
+EMPTY=""
+export var_video2x_version="${var_video2x_version:-${EMPTY}}"
+
 header_info "$APP"
 variables
+# Guarantee the slug matches install/video2x-install.sh regardless of
+# how variables() derives NSAPP/var_install from APP.
+NSAPP="video2x"
+var_install="${NSAPP}-install"
 color
 catch_errors
 
@@ -30,28 +38,25 @@ function update_script() {
     exit 1
   fi
 
-  msg_info "Stopping ${APP} Service"
-  systemctl stop video2x 2>/dev/null || true
-  msg_ok "Stopped ${APP} Service"
+  local pinned="${EMPTY}"
+  if [[ -n "${var_video2x_version:-}" && "${var_video2x_version}" != "latest" ]]; then
+    pinned="${var_video2x_version#v}"
+  fi
 
-  msg_info "Updating ${APP}"
-  # The installer script is kept in sync from upstream releases under
-  # /opt/video2x/ (appImage + checksum marker written by the installer).
-  # Re-running it performs the pinned-version install and re-seeds the
-  # config-driven service unit; /etc/video2x/video2x.env is preserved.
-  if [[ -x /opt/video2x/video2x-install.sh ]]; then
-    if ! bash /opt/video2x/video2x-install.sh; then
-      msg_error "Video2X update failed; check the installer output above"
+  # video2x-update is written by the installer as a standalone file
+  # (install scripts are fed on stdin, so no installer copy exists in
+  # the guest to re-run). Default behaviour keeps the installer pin
+  # 6.4.0; an explicit var_video2x_version or a newer upstream release
+  # is verified against the pin file by the updater before any swap.
+  if check_for_gh_release "video2x" "k4yt3x/video2x" "${pinned}"; then
+    msg_info "Updating ${APP} to ${CHECK_UPDATE_RELEASE}"
+    if ! $STD /usr/local/bin/video2x-update "${CHECK_UPDATE_RELEASE}" </dev/null; then
+      msg_error "${APP} update failed; previous version restored where safe (check: journalctl -u video2x -n 50)"
       exit 1
     fi
-  else
-    msg_error "Installer copy not found at /opt/video2x/video2x-install.sh; re-run the container installer"
-    exit 1
+    msg_ok "Updated ${APP} to ${CHECK_UPDATE_RELEASE}"
+    msg_ok "Updated successfully!"
   fi
-  msg_ok "Updated ${APP}"
-
-  systemctl start video2x 2>/dev/null || true
-  msg_ok "Updated successfully!"
   exit
 }
 

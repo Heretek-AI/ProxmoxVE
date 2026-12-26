@@ -299,10 +299,32 @@ wait_for_ready() {
 
 version="${requested}"
 if [[ "${requested}" == "latest" ]]; then
+  # Resolve through the official GitHub API first. If that call fails
+  # outright (network error, or the unauthenticated API rate limit
+  # tripped on a shared egress IP), fall back to the
+  # releases/latest redirect, which needs no API quota: answer the
+  # HEAD request and read the tag out of its Location header. Both
+  # probes are guarded so a failed resolution stays a reported,
+  # handled failure below instead of a silent set -e exit from the
+  # unassigned command substitution. When neither probe yields a
+  # release, the run is a no-op success on the installed pin rather
+  # than a failed update: nothing has been touched yet, and the
+  # installed release keeps serving.
   version="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
     --retry 3 --connect-timeout 30 --max-time 60 \
     https://api.github.com/repos/appsmithorg/appsmith/releases/latest |
-    jq -r '.tag_name // empty')"
+    jq -r '.tag_name // empty' 2>/dev/null)" || version=""
+  if [[ ! "${version}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    version="$(curl -fsSI --proto '=https' --proto-redir '=https' --tlsv1.2 \
+      --retry 3 --connect-timeout 30 --max-time 60 \
+      https://github.com/appsmithorg/appsmith/releases/latest 2>/dev/null |
+      grep -i '^location:' | head -n 1 |
+      sed -E 's|.*/tag/([^[:space:]]+).*|\1|' | tr -d '\r')" || version=""
+  fi
+  if [[ ! "${version}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "Could not resolve the latest Appsmith release; leaving ${current} unchanged"
+    exit 0
+  fi
 else
   case "${version}" in
     v*) : ;;
@@ -324,18 +346,18 @@ if [[ "${version}" == "${current}" ]]; then
   # previous attempt left this pin installed without a running stack,
   # so restart it once instead of reporting success for a stack that
   # is not running.
-  if systemctl is-active --quiet appsmith 2>/dev/null; then
-    if ! appsmith_healthy; then
-      echo "Appsmith ${version} is installed but not healthy; restarting once"
-      systemctl restart appsmith || {
-        echo "ERROR: restarting the appsmith service failed; see journalctl -u appsmith" >&2
-        exit 1
-      }
-      wait_for_ready || {
-        echo "ERROR: Appsmith ${version} did not become healthy after restart; see journalctl -u appsmith" >&2
-        exit 1
-      }
-    fi
+  if systemctl is-active --quiet appsmith 2>/dev/null && ! appsmith_healthy; then
+    echo "Appsmith ${version} is installed but not healthy; restarting once"
+    systemctl restart appsmith || {
+      echo "ERROR: restarting the appsmith service failed; see journalctl -u appsmith" >&2
+      exit 1
+    }
+    wait_for_ready || {
+      echo "ERROR: Appsmith ${version} did not become healthy after restart; see journalctl -u appsmith" >&2
+      exit 1
+    }
+    echo "Appsmith ${version} is already installed and healthy"
+  elif systemctl is-active --quiet appsmith 2>/dev/null; then
     echo "Appsmith ${version} is already installed and healthy"
   elif systemctl is-failed --quiet appsmith 2>/dev/null; then
     echo "Appsmith ${version} is installed but the service is in a failed state; restarting once"
@@ -368,21 +390,19 @@ fi
 token="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
   --retry 3 --connect-timeout 30 --max-time 60 \
   'https://auth.docker.io/token?service=registry.docker.io&scope=repository:appsmith/appsmith-ce:pull' |
-  jq -r '.token // empty')" || {
-    echo "ERROR: could not obtain a Docker Hub pull token; leaving ${current} unchanged" >&2
-    exit 1
-  }
+  jq -r '.token // empty' 2>/dev/null)" || token=""
+if [[ -z "${token}" ]]; then
+  echo "ERROR: could not obtain a Docker Hub pull token; leaving ${current} unchanged" >&2
+  exit 1
+fi
 digest="$(curl -fsSI --proto '=https' --proto-redir '=https' --tlsv1.2 \
   --retry 3 --connect-timeout 30 --max-time 60 \
   -H "Authorization: Bearer ${token}" \
   -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json' \
   "https://registry-1.docker.io/v2/appsmith/appsmith-ce/manifests/${version}" |
-  grep -i '^docker-content-digest:' | head -n 1 | awk '{print $2}' | tr -d '\r')" || {
-    echo "ERROR: could not read the Docker Hub manifest for Appsmith ${version}; leaving ${current} unchanged" >&2
-    exit 1
-  }
+  grep -i '^docker-content-digest:' | head -n 1 | awk '{print $2}' | tr -d '\r')" || digest=""
 [[ "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]] || {
-  echo "ERROR: unexpected Docker Hub digest for Appsmith ${version}; leaving ${current} unchanged" >&2
+  echo "ERROR: could not read a valid Docker Hub digest for Appsmith ${version}; leaving ${current} unchanged" >&2
   exit 1
 }
 
@@ -424,20 +444,21 @@ if systemctl is-active --quiet appsmith 2>/dev/null || systemctl is-failed --qui
   start_after_update=1
 fi
 
-if [[ "${start_after_update}" == 1 ]]; then
-  if ! systemctl restart appsmith; then
-    # The pin already points at the new release; restore the old one
-    # so a retry of this target re-enters the upgrade path instead of
-    # stranding the target pin on a service that never started.
-    if stop_stack; then
-      stop_note="the stack was stopped"
-    else
-      stop_note="stopping the stack failed (the new release may still be running)"
-    fi
-    restore_pin
-    echo "ERROR: restarting the appsmith service on ${version} failed; ${stop_note} and the ${current} pin restored in ${env_file}; see journalctl -u appsmith" >&2
-    exit 1
+if [[ "${start_after_update}" == 1 ]] && ! systemctl restart appsmith; then
+  # The pin already points at the new release; restore the old one
+  # so a retry of this target re-enters the upgrade path instead of
+  # stranding the target pin on a service that never started. This
+  # branch is only reached when start_after_update is 1, so the
+  # restart failure is the sole reason control is here.
+  stop_note="the stack was stopped"
+  if ! stop_stack; then
+    stop_note="stopping the stack failed (the new release may still be running)"
   fi
+  restore_pin
+  echo "ERROR: restarting the appsmith service on ${version} failed; ${stop_note} and the ${current} pin restored in ${env_file}; see journalctl -u appsmith" >&2
+  exit 1
+fi
+if [[ "${start_after_update}" == 1 ]]; then
   if ! wait_for_ready; then
     # The new release booted far enough to be restarted but never became
     # healthy. Stop it so it cannot keep writing (Compose containers
@@ -447,9 +468,8 @@ if [[ "${start_after_update}" == 1 ]]; then
     # may already have run, in which case the previous release cannot
     # read the stacks data. Only claim the stack was stopped when the
     # cleanup actually succeeded.
-    if stop_stack; then
-      stop_note="the stack was stopped and the ${current} pin restored in ${env_file}"
-    else
+    stop_note="the stack was stopped and the ${current} pin restored in ${env_file}"
+    if ! stop_stack; then
       stop_note="stopping the stack failed (the new release may still be running) and the ${current} pin was restored in ${env_file}; stop the stack manually with: docker compose -f ${compose_file} stop"
     fi
     restore_pin

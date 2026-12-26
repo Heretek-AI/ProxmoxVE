@@ -86,13 +86,162 @@ ln -sf "${VIDEO2X_HOME}/app/usr/bin/video2x" "${VIDEO2X_BIN_DIR}/video2x"
 chmod 755 "${VIDEO2X_HOME}/app/usr/bin/video2x"
 printf '%s\n' "${VIDEO2X_VERSION}" >"${VIDEO2X_HOME}/VERSION"
 printf '%s\n' "${VIDEO2X_APPIMAGE_SHA256}" >"${VIDEO2X_HOME}/APPIMAGE_SHA256"
-# Keep a copy of this installer for /usr/bin/update (update_script re-runs it).
-INSTALLER_SRC="${BASH_SOURCE[0]:-}"
-if [[ -n "${INSTALLER_SRC}" ]] && [[ -f "${INSTALLER_SRC}" ]]; then
-  cp -a "${INSTALLER_SRC}" "${VIDEO2X_HOME}/video2x-install.sh"
-  chmod 755 "${VIDEO2X_HOME}/video2x-install.sh"
-fi
 msg_ok "Installed Video2X ${VIDEO2X_VERSION}"
+
+# --- Updater ----------------------------------------------------------------
+# video2x-update [latest | X.Y.Z]: standalone updater for /usr/bin/update.
+# It must not source FUNCTIONS_FILE_PATH or this installer: install scripts
+# are fed to the guest on stdin by the host launcher (BASH_SOURCE points at
+# stdin, not a real file), so a stored copy of this installer never exists
+# and would fail without the host-injected functions anyway. The updater is
+# therefore written as a self-contained file here, exactly like the
+# atuin/blinko updaters, and ct/video2x.sh delegates to it. An explicit
+# version requires its pinned SHA-256 (VIDEO2X_UPDATE_SHA256_<version>) in
+# an operator-edited /etc/video2x/video2x-update-pins file; 'latest' is
+# resolved from the GitHub release API and verified against a pin as well
+# unless VIDEO2X_UPDATE_ALLOW_UNPINNED=1. The operator config
+# (/etc/video2x/video2x.env) and the staged service wrapper are untouched.
+msg_info "Creating Video2X Updater"
+cat <<'VUPDATE' >/usr/local/bin/video2x-update
+#!/usr/bin/env bash
+# Usage: video2x-update [latest | X.Y.Z]
+set -euo pipefail
+exec </dev/null
+EMPTY=""
+VIDEO2X_HOME="${VIDEO2X_HOME:-/opt/video2x}"
+VIDEO2X_BIN_DIR="${VIDEO2X_BIN_DIR:-/usr/local/bin}"
+LOCK_FILE="${VIDEO2X_UPDATE_LOCK_FILE:-/var/lock/video2x-update.lock}"
+PINS_FILE="${VIDEO2X_UPDATE_PINS_FILE:-/etc/video2x/video2x-update-pins}"
+DEFAULT_VERSION="6.4.0"
+DEFAULT_SHA256="8238fc38325107f0a08a140d069baee3db80c5ac7470b0a516cc683183f5f92d"
+requested="${1:-latest}"
+if [[ "${requested}" == "latest" ]]; then
+  tag="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 https://api.github.com/repos/k4yt3x/video2x/releases/latest | sed -n 's/^[[:space:]]*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+  version="${tag#v}"
+  if [[ ! "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "ERROR: could not resolve the latest Video2X release tag" >&2
+    exit 1
+  fi
+else
+  version="${requested#v}"
+  if [[ ! "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "ERROR: invalid Video2X version: ${requested} (expect latest or X.Y.Z)" >&2
+    exit 1
+  fi
+fi
+# Resolve the expected SHA-256: the built-in pin for the default release,
+# otherwise an operator pin file line VIDEO2X_UPDATE_SHA256_<X_Y_Z>=<sha>.
+expected_sha="${EMPTY}"
+if [[ "${version}" == "${DEFAULT_VERSION}" ]]; then
+  expected_sha="${DEFAULT_SHA256}"
+fi
+pin_key="VIDEO2X_UPDATE_SHA256_$(printf '%s' "${version}" | tr '.' '_')"
+pin_val="${EMPTY}"
+if [[ -f "${PINS_FILE}" ]]; then
+  pin_val="$(grep -E "^${pin_key}=" "${PINS_FILE}" 2>/dev/null | head -n 1 | cut -d= -f2- || true)"
+fi
+if [[ "${pin_val}" =~ ^[0-9a-f]{64}$ ]]; then
+  expected_sha="${pin_val}"
+fi
+if [[ -z "${expected_sha}" && "${VIDEO2X_UPDATE_ALLOW_UNPINNED:-}" != "1" ]]; then
+  echo "ERROR: no SHA-256 pin for Video2X ${version}; add ${pin_key}=<sha256> to ${PINS_FILE} or set VIDEO2X_UPDATE_ALLOW_UNPINNED=1" >&2
+  exit 1
+fi
+current="${EMPTY}"
+if [[ -f "${VIDEO2X_HOME}/VERSION" ]]; then
+  current="$(tr -d '[:space:]' <"${VIDEO2X_HOME}/VERSION")"
+fi
+appimage_url="https://github.com/k4yt3x/video2x/releases/download/${version}/Video2X-x86_64.AppImage"
+if [[ "${current}" == "${version}" && -n "${expected_sha}" ]]; then
+  echo "Video2X ${version} already installed"
+  tmpdir="$(mktemp -d)"
+  trap 'rm -rf "${tmpdir}"; exec 9>&- || true' EXIT
+  exec 9>"${LOCK_FILE}"
+  if ! flock -n 9; then
+    echo "ERROR: another video2x-update is already running" >&2
+    exit 1
+  fi
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 600 -o "${tmpdir}/Video2X-x86_64.AppImage" "${appimage_url}"
+  actual="$(sha256sum "${tmpdir}/Video2X-x86_64.AppImage" | awk '{print $1}')"
+  if [[ "${actual}" != "${expected_sha}" ]]; then
+    echo "ERROR: checksum mismatch for installed ${version}; refusing to proceed" >&2
+    exit 1
+  fi
+  echo "Video2X ${version} verified (SHA-256 OK); nothing to change"
+  exit 0
+fi
+exec 9>"${LOCK_FILE}"
+if ! flock -n 9; then
+  echo "ERROR: another video2x-update is already running" >&2
+  exit 1
+fi
+tmpdir="$(mktemp -d)"
+trap 'rm -rf "${tmpdir}"; exec 9>&- || true' EXIT
+curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 600 -o "${tmpdir}/Video2X-x86_64.AppImage" "${appimage_url}"
+actual="$(sha256sum "${tmpdir}/Video2X-x86_64.AppImage" | awk '{print $1}')"
+if [[ -n "${expected_sha}" && "${actual}" != "${expected_sha}" ]]; then
+  echo "ERROR: Video2X AppImage checksum mismatch (expected ${expected_sha}, got ${actual})" >&2
+  exit 1
+fi
+chmod +x "${tmpdir}/Video2X-x86_64.AppImage"
+extract_dir="${tmpdir}/extract"
+mkdir -p "${extract_dir}"
+if ! (cd "${extract_dir}" && "${tmpdir}/Video2X-x86_64.AppImage" --appimage-extract >/dev/null 2>&1); then
+  echo "ERROR: Video2X AppImage extraction failed" >&2
+  exit 1
+fi
+app_root="${extract_dir}/squashfs-root"
+if [[ ! -x "${app_root}/usr/bin/video2x" ]]; then
+  echo "ERROR: Video2X CLI binary not found in AppImage (expected usr/bin/video2x)" >&2
+  exit 1
+fi
+if ! (cd "${app_root}/usr/share/video2x" && "${app_root}/usr/bin/video2x" --help >/dev/null 2>&1); then
+  echo "ERROR: staged Video2X CLI failed its --help check; existing installation untouched" >&2
+  exit 1
+fi
+stage_dir="$(mktemp -d "${VIDEO2X_HOME}/.app-stage.XXXXXX")"
+trap 'rm -rf "${tmpdir}" "${stage_dir}"; exec 9>&- || true' EXIT
+cp -a "${app_root}/." "${stage_dir}/"
+chmod 755 "${stage_dir}/usr/bin/video2x"
+was_active=0
+if systemctl is-active --quiet video2x 2>/dev/null; then
+  was_active=1
+fi
+if [[ "${was_active}" -eq 1 ]]; then
+  systemctl stop video2x || true
+fi
+backup_dir="${EMPTY}"
+if [[ -d "${VIDEO2X_HOME}/app" ]]; then
+  backup_dir="$(mktemp -d "${VIDEO2X_HOME}/.app-backup.XXXXXX")"
+  rmdir "${backup_dir}"
+  mv "${VIDEO2X_HOME}/app" "${backup_dir}"
+fi
+if ! mv "${stage_dir}" "${VIDEO2X_HOME}/app"; then
+  if [[ -n "${backup_dir}" && -d "${backup_dir}" ]]; then
+    mv "${backup_dir}" "${VIDEO2X_HOME}/app" || true
+  fi
+  if [[ "${was_active}" -eq 1 ]]; then
+    systemctl start video2x 2>/dev/null || true
+  fi
+  echo "ERROR: failed to install the staged Video2X tree; previous version restored" >&2
+  exit 1
+fi
+ln -sf "${VIDEO2X_HOME}/app/usr/bin/video2x" "${VIDEO2X_BIN_DIR}/video2x"
+chmod 755 "${VIDEO2X_HOME}/app/usr/bin/video2x"
+printf '%s\n' "${version}" >"${VIDEO2X_HOME}/VERSION"
+if [[ -n "${expected_sha}" ]]; then
+  printf '%s\n' "${expected_sha}" >"${VIDEO2X_HOME}/APPIMAGE_SHA256"
+fi
+if [[ -n "${backup_dir}" && -d "${backup_dir}" ]]; then
+  rm -rf "${backup_dir}"
+fi
+if [[ "${was_active}" -eq 1 ]]; then
+  systemctl start video2x || true
+fi
+echo "Installed Video2X ${version}"
+VUPDATE
+chmod 755 /usr/local/bin/video2x-update
+msg_ok "Created Video2X Updater"
 
 msg_info "Seeding Video2X Configuration"
 mkdir -p "${VIDEO2X_INPUT_DIR}" "${VIDEO2X_OUTPUT_DIR}"

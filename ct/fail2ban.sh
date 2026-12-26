@@ -43,7 +43,21 @@ function update_script() {
     msg_error "Failed to restart Fail2Ban; check: journalctl -u fail2ban"
     exit 1
   }
-  if ! fail2ban-client status sshd >/dev/null 2>&1; then
+  # The restart completes as soon as the Type=simple starter forks;
+  # the server then creates its control socket and starts the sshd
+  # jail asynchronously, so a single immediate status check races
+  # startup and can report a healthy jail as failed. Poll until the
+  # jail answers or the deadline passes.
+  local jail_ready
+  local ready_deadline=$((SECONDS + 30))
+  while ((SECONDS < ready_deadline)); do
+    if fail2ban-client status sshd >/dev/null 2>&1; then
+      jail_ready="yes"
+      break
+    fi
+    sleep 1
+  done
+  if [[ -z "${jail_ready:-}" ]]; then
     msg_error "sshd jail failed to start after update; check: journalctl -u fail2ban"
     exit 1
   fi

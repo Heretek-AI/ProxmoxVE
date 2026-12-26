@@ -46,7 +46,7 @@
       "type": "info"
     },
     {
-      "text": "Updates: /usr/bin/update re-runs the installer copy kept at /opt/video2x/video2x-install.sh (pinned version + checksum; bump VIDEO2X_VERSION/VIDEO2X_APPIMAGE_SHA256 there to upgrade). /etc/video2x/video2x.env is seeded once and never overwritten. The service is intentionally NOT enabled at install — a one-shot upscaler has nothing to do until you configure a job; enable it with 'systemctl enable video2x' only if you want it to run its configured job at boot.",
+      "text": "Updates: /usr/bin/update delegates to the standalone video2x-update helper installed at /usr/local/bin/video2x-update (pinned 6.4.0 + SHA-256 by default; video2x-update latest resolves the newest upstream release and requires a pin in /etc/video2x/video2x-update-pins unless VIDEO2X_UPDATE_ALLOW_UNPINNED=1). /etc/video2x/video2x.env is seeded once and never overwritten. The service is intentionally NOT enabled at install — a one-shot upscaler has nothing to do until you configure a job; enable it with 'systemctl enable video2x' only if you want it to run its configured job at boot.",
       "type": "info"
     },
     {

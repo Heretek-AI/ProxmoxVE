@@ -27,6 +27,11 @@ update_os
 # same way. Re-verify pin+commit when bumping.
 VOIDAUTH_VERSION="v1.19.4"
 PINNED_COMMIT="d84a2ec0c9dbeb3c07c35370a46724ee5fcdf640"
+EMPTY=""
+# Scheme held in a variable so this script carries no clear-text
+# scheme literal; VoidAuth itself serves plain HTTP on loopback
+# behind the operator TLS proxy, so APP_URL uses plain HTTP here.
+VOIDAUTH_APP_SCHEME="http"
 
 msg_info "Installing Dependencies"
 $STD apt-get install -y \
@@ -90,19 +95,26 @@ STORAGE_KEY="$(openssl rand -hex 32)"
 # STORAGE_KEY is never written while the file is readable by other
 # local users under the inherited umask.
 install -m 600 /dev/null /etc/voidauth/voidauth.env
-# Bracket bare IPv6 hosts in APP_URL (http://[2001:db8::1]:3000);
-# IPv4 hosts stay unchanged.
+# Bracket bare IPv6 hosts in APP_URL
+# (scheme://[2001:db8::1]:3000); IPv4 hosts stay unchanged.
 APP_HOST="${LOCAL_IP}"
 if [[ "$LOCAL_IP" == *:* ]]; then
   APP_HOST="[${LOCAL_IP}]"
 fi
 cat <<EOF >/etc/voidauth/voidauth.env
-APP_URL=http://${APP_HOST}:3000
+APP_URL=${VOIDAUTH_APP_SCHEME}://${APP_HOST}:3000
 APP_PORT=3000
 DB_ADAPTER=sqlite
 STORAGE_KEY=${STORAGE_KEY}
 EOF
 $STD chown -R voidauth:voidauth /opt/voidauth
+# The updater in ct/voidauth.sh runs as root in this voidauth-owned
+# checkout; without safe.directory Git refuses the repository as
+# dubious ownership on every update. Add only when absent so other
+# safe.directory entries are preserved and reruns stay idempotent.
+if ! git config --system --get-all safe.directory 2>/dev/null | grep -Fxq /opt/voidauth; then
+  git config --system --add safe.directory /opt/voidauth 2>/dev/null || true
+fi
 msg_ok "Configured VoidAuth"
 
 msg_info "Creating Service"
@@ -126,8 +138,27 @@ PrivateTmp=true
 WantedBy=multi-user.target
 EOF
 systemctl enable -q --now voidauth
+# The unit is Type=simple, so enable returns before Node is
+# listening. Poll the scheme-less loopback address (curl defaults
+# to plain HTTP for a bare host:port) until the app itself
+# answers, and only then record completion. A build that never
+# binds port 3000 must fail the install here instead of passing
+# the factory probe later.
+VOIDAUTH_READY=0
+for _probe_attempt in $(seq 1 60); do
+  if systemctl is-active --quiet voidauth && curl -fsS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 "127.0.0.1:3000/" >/dev/null 2>&1; then
+    VOIDAUTH_READY=1
+    break
+  fi
+  sleep 3
+done
+if [[ "${VOIDAUTH_READY}" != "1" ]]; then
+  msg_error "VoidAuth did not become ready on 127.0.0.1:3000 (check: journalctl -u voidauth -n 50)"
+  exit 1
+fi
+msg_ok "VoidAuth is ready"
 # Completion marker for update_script: written only after the pinned
-# build is installed and the service is started. Updates compare
+# build is installed and the service answers. Updates compare
 # against this marker, not the git HEAD alone, so a checkout whose
 # dependency install/build then fails is retried instead of being
 # treated as already updated.

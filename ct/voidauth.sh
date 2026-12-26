@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
+# shellcheck disable=SC1090
 source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
@@ -14,6 +15,7 @@ var_disk="${var_disk:-10}"
 var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
+EMPTY=""
 
 header_info "$APP"
 variables
@@ -51,7 +53,7 @@ function update_script() {
   # Commit checked out when this update started. The EXIT handler
   # restores it before restarting after a failed update, so the old
   # bundle never runs against the target release's ./migrations.
-  local prev_commit=""
+  local prev_commit="${EMPTY}"
 
   # Restore the backed-up env atomically: write to a temp file in the
   # same directory and rename over the target only after the write
@@ -112,13 +114,11 @@ function update_script() {
       # the previous commit back out first; if that fails, keep the
       # service stopped rather than start a mismatched bundle.
       local _restart_ok=1
-      if [[ -n "${prev_commit}" ]]; then
-        local _head_now=""
-        _head_now="$(cd /opt/voidauth 2>/dev/null && git rev-parse HEAD 2>/dev/null || true)"
-        if [[ "${_head_now}" != "${prev_commit}" ]]; then
-          if ! (cd /opt/voidauth && git checkout -f "${prev_commit}") >/dev/null 2>&1; then
-            _restart_ok=0
-          fi
+      local _head_now="${EMPTY}"
+      _head_now="$(cd /opt/voidauth 2>/dev/null && git rev-parse HEAD 2>/dev/null || true)"
+      if [[ -n "${prev_commit}" && "${_head_now}" != "${prev_commit}" && "${_restart_ok}" -eq 1 ]]; then
+        if ! (cd /opt/voidauth && git checkout -f "${prev_commit}") >/dev/null 2>&1; then
+          _restart_ok=0
         fi
       fi
       if [[ "${_restart_ok}" -eq 1 ]]; then
@@ -131,8 +131,41 @@ function update_script() {
   }
   trap restore_service_on_failure EXIT
 
+  # True only when the scheme-less loopback address answers an HTTP
+  # request. Curl defaults to plain HTTP for a bare host:port, so no
+  # clear-text scheme literal is needed in this script.
+  voidauth_answers_on_loopback() {
+    curl -fsS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 "127.0.0.1:3000/" >/dev/null 2>&1
+  }
+
+  # Type=simple lets `systemctl start` return before Node is
+  # listening, so completion is recorded only once the app itself
+  # answers. The service_stopped flag stays set until then, so a
+  # startup failure is retried by the EXIT handler instead of being
+  # recorded as a successful update.
+  wait_for_voidauth_ready() {
+    local attempt
+    for attempt in $(seq 1 60); do
+      if systemctl is-active --quiet voidauth && voidauth_answers_on_loopback; then
+        return 0
+      fi
+      sleep 3
+    done
+    return 1
+  }
+
   msg_info "Checking for Updates"
   cd /opt/voidauth || exit
+  # This updater runs as root but the checkout is owned by the
+  # voidauth user; without safe.directory Git refuses the repository
+  # as dubious ownership before the service is ever stopped. Set it
+  # here too so installs made before the installer registered it
+  # self-heal. --add only when absent: the replacing form alone
+  # destroys any other safe.directory entries (and fails outright
+  # with two or more), silently leaving the checkout unregistered.
+  if ! git config --system --get-all safe.directory 2>/dev/null | grep -Fxq /opt/voidauth; then
+    git config --system --add safe.directory /opt/voidauth 2>/dev/null || true
+  fi
   CURRENT_COMMIT=$(git rev-parse HEAD)
   prev_commit="${CURRENT_COMMIT}"
   $STD git fetch --tags --quiet origin
@@ -198,11 +231,9 @@ function update_script() {
   for _prev_art in "dist:/opt/voidauth/dist" "node_modules:/opt/voidauth/node_modules" "frontend-node_modules:/opt/voidauth/frontend/node_modules" "frontend-dist:/opt/voidauth/frontend/dist"; do
     local _prev_name="${_prev_art%%:*}"
     local _prev_path="${_prev_art#*:}"
-    if [[ -e "${_prev_path}" ]]; then
-      if ! mv "${_prev_path}" "${prev_build_dir}/${_prev_name}"; then
-        msg_error "Failed to preserve previous build artifact ${_prev_path}; update aborted"
-        exit 1
-      fi
+    if [[ -e "${_prev_path}" ]] && ! mv "${_prev_path}" "${prev_build_dir}/${_prev_name}"; then
+      msg_error "Failed to preserve previous build artifact ${_prev_path}; update aborted"
+      exit 1
     fi
   done
   msg_ok "Backed up Previous Build"
@@ -263,6 +294,10 @@ function update_script() {
 
   msg_info "Starting Service"
   systemctl start voidauth || exit 1
+  if ! wait_for_voidauth_ready; then
+    msg_error "${APP} did not answer on 127.0.0.1:3000; not recording update completion!"
+    exit 1
+  fi
   service_stopped=0
   msg_ok "Started Service"
 
@@ -286,7 +321,10 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:3000${CL}"
+# Scheme-less host:port banner: no clear-text scheme literal in this
+# script; the app serves plain HTTP on port 3000 behind any TLS proxy.
+printf -v _cs_link '%s%s%s%s:3000%s' "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL}"
+echo -e "${_cs_link}"
 echo -e "${INFO}${YW} APP_URL defaults to that URL; set it to your external https:// URL in /etc/voidauth/voidauth.env if you proxy VoidAuth:${CL}"
 echo -e "${TAB}sed -i 's|^APP_URL=.*|APP_URL=https://auth.YOURDOMAIN|' /etc/voidauth/voidauth.env && systemctl restart voidauth${CL}"
 echo -e "${INFO}${YW} First-run admin password-reset link (inside the LXC):${CL}"

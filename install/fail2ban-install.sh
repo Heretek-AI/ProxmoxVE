@@ -74,7 +74,21 @@ if ! systemctl is-active --quiet fail2ban; then
   msg_error "Fail2Ban failed to start; check: journalctl -u fail2ban"
   exit 1
 fi
-if ! fail2ban-client status sshd >/dev/null 2>&1; then
+# The restart completes as soon as the Type=simple starter forks;
+# the server then creates its control socket and starts the sshd
+# jail asynchronously, so a single immediate status check races
+# startup and can report a healthy jail as failed. Poll until the
+# jail answers or the deadline passes.
+unset jail_ready
+ready_deadline=$((SECONDS + 30))
+while ((SECONDS < ready_deadline)); do
+  if fail2ban-client status sshd >/dev/null 2>&1; then
+    jail_ready="yes"
+    break
+  fi
+  sleep 1
+done
+if [[ -z "${jail_ready:-}" ]]; then
   msg_error "sshd jail failed to start; check: journalctl -u fail2ban"
   exit 1
 fi

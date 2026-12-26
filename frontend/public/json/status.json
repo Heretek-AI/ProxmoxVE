@@ -232,12 +232,12 @@
     "tested_at": "2026-12-25T07:24:08Z"
   },
   "bind9": {
-    "classification": "FAIL_OTHER",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "aa6e927ae45b1eba7fd6b4d59ecb0e1eb534b078",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_OTHER",
-    "tested_at": "2026-12-25T07:23:22Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T19:16:41Z"
   },
   "blinko": {
     "classification": "PASS",
@@ -656,12 +656,12 @@
     "tested_at": "2026-12-25T07:52:49Z"
   },
   "ecowitt2mqtt": {
-    "classification": "FAIL_OTHER",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
-    "lane": "slow",
+    "classification": "PASS",
+    "commit_sha": "8115417329d32436d274aac741f84fb5713b73f3",
+    "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_OTHER",
-    "tested_at": "2026-12-25T07:55:37Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T19:16:41Z"
   },
   "element-web": {
     "classification": "PASS",
@@ -1136,12 +1136,12 @@
     "tested_at": "2026-12-25T23:43:32Z"
   },
   "huginn": {
-    "classification": "FAIL_OTHER",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "6f8fa4bcdaebcc0072f516143e6aa46c1cadb01a",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_OTHER",
-    "tested_at": "2026-12-25T08:50:23Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T19:16:41Z"
   },
   "huly": {
     "classification": "FAIL_OTHER",
@@ -1328,12 +1328,12 @@
     "tested_at": "2026-12-26T13:35:14Z"
   },
   "jfa-go": {
-    "classification": "FAIL_OTHER",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "f7650a2d554ef028ea99d772518f989e08f3b840",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_OTHER",
-    "tested_at": "2026-12-25T08:53:15Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T19:16:41Z"
   },
   "k3s": {
     "classification": "FAIL_OTHER",
@@ -1416,12 +1416,12 @@
     "tested_at": "2026-12-26T01:03:30Z"
   },
   "kratos": {
-    "classification": "FAIL_OTHER",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "4560b98d257871d1217ff94fbe00e281a4776fb5",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_OTHER",
-    "tested_at": "2026-12-25T09:00:16Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T19:16:41Z"
   },
   "kurrier": {
     "classification": "PASS",
@@ -1440,12 +1440,12 @@
     "tested_at": "2026-12-25T09:06:54Z"
   },
   "labca": {
-    "classification": "FAIL_OTHER",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "75892dfcf8ba7f87f1d8dc1323f1e471d4ea3263",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_OTHER",
-    "tested_at": "2026-12-25T09:04:33Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T19:16:41Z"
   },
   "lampa": {
     "classification": "FAIL_OTHER",
@@ -2672,12 +2672,12 @@
     "tested_at": "2026-12-25T10:44:12Z"
   },
   "rundeck": {
-    "classification": "FAIL_OTHER",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "bd04f7e010142c0c32e208841067483a643c8428",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_OTHER",
-    "tested_at": "2026-12-25T10:48:20Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T19:16:41Z"
   },
   "rybbit": {
     "classification": "FAIL_BUILD",
@@ -2808,12 +2808,12 @@
     "tested_at": "2026-12-25T10:54:03Z"
   },
   "signal-cli-rest-api": {
-    "classification": "FAIL_OTHER",
-    "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+    "classification": "PASS",
+    "commit_sha": "2dc0da07267e1f88f655050ccc61b7928f744683",
     "lane": "fast",
     "needs_detap": false,
-    "status": "FAIL_OTHER",
-    "tested_at": "2026-12-25T10:56:00Z"
+    "status": "PASS",
+    "tested_at": "2026-12-26T19:16:41Z"
   },
   "sillytavern": {
     "classification": "PASS",

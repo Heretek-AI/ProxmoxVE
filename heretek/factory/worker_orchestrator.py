@@ -690,6 +690,48 @@ def _fetch_latest_log_excerpt(app: str, lane: str) -> str:
     return extract_failure_excerpt(out)
 
 
+def _previous_build_failure_context(slug: str) -> str:
+    """Return the last failed build_from_issue gate evidence for ``slug``."""
+    try:
+        reports = sorted(
+            RUNS_DIR.glob(f"{slug}-build_from_issue-*.json"),
+            key=lambda p: p.stat().st_mtime,
+        )
+    except OSError:
+        return ""
+    if not reports:
+        return ""
+    try:
+        data = json.loads(reports[-1].read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return ""
+    attempts = data.get("attempts") or []
+    last = attempts[-1] if isinstance(attempts, list) and attempts else {}
+    if not isinstance(last, dict):
+        return ""
+    gate = last.get("gate") if isinstance(last.get("gate"), dict) else {}
+    classification = str(
+        gate.get("classification") or last.get("classification") or data.get("classification") or "FAIL_OTHER"
+    )
+    candidate = str(gate.get("commit_sha") or last.get("candidate_sha") or "")
+    raw_lane = str(gate.get("lane") or last.get("lane") or "").lower()
+    lane = "slow" if "slow" in raw_lane else "fast"
+    excerpt = ""
+    if re.fullmatch(r"[0-9a-f]{40}", candidate):
+        excerpt = _fetch_log_excerpt(slug, candidate, lane)
+    if not excerpt:
+        excerpt = _fetch_latest_log_excerpt(slug, lane)
+    if not excerpt:
+        excerpt = str(last.get("error") or data.get("error") or "")
+    if not excerpt and not classification:
+        return ""
+    return (
+        f"Previous build attempt failed with classification `{classification or 'FAIL_OTHER'}`. "
+        "Diagnose and fix the root cause shown below; do not repeat the same approach.\n\n"
+        f"Previous failure log excerpt:\n{excerpt[-4000:] or '(no log excerpt available)'}"
+    )
+
+
 def _goal_with_feedback(
     base_goal: str, *, attempt_result: dict[str, Any], app: str, lane: str
 ) -> str:
@@ -1591,6 +1633,9 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
         ref_files = load_reference_skeleton(ref_app="ferron")
         repo_info = await asyncio.to_thread(fetch_source_repo_context, meta["source_repo"])
         base_goal = build_new_app_goal(meta, issue, ref_files, repo_info)
+        previous_ctx = await asyncio.to_thread(_previous_build_failure_context, slug)
+        if previous_ctx:
+            base_goal = f"{base_goal}\n\n{previous_ctx}"
 
         report = initial_report(slug, "build_from_issue", base_sha)
         report["issue_number"] = input.issue_number

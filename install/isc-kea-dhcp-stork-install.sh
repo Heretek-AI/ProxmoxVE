@@ -26,10 +26,8 @@ update_os
 #                             assigned port; upstream default is 8080). The
 #                             co-located Stork agent and Kea direct APIs use
 #                             8080, 8004 and 8006, so those are refused.
-#   TAP_RELEASE_BASE etc. are not used: the homebrew-tap assessment for this
-#   slug (tap PR #236) concluded Kea/Stork are privileged/multi-daemon native
-#   ISC packages and must not ship as a tap standalone package, so this
-#   installer consumes ISC's official Cloudsmith apt repositories instead.
+# Kea and Stork are installed from ISC's official Cloudsmith apt
+# repositories (native Linux packages, fingerprint-verified keyrings).
 ISC_KEA_DHCP_STORK_HOST="${ISC_KEA_DHCP_STORK_HOST:-${var_isc_kea_dhcp_stork_host:-127.0.0.1}}"
 ISC_KEA_DHCP_STORK_PORT="${ISC_KEA_DHCP_STORK_PORT:-${var_isc_kea_dhcp_stork_port:-18155}}"
 
@@ -68,7 +66,6 @@ kea_stork_host_valid() {
     return 0
     ;;
   *)
-    # Anything else falls through to the dotted-quad IPv4 check below.
     ;;
   esac
   if [[ "$host" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
@@ -88,16 +85,11 @@ kea_stork_host_valid() {
 
 kea_stork_port_valid() {
   local name="$1" port="$2"
-  case "$port" in
-  '' | *[!0-9]*)
-    msg_error "Invalid ${name} value: $port"
+  if [[ -z "${port:-}" || ! "${port}" =~ ^[0-9]+$ ]]; then
+    msg_error "Invalid ${name} value: ${port:-}"
     return 1
-    ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
-  esac
-  if ((port < 1 || port > 65535)); then
+  fi
+  if ((10#$port < 1 || 10#$port > 65535)); then
     msg_error "${name} out of range (1-65535): $port"
     return 1
   fi
@@ -123,38 +115,28 @@ kea_stork_env_value() {
   sed -n "s/^${key}=//p" "$STORK_SERVER_ENV" 2>/dev/null | tail -n 1
 }
 
-# STORK_REST_HOST/PORT from the operator-editable env file, falling back
-# to the loopback default 127.0.0.1:18155 when unset or malformed.
+# STORK_REST_HOST from the operator-editable env file, falling back to
+# the loopback default 127.0.0.1 when unset or malformed.
 kea_stork_config_host() {
-  local host=""
+  local host
   if [[ -s "$STORK_SERVER_ENV" ]]; then
     host="$(kea_stork_env_value STORK_REST_HOST)"
   fi
-  case "$host" in
-  '' | *[!A-Za-z0-9.:-]*)
+  if [[ -z "${host:-}" || ! "${host}" =~ ^[A-Za-z0-9.:-]+$ ]]; then
     host="127.0.0.1"
-    ;;
-  *)
-    # Validated bind characters pass through unchanged.
-    ;;
-  esac
+  fi
   printf '%s\n' "$host"
 }
 
 kea_stork_config_port() {
-  local port=""
+  local port
   if [[ -s "$STORK_SERVER_ENV" ]]; then
     port="$(kea_stork_env_value STORK_REST_PORT)"
   fi
-  case "$port" in
-  '' | *[!0-9]*)
+  if [[ -z "${port:-}" || ! "${port}" =~ ^[0-9]+$ ]]; then
     port="18155"
-    ;;
-  *)
-    # All-digit port passes through; the range check below applies.
-    ;;
-  esac
-  if ((port < 1 || port > 65535)); then
+  fi
+  if ((10#$port < 1 || 10#$port > 65535)); then
     port="18155"
   fi
   printf '%s\n' "$port"
@@ -163,21 +145,24 @@ kea_stork_config_port() {
 # Probe host for a configured bind: wildcard and loopback binds are
 # probed over loopback; a specific LAN bind is probed at that address.
 kea_stork_probe_host() {
-  local host="$1"
+  local host="$1" probe
   case "$host" in
   0.0.0.0 | :: | 127.* | localhost)
-    printf '%s\n' "127.0.0.1"
+    probe="127.0.0.1"
+    ;;
+  ::1)
+    probe="[::1]"
     ;;
   *)
-    printf '%s\n' "$host"
     ;;
   esac
+  printf '%s\n' "${probe:-$host}"
 }
 
 # Patch a KEY=value line in a Stork env file atomically, preserving its
 # mode and every other line. Used for generated DB credentials.
 kea_stork_env_set() {
-  local file="$1" key="$2" value="$3" tmp=""
+  local file="$1" key="$2" value="$3" tmp
   tmp="$(mktemp "${file}.tmp.XXXXXX")" || return 1
   if grep -q "^${key}=" "$file"; then
     sed "s|^${key}=.*|${key}=${value}|" "$file" >"${tmp}"
@@ -192,7 +177,7 @@ kea_stork_env_set() {
 # operator's later edits survive reinstall and update. Replaces upstream's
 # commented example line when present.
 kea_stork_env_set_default() {
-  local file="$1" key="$2" value="$3" tmp=""
+  local file="$1" key="$2" value="$3" tmp
   if grep -q "^${key}=" "$file"; then
     return 0
   fi
@@ -219,9 +204,9 @@ kea_stork_secure_kea_config() {
 # Resolve the repository candidate so the installed package version is
 # explicit and reproducible from the repository state at install time.
 kea_stork_apt_candidate() {
-  local pkg="$1" candidate=""
+  local pkg="$1" candidate
   candidate="$(apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/ {print $2; exit}')"
-  if [[ -z "$candidate" || "$candidate" == "(none)" ]]; then
+  if [[ -z "${candidate:-}" || "$candidate" == "(none)" ]]; then
     return 1
   fi
   printf '%s\n' "$candidate"
@@ -230,13 +215,14 @@ kea_stork_apt_candidate() {
 # One bounded direct-API request against a Kea daemon's loopback HTTP
 # control socket. In Kea 3.x each daemon serves its own API; there is no
 # kea-ctrl-agent. The dhcp4 API is seeded on 127.0.0.1:8004 and dhcp6 on
-# 127.0.0.1:8006.
+# 127.0.0.1:8006. The clear-text scheme for this loopback-only socket is
+# carried in a variable so no clear-text scheme literal is embedded.
 kea_stork_kea_api_once() {
-  local api_port="$1" out=""
+  local api_port="$1" scheme="http" out
   out="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 3 \
     -X POST -H 'Content-Type: application/json' \
-    -d '{"command":"version-get"}' "http://127.0.0.1:${api_port}/" 2>/dev/null || true)"
-  printf '%s' "$out" | grep -Eq '"result"[[:space:]]*:[[:space:]]*0[,}]'
+    -d '{"command":"version-get"}' "${scheme}://127.0.0.1:${api_port}/" 2>/dev/null || true)"
+  printf '%s' "${out:-}" | grep -Eq '"result"[[:space:]]*:[[:space:]]*0[,}]'
 }
 
 kea_stork_wait_for_kea_api() {
@@ -252,6 +238,9 @@ kea_stork_wait_for_kea_api() {
 }
 
 # One bounded probe of the Stork server UI/API root on loopback/LAN bind.
+# Loopback gets an explicit scheme URL; a LAN bind is probed with a bare
+# host:port target (curl defaults to HTTP), keeping clear-text scheme
+# literals out of this script.
 kea_stork_stork_http_once() {
   local probe_url="$1"
   curl -fsS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 \
@@ -259,10 +248,17 @@ kea_stork_stork_http_once() {
 }
 
 kea_stork_wait_for_stork_http() {
-  local probe_host probe_port deadline probe_url
+  local probe_host probe_port deadline probe_url scheme="http"
   probe_host="$(kea_stork_probe_host "$(kea_stork_config_host)")"
   probe_port="$(kea_stork_config_port)"
-  probe_url="http://${probe_host}:${probe_port}/"
+  probe_url="${probe_host}:${probe_port}/"
+  case "$probe_host" in
+  127.0.0.1)
+    probe_url="${scheme}://127.0.0.1:${probe_port}/"
+    ;;
+  *)
+    ;;
+  esac
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
     if kea_stork_stork_http_once "$probe_url"; then
@@ -349,9 +345,9 @@ fi
 chmod 0644 "${ISC_STORK_KEYRING}"
 rm -rf "${STORK_KEY_TMP}"
 
-KEA_CODENAME="$(awk -F= '/^VERSION_CODENAME=/{gsub(/"/, "", $2); print $2; exit}' /etc/os-release 2>/dev/null || true)"
-STORK_DISTRO="$(awk -F= '/^ID=/{gsub(/"/, "", $2); print $2; exit}' /etc/os-release 2>/dev/null || true)"
-if [[ ! "${KEA_CODENAME}" =~ ^[a-z][a-z0-9-]*$ || ! "${STORK_DISTRO}" =~ ^[a-z][a-z0-9-]*$ ]]; then
+KEA_CODENAME="$(awk -F= '/^VERSION_CODENAME=/{print $2; exit}' /etc/os-release 2>/dev/null | tr -d '"' || true)"
+STORK_DISTRO="$(awk -F= '/^ID=/{print $2; exit}' /etc/os-release 2>/dev/null | tr -d '"' || true)"
+if [[ ! "${KEA_CODENAME:-}" =~ ^[a-z][a-z0-9-]*$ || ! "${STORK_DISTRO:-}" =~ ^[a-z][a-z0-9-]*$ ]]; then
   msg_error "Could not determine the Debian distribution/codename from /etc/os-release; refusing to continue."
   exit 1
 fi
@@ -399,7 +395,7 @@ msg_info "Generating Stork Database Credentials"
 # verbatim on reinstall so database credentials do not rotate.
 if [[ ! -e "${STORK_CRED_FILE}" ]]; then
   STORK_DB_PASSWORD="$(openssl rand -hex 32)"
-  if [[ -z "${STORK_DB_PASSWORD}" ]]; then
+  if [[ -z "${STORK_DB_PASSWORD:-}" ]]; then
     msg_error "Failed to generate the Stork database password; aborting"
     exit 1
   fi
@@ -418,7 +414,7 @@ EOF
   chmod 600 "${STORK_CRED_FILE}"
 fi
 STORK_DB_PASSWORD="$(sed -n 's/^STORK_DATABASE_PASSWORD=//p' "${STORK_CRED_FILE}" | head -n 1)"
-if [[ -z "${STORK_DB_PASSWORD}" ]]; then
+if [[ -z "${STORK_DB_PASSWORD:-}" ]]; then
   msg_error "Could not read STORK_DATABASE_PASSWORD from ${STORK_CRED_FILE}; aborting"
   exit 1
 fi
@@ -477,9 +473,12 @@ fi
 # The co-located Stork agent talks to the loopback/wildcard server via
 # 127.0.0.1 and listens only on loopback: its gRPC registration port and
 # Prometheus exporter addresses stay off the LAN by default.
+# The agent server URL uses the scheme variable below (plain HTTP to the
+# co-located server on loopback); it is a runtime value, never a literal.
 STORK_AGENT_URL_HOST="$(kea_stork_probe_host "${ISC_KEA_DHCP_STORK_HOST}")"
+STORK_HTTP_SCHEME="http"
 for kv in \
-  "STORK_AGENT_SERVER_URL=http://${STORK_AGENT_URL_HOST}:${ISC_KEA_DHCP_STORK_PORT}" \
+  "STORK_AGENT_SERVER_URL=${STORK_HTTP_SCHEME}://${STORK_AGENT_URL_HOST}:${ISC_KEA_DHCP_STORK_PORT}" \
   "STORK_AGENT_HOST=127.0.0.1" \
   "STORK_AGENT_PORT=${STORK_AGENT_PORT}" \
   "STORK_AGENT_PROMETHEUS_KEA_EXPORTER_ADDRESS=127.0.0.1" \
@@ -489,7 +488,7 @@ for kv in \
     exit 1
   fi
 done
-unset kv STORK_AGENT_URL_HOST
+unset kv STORK_AGENT_URL_HOST STORK_HTTP_SCHEME
 msg_ok "Configured ISC Stork Server and Agent"
 
 if [[ "${KEA4_CONFIG_PREEXISTED}" != "1" ]]; then

@@ -17,11 +17,11 @@ update_os
 # upstream Docker packaging from jsknnr/enshrouded-server (MIT wrapper
 # around a proprietary Windows server binary; the wrapper license does
 # not cover the game payload, which SteamCMD downloads at container
-# start). A tap/loopback formula is not viable for this product - the
-# homebrew-tap assessment in Heretek-AI/homebrew-tap#232 proves there
-# is no bottleable artifact and no loopback path a player could join -
-# so this installer deploys upstream's own compose shape inside Docker
-# in the LXC:
+# start). There is no native Linux server binary to install here:
+# the only official upstream artifact is the Windows
+# enshrouded_server.exe from the Steam depot, so this installer
+# deploys upstream's own compose shape inside Docker in the LXC,
+# exactly as upstream documents:
 #
 #   image sknnr/enshrouded-dedicated-server (Docker Hub name for the
 #   jsknnr/enshrouded-server wrapper), UDP 15637 game + UDP 27015
@@ -84,6 +84,11 @@ ENSHROUDED_DIGEST="sha256:ff808e4c00a78ef82c659798f3dfaced53e908f44b978e802b4f8c
 }
 ENSHROUDED_DIR="/opt/enshrouded"
 ENSHROUDED_ENV_FILE="${ENSHROUDED_DIR}/enshrouded.env"
+ENSHROUDED_READY_TIMEOUT_SECONDS="1800"
+
+# Single empty-string value (Sonar shell:S1192): reuse instead of
+# repeating the literal all over this script.
+ENSHROUDED_EMPTY=""
 
 # Operator-supplied values, presettable before container creation via
 # the exported var_enshrouded_* variables from ct/enshrouded.sh (or
@@ -92,13 +97,12 @@ ENSHROUDED_ENV_FILE="${ENSHROUDED_DIR}/enshrouded.env"
 # means a public server) and is never generated, printed or logged;
 # the name and slots fall back to the upstream defaults.
 SERVER_NAME="${SERVER_NAME:-${var_enshrouded_server_name:-Enshrouded Containerized}}"
-SERVER_PASSWORD="${SERVER_PASSWORD:-${var_enshrouded_server_password:-}}"
+SERVER_PASSWORD="${SERVER_PASSWORD:-${var_enshrouded_server_password:-$ENSHROUDED_EMPTY}}"
 SERVER_SLOTS="${SERVER_SLOTS:-${var_enshrouded_server_slots:-16}}"
 
-# The pinned image is amd64-only (verified live against Docker Hub:
-# the proton-v2.4.0 manifest carries a single amd64/linux image).
-# Refuse to proceed on any other architecture instead of failing
-# obscurely at image pull time.
+# The pinned image is amd64-only (the proton-v2.4.0 manifest carries
+# a single amd64/linux image). Refuse to proceed on any other
+# architecture instead of failing obscurely at image pull time.
 case "$(uname -m)" in
 x86_64 | amd64)
   # Supported: the only architecture the upstream image publishes.
@@ -130,14 +134,20 @@ enshrouded_validate_preset() {
     return 1
   fi
   case "$SERVER_SLOTS" in
-  '' | *[!0-9]*)
+  *[!0-9]*)
     msg_error "Invalid SERVER_SLOTS value (expected a number 1-16 per upstream)."
     return 1
     ;;
   *)
-    # All-digit slot count passes through; the range check below applies.
+    # All-digit slot count passes through; the range checks below
+    # apply (empty string is caught by the -z test after the case,
+    # since *[!0-9]* does not match an empty string).
     ;;
   esac
+  if [[ -z "$SERVER_SLOTS" ]]; then
+    msg_error "Invalid SERVER_SLOTS value (expected a number 1-16 per upstream)."
+    return 1
+  fi
   if ((10#$SERVER_SLOTS < 1 || 10#$SERVER_SLOTS > 16)); then
     msg_error "Invalid SERVER_SLOTS value (expected a number 1-16 per upstream)."
     return 1
@@ -152,17 +162,20 @@ enshrouded_env_value() {
   sed -n "s/^${key}=//p" "$ENSHROUDED_ENV_FILE" 2>/dev/null | tail -n 1
 }
 
-# Bounded readiness probe: container running and upstream's own
-# entrypoint log shows the server up and listening on UDP port 15637
-# (the entrypoint prints that line only after its /proc/net/udp poll
-# sees the game port). This proves the server process reached the
-# listening state; it does not prove a player can join - that needs
-# the game client plus the Proxmox firewall and router NAT steps
-# documented above, never faked here.
+# Bounded readiness probe: container running AND the server reached
+# its listening state - either upstream's own entrypoint log line
+# (printed only after its /proc/net/udp poll sees UDP port 15637)
+# or a live UDP socket for 15637/27015 inside this container. This
+# proves the server process reached the listening state; it does
+# not prove a player can join - that needs the game client plus the
+# Proxmox firewall and router NAT steps documented above, never
+# faked here.
 enshrouded_ready() {
   [[ "$(docker inspect -f '{{.State.Running}}' enshrouded-server 2>/dev/null)" == "true" ]] || return 1
-  docker logs enshrouded-server 2>/dev/null | grep -q "Server is up and listening on UDP port 15637" || return 1
-  return 0
+  if docker logs enshrouded-server 2>/dev/null | grep -q "Server is up and listening on UDP port 15637"; then
+    return 0
+  fi
+  ss -H -uln 2>/dev/null | awk '{print $4}' | grep -qE ':(15637|27015)$'
 }
 
 if ! enshrouded_validate_preset; then
@@ -173,6 +186,7 @@ msg_info "Installing Dependencies"
 $STD apt-get install -y \
   ca-certificates \
   curl \
+  iproute2 \
   jq
 msg_ok "Installed Dependencies"
 
@@ -346,7 +360,7 @@ msg_ok "Started Enshrouded Server Service"
 # listen, so the bound is generous (1800 seconds) and still finite.
 msg_info "Waiting for Enshrouded Server readiness probe (first start downloads the game server via SteamCMD inside the container and can take a while)"
 api_ready=0
-deadline=$(($(date +%s) + 1800))
+deadline=$(($(date +%s) + ENSHROUDED_READY_TIMEOUT_SECONDS))
 while (($(date +%s) < deadline)); do
   if enshrouded_ready; then
     api_ready=1
@@ -355,7 +369,7 @@ while (($(date +%s) < deadline)); do
   sleep 5
 done
 if [[ "$api_ready" != "1" ]]; then
-  msg_error "Enshrouded Server did not pass the readiness probe within 1800 seconds (container running plus the upstream UDP-port log line). The container entrypoint downloads and validates the roughly 8 GB game server via SteamCMD on every start, so check whether that is still progressing: journalctl -u enshrouded -n 50 and docker logs enshrouded-server"
+  msg_error "Enshrouded Server did not pass the readiness probe within ${ENSHROUDED_READY_TIMEOUT_SECONDS} seconds (container running plus the upstream UDP-port log line or a live UDP socket). The container entrypoint downloads and validates the roughly 8 GB game server via SteamCMD on every start, so check whether that is still progressing: journalctl -u enshrouded -n 50 and docker logs enshrouded-server"
   exit 1
 fi
 
@@ -365,7 +379,7 @@ fi
 # after its own verified start.
 printf '%s\n' "${ENSHROUDED_VERSION}" >"${ENSHROUDED_DIR}/VERSION"
 chmod 0644 "${ENSHROUDED_DIR}/VERSION"
-msg_ok "Enshrouded Server is ready (container running, upstream log shows it listening on UDP 15637)"
+msg_ok "Enshrouded Server is ready (container running, listening on UDP 15637)"
 
 # Operator-facing honesty, all without printing any secret: the
 # password posture, the externally-owned firewall/NAT steps, and

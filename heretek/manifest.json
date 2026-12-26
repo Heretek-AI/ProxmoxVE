@@ -6332,17 +6332,17 @@
     },
     "wppconnect-server": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "4b16b08b0e84d27b7d4b75b52aa2caba0d87a433",
       "ct_script": "ct/wppconnect-server.sh",
       "frontend_json": "frontend/public/json/wppconnect-server.json",
       "install_script": "install/wppconnect-server-install.sh",
       "kind": "app",
-      "lane": null,
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": 91,
-      "status": "UNTESTED",
-      "tested_at": null,
+      "status": "PASS",
+      "tested_at": "2026-12-26T16:12:43Z",
       "uses_homebrew_tap": false
     },
     "wygiwyh": {

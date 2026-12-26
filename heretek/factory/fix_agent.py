@@ -34,7 +34,10 @@ DETAP_GOAL_TEMPLATE = (
     "`misc/build.func` and `misc/install.func`. Edit only `ct/{app}.sh`, "
     "`install/{app}-install.sh`, `frontend/public/json/{app}.json`, and "
     "`heretek/manifest.json` for this app. Do not run the installer yourself; "
-    "the factory will verify it end-to-end in Proxmox."
+    "the factory will verify it end-to-end in Proxmox.\n"
+    "Keep shell code SonarCloud-clean: no literal `http://` URLs in ct/install scripts "
+    "(use https for downloads; scheme variable or scheme-less host:port banners for local probes), "
+    "include a default `*) ;;` branch in case statements, and avoid repeating empty-string literals."
 )
 
 AGENT_FIX_GOAL_TEMPLATE = (

@@ -145,6 +145,18 @@ def test_pregate_valid_repo_passes(tmp_path: Path) -> None:
     assert payload["errors"] == []
 
 
+def test_pregate_rejects_clear_text_http_literal(tmp_path: Path) -> None:
+    repo = _make_fixture_repo(tmp_path)
+    (repo / "ct" / "demo.sh").write_text(
+        '#!/usr/bin/env bash\necho "open http://${IP}:8080"\n',
+        encoding="utf-8",
+    )
+    proc = _run_pregate(repo, "--require-no-tap", "--json")
+    assert proc.returncode != 0
+    payload = json.loads(proc.stdout)
+    assert any("clear-text http://" in err for err in payload["errors"])
+
+
 def test_pregate_bash_syntax_error_fails(tmp_path: Path) -> None:
     repo = _make_fixture_repo(tmp_path)
     (repo / "ct" / "demo.sh").write_text("#!/usr/bin/env bash\nif [ 1 -eq 1 ; then\n", encoding="utf-8")

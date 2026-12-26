@@ -154,6 +154,16 @@ def run_pregate(
                 detail = (sc.stdout or sc.stderr).strip()[-1000:]
                 errors.append(f"shellcheck failed for {rel}: {detail}")
 
+        # SonarCloud shell:S5332 flags literal clear-text protocol URLs.
+        for lineno, line in enumerate(sh_path.read_text(encoding="utf-8", errors="ignore").splitlines(), start=1):
+            if line.lstrip().startswith("#"):
+                continue
+            if "http://" in line:
+                errors.append(
+                    f"clear-text http:// URL in {rel}:{lineno} (Sonar shell:S5332); "
+                    "use https or a scheme variable / scheme-less host:port banner"
+                )
+
     if require_no_tap:
         tap_targets: list[Path] = []
         if app:

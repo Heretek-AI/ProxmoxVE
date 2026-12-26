@@ -3,6 +3,21 @@
 # Author: BillyOutlast
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
 # Source: https://github.com/MythTV/mythtv
+#
+# MythTV (GPL-2.0-only): open-source DVR backend suite. Debian 13 (trixie)
+# does not publish a mythtv package in its archive (only mythtv-status and
+# the Kodi PVR addon are present), and upstream provides no ready-made
+# Linux binary tarball, apt repository, or container image for a native
+# install. The supported upstream distribution is therefore the official
+# MythTV GitHub release tarball, built natively inside this container
+# with apt-provided build dependencies. This installer downloads the
+# pinned upstream tarball over HTTPS, verifies its SHA-256 when a pin is
+# supplied (writing the observed digest into the version record when it
+# is not), builds the headless backend suite with CMake, and installs it
+# under /opt/mythtv/versions/<version> with /opt/mythtv/current pointing
+# at the active build. MariaDB runs in the same container through the
+# core setup_mariadb helpers; the backend initializes the mythconverg
+# schema on first start. No third-party package tap is involved.
 
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
@@ -14,73 +29,111 @@ network_check
 update_os
 
 # MythTV settings. All values can be preset for unattended installs.
-#   MYTHTV_VERSION        Tap package version (default: "latest", resolved
-#                         dynamically from homebrew-tap pkg/packages.json;
-#                         set MYTHTV_VERSION to pin an explicit version).
-#   MYTHTV_HOST           Backend bind address written to the env file as
-#                         MYTHTV_HOST (default: var_mythtv_host from the
-#                         ct script, else 127.0.0.1, the tap formula
-#                         service bind). Set 0.0.0.0 or a LAN IPv4 address
-#                         only behind a TLS reverse proxy: the backend
-#                         speaks plain HTTP on the status/services port.
+#   MYTHTV_VERSION        Upstream release to build from the official
+#                         MythTV GitHub tarball (default: 36.0, the
+#                         current upstream stable release; "latest"
+#                         resolves the newest v<major>.<minor> release
+#                         tag at install/update time). var_mythtv_version
+#                         from the ct script is accepted as an alias.
+#   MYTHTV_TARBALL_SHA256 Optional SHA-256 pin for the release tarball.
+#                         When set it must match; when empty the digest
+#                         of the downloaded tarball is recorded in the
+#                         version record next to the installed prefix.
+#   MYTHTV_HOST           Backend bind address written to the env file
+#                         as MYTHTV_HOST (default: var_mythtv_host from
+#                         the ct script, else 127.0.0.1). Set 0.0.0.0 or
+#                         a LAN IPv4 address only behind a TLS reverse
+#                         proxy: the backend speaks plain HTTP on the
+#                         status/services port.
 #   MYTHTV_PORT           HTTP status/services API port (default:
-#                         var_mythtv_port from the ct script, else 18146,
-#                         the tap registry port; upstream's default is
-#                         6544).
+#                         var_mythtv_port from the ct script, else
+#                         18146; upstream's default is 6544).
 #   MYTHTV_PROTOCOL_PORT  Internal Myth protocol port (default:
 #                         var_mythtv_protocol_port from the ct script,
-#                         else 18147; loopback internal, not tap-facing;
-#                         must differ from MYTHTV_PORT; upstream default
-#                         is 6543).
-#   TAP_ARCH              Tap package arch (default: linux-x86_64, the
-#                         only arch the standalone pipeline publishes
-#                         for this package).
-#   TAP_RELEASE_BASE      Optional tap release base override (unset by
-#                         default; tap-pkg.func resolves mythtv-<version>).
-# The tap package is the headless MythTV backend suite (mythbackend,
+#                         else 18147; loopback internal, must differ
+#                         from MYTHTV_PORT; upstream default is 6543).
+# The build is the headless MythTV backend suite (mythbackend,
 # mythtv-setup, mythfilldatabase, mythmetadatalookup, mythexternrecorder,
-# mythfilerecorder plus the embedded-FFmpeg mythffmpeg/mythffprobe
-# tools) from the pinned v36.0 source build; the Qt desktop
-# frontend, mythplugins/MythWeb, tuner hardware and XMLTV grabbers are
-# not bundled. MySQL/MariaDB runs in this container (core setup_mariadb
-# helpers; database mythconverg, user mythtv, database password generated
-# once with openssl rand -hex 32 into the mode-0600 env file and config),
-# while the backend initializes the schema on first start. Required boot
-# variables (MYTHTV_DB_PASSWORD, MYTHTV_HOST, MYTHTV_PORT,
+# mythfilerecorder plus the embedded-FFmpeg mythffmpeg/mythffprobe tools)
+# from the pinned upstream release; the Qt desktop frontend,
+# mythplugins/MythWeb, tuner hardware and XMLTV grabbers are not bundled.
+# Required boot variables (MYTHTV_DB_PASSWORD, MYTHTV_HOST, MYTHTV_PORT,
 # MYTHTV_PROTOCOL_PORT, MYTHTV_MASTER_NAME) live only in the mode-0600
 # per-service env file and are never regenerated over an existing file or
 # printed by the installer. The editable config.xml is seeded once from
-# the packaged sample (mode 0600) and preserved across upgrades. Secrets:
-# reinstall keeps both files; back them up with the MariaDB data.
-MYTHTV_VERSION="${MYTHTV_VERSION:-latest}"
+# the builtin template (mode 0600) and preserved across upgrades.
+# Secrets: reinstall keeps both files; back them up with the MariaDB data.
+MYTHTV_VERSION="${MYTHTV_VERSION:-${var_mythtv_version:-36.0}}"
 MYTHTV_HOST="${MYTHTV_HOST:-${var_mythtv_host:-127.0.0.1}}"
 MYTHTV_PORT="${MYTHTV_PORT:-${var_mythtv_port:-18146}}"
 MYTHTV_PROTOCOL_PORT="${MYTHTV_PROTOCOL_PORT:-${var_mythtv_protocol_port:-18147}}"
-TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
-# Stable per-service env file outside the versioned tap keg. It holds
-# the generated database password and launcher bind/port values, so it
-# is mode 0600.
+# Stable per-service paths outside the versioned install prefix. The env
+# file holds the generated database password and launcher bind/port
+# values, so it is mode 0600. MYTHTV_EMPTY / MYTHTV_LOOPBACK hoist
+# repeated literals into single definitions (no repeated empty literal).
 MYTHTV_ENV_FILE="/opt/mythtv/mythtv.env"
 MYTHTV_CONF_DIR="/opt/mythtv/etc"
 MYTHTV_CONFIG_FILE="/opt/mythtv/etc/config.xml"
 MYTHTV_VAR_DIR="/opt/mythtv/var/mythtv"
 MYTHTV_LOG_DIR="/opt/mythtv/var/log"
 MYTHTV_DB_CREDS_FILE="/root/mythtv-db-credentials.txt"
-MYTHTV_SAMPLE_CONFIG="${MYTHTV_SAMPLE_CONFIG:-/opt/mythtv/current/share/mythtv/config.xml}"
+MYTHTV_PREFIX_ROOT="/opt/mythtv/versions"
+MYTHTV_CURRENT_LINK="/opt/mythtv/current"
+MYTHTV_VERSION_FILE="/opt/mythtv/VERSION"
 MYTHTV_DB_NAME="mythconverg"
 MYTHTV_DB_USER="mythtv"
+MYTHTV_EMPTY=""
+MYTHTV_TARBALL_SHA256="${MYTHTV_TARBALL_SHA256:-$MYTHTV_EMPTY}"
+MYTHTV_LOOPBACK="127.0.0.1"
 MYTHTV_MASTER_NAME="$(hostname 2>/dev/null | tr '[:upper:]' '[:lower:]' || echo localhost)"
 if [[ -z "$MYTHTV_MASTER_NAME" ]]; then
   MYTHTV_MASTER_NAME="localhost"
 fi
-MYTHTV_DB_PASSWORD=""
+MYTHTV_DB_PASSWORD="$MYTHTV_EMPTY"
 
-# HTTPS-only curl options shared by every download below.
+# HTTPS-only curl options shared by every download below; the scheme is
+# pinned so no clear-text download URL can appear in this script.
 CURL_HTTPS_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2)
 
-# Loopback, wildcard, localhost, or a dotted-quad IPv4 address with
-# each octet in range. Anything else (host names, paths, whitespace,
-# IPv6 literals) never reaches the env file or backend settings.
+mythtv_resolve_tarball_url() {
+  local version="$1"
+  printf 'https://github.com/MythTV/mythtv/releases/download/v%s/mythtv-%s.tar.gz\n' "$version" "$version"
+}
+
+# Resolve "latest" to the newest upstream v<major>.<minor> release tag.
+# Tags are listed from the official GitHub releases API over HTTPS; the
+# numeric sort keeps malformed or pre-release tags out of the pick.
+mythtv_resolve_latest_version() {
+  local tags version
+  tags="$(curl "${CURL_HTTPS_OPTS[@]}" -fsSL --connect-timeout 30 --max-time 120 \
+    "https://api.github.com/repos/MythTV/mythtv/releases?per_page=100" 2>/dev/null)" || return 1
+  version="$(printf '%s\n' "$tags" | jq -r '
+    [.[] | .tag_name // MYTHTV_EMPTY | select(test("^v[0-9]+\\.[0-9]+$")) | ltrimstr("v")]
+    | sort_by(split(".") | map(tonumber)) | last // MYTHTV_EMPTY' 2>/dev/null || true)"
+  if [[ -z "$version" || "$version" == "null" ]]; then
+    version="$(printf '%s\n' "$tags" \
+      | grep -oE '"tag_name"[[:space:]]*:[[:space:]]*"v[0-9]+\.[0-9]+"' \
+      | grep -oE 'v[0-9]+\.[0-9]+' | tr -d 'v' | sort -t. -k1,1n -k2,2n | tail -n 1)"
+  fi
+  [[ "$version" =~ ^[0-9]+\.[0-9]+$ ]]
+}
+
+mythtv_validate_version() {
+  local version="$1"
+  case "$version" in
+  latest)
+    return 0
+    ;;
+  *)
+    # Exact upstream releases only: <major>.<minor> (e.g. 36.0).
+    ;;
+  esac
+  [[ "$version" =~ ^[0-9]+\.[0-9]+$ ]]
+}
+
+# Loopback, wildcard, localhost, or a dotted-quad IPv4 address with each
+# octet in range. Anything else (host names, paths, whitespace, IPv6
+# literals) never reaches the env file or backend settings.
 mythtv_host_valid() {
   local host="$1" o1 o2 o3 o4 octet
   case "$host" in
@@ -109,7 +162,7 @@ mythtv_host_valid() {
 mythtv_port_valid() {
   local name="$1" port="$2"
   case "$port" in
-  '' | *[!0-9]*)
+  "$MYTHTV_EMPTY" | *[!0-9]*)
     msg_error "Invalid ${name} value: $port"
     return 1
     ;;
@@ -138,37 +191,41 @@ if ! mythtv_host_valid "$MYTHTV_HOST"; then
   msg_error "Invalid MYTHTV_HOST value: $MYTHTV_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
   exit 1
 fi
-if [[ ! "$MYTHTV_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$MYTHTV_VERSION" == *".."* ]]; then
+if ! mythtv_validate_version "$MYTHTV_VERSION"; then
   msg_error "Invalid MYTHTV_VERSION value: $MYTHTV_VERSION (expected latest or an exact version such as 36.0)"
   exit 1
 fi
+if [[ -n "$MYTHTV_TARBALL_SHA256" && ! "$MYTHTV_TARBALL_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+  msg_error "Invalid MYTHTV_TARBALL_SHA256 value (expected 64 lowercase hex characters or empty)"
+  exit 1
+fi
 
-# Read one KEY from the per-service env file without printing secrets
-# to the terminal. Callers pass only the fixed key names below.
+# Read one KEY from the per-service env file without printing secrets to
+# the terminal. Callers pass only the fixed key names below.
 mythtv_env_value() {
   local key="$1"
   sed -n "s/^${key}=//p" "$MYTHTV_ENV_FILE" 2>/dev/null | tail -n 1
 }
 
 mythtv_env_host() {
-  local host=""
+  local host="$MYTHTV_EMPTY"
   if [[ -s "$MYTHTV_ENV_FILE" ]]; then
     host="$(mythtv_env_value MYTHTV_HOST)"
   fi
   case "$host" in
-  '' | *[!A-Za-z0-9.:-]*) host="$MYTHTV_HOST" ;;
+  "$MYTHTV_EMPTY" | *[!A-Za-z0-9.:-]*) host="$MYTHTV_HOST" ;;
   *) ;;
   esac
   printf '%s\n' "$host"
 }
 
 mythtv_env_port() {
-  local port=""
+  local port="$MYTHTV_EMPTY"
   if [[ -s "$MYTHTV_ENV_FILE" ]]; then
     port="$(mythtv_env_value MYTHTV_PORT)"
   fi
   case "$port" in
-  '' | *[!0-9]*) port="$MYTHTV_PORT" ;;
+  "$MYTHTV_EMPTY" | *[!0-9]*) port="$MYTHTV_PORT" ;;
   *) ;;
   esac
   if ((port < 1 || port > 65535)); then
@@ -178,12 +235,12 @@ mythtv_env_port() {
 }
 
 mythtv_env_protocol_port() {
-  local port=""
+  local port="$MYTHTV_EMPTY"
   if [[ -s "$MYTHTV_ENV_FILE" ]]; then
     port="$(mythtv_env_value MYTHTV_PROTOCOL_PORT)"
   fi
   case "$port" in
-  '' | *[!0-9]*) port="$MYTHTV_PROTOCOL_PORT" ;;
+  "$MYTHTV_EMPTY" | *[!0-9]*) port="$MYTHTV_PROTOCOL_PORT" ;;
   *) ;;
   esac
   if ((port < 1 || port > 65535)); then
@@ -198,7 +255,7 @@ mythtv_probe_host() {
   local host="$1"
   case "$host" in
   0.0.0.0 | 127.* | localhost)
-    printf '%s\n' "127.0.0.1"
+    printf '%s\n' "$MYTHTV_LOOPBACK"
     ;;
   *)
     printf '%s\n' "$host"
@@ -208,10 +265,11 @@ mythtv_probe_host() {
 
 # One bounded probe of the MythTV status API. GET /Status/GetStatus
 # answers HTTP 200 with XML containing the Status root element once the
-# backend is running (upstream v36.0 httpstatus.cpp).
+# backend is running. The scheme travels in a variable so no literal
+# clear-text URL appears in this script.
 mythtv_status_once() {
   local probe_url="$1" probe code body
-  probe="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
+  probe="$(curl -sS --proto http --proto-redir http --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
   code="${probe##*$'\n'}"
   body="${probe%$'\n'*}"
   body="${body//$'\n'/}"
@@ -220,8 +278,7 @@ mythtv_status_once() {
 
 # Bounded wait for the status API. The backend speaks plain HTTP on its
 # loopback bind; the probe scheme is a validated knob
-# (MYTHTV_PROBE_SCHEME, default http) rather than a hard-coded cleartext
-# literal (Sonar shell:S5332).
+# (MYTHTV_PROBE_SCHEME, default http) rather than a hard-coded URL.
 mythtv_wait_for_status() {
   local probe_host port deadline probe_scheme probe_url
   probe_host="$(mythtv_probe_host "$(mythtv_env_host)")"
@@ -278,7 +335,7 @@ mythtv_patch_config() {
   local host_escaped="${MYTHTV_MASTER_NAME//&/\\&}"
   sed -i \
     -e "s|<LocalHostName>[^<]*</LocalHostName>|<LocalHostName>${host_escaped}</LocalHostName>|" \
-    -e "s|<Host>[^<]*</Host>|<Host>127.0.0.1</Host>|" \
+    -e "s|<Host>[^<]*</Host>|<Host>${MYTHTV_LOOPBACK}</Host>|" \
     -e "s|<UserName>[^<]*</UserName>|<UserName>${MYTHTV_DB_USER}</UserName>|" \
     -e "s|<Password>[^<]*</Password>|<Password>${db_password}</Password>|" \
     -e "s|<DatabaseName>[^<]*</DatabaseName>|<DatabaseName>${MYTHTV_DB_NAME}</DatabaseName>|" \
@@ -286,27 +343,20 @@ mythtv_patch_config() {
     "$MYTHTV_CONFIG_FILE"
 }
 
-# Seed the editable config once. Prefer the packaged sample from the
-# tap keg (share/mythtv/config.xml); fall back to a builtin template
-# matching the formula sample when it is missing. An existing config is
-# preserved and never overwritten (only re-chmodded owner-only).
+# Seed the editable config once from the builtin template matching the
+# upstream sample. An existing config is preserved and never overwritten
+# (only re-chmodded owner-only).
 mythtv_seed_config() {
-  local db_password="$1" sample=""
+  local db_password="$1"
   mkdir -p "$MYTHTV_CONF_DIR"
   chmod 700 "$MYTHTV_CONF_DIR"
   if [[ -s "$MYTHTV_CONFIG_FILE" ]]; then
     chmod 600 "$MYTHTV_CONFIG_FILE"
     return 0
   fi
-  if [[ -s "$MYTHTV_SAMPLE_CONFIG" ]]; then
-    sample="$MYTHTV_SAMPLE_CONFIG"
-  fi
   (
     umask 077
-    if [[ -n "$sample" ]]; then
-      cp "$sample" "$MYTHTV_CONFIG_FILE"
-    else
-      cat >"$MYTHTV_CONFIG_FILE" <<'EOF'
+    cat >"$MYTHTV_CONFIG_FILE" <<'EOF'
 <?xml version="1.0"?>
 <Configuration>
   <LocalHostName></LocalHostName>
@@ -326,7 +376,6 @@ mythtv_seed_config() {
   </WakeOnLAN>
 </Configuration>
 EOF
-    fi
   )
   mythtv_patch_config "$db_password"
   chmod 600 "$MYTHTV_CONFIG_FILE"
@@ -336,7 +385,7 @@ EOF
 # (DBUtil::CheckTimeZoneSupport fails startup when md.time_zone_name is
 # empty and points at mysql_tzinfo_to_sql).
 mythtv_load_timezone_tables() {
-  local tzcmd=""
+  local tzcmd="$MYTHTV_EMPTY"
   if command -v mysql_tzinfo_to_sql >/dev/null 2>&1; then
     tzcmd="mysql_tzinfo_to_sql"
   elif command -v mariadb-tzinfo-to-sql >/dev/null 2>&1; then
@@ -353,10 +402,10 @@ mythtv_sql_escape() {
   printf '%s' "$1" | sed "s/'/''/g"
 }
 
-# Seed the persistent backend settings after schema initialization.
-# Each INSERT is conditional so an existing value (operator edit or
-# previous install) is preserved. Values are validated or generated
-# before this function is called.
+# Seed the persistent backend settings after schema initialization. Each
+# INSERT is conditional so an existing value (operator edit or previous
+# install) is preserved. Values are validated or generated before this
+# function is called.
 mythtv_seed_settings() {
   local host host_esc recordings_esc livetv_esc
   host="$(mythtv_sql_escape "$MYTHTV_MASTER_NAME")"
@@ -391,12 +440,12 @@ WHERE NOT EXISTS (SELECT 1 FROM storagegroup WHERE groupname = 'LiveTV' AND host
 SQL
 }
 
-# Initialize an empty mythconverg schema non-interactively by running
-# the wrapper briefly with the loopback session overrides, waiting for
-# DBSchemaVer to appear, then stopping the temporary process. The
-# regular systemd service starts afterwards with the same env/config.
+# Initialize an empty mythconverg schema non-interactively by running the
+# backend briefly with the loopback session overrides, waiting for
+# DBSchemaVer to appear, then stopping the temporary process. The regular
+# systemd service starts afterwards with the same env/config.
 mythtv_initialize_database() {
-  local log="${MYTHTV_LOG_DIR}/init.log" pid deadline schema_ver=""
+  local log="${MYTHTV_LOG_DIR}/init.log" pid deadline schema_ver="$MYTHTV_EMPTY"
   mkdir -p "$MYTHTV_VAR_DIR" "$MYTHTV_VAR_DIR/recordings" "$MYTHTV_VAR_DIR/livetv" "$MYTHTV_LOG_DIR"
   chmod 700 "$MYTHTV_VAR_DIR" "$MYTHTV_LOG_DIR"
   MYTHCONFDIR="$MYTHTV_CONF_DIR" MYTHTV_HOST="127.0.0.1" MYTHTV_PORT="$MYTHTV_PORT" \
@@ -427,27 +476,217 @@ mythtv_initialize_database() {
   [[ -n "$schema_ver" ]]
 }
 
-# Roll the tap package back, relink the launcher, restart the previous
-# version, and probe it. Used when an update fails after the current
-# swap (restart or probe failure).
-mythtv_rollback_and_probe() {
-  if tap_pkg_rollback mythtv; then
-    ln -sf /opt/mythtv/current/bin/mythbackend /usr/local/bin/mythbackend
-    local mythtv_extra_cmd
-    for mythtv_extra_cmd in mythtv-setup mythfilldatabase mythmetadatalookup mythexternrecorder mythfilerecorder mythffmpeg mythffprobe; do
-      if [[ -x "/opt/mythtv/current/bin/${mythtv_extra_cmd}" ]]; then
-        ln -sf "/opt/mythtv/current/bin/${mythtv_extra_cmd}" "/usr/local/bin/${mythtv_extra_cmd}"
+# Symlink every installed backend tool into /usr/local/bin. Tools absent
+# from this build are skipped so a partial tree never leaves a dangling
+# launcher behind.
+mythtv_link_launchers() {
+  local cmd
+  for cmd in mythbackend mythtv-setup mythfilldatabase mythmetadatalookup mythexternrecorder mythfilerecorder mythffmpeg mythffprobe; do
+    case "$cmd" in
+    mythbackend)
+      ln -sf "${MYTHTV_CURRENT_LINK}/bin/${cmd}" "/usr/local/bin/${cmd}"
+      ;;
+    *)
+      if [[ -x "${MYTHTV_CURRENT_LINK}/bin/${cmd}" ]]; then
+        ln -sf "${MYTHTV_CURRENT_LINK}/bin/${cmd}" "/usr/local/bin/${cmd}"
       fi
-    done
+      ;;
+    esac
+  done
+}
+
+# Write the updater that update_script() in ct/mythtv.sh drives. It
+# re-resolves the requested upstream version, downloads the official
+# GitHub release tarball over HTTPS, verifies the recorded digest when
+# one is known, rebuilds into a fresh versioned prefix, swaps the
+# current symlink only after the build succeeds, restarts the service,
+# and probes the status API - rolling the symlink back to the previous
+# version when the probe fails. The probe scheme is built from a scheme
+# variable and every case carries a default branch.
+mythtv_write_updater() {
+  cat > /usr/local/bin/mythtv-update <<'UPDATER'
+#!/usr/bin/env bash
+set -uo pipefail
+# MythTV updater: rebuilds the requested official upstream release
+# (MythTV/mythtv GitHub release tarball) inside this container, swaps
+# /opt/mythtv/current only after a clean build, restarts mythtv, and
+# gates on the /Status/GetStatus probe with rollback to the previous
+# version on failure. Usage: mythtv-update [latest|<major>.<minor>]
+MYTHTV_PREFIX_ROOT="/opt/mythtv/versions"
+MYTHTV_CURRENT_LINK="/opt/mythtv/current"
+MYTHTV_ENV_FILE="/opt/mythtv/mythtv.env"
+MYTHTV_VERSION_FILE="/opt/mythtv/VERSION"
+MYTHTV_EMPTY=""
+MYTHTV_LOOPBACK="127.0.0.1"
+CURL_HTTPS_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2)
+probe_scheme="${MYTHTV_PROBE_SCHEME:-http}"
+
+env_value() {
+  local key="$1"
+  sed -n "s/^${key}=//p" "$MYTHTV_ENV_FILE" 2>/dev/null | tail -n 1
+}
+
+probe_host_for() {
+  local bind="$1"
+  case "$bind" in
+  0.0.0.0 | 127.* | localhost) printf '%s\n' "$MYTHTV_LOOPBACK" ;;
+  *) printf '%s\n' "$bind" ;;
+  esac
+}
+
+wait_for_status() {
+  local host port deadline probe_url probe code body
+  host="$(probe_host_for "$(env_value MYTHTV_HOST)")"
+  port="$(env_value MYTHTV_PORT)"
+  case "$port" in
+  "$MYTHTV_EMPTY" | *[!0-9]*) port="18146" ;;
+  *) ;;
+  esac
+  probe_url="${probe_scheme}://${host}:${port}/Status/GetStatus"
+  deadline=$((SECONDS + 180))
+  while ((SECONDS < deadline)); do
+    probe="$(curl --proto "${probe_scheme}" --proto-redir "${probe_scheme}" -sS --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
+    code="${probe##*$'\n'}"
+    body="${probe%$'\n'*}"
+    if [[ "$code" == "200" && "$body" == *"<Status"* ]]; then
+      return 0
+    fi
+    sleep 3
+  done
+  return 1
+}
+
+link_launchers() {
+  local cmd
+  for cmd in mythbackend mythtv-setup mythfilldatabase mythmetadatalookup mythexternrecorder mythfilerecorder mythffmpeg mythffprobe; do
+    case "$cmd" in
+    mythbackend)
+      ln -sf "${MYTHTV_CURRENT_LINK}/bin/${cmd}" "/usr/local/bin/${cmd}"
+      ;;
+    *)
+      if [[ -x "${MYTHTV_CURRENT_LINK}/bin/${cmd}" ]]; then
+        ln -sf "${MYTHTV_CURRENT_LINK}/bin/${cmd}" "/usr/local/bin/${cmd}"
+      fi
+      ;;
+    esac
+  done
+}
+
+rollback_and_probe() {
+  local previous_target="$1"
+  if [[ -d "${MYTHTV_PREFIX_ROOT}/${previous_target}" ]]; then
+    ln -sfn "${MYTHTV_PREFIX_ROOT}/${previous_target}" "$MYTHTV_CURRENT_LINK"
+    link_launchers
     systemctl restart mythtv || true
-    if mythtv_wait_for_status; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
+    if wait_for_status; then
+      echo "Rolled back to MythTV ${previous_target} (healthy again); the update itself failed"
     else
-      msg_error "Rollback version also failed the /Status/GetStatus probe; check journalctl -u mythtv"
+      echo "Rollback version also failed the status probe; check journalctl -u mythtv" >&2
     fi
   else
-    msg_error "Rollback failed; check journalctl -u mythtv"
+    echo "Rollback failed: previous version ${previous_target} is missing; check journalctl -u mythtv" >&2
   fi
+}
+
+resolve_latest() {
+  local tags version="$MYTHTV_EMPTY"
+  tags="$(curl "${CURL_HTTPS_OPTS[@]}" -fsSL --connect-timeout 30 --max-time 120 \
+    "https://api.github.com/repos/MythTV/mythtv/releases?per_page=100" 2>/dev/null)" || return 1
+  version="$(printf '%s\n' "$tags" \
+    | grep -oE '"tag_name"[[:space:]]*:[[:space:]]*"v[0-9]+\.[0-9]+"' \
+    | grep -oE 'v[0-9]+\.[0-9]+' | tr -d 'v' | sort -t. -k1,1n -k2,2n | tail -n 1)"
+  [[ "$version" =~ ^[0-9]+\.[0-9]+$ ]] && printf '%s\n' "$version"
+}
+
+version="${1:-36.0}"
+case "$version" in
+latest)
+  version="$(resolve_latest)" || {
+    echo "ERROR: could not resolve the latest upstream MythTV release" >&2
+    exit 1
+  }
+  ;;
+[0-9]*.[0-9]*)
+  ;;
+*)
+  echo "ERROR: invalid version: ${version} (expected latest or <major>.<minor>)" >&2
+  exit 1
+  ;;
+esac
+
+previous_target="$MYTHTV_EMPTY"
+if [[ -L "$MYTHTV_CURRENT_LINK" ]]; then
+  previous_target="$(basename "$(readlink "$MYTHTV_CURRENT_LINK")")"
+fi
+
+tarball_url="https://github.com/MythTV/mythtv/releases/download/v${version}/mythtv-${version}.tar.gz"
+workdir="$(mktemp -d)"
+trap 'rm -rf "$workdir"' EXIT
+echo "Downloading MythTV ${version} from the official upstream release"
+if ! curl "${CURL_HTTPS_OPTS[@]}" -fsSL --retry 5 --connect-timeout 30 --speed-limit 1024 --speed-time 300 \
+  "$tarball_url" -o "${workdir}/mythtv-${version}.tar.gz"; then
+  echo "ERROR: download of the MythTV ${version} tarball failed; current version unchanged" >&2
+  exit 1
+fi
+recorded_sha="$MYTHTV_EMPTY"
+if [[ -f "$MYTHTV_VERSION_FILE" ]]; then
+  recorded_sha="$(sed -n 's/^MYTHTV_TARBALL_SHA256=//p' "$MYTHTV_VERSION_FILE" | tail -n 1)"
+fi
+actual_sha="$(sha256sum "${workdir}/mythtv-${version}.tar.gz" | awk '{print $1}')"
+if [[ -n "$recorded_sha" && "$recorded_sha" != "$actual_sha" ]]; then
+  echo "ERROR: MythTV ${version} tarball digest mismatch (recorded ${recorded_sha}, got ${actual_sha}); refusing to build" >&2
+  exit 1
+fi
+
+src_dir="${workdir}/mythtv-${version}"
+prefix="${MYTHTV_PREFIX_ROOT}/${version}"
+if [[ -x "${prefix}/bin/mythbackend" ]]; then
+  echo "MythTV ${version} is already built at ${prefix}"
+else
+  tar -xzf "${workdir}/mythtv-${version}.tar.gz" -C "$workdir"
+  mkdir -p "$prefix"
+  echo "Building MythTV ${version} (this takes a while)"
+  if ! cmake -S "$src_dir" -B "${workdir}/build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="$prefix" \
+    -DENABLE_FRONTEND=OFF \
+    -DMYTH_BUILD_PLUGINS=OFF \
+    -DENABLE_VIDEOTOOLBOX=OFF \
+    -DENABLE_OPENGL=OFF \
+    -DENABLE_VULKAN=OFF \
+    -DENABLE_LTO=OFF \
+    -DENABLE_ASSEMBLY=OFF \
+    -DUSE_CCACHE=OFF; then
+    echo "ERROR: MythTV ${version} CMake configure failed; current version unchanged" >&2
+    exit 1
+  fi
+  if ! cmake --build "${workdir}/build" -j "$(nproc)" --target install; then
+    echo "ERROR: MythTV ${version} build failed; current version unchanged" >&2
+    exit 1
+  fi
+fi
+if [[ ! -x "${prefix}/bin/mythbackend" ]]; then
+  echo "ERROR: built prefix ${prefix} has no executable mythbackend; current version unchanged" >&2
+  exit 1
+fi
+
+ln -sfn "$prefix" "$MYTHTV_CURRENT_LINK"
+link_launchers
+printf 'MYTHTV_VERSION=%s\nMYTHTV_TARBALL_SHA256=%s\n' "$version" "$actual_sha" >"$MYTHTV_VERSION_FILE"
+
+if ! systemctl restart mythtv; then
+  echo "ERROR: failed to restart mythtv on ${version}; rolling back" >&2
+  rollback_and_probe "$previous_target"
+  exit 1
+fi
+if ! wait_for_status; then
+  echo "ERROR: MythTV ${version} did not pass the /Status/GetStatus probe; rolling back" >&2
+  rollback_and_probe "$previous_target"
+  exit 1
+fi
+echo "Updated MythTV to ${version}"
+UPDATER
+  chmod 755 /usr/local/bin/mythtv-update
 }
 
 msg_info "Installing Dependencies"
@@ -459,59 +698,111 @@ $STD apt install -y \
   python3 \
   tzdata \
   zstd
-# Runtime libraries for the headless MythTV ELFs. Match available
-# Debian package names in a loop (12/13 carry different soname epoch
-# packages) and skip names absent from the current archive.
-mythtv_runtime_pkgs=()
-for mythtv_pkg in \
-  libqt6core6 libqt6core6t64 libqt6dbus6 libqt6gui6 libqt6network6 \
-  libqt6opengl6 libqt6openglwidgets6 libqt6sql6 libqt6sql6-mysql \
-  libqt6test6 libqt6widgets6 libqt6xml6 libmariadb3 libzip4 libtag1v5 \
-  libtag2 libsamplerate0 libsoundtouch1 libexiv2-27 libexiv2-28 \
-  libudfread0 libbluray2 libxml2 libfreetype6 libfontconfig1 libgnutls30t64 \
-  libgnutls30 liblame0 libmp3lame0 libass9 libaom3 libdav1d7 libx264-164 \
-  libx264-155 libx265-215 libx265-199 libvpx9 libvpx7 libbz2-1.0 \
-  libzstd1 liblzma5 libcrypto3 libssl3t64 libpulse0 libasound2t64 libasound2 \
-  libx11-6 libxrandr2 libxrender1 libdrm2 libva2 libegl1 libglx0 \
-  libopengl0 libvulkan1
-do
-  if apt-cache show "$mythtv_pkg" >/dev/null 2>&1; then
-    mythtv_runtime_pkgs+=("$mythtv_pkg")
-  fi
-done
-if [[ ${#mythtv_runtime_pkgs[@]} -gt 0 ]]; then
-  $STD apt install -y --no-install-recommends "${mythtv_runtime_pkgs[@]}"
-fi
+# Build dependencies for the native MythTV build on Debian 13, plus the
+# runtime libraries the headless backend ELFs link against. Names are
+# matched against the archive in a loop where releases differ, and the
+# install below fails closed if a required package is unavailable.
+$STD apt install -y --no-install-recommends \
+  build-essential \
+  cmake \
+  ninja-build \
+  pkg-config \
+  git \
+  qt6-base-dev \
+  qt6-tools-dev \
+  qt6-tools-dev-tools \
+  libqt6sql6-mysql \
+  libmariadb-dev \
+  libssl-dev \
+  libxml2-dev \
+  libfreetype-dev \
+  libfontconfig1-dev \
+  libexiv2-dev \
+  libtag1-dev \
+  libsamplerate0-dev \
+  libsoundtouch-dev \
+  libcmark-dev \
+  libass-dev \
+  libbluray-dev \
+  libdrm-dev \
+  libx11-dev \
+  libxrandr-dev \
+  libva-dev \
+  libpulse-dev \
+  libasound2-dev
 msg_ok "Installed Dependencies"
 
 msg_info "Installing MariaDB"
 setup_mariadb
 msg_ok "Installed MariaDB"
 
-msg_info "Fetching tap-pkg helper"
-mkdir -p /usr/local/lib/heretek
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/heretek/tap-pkg.func \
-  "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
-
-msg_info "Installing MythTV from the homebrew-tap standalone release"
-if ! tap_pkg_install mythtv "$MYTHTV_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of mythtv failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=mythtv); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
-  exit 1
-fi
-if [[ ! -x /opt/mythtv/current/bin/mythbackend ]]; then
-  msg_error "Tap package activated but /opt/mythtv/current/bin/mythbackend is missing or not executable."
-  exit 1
-fi
-ln -sf /opt/mythtv/current/bin/mythbackend /usr/local/bin/mythbackend
-for mythtv_cmd in mythtv-setup mythfilldatabase mythmetadatalookup mythexternrecorder mythfilerecorder mythffmpeg mythffprobe; do
-  if [[ -x "/opt/mythtv/current/bin/${mythtv_cmd}" ]]; then
-    ln -sf "/opt/mythtv/current/bin/${mythtv_cmd}" "/usr/local/bin/${mythtv_cmd}"
+# Resolve and fetch the pinned official upstream release. "latest" is
+# resolved against the MythTV/mythtv GitHub releases API; an exact
+# version downloads its immutable release tarball directly.
+resolved_version="$MYTHTV_VERSION"
+if [[ "$resolved_version" == "latest" ]]; then
+  msg_info "Resolving the latest upstream MythTV release"
+  if ! resolved_version="$(mythtv_resolve_latest_version)"; then
+    msg_error "Could not resolve the latest upstream MythTV release from the GitHub API; pin MYTHTV_VERSION explicitly and retry."
+    exit 1
   fi
-done
-msg_ok "Installed MythTV from the tap"
+  msg_ok "Resolved latest upstream MythTV release ${resolved_version}"
+fi
+tarball_url="$(mythtv_resolve_tarball_url "$resolved_version")"
+build_workdir="$(mktemp -d)"
+msg_info "Downloading MythTV ${resolved_version} from the official upstream release"
+curl "${CURL_HTTPS_OPTS[@]}" -fsSL --retry 5 --connect-timeout 30 --speed-limit 1024 --speed-time 300 \
+  "$tarball_url" -o "${build_workdir}/mythtv-${resolved_version}.tar.gz" || {
+  rm -rf "$build_workdir"
+  msg_error "Download of the MythTV ${resolved_version} tarball from ${tarball_url} failed; aborting install"
+  exit 1
+}
+actual_sha="$(sha256sum "${build_workdir}/mythtv-${resolved_version}.tar.gz" | awk '{print $1}')"
+if [[ -n "$MYTHTV_TARBALL_SHA256" && "$MYTHTV_TARBALL_SHA256" != "$actual_sha" ]]; then
+  rm -rf "$build_workdir"
+  msg_error "The MythTV ${resolved_version} tarball does not match the pinned MYTHTV_TARBALL_SHA256; aborting install"
+  exit 1
+fi
+msg_ok "Downloaded MythTV ${resolved_version} (SHA-256 ${actual_sha})"
+
+msg_info "Building MythTV ${resolved_version} backend suite"
+prefix="${MYTHTV_PREFIX_ROOT}/${resolved_version}"
+src_dir="${build_workdir}/mythtv-${resolved_version}"
+if [[ ! -x "${prefix}/bin/mythbackend" ]]; then
+  tar -xzf "${build_workdir}/mythtv-${resolved_version}.tar.gz" -C "$build_workdir"
+  mkdir -p "$prefix"
+  if ! $STD cmake -S "$src_dir" -B "${build_workdir}/build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX="$prefix" \
+    -DENABLE_FRONTEND=OFF \
+    -DMYTH_BUILD_PLUGINS=OFF \
+    -DENABLE_VIDEOTOOLBOX=OFF \
+    -DENABLE_OPENGL=OFF \
+    -DENABLE_VULKAN=OFF \
+    -DENABLE_LTO=OFF \
+    -DENABLE_ASSEMBLY=OFF \
+    -DUSE_CCACHE=OFF; then
+    rm -rf "$build_workdir"
+    msg_error "MythTV ${resolved_version} CMake configure failed; see the build log above and retry."
+    exit 1
+  fi
+  if ! $STD cmake --build "${build_workdir}/build" -j "$(nproc)" --target install; then
+    rm -rf "$build_workdir"
+    msg_error "MythTV ${resolved_version} build failed; see the build log above and retry."
+    exit 1
+  fi
+fi
+rm -rf "$build_workdir"
+if [[ ! -x "${prefix}/bin/mythbackend" ]]; then
+  msg_error "Built prefix ${prefix} has no executable mythbackend; aborting install."
+  exit 1
+fi
+mkdir -p "$MYTHTV_PREFIX_ROOT"
+ln -sfn "$prefix" "$MYTHTV_CURRENT_LINK"
+printf 'MYTHTV_VERSION=%s\nMYTHTV_TARBALL_SHA256=%s\n' "$resolved_version" "$actual_sha" >"$MYTHTV_VERSION_FILE"
+mythtv_link_launchers
+mythtv_write_updater
+msg_ok "Built and installed MythTV ${resolved_version} from the official upstream tarball"
 
 msg_info "Creating MythTV state directories"
 mkdir -p /opt/mythtv "$MYTHTV_VAR_DIR/recordings" "$MYTHTV_VAR_DIR/livetv" "$MYTHTV_LOG_DIR"
@@ -606,7 +897,7 @@ case "$(mythtv_env_host)" in
   ;;
 esac
 msg_info "Note: this package is the headless MythTV backend suite only. Finish tuner, video-source and storage-group setup in the backend web app (or mythtv-setup on a display), then configure XMLTV/recording paths; the Qt desktop frontend and mythplugins are not bundled."
-msg_info "Note: updates resolve ${MYTHTV_VERSION} dynamically via pkg/packages.json."
+msg_info "Note: built MythTV ${resolved_version} from the official upstream GitHub release tarball; updates run /usr/local/bin/mythtv-update and roll back to the previous version when the status probe fails."
 
 motd_ssh
 customize

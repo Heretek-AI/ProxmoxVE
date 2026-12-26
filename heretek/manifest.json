@@ -153,18 +153,18 @@
     },
     "airconnect": {
       "classification": "heretek-override",
-      "commit_sha": null,
+      "commit_sha": "8bc010b397e93b5035dc521f4c09729f296a6e9a",
       "ct_script": "ct/airconnect.sh",
       "frontend_json": "frontend/public/json/airconnect.json",
       "install_script": "install/airconnect-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "FAIL_OTHER",
+      "tested_at": "2026-12-26T04:20:32Z",
+      "uses_homebrew_tap": false
     },
     "airdcpp": {
       "classification": "heretek-exclusive",
@@ -288,18 +288,18 @@
     },
     "artlite": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "78df7c0d54b2419f42e55dd5f2fbb33d7d41e2e5",
       "ct_script": "ct/artlite.sh",
       "frontend_json": "frontend/public/json/artlite.json",
       "install_script": "install/artlite-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "FAIL_HARDWARE",
+      "tested_at": "2026-12-26T04:12:22Z",
+      "uses_homebrew_tap": false
     },
     "artwork-uploader-for-plex": {
       "classification": "heretek-exclusive",

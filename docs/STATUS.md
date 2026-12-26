@@ -1,10 +1,10 @@
 # E2E Matrix Status
 
 - **Exact commit:** `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` (plus per-app exact-SHA pilot commits in table)
-- **Tested at (UTC):** `2026-12-25T22:35:08Z`
-- **Tracked coverage:** 415/415 heretek-exclusive apps
-- **Tested:** 374/415 (218 PASS / 156 FAIL) · **Untested:** 41
-- **Lanes:** fast=273, slow=101
+- **Tested at (UTC):** `2026-12-26T03:05:31Z`
+- **Tracked coverage:** 430/430 heretek-exclusive apps
+- **Tested:** 390/430 (234 PASS / 156 FAIL) · **Untested:** 40
+- **Lanes:** fast=289, slow=101
 
 Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 `pve-test-slow` (153) passes; static checks never count as PASS.
@@ -13,9 +13,9 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 
 | Category | Count |
 | :--- | ---: |
-| `PASS` | 218 |
+| `PASS` | 234 |
 | `FAIL_OTHER` | 75 |
-| `UNTESTED` | 41 |
+| `UNTESTED` | 40 |
 | `FAIL_PROBE` | 22 |
 | `FAIL_UPDATE` | 21 |
 | `FAIL_TIMEOUT` | 8 |
@@ -35,6 +35,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `4gaboards` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:12:22Z |
 | `activitywatch` | FAIL_PROBE | `FAIL_PROBE` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:11:32Z |
 | `addy-io` | PASS | `PASS` | no | `c23248ae08f48471d02bd936761cef7f0dcff0e4` | fast | 2026-12-25T20:17:14Z |
+| `ads-b-multi-portal-feeder` | PASS | `PASS` | no | `23398e98cfddc811a0b09139161e8e2a5ec96bd4` | fast | 2026-12-25T23:05:49Z |
 | `adsb-feeder-image` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:11:50Z |
 | `agentsview` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T07:10:58Z |
 | `agregarr` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T07:18:37Z |
@@ -42,6 +43,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `airconnect` | UNTESTED | `UNTESTED` | yes | — | — | — |
 | `airdcpp` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T07:13:08Z |
 | `akvorado` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:15:20Z |
+| `alby-hub` | PASS | `PASS` | no | `c69609d48ad4e557f62d0c063c851574bfa21e26` | fast | 2026-12-25T23:03:23Z |
 | `albyhub` | FAIL_TRANSIENT_5XX | `FAIL_TRANSIENT_5XX` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:14:42Z |
 | `apache-superset` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:15:53Z |
 | `appsmith` | FAIL_UPDATE | `FAIL_UPDATE` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:16:59Z |
@@ -80,15 +82,19 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `colibri` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:35:07Z |
 | `consul` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T07:35:05Z |
 | `corteza` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:36:49Z |
+| `corteza-crm` | PASS | `PASS` | no | `4c9453999c0d037e07a01cb28fcaeb714cece755` | fast | 2026-12-26T00:33:54Z |
 | `crawlab` | UNTESTED | `UNTESTED` | yes | — | — | — |
 | `cron-job` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:43:23Z |
 | `crosswatch` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T07:38:15Z |
 | `crucible` | UNTESTED | `UNTESTED` | yes | — | — | — |
 | `ctrlpanel` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T07:39:24Z |
+| `cyberchef` | PASS | `PASS` | no | `46766781393482772019ed5b19e4c630e9d87bcc` | fast | 2026-12-25T22:42:51Z |
 | `cyberpanel` | FAIL_PROBE | `FAIL_PROBE` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:55:22Z |
 | `daloradius` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:41:14Z |
 | `dasharr` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:45:07Z |
+| `dashlit` | PASS | `PASS` | no | `f6094adba14d141caec71db20a55ee8891579b46` | fast | 2026-12-26T02:46:28Z |
 | `dashy` | PASS | `PASS` | no | `9638f8706e43b0d5c4ed98a92ff5c5fd5de8ac4f` | fast | 2026-12-25T22:35:08Z |
+| `davis` | PASS | `PASS` | no | `fea0d5a3e7fbb877d7360c47e7c63e3bfb0e756f` | fast | 2026-12-26T03:05:31Z |
 | `ddev` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T07:41:58Z |
 | `deceptifeed` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:41:58Z |
 | `decluttarr` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T07:45:43Z |
@@ -97,7 +103,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `diskover-ce` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:45:52Z |
 | `distributed-llama` | UNTESTED | `UNTESTED` | yes | — | — | — |
 | `dmarc-report-viewer` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:46:19Z |
-| `docusaurus` | UNTESTED | `UNTESTED` | yes | — | — | — |
+| `docusaurus` | PASS | `PASS` | no | `ffc5414dd671764fb52cc07ce38df483274aa207` | fast | 2026-12-25T23:24:23Z |
 | `dograh` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T07:48:36Z |
 | `dozzle` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:48:43Z |
 | `drop` | FAIL_BUILD | `FAIL_BUILD` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:51:55Z |
@@ -112,6 +118,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `etcd` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:55:01Z |
 | `etesync` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:55:38Z |
 | `ever-gauzy` | UNTESTED | `UNTESTED` | yes | — | — | — |
+| `every-gauzy` | PASS | `PASS` | no | `40479b51465d7353e5a029bdb2e1d5742a6cfd08` | fast | 2026-12-26T01:42:20Z |
 | `exo` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T08:00:02Z |
 | `fail2ban` | FAIL_UPDATE | `FAIL_UPDATE` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:56:48Z |
 | `farmos` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T08:01:20Z |
@@ -160,6 +167,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `hickory-dns` | UNTESTED | `UNTESTED` | yes | — | — | — |
 | `hievents` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T08:41:02Z |
 | `homechart` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T08:37:03Z |
+| `hrfee-jfa-go` | PASS | `PASS` | no | `157d077f975bfed95f5b745cf1fb3cdf2406cd4f` | fast | 2026-12-25T23:43:32Z |
 | `huginn` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T08:50:23Z |
 | `huly` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T08:38:33Z |
 | `humhub` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T08:41:18Z |
@@ -193,6 +201,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `koha` | FAIL_APT | `FAIL_APT` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T08:57:38Z |
 | `koito` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T09:02:06Z |
 | `komf` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T09:00:48Z |
+| `komga-kavita-metadata-fetcher` | PASS | `PASS` | no | `71d4d75eab3e139f499d054e0a7e2b0ee3a033eb` | fast | 2026-12-26T01:03:30Z |
 | `kratos` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T09:00:16Z |
 | `kurrier` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T09:03:01Z |
 | `kyojin` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T09:06:54Z |
@@ -320,6 +329,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `prometheus-pushgateway` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T10:15:43Z |
 | `prometheus-snmp-exporter` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T10:18:04Z |
 | `proxmenux` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T10:20:48Z |
+| `ps3-net-server` | PASS | `PASS` | no | `27f8a7a0b232508a1dfe2532eac42c659096a1a5` | fast | 2026-12-26T02:35:14Z |
 | `ps3netsrv` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T10:18:12Z |
 | `psono` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T10:25:42Z |
 | `pulsarr` | FAIL_PROBE | `FAIL_PROBE` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T10:28:31Z |
@@ -330,6 +340,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `rackpeek` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T10:31:26Z |
 | `ragflow` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T10:45:15Z |
 | `ralph` | FAIL_UPDATE | `FAIL_UPDATE` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T10:42:10Z |
+| `raspberrymatic` | PASS | `PASS` | no | `cb5096c7d9fc7e69a1e80ca35a53387438b7d529` | fast | 2026-12-26T00:38:29Z |
 | `re-agent` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T10:28:12Z |
 | `readarr` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T10:34:18Z |
 | `readur` | UNTESTED | `UNTESTED` | yes | — | — | — |
@@ -363,6 +374,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `sim-studio` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T11:00:05Z |
 | `simplex-chat` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T10:56:52Z |
 | `simplex-xftp` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T10:55:54Z |
+| `simplex-xftp-server` | PASS | `PASS` | no | `24f266cbaad523a129635cd989e7d7b3d00599ac` | fast | 2026-12-25T21:33:10Z |
 | `siyuan` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T10:57:55Z |
 | `skillserver` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T10:58:28Z |
 | `smtp4dev` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T10:57:23Z |
@@ -382,6 +394,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `supoclip` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T11:15:23Z |
 | `surrealdb` | FAIL_PROBE | `FAIL_PROBE` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T11:02:09Z |
 | `suwayomi` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T11:05:07Z |
+| `suwayomi-server` | PASS | `PASS` | no | `ee3499e12d016864cfe1b019f92d7cd344c17777` | fast | 2026-12-26T00:04:09Z |
 | `swarmui` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T11:08:44Z |
 | `switchyard` | FAIL_PROBE | `FAIL_PROBE` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T11:10:02Z |
 | `szurubooru` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T11:13:29Z |
@@ -391,6 +404,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `temps` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T11:09:05Z |
 | `teslalogger` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T11:14:06Z |
 | `textgen` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T11:12:26Z |
+| `theengs-bluetooth-proxy` | PASS | `PASS` | no | `af7549390d6454c5602684d3b8d48d44f18e7984` | fast | 2026-12-26T02:06:15Z |
 | `theengs-gateway` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T11:14:03Z |
 | `timeful` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T11:14:55Z |
 | `timetracker` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T11:15:57Z |
@@ -414,6 +428,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `v2raya` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T11:23:53Z |
 | `vault` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T11:25:11Z |
 | `vaultls` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T11:29:05Z |
+| `vdo-ninja` | PASS | `PASS` | no | `af23b618796c329fd554383ea1d06c20a785c341` | fast | 2026-12-25T23:36:50Z |
 | `venus-os` | PASS | `PASS` | no | `13401ffd5298f5088febce6f47dcc6a791a4066b` | fast | 2026-12-25T21:07:14Z |
 | `video2x` | FAIL_UPDATE | `FAIL_UPDATE` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T11:27:24Z |
 | `vllm-omni` | FAIL_TIMEOUT | `FAIL_TIMEOUT` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T11:27:04Z |

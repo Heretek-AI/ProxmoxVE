@@ -1684,7 +1684,7 @@
     },
     "fusionpbx": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "68b34ab4ca3aa29c70f9ab67e9bcbbe8e7b44a9d",
       "ct_script": "ct/fusionpbx.sh",
       "frontend_json": "frontend/public/json/fusionpbx.json",
       "install_script": "install/fusionpbx-install.sh",
@@ -1693,8 +1693,8 @@
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_PROBE",
-      "tested_at": "2026-12-25T08:26:24Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T15:31:42Z",
       "uses_homebrew_tap": false
     },
     "gamehub-backlog": {
@@ -2029,7 +2029,7 @@
     },
     "hestiacp": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "e49b9f1ed5f3e38df2cb0120868d91764fc405bf",
       "ct_script": "ct/hestiacp.sh",
       "frontend_json": "frontend/public/json/hestiacp.json",
       "install_script": "install/hestiacp-install.sh",
@@ -2038,8 +2038,8 @@
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_OTHER",
-      "tested_at": "2026-12-25T08:34:17Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T15:31:42Z",
       "uses_homebrew_tap": false
     },
     "hickory-dns": {
@@ -3341,7 +3341,7 @@
     },
     "musicbrainz-server": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "86bec0fb0385f2080d0fba4581c113910fa38d8d",
       "ct_script": "ct/musicbrainz-server.sh",
       "frontend_json": "frontend/public/json/musicbrainz-server.json",
       "install_script": "install/musicbrainz-server-install.sh",
@@ -3350,8 +3350,8 @@
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_UPDATE",
-      "tested_at": "2026-12-25T09:41:15Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T15:31:42Z",
       "uses_homebrew_tap": false
     },
     "mydrive": {
@@ -3416,7 +3416,7 @@
     },
     "nautobot": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "54e477c4bdb8f2b32a6a3ac7d4c2ae0a469d17ec",
       "ct_script": "ct/nautobot.sh",
       "frontend_json": "frontend/public/json/nautobot.json",
       "install_script": "install/nautobot-install.sh",
@@ -3425,8 +3425,8 @@
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_UPDATE",
-      "tested_at": "2026-12-25T09:37:14Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T15:31:42Z",
       "uses_homebrew_tap": false
     },
     "neodesk": {
@@ -3506,17 +3506,17 @@
     },
     "nexus": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "9035ecdd48287808bc449d735f603201d6a1fdcc",
       "ct_script": "ct/nexus.sh",
       "frontend_json": "frontend/public/json/nexus.json",
       "install_script": "install/nexus-install.sh",
       "kind": "app",
-      "lane": "slow",
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_UPDATE",
-      "tested_at": "2026-12-25T09:34:05Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T15:31:42Z",
       "uses_homebrew_tap": false
     },
     "node64": {
@@ -3852,7 +3852,7 @@
     },
     "openhands": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "f6601feefc9849042bd11cdc6038fdc0e14b93e2",
       "ct_script": "ct/openhands.sh",
       "frontend_json": "frontend/public/json/openhands.json",
       "install_script": "install/openhands-install.sh",
@@ -3861,13 +3861,13 @@
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_PROBE",
-      "tested_at": "2026-12-25T09:53:48Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T15:31:42Z",
       "uses_homebrew_tap": false
     },
     "openlitespeed": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "901261b04daa6daf03efcd9d5072a5c2b4ad0850",
       "ct_script": "ct/openlitespeed.sh",
       "frontend_json": "frontend/public/json/openlitespeed.json",
       "install_script": "install/openlitespeed-install.sh",
@@ -3876,8 +3876,8 @@
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_OTHER",
-      "tested_at": "2026-12-25T09:51:39Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T15:31:42Z",
       "uses_homebrew_tap": false
     },
     "openmanus": {
@@ -5490,17 +5490,17 @@
     },
     "surrealdb": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "ed16ddf8358fae3dc588b25172741ce829fc1ede",
       "ct_script": "ct/surrealdb.sh",
       "frontend_json": "frontend/public/json/surrealdb.json",
       "install_script": "install/surrealdb-install.sh",
       "kind": "app",
-      "lane": "slow",
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_PROBE",
-      "tested_at": "2026-12-25T11:02:09Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T15:31:42Z",
       "uses_homebrew_tap": false
     },
     "suwayomi": {
@@ -5941,7 +5941,7 @@
     },
     "unpoller": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "7d0e1f9c2cac00205ba43a73843b7948c295c060",
       "ct_script": "ct/unpoller.sh",
       "frontend_json": "frontend/public/json/unpoller.json",
       "install_script": "install/unpoller-install.sh",
@@ -5950,8 +5950,8 @@
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_OTHER",
-      "tested_at": "2026-12-25T11:21:05Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T15:31:42Z",
       "uses_homebrew_tap": false
     },
     "unsloth-studio": {
@@ -6287,7 +6287,7 @@
     },
     "wolf": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "0516232c15b86a77b925e347b046f875da420c9a",
       "ct_script": "ct/wolf.sh",
       "frontend_json": "frontend/public/json/wolf.json",
       "install_script": "install/wolf-install.sh",
@@ -6296,8 +6296,8 @@
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_PROBE",
-      "tested_at": "2026-12-25T11:37:11Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T15:31:42Z",
       "uses_homebrew_tap": false
     },
     "woodpecker": {

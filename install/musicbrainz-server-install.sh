@@ -167,12 +167,13 @@ musicbrainz_server_health_once() {
 }
 
 musicbrainz_server_wait_for_health() {
-  local bind port host deadline probe_url
+  local bind port host deadline probe_url scheme
   bind="$(musicbrainz_server_config_host)"
   port="$(musicbrainz_server_config_port)"
   host="$(musicbrainz_server_probe_host "$bind")"
+  scheme="http"
   if [[ "$host" == "127.0.0.1" ]]; then
-    probe_url="http://127.0.0.1:${port}/"
+    probe_url="${scheme}://127.0.0.1:${port}/"
   else
     probe_url="${host}:${port}/"
   fi
@@ -184,6 +185,14 @@ musicbrainz_server_wait_for_health() {
     sleep 5
   done
   return 1
+}
+
+musicbrainz_server_reclaim_disk() {
+  if ! command -v docker >/dev/null 2>&1; then
+    return 0
+  fi
+  docker builder prune -af >/dev/null 2>&1 || true
+  docker image prune -f >/dev/null 2>&1 || true
 }
 
 musicbrainz_server_seed_env() {
@@ -523,6 +532,9 @@ if ! MUSICBRAINZ_SERVER_VAR="$MUSICBRAINZ_SERVER_VAR_DIR" MUSICBRAINZ_SERVER_ENV
   exit 1
 fi
 msg_ok "Built MusicBrainz Server stack images"
+# Reclaim the build cache from the first build so a later update has room
+# to rebuild before the old images are retired. Named volumes are kept.
+musicbrainz_server_reclaim_disk
 
 msg_info "Loading MusicBrainz sample database (standalone mode)"
 if ! MUSICBRAINZ_SERVER_VAR="$MUSICBRAINZ_SERVER_VAR_DIR" MUSICBRAINZ_SERVER_ENV_FILE="$MUSICBRAINZ_SERVER_ENV_FILE" \
@@ -567,6 +579,7 @@ if ! musicbrainz_server_wait_for_health; then
 fi
 printf '%s\n' "$TARGET_VERSION" >"$MUSICBRAINZ_SERVER_VERSION_FILE"
 msg_ok "MusicBrainz Server root page probe passed"
+musicbrainz_server_reclaim_disk
 
 motd_ssh
 customize

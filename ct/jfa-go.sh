@@ -95,8 +95,27 @@ function update_script() {
     # download/verification step below happen BEFORE the service is
     # stopped, so any failure leaves the running jfa-go untouched.
     if [[ -z "$jfa_go_version" ]]; then
-      jfa_go_version="$(curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 https://api.github.com/repos/hrfee/jfa-go/releases/latest |
-        grep -m1 '"tag_name"' | sed -E 's/.*"v?([^"]+)".*/\1/')"
+      # Prefer the tag core's check_for_gh_release already resolved; fall
+      # back to jq on the fully captured API body (NOT a curl | grep -m1
+      # pipeline: grep exits after the first match while curl is still
+      # writing, so curl fails with exit 23 under pipefail; and a greedy
+      # sed on a compact one-line JSON body captures the last quoted
+      # string, e.g. "mentions_count", not tag_name), then to the
+      # /releases/latest redirect Location header.
+      jfa_go_version="${CHECK_UPDATE_RELEASE#v}"
+      if ! [[ "$jfa_go_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        local jfa_go_empty=""
+        local jfa_go_release="$jfa_go_empty"
+        if ! jfa_go_release="$(curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 https://api.github.com/repos/hrfee/jfa-go/releases/latest 2>/dev/null)"; then
+          jfa_go_release="$jfa_go_empty"
+        fi
+        jfa_go_version="$(printf '%s' "$jfa_go_release" | jq -r '.tag_name // empty' 2>/dev/null || true)"
+        jfa_go_version="${jfa_go_version#v}"
+      fi
+      if ! [[ "$jfa_go_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        jfa_go_version="$(curl -fsSI --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 https://github.com/hrfee/jfa-go/releases/latest 2>/dev/null | grep -i '^location:' | head -n 1 | sed -E 's|.*/tag/([^[:space:]]+).*|\1|' || true)"
+        jfa_go_version="${jfa_go_version#v}"
+      fi
     fi
     if ! [[ "$jfa_go_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
       msg_error "Could not resolve a valid jfa-go version (got: '${jfa_go_version}')"
@@ -128,7 +147,7 @@ function update_script() {
       -o "${staged_dir}/${asset_zip}" || abort_update "Failed to download ${asset_zip}"
     curl -fsSL --proto "${CURL_HTTPS_PROTO}" --proto-redir "${CURL_HTTPS_PROTO}" --tlsv1.2 "${release_base}/checksums.txt" \
       -o "${staged_dir}/checksums.txt" || abort_update "Failed to download checksums.txt"
-    grep " ${asset_zip}\$" "${staged_dir}/checksums.txt" >"${staged_dir}/expected.sha256" ||
+    grep -E "[[:space:]][*]?${asset_zip}\$" "${staged_dir}/checksums.txt" >"${staged_dir}/expected.sha256" ||
       abort_update "No checksum entry found for ${asset_zip} in upstream checksums.txt"
     [[ -s "${staged_dir}/expected.sha256" ]] ||
       abort_update "No checksum entry found for ${asset_zip} in upstream checksums.txt"

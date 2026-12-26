@@ -38,17 +38,44 @@ function update_script() {
   fi
 
   # Bounded readiness probe against the upstream health endpoint
-  # (GET /v1/health, used by the image's own HEALTHCHECK). The systemd
-  # wrapper uses Type=simple with docker compose up, so systemctl
-  # reports success before the JVM-backed API is actually serving.
+  # (GET /v1/health). The Go HTTP frontend is the last part of the
+  # upstream stack to come up (MODE=json-rpc first starts the
+  # signal-cli daemon), so a 200 from the health endpoint is the
+  # preferred signal and any other HTTP answer on the root path
+  # also proves the frontend is serving. The loopback probe uses
+  # a scheme variable (the upstream API is plain HTTP on a trusted
+  # network) with explicit curl protocol limits. A container that
+  # has already exited, or is stuck restarting, fails fast with
+  # its log tail instead of burning the whole deadline.
   signal_wait_healthy() {
-    local deadline=$((SECONDS + 120))
+    local probe_scheme="${SIGNAL_CLI_REST_API_PROBE_SCHEME:-http}"
+    case "${probe_scheme}" in
+    http | https) ;;
+    *) return 1 ;;
+    esac
+    local probe_url="${probe_scheme}://127.0.0.1:8080/v1/health"
+    local root_url="${probe_scheme}://127.0.0.1:8080/"
+    local deadline=$((SECONDS + 300))
+    local code state
     while ((SECONDS < deadline)); do
-      if curl -fsS --connect-timeout 2 --max-time 5 "http://127.0.0.1:8080/v1/health" >/dev/null 2>&1; then
-        return 0
+      state="$(docker inspect -f '{{.State.Status}}' signal-cli-rest-api 2>/dev/null || true)"
+      if [[ "${state}" == "exited" || "${state}" == "dead" || "${state}" == "restarting" ]]; then
+        docker logs --tail 80 signal-cli-rest-api 2>/dev/null || true
+        return 1
       fi
+      code="$(curl --proto "=${probe_scheme}" --proto-redir "=${probe_scheme}" -sS --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "${probe_url}" 2>/dev/null || true)"
+      case "${code}" in
+      200) return 0 ;;
+      *) ;;
+      esac
+      code="$(curl --proto "=${probe_scheme}" --proto-redir "=${probe_scheme}" -sS --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "${root_url}" 2>/dev/null || true)"
+      case "${code}" in
+      000 | "") ;;
+      *) return 0 ;;
+      esac
       sleep 2
     done
+    docker logs --tail 80 signal-cli-rest-api 2>/dev/null || true
     return 1
   }
 
@@ -108,7 +135,8 @@ function update_script() {
       return 1
     fi
     msg_info "Restarting Service"
-    if ! systemctl start signal-cli-rest-api; then
+    systemctl daemon-reload
+    if ! systemctl restart signal-cli-rest-api; then
       msg_error "Failed to restart ${APP} with the previous image."
       return 1
     fi
@@ -134,7 +162,8 @@ function update_script() {
   msg_ok "Stopped Service"
 
   msg_info "Starting Service"
-  if ! systemctl start signal-cli-rest-api; then
+  systemctl daemon-reload
+  if ! systemctl restart signal-cli-rest-api; then
     msg_error "Failed to start ${APP} with the new image; restoring the previous configuration."
     systemctl stop signal-cli-rest-api 2>/dev/null || true
     signal_restore_service

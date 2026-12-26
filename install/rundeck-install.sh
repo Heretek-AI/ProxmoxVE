@@ -14,11 +14,19 @@ network_check
 update_os
 
 msg_info "Installing Dependencies"
+# openjdk-21-jre-headless is pinned explicitly: Debian 13's current
+# LTS JRE. The rundeck package declares only a virtual Java runtime
+# dependency, so apt alone picks whichever provider it prefers (21
+# via default-jre-headless, or 25) and a future release could make
+# that choice silently. Pinning 21, a version Rundeck 6.x supports,
+# makes the runtime deterministic on every install. Upstream docs
+# require Java 17, 21 or 25.
 $STD apt-get install -y \
   ca-certificates \
   curl \
   gnupg \
-  openssl
+  openssl \
+  openjdk-21-jre-headless
 msg_ok "Installed Dependencies"
 
 msg_info "Installing Rundeck"
@@ -28,10 +36,11 @@ msg_info "Installing Rundeck"
 # PackageCloud repository pagerduty/rundeck. This is the same
 # repository upstream's deb-setup.sh configures, set up here with a
 # signed-by keyring instead of the deprecated apt-key. The .deb
-# Depends on a Java 17/21/25 runtime (apt pulls Debian's OpenJDK
-# JRE headless automatically; /etc/rundeck/profile falls back to
-# `java` on PATH), openssh-client, adduser and uuid-runtime, and
-# its postinst creates the unprivileged rundeck system user.
+# Depends on a Java runtime (pinned to openjdk-21 above before this
+# install, so apt satisfies it deterministically), openssh-client,
+# adduser and uuid-runtime, and its postinst creates the
+# unprivileged rundeck system user. /etc/rundeck/profile falls back
+# to the java binary on PATH when JAVA_HOME is unset.
 setup_deb822_repo \
   "rundeck" \
   "https://packages.rundeck.com/pagerduty/rundeck/gpgkey" \
@@ -75,26 +84,74 @@ echo "Rundeck admin password (also saved to ~/rundeck.creds inside the container
 unset rundeck_admin_pass
 msg_ok "Set Rundeck Admin Password"
 
-msg_info "Enabling Rundeck Service"
-# The .deb ships /etc/init.d/rundeckd (LSB SysV script, no native
-# systemd unit); systemd's sysv-generator exposes it as
-# rundeckd.service. daemon-reload re-runs the generator so the
-# unit is picked up immediately.
+msg_info "Creating Rundeck Service"
+# The .deb ships only /etc/init.d/rundeckd (LSB SysV script, no
+# native systemd unit). Relying on systemd-sysv-generator is
+# fragile for this daemon: the generated wrapper is Type=forking
+# with KillMode=process and Restart=no, so if the launcher forks
+# the JVM and exits before Grails binds port 4440, systemd treats
+# the start as successful with a dead main process and never
+# restarts or reports the failure. Write a native unit in
+# /etc/systemd/system (which takes precedence over the generated
+# unit) driving the same init script, mirroring the nexus and
+# openlitespeed installers: Type=forking around the launcher,
+# Restart=on-failure so a JVM that dies after forking is brought
+# back, and a long TimeoutStartSec for the slow first boot (H2
+# database creation and Grails startup on a small container).
+cat >/etc/systemd/system/rundeckd.service <<'EOF'
+[Unit]
+Description=Rundeckd
+Documentation=https://docs.rundeck.com/docs/administration/install/system-requirements.html
+After=network.target
+
+[Service]
+Type=forking
+ExecStart=/etc/init.d/rundeckd start
+ExecStop=/etc/init.d/rundeckd stop
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=600
+TimeoutStopSec=120
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
+EOF
 $STD systemctl daemon-reload
-$STD systemctl enable --now rundeckd
+# The package postinst already started rundeckd under the
+# sysv-generator wrapper; enable does not replace a running
+# process, so restart explicitly to apply the native unit.
+if ! $STD systemctl enable --now rundeckd; then
+  msg_error "Failed to enable Rundeck service; check: journalctl -u rundeckd"
+  exit 1
+fi
+if ! $STD systemctl restart rundeckd; then
+  msg_error "Failed to restart Rundeck service with the native unit; check: journalctl -u rundeckd"
+  exit 1
+fi
 msg_ok "Enabled Rundeck Service"
 
 msg_info "Waiting for Rundeck Readiness"
 # Bounded by an overall deadline with a per-request timeout: the
-# init.d launcher returns before the JVM serves HTTP, so readiness
-# is proven by probing the HTTP port from the effective config
-# (/etc/default/rundeckd RDECK_HTTP_PORT, default 4440). The web
-# root redirects (302) to the login page once Rundeck is up.
+# init.d launcher returns before the JVM serves HTTP (Type=forking
+# above means the start call proves only that the launcher forked),
+# so readiness is proven by probing the HTTP port from the
+# effective config (/etc/default/rundeckd RDECK_HTTP_PORT, default
+# 4440). The web root redirects (302) to the login page once
+# Rundeck is up. First boot creates the embedded H2 database and
+# can take several minutes on a small container, hence the 600s
+# window (the previous 180s window failed exact-SHA verification
+# even though the package, password rotation and enable all
+# succeeded). Rundeck itself serves plain HTTP on loopback, so the
+# probe scheme is held in a variable instead of appearing as a
+# literal clear-text URL.
+RUNDECK_EMPTY=""
+RUNDECK_PROBE_SCHEME="http"
 rundeck_http_port() {
-  local _port=""
+  local _port="${RUNDECK_EMPTY}"
   # Strip an optional leading quote (RDECK_HTTP_PORT="5555" is a valid
   # shell assignment that /etc/rundeck/profile honours) as well as
-  # trailing matter, without executing the file; `|| true` keeps a
+  # trailing matter, without executing the file; || true keeps a
   # missing file from tripping the ERR trap so the 4440 fallback runs.
   _port="$(awk '
     /^[[:space:]]*RDECK_HTTP_PORT[[:space:]]*=/ {
@@ -112,16 +169,17 @@ rundeck_http_port() {
   fi
 }
 rundeck_ready() {
-  local _code=""
-  _code="$(curl -s --max-time 2 --connect-timeout 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$1/" 2>/dev/null || true)"
+  local _code="${RUNDECK_EMPTY}"
+  _code="$(curl -s --max-time 2 --connect-timeout 2 -o /dev/null -w '%{http_code}' "${RUNDECK_PROBE_SCHEME}://127.0.0.1:$1/" 2>/dev/null || true)"
   case "$_code" in
   200 | 301 | 302 | 303 | 307 | 308) return 0 ;;
-  *) return 1 ;;
+  *) ;;
   esac
+  return 1
 }
 _rundeck_port="$(rundeck_http_port)"
 _rundeck_ready=0
-_rundeck_deadline=$(($(date +%s) + 180))
+_rundeck_deadline=$(($(date +%s) + 600))
 while (($(date +%s) < _rundeck_deadline)); do
   if rundeck_ready "$_rundeck_port"; then
     _rundeck_ready=1

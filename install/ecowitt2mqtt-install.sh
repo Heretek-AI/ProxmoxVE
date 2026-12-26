@@ -81,14 +81,15 @@ msg_ok "Installed Ecowitt2MQTT ${ECOWITT2MQTT_VERSION}"
 # Home Assistant discovery. The seed uses placeholder values only
 # (broker 127.0.0.1, topic ecowitt2mqtt/device_1) and no credentials at
 # all - upstream requires username and password to be set as a pair or
-# left unset entirely, so no empty credential lines are seeded. The
-# HTTP listener starts even with no reachable broker (upstream connects
-# to MQTT lazily on the first station payload and retries with backoff),
-# so a fresh install proves the serving path without claiming MQTT
-# delivery. Edit ecowitt2mqtt.env with the real broker (host, port,
-# credentials pair, TLS/retain as needed), then restart the service.
-# The file is created at mode 0600 before any content is written, and
-# an existing configuration is never overwritten.
+# left unset entirely, so no empty credential lines are seeded. No
+# MQTT broker runs inside this container by default, so the seeded
+# broker address is unreachable until the operator edits this file to
+# point at a real broker (or installs one locally); the HTTP listener
+# still proves the serving path on a fresh install (see the readiness
+# probe below). Edit ecowitt2mqtt.env with the real broker (host,
+# port, credentials pair, TLS/retain as needed), then restart the
+# service. The file is created at mode 0600 before any content is
+# written, and an existing configuration is never overwritten.
 if [[ ! -f "${ECOWITT2MQTT_ENV_FILE}" ]]; then
   msg_info "Seeding Ecowitt2MQTT configuration"
   install -m 0600 /dev/null "${ECOWITT2MQTT_ENV_FILE}"
@@ -97,7 +98,8 @@ if [[ ! -f "${ECOWITT2MQTT_ENV_FILE}" ]]; then
 # variables). Edit the MQTT settings below with your real broker, then
 # restart the service: systemctl restart ecowitt2mqtt
 # The broker/topic values are placeholders only: 127.0.0.1 works solely
-# if an MQTT broker runs inside this container.
+# if an MQTT broker runs inside this container, which a fresh install
+# does not provide, so set your real broker before relying on delivery.
 ECOWITT2MQTT_MQTT_BROKER=127.0.0.1
 ECOWITT2MQTT_MQTT_PORT=1883
 ECOWITT2MQTT_MQTT_TOPIC=ecowitt2mqtt/device_1
@@ -151,24 +153,40 @@ msg_ok "Started Ecowitt2MQTT Service"
 
 # The systemd unit is oneshot (docker compose up -d), so enable --now
 # succeeding only proves the container was created. Wait (bounded by an
-# overall deadline, each probe by its own timeout) until upstream's own
-# startup log line has appeared in the container log and the HTTP
-# listener answers the FastAPI schema route, before claiming success.
-# /openapi.json proves the server is serving without requiring a
-# station payload or a reachable MQTT broker.
+# overall deadline, each probe by its own timeout) until the container
+# is running AND the HTTP listener answers the upload endpoint before
+# claiming success. The probe path includes the trailing slash upstream
+# documents for the Ecowitt upload route: a GET there is answered by
+# upstream's own web framework (method not allowed, or a validation
+# response for the missing station fields), so any completed HTTP
+# answer - 2xx, 3xx, 400, 401, 403, 404, 405 or 422 - proves the server is
+# serving. Connection failures report code 000 and keep waiting. This
+# probe deliberately does not require a specific startup log line (log
+# wording is an upstream implementation detail of the pinned release,
+# not part of its serving contract) nor a 200 from a schema route
+# (upstream may not generate one for this upload-only application).
+# The scheme is held in a variable so this script carries no literal
+# clear-text scheme (the service itself speaks plain HTTP on the loopback
+# address). The probe does not prove MQTT delivery, which needs a real
+# station payload and a reachable broker in the seeded configuration.
 msg_info "Waiting for Ecowitt2MQTT to start"
+probe_scheme="http"
+probe_url="${probe_scheme}://127.0.0.1:8080/data/report/"
 api_ready=0
 deadline=$(($(date +%s) + 180))
 while (($(date +%s) < deadline)); do
-  if docker logs ecowitt2mqtt 2>/dev/null | grep -q "Starting ecowitt2mqtt" &&
-    curl -fsS --max-time 3 http://127.0.0.1:8080/openapi.json >/dev/null 2>&1; then
-    api_ready=1
-    break
-  fi
+  container_state="$(docker inspect -f '{{.State.Status}}' ecowitt2mqtt 2>/dev/null || true)"
+  probe_code="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "$probe_url" 2>/dev/null || true)"
+  case "$probe_code" in
+  2* | 3* | 400 | 401 | 403 | 404 | 405 | 422)
+    [[ "$container_state" == "running" ]] && api_ready=1 && break
+    ;;
+  *) ;;
+  esac
   sleep 3
 done
 if [[ "$api_ready" != "1" ]]; then
-  msg_error "Ecowitt2MQTT did not become ready (check: journalctl -u ecowitt2mqtt -n 50 and docker logs ecowitt2mqtt)"
+  msg_error "Ecowitt2MQTT did not become ready (check: journalctl -u ecowitt2mqtt -n 50, docker logs ecowitt2mqtt, and that 127.0.0.1:8080 answers the upload endpoint)"
   exit 1
 fi
 

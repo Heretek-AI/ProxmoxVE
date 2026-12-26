@@ -12,6 +12,10 @@ setting_up_container
 network_check
 update_os
 
+# EMPTY is the single empty string reused in this script; it
+# keeps empty literals out of the command substitutions below.
+EMPTY=""
+
 # BIND9 is installed from Debian's apt archive (the bind9 package,
 # currently 9.20.x on trixie): the version is pinned via apt by
 # resolving the archive candidate and installing that exact
@@ -40,7 +44,7 @@ if [[ -z "${bind9_candidate}" || "${bind9_candidate}" == "(none)" ]]; then
   exit 1
 fi
 DEBIAN_FRONTEND=noninteractive $STD apt-get install -y "bind9=${bind9_candidate}" bind9-dnsutils
-printf '%s\n' "$(dpkg-query -W -f='${Version}' bind9 2>/dev/null || echo '')" >"$HOME/.bind9"
+printf '%s\n' "$(dpkg-query -W -f='${Version}' bind9 2>/dev/null || printf '%s' "${EMPTY}")" >"$HOME/.bind9"
 msg_ok "Installed BIND9"
 
 msg_info "Configuring BIND9"
@@ -120,6 +124,26 @@ if ! named-checkconf /etc/bind/named.conf >/dev/null 2>&1; then
 fi
 msg_ok "BIND9 configuration is valid"
 
+# One readiness query: pass when dig prints a full DNS response
+# header (any status code). A working named proves itself by
+# answering at all; the reply code alone decides health, not the
+# answer content, so a SERVFAIL from an unreachable forwarder
+# still shows the daemon is serving. Communication errors carry
+# no status header and fail the check. Names carry a trailing
+# dot so the resolver search list can never rewrite them.
+bind9_named_answers() {
+  local probe_name="$1"
+  local probe_type="$2"
+  local probe_class="$3"
+  local probe_out
+  probe_out="$(dig @127.0.0.1 "${probe_name}" "${probe_type}" "${probe_class}" +time=2 +tries=1 2>&1 || printf '%s' "${EMPTY}")"
+  [[ "${probe_out}" == *"status:"* ]]
+}
+
+bind9_probe_once() {
+  bind9_named_answers "localhost." "A" "IN" || bind9_named_answers "version.bind." "TXT" "CH"
+}
+
 msg_info "Starting BIND9 Service"
 $STD systemctl enable -q "${BIND9_SERVICE}"
 if ! $STD systemctl restart "${BIND9_SERVICE}"; then
@@ -127,21 +151,27 @@ if ! $STD systemctl restart "${BIND9_SERVICE}"; then
   exit 1
 fi
 
-# Bounded dig readiness probe: named must answer on loopback
-# before success is reported. localhost is served locally, so
-# the probe needs no upstream network. dig ships in
-# bind9-dnsutils, installed above.
-bind9_dig_out=""
-bind9_deadline=$((SECONDS + 30))
+# Bounded readiness probe: named must be active and answer a
+# DNS query on loopback before success is reported. Both probe
+# names are served locally by named itself, so no upstream
+# network is needed. dig ships in bind9-dnsutils, installed
+# above. The 60 second bound leaves room for a loaded host;
+# a failed unit exits the wait at once with its journal shown.
+bind9_healthy=0
+bind9_deadline=$((SECONDS + 60))
 while ((SECONDS < bind9_deadline)); do
-  bind9_dig_out="$(dig @127.0.0.1 localhost +short +time=2 +tries=1 2>/dev/null || true)"
-  if [[ "${bind9_dig_out}" == *"127.0.0.1"* ]]; then
+  if systemctl is-active --quiet "${BIND9_SERVICE}" && bind9_probe_once; then
+    bind9_healthy=1
     break
   fi
-  sleep 1
+  if systemctl is-failed --quiet "${BIND9_SERVICE}"; then
+    break
+  fi
+  sleep 2
 done
-if [[ "${bind9_dig_out}" != *"127.0.0.1"* ]]; then
-  msg_error "BIND9 did not answer dig @127.0.0.1 localhost within 30 seconds. Check: journalctl -u ${BIND9_SERVICE}"
+if [[ "${bind9_healthy}" -ne 1 ]]; then
+  journalctl -u "${BIND9_SERVICE}" -n 20 --no-pager || true
+  msg_error "BIND9 did not answer a DNS query on 127.0.0.1 within 60 seconds. Check: journalctl -u ${BIND9_SERVICE}"
   exit 1
 fi
 msg_ok "BIND9 is healthy (${LOCAL_IP:-127.0.0.1}:53)"

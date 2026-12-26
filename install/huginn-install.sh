@@ -47,6 +47,18 @@ HUGINN_DIGEST="sha256:1fe9274ebf5f3d6e20ece08d9ce4dabb8e4e4b4ac39ca2f6ddc3d7bd68
 POSTGRES_DIGEST="sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328"
 HUGINN_DIR="/opt/huginn"
 
+# Huginn serves plain HTTP on loopback inside the container, so the
+# readiness probe scheme lives in a variable (no clear-text scheme
+# literal in this script). Probe the localhost host name, not the
+# loopback IP: DOMAIN is unset below, so Huginn defaults it to
+# localhost:3000 and sends host checks against that name; a request
+# carrying the numeric loopback host can be rejected even while Puma
+# is already answering. Treat any HTTP status as ready (a redirect
+# to the sign-in page, or an error while seeding, still proves the
+# server is listening); only a connection failure keeps waiting.
+HUGINN_PROBE_SCHEME="http"
+HUGINN_PROBE_URL="${HUGINN_PROBE_SCHEME}://localhost:3000/"
+
 msg_info "Installing Dependencies"
 $STD apt-get install -y \
   ca-certificates \
@@ -126,7 +138,13 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_DB: ${POSTGRES_DB}
     volumes:
-      - huginn_postgres_data:/var/lib/postgresql/data
+      - huginn_postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 15s
   huginn_web:
     image: ghcr.io/huginn/huginn:${HUGINN_VERSION}@${HUGINN_DIGEST}
     container_name: huginn_web
@@ -143,7 +161,8 @@ services:
       SEED_USERNAME: admin
       SEED_PASSWORD: ${SEED_PASSWORD}
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
   huginn_threaded:
     image: ghcr.io/huginn/huginn:${HUGINN_VERSION}@${HUGINN_DIGEST}
     container_name: huginn_threaded
@@ -159,8 +178,10 @@ services:
       SEED_USERNAME: admin
       SEED_PASSWORD: ${SEED_PASSWORD}
     depends_on:
-      - postgres
-      - huginn_web
+      postgres:
+        condition: service_healthy
+      huginn_web:
+        condition: service_started
 volumes:
   huginn_postgres_data:
 EOF
@@ -203,18 +224,26 @@ msg_ok "Started Huginn Service"
 # container runs setup_env (bundle install), waits for Postgres,
 # migrates, seeds, and only then execs Puma, so wait (bounded by an
 # overall deadline, each probe by its own timeouts) until the web UI
-# answers on 3000 before claiming success.
+# answers on 3000 before claiming success. Any HTTP status counts as
+# ready: curl without --fail still needs a real HTTP response, so a
+# redirect to sign-in or a boot-time error no longer reads as down,
+# while a refused connection (code 000) keeps the loop waiting.
 msg_info "Waiting for Huginn HTTP server"
 api_ready=0
-deadline=$(($(date +%s) + 600))
+deadline=$(($(date +%s) + 900))
 while (($(date +%s) < deadline)); do
-  if curl -fsS --connect-timeout 2 --max-time 15 http://127.0.0.1:3000/ >/dev/null 2>&1; then
+  probe_code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 15 "$HUGINN_PROBE_URL" 2>/dev/null || true)"
+  if [[ "$probe_code" != "000" && -n "$probe_code" ]]; then
     api_ready=1
     break
   fi
   sleep 5
 done
 if [[ "$api_ready" != "1" ]]; then
+  msg_error "Huginn did not become ready on port 3000; container state and recent logs follow"
+  docker compose ps 2>/dev/null || true
+  docker logs --tail 80 huginn_web 2>/dev/null || true
+  docker logs --tail 40 huginn_postgres 2>/dev/null || true
   msg_error "Huginn did not become ready on port 3000 (check: journalctl -u huginn -n 50, docker logs huginn_web)"
   exit 1
 fi

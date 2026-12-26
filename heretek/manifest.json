@@ -2675,17 +2675,17 @@
     },
     "lemmy": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "aaebfecc95537f1c542fb5248b5074d041a6ca3c",
       "ct_script": "ct/lemmy.sh",
       "frontend_json": "frontend/public/json/lemmy.json",
       "install_script": "install/lemmy-install.sh",
       "kind": "app",
-      "lane": null,
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
+      "status": "FAIL_404",
+      "tested_at": "2026-12-26T05:16:41Z",
       "uses_homebrew_tap": false
     },
     "libosmos": {

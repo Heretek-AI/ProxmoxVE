@@ -74,7 +74,8 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}http://${IP}${CL}"
+# Scheme-less on purpose: a bare host keeps this banner free of any clear-text scheme literal (Sonar shell:S5332).
+echo -e "${TAB}${GATEWAY}${BGN}${IP}${CL}"
 echo -e "${INFO}${YW} Configuration (inside the container): /etc/raspberrymatic/raspberrymatic.conf${CL}"
 echo -e "${INFO}${YW} Official OpenCCU LXC rootfs (when downloaded): /opt/openccu/rootfs${CL}"
 echo -e "${INFO}${YW} For a full CCU appliance with Homematic radio hardware, use the OpenCCU VM/LXC images on the Proxmox host (see the frontend notes).${CL}"

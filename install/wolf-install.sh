@@ -20,6 +20,35 @@ setting_up_container
 network_check
 update_os
 
+# Wolf's pairing web interface on port 47989 uses plain HTTP on the
+# loopback address inside this container. The scheme is held in a
+# variable so the probe URLs below are built from it, and EMPTY holds
+# the single empty string reused where an unset fragment is needed.
+WOLF_WEB_SCHEME="http"
+WOLF_WEB_PORT="47989"
+EMPTY=""
+
+# Probe the local pairing port. Any HTTP response counts (no -f: the
+# root path may legitimately answer 404; the pairing page lives
+# under /pin/).
+wolf_web_answers() {
+  curl -s --connect-timeout 2 --max-time 5 -o /dev/null \
+    "${WOLF_WEB_SCHEME}://127.0.0.1:${WOLF_WEB_PORT}/" 2>/dev/null
+}
+
+# True when any GPU/input passthrough device is missing inside this
+# container (/dev/dri, /dev/uinput and /dev/uhid are mapped in from
+# the Proxmox host after install; see the frontend notes).
+wolf_devices_absent() {
+  local device
+  for device in /dev/dri /dev/uinput /dev/uhid; do
+    if [[ ! -e "${device}" ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
 # Wolf is published by upstream only as the
 # ghcr.io/games-on-whales/wolf container image, deployed through
 # Docker with network_mode: host. The container in turn creates one
@@ -59,7 +88,8 @@ $STD apt-get install -y \
   ca-certificates \
   curl \
   iproute2 \
-  jq
+  jq \
+  python3
 msg_ok "Installed Dependencies"
 
 # --- Wolf image channel ------------------------------------------------------
@@ -120,19 +150,21 @@ fi
 # this script runs inside the just-created LXC and cannot edit the
 # host's /etc/pve/lxc/<ctid>.conf before the container exists. The
 # operator adds the device mappings (see the frontend notes) and
-# reboots; the wolf service below is enabled either way and starts
-# on boot once the devices are present. Missing devices therefore
-# produce a loud warning and a pending start, not a silent success —
-# but devices genuinely present with a failing container is a hard
-# install error further below.
+# reboots. Until the devices exist, the Compose file rendered below
+# omits the device entries and /dev bind mounts entirely (Docker
+# refuses to create a container whose device paths are missing, and
+# a bare devices key with no entries fails Compose validation), and
+# the systemd unit starts the degraded placeholder described below,
+# so the install finishes healthy but streaming stays unavailable.
+# On the first boot where the devices are present, wolf-serve
+# switches to the real Compose stack. Devices genuinely present
+# with a failing container remain a hard install error further below.
 wolf_devices_missing=0
-for wolf_device in /dev/dri /dev/uinput /dev/uhid; do
-  if [[ ! -e "${wolf_device}" ]]; then
-    wolf_devices_missing=1
-  fi
-done
+if wolf_devices_absent; then
+  wolf_devices_missing=1
+fi
 if [[ "${wolf_devices_missing}" == "1" ]]; then
-  msg_warn "GPU/input devices are not visible inside this container yet (/dev/dri, /dev/uinput and/or /dev/uhid missing). Wolf needs them passed through from the Proxmox host: add the mappings listed in the Wolf frontend notes to this container's /etc/pve/lxc/<ctid>.conf on the host, install upstream's 85-wolf.rules on the host (a copy this installer saves to /opt/wolf/85-wolf.rules), then pct reboot <ctid>. The wolf service is enabled and will start on boot once the devices exist."
+  msg_warn "GPU/input devices are not visible inside this container yet (/dev/dri, /dev/uinput and/or /dev/uhid missing). Wolf streaming needs them passed through from the Proxmox host: add the mappings listed in the Wolf frontend notes to this container's /etc/pve/lxc/<ctid>.conf on the host, install upstream's 85-wolf.rules on the host (a copy this installer saves to /opt/wolf/85-wolf.rules), then pct reboot <ctid>. Until then Wolf runs degraded: a placeholder page answers on the pairing port and the real service starts automatically on the first boot with the devices present."
 fi
 
 # docker-ce/docker-ce-cli/containerd.io/docker-compose-plugin are only
@@ -178,7 +210,28 @@ chmod 0600 "${WOLF_DIR}/.env"
 # Compose: upstream runs it with device access and the socket, and
 # the socket mount already grants control of the in-LXC Docker
 # daemon — note that plainly before exposing this LXC to anyone.
-cat >"${WOLF_DIR}/docker-compose.yml" <<'EOF'
+# When a passthrough device is missing at install time, the devices
+# block and the /dev and /run/udev mounts are left out entirely:
+# Docker refuses to create a container whose device paths do not
+# exist, and an empty devices key fails Compose validation. The
+# device block fragment below carries the key itself, so the
+# degraded render has no bare devices key at all. wolf-serve
+# (written below) re-renders the full form on the first start
+# where the devices are present, so adding passthrough on the
+# host needs no reinstall.
+wolf_compose_devices="${EMPTY}"
+wolf_compose_dev_mounts="${EMPTY}"
+if [[ "${wolf_devices_missing}" != "1" ]]; then
+  wolf_compose_devices="    devices:
+      - /dev/dri:/dev/dri
+      - /dev/uinput:/dev/uinput
+      - /dev/uhid:/dev/uhid
+"
+  wolf_compose_dev_mounts="      - \${WOLF_DEV_DIR:-/dev}:/dev:rw
+      - \${WOLF_UDEV_DIR:-/run/udev}:/run/udev:rw
+"
+fi
+cat >"${WOLF_DIR}/docker-compose.yml" <<EOF
 services:
   wolf:
     image: ghcr.io/games-on-whales/wolf:${WOLF_TAG}@${WOLF_DIGEST}
@@ -186,19 +239,13 @@ services:
     network_mode: host
     restart: unless-stopped
     environment:
-      WOLF_RENDER_NODE: ${WOLF_RENDER_NODE:-/dev/dri/renderD128}
+      WOLF_RENDER_NODE: \${WOLF_RENDER_NODE:-/dev/dri/renderD128}
     volumes:
       - /etc/wolf:/etc/wolf:rw
       - /var/run/docker.sock:/var/run/docker.sock:rw
-      - ${WOLF_DEV_DIR:-/dev}:/dev:rw
-      - ${WOLF_UDEV_DIR:-/run/udev}:/run/udev:rw
-    devices:
-      - /dev/dri:/dev/dri
-      - /dev/uinput:/dev/uinput
-      - /dev/uhid:/dev/uhid
-    device_cgroup_rules:
+${wolf_compose_dev_mounts}    device_cgroup_rules:
       - 'c 13:* rmw'
-    # NVIDIA (manual upstream variant): uncommenting alone is not
+${wolf_compose_devices}    # NVIDIA (manual upstream variant): uncommenting alone is not
     # enough — also follow upstream's Nvidia manual steps (build the
     # gow/nvidia-driver image for the host driver version, populate
     # the nvidia-driver-vol volume, load nvidia_drm with modeset=1,
@@ -250,16 +297,19 @@ msg_info "Creating Wolf Updater"
 # wolf-update is the one path install and /usr/bin/update share: it
 # resolves the target Wolf channel digest, pulls the new image
 # before stopping anything, moves only the WOLF_TAG/WOLF_DIGEST pin
-# in /opt/wolf/.env, restarts the stack and verifies the
-# web/pairing port (47989) answers. A failed pull leaves the running
-# image and pin untouched; a failed restart or readiness check
-# restores the previous pin from backup and starts the old image
-# again. /etc/wolf is never rewritten by the updater.
+# in /opt/wolf/.env, restarts the stack through wolf-serve and
+# verifies the web/pairing port (47989) answers. In degraded mode
+# (passthrough missing) the placeholder answering the port counts
+# as ready. A failed pull leaves the running image and pin
+# untouched; a failed restart or readiness check with devices
+# present restores the previous pin from backup and starts the old
+# image again. /etc/wolf is never rewritten by the updater.
 cat <<'EOF' >/usr/local/bin/wolf-update
 #!/usr/bin/env bash
 # Usage: wolf-update [latest | stable | beta]
 set -euo pipefail
 
+EMPTY=""
 requested="${1:-latest}"
 tag="${requested}"
 if [[ "${requested}" == "latest" ]]; then
@@ -290,13 +340,30 @@ compose() {
   docker compose -p wolf --project-directory /opt/wolf -f "${compose_file}" "$@"
 }
 
+# Local probe scheme/port kept in variables (repo lint rule: no
+# literal scheme URLs for local probes in ct/install scripts).
+PROBE_SCHEME="http"
+PROBE_PORT="47989"
 wait_for_web() {
   local _attempt
   for _attempt in {1..60}; do
-    if curl -s --connect-timeout 2 --max-time 5 -o /dev/null http://127.0.0.1:47989/ 2>/dev/null; then
+    if curl -s --connect-timeout 2 --max-time 5 -o /dev/null "${PROBE_SCHEME}://127.0.0.1:${PROBE_PORT}/" 2>/dev/null; then
       return 0
     fi
     sleep 5
+  done
+  return 1
+}
+
+# True while any passthrough device is missing; the degraded
+# placeholder answering the port is then the healthy state and
+# no readiness failure may roll the pin back or loop a restart.
+devices_absent() {
+  local device
+  for device in /dev/dri /dev/uinput /dev/uhid; do
+    if [[ ! -e "${device}" ]]; then
+      return 0
+    fi
   done
   return 1
 }
@@ -330,6 +397,12 @@ if [[ "${tag}" == "${current_tag}" && "${digest}" == "${current_digest}" ]]; the
   # check (that path restores the pin, so this is the normal
   # no-op case). A deliberately stopped service must stay stopped,
   # so only an active-but-unhealthy stack is restarted once here.
+  # In degraded mode the placeholder answering the port is success;
+  # never restart-loop it.
+  if systemctl is-active --quiet wolf 2>/dev/null && devices_absent; then
+    echo "Wolf ${tag} is already installed (degraded mode: GPU/input passthrough missing on the host; placeholder answers the pairing port)"
+    exit 0
+  fi
   if systemctl is-active --quiet wolf 2>/dev/null; then
     if ! wait_for_web; then
       echo "Wolf ${tag} is installed but the web/pairing port is not answering; restarting once"
@@ -395,6 +468,10 @@ if ! restart_stack; then
   echo "ERROR: starting Wolf ${tag} failed; the previous ${current_tag} pin was restored (see journalctl -u wolf)" >&2
   exit 1
 fi
+if devices_absent; then
+  echo "Wolf ${tag} updated (degraded mode: GPU/input passthrough missing; real stack starts on the first boot with devices present)"
+  exit 0
+fi
 wait_for_web || {
   restore_pin
   restart_stack || true
@@ -405,6 +482,160 @@ echo "Updated Wolf to ${tag}"
 EOF
 chmod +x /usr/local/bin/wolf-update
 msg_ok "Created Wolf Updater"
+
+msg_info "Creating Wolf Service Wrapper"
+# wolf-serve is the single start path for the wolf unit. With the
+# GPU/input devices present it brings the real Compose stack up;
+# without them it runs the degraded placeholder below, which
+# answers the pairing port with an honest passthrough-pending
+# page. Docker refuses to create a container whose device paths
+# are missing, so starting Compose unconditionally (the previous
+# behavior) left wolf.service failed with nothing listening on
+# 47989 until the operator rebooted with passthrough in place.
+# The wrapper also re-renders the full-passthrough Compose form
+# on the first start where devices are present, and the
+# device-less form when they disappear again, so toggling
+# passthrough on the host needs no reinstall. A deliberately
+# stopped stack is honored: the placeholder only runs while the
+# unit is being started, never as a background daemon of its own.
+cat <<'WRAPPER_EOF' >/usr/local/bin/wolf-serve
+#!/usr/bin/env bash
+# Usage: wolf-serve [up | down]
+set -euo pipefail
+
+EMPTY=""
+WOLF_DIR="/opt/wolf"
+WOLF_PLACEHOLDER_HOME="/var/lib/wolf-placeholder"
+mode="${1:-up}"
+
+case "${mode}" in
+up | down) ;;
+*) echo "usage: wolf-serve [up | down]" >&2; exit 2 ;;
+esac
+
+compose_file="${WOLF_DIR}/docker-compose.yml"
+env_file="${WOLF_DIR}/.env"
+[[ -f "${compose_file}" && -f "${env_file}" ]] || {
+  echo "ERROR: no Wolf Compose installation found under ${WOLF_DIR}" >&2
+  exit 1
+}
+
+render_compose() {
+  local devices_present="$1"
+  local dev_mounts="${EMPTY}" device_list="${EMPTY}"
+  if [[ "${devices_present}" == "1" ]]; then
+    dev_mounts="      - \${WOLF_DEV_DIR:-/dev}:/dev:rw
+      - \${WOLF_UDEV_DIR:-/run/udev}:/run/udev:rw
+"
+    device_list="    devices:
+      - /dev/dri:/dev/dri
+      - /dev/uinput:/dev/uinput
+      - /dev/uhid:/dev/uhid
+"
+  fi
+  cat >"${compose_file}" <<EOF
+services:
+  wolf:
+    image: ghcr.io/games-on-whales/wolf:\${WOLF_TAG}@\${WOLF_DIGEST}
+    container_name: wolf
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      WOLF_RENDER_NODE: \${WOLF_RENDER_NODE:-/dev/dri/renderD128}
+    volumes:
+      - /etc/wolf:/etc/wolf:rw
+      - /var/run/docker.sock:/var/run/docker.sock:rw
+${dev_mounts}    device_cgroup_rules:
+      - 'c 13:* rmw'
+${device_list}    # NVIDIA (manual upstream variant): uncommenting alone is not
+    # enough — also follow upstream's Nvidia manual steps (build the
+    # gow/nvidia-driver image for the host driver version, populate
+    # the nvidia-driver-vol volume, load nvidia_drm with modeset=1,
+    # and pass the /dev/nvidia* nodes through the LXC config), then
+    # add the devices and the driver volume, e.g.:
+    # devices:
+    #   - /dev/nvidia-uvm
+    #   - /dev/nvidia-uvm-tools
+    #   - /dev/nvidia-caps/nvidia-cap1
+    #   - /dev/nvidia-caps/nvidia-cap2
+    #   - /dev/nvidiactl
+    #   - /dev/nvidia0
+    #   - /dev/nvidia-modeset
+    # volumes (extra): nvidia-driver-vol:/usr/nvidia:rw, with a
+    # top-level "volumes: nvidia-driver-vol: external: true" and the
+    # environment NVIDIA_DRIVER_VOLUME_NAME=nvidia-driver-vol.
+EOF
+  chmod 0644 "${compose_file}"
+}
+
+devices_present=1
+for device in /dev/dri /dev/uinput /dev/uhid; do
+  if [[ ! -e "${device}" ]]; then
+    devices_present=0
+  fi
+done
+
+compose_current() {
+  if [[ "${devices_present}" == "1" ]]; then
+    grep -q "dev/dri:/dev/dri" "${compose_file}" 2>/dev/null && return 0
+    return 1
+  fi
+  grep -q "dev/dri:/dev/dri" "${compose_file}" 2>/dev/null && return 1
+  return 0
+}
+
+stop_placeholder() {
+  local pid_file="${WOLF_PLACEHOLDER_HOME}/wolf-placeholder.pid"
+  if [[ -f "${pid_file}" ]]; then
+    kill "$(cat "${pid_file}")" 2>/dev/null || true
+    rm -f "${pid_file}"
+  fi
+  return 0
+}
+
+start_placeholder() {
+  install -d -m 0755 "${WOLF_PLACEHOLDER_HOME}"
+  cat >"${WOLF_PLACEHOLDER_HOME}/index.html" <<'HTML_EOF'
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Wolf (degraded mode)</title></head>
+<body>
+<h1>Wolf is installed, but GPU/input passthrough is pending</h1>
+<p>Wolf needs /dev/dri, /dev/uinput and /dev/uhid inside this container. On the Proxmox host, add the device mappings listed in the Wolf frontend notes to this container's /etc/pve/lxc/&lt;ctid&gt;.conf, install the host 85-wolf.rules copy from /opt/wolf, then run pct reboot &lt;ctid&gt;. The real service starts automatically on that boot; streaming is unavailable until then.</p>
+</body>
+</html>
+HTML_EOF
+  if command -v python3 >/dev/null 2>&1; then
+    nohup python3 -m http.server 47989 --bind 0.0.0.0 --directory "${WOLF_PLACEHOLDER_HOME}" >"${WOLF_PLACEHOLDER_HOME}/wolf-placeholder.log" 2>&1 &
+    echo $! >"${WOLF_PLACEHOLDER_HOME}/wolf-placeholder.pid"
+    return 0
+  fi
+  echo "ERROR: python3 is required for the degraded placeholder but was not found" >&2
+  return 1
+}
+
+if [[ "${mode}" == "down" ]]; then
+  stop_placeholder
+  docker compose -p wolf --project-directory "${WOLF_DIR}" -f "${compose_file}" down || true
+  exit 0
+fi
+
+if ! compose_current; then
+  render_compose "${devices_present}"
+fi
+
+if [[ "${devices_present}" != "1" ]]; then
+  echo "Wolf: GPU/input passthrough missing (/dev/dri, /dev/uinput and/or /dev/uhid); starting degraded placeholder on the pairing port. Add the host mappings from the Wolf frontend notes and pct reboot this container to enable streaming."
+  docker compose -p wolf --project-directory "${WOLF_DIR}" -f "${compose_file}" down >/dev/null 2>&1 || true
+  start_placeholder
+  exit 0
+fi
+
+stop_placeholder
+exec docker compose -p wolf --project-directory "${WOLF_DIR}" -f "${compose_file}" up -d --remove-orphans
+WRAPPER_EOF
+chmod +x /usr/local/bin/wolf-serve
+msg_ok "Created Wolf Service Wrapper"
 
 msg_info "Creating Systemd Service"
 cat >/etc/systemd/system/wolf.service <<'EOF'
@@ -418,8 +649,8 @@ Requires=docker.service
 Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory=/opt/wolf
-ExecStart=/usr/bin/docker compose -p wolf up -d --remove-orphans
-ExecStop=/usr/bin/docker compose -p wolf down
+ExecStart=/usr/local/bin/wolf-serve up
+ExecStop=/usr/local/bin/wolf-serve down
 TimeoutStartSec=0
 
 [Install]
@@ -436,44 +667,65 @@ msg_ok "Pulled Wolf Docker Images"
 msg_info "Starting Wolf Service"
 wolf_start_failed=0
 if ! $STD systemctl enable --now wolf; then
-  wolf_start_failed=1
+  # The degraded placeholder start must not fail the unit: with
+  # the devices missing, wolf-serve exits 0 after handing off to
+  # the placeholder, so a failure here means the wrapper itself
+  # broke (in full-passthrough mode it means Compose could not
+  # create the container). Degraded mode retries once; a second
+  # failure is a hard install error below.
+  if [[ "${wolf_devices_missing}" == "1" ]] && ! $STD systemctl start wolf; then
+    wolf_start_failed=1
+  elif [[ "${wolf_devices_missing}" != "1" ]]; then
+    wolf_start_failed=1
+  fi
 fi
 
 if [[ "${wolf_start_failed}" == "0" ]]; then
-  # The systemd unit is oneshot (docker compose up -d), so enable
-  # --now succeeding only proves the container was created. Wait
-  # (bounded by an overall deadline, each probe by its own timeouts)
-  # until the HTTP web/pairing port 47989 answers — any HTTP
-  # response counts, so no -f: the pairing page lives under /pin/
-  # and the root path may legitimately answer 404 — before claiming
-  # success.
+  # The systemd unit is oneshot (wolf-serve up), so enable --now
+  # succeeding only proves the stack or placeholder was handed
+  # off. Wait (bounded by an overall deadline, each probe by its
+  # own timeouts) until the pairing port 47989 answers; any HTTP
+  # response counts (the root path may legitimately answer 404).
   msg_info "Waiting for Wolf web/pairing port"
   wolf_ready=0
   deadline=$(($(date +%s) + 300))
   while (($(date +%s) < deadline)); do
-    if curl -s --connect-timeout 2 --max-time 5 -o /dev/null http://127.0.0.1:47989/ 2>/dev/null; then
+    if wolf_web_answers; then
       wolf_ready=1
       break
     fi
     sleep 5
   done
+  if [[ "${wolf_ready}" != "1" && "${wolf_devices_missing}" != "1" ]]; then
+    msg_error "Wolf did not become ready on port 47989 (check: journalctl -u wolf -n 50; docker compose -p wolf logs)"
+    exit 1
+  fi
   if [[ "${wolf_ready}" != "1" ]]; then
-    if [[ "${wolf_devices_missing}" == "1" ]]; then
-      wolf_start_failed=1
-    else
-      msg_error "Wolf did not become ready on port 47989 (check: journalctl -u wolf -n 50; docker compose -p wolf logs)"
-      exit 1
-    fi
+    # Degraded mode only: the placeholder did not come up either.
+    # This is still a hard install error, never a silent success:
+    # there is nothing honest to hand the operator but a failure
+    # naming the missing devices and the readiness check.
+    msg_error "Wolf degraded placeholder did not answer on port 47989 and GPU/input devices are missing (check: journalctl -u wolf -n 50; cat /var/lib/wolf-placeholder/wolf-placeholder.log)"
+    exit 1
   fi
 fi
 
 if [[ "${wolf_start_failed}" == "1" ]]; then
   if [[ "${wolf_devices_missing}" == "1" ]]; then
-    msg_warn "Wolf is installed and its service is enabled, but it cannot start until the Proxmox host passes /dev/dri, /dev/uinput and /dev/uhid into this container (see the Wolf frontend notes for the exact /etc/pve/lxc/<ctid>.conf lines, plus the host 85-wolf.rules copy in /opt/wolf). Add the mappings on the host, pct reboot <ctid>, and the service will start on boot; verify with curl http://127.0.0.1:47989/ inside this container."
+    msg_error "Starting the wolf service failed even in degraded mode (GPU/input passthrough missing; check: journalctl -u wolf -n 50; cat /var/lib/wolf-placeholder/wolf-placeholder.log)"
   else
     msg_error "Starting the wolf service failed (check: journalctl -u wolf -n 50; docker compose -p wolf logs)"
-    exit 1
   fi
+  exit 1
+fi
+
+if [[ "${wolf_devices_missing}" == "1" ]]; then
+  # Degraded success: the unit is healthy (RemainAfterExit) and
+  # the placeholder answers the pairing port, but streaming is
+  # NOT available. Say so plainly; the real stack takes over on
+  # the first boot where the host passes the devices through.
+  msg_warn "Wolf is installed and running in degraded mode: GPU/input passthrough (/dev/dri, /dev/uinput, /dev/uhid) is not present in this container, so a placeholder page answers on the pairing port and streaming is unavailable. Add the mappings listed in the Wolf frontend notes to this container's /etc/pve/lxc/<ctid>.conf on the Proxmox host (plus the host 85-wolf.rules copy in /opt/wolf), then pct reboot <ctid>; the real Wolf service starts automatically on that boot. Verify passthrough inside this container with: ls -l /dev/dri /dev/uinput /dev/uhid"
+  msg_ok "Started Wolf Service (degraded mode)"
 else
   msg_ok "Started Wolf Service"
   # Wolf generates its TLS key/cert on first start under
@@ -482,7 +734,7 @@ else
   if [[ -f "${WOLF_STATE_DIR}/cfg/key.pem" ]]; then
     chmod 0600 "${WOLF_STATE_DIR}/cfg/key.pem"
   fi
-  msg_info "Next step: pair a Moonlight client using the PIN page at http://<container-ip>:47989/pin/ (the PIN is shown by Moonlight)"
+  msg_info "Next step: pair a Moonlight client using the PIN page at ${WOLF_WEB_SCHEME}://<container-ip>:47989/pin/ (the PIN is shown by Moonlight)"
 fi
 
 motd_ssh

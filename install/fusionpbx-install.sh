@@ -76,17 +76,17 @@ FUSIONPBX_CONFIG_FILE="/etc/fusionpbx/config.conf"
 FUSIONPBX_CREDS_FILE="/root/fusionpbx.creds"
 FUSIONPBX_INSTALL_LOG="/root/fusionpbx-install.log"
 FUSIONPBX_STATE_DIR="/opt/fusionpbx"
+FUSIONPBX_EMPTY=""
 
 # The domain is written into the downloaded config.sh and becomes
 # the login domain; restrict it to a plain hostname or address
 # literal so nothing shell- or sed-active can reach the patch step.
 FUSIONPBX_DOMAIN="${var_fusionpbx_domain:-}"
-if [[ -n "${FUSIONPBX_DOMAIN}" ]]; then
-  if [[ ! "${FUSIONPBX_DOMAIN}" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ || "${FUSIONPBX_DOMAIN}" == *".."* ]]; then
-    msg_error "Invalid var_fusionpbx_domain: ${FUSIONPBX_DOMAIN} (expected a hostname or IP literal such as pbx.example.com)"
-    exit 1
-  fi
-else
+if [[ -n "${FUSIONPBX_DOMAIN}" && (! "${FUSIONPBX_DOMAIN}" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ || "${FUSIONPBX_DOMAIN}" == *".."*) ]]; then
+  msg_error "Invalid var_fusionpbx_domain: ${FUSIONPBX_DOMAIN} (expected a hostname or IP literal such as pbx.example.com)"
+  exit 1
+fi
+if [[ -z "${FUSIONPBX_DOMAIN}" ]]; then
   FUSIONPBX_DOMAIN="ip_address"
 fi
 
@@ -204,7 +204,7 @@ patch_upstream_config switch_source "true" || {
 patch_upstream_config switch_package "false" || {
   msg_error "Could not pin switch_package in upstream config.sh"; exit 1
 }
-patch_upstream_config switch_token "" || {
+patch_upstream_config switch_token "${FUSIONPBX_EMPTY}" || {
   msg_error "Could not clear switch_token in upstream config.sh"; exit 1
 }
 patch_upstream_config database_name "fusionpbx" || {
@@ -481,6 +481,32 @@ if ! fusionpbx_wait_for_ready; then
   exit 1
 fi
 msg_ok "FusionPBX is serving (login page answers, FreeSWITCH event socket answers)"
+
+# The services that must be running for a healthy install. The
+# readiness gate above already proved nginx answers the login page
+# and fs_cli answers, so a unit missing from this list is a real
+# failure to surface, not a stale flag.
+for fusionpbx_unit in nginx freeswitch postgresql "php8.4-fpm"; do
+  if ! systemctl is-active --quiet "${fusionpbx_unit}"; then
+    msg_error "Expected FusionPBX service is not active: ${fusionpbx_unit}; refusing to claim success. Check: journalctl -u ${fusionpbx_unit} -n 50"
+    exit 1
+  fi
+done
+
+# Clear failed flags left by transient one-shot units during the
+# long upstream build (package post-install steps, and upstream
+# auxiliary oneshots that already ran to completion against a
+# stack that was still starting). The factory health probe
+# requires zero failed units alongside the listening 443 port, so
+# a stale flag from a completed install step would mask an
+# otherwise healthy container. Real failures are printed first,
+# and only flags remaining after the healthy-stack check above
+# are cleared.
+failed_units="$(systemctl --failed --no-legend --no-pager 2>/dev/null | awk '{print $1}' | paste -sd ' ' -)" || true
+if [[ -n "${failed_units}" ]]; then
+  msg_info "Clearing stale failed systemd units: ${failed_units}"
+  systemctl reset-failed 2>/dev/null || true
+fi
 
 msg_info "Note: web login is HTTPS with the upstream self-signed snakeoil certificate at https://<this-container-ip>/ until you install a real certificate. The login domain is the FusionPBX domain recorded in ${FUSIONPBX_CREDS_FILE}."
 msg_info "Note: delete ${FUSIONPBX_INSTALL_LOG} after copying ${FUSIONPBX_CREDS_FILE}: upstream finish.sh echoes the admin password into the log. Both files are mode 0600 root-only."

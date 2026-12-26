@@ -49,6 +49,10 @@
             "type": "info"
         },
         {
+            "text": "Upstream community-scripts still lists a disabled native surrealdb script under the same slug, and core's status guard keys purely on the slug -- so ct/surrealdb.sh defaults var_ignore_disable=1 (core's documented bypass) to keep this distinct Heretek native binary-service implementation installable and updatable. Operators can override it by exporting var_ignore_disable before running the script.",
+            "type": "info"
+        },
+        {
             "text": "Port 8000 is plaintext HTTP/WebSocket with no TLS in the container. Put a TLS reverse proxy in front if it is reachable beyond your trusted network, and do not expose the root credentials.",
             "type": "warning"
         }

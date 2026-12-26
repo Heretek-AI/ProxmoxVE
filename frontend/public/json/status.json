@@ -135,6 +135,14 @@
     "status": "PASS",
     "tested_at": "2026-12-25T07:15:53Z"
   },
+  "apache-zeppelin": {
+    "classification": "PASS",
+    "commit_sha": "203ae48ab202b9012ac0d97c85366d0849ff10da",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T21:10:35Z"
+  },
   "appsmith": {
     "classification": "PASS",
     "commit_sha": "844578e37fd4439e9518f4fbe73c487762db8347",
@@ -3390,6 +3398,14 @@
     "needs_detap": false,
     "status": "PASS",
     "tested_at": "2026-12-25T11:42:04Z"
+  },
+  "web-studio": {
+    "classification": "PASS",
+    "commit_sha": "a808a569b0d8738d0c355e2ded577bd87f8a64f9",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T21:07:20Z"
   },
   "web-ui": {
     "classification": "PASS",

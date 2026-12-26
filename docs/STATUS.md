@@ -1,10 +1,10 @@
 # E2E Matrix Status
 
 - **Exact commit:** `8310b12dc674a05ae18e690c08ce5b1ebe679f76` (plus per-app exact-SHA pilot commits in table)
-- **Tested at (UTC):** `2026-12-26T20:34:33Z`
-- **Tracked coverage:** 448/448 heretek-exclusive apps
-- **Tested:** 448/448 (311 PASS / 137 FAIL) · **Untested:** 0
-- **Lanes:** fast=352, slow=96
+- **Tested at (UTC):** `2026-12-26T21:10:35Z`
+- **Tracked coverage:** 450/450 heretek-exclusive apps
+- **Tested:** 450/450 (313 PASS / 137 FAIL) · **Untested:** 0
+- **Lanes:** fast=354, slow=96
 
 Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 `pve-test-slow` (153) passes; static checks never count as PASS.
@@ -13,7 +13,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 
 | Category | Count |
 | :--- | ---: |
-| `PASS` | 311 |
+| `PASS` | 313 |
 | `FAIL_OTHER` | 84 |
 | `FAIL_TIMEOUT` | 10 |
 | `FAIL_UPDATE` | 10 |
@@ -46,6 +46,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `albyhub` | PASS | `PASS` | no | `8310b12dc674a05ae18e690c08ce5b1ebe679f76` | fast | 2026-12-26T07:16:46Z |
 | `alexandrie` | PASS | `PASS` | no | `fac79a94a38f0f5e0036cc48d68476f396d46f88` | fast | 2026-12-26T20:14:10Z |
 | `apache-superset` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:15:53Z |
+| `apache-zeppelin` | PASS | `PASS` | no | `203ae48ab202b9012ac0d97c85366d0849ff10da` | fast | 2026-12-26T21:10:35Z |
 | `appsmith` | PASS | `PASS` | no | `844578e37fd4439e9518f4fbe73c487762db8347` | fast | 2026-12-26T12:49:04Z |
 | `appwrite` | FAIL_UPDATE | `FAIL_UPDATE` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:18:14Z |
 | `archisteamfarm` | PASS | `PASS` | no | `7521536b565fdd8fd2cdb7d494b9c0fc4a7c8100` | fast | 2026-12-26T13:35:14Z |
@@ -453,6 +454,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `vouchervault` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T11:28:32Z |
 | `waha` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T11:30:13Z |
 | `web-opendronemap` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T11:42:04Z |
+| `web-studio` | PASS | `PASS` | no | `a808a569b0d8738d0c355e2ded577bd87f8a64f9` | fast | 2026-12-26T21:07:20Z |
 | `web-ui` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T11:32:01Z |
 | `webstudio` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T11:33:25Z |
 | `weewx` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T11:31:30Z |

@@ -408,7 +408,7 @@
     },
     "bewcloud": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "590f1d8145096ca5a258e57726a81171ad37306e",
       "ct_script": "ct/bewcloud.sh",
       "frontend_json": "frontend/public/json/bewcloud.json",
       "install_script": "install/bewcloud-install.sh",
@@ -417,8 +417,8 @@
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_SYSTEMD",
-      "tested_at": "2026-12-25T07:22:50Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T07:43:14Z",
       "uses_homebrew_tap": false
     },
     "bigbluebutton": {

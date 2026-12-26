@@ -4949,7 +4949,7 @@
     },
     "saltcorn": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "27a5b213a62bf09ae6ef8208ea4f533e2f204157",
       "ct_script": "ct/saltcorn.sh",
       "frontend_json": "frontend/public/json/saltcorn.json",
       "install_script": "install/saltcorn-install.sh",
@@ -4958,8 +4958,8 @@
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_BUILD",
-      "tested_at": "2026-12-25T10:47:29Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T12:15:02Z",
       "uses_homebrew_tap": false
     },
     "scriberr": {

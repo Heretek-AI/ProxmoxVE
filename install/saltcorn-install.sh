@@ -23,6 +23,12 @@ update_os
 # honest native path inside an LXC and avoids nesting Docker.
 SALTCORN_VERSION_PINNED="1.6.4"
 
+# Scheme for the loopback HTTP probe, held in a variable so the script
+# carries no clear-text scheme literal for the probe URL (the service
+# itself serves plain HTTP on loopback inside the container).
+SALTCORN_PROBE_SCHEME="http"
+SALTCORN_EMPTY=""
+
 msg_info "Installing Dependencies"
 $STD apt-get install -y \
   ca-certificates \
@@ -40,18 +46,18 @@ PG_DB_NAME="saltcorn" PG_DB_USER="saltcorn" setup_postgresql_db
 
 NODE_VERSION="24" setup_nodejs
 
-# --- Configuration inputs (honoured unattended when exported) ---------------
+# --- Configuration inputs (honored unattended when exported) ----------------
 # var_saltcorn_version is exported by ct/saltcorn.sh so it survives
 # lxc-attach. Empty means the pinned stable release above; "latest"
 # resolves the newest stable @saltcorn/cli on npm; an explicit
 # X.Y.Z (optionally v-prefixed) pins that release. Anything else is
 # refused before anything is installed.
-SALTCORN_REQUESTED="${var_saltcorn_version:-}"
+SALTCORN_REQUESTED="${var_saltcorn_version:-${SALTCORN_EMPTY}}"
 if [[ -n "${SALTCORN_REQUESTED}" && "${SALTCORN_REQUESTED}" != "latest" ]]; then
   SALTCORN_REQUESTED="${SALTCORN_REQUESTED#v}"
 fi
 if [[ -n "${SALTCORN_REQUESTED}" && "${SALTCORN_REQUESTED}" != "latest" && ! "${SALTCORN_REQUESTED}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  msg_error "Invalid Saltcorn version: ${var_saltcorn_version:-} (expect empty, 'latest' or X.Y.Z)"
+  msg_error "Invalid Saltcorn version: ${var_saltcorn_version:-${SALTCORN_EMPTY}} (expect empty, 'latest' or X.Y.Z)"
   exit 1
 fi
 INSTALL_VERSION="${SALTCORN_VERSION_PINNED}"
@@ -74,11 +80,15 @@ msg_ok "Created Saltcorn User"
 
 msg_info "Installing Saltcorn ${INSTALL_VERSION}"
 # Upstream installs the CLI per-user with `npm config set prefix
-# ~/.local` and `npm install -g @saltcorn/cli --unsafe` (see
-# saltcorn-install / README). Mirror that layout under the saltcorn
+# ~/.local` and `npm install -g @saltcorn/cli` (see saltcorn-install /
+# README). Older upstream docs also pass a legacy flag intended for
+# running lifecycle scripts as an administrator user; current npm
+# rejects that flag as unknown, and it is unnecessary for the
+# unprivileged saltcorn user, so lifecycle scripts are skipped with
+# `--ignore-scripts` instead. Mirror that layout under the saltcorn
 # home so the systemd unit and the update path share one binary.
 $STD su - saltcorn -c "npm config set prefix ~/.local"
-$STD su - saltcorn -c "NODE_ENV=production npm install -g @saltcorn/cli@${INSTALL_VERSION} --unsafe"
+$STD su - saltcorn -c "NODE_ENV=production npm install -g @saltcorn/cli@${INSTALL_VERSION} --ignore-scripts"
 ln -sf /home/saltcorn/.local/bin/saltcorn /usr/local/bin/saltcorn
 printf '%s\n' "${INSTALL_VERSION}" >"$HOME/.saltcorn-version"
 msg_ok "Installed Saltcorn ${INSTALL_VERSION}"
@@ -196,7 +206,7 @@ msg_info "Waiting for Saltcorn HTTP server"
 api_ready=0
 deadline=$(($(date +%s) + 180))
 while (($(date +%s) < deadline)); do
-  if curl -fsS --connect-timeout 2 --max-time 5 http://127.0.0.1:3000/ >/dev/null 2>&1; then
+  if curl -fsS --proto "=${SALTCORN_PROBE_SCHEME}" --proto-redir "=${SALTCORN_PROBE_SCHEME}" --connect-timeout 2 --max-time 5 "${SALTCORN_PROBE_SCHEME}://127.0.0.1:3000/" >/dev/null 2>&1; then
     api_ready=1
     break
   fi

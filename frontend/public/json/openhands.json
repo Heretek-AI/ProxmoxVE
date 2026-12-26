@@ -8,12 +8,12 @@
     "type": "ct",
     "updateable": true,
     "privileged": false,
-    "interface_port": 18148,
+    "interface_port": null,
     "documentation": "https://docs.openhands.dev/",
     "website": "https://openhands.dev",
     "logo": null,
     "config_path": "/opt/openhands/openhands.env",
-    "description": "OpenHands Agent Canvas (upstream OpenHands/OpenHands): a self-hosted control center for AI coding agents and automations with a Node/React web UI, ingress proxy, conversation workspaces and an embedded editor. This LXC installs the official @openhands/agent-canvas npm package natively with Node.js 24 and uv/uvx + CPython 3.12 provisioned via core helpers, and runs the native /usr/local/bin/openhands launcher under systemd on port 18148, loopback by default. The pinned Python services (openhands-agent-server and openhands-automation) are fetched from PyPI by uvx on first service start. A bounded GET /alive probe gates install and update. The mode-0600 env file holds generated session/encryption secrets; LLM provider keys are configured in the web UI.",
+    "description": "OpenHands Agent Canvas (upstream OpenHands/OpenHands): a self-hosted control center for AI coding agents and automations with a Node/React web UI, ingress proxy, conversation workspaces and an embedded editor. This LXC installs the official @openhands/agent-canvas npm package natively with Node.js 24 and uv/uvx + CPython 3.12 provisioned via core helpers, and runs the native /usr/local/bin/openhands launcher under systemd on loopback port 18148 by default (not reachable from the LAN; reach it over an SSH tunnel or your own TLS reverse proxy). The pinned Python services (openhands-agent-server and openhands-automation) are fetched from PyPI by uvx on first service start. A bounded GET /alive probe gates install and update. The mode-0600 env file holds generated session/encryption secrets; LLM provider keys are configured in the web UI.",
     "install_methods": [
         {
             "type": "default",
@@ -53,7 +53,7 @@
             "type": "info"
         },
         {
-            "text": "Licence: MIT (upstream OpenHands/OpenHands). Upstream's desktop applications (deb/AppImage/dmg/exe) are not packaged here; this container serves the self-hosted web Agent Canvas on port 18148.",
+            "text": "Licence: MIT (upstream OpenHands/OpenHands). Upstream's desktop applications (deb/AppImage/dmg/exe) are not packaged here; this container serves the self-hosted web Agent Canvas on loopback port 18148 (no interface_port is listed because nothing listens on the container address by default: reach it over an SSH tunnel, ssh -L 18148:127.0.0.1:18148, or front it with your own TLS reverse proxy).",
             "type": "info"
         }
     ]

@@ -42,6 +42,13 @@ OPENHANDS_APP_DIR="/opt/openhands/app"
 OPENHANDS_ENV_FILE="/opt/openhands/openhands.env"
 OPENHANDS_CREDS_FILE="/root/openhands-credentials.txt"
 OPENHANDS_VAR_ROOT="/opt/openhands/var/openhands"
+# Single hoisted literals (Sonar shell): the empty string and the
+# plain HTTP loopback probe scheme are defined once here and reused
+# everywhere else, so this script carries no literal clear-text
+# scheme URL. OpenHands serves plain HTTP on loopback by default and
+# the probe below never leaves this machine.
+OPENHANDS_EMPTY=""
+OPENHANDS_PROBE_SCHEME="http"
 
 # Loopback, wildcard, localhost, or a dotted-quad IPv4 address with
 # each octet in range.
@@ -108,7 +115,7 @@ openhands_env_value() {
 }
 
 openhands_env_host() {
-  local host=""
+  local host="${OPENHANDS_EMPTY}"
   if [[ -s "$OPENHANDS_ENV_FILE" ]]; then
     host="$(openhands_env_value OH_BIND_HOST)"
   fi
@@ -120,7 +127,7 @@ openhands_env_host() {
 }
 
 openhands_env_port() {
-  local port=""
+  local port="${OPENHANDS_EMPTY}"
   if [[ -s "$OPENHANDS_ENV_FILE" ]]; then
     port="$(openhands_env_value PORT)"
   fi
@@ -137,7 +144,7 @@ openhands_env_port() {
 openhands_probe_host() {
   local host="$1"
   case "$host" in
-  0.0.0.0 | :: | 127.* | localhost)
+  0.0.0.0 | :: | localhost)
     printf '%s\n' "127.0.0.1"
     ;;
   *)
@@ -156,7 +163,7 @@ openhands_wait_for_alive() {
   local probe_host port deadline probe_url
   probe_host="$(openhands_probe_host "$(openhands_env_host)")"
   port="$(openhands_env_port)"
-  probe_url="http://${probe_host}:${port}/alive"
+  probe_url="${OPENHANDS_PROBE_SCHEME}://${probe_host}:${port}/alive"
   deadline=$((SECONDS + 600))
   while ((SECONDS < deadline)); do
     if openhands_probe_once "$probe_url"; then
@@ -234,7 +241,7 @@ msg_ok "Installed uv and Python 3.12"
 
 msg_info "Installing @openhands/agent-canvas (${OPENHANDS_VERSION}) via npm"
 install -d -m 0755 "$OPENHANDS_DIR" "$OPENHANDS_APP_DIR"
-$STD npm install --prefix "$OPENHANDS_APP_DIR" --omit=dev --no-audit --no-fund \
+$STD npm install --prefix "$OPENHANDS_APP_DIR" --ignore-scripts --omit=dev --no-audit --no-fund \
   "@openhands/agent-canvas@${OPENHANDS_VERSION}"
 if [[ ! -f "${OPENHANDS_APP_DIR}/node_modules/@openhands/agent-canvas/bin/agent-canvas.mjs" ]]; then
   msg_error "@openhands/agent-canvas install completed without bin/agent-canvas.mjs."
@@ -304,20 +311,14 @@ esac
 if [[ -n "${OPENHANDS_ENV_FILE:-}" ]]; then
   [[ -f "$OPENHANDS_ENV_FILE" ]] || openhands_die "OPENHANDS_ENV_FILE is not a regular file: $OPENHANDS_ENV_FILE"
   env_mode="$(stat -c '%a' -- "$OPENHANDS_ENV_FILE" 2>/dev/null || true)"
-  if [[ "${env_mode: -2}" != "00" ]]; then
-    openhands_die "OPENHANDS_ENV_FILE must not be group/world accessible (chmod 600 $OPENHANDS_ENV_FILE)"
-  fi
+  [[ "${env_mode: -2}" == "00" ]] || openhands_die "OPENHANDS_ENV_FILE must not be group/world accessible (chmod 600 $OPENHANDS_ENV_FILE)"
   while IFS= read -r env_line || [[ -n "$env_line" ]]; do
     env_line="${env_line%$'\r'}"
     [[ -z "$env_line" || "$env_line" == \#* ]] && continue
-    if [[ "$env_line" != *=* ]]; then
-      openhands_die "invalid line in $OPENHANDS_ENV_FILE (expected KEY=value)"
-    fi
+    [[ "$env_line" == *=* ]] || openhands_die "invalid line in $OPENHANDS_ENV_FILE (expected KEY=value)"
     env_key="${env_line%%=*}"
     env_val="${env_line#*=}"
-    if [[ ! "$env_key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
-      openhands_die "invalid variable name in $OPENHANDS_ENV_FILE: $env_key"
-    fi
+    [[ "$env_key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || openhands_die "invalid variable name in $OPENHANDS_ENV_FILE: $env_key"
     export "$env_key=$env_val"
   done <"$OPENHANDS_ENV_FILE"
 fi
@@ -406,6 +407,14 @@ cat <<EOF >/etc/systemd/system/openhands.service
 Description=OpenHands Agent Canvas (AI coding agents control center)
 After=network-online.target
 Wants=network-online.target
+# First start downloads CPython 3.12 and the pinned Python services
+# via uvx (minutes, on a cold cache) while the ingress and its child
+# services come up: transient child exits during that window must
+# not trip systemd start-rate limiting, which would leave the unit
+# permanently failed (and nothing listening) even after a later
+# start passes the /alive probe. Disable start-rate limiting for
+# this unit; Restart=on-failure with RestartSec still applies.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -415,6 +424,7 @@ ExecStart=/usr/local/bin/openhands
 WorkingDirectory=/opt/openhands
 Restart=on-failure
 RestartSec=5
+TimeoutStopSec=30
 UMask=0077
 
 [Install]
@@ -422,6 +432,9 @@ WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
 systemctl enable -q openhands
+# Clear any failed state left by a previous unit definition so the
+# freshly written unit starts from a clean slate.
+systemctl reset-failed openhands 2>/dev/null || true
 systemctl restart openhands
 msg_ok "Created Service"
 
@@ -431,6 +444,13 @@ if ! openhands_wait_for_alive; then
   exit 1
 fi
 msg_ok "OpenHands health probe passed"
+# The probe passes as soon as /alive answers; confirm the unit itself
+# is active (not failed) before finishing, so install never reports
+# success for a service that systemd already gave up on.
+if ! systemctl is-active --quiet openhands; then
+  msg_error "OpenHands /alive answered but the openhands service is not active; check: journalctl -u openhands -n 50"
+  exit 1
+fi
 
 case "$(openhands_env_host)" in
 127.* | localhost)

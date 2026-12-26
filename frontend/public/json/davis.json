@@ -1,0 +1,58 @@
+{
+  "name": "Davis",
+  "slug": "davis",
+  "categories": [
+    6,
+    11,
+    12
+  ],
+  "date_created": "2026-12-26",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 18180,
+  "documentation": "https://github.com/tchapi/davis",
+  "website": "https://github.com/tchapi/davis",
+  "logo": "https://raw.githubusercontent.com/tchapi/davis/main/public/img/logo.png",
+  "config_path": "/opt/davis/app/.env.local",
+  "description": "Davis is a modern DAV server based on sabre/dav (built with Symfony 7 and Bootstrap 5): CalDAV, CardDAV and WebDAV with a web admin dashboard for users, calendars and address books, calendar sharing, scheduling with mail notifications, server-side subscriptions, public calendars and an automatic birthday calendar. Upstream publishes only Docker images; this LXC installs Davis natively from the official GitHub release (v5.6.4) with Composer, PHP 8.4, a SQLite database (upstream's default) and Doctrine migrations, served by PHP's built-in server on port 18180 with a davis-worker unit running the Messenger consumer for scheduled jobs.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/davis.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 12,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Open http://<IP>:18180 and create the first administrator account from the web interface on first run. There is no pre-seeded account or password.",
+      "type": "info"
+    },
+    {
+      "text": "DAV endpoints live under the same port (principals, calendars and address books). Point CalDAV/CardDAV/WebDAV clients at http://<IP>:18180/ and sign in with a Davis user account. The admin dashboard supports Basic, IMAP and LDAP authentication via external providers.",
+      "type": "info"
+    },
+    {
+      "text": "The service binds 0.0.0.0:18180 in plain HTTP (no TLS listener). Do not expose it raw to the internet: front it with a TLS reverse proxy (for example Caddy, as in upstream's standalone Docker image) and/or restrict it to a trusted network. The bind is operator-editable via DAVIS_HOST/DAVIS_PORT in /opt/davis/davis.env (restart the davis service after edits).",
+      "type": "info"
+    },
+    {
+      "text": "Configuration lives in /opt/davis/app/.env.local (APP_SECRET and DATABASE_URL, mode 0600); the SQLite database is /opt/davis/data.db. Both are preserved across updates. Mail sending is disabled by default (MAILER_DSN=null://null); edit .env.local to your SMTP server to enable scheduling notifications. Scheduled jobs run under the davis-worker service; check journalctl -u davis -u davis-worker if mail or subscriptions misbehave.",
+      "type": "info"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: the new release is downloaded from GitHub, built with Composer, swapped in with the existing .env.local and database preserved, migrated, and probed; a failed update rolls back to the previous version. Administer the app with: davis console <command> (for example davis console cache:clear).",
+      "type": "info"
+    }
+  ]
+}

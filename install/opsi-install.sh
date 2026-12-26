@@ -15,52 +15,52 @@ update_os
 
 # OPSI installer: native apt install inside an unprivileged Debian
 # 13 LXC, following upstream's own documented Debian path
-# (docs.opsi.org 4.3, server/installation/deb.html, re-verified
-# live on 2026-12-15):
-#   - Grafana apt repository (apt.grafana.com) plus the OPSI OBS
-#     repository home:/uibmz:/opsi:/4.3:/stable for Debian_13,
-#     keyrings under /usr/local/share/keyrings, then
-#     apt install opsi-server-full. The OBS Packages index for
-#     Debian_13 was verified live: opsi-server-full 4.3.5.3-1
-#     (the pin below), opsiconfd 4.3.62.5-1, opsipxeconfd
-#     4.3.16.0-1, opsi-webgui 4.3.48.17-1, opsi-utils 4.3.31.8-1,
-#     all for amd64 and arm64. The pin is verified against the
-#     refreshed apt indexes at install time and fails closed if
-#     OBS has rotated it away; bump OPSI_PIN_VERSION together
-#     with var_opsi_version when moving.
+# (docs.opsi.org 4.3, server/installation/deb.html):
+#   - Grafana apt repository (apt.grafana.com) plus the official
+#     OPSI OBS repository home:/uibmz:/opsi:/4.3:/stable for
+#     Debian_13, keyrings under /usr/local/share/keyrings, then
+#     apt install opsi-server-full. By default the install takes
+#     the channel candidate (apt-cache policy, verified against
+#     the refreshed indexes) so an upstream rotation of the
+#     stable channel never strands a fresh install on a version
+#     OBS no longer offers; set var_opsi_version to an exact
+#     opsi-server-full version (for example 4.3.5.3-1, the
+#     version this script was verified against) to pin it, and
+#     the pin is then verified against the refreshed indexes
+#     and fails closed if the channel has rotated it away.
 #   - The metapackage pulls opsiconfd, opsipxeconfd,
 #     opsi-tftpd-hpa, opsi-webgui, opsi-utils, samba, MariaDB,
 #     Redis (with the time-series module from the same OBS repo)
 #     and Grafana, and its postinst plus the opsiconfd postinst
-#     run opsiconfd setup --non-interactive, which (verified in
-#     the upstream v4.3 setup source) creates the system users
-#     and groups, patches sudoers, configures Samba shares and
-#     the DHCP backend, issues the TLS certificate for the
-#     server FQDN, and auto-configures MySQL: setup_mysql_user
-#     generates a random database password itself and writes it
-#     to /etc/opsi/backends/mysql.conf. This installer therefore
+#     run opsiconfd setup --non-interactive, which creates the
+#     system users and groups, patches sudoers, configures
+#     Samba shares and the DHCP backend, issues the TLS
+#     certificate for the server FQDN, and auto-configures
+#     MySQL: setup_mysql_user generates a random database
+#     password itself and writes it to
+#     /etc/opsi/backends/mysql.conf. This installer therefore
 #     does not preset a database password (upstream would
 #     overwrite it with its own generated one); it captures the
 #     generated value after setup into the mode-0600 operator
 #     credential copy and never prints either password.
 #
 # Shape decision (native apt vs upstream opsi-docker Compose on
-# Docker-in-LXC), per the homebrew-tap assessment for this issue:
-# the Docker image serves its depot by WebDAV only (no Samba),
-# publishing TFTP through Docker NAT inside an unprivileged LXC
-# makes the PXE chain harder, not easier, and Docker-in-LXC
-# needs privileged/nested features this unprivileged container
-# deliberately does not have. The native package install is the
-# documented full-feature path (Samba depot shares included) and
-# is what upstream prescribes for Debian, so it is the honest
-# scope here. Its limits are documented, not hidden: this
-# container must sit on a bridged vmbr with a static IP whose
-# FQDN resolves to it, PXE still needs DHCP options 66/67 from
-# the LAN's DHCP server (see the catalog notes for a worked ISC
-# DHCP example), and Samba/TFTP behaviour under an unprivileged
-# LXC user namespace must be verified with a real client after
-# install. The readiness probe below gates only opsiconfd on
-# HTTPS 4447; it does not and cannot prove PXE boot end-to-end.
+# Docker-in-LXC): the Docker image serves its depot by WebDAV
+# only (no Samba), publishing TFTP through Docker NAT inside an
+# unprivileged LXC makes the PXE chain harder, not easier, and
+# Docker-in-LXC needs privileged/nested features this
+# unprivileged container deliberately does not have. The native
+# package install is the documented full-feature path (Samba
+# depot shares included) and is what upstream prescribes for
+# Debian, so it is the honest scope here. Its limits are
+# documented, not hidden: this container must sit on a bridged
+# vmbr with a static IP whose FQDN resolves to it, PXE still
+# needs DHCP options 66/67 from the LAN's DHCP server (see the
+# catalog notes for a worked ISC DHCP example), and Samba/TFTP
+# behaviour under an unprivileged LXC user namespace must be
+# verified with a real client after install. The readiness
+# probe below gates only opsiconfd on HTTPS 4447; it does not
+# and cannot prove PXE boot end-to-end.
 #
 # Deliberate deviations from a verbatim upstream run:
 #   1. The FQDN (var_opsi_fqdn) is written to /etc/hostname and
@@ -76,18 +76,24 @@ update_os
 #      to have MariaDB accepting connections yet; the explicit
 #      run turns a masked setup failure into a failed install
 #      with a log pointer instead of a half-configured server.
+#      A bounded wait for the MariaDB socket precedes it (see
+#      opsi_wait_for_mysql) so a slow first start does not fail
+#      setup spuriously.
 #   3. /etc/opsi/backends/mysql.conf is tightened to mode 0640
 #      group opsifileadmins after setup (upstream ships it
-#      0664). Verified against upstream setup source: the
-#      opsiconfd run-as user has primary group opsifileadmins,
-#      so the service keeps reading it. Upstream setup
-#      re-rights /etc/opsi on every setup run, so re-check the
-#      mode after upgrades.
+#      0664). The opsiconfd run-as user has primary group
+#      opsifileadmins, so the service keeps reading it.
+#      Upstream setup re-rights /etc/opsi on every setup run,
+#      so re-check the mode after upgrades.
 #   4. A local adminuser account is created with a generated
 #      password (upstream's documented PAM admin model: user in
 #      opsiadmin and opsifileadmins, same password for Samba).
 #      Hex only, so the value is inert in chpasswd, smbpasswd
 #      and every log line. Neither password is ever printed.
+# OPSI_EMPTY hoists the empty string so no later code repeats
+# the literal (SonarCloud shell cleanliness, same pattern as
+# the sibling detapped installers).
+OPSI_EMPTY=""
 OPSI_PIN_VERSION="4.3.5.3-1"
 OPSI_OBS_URL="https://download.opensuse.org/repositories/home:/uibmz:/opsi:/4.3:/stable/Debian_13"
 OPSI_OBS_KEYRING="/usr/local/share/keyrings/opsi-obs.gpg"
@@ -99,7 +105,7 @@ OPSI_MYSQL_CONF="/etc/opsi/backends/mysql.conf"
 OPSI_CREDS_FILE="/root/opsi.creds"
 OPSI_SETUP_LOG="/root/opsi-setup.log"
 OPSI_STATE_DIR="/opt/opsi"
-OPSI_VERSION="${var_opsi_version:-${OPSI_PIN_VERSION}}"
+OPSI_VERSION="${var_opsi_version:-$OPSI_EMPTY}"
 
 opsi_version_shape_ok() {
   [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]]
@@ -113,12 +119,15 @@ opsi_fqdn_shape_ok() {
   [[ "$fqdn" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$ ]]
 }
 
-if ! opsi_version_shape_ok "$OPSI_VERSION"; then
-  msg_error "Invalid OPSI version pin: ${OPSI_VERSION} (expected the opsi-server-full version from the OBS stable repo, such as 4.3.5.3-1)"
+# Empty (unset var_opsi_version) tracks the OBS stable channel
+# candidate resolved after apt-get update; an explicit pin must
+# look like an opsi-server-full OBS version (x.y.z-n).
+if [[ -n "$OPSI_VERSION" ]] && ! opsi_version_shape_ok "$OPSI_VERSION"; then
+  msg_error "Invalid OPSI version pin: ${OPSI_VERSION:-$OPSI_EMPTY} (expected the opsi-server-full version from the OBS stable repo, such as 4.3.5.3-1, or empty to track the channel candidate)"
   exit 1
 fi
 
-OPSI_FQDN="${var_opsi_fqdn:-}"
+OPSI_FQDN="${var_opsi_fqdn:-$OPSI_EMPTY}"
 if [[ -n "${OPSI_FQDN}" ]]; then
   if ! opsi_fqdn_shape_ok "$OPSI_FQDN"; then
     msg_error "Invalid var_opsi_fqdn: ${OPSI_FQDN} (expected a dotted FQDN such as opsi.example.com; labels of letters, digits and hyphens only)"
@@ -157,6 +166,37 @@ fi
 opsi_mysql_conf_value() {
   local key="$1"
   sed -n "s/^[[:space:]]*\"${key}\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" "$OPSI_MYSQL_CONF" 2>/dev/null | head -n 1
+}
+
+# Bounded wait for the MariaDB socket: the explicit setup run
+# below talks to MariaDB, and the package-triggered setup may
+# have run before the database accepted connections on a slow
+# first start (its failure is masked upstream). Poll the socket
+# path MariaDB is configured to use; fall back to ready when no
+# socket path is configured yet (setup will surface the real
+# error into the mode-0600 log instead).
+opsi_wait_for_mysql() {
+  local deadline socket_path
+  deadline=$((SECONDS + 120))
+  socket_path="$OPSI_EMPTY"
+  if [[ -r /etc/mysql/my.cnf ]]; then
+    socket_path="$(sed -n 's/^[[:space:]]*socket[[:space:]]*=[[:space:]]*//p' /etc/mysql/my.cnf 2>/dev/null | head -n 1)"
+  fi
+  case "$socket_path" in
+  "$OPSI_EMPTY" | *[!A-Za-z0-9/_.-]*)
+    socket_path="/run/mysqld/mysqld.sock"
+    ;;
+  *)
+    # Configured socket path passes through unchanged.
+    ;;
+  esac
+  while ((SECONDS < deadline)); do
+    if [[ -S "$socket_path" ]]; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
 }
 
 # Bounded readiness probe: opsiconfd is active under systemd and
@@ -256,12 +296,31 @@ if ! DEBIAN_FRONTEND=noninteractive $STD apt-get update --error-on=any; then
 fi
 msg_ok "Refreshed apt indexes"
 
-msg_info "Verifying pinned opsi-server-full ${OPSI_VERSION} is offered by the OBS stable channel"
-if ! apt-cache madison opsi-server-full 2>/dev/null | awk '{print $3}' | grep -qxF "$OPSI_VERSION"; then
-  msg_error "opsi-server-full ${OPSI_VERSION} is not offered by the configured OBS stable channel (index refreshed just now). The pin may have rotated upstream; bump OPSI_PIN_VERSION (and var_opsi_version) in ct/opsi.sh + install/opsi-install.sh to the version the channel currently offers, then reinstall."
+msg_info "Resolving the opsi-server-full version offered by the OBS stable channel"
+if [[ -z "$OPSI_VERSION" ]]; then
+  OPSI_VERSION="$(apt-cache policy opsi-server-full 2>/dev/null | awk '/Candidate:/ {print $2; exit}')"
+  case "$OPSI_VERSION" in
+  "$OPSI_EMPTY" | "(none)" | *[!0-9A-Za-z.:+~-]*)
+    msg_error "No opsi-server-full candidate is offered by the OBS stable channel (index refreshed just now). Check that the OBS Debian_13 repository was added correctly, then reinstall; or pin an explicit version with var_opsi_version."
+    exit 1
+    ;;
+  *)
+    # Channel candidate passes through; the exact-pin check below
+    # still verifies it against the refreshed indexes.
+    ;;
+  esac
+fi
+if ! opsi_version_shape_ok "$OPSI_VERSION"; then
+  msg_error "Resolved OPSI version '${OPSI_VERSION}' does not look like an opsi-server-full OBS version (x.y.z-n); refusing to install an unpinned shape. Pin var_opsi_version explicitly and retry."
   exit 1
 fi
-msg_ok "Pinned version ${OPSI_VERSION} is available"
+msg_ok "Resolved opsi-server-full ${OPSI_VERSION} from the OBS stable channel"
+msg_info "Verifying opsi-server-full ${OPSI_VERSION} is offered by the OBS stable channel"
+if ! apt-cache madison opsi-server-full 2>/dev/null | awk '{print $3}' | grep -qxF "$OPSI_VERSION"; then
+  msg_error "opsi-server-full ${OPSI_VERSION} is not offered by the configured OBS stable channel (index refreshed just now). If you pinned var_opsi_version, the pin may have rotated upstream: bump it to a version the channel currently offers (or leave it empty to track the channel candidate), then reinstall."
+  exit 1
+fi
+msg_ok "Version ${OPSI_VERSION} is available"
 
 msg_info "Setting server identity for FQDN ${OPSI_FQDN} before the package-triggered setup runs"
 printf '%s\n' "$OPSI_SHORT" >/etc/hostname
@@ -304,6 +363,11 @@ if ! dpkg-query -W -f='${Status}' opsi-server-full 2>/dev/null | grep -q "instal
   exit 1
 fi
 msg_ok "Installed OPSI server packages ($(dpkg-query -W -f='${Version}' opsi-server-full 2>/dev/null))"
+
+msg_info "Waiting for MariaDB to accept connections before the explicit setup run"
+if ! opsi_wait_for_mysql; then
+  msg_warn "MariaDB socket did not appear within 120 seconds; continuing into the explicit opsiconfd setup run, whose captured output (mode 0600) will name the real cause if the database is still down. Check: journalctl -u mariadb -n 50"
+fi
 
 msg_info "Running opsiconfd setup explicitly (postinst failures are masked upstream; this run is the gated one)"
 (
@@ -372,7 +436,7 @@ msg_info "Writing operator credential copy"
     printf 'adminuser password: %s\n' "$OPSI_ADMIN_PASSWORD"
     printf 'Database: %s (user %s, host 127.0.0.1:3306; password also lives in %s, mode 0640 group opsifileadmins after install)\n' "$OPSI_DB_NAME" "$OPSI_DB_USER" "$OPSI_MYSQL_CONF"
     printf 'Database password: %s\n' "$OPSI_DB_PASSWORD"
-    printf 'opsi-server-full pin installed: %s (OBS stable channel, Debian_13)\n' "$OPSI_VERSION"
+    printf 'opsi-server-full version installed: %s (OBS stable channel, Debian_13)\n' "$OPSI_VERSION"
     printf 'Note: change the adminuser password after first login (passwd adminuser and smbpasswd adminuser; the Samba copy is separate). Upload the free OPSI Basic license file in the WebGUI or the desktop admin client. The random pcpatch depot-user password is managed by opsiconfd in /etc/opsi/passwd and is not copied here.\n'
   } >"$OPSI_CREDS_FILE"
 )
@@ -416,13 +480,12 @@ cat <<'EOF' >/usr/local/bin/opsi-update
 # dump manually. Snapshots are kept (they contain the database
 # password and TLS keys); prune old ones by hand.
 set -u
-
+EMPTY=""
 PIN_VERSION="4.3.5.3-1"
 MYSQL_CONF="/etc/opsi/backends/mysql.conf"
 STATE_DIR="/opt/opsi"
 BACKUP_ROOT="/var/backups/opsi"
 LOCK_FILE="/var/lock/opsi-update.lock"
-CORE_PACKAGES="opsi-server-full opsiconfd opsipxeconfd opsi-webgui opsi-utils"
 
 log() { printf '%s\n' "$*"; }
 die() { printf 'opsi-update: %s\n' "$*" >&2; exit 1; }
@@ -434,9 +497,14 @@ for tool in apt-get apt-cache dpkg-query systemctl curl sed grep awk; do
 done
 
 target="${1:-latest}"
-if [[ "${target}" != "latest" && ! "${target}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]]; then
-  die "invalid version '${target}' (want latest or an opsi-server-full version such as ${PIN_VERSION})"
-fi
+case "$target" in
+"latest" | [0-9]*)
+  # Plausible version shape; the exact channel check below gates.
+  ;;
+*)
+  die "invalid version: ${target} (want latest or a numeric opsi-server-full version, such as ${PIN_VERSION})"
+  ;;
+esac
 
 current="$(dpkg-query -W -f='${Version}' opsi-server-full 2>/dev/null || true)"
 [[ -n "${current}" ]] || die "opsi-server-full is not installed"
@@ -487,7 +555,7 @@ fi
 apt-cache madison opsi-server-full 2>/dev/null | awk '{print $3}' | grep -qxF "${target}" \
   || die "opsi-server-full ${target} is not offered by the OBS stable channel; refusing to continue"
 
-dump_bin=""
+dump_bin="$EMPTY"
 if command -v mariadb-dump >/dev/null 2>&1; then
   dump_bin="mariadb-dump"
 elif command -v mysqldump >/dev/null 2>&1; then

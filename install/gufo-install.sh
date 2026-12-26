@@ -12,6 +12,32 @@ setting_up_container
 network_check
 update_os
 
+# Gufo settings. All values can be preset for unattended installs.
+#   GUFO_VERSION / var_gufo_version
+#     Exact upstream Gufo version to install (for example 0.42.0, with
+#     or without a leading v). Empty or "latest" installs the newest
+#     upstream release. A floating branch name is never accepted.
+# Install order, all inside the container:
+#   1. The official gufo Debian package from apt.gufo.blog, with the
+#      AMD ROCm apt repository configured first for its dependencies.
+#   2. The official .deb asset of the matching GitHub release
+#      (gufo-org/gufo), checksum-verified before installation.
+#   3. The official native Linux binary asset of the matching GitHub
+#      release, checksum-verified and load-checked with ldd before
+#      the service is pointed at it.
+# The same logic is written to /usr/local/bin/gufo-update below, and
+# ct/gufo.sh update_script delegates to it, so install and update can
+# never drift apart. The env file and model downloads live outside
+# the installed binary and survive updates.
+GUFO_VERSION="${GUFO_VERSION:-${var_gufo_version:-}}"
+# Single empty-string value (Sonar shell:S1192): reuse instead of
+# repeating the literal.
+GUFO_EMPTY=""
+GUFO_ROOT="/opt/gufo"
+GUFO_ENV_FILE="${GUFO_ROOT}/gufo.env"
+GUFO_VERSION_FILE="${GUFO_ROOT}/.installed-version"
+GUFO_BIN="/usr/local/bin/gufo"
+
 msg_info "Installing Dependencies"
 $STD apt install -y \
   ca-certificates \
@@ -19,12 +45,13 @@ $STD apt install -y \
   git \
   gnupg \
   jq \
+  unzip \
   xz-utils \
   zstd
 msg_ok "Installed Dependencies"
 
 # Verify Strix Halo GPU/NPU device node permissions (renderD128 GID must
-# match the container render group; preserved from the Homebrew line, #48).
+# match the container render group).
 if [[ -e /dev/dri/renderD128 ]]; then
   RENDER_GID=$(stat -c '%g' /dev/dri/renderD128)
   if EXISTING_RENDER_GROUP=$(getent group render); then
@@ -43,233 +70,664 @@ if [[ -e /dev/dri/renderD128 ]]; then
   usermod -aG "$RENDER_GROUP",video,kvm root 2>/dev/null || true
 fi
 
-mkdir -p /opt/gufo/models /usr/local/lib/heretek
+mkdir -p /opt/gufo/models
 
-# Save the tap helper inside the container so update_script() can reuse it.
-# The file is fetched from this repository; override with TAP_PKG_URL for a
-# pinned mirror. A failed fetch only disables the tap path (Nix fallback).
-TAP_PKG_URL="${TAP_PKG_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main/heretek/lib/tap-pkg.func}"
-if curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 "$TAP_PKG_URL" -o /usr/local/lib/heretek/tap-pkg.func; then
-  chmod 0644 /usr/local/lib/heretek/tap-pkg.func
-else
-  msg_error "Could not fetch tap-pkg.func; Gufo will use the fallback installers"
-  rm -f /usr/local/lib/heretek/tap-pkg.func
-fi
+# External installer confirmation for the official apt repository
+# (skipped automatically for unattended installs via
+# var_external_installer=yes).
+confirm_external_installer "https://apt.gufo.blog/" "https://apt.gufo.blog/gufo-archive-keyring.deb"
 
-# The tap build of Gufo links the shared rocm-runtime libraries. Both
-# packages install under one prefix (/opt/gufo-tap) so the $ORIGIN/../lib
-# RPATH in the standalone binary resolves libamdhip64.so and friends from
-# the sibling lib/ directory, and /usr/local/bin/gufo stays a stable path
-# for the service unit and operator commands. If the published tap
-# manifest or package is missing, or the binary does not load, fall back
-# to the Debian package and then the Homebrew/Nix paths below.
-#
-# TAP_ROOT: /opt/gufo-tap holds both packages' current/ versions/ layouts:
-#   /opt/gufo-tap/gufo/current/bin/gufo
-#   /opt/gufo-tap/rocm-runtime/current/lib/libamdhip64.so ...
-# The gufo payload's lib/ is merged from rocm-runtime/current/lib so the
-# relative RPATH resolves without LD_LIBRARY_PATH.
-GUFO_TAP_OK=0
-if [[ -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-  # TAP_ROOT must be set before sourcing: tap-pkg.func defaults it to
-  # /opt at source time, which would install under the wrong prefix.
-  export TAP_ROOT="${TAP_ROOT:-/opt/gufo-tap}"
-  # TAP_ROOT must be absolute: the load check resolves it from the
-  # installer's working directory, but the /usr/local/bin/gufo link below
-  # resolves the same string from /usr/local/bin. A relative TAP_ROOT would
-  # record tap success while the service cannot execute the link.
-  if [[ "$TAP_ROOT" != /* ]]; then
-    TAP_ROOT="${PWD}/${TAP_ROOT}"
-  fi
-  export TAP_ROOT
-  # shellcheck disable=SC1091
-  source /usr/local/lib/heretek/tap-pkg.func
-  msg_info "Trying prebuilt Gufo tap package"
-  if tap_pkg_install rocm-runtime latest "${TAP_ARCH:-linux-x86_64}" && tap_pkg_install gufo latest "${TAP_ARCH:-linux-x86_64}" &&
-    mkdir -p "${TAP_ROOT}/gufo/current/lib" &&
-    cp -a "${TAP_ROOT}/rocm-runtime/current/lib/." "${TAP_ROOT}/gufo/current/lib/"; then
-    gufo_bin="${TAP_ROOT}/gufo/current/bin/gufo"
-    if [[ -x "$gufo_bin" ]] && ldd_output="$(ldd "$gufo_bin" 2>&1)" && ! grep -q 'not found' <<<"$ldd_output"; then
-      ln -sf "$gufo_bin" /usr/local/bin/gufo
-      # Persist the prefix so ct/gufo.sh update derives the same TAP_ROOT
-      # (the default /opt/gufo-tap would miss a custom TAP_ROOT install).
-      printf '%s\n' "$TAP_ROOT" >/usr/local/lib/heretek/gufo-tap-root
-      echo "tap" >"${HOME:-/root}/.gufo"
-      GUFO_TAP_OK=1
-      msg_ok "Installed Gufo from the Heretek tap"
-    else
-      msg_error "Tap Gufo binary does not load cleanly; falling back"
-    fi
-  else
-    msg_error "No published Gufo tap package; falling back"
-  fi
-fi
-
-# The service unit template names the stable /usr/local/bin/gufo path;
-# only the Debian package binary (/usr/bin/gufo) needs the final rewrite.
-# Tap/Nix/Brew installs all create /usr/local/bin/gufo, so they must keep
-# GUFO_BIN there or the rewrite would point ExecStart at a missing binary.
-GUFO_BIN=/usr/local/bin/gufo
-GUFO_INSTALLED=0
-if [[ "$GUFO_TAP_OK" != "1" ]]; then
-  # Debian package fallback (preserved from the #51 line): install the
-  # upstream gufo package from the AMD ROCm and Gufo apt repositories.
-  # Its ROCm 10.1 dependencies come first from AMD's apt repository, then
-  # the gufo-archive-keyring package from apt.gufo.blog adds Gufo's own
-  # repository.
-  confirm_external_installer "https://apt.gufo.blog/" "https://apt.gufo.blog/gufo-archive-keyring.deb"
-
-  msg_info "Configuring Gufo Apt Repository"
-  # Every repository-setup step is checked explicitly: under errexit a
-  # failed keyring download / AMD key import / apt-get update would abort
-  # before the final install guard and never reach the Homebrew/Nix
-  # fallbacks below. On any failure skip straight to those fallbacks.
-  GUFO_DEB_REPO_OK=1
-  install -m 0755 -d /etc/apt/keyrings || GUFO_DEB_REPO_OK=0
-  if [[ "$GUFO_DEB_REPO_OK" == "1" ]]; then
-    curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 \
-      https://stable.repo.amd.com/rocm/gpg/packages.gpg | gpg --batch --yes --dearmor -o /etc/apt/keyrings/amdrocm.gpg || GUFO_DEB_REPO_OK=0
-  fi
-  if [[ "$GUFO_DEB_REPO_OK" == "1" ]]; then
-    chmod a+r /etc/apt/keyrings/amdrocm.gpg || GUFO_DEB_REPO_OK=0
-    printf 'deb [arch=amd64 signed-by=/etc/apt/keyrings/amdrocm.gpg] https://stable.repo.amd.com/rocm/core/packages/debian13/ stable main\n' \
-      >/etc/apt/sources.list.d/amdrocm.list || GUFO_DEB_REPO_OK=0
-  fi
-  if [[ "$GUFO_DEB_REPO_OK" == "1" ]]; then
-    GUFO_KEYRING_TMP=$(mktemp --suffix=.deb) || GUFO_DEB_REPO_OK=0
-  fi
-  if [[ "$GUFO_DEB_REPO_OK" == "1" ]]; then
-    curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 \
-      -o "$GUFO_KEYRING_TMP" https://apt.gufo.blog/gufo-archive-keyring.deb || GUFO_DEB_REPO_OK=0
-  fi
-  if [[ "$GUFO_DEB_REPO_OK" == "1" ]]; then
-    $STD apt-get install -y "$GUFO_KEYRING_TMP" || GUFO_DEB_REPO_OK=0
-  fi
-  rm -f "${GUFO_KEYRING_TMP:-}"
-  if [[ "$GUFO_DEB_REPO_OK" == "1" ]]; then
-    $STD apt-get update || GUFO_DEB_REPO_OK=0
-  fi
-  if [[ "$GUFO_DEB_REPO_OK" == "1" ]]; then
-    msg_ok "Configured Gufo Apt Repository"
-  else
-    msg_error "Gufo Debian repository setup failed; falling back to Homebrew"
-  fi
-
-  msg_info "Installing Gufo"
-  if [[ "$GUFO_DEB_REPO_OK" == "1" ]] && $STD apt-get install -y gufo && [[ -x /usr/bin/gufo ]]; then
-    GUFO_INSTALLED=1
-    GUFO_VERSION=$(dpkg-query -W -f='${Version}' gufo 2>/dev/null || true)
-    GUFO_BIN=/usr/bin/gufo
-    msg_ok "Installed Gufo${GUFO_VERSION:+ ${GUFO_VERSION}}"
-    # Seed the release marker with the upstream version (strip the Debian
-    # revision) so check_for_gh_release compares 0.42.0 == 0.42.0 on update.
-    [[ -n "$GUFO_VERSION" ]] && printf '%s\n' "${GUFO_VERSION%%-*}" >"${HOME:-/root}/.gufo"
-  else
-    msg_error "The gufo Debian package did not install /usr/bin/gufo; falling back to Homebrew"
-  fi
-fi
-if [[ "$GUFO_TAP_OK" != "1" && "$GUFO_INSTALLED" != "1" ]]; then
-  # Homebrew fallback (preserved from the #48 line): install the
-  # heretek-ai/tap bottle as linuxbrew when the tap and Debian
-  # packages are unavailable. update_script() keeps both backends
-  # updatable.
-  # A failed brew bootstrap/install falls through to the Nix build below
-  # (see the guarded bootstrap and install condition) instead of
-  # aborting, matching the tap path's fallback contract.
-  GUFO_BREW_OK=0
-  msg_info "Installing Homebrew & Gufo (${HERETEK_TAP:-heretek-ai/tap})"
-  if ! id -u linuxbrew >/dev/null 2>&1; then
-    useradd -m -s /bin/bash linuxbrew
-    echo "linuxbrew ALL=(ALL) NOPASSWD:ALL" >/etc/sudoers.d/linuxbrew
-  fi
-  if [[ ! -x /home/linuxbrew/.linuxbrew/bin/brew ]]; then
-    # Non-fatal: a failed bootstrap must fall through to the Nix path below
-    # (the brew tap/install condition then simply fails), not abort the
-    # whole install under errexit.
-    if ! su - linuxbrew -c "NONINTERACTIVE=1 /bin/bash -c \"\$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\""; then
-      msg_error "Homebrew bootstrap failed; falling back to Nix"
-    fi
-  fi
-  if [[ -x /home/linuxbrew/.linuxbrew/bin/brew ]] &&
-    su - linuxbrew -c '/home/linuxbrew/.linuxbrew/bin/brew tap heretek-ai/tap' &&
-    su - linuxbrew -c '/home/linuxbrew/.linuxbrew/bin/brew install heretek-ai/tap/gufo'; then
-    ln -sf /home/linuxbrew/.linuxbrew/bin/gufo /usr/local/bin/gufo
-    GUFO_BIN=/usr/local/bin/gufo
-    GUFO_BREW_OK=1
-    msg_ok "Installed Gufo via Homebrew"
-    if [[ "${GUFO_INSTALL_DS41:-0}" == "1" ]]; then
-      su - linuxbrew -c '/home/linuxbrew/.linuxbrew/bin/brew install heretek-ai/tap/gufo-ds41'
-      ln -sf /home/linuxbrew/.linuxbrew/bin/gufo-ds41 /usr/local/bin/gufo-ds41
-    fi
-  else
-    msg_error "Homebrew install failed; falling back to Nix"
-  fi
-fi
-
-if [[ "$GUFO_TAP_OK" != "1" && "$GUFO_INSTALLED" != "1" && "${GUFO_BREW_OK:-0}" != "1" ]]; then
-  # Nix fallback: Gufo's release build is the Nix flake output, with ROCm
-  # and the patched ROCr prebuilt on gufo.cachix.org.
-  confirm_external_installer "https://nixos.org/" "https://nixos.org/nix/install"
-
-  msg_info "Installing Nix"
-  NIX_INSTALLER=$(mktemp --suffix=.deb)
-  curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 300 https://nixos.org/nix/install -o "$NIX_INSTALLER"
-  $STD sh "$NIX_INSTALLER" --daemon --yes
-  rm -f "$NIX_INSTALLER"
-  cat <<'EOF' >>/etc/nix/nix.conf
-experimental-features = nix-command flakes
-sandbox = false
-extra-substituters = https://gufo.cachix.org
-extra-trusted-public-keys = gufo.cachix.org-1:rfZe3n4lHINgyoACKzs5EthIZmBNvEyCCtufUpth0PE=
-EOF
-  systemctl restart nix-daemon
-  msg_ok "Installed Nix"
-
-  cat <<'EOF' >/usr/local/bin/gufo-build
+msg_info "Creating Gufo Updater"
+cat <<'EOF' >/usr/local/bin/gufo-update
 #!/usr/bin/env bash
-# Builds a Gufo release tag and points /opt/gufo/result at it.
-set -euo pipefail
-tag="${1:?usage: gufo-build <tag>}"
-export PATH="/nix/var/nix/profiles/default/bin:${PATH}"
-nix build --print-build-logs "github:gufo-org/gufo/${tag}#release" --out-link /opt/gufo/result
-ln -sf /opt/gufo/result/bin/gufo /usr/local/bin/gufo
-echo "${tag#v}" >"${HOME:-/root}/.gufo"
-EOF
-  chmod +x /usr/local/bin/gufo-build
+# Gufo installer/updater: official apt repository first, then the
+# official GitHub release (.deb asset, then native Linux binary).
+# Usage: gufo-update [latest | X.Y.Z | vX.Y.Z]
+# Prints progress to stderr; stdout stays clean apart from the
+# resolved asset names on internal paths. Exit 0 only after a
+# verified binary is installed and the version files are recorded.
+set -uo pipefail
+GUFO_EMPTY=
+GUFO_ROOT=/opt/gufo
+GUFO_ENV_FILE=${GUFO_ROOT}/gufo.env
+GUFO_VERSION_FILE=${GUFO_ROOT}/.installed-version
+GUFO_MARKER=${HOME:-/root}/.gufo
+GUFO_APT_KEYRING_URL=https://apt.gufo.blog/gufo-archive-keyring.deb
+GUFO_AMD_KEY_URL=https://stable.repo.amd.com/rocm/gpg/packages.gpg
+GUFO_GITHUB_REPO=gufo-org/gufo
+GUFO_PINNED=
 
-  RELEASE=$(curl -fsSL --proto '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 https://api.github.com/repos/gufo-org/gufo/releases/latest | jq -r '.tag_name')
-  [[ -n "$RELEASE" && "$RELEASE" != "null" ]] || {
-    msg_error "Could not read the latest Gufo release"
+gufo_u_err() {
+  printf 'gufo-update: %s\n' "$*" >&2
+}
+
+# Print the normalised version: leading v and any Debian suffix
+# (such as -1) removed. Input is validated by the caller.
+gufo_u_norm_version() {
+  local value="$1"
+  value="${value#v}"
+  printf '%s\n' "${value%%-*}"
+}
+
+# Accept only digit-led versions made of alphanumerics, dots,
+# underscores and hyphens, with no parent-dot sequences. Legacy
+# markers that are not versions at all are rejected here.
+gufo_u_valid_version() {
+  local value="$1"
+  case "$value" in
+  [0-9]*[!A-Za-z0-9._-]*)
+    return 1
+    ;;
+  *"..*")
+    return 1
+    ;;
+  [0-9]*)
+    ;;
+  *)
+    return 1
+    ;;
+  esac
+  if [[ -z "$value" ]]; then
+    return 1
+  fi
+  return 0
+}
+
+gufo_u_installed_version() {
+  local version=$GUFO_EMPTY
+  if dpkg-query -W -f='${Status}' gufo >/dev/null 2>&1; then
+    version="$(dpkg-query -W -f='${Version}' gufo 2>/dev/null || true)"
+    version="$(gufo_u_norm_version "$version")"
+    if gufo_u_valid_version "$version"; then
+      printf '%s\n' "$version"
+      return 0
+    fi
+    version="$GUFO_EMPTY"
+  fi
+  if [[ -s "$GUFO_VERSION_FILE" ]]; then
+    version="$(cat "$GUFO_VERSION_FILE" 2>/dev/null || true)"
+    version="$(gufo_u_norm_version "$version")"
+    if gufo_u_valid_version "$version"; then
+      printf '%s\n' "$version"
+      return 0
+    fi
+    version="$GUFO_EMPTY"
+  fi
+  if [[ -s "$GUFO_MARKER" ]]; then
+    version="$(cat "$GUFO_MARKER" 2>/dev/null || true)"
+    version="$(gufo_u_norm_version "$version")"
+    if gufo_u_valid_version "$version"; then
+      printf '%s\n' "$version"
+      return 0
+    fi
+  fi
+  printf '%s\n' "$GUFO_EMPTY"
+}
+
+gufo_u_record_version() {
+  local version="$1"
+  version="$(gufo_u_norm_version "$version")"
+  if ! gufo_u_valid_version "$version"; then
+    return 1
+  fi
+  mkdir -p "$GUFO_ROOT" || return 1
+  printf '%s\n' "$version" >"$GUFO_VERSION_FILE" || return 1
+  printf '%s\n' "$version" >"$GUFO_MARKER" || return 1
+}
+
+gufo_u_ensure_tools() {
+  local missing=0
+  command -v curl >/dev/null 2>&1 || missing=1
+  command -v jq >/dev/null 2>&1 || missing=1
+  command -v gpg >/dev/null 2>&1 || missing=1
+  if [[ "$missing" == "1" ]]; then
+    gufo_u_err "Installing download tools (ca-certificates curl gnupg jq)"
+    apt-get update || return 1
+    apt-get install -y ca-certificates curl gnupg jq || return 1
+  fi
+  command -v curl >/dev/null 2>&1 || return 1
+  command -v jq >/dev/null 2>&1 || return 1
+  command -v gpg >/dev/null 2>&1 || return 1
+  return 0
+}
+
+# Configure the AMD ROCm apt repository and the official Gufo apt
+# repository (via its archive keyring package), then refresh apt
+# metadata. Returns non-zero on the first failing step so callers
+# can fall through to the GitHub release methods.
+gufo_u_configure_apt_repos() {
+  local arch=$GUFO_EMPTY tmp=$GUFO_EMPTY
+  arch="$(dpkg --print-architecture 2>/dev/null || true)"
+  case "$arch" in
+  amd64 | x86_64)
+    ;;
+  *)
+    gufo_u_err "Official gufo apt repository is amd64-only (arch: ${arch:-unknown}); skipping apt method"
+    return 1
+    ;;
+  esac
+  install -m 0755 -d /etc/apt/keyrings || return 1
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 \
+    "$GUFO_AMD_KEY_URL" | gpg --batch --yes --dearmor -o /etc/apt/keyrings/amdrocm.gpg || return 1
+  chmod a+r /etc/apt/keyrings/amdrocm.gpg || return 1
+  printf 'deb [arch=amd64 signed-by=/etc/apt/keyrings/amdrocm.gpg] https://stable.repo.amd.com/rocm/core/packages/debian13/ stable main\n' \
+    >/etc/apt/sources.list.d/amdrocm.list || return 1
+  tmp="$(mktemp --suffix=.deb)" || return 1
+  if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 \
+    -o "$tmp" "$GUFO_APT_KEYRING_URL"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  if ! apt-get install -y "$tmp"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  rm -f "$tmp"
+  apt-get update || return 1
+  return 0
+}
+
+gufo_u_apt_install() {
+  local installed=$GUFO_EMPTY
+  if [[ -n "$GUFO_PINNED" ]]; then
+    if ! apt-get install -y "gufo=${GUFO_PINNED}" &&
+      ! apt-get install -y "gufo=${GUFO_PINNED}-*"; then
+      gufo_u_err "Exact gufo version ${GUFO_PINNED} is not available from the apt repository"
+      return 1
+    fi
+  else
+    apt-get install -y gufo || return 1
+  fi
+  if [[ ! -x /usr/bin/gufo ]]; then
+    gufo_u_err "The gufo apt package did not provide /usr/bin/gufo"
+    return 1
+  fi
+  if [[ -n "$GUFO_PINNED" ]]; then
+    installed="$(gufo_u_installed_version)"
+    if [[ "$installed" != "$GUFO_PINNED" ]]; then
+      gufo_u_err "Apt installed gufo ${installed:-unknown}, expected ${GUFO_PINNED}"
+      return 1
+    fi
+  fi
+  return 0
+}
+
+# Print the release tag (with leading v) to install, or nothing.
+gufo_u_valid_tag() {
+  local value="$1"
+  case "$value" in
+  *[!A-Za-z0-9._-]*)
+    return 1
+    ;;
+  *"..*")
+    return 1
+    ;;
+  v*)
+    ;;
+  *)
+    return 1
+    ;;
+  esac
+  if [[ -z "$value" ]]; then
+    return 1
+  fi
+  return 0
+}
+
+gufo_u_resolve_tag() {
+  local tag=$GUFO_EMPTY location=$GUFO_EMPTY
+  if [[ -n "$GUFO_PINNED" ]]; then
+    printf 'v%s\n' "$GUFO_PINNED"
+    return 0
+  fi
+  tag="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
+    "https://api.github.com/repos/${GUFO_GITHUB_REPO}/releases/latest" 2>/dev/null |
+    jq -r '.tag_name // empty' 2>/dev/null || true)"
+  if gufo_u_valid_tag "$tag"; then
+    printf '%s\n' "$tag"
+    return 0
+  fi
+  location="$(curl -fsSI --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
+    "https://github.com/${GUFO_GITHUB_REPO}/releases/latest" 2>/dev/null |
+    grep -i '^location:' | head -n 1 | sed -E 's|.*/tag/([^/[:space:]]+).*|\1|' | tr -d '\r' || true)"
+  if gufo_u_valid_tag "$location"; then
+    printf '%s\n' "$location"
+    return 0
+  fi
+  gufo_u_err "Could not resolve the latest gufo release tag"
+  return 1
+}
+
+gufo_u_fetch_release_json() {
+  local tag="$1" outfile="$2"
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
+    "https://api.github.com/repos/${GUFO_GITHUB_REPO}/releases/tags/${tag}" -o "$outfile"
+}
+
+# Print the best asset name for the requested kind (deb, tar, zip or
+# bin) from a release JSON file. Linux x86_64/amd64 assets win over
+# generic ones. Prints nothing when no asset matches.
+gufo_u_asset_name() {
+  local jsonfile="$1" kind="$2" names=$GUFO_EMPTY name=$GUFO_EMPTY lower=$GUFO_EMPTY
+  local first=$GUFO_EMPTY preferred=$GUFO_EMPTY
+  case "$kind" in
+  deb | tar | zip | bin)
+    ;;
+  *)
+    return 1
+    ;;
+  esac
+  if [[ ! -s "$jsonfile" ]] || ! jq -e '.assets' "$jsonfile" >/dev/null 2>&1; then
+    return 1
+  fi
+  names="$(jq -r '.assets[].name // empty' "$jsonfile" 2>/dev/null || true)"
+  if [[ -z "$names" ]]; then
+    return 1
+  fi
+  while IFS= read -r name; do
+    if [[ -z "$name" ]]; then
+      continue
+    fi
+    lower="$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')"
+    case "${kind}:${lower}" in
+    deb:*linux*amd64*.deb | deb:*linux*x86_64*.deb)
+      if [[ -z "$preferred" ]]; then
+        preferred="$name"
+      fi
+      ;;
+    deb:*.deb)
+      if [[ -z "$first" ]]; then
+        first="$name"
+      fi
+      ;;
+    tar:*linux*amd64*.tar.gz | tar:*linux*x86_64*.tar.gz | tar:*linux*amd64*.tgz | tar:*linux*x86_64*.tgz | tar:*linux*amd64*.tar.xz | tar:*linux*x86_64*.tar.xz | tar:*linux*amd64*.tar.zst | tar:*linux*x86_64*.tar.zst)
+      if [[ -z "$preferred" ]]; then
+        preferred="$name"
+      fi
+      ;;
+    tar:*.tar.gz | tar:*.tgz | tar:*.tar.xz | tar:*.tar.zst)
+      if [[ -z "$first" ]]; then
+        first="$name"
+      fi
+      ;;
+    zip:*linux*amd64*.zip | zip:*linux*x86_64*.zip)
+      if [[ -z "$preferred" ]]; then
+        preferred="$name"
+      fi
+      ;;
+    zip:*.zip)
+      if [[ -z "$first" ]]; then
+        first="$name"
+      fi
+      ;;
+    bin:gufo | bin:gufo-*linux*amd64* | bin:gufo-*linux*x86_64*)
+      if [[ -z "$preferred" ]]; then
+        preferred="$name"
+      fi
+      ;;
+    bin:gufo-*)
+      if [[ -z "$first" ]]; then
+        first="$name"
+      fi
+      ;;
+    *)
+      ;;
+    esac
+  done <<<"$names"
+  if [[ -n "$preferred" ]]; then
+    printf '%s\n' "$preferred"
+    return 0
+  fi
+  if [[ -n "$first" ]]; then
+    printf '%s\n' "$first"
+    return 0
+  fi
+  return 1
+}
+
+gufo_u_valid_digest() {
+  local value="$1"
+  if [[ ${#value} -ne 64 ]]; then
+    return 1
+  fi
+  case "$value" in
+  *[!0-9a-f]*)
+    return 1
+    ;;
+  *)
+    ;;
+  esac
+  return 0
+}
+
+gufo_u_asset_digest() {
+  local jsonfile="$1" asset="$2" digest=$GUFO_EMPTY
+  if [[ ! -s "$jsonfile" ]]; then
+    printf '%s\n' "$GUFO_EMPTY"
+    return 0
+  fi
+  digest="$(jq -r --arg asset "$asset" \
+    '.assets[] | select(.name == $asset) | .digest // empty' "$jsonfile" 2>/dev/null | head -n 1 || true)"
+  digest="${digest#sha256:}"
+  if gufo_u_valid_digest "$digest"; then
+    printf '%s\n' "$digest"
+  else
+    printf '%s\n' "$GUFO_EMPTY"
+  fi
+}
+
+# Fall back to the release checksum file (checksums.txt / SHA256SUMS
+# style) when the release metadata carries no digest for the asset.
+gufo_u_checksum_from_file() {
+  local tag="$1" asset="$2" workdir="$3" sum_name=$GUFO_EMPTY sum_file=$GUFO_EMPTY digest=$GUFO_EMPTY
+  for sum_name in checksums.txt SHA256SUMS sha256sums.txt checksums.sha256; do
+    sum_file="${workdir}/${sum_name}"
+    if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 30 --max-time 60 \
+      -o "$sum_file" "https://github.com/${GUFO_GITHUB_REPO}/releases/download/${tag}/${sum_name}" 2>/dev/null; then
+      continue
+    fi
+    digest="$(grep -F "$asset" "$sum_file" 2>/dev/null | head -n 1 | awk '{print $1}' || true)"
+    if gufo_u_valid_digest "$digest"; then
+      printf '%s\n' "$digest"
+      return 0
+    fi
+  done
+  printf '%s\n' "$GUFO_EMPTY"
+}
+
+gufo_u_download_asset() {
+  local tag="$1" asset="$2" dest="$3"
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 900 \
+    -o "$dest" "https://github.com/${GUFO_GITHUB_REPO}/releases/download/${tag}/${asset}"
+}
+
+gufo_u_verify_digest() {
+  local file="$1" expected="$2"
+  printf '%s  %s\n' "$expected" "$file" | sha256sum -c - >/dev/null 2>&1
+}
+
+# Resolve a verified digest for an asset: release metadata first,
+# then the release checksum file. Fails closed (empty result) when
+# the release publishes no digest for the asset.
+gufo_u_resolve_digest() {
+  local tag="$1" asset="$2" jsonfile="$3" workdir="$4" digest=$GUFO_EMPTY
+  digest="$(gufo_u_asset_digest "$jsonfile" "$asset")"
+  if gufo_u_valid_digest "$digest"; then
+    printf '%s\n' "$digest"
+    return 0
+  fi
+  digest="$(gufo_u_checksum_from_file "$tag" "$asset" "$workdir")"
+  if gufo_u_valid_digest "$digest"; then
+    printf '%s\n' "$digest"
+    return 0
+  fi
+  printf '%s\n' "$GUFO_EMPTY"
+  return 1
+}
+
+gufo_u_finish() {
+  local binpath="$1" version="$2"
+  if [[ ! -x "$binpath" ]]; then
+    gufo_u_err "Installed binary missing at ${binpath}"
+    return 1
+  fi
+  if [[ -z "$version" ]]; then
+    version="$(gufo_u_installed_version)"
+  fi
+  if [[ -n "$version" ]]; then
+    gufo_u_record_version "$version" || return 1
+  fi
+  # Legacy source-build entry points are superseded by the apt and
+  # release methods above; remove them so updates can never re-enter
+  # a local build. Environment files and downloaded models stay.
+  rm -f /usr/local/bin/gufo-build
+  rm -f /opt/gufo/result
+  if [[ -f "$GUFO_ENV_FILE" ]]; then
+    sed -i 's/--api-key [^ ]*//g' "$GUFO_ENV_FILE" || true
+  fi
+  if [[ -f /etc/systemd/system/gufo.service ]]; then
+    sed -i "s|^ExecStart=.*|ExecStart=${binpath} serve --host \${GUFO_HOST} --port \${GUFO_PORT} \$GUFO_SERVER_ARGS \$GUFO_MODALITY --model \${GUFO_MODEL} \$GUFO_ARGS|" \
+      /etc/systemd/system/gufo.service || true
+    systemctl daemon-reload || true
+  fi
+  return 0
+}
+
+gufo_u_release_deb_install() {
+  local tag="$1" jsonfile="$2" workdir="$3" asset=$GUFO_EMPTY digest=$GUFO_EMPTY debfile=$GUFO_EMPTY
+  asset="$(gufo_u_asset_name "$jsonfile" deb || true)"
+  if [[ -z "$asset" ]]; then
+    gufo_u_err "No .deb asset in gufo release ${tag}"
+    return 1
+  fi
+  digest="$(gufo_u_resolve_digest "$tag" "$asset" "$jsonfile" "$workdir" || true)"
+  if ! gufo_u_valid_digest "$digest"; then
+    gufo_u_err "No SHA-256 digest published for ${asset} in release ${tag}; refusing unverified .deb"
+    return 1
+  fi
+  debfile="${workdir}/${asset}"
+  gufo_u_download_asset "$tag" "$asset" "$debfile" || return 1
+  if ! gufo_u_verify_digest "$debfile" "$digest"; then
+    gufo_u_err "SHA-256 verification failed for ${asset}"
+    return 1
+  fi
+  gufo_u_configure_apt_repos || true
+  apt-get install -y "$debfile" || return 1
+  if [[ ! -x /usr/bin/gufo ]]; then
+    gufo_u_err "Release .deb did not provide /usr/bin/gufo"
+    return 1
+  fi
+  return 0
+}
+
+gufo_u_release_binary_install() {
+  local tag="$1" jsonfile="$2" workdir="$3" kind=$GUFO_EMPTY asset=$GUFO_EMPTY digest=$GUFO_EMPTY
+  local download=$GUFO_EMPTY stage=$GUFO_EMPTY found=$GUFO_EMPTY lower=$GUFO_EMPTY lib_src=$GUFO_EMPTY
+  for kind in tar zip bin; do
+    asset="$(gufo_u_asset_name "$jsonfile" "$kind" || true)"
+    if [[ -n "$asset" ]]; then
+      break
+    fi
+  done
+  if [[ -z "$asset" ]]; then
+    gufo_u_err "No native Linux binary asset in gufo release ${tag}"
+    return 1
+  fi
+  digest="$(gufo_u_resolve_digest "$tag" "$asset" "$jsonfile" "$workdir" || true)"
+  if ! gufo_u_valid_digest "$digest"; then
+    gufo_u_err "No SHA-256 digest published for ${asset} in release ${tag}; refusing unverified binary"
+    return 1
+  fi
+  download="${workdir}/${asset}"
+  gufo_u_download_asset "$tag" "$asset" "$download" || return 1
+  if ! gufo_u_verify_digest "$download" "$digest"; then
+    gufo_u_err "SHA-256 verification failed for ${asset}"
+    return 1
+  fi
+  stage="${workdir}/stage"
+  mkdir -p "$stage" || return 1
+  lower="$(printf '%s' "$asset" | tr '[:upper:]' '[:lower:]')"
+  case "$lower" in
+  *.tar.gz | *.tgz)
+    tar -xzf "$download" -C "$stage" || return 1
+    ;;
+  *.tar.xz)
+    tar -xJf "$download" -C "$stage" || return 1
+    ;;
+  *.tar.zst)
+    if ! command -v zstd >/dev/null 2>&1; then
+      gufo_u_err "zstd is required to unpack ${asset}"
+      return 1
+    fi
+    zstd -dc "$download" | tar -xf - -C "$stage" || return 1
+    ;;
+  *.zip)
+    if ! command -v unzip >/dev/null 2>&1; then
+      gufo_u_err "unzip is required to unpack ${asset}"
+      return 1
+    fi
+    unzip -o -q "$download" -d "$stage" || return 1
+    ;;
+  *)
+    cp "$download" "${stage}/gufo" || return 1
+    ;;
+  esac
+  found="$(find "$stage" -type f -name gufo | head -n 1 || true)"
+  if [[ -z "$found" ]]; then
+    found="$(find "$stage" -type f -name 'gufo-*' | head -n 1 || true)"
+  fi
+  if [[ -z "$found" ]]; then
+    gufo_u_err "Asset ${asset} did not contain a gufo binary"
+    return 1
+  fi
+  chmod 0755 "$found" || return 1
+  mkdir -p "${GUFO_ROOT}/bin" || return 1
+  install -m 0755 "$found" "${GUFO_ROOT}/bin/gufo" || return 1
+  lib_src="$(dirname "$found")/lib"
+  if [[ ! -d "$lib_src" ]]; then
+    lib_src="$(dirname "$(dirname "$found")")/lib"
+  fi
+  if [[ -d "$lib_src" ]]; then
+    mkdir -p "${GUFO_ROOT}/lib" || return 1
+    cp -a "${lib_src}/." "${GUFO_ROOT}/lib/" || return 1
+  fi
+  ln -sf "${GUFO_ROOT}/bin/gufo" /usr/local/bin/gufo || return 1
+  local ldd_output=$GUFO_EMPTY
+  ldd_output="$(ldd /usr/local/bin/gufo 2>&1)" || {
+    gufo_u_err "Installed gufo binary does not load (ldd failed); removing it"
+    rm -f /usr/local/bin/gufo
+    rm -rf "${GUFO_ROOT:?}/bin" "${GUFO_ROOT:?}/lib"
+    return 1
+  }
+  case "$ldd_output" in
+  *"not found"*)
+    gufo_u_err "Installed gufo binary has unresolved libraries; removing it"
+    rm -f /usr/local/bin/gufo
+    rm -rf "${GUFO_ROOT:?}/bin" "${GUFO_ROOT:?}/lib"
+    return 1
+    ;;
+  *)
+    ;;
+  esac
+  return 0
+}
+
+gufo_u_main() {
+  local requested="${1:-latest}" tag=$GUFO_EMPTY workdir=$GUFO_EMPTY jsonfile=$GUFO_EMPTY version=$GUFO_EMPTY
+  if [[ -z "$requested" || "$requested" == "latest" ]]; then
+    GUFO_PINNED="$GUFO_EMPTY"
+  else
+    GUFO_PINNED="$(gufo_u_norm_version "$requested")"
+    if ! gufo_u_valid_version "$GUFO_PINNED"; then
+      gufo_u_err "Invalid gufo version: ${requested} (expected latest or a version such as 0.42.0)"
+      return 1
+    fi
+  fi
+  gufo_u_ensure_tools || return 1
+
+  gufo_u_err "Trying official gufo apt repository"
+  if gufo_u_configure_apt_repos && gufo_u_apt_install; then
+    version="$(gufo_u_installed_version)"
+    gufo_u_finish /usr/bin/gufo "$version" || return 1
+    gufo_u_err "Installed gufo ${version:-unknown} from the apt repository"
+    return 0
+  fi
+  gufo_u_err "Apt method unavailable; trying the official GitHub release"
+
+  tag="$(gufo_u_resolve_tag || true)"
+  if ! gufo_u_valid_tag "$tag"; then
+    gufo_u_err "Could not resolve a gufo release tag; all install methods failed"
+    return 1
+  fi
+  workdir="$(mktemp -d)" || return 1
+  jsonfile="${workdir}/release.json"
+  gufo_u_fetch_release_json "$tag" "$jsonfile" || : >"$jsonfile"
+
+  if gufo_u_release_deb_install "$tag" "$jsonfile" "$workdir"; then
+    version="$(gufo_u_installed_version)"
+    if [[ -z "$version" ]]; then
+      version="$(gufo_u_norm_version "$tag")"
+    fi
+    if gufo_u_finish /usr/bin/gufo "$version"; then
+      gufo_u_err "Installed gufo ${version} from the GitHub release .deb"
+      rm -rf "$workdir"
+      return 0
+    fi
+  fi
+  gufo_u_err "Release .deb method unavailable; trying the native Linux binary"
+
+  if gufo_u_release_binary_install "$tag" "$jsonfile" "$workdir"; then
+    version="$(gufo_u_norm_version "$tag")"
+    if gufo_u_finish /usr/local/bin/gufo "$version"; then
+      gufo_u_err "Installed gufo ${version} from the GitHub release binary"
+      rm -rf "$workdir"
+      return 0
+    fi
+  fi
+  rm -rf "$workdir"
+  gufo_u_err "All gufo install methods failed (apt repository, release .deb, release binary)"
+  return 1
+}
+
+gufo_u_main "$@"
+EOF
+chmod 0755 /usr/local/bin/gufo-update
+msg_ok "Created Gufo Updater"
+
+msg_info "Installing Gufo"
+if [[ -n "$GUFO_VERSION" && "$GUFO_VERSION" != "latest" ]]; then
+  /usr/local/bin/gufo-update "$GUFO_VERSION" || {
+    msg_error "Gufo ${GUFO_VERSION} did not install by any official method (apt repository, GitHub release .deb, GitHub release binary); see gufo-update output above."
     exit 1
   }
-  msg_info "Building Gufo ${RELEASE} (can take a while if not cached)"
-  $STD /usr/local/bin/gufo-build "$RELEASE"
-  msg_ok "Built Gufo ${RELEASE}"
+else
+  /usr/local/bin/gufo-update latest || {
+    msg_error "Gufo did not install by any official method (apt repository, GitHub release .deb, GitHub release binary); see gufo-update output above."
+    exit 1
+  }
 fi
 
-# GPU passthrough check. Render GID alignment ran above; warn only when
-# the device nodes are missing inside the container, which causes a
-# silent CPU fallback or a device-open error.
+# The updater records the installed version; derive the service
+# binary from what actually landed on disk.
+if dpkg-query -W -f='${Status}' gufo >/dev/null 2>&1 && [[ -x /usr/bin/gufo ]]; then
+  GUFO_BIN=/usr/bin/gufo
+elif [[ -x /usr/local/bin/gufo ]]; then
+  GUFO_BIN=/usr/local/bin/gufo
+else
+  msg_error "Gufo updater reported success but no gufo binary exists at /usr/bin/gufo or /usr/local/bin/gufo; refusing to create a broken service."
+  exit 1
+fi
+GUFO_VERSION_INSTALLED=$(cat "$GUFO_VERSION_FILE" 2>/dev/null || true)
+msg_ok "Installed Gufo${GUFO_VERSION_INSTALLED:+ ${GUFO_VERSION_INSTALLED}} (${GUFO_BIN})"
+
+# GPU passthrough check. Warn only when the device nodes are missing
+# inside the container, which causes a silent CPU fallback or a
+# device-open error at service start (the model download then waits
+# in ExecStartPre; fix passthrough and restart the service).
 if [[ ! -e /dev/kfd ]]; then
-  msg_error "Warning: /dev/kfd is missing inside the container; Gufo needs GPU passthrough for ROCm"
+  msg_warn "Warning: /dev/kfd is missing inside the container; Gufo needs GPU passthrough for ROCm"
 fi
 if ! ls /dev/dri/renderD* >/dev/null 2>&1; then
-  msg_error "Warning: no /dev/dri/renderD* node found inside the container; Gufo needs GPU passthrough for ROCm"
+  msg_warn "Warning: no /dev/dri/renderD* node found inside the container; Gufo needs GPU passthrough for ROCm"
 fi
 
 # Detect gfx1151 (Strix Halo) for the ROCm override, like install/unsloth-studio-install.sh.
 # rocminfo ships in the amdrocm-base10.1 dependency chain under
 # /opt/rocm/core-<ver>/bin and is not necessarily on PATH, so fall back
-# to the versioned path (newest first) when `command -v` finds nothing.
-HSA_GFX_VERSION=""
+# to the versioned path (newest first) when command -v finds nothing.
+HSA_GFX_VERSION=$GUFO_EMPTY
 ROCMINFO_BIN="$(command -v rocminfo 2>/dev/null || true)"
 if [[ -z "$ROCMINFO_BIN" ]]; then
   ROCMINFO_BIN="$(printf '%s\n' /opt/rocm/core-*/bin/rocminfo 2>/dev/null | sort -Vr | head -1 || true)"
-  [[ -x "$ROCMINFO_BIN" ]] || ROCMINFO_BIN=""
+  if [[ ! -x "$ROCMINFO_BIN" ]]; then
+    ROCMINFO_BIN=$GUFO_EMPTY
+  fi
 fi
 if [[ -n "$ROCMINFO_BIN" ]]; then
   GFX_ARCH=$("$ROCMINFO_BIN" 2>/dev/null | grep -oP 'gfx\w+' | head -1 || true)
-  [[ "$GFX_ARCH" == "gfx1151" ]] && HSA_GFX_VERSION="11.5.1"
+  if [[ "$GFX_ARCH" == "gfx1151" ]]; then
+    HSA_GFX_VERSION="11.5.1"
+  fi
 else
   msg_warn "rocminfo not found on PATH or under /opt/rocm/core-*/bin; skipping ROCm GPU detection (HSA_OVERRIDE_GFX_VERSION unset)"
 fi
@@ -360,16 +818,18 @@ LimitMEMLOCK=infinity
 [Install]
 WantedBy=multi-user.target
 EOF
-# Apply the detected Strix Halo override only (from #51); the env file
-# keeps the commented example for other ROCm builds.
+# Apply the detected Strix Halo override only; the env file keeps the
+# commented example for other ROCm builds.
 if [[ -n "${HSA_GFX_VERSION:-}" ]]; then
-  sed -i "/^ExecStartPre=/i Environment=\"HSA_OVERRIDE_GFX_VERSION=${HSA_GFX_VERSION}\"" /etc/systemd/system/gufo.service
+  sed -i "/^ExecStartPre=/i Environment=HSA_OVERRIDE_GFX_VERSION=${HSA_GFX_VERSION}" /etc/systemd/system/gufo.service
 fi
-# The unit template names the stable /usr/local/bin/gufo path; point it at
-# the Debian package binary when that path installed Gufo instead.
+# The unit template names the stable /usr/local/bin/gufo path; point it
+# at the Debian package binary when the apt/release .deb method
+# installed Gufo instead.
 if [[ "$GUFO_BIN" != "/usr/local/bin/gufo" ]]; then
   sed -i "s|^ExecStart=/usr/local/bin/gufo|ExecStart=${GUFO_BIN}|" /etc/systemd/system/gufo.service
 fi
+systemctl daemon-reload
 systemctl enable -q gufo
 # The first start downloads the default model (about 17 GB) in the background.
 systemctl start --no-block gufo

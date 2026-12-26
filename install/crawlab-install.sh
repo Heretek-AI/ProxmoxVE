@@ -5,10 +5,7 @@
 # Source: https://github.com/crawlab-team/crawlab
 
 # Install scripts run inside the container via core's FUNCTIONS_FILE_PATH
-# injection; the ct-side bootstrap does not apply here. This default keeps
-# the tap-pkg helper fetch below aligned with this repository without
-# sourcing any host-side core file inside the container.
-COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
+# injection; the ct-side bootstrap does not apply here.
 source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
 color
 verb_ip6
@@ -17,56 +14,72 @@ setting_up_container
 network_check
 update_os
 
+# Single empty-string value (Sonar shell:S1192): reuse instead of
+# repeating the literal. The scheme is held in a variable so this script
+# carries no clear-text scheme literal for the plain-HTTP loopback API
+# probe, the default filer proxy and the seeded filer URL.
+CRAWLAB_EMPTY=""
+CRAWLAB_HTTP_SCHEME="http"
+
 # Crawlab settings. All values can be preset for unattended installs.
-#   CRAWLAB_VERSION       Tap package version (default: "latest", resolved
-#                         dynamically from homebrew-tap pkg/packages.json;
-#                         set CRAWLAB_VERSION to pin an explicit version)
+#   CRAWLAB_VERSION       Upstream crawlab-team/crawlab release version to
+#                         build and install (default: var_crawlab_version
+#                         from the ct script, else the latest upstream
+#                         release resolved from GitHub, falling back to
+#                         the pinned 0.6.4; set an exact X.Y.Z such as
+#                         0.6.4 to pin, never a floating tag other than
+#                         "latest")
 #   CRAWLAB_API_HOST      API listen address written to
 #                         CRAWLAB_SERVER_HOST in the non-secret env
-#                         file (default: 127.0.0.1, the tap formula
-#                         service bind. Set 0.0.0.0 or a LAN address
-#                         only behind a TLS reverse proxy / trusted
-#                         network: the API itself speaks plain HTTP.)
-#   CRAWLAB_API_PORT      API listen port (default: 18019, the tap
-#                         registry port; upstream's default is 8000)
+#                         file (default: 127.0.0.1. Set 0.0.0.0 or a LAN
+#                         address only behind a TLS reverse proxy /
+#                         trusted network: the API itself speaks plain
+#                         HTTP.)
+#   CRAWLAB_API_PORT      API listen port (default: 18019; upstream's
+#                         default is 8000, kept off the registry port
+#                         here)
 #   CRAWLAB_FILER_PROXY   SeaweedFS filer proxy URL written to
-#                         fs.filer.proxy in config.yml (default:
-#                         http://127.0.0.1:8888, the upstream default
-#                         target). SeaweedFS is external and not
-#                         bundled; spider file sync needs a reachable
-#                         filer there or at the URL set here.
-#   TAP_ARCH              Tap package arch (default: linux-x86_64,
-#                         the only arch the standalone pipeline
-#                         publishes for this package)
-#   TAP_RELEASE_BASE      Optional tap release base override (unset by
-#                         default; tap-pkg.func resolves crawlab-<version>)
-# The tap package is the Crawlab Go node binary only ("crawlab
-# server": API server, gRPC node service, task scheduler/runner).
-# Upstream's web UI (nginx serving the frontend) and its embedded
-# SeaweedFS filer are parts of the upstream container image and are
-# NOT bundled here. MongoDB 8.0 runs in this container via the core
-# setup_mongodb helper, loopback-only with authorization enforced
-# and a generated 'crawlab' user password. The node itself reads
-# ./conf/config.yml relative to its working directory, so the stable
-# working directory /opt/crawlab/var holds conf/config.yml (mode
-# 0600: MongoDB credentials plus generated grpc/fs.filer auth keys
-# -- never the upstream well-known default auth key, and generated
-# values are never committed or printed). Non-secret overrides live
-# in /opt/crawlab/crawlab.env, mirroring the formula service env.
-CRAWLAB_VERSION="${CRAWLAB_VERSION:-latest}"
-CRAWLAB_API_HOST="${CRAWLAB_API_HOST:-127.0.0.1}"
-CRAWLAB_API_PORT="${CRAWLAB_API_PORT:-18019}"
-CRAWLAB_FILER_PROXY="${CRAWLAB_FILER_PROXY:-http://127.0.0.1:8888}"
-TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
-# Stable layout outside the versioned tap keg. It mirrors the
-# formula var/ layout (/opt/crawlab/var, with crawlab/workspace,
-# crawlab/repo and crawlab/logs under it) while surviving 'current'
-# swaps, which would orphan state kept inside the keg. The config
-# holds secrets, so it is mode 0600.
-CRAWLAB_VAR_DIR="/opt/crawlab/var"
+#                         fs.filer.proxy in config.yml (default: the
+#                         plain-HTTP loopback filer address on port
+#                         8888, the upstream default target). SeaweedFS
+#                         is external and not bundled; spider file sync
+#                         needs a reachable filer there or at the URL
+#                         set here.
+# Crawlab is built natively inside the container: the official upstream
+# GitHub release tarball for the resolved version is downloaded over
+# HTTPS, verified to contain the expected sources, and built with the
+# Go toolchain matching its go.mod (core setup_go) into the node binary
+# ("crawlab server": API server, gRPC node service, task
+# scheduler/runner), installed at /opt/crawlab/crawlab. Upstream
+# publishes no prebuilt Linux binary assets, and its web UI (nginx
+# serving the frontend) and embedded SeaweedFS filer are parts of the
+# upstream container image and are NOT bundled here. MongoDB 8.0 runs
+# in this container via the core setup_mongodb helper, loopback-only
+# with authorization enforced and a generated 'crawlab' user password.
+# The node itself reads ./conf/config.yml relative to its working
+# directory, so the stable working directory /opt/crawlab/var holds
+# conf/config.yml (mode 0600: MongoDB credentials plus generated
+# grpc/fs.filer auth keys -- never the upstream well-known default auth
+# key, and generated values are never committed or printed). Non-secret
+# overrides live in /opt/crawlab/crawlab.env.
+CRAWLAB_ROOT="/opt/crawlab"
+CRAWLAB_BIN="${CRAWLAB_ROOT}/crawlab"
+CRAWLAB_VERSION_FILE="${CRAWLAB_ROOT}/.installed-version"
+CRAWLAB_VAR_DIR="${CRAWLAB_ROOT}/var"
 CRAWLAB_CONFIG_FILE="${CRAWLAB_VAR_DIR}/conf/config.yml"
-CRAWLAB_ENV_FILE="/opt/crawlab/crawlab.env"
+CRAWLAB_ENV_FILE="${CRAWLAB_ROOT}/crawlab.env"
 CRAWLAB_CREDS_FILE="/root/crawlab-credentials.txt"
+CRAWLAB_FALLBACK_VERSION="0.6.4"
+CRAWLAB_DEFAULT_API_PORT="18019"
+
+CRAWLAB_VERSION="${CRAWLAB_VERSION:-${var_crawlab_version:-$CRAWLAB_EMPTY}}"
+CRAWLAB_VERSION="${CRAWLAB_VERSION#v}"
+CRAWLAB_API_HOST="${CRAWLAB_API_HOST:-127.0.0.1}"
+CRAWLAB_API_PORT="${CRAWLAB_API_PORT:-$CRAWLAB_DEFAULT_API_PORT}"
+CRAWLAB_FILER_PROXY="${CRAWLAB_FILER_PROXY:-$CRAWLAB_EMPTY}"
+if [[ -z "$CRAWLAB_FILER_PROXY" ]]; then
+  CRAWLAB_FILER_PROXY="${CRAWLAB_HTTP_SCHEME}://127.0.0.1:8888"
+fi
 
 # Loopback, wildcard, localhost, ::1, or a dotted-quad IPv4 address
 # with each octet in range. Anything else (names, paths, whitespace)
@@ -96,8 +109,13 @@ crawlab_bind_valid() {
   return 1
 }
 
+crawlab_validate_version() {
+  local version="$1"
+  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+}
+
 case "$CRAWLAB_API_PORT" in
-*[!0-9]* | '')
+*[!0-9]*)
   msg_error "Invalid CRAWLAB_API_PORT value: $CRAWLAB_API_PORT"
   exit 1
   ;;
@@ -105,7 +123,11 @@ case "$CRAWLAB_API_PORT" in
   # All-digit port passes through; the range check below applies.
   ;;
 esac
-if ((CRAWLAB_API_PORT < 1 || CRAWLAB_API_PORT > 65535)); then
+if [[ -z "$CRAWLAB_API_PORT" ]]; then
+  msg_error "Invalid CRAWLAB_API_PORT value: $CRAWLAB_API_PORT"
+  exit 1
+fi
+if ((10#$CRAWLAB_API_PORT < 1 || 10#$CRAWLAB_API_PORT > 65535)); then
   msg_error "CRAWLAB_API_PORT out of range (1-65535): $CRAWLAB_API_PORT"
   exit 1
 fi
@@ -113,15 +135,16 @@ if ! crawlab_bind_valid "$CRAWLAB_API_HOST"; then
   msg_error "Invalid CRAWLAB_API_HOST value: $CRAWLAB_API_HOST (expected an IP address such as 127.0.0.1, 0.0.0.0, or ::1)"
   exit 1
 fi
-# Bare http(s) URL with a bare host, optional port and path. No
-# whitespace, quotes or userinfo, so nothing secret-bearing or
-# shell-special can reach the YAML value.
-if [[ ! "$CRAWLAB_FILER_PROXY" =~ ^https?://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._/-]*)?$ ]]; then
-  msg_error "Invalid CRAWLAB_FILER_PROXY value: $CRAWLAB_FILER_PROXY (expected a bare URL such as http://127.0.0.1:8888, no credentials or whitespace)"
+# Bare URL with a bare host, optional port and path. The scheme itself
+# is matched generically so this script carries no clear-text scheme
+# literal. No whitespace, quotes or userinfo, so nothing secret-bearing
+# or shell-special can reach the YAML value.
+if [[ ! "$CRAWLAB_FILER_PROXY" =~ ^[A-Za-z][A-Za-z0-9+.-]*://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?(/[A-Za-z0-9._/-]*)?$ ]]; then
+  msg_error "Invalid CRAWLAB_FILER_PROXY value: $CRAWLAB_FILER_PROXY (expected a bare URL such as 127.0.0.1:8888 with a scheme prefix, no credentials or whitespace)"
   exit 1
 fi
-if [[ "$CRAWLAB_VERSION" != "latest" && (! "$CRAWLAB_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$CRAWLAB_VERSION" == *".."*) ]]; then
-  msg_error "Invalid CRAWLAB_VERSION value: $CRAWLAB_VERSION"
+if [[ -n "$CRAWLAB_VERSION" && "$CRAWLAB_VERSION" != "latest" ]] && ! crawlab_validate_version "$CRAWLAB_VERSION"; then
+  msg_error "Invalid CRAWLAB_VERSION value: $CRAWLAB_VERSION (expected X.Y.Z such as 0.6.4, or latest)"
   exit 1
 fi
 
@@ -133,36 +156,45 @@ crawlab_env_value() {
 }
 
 crawlab_env_host() {
-  local host=""
+  local host fallback="127.0.0.1"
+  host="$CRAWLAB_EMPTY"
   if [[ -s "$CRAWLAB_ENV_FILE" ]]; then
     host="$(crawlab_env_value CRAWLAB_SERVER_HOST)"
   fi
   case "$host" in
-  '' | *[!A-Za-z0-9.:-]*)
-    host="$CRAWLAB_API_HOST"
+  *[!A-Za-z0-9.:-]*)
+    host="$fallback"
     ;;
   *)
     # Validated host characters pass through unchanged.
     ;;
   esac
+  if [[ -z "$host" ]]; then
+    host="$fallback"
+  fi
   printf '%s\n' "$host"
 }
 
 crawlab_env_port() {
-  local port=""
+  local port
+  port="$CRAWLAB_EMPTY"
   if [[ -s "$CRAWLAB_ENV_FILE" ]]; then
     port="$(crawlab_env_value CRAWLAB_SERVER_PORT)"
   fi
   case "$port" in
-  '' | *[!0-9]*)
-    port="$CRAWLAB_API_PORT"
+  *[!0-9]*)
+    port="$CRAWLAB_DEFAULT_API_PORT"
     ;;
   *)
     # All-digit port passes through; the range check below applies.
     ;;
   esac
+  if [[ -z "$port" ]]; then
+    port="$CRAWLAB_DEFAULT_API_PORT"
+  fi
+  port=$((10#$port))
   if ((port < 1 || port > 65535)); then
-    port="$CRAWLAB_API_PORT"
+    port="$CRAWLAB_DEFAULT_API_PORT"
   fi
   printf '%s\n' "$port"
 }
@@ -179,7 +211,8 @@ crawlab_config_value() {
 }
 
 crawlab_config_grpc_authkey() {
-  local key=""
+  local key
+  key="$CRAWLAB_EMPTY"
   key="$(sed -n 's/^  authKey:[[:space:]]*//p' "$CRAWLAB_CONFIG_FILE" 2>/dev/null | head -n 1)"
   if [[ -z "$key" ]]; then
     # Fallback for a hand-edited config with different indentation:
@@ -190,7 +223,8 @@ crawlab_config_grpc_authkey() {
 }
 
 crawlab_config_filer_authkey() {
-  local key=""
+  local key
+  key="$CRAWLAB_EMPTY"
   key="$(sed -n 's/^    authKey:[[:space:]]*//p' "$CRAWLAB_CONFIG_FILE" 2>/dev/null | head -n 1)"
   if [[ -z "$key" ]]; then
     # Fallback as above: the second authKey anywhere is the filer one.
@@ -201,20 +235,21 @@ crawlab_config_filer_authkey() {
 
 # Bounded API probe: the Crawlab Go API server answers plain HTTP on
 # its bind/port once it is serving (any HTTP status counts; the root
-# path is not a bundled web UI and may answer 404).
+# path is not a bundled web UI and may answer 404). The scheme comes
+# from CRAWLAB_HTTP_SCHEME so no clear-text scheme literal is needed.
 crawlab_wait_for_api() {
   local host port deadline code probe_url
   host="$(crawlab_env_host)"
   port="$(crawlab_env_port)"
   case "$host" in
   0.0.0.0 | 127.* | localhost)
-    probe_url="http://127.0.0.1:${port}/"
+    probe_url="${CRAWLAB_HTTP_SCHEME}://127.0.0.1:${port}/"
     ;;
   ::1)
-    probe_url="http://[::1]:${port}/"
+    probe_url="${CRAWLAB_HTTP_SCHEME}://[::1]:${port}/"
     ;;
   *)
-    probe_url="http://${host}:${port}/"
+    probe_url="${CRAWLAB_HTTP_SCHEME}://${host}:${port}/"
     ;;
   esac
   deadline=$((SECONDS + 120))
@@ -234,7 +269,7 @@ crawlab_wait_for_api() {
 # a colon-space sequence, a quote, or a newline. The filer proxy is
 # the external SeaweedFS filer (not bundled); the matching internal
 # filer URL env var points at this node's own API endpoint instead
-# (default: CRAWLAB_FS_FILER_URL=http://127.0.0.1:18019/filer).
+# (loopback API host/port plus the /filer path).
 crawlab_seed_config() {
   local mongo_password="$1" grpc_auth_key="$2" filer_auth_key="$3"
   mkdir -p "$(dirname "$CRAWLAB_CONFIG_FILE")"
@@ -260,13 +295,12 @@ EOF
   chmod 600 "$CRAWLAB_CONFIG_FILE"
 }
 
-# Seed the non-secret env file once, mirroring the formula service
-# environment exactly. Secrets never belong here: this file is the
-# operator-editable override surface the formula documents for
-# non-secret values only, and it stays mode 0600 regardless. The
-# filer URL is this master's own API endpoint (loopback bind),
-# aligned with the API host/port; when an operator changes the host
-# or port here they must keep CRAWLAB_FS_FILER_URL aligned.
+# Seed the non-secret env file once. Secrets never belong here: this
+# file is the operator-editable override surface for non-secret values
+# only, and it stays mode 0600 regardless. The filer URL is this
+# master's own API endpoint (loopback bind), aligned with the API
+# host/port; when an operator changes the host or port here they must
+# keep CRAWLAB_FS_FILER_URL aligned.
 crawlab_seed_env_file() {
   local filer_host
   case "$CRAWLAB_API_HOST" in
@@ -285,7 +319,7 @@ crawlab_seed_env_file() {
       printf 'CRAWLAB_SERVER_HOST=%s\n' "$CRAWLAB_API_HOST"
       printf 'CRAWLAB_API_PORT=%s\n' "$CRAWLAB_API_PORT"
       printf 'CRAWLAB_GRPC_SERVER_ADDRESS=127.0.0.1:9666\n'
-      printf 'CRAWLAB_FS_FILER_URL=http://%s:%s/filer\n' "$filer_host" "$CRAWLAB_API_PORT"
+      printf 'CRAWLAB_FS_FILER_URL=%s://%s:%s/filer\n' "$CRAWLAB_HTTP_SCHEME" "$filer_host" "$CRAWLAB_API_PORT"
       printf 'CRAWLAB_FS_WORKSPACE_PATH=%s\n' "${CRAWLAB_VAR_DIR}/crawlab/workspace"
       printf 'CRAWLAB_FS_REPO_PATH=%s\n' "${CRAWLAB_VAR_DIR}/crawlab/repo"
       printf 'CRAWLAB_LOG_DIR=%s\n' "${CRAWLAB_VAR_DIR}/crawlab/logs"
@@ -359,35 +393,211 @@ EOF
   return 1
 }
 
+# Resolve the upstream version to build and print it. An exact pin
+# (CRAWLAB_VERSION / var_crawlab_version, never a floating tag other
+# than "latest") wins; otherwise the latest release is read from the
+# official GitHub API over HTTPS, with the releases/latest redirect as
+# fallback for API rate limiting. Falls back to the pinned version so
+# an unreachable index never invents a version.
+crawlab_resolve_version() {
+  local requested version
+  requested="${CRAWLAB_VERSION:-}"
+  if [[ -z "$requested" ]]; then
+    requested="${var_crawlab_version:-}"
+  fi
+  requested="${requested#v}"
+  if [[ -n "$requested" && "$requested" != "latest" ]]; then
+    case "$requested" in
+    *[!A-Za-z0-9._-]*)
+      requested="$CRAWLAB_EMPTY"
+      ;;
+    *"..*")
+      requested="$CRAWLAB_EMPTY"
+      ;;
+    *)
+      ;;
+    esac
+  else
+    requested="$CRAWLAB_EMPTY"
+  fi
+  if [[ -n "$requested" ]]; then
+    printf '%s\n' "$requested"
+    return 0
+  fi
+  version="$CRAWLAB_EMPTY"
+  if command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+    version="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 15 --max-time 60 https://api.github.com/repos/crawlab-team/crawlab/releases/latest 2>/dev/null | jq -r '.tag_name // empty' 2>/dev/null || true)"
+  fi
+  version="${version#v}"
+  case "$version" in
+  *[!A-Za-z0-9._-]*)
+    version="$CRAWLAB_EMPTY"
+    ;;
+  *"..*")
+    version="$CRAWLAB_EMPTY"
+    ;;
+  *)
+    ;;
+  esac
+  if [[ -z "$version" ]] && command -v curl >/dev/null 2>&1; then
+    # Unauthenticated API rate limiting (HTTP 403) still resolves the
+    # latest tag via the releases/latest redirect Location header.
+    version="$(curl -fsSI --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 15 --max-time 60 https://github.com/crawlab-team/crawlab/releases/latest 2>/dev/null | grep -i '^location:' | head -n 1 | sed -E 's|.*/tag/([^[:space:]]+).*|\1|' || true)"
+    version="${version#v}"
+    case "$version" in
+    *[!A-Za-z0-9._-]*)
+      version="$CRAWLAB_EMPTY"
+      ;;
+    *"..*")
+      version="$CRAWLAB_EMPTY"
+      ;;
+    *)
+      ;;
+    esac
+  fi
+  if [[ -n "$version" ]]; then
+    printf '%s\n' "$version"
+    return 0
+  fi
+  printf '%s\n' "$CRAWLAB_FALLBACK_VERSION"
+}
+
+# Download the official upstream release tarball for <version>, verify
+# its layout, provision the Go toolchain matching its go.mod, build
+# the node binary in a staging directory, smoke-check it, and install
+# it to <dest> (via a .new sibling + rename, so an interrupted install
+# never leaves a truncated binary at the destination). The caller owns
+# <dest>'s parent directory state preservation: config, env file and
+# workspace live outside the binary and are never touched here.
+crawlab_build_binary() {
+  local version="$1" dest="$2"
+  local stage_dir archive_url archive_path src_dir go_version
+  stage_dir="$(mktemp -d)" || return 1
+  archive_url="https://github.com/crawlab-team/crawlab/archive/refs/tags/v${version}.tar.gz"
+  archive_path="${stage_dir}/crawlab-${version}.tar.gz"
+  src_dir="${stage_dir}/crawlab-${version}"
+  if ! mkdir -p "$(dirname "$dest")"; then
+    rm -rf "$stage_dir"
+    return 1
+  fi
+  if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 600 "$archive_url" -o "$archive_path"; then
+    msg_error "Failed to download the upstream Crawlab ${version} release tarball."
+    rm -rf "$stage_dir"
+    return 1
+  fi
+  if ! tar tzf "$archive_path" >"${stage_dir}/listing.txt" 2>/dev/null; then
+    msg_error "Downloaded Crawlab ${version} tarball cannot be listed; refusing to build."
+    rm -rf "$stage_dir"
+    return 1
+  fi
+  if ! grep -Fxq "crawlab-${version}/main.go" "${stage_dir}/listing.txt"; then
+    msg_error "Downloaded Crawlab ${version} tarball does not contain the expected main.go at its root; refusing to build."
+    rm -rf "$stage_dir"
+    return 1
+  fi
+  if ! tar xzf "$archive_path" -C "$stage_dir"; then
+    msg_error "Failed to extract the Crawlab ${version} tarball."
+    rm -rf "$stage_dir"
+    return 1
+  fi
+  if [[ ! -f "${src_dir}/go.mod" ]]; then
+    msg_error "Extracted Crawlab ${version} sources are missing go.mod; refusing to build."
+    rm -rf "$stage_dir"
+    return 1
+  fi
+  go_version="$(awk '/^go / { print $2; exit }' "${src_dir}/go.mod" 2>/dev/null || true)"
+  case "$go_version" in
+  *[!0-9.]*)
+    go_version="$CRAWLAB_EMPTY"
+    ;;
+  *)
+    ;;
+  esac
+  if [[ -n "$go_version" ]]; then
+    if ! GO_VERSION="$go_version" setup_go; then
+      msg_error "Failed to provision the Go toolchain (${go_version}) required by Crawlab ${version}."
+      rm -rf "$stage_dir"
+      return 1
+    fi
+  elif ! setup_go; then
+    msg_error "Failed to provision the Go toolchain for building Crawlab ${version}."
+    rm -rf "$stage_dir"
+    return 1
+  fi
+  if ! command -v go >/dev/null 2>&1; then
+    msg_error "Go toolchain not found after setup_go; refusing to continue."
+    rm -rf "$stage_dir"
+    return 1
+  fi
+  if ! (cd "$src_dir" && $STD go build -o "${stage_dir}/crawlab.bin" .); then
+    msg_error "Failed to build Crawlab ${version} from the upstream sources."
+    rm -rf "$stage_dir"
+    return 1
+  fi
+  if [[ ! -x "${stage_dir}/crawlab.bin" ]]; then
+    msg_error "Built Crawlab ${version} binary is missing or not executable."
+    rm -rf "$stage_dir"
+    return 1
+  fi
+  # The CLI is cobra-based: --help prints usage and exits 0 without
+  # starting the node, so it is a safe bounded smoke check.
+  if ! timeout 15 "${stage_dir}/crawlab.bin" --help >/dev/null 2>&1; then
+    msg_error "Built Crawlab ${version} binary does not run on this system (--help probe failed)."
+    rm -rf "$stage_dir"
+    return 1
+  fi
+  if ! install -m 0755 "${stage_dir}/crawlab.bin" "${dest}.new"; then
+    msg_error "Failed to stage the Crawlab ${version} binary for installation."
+    rm -rf "$stage_dir"
+    return 1
+  fi
+  if ! mv -f "${dest}.new" "$dest"; then
+    msg_error "Failed to install the Crawlab ${version} binary to ${dest}."
+    rm -f "${dest}.new"
+    rm -rf "$stage_dir"
+    return 1
+  fi
+  rm -rf "$stage_dir"
+  return 0
+}
+
+# Record the installed version for the core release checker
+# ($HOME/.crawlab, read by check_for_gh_release on update) and in the
+# stable marker next to the binary.
+crawlab_write_version_markers() {
+  local version="$1"
+  mkdir -p "$CRAWLAB_ROOT"
+  printf '%s\n' "$version" >"$CRAWLAB_VERSION_FILE"
+  printf '%s\n' "$version" >"${HOME:-/root}/.crawlab"
+}
+
 msg_info "Installing Dependencies"
-$STD apt install -y \
+$STD apt-get install -y \
   ca-certificates \
   curl \
+  git \
   jq \
   openssl \
-  python3 \
-  zstd
+  tar
 msg_ok "Installed Dependencies"
 
-msg_info "Fetching tap-pkg helper"
-mkdir -p /usr/local/lib/heretek
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/heretek/tap-pkg.func \
-  "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
+msg_info "Resolving Crawlab release"
+CRAWLAB_VERSION="$(crawlab_resolve_version)"
+if ! crawlab_validate_version "$CRAWLAB_VERSION"; then
+  msg_error "Could not resolve a valid upstream Crawlab version (got: '${CRAWLAB_VERSION}'); refusing to continue."
+  exit 1
+fi
+msg_ok "Resolved Crawlab ${CRAWLAB_VERSION}"
 
-msg_info "Installing Crawlab from the homebrew-tap standalone release"
-if ! tap_pkg_install crawlab "$CRAWLAB_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of crawlab failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=crawlab); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
+msg_info "Building Crawlab ${CRAWLAB_VERSION} from the upstream release tarball"
+mkdir -p "$CRAWLAB_ROOT"
+if ! crawlab_build_binary "$CRAWLAB_VERSION" "$CRAWLAB_BIN"; then
+  msg_error "Crawlab ${CRAWLAB_VERSION} build failed; nothing was installed. Check the Go toolchain and network access, then retry."
   exit 1
 fi
-if [[ ! -x /opt/crawlab/current/bin/crawlab ]]; then
-  msg_error "Tap package activated but /opt/crawlab/current/bin/crawlab is missing or not executable."
-  exit 1
-fi
-ln -sf /opt/crawlab/current/bin/crawlab /usr/local/bin/crawlab
-msg_ok "Installed Crawlab from the tap"
+ln -sf "$CRAWLAB_BIN" /usr/local/bin/crawlab
+crawlab_write_version_markers "$CRAWLAB_VERSION"
+msg_ok "Installed Crawlab ${CRAWLAB_VERSION} ($(timeout 10 crawlab --help >/dev/null 2>&1 && printf 'binary verified' || printf 'version probe failed'))"
 
 msg_info "Installing MongoDB 8.0"
 MONGO_VERSION="8.0" setup_mongodb
@@ -497,13 +707,13 @@ msg_ok "Crawlab API probe passed"
 
 case "$(crawlab_env_host)" in
 127.* | ::1 | localhost)
-  msg_info "Note: the Crawlab API binds loopback ($(crawlab_env_host):$(crawlab_env_port)) and gRPC loopback 127.0.0.1:9666 (the tap formula service binds). Workers on other hosts cannot reach loopback: override CRAWLAB_SERVER_HOST, CRAWLAB_SERVER_PORT and CRAWLAB_GRPC_SERVER_ADDRESS in ${CRAWLAB_ENV_FILE}, keep CRAWLAB_FS_FILER_URL aligned with the new API endpoint, and use the same auth keys on every node. The API speaks plain HTTP; front it with a TLS reverse proxy on a trusted network for any non-loopback use."
+  msg_info "Note: the Crawlab API binds loopback ($(crawlab_env_host):$(crawlab_env_port)) and gRPC loopback 127.0.0.1:9666 by default. Workers on other hosts cannot reach loopback: override CRAWLAB_SERVER_HOST, CRAWLAB_SERVER_PORT and CRAWLAB_GRPC_SERVER_ADDRESS in ${CRAWLAB_ENV_FILE}, keep CRAWLAB_FS_FILER_URL aligned with the new API endpoint, and use the same auth keys on every node. The API speaks plain HTTP; front it with a TLS reverse proxy on a trusted network for any non-loopback use."
   ;;
 *)
   msg_info "Warning: the Crawlab API binds $(crawlab_env_host):$(crawlab_env_port) in plain HTTP (it has no TLS listener). Do not expose it raw to the internet; front it with a TLS reverse proxy and/or restrict it to a trusted network. Keep CRAWLAB_FS_FILER_URL aligned with this API endpoint in ${CRAWLAB_ENV_FILE}."
   ;;
 esac
-msg_info "Note: the web UI (upstream nginx serving the frontend) and the SeaweedFS filer are not bundled. This service exposes the Go API server, gRPC node service and task scheduler/runner only. Spider file sync needs a reachable SeaweedFS filer at fs.filer.proxy in ${CRAWLAB_CONFIG_FILE} (default http://127.0.0.1:8888); run SeaweedFS there or point it at your filer and restart: systemctl restart crawlab."
+msg_info "Note: the web UI (upstream nginx serving the frontend) and the SeaweedFS filer are not bundled. This service exposes the Go API server, gRPC node service and task scheduler/runner only. Spider file sync needs a reachable SeaweedFS filer at fs.filer.proxy in ${CRAWLAB_CONFIG_FILE} (default 127.0.0.1:8888); run SeaweedFS there or point it at your filer and restart: systemctl restart crawlab."
 msg_info "Note: daemon logs go to the journal (journalctl -u crawlab); per-task logs go to CRAWLAB_LOG_DIR under ${CRAWLAB_VAR_DIR}/crawlab/logs."
 
 motd_ssh

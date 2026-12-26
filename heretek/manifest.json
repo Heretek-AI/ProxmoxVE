@@ -1292,6 +1292,21 @@
       "tested_at": null,
       "uses_homebrew_tap": true
     },
+    "every-gauzy": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "40479b51465d7353e5a029bdb2e1d5742a6cfd08",
+      "ct_script": "ct/every-gauzy.sh",
+      "frontend_json": "frontend/public/json/every-gauzy.json",
+      "install_script": "install/every-gauzy-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 264,
+      "status": "PASS",
+      "tested_at": "2026-12-26T01:42:20Z",
+      "uses_homebrew_tap": false
+    },
     "exo": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",

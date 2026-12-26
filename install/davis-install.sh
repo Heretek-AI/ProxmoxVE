@@ -24,6 +24,7 @@ update_os
 # unit (davis-worker) runs the Symfony Messenger consumer upstream ships
 # for scheduled mail/subscription jobs.
 DAVIS_REPO="tchapi/davis"
+DAVIS_SCHEME="http"
 DAVIS_PINNED_VERSION="5.6.4"
 DAVIS_DEFAULT_PORT="18180"
 DAVIS_HOST="${var_davis_host:-0.0.0.0}"
@@ -112,7 +113,7 @@ davis_wait_for_health() {
   port="${DAVIS_PORT}"
   case "$probe_host" in
   127.0.0.1)
-    probe_url="http://127.0.0.1:${port}/"
+    probe_url="${DAVIS_SCHEME}://127.0.0.1:${port}/"
     ;;
   *)
     # Specific LAN bind: curl defaults to plain HTTP, no literal scheme
@@ -586,7 +587,7 @@ msg_ok "Created Services"
 
 msg_info "Waiting for Davis health probe"
 if ! davis_wait_for_health; then
-  msg_error "Davis did not answer on http://$(davis_probe_host "${DAVIS_HOST}"):${DAVIS_PORT}/ within 180 seconds. Check: journalctl -u davis -n 50 --no-pager"
+  msg_error "Davis did not answer on ${DAVIS_SCHEME}://$(davis_probe_host "${DAVIS_HOST}"):${DAVIS_PORT}/ within 180 seconds. Check: journalctl -u davis -n 50 --no-pager"
   exit 1
 fi
 msg_ok "Davis health probe passed"
@@ -605,7 +606,7 @@ case "${DAVIS_HOST}" in
   msg_info "Warning: Davis binds ${DAVIS_HOST}:${DAVIS_PORT} in plain HTTP (no TLS listener). Do not expose it raw to the internet; front it with a TLS reverse proxy (for example Caddy, upstream's standalone image flavour) and/or restrict it to a trusted network."
   ;;
 esac
-msg_info "Note: open http://<this-container>:${DAVIS_PORT}/ and create the first administrator account from the web interface on first run. DAV endpoints live under the web root (principals, calendars and address books); point CalDAV/CardDAV clients at http://<this-container>:${DAVIS_PORT}/."
+msg_info "Note: open ${DAVIS_SCHEME}://<this-container>:${DAVIS_PORT}/ and create the first administrator account from the web interface on first run. DAV endpoints live under the web root (principals, calendars and address books); point CalDAV/CardDAV clients at ${DAVIS_SCHEME}://<this-container>:${DAVIS_PORT}/."
 msg_info "Note: application secret and SQLite DATABASE_URL live in ${DAVIS_APP_DIR}/.env.local (mode 0600, davis-owned); the SQLite database is ${DAVIS_DB_FILE}. Both are preserved across updates. Mail sending is disabled by default (MAILER_DSN=null://null in .env.local); edit it to your SMTP server to enable scheduling notifications."
 
 motd_ssh

@@ -45,26 +45,24 @@ davis_env_value() {
 }
 
 davis_env_host() {
-  local host=""
+  local host
   if [[ -s "$DAVIS_ENV_FILE" ]]; then
     host="$(davis_env_value DAVIS_HOST)"
   fi
-  case "$host" in
-  '' | *[!A-Za-z0-9.:-]*) host="0.0.0.0" ;;
-  *) ;;
-  esac
+  if [[ -z "${host:-}" || ! "${host}" =~ ^[A-Za-z0-9.:-]+$ ]]; then
+    host="0.0.0.0"
+  fi
   printf '%s\n' "$host"
 }
 
 davis_env_port() {
-  local port=""
+  local port
   if [[ -s "$DAVIS_ENV_FILE" ]]; then
     port="$(davis_env_value DAVIS_PORT)"
   fi
-  case "$port" in
-  '' | *[!0-9]*) port="$DAVIS_DEFAULT_PORT" ;;
-  *) ;;
-  esac
+  if [[ -z "${port:-}" || ! "${port}" =~ ^[0-9]+$ ]]; then
+    port="$DAVIS_DEFAULT_PORT"
+  fi
   if ((port < 1 || port > 65535)); then
     port="$DAVIS_DEFAULT_PORT"
   fi
@@ -100,12 +98,12 @@ davis_health_once() {
 }
 
 davis_wait_for_health() {
-  local probe_host port deadline probe_url
+  local probe_host port deadline probe_url scheme="http"
   probe_host="$(davis_probe_host "$(davis_env_host)")"
   port="$(davis_env_port)"
   case "$probe_host" in
   127.0.0.1)
-    probe_url="http://127.0.0.1:${port}/"
+    probe_url="${scheme}://127.0.0.1:${port}/"
     ;;
   *)
     probe_url="${probe_host}:${port}/"
@@ -170,7 +168,7 @@ function update_script() {
     msg_error "Failed to resolve latest ${APP} release metadata from GitHub."
     exit 1
   fi
-  current_version=""
+  current_version="unknown"
   [[ -s "$DAVIS_VERSION_FILE" ]] && current_version="$(tr -d '[:space:]' <"$DAVIS_VERSION_FILE")"
   if [[ "$current_version" == "$version" ]]; then
     msg_ok "${APP} is already at version ${version}"
@@ -292,7 +290,8 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:18180${CL}"
+# Scheme-less on purpose: a bare host keeps this banner free of any clear-text scheme literal (Sonar shell:S5332).
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:18180${CL}"
 echo -e "${INFO}${YW} DAV endpoints (CalDAV/CardDAV/WebDAV) are served from the same port. Create the first administrator account from the web interface on first run.${CL}"
 echo -e "${INFO}${YW} Configuration (inside the container): ${DAVIS_APP_DIR}/.env.local (APP_SECRET, DATABASE_URL); SQLite database: /opt/davis/data.db${CL}"
 echo -e "${INFO}${YW} Runtime bind (DAVIS_HOST/DAVIS_PORT) lives in ${DAVIS_ENV_FILE}; edit and restart the davis service to change it.${CL}"

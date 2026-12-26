@@ -13,7 +13,7 @@
     "website": "https://www.notifuse.com",
     "logo": null,
     "config_path": "/opt/notifuse/notifuse.env",
-    "description": "Notifuse (Notifuse/notifuse 45.1): a self-hosted newsletter, email-marketing and transactional-email platform built as a Go API server with React console, notification-center widget and cookieless web-analytics SDK. This LXC consumes the Heretek-AI/homebrew-tap standalone notifuse package (tap-pkg.func, checksum-verified, no Linuxbrew), runs it under systemd on the tap registry port 18061 (loopback by default), and provisions PostgreSQL 17 in the container via the core helpers with a generated notifuse_system database/user and CREATEDB for per-workspace databases. SECRET_KEY and database credentials are generated once into a mode-0600 env file, and a bounded GET /healthz probe gates install and update.",
+    "description": "Notifuse (Notifuse/notifuse): a self-hosted newsletter, email-marketing and transactional-email platform built as a Go API server with React console, notification-center widget and cookieless web-analytics SDK. This LXC installs the official upstream release natively inside the container (a checksum-verified Linux release asset when upstream publishes one, otherwise the official source tarball built with Go and Node.js), runs PostgreSQL 17 in the container (database and user notifuse_system/notifuse, role with CREATEDB for per-workspace databases), and serves on loopback 127.0.0.1:18061 by default with a generated SECRET_KEY and database password stored once in the mode-0600 env file /opt/notifuse/notifuse.env. Embedded schema migrations run automatically at server start, and a bounded GET /healthz probe gates install and update, rolling back to the previous release on failure.",
     "install_methods": [
         {
             "type": "default",
@@ -33,7 +33,7 @@
     },
     "notes": [
         {
-            "text": "First run: there are no default application credentials and no account is seeded. Finish the setup wizard at /setup (or http://127.0.0.1:18061/setup from inside the container / via an SSH tunnel) to create the root account, API endpoint, and sender/SMTP/email-provider settings (SES, Mailgun, Postmark, SendGrid, SMTP and others). The installer generates SECRET_KEY and the PostgreSQL password into /opt/notifuse/notifuse.env (mode 0600) and writes an operator copy to /root/notifuse-credentials.txt (mode 0600, root only); values are never printed by the installer.",
+            "text": "First run: there are no default application credentials and no account is seeded. Finish the setup wizard at /setup (via an SSH tunnel or your TLS reverse proxy) to create the root account, API endpoint, and sender/SMTP/email-provider settings (SES, Mailgun, Postmark, SendGrid, SMTP and others). The installer generates SECRET_KEY and the PostgreSQL password into /opt/notifuse/notifuse.env (mode 0600) and writes an operator copy to /root/notifuse-credentials.txt (mode 0600, root only); values are never printed by the installer.",
             "type": "info"
         },
         {
@@ -41,7 +41,7 @@
             "type": "warning"
         },
         {
-            "text": "TLS warning: the installer binds loopback 127.0.0.1:18061 in plain HTTP by default (the tap formula service bind; the Go server has no TLS listener configured). For LAN or public use, set SERVER_HOST/SERVER_PORT in /opt/notifuse/notifuse.env (preset var_notifuse_host / var_notifuse_port before creating the container only if you must bind beyond loopback), put your own TLS reverse proxy on your public hostname in front of the bind, and restart with systemctl restart notifuse. Do not expose the plain-HTTP bind raw to the internet.",
+            "text": "TLS warning: the installer binds loopback 127.0.0.1:18061 in plain HTTP by default (the Go server has no TLS listener configured). For LAN or public use, set SERVER_HOST/SERVER_PORT in /opt/notifuse/notifuse.env (preset var_notifuse_host / var_notifuse_port before creating the container only if you must bind beyond loopback), put your own TLS reverse proxy on your public hostname in front of the bind, and restart with systemctl restart notifuse. Do not expose the plain-HTTP bind raw to the internet.",
             "type": "warning"
         },
         {
@@ -49,15 +49,15 @@
             "type": "info"
         },
         {
-            "text": "Optional features: the inbound SMTP bridge is off by default (do not set SMTP_BRIDGE_ENABLED in the env file unless intended; its SMTP_BRIDGE_PORT listener defaults to 587 and is separate from the 18061 HTTP port; firewall or TLS-terminate it if enabled). Web-analytics geo uses the GeoLite2-City database shipped in the tap keg; override GEOIP_DB_PATH in /opt/notifuse/notifuse.env for a fresher or commercial copy (dropping a file into the keg does not survive upgrades).",
+            "text": "Optional features: the inbound SMTP bridge is off by default (do not set SMTP_BRIDGE_ENABLED in the env file unless intended; its SMTP_BRIDGE_PORT listener defaults to 587 and is separate from the 18061 HTTP port; firewall or TLS-terminate it if enabled). Web-analytics geo uses the GeoLite2-City database bundled with the release when upstream ships one (GEOIP_DB_PATH in /opt/notifuse/notifuse.env points at it); override GEOIP_DB_PATH for a fresher or commercial copy.",
             "type": "info"
         },
         {
-            "text": "Licensing, honestly: v45.1 is BUSL-1.1 for the main work (production use is granted, including making Notifuse available to third parties, except eight Licensed Features that require a paid NOTIFUSE_LICENSE_KEY: more than three workspaces, granular member/API-key permissions, SES-tenant provisioning, OIDC SSO, multilingual template variants, audit-log recording, retention policies, and custom branding; each version converts to AGPL-3.0-or-later four years after publication) and AGPL-3.0-or-later for web_analytics_sdk/ only. Everything else (unlimited emails, contacts, users, automations, providers and API-key sends) needs no key; review upstream terms before business use.",
+            "text": "Licensing, honestly: Notifuse/notifuse is BUSL-1.1 for the main work (production use is granted, including making Notifuse available to third parties, except eight Licensed Features that require a paid NOTIFUSE_LICENSE_KEY: more than three workspaces, granular member/API-key permissions, SES-tenant provisioning, OIDC SSO, multilingual template variants, audit-log recording, retention policies, and custom branding; each version converts to AGPL-3.0-or-later four years after publication) and AGPL-3.0-or-later for web_analytics_sdk/ only. Everything else (unlimited emails, contacts, users, automations, providers and API-key sends) needs no key; review upstream terms before business use.",
             "type": "info"
         },
         {
-            "text": "Configuration and updates: SERVER_HOST, SERVER_PORT, SECRET_KEY, DB_* settings, optional NOTIFUSE_LICENSE_KEY, and optional GEOIP_DB_PATH live in /opt/notifuse/notifuse.env; apply edits with systemctl restart notifuse. Updates via /usr/bin/update run tap_pkg_update with the exact pinned version 45.1 (the per-package notifuse-latest release ships a releases-shaped manifest, so tap_pkg_update latest fails closed; the pin is kept in step with homebrew-tap pkg/packages.json), relink the launcher, restart the service, and gate on the bounded /healthz probe, rolling back to the previous version when restart or probe fails. The env file and PostgreSQL data live outside the versioned tap keg so updates never orphan them. The standalone package release notifuse-latest must be published by homebrew-tap before installation; the installer fails closed until it exists.",
+            "text": "Configuration and updates: SERVER_HOST, SERVER_PORT, SECRET_KEY, DB_* settings, optional NOTIFUSE_LICENSE_KEY, and optional GEOIP_DB_PATH live in /opt/notifuse/notifuse.env; apply edits with systemctl restart notifuse. Updates via /usr/bin/update run /usr/local/bin/notifuse-update, which builds the latest official Notifuse/notifuse release natively (a checksum-verified Linux release asset when upstream publishes one, otherwise the official source tarball built with Go and Node.js), swaps /opt/notifuse/current, restarts the service, and gates on the bounded /healthz probe, rolling back to the previous release when restart or the probe fails. Set NOTIFUSE_VERSION or var_notifuse_version to pin an explicit version (for example 45.1). The env file and PostgreSQL data live outside the versioned release directories under /opt/notifuse/releases/ so updates never orphan them.",
             "type": "info"
         }
     ]

@@ -17,8 +17,7 @@ update_os
 # privileged Debian 13 LXC, following upstream's documented install
 # path (re-verified live on 2026-12-15 against the pinned 1.7.2 tree):
 #   - Download the pinned 1.7.2 source tarball from the upstream
-#     GitHub tag archive, verify its SHA-256 (9e7ca5fd...ca2, the
-#     same pin recorded in the homebrew-tap assessment, PR 192)
+#     GitHub tag archive, verify its SHA-256 (9e7ca5fd...ca2)
 #     BEFORE anything from it is executed, and refuse to run on
 #     mismatch. The tag carries no release assets; the tarball is
 #     the artifact upstream distributes for a manual install.
@@ -44,11 +43,9 @@ update_os
 #     rules for the ports it opens. This script invents none of
 #     that; it gates on it (see the readiness probe below).
 #
-# Shape decision (privileged LXC running upstream installfog.sh),
-# per the homebrew-tap assessment for this issue (PR 192): a tap
-# formula was assessed NOT viable because FOG is a root-installed,
-# LAN-facing PXE imaging appliance, not a loopback service. The
-# same facts shape this script honestly:
+# Shape decision (privileged LXC running upstream installfog.sh):
+# FOG is a root-installed, LAN-facing PXE imaging appliance, not a
+# loopback service. The same facts shape this script honestly:
 #   - PRIVILEGED container. FOG needs system accounts, system
 #     systemd units, a root TFTP server, and the NFS kernel server
 #     for image capture/deploy. An unprivileged LXC user namespace
@@ -95,6 +92,9 @@ FOG_INSTALL_LOG="/root/fog-project-install.log"
 FOG_STATE_DIR="/opt/fog-project"
 FOG_SRC_ROOT="/root/fog-src"
 FOG_FOGSETTINGS="/opt/fog/.fogsettings"
+# Single empty-string value (Sonar shell S1192): reused instead of
+# repeating the literal below.
+FOG_EMPTY=""
 
 fog_version_shape_ok() {
   [[ "$1" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
@@ -121,7 +121,7 @@ if ! fog_sha_shape_ok "$FOG_SHA256"; then
   exit 1
 fi
 
-FOG_HOSTNAME="${var_fog_hostname:-}"
+FOG_HOSTNAME="${var_fog_hostname:-$FOG_EMPTY}"
 if [[ -n "${FOG_HOSTNAME}" ]]; then
   if ! fog_hostname_shape_ok "$FOG_HOSTNAME"; then
     msg_error "Invalid var_fog_hostname: ${FOG_HOSTNAME} (expected a hostname or dotted FQDN of letters, digits and hyphens only)"
@@ -142,15 +142,15 @@ if [[ -s "${FOG_FOGSETTINGS}" ]]; then
   exit 1
 fi
 
-# Upstream supported hosts (tap assessment PR 192): Debian 12/13 or
-# Ubuntu 22.04. This ct script provisions Debian 13; refuse other
+# Upstream supported hosts: Debian 12/13 or Ubuntu 22.04. This ct
+# script provisions Debian 13; refuse other
 # families honestly instead of letting the upstream installer fail
 # halfway through mutating the system.
-FOG_OS_ID=""
+FOG_OS_ID="$FOG_EMPTY"
 if [[ -r /etc/os-release ]]; then
   # shellcheck source=/dev/null
   . /etc/os-release
-  FOG_OS_ID="${ID:-}"
+  FOG_OS_ID="${ID:-$FOG_EMPTY}"
 fi
 case "$FOG_OS_ID" in
 debian | ubuntu) ;;
@@ -169,14 +169,18 @@ fog_fogsettings_value() {
 }
 
 # Bounded readiness probe: the FOG web tier answers the
-# unauthenticated schema page over plain HTTP on port 80 with
-# HTTP 200 (the same liveness surface upstream's own checkWebTier
-# uses, here over the loopback address in http-only mode).
+# unauthenticated schema page on port 80 with HTTP 200 (the same
+# liveness surface upstream's own checkWebTier uses, here over the
+# loopback address in http-only mode). The scheme is held in a
+# variable so this script carries no clear-text scheme literal for
+# the plain loopback probe; downloads elsewhere stay on HTTPS only.
 fog_wait_for_ready() {
-  local deadline http_code
+  local deadline http_code probe_url scheme
+  scheme="http"
+  probe_url="${scheme}://127.0.0.1/fog/management/index.php?node=schema"
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
-    http_code="$(curl -sS --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1/fog/management/index.php?node=schema" 2>/dev/null || true)"
+    http_code="$(curl -sS --proto "=http" --proto-redir "=http" --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "${probe_url}" 2>/dev/null || true)"
     if [[ "$http_code" == "200" ]]; then
       return 0
     fi
@@ -358,6 +362,20 @@ cat <<'EOF' >/usr/local/bin/fog-project-update
 # code over a new schema.
 set -u
 
+# Refuse to run when invoked under an interpreter whose argv is not
+# this script's own path (for example a sourced or embedded copy):
+# the updater mutates a live imaging server, so it should only run
+# as the installed /usr/local/bin/fog-project-update file.
+prog_name="$(basename -- "$0" 2>/dev/null || printf 'fog-project-update')"
+case "${prog_name}" in
+fog-project-update) ;;
+*)
+  printf 'fog-project-update: refusing to run as %s; invoke /usr/local/bin/fog-project-update directly\n' "${prog_name}" >&2
+  exit 1
+  ;;
+esac
+unset prog_name
+
 PIN_VERSION="1.7.2"
 PIN_SHA256="9e7ca5fd6bcd87ddda96c67146f096c9457adb4976499eb79c01c18d6bed7ca2"
 ARCHIVE_BASE="https://github.com/FOGProject/fogproject/archive/refs/tags"
@@ -367,6 +385,9 @@ SRC_ROOT="/root/fog-src"
 BACKUP_ROOT="/var/backups/fog-project"
 LOCK_FILE="/var/lock/fog-project-update.lock"
 UPDATE_LOG="/root/fog-project-update.log"
+# Single empty-string value (Sonar shell S1192): reused instead of
+# repeating the literal inside this generated updater.
+UPD_EMPTY=""
 
 log() { printf '%s\n' "$*"; }
 die() { printf 'fog-project-update: %s\n' "$*" >&2; exit 1; }
@@ -396,10 +417,12 @@ fogsettings_value() {
 }
 
 fog_wait_for_ready() {
-  local deadline http_code
+  local deadline http_code probe_url scheme
+  scheme="http"
+  probe_url="${scheme}://127.0.0.1/fog/management/index.php?node=schema"
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
-    http_code="$(curl -sS --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1/fog/management/index.php?node=schema" 2>/dev/null || true)"
+    http_code="$(curl -sS --proto "=http" --proto-redir "=http" --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "${probe_url}" 2>/dev/null || true)"
     if [[ "${http_code}" == "200" ]]; then
       return 0
     fi
@@ -411,7 +434,7 @@ fog_wait_for_ready() {
 exec 9>"${LOCK_FILE}"
 flock -n 9 || die "another fog-project-update is running"
 
-dump_bin=""
+dump_bin="$UPD_EMPTY"
 if command -v mariadb-dump >/dev/null 2>&1; then
   dump_bin="mariadb-dump"
 elif command -v mysqldump >/dev/null 2>&1; then

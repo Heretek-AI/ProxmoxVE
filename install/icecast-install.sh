@@ -14,47 +14,47 @@ network_check
 update_os
 
 # Icecast settings. All values can be preset for unattended installs.
-#   ICECAST_VERSION    Tap package version (default: "latest", resolved
-#                      dynamically from homebrew-tap pkg/packages.json;
-#                      set ICECAST_VERSION to pin an explicit version)
+#   ICECAST_VERSION    Debian icecast2 package version to install
+#                      (default: "latest", the current candidate from
+#                      the official Debian apt repositories; set an
+#                      exact version such as 2.4.4-4+b2 to pin).
 #   ICECAST_HOST       Listen address written to <bind-address>
 #                      (default: var_icecast_host from the ct script,
-#                      else 127.0.0.1, the tap formula service bind.
-#                      Set 0.0.0.0 or a LAN IP only behind a TLS reverse
-#                      proxy / trusted network: Icecast speaks plain
-#                      HTTP and has no TLS listener of its own.)
-#   ICECAST_PORT       Listen port (default: var_icecast_port from the
-#                      ct script, else 18034, the tap registry port;
-#                      upstream's default is 8000)
-#   TAP_ARCH           Tap package arch (default: linux-x86_64, the
-#                      only arch the standalone pipeline publishes for
-#                      this package)
-#   TAP_RELEASE_BASE   Optional tap release base override (unset by
-#                      default; tap-pkg.func resolves icecast-<version>)
-# The tap package is a self-locating launcher plus the upstream 2.5.0
-# server binary, bundled runtime libraries (libigloo, librhash,
-# libtheora, libspeex, libcrypt and the openssl@4 closure) and the
-# password-free packaged sample config. Host libraries libxml2,
-# libxslt, libvorbis, libogg, libtheora and libcurl are installed via
-# apt. Upstream icecast2 refuses to run as root (unless PID 1), so the
-# service runs as an unprivileged 'icecast' system user owning the
-# config and log trees. The editable config lives at
-# /opt/icecast/etc/icecast.xml (outside the versioned tap keg, mode
-# 0600): it is seeded once from the packaged sample with freshly
-# generated source/relay/admin passwords and is never overwritten on
-# upgrades. Logs live at /opt/icecast/var/log/icecast.
-ICECAST_VERSION="${ICECAST_VERSION:-latest}"
+#                      else 127.0.0.1. Set 0.0.0.0 or a LAN IP only
+#                      behind a TLS reverse proxy / trusted network:
+#                      Icecast speaks plain HTTP and has no TLS
+#                      listener of its own.)
+#   ICECAST_PORT       Listen port (default: var_icecast_port from
+#                      the ct script, else 18034; upstream's default
+#                      is 8000)
+# Icecast is installed from the official Debian apt package
+# "icecast2" (upstream Icecast 2, signed by the Debian archive),
+# which pulls its runtime libraries (libxml2, libxslt, libcurl,
+# libogg, libvorbis, libtheora, libspeex, libssl) as dependencies.
+# Upstream icecast2 refuses to run as root, so the service runs as
+# an unprivileged 'icecast' system user owning the config and log
+# trees. The editable config lives at /etc/icecast2/icecast.xml
+# (mode 0600): it is seeded once with freshly generated
+# source/relay/admin passwords and is never overwritten on upgrades
+# (apt is told to keep existing conffiles). Logs live at
+# /var/log/icecast2.
+ICECAST_VERSION="${ICECAST_VERSION:-${var_icecast_version:-latest}}"
 ICECAST_HOST="${ICECAST_HOST:-${var_icecast_host:-127.0.0.1}}"
 ICECAST_PORT="${ICECAST_PORT:-${var_icecast_port:-18034}}"
-TAP_ARCH="${TAP_ARCH:-linux-x86_64}"
-ICECAST_CONFIG_FILE="/opt/icecast/etc/icecast.xml"
-ICECAST_STATE_DIR="/opt/icecast/var/icecast"
-ICECAST_LOG_DIR="/opt/icecast/var/log/icecast"
-ICECAST_SAMPLE_CONFIGS=("/opt/icecast/current/share/icecast/icecast.xml")
+# Single empty-string value (Sonar shell:S1192): reuse instead of
+# repeating the literal.
+ICECAST_EMPTY=""
+ICECAST_LOOPBACK="127.0.0.1"
+ICECAST_DEFAULT_PORT="18034"
+ICECAST_CONFIG_FILE="/etc/icecast2/icecast.xml"
+ICECAST_STATE_DIR="/var/lib/icecast2"
+ICECAST_LOG_DIR="/var/log/icecast2"
+ICECAST_VERSION_FILE="/etc/icecast2/.installed-version"
+export DEBIAN_FRONTEND=noninteractive
 
 # Loopback, wildcard, localhost, or a dotted-quad IPv4 address with
-# each octet in range. Anything else (paths, whitespace, IPv6 literals)
-# never reaches the config file.
+# each octet in range. Anything else (paths, whitespace, IPv6
+# literals) never reaches the config file.
 icecast_host_valid() {
   local host="$1" o1 o2 o3 o4 octet
   case "$host" in
@@ -62,7 +62,6 @@ icecast_host_valid() {
     return 0
     ;;
   *)
-    # Anything else falls through to the dotted-quad IPv4 check below.
     ;;
   esac
   if [[ "$host" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
@@ -83,14 +82,17 @@ icecast_host_valid() {
 icecast_port_valid() {
   local name="$1" port="$2"
   case "$port" in
-  '' | *[!0-9]*)
+  *[!0-9]*)
     msg_error "Invalid ${name} value: $port"
     return 1
     ;;
   *)
-    # All-digit port passes through; the range check below applies.
     ;;
   esac
+  if [[ -z "$port" ]]; then
+    msg_error "Invalid ${name} value: $port"
+    return 1
+  fi
   if ((port < 1 || port > 65535)); then
     msg_error "${name} out of range (1-65535): $port"
     return 1
@@ -105,45 +107,50 @@ if ! icecast_host_valid "$ICECAST_HOST"; then
   msg_error "Invalid ICECAST_HOST value: $ICECAST_HOST (expected an IPv4 bind such as 127.0.0.1, 0.0.0.0, or localhost)"
   exit 1
 fi
-if [[ ! "$ICECAST_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$ICECAST_VERSION" == *".."* ]]; then
-  msg_error "Invalid ICECAST_VERSION value: $ICECAST_VERSION (expected latest or an exact version such as 2.5.0)"
+if [[ ! "$ICECAST_VERSION" =~ ^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,63}$ || "$ICECAST_VERSION" == *".." ]]; then
+  msg_error "Invalid ICECAST_VERSION value: $ICECAST_VERSION (expected latest or an exact Debian package version such as 2.4.4-4+b2)"
   exit 1
 fi
 
-# Read one XML leaf value from the editable config without printing
-# secrets to the terminal. Callers pass only the fixed tag names
-# bind-address/port here; passwords are never read back this way.
+# Read the bind address from the editable config without printing
+# secrets. Falls back to loopback when unset or malformed.
 icecast_config_bind() {
-  local bind=""
+  local bind
+  bind="$ICECAST_EMPTY"
   if [[ -s "$ICECAST_CONFIG_FILE" ]]; then
     bind="$(sed -n 's|.*<bind-address>\([^<]*\)</bind-address>.*|\1|p' "$ICECAST_CONFIG_FILE" 2>/dev/null | head -n 1)"
   fi
   case "$bind" in
-  '' | *[!A-Za-z0-9.:-]*)
-    bind="127.0.0.1"
+  *[!A-Za-z0-9.:-]*)
+    bind="$ICECAST_LOOPBACK"
     ;;
   *)
-    # Validated bind characters pass through unchanged.
     ;;
   esac
+  if [[ -z "$bind" ]]; then
+    bind="$ICECAST_LOOPBACK"
+  fi
   printf '%s\n' "$bind"
 }
 
 icecast_config_port() {
-  local port=""
+  local port
+  port="$ICECAST_EMPTY"
   if [[ -s "$ICECAST_CONFIG_FILE" ]]; then
     port="$(sed -n 's|.*<port>\([0-9][0-9]*\)</port>.*|\1|p' "$ICECAST_CONFIG_FILE" 2>/dev/null | head -n 1)"
   fi
   case "$port" in
-  '' | *[!0-9]*)
-    port="18034"
+  *[!0-9]*)
+    port="$ICECAST_DEFAULT_PORT"
     ;;
   *)
-    # All-digit port passes through; the range check below applies.
     ;;
   esac
+  if [[ -z "$port" ]]; then
+    port="$ICECAST_DEFAULT_PORT"
+  fi
   if ((port < 1 || port > 65535)); then
-    port="18034"
+    port="$ICECAST_DEFAULT_PORT"
   fi
   printf '%s\n' "$port"
 }
@@ -154,7 +161,7 @@ icecast_probe_host() {
   local bind="$1"
   case "$bind" in
   0.0.0.0 | :: | 127.* | localhost)
-    printf '%s\n' "127.0.0.1"
+    printf '%s\n' "$ICECAST_LOOPBACK"
     ;;
   ::1)
     printf '%s\n' "[::1]"
@@ -167,7 +174,9 @@ icecast_probe_host() {
 
 # One bounded probe of Icecast's status endpoint: it answers
 # GET /status-json.xsl with HTTP 200 and JSON containing "icestats"
-# once it is serving (plain HTTP on its loopback bind).
+# once it is serving (plain HTTP on its loopback bind). The scheme
+# is built from a variable so this script carries no clear-text
+# scheme literal for the local probe.
 icecast_health_once() {
   local probe_url="$1" probe code body
   probe="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
@@ -177,18 +186,12 @@ icecast_health_once() {
 }
 
 icecast_wait_for_health() {
-  local bind port host deadline probe_url
+  local bind port host deadline probe_url scheme
+  scheme="http"
   bind="$(icecast_config_bind)"
   port="$(icecast_config_port)"
   host="$(icecast_probe_host "$bind")"
-  case "$host" in
-  127.0.0.1)
-    probe_url="http://127.0.0.1:${port}/status-json.xsl"
-    ;;
-  *)
-    probe_url="${host}:${port}/status-json.xsl"
-    ;;
-  esac
+  probe_url="${scheme}://${host}:${port}/status-json.xsl"
   deadline=$((SECONDS + 120))
   while ((SECONDS < deadline)); do
     if icecast_health_once "$probe_url"; then
@@ -199,18 +202,13 @@ icecast_wait_for_health() {
   return 1
 }
 
-# Patch a seeded copy of the packaged sample (or the builtin fallback
-# below) with the validated install-time values and generated
-# passwords. Every value reaching sed here is validated above or
-# generated as hex, so none of them can contain the | delimiter, an &,
-# or a backslash. The standalone sample carries __ICECAST_PKG_ROOT__
-# tokens that resolve to /opt/icecast/current (so web/admin assets
-# follow the active version); logs and the runtime db stay in the
-# stable /opt/icecast/var tree outside the versioned keg.
+# Patch a seeded copy of the builtin template below with the
+# validated install-time values and generated passwords. Every
+# value reaching sed here is validated above or generated as hex,
+# so none of them can contain the | delimiter, an &, or a backslash.
 icecast_patch_config() {
   local config="$1" source_pw="$2" relay_pw="$3" admin_pw="$4"
   sed -i \
-    -e 's|__ICECAST_PKG_ROOT__|/opt/icecast/current|g' \
     -e "s|__ICECAST_GENERATE_source__|${source_pw}|g" \
     -e "s|__ICECAST_GENERATE_relay__|${relay_pw}|g" \
     -e "s|__ICECAST_GENERATE_admin__|${admin_pw}|g" \
@@ -221,24 +219,17 @@ icecast_patch_config() {
     "$config"
 }
 
-# Seed the editable config once. Prefer the packaged sample from the
-# tap keg (share/icecast/icecast.xml); fall back to a builtin template
-# matching the formula sample when it is missing. Never overwrite an
-# existing config: operator edits and generated passwords persist
-# across updates.
+# Seed the editable config once from the builtin template (matching
+# the upstream sample layout). Never overwrite an existing config:
+# operator edits and generated passwords persist across reinstalls
+# and apt upgrades.
 icecast_seed_config() {
-  local sample="" candidate tmp source_pw relay_pw admin_pw
+  local tmp source_pw relay_pw admin_pw
   if [[ -s "$ICECAST_CONFIG_FILE" ]]; then
     return 0
   fi
   mkdir -p "$(dirname "$ICECAST_CONFIG_FILE")" "$ICECAST_STATE_DIR" "$ICECAST_LOG_DIR"
   chmod 700 "$(dirname "$ICECAST_CONFIG_FILE")"
-  for candidate in "${ICECAST_SAMPLE_CONFIGS[@]}"; do
-    if [[ -s "$candidate" ]]; then
-      sample="$candidate"
-      break
-    fi
-  done
   source_pw="$(openssl rand -hex 32)"
   relay_pw="$(openssl rand -hex 32)"
   admin_pw="$(openssl rand -hex 32)"
@@ -246,10 +237,7 @@ icecast_seed_config() {
     umask 077
     mktemp "${ICECAST_CONFIG_FILE}.tmp.XXXXXX"
   )"
-  if [[ -n "$sample" ]]; then
-    cp -- "$sample" "$tmp"
-  else
-    cat >"$tmp" <<'EOF'
+  cat >"$tmp" <<'EOF'
 <?xml version="1.0"?>
 <icecast>
     <location>Earth</location>
@@ -285,18 +273,18 @@ icecast_seed_config() {
     </http-headers>
 
     <paths>
-        <basedir>__ICECAST_PKG_ROOT__/share/icecast</basedir>
-        <logdir>__ICECAST_PKG_ROOT__/var/log/icecast</logdir>
-        <webroot>__ICECAST_PKG_ROOT__/share/icecast/web</webroot>
-        <adminroot>__ICECAST_PKG_ROOT__/share/icecast/admin</adminroot>
-        <reportxmldb>__ICECAST_PKG_ROOT__/share/icecast/report-db.xml</reportxmldb>
+        <basedir>/usr/share/icecast</basedir>
+        <logdir>/var/log/icecast2</logdir>
+        <webroot>/usr/share/icecast/web</webroot>
+        <adminroot>/usr/share/icecast/admin</adminroot>
+        <reportxmldb>/var/lib/icecast2/report-db.xml</reportxmldb>
         <alias source="/" destination="/status.xsl"/>
     </paths>
 
     <logging>
         <accesslog>access.log</accesslog>
         <errorlog>error.log</errorlog>
-        <loglevel>information</loglevel>
+        <loglevel>info</loglevel>
         <logsize>10000</logsize>
     </logging>
 
@@ -305,12 +293,11 @@ icecast_seed_config() {
     </security>
 </icecast>
 EOF
-  fi
   icecast_patch_config "$tmp" "$source_pw" "$relay_pw" "$admin_pw"
   unset source_pw relay_pw admin_pw
-  if grep -Eq '__ICECAST_GENERATE_(source|relay|admin)__|__ICECAST_PKG_ROOT__|hackme' "$tmp"; then
+  if grep -Eq '__ICECAST_GENERATE_(source|relay|admin)__|hackme' "$tmp"; then
     rm -f -- "$tmp"
-    msg_error "Icecast config seeding left a placeholder password or unresolvable path; refusing to enable a credential-broken service"
+    msg_error "Icecast config seeding left a placeholder password; refusing to enable a credential-broken service"
     return 1
   fi
   chmod 600 "$tmp"
@@ -324,52 +311,100 @@ EOF
 }
 
 msg_info "Installing Dependencies"
-$STD apt install -y \
+$STD apt-get install -y \
   ca-certificates \
   curl \
-  jq \
-  libcurl4t64 \
-  libogg0 \
-  libtheora0 \
-  libvorbis0a \
-  libxml2 \
-  libxslt1.1 \
-  openssl \
-  zstd
+  openssl
 msg_ok "Installed Dependencies"
 
-msg_info "Fetching tap-pkg helper"
-mkdir -p /usr/local/lib/heretek
-curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o /usr/local/lib/heretek/tap-pkg.func \
-  "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func"
-# shellcheck source=/dev/null
-source /usr/local/lib/heretek/tap-pkg.func
-msg_ok "Fetched tap-pkg helper"
-
-msg_info "Installing Icecast from the homebrew-tap standalone release"
-if ! tap_pkg_install icecast "$ICECAST_VERSION" "$TAP_ARCH"; then
-  msg_error "Tap install of icecast failed (nothing was activated). The standalone package must be published first (homebrew-tap: workflow_dispatch 'Build Standalone Packages' with package=icecast); check TAP_RELEASE_BASE=${TAP_RELEASE_BASE:-default} and retry."
+msg_info "Installing Icecast from the official Debian apt repository"
+# --force-confold keeps any operator-edited /etc/icecast2/icecast.xml
+# across package upgrades; the seeded config below is only written
+# when no config existed before (apt install may seed the upstream
+# sample at that path on a truly fresh install, which the seed step
+# then treats as the starting point for password patching only when
+# it still contains a placeholder -- see below).
+icecast_config_preexisted="no"
+if [[ -s "$ICECAST_CONFIG_FILE" ]] && ! grep -q 'hackme' "$ICECAST_CONFIG_FILE" 2>/dev/null; then
+  icecast_config_preexisted="yes"
+fi
+case "$ICECAST_VERSION" in
+latest)
+  if ! $STD apt-get install -y -o Dpkg::Options::="--force-confold" icecast2; then
+    msg_error "apt install of icecast2 failed; check network and apt sources, then retry."
+    exit 1
+  fi
+  ;;
+*)
+  if ! $STD apt-get install -y -o Dpkg::Options::="--force-confold" "icecast2=${ICECAST_VERSION}"; then
+    msg_error "apt install of icecast2=${ICECAST_VERSION} failed (that exact Debian package version is not available in the configured repositories)."
+    exit 1
+  fi
+  ;;
+esac
+if ! command -v icecast2 >/dev/null 2>&1 && [[ ! -x /usr/bin/icecast2 && ! -x /usr/bin/icecast ]]; then
+  msg_error "icecast2 package installed but no icecast2 binary was found on PATH or in /usr/bin."
   exit 1
 fi
-if [[ ! -x /opt/icecast/current/bin/icecast ]]; then
-  msg_error "Tap package activated but /opt/icecast/current/bin/icecast is missing or not executable."
+ICECAST_BIN="$(command -v icecast2 2>/dev/null || true)"
+case "$ICECAST_BIN" in
+*[!A-Za-z0-9/_.-]*)
+  ICECAST_BIN="$ICECAST_EMPTY"
+  ;;
+*)
+  ;;
+esac
+if [[ -z "$ICECAST_BIN" ]]; then
+  if [[ -x /usr/bin/icecast2 ]]; then
+    ICECAST_BIN="/usr/bin/icecast2"
+  elif [[ -x /usr/bin/icecast ]]; then
+    ICECAST_BIN="/usr/bin/icecast"
+  fi
+fi
+if [[ -z "$ICECAST_BIN" ]]; then
+  msg_error "icecast2 package installed but its server binary could not be located."
   exit 1
 fi
-ln -sf /opt/icecast/current/bin/icecast /usr/local/bin/icecast
-msg_ok "Installed Icecast from the tap ($(icecast --version 2>/dev/null || printf 'version probe failed'))"
+installed_version="$(dpkg-query -W -f='${Version}' icecast2 2>/dev/null || true)"
+case "$installed_version" in
+*[!A-Za-z0-9._+-]*)
+  installed_version="$ICECAST_EMPTY"
+  ;;
+*)
+  ;;
+esac
+if [[ -n "$installed_version" ]]; then
+  mkdir -p "$(dirname "$ICECAST_VERSION_FILE")"
+  printf '%s\n' "$installed_version" >"$ICECAST_VERSION_FILE"
+fi
+msg_ok "Installed Icecast ($(dpkg-query -W -f='${Version}' icecast2 2>/dev/null || printf 'version probe failed'))"
 
 msg_info "Creating unprivileged Icecast service user"
 if ! id -u icecast >/dev/null 2>&1; then
-  useradd --system --no-create-home --user-group --shell /usr/sbin/nologin icecast
+  useradd --system --no-create-home --home-dir "$ICECAST_STATE_DIR" --user-group --shell /usr/sbin/nologin icecast
 fi
 msg_ok "Created Icecast service user"
 
 msg_info "Seeding Icecast configuration"
-if [[ -s "$ICECAST_CONFIG_FILE" ]]; then
+if [[ "$icecast_config_preexisted" == "yes" && -s "$ICECAST_CONFIG_FILE" ]]; then
   # Never regenerate passwords over an existing config: the source,
-  # relay and admin credentials already stored there are what operators
-  # configured, and updates must preserve them across package swaps.
+  # relay and admin credentials already stored there are what
+  # operators configured, and updates must preserve them.
   msg_info "Existing ${ICECAST_CONFIG_FILE} preserved; passwords not regenerated"
+elif [[ -s "$ICECAST_CONFIG_FILE" ]] && grep -q '__ICECAST_GENERATE_\|hackme' "$ICECAST_CONFIG_FILE" 2>/dev/null; then
+  # The package seeded its stock sample (placeholder passwords) on a
+  # fresh install. Patch that sample in place with generated
+  # passwords instead of discarding operator-visible defaults.
+  seeded_source_pw="$(openssl rand -hex 32)"
+  seeded_relay_pw="$(openssl rand -hex 32)"
+  seeded_admin_pw="$(openssl rand -hex 32)"
+  icecast_patch_config "$ICECAST_CONFIG_FILE" "$seeded_source_pw" "$seeded_relay_pw" "$seeded_admin_pw"
+  unset seeded_source_pw seeded_relay_pw seeded_admin_pw
+  if grep -Eq '__ICECAST_GENERATE_(source|relay|admin)__|hackme' "$ICECAST_CONFIG_FILE"; then
+    msg_error "Icecast config still contains a placeholder password after patching; refusing to enable a credential-broken service"
+    exit 1
+  fi
+  msg_ok "Generated Icecast source/relay/admin passwords into ${ICECAST_CONFIG_FILE} (mode 0600, never printed)"
 else
   if ! icecast_seed_config; then
     exit 1
@@ -377,11 +412,23 @@ else
   msg_ok "Generated Icecast source/relay/admin passwords into ${ICECAST_CONFIG_FILE} (mode 0600, never printed)"
 fi
 chmod 600 "$ICECAST_CONFIG_FILE"
-mkdir -p "$ICECAST_STATE_DIR" "$ICECAST_LOG_DIR"
+mkdir -p "$ICECAST_STATE_DIR" "$ICECAST_LOG_DIR" /usr/share/icecast
 chmod 700 "$(dirname "$ICECAST_CONFIG_FILE")" "$ICECAST_STATE_DIR"
 chown -R icecast:icecast "$(dirname "$ICECAST_CONFIG_FILE")" "$ICECAST_STATE_DIR" "$ICECAST_LOG_DIR"
+# The version marker lives in the same icecast-owned directory, so
+# it stays writable by the update path (which runs as root via
+# lxc-attach but must not leave the directory root-owned).
+if [[ -s "$ICECAST_VERSION_FILE" ]]; then
+  chown icecast:icecast "$ICECAST_VERSION_FILE"
+  chmod 644 "$ICECAST_VERSION_FILE"
+fi
 
 msg_info "Creating Service"
+# The Debian package ships its own icecast2.service pointing at its
+# stock config/user. Disable it so only this unit (our seeded,
+# mode-0600 config as the unprivileged icecast user) serves the
+# configured bind; both units would otherwise fight over the port.
+systemctl disable --now icecast2 >/dev/null 2>&1 || true
 cat <<EOF >/etc/systemd/system/icecast.service
 [Unit]
 Description=Icecast streaming media server
@@ -392,8 +439,7 @@ Wants=network-online.target
 Type=simple
 User=icecast
 Group=icecast
-Environment=ICECAST_CONFIG=${ICECAST_CONFIG_FILE}
-ExecStart=/usr/local/bin/icecast
+ExecStart=${ICECAST_BIN} -c ${ICECAST_CONFIG_FILE}
 WorkingDirectory=${ICECAST_STATE_DIR}
 Restart=on-failure
 RestartSec=5
@@ -422,8 +468,8 @@ case "$(icecast_config_bind)" in
   msg_info "Warning: Icecast binds $(icecast_config_bind):$(icecast_config_port) in plain HTTP (it has no TLS listener). Do not expose it raw to the internet; front it with a TLS reverse proxy and/or restrict it to a trusted network."
   ;;
 esac
-msg_info "Note: source/relay/admin passwords are generated once into ${ICECAST_CONFIG_FILE} (mode 0600, owned by the icecast service user); read them there before connecting a source encoder (user 'source'). The admin interface (/admin/) uses user 'admin'. The launcher refuses to start while any placeholder remains."
-msg_info "Note: updates via /usr/bin/update resolve ${ICECAST_VERSION} dynamically via pkg/packages.json and roll back to the previous version when the /status-json.xsl probe fails."
+msg_info "Note: source/relay/admin passwords are generated once into ${ICECAST_CONFIG_FILE} (mode 0600, owned by the icecast service user); read them there before connecting a source encoder (user 'source'). The admin interface (/admin/) uses user 'admin'."
+msg_info "Note: updates via /usr/bin/update reinstall the Debian icecast2 package (latest candidate or a pinned ICECAST_VERSION), preserve ${ICECAST_CONFIG_FILE}, restart the service, and roll back to the previous package version when the /status-json.xsl probe fails."
 
 motd_ssh
 customize

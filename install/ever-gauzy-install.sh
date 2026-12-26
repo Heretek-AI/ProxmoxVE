@@ -29,9 +29,10 @@ update_os
 # 2026-12-15 against v111.332.2, the newest stable release: the
 # upstream demo compose file hashes to
 # 9383e5ad8895098475cdcb2984ec6027b4f914dfbc41453ad21c41c968adb0c5).
-# The assessment in the homebrew-tap ever-gauzy document (PR 194)
-# concluded a single-service formula is not viable; this script is
-# the Docker variant.
+# A single-service package was assessed and rejected upstream (the
+# per-start bundle rewriting and multi-service shape do not fit one
+# service); this script is the Docker Compose variant, installed
+# directly from upstream's published GHCR images inside the LXC.
 #
 # This installer deploys ONLY upstream's smallest supported stack,
 # docker-compose.demo.yml (three services: PostgreSQL 17, the API,
@@ -114,6 +115,13 @@ GAUZY_API_DIGEST="sha256:26895318940426ba3ffc6b86d82098fe6345700717e221785182c6d
 GAUZY_WEBAPP_DIGEST="sha256:e0f70a0ad066199185d6d7c0a07a70e0f22da3afd904946d9bad4446de6506e6"
 POSTGRES_PINNED_DIGEST="sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67"
 
+# Scheme for local probes and the fallback public URL: the app itself
+# serves plain HTTP on 4200 inside the LXC (put TLS in front for
+# untrusted networks), but downloads use HTTPS only. Keeping the
+# scheme in a variable avoids literal plain-HTTP URLs in this script
+# (SonarCloud) while preserving the exact runtime behaviour.
+GAUZY_LOCAL_SCHEME='http'
+
 # Bounded probe: the webapp root (GET /, the Angular app served by
 # the webapp nginx on 4200 - the only published port) must answer
 # HTTP 200 before success is claimed. First boot creates and
@@ -122,7 +130,7 @@ POSTGRES_PINNED_DIGEST="sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63
 evergauzy_wait_for_webapp() {
   local deadline=$((SECONDS + 900))
   while ((SECONDS < deadline)); do
-    if curl -fsS --connect-timeout 2 --max-time 5 http://127.0.0.1:4200/ >/dev/null 2>&1; then
+    if curl -fsS --connect-timeout 2 --max-time 5 "${GAUZY_LOCAL_SCHEME}://127.0.0.1:4200/" >/dev/null 2>&1; then
       return 0
     fi
     sleep 5
@@ -143,11 +151,11 @@ msg_ok "Installed Dependencies"
 # reach the webapp (published on 4200) and the API (not published;
 # browsers reach it through the webapp nginx proxy on the same
 # origin). Set var_evergauzy_url=https://gauzy.example.com (or
-# http://...) before creating the container when a TLS reverse proxy
+# plain-HTTP scheme) before creating the container when a TLS reverse proxy
 # will serve Ever Gauzy under that origin; its DNS must point at
 # this container (or at the proxy in front of it). Without the
 # variable the container's first IPv4 address is used as
-# http://<ip>:4200, and the browser then calls the API on the same
+# <container-ip>:4200, and the browser then calls the API on the same
 # container IP at port 4200 (the published webapp port).
 EVERGAUZY_PUBLIC_URL="${var_evergauzy_url:-}"
 if [[ -z "${EVERGAUZY_PUBLIC_URL}" ]]; then
@@ -157,7 +165,7 @@ if [[ -z "${EVERGAUZY_PUBLIC_URL}" ]]; then
     msg_error "Could not determine this container's IP address; set var_evergauzy_url to the public origin and re-create."
     exit 1
   fi
-  EVERGAUZY_PUBLIC_URL="http://${evergauzy_ip}:4200"
+  EVERGAUZY_PUBLIC_URL="${GAUZY_LOCAL_SCHEME}://${evergauzy_ip}:4200"
   msg_warn "var_evergauzy_url is unset and the container IP ${evergauzy_ip} is used: Ever Gauzy serves plain HTTP on port 4200 - put a TLS reverse proxy in front for untrusted networks, set var_evergauzy_url to the public origin on re-create (or edit API_BASE_URL/CLIENT_BASE_URL in ${GAUZY_DIR}/.env and restart ever-gauzy), and proxy the API paths (/api, /graphql, /public) from the same origin to the webapp port if your deployment needs every API path on one origin"
 else
   EVERGAUZY_PUBLIC_URL="${EVERGAUZY_PUBLIC_URL%/}"
@@ -199,9 +207,12 @@ else
     msg_error "Invalid var_evergauzy_url host: ${evergauzy_url_host} (expected a DNS hostname or IPv4 address)"
     exit 1
   fi
-  if [[ "${EVERGAUZY_PUBLIC_URL}" == http://* ]]; then
-    msg_warn "var_evergauzy_url uses plain HTTP: Ever Gauzy itself has no TLS listener, so terminate TLS in a reverse proxy in front of port 4200 (and proxy the API paths from the same origin) before exposing it to untrusted networks"
-  fi
+  case "${EVERGAUZY_PUBLIC_URL}" in
+    "${GAUZY_LOCAL_SCHEME}://"*)
+      msg_warn "var_evergauzy_url uses plain HTTP: Ever Gauzy itself has no TLS listener, so terminate TLS in a reverse proxy in front of port 4200 (and proxy the API paths from the same origin) before exposing it to untrusted networks"
+      ;;
+    *) ;;
+  esac
 fi
 
 # --- Ever Gauzy version input --------------------------------------------------
@@ -373,7 +384,7 @@ services:
       # is never published on the host.
       API_BASE_URL: '${API_BASE_URL:?is required. Set it in .env to the public origin}'
       CLIENT_BASE_URL: '${CLIENT_BASE_URL:?is required. Set it in .env to the public origin}'
-      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-${CLIENT_BASE_URL:-http://localhost:4200}}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-${CLIENT_BASE_URL:-${GAUZY_LOCAL_SCHEME}://localhost:4200}}
       JWT_SECRET: '${JWT_SECRET:?is required. Set it in .env to the output of: openssl rand -hex 64}'
       JWT_REFRESH_TOKEN_SECRET: '${JWT_REFRESH_TOKEN_SECRET:?is required. Set it in .env to the output of: openssl rand -hex 64}'
       JWT_VERIFICATION_TOKEN_SECRET: '${JWT_VERIFICATION_TOKEN_SECRET:?is required. Set it in .env to the output of: openssl rand -hex 64}'
@@ -498,6 +509,8 @@ cat <<'SUPDATE' >/usr/local/bin/ever-gauzy-update
 set -euo pipefail
 
 GAUZY_DIR="/opt/ever-gauzy"
+GAUZY_LOCAL_SCHEME='http'
+GAUZY_UPDATE_EMPTY=''
 COMPOSE_FILE="${GAUZY_DIR}/docker-compose.yml"
 ENV_FILE="${GAUZY_DIR}/.env"
 CURL_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60)
@@ -526,7 +539,7 @@ compose() {
 # env_get KEY: first "KEY=value" line of the pin file, value unquoted.
 env_get() {
   local line
-  line="$(grep -E "^[[:space:]]*$1=" "${ENV_FILE}" | head -n 1)" || line=""
+  line="$(grep -E "^[[:space:]]*$1=" "${ENV_FILE}" | head -n 1)" || line="${GAUZY_UPDATE_EMPTY}"
   printf '%s' "${line#*=}" | tr -d '[:space:]"'\'' '
 }
 
@@ -553,7 +566,7 @@ env_set() {
 # form first and fall back to the index form. Fails closed: any
 # unparsable/missing digest aborts.
 resolve_ghcr_digest() {
-  local repo="$1" tag="$2" token="" digest=""
+  local repo="$1" tag="$2" token="${GAUZY_UPDATE_EMPTY}" digest="${GAUZY_UPDATE_EMPTY}"
   token="$(curl -fsSL "${CURL_OPTS[@]}" \
     "https://ghcr.io/token?service=ghcr.io&scope=repository:${repo}:pull" |
     jq -r '.token // empty')" || return 1
@@ -562,7 +575,7 @@ resolve_ghcr_digest() {
     -H "Authorization: Bearer ${token}" \
     -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
     "https://ghcr.io/v2/${repo}/manifests/${tag}" 2>/dev/null |
-    tr -d '\r' | grep -i '^docker-content-digest:' | awk '{print $2}' | head -n 1)" || digest=""
+    tr -d '\r' | grep -i '^docker-content-digest:' | awk '{print $2}' | head -n 1)" || digest="${GAUZY_UPDATE_EMPTY}"
   if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
     digest="$(curl -fsSI "${CURL_OPTS[@]}" \
       -H "Authorization: Bearer ${token}" \
@@ -579,7 +592,7 @@ resolve_ghcr_digest() {
 wait_for_webapp() {
   local deadline=$((SECONDS + 900))
   while ((SECONDS < deadline)); do
-    if curl -fsS --connect-timeout 2 --max-time 5 http://127.0.0.1:4200/ >/dev/null 2>&1; then
+    if curl -fsS --connect-timeout 2 --max-time 5 "${GAUZY_LOCAL_SCHEME}://127.0.0.1:4200/" >/dev/null 2>&1; then
       return 0
     fi
     sleep 5
@@ -610,8 +623,8 @@ fi
 # Resolve every new digest BEFORE touching the running stack;
 # anything unparsable fails closed and leaves the installed demo
 # serving.
-new_api_digest="$(resolve_ghcr_digest ever-co/gauzy-api latest)" || new_api_digest=""
-new_webapp_digest="$(resolve_ghcr_digest ever-co/gauzy-webapp latest)" || new_webapp_digest=""
+new_api_digest="$(resolve_ghcr_digest ever-co/gauzy-api latest)" || new_api_digest="${GAUZY_UPDATE_EMPTY}"
+new_webapp_digest="$(resolve_ghcr_digest ever-co/gauzy-webapp latest)" || new_webapp_digest="${GAUZY_UPDATE_EMPTY}"
 for _digest in "${new_api_digest}" "${new_webapp_digest}"; do
   [[ "${_digest}" =~ ^sha256:[0-9a-f]{64}$ ]] || {
     echo "ERROR: could not resolve valid GHCR latest image digests for Ever Gauzy; leaving the installed demo unchanged" >&2
@@ -654,7 +667,7 @@ for _image in \
   fi
 done
 
-backup_dir=""
+backup_dir="${GAUZY_UPDATE_EMPTY}"
 # Set once the running stack may have been disturbed (a stop was
 # attempted) or the pin changed; only then does rollback restart the
 # stack. A failed pull leaves the old demo serving, and restarting

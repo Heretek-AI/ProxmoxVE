@@ -11,7 +11,7 @@
   "website": "https://openclaw.ai",
   "logo": "https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp/openclaw.webp",
   "config_path": "/home/openclaw/.openclaw/openclaw.json",
-  "description": "OpenClaw is a personal AI assistant that runs on your own devices. It supports multiple messaging channels including WhatsApp, Telegram, Slack, Discord, Signal, iMessage, IRC, Microsoft Teams, Matrix, and more. Features voice wake mode, live canvas, browser control, skills platform, and a Gateway WebSocket control plane.",
+  "description": "OpenClaw is a personal AI assistant that runs on your own devices. It supports multiple messaging channels including WhatsApp, Telegram, Slack, Discord, Signal, iMessage, IRC, Microsoft Teams, Matrix, and more. Features voice wake mode, live canvas, browser control, skills platform, and a Gateway WebSocket control plane. Installed directly from the official npm registry (no tap) and served by a system systemd unit running as the openclaw user, with Caddy HTTPS on port 18790.",
   "install_methods": [
     {
       "type": "default",
@@ -31,11 +31,7 @@
   },
   "notes": [
     {
-      "text": "Access the Gateway at http://<IP>:18789",
-      "type": "info"
-    },
-    {
-      "text": "HTTPS Access (secure): https://<IP>:18790",
+      "text": "Gateway on <IP>:18789 (token auth required); HTTPS via Caddy on https://<IP>:18790 with a self-signed certificate",
       "type": "info"
     },
     {
@@ -43,43 +39,51 @@
       "type": "info"
     },
     {
-      "text": "Requires Node.js 24 (installed automatically)",
+      "text": "Requires Node.js 24 (installed automatically via setup_nodejs)",
       "type": "info"
     },
     {
-      "text": "Configuration stored in /home/openclaw/.openclaw/",
+      "text": "Configuration stored in /home/openclaw/.openclaw/openclaw.json (mode 0600, seeded once with a random token and never overwritten on update)",
       "type": "info"
     },
     {
-      "text": "HTTPS uses self-signed certificate - click 'Advanced' -> 'Proceed to site' in browser",
+      "text": "View the gateway auth token inside the container: jq -r .gateway.auth.token /home/openclaw/.openclaw/openclaw.json",
+      "type": "info"
+    },
+    {
+      "text": "HTTPS uses a self-signed certificate - click 'Advanced' -> 'Proceed to site' in the browser",
       "type": "warning"
-    },
-    {
-      "text": "For remote LAN access, use HTTPS (port 18790) or SSH tunnel: ssh -L 18789:localhost:18789 root@<container-ip>",
-      "type": "info"
     },
     {
       "text": "CRITICAL: A model provider MUST be configured after installation (Ollama, OpenAI, Anthropic, etc.)",
       "type": "warning"
     },
     {
-      "text": "To configure a model provider: /home/openclaw/.npm-global/bin/openclaw models auth add --provider <provider>",
+      "text": "The openclaw account has a nologin shell and a real home directory. Run commands as that user with its HOME, for example: runuser -u openclaw -- env HOME=/home/openclaw openclaw configure",
       "type": "info"
     },
     {
-      "text": "For local/offline use: Install Ollama and run 'ollama pull llama3.2' then 'ollama pull nomic-embed-text'",
+      "text": "To configure a model provider: runuser -u openclaw -- env HOME=/home/openclaw openclaw models auth add --provider <provider>",
       "type": "info"
     },
     {
-      "text": "Memory search requires embedding provider (Ollama, OpenAI, Gemini, Voyage, or local model)",
+      "text": "For local/offline use: install Ollama and run 'ollama pull llama3.2' then 'ollama pull nomic-embed-text'",
+      "type": "info"
+    },
+    {
+      "text": "Memory search requires an embedding provider (Ollama, OpenAI, Gemini, Voyage, or local model); configure agents.defaults.memorySearch in the config file",
       "type": "warning"
     },
     {
-      "text": "To configure channels (Telegram, Discord, WhatsApp, etc.): /home/openclaw/.npm-global/bin/openclaw channels add --channel <name>",
+      "text": "To configure channels (Telegram, Discord, WhatsApp, etc.): runuser -u openclaw -- env HOME=/home/openclaw openclaw channels add --channel <name>",
       "type": "info"
     },
     {
-      "text": "Verify installation: /home/openclaw/.npm-global/bin/openclaw doctor && /home/openclaw/.npm-global/bin/openclaw gateway status",
+      "text": "Verify installation: runuser -u openclaw -- env HOME=/home/openclaw openclaw doctor",
+      "type": "info"
+    },
+    {
+      "text": "Service management (system unit, User=openclaw): systemctl start/stop/restart/status openclaw-gateway",
       "type": "info"
     },
     {
@@ -87,19 +91,7 @@
       "type": "info"
     },
     {
-      "text": "Auth token saved to /home/openclaw/.openclaw/auth_token - view with: cat /home/openclaw/.openclaw/auth_token",
-      "type": "info"
-    },
-    {
-      "text": "The openclaw user has no login shell - use full path '/home/openclaw/.npm-global/bin/openclaw' or 'export PATH=/home/openclaw/.npm-global/bin:$PATH' to run commands",
-      "type": "warning"
-    },
-    {
-      "text": "Service management: systemctl start/stop/restart/status openclaw-gateway",
-      "type": "info"
-    },
-    {
-      "text": "View logs: journalctl -u openclaw-gateway -f",
+      "text": "The gateway binary is linked at /usr/local/bin/openclaw and installed under /home/openclaw/.npm-global from the official npm registry; updates are applied through the container update script",
       "type": "info"
     }
   ]

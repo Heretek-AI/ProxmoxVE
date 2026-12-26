@@ -115,7 +115,6 @@ from issue_intake import (
     update_issue_labels,
     validate_slug,
 )
-from prune_factory_runs import prune_core
 
 _HARNESS_DIR = Path(__file__).resolve().parent / "harness"
 if str(_HARNESS_DIR) not in sys.path:
@@ -533,11 +532,6 @@ def _finalize_passing_candidate(
     if merge_rc != 0:
         LOG.warning("gh pr merge --auto --squash failed for %s rc=%s: %s", pr_url, merge_rc, merge_out.strip()[-300:])
         result["pr_auto_merge_error"] = merge_out.strip()[-500:]
-
-    try:
-        prune_core(RUNS_DIR, apply=True)
-    except Exception:  # noqa: BLE001 - cleanup must not mask PASS
-        LOG.exception("prune_core failed after PR creation")
 
     return result
 

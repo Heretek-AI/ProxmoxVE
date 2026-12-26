@@ -226,6 +226,9 @@ def test_finalize_pushes_before_pr_create() -> None:
     src = inspect.getsource(wo._finalize_passing_candidate)
     assert "git\", \"push\"" in src or "'push'" in src or '"push"' in src
     assert "pr_blocker" in src
+    # Never prune the shared runs dir from a finalizer: concurrent apps'
+    # active clones/bundles live there and would be deleted mid-attempt.
+    assert "prune_core" not in src
 
 
 def test_candidate_stamps_are_unique() -> None:

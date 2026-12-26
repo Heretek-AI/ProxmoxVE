@@ -54,88 +54,61 @@ def test_load_fresh_github_token_reloads_on_file_change(
     assert wo._load_fresh_github_token() == "token-v2"
 
 
-@pytest.mark.parametrize(
-    ("kind", "app", "issue_number"),
-    [
-        ("detap_rebuild", "alpha", None),
-        ("agent_fix", "beta", None),
-        ("build_from_issue", "newapp", 42),
-    ],
-)
-def test_finalize_passing_candidate_commits_pushes_and_creates_pr(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    kind: str,
-    app: str,
-    issue_number: int | None,
-) -> None:
+def _entry(slug: str, *, needs_detap: bool, status: str, lane: str | None) -> dict[str, Any]:
+    return {
+        "classification": "heretek-exclusive",
+        "scope": "heretek-exclusive",
+        "kind": "app",
+        "ct_script": f"ct/{slug}.sh",
+        "install_script": f"install/{slug}-install.sh",
+        "frontend_json": f"frontend/public/json/{slug}.json",
+        "needs_detap": needs_detap,
+        "uses_homebrew_tap": needs_detap,
+        "status": status,
+        "lane": lane,
+        "commit_sha": None,
+        "tested_at": None,
+        "source_issue": None,
+    }
+
+
+def _setup_finalize_fixture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Path, dict[str, Any], str, list[tuple[list[str], dict[str, str] | None]]]:
     token_file = tmp_path / "github-token.env"
     token_file.write_text("GH_TOKEN=fresh-token-123\n", encoding="utf-8")
     monkeypatch.setenv("FACTORY_GITHUB_TOKEN_FILE", str(token_file))
-
     manifest = {
         "schema_version": 3,
         "upstream_ref": "c" * 40,
         "apps": {
-            "alpha": {
-                "classification": "heretek-exclusive",
-                "scope": "heretek-exclusive",
-                "kind": "app",
-                "ct_script": "ct/alpha.sh",
-                "install_script": "install/alpha-install.sh",
-                "frontend_json": "frontend/public/json/alpha.json",
-                "needs_detap": True,
-                "uses_homebrew_tap": True,
-                "status": "UNTESTED",
-                "lane": None,
-                "commit_sha": None,
-                "tested_at": None,
-                "source_issue": None,
-            },
-            "beta": {
-                "classification": "heretek-exclusive",
-                "scope": "heretek-exclusive",
-                "kind": "app",
-                "ct_script": "ct/beta.sh",
-                "install_script": "install/beta-install.sh",
-                "frontend_json": "frontend/public/json/beta.json",
-                "needs_detap": False,
-                "uses_homebrew_tap": False,
-                "status": "FAIL_404",
-                "lane": "fast",
-                "commit_sha": None,
-                "tested_at": None,
-                "source_issue": None,
-            },
+            "alpha": _entry("alpha", needs_detap=True, status="UNTESTED", lane=None),
+            "beta": _entry("beta", needs_detap=False, status="FAIL_404", lane="fast"),
         },
     }
-
     clone_dir = tmp_path / "clone"
     (clone_dir / "heretek").mkdir(parents=True)
-    (clone_dir / "ct").mkdir(parents=True)
-    (clone_dir / "install").mkdir(parents=True)
-    (clone_dir / "frontend" / "public" / "json").mkdir(parents=True)
+    for slug in ("alpha", "beta"):
+        (clone_dir / "ct").mkdir(parents=True, exist_ok=True)
+        (clone_dir / "install").mkdir(parents=True, exist_ok=True)
+        (clone_dir / "frontend" / "public" / "json").mkdir(parents=True, exist_ok=True)
+        (clone_dir / "ct" / f"{slug}.sh").write_text("#!/usr/bin/env bash\necho ok\n", encoding="utf-8")
+        (clone_dir / "install" / f"{slug}-install.sh").write_text(
+            "#!/usr/bin/env bash\necho ok\n", encoding="utf-8"
+        )
+        (clone_dir / "frontend" / "public" / "json" / f"{slug}.json").write_text(
+            json.dumps({"name": slug, "slug": slug, "categories": [1], "install_methods": []}),
+            encoding="utf-8",
+        )
     (clone_dir / "heretek" / "manifest.json").write_text(
         json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
     )
-    (clone_dir / "ct" / f"{app}.sh").write_text("#!/usr/bin/env bash\necho ok\n", encoding="utf-8")
-    (clone_dir / "install" / f"{app}-install.sh").write_text(
-        "#!/usr/bin/env bash\necho ok\n", encoding="utf-8"
-    )
-    (clone_dir / "frontend" / "public" / "json" / f"{app}.json").write_text(
-        json.dumps({"name": app, "slug": app, "categories": [1], "install_methods": []}),
-        encoding="utf-8",
-    )
-
     _git(clone_dir, "init", "-q")
     _git(clone_dir, "config", "user.name", "Test")
     _git(clone_dir, "config", "user.email", "test@example.com")
     _git(clone_dir, "add", ".")
     _git(clone_dir, "commit", "-q", "-m", "candidate commit")
     candidate_sha = _git(clone_dir, "rev-parse", "HEAD")
-
-    bundle_path = tmp_path / f"{kind}-{app}.bundle"
-    _git(clone_dir, "bundle", "create", str(bundle_path), "HEAD")
 
     recorded_calls: list[tuple[list[str], dict[str, str] | None]] = []
     orig_subprocess_run = subprocess.run
@@ -160,6 +133,27 @@ def test_finalize_passing_candidate_commits_pushes_and_creates_pr(
     monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
     monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(wo, "_transport_bundle_to_shard", lambda *a, **kw: (0, ""))
+    return clone_dir, manifest, candidate_sha, recorded_calls
+
+
+@pytest.mark.parametrize(
+    ("kind", "app", "issue_number"),
+    [
+        ("detap_rebuild", "alpha", None),
+        ("agent_fix", "beta", None),
+        ("build_from_issue", "newapp", 42),
+    ],
+)
+def test_finalize_passing_candidate_commits_pushes_and_creates_pr(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    app: str,
+    issue_number: int | None,
+) -> None:
+    clone_dir, manifest, candidate_sha, recorded_calls = _setup_finalize_fixture(tmp_path, monkeypatch)
+    bundle_path = tmp_path / f"{kind}-{app}.bundle"
+    _git(clone_dir, "bundle", "create", str(bundle_path), "HEAD")
 
     branch = f"factory/{kind}-{app}-{candidate_sha[:8]}"
     prepared: dict[str, Any] = {
@@ -521,3 +515,53 @@ def test_single_flight_does_not_self_block_and_blocks_other_active_run(
     res_other = asyncio.run(task_fn(req, ctx))
     assert "single-flight" in _extract_error(res_other)
     assert len(prepare_calls) == 0
+
+
+def test_select_detapped_fallback_attempt_filters_failures() -> None:
+    report = {
+        "attempts": [
+            {"classification": "FAIL_404", "candidate_sha": "a" * 40, "clone_dir": "/tmp/a", "gate": {}},
+            {"classification": "FAIL_DETAP", "candidate_sha": "b" * 40, "clone_dir": "/tmp/b", "gate": {}},
+            {
+                "classification": "FAIL_BUILD",
+                "candidate_sha": "c" * 40,
+                "clone_dir": "/tmp/c",
+                "gate": {"classification": "FAIL_BUILD"},
+                "tap_references": [],
+            },
+            {"classification": "FAIL_OTHER", "candidate_sha": None, "clone_dir": None, "gate": {}},
+        ]
+    }
+    picked = wo._select_detapped_fallback_attempt(report)
+    assert picked is not None
+    assert picked["candidate_sha"] == "c" * 40
+
+
+def test_finalize_detapped_failure_records_honest_fail_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clone_dir, manifest, candidate_sha, _calls = _setup_finalize_fixture(tmp_path, monkeypatch)
+
+    res = wo._finalize_passing_candidate(
+        app="alpha",
+        kind="detap_rebuild",
+        prepared={
+            "candidate_sha": candidate_sha,
+            "branch": "factory/detap-alpha-test",
+            "stamp": "stamp",
+            "bundle": str(tmp_path / "bundle"),
+            "clone_dir": str(clone_dir),
+        },
+        lane="fast",
+        manifest=manifest,
+        final_status="FAIL_BUILD",
+        gate_reason="dotnet publish failed",
+    )
+    assert res["pr"] == "https://github.com/Heretek-AI/ProxmoxVE/pull/9999"
+    entry = json.loads((clone_dir / "heretek" / "manifest.json").read_text(encoding="utf-8"))["apps"]["alpha"]
+    assert entry["status"] == "FAIL_BUILD"
+    assert entry["needs_detap"] is False
+    assert entry["uses_homebrew_tap"] is False
+    assert entry["commit_sha"] == candidate_sha
+    create_calls = [argv for argv, _env in _calls if argv[:3] == ["gh", "pr", "create"]]
+    assert create_calls and "detap alpha (gate FAIL_BUILD" in " ".join(create_calls[0])

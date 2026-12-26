@@ -132,7 +132,7 @@ keila_rollback_and_probe() {
 keila_resolve_release() {
   local release_json release_tag requested="${1:-latest}" tag
   if [[ "$requested" == "latest" ]]; then
-    if ! release_json="$(curl -fsSL "${CURL_HTTPS_OPTS[@]}" \
+    if ! release_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
       -H "Accept: application/vnd.github+json" \
       "https://api.github.com/repos/${KEILA_REPO}/releases/latest" 2>/dev/null)"; then
       return 1
@@ -144,7 +144,7 @@ keila_resolve_release() {
     KEILA_RESOLVED_VERSION="$requested"
     KEILA_TARBALL_URL="$KEILA_EMPTY_STR"
     for tag in "v${requested}" "${requested}"; do
-      if release_json="$(curl -fsSL "${CURL_HTTPS_OPTS[@]}" \
+      if release_json="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
         -H "Accept: application/vnd.github+json" \
         "https://api.github.com/repos/${KEILA_REPO}/releases/tags/${tag}" 2>/dev/null)"; then
         KEILA_TARBALL_URL="$(jq -r '.tarball_url // empty' <<<"$release_json")"
@@ -247,7 +247,7 @@ function update_script() {
   rm -rf "$stage_dir"
 
   msg_info "Downloading and compiling ${APP} ${version} release in staging"
-  if ! curl -fsSL "${CURL_HTTPS_OPTS[@]}" -o "$archive" "$tarball_url"; then
+  if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$archive" "$tarball_url"; then
     rm -rf "$work_dir"
     msg_error "Failed to download ${APP} ${version} archive."
     exit 1

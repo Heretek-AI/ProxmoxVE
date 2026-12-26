@@ -324,7 +324,7 @@ keila_build_release() {
     mix deps.get --only prod || exit 1
     mix deps.compile || exit 1
     if [[ -f assets/package.json ]]; then
-      npm install --prefix assets --no-audit --no-fund || exit 1
+      npm install --prefix assets --no-audit --no-fund --ignore-scripts || exit 1
     fi
     mix compile || exit 1
     if mix help assets.deploy >/dev/null 2>&1; then

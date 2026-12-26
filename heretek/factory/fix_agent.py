@@ -55,7 +55,7 @@ AGENT_FIX_GOAL_TEMPLATE = (
     "include a default `*) ;;` branch in every case statement, avoid merging nested "
     "if-statements (combine conditions with `&&`/`||`), use `npm ... --ignore-scripts` "
     "when installing packages, avoid repeated empty-string literals, and keep comments "
-    "free of typos (e.g. `unparsable`, not `unparseable`).\n\n"
+    "free of typos.\n\n"
     "Failure log excerpt:\n{log_excerpt}"
 )
 

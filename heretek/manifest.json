@@ -6332,18 +6332,18 @@
     },
     "yac-reader": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "7e136cec818f597975a11587efe62971525cde62",
       "ct_script": "ct/yac-reader.sh",
       "frontend_json": "frontend/public/json/yac-reader.json",
       "install_script": "install/yac-reader-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "FAIL_OTHER",
+      "tested_at": "2026-12-26T06:14:42Z",
+      "uses_homebrew_tap": false
     },
     "yacy": {
       "classification": "heretek-exclusive",

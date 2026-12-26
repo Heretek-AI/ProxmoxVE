@@ -5340,17 +5340,17 @@
     },
     "steve": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "d06fb2d1a13ac568a6ee300a0b9d1f303989af17",
       "ct_script": "ct/steve.sh",
       "frontend_json": "frontend/public/json/steve.json",
       "install_script": "install/steve-install.sh",
       "kind": "app",
-      "lane": null,
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
+      "status": "FAIL_PROBE",
+      "tested_at": "2026-12-26T06:12:17Z",
       "uses_homebrew_tap": false
     },
     "stork": {

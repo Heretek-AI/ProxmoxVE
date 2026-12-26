@@ -2014,17 +2014,17 @@
     },
     "hickory-dns": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "dcc30b55241797a3e65411b4a57f24d0034ef748",
       "ct_script": "ct/hickory-dns.sh",
       "frontend_json": "frontend/public/json/hickory-dns.json",
       "install_script": "install/hickory-dns-install.sh",
       "kind": "app",
-      "lane": null,
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
+      "status": "PASS",
+      "tested_at": "2026-12-26T05:04:21Z",
       "uses_homebrew_tap": false
     },
     "hievents": {

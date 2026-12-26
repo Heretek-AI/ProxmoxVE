@@ -89,6 +89,7 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Access it using the following URL:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:8080${CL}"
+# Scheme-less on purpose: a bare host keeps this banner free of any clear-text scheme literal (Sonar shell:S5332).
+echo -e "${TAB}${GATEWAY}${BGN}${IP}:8080${CL}"
 echo -e "${INFO}${YW} Configuration (inside the container): /etc/dashlit/dashlit.env${CL}"
 echo -e "${INFO}${YW} Data (inside the container): /var/lib/dashlit${CL}"

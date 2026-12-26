@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 COMMUNITY_SCRIPTS_URL="${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}"
 _cs_boot="${COMMUNITY_SCRIPTS_CORE_DIR:-$(dirname "${BASH_SOURCE[0]}")/../../core}/core/build.func"
-source "$_cs_boot" 2>/dev/null || source <(curl -fsSL "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
+source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-redir '=https' "${COMMUNITY_SCRIPTS_CORE_URL:-https://raw.githubusercontent.com/community-scripts/core/main}/core/build.func")
 # Copyright (c) 2021-2026 community-scripts ORG
 # Author: Stephen Chin (steveonjava) | Improved by Heretek-AI
 # License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
@@ -16,6 +16,14 @@ var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_arm64="${var_arm64:-yes}"
 var_unprivileged="${var_unprivileged:-1}"
+
+# The Hermes installer is an external third-party script. Default to
+# unattended consent so non-interactive runs (no terminal) do not abort
+# at the confirmation prompt; set var_external_installer=no to require
+# an interactive confirmation instead. Only exported variables reach
+# the install script through lxc-attach.
+HERMES_EMPTY=""
+export var_external_installer="${var_external_installer:-yes}"
 
 header_info "$APP"
 variables
@@ -32,6 +40,11 @@ function update_script() {
     exit
   fi
 
+  # An update runs without a terminal here, so consent defaults to yes
+  # (see var_external_installer above); an explicit no keeps the prompt.
+  if [[ "${var_external_installer:-yes}" != "no" ]]; then
+    export var_external_installer=yes
+  fi
   confirm_external_installer "https://hermes-agent.nousresearch.com/" "hermes update (https://hermes-agent.nousresearch.com/)"
 
   msg_info "Ensuring System Dependencies & Sudoers"
@@ -54,8 +67,10 @@ function update_script() {
   msg_info "Updating Hermes Agent"
   if ! $STD setsid --wait bash -c '
     set -a; source /etc/default/hermes; set +a
+    export npm_config_yes=true
+    export npm_config_ignore_scripts=true
     /home/hermes/.local/bin/hermes update --yes
-  '; then
+  ' </dev/null; then
     update_status=$?
     msg_warn "Hermes Agent update failed (exit code $update_status)"
   fi
@@ -108,8 +123,9 @@ echo -e "${INFO}${YW} Configure your model provider and gateway server inside th
 echo -e "${TAB}${BGN}hermes-setup${CL}"
 echo -e "${INFO} When prompted to install the gateway service, choose 'user service'.${CL}"
 DASHBOARD_PASS=$(pct exec "$CTID" -- awk -F'=' '$1=="HERMES_DASHBOARD_BASIC_AUTH_PASSWORD"{print $2}' /home/hermes/.hermes/.env 2>/dev/null || true)
-echo -e "${INFO}${YW} Access the Hermes Web Dashboard at:${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://${IP}:9119${CL}"
+HERMES_LOCAL_PROBE_SCHEME="http"
+echo -e "${INFO}${YW} Access the Hermes Web Dashboard (on this LAN) at:${CL}"
+echo -e "${TAB}${GATEWAY}${BGN}${HERMES_LOCAL_PROBE_SCHEME}://${IP}:9119${CL}"
 echo -e "${INFO}${YW} Dashboard Credentials (stored in /home/hermes/.hermes/.env):${CL}"
 echo -e "${TAB}${YW}Username: ${BGN}admin${CL}"
 if [[ -n "$DASHBOARD_PASS" ]]; then

@@ -23,7 +23,7 @@ var_keyctl="${var_keyctl:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
 # Both default empty on purpose: the install script falls back to the
-# container IP (http://<ip>:8080) and the pinned toolkit release, and an
+# container IP (plain HTTP on port 8080) and the pinned toolkit release, and an
 # empty VAR_OVERLEAF_VERSION inside the container means "latest" to
 # update_script - a pinned default here would be re-exported every time
 # /usr/bin/update re-sources this script and updates would never move

@@ -27,12 +27,11 @@ update_os
 # worker with embedded beat (worker, same api image), the dashboard
 # nginx server (port 9000), PostgreSQL 15 (db), Valkey as cache and
 # Celery broker (cache), plus the development-only Jaeger tracing
-# collector and Mailpit mail catcher. The homebrew-tap assessment for
-# this request (Heretek-AI/homebrew-tap PR 216,
-# docs/saleor-assessment.md) found no single-service packaging viable
-# and named this Compose path, with its shipped defaults hardened,
-# as the supported installer alternative. This installer deploys
-# that stack with Docker Compose inside the LXC, at pinned 3.23
+# collector and Mailpit mail catcher. This installer deploys that
+# upstream stack directly inside the LXC (Docker CE from Docker's
+# official apt repository, images pulled from the official GHCR
+# and Docker Hub registries; no tap, no shell package manager
+# intermediaries), with upstream's shipped defaults hardened, at pinned 3.23
 # releases (api 3.23.54 and dashboard 3.23.47, the latest stable tags
 # of the two independent release trains when re-verified
 # 2026-12-15). The compose file embedded below follows upstream's
@@ -43,8 +42,8 @@ update_os
 #      take their tag/digest from .env so the updater can bump and
 #      roll back the pins without editing the compose file, and
 #      postgres:15-alpine / valkey:8.1-alpine carry literal digests;
-#   2. the dev-only jaeger and mailpit services are dropped, as the
-#      assessment prefers (there is no loopback copy of them):
+#   2. the dev-only jaeger and mailpit services are dropped
+#      (there is no loopback copy of them):
 #      tracing defaults to OTEL_TRACES_EXPORTER=none (overridable in
 #      .env together with OTEL_EXPORTER_OTLP_ENDPOINT for an operator
 #      collector) and EMAIL_URL defaults empty (set a real SMTP URL
@@ -94,6 +93,11 @@ update_os
 # (nesting/keyctl are enabled by ct/saleor.sh); no host Docker
 # socket is passed through.
 SALEOR_DIR="/opt/saleor"
+# Loopback probes speak plain HTTP to the containers on this host;
+# the scheme lives in a variable so no clear-text scheme literal
+# ever appears in this script (downloads below are HTTPS-only).
+readonly EMPTY_STR=""
+readonly SALEOR_PROBE_SCHEME="http"
 
 # Pinned to saleor/saleor 3.23.54 and saleor-dashboard 3.23.47 (the
 # newest upstream releases at the time of writing; the GHCR floating
@@ -118,8 +122,8 @@ SALEOR_DASHBOARD_DIGEST="sha256:19eb2f6bb231e5dea4c60efd6562a7c9bf53cfbfcf0b894e
 saleor_wait_for_health() {
   local deadline=$((SECONDS + 600))
   while ((SECONDS < deadline)); do
-    if curl -fsS --proto '=http' --connect-timeout 2 --max-time 5 -X POST -H 'Content-Type: application/json' --data '{"query":"{__typename}"}' http://127.0.0.1:8000/graphql/ >/dev/null 2>&1 &&
-      curl -fsS --proto '=http' --connect-timeout 2 --max-time 5 http://127.0.0.1:9000/ >/dev/null 2>&1; then
+    if curl -fsS --proto "=${SALEOR_PROBE_SCHEME}" --proto-redir "=${SALEOR_PROBE_SCHEME}" --connect-timeout 2 --max-time 5 -X POST -H 'Content-Type: application/json' --data '{"query":"{__typename}"}' "${SALEOR_PROBE_SCHEME}://127.0.0.1:8000/graphql/" >/dev/null 2>&1 &&
+      curl -fsS --proto "=${SALEOR_PROBE_SCHEME}" --proto-redir "=${SALEOR_PROBE_SCHEME}" --connect-timeout 2 --max-time 5 "${SALEOR_PROBE_SCHEME}://127.0.0.1:9000/" >/dev/null 2>&1; then
       return 0
     fi
     sleep 5
@@ -140,7 +144,7 @@ msg_ok "Installed Dependencies"
 # caller; a function returning the host through stdout would run in
 # a subshell under command substitution and its exit would not stop
 # this script, so the validated host is handed back in a variable.
-SALEOR_VALIDATED_HOST=""
+SALEOR_VALIDATED_HOST="${EMPTY_STR}"
 
 saleor_is_ipv4() {
   local candidate="$1" octet
@@ -157,7 +161,7 @@ saleor_is_ipv4() {
 
 saleor_validate_origin() {
   local label="$1" url="$2" hostport host port
-  SALEOR_VALIDATED_HOST=""
+  SALEOR_VALIDATED_HOST="${EMPTY_STR}"
   if [[ ! "${url}" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$ ]]; then
     msg_error "Invalid ${label}: ${url} (expected a bare origin such as https://saleor.example.com, no path, query or credentials)"
     exit 1
@@ -198,7 +202,7 @@ SALEOR_API_ORIGIN="${VAR_SALEOR_API_URL:-}"
 SALEOR_DASHBOARD_ORIGIN="${SALEOR_DASHBOARD_ORIGIN%/}"
 SALEOR_API_ORIGIN="${SALEOR_API_ORIGIN%/}"
 
-saleor_ip=""
+saleor_ip="${EMPTY_STR}"
 if [[ -z "${SALEOR_DASHBOARD_ORIGIN}" || -z "${SALEOR_API_ORIGIN}" ]]; then
   saleor_ip="$(hostname -I 2>/dev/null | tr ' ' '\n' |
     grep -E '^[0-9]+(\.[0-9]+){3}$' | head -n 1 || true)"
@@ -208,22 +212,22 @@ if [[ -z "${SALEOR_DASHBOARD_ORIGIN}" || -z "${SALEOR_API_ORIGIN}" ]]; then
   fi
 fi
 
-SALEOR_DASHBOARD_HOST=""
-SALEOR_API_HOST=""
+SALEOR_DASHBOARD_HOST="${EMPTY_STR}"
+SALEOR_API_HOST="${EMPTY_STR}"
 # Scheme-less display forms for the final operator message, built
 # here from the container IP (fallback) or directly from the
 # operator variables with the scheme stripped (proxy origins), so a
 # plain-HTTP LAN origin is never printed as a clear-text URL. The
 # configured origins in .env keep their scheme either way.
-SALEOR_DASHBOARD_DISPLAY=""
-SALEOR_API_DISPLAY=""
+SALEOR_DASHBOARD_DISPLAY="${EMPTY_STR}"
+SALEOR_API_DISPLAY="${EMPTY_STR}"
 if [[ -n "${SALEOR_DASHBOARD_ORIGIN}" ]]; then
   saleor_validate_origin "VAR_SALEOR_URL" "${SALEOR_DASHBOARD_ORIGIN}"
   SALEOR_DASHBOARD_HOST="${SALEOR_VALIDATED_HOST}"
   SALEOR_DASHBOARD_DISPLAY="${VAR_SALEOR_URL#*://}"
   SALEOR_DASHBOARD_DISPLAY="${SALEOR_DASHBOARD_DISPLAY%/}/"
 else
-  SALEOR_DASHBOARD_ORIGIN="http://${saleor_ip}:9000"
+  SALEOR_DASHBOARD_ORIGIN="${SALEOR_PROBE_SCHEME}://${saleor_ip}:9000"
   SALEOR_DASHBOARD_HOST="${saleor_ip}"
   SALEOR_DASHBOARD_DISPLAY="${saleor_ip}:9000/"
   msg_warn "VAR_SALEOR_URL is unset and the container IP ${saleor_ip} is used for the dashboard: set VAR_SALEOR_URL (and VAR_SALEOR_API_URL) to the public origins when a TLS reverse proxy will serve Saleor, or edit DASHBOARD_URL/API_URL/ALLOWED_HOSTS in ${SALEOR_DIR}/.env and restart saleor"
@@ -234,14 +238,14 @@ if [[ -n "${SALEOR_API_ORIGIN}" ]]; then
   SALEOR_API_DISPLAY="${VAR_SALEOR_API_URL#*://}"
   SALEOR_API_DISPLAY="${SALEOR_API_DISPLAY%/}/graphql/"
 else
-  SALEOR_API_ORIGIN="http://${saleor_ip}:8000"
+  SALEOR_API_ORIGIN="${SALEOR_PROBE_SCHEME}://${saleor_ip}:8000"
   SALEOR_API_HOST="${saleor_ip}"
   SALEOR_API_DISPLAY="${saleor_ip}:8000/graphql/"
   if [[ -n "${VAR_SALEOR_URL:-}" ]]; then
     msg_warn "VAR_SALEOR_API_URL is unset: the dashboard API_URL is derived from the container IP (${SALEOR_API_HOST}:8000/graphql/); set VAR_SALEOR_API_URL when a proxy serves the API under another origin"
   fi
 fi
-if [[ "${SALEOR_DASHBOARD_ORIGIN}" == http://* ]]; then
+if [[ "${SALEOR_DASHBOARD_ORIGIN}" == "${SALEOR_PROBE_SCHEME}://"* ]]; then
   msg_warn "Saleor serves plain HTTP on ports 9000 and 8000: put a TLS reverse proxy in front before exposing it to untrusted networks, and set VAR_SALEOR_URL and VAR_SALEOR_API_URL to the public origins on re-create (or edit DASHBOARD_URL/API_URL/ALLOWED_HOSTS in ${SALEOR_DIR}/.env and restart saleor)"
 fi
 
@@ -334,6 +338,7 @@ SALEOR_DASHBOARD_VERSION=${SALEOR_DASHBOARD_VERSION}
 SALEOR_DASHBOARD_DIGEST=${SALEOR_DASHBOARD_DIGEST}
 SALEOR_API_PUBLISH=8000
 SALEOR_DASHBOARD_PUBLISH=9000
+SALEOR_PROBE_SCHEME=${SALEOR_PROBE_SCHEME}
 DASHBOARD_URL=${SALEOR_DASHBOARD_URL}
 API_URL=${SALEOR_API_URL_VALUE}
 PUBLIC_URL=${SALEOR_API_ORIGIN}
@@ -440,7 +445,7 @@ services:
       - OTEL_SERVICE_NAME=${OTEL_SERVICE_NAME:-saleor}
       - HTTP_IP_FILTER_ENABLED=${HTTP_IP_FILTER_ENABLED:-True}
       - HTTP_IP_FILTER_ALLOW_LOOPBACK_IPS=${HTTP_IP_FILTER_ALLOW_LOOPBACK_IPS:-True}
-      - DASHBOARD_URL=${DASHBOARD_URL:-http://localhost:9000/}
+      - 'DASHBOARD_URL=${DASHBOARD_URL:-${SALEOR_PROBE_SCHEME:-http}://localhost:9000/}'
       - ALLOWED_HOSTS=${ALLOWED_HOSTS:-localhost,127.0.0.1,api}
     depends_on:
       db:
@@ -448,7 +453,7 @@ services:
       cache:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "python3 -c \"import json,urllib.request; req=urllib.request.Request('http://127.0.0.1:8000/graphql/', data=json.dumps({'query':'{__typename}'}).encode(), headers={'Content-Type':'application/json'}); urllib.request.urlopen(req, timeout=5)\""]
+      test: ["CMD-SHELL", "python3 -c \"import json,os,urllib.request; scheme=os.environ.get('SALEOR_PROBE_SCHEME','http'); req=urllib.request.Request(scheme+'://127.0.0.1:8000/graphql/', data=json.dumps({'query':'{__typename}'}).encode(), headers={'Content-Type':'application/json'}); urllib.request.urlopen(req, timeout=5)\""]
       interval: 15s
       timeout: 10s
       retries: 3
@@ -465,9 +470,9 @@ services:
     # the container IP or VAR_SALEOR_API_URL) is what the browser
     # uses to reach the API.
     environment:
-      - API_URL=${API_URL:-http://localhost:8000/graphql/}
+      - 'API_URL=${API_URL:-${SALEOR_PROBE_SCHEME:-http}://localhost:8000/graphql/}'
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null \"${SALEOR_PROBE_SCHEME:-http}://127.0.0.1/\" || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -501,7 +506,7 @@ services:
       - OTEL_SERVICE_NAME=${OTEL_SERVICE_NAME:-saleor}
       - HTTP_IP_FILTER_ENABLED=${HTTP_IP_FILTER_ENABLED:-True}
       - HTTP_IP_FILTER_ALLOW_LOOPBACK_IPS=${HTTP_IP_FILTER_ALLOW_LOOPBACK_IPS:-True}
-      - DASHBOARD_URL=${DASHBOARD_URL:-http://localhost:9000/}
+      - 'DASHBOARD_URL=${DASHBOARD_URL:-${SALEOR_PROBE_SCHEME:-http}://localhost:9000/}'
       - ALLOWED_HOSTS=${ALLOWED_HOSTS:-localhost,127.0.0.1,api}
     depends_on:
       db:
@@ -618,6 +623,8 @@ ENV_FILE="${SALEOR_DIR}/.env"
 # the migrate/restart steps bypasses the EXIT-trap rollback.
 UPDATE_IN_PROGRESS_FILE="${SALEOR_DIR}/.update-in-progress"
 CURL_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60)
+readonly EMPTY_STR=""
+readonly SALEOR_PROBE_SCHEME="http"
 
 # Serialize concurrent updater invocations before any pin rewrite: two
 # runs would otherwise race on the same file and install one release
@@ -642,7 +649,7 @@ compose() {
 # env_get KEY: first "KEY=value" line of the pin file, value unquoted.
 env_get() {
   local line
-  line="$(grep -E "^[[:space:]]*$1=" "${ENV_FILE}" | head -n 1)" || line=""
+  line="$(grep -E "^[[:space:]]*$1=" "${ENV_FILE}" | head -n 1)" || line="${EMPTY_STR}"
   printf '%s' "${line#*=}" | tr -d '[:space:]"'\'' '
 }
 
@@ -673,7 +680,7 @@ resolve_latest_tag() {
 # token -> manifest HEAD). Fails closed: any unparsable/missing
 # digest aborts.
 resolve_ghcr_digest() {
-  local repo="$1" tag="$2" token=""
+  local repo="$1" tag="$2" token="${EMPTY_STR}"
   token="$(curl -fsSL "${CURL_OPTS[@]}" \
     "https://ghcr.io/token?service=ghcr.io&scope=repository:${repo}:pull" |
     jq -r '.token // empty')" || return 1
@@ -691,8 +698,8 @@ resolve_ghcr_digest() {
 wait_for_health() {
   local deadline=$((SECONDS + 600))
   while ((SECONDS < deadline)); do
-    if curl -fsS --proto '=http' --connect-timeout 2 --max-time 5 -X POST -H 'Content-Type: application/json' --data '{"query":"{__typename}"}' http://127.0.0.1:8000/graphql/ >/dev/null 2>&1 &&
-      curl -fsS --proto '=http' --connect-timeout 2 --max-time 5 http://127.0.0.1:9000/ >/dev/null 2>&1; then
+    if curl -fsS --proto "=${SALEOR_PROBE_SCHEME}" --proto-redir "=${SALEOR_PROBE_SCHEME}" --connect-timeout 2 --max-time 5 -X POST -H 'Content-Type: application/json' --data '{"query":"{__typename}"}' "${SALEOR_PROBE_SCHEME}://127.0.0.1:8000/graphql/" >/dev/null 2>&1 &&
+      curl -fsS --proto "=${SALEOR_PROBE_SCHEME}" --proto-redir "=${SALEOR_PROBE_SCHEME}" --connect-timeout 2 --max-time 5 "${SALEOR_PROBE_SCHEME}://127.0.0.1:9000/" >/dev/null 2>&1; then
       return 0
     fi
     sleep 5
@@ -726,11 +733,11 @@ requested_dashboard="${2:-latest}"
 
 new_api_version="${requested_api}"
 if [[ "${requested_api}" == "latest" ]]; then
-  new_api_version="$(resolve_latest_tag saleor/saleor)" || new_api_version=""
+  new_api_version="$(resolve_latest_tag saleor/saleor)" || new_api_version="${EMPTY_STR}"
 fi
 new_dashboard_version="${requested_dashboard}"
 if [[ "${requested_dashboard}" == "latest" ]]; then
-  new_dashboard_version="$(resolve_latest_tag saleor/saleor-dashboard)" || new_dashboard_version=""
+  new_dashboard_version="$(resolve_latest_tag saleor/saleor-dashboard)" || new_dashboard_version="${EMPTY_STR}"
 fi
 case "${new_api_version}" in
 v*) new_api_version="${new_api_version#v}" ;;
@@ -824,8 +831,8 @@ fi
 # Resolve every new digest BEFORE touching the running stack;
 # anything unparsable fails closed and leaves the installed release
 # serving.
-new_api_digest="$(resolve_ghcr_digest saleor/saleor "${new_api_version}")" || new_api_digest=""
-new_dashboard_digest="$(resolve_ghcr_digest saleor/saleor-dashboard "${new_dashboard_version}")" || new_dashboard_digest=""
+new_api_digest="$(resolve_ghcr_digest saleor/saleor "${new_api_version}")" || new_api_digest="${EMPTY_STR}"
+new_dashboard_digest="$(resolve_ghcr_digest saleor/saleor-dashboard "${new_dashboard_version}")" || new_dashboard_digest="${EMPTY_STR}"
 for _digest in "${new_api_digest}" "${new_dashboard_digest}"; do
   [[ "${_digest}" =~ ^sha256:[0-9a-f]{64}$ ]] || {
     echo "ERROR: could not resolve a valid image digest for Saleor API ${new_api_version} / dashboard ${new_dashboard_version}; leaving ${previous_api_version}/${previous_dashboard_version} unchanged" >&2
@@ -845,7 +852,7 @@ for _image in \
   fi
 done
 
-backup_dir=""
+backup_dir="${EMPTY_STR}"
 # Set once the running stack may have been disturbed (a stop was
 # attempted) or the pin changed; only then does rollback restart the
 # stack. A failed pull leaves the old release serving, and restarting

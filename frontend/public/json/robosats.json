@@ -38,7 +38,7 @@
       "type": "info"
     },
     {
-      "text": "Coordinator deliberately NOT included: upstream's supported coordinator (RoboSats/robosats-deploy) is a fifteen-plus-service stack in Tor's network namespace - Django, PostgreSQL, Redis, Celery, Bitcoin Core and a funded mainnet LND/CLN node (federation minimums: 6M sats capacity, 3 channels, a direct channel to the DevFund node) whose wallet the coordinator spends from, plus dispute-resolution and jurisdiction duties for the operator ('Sats at risk'). That is a regulated, funds-at-risk operator role, so this installer never deploys it and offers no opt-in flag: run it manually on a VM per https://github.com/RoboSats/robosats-deploy if you accept that role. The homebrew-tap assessment records why there is also no tap formula (Heretek-AI/homebrew-tap PR 242, docs/robosats-assessment.md).",
+      "text": "Coordinator deliberately NOT included: upstream's supported coordinator (RoboSats/robosats-deploy) is a fifteen-plus-service stack in Tor's network namespace - Django, PostgreSQL, Redis, Celery, Bitcoin Core and a funded mainnet LND/CLN node (federation minimums: 6M sats capacity, 3 channels, a direct channel to the DevFund node) whose wallet the coordinator spends from, plus dispute-resolution and jurisdiction duties for the operator ('Sats at risk'). That is a regulated, funds-at-risk operator role, so this installer never deploys it and offers no opt-in flag: run it manually on a VM per https://github.com/RoboSats/robosats-deploy if you accept that role. There is intentionally no coordinator opt-in variable here.",
       "type": "warning"
     },
     {

@@ -1068,18 +1068,18 @@
     },
     "distributed-llama": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "7d27fae053a384825e6ed6e7c159a76856e84a79",
       "ct_script": "ct/distributed-llama.sh",
       "frontend_json": "frontend/public/json/distributed-llama.json",
       "install_script": "install/distributed-llama-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "FAIL_BUILD",
+      "tested_at": "2026-12-26T05:49:08Z",
+      "uses_homebrew_tap": false
     },
     "dmarc-report-viewer": {
       "classification": "heretek-exclusive",

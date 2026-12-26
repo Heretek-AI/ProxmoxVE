@@ -1429,17 +1429,17 @@
     },
     "fider": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "fb199789c39675f58234673f2974262f5b7fda7f",
       "ct_script": "ct/fider.sh",
       "frontend_json": "frontend/public/json/fider.json",
       "install_script": "install/fider-install.sh",
       "kind": "app",
-      "lane": null,
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
+      "status": "FAIL_OTHER",
+      "tested_at": "2026-12-26T04:55:20Z",
       "uses_homebrew_tap": false
     },
     "filegator": {

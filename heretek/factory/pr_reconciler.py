@@ -622,6 +622,128 @@ def mark_needs_human(repo: str, number: int, reason: str, token: str) -> None:
         LOG.warning("failed commenting on #%s: %s", number, exc)
 
 
+def sync_deployed_manifest(
+    repo: str,
+    token: str,
+    path: Path,
+    *,
+    refresh_status: bool = True,
+) -> bool:
+    """Fetch ``main``'s manifest and atomically update the deployed local copy."""
+    payload = _github_rest(
+        "GET", f"/repos/{repo}/contents/{MANIFEST_PATH}?ref=main", token=token
+    )
+    if not isinstance(payload, dict) or payload.get("encoding") != "base64":
+        raise RuntimeError("GitHub contents API did not return base64 manifest")
+    raw = base64.b64decode(str(payload.get("content") or ""))
+    json.loads(raw)  # validate before replacing deployed manifest
+    path = Path(path)
+    if path.is_file() and path.read_bytes() == raw:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp.{os.getpid()}")
+    tmp.write_bytes(raw)
+    os.replace(tmp, path)
+    if refresh_status:
+        try:
+            subprocess.run(
+                ["systemctl", "start", "--no-block", "factory-status.service"],
+                capture_output=True,
+                timeout=15,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            LOG.warning("status service trigger failed: %s", exc)
+    return True
+
+
+def ensure_dashboard_pr(
+    *,
+    repo: str,
+    token: str,
+    cache_dir: Path,
+    remote_url: str,
+    main_sha: str,
+    dry_run: bool = False,
+) -> dict[str, Any] | None:
+    """Open a repair PR when main's dashboard files drift from its manifest."""
+    ok, err = ensure_mirror(Path(cache_dir), remote_url, token)
+    if not ok:
+        return {"error": f"repo cache fetch failed: {err}"}
+    root = Path(tempfile.mkdtemp(prefix="dashboard-check-", dir=str(Path(cache_dir).parent)))
+    work = root / "work"
+    try:
+        rc, out = _git(
+            ["--git-dir", str(cache_dir), "worktree", "add", "--detach", "-q", str(work), main_sha],
+            timeout=180,
+        )
+        if rc != 0:
+            return {"error": f"worktree add failed: {out.strip()[-300:]}"}
+        generator = work / "heretek" / "dashboard" / "generate_status.py"
+        rc, out = _run_cmd([sys.executable, str(generator), "--from-manifest"], cwd=work, timeout=180)
+        if rc != 0:
+            return {"error": f"dashboard generation failed: {out.strip()[-300:]}"}
+        rc, porcelain = _git(["status", "--porcelain", "-uall"], cwd=work)
+        if rc != 0:
+            return {"error": "git status failed"}
+        changed = sorted(
+            {
+                line[3:].strip().split(" -> ")[-1]
+                for line in porcelain.splitlines()
+                if len(line) >= 4 and line[3:].strip()
+            }
+        )
+        if not changed:
+            return None
+        if not set(changed).issubset(DASHBOARD_PATHS):
+            return {"error": "unexpected dashboard drift paths: " + ", ".join(changed)}
+        if dry_run:
+            return {"would_create": changed}
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S") + "-" + os.urandom(2).hex()
+        branch = f"factory/dashboard-refresh-{stamp}"
+        rc, out = _git(["checkout", "-q", "-b", branch], cwd=work)
+        if rc != 0:
+            return {"error": f"branch create failed: {out.strip()[-300:]}"}
+        rc, out = _git(["add", "--", *DASHBOARD_PATHS], cwd=work)
+        if rc != 0:
+            return {"error": f"git add failed: {out.strip()[-300:]}"}
+        rc, out = _git(
+            ["commit", "--signoff", "-q", "-m", "chore(status): refresh dashboard from manifest"],
+            cwd=work,
+            env=_bot_git_env(),
+        )
+        if rc != 0:
+            return {"error": f"dashboard commit failed: {out.strip()[-300:]}"}
+        rc, out = _git(
+            ["push", "-q", remote_url, f"HEAD:refs/heads/{branch}"],
+            cwd=work,
+            env=_push_env(token),
+            timeout=300,
+        )
+        if rc != 0:
+            return {"error": f"dashboard push failed: {out.strip()[-400:]}"}
+        pr = _github_rest(
+            "POST",
+            f"/repos/{repo}/pulls",
+            payload={
+                "head": branch,
+                "base": "main",
+                "title": "chore(status): refresh dashboard from manifest",
+                "body": "Automated dashboard repair from main manifest; merge train will land it.",
+            },
+            token=token,
+        )
+        return {
+            "pr": pr.get("number") if isinstance(pr, dict) else None,
+            "url": pr.get("html_url") if isinstance(pr, dict) else None,
+            "branch": branch,
+            "files": changed,
+        }
+    finally:
+        _git(["--git-dir", str(cache_dir), "worktree", "remove", "--force", str(work)])
+        shutil.rmtree(root, ignore_errors=True)
+
+
 def reconcile_prs(
     repo: str,
     token: str,
@@ -634,34 +756,28 @@ def reconcile_prs(
     open_prs = fetch_open_factory_prs(repo=repo, token=token)
     summary: dict[str, Any] = {"open_prs": len(open_prs), "action": "idle"}
 
-    active: list[dict[str, Any]] = []
-    for pr in open_prs:
-        branch = str((pr.get("head") or {}).get("ref") or "")
-        if branch.startswith("factory/dashboard-refresh"):
-            summary.setdefault("closed_dashboard_prs", []).append(pr.get("number"))
-            if not dry_run:
-                try:
-                    _github_rest(
-                        "PATCH",
-                        f"/repos/{repo}/pulls/{pr['number']}",
-                        payload={"state": "closed"},
-                        token=token,
-                    )
-                except Exception as exc:  # noqa: BLE001
-                    LOG.warning("failed closing dashboard PR #%s: %s", pr.get("number"), exc)
-            continue
-        active.append(pr)
-        if len(active) >= 20:
-            break
-
-    if not active:
-        return summary
+    active: list[dict[str, Any]] = [pr for pr in open_prs if isinstance(pr, dict)]
+    if len(active) > 20:
+        active = active[:20]
 
     required = fetch_required_contexts(repo, token)
     main_ref = _github_rest("GET", f"/repos/{repo}/git/ref/heads/main", token=token)
     main_sha = str((main_ref.get("object") or {}).get("sha") or "")
     if len(main_sha) != 40:
         return {**summary, "action": "error", "error": "could not resolve main SHA"}
+
+    if not active:
+        repaired = ensure_dashboard_pr(
+            repo=repo,
+            token=token,
+            cache_dir=cache_dir,
+            remote_url=remote_url,
+            main_sha=main_sha,
+            dry_run=dry_run,
+        )
+        if repaired:
+            summary["dashboard_repair"] = repaired
+        return summary
 
     for pr in sorted(active, key=lambda item: (str(item.get("created_at") or ""), int(item.get("number") or 0))):
         number = int(pr["number"])
@@ -850,12 +966,6 @@ def run_once(
     manifest_path: Path | None = None,
     dry_run: bool = False,
 ) -> dict[str, Any]:
-    manifest: dict[str, Any] = {"apps": {}}
-    if manifest_path is not None and Path(manifest_path).is_file():
-        try:
-            manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            LOG.warning("failed reading manifest %s: %s", manifest_path, exc)
     pr_summary = reconcile_prs(
         repo,
         token,
@@ -863,6 +973,18 @@ def run_once(
         remote_url=remote_url,
         dry_run=dry_run,
     )
+    manifest_synced = False
+    if manifest_path is not None and not dry_run:
+        try:
+            manifest_synced = sync_deployed_manifest(repo, token, Path(manifest_path), refresh_status=True)
+        except Exception as exc:  # noqa: BLE001 - sync failure must not break labels
+            LOG.warning("deployed manifest sync failed: %s", exc)
+    manifest: dict[str, Any] = {"apps": {}}
+    if manifest_path is not None and Path(manifest_path).is_file():
+        try:
+            manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            LOG.warning("failed reading manifest %s: %s", manifest_path, exc)
     label_summary = reconcile_issue_labels(
         repo,
         token,
@@ -873,6 +995,7 @@ def run_once(
     summary = {
         "generated_at": datetime.now(timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "prs": pr_summary,
+        "manifest_synced": manifest_synced,
         "labels": label_summary,
     }
     if not dry_run:

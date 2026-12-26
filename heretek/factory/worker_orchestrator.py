@@ -528,16 +528,9 @@ def _finalize_passing_candidate(
     pr_url = out.strip().splitlines()[-1] if out.strip() else branch
     result["pr"] = pr_url
 
-    merge_rc, merge_out = _run_cmd(
-        ["gh", "pr", "merge", "--repo", GITHUB_REPO, "--auto", "--squash", pr_url],
-        timeout=120,
-        cwd=str(clone_dir),
-        env=gh_env,
-    )
-    if merge_rc != 0:
-        LOG.warning("gh pr merge --auto --squash failed for %s rc=%s: %s", pr_url, merge_rc, merge_out.strip()[-300:])
-        result["pr_auto_merge_error"] = merge_out.strip()[-500:]
-
+    # Merge is owned by factory-pr-reconciler (merge train), which refreshes
+    # the branch and dashboard before merging.  Never arm GitHub auto-merge
+    # here: it would bypass dashboard regeneration on already-green PRs.
     return result
 
 
@@ -1008,10 +1001,6 @@ def _finalize_agent_fix_batch(
     if rc != 0:
         return {"pr": None, "pr_blocker": f"batch gh pr create failed rc={rc}: {out.strip()[-400:]}", "candidate_sha": final_sha or None, "apps": applied_apps}
     pr_url = out.strip().splitlines()[-1] if out.strip() else branch
-    _run_cmd(
-        ["gh", "pr", "merge", "--repo", GITHUB_REPO, "--auto", "--squash", pr_url],
-        cwd=str(integration), env=gh_env, timeout=120,
-    )
     return {"pr": pr_url, "pr_blocker": None, "candidate_sha": final_sha or None, "apps": applied_apps}
 
 

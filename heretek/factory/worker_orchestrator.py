@@ -308,6 +308,32 @@ def _transport_bundle_to_shard(bundle: str, branch: str, stamp: str, lane: str) 
     )
 
 
+DETAP_FAILURE_STATUS_RE = re.compile(r"^FAIL_[A-Z0-9_]+$")
+
+
+def _select_detapped_fallback_attempt(report: dict[str, Any]) -> dict[str, Any] | None:
+    """Return the last gated, tap-free failed attempt suitable for a detap PR.
+
+    A detapped candidate whose exact-SHA gate failed is still useful: merging
+    it removes the homebrew-tap dependency and records the honest FAIL_*
+    status so the normal failure backlog (agent_fix) can take over.
+    """
+    for attempt in reversed(report.get("attempts") or []):
+        if not isinstance(attempt, dict):
+            continue
+        cls = str(attempt.get("classification") or "")
+        if not DETAP_FAILURE_STATUS_RE.fullmatch(cls) or cls == "FAIL_DETAP":
+            continue
+        if attempt.get("tap_references"):
+            continue
+        if not attempt.get("candidate_sha") or not attempt.get("clone_dir"):
+            continue
+        if not attempt.get("gate"):
+            continue
+        return attempt
+    return None
+
+
 def _finalize_passing_candidate(
     *,
     app: str,
@@ -317,8 +343,15 @@ def _finalize_passing_candidate(
     manifest: dict[str, Any],
     issue_number: int | None = None,
     source_issue: int | None = None,
+    final_status: str = "PASS",
+    gate_reason: str | None = None,
 ) -> dict[str, Any]:
-    """On gate PASS: update manifest, re-bundle, push directly to GitHub, open PR + enable auto-merge."""
+    """Finalize a gated candidate: update manifest, re-bundle, push, open PR + auto-merge.
+
+    ``final_status`` defaults to ``PASS``; the detap fallback passes the
+    exact-SHA failure classification so a tap-free candidate can still land
+    with an honest ``FAIL_*`` status.
+    """
     clone_dir = Path(prepared["clone_dir"])
     branch = str(prepared["branch"])
     stamp = str(prepared["stamp"])
@@ -362,7 +395,7 @@ def _finalize_passing_candidate(
             if head_out.strip():
                 gated_sha = head_out.strip().splitlines()[-1]
 
-        entry["status"] = "PASS"
+        entry["status"] = final_status
         entry["needs_detap"] = False
         entry["uses_homebrew_tap"] = False
         entry["lane"] = lane
@@ -377,6 +410,10 @@ def _finalize_passing_candidate(
         add_rc, add_out = _run_cmd(["git", "add", "heretek/manifest.json"], cwd=str(clone_dir), timeout=60)
         if add_rc != 0:
             raise RuntimeError(f"git add manifest failed: {add_out.strip()[-300:]}")
+        if final_status == "PASS":
+            manifest_msg = f"chore(manifest): record {app} PASS after exact-SHA gate"
+        else:
+            manifest_msg = f"chore(manifest): record {app} {final_status} after detap rebuild"
         commit_rc, commit_out = _run_cmd(
             [
                 "git",
@@ -384,7 +421,7 @@ def _finalize_passing_candidate(
                 "--signoff",
                 "-q",
                 "-m",
-                f"chore(manifest): record {app} PASS after exact-SHA gate",
+                manifest_msg,
             ],
             cwd=str(clone_dir),
             env=_bot_git_env(),
@@ -432,20 +469,34 @@ def _finalize_passing_candidate(
     gh_env = os.environ.copy()
     gh_env["GH_TOKEN"] = token
     closes_line = f"Closes #{effective_issue}\n\n" if effective_issue is not None else ""
-    pr_title = (
-        f"feat(ct): add {app} (#{effective_issue})"
-        if kind == "build_from_issue" and effective_issue is not None
-        else f"fix(factory): {kind} {app}"
-    )
-    pr_body = (
-        f"{closes_line}"
-        "Automated factory candidate gated on exact-SHA PASS in Proxmox.\n\n"
-        f"- Gated candidate SHA: `{gated_sha or result.get('candidate_sha')}`\n"
-        f"- Final head SHA: `{result.get('candidate_sha')}`\n"
-        f"- Lane: `{lane}`\n"
-        "- Gate: fresh LXC install + service/port probe + update_script on nested PVE shard\n"
-        "- Pre-gate: `bash -n` + `shellcheck` + `test_manifest.py` + zero homebrew-tap references\n"
-    )
+    if kind == "build_from_issue" and effective_issue is not None:
+        pr_title = f"feat(ct): add {app} (#{effective_issue})"
+    elif final_status == "PASS":
+        pr_title = f"fix(factory): {kind} {app}"
+    else:
+        pr_title = f"fix(factory): detap {app} (gate {final_status}, backlog for agent_fix)"
+    if final_status == "PASS":
+        gate_summary = (
+            "Automated factory candidate gated on exact-SHA PASS in Proxmox.\n\n"
+            f"- Gated candidate SHA: `{gated_sha or result.get('candidate_sha')}`\n"
+            f"- Final head SHA: `{result.get('candidate_sha')}`\n"
+            f"- Lane: `{lane}`\n"
+            "- Gate: fresh LXC install + service/port probe + update_script on nested PVE shard\n"
+            "- Pre-gate: `bash -n` + `shellcheck` + `test_manifest.py` + zero homebrew-tap references\n"
+        )
+    else:
+        reason_line = f"- Gate failure: `{gate_reason or final_status}`\n" if (gate_reason or final_status) else ""
+        gate_summary = (
+            "Automated factory detap baseline: homebrew-tap references removed and pre-gate passed, "
+            f"but the exact-SHA Proxmox gate failed with `{final_status}`.\n\n"
+            f"- Gated candidate SHA: `{gated_sha or result.get('candidate_sha')}`\n"
+            f"- Final head SHA: `{result.get('candidate_sha')}`\n"
+            f"- Lane: `{lane}`\n"
+            f"{reason_line}"
+            "- Manifest records the honest FAIL_* status; the app enters the agent_fix backlog.\n"
+            "- Pre-gate: `bash -n` + `shellcheck` + `test_manifest.py` + zero homebrew-tap references\n"
+        )
+    pr_body = f"{closes_line}{gate_summary}"
     rc, out = _run_cmd(
         [
             "gh",
@@ -1091,6 +1142,10 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
         if prepared.get("classification") != "CANDIDATE" or not prepared.get("candidate_sha"):
             return attempt
         candidate_sha = str(prepared["candidate_sha"])
+        attempt["branch"] = str(prepared.get("branch") or "")
+        attempt["stamp"] = str(prepared.get("stamp") or "")
+        attempt["clone_dir"] = str(prepared.get("clone_dir") or "")
+        attempt["bundle"] = str(prepared.get("bundle") or "")
         if kind == "detap_rebuild":
             clone_dir = Path(str(prepared["clone_dir"]))
             hits = find_tap_references([clone_dir / f"ct/{app}.sh", clone_dir / f"install/{app}-install.sh"])
@@ -1212,10 +1267,46 @@ def build_workflows(hatchet: Hatchet) -> tuple[Any, Any, Any, Any, Any, Any]:
                 await run_with_retries_async(
                     report, attempt_fn, max_retries=input.max_retries, fail_status="FAIL_DETAP"
                 )
+                if report.get("status") != "PASS" and os.environ.get("FACTORY_DETAP_FALLBACK", "1") != "0":
+                    fb = _select_detapped_fallback_attempt(report)
+                    if fb is not None:
+                        prepared_fb = {
+                            "candidate_sha": fb.get("candidate_sha"),
+                            "branch": fb.get("branch"),
+                            "stamp": fb.get("stamp"),
+                            "bundle": fb.get("bundle"),
+                            "bundle_path": fb.get("bundle"),
+                            "clone_dir": fb.get("clone_dir"),
+                        }
+                        try:
+                            fin = await asyncio.to_thread(
+                                _finalize_passing_candidate,
+                                app=app,
+                                kind="detap_rebuild",
+                                prepared=prepared_fb,
+                                lane=input.lane,
+                                manifest=manifest,
+                                final_status=str(fb.get("classification")),
+                                gate_reason=str(fb.get("error") or fb.get("classification")),
+                            )
+                            report["detapped_failure_status"] = fb.get("classification")
+                            report["detapped_gate_candidate_sha"] = fb.get("candidate_sha")
+                            report["pr"] = fin.get("pr")
+                            report["pr_blocker"] = fin.get("pr_blocker")
+                            if fin.get("candidate_sha"):
+                                report["candidate_sha"] = fin.get("candidate_sha")
+                        except Exception as exc:  # noqa: BLE001 - fallback bookkeeping must not hide failure report
+                            report["pr_blocker"] = (
+                                f"detap fallback finalize failed: {type(exc).__name__}: {exc}"
+                            )
                 report["report_path"] = _write_report(report, "detap_rebuild")
                 LOG.info(
-                    "detap_rebuild app=%s status=%s candidate=%s pr=%s",
-                    app, report["status"], report.get("candidate_sha"), report.get("pr"),
+                    "detap_rebuild app=%s status=%s candidate=%s pr=%s detapped_failure=%s",
+                    app,
+                    report["status"],
+                    report.get("candidate_sha"),
+                    report.get("pr"),
+                    report.get("detapped_failure_status"),
                 )
                 return report
 

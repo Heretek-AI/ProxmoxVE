@@ -41,6 +41,10 @@
       "type": "info"
     },
     {
+      "text": "The install runs the official Hermes installer (https://hermes-agent.nousresearch.com/install.sh) from Nous Research and proceeds unattended by default. Set var_external_installer=no to require an interactive confirmation before the external installer runs.",
+      "type": "info"
+    },
+    {
       "text": "Includes Docker Engine, Buildx, Compose v2, passwordless sudo for the hermes user, and X11/input libraries required by cua-driver.",
       "type": "info"
     },

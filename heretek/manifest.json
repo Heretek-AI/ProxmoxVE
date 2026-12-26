@@ -6736,6 +6736,21 @@
       "status": "PASS",
       "tested_at": "2026-12-25T11:43:00Z",
       "uses_homebrew_tap": false
+    },
+    "apache-zeppelin": {
+      "classification": "heretek-exclusive",
+      "scope": "heretek-exclusive",
+      "kind": "app",
+      "ct_script": "ct/apache-zeppelin.sh",
+      "install_script": "install/apache-zeppelin-install.sh",
+      "frontend_json": "frontend/public/json/apache-zeppelin.json",
+      "needs_detap": false,
+      "uses_homebrew_tap": false,
+      "status": "UNTESTED",
+      "lane": null,
+      "commit_sha": null,
+      "tested_at": null,
+      "source_issue": 524
     }
   },
   "classification_values": [

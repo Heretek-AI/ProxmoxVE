@@ -39,6 +39,14 @@
     "status": "PASS",
     "tested_at": "2026-12-25T20:17:14Z"
   },
+  "ads-b-multi-portal-feeder": {
+    "classification": "PASS",
+    "commit_sha": "23398e98cfddc811a0b09139161e8e2a5ec96bd4",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-25T23:05:49Z"
+  },
   "adsb-feeder-image": {
     "classification": "PASS",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -94,6 +102,14 @@
     "needs_detap": false,
     "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T07:15:20Z"
+  },
+  "alby-hub": {
+    "classification": "PASS",
+    "commit_sha": "c69609d48ad4e557f62d0c063c851574bfa21e26",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-25T23:03:23Z"
   },
   "albyhub": {
     "classification": "FAIL_TRANSIENT_5XX",
@@ -399,6 +415,14 @@
     "status": "PASS",
     "tested_at": "2026-12-25T07:36:49Z"
   },
+  "corteza-crm": {
+    "classification": "PASS",
+    "commit_sha": "4c9453999c0d037e07a01cb28fcaeb714cece755",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T00:33:54Z"
+  },
   "crawlab": {
     "classification": "UNTESTED",
     "commit_sha": null,
@@ -439,6 +463,14 @@
     "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T07:39:24Z"
   },
+  "cyberchef": {
+    "classification": "PASS",
+    "commit_sha": "46766781393482772019ed5b19e4c630e9d87bcc",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-25T22:42:51Z"
+  },
   "cyberpanel": {
     "classification": "FAIL_PROBE",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -463,6 +495,14 @@
     "status": "PASS",
     "tested_at": "2026-12-25T07:45:07Z"
   },
+  "dashlit": {
+    "classification": "PASS",
+    "commit_sha": "f6094adba14d141caec71db20a55ee8891579b46",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T02:46:28Z"
+  },
   "dashy": {
     "classification": "PASS",
     "commit_sha": "9638f8706e43b0d5c4ed98a92ff5c5fd5de8ac4f",
@@ -470,6 +510,14 @@
     "needs_detap": false,
     "status": "PASS",
     "tested_at": "2026-12-25T22:35:08Z"
+  },
+  "davis": {
+    "classification": "PASS",
+    "commit_sha": "fea0d5a3e7fbb877d7360c47e7c63e3bfb0e756f",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T03:05:31Z"
   },
   "ddev": {
     "classification": "PASS",
@@ -536,12 +584,12 @@
     "tested_at": "2026-12-25T07:46:19Z"
   },
   "docusaurus": {
-    "classification": "UNTESTED",
-    "commit_sha": null,
-    "lane": null,
-    "needs_detap": true,
-    "status": "UNTESTED",
-    "tested_at": null
+    "classification": "PASS",
+    "commit_sha": "ffc5414dd671764fb52cc07ce38df483274aa207",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-25T23:24:23Z"
   },
   "dograh": {
     "classification": "PASS",
@@ -654,6 +702,14 @@
     "needs_detap": true,
     "status": "UNTESTED",
     "tested_at": null
+  },
+  "every-gauzy": {
+    "classification": "PASS",
+    "commit_sha": "40479b51465d7353e5a029bdb2e1d5742a6cfd08",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T01:42:20Z"
   },
   "exo": {
     "classification": "FAIL_OTHER",
@@ -1039,6 +1095,14 @@
     "status": "PASS",
     "tested_at": "2026-12-25T08:37:03Z"
   },
+  "hrfee-jfa-go": {
+    "classification": "PASS",
+    "commit_sha": "157d077f975bfed95f5b745cf1fb3cdf2406cd4f",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-25T23:43:32Z"
+  },
   "huginn": {
     "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -1302,6 +1366,14 @@
     "needs_detap": false,
     "status": "PASS",
     "tested_at": "2026-12-25T09:00:48Z"
+  },
+  "komga-kavita-metadata-fetcher": {
+    "classification": "PASS",
+    "commit_sha": "71d4d75eab3e139f499d054e0a7e2b0ee3a033eb",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T01:03:30Z"
   },
   "kratos": {
     "classification": "FAIL_OTHER",
@@ -2319,6 +2391,14 @@
     "status": "FAIL_OTHER",
     "tested_at": "2026-12-25T10:20:48Z"
   },
+  "ps3-net-server": {
+    "classification": "PASS",
+    "commit_sha": "27f8a7a0b232508a1dfe2532eac42c659096a1a5",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T02:35:14Z"
+  },
   "ps3netsrv": {
     "classification": "PASS",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -2398,6 +2478,14 @@
     "needs_detap": false,
     "status": "FAIL_UPDATE",
     "tested_at": "2026-12-25T10:42:10Z"
+  },
+  "raspberrymatic": {
+    "classification": "PASS",
+    "commit_sha": "cb5096c7d9fc7e69a1e80ca35a53387438b7d529",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T00:38:29Z"
   },
   "re-agent": {
     "classification": "FAIL_OTHER",
@@ -2663,6 +2751,14 @@
     "status": "PASS",
     "tested_at": "2026-12-25T10:55:54Z"
   },
+  "simplex-xftp-server": {
+    "classification": "PASS",
+    "commit_sha": "24f266cbaad523a129635cd989e7d7b3d00599ac",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-25T21:33:10Z"
+  },
   "siyuan": {
     "classification": "FAIL_OTHER",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -2815,6 +2911,14 @@
     "status": "PASS",
     "tested_at": "2026-12-25T11:05:07Z"
   },
+  "suwayomi-server": {
+    "classification": "PASS",
+    "commit_sha": "ee3499e12d016864cfe1b019f92d7cd344c17777",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T00:04:09Z"
+  },
   "swarmui": {
     "classification": "PASS",
     "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -2886,6 +2990,14 @@
     "needs_detap": false,
     "status": "PASS",
     "tested_at": "2026-12-25T11:12:26Z"
+  },
+  "theengs-bluetooth-proxy": {
+    "classification": "PASS",
+    "commit_sha": "af7549390d6454c5602684d3b8d48d44f18e7984",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T02:06:15Z"
   },
   "theengs-gateway": {
     "classification": "PASS",
@@ -3070,6 +3182,14 @@
     "needs_detap": false,
     "status": "PASS",
     "tested_at": "2026-12-25T11:29:05Z"
+  },
+  "vdo-ninja": {
+    "classification": "PASS",
+    "commit_sha": "af23b618796c329fd554383ea1d06c20a785c341",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-25T23:36:50Z"
   },
   "venus-os": {
     "classification": "PASS",

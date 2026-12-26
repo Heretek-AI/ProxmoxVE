@@ -2480,7 +2480,7 @@
     },
     "keila": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "404354ab9c7bf5d3802f30ec4e266a83794a2e9a",
       "ct_script": "ct/keila.sh",
       "frontend_json": "frontend/public/json/keila.json",
       "install_script": "install/keila-install.sh",
@@ -2489,8 +2489,8 @@
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
+      "status": "FAIL_OTHER",
+      "tested_at": "2026-12-26T05:09:54Z",
       "uses_homebrew_tap": false
     },
     "kener": {

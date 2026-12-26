@@ -1,10 +1,10 @@
 # E2E Matrix Status
 
 - **Exact commit:** `8310b12dc674a05ae18e690c08ce5b1ebe679f76` (plus per-app exact-SHA pilot commits in table)
-- **Tested at (UTC):** `2026-12-26T19:34:12Z`
-- **Tracked coverage:** 445/445 heretek-exclusive apps
-- **Tested:** 445/445 (308 PASS / 137 FAIL) · **Untested:** 0
-- **Lanes:** fast=349, slow=96
+- **Tested at (UTC):** `2026-12-26T20:34:33Z`
+- **Tracked coverage:** 448/448 heretek-exclusive apps
+- **Tested:** 448/448 (311 PASS / 137 FAIL) · **Untested:** 0
+- **Lanes:** fast=352, slow=96
 
 Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 `pve-test-slow` (153) passes; static checks never count as PASS.
@@ -13,7 +13,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 
 | Category | Count |
 | :--- | ---: |
-| `PASS` | 308 |
+| `PASS` | 311 |
 | `FAIL_OTHER` | 84 |
 | `FAIL_TIMEOUT` | 10 |
 | `FAIL_UPDATE` | 10 |
@@ -44,6 +44,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `akvorado` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:15:20Z |
 | `alby-hub` | PASS | `PASS` | no | `c69609d48ad4e557f62d0c063c851574bfa21e26` | fast | 2026-12-25T23:03:23Z |
 | `albyhub` | PASS | `PASS` | no | `8310b12dc674a05ae18e690c08ce5b1ebe679f76` | fast | 2026-12-26T07:16:46Z |
+| `alexandrie` | PASS | `PASS` | no | `fac79a94a38f0f5e0036cc48d68476f396d46f88` | fast | 2026-12-26T20:14:10Z |
 | `apache-superset` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:15:53Z |
 | `appsmith` | PASS | `PASS` | no | `844578e37fd4439e9518f4fbe73c487762db8347` | fast | 2026-12-26T12:49:04Z |
 | `appwrite` | FAIL_UPDATE | `FAIL_UPDATE` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T07:18:14Z |
@@ -376,6 +377,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `scrob` | PASS | `PASS` | no | `5dd06e257426822911c60017ed793e5453aaa730` | fast | 2026-12-26T12:49:04Z |
 | `seafile` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T10:48:42Z |
 | `seafile-pro` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T10:50:02Z |
+| `security-onion` | PASS | `PASS` | no | `7baaf2f1aa6443bb49bd86379cd078cf4a77f43d` | fast | 2026-12-26T20:04:26Z |
 | `senaite` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T10:49:33Z |
 | `sentry` | FAIL_APT | `FAIL_APT` | no | `8310b12dc674a05ae18e690c08ce5b1ebe679f76` | fast | 2026-12-26T07:25:01Z |
 | `shadowbroker` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T10:53:28Z |
@@ -399,6 +401,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `spotdl` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T11:02:03Z |
 | `spotisub` | FAIL_SYSTEMD | `FAIL_SYSTEMD` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T11:04:15Z |
 | `spotweb` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T11:04:40Z |
+| `start9` | PASS | `PASS` | no | `e5bd95198711dcbf575fb23e6332acc70a4d8b28` | fast | 2026-12-26T20:34:33Z |
 | `steve` | FAIL_PROBE | `FAIL_PROBE` | no | `d06fb2d1a13ac568a6ee300a0b9d1f303989af17` | fast | 2026-12-26T06:12:17Z |
 | `stork` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T11:04:06Z |
 | `strata` | FAIL_STDIN | `FAIL_STDIN` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T11:03:40Z |

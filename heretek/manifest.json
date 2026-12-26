@@ -226,6 +226,21 @@
       "tested_at": "2026-12-26T07:16:46Z",
       "uses_homebrew_tap": false
     },
+    "alexandrie": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "fac79a94a38f0f5e0036cc48d68476f396d46f88",
+      "ct_script": "ct/alexandrie.sh",
+      "frontend_json": "frontend/public/json/alexandrie.json",
+      "install_script": "install/alexandrie-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 448,
+      "status": "PASS",
+      "tested_at": "2026-12-26T20:14:10Z",
+      "uses_homebrew_tap": false
+    },
     "apache-superset": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
@@ -5215,6 +5230,21 @@
       "source_issue": null,
       "status": "PASS",
       "tested_at": "2026-12-25T10:50:02Z",
+      "uses_homebrew_tap": false
+    },
+    "security-onion": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "7baaf2f1aa6443bb49bd86379cd078cf4a77f43d",
+      "ct_script": "ct/security-onion.sh",
+      "frontend_json": "frontend/public/json/security-onion.json",
+      "install_script": "install/security-onion-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 452,
+      "status": "PASS",
+      "tested_at": "2026-12-26T20:04:26Z",
       "uses_homebrew_tap": false
     },
     "senaite": {

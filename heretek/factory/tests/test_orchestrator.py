@@ -619,3 +619,34 @@ def test_orchestrator_agent_fix_batch_dry_run() -> None:
     assert payload["apps"] == ["beta", "alpha"]
     assert payload["batch_size"] == 2
     assert set(payload["goals"]) == {"beta", "alpha"}
+
+
+def test_previous_build_failure_context_uses_latest_gate_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    (runs / "demo-build_from_issue-1.json").write_text(
+        json.dumps({
+            "status": "FAIL_PROBE",
+            "attempts": [{
+                "classification": "FAIL_PROBE",
+                "candidate_sha": "b" * 40,
+                "lane": "fast",
+                "gate": {"classification": "FAIL_PROBE", "commit_sha": "b" * 40, "lane": "fast"},
+            }],
+        }),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(wo, "RUNS_DIR", runs)
+    calls: list[tuple[str, str, str]] = []
+
+    def fake_fetch(app: str, sha: str, lane: str) -> str:
+        calls.append((app, sha, lane))
+        return "probe failed on port 8080"
+
+    monkeypatch.setattr(wo, "_fetch_log_excerpt", fake_fetch)
+    ctx = wo._previous_build_failure_context("demo")
+    assert "FAIL_PROBE" in ctx
+    assert "probe failed on port 8080" in ctx
+    assert calls == [("demo", "b" * 40, "fast")]

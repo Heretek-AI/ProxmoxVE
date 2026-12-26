@@ -1234,17 +1234,17 @@
     },
     "enshrouded": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "ca0f1643c881b8c976dcbe4dc9eca256ddf6bddc",
       "ct_script": "ct/enshrouded.sh",
       "frontend_json": "frontend/public/json/enshrouded.json",
       "install_script": "install/enshrouded-install.sh",
       "kind": "app",
-      "lane": "slow",
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
+      "status": "PASS",
+      "tested_at": "2026-12-26T04:51:19Z",
       "uses_homebrew_tap": false
     },
     "ente-io": {

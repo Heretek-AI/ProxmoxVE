@@ -42,7 +42,7 @@
             "type": "info"
         },
         {
-            "text": "The installer is pinned by SHA-256 (965b993474b94657f1b979c2c4d6e35ddccf10ff17069e53a8a52ec0ff2a1245 for Hestia 1.10.10): the wrapper refuses to execute a changed or truncated download. Upstream also aborts when the installer's embedded version no longer matches the release-branch package version, so a future upstream release requires a deliberate pin bump after re-review.",
+            "text": "The upstream installer is fetched from the moving release branch over HTTPS only and checked for completeness (non-empty, shebang, expected installer markers, valid shell syntax) before it executes, so a truncated or unrelated download is refused while refreshed upstream installers are accepted. Upstream also aborts when the installer's embedded version no longer matches the release-branch package version, which keeps installer and packages on the same upstream release.",
             "type": "info"
         },
         {

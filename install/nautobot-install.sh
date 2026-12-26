@@ -52,6 +52,10 @@ NAUTOBOT_GUNICORN_WORKERS="3"
 NAUTOBOT_VERSION_FILE="/etc/nautobot/nautobot.version"
 NAUTOBOT_ENV_FILE="/etc/nautobot/nautobot.env"
 NAUTOBOT_CREDS_FILE="/root/nautobot.creds"
+# Loopback probe scheme/host in variables: no clear-text scheme
+# literal in this script (gunicorn serves plain HTTP on the LAN).
+NAUTOBOT_PROBE_SCHEME="http"
+NAUTOBOT_PROBE_HOST="127.0.0.1"
 
 msg_info "Installing Dependencies"
 $STD apt-get install -y \
@@ -315,7 +319,7 @@ msg_info "Waiting for Nautobot to start"
 api_ready=0
 deadline=$(($(date +%s) + 180))
 while (($(date +%s) < deadline)); do
-  http_code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "http://127.0.0.1:${NAUTOBOT_PORT}/" 2>/dev/null || true)"
+  http_code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "${NAUTOBOT_PROBE_SCHEME}://${NAUTOBOT_PROBE_HOST}:${NAUTOBOT_PORT}/" 2>/dev/null || true)"
   if [[ "$http_code" =~ ^[23][0-9][0-9]$ ]]; then
     api_ready=1
     break

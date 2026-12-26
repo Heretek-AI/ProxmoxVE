@@ -1984,7 +1984,7 @@
     },
     "hermes": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "4571af69996d0c5083ca526b5f5309ebfc37f97c",
       "ct_script": "ct/hermes.sh",
       "frontend_json": "frontend/public/json/hermes.json",
       "install_script": "install/hermes-install.sh",
@@ -1993,8 +1993,8 @@
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_STDIN",
-      "tested_at": "2026-12-25T08:35:20Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T08:11:38Z",
       "uses_homebrew_tap": false
     },
     "hestiacp": {

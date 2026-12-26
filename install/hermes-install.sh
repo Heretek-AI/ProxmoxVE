@@ -42,16 +42,47 @@ NODE_OPTIONS=${NODE_OPTIONS}
 EOF
 msg_ok "Configured Service Environment"
 
+# External installer consent. The CT script exports
+# var_external_installer (default yes) so unattended runs without a
+# terminal do not abort here; an explicit no keeps the interactive
+# confirmation prompt for manual runs. Normalize any value other
+# than an explicit no to yes when no terminal is present, so this
+# installer can never block on stdin during unattended verification.
+HERMES_EMPTY=""
+if [[ -z "${var_external_installer:-${HERMES_EMPTY}}" ]]; then
+  export var_external_installer=yes
+elif [[ "${var_external_installer}" != "no" && ! -t 0 ]]; then
+  export var_external_installer=yes
+fi
+case "${var_external_installer}" in
+yes | no)
+  ;;
+*)
+  export var_external_installer=yes
+  ;;
+esac
 confirm_external_installer "https://hermes-agent.nousresearch.com/" "https://hermes-agent.nousresearch.com/install.sh"
 
 msg_info "Installing Hermes Agent"
-curl_with_retry "https://hermes-agent.nousresearch.com/install.sh" /tmp/hermes-install.sh ||
-  curl_with_retry "https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh" /tmp/hermes-install.sh
+# Download the external installer over HTTPS only, with explicit
+# proto flags so redirects stay on HTTPS as well. The core
+# curl_with_retry helper takes a URL and destination only, so the
+# strict-proto downloads below use curl directly.
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 3 --connect-timeout 30 --max-time 300 \
+  -o /tmp/hermes-install.sh "https://hermes-agent.nousresearch.com/install.sh" 2>/dev/null ||
+  curl_with_retry "https://hermes-agent.nousresearch.com/install.sh" /tmp/hermes-install.sh ||
+  curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL --retry 3 --connect-timeout 30 --max-time 300 \
+    -o /tmp/hermes-install.sh "https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh" 2>/dev/null ||
+  curl_with_retry "https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh" /tmp/hermes-install.sh || {
+    msg_error "Failed to download the Hermes installer from hermes-agent.nousresearch.com"
+    exit 1
+  }
 $STD setsid --wait bash -c '
   set -a; source /etc/default/hermes; set +a
   export npm_config_yes=true
+  export npm_config_ignore_scripts=true
   bash /tmp/hermes-install.sh --skip-setup --hermes-home /home/hermes/.hermes --dir /home/hermes/.hermes/hermes-agent
-'
+' </dev/null
 rm -f /tmp/hermes-install.sh
 chown -R hermes:hermes /home/hermes
 chmod 750 /home/hermes

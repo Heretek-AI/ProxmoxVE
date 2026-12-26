@@ -216,16 +216,13 @@ def test_finalize_passing_candidate_commits_pushes_and_creates_pr(
     expected_b64 = base64.b64encode(b"x-access-token:fresh-token-123").decode("ascii")
     assert push_env.get("GIT_CONFIG_VALUE_0", "").lower() == f"authorization: basic {expected_b64}".lower()
 
-    # Verify gh pr create & gh pr merge --auto --squash with fresh GH_TOKEN.
+    # Verify gh pr create with fresh GH_TOKEN and no auto-merge (merge train owns merging).
     create_calls = [(argv, env) for argv, env in recorded_calls if argv[:3] == ["gh", "pr", "create"]]
     merge_calls = [(argv, env) for argv, env in recorded_calls if argv[:3] == ["gh", "pr", "merge"]]
     assert len(create_calls) == 1
     assert "--repo" in create_calls[0][0] and "Heretek-AI/ProxmoxVE" in create_calls[0][0]
     assert (create_calls[0][1] or {}).get("GH_TOKEN") == "fresh-token-123"
-    assert len(merge_calls) == 1
-    assert "--repo" in merge_calls[0][0] and "Heretek-AI/ProxmoxVE" in merge_calls[0][0]
-    assert "--auto" in merge_calls[0][0] and "--squash" in merge_calls[0][0]
-    assert (merge_calls[0][1] or {}).get("GH_TOKEN") == "fresh-token-123"
+    assert merge_calls == []
 
 
 def test_vmid_uses_9000_plus_slot() -> None:

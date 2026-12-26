@@ -295,3 +295,66 @@ def test_reconcile_pr_branch_reports_real_file_conflict(tmp_path: Path) -> None:
     )
     assert res["updated"] is False
     assert "changed on both main and PR" in str(res["conflict"])
+
+
+def test_sync_deployed_manifest_updates_only_on_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import base64
+
+    remote = _manifest({"alpha": _entry("PASS")})
+    raw = (json.dumps(remote, indent=2, sort_keys=True) + "\n").encode()
+    calls: list[tuple[str, str]] = []
+
+    def fake_rest(method: str, path: str, *, payload: Any = None, token: Any = None, **kwargs: Any) -> Any:
+        calls.append((method, path))
+        return {"encoding": "base64", "content": base64.b64encode(raw).decode("ascii")}
+
+    monkeypatch.setattr(rec, "_github_rest", fake_rest)
+    deployed = tmp_path / "deployed" / "manifest.json"
+    assert rec.sync_deployed_manifest("Heretek-AI/ProxmoxVE", "tok", deployed, refresh_status=False) is True
+    assert deployed.read_bytes() == raw
+    assert rec.sync_deployed_manifest("Heretek-AI/ProxmoxVE", "tok", deployed, refresh_status=False) is False
+    assert len(calls) == 2
+
+
+def test_ensure_dashboard_pr_opens_repair_pr_when_dashboard_stale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fx = _make_repo_fixture(tmp_path)
+    cache = tmp_path / "reconciler" / "repo-cache.git"
+    created: list[dict[str, Any]] = []
+
+    def fake_rest(method: str, path: str, *, payload: Any = None, token: Any = None, **kwargs: Any) -> Any:
+        if method == "POST" and path.endswith("/pulls"):
+            created.append(dict(payload or {}))
+            return {"number": 777, "html_url": "https://github.com/Heretek-AI/ProxmoxVE/pull/777"}
+        raise AssertionError(f"unexpected API call {method} {path}")
+
+    monkeypatch.setattr(rec, "_github_rest", fake_rest)
+    result = rec.ensure_dashboard_pr(
+        repo="Heretek-AI/ProxmoxVE",
+        token="",
+        cache_dir=cache,
+        remote_url=str(fx["origin"]),
+        main_sha=fx["main_sha"],
+    )
+    assert result is not None
+    assert created and created[0]["head"].startswith("factory/dashboard-refresh-")
+    assert created[0]["base"] == "main"
+    branch = created[0]["head"]
+    verify = tmp_path / "verify-dashboard"
+    _git(tmp_path, "clone", "-q", "-b", branch, str(fx["origin"]), str(verify))
+    _git(verify, "checkout", "-q", "-b", "main")
+    # Branch is based on main and contains regenerated dashboard for both apps.
+    status = json.loads((verify / "frontend" / "public" / "json" / "status.json").read_text(encoding="utf-8"))
+    assert set(status) == {"baseapp", "otherapp"}
+    # No PR should be opened when the dashboard already matches main.
+    status_sha = _git(verify, "rev-parse", "HEAD")
+    assert rec.ensure_dashboard_pr(
+        repo="Heretek-AI/ProxmoxVE",
+        token="",
+        cache_dir=cache,
+        remote_url=str(fx["origin"]),
+        main_sha=status_sha,
+    ) is None

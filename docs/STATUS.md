@@ -1,10 +1,10 @@
 # E2E Matrix Status
 
 - **Exact commit:** `8310b12dc674a05ae18e690c08ce5b1ebe679f76` (plus per-app exact-SHA pilot commits in table)
-- **Tested at (UTC):** `2026-12-26T21:51:35Z`
-- **Tracked coverage:** 452/452 heretek-exclusive apps
-- **Tested:** 452/452 (315 PASS / 137 FAIL) · **Untested:** 0
-- **Lanes:** fast=356, slow=96
+- **Tested at (UTC):** `2026-12-26T22:35:30Z`
+- **Tracked coverage:** 455/455 heretek-exclusive apps
+- **Tested:** 455/455 (318 PASS / 137 FAIL) · **Untested:** 0
+- **Lanes:** fast=359, slow=96
 
 Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 `pve-test-slow` (153) passes; static checks never count as PASS.
@@ -13,7 +13,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 
 | Category | Count |
 | :--- | ---: |
-| `PASS` | 315 |
+| `PASS` | 318 |
 | `FAIL_OTHER` | 84 |
 | `FAIL_TIMEOUT` | 10 |
 | `FAIL_UPDATE` | 10 |
@@ -186,6 +186,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `immich-power-tools` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T08:45:39Z |
 | `inbox-zero` | FAIL_TIMEOUT | `FAIL_TIMEOUT` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T08:49:26Z |
 | `initiative` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T08:46:59Z |
+| `initiative-native-server-package` | PASS | `PASS` | no | `2aac3fbfe89e7240ac41ff12f1b2750f850cf22c` | fast | 2026-12-26T22:34:11Z |
 | `intelowl` | PASS | `PASS` | no | `21f27c649e8eac359263e52b0a44e790f465b888` | fast | 2026-12-26T13:35:14Z |
 | `invoiceplane` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T08:49:32Z |
 | `invokeai` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T08:49:13Z |
@@ -225,6 +226,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `linuxgsm` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T09:07:26Z |
 | `littlelink` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T09:07:46Z |
 | `llamacpp` | FAIL_OTHER | `FAIL_OTHER` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T09:10:07Z |
+| `llm-gateway` | PASS | `PASS` | no | `3689a9b8e70045cff1684e2499cdefc49198bf18` | fast | 2026-12-26T22:35:30Z |
 | `llmgateway` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T09:14:20Z |
 | `local-deep-research` | FAIL_BUILD | `FAIL_BUILD` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T09:12:59Z |
 | `localrecall` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T09:10:49Z |
@@ -460,6 +462,7 @@ Status is `UNTESTED` until an exact-SHA run on `pve-test-fast` (152) or
 | `web-ui` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T11:32:01Z |
 | `webstudio` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T11:33:25Z |
 | `weewx` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T11:31:30Z |
+| `what-s-up-docker-wud` | PASS | `PASS` | no | `6dcfc78e4f969bf95e78ab371ef97c3e0d1e5c4c` | fast | 2026-12-26T22:04:34Z |
 | `whats-up-docker` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T11:30:55Z |
 | `whishper` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | fast | 2026-12-25T11:36:04Z |
 | `whisper-asr-webservice` | PASS | `PASS` | no | `2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6` | slow | 2026-12-25T11:32:10Z |

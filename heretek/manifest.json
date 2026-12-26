@@ -1997,6 +1997,21 @@
       "tested_at": "2026-12-25T08:36:09Z",
       "uses_homebrew_tap": false
     },
+    "hashicorp-vault": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "0889fa49dafb037694aab78a30916930655c297b",
+      "ct_script": "ct/hashicorp-vault.sh",
+      "frontend_json": "frontend/public/json/hashicorp-vault.json",
+      "install_script": "install/hashicorp-vault-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 165,
+      "status": "PASS",
+      "tested_at": "2026-12-26T16:03:54Z",
+      "uses_homebrew_tap": false
+    },
     "headphones": {
       "classification": "heretek-exclusive",
       "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",

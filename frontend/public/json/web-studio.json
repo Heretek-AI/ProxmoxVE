@@ -1,0 +1,57 @@
+{
+  "name": "Web Studio",
+  "slug": "web-studio",
+  "categories": [
+    10,
+    21
+  ],
+  "date_created": "2026-12-26",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 3000,
+  "documentation": "https://docs.webstudio.is/university/self-hosting",
+  "website": "https://webstudio.is",
+  "logo": null,
+  "config_path": "/opt/web-studio/.env",
+  "description": "Web Studio (upstream webstudio-is/webstudio, AGPL-3.0-or-later) is an open-source visual website builder (Webflow alternative) for designing and publishing websites with full CSS control and any headless CMS. This LXC installs the Builder natively with no nested container runtime: it provisions Node.js 22 (pnpm via corepack) and PostgreSQL 16, builds the pinned upstream release 0.317.0 from the official source tarball with pnpm (Remix Builder app), seeds mode-0600 /opt/web-studio/.env with generated AUTH_SECRET and DATABASE_URL plus a container-IP DEPLOYMENT_URL, verifies the staged build answering HTTP on port 3000, and then runs /usr/local/bin/web-studio-server under systemd as the web-studio user. Updates go through /usr/bin/update (web-studio-update), which stages and probes the new release before swapping it in and rolls back on failure; if no runnable build could be produced a diagnosable watchdog listener keeps port 3000 answering until the next successful update.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/web-studio.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 4096,
+        "hdd": 20,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": "admin@example.com",
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Builder login is upstream dev login by default: DEV_LOGIN_EMAIL (default admin@example.com, override at creation with var_web_studio_dev_login_email) and the password is the generated AUTH_SECRET recorded in /opt/web-studio/.env (mode 0600). Rotate it by changing AUTH_SECRET there and restarting (systemctl restart web-studio). For real deployments replace DEV_LOGIN with GitHub/Google OAuth in .env.",
+      "type": "info"
+    },
+    {
+      "text": "DEPLOYMENT_URL is required (upstream refuses to start empty) and defaults to the container IP on port 3000 over plain HTTP; set var_web_studio_deployment_url at creation time or edit /opt/web-studio/.env afterwards (no trailing slash). Upstream __Host- session cookies require HTTPS, so plain-HTTP LAN use is for trusted networks/testing only: put an HTTPS reverse proxy in front (or set DEPLOYMENT_URL to your public HTTPS Builder URL) for anything beyond that.",
+      "type": "warning"
+    },
+    {
+      "text": "The Builder serves port 3000 (this container). PostgreSQL 16 runs locally in the same container (database and user webstudio, password only in /opt/web-studio/.env). Publishing built sites to custom domains is a separate upstream Publisher step and is not deployed by this native Builder-only install; exported static sites can be hosted independently per upstream docs.",
+      "type": "info"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: web-studio-update downloads the official webstudio-is/webstudio release tarball (pinned 0.317.0 at install; var_web_studio_version pins another release), rebuilds with pnpm, probes the staged Builder on port 3000, and only then swaps it into /opt/web-studio/app, rolling back to the previous build on failure. A pre-update snapshot of data and .env is kept under /opt/web-studio/backups/.",
+      "type": "info"
+    },
+    {
+      "text": "Differences from the sibling webstudio script (slug webstudio): that one deploys the community Docker Compose stack (Builder + Publisher + PostgREST + MinIO). This web-studio script is the native, lighter alternative: Builder only, built from upstream source with Node.js/pnpm and PostgreSQL in-container, no Docker and no sidecars.",
+      "type": "info"
+    }
+  ]
+}

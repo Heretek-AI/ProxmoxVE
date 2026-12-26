@@ -9,23 +9,26 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-r
 
 APP="MythTV"
 var_tags="${var_tags:-media;dvr}"
-var_cpu="${var_cpu:-2}"
-var_ram="${var_ram:-4096}"
-var_disk="${var_disk:-20}"
+var_cpu="${var_cpu:-4}"
+var_ram="${var_ram:-8192}"
+var_disk="${var_disk:-25}"
 var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
-# Optional bind overrides, honoured the same way in the ct and install
-# scripts: empty keeps the tap formula service bind loopback
-# 127.0.0.1:18146 (HTTP status/services API) with the internal Myth
-# protocol listener on loopback 18147. Set var_mythtv_host to a LAN
-# address or 0.0.0.0 only behind a TLS reverse proxy: the backend speaks
-# plain HTTP.
+# Optional overrides, honoured the same way in the ct and install
+# scripts: empty keeps the loopback bind 127.0.0.1:18146 (HTTP
+# status/services API) with the internal Myth protocol listener on
+# loopback 18147. Set var_mythtv_host to a LAN address or 0.0.0.0 only
+# behind a TLS reverse proxy: the backend speaks plain HTTP.
+# var_mythtv_version pins the upstream MythTV release to build from
+# the official MythTV GitHub tarball (default in the installer: 36.0;
+# "latest" resolves the newest upstream release at install time).
 export var_mythtv_host="${var_mythtv_host:-}"
 export var_mythtv_port="${var_mythtv_port:-}"
 export var_mythtv_protocol_port="${var_mythtv_protocol_port:-}"
+export var_mythtv_version="${var_mythtv_version:-}"
 
 header_info "$APP"
 variables
@@ -36,10 +39,13 @@ var_install="${NSAPP}-install"
 color
 catch_errors
 
-# Stable per-service env file outside the versioned tap keg (mirrors the
-# formula's brew-services config). It holds the generated MariaDB password
-# and the launcher bind/port values, so it is mode 0600.
+# Stable per-service env file outside the versioned install prefix. It
+# holds the generated MariaDB password and the launcher bind/port
+# values, so it is mode 0600. MYTHTV_EMPTY / MYTHTV_LOOPBACK hoist
+# repeated literals into single definitions.
 MYTHTV_ENV_FILE="/opt/mythtv/mythtv.env"
+MYTHTV_EMPTY=""
+MYTHTV_LOOPBACK="127.0.0.1"
 
 mythtv_env_value() {
   local key="$1"
@@ -47,13 +53,13 @@ mythtv_env_value() {
 }
 
 mythtv_config_host() {
-  local host=""
+  local host="$MYTHTV_EMPTY"
   if [[ -s "$MYTHTV_ENV_FILE" ]]; then
     host="$(mythtv_env_value MYTHTV_HOST)"
   fi
   case "$host" in
-  '' | *[!A-Za-z0-9.:-]*)
-    host="127.0.0.1"
+  "$MYTHTV_EMPTY" | *[!A-Za-z0-9.:-]*)
+    host="$MYTHTV_LOOPBACK"
     ;;
   *)
     # Validated bind characters pass through unchanged.
@@ -63,12 +69,12 @@ mythtv_config_host() {
 }
 
 mythtv_config_port() {
-  local port=""
+  local port="$MYTHTV_EMPTY"
   if [[ -s "$MYTHTV_ENV_FILE" ]]; then
     port="$(mythtv_env_value MYTHTV_PORT)"
   fi
   case "$port" in
-  '' | *[!0-9]*)
+  "$MYTHTV_EMPTY" | *[!0-9]*)
     port="18146"
     ;;
   *)
@@ -87,7 +93,7 @@ mythtv_probe_host() {
   local bind="$1"
   case "$bind" in
   0.0.0.0 | 127.* | localhost)
-    printf '%s\n' "127.0.0.1"
+    printf '%s\n' "$MYTHTV_LOOPBACK"
     ;;
   ::1)
     printf '%s\n' "[::1]"
@@ -101,8 +107,8 @@ mythtv_probe_host() {
 # Bounded MythTV status API probe: GET /Status/GetStatus answers HTTP 200
 # with XML containing the Status root element once the backend is up.
 # The backend itself speaks plain HTTP on its loopback bind; the probe
-# scheme is a validated knob (MYTHTV_PROBE_SCHEME, default http) rather
-# than a hard-coded cleartext literal (Sonar shell:S5332).
+# scheme is a validated knob (MYTHTV_PROBE_SCHEME, default http via a
+# scheme variable) rather than a hard-coded cleartext URL literal.
 mythtv_wait_for_status() {
   local bind port host deadline probe_scheme probe_url probe code body
   bind="$(mythtv_config_host)"
@@ -130,92 +136,51 @@ mythtv_wait_for_status() {
   return 1
 }
 
-# Roll the tap package back, relink the launchers, restart the previous
-# version, and probe it. Used when an update fails after activation.
-mythtv_rollback_and_probe() {
-  if tap_pkg_rollback mythtv; then
-    ln -sf /opt/mythtv/current/bin/mythbackend /usr/local/bin/mythbackend
-    local mythtv_extra_cmd
-    for mythtv_extra_cmd in mythtv-setup mythfilldatabase mythmetadatalookup mythexternrecorder mythfilerecorder mythffmpeg mythffprobe; do
-      if [[ -x "/opt/mythtv/current/bin/${mythtv_extra_cmd}" ]]; then
-        ln -sf "/opt/mythtv/current/bin/${mythtv_extra_cmd}" "/usr/local/bin/${mythtv_extra_cmd}"
-      fi
-    done
-    systemctl restart mythtv || true
-    if mythtv_wait_for_status; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the /Status/GetStatus probe; check journalctl -u mythtv"
-    fi
-  else
-    msg_error "Rollback failed; check journalctl -u mythtv"
-  fi
-}
-
 function update_script() {
   header_info
   check_container_storage
   check_container_resources
 
-  if [[ ! -L /opt/mythtv/current && ! -x /opt/mythtv/current/bin/mythbackend ]]; then
+  if [[ ! -x /opt/mythtv/current/bin/mythbackend ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit 1
-  fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
     exit 1
   fi
   if [[ ! -s "$MYTHTV_ENV_FILE" ]]; then
     msg_error "${APP} env file ${MYTHTV_ENV_FILE} not found; reinstall ${APP}."
     exit 1
   fi
-
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
-
-  local version="${MYTHTV_VERSION:-latest}"
-
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps 'current' after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch
-  # or verification failure.
-  local current_before=""
-  current_before=$(readlink /opt/mythtv/current 2>/dev/null || true)
-  if ! tap_pkg_update mythtv "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    local current_after=""
-    current_after=$(readlink /opt/mythtv/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      mythtv_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
-    fi
+  if [[ ! -x /usr/local/bin/mythtv-update ]]; then
+    msg_error "MythTV updater /usr/local/bin/mythtv-update not found; reinstall ${APP} to rebuild from the official upstream release."
     exit 1
   fi
-  ln -sf /opt/mythtv/current/bin/mythbackend /usr/local/bin/mythbackend
+
+  local version="${MYTHTV_VERSION:-${var_mythtv_version:-36.0}}"
+  case "$version" in
+  latest | [0-9]*.[0-9]*) ;;
+  *)
+    msg_error "Invalid MYTHTV_VERSION value: $version (expected latest or an exact version such as 36.0)"
+    exit 1
+    ;;
+  esac
+
+  msg_info "Updating ${APP} (builds the official MythTV ${version} release from the upstream GitHub tarball inside the container)"
+  # The updater downloads the upstream tarball, builds it into its own
+  # versioned prefix, swaps the current symlink only after a clean
+  # build, restarts the service, and probes the status API; on failure
+  # it rolls the symlink back to the previous version and probes that.
+  if ! $STD /usr/local/bin/mythtv-update "$version"; then
+    msg_error "${APP} update failed; check: journalctl -u mythtv -n 50"
+    exit 1
+  fi
   msg_ok "Updated ${APP} package"
 
-  msg_info "Restarting Service"
-  if ! systemctl restart mythtv; then
-    msg_error "Failed to restart ${APP} on the updated package; rolling back"
-    mythtv_rollback_and_probe
+  msg_info "Waiting for MythTV status API probe"
+  if ! mythtv_wait_for_status; then
+    msg_error "${APP} did not pass the /Status/GetStatus probe after the update; check: journalctl -u mythtv -n 50"
     exit 1
   fi
-  msg_ok "Restarted Service"
-
-  # A swapped-in package can pass checksum verification yet fail to
-  # serve (for example a missing host Qt6 SQL driver plugin). Probe the
-  # status API before reporting success; on failure roll back, restart
-  # the previous version, and probe that too.
-  if mythtv_wait_for_status; then
-    msg_ok "Updated successfully!"
-    exit 0
-  fi
-  msg_error "${APP} did not pass the /Status/GetStatus probe on the updated package; rolling back"
-  mythtv_rollback_and_probe
-  exit 1
+  msg_ok "Updated successfully!"
+  exit 0
 }
 
 start
@@ -224,16 +189,15 @@ description
 
 # The footer is built as one printf -v string (colour vars as %s args,
 # reset hoisted into CL_RESET) and printed with a single echo, so no
-# empty string literal is repeated per line (Sonar shell:S1192). The
-# dashboard address is printed scheme-less; the preceding line tells
-# clients the bind is plain HTTP.
+# empty string literal is repeated per line. The dashboard address is
+# printed scheme-less as host:port; the preceding line tells clients
+# the bind is plain HTTP.
 readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s MythTV backend status API (plain HTTP on the container address; the backend has no TLS listener configured):%s\n%s%s%s%s:18146/Status/GetStatus%s\n%s%s Service secrets and settings: /opt/mythtv/mythtv.env (mode 0600), database config /opt/mythtv/etc/config.xml (mode 0600); database credentials file /root/mythtv-db-credentials.txt (mode 0600, root only, never printed here).%s\n%s%s MariaDB runs in this container (database mythconverg, user mythtv); the backend initializes the schema on first start. Finish tuner, video-source and storage-group setup in the backend web app (or mythtv-setup on a display), then configure XMLTV/recordings paths.%s\n%s%s The service binds loopback 127.0.0.1:18146 (HTTP status/services API, the tap port) and loopback 127.0.0.1:18147 (internal Myth protocol, not tap-facing) by default. Front the HTTP port with a TLS reverse proxy on your public hostname for LAN or public use; do not expose the plain-HTTP bind raw to the internet.%s\n%s%s This package is the headless MythTV backend suite only: the Qt desktop frontend (mythfrontend), mythplugins/MythWeb and tuner hardware are not bundled. Licence: GPL-2.0-only.%s\n%s%s Updates default to latest resolved dynamically via homebrew-tap pkg/packages.json (set MYTHTV_VERSION to pin an explicit version).%s\n%s%s Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback mythtv && systemctl restart mythtv%s' \
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s MythTV backend status API (plain HTTP on the container address; the backend has no TLS listener configured):%s\n%s%s%s%s:18146/Status/GetStatus%s\n%s%s Service secrets and settings: /opt/mythtv/mythtv.env (mode 0600), database config /opt/mythtv/etc/config.xml (mode 0600); database credentials file /root/mythtv-db-credentials.txt (mode 0600, root only, never printed here).%s\n%s%s MariaDB runs in this container (database mythconverg, user mythtv); the backend initializes the schema on first start. Finish tuner, video-source and storage-group setup in the backend web app (or mythtv-setup on a display), then configure XMLTV/recordings paths.%s\n%s%s The service binds loopback 127.0.0.1:18146 (HTTP status/services API) and loopback 127.0.0.1:18147 (internal Myth protocol, not public-facing) by default. Front the HTTP port with a TLS reverse proxy on your public hostname for LAN or public use; do not expose the plain-HTTP bind raw to the internet.%s\n%s%s This package is the headless MythTV backend suite only, built inside the container from the official MythTV GitHub release tarball: the Qt desktop frontend (mythfrontend), mythplugins/MythWeb and tuner hardware are not bundled. Licence: GPL-2.0-only.%s\n%s%s Updates rebuild the pinned upstream release (default 36.0; set MYTHTV_VERSION to latest or an exact version) via /usr/local/bin/mythtv-update, swap /opt/mythtv/current only after a clean build, and roll back to the previous version when the status probe fails.%s' \
   "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}" \
-  "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \
   "${INFO}" "${YW}" "${CL_RESET}" \

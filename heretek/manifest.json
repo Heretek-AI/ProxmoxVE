@@ -4032,17 +4032,17 @@
     },
     "opsi": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "abf27d5a0a53977843e4c87c1fd0aaf065a8294d",
       "ct_script": "ct/opsi.sh",
       "frontend_json": "frontend/public/json/opsi.json",
       "install_script": "install/opsi-install.sh",
       "kind": "app",
-      "lane": "slow",
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
+      "status": "FAIL_OTHER",
+      "tested_at": "2026-12-26T05:48:46Z",
       "uses_homebrew_tap": false
     },
     "orbitpage": {

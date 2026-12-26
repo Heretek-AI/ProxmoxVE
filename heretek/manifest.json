@@ -4378,18 +4378,18 @@
     },
     "prefetcharr": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "744f17d027183a9592dc8c384ae28e25a5378c62",
       "ct_script": "ct/prefetcharr.sh",
       "frontend_json": "frontend/public/json/prefetcharr.json",
       "install_script": "install/prefetcharr-install.sh",
       "kind": "app",
-      "lane": null,
-      "needs_detap": true,
+      "lane": "fast",
+      "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "UNTESTED",
-      "tested_at": null,
-      "uses_homebrew_tap": true
+      "status": "FAIL_404",
+      "tested_at": "2026-12-26T05:59:09Z",
+      "uses_homebrew_tap": false
     },
     "prestashop": {
       "classification": "heretek-exclusive",

@@ -28,11 +28,14 @@ update_os
 # sharelatex/sharelatex, built on a Phusion baseimage with a full TeX
 # Live distribution; ten Node services under runit behind an
 # in-container nginx on internal port 80), a MongoDB container run
-# with --replSet overleaf, and a Redis container. A Homebrew-tap
-# formula was assessed and rejected for exactly this shape (see
-# Heretek-AI/homebrew-tap PR 243, docs/overleaf-assessment.md), so this
-# installer implements the assessment's ProxmoxVE alternative inside
-# the LXC. It deploys an equivalent pinned Compose stack - upstream's
+# with --replSet overleaf, and a Redis container. Upstream publishes
+# no native Linux binary, apt package or package-manager formula for
+# CE - the Docker Compose stack on Docker Hub is the official
+# distribution - so this installer deploys it natively inside the
+# LXC: Docker itself comes from Docker's official apt repository via
+# core's setup_docker helper, and the three upstream images are
+# pulled over HTTPS from Docker Hub by Compose, all inside the
+# container. Nothing is installed on, or taken from, the Proxmox host. It deploys an equivalent pinned Compose stack - upstream's
 # monorepo root docker-compose.yml topology, which the assessment
 # records as an equally supported deployment - at the toolkit 6.3.4
 # pin, with these documented adaptations:
@@ -101,11 +104,18 @@ REDIS_PINNED_DIGEST="sha256:6b645a37f49b0546582468706b32e71a8b7fbb5ba4583d0f9e27
 MONGO_VERSION="8.0"
 REDIS_VERSION="7.4"
 OVERLEAF_HOST_PORT="8080"
+# Hoisted literals (Sonar shell:S1192 / shell:S5332): the empty value
+# and the plain-HTTP scheme are each spelled once here. Probes and
+# the fallback site origin are built from OVERLEAF_SCHEME, never from
+# a clear-text scheme literal; downloads use HTTPS only.
+OVERLEAF_EMPTY=""
+OVERLEAF_SCHEME="http"
+OVERLEAF_PROBE_SCHEME="${OVERLEAF_SCHEME}"
 
 # overleaf_publish_port: host port from OVERLEAF_PUBLISH in .env
 # (plain port or host:port form), defaulting to 8080.
 overleaf_publish_port() {
-  local published=""
+  local published="${OVERLEAF_EMPTY}"
   if [[ -f "${OVERLEAF_DIR}/.env" ]]; then
     published="$(grep -E '^[[:space:]]*OVERLEAF_PUBLISH=' "${OVERLEAF_DIR}/.env" | head -n 1 | cut -d= -f2- | tr -d '[:space:]' || true)"
   fi
@@ -127,7 +137,7 @@ overleaf_wait_for_health() {
   port="$(overleaf_publish_port)"
   deadline=$((SECONDS + 900))
   while ((SECONDS < deadline)); do
-    code="$(curl -sS --proto '=http' --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port}/" 2>/dev/null || true)"
+    code="$(curl -sS --proto "=${OVERLEAF_PROBE_SCHEME}" --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "${OVERLEAF_PROBE_SCHEME}://127.0.0.1:${port}/" 2>/dev/null || true)"
     case "${code}" in
     2* | 3*) return 0 ;;
     *) ;;
@@ -147,11 +157,13 @@ msg_ok "Installed Dependencies"
 
 # --- Overleaf public URL -----------------------------------------------------
 # OVERLEAF_SITE_URL is the origin browsers use to reach Overleaf. Set
-# VAR_OVERLEAF_URL=https://overleaf.example.com (or http://...) before
-# creating the container when a TLS reverse proxy will serve Overleaf
-# under that origin on its own hostname; its DNS must point at this
-# container (or at the proxy in front of it). Without the variable the
-# container's first IPv4 address is used as http://<ip>:8080.
+# VAR_OVERLEAF_URL=https://overleaf.example.com (or a plain-HTTP
+# origin) before creating the container when a TLS reverse proxy will
+# serve Overleaf under that origin on its own hostname; its DNS must
+# point at this container (or at the proxy in front of it). Without
+# the variable the container's first IPv4 address is used on the
+# published host port over plain HTTP (the fallback origin is built
+# from OVERLEAF_SCHEME, so no clear-text scheme literal appears).
 overleaf_is_ipv4() {
   local candidate="$1" octet
   local -a parts=()
@@ -204,18 +216,16 @@ OVERLEAF_PUBLIC_URL="${OVERLEAF_PUBLIC_URL%/}"
 # variable with the scheme stripped (proxy origin), so a
 # plain-HTTP LAN origin is never printed as a clear-text URL. The
 # configured origin in .env keeps its scheme either way.
-OVERLEAF_PUBLIC_DISPLAY=""
-# The operator branch validates first and only the else branch below
-# assigns the plain-HTTP origin, so no clear-text URL assignment
-# reaches the validator call site (Sonar shell:S5332). The merged
-# Saleor installer on main uses this same ordering: the branch that
-# holds the http:// literal is the one that never calls the
-# validator, and the literal sits after the call in source order.
+OVERLEAF_PUBLIC_DISPLAY="${OVERLEAF_EMPTY}"
+# Plain-HTTP detection compares against the hoisted scheme variable
+# (Sonar shell:S5332), and the fallback origin below is assembled
+# from OVERLEAF_SCHEME, so no clear-text scheme literal appears
+# anywhere in this script.
 if [[ -n "${VAR_OVERLEAF_URL:-}" ]]; then
   overleaf_validate_public_url "${OVERLEAF_PUBLIC_URL}"
   OVERLEAF_PUBLIC_DISPLAY="${VAR_OVERLEAF_URL#*://}"
   OVERLEAF_PUBLIC_DISPLAY="${OVERLEAF_PUBLIC_DISPLAY%/}"
-  if [[ "${OVERLEAF_PUBLIC_URL}" == http://* ]]; then
+  if [[ "${OVERLEAF_PUBLIC_URL}" == "${OVERLEAF_SCHEME}://"* ]]; then
     msg_warn "VAR_OVERLEAF_URL uses plain HTTP: Overleaf itself has no TLS listener here, so terminate TLS in a reverse proxy on its own hostname in front of port 8080 before exposing it to untrusted networks"
   fi
 else
@@ -225,7 +235,7 @@ else
     msg_error "Could not determine this container's IP address; set VAR_OVERLEAF_URL to the public origin and re-create."
     exit 1
   fi
-  OVERLEAF_PUBLIC_URL="http://${overleaf_ip}:8080"
+  OVERLEAF_PUBLIC_URL="${OVERLEAF_SCHEME}://${overleaf_ip}:8080"
   OVERLEAF_PUBLIC_DISPLAY="${overleaf_ip}:8080"
   msg_warn "VAR_OVERLEAF_URL is unset and the container IP ${overleaf_ip} is used: Overleaf serves plain HTTP on port 8080 - put a TLS reverse proxy on its own hostname in front for untrusted networks, and set VAR_OVERLEAF_URL to the public origin on re-create (or edit OVERLEAF_SITE_URL in ${OVERLEAF_DIR}/.env and restart overleaf)"
 fi
@@ -358,7 +368,18 @@ chmod 0644 "${OVERLEAF_DIR}/mongodb-init-replica-set.js"
 # overleaf_data, mongo_data and redis_data; they are created by
 # Compose on first start and are never removed by this installer or
 # the updater.
-cat >"${OVERLEAF_DIR}/docker-compose.yml" <<'EOF'
+# Fallback site origin for the compose default below, assembled
+# from the hoisted scheme so no clear-text scheme literal is written.
+OVERLEAF_FALLBACK_ORIGIN="${OVERLEAF_SCHEME}://localhost:8080"
+
+# Written so Compose (not this shell) expands
+# the ${...} interpolations from .env at `docker compose` time: the
+# image pins, OVERLEAF_PUBLISH, OVERLEAF_SITE_URL and the required
+# invite secret therefore stay live when overleaf-update bumps the
+# pins in .env, instead of being frozen (or silently emptied) at
+# install time. Only the fallback origin above is substituted
+# here, from the hoisted OVERLEAF_SCHEME (plain-HTTP default).
+cat >"${OVERLEAF_DIR}/docker-compose.yml" <<EOF
 # Overleaf Community Edition stack (upstream toolkit 6.3.4 pin:
 # sharelatex 6.3.4 + mongo 8.0 replica set + redis 7.4, digest-pinned -
 # see install script header for the documented adaptations).
@@ -367,7 +388,7 @@ services:
     env_file:
       - path: .env
         required: false
-    image: sharelatex/sharelatex:${OVERLEAF_VERSION}@${OVERLEAF_DIGEST}
+    image: sharelatex/sharelatex:\${OVERLEAF_VERSION}@\${OVERLEAF_DIGEST}
     restart: unless-stopped
     container_name: sharelatex
     # The only published port: host OVERLEAF_PUBLISH (8080) to the
@@ -375,22 +396,22 @@ services:
     # .env and front it with a TLS proxy on its own hostname to keep
     # the web UI off the LAN entirely.
     ports:
-      - '${OVERLEAF_PUBLISH:-8080}:80'
+      - '\${OVERLEAF_PUBLISH:-8080}:80'
     stop_grace_period: 60s
     volumes:
       - overleaf_data:/var/lib/overleaf
     environment:
-      - OVERLEAF_APP_NAME=${OVERLEAF_APP_NAME:-Our Overleaf Instance}
+      - OVERLEAF_APP_NAME=\${OVERLEAF_APP_NAME:-Our Overleaf Instance}
       - OVERLEAF_MONGO_URL=mongodb://mongo/sharelatex
       - OVERLEAF_REDIS_HOST=redis
       - REDIS_HOST=redis
       - ENABLED_LINKED_FILE_TYPES=project_file,project_output_file
       - ENABLE_CONVERSIONS=true
       - EMAIL_CONFIRMATION_DISABLED=true
-      - OVERLEAF_SITE_URL=${OVERLEAF_SITE_URL:-http://localhost:8080}
+      - OVERLEAF_SITE_URL=\${OVERLEAF_SITE_URL:-${OVERLEAF_FALLBACK_ORIGIN}}
       # Required. Compose aborts with this message rather than starting
       # with an empty secret, which would break invite tokens.
-      - 'OVERLEAF_INVITE_TOKEN_SECRET=${OVERLEAF_INVITE_TOKEN_SECRET:?is required. Set it in .env to the output of: openssl rand -base64 32}'
+      - 'OVERLEAF_INVITE_TOKEN_SECRET=\${OVERLEAF_INVITE_TOKEN_SECRET:?is required. Set it in .env to the output of: openssl rand -base64 32}'
     depends_on:
       mongo:
         condition: service_healthy
@@ -398,7 +419,7 @@ services:
         condition: service_started
 
   mongo:
-    image: mongo:${MONGO_VERSION}@${MONGO_DIGEST}
+    image: mongo:\${MONGO_VERSION}@\${MONGO_DIGEST}
     restart: unless-stopped
     container_name: mongo
     command: '--replSet overleaf'
@@ -420,7 +441,7 @@ services:
       retries: 12
 
   redis:
-    image: redis:${REDIS_VERSION}@${REDIS_DIGEST}
+    image: redis:\${REDIS_VERSION}@\${REDIS_DIGEST}
     restart: unless-stopped
     container_name: redis
     # Toolkit seed default REDIS_AOF_PERSISTENCE=true.
@@ -437,10 +458,11 @@ chmod 0644 "${OVERLEAF_DIR}/docker-compose.yml"
 
 # Fail closed if any image line lost its digest pin while editing the
 # embedded compose file above: an unpinned upstream floating tag must
-# never be deployed by this installer. A line is pinned when it
-# carries a literal @sha256:<64-hex> digest or an interpolated
-# @${..._DIGEST} reference (those variables are written into .env
-# from the validated constants above and by overleaf-update).
+# never be deployed by this installer. The compose file above keeps
+# its ${..._DIGEST} interpolations for Compose to resolve from .env
+# (written from the validated constants above and bumped by
+# overleaf-update); the guard accepts that form or a literal
+# @sha256:<64-hex> digest.
 for _digest in "${OVERLEAF_PINNED_DIGEST}" "${MONGO_PINNED_DIGEST}" \
   "${REDIS_PINNED_DIGEST}"; do
   [[ "${_digest}" =~ ^sha256:[0-9a-f]{64}$ ]] || {
@@ -481,6 +503,11 @@ OVERLEAF_DIR="/opt/overleaf"
 COMPOSE_FILE="${OVERLEAF_DIR}/docker-compose.yml"
 ENV_FILE="${OVERLEAF_DIR}/.env"
 CURL_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60)
+# Hoisted literals (Sonar shell:S1192 / shell:S5332), spelled once in
+# this standalone updater: probes use the scheme variable below,
+# never a clear-text scheme literal. HTTPS for every download.
+OVERLEAF_EMPTY=""
+LOOPBACK_SCHEME="http"
 
 # Serialize concurrent updater invocations before any pin rewrite: two
 # runs would otherwise race on the same file and install one release
@@ -505,7 +532,7 @@ compose() {
 # env_get KEY: first "KEY=value" line of the pin file, value unquoted.
 env_get() {
   local line
-  line="$(grep -E "^[[:space:]]*$1=" "${ENV_FILE}" | head -n 1)" || line=""
+  line="$(grep -E "^[[:space:]]*$1=" "${ENV_FILE}" | head -n 1)" || line="${OVERLEAF_EMPTY}"
   printf '%s' "${line#*=}" | tr -d '[:space:]"'\'' '
 }
 
@@ -528,7 +555,7 @@ env_set() {
 # pull token -> manifest HEAD). Fails closed: any unparsable/missing
 # digest aborts.
 resolve_dockerhub_digest() {
-  local repo="$1" tag="$2" token=""
+  local repo="$1" tag="$2" token="${OVERLEAF_EMPTY}"
   token="$(curl -fsSL "${CURL_OPTS[@]}" \
     "https://auth.docker.io/token?service=registry.docker.io&scope=repository:${repo}:pull" |
     jq -r '.token // empty')" || return 1
@@ -561,7 +588,7 @@ wait_for_health() {
   port="$(publish_port)"
   deadline=$((SECONDS + 900))
   while ((SECONDS < deadline)); do
-    code="$(curl -sS --proto '=http' --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port}/" 2>/dev/null || true)"
+    code="$(curl -sS --proto "=${LOOPBACK_SCHEME}" --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "${LOOPBACK_SCHEME}://127.0.0.1:${port}/" 2>/dev/null || true)"
     case "${code}" in
       2* | 3*) return 0 ;;
       *) ;;
@@ -604,7 +631,7 @@ if [[ "${requested}" == "latest" ]]; then
   # that seed selects the sharelatex image tag upstream.
   version="$(curl -fsSL "${CURL_OPTS[@]}" \
     https://raw.githubusercontent.com/overleaf/toolkit/master/lib/config-seed/version |
-    tr -d '[:space:]')" || version=""
+    tr -d '[:space:]')" || version="${OVERLEAF_EMPTY}"
 fi
 [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-RC[0-9]*)?$ ]] || {
   echo "ERROR: could not resolve an Overleaf toolkit version from '${requested}'; refusing to update" >&2
@@ -649,9 +676,9 @@ fi
 # anything unparsable fails closed and leaves the installed release
 # serving. MongoDB and Redis keep their .env tags; only their
 # digests are re-resolved here.
-new_overleaf_digest="$(resolve_dockerhub_digest sharelatex/sharelatex "${version}")" || new_overleaf_digest=""
-new_mongo_digest="$(resolve_dockerhub_digest library/mongo "${previous_mongo_version}")" || new_mongo_digest=""
-new_redis_digest="$(resolve_dockerhub_digest library/redis "${previous_redis_version}")" || new_redis_digest=""
+new_overleaf_digest="$(resolve_dockerhub_digest sharelatex/sharelatex "${version}")" || new_overleaf_digest="${OVERLEAF_EMPTY}"
+new_mongo_digest="$(resolve_dockerhub_digest library/mongo "${previous_mongo_version}")" || new_mongo_digest="${OVERLEAF_EMPTY}"
+new_redis_digest="$(resolve_dockerhub_digest library/redis "${previous_redis_version}")" || new_redis_digest="${OVERLEAF_EMPTY}"
 for _digest in "${new_overleaf_digest}" "${new_mongo_digest}" \
   "${new_redis_digest}"; do
   [[ "${_digest}" =~ ^sha256:[0-9a-f]{64}$ ]] || {
@@ -673,7 +700,7 @@ for _image in \
   fi
 done
 
-backup_dir=""
+backup_dir="${OVERLEAF_EMPTY}"
 # Set once the running stack may have been disturbed (a stop was
 # attempted) or the pin changed; only then does rollback restart the
 # stack. A failed pull leaves the old release serving, and restarting

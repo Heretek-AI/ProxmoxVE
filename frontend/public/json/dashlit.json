@@ -1,0 +1,56 @@
+{
+  "name": "Dashlit",
+  "slug": "dashlit",
+  "categories": [
+    10
+  ],
+  "date_created": "2026-12-26",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8080,
+  "documentation": "https://codewec.github.io/dashlit/",
+  "website": "https://codewec.github.io/dashlit/",
+  "logo": "https://raw.githubusercontent.com/codewec/dashlit/main/frontend/src/assets/dashlit.svg",
+  "config_path": "/etc/dashlit/dashlit.env",
+  "description": "Dashlit is a fast, modern, self-hosted homepage dashboard for links, tools, and service status, managed entirely from the browser with no YAML files to edit. The script installs the official v1.1.3 Go release build for your architecture (amd64/arm64/armv7, SHA-256 verified against the GitHub release asset digest, falling back to the release checksums.txt) and runs it as the unprivileged dashlit user on port 8080.",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/dashlit.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 1024,
+        "hdd": 4,
+        "os": "debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First run: open http://<IP>:8080 and complete the in-browser setup (create the admin account and your first dashboard). There are no YAML config files to edit \u2014 dashboards, groups, items, users and themes are managed in the UI. There are no installer-seeded default credentials; set your own admin password on first run and keep it safe.",
+      "type": "info"
+    },
+    {
+      "text": "TLS note: Dashlit serves plain HTTP on port 8080 with no built-in TLS listener in this install. Put it behind your own TLS reverse proxy before exposing it beyond your LAN, and never expose the plain-HTTP port directly to the internet.",
+      "type": "warning"
+    },
+    {
+      "text": "Data and configuration: the service runs from /var/lib/dashlit (its working directory, owned by the dashlit user) where Dashlit stores its databases and uploads, and /etc/dashlit/dashlit.env is the operator-editable systemd EnvironmentFile loaded on start (HOST/PORT set explicitly so the service binds 8080 by construction). Support files shipped in the release tarball are installed under /usr/local/share/dashlit; the binary is /usr/local/bin/dashlit.",
+      "type": "info"
+    },
+    {
+      "text": "Updates go through /usr/bin/update: the new release tarball's SHA-256 is verified against the GitHub release asset digest (falling back to a lenient parse of the upstream checksums.txt) before anything is installed, the previous binary and support files are backed up and restored (and the service restarted) if the deploy fails, and your data in /var/lib/dashlit plus /etc/dashlit/dashlit.env are preserved across updates. The install pins v1.1.3 by default; set DASHLIT_VERSION=latest (or a specific X.Y.Z) in the environment of the install run to install another release.",
+      "type": "info"
+    },
+    {
+      "text": "Architecture: x86_64 (amd64), aarch64 (arm64) and armv7l (armv7) release assets are supported. The installer probes the listening socket after starting the service and fails the install if Dashlit is not actually listening on 8080, so a successful install guarantees the catalogue interface_port is the port the service bound.",
+      "type": "info"
+    }
+  ]
+}

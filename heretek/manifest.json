@@ -931,6 +931,21 @@
       "tested_at": "2026-12-25T07:45:07Z",
       "uses_homebrew_tap": false
     },
+    "dashlit": {
+      "classification": "heretek-exclusive",
+      "commit_sha": null,
+      "ct_script": "ct/dashlit.sh",
+      "frontend_json": "frontend/public/json/dashlit.json",
+      "install_script": "install/dashlit-install.sh",
+      "kind": "app",
+      "lane": null,
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 301,
+      "status": "UNTESTED",
+      "tested_at": null,
+      "uses_homebrew_tap": false
+    },
     "dashy": {
       "classification": "heretek-exclusive",
       "commit_sha": "9638f8706e43b0d5c4ed98a92ff5c5fd5de8ac4f",

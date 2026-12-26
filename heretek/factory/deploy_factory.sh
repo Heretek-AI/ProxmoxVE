@@ -76,8 +76,10 @@ for required in \
   "$SOURCE_DIR/heretek/factory/factory-agent-worker.service" \
   "$SOURCE_DIR/heretek/factory/factory-orchestrator.service" \
   "$SOURCE_DIR/heretek/factory/pr_reconciler.py" \
+  "$SOURCE_DIR/heretek/factory/factory_health.py" \
   "$SOURCE_DIR/heretek/factory/factory-pr-reconciler.service" \
   "$SOURCE_DIR/heretek/factory/factory-pr-reconciler.timer" \
+  "$SOURCE_DIR/heretek/factory/factory-health.service.d/10-reconciler.conf" \
   "$SOURCE_DIR/heretek/manifest.json" \
   "$SOURCE_DIR/heretek/dashboard/generate_status.py" \
   "$SOURCE_DIR/ct/ferron.sh" \
@@ -158,18 +160,27 @@ run_on_150 '
   cp -a /opt/factory/.staging/heretek/manifest.json /opt/factory/manifest.json
   cp -a /opt/factory/.staging/heretek/dashboard/. /opt/factory/dashboard/
   cp -a /opt/factory/.staging/heretek/factory/docker-compose.yml /opt/factory/docker-compose.yml
+  zot_changed=0
+  if [[ ! -f /opt/factory/zot-config.json ]] || ! cmp -s /opt/factory/.staging/heretek/factory/zot-config.json /opt/factory/zot-config.json; then
+    zot_changed=1
+  fi
   cp -a /opt/factory/.staging/heretek/factory/zot-config.json /opt/factory/zot-config.json
   cp -a /opt/factory/.staging/heretek/factory/factory-gh-api-cache.service /etc/systemd/system/factory-gh-api-cache.service
   cp -a /opt/factory/.staging/heretek/factory/factory-orchestrator.service /etc/systemd/system/factory-orchestrator.service
   cp -a /opt/factory/.staging/heretek/factory/factory-pr-reconciler.service /etc/systemd/system/factory-pr-reconciler.service
   cp -a /opt/factory/.staging/heretek/factory/factory-pr-reconciler.timer /etc/systemd/system/factory-pr-reconciler.timer
-  chmod 0755 /opt/factory/src/gh_api_cache.py /opt/factory/src/pregate.py /opt/factory/src/pr_reconciler.py /opt/factory/src/worker_agent.py /opt/factory/src/worker_orchestrator.py /opt/factory/src/worker_shard.py
+  mkdir -p /etc/systemd/system/factory-health.service.d
+  cp -a /opt/factory/.staging/heretek/factory/factory-health.service.d/10-reconciler.conf /etc/systemd/system/factory-health.service.d/10-reconciler.conf
+  chmod 0755 /opt/factory/src/factory_health.py /opt/factory/src/gh_api_cache.py /opt/factory/src/pregate.py /opt/factory/src/pr_reconciler.py /opt/factory/src/worker_agent.py /opt/factory/src/worker_orchestrator.py /opt/factory/src/worker_shard.py
   rm -rf /opt/factory/.staging
   mkdir -p /opt/factory/reconciler
   systemctl daemon-reload
   systemctl enable --now factory-gh-api-cache.service factory-orchestrator.service
   systemctl enable --now factory-pr-reconciler.timer
   systemctl reset-failed factory-pr-reconciler.service >/dev/null 2>&1 || true
+  if [[ "$zot_changed" -eq 1 ]] && docker ps --format "{{.Names}}" 2>/dev/null | grep -qx "hatchet-lite-zot-1"; then
+    docker restart hatchet-lite-zot-1 >/dev/null
+  fi
   systemctl restart factory-gh-api-cache.service
   systemctl restart factory-orchestrator.service
 '

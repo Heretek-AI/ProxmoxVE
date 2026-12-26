@@ -223,7 +223,7 @@ gerbera_wait_for_health() {
   probe_url="${GERBERA_PROBE_SCHEME}://${host}:${port}/"
   deadline=$((SECONDS + 180))
   while ((SECONDS < deadline)); do
-    code="$(curl -s -o /dev/null -w '%{http_code}' --proto "=${GERBERA_PROBE_SCHEME}" --proto-redir "=${GERBERA_PROBE_SCHEME}" --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
+    code="$(curl -s -o /dev/null -w '%{http_code}' --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 "$probe_url" 2>/dev/null || true)"
     if [[ "$code" == "200" ]]; then
       return 0
     fi
@@ -384,17 +384,15 @@ gerbera_seed_config() {
   fi
   webroot="$(gerbera_find_webroot)"
   script_dir="$(gerbera_find_script_dir)"
-  if [[ -n "$source_file" && "$source_file" != "$work_file" ]]; then
-    if ! cp -- "$source_file" "$work_file"; then
-      rm -f "$work_file"
-      return 1
-    fi
+  if [[ -n "$source_file" && "$source_file" != "$work_file" ]] &&
+    ! cp -- "$source_file" "$work_file"; then
+    rm -f "$work_file"
+    return 1
   fi
-  if [[ -z "$source_file" ]]; then
-    if ! gerbera_write_default_config "$work_file" "$admin_password" "$webroot" "$script_dir"; then
-      rm -f "$work_file"
-      return 1
-    fi
+  if [[ -z "$source_file" ]] &&
+    ! gerbera_write_default_config "$work_file" "$admin_password" "$webroot" "$script_dir"; then
+    rm -f "$work_file"
+    return 1
   fi
   # Home directory (SQLite database and generated files live here).
   if grep -q "<home>" "$work_file"; then
@@ -441,10 +439,11 @@ gerbera_seed_config() {
   else
     sed -i "s|\(<server>\)|\1\n        <ui enabled=\"yes\" showGoodbye=\"no\">\n            <accounts enabled=\"yes\" session-timeout=\"7200\">\n                <account user=\"admin\" password=\"${admin_password}\"/>\n            </accounts>\n        </ui>|" "$work_file"
   fi
+  local admin_account="<account user=\"admin\" password=\"${admin_password}\"/>"
   if ! grep -q "<home>${GERBERA_DATA_DIR}</home>" "$work_file" ||
     ! grep -q "<port>${GERBERA_PORT}</port>" "$work_file" ||
     ! grep -q "<ip>${GERBERA_HOST}</ip>" "$work_file" ||
-    ! grep -Eq '<account user="admin" password="[0-9a-f]{64}"' "$work_file"; then
+    ! grep -Fq "$admin_account" "$work_file"; then
     msg_error "Seeded Gerbera config failed verification (home/port/ip/admin account); refusing to continue."
     rm -f "$work_file"
     return 1
@@ -484,11 +483,10 @@ gerbera_installed_version="$(dpkg-query -W -f='${Version}' gerbera 2>/dev/null |
 msg_ok "Installed Gerbera ${gerbera_installed_version:-unknown} from the Debian package"
 
 msg_info "Creating Gerbera service user and data directory"
-if ! id "$GERBERA_SERVICE_USER" >/dev/null 2>&1; then
-  if ! $STD useradd --system --no-create-home --home-dir "$GERBERA_DATA_DIR" --shell /usr/sbin/nologin "$GERBERA_SERVICE_USER"; then
-    msg_error "Failed to create the ${GERBERA_SERVICE_USER} system user."
-    exit 1
-  fi
+if ! id "$GERBERA_SERVICE_USER" >/dev/null 2>&1 &&
+  ! $STD useradd --system --no-create-home --home-dir "$GERBERA_DATA_DIR" --shell /usr/sbin/nologin "$GERBERA_SERVICE_USER"; then
+  msg_error "Failed to create the ${GERBERA_SERVICE_USER} system user."
+  exit 1
 fi
 mkdir -p "$(dirname -- "$GERBERA_CONFIG_FILE")" "$GERBERA_DATA_DIR"
 chown "${GERBERA_SERVICE_USER}:${GERBERA_SERVICE_USER}" "$GERBERA_DATA_DIR"

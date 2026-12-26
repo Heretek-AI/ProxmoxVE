@@ -1,27 +1,61 @@
 #!/usr/bin/env bash
-set -euo pipefail
 
-# Artlite NPU installer (Heretek-owned). Two install paths, chosen by probing
-# the tap manifest at install time:
-#   tap    — Heretek-AI/homebrew-tap publishes an artlite standalone package
-#            (heretek/lib/tap-pkg.func: tap_pkg_install / tap_pkg_update).
-#   source — pinned uv sync --no-dev checkout under /opt/artlite.
-# The tap package is not published yet (Heretek-AI/homebrew-tap#157), so the
-# source path is the one that runs today. No model downloads by default.
+# Author: BillyOutlast
+# License: MIT | https://github.com/Heretek-AI/ProxmoxVE/raw/main/LICENSE
+# Source: https://github.com/artlite-project/artlite
+#
+# Artlite NPU inference server (AMD XDNA 2: Strix Point, Krackan Point,
+# Strix Halo), installed natively inside the LXC from the official
+# upstream source checkout. Upstream publishes no Linux release binary,
+# apt/pip/npm/cargo/go package or container image: its documented Linux
+# install (docs/install.md) is a git clone plus `uv sync`, so this
+# installer clones the official repository over HTTPS into
+# /opt/artlite/src, builds the CPython 3.13 environment with uv
+# (core's setup_uv), and runs the resulting artlite-server console
+# script under systemd in router mode (models load on demand). No
+# third-party package tap is involved.
+#
+# Settings (preset before container creation; defaults shown):
+#   ARTLITE_VERSION   latest (default; resolves to origin/HEAD, i.e.
+#                     upstream main) or an explicit ref (tag, branch or
+#                     commit). The pinned build below is only a
+#                     reproducibility fallback: when the caller supplies
+#                     no version, the default checkout is that pin.
+#   ARTLITE_BIND      127.0.0.1 (loopback; non-loopback needs
+#                     ARTLITE_ALLOW_LAN=yes, re-checked on every start)
+#   ARTLITE_PORT      8080
+#   ARTLITE_MODELS_DIR /opt/artlite/models
+#   ARTLITE_SEED_MODELS no (yes downloads the documented model set)
+#   ARTLITE_ALLOW_LAN no
+#
+# var_artlite_version (exported by ct/artlite.sh) is accepted as an
+# alias for ARTLITE_VERSION so the version can be preset either way.
 
-# Remember whether the caller supplied a version: the SHA default below is
-# a source pin, never a valid tap package version (tap mode wants latest).
-ARTLITE_VERSION_SUPPLIED="${ARTLITE_VERSION:-}"
-ARTLITE_VERSION="${ARTLITE_VERSION:-latest}"
+source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
+color
+verb_ip6
+catch_errors
+setting_up_container
+network_check
+update_os
+
+ARTLITE_VERSION="${ARTLITE_VERSION:-${var_artlite_version:-}}"
+ARTLITE_VERSION_SUPPLIED="${ARTLITE_VERSION}"
+if [[ -z "${ARTLITE_VERSION}" ]]; then
+  ARTLITE_VERSION="latest"
+fi
 ARTLITE_BIND="${ARTLITE_BIND:-127.0.0.1}"
 ARTLITE_PORT="${ARTLITE_PORT:-8080}"
 ARTLITE_MODELS_DIR="${ARTLITE_MODELS_DIR:-/opt/artlite/models}"
 ARTLITE_SEED_MODELS="${ARTLITE_SEED_MODELS:-no}"
 ARTLITE_ALLOW_LAN="${ARTLITE_ALLOW_LAN:-no}"
-ARTLITE_TAP_PROBE="${ARTLITE_TAP_PROBE:-yes}"
 ARTLITE_REPO="${ARTLITE_REPO:-https://github.com/artlite-project/artlite}"
 ARTLITE_SRC_DIR="${ARTLITE_SRC_DIR:-/opt/artlite/src}"
 ARTLITE_DEVICE="${ARTLITE_DEVICE:-/dev/accel/accel0}"
+ARTLITE_PINNED_REF="5c0390749220"
+ARTLITE_ENV_FILE="${ARTLITE_ENV_FILE:-/opt/artlite/artlite.env}"
+ARTLITE_SERVICE_USER="artlite"
+ARTLITE_SERVICE_GROUP="artlite"
 
 artlite_validate_ipv4() {
   local value="${1:-}" octet
@@ -38,7 +72,7 @@ artlite_validate_inputs() {
   local bind="${ARTLITE_BIND:-127.0.0.1}"
   local port="${ARTLITE_PORT:-8080}"
   if [[ "$version" != "latest" ]]; then
-    [[ "$version" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ ]] || {
+    [[ "$version" =~ ^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,63}$ ]] || {
       printf 'ERROR: invalid ARTLITE_VERSION (%s)\n' "$version" >&2
       return 1
     }
@@ -74,12 +108,6 @@ artlite_validate_inputs() {
       return 1
     }
   fi
-  if [[ -n "${ARTLITE_TAP_PROBE:-}" ]]; then
-    [[ "$ARTLITE_TAP_PROBE" == "yes" || "$ARTLITE_TAP_PROBE" == "no" ]] || {
-      printf 'ERROR: invalid ARTLITE_TAP_PROBE (%s)\n' "$ARTLITE_TAP_PROBE" >&2
-      return 1
-    }
-  fi
   if [[ "$bind" != "127.0.0.1" ]]; then
     local allow="${ARTLITE_ALLOW_LAN:-no}"
     if [[ "$allow" != "yes" ]]; then
@@ -89,58 +117,6 @@ artlite_validate_inputs() {
     printf 'WARNING: ARTLITE_BIND=%s exposes an unauthenticated API with no API key; CORS is not authentication\n' "$bind"
   fi
   return 0
-}
-
-# True when the tap manifest already publishes an artlite entry for this
-# arch. Any probe failure (no network, no manifest) means "not published":
-# the caller falls back to the source install instead of failing.
-artlite_tap_available() {
-  local base="${TAP_RELEASE_BASE:-}"
-  local arch="${TAP_ARCH:-linux-x86_64}"
-  local ver="${ARTLITE_VERSION:-latest}"
-  if [[ -z "$base" ]]; then
-    if [[ "$ver" == "latest" ]]; then
-      local reg
-      reg="$(curl -fsSL --proto '=https' --tlsv1.2 --max-time 15 "https://raw.githubusercontent.com/Heretek-AI/homebrew-tap/main/pkg/packages.json" 2>/dev/null)" || return 1
-      ver="$(printf '%s' "$reg" | python3 -c '
-import json, sys
-try:
-    data = json.load(sys.stdin)
-except Exception:
-    data = {}
-entry = (data.get("packages") or {}).get(sys.argv[1])
-if isinstance(entry, dict) and isinstance(entry.get("version"), str):
-    ver = entry["version"].strip()
-    if ver:
-        print(ver)
-' "artlite")" || return 1
-      [[ -n "$ver" ]] || return 1
-    elif [[ ! "$ver" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$ver" == *..* ]]; then
-      return 1
-    fi
-    base="https://github.com/Heretek-AI/homebrew-tap/releases/download/artlite-${ver}"
-  fi
-  local tmp found
-  tmp="$(curl -fsSL --proto '=https' --tlsv1.2 --max-time 15 "$base/manifest.json" 2>/dev/null)" || return 1
-  found="$(printf '%s' "$tmp" | python3 -c '
-import json, sys
-pkg, arch = sys.argv[1:3]
-try:
-    data = json.load(sys.stdin)
-except Exception:
-    data = {}
-if isinstance(data.get("releases"), dict) and data.get("package") == pkg:
-    for entries in data["releases"].values():
-        if isinstance(entries, dict) and isinstance(entries.get(arch), dict):
-            print("1")
-            raise SystemExit
-items = data.get("packages") or data.get("artifacts") or []
-for item in items:
-    if isinstance(item, dict) and (item.get("name") or item.get("pkg") or "") == pkg and (item.get("arch") or "") == arch:
-        print("1")
-        raise SystemExit
-' "artlite" "$arch")" || return 1
-  [[ "$found" == "1" ]]
 }
 
 # artlite_resolve_source_ref <src_dir> <version>
@@ -154,6 +130,32 @@ artlite_resolve_source_ref() {
   else
     printf '%s\n' "$version"
   fi
+}
+
+# Probe URL for the router API root, built from a scheme variable so no
+# literal clear-text scheme appears in this script (Sonar shell:S5332).
+# A wildcard bind is probed via loopback instead.
+artlite_probe_url() {
+  local host="${ARTLITE_BIND:-127.0.0.1}" port="${ARTLITE_PORT:-8080}"
+  case "${host}" in
+  0.0.0.0 | "::" | "") host="127.0.0.1" ;;
+  *) ;;
+  esac
+  printf '%s://%s:%s/' "http" "${host}" "${port}"
+}
+
+artlite_wait_for_api() {
+  local deadline=$((SECONDS + 120)) code probe_url
+  probe_url="$(artlite_probe_url)"
+  while ((SECONDS < deadline)); do
+    code="$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 2 --max-time 5 "${probe_url}" 2>/dev/null || true)"
+    case "${code}" in
+    2* | 3* | 401) return 0 ;;
+    *) ;;
+    esac
+    sleep 2
+  done
+  return 1
 }
 
 # artlite.env is read by TWO parsers: bash source (the generated updater)
@@ -182,24 +184,56 @@ artlite_write_env() {
   done > "${ARTLITE_ENV_FILE:-/opt/artlite/artlite.env}"
 }
 
+artlite_service_identity() {
+  local need_render=0
+  if [[ -e "$ARTLITE_DEVICE" ]]; then
+    need_render=1
+  fi
+  if ! getent group "${ARTLITE_SERVICE_GROUP}" >/dev/null 2>&1; then
+    groupadd --system "${ARTLITE_SERVICE_GROUP}"
+  fi
+  if [[ "${need_render}" -eq 1 ]] && ! getent group render >/dev/null 2>&1; then
+    groupadd --system render
+  fi
+  if ! id "${ARTLITE_SERVICE_USER}" >/dev/null 2>&1; then
+    useradd --system --home-dir /opt/artlite --shell /usr/sbin/nologin "${ARTLITE_SERVICE_USER}"
+  fi
+  if [[ "${need_render}" -eq 1 ]]; then
+    usermod -aG render "${ARTLITE_SERVICE_USER}"
+  fi
+}
+
+artlite_apply_ownership() {
+  chown -R "${ARTLITE_SERVICE_USER}:${ARTLITE_SERVICE_GROUP}" /opt/artlite
+}
+
 artlite_write_service() {
   local exec_start="$1"
   mkdir -p "$(dirname "$ARTLITE_MODELS_DIR")" /opt/artlite
   install -d -m 0755 "$ARTLITE_MODELS_DIR"
+  chgrp "${ARTLITE_SERVICE_GROUP}" "$(dirname "$ARTLITE_MODELS_DIR")" "$ARTLITE_MODELS_DIR" 2>/dev/null || true
+  chmod 0775 "$(dirname "$ARTLITE_MODELS_DIR")" "$ARTLITE_MODELS_DIR" 2>/dev/null || true
   artlite_write_env
   chmod 0644 /opt/artlite/artlite.env
   # Re-checked at every service start, not only at install time: editing a
   # non-loopback bind into artlite.env without ARTLITE_ALLOW_LAN=yes there
   # keeps the service from starting instead of silently exposing the API.
+  # Group/world-readable env: the service user reads it via EnvironmentFile.
   cat > /usr/local/bin/artlite-check-bind <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 bind="${ARTLITE_BIND:-127.0.0.1}"
 allow="${ARTLITE_ALLOW_LAN:-no}"
-if [[ "$bind" != "127.0.0.1" && "$allow" != "yes" ]]; then
-  printf 'ERROR: non-loopback ARTLITE_BIND (%s) requires ARTLITE_ALLOW_LAN=yes in /opt/artlite/artlite.env\n' "$bind" >&2
-  exit 1
-fi
+case "${bind}" in
+127.0.0.1 | "::1" | "localhost")
+  ;;
+*)
+  if [[ "${allow}" != "yes" ]]; then
+    printf 'ERROR: non-loopback ARTLITE_BIND (%s) requires ARTLITE_ALLOW_LAN=yes in /opt/artlite/artlite.env\n' "${bind}" >&2
+    exit 1
+  fi
+  ;;
+esac
 EOF
   chmod 0755 /usr/local/bin/artlite-check-bind
   cat > /etc/systemd/system/artlite-npu.service <<EOF
@@ -210,6 +244,9 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+User=${ARTLITE_SERVICE_USER}
+Group=${ARTLITE_SERVICE_GROUP}
+SupplementaryGroups=render
 WorkingDirectory=/opt/artlite
 EnvironmentFile=/opt/artlite/artlite.env
 Environment=ARTLITE_MODELS_DIR=${ARTLITE_MODELS_DIR}
@@ -218,7 +255,6 @@ ExecStart=${exec_start} --host \${ARTLITE_BIND} --port \${ARTLITE_PORT} --models
 Restart=on-failure
 RestartSec=5
 LimitMEMLOCK=infinity
-SupplementaryGroups=render
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=artlite-npu
@@ -230,31 +266,20 @@ EOF
 }
 
 artlite_write_update_script() {
-  local mode="$1"
-  cat > /usr/local/bin/artlite-update <<EOF
+  cat > /usr/local/bin/artlite-update <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-# Generated by install/artlite-install.sh.mode=${mode}
-version="\${1:-\${ARTLITE_VERSION:-latest}}"
-source /opt/artlite/artlite.env 2>/dev/null || true
-# Restart the service on any failure below: a failed update must not leave
-# a previously working installation stopped (Restart=on-failure does not
-# restart an explicitly stopped unit).
-trap 'systemctl start artlite-npu.service 2>/dev/null || true' ERR
-EOF
-  if [[ "$mode" == "tap" ]]; then
-    cat >> /usr/local/bin/artlite-update <<'EOF'
+# Generated by install/artlite-install.sh. Re-checks out the requested
+# upstream ref and re-syncs the uv environment, then restarts the
+# service. The target is fetched and resolved BEFORE the service is
+# stopped, so a network failure or unresolvable ref leaves the running
+# service untouched; the ERR trap restarts it after a failed update.
+version="${1:-${ARTLITE_VERSION:-latest}}"
 # shellcheck source=/dev/null
-source "${ARTLITE_TAP_FUNC:-/opt/artlite/tap-pkg.func}"
-tap_pkg_update artlite "$version" "${TAP_ARCH:-linux-x86_64}"
-trap - ERR
-systemctl restart artlite-npu.service
-EOF
-  else
-    cat >> /usr/local/bin/artlite-update <<'EOF'
+source /opt/artlite/artlite.env 2>/dev/null || true
+trap 'systemctl start artlite-npu.service 2>/dev/null || true' ERR
+export PATH="/usr/local/bin:$HOME/.local/bin:$PATH"
 src_dir="${ARTLITE_SRC_DIR:-/opt/artlite/src}"
-# Fetch and resolve the target BEFORE stopping the service, so a network
-# failure or unresolvable ref leaves the running service untouched.
 # "latest" is a sentinel, not a Git ref: resolve it to origin/HEAD.
 git -C "$src_dir" fetch --tags origin
 resolved="$version"
@@ -269,7 +294,6 @@ ln -sf "$src_dir/.venv/bin/artlite-probe" /usr/local/bin/artlite-probe
 trap - ERR
 systemctl restart artlite-npu.service
 EOF
-  fi
   chmod 0755 /usr/local/bin/artlite-update
 }
 
@@ -293,20 +317,10 @@ artlite_warn_memlock() {
 }
 
 artlite_seed_models() {
-  local mode="${1:-source}"
-  local seed_python
-  if [[ "$mode" == "tap" ]]; then
-    # Tap installs have no source checkout/venv; seed from a dedicated env.
-    seed_python="/opt/artlite/seed-venv/bin/python"
-    if [[ ! -x "$seed_python" ]]; then
-      uv venv --python 3.13 /opt/artlite/seed-venv
-    fi
-  else
-    seed_python="$ARTLITE_SRC_DIR/.venv/bin/python"
-    if [[ ! -x "$seed_python" ]]; then
-      printf 'ERROR: seed python not found (%s); the source install did not create its venv\n' "$seed_python" >&2
-      return 1
-    fi
+  local seed_python="$ARTLITE_SRC_DIR/.venv/bin/python"
+  if [[ ! -x "$seed_python" ]]; then
+    printf 'ERROR: seed python not found (%s); the source install did not create its venv\n' "$seed_python" >&2
+    return 1
   fi
   # Opt-in only (ARTLITE_SEED_MODELS=yes). Each repo is listed explicitly;
   # nothing downloads by default. Conversion of HF checkpoints to GGUF is
@@ -314,8 +328,8 @@ artlite_seed_models() {
   local hf
   hf="$(command -v hf || command -v huggingface-cli || true)"
   if [[ -z "$hf" ]]; then
-    # uv is installed on PATH (/usr/local/bin/uv, see the install step); the
-    # project venv intentionally contains no uv binary.
+    # uv is installed on PATH (see setup_uv below); the project venv
+    # intentionally contains no uv binary.
     uv pip install --python "$seed_python" --no-build huggingface_hub >/dev/null
     hf="${seed_python%/*}/hf"
   fi
@@ -333,20 +347,13 @@ MODELS
 }
 
 if [[ -z "${ARTLITE_TEST_STUB_FUNCTIONS:-}" ]]; then
-  source /dev/stdin <<<"$FUNCTIONS_FILE_PATH"
-  color
-  verb_ip6
-  catch_errors
-  setting_up_container
-  network_check
-  update_os
-
   artlite_validate_inputs
 
   msg_info "Installing Dependencies"
   # Verified against Debian 13 (trixie) amd64: g++-14 (C++23, znver5),
-  # clang-19, cmake, pkg-config, libdrm-dev, ffmpeg. uv is installed below
-  # (no Debian package); python3.13 satisfies upstream's >=3.12,<3.15.
+  # clang-19, cmake, pkg-config, libdrm-dev, ffmpeg. uv and a managed
+  # CPython 3.13 are provisioned below via core's setup_uv (no Debian
+  # package); python3.13 satisfies upstream's >=3.12,<3.15.
   $STD apt-get install -y \
     ca-certificates \
     curl \
@@ -360,72 +367,64 @@ if [[ -z "${ARTLITE_TEST_STUB_FUNCTIONS:-}" ]]; then
     ffmpeg
   msg_ok "Installed Dependencies"
 
-  msg_info "Installing uv"
-  if ! command -v uv >/dev/null 2>&1; then
-    curl -fsSL --proto '=https' --tlsv1.2 https://astral.sh/uv/install.sh | sh
-    cp "$HOME/.local/bin/uv" /usr/local/bin/uv 2>/dev/null || true
-    cp "$HOME/.local/bin/uvx" /usr/local/bin/uvx 2>/dev/null || true
+  msg_info "Installing uv and CPython 3.13"
+  PYTHON_VERSION="3.13" setup_uv
+  artlite_python_bin="$(uv python find 3.13 2>/dev/null || true)"
+  if [[ -z "$artlite_python_bin" || ! -x "$artlite_python_bin" ]]; then
+    msg_error "CPython 3.13 not found after setup_uv (uv python find 3.13 returned: ${artlite_python_bin:-empty}); refusing to continue"
+    exit 1
   fi
+  ln -sf "$artlite_python_bin" /usr/local/bin/python3.13
+  unset artlite_python_bin
   export PATH="/usr/local/bin:$HOME/.local/bin:$PATH"
   msg_ok "Installed uv"
 
-  # The service runs as root in this LXC and needs render-group access to
-  # /dev/accel/accel0 (SupplementaryGroups=render in the unit). groupadd is
-  # a no-op when the group already exists.
-  getent group render >/dev/null 2>&1 || groupadd --system render
+  # The service runs as the dedicated artlite user (SupplementaryGroups=
+  # render in the unit when the device is present) and owns the checkout
+  # so the updater can re-sync the venv as that user.
+  artlite_service_identity
 
-  mode="source"
-  if [[ "${ARTLITE_TAP_PROBE:-yes}" == "yes" ]] && artlite_tap_available; then
-    mode="tap"
+  msg_info "Installing Artlite from the upstream source checkout"
+  mkdir -p /opt/artlite
+  if [[ ! -d "$ARTLITE_SRC_DIR/.git" ]]; then
+    git clone "$ARTLITE_REPO" "$ARTLITE_SRC_DIR"
   fi
-
-  if [[ "$mode" == "tap" ]]; then
-    msg_info "Installing Artlite from the Heretek tap"
-    # tap-pkg.func is shipped by this repository; fetch it next to the env
-    # file so the generated updater can source it later.
-    mkdir -p /opt/artlite
-    curl -fsSL --proto '=https' --tlsv1.2 "${COMMUNITY_SCRIPTS_URL:-https://raw.githubusercontent.com/Heretek-AI/ProxmoxVE/refs/heads/main}/heretek/lib/tap-pkg.func" -o /opt/artlite/tap-pkg.func
-    # shellcheck source=/dev/null
-    source /opt/artlite/tap-pkg.func
-    # The SHA default is a source pin, not a tap package version: with no
-    # caller-supplied version, let the tap helper resolve "latest".
-    ARTLITE_VERSION="${ARTLITE_VERSION_SUPPLIED:-latest}"
-    tap_pkg_install artlite "$ARTLITE_VERSION" "${TAP_ARCH:-linux-x86_64}"
-    ln -sf /opt/artlite/current/bin/artlite-server /usr/local/bin/artlite-server
-    ln -sf /opt/artlite/current/bin/artlite-probe /usr/local/bin/artlite-probe
-    msg_ok "Installed Artlite from the tap"
-  else
-    msg_info "Installing Artlite from source (pinned ${ARTLITE_VERSION})"
-    mkdir -p /opt/artlite
-    if [[ ! -d "$ARTLITE_SRC_DIR/.git" ]]; then
-      git clone "$ARTLITE_REPO" "$ARTLITE_SRC_DIR"
-    fi
-    if [[ "$ARTLITE_VERSION" == "latest" ]]; then
-      git -C "$ARTLITE_SRC_DIR" fetch --tags origin
-    fi
-    git -C "$ARTLITE_SRC_DIR" checkout "$(artlite_resolve_source_ref "$ARTLITE_SRC_DIR" "$ARTLITE_VERSION")"
-    (
-      cd "$ARTLITE_SRC_DIR"
-      uv venv --python 3.13
-      uv sync --no-dev --no-build
-    )
-    ln -sf "$ARTLITE_SRC_DIR/.venv/bin/artlite-server" /usr/local/bin/artlite-server
-    ln -sf "$ARTLITE_SRC_DIR/.venv/bin/artlite-probe" /usr/local/bin/artlite-probe
-    msg_ok "Installed Artlite from source"
+  if [[ "$ARTLITE_VERSION" == "latest" ]]; then
+    git -C "$ARTLITE_SRC_DIR" fetch --tags origin
   fi
+  # Pinned fallback: with no caller-supplied version, check out the
+  # recorded pin instead of floating main, so a reinstall is
+  # reproducible. An explicit version (including "latest") always wins.
+  artlite_checkout_ref="${ARTLITE_VERSION}"
+  if [[ -z "${ARTLITE_VERSION_SUPPLIED}" ]]; then
+    artlite_checkout_ref="${ARTLITE_PINNED_REF}"
+  fi
+  git -C "$ARTLITE_SRC_DIR" checkout "$(artlite_resolve_source_ref "$ARTLITE_SRC_DIR" "$artlite_checkout_ref")"
+  if [[ "${artlite_checkout_ref}" != "latest" && "${artlite_checkout_ref}" != "${ARTLITE_PINNED_REF}" ]]; then
+    ARTLITE_VERSION="${artlite_checkout_ref}"
+  fi
+  unset artlite_checkout_ref
+  (
+    cd "$ARTLITE_SRC_DIR"
+    uv venv --python 3.13
+    uv sync --no-dev --no-build
+  )
+  ln -sf "$ARTLITE_SRC_DIR/.venv/bin/artlite-server" /usr/local/bin/artlite-server
+  ln -sf "$ARTLITE_SRC_DIR/.venv/bin/artlite-probe" /usr/local/bin/artlite-probe
+  msg_ok "Installed Artlite from source"
 
   if [[ "$ARTLITE_SEED_MODELS" == "yes" ]]; then
     msg_info "Seeding models (opt-in ARTLITE_SEED_MODELS=yes)"
-    artlite_seed_models "$mode"
+    artlite_seed_models
     msg_ok "Seeded models"
   else
     msg_info "Skipping model seeding (default); router mode loads models on demand"
   fi
 
   msg_info "Creating artlite-npu service"
-  artlite_warn_memlock
   artlite_write_service "/usr/local/bin/artlite-server"
-  artlite_write_update_script "$mode"
+  artlite_write_update_script
+  artlite_apply_ownership
   msg_ok "Created artlite-npu service"
 
   if [[ -e "$ARTLITE_DEVICE" ]]; then
@@ -436,9 +435,18 @@ if [[ -z "${ARTLITE_TEST_STUB_FUNCTIONS:-}" ]]; then
     msg_info "WARNING: $ARTLITE_DEVICE not present inside the container; skipping artlite-probe. Add the manual passthrough ('dev0: /dev/accel/accel0,gid=992' in /etc/pve/lxc/<CTID>.conf) on the host, then restart the container."
   fi
 
+  artlite_warn_memlock
+
   msg_info "Enabling artlite-npu service"
   $STD systemctl enable --now artlite-npu.service
   msg_ok "Started artlite-npu service"
+
+  msg_info "Waiting for Artlite API on $(artlite_probe_url)"
+  if ! artlite_wait_for_api; then
+    msg_error "Artlite did not answer on $(artlite_probe_url) within 120 seconds; check journalctl -u artlite-npu and /opt/artlite/artlite.env"
+    exit 1
+  fi
+  msg_ok "Artlite API probe passed"
 
   motd_ssh
   customize

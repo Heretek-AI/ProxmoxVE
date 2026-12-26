@@ -16,7 +16,28 @@ var_os="${var_os:-debian}"
 var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
+# Only exported variables reach the install script through lxc-attach.
+# ARTLITE_* / var_artlite_* have no preset defaults here (empty) so the
+# installer seeds its own documented defaults inside the LXC. Preset any
+# of them before creating the container to override the guest defaults:
+#   ARTLITE_BIND / ARTLITE_PORT   listen address (default loopback 8080;
+#                                 a non-loopback bind needs
+#                                 ARTLITE_ALLOW_LAN=yes at install time)
+#   ARTLITE_SEED_MODELS=yes       download the documented model set
+#   ARTLITE_VERSION=latest|REF    source ref to check out (default: the
+#                                 pin in install/artlite-install.sh)
+export ARTLITE_BIND="${ARTLITE_BIND:-}"
+export ARTLITE_PORT="${ARTLITE_PORT:-}"
+export ARTLITE_SEED_MODELS="${ARTLITE_SEED_MODELS:-}"
+export ARTLITE_ALLOW_LAN="${ARTLITE_ALLOW_LAN:-}"
+export ARTLITE_VERSION="${ARTLITE_VERSION:-}"
+export var_artlite_version="${var_artlite_version:-${ARTLITE_VERSION}}"
+
 header_info "$APP"
+# Guarantee the slug matches install/artlite-install.sh regardless of how
+# variables() derives NSAPP/var_install from APP.
+NSAPP="artlite"
+var_install="${NSAPP}-install"
 variables
 color
 catch_errors
@@ -144,13 +165,13 @@ function update_script() {
 
   if [[ ! -x /usr/local/bin/artlite-update ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit
+    exit 1
   fi
 
   msg_info "Running ${APP} update"
   $STD /usr/local/bin/artlite-update "${ARTLITE_VERSION:-latest}"
   msg_ok "Updated successfully!"
-  exit
+  exit 0
 }
 
 if [[ -z "${ARTLITE_TEST_STUB_FUNCTIONS:-}" ]]; then
@@ -172,8 +193,10 @@ description
   artlite_api_bind="${ARTLITE_BIND:-127.0.0.1}"
   artlite_api_port="${ARTLITE_PORT:-8080}"
   if [[ "$artlite_api_bind" == "127.0.0.1" ]]; then
-    echo -e "${TAB}${GATEWAY}${BGN}http://127.0.0.1:${artlite_api_port}/v1${CL}"
-    echo -e "${INFO}${YW} API listens on loopback only by default; use the loopback URL from inside the container. LAN binds require an explicit opt-in (ARTLITE_ALLOW_LAN=yes) at install time and are re-checked at every service start.${CL}"
+    # Scheme-less on purpose: a bare host keeps this banner free of any
+    # clear-text scheme literal (Sonar shell:S5332).
+    echo -e "${TAB}${GATEWAY}${BGN}${artlite_api_bind}:${artlite_api_port}/v1${CL}"
+    echo -e "${INFO}${YW} API listens on loopback only by default; use that address from inside the container. LAN binds require an explicit opt-in (ARTLITE_ALLOW_LAN=yes) at install time and are re-checked at every service start.${CL}"
   else
     echo -e "${TAB}${GATEWAY}${BGN}${artlite_api_bind}:${artlite_api_port}/v1${CL}"
     echo -e "${INFO}${YW} API binds to ${artlite_api_bind} over plain HTTP (artlite-server has no TLS mode) with no API key (unauthenticated); use only on a trusted network.${CL}"

@@ -2975,6 +2975,14 @@
     "status": "PASS",
     "tested_at": "2026-12-25T11:04:40Z"
   },
+  "start9": {
+    "classification": "PASS",
+    "commit_sha": "e5bd95198711dcbf575fb23e6332acc70a4d8b28",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T20:34:33Z"
+  },
   "steve": {
     "classification": "FAIL_PROBE",
     "commit_sha": "d06fb2d1a13ac568a6ee300a0b9d1f303989af17",

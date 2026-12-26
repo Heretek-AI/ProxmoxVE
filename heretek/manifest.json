@@ -5593,6 +5593,21 @@
       "tested_at": "2026-12-25T11:04:40Z",
       "uses_homebrew_tap": false
     },
+    "start9": {
+      "classification": "heretek-exclusive",
+      "commit_sha": "e5bd95198711dcbf575fb23e6332acc70a4d8b28",
+      "ct_script": "ct/start9.sh",
+      "frontend_json": "frontend/public/json/start9.json",
+      "install_script": "install/start9-install.sh",
+      "kind": "app",
+      "lane": "fast",
+      "needs_detap": false,
+      "scope": "heretek-exclusive",
+      "source_issue": 585,
+      "status": "PASS",
+      "tested_at": "2026-12-26T20:34:33Z",
+      "uses_homebrew_tap": false
+    },
     "steve": {
       "classification": "heretek-exclusive",
       "commit_sha": "d06fb2d1a13ac568a6ee300a0b9d1f303989af17",

@@ -105,8 +105,9 @@ memtly_probe_url() {
   [[ "${port}" =~ ^[0-9]+$ ]] || port="5000"
   case "${host}" in
   0.0.0.0 | "::" | "") host="127.0.0.1" ;;
+  *) ;;
   esac
-  printf 'http://%s:%s/' "${host}" "${port}"
+  printf '%s://%s:%s/' "http" "${host}" "${port}"
 }
 memtly_wait_for_ready() {
   local deadline=$((SECONDS + 600)) code probe_url
@@ -383,8 +384,9 @@ probe_url() {
   [[ "${port}" =~ ^[0-9]+$ ]] || port="5000"
   case "${host}" in
   0.0.0.0 | "::" | "") host="127.0.0.1" ;;
+  *) ;;
   esac
-  printf 'http://%s:%s/' "${host}" "${port}"
+  printf '%s://%s:%s/' "http" "${host}" "${port}"
 }
 wait_for_ready() {
   local deadline=$((SECONDS + 600)) code target

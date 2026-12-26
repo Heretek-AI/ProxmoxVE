@@ -1255,6 +1255,14 @@
     "status": "PASS",
     "tested_at": "2026-12-25T08:46:59Z"
   },
+  "initiative-native-server-package": {
+    "classification": "PASS",
+    "commit_sha": "2aac3fbfe89e7240ac41ff12f1b2750f850cf22c",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T22:34:11Z"
+  },
   "intelowl": {
     "classification": "PASS",
     "commit_sha": "21f27c649e8eac359263e52b0a44e790f465b888",
@@ -3446,6 +3454,14 @@
     "needs_detap": false,
     "status": "PASS",
     "tested_at": "2026-12-25T11:31:30Z"
+  },
+  "what-s-up-docker-wud": {
+    "classification": "PASS",
+    "commit_sha": "6dcfc78e4f969bf95e78ab371ef97c3e0d1e5c4c",
+    "lane": "fast",
+    "needs_detap": false,
+    "status": "PASS",
+    "tested_at": "2026-12-26T22:04:34Z"
   },
   "whats-up-docker": {
     "classification": "PASS",

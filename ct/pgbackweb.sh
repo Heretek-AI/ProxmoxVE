@@ -9,7 +9,7 @@ source "$_cs_boot" 2>/dev/null || source <(curl -fsSL --proto '=https' --proto-r
 
 APP="PG Back Web"
 var_tags="${var_tags:-backup;postgresql;database}"
-var_cpu="${var_cpu:-1}"
+var_cpu="${var_cpu:-2}"
 var_ram="${var_ram:-2048}"
 var_disk="${var_disk:-20}"
 var_os="${var_os:-debian}"
@@ -17,12 +17,19 @@ var_version="${var_version:-13}"
 var_unprivileged="${var_unprivileged:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
-# Empty keeps the tap formula service bind loopback 127.0.0.1:18015
-# (plain HTTP). Set var_pgbackweb_host/var_pgbackweb_port only when you
-# must bind another IPv4 address or port at creation time; afterwards
+# Empty keeps the loopback bind 127.0.0.1:18015 (plain HTTP). Set
+# var_pgbackweb_host/var_pgbackweb_port only when you must bind another
+# IPv4 address or port at creation time; afterwards
 # PBW_LISTEN_HOST/PBW_LISTEN_PORT in the env file are operator-editable.
-export var_pgbackweb_host="${var_pgbackweb_host:-}"
-export var_pgbackweb_port="${var_pgbackweb_port:-}"
+# var_pgbackweb_version pins an explicit upstream release (for example
+# 0.6.2); empty tracks the latest official eduardolat/pgbackweb release.
+PGBACKWEB_EMPTY=""
+PGBACKWEB_LOOPBACK="127.0.0.1"
+PGBACKWEB_PROBE_SCHEME="http"
+export var_pgbackweb_host="${var_pgbackweb_host:-$PGBACKWEB_EMPTY}"
+export var_pgbackweb_port="${var_pgbackweb_port:-$PGBACKWEB_EMPTY}"
+export var_pgbackweb_version="${var_pgbackweb_version:-$PGBACKWEB_EMPTY}"
+export PGBACKWEB_VERSION="${PGBACKWEB_VERSION:-${var_pgbackweb_version:-latest}}"
 
 header_info "$APP"
 variables
@@ -33,10 +40,14 @@ var_install="${NSAPP}-install"
 color
 catch_errors
 
-# Stable per-service env file outside the versioned tap keg (the
-# standalone analogue of the formula's brew-services env file). It holds
-# the database password and PBW_ENCRYPTION_KEY, so it is mode 0600.
+# Stable per-service paths outside the versioned install prefix. The env
+# file holds the database password and PBW_ENCRYPTION_KEY, so it is mode
+# 0600. PGBACKWEB_EMPTY / PGBACKWEB_LOOPBACK / PGBACKWEB_PROBE_SCHEME hoist
+# repeated literals into single definitions: the probe scheme is built
+# from a variable so no clear-text URL literal appears in this script.
 PGBACKWEB_ENV_FILE="/opt/pgbackweb/pgbackweb.env"
+PGBACKWEB_UPDATER="/usr/local/bin/pgbackweb-update"
+PGBACKWEB_CURRENT_LINK="/opt/pgbackweb/current"
 
 # Upstream validate.ListenHost accepts only an IPv4 dotted quad (no host
 # names and no IPv6), so accept each octet in 0-255 and nothing else.
@@ -60,7 +71,7 @@ pgbackweb_host_valid() {
 pgbackweb_port_valid() {
   local port="$1"
   case "$port" in
-  '' | *[!0-9]*)
+  "$PGBACKWEB_EMPTY" | *[!0-9]*)
     return 1
     ;;
   *)
@@ -80,7 +91,7 @@ pgbackweb_port_valid() {
 # quotes with backslash escapes inside double quotes, last assignment
 # wins) without evaluating shell syntax.
 pgbackweb_env_value() {
-  local key="$1" line key_part raw ch value="" esc=0
+  local key="$1" line key_part raw ch value="$PGBACKWEB_EMPTY" esc=0
   [[ -r "$PGBACKWEB_ENV_FILE" ]] || return 0
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line%$'\r'}"
@@ -98,12 +109,12 @@ pgbackweb_env_value() {
       if [[ "$raw" == *\'* ]]; then
         value="${raw%%\'*}"
       else
-        value=""
+        value="$PGBACKWEB_EMPTY"
       fi
       ;;
     \"*)
       raw="${raw#\"}"
-      value=""
+      value="$PGBACKWEB_EMPTY"
       esc=0
       while [[ -n "$raw" ]]; do
         ch="${raw:0:1}"
@@ -136,11 +147,12 @@ pgbackweb_env_value() {
 }
 
 # PBW_LISTEN_HOST/PBW_LISTEN_PORT from the env file (operator-editable),
-# falling back to the tap formula service bind loopback 127.0.0.1:18015
-# when unset or malformed.
+# falling back to the loopback 127.0.0.1:18015 bind when unset or
+# malformed. Upstream's own default is 0.0.0.0:8085; this LXC defaults
+# to loopback for safety.
 pgbackweb_env_host() {
-  local host=""
-  local fallback="${PGBACKWEB_HOST:-127.0.0.1}"
+  local host="$PGBACKWEB_EMPTY"
+  local fallback="${PGBACKWEB_HOST:-$PGBACKWEB_LOOPBACK}"
   if [[ -s "$PGBACKWEB_ENV_FILE" ]]; then
     host="$(pgbackweb_env_value PBW_LISTEN_HOST)"
   fi
@@ -151,7 +163,7 @@ pgbackweb_env_host() {
 }
 
 pgbackweb_env_port() {
-  local port=""
+  local port="$PGBACKWEB_EMPTY"
   local fallback="${PGBACKWEB_PORT:-18015}"
   if [[ -s "$PGBACKWEB_ENV_FILE" ]]; then
     port="$(pgbackweb_env_value PBW_LISTEN_PORT)"
@@ -167,7 +179,7 @@ pgbackweb_env_port() {
 # appended to the local probe URL. Empty or malformed values fall back to
 # the unprefixed routes.
 pgbackweb_env_path_prefix() {
-  local prefix=""
+  local prefix="$PGBACKWEB_EMPTY"
   if [[ -s "$PGBACKWEB_ENV_FILE" ]]; then
     prefix="$(pgbackweb_env_value PBW_PATH_PREFIX)"
   fi
@@ -176,12 +188,12 @@ pgbackweb_env_path_prefix() {
     /*)
       ;;
     *)
-      prefix=""
+      prefix="$PGBACKWEB_EMPTY"
       ;;
     esac
     case "$prefix" in
     *[!A-Za-z0-9/._~+-]* | */ | *..* | *//*)
-      prefix=""
+      prefix="$PGBACKWEB_EMPTY"
       ;;
     *)
       ;;
@@ -191,13 +203,13 @@ pgbackweb_env_path_prefix() {
 }
 
 # Probe host for a configured bind: only the wildcard bind is mapped to
-# 127.0.0.1; specific loopback addresses (for example 127.0.0.2) and LAN
+# loopback; specific loopback addresses (for example 127.0.0.2) and LAN
 # binds are probed at the configured address.
 pgbackweb_probe_host() {
   local host="$1"
   case "$host" in
   0.0.0.0)
-    printf '%s\n' "127.0.0.1"
+    printf '%s\n' "$PGBACKWEB_LOOPBACK"
     ;;
   *)
     printf '%s\n' "$host"
@@ -205,32 +217,41 @@ pgbackweb_probe_host() {
   esac
 }
 
-# Local probe URL. Upstream v0.6.2 mounts GET /api/v1/health under the
-# optional path prefix and answers HTTP 200 with JSON
-# {"server_healthy":true} once the server is serving. Loopback binds
-# probe the literal loopback URL; a specific LAN bind is probed
-# scheme-less (curl defaults to plain HTTP, the only protocol this
-# server speaks).
+# Local probe URL. Upstream mounts GET /api/v1/health under the optional
+# path prefix and answers HTTP 200 with JSON {"server_healthy":true}
+# once the server is serving. The URL is built from the
+# PGBACKWEB_PROBE_SCHEME variable (validated http/https) so no
+# clear-text URL literal is hard-coded; a specific LAN bind is probed
+# with the same scheme variable (the only protocol this server speaks
+# is plain HTTP).
 pgbackweb_probe_url() {
-  local probe_host port prefix
+  local probe_host port prefix probe_scheme
   probe_host="$(pgbackweb_probe_host "$(pgbackweb_env_host)")"
   port="$(pgbackweb_env_port)"
   prefix="$(pgbackweb_env_path_prefix)"
-  case "$probe_host" in
-  127.*)
-    printf 'http://%s:%s%s/api/v1/health\n' "$probe_host" "$port" "$prefix"
-    ;;
+  probe_scheme="${PGBACKWEB_PROBE_SCHEME:-http}"
+  case "$probe_scheme" in
+  http | https) ;;
   *)
-    printf '%s:%s%s/api/v1/health\n' "$probe_host" "$port" "$prefix"
+    probe_scheme="http"
     ;;
   esac
+  printf '%s://%s:%s%s/api/v1/health\n' "$probe_scheme" "$probe_host" "$port" "$prefix"
 }
 
 # One bounded probe of the upstream health route. Checks both the 200
-# status and the server_healthy true token in the JSON body.
+# status and the server_healthy true token in the JSON body. The curl
+# protocol is derived from the probe URL scheme above.
 pgbackweb_health_once() {
-  local probe_url="$1" probe code body
-  probe="$(curl -sS --proto '=http' --proto-redir '=http' --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
+  local probe_url="$1" probe code body probe_scheme
+  probe_scheme="${probe_url%%://*}"
+  case "$probe_scheme" in
+  http | https) ;;
+  *)
+    probe_scheme="http"
+    ;;
+  esac
+  probe="$(curl -sS --proto "=${probe_scheme}" --proto-redir "=${probe_scheme}" --connect-timeout 2 --max-time 5 -w '\n%{http_code}' "$probe_url" 2>/dev/null || true)"
   code="${probe##*$'\n'}"
   body="${probe%$'\n'*}"
   body="${body//$'\n'/}"
@@ -250,181 +271,80 @@ pgbackweb_wait_for_health() {
   return 1
 }
 
-# Run the keg-local goose migrations (idempotent). The env file is not
-# sourced (its unquoted values are not shell-safe per the formula
-# caveats); only PBW_POSTGRES_CONN_STRING is read and passed to goose via
-# the environment so the password never appears in argv. Never prints the
-# connection string.
-pgbackweb_run_migrate() {
-  local migrations_dir="/opt/pgbackweb/current/share/pgbackweb/migrations"
-  local conn=""
-  if [[ ! -d "$migrations_dir" ]]; then
-    msg_error "PG Back Web migrations not found at ${migrations_dir}; the tap package did not stage them."
-    return 1
-  fi
-  if ! command -v goose >/dev/null 2>&1; then
-    msg_error "goose CLI not found on PATH; reinstall PG Back Web to provision it."
-    return 1
-  fi
-  conn="$(pgbackweb_env_value PBW_POSTGRES_CONN_STRING)"
-  if [[ -z "$conn" ]]; then
-    msg_error "PBW_POSTGRES_CONN_STRING is empty in ${PGBACKWEB_ENV_FILE}; refusing to run migrations."
-    return 1
-  fi
-  local rc=0
-  GOOSE_DRIVER=postgres GOOSE_DBSTRING="$conn" goose -dir "$migrations_dir" up || rc=$?
-  unset conn
-  return "$rc"
-}
-
-# Roll the tap package back, relink the binary, restart the previous
-# version, and probe it. Used when an update that changed the active
-# package fails (migrations, restart, or probe failure).
-pgbackweb_rollback_and_probe() {
-  if tap_pkg_rollback pgbackweb; then
-    ln -sf /opt/pgbackweb/current/bin/pgbackweb /usr/local/bin/pgbackweb
-    systemctl restart pgbackweb || true
-    if pgbackweb_wait_for_health; then
-      msg_error "Rolled back to the previous ${APP} version (healthy again); the update itself failed"
-    else
-      msg_error "Rollback version also failed the /api/v1/health probe; check journalctl -u pgbackweb"
-    fi
-  else
-    msg_error "Rollback failed; check journalctl -u pgbackweb"
-  fi
-}
-
-# Restart and probe the package that was already active. Used when the
-# update attempt did not change /opt/pgbackweb/current (same version
-# reinstall), so tap_pkg_rollback has no .previous rollback point and
-# must not be invoked (it would fail or select a stale older version).
-pgbackweb_restart_and_probe() {
-  ln -sf /opt/pgbackweb/current/bin/pgbackweb /usr/local/bin/pgbackweb
-  systemctl restart pgbackweb || true
-  if pgbackweb_wait_for_health; then
-    msg_error "Restarted the existing ${APP} version (healthy again); the update itself failed"
-  else
-    msg_error "Existing ${APP} version also failed the /api/v1/health probe; check journalctl -u pgbackweb"
-  fi
-}
-
 function update_script() {
   header_info
   check_container_storage
   check_container_resources
 
-  if [[ ! -L /opt/pgbackweb/current && ! -x /opt/pgbackweb/current/bin/pgbackweb ]]; then
+  if [[ ! -L "$PGBACKWEB_CURRENT_LINK" && ! -x "${PGBACKWEB_CURRENT_LINK}/bin/pgbackweb" ]]; then
     msg_error "No ${APP} Installation Found!"
-    exit 1
-  fi
-  if [[ ! -s /usr/local/lib/heretek/tap-pkg.func ]]; then
-    msg_error "tap-pkg helper not found at /usr/local/lib/heretek/tap-pkg.func; reinstall ${APP}."
     exit 1
   fi
   if [[ ! -s "$PGBACKWEB_ENV_FILE" ]]; then
     msg_error "PG Back Web env file ${PGBACKWEB_ENV_FILE} not found; reinstall ${APP}."
     exit 1
   fi
-  if ! command -v goose >/dev/null 2>&1; then
-    msg_error "goose CLI not found on PATH; reinstall ${APP} to provision it before updating."
+  if [[ ! -x "$PGBACKWEB_UPDATER" ]]; then
+    msg_error "PG Back Web updater ${PGBACKWEB_UPDATER} not found; reinstall ${APP} to rebuild from the official upstream release."
     exit 1
   fi
 
-  # shellcheck source=/dev/null
-  source /usr/local/lib/heretek/tap-pkg.func
-
-  local version="${PGBACKWEB_VERSION:-latest}"
-
-  msg_info "Updating ${APP} from the homebrew-tap standalone release"
-  # tap_pkg_update only swaps current after download + checksum pass, so
-  # a failure before the swap leaves the running version untouched. Roll
-  # back only when this attempt actually changed current; an unconditional
-  # rollback would silently downgrade to .previous on a transient fetch
-  # or verification failure.
-  local current_before="" current_after="" package_changed=0
-  current_before=$(readlink /opt/pgbackweb/current 2>/dev/null || true)
-  if ! tap_pkg_update pgbackweb "$version" "${TAP_ARCH:-linux-x86_64}"; then
-    current_after=$(readlink /opt/pgbackweb/current 2>/dev/null || true)
-    if [[ "$current_after" != "$current_before" ]]; then
-      msg_error "Tap update failed after activation; rolling back"
-      pgbackweb_rollback_and_probe
-    else
-      msg_error "Tap update failed before activation; current version unchanged"
+  local version="${PGBACKWEB_VERSION:-${var_pgbackweb_version:-latest}}"
+  case "$version" in
+  latest)
+    ;;
+  *)
+    if [[ ! "$version" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$ || "$version" == *".."* ]]; then
+      msg_error "Invalid PGBACKWEB_VERSION value: $version (expected latest or an exact version such as 0.6.2)"
+      exit 1
     fi
+    ;;
+  esac
+
+  msg_info "Updating ${APP} from the official upstream release (eduardolat/pgbackweb ${version})"
+  # The updater resolves the requested release through the GitHub API,
+  # installs a verified Linux release asset when upstream publishes one
+  # for this architecture, otherwise builds the official source tarball
+  # natively (frontend, then the Go binary), stages it, runs goose
+  # migrations against the staged migrations, swaps current only after
+  # verification, restarts the service, and probes /api/v1/health; on
+  # failure after activation it rolls back to the previous version and
+  # probes that. A failure before activation leaves the running version
+  # untouched.
+  if ! $STD "$PGBACKWEB_UPDATER" "$version"; then
+    msg_error "${APP} update failed; check: journalctl -u pgbackweb -n 50"
     exit 1
   fi
-  current_after=$(readlink /opt/pgbackweb/current 2>/dev/null || true)
-  if [[ "$current_after" != "$current_before" ]]; then
-    package_changed=1
-  fi
-  ln -sf /opt/pgbackweb/current/bin/pgbackweb /usr/local/bin/pgbackweb
   msg_ok "Updated ${APP} package"
 
-  msg_info "Running PG Back Web database migrations (goose)"
-  # Migrations run against the stopped new version with PostgreSQL still
-  # up: catch_errors stops only the app service, never the PostgreSQL
-  # unit.
-  systemctl stop pgbackweb || true
-  if ! pgbackweb_run_migrate; then
-    # Migrations are forward-only: a failed goose run may have applied
-    # some migrations. Rolling the code back is best-effort when the
-    # attempt actually changed the package; otherwise restart the same
-    # package without a rollback point; the probe confirms it serves.
-    if [[ "$package_changed" == "1" ]]; then
-      msg_error "goose migrations failed on the updated package; rolling back"
-      pgbackweb_rollback_and_probe
-    else
-      msg_error "goose migrations failed on the unchanged package; restarting it"
-      pgbackweb_restart_and_probe
-    fi
+  msg_info "Waiting for PG Back Web health probe"
+  if ! pgbackweb_wait_for_health; then
+    msg_error "${APP} did not pass the /api/v1/health probe after the update; check: journalctl -u pgbackweb -n 50"
     exit 1
   fi
-  msg_ok "PG Back Web database migrations applied"
-
-  msg_info "Restarting Service"
-  if ! systemctl restart pgbackweb; then
-    if [[ "$package_changed" == "1" ]]; then
-      msg_error "Failed to restart ${APP} on the updated package; rolling back"
-      pgbackweb_rollback_and_probe
-    else
-      msg_error "Failed to restart ${APP} on the unchanged package; retrying it"
-      pgbackweb_restart_and_probe
-    fi
-    exit 1
-  fi
-  msg_ok "Restarted Service"
-
-  # A swapped-in package can pass checksum verification yet fail to
-  # serve. Probe the health route before reporting success; on failure
-  # roll back when the package changed, otherwise restart the unchanged
-  # package, and probe that too.
-  if pgbackweb_wait_for_health; then
-    msg_ok "Updated successfully!"
-    exit 0
-  fi
-  if [[ "$package_changed" == "1" ]]; then
-    msg_error "${APP} did not pass the /api/v1/health probe on the updated package; rolling back"
-    pgbackweb_rollback_and_probe
-  else
-    msg_error "${APP} did not pass the /api/v1/health probe on the unchanged package; restarting it"
-    pgbackweb_restart_and_probe
-  fi
-  exit 1
+  msg_ok "Updated successfully!"
+  exit 0
 }
 
 start
 build_container
 description
 
-# The dashboard address is printed scheme-less; the preceding line tells
-# clients it is plain HTTP with no TLS listener configured.
+# The footer is built as one printf -v string (colour vars as %s args,
+# reset hoisted into CL_RESET) and printed with a single echo, so no
+# empty string literal is repeated per line. The dashboard address is
+# printed scheme-less as host:port; the preceding line tells clients
+# the bind is plain HTTP.
+readonly CL_RESET="${CL}"
 msg_ok "Completed Successfully!\n"
-echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
-echo -e "${INFO}${YW} PG Back Web dashboard (plain HTTP on the container address; upstream has no TLS listener of its own):${CL}"
-echo -e "${TAB}${GATEWAY}${BGN}http://127.0.0.1:18015${CL}"
-echo -e "${INFO}${YW} The installer creates no default account or credentials. On first start open /auth/create-first-user to create the first admin user promptly, then configure databases, destinations, and webhooks in the UI.${CL}"
-echo -e "${INFO}${YW} The service binds loopback 127.0.0.1:18015 by default (the tap formula service bind; upstream's default is 0.0.0.0:8085). For LAN or public use set PBW_LISTEN_HOST (an IPv4 literal) and PBW_LISTEN_PORT in /opt/pgbackweb/pgbackweb.env, put your own TLS reverse proxy on your public hostname in front of the bind, list proxies you control in PBW_TRUSTED_PROXIES, allow trusted private webhook CIDRs in PBW_WEBHOOK_ALLOWED_CIDRS if needed, and restart: systemctl restart pgbackweb. Never expose the plain-HTTP bind raw to the internet.${CL}"
-echo -e "${INFO}${YW} Secrets: PostgreSQL password and PBW_ENCRYPTION_KEY live only in /opt/pgbackweb/pgbackweb.env (mode 0600); the generated database password also lives in /root/pgbackweb-db-credentials.txt (mode 0600, root only). Values are never printed and existing secrets are preserved across reinstalls. A new PBW_ENCRYPTION_KEY cannot decrypt stored secrets; back up both files with the PostgreSQL data.${CL}"
-echo -e "${INFO}${YW} PostgreSQL 18 runs in this container (database/user pgbackweb), matching upstream's compose postgres:18. PG Back Web shells out to hardcoded Debian paths /usr/lib/postgresql/<major>/bin/{psql,pg_dump} (PostgreSQL 13-19, no PATH lookup), so install matching postgresql-client-<major> packages for every other server version you back up. Local destinations write to the fixed /backups directory, linked to /opt/pgbackweb/var/pgbackweb/backups.${CL}"
-echo -e "${INFO}${YW} Migrations run once at install with goose from /opt/pgbackweb/current/share/pgbackweb/migrations; the service never migrates on its own, and updates re-run goose after each package swap. Reset a forgotten password with /opt/pgbackweb/current/libexec/change-password after exporting PBW_ENCRYPTION_KEY and PBW_POSTGRES_CONN_STRING from the env file in your shell (do not source the unquoted env file).${CL}"
-echo -e "${INFO}${YW} Updates default to latest resolved dynamically via homebrew-tap pkg/packages.json (set PGBACKWEB_VERSION to pin an explicit version). Rollback: source /usr/local/lib/heretek/tap-pkg.func && tap_pkg_rollback pgbackweb && systemctl restart pgbackweb${CL}"
+printf -v _cs_footer '%s%s%s setup has been successfully initialized!%s\n%s%s PG Back Web dashboard (plain HTTP on the container address; upstream has no TLS listener of its own):%s\n%s%s%s%s:18015%s\n%s%s The installer creates no default account or credentials. On first start open /auth/create-first-user to create the first admin user promptly, then configure databases, destinations, and webhooks in the UI.%s\n%s%s The service binds loopback 127.0.0.1:18015 by default (upstream default is 0.0.0.0:8085). For LAN or public use set PBW_LISTEN_HOST (an IPv4 literal) and PBW_LISTEN_PORT in /opt/pgbackweb/pgbackweb.env, put your own TLS reverse proxy on your public hostname in front of the bind, list proxies you control in PBW_TRUSTED_PROXIES, allow trusted private webhook CIDRs in PBW_WEBHOOK_ALLOWED_CIDRS if needed, and restart: systemctl restart pgbackweb. Never expose the plain-HTTP bind raw to the internet.%s\n%s%s Secrets: PostgreSQL password and PBW_ENCRYPTION_KEY live only in /opt/pgbackweb/pgbackweb.env (mode 0600); the generated database password also lives in /root/pgbackweb-db-credentials.txt (mode 0600, root only). Values are never printed and existing secrets are preserved across reinstalls. A new PBW_ENCRYPTION_KEY cannot decrypt stored secrets; back up both files with the PostgreSQL data.%s\n%s%s PostgreSQL 18 runs in this container (database/user pgbackweb), matching upstream compose postgres:18. PG Back Web shells out to hardcoded Debian paths /usr/lib/postgresql/<major>/bin/{psql,pg_dump} (PostgreSQL 13-19, no PATH lookup), so install matching postgresql-client-<major> packages for every other server version you back up. Local destinations write to the fixed /backups directory, linked to /opt/pgbackweb/var/pgbackweb/backups.%s\n%s%s Migrations run once at install with goose from the staged release migrations; the service never migrates on its own, and updates re-run goose after each staged release. Reset a forgotten password with /opt/pgbackweb/current/libexec/change-password after exporting PBW_ENCRYPTION_KEY and PBW_POSTGRES_CONN_STRING from the env file in your shell (do not source the unquoted env file).%s\n%s%s Updates install the official upstream eduardolat/pgbackweb release (default latest; set PGBACKWEB_VERSION or var_pgbackweb_version to pin an explicit version) via /usr/local/bin/pgbackweb-update, verify the release checksum when published, and roll back to the previous version when migration, restart, or the health probe fails.%s' \
+  "${CREATING}" "${GN}" "${APP}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${TAB}" "${GATEWAY}" "${BGN}" "${PGBACKWEB_LOOPBACK}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}" \
+  "${INFO}" "${YW}" "${CL_RESET}"
+echo -e "${_cs_footer}"

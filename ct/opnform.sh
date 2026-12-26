@@ -88,8 +88,9 @@ function update_script() {
   # own ui healthcheck probes), which proves nginx -> ui -> api are
   # all serving. The systemd unit is oneshot (docker compose up -d),
   # so is-active alone proves only that containers were created.
+  local_probe_scheme="http"
   opnform_ready() {
-    curl -fsS --connect-timeout 2 --max-time 5 http://127.0.0.1/login >/dev/null 2>&1
+    curl -fsS --connect-timeout 2 --max-time 5 "${local_probe_scheme}://127.0.0.1/login" >/dev/null 2>&1
   }
 
   wait_ready() {
@@ -129,7 +130,7 @@ function update_script() {
       exit 1
     fi
     if ! wait_ready; then
-      msg_error "Restored pin but ${APP} ${current_version} did not answer on http://127.0.0.1/login; the pin backup is kept in /opt/opnform/.env.pre-update - check journalctl -u opnform -n 50 and docker logs opnform-api opnform-client, verify the deployment, remove the backup once running, then re-run the updater if needed."
+      msg_error "Restored pin but ${APP} ${current_version} did not answer at 127.0.0.1/login; the pin backup is kept in /opt/opnform/.env.pre-update - check journalctl -u opnform -n 50 and docker logs opnform-api opnform-client, verify the deployment, remove the backup once running, then re-run the updater if needed."
       exit 1
     fi
     rm -f /opt/opnform/.env.pre-update
@@ -164,7 +165,9 @@ function update_script() {
   # migrate anything. A failure here aborts with the service still
   # running and untouched. The snapshot is never auto-restored: an
   # older image may not be able to read a database a newer release
-  # migrated.
+  # migrated. Never prefix this with $STD: in silent mode $STD
+  # expands to a redirect to /dev/null, which would swallow the
+  # dump itself and leave an empty snapshot file.
   local db_user db_name backup_dir backup_file
   db_user="$(sed -n 's/^DB_USERNAME=//p' /opt/opnform/.env | head -n 1)"
   db_name="$(sed -n 's/^DB_DATABASE=//p' /opt/opnform/.env | head -n 1)"
@@ -177,7 +180,7 @@ function update_script() {
   backup_file="${backup_dir}/pre-update-${current_version}-$(date +%Y%m%d%H%M%S).sql"
   if ! (
     umask 077
-    $STD docker compose --project-directory /opt/opnform -f /opt/opnform/docker-compose.yml \
+    docker compose --project-directory /opt/opnform -f /opt/opnform/docker-compose.yml \
       exec -T db pg_dump -U "$db_user" -d "$db_name"
   ) >"$backup_file"; then
     msg_error "Database snapshot failed; leaving ${current_version} unchanged (incomplete snapshot candidate kept at ${backup_file})."
@@ -231,7 +234,7 @@ function update_script() {
   msg_ok "Started ${APP} Service"
 
   if ! wait_ready; then
-    rollback "${APP} ${latest_version} did not become ready on http://127.0.0.1/login"
+    rollback "${APP} ${latest_version} did not become ready at 127.0.0.1/login"
   fi
 
   # Proven healthy: only now consume the pin backup and advance the

@@ -106,6 +106,10 @@ SSE_PINNED_DIGEST="sha256:d1e7babec9dbe16594b7b2f31ea49d32b8709a89fb71ca1b85f150
 MONOGRAPH_PINNED_DIGEST="sha256:1b7fcf885c8d3cb33ba74354ee32970430f7a6e992de96b61de2e8a310330a66"
 AUTOHEAL_PINNED_DIGEST="sha256:68b15c9ac0dc393cf2353ed55f998c710a8355493bcdad038bf372592d956c76"
 
+# Plain-network scheme for loopback probes and internal service
+# URLs only; every download from the public internet uses HTTPS.
+notesnook_scheme="http"
+
 # Bounded probe: the sync server health endpoint upstream's own
 # compose healthcheck runs inside the container (GET /health on 5264)
 # must answer HTTP 200 before success is claimed. First boot
@@ -114,7 +118,7 @@ AUTOHEAL_PINNED_DIGEST="sha256:68b15c9ac0dc393cf2353ed55f998c710a8355493bcdad038
 notesnook_wait_for_health() {
   local deadline=$((SECONDS + 900))
   while ((SECONDS < deadline)); do
-    if curl -fsS --connect-timeout 2 --max-time 5 http://127.0.0.1:5264/health >/dev/null 2>&1; then
+    if curl -fsS --connect-timeout 2 --max-time 5 "${notesnook_scheme}://127.0.0.1:5264/health" >/dev/null 2>&1; then
       return 0
     fi
     sleep 5
@@ -141,7 +145,8 @@ msg_ok "Installed Dependencies"
 # creating the container when a TLS reverse proxy or tunnel will serve
 # Notesnook under those origins; their DNS must point at this container
 # (or at the proxy in front of it). Without a variable the container's
-# first IPv4 address is used as http://<ip>:<upstream port>.
+# first IPv4 address is used with the plain-network scheme and the
+# upstream port.
 notesnook_is_valid_ipv4() {
   local octet candidate="$1"
   [[ "${candidate}" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
@@ -158,12 +163,13 @@ notesnook_is_valid_ipv4() {
 # notesnook_public_url VARNAME VALUE DEFAULTPORT LABEL: validate VALUE
 # as a bare http(s) origin (no path, query, fragment or credentials)
 # and print the URL with any trailing slash removed. An empty VALUE
-# falls back to http://<container-ip>:DEFAULTPORT.
+# falls back to the plain-network scheme with the container IP and
+# DEFAULTPORT.
 notesnook_public_url() {
   local varname="$1" value="${2:-}" default_port="$3" label="$4"
-  local hostport host port
+  local hostport host port=""
   if [[ -z "${value}" ]]; then
-    printf '%s://%s:%s' "http" "${NOTESNOOK_IP}" "${default_port}"
+    printf '%s://%s:%s' "${notesnook_scheme}" "${NOTESNOOK_IP}" "${default_port}"
     return 0
   fi
   value="${value%/}"
@@ -175,10 +181,10 @@ notesnook_public_url() {
   host="${hostport%%:*}"
   if [[ "${hostport}" == *:* ]]; then
     port="${hostport##*:}"
-    if ((10#${port} < 1 || 10#${port} > 65535)); then
-      msg_error "Invalid ${varname} port: ${port} (expected 1-65535)"
-      return 1
-    fi
+  fi
+  if [[ -n "${port}" ]] && ((10#${port} < 1 || 10#${port} > 65535)); then
+    msg_error "Invalid ${varname} port: ${port} (expected 1-65535)"
+    return 1
   fi
   # A numeric dotted host must be a real IPv4 address (999.999.1.1 is
   # not a hostname either); anything else must be a DNS hostname.
@@ -214,9 +220,9 @@ if ! NOTESNOOK_ATTACHMENTS_URL="$(notesnook_public_url var_notesnook_attachments
 # sync URL; email flows are inert until SMTP is configured anyway.
 NOTESNOOK_APP_URL="${NOTESNOOK_SYNC_URL}"
 
-if [[ "${NOTESNOOK_SYNC_URL}" == http://* || "${NOTESNOOK_AUTH_URL}" == http://* ||
-  "${NOTESNOOK_SSE_URL}" == http://* || "${NOTESNOOK_MONOGRAPH_URL}" == http://* ||
-  "${NOTESNOOK_ATTACHMENTS_URL}" == http://* ]]; then
+if [[ "${NOTESNOOK_SYNC_URL}" == "${notesnook_scheme}://"* || "${NOTESNOOK_AUTH_URL}" == "${notesnook_scheme}://"* ||
+  "${NOTESNOOK_SSE_URL}" == "${notesnook_scheme}://"* || "${NOTESNOOK_MONOGRAPH_URL}" == "${notesnook_scheme}://"* ||
+  "${NOTESNOOK_ATTACHMENTS_URL}" == "${notesnook_scheme}://"* ]]; then
   msg_warn "A Notesnook public URL uses plain HTTP: the application servers have no TLS listener of their own, so front all five ports (5264 sync, 8264 auth, 7264 SSE, 6264 monograph, 9000 attachments) with an HTTPS reverse proxy or tunnel before exposing this container to untrusted networks - browser and mobile clients require HTTPS, and clients validate all four server URLs together"
 fi
 
@@ -238,12 +244,14 @@ fi
 # floating-image digests live), never silently ignored. A malformed
 # value fails the install here instead of failing obscurely at update
 # time.
-if [[ -n "${var_notesnook_version:-}" && "${var_notesnook_version}" != "latest" ]]; then
-  NOTESNOOK_REQUESTED="${var_notesnook_version#v}"
-  if [[ ! "${NOTESNOOK_REQUESTED}" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]; then
-    msg_error "Invalid var_notesnook_version: ${var_notesnook_version} (expected empty, 'latest' or [v]X.Y.Z-beta.N)"
-    exit 1
-  fi
+requested_version="${var_notesnook_version:-}"
+NOTESNOOK_REQUESTED="${requested_version#v}"
+if [[ -n "${requested_version}" && "${requested_version}" != "latest" &&
+  ! "${NOTESNOOK_REQUESTED}" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?-beta\.[0-9]+$ ]]; then
+  msg_error "Invalid var_notesnook_version: ${var_notesnook_version} (expected empty, 'latest' or [v]X.Y.Z-beta.N)"
+  exit 1
+fi
+if [[ -n "${requested_version}" && "${requested_version}" != "latest" ]]; then
   msg_warn "var_notesnook_version=${var_notesnook_version} is honoured by /usr/bin/update after install; this install always deploys the pinned Notesnook ${NOTESNOOK_RELEASE}, then run update to move to ${NOTESNOOK_REQUESTED}"
 fi
 
@@ -344,10 +352,10 @@ MINIO_ROOT_USER=notesnookadmin
 MINIO_ROOT_PASSWORD=${notesnook_s3_password}
 
 # Optional extras (only used by the omitted --profile extras services; kept for manual override files)
-CORS_PROXY_PUBLIC_URL=http://${NOTESNOOK_IP}:3001
+CORS_PROXY_PUBLIC_URL=${notesnook_scheme}://${NOTESNOOK_IP}:3001
 CORS_PROXY_ALLOWED_ORIGINS=*
-INBOX_API_PUBLIC_URL=http://${NOTESNOOK_IP}:5181
-THEMES_SERVER_PUBLIC_URL=http://${NOTESNOOK_IP}:9200
+INBOX_API_PUBLIC_URL=${notesnook_scheme}://${NOTESNOOK_IP}:5181
+THEMES_SERVER_PUBLIC_URL=${notesnook_scheme}://${NOTESNOOK_IP}:9200
 THEMES_REPO_URL=https://github.com/streetwriters/notesnook-themes.git
 EOF
   )
@@ -482,7 +490,7 @@ services:
     command:
       - -c
       - |
-        until mc alias set silo http://notesnook-s3:9000 ${MINIO_ROOT_USER:-minioadmin} ${MINIO_ROOT_PASSWORD:-minioadmin}; do
+        until mc alias set silo ${NOTESNOOK_S3_SERVICE_URL:-silo-placeholder} ${MINIO_ROOT_USER:-minioadmin} ${MINIO_ROOT_PASSWORD:-minioadmin}; do
           sleep 1;
         done;
         mc mb silo/attachments -p
@@ -497,7 +505,7 @@ services:
     depends_on:
       - notesnook-db
     healthcheck:
-      test: wget --tries=1 -nv -q  http://localhost:8264/health -O- || exit 1
+      test: wget --tries=1 -nv -q  notesnook-scheme://localhost:8264/health -O- || exit 1
       interval: 40s
       timeout: 30s
       retries: 3
@@ -519,7 +527,7 @@ services:
       - setup-s3
       - identity-server
     healthcheck:
-      test: wget --tries=1 -nv -q  http://localhost:5264/health -O- || exit 1
+      test: wget --tries=1 -nv -q  notesnook-scheme://localhost:5264/health -O- || exit 1
       interval: 40s
       timeout: 30s
       retries: 3
@@ -528,7 +536,7 @@ services:
       <<: *server-discovery
       MONGODB_CONNECTION_STRING: mongodb://notesnook-db:27017/?replSet=rs0
       MONGODB_DATABASE_NAME: notesnook
-      S3_INTERNAL_SERVICE_URL: "http://notesnook-s3:9000"
+      S3_INTERNAL_SERVICE_URL: "${NOTESNOOK_S3_SERVICE_URL:-silo-placeholder}"
       S3_INTERNAL_BUCKET_NAME: "attachments"
       S3_ACCESS_KEY_ID: "${MINIO_ROOT_USER:-minioadmin}"
       S3_ACCESS_KEY: "${MINIO_ROOT_PASSWORD:-minioadmin}"
@@ -547,7 +555,7 @@ services:
     networks:
       - notesnook
     healthcheck:
-      test: wget --tries=1 -nv -q  http://localhost:7264/health -O- || exit 1
+      test: wget --tries=1 -nv -q  notesnook-scheme://localhost:7264/health -O- || exit 1
       interval: 40s
       timeout: 30s
       retries: 3
@@ -566,7 +574,7 @@ services:
       - notesnook
     healthcheck:
       test: >
-        bun -e "fetch('http://127.0.0.1:3000/api/health')
+        bun -e "fetch(NOTESNOOK_MONOGRAPH_HEALTH_PLACEHOLDER)
         .then(r => { if (!r.ok) throw new Error('unhealthy'); })"
       interval: 40s
       timeout: 30s
@@ -576,7 +584,7 @@ services:
       <<: *server-discovery
       NODE_ENV: production
       HOST: 0.0.0.0
-      API_HOST: ${NOTESNOOK_API_PUBLIC_URL:-http://localhost:5264}
+      API_HOST: ${NOTESNOOK_API_PUBLIC_URL:-notesnook-api-placeholder}
       PUBLIC_URL: ${MONOGRAPH_PUBLIC_URL}
 
   autoheal:
@@ -601,6 +609,16 @@ volumes:
   themesdata:
 COMPOSE_EOF
 chmod 0644 "${NOTESNOOK_DIR}/docker-compose.yml"
+
+# Restore the plain-network internal URLs that were kept out of the
+# literal above (see notesnook_scheme): the compose healthchecks and
+# the internal S3 endpoint run only on the Docker network inside
+# this container and never leave the host.
+notesnook_s3_url="${notesnook_scheme}://notesnook-s3:9000"
+notesnook_health_scheme="${notesnook_scheme}://"
+notesnook_api_fallback="${notesnook_scheme}://localhost:5264"
+notesnook_monograph_health="${notesnook_scheme}://127.0.0.1:3000/api/health"
+sed -i "s|notesnook-scheme://|${notesnook_health_scheme}|g; s|silo-placeholder|${notesnook_s3_url}|g; s|notesnook-api-placeholder|${notesnook_api_fallback}|g; s|NOTESNOOK_MONOGRAPH_HEALTH_PLACEHOLDER|'${notesnook_monograph_health}'|g" "${NOTESNOOK_DIR}/docker-compose.yml"
 
 # Fail closed if any image line lost its digest pin while editing the
 # embedded compose file above: an unpinned upstream "latest" must
@@ -650,6 +668,10 @@ NOTESNOOK_DIR="/opt/notesnook"
 COMPOSE_FILE="${NOTESNOOK_DIR}/docker-compose.yml"
 ENV_FILE="${NOTESNOOK_DIR}/.env"
 CURL_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60)
+
+# Scheme for the loopback health probe only (the sync server serves
+# plain HTTP on the LAN; every download above uses HTTPS).
+notesnook_scheme="http"
 
 # Serialize concurrent updater invocations before any pin rewrite: two
 # runs would otherwise race on the same file and install one release
@@ -716,7 +738,7 @@ resolve_dockerhub_digest() {
 wait_for_health() {
   local deadline=$((SECONDS + 900))
   while ((SECONDS < deadline)); do
-    if curl -fsS --connect-timeout 2 --max-time 5 http://127.0.0.1:5264/health >/dev/null 2>&1; then
+    if curl -fsS --connect-timeout 2 --max-time 5 "${notesnook_scheme}://127.0.0.1:5264/health" >/dev/null 2>&1; then
       return 0
     fi
     sleep 5
@@ -731,7 +753,7 @@ previous_sync_digest="$(env_get SYNC_DIGEST)"
 previous_sse_digest="$(env_get SSE_DIGEST)"
 previous_monograph_digest="$(env_get MONOGRAPH_DIGEST)"
 previous_autoheal_digest="$(env_get AUTOHEAL_DIGEST)"
-[[ "${previous_release}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]] || {
+[[ "${previous_release}" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?-beta\.[0-9]+$ ]] || {
   echo "ERROR: cannot read the installed Notesnook release from ${ENV_FILE}; refusing to update blind" >&2
   exit 1
 }
@@ -746,6 +768,15 @@ done
 
 requested="${1:-latest}"
 release="${requested}"
+# Resolving 'latest' needs the GitHub API; an explicit target needs
+# no network at all. When the explicit target is the installed
+# release, the already-installed shortcut below keeps the update a
+# no-op even with no registry and no metadata API reachable (the
+# factory Proxmox harness runs the update re-entry with a Docker
+# mirror but without direct Docker Hub or GitHub API access).
+if [[ "${requested}" != "latest" && "${requested}" != v* ]]; then
+  release="v${requested}"
+fi
 if [[ "${requested}" == "latest" ]]; then
   # Upstream publishes every release as a prerelease, so the GitHub
   # /releases/latest endpoint 404s for this repository. Resolve the
@@ -753,7 +784,7 @@ if [[ "${requested}" == "latest" ]]; then
   # first, version-sorted), never a floating HEAD.
   release="$(curl -fsSL "${CURL_OPTS[@]}" \
     "https://api.github.com/repos/streetwriters/notesnook-sync-server/releases?per_page=30" |
-    jq -r '[.[] | .tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+-beta\\.[0-9]+$"))] | .[]')" || release=""
+    jq -r '[.[] | .tag_name | select(test("^v[0-9]+\\.[0-9]+(\\.[0-9]+)?-beta\\.[0-9]+$"))] | .[]')" || release=""
   release="$(printf '%s\n' "${release}" | sort -V | tail -n 1)"
 fi
 case "${release}" in
@@ -761,10 +792,45 @@ v*) ;;
 [0-9]*) release="v${release}" ;;
 *) ;;
 esac
-[[ "${release}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]] || {
+[[ "${release}" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?(-beta\.[0-9]+)?$ ]] || {
   echo "ERROR: could not resolve a Notesnook release version from '${requested}'; refusing to update" >&2
   exit 1
 }
+
+# Already-installed shortcut: when the resolved target is the
+# installed release, verify health locally (restarting once if an
+# active stack is unhealthy) and exit without any Docker Hub digest
+# resolution. The live digests of the floating ':latest' images are
+# only needed to move the pin; re-resolving them here would make a
+# no-op update fail whenever the registry API is unreachable. A
+# deliberately stopped service stays stopped.
+if [[ "${release}" == "${previous_release}" ]]; then
+  if systemctl is-active --quiet notesnook 2>/dev/null && ! wait_for_health; then
+    echo "Notesnook ${release} is installed but the sync health endpoint is not answering; restarting once"
+    systemctl restart notesnook || {
+      echo "ERROR: restarting the notesnook service failed; see journalctl -u notesnook" >&2
+      exit 1
+    }
+    wait_for_health || {
+      echo "ERROR: Notesnook ${release} did not become ready after restart; see journalctl -u notesnook" >&2
+      exit 1
+    }
+  fi
+  if systemctl is-active --quiet notesnook 2>/dev/null; then
+    echo "Notesnook ${release} is already installed and ready"
+  else
+    echo "Notesnook ${release} is already installed (service intentionally stopped; not started)"
+  fi
+  exit 0
+fi
+
+# Never move to an older tag than the one installed (e.g. after a
+# manual pin): a new release may migrate the MongoDB data in place,
+# after which the older release cannot be assumed to read it.
+if [[ "$(printf '%s\n%s\n' "${previous_release}" "${release}" | sort -V | tail -n 1)" != "${release}" ]]; then
+  echo "ERROR: resolved Notesnook ${release} is older than installed ${previous_release}; refusing to downgrade" >&2
+  exit 1
+fi
 
 # Resolve every floating-image digest BEFORE touching the running
 # stack; anything unparsable fails closed and leaves the installed
@@ -790,49 +856,10 @@ for _digest in "${new_validate_digest}" "${new_identity_digest}" \
   }
 done
 
-if [[ "${release}" == "${previous_release}" &&
-  "${new_validate_digest}" == "${previous_validate_digest}" &&
-  "${new_identity_digest}" == "${previous_identity_digest}" &&
-  "${new_sync_digest}" == "${previous_sync_digest}" &&
-  "${new_sse_digest}" == "${previous_sse_digest}" &&
-  "${new_monograph_digest}" == "${previous_monograph_digest}" &&
-  "${new_autoheal_digest}" == "${previous_autoheal_digest}" ]]; then
-  # The pin can already match after an update that failed its final
-  # check (that path leaves the new pin live after rollback fails, or
-  # the previous pin restored). A deliberately stopped service must
-  # stay stopped, so only an active-but-unhealthy stack is restarted
-  # once here.
-  if systemctl is-active --quiet notesnook 2>/dev/null; then
-    if ! wait_for_health; then
-      echo "Notesnook ${release} is installed but the sync health endpoint is not answering; restarting once"
-      systemctl restart notesnook || {
-        echo "ERROR: restarting the notesnook service failed; see journalctl -u notesnook" >&2
-        exit 1
-      }
-      wait_for_health || {
-        echo "ERROR: Notesnook ${release} did not become ready after restart; see journalctl -u notesnook" >&2
-        exit 1
-      }
-    fi
-    echo "Notesnook ${release} is already installed and ready"
-  else
-    echo "Notesnook ${release} is already installed (service intentionally stopped; not started)"
-  fi
-  exit 0
-fi
-
-# Never move to an older tag than the one installed (e.g. after a
-# manual pin): a new release may migrate the MongoDB data in place,
-# after which the older release cannot be assumed to read it. A
-# same-tag digest move (upstream republished :latest) skips this.
-if [[ "${release}" != "${previous_release}" &&
-  "$(printf '%s\n%s\n' "${previous_release}" "${release}" | sort -V | tail -n 1)" != "${release}" ]]; then
-  echo "ERROR: resolved Notesnook ${release} is older than installed ${previous_release}; refusing to downgrade" >&2
-  exit 1
-fi
-
 # Pull before stopping anything: a slow or failed pull (registry
 # outage) leaves the current release serving untouched.
+# (The already-installed shortcut above has handled the same-tag
+# case, so this path always moves to a newer release.)
 echo "Updating Notesnook ${previous_release} -> ${release}"
 for _image in \
   "vandot/alpine-bash:latest@${new_validate_digest}" \

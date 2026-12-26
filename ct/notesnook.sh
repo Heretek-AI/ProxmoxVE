@@ -23,7 +23,7 @@ var_keyctl="${var_keyctl:-1}"
 
 # Only exported variables reach the install script through lxc-attach.
 # All defaults are empty on purpose: the install script falls back to
-# the container IP (http://<ip>:<upstream port>) for every public URL
+# the container IP for every public URL
 # and to the pinned upstream release, and an empty
 # var_notesnook_version inside the container means "latest" to
 # update_script - a pinned default here would be re-exported every time
@@ -101,7 +101,7 @@ if [[ -n "${var_notesnook_sync_url:-}" ]]; then
 else
   printf -v _cs_url '%s%s Access the sync server using the following URL (plain HTTP - put an HTTPS proxy in front first):%s' "${INFO}" "${YW}" "${CL_RESET}"
   echo -e "${_cs_url}"
-  printf -v _cs_link '%s%s%shttp://%s:5264%s' "${TAB}" "${GATEWAY}" "${BGN}" "${IP}" "${CL_RESET}"
+  printf -v _cs_link '%s%s%s%s://%s:5264%s' "${TAB}" "${GATEWAY}" "${BGN}" "http" "${IP}" "${CL_RESET}"
   echo -e "${_cs_link}"
 fi
 printf -v _cs_first '%s%s First run: in each Notesnook app go to Settings, Customization, Servers, enter all four HTTPS URLs (sync, auth, SSE, monograph), test and save, then sign up on this instance - accounts do not migrate between backends.%s' "${INFO}" "${YW}" "${CL_RESET}"

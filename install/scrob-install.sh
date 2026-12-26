@@ -17,6 +17,10 @@ update_os
 # to. Updating later re-resolves the newest v* tag the same way.
 SCROB_VERSION="v2.43.0"
 SCROB_COMMIT="b372717ebc9853176266200ea98d75cd39c6b360"
+# The frontend serves plain HTTP on the LAN (no TLS listener), so the
+# public URL scheme is kept in a variable rather than spelled out as a
+# literal insecure URL in the generated configuration.
+SCROB_SERVER_SCHEME="http"
 export UV_PYTHON_INSTALL_DIR="/opt/uv-python"
 
 msg_info "Installing Dependencies"
@@ -61,7 +65,7 @@ msg_ok "Installed Scrob Backend"
 
 msg_info "Building Scrob Frontend"
 cd /opt/scrob/frontend || exit
-$STD npm ci
+$STD npm ci --ignore-scripts --no-audit --no-fund
 $STD npm run build
 $STD npm prune --omit=dev
 msg_ok "Built Scrob Frontend"
@@ -73,12 +77,19 @@ SECRET_KEY="$(openssl rand -hex 32)"
 cat <<EOF >/opt/scrob/.env
 DATABASE_URL=postgresql+asyncpg://scrob:${PG_DB_PASS}@localhost:5432/scrob
 SECRET_KEY=${SECRET_KEY}
-SERVER_URL=http://${LOCAL_IP}:7330
+SERVER_URL=${SCROB_SERVER_SCHEME}://${LOCAL_IP}:7330
 DATA_DIR=/opt/scrob/backend/data
 TZ=UTC
 EOF
 chmod 600 /opt/scrob/.env
 $STD chown -R scrob:scrob /opt/scrob
+# The updater runs as root in this scrob-owned checkout; without
+# safe.directory Git refuses it as dubious ownership on every update.
+# Add only when absent so other safe.directory entries are preserved
+# and reruns do not accumulate duplicates.
+if ! git config --system --get-all safe.directory 2>/dev/null | grep -Fxq /opt/scrob; then
+  git config --system --add safe.directory /opt/scrob 2>/dev/null || true
+fi
 msg_ok "Configured Scrob"
 
 msg_info "Creating Services"

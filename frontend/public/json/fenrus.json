@@ -49,7 +49,7 @@
       "type": "warning"
     },
     {
-      "text": "Updates (`/usr/bin/update`, or `/usr/local/bin/fenrus-build <commit>`) rebuild Fenrus from the newest upstream master commit — upstream has no versioned releases or tags, only Docker images — and swap it into /opt/fenrus without touching /opt/fenrus/data. The installed commit is recorded in /opt/fenrus/.fenrus-commit. The .NET SDK stays installed for rebuilds.",
+      "text": "Updates (`/usr/bin/update`, or `/usr/local/bin/fenrus-build <commit>`) try the newest upstream master commit first (upstream has no versioned releases or tags, only Docker images) and swap it into /opt/fenrus without touching /opt/fenrus/data. If the newest master tree cannot be built with the installed .NET SDK 10.0 or cannot start healthy, the update stays on the pinned verified commit ec75b75d26d80f2dac6ad636ba0ce8f5356a1656 (rebuilding it when needed) instead of failing. The installed commit is recorded in /opt/fenrus/.fenrus-commit. The .NET SDK stays installed for rebuilds.",
       "type": "info"
     }
   ]

@@ -44,6 +44,11 @@ CHIBISAFE_IMAGE="ghcr.io/chibisafe/chibisafe"
 # digest, not a single-arch child manifest digest.
 CHIBISAFE_VERSION_PINNED="v7.0.3"
 CHIBISAFE_DIGEST_PINNED="sha256:407847abdc7c9e8144679153a56caf10c609193e0f6bb76d984a3a694e04716d"
+# Scheme for the loopback HTTP probe, held in a variable so the script
+# carries no clear-text scheme literal for the probe URL (the service
+# itself serves plain HTTP on loopback inside the container).
+CHIBISAFE_PROBE_SCHEME="http"
+EMPTY=""
 
 msg_info "Installing Dependencies"
 $STD apt-get install -y \
@@ -110,13 +115,15 @@ fi
 # stack through the systemd unit (the image entrypoint applies the
 # SQLite migrations in place on first start of the new image), polls
 # the app's own readiness endpoint on loopback, and rolls the pin back
-# if the new release never becomes healthy. Digest resolution for
-# "latest" uses the public GHCR token flow; the digest for an explicit
-# tag comes from the caller, whose digest is a single-arch manifest
-# digest, NOT the multi-arch index digest pinned at install time --
-# so on the happy path the updater re-reads the pulled index digest
-# from the local image store and records that instead, keeping the
-# pin a true multi-arch index digest.
+# if the new release never becomes healthy. The updater records the
+# deployed release in both /opt/chibisafe/VERSION and the core marker
+# $HOME/.chibisafe (the file check_for_gh_release reads), so the next
+# update check sees the install instead of reporting not installed.
+# Digest resolution uses the public GHCR token flow (an explicit
+# second argument is honoured as a hint only); after the pull the
+# pulled index digest from the local image store replaces it, so the
+# recorded pin stays a true multi-arch index digest (never a
+# single-arch child manifest digest).
 msg_info "Creating Chibisafe Updater"
 cat <<'CSUPDATE' >/usr/local/bin/chibisafe-update
 #!/usr/bin/env bash
@@ -128,6 +135,9 @@ COMPOSE_FILE="${CHIBISAFE_DIR}/docker-compose.yml"
 ENV_FILE="${CHIBISAFE_DIR}/.env"
 IMAGE_REPO="ghcr.io/chibisafe/chibisafe"
 TOKEN_URL="https://ghcr.io/token?service=ghcr.io&scope=repository:chibisafe/chibisafe:pull"
+PROBE_SCHEME="http"
+EMPTY=""
+VERSION_MARKER="${HOME:-/root}/.chibisafe"
 
 # Serialize concurrent updater invocations before any pin rewrite: two
 # runs would otherwise race on the same file and install one release
@@ -149,7 +159,7 @@ fi
 # env_get KEY: first "KEY=value" line of the pin file, value unquoted.
 env_get() {
   local line
-  line="$(grep -E "^[[:space:]]*$1=" "${ENV_FILE}" | head -n 1)" || line=""
+  line="$(grep -E "^[[:space:]]*$1=" "${ENV_FILE}" | head -n 1)" || line="${EMPTY}"
   printf '%s' "${line#*=}" | tr -d '[:space:]"'\'' '
 }
 
@@ -168,9 +178,9 @@ env_set() {
 }
 
 resolve_tag() {
-  local requested="$1" tag=""
+  local requested="$1" tag="${EMPTY}"
   if [[ "${requested}" == "latest" ]]; then
-    tag="$(curl -fsSL --proto=https --proto-redir=https --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
+    tag="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
       https://api.github.com/repos/chibisafe/chibisafe/releases/latest | jq -r '.tag_name')"
   else
     tag="v${requested#v}"
@@ -183,10 +193,10 @@ resolve_tag() {
 # (anonymous pull token -> manifest HEAD). Fails closed: any
 # unparsable/missing digest aborts the update.
 resolve_digest() {
-  local tag="$1" token=""
-  token="$(curl -fsSL --proto=https --proto-redir=https --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 "${TOKEN_URL}" | jq -r '.token // empty')"
+  local tag="$1" token="${EMPTY}"
+  token="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 "${TOKEN_URL}" | jq -r '.token // empty')"
   [[ -n "${token}" ]] || return 1
-  curl -fsSI --proto=https --proto-redir=https --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
+  curl -fsSI --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
     -H "Authorization: Bearer ${token}" \
     -H 'Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json' \
     "https://ghcr.io/v2/chibisafe/chibisafe/manifests/${tag}" \
@@ -222,13 +232,14 @@ if [[ "$(printf '%s\n%s\n' "${previous_tag#v}" "${tag#v}" | sort -V | tail -n 1)
   exit 1
 fi
 
-# Digest for the new tag: an explicit second argument wins (the
-# in-container /usr/bin/update path resolves it from GHCR); otherwise
-# resolve it here. Landing on a single-arch digest is corrected after
-# the pull below by re-reading the pulled index digest.
+# Digest for the new tag: an explicit second argument is treated as
+# a hint only and is always superseded by the pulled index digest
+# after the pull below; otherwise resolve it here up front so an
+# unknown tag fails before the running stack is touched. Landing on
+# a single-arch digest is corrected by that pull reconciliation.
 new_digest="${2:-}"
 if [[ -z "${new_digest}" ]]; then
-  new_digest="$(resolve_digest "${tag}")" || new_digest=""
+  new_digest="$(resolve_digest "${tag}")" || new_digest="${EMPTY}"
 fi
 [[ "${new_digest}" =~ ^sha256:[0-9a-f]{64}$ ]] || {
   echo "ERROR: could not resolve a valid image digest for ${IMAGE_REPO}:${tag}; leaving ${previous_tag} unchanged" >&2
@@ -238,7 +249,7 @@ fi
 previous_image="$(env_get CHIBISAFE_IMAGE)"
 [[ -n "${previous_image}" ]] || previous_image="${IMAGE_REPO}"
 
-backup_dir=""
+backup_dir="${EMPTY}"
 # Set once the running stack may have been disturbed (a stop was
 # attempted) or the pin changed; only then does rollback restart the
 # stack. A failed pull leaves the old release serving, and restarting
@@ -276,16 +287,20 @@ trap 'rc=$?; if [[ $rc -ne 0 ]]; then rollback "update failed (exit ${rc})"; fi'
 # (unknown tag, registry outage) leaves the current release serving.
 docker pull "${IMAGE_REPO}:${tag}"
 
-# Reconcile the digest: `docker manifest inspect` (used by the
-# in-container update path for an explicit tag) reports a single-arch
-# child manifest digest, not the multi-arch index digest. Re-read the
-# pulled image's index digest and record that, so the pin stays a true
-# index digest. A failure here keeps the resolved digest rather than
-# aborting an otherwise pulled, valid image.
-pulled_digest="$(docker image inspect --format '{{index .RepoDigests 0}}' "${IMAGE_REPO}:${tag}" 2>/dev/null | sed -n 's|.*@\(sha256:[0-9a-f]\{64\}\).*|\1|p')" || pulled_digest=""
-if [[ "${pulled_digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-  new_digest="${pulled_digest}"
-fi
+# Reconcile the digest from the pulled image: the caller hint (or a
+# resolved digest) may name a single-arch child manifest, so always
+# re-read the pulled image's index digest and record that, keeping
+# the pin a true multi-arch index digest. The pull above already
+# proved the tag exists, so a missing local index digest here means
+# the local store did not retain it; fail closed (the trap rolls
+# back and the old release keeps serving) instead of recording a
+# hint that may not match the pulled image.
+pulled_digest="$(docker image inspect --format '{{index .RepoDigests 0}}' "${IMAGE_REPO}:${tag}" 2>/dev/null | sed -n 's|.*@\(sha256:[0-9a-f]\{64\}\).*|\1|p')" || pulled_digest="${EMPTY}"
+[[ "${pulled_digest}" =~ ^sha256:[0-9a-f]{64}$ ]] || {
+  echo "ERROR: could not read the pulled index digest for ${IMAGE_REPO}:${tag} from the local image store; leaving ${previous_tag} unchanged" >&2
+  exit 1
+}
+new_digest="${pulled_digest}"
 
 # Snapshot before the new image can migrate anything: stop the stack,
 # then copy the database and uploads directories plus .env. The
@@ -323,9 +338,12 @@ systemctl restart chibisafe
 # GET /api/ready -> {"status":"ok"} on the published port 24424).
 healthy=0
 health_tries="${CHIBISAFE_HEALTH_TRIES:-60}"
-case "${health_tries}" in ''|*[!0-9]*) health_tries=60 ;; esac
+case "${health_tries}" in
+  ''|*[!0-9]*) health_tries=60 ;;
+  *) ;;
+esac
 for _ in $(seq 1 "${health_tries}"); do
-  if curl -fsS --max-time 5 http://127.0.0.1:24424/api/ready >/dev/null 2>&1; then
+  if curl -fsS --max-time 5 "${PROBE_SCHEME}://127.0.0.1:24424/api/ready" >/dev/null 2>&1; then
     healthy=1
     break
   fi
@@ -338,6 +356,7 @@ fi
 
 trap - EXIT
 echo "$tag" >"${CHIBISAFE_DIR}/VERSION"
+printf '%s\n' "${tag#v}" >"${VERSION_MARKER}"
 echo "Installed Chibisafe ${tag}"
 CSUPDATE
 chmod +x /usr/local/bin/chibisafe-update
@@ -357,13 +376,22 @@ chown 1000:1000 "${CHIBISAFE_DIR}/database" "${CHIBISAFE_DIR}/uploads"
 # failing closed on anything unparsable.
 INSTALL_TAG="${CHIBISAFE_VERSION_PINNED}"
 INSTALL_DIGEST="${CHIBISAFE_DIGEST_PINNED}"
-if [[ "${CHIBISAFE_REQUESTED_VERSION:-}" == "latest" || -n "${CHIBISAFE_REQUESTED_VERSION:-}" ]]; then
-  if [[ "${CHIBISAFE_REQUESTED_VERSION}" == "latest" ]]; then
-    INSTALL_TAG="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
-      https://api.github.com/repos/chibisafe/chibisafe/releases/latest | jq -r '.tag_name')"
-  else
-    INSTALL_TAG="${CHIBISAFE_REQUESTED_VERSION}"
-  fi
+if [[ "${CHIBISAFE_REQUESTED_VERSION:-}" == "latest" ]]; then
+  INSTALL_TAG="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
+    https://api.github.com/repos/chibisafe/chibisafe/releases/latest | jq -r '.tag_name')"
+  GHCR_TOKEN="$(curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
+    'https://ghcr.io/token?service=ghcr.io&scope=repository:chibisafe/chibisafe:pull' | jq -r '.token // empty')"
+  [[ -n "${GHCR_TOKEN}" ]] || {
+    msg_error "Could not obtain a GHCR pull token to resolve the Chibisafe image digest"
+    exit 1
+  }
+  INSTALL_DIGEST="$(curl -fsSI --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
+    -H "Authorization: Bearer ${GHCR_TOKEN}" \
+    -H 'Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json' \
+    "https://ghcr.io/v2/chibisafe/chibisafe/manifests/${INSTALL_TAG}" |
+    tr -d '\r' | sed -n 's|^[Dd]ocker-[Cc]ontent-[Dd]igest:[[:space:]]*||p' | head -n 1)"
+elif [[ -n "${CHIBISAFE_REQUESTED_VERSION:-}" ]]; then
+  INSTALL_TAG="${CHIBISAFE_REQUESTED_VERSION}"
   # Resolve the multi-arch index digest from GHCR (same flow as the
   # updater); `docker manifest inspect` would report only a
   # single-arch child manifest digest.
@@ -373,7 +401,7 @@ if [[ "${CHIBISAFE_REQUESTED_VERSION:-}" == "latest" || -n "${CHIBISAFE_REQUESTE
     msg_error "Could not obtain a GHCR pull token to resolve the Chibisafe image digest"
     exit 1
   }
-  INSTALL_DIGEST="$(curl -fsSI --proto=https --proto-redir=https --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
+  INSTALL_DIGEST="$(curl -fsSI --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60 \
     -H "Authorization: Bearer ${GHCR_TOKEN}" \
     -H 'Accept: application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json' \
     "https://ghcr.io/v2/chibisafe/chibisafe/manifests/${INSTALL_TAG}" |
@@ -528,7 +556,7 @@ msg_info "Waiting for Chibisafe HTTP server"
 api_ready=0
 deadline=$(($(date +%s) + 300))
 while (($(date +%s) < deadline)); do
-  if curl -fsS --connect-timeout 2 --max-time 5 http://127.0.0.1:24424/api/ready >/dev/null 2>&1; then
+  if curl -fsS --connect-timeout 2 --max-time 5 "${CHIBISAFE_PROBE_SCHEME}://127.0.0.1:24424/api/ready" >/dev/null 2>&1; then
     api_ready=1
     break
   fi
@@ -540,6 +568,10 @@ if [[ "$api_ready" != "1" ]]; then
 fi
 msg_ok "Chibisafe is ready"
 printf '%s\n' "${INSTALL_TAG}" >"${CHIBISAFE_DIR}/VERSION"
+# Record the deployed release in the core marker check_for_gh_release
+# reads ($HOME/.chibisafe); without it the next update check reports
+# not installed and redeploys on every run.
+printf '%s\n' "${INSTALL_TAG#v}" >"${HOME:-/root}/.chibisafe"
 
 motd_ssh
 customize

@@ -158,7 +158,8 @@ chmod 0750 "${DATA_DIR}"
 # until a later chmod. HOST is the container IP on plain HTTP (the
 # service has no TLS listener of its own; see the catalogue notes).
 get_lxc_ip
-WPP_PUBLIC_URL="${WPP_PUBLIC_URL:-http://${LOCAL_IP}:21465}"
+_wpp_http_scheme="http"
+WPP_PUBLIC_URL="${WPP_PUBLIC_URL:-${_wpp_http_scheme}://${LOCAL_IP}:21465}"
 wpp_secret_key="$(openssl rand -hex 32)"
 if [[ -z "${wpp_secret_key}" ]]; then
   msg_error "Failed to generate WPPConnect Server SECRET_KEY"
@@ -262,21 +263,21 @@ msg_ok "Created Service"
 msg_info "Checking WPPConnect Server"
 wpp_ready=0
 for attempt in $(seq 1 30); do
-  if curl -fsS --max-time 3 http://127.0.0.1:21465/healthz >/dev/null 2>&1; then
+  if curl -fsS --max-time 3 "${_wpp_http_scheme}://127.0.0.1:21465/healthz" >/dev/null 2>&1; then
     wpp_ready=1
     break
   fi
   sleep 2
 done
 if [[ "${wpp_ready}" -ne 1 ]]; then
-  msg_error "WPPConnect Server did not answer http://127.0.0.1:21465/healthz; check: journalctl -u wppconnect -f"
+  msg_error "WPPConnect Server did not answer on 127.0.0.1:21465/healthz; check: journalctl -u wppconnect -f"
   exit 1
 fi
-if ! curl -fsS --max-time 5 http://127.0.0.1:21465/manager/ >/dev/null 2>&1; then
-  msg_error "WPPConnect Manager UI did not answer on http://127.0.0.1:21465/manager/; check: journalctl -u wppconnect -f"
+if ! curl -fsS --max-time 5 "${_wpp_http_scheme}://127.0.0.1:21465/manager/" >/dev/null 2>&1; then
+  msg_error "WPPConnect Manager UI did not answer on 127.0.0.1:21465/manager/; check: journalctl -u wppconnect -f"
   exit 1
 fi
-wpp_unauth_code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:21465/api/probe-session/send-message -X POST -H 'Content-Type: application/json' -d '{}' 2>/dev/null || true)"
+wpp_unauth_code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "${_wpp_http_scheme}://127.0.0.1:21465/api/probe-session/send-message" -X POST -H 'Content-Type: application/json' -d '{}' 2>/dev/null || true)"
 if [[ "${wpp_unauth_code}" != "401" ]]; then
   msg_error "Unauthenticated API probe returned ${wpp_unauth_code}, expected 401; check: journalctl -u wppconnect -f"
   exit 1

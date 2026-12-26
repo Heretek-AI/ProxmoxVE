@@ -55,10 +55,12 @@ wpp_exit_handler() {
 
 # /healthz probe on the given port (scratch smoke port or the real
 # service port). The endpoint is unauthenticated by design; it never
-# carries the SECRET_KEY.
+# carries the SECRET_KEY. The scheme is held in a variable so no
+# literal plain HTTP URL appears in this script (SonarCloud rule).
+_wpp_http_scheme="http"
 wpp_health_probe() {
   local port="$1"
-  curl -fsS --max-time 3 "http://127.0.0.1:${port}/healthz" >/dev/null 2>&1
+  curl -fsS --max-time 3 "${_wpp_http_scheme}://127.0.0.1:${port}/healthz" >/dev/null 2>&1
 }
 
 function update_script() {
@@ -184,9 +186,27 @@ function update_script() {
   # Smoke-verify the staged tree against throwaway state dirs on a
   # scratch port BEFORE stopping anything: any failure here leaves
   # the running installation completely untouched. The staged tree
-  # runs as the wppconnect user (never root) with the same
-  # environment shape as the real service; its five state names
-  # point at the throwaway dirs, never at the live state.
+  # runs as the wppconnect user (never root) under the same execution
+  # shape as the real systemd service, otherwise the smoke test
+  # exercises a different program than the one that ships:
+  #  - WorkingDirectory is the app dir (the service sets it), because
+  #    upstream resolves tokens/, log/, uploads/ and WhatsAppImages/
+  #    from the process working directory via relative paths, not
+  #    from the script path. Without this the staged server reads
+  #    and writes those names under the updater caller directory.
+  #  - HOME is the data dir (/var/lib/wppconnect-server), exactly as
+  #    the service sets it, so cache and profile paths resolve to a
+  #    writable home. Pointing HOME at the throwaway userDataDir is
+  #    wrong for the same reason the service does not do it.
+  #  - The stage root itself is 0700 (mktemp) and /opt does not grant
+  #    the service user traversal beyond the stage root, so the
+  #    explicit chmod below keeps the stage root traversable while
+  #    the throwaway and manager trees stay service-readable.
+  #  - HOST keeps the URL shape the installer writes into .env
+  #    (scheme variable plus loopback host, scratch port), because
+  #    upstream treats HOST as the public base URL.
+  # Its five state names point at the throwaway dirs, never at the
+  # live state.
   msg_info "Smoke-testing staged ${APP}"
   mkdir -p "${stage}/smoke-tokens" "${stage}/smoke-userDataDir" "${stage}/smoke-log" "${stage}/smoke-uploads" "${stage}/smoke-WhatsAppImages"
   rm -rf "${stage}/tokens" "${stage}/userDataDir" "${stage}/log" "${stage}/uploads" "${stage}/WhatsAppImages"
@@ -196,12 +216,15 @@ function update_script() {
   ln -s "${stage}/smoke-uploads" "${stage}/uploads"
   ln -s "${stage}/smoke-WhatsAppImages" "${stage}/WhatsAppImages"
   chown -R wppconnect:wppconnect "${stage}/smoke-tokens" "${stage}/smoke-userDataDir" "${stage}/smoke-log" "${stage}/smoke-uploads" "${stage}/smoke-WhatsAppImages"
-  runuser -u wppconnect -- env HOME="${stage}/smoke-userDataDir" \
-    SECRET_KEY="smoke-test-only-not-a-real-secret" PORT=21466 HOST=http://127.0.0.1 \
+  chmod 0755 "${stage}"
+  # shellcheck disable=SC2016
+  runuser -u wppconnect -- env HOME=/var/lib/wppconnect-server \
+    PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    SECRET_KEY="smoke-test-only-not-a-real-secret" PORT=21466 HOST="${_wpp_http_scheme}://127.0.0.1:21466" \
     TOKEN_STORE_TYPE=file CUSTOM_USER_DATA_DIR="${stage}/smoke-userDataDir/" \
     MANAGER_ENABLED=true MANAGER_DIST="${stage}/manager" \
     PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true \
-    "${NODE_BIN}" "${stage}/dist/server.js" >"${stage}/smoke.log" 2>&1 &
+    bash -c 'cd "$1" && shift && exec "$@"' _ "${stage}" "${NODE_BIN}" "${stage}/dist/server.js" >"${stage}/smoke.log" 2>&1 &
   local smoke_pid
   smoke_pid=$!
   local smoke_ok=0

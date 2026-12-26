@@ -379,12 +379,12 @@ def reconcile_pr_branch(
             return {"updated": False, "error": "failed computing trees"}
         tree = tree_out.strip()
         head_tree = head_tree.strip()
-        rc_anc, _ = _git(["merge-base", "--is-ancestor", main_sha, pr_head], cwd=work)
-        if rc_anc == 0 and tree == head_tree:
+        rc_ancestor, _ = _git(["merge-base", "--is-ancestor", main_sha, pr_head], cwd=work)
+        if rc_ancestor == 0 and tree == head_tree:
             return {"updated": False, "new_sha": None, "head_sha": pr_head, "main_sha": main_sha}
 
         parents = [pr_head]
-        if rc_anc != 0:
+        if rc_ancestor != 0:
             parents.append(main_sha)
         message = (
             "chore(factory): reconcile branch with main and refresh dashboard\n\n"

@@ -650,3 +650,91 @@ def test_previous_build_failure_context_uses_latest_gate_log(
     assert "FAIL_PROBE" in ctx
     assert "probe failed on port 8080" in ctx
     assert calls == [("demo", "b" * 40, "fast")]
+
+
+def test_finalize_agent_fix_batch_combines_candidates_into_one_pr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(wo, "RUNS_DIR", tmp_path / "runs")
+    monkeypatch.setattr(wo, "_load_fresh_github_token", lambda: "fresh-token")
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
+
+    def make_repo(name: str, slug: str, manifest: dict[str, Any]) -> tuple[Path, str]:
+        repo = tmp_path / name
+        (repo / "heretek").mkdir(parents=True)
+        (repo / "ct").mkdir()
+        (repo / "heretek" / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        for app in ("alpha", "beta"):
+            (repo / "ct" / f"{app}.sh").write_text("#!/usr/bin/env bash\necho base\n", encoding="utf-8")
+        _git(repo, "init", "-q")
+        _git(repo, "config", "user.name", "Test")
+        _git(repo, "config", "user.email", "test@example.com")
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-q", "-m", "base")
+        return repo, _git(repo, "rev-parse", "HEAD")
+
+    def entry(slug: str) -> dict[str, Any]:
+        return {
+            "classification": "heretek-exclusive",
+            "scope": "heretek-exclusive",
+            "kind": "app",
+            "ct_script": f"ct/{slug}.sh",
+            "install_script": f"install/{slug}-install.sh",
+            "frontend_json": f"frontend/public/json/{slug}.json",
+            "needs_detap": False,
+            "uses_homebrew_tap": False,
+            "status": "FAIL_UPDATE",
+            "lane": "fast",
+            "commit_sha": "a" * 40,
+            "tested_at": None,
+            "source_issue": None,
+        }
+
+    manifest = {"schema_version": 3, "upstream_ref": "c" * 40, "apps": {"alpha": entry("alpha"), "beta": entry("beta")}}
+    base_repo, base_sha = make_repo("base", "", manifest)
+    clones: dict[str, tuple[Path, str]] = {}
+    for slug in ("alpha", "beta"):
+        clone = tmp_path / f"candidate-{slug}"
+        _git(tmp_path, "clone", "-q", str(base_repo), str(clone))
+        (clone / "ct" / f"{slug}.sh").write_text(f"#!/usr/bin/env bash\necho fixed-{slug}\n", encoding="utf-8")
+        _git(clone, "config", "user.name", "Test")
+        _git(clone, "config", "user.email", "test@example.com")
+        _git(clone, "add", ".")
+        _git(clone, "commit", "-q", "-m", f"fix {slug}")
+        clones[slug] = (clone, _git(clone, "rev-parse", "HEAD"))
+
+    pr_calls: list[list[str]] = []
+    orig_run = subprocess.run
+
+    def fake_run(argv: list[str], *args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if argv[:2] == ["git", "push"]:
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        if argv[:3] == ["gh", "pr", "create"]:
+            pr_calls.append(list(argv))
+            return subprocess.CompletedProcess(argv, 0, "https://github.com/Heretek-AI/ProxmoxVE/pull/7777\n", "")
+        if argv[:3] == ["gh", "pr", "merge"]:
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        return orig_run(argv, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    results = []
+    for slug in ("alpha", "beta"):
+        clone, cand = clones[slug]
+        results.append({
+            "app": slug,
+            "status": "PASS",
+            "attempts": [{"classification": "PASS", "candidate_sha": cand, "clone_dir": str(clone)}],
+        })
+    out = wo._finalize_agent_fix_batch(
+        results=results, commit_sha=base_sha, lane="fast", manifest=manifest
+    )
+    assert out["pr"] == "https://github.com/Heretek-AI/ProxmoxVE/pull/7777"
+    assert out["pr_blocker"] is None
+    assert pr_calls and "agent_fix batch (2 apps)" in " ".join(pr_calls[0])
+    batch_dirs = list((tmp_path / "runs").glob("agent-fix-batch-*/clone"))
+    assert len(batch_dirs) == 1
+    updated = json.loads((batch_dirs[0] / "heretek" / "manifest.json").read_text(encoding="utf-8"))
+    assert updated["apps"]["alpha"]["status"] == "PASS"
+    assert updated["apps"]["beta"]["status"] == "PASS"
+    assert "fixed-alpha" in (batch_dirs[0] / "ct" / "alpha.sh").read_text(encoding="utf-8")
+    assert "fixed-beta" in (batch_dirs[0] / "ct" / "beta.sh").read_text(encoding="utf-8")

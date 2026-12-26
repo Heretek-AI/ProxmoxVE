@@ -1,0 +1,57 @@
+{
+  "name": "ExcaliDash",
+  "slug": "excalidash",
+  "categories": [
+    10,
+    3
+  ],
+  "date_created": "2026-12-26",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 6767,
+  "documentation": "https://github.com/ZimengXiong/ExcaliDash#readme",
+  "website": "https://excalidash.xyz",
+  "logo": null,
+  "config_path": "/opt/excalidash/docker-compose.yml",
+  "description": "ExcaliDash is a self-hosted Excalidraw workspace and Excalidraw+ alternative (LGPL-3.0): persistent server-side drawings, collections, built-in real-time collaboration (Socket.IO on /socket.io/), version history and OIDC SSO, in one Docker Compose stack. This LXC runs upstream's published pre-built multi-arch images (zimengxiong/excalidash-frontend + zimengxiong/excalidash-backend, pinned by version and digest in /opt/excalidash/.env) under Docker Compose inside the container — nothing is compiled in the LXC, which is deliberate: earlier source-build attempts died inside the container (missing tsc, then Vite OOM-killed during the frontend build at 2 GB RAM, never producing dist/index.html), so install/update is now a download of upstream's images. The frontend publishes 6767:8080 (the landing port); the backend stays internal on 8000 as a single container (live collaboration room state lives in one Node.js process) with SQLite in /opt/excalidash/backend-data by default (PostgreSQL via EXCALIDASH_DATABASE_URL and S3 offload for pasted images are upstream options). JWT_SECRET is generated per install into the mode-0600 /opt/excalidash/.env. Wrapped in excalidash.service (Type=oneshot, docker compose up/down).",
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/excalidash.sh",
+      "resources": {
+        "cpu": 2,
+        "ram": 2048,
+        "hdd": 10,
+        "os": "Debian",
+        "version": "13"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "First-run: open http://<container-ip>:6767 and create your administrator account in the first-run flow. No default credential is created for you. The installer only verifies that the frontend answers on loopback 6767 before finishing.",
+      "type": "info"
+    },
+    {
+      "text": "Secrets generated at install (in /opt/excalidash/.env, mode 0600 root:root, generated inside the container and never committed anywhere): JWT_SECRET (openssl rand -hex 32), which signs the session/auth tokens the backend issues. Rotating it logs out every user and invalidates issued tokens, so an existing .env is preserved verbatim on reinstall and only the three version/digest pins are ever rewritten by the updater. Back up /opt/excalidash/.env together with /opt/excalidash/backend-data before every update; anyone with .env owns the installation.",
+      "type": "warning"
+    },
+    {
+      "text": "All state: the bind-mounted /opt/excalidash/backend-data (SQLite database by default, including pasted images) plus /opt/excalidash/.env and backups/. Back up a stopped stack (systemctl stop excalidash) or the snapshot the updater takes while stopped; the in-container updater copies .env and backend-data to /opt/excalidash/backups/pre-update-<tag>-<timestamp>/ before every upgrade and keeps it for manual recovery (it is never auto-restored: a downgrade cannot read a schema the new release already migrated). To use PostgreSQL instead of SQLite, set EXCALIDASH_DATABASE_URL in .env to a postgresql:// URL and provide the database (upstream documents this); to offload pasted images, set the EXCALIDASH_S3_* variables in .env.",
+      "type": "warning"
+    },
+    {
+      "text": "Images are pinned in /opt/excalidash/.env (EXCALIDASH_VERSION plus EXCALIDASH_FRONTEND_DIGEST / EXCALIDASH_BACKEND_DIGEST for zimengxiong/excalidash-frontend and zimengxiong/excalidash-backend; the two images are released together under one VERSION and always move together). Updates resolve the newest plain-semver tag and both Docker Hub index digests, refuse downgrades, pull BOTH images before touching the running stack, snapshot while stopped, recreate the stack, and roll the pins back if the frontend never answers on 6767. Nothing is ever compiled inside this container — earlier source builds failed here (missing tsc; Vite OOM-killed at 2 GB RAM), so the 2 GB / 10 GB sizing is for running the pre-built images, not for building them. The backend runs as a single container holding live Socket.IO room state and is never published: only the frontend port 6767 leaves the Compose network.",
+      "type": "info"
+    },
+    {
+      "text": "Docker runs inside this unprivileged LXC (installed by the installer; nesting and keyctl are enabled by this script — the same requirement every Docker-in-LXC script here has), with no Docker socket passthrough from the Proxmox host. excalidash.service is Type=oneshot wrapping docker compose up/down (After/Requires docker.service). Manage the stack with systemctl start/stop excalidash or docker compose -p excalidash in /opt/excalidash; logs via journalctl -u excalidash and docker compose logs. Native (non-Docker) ExcaliDash is not attempted: upstream publishes only the Docker images, and building the frontend from source in a small LXC is exactly what failed before.",
+      "type": "warning"
+    }
+  ]
+}

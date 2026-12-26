@@ -37,11 +37,11 @@
       "type": "warning"
     },
     {
-      "text": "The install configures the official AMD ROCm apt repository and the official Gufo apt repository (apt.gufo.blog, via its archive keyring package), asks before adding the external apt repository, and installs the gufo Debian package. If the apt repository is unavailable it falls back to the checksum-verified official GitHub release .deb, then the official native Linux binary. Set var_external_installer=yes for unattended installs.",
+      "text": "The install configures the official AMD ROCm apt repository and the official Gufo apt repository (apt.gufo.blog, via its archive keyring package) and installs the gufo Debian package. Unattended installs approve these external apt sources by default and never block on a prompt; set var_external_installer=no on an interactive terminal to be asked first. If the apt repository is unavailable it falls back to the checksum-verified official GitHub release .deb, then the official native Linux binary.",
       "type": "info"
     },
     {
-      "text": "The first start downloads Qwen3.8 27B Q4_K_XL (about 17 GB). Follow it with: journalctl -fu gufo",
+      "text": "The first start downloads Qwen3.8 27B Q4_K_XL (about 17 GB) in the background while a ready listener holds port 8080 and answers 503; the real API replaces it once the model is present. Follow it with: journalctl -fu gufo",
       "type": "info"
     },
     {

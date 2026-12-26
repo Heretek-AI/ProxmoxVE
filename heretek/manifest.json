@@ -1909,7 +1909,7 @@
     },
     "gufo": {
       "classification": "heretek-exclusive",
-      "commit_sha": "e68e34e149cea413aeb1424df910ef64043de62d",
+      "commit_sha": "c894b983c52fd90df6b735d565c208c178743c83",
       "ct_script": "ct/gufo.sh",
       "frontend_json": "frontend/public/json/gufo.json",
       "install_script": "install/gufo-install.sh",
@@ -1918,8 +1918,8 @@
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_STDIN",
-      "tested_at": "2026-12-26T05:02:32Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T08:09:49Z",
       "uses_homebrew_tap": false
     },
     "hanko": {
@@ -1984,7 +1984,7 @@
     },
     "hermes": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "4571af69996d0c5083ca526b5f5309ebfc37f97c",
       "ct_script": "ct/hermes.sh",
       "frontend_json": "frontend/public/json/hermes.json",
       "install_script": "install/hermes-install.sh",
@@ -1993,8 +1993,8 @@
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_STDIN",
-      "tested_at": "2026-12-25T08:35:20Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T08:11:38Z",
       "uses_homebrew_tap": false
     },
     "hestiacp": {
@@ -3431,17 +3431,17 @@
     },
     "netmaker": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "a8740b6bf89de08f0933650056217f90dc14c0ee",
       "ct_script": "ct/netmaker.sh",
       "frontend_json": "frontend/public/json/netmaker.json",
       "install_script": "install/netmaker-install.sh",
       "kind": "app",
-      "lane": "slow",
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_STDIN",
-      "tested_at": "2026-12-25T09:31:01Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T08:12:29Z",
       "uses_homebrew_tap": false
     },
     "networking-toolbox": {
@@ -5821,7 +5821,7 @@
     },
     "tuwunel": {
       "classification": "heretek-exclusive",
-      "commit_sha": "2f3250b84cb0c7cb3a6355f2a3d8aa088cc7dde6",
+      "commit_sha": "c5e350e83d4298376e8438d5ec76d69f87841af2",
       "ct_script": "ct/tuwunel.sh",
       "frontend_json": "frontend/public/json/tuwunel.json",
       "install_script": "install/tuwunel-install.sh",
@@ -5830,8 +5830,8 @@
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": null,
-      "status": "FAIL_STDIN",
-      "tested_at": "2026-12-25T11:19:36Z",
+      "status": "PASS",
+      "tested_at": "2026-12-26T08:14:29Z",
       "uses_homebrew_tap": false
     },
     "twitch-miner": {

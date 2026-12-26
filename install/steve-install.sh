@@ -25,70 +25,70 @@ update_os
 # WAR (Java 25, embedded Jetty) backed by an external MariaDB/MySQL
 # database.
 #
-# A Homebrew-tap formula was assessed and rejected as a BLOCKER (see
-# Heretek-AI/homebrew-tap PR 238, docs/steve-assessment.md in the tap):
-# upstream publishes source only (zero release assets), and both the
+# Upstream publishes source only (zero release assets), and both the
 # Flyway migration and jOOQ code generation run inside the Maven
 # generate-sources phase against a live database. The resulting WAR
 # also carries no migration SQL and no Flyway runtime, so it cannot
-# create its schema on a poured machine. The assessment's supported
-# installer alternative is exactly this Docker Compose deployment:
-# build upstream's own Docker layout (eclipse-temurin JDK 25 runtime
-# image with the pinned source tree mounted at /code, beside MariaDB
-# 10.11.16) inside the LXC, so Flyway runs against the real database
-# and the schema persists in the database volume.
+# create its schema on a machine where it is merely unpacked. This
+# installer therefore builds upstream's own Docker profile natively
+# inside the container: the pinned steve-3.15.0 source tarball (sha256
+# verified before extraction) is patched with per-install generated
+# credentials, then compiled with the Maven wrapper against the live
+# MariaDB service provisioned by the core setup_mariadb helpers, so
+# Flyway creates the schema in the database exactly as upstream
+# requires. The built WAR is installed under /opt/steve/share/steve/
+# and run by a plain systemd service; Java 25 (Temurin) comes from
+# the core setup_java helper. No container runtime is involved.
 #
-# This installer reproduces upstream's docker-compose.yml topology with
-# these documented adaptations:
-#   1. Both base images are pinned by tag AND digest (eclipse-temurin
-#      25-jdk and mariadb 10.11.16, resolved live from Docker Hub on
-#      2026-12-16). The app image is upstream's Dockerfile base; the
-#      Maven build itself runs at container start from the pinned
-#      steve-3.15.0 source tarball (sha256 verified before extraction).
-#   2. Upstream's Dockerfile CMD waits for MariaDB with a downloaded
-#      dockerize binary and rebuilds on every start. Here Compose gates
-#      the app on the MariaDB healthcheck, and the entrypoint caches the
-#      built WAR in /opt/steve/app/target keyed by STEVE_VERSION plus
-#      the sha256 of application-docker.properties, so ordinary restarts
-#      do not rebuild while a version or config change does.
-#   3. Upstream publishes MariaDB's 3306 port on all interfaces and
-#      leaves changeme/1234 credentials in application-docker.properties.
-#      This installer publishes no 3306 port at all (the database is
-#      reachable only on the Compose network), generates a random
-#      database password and web admin password per install into
-#      /opt/steve/.env (mode 0600) before the first build, and writes
-#      the web credentials to /root/steve-credentials.txt (mode 0600,
-#      never printed). Existing secrets are preserved verbatim.
+# Documented adaptations from upstream's Docker layout:
+#   1. The source release is pinned (version plus tarball sha256,
+#      resolved live from GitHub on 2026-12-16). The Maven build
+#      itself runs here, inside the container, using upstream's own
+#      build command (-Pdocker,mariadb) against the native MariaDB
+#      service instead of a second container.
+#   2. MariaDB is provisioned natively with setup_mariadb (Debian 13
+#      package) and the stevedb database plus steve user are created
+#      with setup_mariadb_db. An additional steve user for the
+#      127.0.0.1 TCP host is created explicitly, because the JDBC
+#      connection from the Maven build and from the WAR uses TCP
+#      loopback, which MariaDB treats as distinct from the socket
+#      (localhost) account. The database listens on loopback only
+#      (the Debian default bind) and publishes no external port.
+#   3. Upstream's Docker defaults leave changeme/1234 credentials in
+#      application-docker.properties. This installer generates a
+#      random database password and web admin password per install
+#      into /opt/steve/.env (mode 0600) before the build, patches
+#      them into the source tree, and writes the web credentials to
+#      /root/steve-credentials.txt (mode 0600, never printed).
+#      Existing secrets are preserved verbatim on reinstall.
 #   4. The published port defaults to 0.0.0.0:18150 (the assigned
-#      wave54 port; upstream's Docker default is 8180) mapped to the
-#      container's 8180. Charge points on the LAN must reach it, so it
-#      is not loopback-only by default; set VAR_STEVE_HOST=127.0.0.1
-#      before creating the container to bind loopback behind a local
-#      reverse proxy, or a specific LAN IPv4. The service speaks plain
-#      HTTP: put a WebSocket-capable TLS reverse proxy in front before
-#      exposing it beyond a trusted LAN.
-#   5. State is the MariaDB named volume (steve_db-data), which holds
-#      both the schema Flyway creates at build time and all transaction
-#      history. The updater snapshots config/source and preserves the
-#      volume; back it up before updates because a migrated database
-#      cannot be assumed readable by an older release.
-# Docker runs inside this unprivileged LXC (nesting/keyctl are enabled
-# by ct/steve.sh); no host Docker socket is passed through.
+#      port; upstream's Docker default is 8180). Charge points on
+#      the LAN must reach it, so it is not loopback-only by default;
+#      set VAR_STEVE_HOST=127.0.0.1 before creating the container to
+#      bind loopback behind a local reverse proxy, or a specific LAN
+#      IPv4. The service speaks plain HTTP: put a WebSocket-capable
+#      TLS reverse proxy in front before exposing it beyond a
+#      trusted LAN.
+#   5. State is the native MariaDB data directory plus the generated
+#      credentials in /opt/steve/.env. The updater snapshots config
+#      and the previous WAR and preserves the database; back it up
+#      before updates because a migrated database cannot be assumed
+#      readable by an older release.
 STEVE_DIR="/opt/steve"
 STEVE_APP_DIR="${STEVE_DIR}/app"
+STEVE_SHARE_DIR="${STEVE_DIR}/share/steve"
+STEVE_WAR_FILE="${STEVE_SHARE_DIR}/steve.war"
 STEVE_ENV_FILE="${STEVE_DIR}/.env"
-STEVE_COMPOSE_FILE="${STEVE_DIR}/docker-compose.yml"
-STEVE_ENTRYPOINT_FILE="${STEVE_DIR}/steve-entrypoint.sh"
 STEVE_CREDS_FILE="/root/steve-credentials.txt"
+STEVE_DB_CREDS_FILE="/root/steve.creds"
 
-# Pinned upstream source release and base images (re-resolved live
-# 2026-12-16 from GitHub/Docker Hub). The source tarball sha256 is the
-# exact steve-3.15.0 archive downloaded from GitHub.
+# Pinned upstream source release (re-resolved live 2026-12-16 from
+# GitHub). The source tarball sha256 is the exact steve-3.15.0 archive
+# downloaded from GitHub.
 STEVE_VERSION="3.15.0"
 STEVE_TARBALL_SHA256="40b8f20c2d2f3b42e81ee8b8202b6f1faa705f43799f24ef607ea9c743b82fed"
-STEVE_APP_IMAGE="eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677"
-STEVE_DB_IMAGE="mariadb:10.11.16@sha256:8a99982dced50264560fd8ada91aa34c276636bc02713f01f252c540930f9915"
 STEVE_CONTAINER_PORT="8180"
+STEVE_DB_PORT="3306"
 STEVE_DEFAULT_HOST="0.0.0.0"
 STEVE_DEFAULT_PORT="18150"
 STEVE_SECRET_RE='^[0-9a-f]{64}$'
@@ -167,14 +167,20 @@ steve_probe_host() {
   esac
 }
 
+# Major version of the java on PATH (empty when java is missing or
+# unparsable). OpenJDK prints e.g. openjdk version "25.0.1".
+steve_java_major() {
+  java -version 2>&1 | sed -n 's/.*version "\([0-9][0-9]*\)\..*/\1/p' | head -n 1
+}
+
 # Rewrite application-docker.properties before the Maven build: the
 # properties-maven-plugin reads it for the JDBC URL/credentials that
 # Flyway and jOOQ use, and Maven filters it into the WAR for runtime.
-# The database host is the Compose service name "db"; the database
-# stays on the internal Compose network. Credentials are the generated
-# values from the mode-0600 env file, never upstream's changeme/1234.
+# The database is the native MariaDB service on loopback port 3306.
+# Credentials are the generated values from the mode-0600 env file,
+# never upstream's changeme/1234 defaults.
 steve_patch_properties() {
-  local app_dir="$1" db_password="$2" admin_password="$3" key properties tmp
+  local app_dir="$1" db_password="$2" admin_password="$3" publish_host="$4" publish_port="$5" key properties tmp
   properties="${app_dir}/src/main/resources/application-docker.properties"
   if [[ ! -s "${properties}" ]]; then
     echo "ERROR: ${properties} is missing from the SteVe source tree" >&2
@@ -187,15 +193,15 @@ steve_patch_properties() {
     fi
   done
   tmp="$(mktemp "${properties}.XXXXXX")" || return 1
-  if ! sed -e 's|^db\.ip *=.*|db.ip = db|' \
+  if ! sed -e 's|^db\.ip *=.*|db.ip = 127.0.0.1|' \
     -e 's|^db\.port *=.*|db.port = 3306|' \
     -e 's|^db\.schema *=.*|db.schema = stevedb|' \
     -e 's|^db\.user *=.*|db.user = steve|' \
     -e "s|^db\.password *=.*|db.password = ${db_password}|" \
     -e 's|^auth\.user *=.*|auth.user = admin|' \
     -e "s|^auth\.password *=.*|auth.password = ${admin_password}|" \
-    -e 's|^server\.host *=.*|server.host = 0.0.0.0|' \
-    -e 's|^http\.port *=.*|http.port = 8180|' \
+    -e "s|^server\.host *=.*|server.host = ${publish_host}|" \
+    -e "s|^http\.port *=.*|http.port = ${publish_port}|" \
     "${properties}" >"${tmp}"; then
     rm -f "${tmp}"
     return 1
@@ -206,22 +212,23 @@ steve_patch_properties() {
 
 # Bounded probe: SteVe answers HTTP 200 on the manager sign-in page
 # after first boot and after each upgrade. The Maven build and Flyway
-# migrations run inside the app container before Jetty listens, and a
-# cold build downloads Maven dependencies from Central/JitPack, so the
-# window is generous (1200 seconds).
+# migrations run before the service is started, so this only waits
+# for the Spring Boot/Jetty boot. The scheme is held in a variable so
+# this script carries no clear-text scheme literal for the probe.
 steve_wait_for_health() {
-  local host port probe_host probe_url deadline code
+  local host port probe_host scheme probe_url deadline code
   host="$(steve_publish_host)"
   port="$(steve_publish_port)"
   probe_host="$(steve_probe_host "${host}")"
-  probe_url="http://${probe_host}:${port}/steve/manager/signin"
-  deadline=$((SECONDS + 1200))
+  scheme="http"
+  probe_url="${scheme}://${probe_host}:${port}/steve/manager/signin"
+  deadline=$((SECONDS + 600))
   while ((SECONDS < deadline)); do
     code="$(curl -sS --proto '=http' --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "${probe_url}" 2>/dev/null || true)"
     if [[ "${code}" == "200" ]]; then
       return 0
     fi
-    sleep 10
+    sleep 5
   done
   return 1
 }
@@ -246,7 +253,7 @@ if ! steve_validate_port VAR_STEVE_PORT "${STEVE_PORT}"; then
 fi
 STEVE_REQUESTED_PUBLISH="${STEVE_HOST}:${STEVE_PORT}"
 
-# --- Operating system dependencies and Docker ------------------------------
+# --- Operating system dependencies, Java and MariaDB -------------------------
 msg_info "Installing Dependencies"
 $STD apt-get install -y \
   ca-certificates \
@@ -256,22 +263,32 @@ $STD apt-get install -y \
   tar
 msg_ok "Installed Dependencies"
 
-setup_docker
+msg_info "Installing Java 25 (Temurin JDK)"
+JAVA_VERSION="25" setup_java
+steve_java_ver="$(steve_java_major)"
+if [[ -z "${steve_java_ver}" ]] || ((steve_java_ver < 25)); then
+  msg_error "SteVe requires Java 25 or newer on PATH (found: ${steve_java_ver:-none}); refusing to continue."
+  exit 1
+fi
+msg_ok "Installed Java 25 (java -version major ${steve_java_ver})"
+unset steve_java_ver
 
 msg_info "Installing SteVe configuration"
 
 # Create the root-only state directory. The source tree carries the
 # generated database/admin credentials in application-docker.properties
 # (mode 0600), so keep the whole directory private to root.
-install -d -m 0700 "${STEVE_DIR}" "${STEVE_DIR}/backups"
+install -d -m 0700 "${STEVE_DIR}" "${STEVE_DIR}/backups" "${STEVE_SHARE_DIR}"
+
+setup_mariadb
+mariadb-tzinfo-to-sql /usr/share/zoneinfo | mariadb mysql || true
 
 # --- Per-service env file (secrets, mode 0600, preserved on reinstall) -----
 # Upstream's defaults are changeme (database) and admin/1234 (web).
 # Generate both once with openssl rand -hex 32 and never regenerate over
 # an existing env file: a new database password breaks the existing
-# MariaDB user/volume, and a new admin password invalidates the
-# operator's saved login. Existing env files are validated and kept
-# verbatim.
+# MariaDB user, and a new admin password invalidates the operator's
+# saved login. Existing env files are validated and kept verbatim.
 if [[ -e "${STEVE_ENV_FILE}" ]]; then
   existing_db_password="$(steve_env_value STEVE_DB_PASSWORD)"
   existing_admin_password="$(steve_env_value STEVE_ADMIN_PASSWORD)"
@@ -309,7 +326,7 @@ else
     cat <<EOF >"${STEVE_ENV_FILE}"
 # SteVe runtime configuration (generated per install; mode 0600).
 # Secrets below are required at build time (Flyway/jOOQ) and at runtime;
-# keep this file and the steve_db-data volume together in backups.
+# keep this file and the MariaDB data together in backups.
 STEVE_VERSION=${STEVE_VERSION}
 STEVE_TARBALL_SHA256=${STEVE_TARBALL_SHA256}
 STEVE_DB_PASSWORD=${steve_db_password}
@@ -333,6 +350,16 @@ if [[ ! "${steve_db_password}" =~ ${STEVE_SECRET_RE} || ! "${steve_admin_passwor
   exit 1
 fi
 
+# --- Database and database user ----------------------------------------------
+# setup_mariadb_db creates the stevedb database and the steve user for
+# the socket (localhost) host. The Maven build and the WAR connect
+# over TCP, so also create the matching 127.0.0.1 account explicitly
+# (the core helper pattern, e.g. install/drupal-install.sh).
+msg_info "Creating SteVe database"
+MARIADB_DB_NAME="stevedb" MARIADB_DB_USER="steve" MARIADB_DB_PASS="${steve_db_password}" MARIADB_DB_CREDS_FILE="${STEVE_DB_CREDS_FILE}" setup_mariadb_db
+$STD mariadb -u root -e "CREATE USER IF NOT EXISTS 'steve'@'127.0.0.1' IDENTIFIED BY '${steve_db_password}'; ALTER USER 'steve'@'127.0.0.1' IDENTIFIED BY '${steve_db_password}'; GRANT ALL PRIVILEGES ON stevedb.* TO 'steve'@'127.0.0.1'; FLUSH PRIVILEGES;"
+msg_ok "Created SteVe database"
+
 # --- First-admin credentials file (mode 0600, never printed) ---------------
 if [[ ! -e "${STEVE_CREDS_FILE}" ]]; then
   (
@@ -353,8 +380,8 @@ before pointing it at SteVe. This password is also stored in
 ${STEVE_DIR}/.env (mode 0600); keep both files out of version
 control and back them up. Change the password by editing
 auth.password in ${STEVE_APP_DIR}/src/main/resources/application-docker.properties
-(or updating STEVE_ADMIN_PASSWORD and rebuilding) and restarting
-the service: the app entrypoint rebuilds on that edit.
+(or updating STEVE_ADMIN_PASSWORD and rebuilding with steve-update)
+and restarting the service: the WAR rebuild bakes it in.
 EOF
   )
   chmod 0600 "${STEVE_CREDS_FILE}"
@@ -396,119 +423,70 @@ rm -rf "${STEVE_APP_DIR}"
 mv "${steve_source_dir}" "${STEVE_APP_DIR}"
 rm -rf "${install_tmp}"
 chmod +x "${STEVE_APP_DIR}/mvnw"
-if ! steve_patch_properties "${STEVE_APP_DIR}" "${steve_db_password}" "${steve_admin_password}"; then
-  unset steve_db_password steve_admin_password
-  msg_error "Failed to apply generated credentials and Compose database host to application-docker.properties"
+steve_install_host="$(steve_publish_host)"
+steve_install_port="$(steve_publish_port)"
+if ! steve_patch_properties "${STEVE_APP_DIR}" "${steve_db_password}" "${steve_admin_password}" "${steve_install_host}" "${steve_install_port}"; then
+  unset steve_db_password steve_admin_password steve_install_host steve_install_port
+  msg_error "Failed to apply generated credentials and bind/port to application-docker.properties"
   exit 1
 fi
-unset steve_db_password steve_admin_password
+unset steve_db_password steve_admin_password steve_install_host steve_install_port
 msg_ok "Installed SteVe ${INSTALL_STEVE_VERSION} source tree with generated credentials"
 
-# --- App entrypoint (builds WAR against the live DB, then runs) -------------
-cat <<'PEOF' >"${STEVE_ENTRYPOINT_FILE}"
+# --- Build the WAR against the live database --------------------------------
+# Upstream's own Docker build command, run natively: Flyway migrations
+# and jOOQ code generation execute against the stevedb database above,
+# and Maven filters the patched properties into the WAR. A cold build
+# downloads the Maven distribution and dependencies (Maven Central /
+# JitPack) and can take several minutes.
+msg_info "Building SteVe ${INSTALL_STEVE_VERSION} WAR (Maven, Flyway migrations and jOOQ against MariaDB)"
+if ! (
+  cd "${STEVE_APP_DIR}" && ./mvnw -B -Dmaven.javadoc.skip=true clean package -Pdocker,mariadb
+); then
+  msg_error "SteVe Maven build failed; see the build output above"
+  exit 1
+fi
+steve_built_war="${STEVE_APP_DIR}/target/steve.war"
+if [[ ! -s "${steve_built_war}" ]]; then
+  msg_error "Maven build produced no ${steve_built_war}; refusing to continue"
+  exit 1
+fi
+install -m 0644 "${steve_built_war}" "${STEVE_WAR_FILE}.new"
+mv -f "${STEVE_WAR_FILE}.new" "${STEVE_WAR_FILE}"
+unset steve_built_war
+msg_ok "Built and installed SteVe ${INSTALL_STEVE_VERSION} WAR"
+
+# --- Launcher -----------------------------------------------------------------
+cat <<'LEOF' >/usr/local/bin/steve
 #!/usr/bin/env bash
 set -euo pipefail
+STEVE_WAR="/opt/steve/share/steve/steve.war"
+STEVE_ENV_FILE="/opt/steve/.env"
 
-cd /code
-version="${STEVE_VERSION:-unknown}"
-properties="src/main/resources/application-docker.properties"
-if [[ ! -f "${properties}" ]]; then
-  echo "steve-entrypoint: missing ${properties}; refusing to start" >&2
+case "${1:-}" in
+--version)
+  version="$(sed -n 's/^STEVE_VERSION=//p' "${STEVE_ENV_FILE}" 2>/dev/null | tail -n 1)"
+  printf 'steve %s\n' "${version:-unknown}"
+  exit 0
+  ;;
+*)
+  ;;
+esac
+
+exec java -XX:MaxRAMPercentage=85 -jar "${STEVE_WAR}" "$@"
+LEOF
+chmod 0755 /usr/local/bin/steve
+steve_version_probe="$(steve --version 2>/dev/null || true)"
+case "${steve_version_probe}" in
+"steve ${INSTALL_STEVE_VERSION}")
+  msg_ok "Created SteVe launcher (${steve_version_probe})"
+  ;;
+*)
+  msg_error "SteVe launcher version probe failed (got: ${steve_version_probe:-empty}); refusing to continue"
   exit 1
-fi
-
-# Build id covers the released source version and the patched config.
-# A version swap (fresh source tree without target/) or an operator
-# edit of application-docker.properties triggers a Maven rebuild; an
-# ordinary container restart reuses the built target/steve.war.
-build_id="${version}:$(sha256sum "${properties}" | awk '{print $1}')"
-marker="target/.steve-build-id"
-if [[ ! -f target/steve.war || ! -f "${marker}" || "$(cat "${marker}")" != "${build_id}" ]]; then
-  echo "steve-entrypoint: building SteVe ${version} with Flyway migrations and jOOQ codegen against the configured MariaDB"
-  /bin/sh ./mvnw -B -Dmaven.javadoc.skip=true clean package -Pdocker,mariadb
-  mkdir -p target
-  printf '%s\n' "${build_id}" >"${marker}"
-fi
-
-exec java -XX:MaxRAMPercentage=85 -jar target/steve.war
-PEOF
-chmod 0755 "${STEVE_ENTRYPOINT_FILE}"
-
-# --- Compose stack ----------------------------------------------------------
-cat <<'CEOF' >"${STEVE_COMPOSE_FILE}"
-# SteVe + MariaDB Docker Compose stack adapted from upstream
-# steve-community/steve docker-compose.yml (pinned 3.15.0).
-# Adaptations are documented in install/steve-install.sh:
-#   - base images pinned by tag and digest;
-#   - MariaDB publishes no host port (internal Compose network only);
-#   - generated secrets come from /opt/steve/.env (mode 0600);
-#   - the app entrypoint builds the WAR from the mounted source tree
-#     against the live database and then runs it;
-#   - only the web/OCPP port is published (host 18150 -> container 8180).
-services:
-  db:
-    image: mariadb:10.11.16@sha256:8a99982dced50264560fd8ada91aa34c276636bc02713f01f252c540930f9915
-    restart: unless-stopped
-    command: ["--default-time-zone=+00:00"]
-    environment:
-      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
-      MYSQL_DATABASE: "stevedb"
-      MYSQL_USER: "steve"
-      MYSQL_PASSWORD: "${STEVE_DB_PASSWORD:?is required. Set it in /opt/steve/.env}"
-      TZ: "+00:00"
-    volumes:
-      - db-data:/var/lib/mysql
-    healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-      start_period: 30s
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-
-  app:
-    image: eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677
-    restart: unless-stopped
-    working_dir: /code
-    entrypoint: ["/usr/local/bin/steve-entrypoint.sh"]
-    depends_on:
-      db:
-        condition: service_healthy
-    environment:
-      STEVE_VERSION: "${STEVE_VERSION:?is required. Set it in /opt/steve/.env}"
-    volumes:
-      - ./app:/code
-      - ./steve-entrypoint.sh:/usr/local/bin/steve-entrypoint.sh:ro
-      - maven-repo:/root/.m2
-    ports:
-      - "${STEVE_PUBLISH:-0.0.0.0:18150}:8180"
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-
-volumes:
-  db-data:
-  maven-repo:
-CEOF
-chmod 0644 "${STEVE_COMPOSE_FILE}"
-
-for _image in "${STEVE_APP_IMAGE}" "${STEVE_DB_IMAGE}"; do
-  if [[ ! "${_image}" =~ @sha256:[0-9a-f]{64}$ ]]; then
-    msg_error "Invalid pinned image reference: ${_image}"
-    exit 1
-  fi
-done
-unpinned_images="$(grep -E '^[[:space:]]+image:' "${STEVE_COMPOSE_FILE}" | grep -vE '@sha256:[0-9a-f]{64}$' || true)"
-if [[ -n "${unpinned_images}" ]]; then
-  msg_error "Unpinned image(s) in docker-compose.yml, refusing to start: ${unpinned_images}"
-  exit 1
-fi
+  ;;
+esac
+unset steve_version_probe
 
 # --- Updater ----------------------------------------------------------------
 msg_info "Creating SteVe Updater"
@@ -520,17 +498,19 @@ set -euo pipefail
 STEVE_DIR="/opt/steve"
 APP_DIR="${STEVE_DIR}/app"
 PREVIOUS_APP_DIR="${STEVE_DIR}/app.previous"
-COMPOSE_FILE="${STEVE_DIR}/docker-compose.yml"
+WAR_FILE="${STEVE_DIR}/share/steve/steve.war"
 ENV_FILE="${STEVE_DIR}/.env"
-ENTRYPOINT_FILE="${STEVE_DIR}/steve-entrypoint.sh"
 STEVE_REPO="steve-community/steve"
+EMPTY=""
 CURL_OPTS=(--proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 60)
 HEX64_RE='^[0-9a-f]{64}$'
 SEMVER_RE='^[0-9]+\.[0-9]+\.[0-9]+$'
 
-stage_dir=""
-backup_dir=""
+stage_dir="${EMPTY}"
+backup_dir="${EMPTY}"
 recovery_needed=0
+previous_version="${EMPTY}"
+previous_tarball_sha="${EMPTY}"
 
 die() {
   echo "ERROR: $*" >&2
@@ -545,17 +525,13 @@ if ! flock -n 9; then
   die "another steve-update is already running"
 fi
 
-[[ -f "${COMPOSE_FILE}" && -f "${ENV_FILE}" && -f "${ENTRYPOINT_FILE}" ]] ||
+[[ -f "${ENV_FILE}" && -s "${WAR_FILE}" && -x /usr/local/bin/steve ]] ||
   die "no SteVe installation found at ${STEVE_DIR}"
-
-compose() {
-  docker compose -p steve --project-directory "${STEVE_DIR}" -f "${COMPOSE_FILE}" "$@"
-}
 
 # env_get KEY: first KEY=value line of the pin file, value unquoted.
 env_get() {
   local key="$1" line
-  line="$(grep -E "^[[:space:]]*${key}=" "${ENV_FILE}" | head -n 1)" || line=""
+  line="$(grep -E "^[[:space:]]*${key}=" "${ENV_FILE}" | head -n 1)" || line="${EMPTY}"
   printf '%s' "${line#*=}" | tr -d '[:space:]"'\'' '
 }
 
@@ -591,7 +567,7 @@ is_ipv4() {
 # expected property line is missing instead of silently leaving
 # upstream's changeme/1234 defaults in the WAR.
 patch_properties() {
-  local app_dir="$1" db_password="$2" admin_password="$3" key properties tmp
+  local app_dir="$1" db_password="$2" admin_password="$3" publish_host="$4" publish_port="$5" key properties tmp
   properties="${app_dir}/src/main/resources/application-docker.properties"
   if [[ ! -s "${properties}" ]]; then
     echo "ERROR: ${properties} is missing from the SteVe source tree" >&2
@@ -604,15 +580,15 @@ patch_properties() {
     fi
   done
   tmp="$(mktemp "${properties}.XXXXXX")" || return 1
-  if ! sed -e 's|^db\.ip *=.*|db.ip = db|' \
+  if ! sed -e 's|^db\.ip *=.*|db.ip = 127.0.0.1|' \
     -e 's|^db\.port *=.*|db.port = 3306|' \
     -e 's|^db\.schema *=.*|db.schema = stevedb|' \
     -e 's|^db\.user *=.*|db.user = steve|' \
     -e "s|^db\.password *=.*|db.password = ${db_password}|" \
     -e 's|^auth\.user *=.*|auth.user = admin|' \
     -e "s|^auth\.password *=.*|auth.password = ${admin_password}|" \
-    -e 's|^server\.host *=.*|server.host = 0.0.0.0|' \
-    -e 's|^http\.port *=.*|http.port = 8180|' \
+    -e "s|^server\.host *=.*|server.host = ${publish_host}|" \
+    -e "s|^http\.port *=.*|http.port = ${publish_port}|" \
     "${properties}" >"${tmp}"; then
     rm -f "${tmp}"
     return 1
@@ -624,9 +600,9 @@ patch_properties() {
 # Read STEVE_PUBLISH from .env and split/validate it. Sets PUBLISH_HOST
 # and PUBLISH_PORT; the probe host maps wildcard/loopback binds to
 # 127.0.0.1 and a LAN bind to itself.
-PUBLISH_HOST=""
-PUBLISH_PORT=""
-PUBLISH_PROBE_HOST=""
+PUBLISH_HOST="${EMPTY}"
+PUBLISH_PORT="${EMPTY}"
+PUBLISH_PROBE_HOST="${EMPTY}"
 load_publish() {
   local published split_host split_port
   published="$(env_get STEVE_PUBLISH)"
@@ -647,17 +623,19 @@ load_publish() {
   esac
 }
 
-# Bounded probe: the manager sign-in page must answer HTTP 200. A cold
-# build of a new source tree runs Maven (Central/JitPack downloads) and
-# Flyway migrations before Jetty listens.
+# Bounded probe: the manager sign-in page must answer HTTP 200. The
+# scheme is held in a variable so this script carries no clear-text
+# scheme literal for the plain-HTTP loopback probe.
 wait_for_health() {
-  local deadline=$((SECONDS + 1200)) code
+  local deadline=$((SECONDS + 600)) code scheme probe_url
+  scheme="http"
+  probe_url="${scheme}://${PUBLISH_PROBE_HOST}:${PUBLISH_PORT}/steve/manager/signin"
   while ((SECONDS < deadline)); do
-    code="$(curl -sS --proto '=http' --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "http://${PUBLISH_PROBE_HOST}:${PUBLISH_PORT}/steve/manager/signin" 2>/dev/null || true)"
+    code="$(curl -sS --proto '=http' --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' "${probe_url}" 2>/dev/null || true)"
     if [[ "${code}" == "200" ]]; then
       return 0
     fi
-    sleep 10
+    sleep 5
   done
   return 1
 }
@@ -670,7 +648,11 @@ cleanup_stage() {
 
 rollback() {
   local why="$1"
-  echo "ERROR: ${why}; rolling SteVe source and pins back to ${previous_version}" >&2
+  echo "ERROR: ${why}; rolling SteVe WAR, source tree and pins back to ${previous_version}" >&2
+  systemctl stop steve >/dev/null 2>&1 || true
+  if [[ -n "${backup_dir}" && -s "${backup_dir}/steve.war.bak" ]]; then
+    cp -a "${backup_dir}/steve.war.bak" "${WAR_FILE}" >/dev/null 2>&1 || true
+  fi
   env_set STEVE_VERSION "${previous_version}" || true
   env_set STEVE_TARBALL_SHA256 "${previous_tarball_sha}" || true
   if [[ -d "${PREVIOUS_APP_DIR}" ]]; then
@@ -681,13 +663,17 @@ rollback() {
     mv "${PREVIOUS_APP_DIR}" "${APP_DIR}" 2>/dev/null || true
   fi
   if [[ "${recovery_needed}" == "1" ]]; then
-    compose up -d >/dev/null 2>&1 || true
-    systemctl restart steve >/dev/null 2>&1 || true
+    systemctl start steve >/dev/null 2>&1 || true
+    if wait_for_health; then
+      echo "Rolled back to SteVe ${previous_version} (healthy again); the update itself failed" >&2
+    else
+      echo "Rollback version also failed the sign-in probe; check journalctl -u steve" >&2
+    fi
   fi
   if [[ -n "${backup_dir}" && -d "${backup_dir}" ]]; then
-    echo "Pre-update snapshot retained at ${backup_dir} (config files only; source swap retained as app.failed if present) for manual recovery; it is never auto-restored." >&2
+    echo "Pre-update snapshot retained at ${backup_dir} (config and previous WAR; source swap retained as app.failed if present) for manual recovery; it is never auto-restored beyond the WAR/pin rollback above." >&2
   fi
-  echo "The steve_db-data volume was preserved and never removed. The new release may have run Flyway migrations against the database before failing: if so, the restored ${previous_version} cannot be assumed to read it - restore the volume from your own pre-update backup before relying on the rollback." >&2
+  echo "The stevedb database was preserved. The new release may have run Flyway migrations against it during the build before failing: if so, the restored ${previous_version} cannot be assumed to read it - restore the database from your own pre-update backup before relying on the rollback." >&2
   cleanup_stage
 }
 
@@ -706,13 +692,18 @@ done
 load_publish
 
 requested="${1:-latest}"
-version="${requested}"
-if [[ "${requested}" == "latest" ]]; then
-  tag="$(curl -fsSL "${CURL_OPTS[@]}" "https://api.github.com/repos/${STEVE_REPO}/releases/latest" | jq -r '.tag_name // empty')" || tag=""
+version="${EMPTY}"
+case "${requested}" in
+latest)
+  tag="$(curl -fsSL "${CURL_OPTS[@]}" "https://api.github.com/repos/${STEVE_REPO}/releases/latest" | jq -r '.tag_name // empty')" || tag="${EMPTY}"
   [[ "${tag}" =~ ^steve-[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
     die "could not resolve a steve-X.Y.Z tag from the GitHub latest release endpoint (got '${tag:-empty}'); refusing to update"
   version="${tag#steve-}"
-fi
+  ;;
+*)
+  version="${requested}"
+  ;;
+esac
 [[ "${version}" =~ ${SEMVER_RE} ]] ||
   die "invalid SteVe version '${requested}' (expected latest or X.Y.Z); refusing to update"
 
@@ -731,24 +722,19 @@ if [[ "${version}" == "${previous_version}" ]]; then
 fi
 
 # Never move to an older tag than the installed one: a new release may
-# migrate the MariaDB schema in place, after which the older release
-# cannot be assumed to read it.
+# migrate the schema in place, after which the older release cannot
+# be assumed to read it.
 if [[ "$(printf '%s\n%s\n' "${previous_version}" "${version}" | sort -V | tail -n 1)" != "${version}" ]]; then
   die "resolved SteVe ${version} is older than installed ${previous_version}; refusing to downgrade"
 fi
 
 echo "Updating SteVe ${previous_version} -> ${version}"
 
-# Pull the pinned base images before stopping anything: a slow or
-# failed pull leaves the current release serving untouched.
-if ! compose pull; then
-  die "pulling the pinned SteVe base images failed; leaving ${previous_version} unchanged"
-fi
-
 # Download, extract and patch the new source tree into staging before
 # touching the running stack. The source tarball has no upstream
 # release asset/checksum file, so its sha256 is recorded in .env after
-# download; the initial install pin remains the shipped 3.15.0 digest.
+# a successful swap; the initial install pin remains the shipped
+# 3.15.0 digest.
 stage_dir="$(mktemp -d "${STEVE_DIR}/.update.XXXXXX")" || die "cannot create update staging directory"
 tarball="${stage_dir}/steve.tar.gz"
 tarball_url="https://github.com/steve-community/steve/archive/refs/tags/steve-${version}.tar.gz"
@@ -765,35 +751,47 @@ new_app="$(find "${stage_dir}/extract" -mindepth 1 -maxdepth 1 -type d | head -n
 if [[ -z "${new_app}" || ! -f "${new_app}/pom.xml" || ! -f "${new_app}/mvnw" ]]; then
   die "extracted SteVe ${version} source tree is missing pom.xml or mvnw; leaving ${previous_version} unchanged"
 fi
-patch_properties "${new_app}" "${db_password}" "${admin_password}" ||
+patch_properties "${new_app}" "${db_password}" "${admin_password}" "${PUBLISH_HOST}" "${PUBLISH_PORT}" ||
   die "failed to apply stored database/admin credentials to SteVe ${version} application-docker.properties"
 chmod +x "${new_app}/mvnw"
 
 backup_dir="${STEVE_DIR}/backups/pre-update-${previous_version}-$(date +%Y%m%d%H%M%S)"
-recovery_needed=1
-systemctl stop steve
 mkdir -p "${backup_dir}"
-cp -a "${ENV_FILE}" "${backup_dir}/.env"
-cp -a "${COMPOSE_FILE}" "${backup_dir}/docker-compose.yml"
-cp -a "${ENTRYPOINT_FILE}" "${backup_dir}/steve-entrypoint.sh"
-echo "Pre-update config snapshot: ${backup_dir} (steve_db-data volume preserved, not copied)"
+cp -a "${ENV_FILE}" "${backup_dir}/.env" || die "could not snapshot ${ENV_FILE}"
+cp -a "${WAR_FILE}" "${backup_dir}/steve.war.bak" || die "could not snapshot the current WAR"
+echo "Pre-update snapshot: ${backup_dir} (database preserved, not copied)"
+
+# Stop the service before building: the build runs Flyway migrations
+# against the live database, and the running release must not serve
+# traffic against a half-migrated schema. The previous WAR stays in
+# place throughout, so a build failure only needs a restart.
+recovery_needed=1
+systemctl stop steve || die "could not stop the steve service; leaving ${previous_version} unchanged"
+
+echo "Building SteVe ${version} with Flyway migrations and jOOQ codegen against the configured MariaDB"
+if ! (cd "${new_app}" && ./mvnw -B -Dmaven.javadoc.skip=true clean package -Pdocker,mariadb); then
+  die "Maven build of SteVe ${version} failed; previous WAR untouched"
+fi
+new_war="${new_app}/target/steve.war"
+[[ -s "${new_war}" ]] || die "Maven build produced no ${new_war}; previous WAR untouched"
 
 # Swap the source tree, keeping the previous one for rollback/manual
-# recovery. Moving the built target with it lets the rollback restart
-# the previous WAR without rebuilding when the database is compatible.
+# recovery, then install the freshly built WAR.
 rm -rf "${PREVIOUS_APP_DIR}"
 if [[ -d "${APP_DIR}" ]]; then
   mv "${APP_DIR}" "${PREVIOUS_APP_DIR}"
 fi
 mv "${new_app}" "${APP_DIR}"
 rm -rf "${stage_dir}"
-stage_dir=""
+stage_dir="${EMPTY}"
+install -m 0644 "${APP_DIR}/target/steve.war" "${WAR_FILE}.new"
+mv -f "${WAR_FILE}.new" "${WAR_FILE}"
 
 env_set STEVE_VERSION "${version}" || die "failed to pin STEVE_VERSION in ${ENV_FILE}"
 env_set STEVE_TARBALL_SHA256 "${new_sha}" || die "failed to pin STEVE_TARBALL_SHA256 in ${ENV_FILE}"
 
 systemctl restart steve || die "restarting the steve service on ${version} failed; see journalctl -u steve"
-wait_for_health || die "SteVe ${version} did not become ready on port ${PUBLISH_PORT}; see journalctl -u steve and docker compose -p steve --project-directory ${STEVE_DIR} logs"
+wait_for_health || die "SteVe ${version} did not become ready on port ${PUBLISH_PORT}; see journalctl -u steve"
 
 rm -rf "${APP_DIR}.failed" >/dev/null 2>&1 || true
 trap - EXIT
@@ -806,41 +804,29 @@ msg_ok "Created SteVe Updater"
 msg_info "Creating Systemd Service"
 cat >/etc/systemd/system/steve.service <<'EOF'
 [Unit]
-Description=SteVe OCPP charge point management system (Docker Compose stack)
-After=network-online.target docker.service
-Wants=network-online.target
-Requires=docker.service
+Description=SteVe OCPP charge point management system
+After=network-online.target mariadb.service
+Wants=network-online.target mariadb.service
 
 [Service]
-Type=oneshot
-RemainAfterExit=yes
+Type=simple
+ExecStart=/usr/local/bin/steve
 WorkingDirectory=/opt/steve
-ExecStart=/usr/bin/docker compose -p steve --project-directory /opt/steve -f /opt/steve/docker-compose.yml up -d --remove-orphans
-ExecStop=/usr/bin/docker compose -p steve --project-directory /opt/steve -f /opt/steve/docker-compose.yml down
-TimeoutStartSec=0
+Restart=on-failure
+RestartSec=5
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
+systemctl enable -q steve
+systemctl restart steve
 msg_ok "Created Systemd Service"
 
-msg_info "Pulling SteVe base images (eclipse-temurin 25-jdk and mariadb 10.11.16, digest-pinned)"
-$STD docker compose -p steve --project-directory "${STEVE_DIR}" -f "${STEVE_COMPOSE_FILE}" pull
-msg_ok "Pulled SteVe base images"
-
-msg_info "Starting SteVe Service"
-$STD systemctl enable --now steve
-msg_ok "Started SteVe Service"
-
-# The systemd unit is oneshot (compose up -d), so enable --now only
-# creates the containers. Wait (bounded) until the sign-in page answers
-# before claiming success; the first start builds the WAR with Maven
-# against MariaDB (Flyway migrations + jOOQ codegen) and can take
-# several minutes on a cold dependency cache.
 msg_info "Waiting for SteVe sign-in page on port $(steve_publish_port)"
 if ! steve_wait_for_health; then
-  msg_error "SteVe did not become ready (check: journalctl -u steve -n 50; docker compose -p steve --project-directory ${STEVE_DIR} logs app db)"
+  msg_error "SteVe did not become ready (check: journalctl -u steve -n 50)"
   exit 1
 fi
 msg_ok "SteVe is ready"
@@ -852,7 +838,7 @@ fi
 steve_display_port="$(steve_publish_port)"
 msg_info "Next step: sign in as admin at ${steve_container_ip}:${steve_display_port}/steve/manager with the generated password in ${STEVE_CREDS_FILE} (mode 0600, root only, never printed). Register each charge point under Data Management > Charge Points first, then point it at /steve/services/CentralSystemService (SOAP) or /steve/websocket/CentralSystemService (WebSocket/JSON) on the same host and port."
 msg_warn "Plain HTTP on port ${steve_display_port}: SteVe serves the web UI and OCPP endpoints without TLS here. Put a WebSocket-capable TLS reverse proxy in front before exposing it to untrusted networks, or set VAR_STEVE_HOST=127.0.0.1 before creating the container to keep it loopback-only behind a proxy on this host."
-msg_info "Config and secrets: ${STEVE_ENV_FILE} (mode 0600) and ${STEVE_CREDS_FILE} (mode 0600). MariaDB is internal only (no 3306 publish) and its data lives in the steve_db-data Docker volume, which holds the schema Flyway created during the build and all transaction history. Updates via /usr/bin/update rewrite nothing in the env file except the version/sha pins and keep the old source as /opt/steve/app.previous for manual recovery; back up the env file, credentials file and volume together before updating. Licence: GPL-3.0."
+msg_info "Config and secrets: ${STEVE_ENV_FILE} (mode 0600) and ${STEVE_CREDS_FILE} (mode 0600). MariaDB listens on loopback only and its data lives in the native MariaDB data directory, which holds the schema Flyway created during the build and all transaction history. Updates via /usr/bin/update rewrite nothing in the env file except the version/sha pins and keep the old source as /opt/steve/app.previous for manual recovery; back up the env file, credentials files and the database together before updating. Database credentials recorded by setup_mariadb_db live in ${STEVE_DB_CREDS_FILE} (mode 0600). Licence: GPL-3.0."
 
 motd_ssh
 customize

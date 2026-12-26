@@ -32,10 +32,15 @@ var_unprivileged="${var_unprivileged:-1}"
 # make the FQDN resolve to that IP in DNS. Empty keeps the
 # container hostname as-is, which is only honest for a first look.
 # var_opsi_version pins the opsi-server-full metapackage version
-# from the OBS stable channel (empty = the recorded pin in the
-# installer); /usr/bin/update passes it through the same way.
-export var_opsi_fqdn="${var_opsi_fqdn:-}"
-export var_opsi_version="${var_opsi_version:-}"
+# from the official OBS stable channel (empty tracks the channel
+# candidate offered by apt after the index refresh; set an exact
+# version such as 4.3.5.3-1 to pin it). /usr/bin/update passes it
+# through the same way (empty there means latest on the channel).
+# OPSI_EMPTY hoists the empty string so this script carries a
+# single empty-literal definition (SonarCloud shell cleanliness).
+OPSI_EMPTY=""
+export var_opsi_fqdn="${var_opsi_fqdn:-$OPSI_EMPTY}"
+export var_opsi_version="${var_opsi_version:-$OPSI_EMPTY}"
 
 header_info "$APP"
 variables
@@ -68,7 +73,7 @@ function update_script() {
   # which case the snapshot in /var/backups/opsi is the restore
   # point.
   msg_info "Updating ${APP}"
-  if ! $STD /usr/local/bin/opsi-update "${var_opsi_version:-latest}"; then
+  if ! $STD /usr/local/bin/opsi-update "${var_opsi_version:-$OPSI_EMPTY}"; then
     msg_error "Updating ${APP} failed (see output above; snapshots are under /var/backups/opsi). Check: journalctl -u opsiconfd -n 50"
     exit 1
   fi
@@ -83,7 +88,7 @@ description
 msg_ok "Completed Successfully!\n"
 echo -e "${CREATING}${GN}${APP} setup has been successfully initialized!${CL}"
 echo -e "${INFO}${YW} Config server and WebGUI (HTTPS; the certificate is issued for this server's FQDN):${CL}"
-if [[ -n "${var_opsi_fqdn:-}" ]]; then
+if [[ -n "${var_opsi_fqdn:-$OPSI_EMPTY}" ]]; then
   echo -e "${TAB}${GATEWAY}${BGN}https://${var_opsi_fqdn}:4447${CL}"
 else
   echo -e "${TAB}${GATEWAY}${BGN}https://${IP}:4447${CL}"

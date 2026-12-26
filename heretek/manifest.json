@@ -948,17 +948,17 @@
     },
     "davis": {
       "classification": "heretek-exclusive",
-      "commit_sha": null,
+      "commit_sha": "fea0d5a3e7fbb877d7360c47e7c63e3bfb0e756f",
       "ct_script": "ct/davis.sh",
       "frontend_json": "frontend/public/json/davis.json",
       "install_script": "install/davis-install.sh",
       "kind": "app",
-      "lane": null,
+      "lane": "fast",
       "needs_detap": false,
       "scope": "heretek-exclusive",
       "source_issue": 368,
-      "status": "UNTESTED",
-      "tested_at": null,
+      "status": "PASS",
+      "tested_at": "2026-12-26T03:05:31Z",
       "uses_homebrew_tap": false
     },
     "ddev": {
